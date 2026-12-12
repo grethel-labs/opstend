@@ -101,7 +101,7 @@ export function OwnBackup() {
                 ? <div className="banner ok small">{t("Also outside the fleet, with the backups of your applications: {to}, {when}.", { to: data.outside.to, when: when(data.outside.at, lang) })}</div>
                 : data.outside?.state === "failed"
                   ? <div className="banner warn small">{t("The copy could not go outside the fleet ({to}): {reason}", { to: data.outside.to, reason: data.outside.error ?? "–" })}</div>
-                  : <div className="banner warn small">{t("All copies are at one place. If it is lost (fire, theft, a broken single machine), so are they. Set up Off-site: the newest copy then goes along with the backups of your applications. Or download it now and then and keep it elsewhere.")}</div>}
+                  : <div className="banner warn small">{t("All copies are at one place. If it is lost (fire, theft, a broken single machine), so are they. Set up Storage: the newest copy then goes along with the backups of your applications. Or download it now and then and keep it elsewhere.")}</div>}
             </div>
           )}
           <div className="table-wrap" tabIndex={0}><table>

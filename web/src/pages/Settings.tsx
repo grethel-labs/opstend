@@ -11,7 +11,7 @@ import { AiSettings } from "./AiSettings";
 import { ApiAccess } from "./ApiAccess";
 import { Integrations } from "./Integrations";
 import { Notifications } from "./Notifications";
-import { Offsite } from "./Offsite";
+import { StorageSettings } from "./Storage";
 import { PublicEntrySettings } from "./PublicEntry";
 import { OwnBackup } from "./OwnBackup";
 import { ChangePassword, SignInSecurity } from "./SignInSecurity";
@@ -57,7 +57,8 @@ export function Settings({ theme, setTheme }: { theme: Theme; setTheme: (t: Them
   // Cut off from the cluster, the rules stay as they were replicated last.
   const isAdmin = useCan("admin") && blocked === null;
   const route = useRoute();
-  const tab = route.params.get("tab") ?? "automation";
+  const asked = route.params.get("tab") ?? "automation";
+  const tab = asked === "offsite" ? "storage" : asked; // the old link
   const { data, reload } = useData<Policy>("/api/policy", []);
   const [policy, setPolicy] = useState<Policy | null>(null);
   const [saved, setSaved] = useState<string | null>(null);
@@ -117,7 +118,7 @@ export function Settings({ theme, setTheme }: { theme: Theme; setTheme: (t: Them
         {saved && <span className="pill ok">{saved}</span>}
       </div>
       <div className="tabs" role="tablist">
-        {([["automation", t("Automation")], ["ai", t("Zorec & AI")], ...(isAdmin ? [["inference", "Inference"]] : []), ["connections", t("Connections")], ["api", t("API access")], ["notifications", t("Notifications")], ["secrets", t("Secrets")], ["entry", t("Public access")], ["users", t("Accounts")], ["signin", t("Sign-in security")], ["recovery", t("OpsTend backup")], ["offsite", t("Off-site")], ["general", t("Appearance and language")]] as const).map(([id, label]) => (
+        {([["automation", t("Automation")], ["ai", t("Zorec & AI")], ...(isAdmin ? [["inference", "Inference"]] : []), ["connections", t("Connections")], ["api", t("API access")], ["notifications", t("Notifications")], ["secrets", t("Secrets")], ["entry", t("Public access")], ["users", t("Accounts")], ["signin", t("Sign-in security")], ["recovery", t("OpsTend backup")], ["storage", t("Storage")], ["general", t("Appearance and language")]] as const).map(([id, label]) => (
           <button key={id} role="tab" aria-selected={tab === id} onClick={() => go(`/settings?tab=${id}`)}>{label}</button>
         ))}
       </div>
@@ -128,7 +129,7 @@ export function Settings({ theme, setTheme }: { theme: Theme; setTheme: (t: Them
       {tab === "signin" && <><ChangePassword /><SignInSecurity /></>}
       {tab === "users" && <Users />}
       {tab === "recovery" && <OwnBackup />}
-      {tab === "offsite" && <Offsite />}
+      {tab === "storage" && <StorageSettings />}
       {tab === "notifications" && <Notifications />}
       {tab === "secrets" && <SecretsSettings />}
       {tab === "entry" && <PublicEntrySettings />}
