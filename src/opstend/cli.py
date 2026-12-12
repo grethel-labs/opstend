@@ -107,7 +107,7 @@ def _check(args: argparse.Namespace) -> int:
     from opstend.config import Config
 
     config = Config.load(args.config)
-    print(json.dumps(config.model_dump(), indent=2))
+    print(json.dumps(config.model_dump(mode="json"), indent=2))
     return 0
 
 
