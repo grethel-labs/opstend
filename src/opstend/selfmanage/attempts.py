@@ -27,8 +27,10 @@ from opstend.core.jobs import Job, JobState, Step
 from opstend.i18n import tr, trn
 
 LIMIT = 3
-# Before the second and the third attempt.
-BACKOFF_S = (60.0, 300.0)
+# Before the second and the third attempt. No shorter than the policy's default cooldown
+# (10 minutes per target), which would otherwise hold the next attempt as "needs you",
+# and all three fit its default budget (3 in 60 minutes).
+BACKOFF_S = (600.0, 1800.0)
 # Jobs that fix a cause on a host (the Proxmox repository, ...) carry keys with this
 # prefix: once one succeeded, what failed before it no longer counts.
 FIX_PREFIX = "system:fix:"

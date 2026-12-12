@@ -983,8 +983,8 @@ async def test_a_failed_openbao_setup_waits_before_its_next_try(rt, bao):
     job = secretstore.setting_up(rt)
     await fail(rt, job, minutes_ago=0)
     await secretstore.ensure(rt)
-    assert secretstore.setting_up(rt) is None  # a minute later at the earliest
-    await fail(rt, job, minutes_ago=2)
+    assert secretstore.setting_up(rt) is None  # ten minutes later at the earliest
+    await fail(rt, job, minutes_ago=11)
     await secretstore.ensure(rt)
     assert secretstore.setting_up(rt) is not None
 
