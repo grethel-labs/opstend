@@ -277,11 +277,88 @@ def test_low_space_insight_below_ten_percent():
     unknown.checked = {**full.checked}
     unknown.checked.pop("free_bytes")
     full.checked["errors"] = roomy.checked["errors"] = unknown.checked["errors"] = {}
-    found = storage.propose([full, roomy, unknown], {"a"}, now)
+    found = storage.propose([full, roomy, unknown], {"a"}, now, set(), [], None)
     [warning] = found
     assert warning.steps == [] and warning.key == "storage-space:L1"
     assert "9 %" in warning.reason or "9" in warning.reason
     due = make("s3", "L4")
-    [job] = storage.propose([due], {"a"}, now)
+    [job] = storage.propose([due], {"a"}, now, set(), [], None)
     assert job.steps[0].action == "storage.check" and job.steps[0].params == {"location": "L4"}
     assert job.key == "storage-check:L4"
+
+
+def _failing(hours_ago, *, success_hours_ago=None, now=None):
+    """One application whose copies to L1 failed for `hours_ago` hours."""
+    from datetime import timedelta
+
+    def stamp(h):
+        return (now - timedelta(hours=h)).isoformat()
+
+    states = [{"state": "failed", "at": stamp(hours_ago), "error": "no space left"}]
+    if hours_ago > 3:
+        states.append({"state": "failed", "at": stamp(1), "error": "no route"})
+    if success_hours_ago is not None:
+        states.append({"state": "copied", "at": stamp(success_hours_ago)})
+    return [
+        {"id": f"b{i}", "workload_id": "w1", "created_at": s["at"], "outside": {"L1": s}}
+        for i, s in enumerate(states)
+    ]
+
+
+def test_failing_copies_say_so_after_a_day():
+    from datetime import UTC, datetime
+
+    from opstend.selfmanage import storage
+
+    now = datetime(2026, 12, 12, 12, tzinfo=UTC)
+    place = make("s3", "L1")
+    place.checked = {"ok": True, "at": now.isoformat(), "reachable_from": ["a"], "errors": {}}
+
+    def insights(records, loc=place):
+        found = storage.propose([loc], {"a"}, now, {"L1"}, records, None)
+        return [p for p in found if p.key == "storage-failing:L1"]
+
+    [late] = insights(_failing(25, now=now))
+    assert late.steps == [] and "no route" in late.reason
+    assert insights(_failing(2, now=now)) == []
+    assert insights(_failing(30, success_hours_ago=10, now=now)) == []
+    assert storage.propose([place], {"a"}, now, set(), _failing(25, now=now), None) == []
+
+
+def test_a_location_that_fails_its_check_for_a_day_is_failing():
+    from datetime import UTC, datetime, timedelta
+
+    from opstend.selfmanage import storage
+
+    now = datetime(2026, 12, 12, 12, tzinfo=UTC)
+    place = make("s3", "L1")
+
+    def down(ok_ago, first_ago=None):
+        found = {"ok": False, "at": now.isoformat(), "reachable_from": [],
+                 "errors": {"a": "connection refused"}}  # fmt: skip
+        if ok_ago is not None:
+            found["ok_at"] = (now - timedelta(hours=ok_ago)).isoformat()
+        found["first_at"] = (now - timedelta(hours=first_ago or 100)).isoformat()
+        return found
+
+    for ago, expected in ((25, 1), (2, 0)):
+        place.checked = down(ago)
+        found = storage.propose([place], {"a"}, now, {"L1"}, [], None)
+        assert len([p for p in found if p.key == "storage-failing:L1"]) == expected
+    place.checked = down(None, first_ago=30)  # never worked since it was first tested
+    assert any(
+        p.key == "storage-failing:L1"
+        for p in storage.propose([place], {"a"}, now, {"L1"}, [], None)
+    )
+
+
+async def test_check_keeps_when_it_last_worked(tmp_path):
+    _store, ops = checking(tmp_path, "s3", **S3)
+    first = await ops.check_location("L1", {"a": Node()})
+    assert first["ok_at"] == first["at"] == first["first_at"]
+    down = await ops.check_location("L1", {"a": Node(fail="down")})
+    assert (
+        down["ok"] is False
+        and down["ok_at"] == first["ok_at"]
+        and down["first_at"] == first["first_at"]
+    )

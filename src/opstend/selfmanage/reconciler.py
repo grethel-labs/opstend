@@ -531,7 +531,14 @@ class Reconciler:
             obs.backup_targets,
             obs.legacy_target,
         )
-        out += storage.propose(obs.storage_locations, obs.copy_nodes, now)
+        out += storage.propose(
+            obs.storage_locations,
+            obs.copy_nodes,
+            now,
+            {t[0] for t in obs.backup_targets or []},
+            obs.backups,
+            obs.legacy_target,
+        )
         out += system_services.propose(obs.system_services)
         if obs.vulnerability_gap:
             out = self._without_data(out, obs.vulnerability_gap)

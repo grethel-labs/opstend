@@ -3989,5 +3989,8 @@
  "Test the storage {name} from every machine that may copy": "Verifica lo spazio di archiviazione {name} da ogni macchina autorizzata a copiare",
  "The storage {name} is almost full": "Lo spazio di archiviazione {name} è quasi pieno",
  "This machine cannot be reached right now.": "Questa macchina al momento non è raggiungibile.",
- "to know which of your machines reach it, and how much room is left": "per sapere quali delle tue macchine lo raggiungono e quanto spazio resta"
+ "to know which of your machines reach it, and how much room is left": "per sapere quali delle tue macchine lo raggiungono e quanto spazio resta",
+ "Copies to {place} have not worked for a day": "Le copie verso {place} non funzionano da un giorno",
+ "The newest error: {error}": "L'errore più recente: {error}",
+ "none was reported": "nessuno segnalato"
 }

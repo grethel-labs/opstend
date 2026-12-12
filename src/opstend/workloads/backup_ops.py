@@ -820,6 +820,12 @@ class BackupOps:
             "reachable_from": reached,
             "errors": errors,
         }
+        at = str(checked["at"])
+        checked["first_at"] = loc.checked.get("first_at") or at
+        if reached:
+            checked["ok_at"] = at
+        elif loc.checked.get("ok_at"):
+            checked["ok_at"] = loc.checked["ok_at"]
         if reached and loc.kind in locations.RCLONE_KINDS:
             try:
                 space = await asyncio.wait_for(
