@@ -885,6 +885,15 @@
     "repo"
    ]
   },
+  "POST /api/directory/account": {
+   "required": [
+    "body:password"
+   ],
+   "body": [
+    "password",
+    "username"
+   ]
+  },
   "POST /api/directory/setup": {
    "required": [],
    "body": []
@@ -2048,6 +2057,7 @@
   "adapter:ServiceSpec.image_id",
   "adapter:ServiceSpec.memory_mb",
   "adapter:ServiceSpec.name",
+  "adapter:ServiceSpec.nested_containers",
   "adapter:ServiceSpec.ports",
   "adapter:ServiceSpec.prefers",
   "adapter:ServiceSpec.read_only",

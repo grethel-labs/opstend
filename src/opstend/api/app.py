@@ -98,6 +98,7 @@ from opstend.onboarding import host_changes
 from opstend.runtime import Runtime
 from opstend.secrets import NotReady
 from opstend.security import fleet as security_scan
+from opstend.state import Fleet
 from opstend.updates import host_mode, host_way_back, releases
 from opstend.workloads import operations
 from opstend.workloads.holdback import HeldBack
@@ -333,6 +334,24 @@ async def fetch_repo(url: str) -> tuple[dict[str, str], str | None]:
         return await sources.fetch_public(url)
     except sources.SourceError as exc:
         raise HTTPException(422, str(exc)) from exc
+
+
+def _named_tunnels(f: Fleet) -> list[dict[str, Any]]:
+    """The tunnels with the names of both ends: a host or device OpsTend knows, or what the
+    VPN calls the other side."""
+    names = {h.id: h.name for h in f.hosts()} | {d.id: d.name for d in f.devices()}
+
+    def name(end: str) -> str:
+        if end in names:
+            return names[end]
+        for prefix in ("vpn-peer:", "unifi-vpn-peer:"):
+            end = end.removeprefix(prefix)
+        return end
+
+    out = dump(f.tunnels())
+    for t in out:
+        t["a_name"], t["b_name"] = name(t["a_host"]), name(t["b_host"])
+    return out
 
 
 def build_app(rt: Runtime) -> FastAPI:
@@ -1199,7 +1218,7 @@ def build_app(rt: Runtime) -> FastAPI:
             "clients": dump(f.clients()),
             "firewall": dump(f.firewall()),
             "forwards": sorted(rt.store.list("forward"), key=lambda x: str(x.get("id"))),
-            "tunnels": dump(f.tunnels()),
+            "tunnels": _named_tunnels(f),
             "publications": dump(f.publications()),
             "insights": [insight(i) for i in f.insights],
         }
@@ -1302,6 +1321,26 @@ def build_app(rt: Runtime) -> FastAPI:
             raise HTTPException(422, tr("The FreeIPA connection could not be verified.")) from exc
         rt.audit.record(s.user, "directory.external", "directory")
         return directory.overview(rt)
+
+    @app.post("/api/directory/account", tags=["System services"], status_code=202)
+    async def directory_account(
+        body: directory.AccountRequest, s: Session = Depends(interactive)
+    ) -> dict[str, Any]:
+        """Make OpsTend's own account in the selected Directory: role `OpsTend` (DNS,
+        hosts, host enrollment, people, groups) and user `opstend`. The administrator's
+        login is used once by this task and kept nowhere; poll the task under
+        `/api/onboarding/tasks/{id}`. Running it again gives the account a new password.
+        """
+        password = body.password.get_secret_value()
+
+        async def work(progress: Any) -> dict[str, Any]:
+            result = await directory.make_account(rt, body.username, password, progress)
+            rt.audit.record(s.user, "directory.account", "directory")
+            return result
+
+        return dump(
+            rt.tasks.start("directory-account", tr("Make OpsTend's Directory account"), work)
+        )
 
     @app.get("/api/system-services", tags=["System services"])
     async def list_system_services(_: Session = Depends(viewer)) -> list[dict[str, Any]]:

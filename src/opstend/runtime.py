@@ -29,6 +29,9 @@ from opstend import (
     actions,
     approval_links,
     directory,
+    directory_dns,
+    directory_reach,
+    directory_resolver,
     directory_setup,
     i18n,
     model_service,
@@ -111,9 +114,11 @@ from opstend.selfmanage.health import ProbeResult
 from opstend.selfmanage.reconciler import Incident, Observations, Reconciler
 from opstend.state import Fleet
 from opstend.updates import host_mode, host_way_back, releases, selfupdate
+from opstend.vpn import tunnels as vpn_tunnels
 from opstend.vpn.manager import DOC as VPN_DOC
 from opstend.vpn.manager import (
     PSK_FEATURE,
+    REACH_FEATURE,
     SiteVpn,
     Vpn,
     free_address,
@@ -156,6 +161,8 @@ FEATURES = [
     views.FEATURE,
     datakey.FEATURE,
     PSK_FEATURE,
+    REACH_FEATURE,
+    directory_resolver.FEATURE,
     uses.FEATURE,
     webdocs.FEATURE,
     built.FEATURE,
@@ -335,6 +342,9 @@ class Runtime:
         actions.register(self.registry, self.store, self.backend)
         self.registry.register(directory_setup.Setup(self))
         self.registry.register(pve_on_node.AdoptOnNode(self))
+        self.registry.register(directory_reach.Reachable(self))
+        self.registry.register(directory_dns.Names(self))
+        self.registry.register(directory_resolver.Resolvers(self))
         self.images = self._images()
         self.builds = self._builder()
         self.catalog_trials = CatalogTrials(
@@ -1393,6 +1403,9 @@ class Runtime:
         fixed = await self.vpn().enforce()
         if fixed:
             self.audit.record("opstend", "vpn.enforce", "vpn/site", detail={"nodes": fixed})
+        # Nodes elsewhere that missed the routes to a fleet service (they were down).
+        if peers := await self.vpn().check_reach():
+            self.audit.record("opstend", "vpn.reach", "vpn/site", detail={"peers": peers})
 
     def _post_quantum_between_nodes(self) -> bool:
         """Refuse classical key exchange between nodes only while every node can do the
@@ -2301,6 +2314,9 @@ class Runtime:
             system_services=vulndata.wanted(self)
             + directory_setup.wanted(self)
             + pve_on_node.wanted(self)
+            + directory_reach.wanted(self)
+            + directory_dns.wanted(self)
+            + directory_resolver.wanted(self)
             if configured
             else [],
             vulnerability_gap=str(vulndata.gap_sentence(self)),
@@ -2714,11 +2730,28 @@ class Runtime:
         elsewhere = {p for p, node in collectors.items() if node != self.config.node.id}
         snapshot = await self.integrations.collect(skip=elsewhere)
         await network_modules.collect(self, snapshot)
+        await self._add_vpn_tunnels(snapshot)
         keep = sorted({n["host_id"] for n in self.store.list("node") if n.get("host_id")})
         keep += sorted(p.rstrip(":") for p in elsewhere | self.integrations.missed)
         for kind, docs in snapshot.items():
             await self.write({"op": "replace", "kind": kind, "docs": docs, "keep": keep})
         self.publish({"type": "tick"})
+
+    async def _add_vpn_tunnels(self, snapshot: dict[str, dict[str, Any]]) -> None:
+        """Put the site VPN's tunnels next to those of the network sources; a hub that does
+        not answer leaves their state unknown."""
+        tunnels = snapshot.setdefault("tunnel", {})
+        vpn = self.load_vpn()
+        if vpn is None:
+            return
+        try:
+            status = await asyncio.wait_for(status_on(self.runner_for(vpn.hub_node)), 10)
+        except Exception as exc:
+            log.debug("VPN status for the tunnels: %s", exc)
+            status = None
+        now = int(datetime.now(UTC).timestamp())
+        for t in vpn_tunnels.derive(vpn, status, self.fleet().nodes(), now):
+            tunnels[t.id] = t.model_dump(mode="json")
 
     async def _collect_own(self) -> None:
         """Every node: report its own machine, replacing only that machine's documents;

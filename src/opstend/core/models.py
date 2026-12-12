@@ -412,14 +412,21 @@ class PortForward(Stored):
 
 
 class Tunnel(Stored):
+    """A VPN connection between two places: from a host or gateway (`a_host`) to another
+    host, or to an address outside (`b_host`). `up` is None when nobody reports its state.
+    """
+
     id: str
     name: str
     kind: str = "wireguard"
     a_host: str
     b_host: str
     networks: list[str] = Field(default_factory=list)
-    up: bool = True
+    up: bool | None = True
     handshake_at: datetime | None = None
+    source: str = ""  # vpn (OpsTend's site VPN) or the type of a network source
+    source_id: str = ""
+    remote: str | None = None  # the other side's public address, where known
 
 
 class PublicationState(StrEnum):

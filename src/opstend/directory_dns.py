@@ -1,0 +1,303 @@
+"""Names of the fleet in the Directory's DNS.
+
+Every node, host and application with a port in the local network gets an A record in
+the Directory's zone (the domain of its host name: `ipa01.ipa.home.arpa` serves
+`ipa.home.arpa`): `cn-0001.ipa.home.arpa`, `jellyfin.ipa.home.arpa`. A job of the policy
+category `system` adds, changes and removes them through OpsTend's own account, reads
+each one back, and puts back what it changed when that fails.
+
+OpsTend touches only records it made itself. They are kept in the replicated store
+(`directory/records`). A name that already has a record OpsTend did not make (the
+Directory's own names, a record a person added) is left alone and listed as taken; so
+is a name two things of the fleet want (a host and an application of the same name).
+"""
+
+from __future__ import annotations
+
+import asyncio
+import ipaddress
+import re
+from typing import TYPE_CHECKING, Any
+
+import httpx
+
+from opstend import directory
+from opstend.adapters import freeipa
+from opstend.core.jobs import TERMINAL, Context, Job, JobError, Step
+from opstend.core.store import Store
+from opstend.deploy.spec import Exposure
+from opstend.i18n import tr, trn
+from opstend.workloads.models import Workload, WorkloadState
+
+if TYPE_CHECKING:
+    from opstend.runtime import Runtime
+
+ACTION = "directory.dns"
+TARGET = "system/directory-dns"
+RECORDS = "records"  # directory/records: what OpsTend made
+# The networks a name in the Directory may point to: RFC 1918 and shared address space.
+PRIVATE = [ipaddress.IPv4Network(n) for n in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16",
+                                              "100.64.0.0/10")]  # fmt: skip
+LABEL = re.compile(r"^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$")
+# An application keeps its name while it is updated, moved or stopped.
+NAMELESS = {WorkloadState.DRAFT, WorkloadState.EXPIRED, WorkloadState.REMOVED}
+
+
+def label(name: str) -> str | None:
+    """A name as a DNS label: lowercase, other characters as dashes; None if empty."""
+    text = re.sub(r"[^a-z0-9-]+", "-", name.strip().lower()).strip("-")[:63].strip("-")
+    return text if LABEL.fullmatch(text) else None
+
+
+def zone(rt: Runtime) -> str | None:
+    """The Directory's DNS zone: the domain of its host name."""
+    connection = (rt.store.get(directory.KIND, directory.SETTINGS) or {}).get("connection")
+    if not connection or directory.selected(rt) == "disabled":
+        return None
+    parts = str(connection["hostname"]).lower().rstrip(".").split(".", 1)
+    return parts[1] if len(parts) == 2 and "." in parts[1] else None
+
+
+def _private(address: str) -> str | None:
+    try:
+        ip = ipaddress.IPv4Address(address.split("/")[0])
+    except ValueError:
+        return None
+    return str(ip) if any(ip in net for net in PRIVATE) else None
+
+
+def made(rt: Runtime) -> dict[str, Any]:
+    return rt.store.get(directory.KIND, RECORDS) or {"zone": None, "records": {}, "taken": []}
+
+
+def wanted_names(rt: Runtime) -> tuple[dict[str, str], list[str]]:
+    """The records the fleet wants (name: address), and the names two things want."""
+    candidates: dict[str, set[str]] = {}
+
+    def want(name: str, address: str | None) -> None:
+        key = label(name)
+        if key and address:
+            candidates.setdefault(key, set()).add(address)
+
+    hosts: dict[str, dict[str, Any]] = {d["id"]: d for d in rt.store.list("host")}
+    for node in rt.store.list("node"):
+        if node.get("state") != "left":
+            want(str(node.get("name") or ""), _private(str(node.get("address") or "")))
+    for host in hosts.values():
+        want(str(host.get("name") or ""), _private(str(host.get("address") or "")))
+    for doc in rt.store.list("workload"):
+        w = Workload.model_validate(doc)
+        if w.environment != "production" or w.state in NAMELESS or not w.host_id:
+            continue
+        if not any(p.exposure != Exposure.INTERNAL for s in w.services for p in s.ports):
+            continue
+        found = hosts.get(w.host_id)
+        if found is None:
+            continue
+        host = found
+        bind = w.bind(str(host.get("address") or ""))
+        want(w.name, _private(bind) or _private(str(host.get("address") or "")))
+    out = {name: next(iter(a)) for name, a in candidates.items() if len(a) == 1}
+    return out, sorted(name for name, a in candidates.items() if len(a) > 1)
+
+
+def step(rt: Runtime) -> Step | None:
+    z = zone(rt)
+    if z is None:
+        return None
+    want, _ = wanted_names(rt)
+    current = made(rt)
+    taken = set(current.get("taken") or []) if current.get("zone") == z else set()
+    # The Directory's own name is its own.
+    own = label(str(((rt.store.get(directory.KIND, directory.SETTINGS) or {}).get("connection")
+                     or {}).get("hostname", "")).split(".")[0])  # fmt: skip
+    want = {n: a for n, a in sorted(want.items()) if n not in taken and n != own}
+    return Step(action=ACTION, params={"zone": z, "records": want})
+
+
+def changes(rt: Runtime, params: dict[str, Any]) -> tuple[dict[str, str], dict[str, str]]:
+    """What the job adds or changes (name: address) and removes (name: address)."""
+    current = made(rt)
+    have: dict[str, str] = dict(current["records"]) if current.get("zone") == params["zone"] else {}
+    put = {n: a for n, a in params["records"].items() if have.get(n) != a}
+    drop = {n: a for n, a in have.items() if n not in params["records"]}
+    return put, drop
+
+
+def _last(rt: Runtime) -> Job | None:
+    done = [j for j in rt.engine.list() if j.target == TARGET and j.state in TERMINAL]
+    return max(done, key=lambda j: j.created_at, default=None)
+
+
+def wanted(rt: Runtime) -> list[dict[str, Any]]:
+    """A proposal when the Directory's names differ from the fleet. Waits for a person
+    after a failed job; a declined one is not proposed again for the same names."""
+    if rt.demo or directory.account(rt) is None:
+        return []
+    s = step(rt)
+    if s is None:
+        return []
+    put, drop = changes(rt, s.params)
+    stale_zone = made(rt).get("zone") not in (None, s.params["zone"])
+    if not put and not drop and not stale_zone:
+        return []
+    last = _last(rt)
+    if last is not None and last.state == "rejected" and last.steps[0].params == s.params:
+        return []
+    failed = last is not None and last.state in ("failed", "rolled_back")
+    return [{
+        "target": TARGET, "key": TARGET, "ask": failed,
+        "title": tr("Update the names in the Directory's DNS"),
+        "reason": tr(
+            "Nodes, hosts and applications of the fleet get names in the Directory's zone "
+            "{zone}", zone=s.params["zone"],
+        ),
+        "steps": [s],
+    }]  # fmt: skip
+
+
+def describe(put: dict[str, str], drop: dict[str, str], zone_name: str) -> str:
+    parts = []
+    if put:
+        names = ", ".join(f"{n} → {a}" for n, a in sorted(put.items()))
+        parts.append(
+            trn(
+                "Set {count} name in {zone}: {names}.",
+                "Set {count} names in {zone}: {names}.",
+                count=len(put),
+                by="count",
+                zone=zone_name,
+                names=names,
+            )
+        )
+    if drop:
+        parts.append(
+            trn(
+                "Remove {count} name: {names}.",
+                "Remove {count} names: {names}.",
+                count=len(drop),
+                by="count",
+                names=", ".join(sorted(drop)),
+            )
+        )
+    return " ".join(str(p) for p in parts) or str(
+        tr("Nothing to change in {zone}.", zone=zone_name)
+    )
+
+
+def _ipa(rt: Runtime) -> freeipa.FreeIPA:
+    connection = directory._connection(rt)
+    login = directory.account_login(rt)
+    if connection is None or login is None:
+        raise JobError(tr("OpsTend has no account in the Directory yet."))
+    return freeipa.FreeIPA(connection.config(), ca_pem=connection.ca_pem, login=login)
+
+
+async def _arecords(call: freeipa.Call, zone_name: str, name: str) -> list[str] | None:
+    """The A records of a name, or None when the name has no records at all."""
+    try:
+        result = await call("dnsrecord_show", [zone_name, name], {})
+    except freeipa.Unavailable as exc:
+        if freeipa.not_found(exc):
+            return None
+        raise
+    return [str(a) for a in (result.get("result") or {}).get("arecord") or []]
+
+
+async def _set(call: freeipa.Call, zone_name: str, name: str, address: str | None) -> None:
+    """Make the name's A records exactly `address` (None: remove them)."""
+    present = await _arecords(call, zone_name, name)
+    for old in present or []:
+        if old != address:
+            await call("dnsrecord_del", [zone_name, name], {"arecord": [old]})
+    if address and address not in (present or []):
+        await call("dnsrecord_add", [zone_name, name], {"arecord": [address]})
+
+
+class Names:
+    name = ACTION
+    category = "system"
+
+    def __init__(self, rt: Runtime) -> None:
+        self.rt = rt
+
+    def fingerprint(self, params: dict[str, Any], store: Store) -> Any:
+        return [params, store.version(directory.KIND, RECORDS),
+                store.version(directory.KIND, directory.SETTINGS)]  # fmt: skip
+
+    async def preview(self, params: dict[str, Any], ctx: Context) -> str:
+        current = step(self.rt)
+        if current is None or current.params != params:
+            raise JobError(tr("The target changed after the preview. Create a new preview."))
+        put, drop = changes(self.rt, params)
+        return describe(put, drop, params["zone"])
+
+    async def _save(self, zone_name: str, records: dict[str, str], taken: list[str]) -> None:
+        await self.rt.write({"op": "put", "kind": directory.KIND, "id": RECORDS, "data": {
+            "zone": zone_name, "records": dict(sorted(records.items())), "taken": sorted(taken),
+        }})  # fmt: skip
+
+    async def run(self, params: dict[str, Any], ctx: Context) -> dict[str, Any]:
+        rt, zone_name = self.rt, params["zone"]
+        before = made(rt)
+        mine: dict[str, str] = dict(before["records"]) if before.get("zone") == zone_name else {}
+        taken = [n for n in before.get("taken") or [] if before.get("zone") == zone_name]
+        put, drop = changes(rt, params)
+        done: dict[str, Any] = {"put": {}, "dropped": {}, "taken": [], "before": before}
+        try:
+            async with asyncio.timeout(120), _ipa(rt).signed_in() as call:
+                # A zone this Directory does not serve is a mistake to stop at.
+                await call("dnszone_show", [zone_name], {})
+                # Records in a zone used before are removed first.
+                if before.get("zone") not in (None, zone_name):
+                    for name, address in before["records"].items():
+                        try:
+                            await _set(call, before["zone"], name, None)
+                        except freeipa.Unavailable:
+                            continue  # that zone is gone with its Directory
+                        done["dropped"][name] = address
+                for name, address in drop.items():
+                    await _set(call, zone_name, name, None)
+                    mine.pop(name, None)
+                    done["dropped"][name] = address
+                for name, address in put.items():
+                    present = await _arecords(call, zone_name, name)
+                    if present is not None and name not in mine:
+                        taken.append(name)  # somebody else's name
+                        done["taken"].append(name)
+                        continue
+                    await _set(call, zone_name, name, address)
+                    done["put"][name] = mine.get(name)
+                    mine[name] = address
+        except (TimeoutError, httpx.HTTPError, freeipa.Unavailable) as exc:
+            await self._save(zone_name, mine, taken)
+            raise JobError(
+                tr("The Directory refused a change: {reason}", reason=str(exc)[:200])
+            ) from exc
+        await self._save(zone_name, mine, taken)
+        return done
+
+    async def verify(self, params: dict[str, Any], ctx: Context, result: dict[str, Any]) -> bool:
+        zone_name = params["zone"]
+        mine = made(self.rt)["records"]
+        async with asyncio.timeout(60), _ipa(self.rt).signed_in() as call:
+            for name, address in mine.items():
+                if await _arecords(call, zone_name, name) != [address]:
+                    return False
+            for name in result.get("dropped", {}):
+                if name not in mine and await _arecords(call, zone_name, name):
+                    return False
+        return True
+
+    async def rollback(self, params: dict[str, Any], ctx: Context, result: dict[str, Any]) -> None:
+        before = result.get("before")
+        if not before:
+            return
+        zone_name = params["zone"]
+        async with asyncio.timeout(120), _ipa(self.rt).signed_in() as call:
+            for name, old in result.get("put", {}).items():
+                await _set(call, zone_name, name, old)
+            for name, address in result.get("dropped", {}).items():
+                if before.get("zone") == zone_name:
+                    await _set(call, zone_name, name, address)
+        await self.rt.write({"op": "put", "kind": directory.KIND, "id": RECORDS, "data": before})

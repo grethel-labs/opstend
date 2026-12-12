@@ -1,4 +1,15 @@
-"""One private FreeIPA provider per fleet, selected at first setup."""
+"""One private FreeIPA provider per fleet, selected at first setup.
+
+OpsTend works in the Directory with an account of its own (`opstend`, role `OpsTend`),
+made once from an administrator's login that is used for nothing else and kept nowhere
+(`make_account`). The account's password is OpsTend access data (owner
+`integration/directory`, sealed with the cluster key like a Proxmox token), so names
+and hosts can be handled while OpenBao is down. It belongs to one Directory (its
+hostname, address and CA): after a switch to another one, a new account is needed.
+OpsTend replaces the password every 30 days by itself (FreeIPA lets passwords expire
+after 90 days), keeping the next one before it switches, so a failure on the way never
+leaves it without a working password.
+"""
 
 from __future__ import annotations
 
@@ -8,12 +19,12 @@ from ipaddress import IPv4Address
 from typing import TYPE_CHECKING, Any
 
 import httpx
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, SecretStr
 
 from opstend.adapters import freeipa
 from opstend.config import DirectoryConfig, DirectoryMode
 from opstend.core.jobs import JobError
-from opstend.i18n import tr
+from opstend.i18n import tr, trn
 
 if TYPE_CHECKING:
     from opstend.runtime import Runtime
@@ -23,6 +34,10 @@ SETTINGS = "settings"
 OBSERVATION = "observation"
 INTERVAL = timedelta(minutes=1)
 EXPIRES = 3 * INTERVAL
+ACCOUNT_SECRET = "directory-account"  # noqa: S105 - the id of the secret
+ACCOUNT_NEXT = "directory-account-next"
+ACCOUNT_OWNER = "integration/directory"
+ROTATE = timedelta(days=30)
 
 
 class ExternalConnection(BaseModel):
@@ -52,6 +67,171 @@ async def connect_external(rt: Runtime, connection: ExternalConnection) -> None:
         async with asyncio.timeout(25):
             result = await freeipa.FreeIPA(config, ca_pem=connection.ca_pem).observe()
     await _connect(rt, "own", connection, result["checks"], version)
+
+
+class AccountRequest(BaseModel):
+    username: str = Field(
+        default="admin",
+        min_length=1,
+        max_length=255,
+        description="A Directory administrator, used once to make OpsTend's account",
+    )
+    password: SecretStr = Field(
+        min_length=1, max_length=1024, description="That administrator's password; kept nowhere"
+    )
+
+
+def binding(connection: dict[str, Any]) -> list[str]:
+    return [connection["hostname"], connection["address"], connection["ca_sha256"]]
+
+
+def _connection(rt: Runtime) -> ExternalConnection | None:
+    saved = (rt.store.get(KIND, SETTINGS) or {}).get("connection")
+    return ExternalConnection.model_validate(saved) if saved else None
+
+
+def account(rt: Runtime) -> dict[str, Any] | None:
+    """OpsTend's account in the selected Directory, if it has one there."""
+    settings = rt.store.get(KIND, SETTINGS) or {}
+    found = settings.get("account")
+    connection = settings.get("connection")
+    if not found or not connection or found.get("binding") != binding(connection):
+        return None
+    return dict(found)
+
+
+def account_login(rt: Runtime) -> tuple[str, str] | None:
+    found = account(rt)
+    if found is None:
+        return None
+    try:
+        return str(found["name"]), rt.vault.reveal(ACCOUNT_SECRET)
+    except KeyError:
+        return None
+
+
+async def _keep_password(rt: Runtime, secret_id: str, password: str) -> None:
+    sealed = rt.vault.seal(
+        secret_id, password, label="Directory account opstend", owner=ACCOUNT_OWNER
+    )
+    await rt.write({"op": "put", "kind": "secret", "id": secret_id, "data": sealed})
+
+
+async def _save_account(rt: Runtime, connection: ExternalConnection) -> None:
+    settings = rt.store.get(KIND, SETTINGS) or {}
+    settings["account"] = {
+        "name": freeipa.ACCOUNT,
+        "binding": binding(connection.model_dump()),
+        "set_at": datetime.now(UTC).isoformat(),
+    }
+    await rt.write({"op": "put", "kind": KIND, "id": SETTINGS, "data": settings})
+
+
+async def make_account(rt: Runtime, admin: str, password: str, progress: Any) -> dict[str, Any]:
+    """Make OpsTend's account with an administrator's login, which lives in this task's
+    memory only. Steps: check the Directory, make the role and account, read with it."""
+    progress.plan(
+        tr("Check the Directory's certificate"),
+        tr("Sign in once as the administrator and make OpsTend's role and account"),
+        tr("Read the Directory with OpsTend's account"),
+    )
+    connection = _connection(rt)
+    if connection is None or selected(rt) == "disabled":
+        raise JobError(tr("Connect a Directory first."))
+    ipa = freeipa.FreeIPA(connection.config(), ca_pem=connection.ca_pem)
+    made = ""
+
+    async def check() -> str:
+        if not rt.demo:
+            async with asyncio.timeout(25):
+                await ipa.observe()
+        return connection.hostname
+
+    async def make() -> str:
+        nonlocal made
+        if rt.demo:
+            made = freeipa.new_password()
+            return tr("Role {role}, account {account}", role=freeipa.ROLE, account=freeipa.ACCOUNT)
+        try:
+            async with asyncio.timeout(60):
+                made = await ipa.ensure_account(admin, password)
+        except freeipa.Refused:
+            raise JobError(
+                tr("The Directory did not accept this administrator name and password.")
+            ) from None
+        return tr("Role {role}, account {account}", role=freeipa.ROLE, account=freeipa.ACCOUNT)
+
+    result: dict[str, Any] = {"checks": {}}
+
+    async def read() -> str:
+        nonlocal result
+        if not rt.demo:
+            reader = freeipa.FreeIPA(
+                connection.config(), ca_pem=connection.ca_pem, login=(freeipa.ACCOUNT, made)
+            )
+            async with asyncio.timeout(25):
+                result = await reader.observe()
+        await _keep_password(rt, ACCOUNT_SECRET, made)
+        await _save_account(rt, connection)
+        await _observed(rt, "connected", binding(connection.model_dump()), result)
+        users = result["checks"].get("user_find")
+        return (
+            trn("{users} person", "{users} people", users=users, by="users")
+            if users is not None
+            else ""
+        )
+
+    await progress.step(0, check)
+    await progress.step(1, make)
+    await progress.step(2, read)
+    return {"account": freeipa.ACCOUNT, "hostname": connection.hostname}
+
+
+async def rotate_account(rt: Runtime, now: datetime | None = None) -> bool:
+    """Replace the account's password when it is 30 days old. The next password is kept
+    before FreeIPA gets it, so an interrupted change is finished on the next try."""
+    found = account(rt)
+    connection = _connection(rt)
+    if found is None or connection is None or rt.demo:
+        return False
+    now = now or datetime.now(UTC)
+    if now - datetime.fromisoformat(found["set_at"]) < ROTATE:
+        return False
+    current = rt.vault.reveal(ACCOUNT_SECRET)
+    try:
+        upcoming = rt.vault.reveal(ACCOUNT_NEXT)
+    except KeyError:
+        upcoming = freeipa.new_password()
+        await _keep_password(rt, ACCOUNT_NEXT, upcoming)
+    ipa = freeipa.FreeIPA(connection.config(), ca_pem=connection.ca_pem)
+    try:
+        async with asyncio.timeout(25):
+            await ipa.change_password(str(found["name"]), current, upcoming)
+    except (TimeoutError, httpx.HTTPError, freeipa.Unavailable):
+        # An earlier try may have changed it already: then the next one works.
+        reader = freeipa.FreeIPA(
+            connection.config(), ca_pem=connection.ca_pem, login=(str(found["name"]), upcoming)
+        )
+        try:
+            async with asyncio.timeout(25):
+                await reader.observe()
+        except (TimeoutError, httpx.HTTPError, freeipa.Unavailable):
+            return False
+    await _keep_password(rt, ACCOUNT_SECRET, upcoming)
+    await rt.write({"op": "delete", "kind": "secret", "id": ACCOUNT_NEXT})
+    await _save_account(rt, connection)
+    return True
+
+
+async def _observed(rt: Runtime, state: str, bound: list[str], result: dict[str, Any]) -> None:
+    await rt.write({
+        "op": "put", "kind": KIND, "id": OBSERVATION,
+        "data": {
+            "mode": selected(rt), "binding": bound,
+            "observed_at": datetime.now(UTC).isoformat(),
+            "state": state, "checks": result.get("checks", {}),
+        },
+    })  # fmt: skip
 
 
 def managed(rt: Runtime) -> dict[str, Any] | None:
@@ -102,6 +282,17 @@ def selected(rt: Runtime) -> str:
     return str((rt.store.get(KIND, SETTINGS) or {}).get("mode", default))
 
 
+def address(rt: Runtime) -> str | None:
+    """The private address of the selected Directory, or None when none is selected or
+    known yet."""
+    if selected(rt) == "disabled":
+        return None
+    saved = (rt.store.get(KIND, SETTINGS) or {}).get("connection")
+    if saved:
+        return str(saved["address"])
+    return str(rt.config.directory.address) if rt.config.directory else None
+
+
 async def select(rt: Runtime, mode: DirectoryMode) -> None:
     await rt.write({"op": "put", "kind": KIND, "id": SETTINGS, "data": {"mode": mode}})
 
@@ -109,16 +300,12 @@ async def select(rt: Runtime, mode: DirectoryMode) -> None:
 def observation(rt: Runtime, age: timedelta) -> dict[str, Any] | None:
     settings = rt.store.get(KIND, SETTINGS) or {}
     connection = settings.get("connection")
-    binding = (
-        [connection["hostname"], connection["address"], connection["ca_sha256"]]
-        if connection
-        else None
-    )
+    pinned = binding(connection) if connection else None
     candidates = (rt.store.get(KIND, OBSERVATION), settings.get("verified"))
     matching = [
         item
         for item in candidates
-        if item and item["mode"] == selected(rt) and (binding is None or item["binding"] == binding)
+        if item and item["mode"] == selected(rt) and (pinned is None or item["binding"] == pinned)
     ]
     current = max(matching, key=lambda item: item["observed_at"], default=None)
     if current is None or datetime.now(UTC) - datetime.fromisoformat(current["observed_at"]) > age:
@@ -146,25 +333,21 @@ async def refresh(rt: Runtime) -> None:
     if rt.demo or mode == "disabled" or config is None or not rt.store.list("user"):
         return
     prior = observation(rt, INTERVAL)
-    binding = [config.hostname, str(config.address), config.ca_sha256]
-    if prior and prior["binding"] == binding:
+    bound = [config.hostname, str(config.address), config.ca_sha256]
+    if prior and prior["binding"] == bound:
         return
+    login = account_login(rt) if config.username is None else None
     try:
         async with asyncio.timeout(25):
             result = await freeipa.FreeIPA(
-                config, ca_pem=connection.ca_pem if connection else None
+                config, ca_pem=connection.ca_pem if connection else None, login=login
             ).observe()
         state = "connected"
     except (TimeoutError, httpx.HTTPError, OSError, ValueError, freeipa.Unavailable):
         state, result = "unavailable", {}
-    await rt.write({
-        "op": "put", "kind": KIND, "id": OBSERVATION,
-        "data": {
-            "mode": mode, "binding": binding,
-            "observed_at": datetime.now(UTC).isoformat(),
-            "state": state, "checks": result.get("checks", {}),
-        },
-    })  # fmt: skip
+    await _observed(rt, state, bound, result)
+    if state == "connected" and login is not None:
+        await rotate_account(rt)
 
 
 def overview(rt: Runtime) -> dict[str, Any]:
@@ -180,6 +363,7 @@ def overview(rt: Runtime) -> dict[str, Any]:
         "observed_at": seen["observed_at"] if seen else None,
         "checks": seen["checks"] if seen else {},
         "managed": managed(rt),
+        "account": (account(rt) or {}).get("name"),
         "setup_available": rt.config.managed_directory is not None
         and not rt.demo
         and rt.raft.leader_id == rt.config.node.id,

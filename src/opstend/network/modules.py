@@ -91,6 +91,7 @@ def _counts(snap: SourceSnapshot) -> dict[str, int]:
         "devices": len(snap.devices), "networks": len(snap.networks),
         "clients": len(snap.clients), "leases": len(snap.leases),
         "firewall": len(snap.firewall), "forwards": len(snap.forwards),
+        "tunnels": len(snap.tunnels),
     }  # fmt: skip
 
 
