@@ -2281,10 +2281,10 @@ class Runtime:
             },
             nodes=fleet.nodes(),
             copy_to_outside=(
-                outside.describe(stored["target"]),
+                first,
                 {n.id for n in fleet.nodes() if outside.may_copy(n)},
             )
-            if (stored := outside.settings(self.store))
+            if (first := locations.chosen(self.store, None))
             else None,
             findings=fleet.findings(),
             updates=fleet.updates(),

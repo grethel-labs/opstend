@@ -121,7 +121,7 @@ async def call(runner: Any, body: bytes, timeout: float = TIMEOUT) -> dict[str, 
         remote = str((refusal or {}).get("remote") or "")
         if kind:
             raise Refused(result.stderr.strip()[-500:], kind, remote)
-        said = result.stderr or ("" if _json(result.stdout or "") else result.stdout)
+        said = result.stderr or ("" if _json(result.stdout or "") is not None else result.stdout)
         raise Failed(
             tr("The storage outside could not be used: {reason}", reason=said.strip()[-500:]),
             remote,

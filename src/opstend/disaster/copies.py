@@ -45,12 +45,7 @@ def outside_copies(store: Store) -> dict[str, dict[str, Any]]:
     """OpsTend's own copy in each storage location, by location id."""
     found = json.loads(store.meta(OUTSIDE) or "{}")
     if "state" in found:  # the one value from before storage locations
-        named = (
-            loc.id
-            for loc in locations.list_locations(store)
-            if locations.describe(loc) == found.get("to")
-        )
-        place = next(named, None)
+        place = locations.by_description(store, found.get("to"))
         return {place: found} if place else {}
     return {k: dict(v) for k, v in found.items() if isinstance(v, dict)}
 

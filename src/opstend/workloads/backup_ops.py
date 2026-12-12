@@ -691,11 +691,7 @@ class BackupOps:
         found = dict(record.outside or {})
         if "to" not in found and "state" not in found:
             return found
-        place = next(
-            (loc.id for loc in locations.list_locations(self.store)
-             if locations.describe(loc) == found.get("to")),
-            None,
-        )  # fmt: skip
+        place = locations.by_description(self.store, found.get("to"))
         return {place: found} if place else {}
 
     async def storage_call(
@@ -718,7 +714,12 @@ class BackupOps:
             if self.store.get(locations.SIGN_IN, loc.id) is not None:
                 raise self._waits(loc) from exc
             await self._sign_in(runner, loc)
-            answer = await self._storage_once(runner, loc, op, **more)
+            try:
+                answer = await self._storage_once(runner, loc, op, **more)
+            except outside.Refused as again:  # signed in, and still not usable
+                if again.kind in ("code", "signin"):
+                    raise await self._needs_sign_in(loc) from again
+                raise
         if self.store.get(locations.SIGN_IN, loc.id) is not None:  # signed in since
             await self.write({"op": "delete", "kind": locations.SIGN_IN, "id": loc.id})
         return answer
@@ -763,6 +764,8 @@ class BackupOps:
             if not remote:
                 raise RuntimeError("rclone kept no sign-in")
         except RuntimeError as exc:  # a code is needed, or the password does not work
+            if isinstance(exc, outside.Failed) and exc.remote:
+                await self._keep_remote(loc, exc.remote)
             raise await self._needs_sign_in(loc) from exc
         await self._keep_remote(loc, remote)
 

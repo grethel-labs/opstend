@@ -122,3 +122,13 @@ def test_migration_is_safe_to_retry_after_a_partial_write(tmp_path):
     apply(store, loc.migration(store))
     assert len(loc.list_locations(store)) == 1
     assert len(loc.targets(store)) == 1
+
+
+def test_old_value_is_matched_by_one_helper(tmp_path):
+    store = Store(tmp_path / "s.db")
+    found = make("s3", **S3)
+    store.put(loc.KIND, found.id, found)
+    assert loc.by_description(store, outside.describe(S3)) == found.id
+    for other in ("", None, 5, "https://elsewhere/x"):
+        assert loc.by_description(store, other) is None
+        assert not loc.describes(found, other)

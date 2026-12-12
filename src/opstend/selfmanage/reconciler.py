@@ -50,6 +50,7 @@ from opstend.selfmanage.health import ProbeResult
 from opstend.selfmanage.proposal import Proposal
 from opstend.updates.host_way_back import Way
 from opstend.updates.host_way_back import steps as update_steps
+from opstend.workloads.locations import Location
 
 # Renewal starts at least 30 days before the end; this late something is wrong.
 CERT_WARNING = timedelta(days=14)
@@ -72,8 +73,8 @@ class Observations:
     services: list[Service] = field(default_factory=list)
     probes: dict[str, list[ProbeResult]] = field(default_factory=dict)  # newest last
     nodes: list[Node] = field(default_factory=list)
-    # With storage outside the fleet: where it is and which nodes may copy there.
-    copy_to_outside: tuple[str, set[str]] | None = None
+    # With storage outside the fleet: the first backup target and which nodes may copy.
+    copy_to_outside: tuple[Location, set[str]] | None = None
     findings: list[Finding] = field(default_factory=list)
     updates: list[Update] = field(default_factory=list)
     backups: list[dict[str, Any]] = field(default_factory=list)

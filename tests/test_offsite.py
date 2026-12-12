@@ -164,6 +164,7 @@ def test_copying_thinning_out_and_bringing_back(tmp_path, monkeypatch):
 
 def test_the_newest_backup_on_your_own_machines_is_copied_once():
     from opstend.workloads.backups import Backup
+    from opstend.workloads.locations import Location, describe
 
     now = datetime(2026, 11, 30, 12, tzinfo=UTC)
 
@@ -181,22 +182,28 @@ def test_the_newest_backup_on_your_own_machines_is_copied_once():
         )
 
     w = type("W", (), {"id": "notes"})()
+    a = Location(id="la", name="A", kind="s3", target={**S3, "bucket": "a"})
+    b = Location(id="lb", name="B", kind="s3", target={**S3, "bucket": "b"})
 
-    def propose(at=now, where="s3/a"):
+    def propose(at=now, where=a):
         return planner._outside(w, mine, at, lambda x: "Notes", where, {"own"})
 
     mine = [record(2, "managed", 1), record(1, "own", 2)]
     found = propose()
     assert found[0].steps[0].params == {"workload": "notes", "backup": f"{1:012d}"}
-    mine[1].outside = {"state": "copied", "to": "s3/a"}
+    mine[1].outside = {"state": "copied", "to": describe(a)}  # before storage locations
     assert propose() == []
-    moved = propose(where="s3/b")
+    mine[1].outside = {"la": {"state": "copied"}}
+    assert propose() == [], "copied in the shape per location"
+    moved = propose(where=b)
     assert moved[0].key != found[0].key, "a new storage gets its own copy"
     assert moved[0].budget != found[0].budget, "not held up by the pause after the first"
-    mine[1].outside = {"state": "failed", "at": now.isoformat(), "error": "no route", "to": "s3/a"}
-    waiting = propose()
-    assert waiting[0].steps == [] and "no route" in waiting[0].reason, "not retried at once"
-    assert propose(now + timedelta(hours=7))[0].steps[0].action == "workload.offsite_push"
+    failed = {"state": "failed", "at": now.isoformat(), "error": "no route"}
+    for shape in ({**failed, "to": describe(a)}, {"la": failed}):
+        mine[1].outside = shape
+        waiting = propose()
+        assert waiting[0].steps == [] and "no route" in waiting[0].reason, "not retried at once"
+        assert propose(now + timedelta(hours=7))[0].steps[0].action == "workload.offsite_push"
 
 
 def test_only_your_own_machines_get_the_storage_credentials():

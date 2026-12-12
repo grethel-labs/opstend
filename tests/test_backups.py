@@ -660,6 +660,18 @@ async def test_the_restore_test_is_not_held_back_by_the_backup_that_just_ran():
     assert [i.state for i in then] == ["handling"], then
 
 
+def a_location(lid, kind="s3", **changes):
+    from opstend.workloads.locations import Location
+
+    targets = {
+        "s3": {"kind": "s3", "endpoint": "https://198.51.100.7", "bucket": lid, "prefix": ""},
+        "sftp": {"kind": "sftp", "host": "198.51.100.8", "user": "u", "path": f"/{lid}"},
+        "rclone": {"type": "s3", "path": lid},
+        "internxt": {"email": "me@example.com", "path": lid},
+    }
+    return Location(id=lid, name=f"Place {lid}", kind=kind, target=targets[kind], **changes)
+
+
 def _night_scenarios():
     """Every backup proposal that can come up at night, with a fixed clock."""
     fresh = made("scheduled", 0)
@@ -672,7 +684,8 @@ def _night_scenarios():
     not_copied = made("scheduled", 0)
     not_copied.created_at = NIGHT - timedelta(hours=1)
     not_copied.restore_test = RestoreTest(ok=True, at=not_copied.created_at)
-    not_copied.outside = {"to": "far", "state": "failed", "at": NIGHT.isoformat(), "error": "boom"}
+    not_copied.outside = {"far": {"state": "failed", "at": NIGHT.isoformat(), "error": "boom"}}
+    far = a_location("far")
     bad_test = made("scheduled", 0, tested=False)
     bad_test.restore_test.detail = ""
     bad_test.created_at = bad_test.restore_test.at = NIGHT - timedelta(hours=1)
@@ -680,8 +693,8 @@ def _night_scenarios():
         "no backup yet": ([], None),
         "last backup": ([due], None),
         "a restore test is due": ([fresh], None),
-        "copy outside": ([copied], ("far", {"node-b"})),
-        "the copy outside failed": ([not_copied], ("far", {"node-b"})),
+        "copy outside": ([copied], (far, {"node-b"})),
+        "the copy outside failed": ([not_copied], (far, {"node-b"})),
         "the restore test failed": ([bad_test], None),
     }
 
@@ -974,18 +987,6 @@ async def test_a_skipped_step_is_neither_read_back_nor_a_failure():
 
 STATE = "opstend-state-20261212T020000Z.opr"
 NEW_REMOTE = "[opstend]\ntype = internxt\nemail = me@example.com\ntoken = NEW-TOKEN\n"
-
-
-def a_location(lid, kind="s3", **changes):
-    from opstend.workloads.locations import Location
-
-    targets = {
-        "s3": {"kind": "s3", "endpoint": "https://198.51.100.7", "bucket": lid, "prefix": ""},
-        "sftp": {"kind": "sftp", "host": "198.51.100.8", "user": "u", "path": f"/{lid}"},
-        "rclone": {"type": "s3", "path": lid},
-        "internxt": {"email": "me@example.com", "path": lid},
-    }
-    return Location(id=lid, name=f"Place {lid}", kind=kind, target=targets[kind], **changes)
 
 
 class Reaching(Machine):
@@ -1281,3 +1282,71 @@ async def test_a_remote_in_a_failed_answer_never_reaches_an_error():
             await outside.call(Quiet(kind), b"{}\n")
         assert failed.value.remote.endswith("token = T\n"), "kept for sealing"
         assert "token" not in str(failed.value) and "opstend" not in str(failed.value)
+
+
+async def test_a_pushed_copy_is_not_proposed_again():
+    """Regression (review): the planner read only the shape from before locations, so a
+    copy made per location looked missing and was uploaded again every round."""
+    from opstend.workloads import locations
+
+    loc = a_location("l1")
+    store, _record, ops, keeper = await storage_lab(loc)
+    await ops.push_outside(BID, "l1")
+    w = store.get("workload", "notes")
+    first = locations.chosen(store, None)
+
+    def copies(now):
+        found = planner.propose([w], store.list("backup"), now, "UTC", str, (first, {"node-b"}))
+        return [p for p in found if p.key.startswith("offsite:")]
+
+    now = datetime.now(UTC)
+    assert copies(now) == [], "copied: nothing to do"
+    keeper.answers["push"] = [(1, {"refused": "missing"})]
+    with pytest.raises(RuntimeError):
+        await ops.push_outside(BID, "l1")
+    waiting = copies(now)
+    assert [p.steps for p in waiting] == [[]], "failed a moment ago: not tried again yet"
+    [again] = copies(now + planner.RETRY + timedelta(minutes=1))
+    assert again.steps[0].action == "workload.offsite_push"
+
+
+async def test_a_failed_automatic_sign_in_keeps_the_rotated_remote():
+    from opstend.workloads import locations
+
+    rotated = NEW_REMOTE.replace("NEW-TOKEN", "ROTATED")
+    store, _record, ops, _keeper = await storage_lab(
+        a_location("ix", "internxt"), push=[(1, {"refused": "signin"})],
+        **{"sign-in": [(1, {"refused": "code", "remote": rotated})]},
+    )  # fmt: skip
+    with pytest.raises(RuntimeError, match="signs in to Internxt again"):
+        await ops.push_outside(BID, "ix")
+    assert ops.vault.reveal(locations.secret_id("ix", "remote")) == rotated
+    assert [d["id"] for d in store.list(locations.SIGN_IN)] == ["ix"]
+
+
+@pytest.mark.parametrize("kind", ["signin", "code"])
+async def test_signed_in_but_still_refused_asks_a_person(kind):
+    from opstend.workloads import locations
+
+    store, _record, ops, keeper = await storage_lab(
+        a_location("ix", "internxt"), push=[(1, {"refused": "signin"}), (1, {"refused": kind})],
+        **{"sign-in": [(0, {"remote": NEW_REMOTE})]},
+    )  # fmt: skip
+    with pytest.raises(RuntimeError, match="signs in to Internxt again"):
+        await ops.push_outside(BID, "ix")
+    assert [s["op"] for s in keeper.sent] == ["push", "sign-in", "push"], "signed in once"
+    assert [d["id"] for d in store.list(locations.SIGN_IN)] == ["ix"]
+
+
+def test_a_location_that_is_not_text_never_breaks_dispatch():
+    from opstend.workloads import locations
+
+    store = Store()
+    loc = a_location("ix", "internxt")
+    store.put(locations.KIND, loc.id, loc)
+    store.set_meta(locations.RULES, json.dumps({"backup": {"targets": [{"location": "ix"}]}}))
+    assert locations.lane(store, "storage.check", {"location": "ix"}) == "storage:ix"
+    for odd in (5, ["ix"], {"id": "ix"}, None, ""):
+        assert locations.lane(store, "storage.check", {"location": odd}) is None
+        assert locations.lane(store, "workload.offsite_push", {"location": odd}) == "storage:ix"
+    assert locations.lane(store, "workload.backup", {"workload": "notes"}) is None

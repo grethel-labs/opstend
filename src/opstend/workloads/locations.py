@@ -109,9 +109,12 @@ def chosen(store: Store, location_id: str | None) -> Location | None:
 def lane(store: Store, action: str, params: dict[str, Any]) -> str | None:
     """`storage:<id>` for an operation on an exclusive location: the controller runs one
     such operation at a time. Any action whose params name a `location` gets it."""
-    if "location" not in params and action not in OLD_ACTIONS:
-        return None
-    loc = chosen(store, params.get("location"))
+    location = params.get("location")
+    if not isinstance(location, str) or not location:
+        if action not in OLD_ACTIONS:
+            return None
+        location = None
+    loc = chosen(store, location)
     return f"storage:{loc.id}" if loc is not None and exclusive(loc) else None
 
 
@@ -204,6 +207,16 @@ def migration(store: Store) -> list[dict[str, Any]]:
     return ops
 
 
+def describes(loc: Location, to: Any) -> bool:
+    """Whether a value recorded before locations (`"to"`) names this location."""
+    return isinstance(to, str) and bool(to) and describe(loc) == to
+
+
+def by_description(store: Store, to: Any) -> str | None:
+    """The id of the location a value recorded before locations names, or None."""
+    return next((loc.id for loc in list_locations(store) if describes(loc, to)), None)
+
+
 def copy_state(record: dict[str, Any], loc: Location) -> dict[str, Any]:
     """The copy state of a backup in one location. The old shape (`{"to": …}`) belongs
     to the location it describes.
@@ -212,6 +225,6 @@ def copy_state(record: dict[str, Any], loc: Location) -> dict[str, Any]:
     own = found.get(loc.id)
     if isinstance(own, dict):
         return dict(own)
-    if found.get("to") and found.get("to") == describe(loc):
+    if describes(loc, found.get("to")):
         return found
     return {}

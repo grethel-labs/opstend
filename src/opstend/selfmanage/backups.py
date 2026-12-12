@@ -23,7 +23,9 @@ from opstend.core.jobs import Step
 from opstend.core.policy import Category
 from opstend.i18n import tr
 from opstend.selfmanage.proposal import Proposal
+from opstend.workloads import locations
 from opstend.workloads.backups import Backup, BackupKind, data_volumes, images
+from opstend.workloads.locations import Location
 from opstend.workloads.models import Environment, Workload, WorkloadState
 
 NIGHT = range(1, 5)  # local hours
@@ -40,10 +42,10 @@ def propose(
     now: datetime,
     timezone: str,
     name: Callable[[str], str],
-    copy_to_outside: tuple[str, set[str]] | None = None,
+    copy_to_outside: tuple[Location, set[str]] | None = None,
 ) -> list[Proposal]:
-    """`copy_to_outside`: with storage outside set up, where it is and which nodes may
-    copy backups there.
+    """`copy_to_outside`: with storage outside set up, the first backup target and which
+    nodes may copy backups there.
     """
     out: list[Proposal] = []
     backups = [Backup.model_validate(d) for d in records]
@@ -74,16 +76,15 @@ def _outside(
     mine: list[Backup],
     now: datetime,
     name: Callable[[str], str],
-    where: str,
+    where: Location,
     nodes: set[str],
 ) -> list[Proposal]:
     """The newest backup belongs outside the fleet, once per storage."""
     newest = next((b for b in mine if b.state == "complete" and b.node_id in nodes), None)
     if newest is None:
         return []
-    last = newest.outside or {}
-    if last.get("to") != where:
-        last = {}
+    # A copy in the shape from before storage locations counts for the location it names.
+    last = locations.copy_state(newest.model_dump(mode="json"), where)
     if last.get("state") == "copied":
         return []
     if last.get("state") == "failed" and now - datetime.fromisoformat(last["at"]) < RETRY:
@@ -97,7 +98,8 @@ def _outside(
                 key=f"offsite:{w.id}",
             )
         ]
-    copy_key = f"offsite:{newest.id}:{hashlib.sha256(where.encode()).hexdigest()[:8]}"
+    described = locations.describe(where)  # the key as before storage locations
+    copy_key = f"offsite:{newest.id}:{hashlib.sha256(described.encode()).hexdigest()[:8]}"
     return [
         Proposal(
             Category.BACKUP,
