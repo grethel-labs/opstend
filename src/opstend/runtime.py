@@ -1884,12 +1884,15 @@ class Runtime:
         delivered = True
         if ready and use_channel:
             approve = self._approver(key, channel.approve_as)
+            problem = ""
             try:
                 for message in notify.messages(ready, channel, approve):
                     await notify.deliver(channel, message, self.notification_token())
             except RuntimeError as exc:  # tried again next round
                 log.warning("notification not delivered: %s", exc)
-                delivered = False
+                delivered, problem = False, str(exc)
+            outcome = notify.delivery(delivered, channel, problem)
+            await self.write({"op": "meta", "key": notify.DELIVERY, "value": outcome})
         if ready and vapid:
             await self._push(ready, jobs, subscriptions, vapid, key, channel)
         if ready and delivered:

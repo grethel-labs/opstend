@@ -150,6 +150,10 @@ def test_zorec_understands_every_language():
     for name, value in questions.items():
         if not name.startswith("_"):
             every_language(value, f"questions.json/{name}")
+    asked = json.loads((ROOT / "tests/data/docs_questions.json").read_text())
+    for name, value in asked.items():
+        if not name.startswith("_"):
+            every_language(value, f"docs_questions.json/{name}")
 
 
 @pytest.mark.parametrize("code", OTHERS)
@@ -168,6 +172,12 @@ DOCS = ROOT / "docs"
 # Pages that exist in every language. English is the source; a translation keeps every
 # heading, code block, inline code and link of it, and links to the other translations.
 TRANSLATED_PAGES = {
+    "first-fleet.md": {
+        "de": "de/erste-flotte.md",
+        "fr": "fr/premiere-flotte.md",
+        "it": "it/prima-flotta.md",
+        "es": "es/primera-flota.md",
+    },
     "operations.md": {
         "de": "de/betrieb.md",
         "fr": "fr/exploitation.md",
@@ -363,6 +373,7 @@ def test_a_translated_page_links_to_translations_and_every_language(english, cod
 DATA = (
     "src/opstend/locales/",
     "src/opstend/zorec/words.json",
+    "src/opstend/search_words.json",
     "web/src/languages.json",
     "web/scripts/docs/translations.json",
     "tests/data/",

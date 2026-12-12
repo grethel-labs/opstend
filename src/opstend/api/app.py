@@ -26,6 +26,7 @@ from opstend import (
     actions,
     directory,
     directory_setup,
+    first_steps,
     i18n,
     openbao,
     secretstore,
@@ -46,6 +47,7 @@ from opstend.api import (
     deprecation,
     emergency_api,
     entry_api,
+    guide_api,
     model_service_api,
     network_sources_api,
     onboarding_api,
@@ -846,6 +848,7 @@ def build_app(rt: Runtime) -> FastAPI:
     vulnerability_api.routes(app, rt, viewer, operator, admin)
     identity_api.routes(app, rt, sessions, admin, interactive, set_cookie)
     island_api.routes(app, rt, viewer, operator)
+    guide_api.routes(app, rt, viewer, admin)
 
     @app.get("/api/web-certificate", tags=["API tokens"])
     async def web_certificate(request: Request, _: Session = Depends(viewer)) -> dict[str, Any]:
@@ -1832,6 +1835,7 @@ def build_app(rt: Runtime) -> FastAPI:
     async def put_policy(body: Policy, s: Session = Depends(admin)) -> Any:
         """Replace the automation policy."""
         await rt.save_policy(body)
+        await first_steps.mark_reviewed(rt, "window", "automation")
         rt.audit.record(s.user, "policy.update", "policy", detail={"kill_switch": body.kill_switch})
         return dump(body)
 

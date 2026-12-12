@@ -81,6 +81,7 @@ nav:
       - Try the demo: https://grethel-labs.github.io/opstend/demo/
       - The online demo and its model: online-demo.md
   - Guide (English):
+      - From install to a working fleet: first-fleet.md
       - Set up and connect: guide/en/start.md
       - Add your own service: guide/en/services.md
       - Daily operation: guide/en/daily.md
@@ -89,6 +90,7 @@ nav:
       - Zorec's gestures: zorec.md
       - Glossary: glossary.md
   - Anleitung (Deutsch):
+      - Von der Installation zur laufenden Flotte: de/erste-flotte.md
       - Einrichten und verbinden: guide/de/start.md
       - Eigenen Dienst erstellen: guide/de/services.md
       - Täglicher Betrieb: guide/de/daily.md
@@ -106,6 +108,7 @@ nav:
           - Geheimnisse und OpenBao: de/geheimnisse.md
           - Schwachstellendaten: de/schwachstellendaten.md
   - Guide (Français):
+      - De l'installation à une flotte qui fonctionne: fr/premiere-flotte.md
       - Configurer et connecter: guide/fr/start.md
       - Ajouter votre propre service: guide/fr/services.md
       - Exploitation quotidienne: guide/fr/daily.md
@@ -121,6 +124,7 @@ nav:
           - Secrets et OpenBao: fr/secrets.md
           - Données de vulnérabilités: fr/donnees-de-vulnerabilites.md
   - Guida (Italiano):
+      - Dall'installazione a una flotta che funziona: it/prima-flotta.md
       - Configurare e collegare: guide/it/start.md
       - Aggiungere il tuo servizio: guide/it/services.md
       - Uso quotidiano: guide/it/daily.md
@@ -136,6 +140,7 @@ nav:
           - Segreti e OpenBao: it/segreti.md
           - Dati sulle vulnerabilità: it/dati-di-vulnerabilita.md
   - Guía (Español):
+      - De la instalación a una flota que funciona: es/primera-flota.md
       - Configurar y conectar: guide/es/start.md
       - Añadir tu propio servicio: guide/es/services.md
       - Operación diaria: guide/es/daily.md

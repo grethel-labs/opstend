@@ -147,7 +147,17 @@ def routes(
         try:
             await notify.deliver(channel, message, rt.notification_token())
         except RuntimeError as exc:
+            await rt.write(
+                {
+                    "op": "meta",
+                    "key": notify.DELIVERY,
+                    "value": notify.delivery(False, channel, str(exc)),
+                }
+            )
             raise HTTPException(502, str(exc)) from exc
+        await rt.write(
+            {"op": "meta", "key": notify.DELIVERY, "value": notify.delivery(True, channel)}
+        )
         return {"sent": True}
 
     # -- Web Push in a person's own browsers ------------------------------------------
