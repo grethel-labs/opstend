@@ -783,3 +783,107 @@ def test_sign_in_with_code_returns_remote():
             Rclone(config=wrong),
             ensure=lambda: RCLONE,
         )
+
+
+def stdin(text):
+    return type("S", (), {"readline": lambda self: text})()
+
+
+def test_a_rotated_token_survives_a_timeout_too(capsys, monkeypatch):
+    import subprocess
+
+    def slow(argv, env):
+        rotating("after-hours")(argv, env)
+        raise subprocess.TimeoutExpired(argv[:3], offsite.TIMEOUT)
+
+    secrets = {"password": "p" * 20, "remote": INTERNXT_REMOTE}
+
+    def handle(request):
+        return offsite.perform(
+            INTERNXT, secrets, {"op": "list"}, Rclone(restic=slow), ensure=lambda: RCLONE
+        )
+
+    monkeypatch.setattr(offsite, "handle", handle)
+    monkeypatch.setattr(offsite, "ensure_restic", lambda: None)
+    monkeypatch.setattr("sys.stdin", stdin("{}"))
+    assert offsite.cli() == 1
+    out, err = capsys.readouterr()
+    told = json.loads(out.strip().splitlines()[-1])
+    assert told["refused"] == ""
+    assert json.loads(rclone_remote.parse(told["remote"])["token"]) == {"t": "after-hours"}
+    assert "timed out" in err and "after-hours" not in err
+
+    def broken(argv, env):
+        raise subprocess.TimeoutExpired(argv[:3], offsite.TIMEOUT)
+
+    with pytest.raises(subprocess.TimeoutExpired):
+        offsite.perform(
+            INTERNXT, secrets, {"op": "list"}, Rclone(restic=broken), ensure=lambda: RCLONE
+        )
+
+
+def test_a_short_login_is_masked_only_where_it_is_a_login():
+    secrets = {"password": "p" * 20, "login": "1"}
+    echoed = (
+        "Fatal: unable to open repository at rest:https://copies:1@192.0.2.30:8000/fleet: "
+        "dial tcp 192.0.2.30:8000: connection refused (1 try)"
+    )
+
+    def failing(argv, env=None, **kw):
+        return done(code=1, err=echoed)
+
+    with pytest.raises(offsite.OffsiteError) as refused:
+        offsite.perform(REST, secrets, {"op": "list"}, failing)
+    told = str(refused.value)
+    assert "copies:1@" not in told and "://***@192.0.2.30:8000/fleet" in told
+    assert "dial tcp 192.0.2.30:8000" in told and "(1 try)" in told, "nothing else garbled"
+    long_login = "s3cr3t-l0gin"
+    loose = f"Fatal: server said: bad password {long_login}"
+
+    def echoes(argv, env=None, **kw):
+        return done(code=1, err=loose)
+
+    with pytest.raises(offsite.OffsiteError) as refused:
+        offsite.perform(REST, {"password": "p" * 20, "login": long_login}, {"op": "list"}, echoes)
+    assert long_login not in str(refused.value)
+
+
+def test_encoded_dots_and_port_zero_are_refused(tmp_path):
+    secrets = {"password": "p" * 20, "login": LOGIN}
+    for bad in (
+        {**WEBDAV, "url": "https://192.0.2.20/dav/%2e%2e/x"},
+        {**WEBDAV, "url": "https://192.0.2.20/dav/a%20b"},
+        {**WEBDAV, "url": "https://192.0.2.20:0/dav"},
+    ):
+        with pytest.raises(offsite.OffsiteError):
+            offsite.repository(bad, secrets, tmp_path, run=Rclone(), program=RCLONE)
+    with pytest.raises(offsite.OffsiteError, match="port"):
+        offsite.repository({**REST, "url": "https://192.0.2.30:0/"}, secrets, tmp_path)
+
+
+def test_a_bad_target_never_fetches_rclone_and_sign_in_needs_no_restic(capsys, monkeypatch):
+    def never():
+        raise AssertionError("rclone must not be fetched for a refused target")
+
+    secrets = {"password": "p" * 20, "login": LOGIN, "remote": "[x]\ntype = local\n"}
+    for target in (
+        {**WEBDAV, "url": "ftp://192.0.2.20/"},
+        {**WEBDAV, "path": "../x"},
+        {"kind": "rclone", "path": "copies"},
+        {**INTERNXT, "path": ""},
+    ):
+        with pytest.raises(offsite.OffsiteError):
+            offsite.perform(target, secrets, {"op": "list"}, Rclone(), ensure=never)
+    with pytest.raises(offsite.OffsiteError):
+        offsite.perform(
+            {**INTERNXT, "email": "x"}, {"login": LOGIN}, {"op": "sign-in"}, Rclone(), ensure=never
+        )
+
+    def no_restic():
+        raise AssertionError("sign-in needs no restic")
+
+    monkeypatch.setattr(offsite, "ensure_restic", no_restic)
+    monkeypatch.setattr(offsite, "handle", lambda request: {"remote": "[opstend]\n"})
+    monkeypatch.setattr("sys.stdin", stdin(json.dumps({"op": "sign-in"})))
+    assert offsite.cli() == 0
+    assert json.loads(capsys.readouterr().out) == {"remote": "[opstend]\n"}

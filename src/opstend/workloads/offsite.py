@@ -81,7 +81,7 @@ _HOSTKEY = re.compile(
 _SNAPSHOT = re.compile(r"[0-9a-f]{8,64}")
 _VENDORS = ("nextcloud", "owncloud", "infinitescale", "sharepoint-ntlm", "rclone", "other")
 _DAV_USER = re.compile(r"[^\s:]{1,128}")
-_URL_PATH = re.compile(r"(/[A-Za-z0-9_.~%@+-]*)*")
+_URL_PATH = re.compile(r"(/[A-Za-z0-9_.~@+-]*)*")  # no "%": an encoded ".." stays out
 _REST_USER = re.compile(r"[A-Za-z0-9_.-]{1,64}")
 _EMAIL = re.compile(r"[^\s@]{1,64}@[A-Za-z0-9.-]{1,253}")
 _CODE = re.compile(r"\d{6}")
@@ -110,10 +110,17 @@ def _last_lines(text: str) -> str:
 _USERINFO = re.compile(r"://[^/\s@]*@")
 
 
+_LOOSE_MASK = 6  # a login this long is masked wherever it appears; a shorter one would
+# garble ports and words, so it is masked only where it stands as a URL's login
+
+
 def _masked(text: str, hidden: tuple[str, ...]) -> str:
-    """`text` without any login: each hidden value, then any `user:login@` of a URL."""
+    """`text` without any login: each hidden value as a URL's `user:login@`, a long one
+    anywhere, then whatever stands before `@` in any URL."""
     for value in hidden:
-        text = text.replace(value, "***")
+        text = text.replace(f":{value}@", ":***@")
+        if len(value) >= _LOOSE_MASK:
+            text = text.replace(value, "***")
     return _USERINFO.sub("://***@", text)
 
 
@@ -154,12 +161,15 @@ def _address(url: Any, default_port: int) -> str:
         raise OffsiteError("the port is not usable") from exc
     host = _host(url.hostname)
     named = f"[{host}]" if ":" in host else host
-    return named + (f":{_port(port, default_port)}" if port else "")
+    if port is None:
+        return named
+    if not 0 < port < 65536:
+        raise OffsiteError("the port is not usable")
+    return f"{named}:{port}"
 
 
-def _webdav(
-    target: dict[str, Any], secrets: dict[str, str], run: Callable[..., Any], program: str
-) -> dict[str, str]:
+def _webdav(target: dict[str, Any], secrets: dict[str, str]) -> dict[str, str]:
+    """The checked WebDAV remote, still without its obscured password."""
     url = urlsplit(str(target.get("url", "")))
     if url.scheme not in ("https", "http") or url.query or url.fragment or "@" in url.netloc:
         raise OffsiteError("the WebDAV address must look like https://server[:port]/folder")
@@ -170,15 +180,13 @@ def _webdav(
     if vendor not in _VENDORS:
         raise OffsiteError(f"the WebDAV server kind is not usable: {vendor[:40]!r}")
     user = _need(_DAV_USER, target.get("user"), "the user name")
-    login = str(secrets.get("login", ""))
-    if not login:
+    if not secrets.get("login"):
         raise OffsiteError("the WebDAV password is missing")
     return {
         "type": "webdav",
         "url": f"{url.scheme}://{_address(url, 443)}{path}",
         "vendor": vendor,
         "user": user,
-        "pass": rclone_remote.obscure(login, run=run, program=program),
     }
 
 
@@ -188,20 +196,26 @@ def _through_rclone(
     env: dict[str, str],
     private: Path,
     run: Callable[..., Any],
-    program: str,
+    pinned: Callable[[], str],
 ) -> tuple[str, dict[str, str], list[str]]:
     """WebDAV, Internxt or a pasted remote: one checked section named `REMOTE_NAME` in a
     private config file. Only the parsed remote counts; `target["type"]` is for display.
+    Everything is checked before `pinned` gives the rclone program (it may fetch it).
     """
     kind = target.get("kind")
     path = _need(_PATH, str(target.get("path") or "").rstrip("/"), "the folder")
     try:
         if kind == "webdav":
-            remote = _webdav(target, secrets, run, program)
+            remote = _webdav(target, secrets)
         else:
             remote = rclone_remote.parse(str(secrets.get("remote") or ""))
         if kind == "internxt" and remote.get("type") != "internxt":
             raise OffsiteError("the Internxt remote is not of type internxt; sign in again")
+        rclone_remote.render(REMOTE_NAME, remote)  # refused before anything is fetched
+        program = pinned()
+        if kind == "webdav":
+            login = str(secrets.get("login", ""))
+            remote["pass"] = rclone_remote.obscure(login, run=run, program=program)
         text = rclone_remote.render(REMOTE_NAME, remote)
     except rclone_remote.RemoteError as exc:
         raise OffsiteError(str(exc)) from exc
@@ -256,20 +270,23 @@ def repository(
     *,
     run: Callable[..., Any] = subprocess.run,
     program: str = rclone_remote.PROGRAM,
+    ensure: Callable[[], str] | None = None,
 ) -> tuple[str, dict[str, str], list[str]]:
     """The repository restic is given ("" when it is in the environment as
     `RESTIC_REPOSITORY`, as for REST servers), its environment and extra options. For SFTP the
     pinned host key goes into `private`, and ssh takes its login key from the agent
     listening there (see `login_agent`): the key itself is never written anywhere. For
     the rclone kinds the remote goes into `private` (`RCLONE_CONF`, mode 0600) and
-    `program` is the pinned rclone; a WebDAV password is obscured through it on stdin.
+    `program` is the pinned rclone (or what `ensure` returns, asked only once the target
+    is found usable); a WebDAV password is obscured through it on stdin.
     """
     env = {"RESTIC_PASSWORD": str(secrets.get("password", ""))}
     if not env["RESTIC_PASSWORD"]:
         raise OffsiteError("the repository password is missing")
     kind = target.get("kind")
     if kind in RCLONE_KINDS:
-        return _through_rclone(target, secrets, env, private, run, program)
+        pinned = ensure or (lambda: program)
+        return _through_rclone(target, secrets, env, private, run, pinned)
     if kind == "rest":
         return _rest(target, secrets, env, private)
     if kind == "s3":
@@ -866,8 +883,9 @@ def perform(
         if operation == "sign-in":
             return sign_in(target, secrets, private, run, ensure)
         through_rclone = kind in RCLONE_KINDS
-        program = _pinned(ensure) if through_rclone else rclone_remote.PROGRAM
-        repo, env, options = repository(target, secrets, private, run=run, program=program)
+        repo, env, options = repository(
+            target, secrets, private, run=run, ensure=lambda: _pinned(ensure)
+        )
         given = _remote_now(private) if through_rclone else None
         key = str(secrets.get("ssh_key", ""))
         try:
@@ -880,6 +898,13 @@ def perform(
         except OffsiteError as exc:
             exc.remote = _changed(private, given)
             raise
+        except (ValueError, OSError, subprocess.TimeoutExpired) as exc:
+            # A long push can time out after rclone rotated the token: keep it.
+            if not (remote := _changed(private, given)):
+                raise
+            failed = OffsiteError(str(exc)[:600])
+            failed.remote = remote
+            raise failed from exc
         if remote := _changed(private, given):
             answer = {**answer, "remote": remote}
         return answer
@@ -906,7 +931,8 @@ def cli() -> int:
     """`opstend offsite`: one request as a line of JSON on stdin."""
     try:
         request = json.loads(sys.stdin.readline())
-        ensure_restic()
+        if request.get("op") != "sign-in":  # signing in needs rclone only
+            ensure_restic()
         answer = handle(request)
     except (OffsiteError, ValueError, OSError, subprocess.TimeoutExpired) as exc:
         print(str(exc)[:600], file=sys.stderr)
