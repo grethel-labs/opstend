@@ -32,6 +32,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from opstend.adapters.runner import Runner
+from opstend.core.host_names import named
 from opstend.core.models import Host, Publication, PublicationState, PublicationStatus
 from opstend.core.store import Store
 from opstend.deploy.spec import Exposure
@@ -157,7 +158,9 @@ def public_addresses(entry: Workload) -> list[str]:
 
 
 def _hosts(store: Store) -> dict[str, Host]:
-    return {d["id"]: Host.model_validate(d) for d in store.list("host")}
+    """Hosts by id, a node's host under the node's name."""
+    found = named([Host.model_validate(d) for d in store.list("host")], store.list("node"))
+    return {h.id: h for h in found}
 
 
 def _port(w: Workload, service: str | None, port: int | None) -> Any:
