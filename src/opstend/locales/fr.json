@@ -3063,6 +3063,8 @@
  "Copies of OpsTend in {where}. The newest is chosen.": "Copies d'OpsTend dans {where}. La plus récente est choisie.",
  "Empty: the first controller in the copy. Machines that survived recognise this machine by that name.": "Vide : le premier contrôleur de la copie. Les machines qui ont survécu reconnaissent cette machine à ce nom.",
  "Enter the repository password. OpsTend showed it when the storage was set up.": "Saisissez le mot de passe du dépôt. OpsTend l'a affiché lors de la configuration du stockage.",
+ "Enter the password of the Internxt account.": "Saisissez le mot de passe du compte Internxt.",
+ "Internxt did not accept the sign-in. Check the email, the password and the code.": "Internxt n'a pas accepté la connexion. Vérifiez l'adresse e-mail, le mot de passe et le code.",
  "Enter the storage as it was in Settings → Off-site. It is used for this restore only; the settings come back with your OpsTend.": "Saisissez le stockage tel qu'il était dans Paramètres → Hors site. Il ne sert qu'à cette restauration ; les paramètres reviennent avec votre OpsTend.",
  "Look for copies": "Chercher des copies",
  "No repository was found there. Check the address, the bucket or folder, and the keys.": "Aucun dépôt n'a été trouvé à cet endroit. Vérifiez l'adresse, le bucket ou le dossier, et les clés.",

@@ -329,11 +329,14 @@ Body (`Storage`):
 | Field | Type | Default | Meaning |
 | --- | --- | --- | --- |
 | `code` | string |  | The setup code of this installation |
-| `target` | Target | **required** | Where the copies are, as in the off-site settings |
+| `target` | Place | **required** | Where the copies are, as in the storage locations |
 | `password` | string |  | The repository password |
 | `access_key` | string |  | S3 only |
 | `secret_key` | string |  | S3 only |
 | `ssh_key` | string |  | SFTP only: the private key |
+| `login` | string |  | WebDAV, REST or Internxt: the server's password |
+| `remote` | string |  | rclone only: the one remote section |
+| `login_code` | string |  | Internxt only: the two-factor code, when asked for |
 
 ### `POST /api/setup/outside`
 
@@ -348,11 +351,14 @@ Body (`FromOutside`):
 | Field | Type | Default | Meaning |
 | --- | --- | --- | --- |
 | `code` | string |  | The setup code of this installation |
-| `target` | Target | **required** | Where the copies are, as in the off-site settings |
+| `target` | Place | **required** | Where the copies are, as in the storage locations |
 | `password` | string |  | The repository password |
 | `access_key` | string |  | S3 only |
 | `secret_key` | string |  | S3 only |
 | `ssh_key` | string |  | SFTP only: the private key |
+| `login` | string |  | WebDAV, REST or Internxt: the server's password |
+| `remote` | string |  | rclone only: the one remote section |
+| `login_code` | string |  | Internxt only: the two-factor code, when asked for |
 | `snapshot` | string | **required** | The copy, from the list |
 | `recovery_code` | string | **required** | The recovery code of the copy |
 | `take_over` | string |  | The lost controller this machine replaces |

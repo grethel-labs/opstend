@@ -21,7 +21,7 @@ from urllib.parse import urlsplit
 from opstend.cluster.enrollment import EnrollmentError
 from opstend.config import Config
 from opstend.disaster import archive, outside, rebuild
-from opstend.workloads import offsite
+from opstend.workloads import offsite, rclone_remote
 
 
 def add_parser(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
@@ -43,11 +43,26 @@ def add_parser(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None
     restore.add_argument("--code-file", help="read the recovery code from this file")
     fetch = actions.add_parser(
         "fetch",
-        help="fetch a copy of the state from the storage outside the fleet (restic, S3 or SFTP)",
+        help="fetch a copy of the state from the storage outside the fleet (restic)",
     )
     where = fetch.add_mutually_exclusive_group(required=True)
     where.add_argument("--s3", metavar="URL", help="https://server[:port]/bucket[/folder]")
     where.add_argument("--sftp", metavar="USER@HOST:/FOLDER")
+    where.add_argument(
+        "--webdav", metavar="URL", help="https://server[:port]/folder (needs --user)"
+    )
+    where.add_argument("--rclone-config", metavar="FILE", help="an rclone config with the remote")
+    where.add_argument("--internxt", metavar="EMAIL", help="an Internxt account")
+    where.add_argument("--rest", metavar="URL", help="https://server[:port]/ (restic REST server)")
+    fetch.add_argument("--path", default="", help="WebDAV, rclone, Internxt, REST: the folder")
+    fetch.add_argument("--user", default="", help="WebDAV, REST: the user name")
+    fetch.add_argument("--vendor", default="other", help="WebDAV: nextcloud, owncloud, other …")
+    fetch.add_argument("--rclone-remote", default="", help="rclone: the section, if several")
+    fetch.add_argument("--cacert", help="REST: a PEM file with the server's CA certificate")
+    fetch.add_argument(
+        "--login-file",
+        help="WebDAV, REST: read the server's password from this file (or OPSTEND_STORAGE_LOGIN)",
+    )
     fetch.add_argument("--region", default="", help="S3: only if your provider asks for one")
     fetch.add_argument("--port", type=int, default=22, help="SFTP: the server's port")
     fetch.add_argument("--host-key", default="", help="SFTP: the server's host key, ssh-ed25519 …")
@@ -134,8 +149,35 @@ def _secret(variable: str, path: str | None, prompt: str) -> str:
     return os.environ.get(variable) or getpass.getpass(prompt)
 
 
+def _folder(args: argparse.Namespace, flag: str) -> str:
+    if not args.path:
+        raise offsite.OffsiteError(f"{flag} needs --path, the folder that holds the copies")
+    return str(args.path)
+
+
 def _target(args: argparse.Namespace) -> dict[str, Any]:
     """The storage as OpsTend's off-site settings describe it."""
+    if args.webdav:
+        if not args.user:
+            raise offsite.OffsiteError("--webdav needs --user")
+        return {
+            "kind": "webdav",
+            "url": args.webdav,
+            "vendor": args.vendor,
+            "user": args.user,
+            "path": _folder(args, "--webdav"),
+        }
+    if args.rclone_config:
+        return {"kind": "rclone", "path": _folder(args, "--rclone-config")}
+    if args.internxt:
+        return {"kind": "internxt", "email": args.internxt, "path": _folder(args, "--internxt")}
+    if args.rest:
+        target: dict[str, Any] = {"kind": "rest", "url": args.rest, "path": args.path}
+        if args.user:
+            target["user"] = args.user
+        if args.cacert:
+            target["cacert"] = Path(args.cacert).read_text()
+        return target
     if args.s3:
         url = urlsplit(args.s3)
         bucket, _, prefix = url.path.strip("/").partition("/")
@@ -161,10 +203,84 @@ def _target(args: argparse.Namespace) -> dict[str, Any]:
     }
 
 
-def _secrets(args: argparse.Namespace) -> dict[str, str]:
+def _section(path: str, name: str) -> str:
+    """The text of one remote in an rclone config file: `name`, or the only one."""
+    sections: dict[str, list[str]] = {}
+    current: list[str] | None = None
+    for line in Path(path).read_text().replace("\r\n", "\n").split("\n"):
+        text = line.strip()
+        if text.startswith("[") and text.endswith("]"):
+            if text[1:-1] in sections:
+                raise offsite.OffsiteError(f"the rclone config names [{text[1:-1]}] twice")
+            current = sections.setdefault(text[1:-1], [])
+        elif text and text[0] not in "#;" and current is None:
+            raise offsite.OffsiteError("the rclone config has settings before any [remote]")
+        if current is not None:
+            current.append(line)
+    if not sections:
+        raise offsite.OffsiteError("the rclone config holds no remote")
+    if not name:
+        if len(sections) > 1:
+            names = ", ".join(sorted(sections))
+            raise offsite.OffsiteError(
+                f"the rclone config holds several remotes ({names}): name one with --rclone-remote"
+            )
+        name = next(iter(sections))
+    if name not in sections:
+        raise offsite.OffsiteError(
+            f"the rclone config has no remote [{name}]; it has: {', '.join(sorted(sections))}"
+        )
+    text = "\n".join(sections[name]) + "\n"
+    try:
+        rclone_remote.parse(text)
+    except rclone_remote.RemoteError as exc:
+        raise offsite.OffsiteError(f"the remote [{name}] is not usable: {exc}") from exc
+    return text
+
+
+def _perform(
+    target: dict[str, Any], secrets: dict[str, str], request: dict[str, Any]
+) -> dict[str, Any]:
+    """One operation; a remote that rclone changed meanwhile (a rotated token) is kept."""
+    try:
+        answer = offsite.perform(target, secrets, request)
+    except offsite.OffsiteError as exc:
+        if exc.remote:
+            secrets["remote"] = exc.remote
+        raise
+    if answer.get("remote"):
+        secrets["remote"] = str(answer["remote"])
+    return answer
+
+
+def _sign_in(target: dict[str, Any]) -> str:
+    """Sign in to Internxt; the two-factor code is asked only when Internxt wants it."""
+    values = {"login": _secret("OPSTEND_STORAGE_LOGIN", None, "Internxt password: ")}
+    try:
+        answer = offsite.perform(target, values, {"op": "sign-in"})
+    except offsite.OffsiteError as exc:
+        if exc.kind != "code":
+            raise
+        values["code"] = _secret("OPSTEND_STORAGE_CODE", None, "Two-factor code: ")
+        answer = offsite.perform(target, values, {"op": "sign-in"})
+    if not answer.get("remote"):
+        raise offsite.OffsiteError("Internxt did not keep the sign-in")
+    return str(answer["remote"])
+
+
+def _secrets(args: argparse.Namespace, target: dict[str, Any]) -> dict[str, str]:
     """Kept in memory for this command only, apart from the storage's settings."""
     secrets = {"password": _secret("RESTIC_PASSWORD", args.password_file, "Repository password: ")}
-    if args.s3:
+    kind = target["kind"]
+    if kind == "webdav" or (kind == "rest" and args.user):
+        secrets["login"] = _secret("OPSTEND_STORAGE_LOGIN", args.login_file, "Server password: ")
+    elif kind == "rclone":
+        secrets["remote"] = _section(args.rclone_config, args.rclone_remote)
+    elif kind == "internxt":
+        secrets["remote"] = _sign_in(target)
+    elif kind == "rest":
+        pass
+    elif args.s3:
         secrets["access_key"] = _secret("AWS_ACCESS_KEY_ID", None, "Access key: ")
         secrets["secret_key"] = _secret("AWS_SECRET_ACCESS_KEY", None, "Secret key: ")
     else:
@@ -198,9 +314,9 @@ def _holds(path: Path, blob: bytes) -> bool:
 def _fetch(args: argparse.Namespace) -> int:
     """List OpsTend's copies outside the fleet, or save one: `recovery restore` opens it."""
     target = _target(args)
-    secrets = _secrets(args)
+    secrets = _secrets(args, target)
     offsite.ensure_restic()
-    found = outside.listed(offsite.perform(target, secrets, {"op": "states"}))
+    found = outside.listed(_perform(target, secrets, {"op": "states"}))
     if not found:
         print(
             "There is no copy of OpsTend there. Check the folder: it is the one in "
@@ -222,7 +338,7 @@ def _fetch(args: argparse.Namespace) -> int:
     folder = Path(args.to)
     folder.mkdir(mode=0o700, parents=True, exist_ok=True)
     request = {"op": "state-fetch", "snapshot": chosen[0]["snapshot"], "limit": archive.MAX_ARCHIVE}
-    blob = outside.decoded(offsite.perform(target, secrets, request), archive.MAX_ARCHIVE)
+    blob = outside.decoded(_perform(target, secrets, request), archive.MAX_ARCHIVE)
     facts = archive.facts(blob)
     path = folder / chosen[0]["name"]
     try:
