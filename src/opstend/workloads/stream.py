@@ -68,6 +68,10 @@ async def import_stream(
         if not answer.done():
             answer.cancel()
         writer.close()
+        # Stopped early: the source stops too, instead of exporting into nothing.
+        stop = getattr(chunks, "aclose", None)
+        if stop is not None:
+            await stop()
     if not line:
         raise ConnectionError("the agent closed the connection without an answer")
     data: dict[str, Any] = json.loads(line)

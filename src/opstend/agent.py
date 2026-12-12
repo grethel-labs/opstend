@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import contextlib
 import json
 import logging
 import os
@@ -275,6 +276,11 @@ class Agent:
         finally:
             if proc.returncode is None:
                 proc.kill()
+                if direction == "export":
+                    # Stopped by its reader: what the process still wrote is read to the
+                    # end, or Python 3.12 waits for the pipe and never reaps it.
+                    with contextlib.suppress(Exception):
+                        await proc.stdout.read()
                 await proc.wait()
         log.info("agent volume %s %s -> %s", direction, volume, proc.returncode)
 
