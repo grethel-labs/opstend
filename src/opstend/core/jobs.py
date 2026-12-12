@@ -83,6 +83,10 @@ TERMINAL = {
 # A step whose result has this key did nothing on purpose: what it was for no longer
 # applies (see `Engine._steps`). The value says why, in a whole sentence.
 SKIP = "skipped"
+# A step that did its work, but less than all of it, says what it left out under this key
+# of its result: that becomes what the job has to say (a restore test that could restore
+# the data but not start the application).
+NOTE = "note"
 
 
 class StepState(StrEnum):
@@ -415,6 +419,7 @@ class Engine:
     async def _steps(self, job: Job) -> Job:
         completed: list[tuple[Step, dict[str, Any]]] = []
         skipped: list[str] = []
+        noted: list[str] = []
         ctx = Context(job=job, store=self.store, log=lambda m: None)
         for step in job.steps:
             if step.state == StepState.DONE:  # carried on after a change of leader
@@ -449,6 +454,8 @@ class Engine:
                     )
                     await self._save(job)
                     continue
+                if isinstance(result, dict) and result.get(NOTE):
+                    noted.append(result[NOTE])
                 job.state = JobState.VERIFYING
                 await self._save(job)
                 if not await action.verify(step.params, ctx, result):
@@ -480,7 +487,7 @@ class Engine:
             step.finished_at = datetime.now(UTC)
         job.state = JobState.SUCCEEDED
         # Not a failure: the reason a step was skipped is what the job has to say.
-        job.message = skipped[0] if skipped else tr("Done and confirmed by readback.")
+        job.message = (skipped or noted or [tr("Done and confirmed by readback.")])[0]
         await self._save(job)
         self.audit.record("opstend", "job.succeeded", job.target, job_id=job.id)
         return job

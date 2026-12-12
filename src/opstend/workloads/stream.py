@@ -47,14 +47,31 @@ async def import_stream(
     path: Path | None = None,
 ) -> dict[str, Any]:
     reader, writer = await _open("import", volume, options, path)
+    # Read while sending: an import that stops early (no room left, a bad stream) answers
+    # before the agent closes, and that answer says why. Without it, all the sender sees
+    # is the connection that was reset.
+    answer = asyncio.ensure_future(reader.readline())
     try:
-        async for chunk in chunks:
-            writer.write(chunk)
-            await writer.drain()
-        writer.write_eof()
-        line = await reader.readline()
+        try:
+            async for chunk in chunks:
+                if answer.done():
+                    break
+                writer.write(chunk)
+                await writer.drain()
+            else:
+                writer.write_eof()
+        except (ConnectionResetError, BrokenPipeError):
+            if not answer.done():
+                raise
+        line = await answer
     finally:
+        if not answer.done():
+            answer.cancel()
         writer.close()
+        # Stopped early: the source stops too, instead of exporting into nothing.
+        stop = getattr(chunks, "aclose", None)
+        if stop is not None:
+            await stop()
     if not line:
         raise ConnectionError("the agent closed the connection without an answer")
     data: dict[str, Any] = json.loads(line)

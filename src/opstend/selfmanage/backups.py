@@ -9,6 +9,9 @@
   backup gone or the application on other images, is skipped and says why; it is no
   failure (see `BackupOps.why_not_test`).
 * A restore test that failed needs a person: until a test passes again, OpsTend says so.
+  One that restored the data but could not start the application, because its downloads
+  did not fit beside it (`RestoreTest.not_staged`), is no failure: the backup shows it and
+  the next backup is tested on time.
 """
 
 from __future__ import annotations

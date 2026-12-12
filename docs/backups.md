@@ -88,6 +88,20 @@ up. A failed test shows what the application's log said
 and stays under **Operations → needs you** until a newer test passes or you delete that
 backup.
 
+The downloads are measured before they are copied. When a copy would leave the host less
+free space than it keeps for its applications (2 GB, or a tenth of the file system if
+that is more), or when the copy breaks off, the downloads are **not staged**: the test
+restores the backup's data and checks that it came back complete, but does not start the
+application, which would only download everything again onto the same host. The backup
+then shows **Data restored, not started**, and the job says which volumes came back, how
+large they are, which downloads were left out and why (for example *A copy needs 36.0 GB;
+the host has 20.0 GB free and keeps 2.0 GB of that for its applications.*). That is no
+failure: nothing is wrong with the backup, but its application was not tried. The sandbox
+never gets the application's own volume, not even to read: the application in operation
+keeps serving and nothing of it is changed. To have the whole test again, give the host
+room for a second copy of the downloads. An [update](app-updates.md) is not carried out
+without its downloads: it is tried with what the application really has, or not at all.
+
 The scheduled test takes the newest backup of the application as it runs now, never one
 an update made for itself. It never runs at the same time as another job on the same
 application: a test that falls into an update or a move waits for it, and an update or a

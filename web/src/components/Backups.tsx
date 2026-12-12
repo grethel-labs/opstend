@@ -10,7 +10,8 @@ type Backup = {
   created_at: string; bytes: number; stored_name: string; same_host: boolean; downtime_s: number; error: string;
   /** What the backup added to the application's repository on the keeping host; null for a full copy. */
   added_bytes?: number | null;
-  restore_test: { at: string; ok: boolean; detail: string } | null; versions: Record<string, string | null>;
+  /** `not_staged`: volumes with downloads that could not be staged; the application was not started then, only its data restored. */
+  restore_test: { at: string; ok: boolean; detail: string; not_staged?: string[] } | null; versions: Record<string, string | null>;
  outside?: { state: string; error?: string } | null;
 };
 type Data = { policy: Policy; volumes: string[]; keeps_next: string | null; same_host: boolean; backups: Backup[] };
@@ -75,7 +76,9 @@ export function Backups({ workload, canAct, onAction }: { workload: string; canA
                 <span><b>{new Date(b.created_at).toLocaleString(lang, { dateStyle: "medium", timeStyle: "short" })}</b> <span className="muted">· {kinds[b.kind]} · {when(b.created_at, lang)}</span></span>
                 {b.state === "found" ? <span className="pill plain">{t("Kept until you delete it")}</span>
                   : b.state !== "complete" ? <Pill state={b.state === "running" ? "verifying" : "failed"}>{b.state === "running" ? t("Copying") : t("failed")}</Pill>
-                  : b.restore_test ? <Pill state={b.restore_test.ok ? "ok" : "failed"}>{b.restore_test.ok ? t("Restore tested") : t("Restore failed")}</Pill>
+                  : b.restore_test ? (!b.restore_test.ok ? <Pill state="failed">{t("Restore failed")}</Pill>
+                    : b.restore_test.not_staged?.length ? <Pill state="warning">{t("Data restored, not started")}</Pill>
+                    : <Pill state="ok">{t("Restore tested")}</Pill>)
                   : <span className="pill plain">{t("Not tested yet")}</span>}
               </div>
               <span className="muted">{b.state !== "complete" ? b.error
@@ -83,7 +86,7 @@ export function Backups({ workload, canAct, onAction }: { workload: string; canA
                 : t("{size} on {host}", { size: size(b.bytes), host: b.stored_name })}{b.same_host ? ` · ${t("same machine")}` : ""}{b.state === "complete" && b.downtime_s ? ` · ${t("stopped for {seconds} s", { seconds: b.downtime_s })}` : ""}</span>
               {b.outside?.state === "copied" && <span className="muted">{t("Also outside the fleet")}</span>}
               {b.outside?.state === "failed" && <span>{t("Not outside the fleet: {error}", { error: b.outside.error ?? "" })}</span>}
-              {b.restore_test && !b.restore_test.ok && <span>{b.restore_test.detail}</span>}
+              {b.restore_test && (!b.restore_test.ok || !!b.restore_test.not_staged?.length) && <span>{b.restore_test.detail}</span>}
               {canAct && b.state !== "running" && (
                 <div className="row">
                   {b.state === "complete" && <button className="btn small" onClick={() => onAction("restore", { backup: b.id })}><Icon name="refresh" size={14} />{t("Restore")}</button>}

@@ -101,6 +101,23 @@ montre ce qu'a dit le journal de l'application et reste sous **Exploitation → 
 votre intervention** jusqu'à ce qu'un test plus récent réussisse ou que vous supprimiez
 cette sauvegarde.
 
+Les téléchargements sont mesurés avant d'être copiés. Si une copie laissait à l'hôte
+moins d'espace libre qu'il n'en garde pour ses applications (2 Go, ou un dixième du
+système de fichiers si c'est plus), ou si la copie s'interrompt, les téléchargements ne
+sont **pas mis à disposition** : le test restaure les données de la sauvegarde et vérifie
+qu'elles sont revenues complètes, mais ne démarre pas l'application, qui ne ferait que
+tout retélécharger sur le même hôte. La sauvegarde affiche alors **Données restaurées, non
+démarrée**, et la tâche indique quels volumes sont revenus, leur taille, quels
+téléchargements ont été laissés de côté et pourquoi (par exemple *Une copie nécessite
+36.0 GB ; l’hôte a 20.0 GB de libre et en réserve 2.0 GB pour ses applications.*). Ce
+n'est pas un échec : la sauvegarde n'a aucun défaut, mais son application n'a pas été
+essayée. Le bac à sable ne reçoit jamais le volume de l'application elle-même, pas même en
+lecture : l'application en service continue de servir et rien d'elle n'est modifié. Pour
+retrouver le test complet, donnez à l'hôte la place d'une seconde copie des
+téléchargements. Une [mise à jour](mises-a-jour-applications.md) n'est pas effectuée sans
+ses téléchargements : elle est essayée avec ce que l'application a réellement, ou pas du
+tout.
+
 Le test planifié prend la sauvegarde la plus récente de l'application telle qu'elle
 tourne maintenant, jamais une sauvegarde qu'une mise à jour a faite pour elle-même. Il ne
 tourne jamais en même temps qu'une autre tâche sur la même application : un test qui

@@ -26,6 +26,7 @@ import secrets
 import time
 import uuid
 from collections.abc import AsyncIterator
+from dataclasses import dataclass, field
 from datetime import datetime
 from enum import StrEnum
 from typing import Any
@@ -61,6 +62,9 @@ KEEP = {"before-update": 2, "before-restore": 1}
 # The command on the keeping host that runs restic for its backups.
 STORE = "backup-store"
 STORE_TIMEOUT = 6 * 3600
+# Measures a volume and the room beside another, as root (`transfer.cli_room`).
+ROOM = "volume-room"
+ROOM_TIMEOUT = 900
 
 
 class Format(StrEnum):
@@ -86,6 +90,14 @@ class RestoreTest(Localized):
     ok: bool = False
     detail: str = ""
     host_id: str = ""
+    # Volumes with downloads (left out of backups) that could not be staged for the test,
+    # by the adapter's names. The application was not started then: `ok` says only that
+    # the backup's data came back complete, and `detail` says what was left out and why.
+    not_staged: list[str] = Field(default_factory=list)
+
+    @property
+    def started(self) -> bool:
+        return not self.not_staged
 
 
 class VolumeCopy(Stored):
@@ -379,8 +391,10 @@ async def _fill(
     storage: Side,
     pull: Pull,
     key: str = "",
-) -> None:
-    """Make the volumes of `target` (containers created or stopped) equal to the backup."""
+) -> list[dict[str, Any]]:
+    """Make the volumes of `target` (containers created or stopped) equal to the backup.
+    Returns what each volume received: {"volume" (the adapter's name), "files", "bytes"}.
+    """
     owners = volume_owners(target)
     for copy in record.volumes:
         volume = f"opstend-{target.id}-{copy.name}"
@@ -388,16 +402,25 @@ async def _fill(
             raise RuntimeError(
                 tr("The application no longer has the data volume {name}.", name=copy.name)
             )
+    restored = []
     async with opened(record, storage, key):
         for copy in record.volumes:
             volume = f"opstend-{target.id}-{copy.name}"
-            await pull(
+            done = await pull(
                 side.node_id,
                 record.reference(copy.volume),
                 storage.node_id,
                 {"idmap": []},
                 {"into": volume, "idmap": await _idmap(side.runner, owners[volume])},
             )
+            restored.append(
+                {
+                    "volume": copy.name,
+                    "files": int(done.get("files") or 0),
+                    "bytes": int(done.get("bytes") or 0),
+                }
+            )
+    return restored
 
 
 async def restore(
@@ -442,19 +465,54 @@ def caches(w: Workload) -> list[str]:
     return [v.name for s in w.services for v in s.volumes if not v.backup]
 
 
-async def copy_caches(copy: Workload, production: Workload, side: Side, pull: Pull) -> list[str]:
+def size_text(size: int) -> str:
+    """A size as people read it, in decimal units like the rest of OpsTend."""
+    if size >= 100_000_000:
+        return f"{size / 1e9:.1f} GB"
+    return f"{size / 1e6:.1f} MB"
+
+
+async def room(runner: Runner, source: str, target: str) -> dict[str, int] | None:
+    """How much the volume `source` holds and how much room the volume `target` has
+    (`transfer.room`, as root), or None when that could not be measured: then the copy
+    still keeps the reserve, file by file."""
+    body = json.dumps({"source": source, "target": target}) + "\n"
+    result = await runner.run(
+        [OPSTEND, ROOM], input_data=body.encode(), check=False, timeout=ROOM_TIMEOUT
+    )
+    lines = (result.stdout or "").strip().splitlines()
+    try:
+        found = json.loads(lines[-1]) if result.code == 0 and lines else None
+        return {k: int(found[k]) for k in ("bytes", "free", "keep")} if found else None
+    except (ValueError, KeyError, TypeError):
+        pass
+    log.info("the room for %s was not measured: %s", target, (result.stderr or "")[-200:])
+    return None
+
+
+@dataclass
+class Staging:
+    """What a sandbox got of the application's downloads (`copy_caches`)."""
+
+    copied: list[str] = field(default_factory=list)  # the adapter's names
+    left: list[dict[str, Any]] = field(default_factory=list)  # {"volume", "bytes", "reason"}
+
+
+async def copy_caches(copy: Workload, production: Workload, side: Side, pull: Pull) -> Staging:
     """Give a sandbox on the application's host a copy of the application's caches, so
     that it does not download again what the application has (models of many gigabytes).
-    A cache the application does not have (any more) stays empty. Returns the names copied.
+    A cache the application does not have (any more) stays empty.
 
     The copy is the sandbox's own: what it writes there never reaches the application,
     and it is removed with the sandbox. It needs the cache's size once more on the host
-    while the sandbox runs; the copy stops before the file system gets fuller than
-    `transfer.KEEP_FREE_BYTES` or `KEEP_FREE_SHARE` allow, so the applications on the
-    host keep their room.
+    while the sandbox runs. A cache is measured first: one that would leave less free
+    than `transfer.KEEP_FREE_BYTES` or `KEEP_FREE_SHARE` allow is not copied at all, so
+    the applications on the host keep their room; the copy itself stops before that too.
+    A cache that is not copied, and why, is in `Staging.left`; the caller decides
+    whether the sandbox may start without it (it would download it again).
     """
     theirs, ours = volume_owners(production), volume_owners(copy)
-    done = []
+    staging = Staging()
     for name in caches(copy):
         source, target = f"opstend-{production.id}-{name}", f"opstend-{copy.id}-{name}"
         if source not in theirs or target not in ours:
@@ -466,6 +524,23 @@ async def copy_caches(copy: Workload, production: Workload, side: Side, pull: Pu
         except Exception as exc:  # its container is gone: then the sandbox downloads
             log.info("cache %s is not copied: %s", source, exc)
             continue
+        found = await room(side.runner, source, target)
+        if found is not None and found["free"] - found["bytes"] < found["keep"]:
+            staging.left.append(
+                {
+                    "volume": name,
+                    "bytes": found["bytes"],
+                    "reason": tr(
+                        "A copy needs {size}; the host has {free} free and keeps {keep} of "
+                        "that for its applications.",
+                        size=size_text(found["bytes"]),
+                        free=size_text(found["free"]),
+                        keep=size_text(found["keep"]),
+                    ),
+                }
+            )
+            log.info("cache %s is not copied: %s", source, staging.left[-1]["reason"])
+            continue
         try:
             await pull(
                 side.node_id,
@@ -476,16 +551,46 @@ async def copy_caches(copy: Workload, production: Workload, side: Side, pull: Pu
                  "keep_free": True},
             )  # fmt: skip
         except Exception as exc:
-            raise RuntimeError(
-                tr(
-                    "The volume {name}, which holds downloads, could not be copied for the "
-                    "test: {error}",
-                    name=name,
-                    error=str(exc)[:300],
-                )
-            ) from exc
-        done.append(name)
-    return done
+            staging.left.append(
+                {
+                    "volume": name,
+                    "bytes": found["bytes"] if found else None,
+                    "reason": tr("The copy failed: {error}", error=str(exc)[:300]),
+                }
+            )
+            log.info("cache %s is not copied: %s", source, exc)
+            continue
+        staging.copied.append(name)
+    return staging
+
+
+def not_staged(staging: Staging) -> str:
+    """Why a sandbox cannot be tried without the downloads it did not get."""
+    first = staging.left[0]
+    return tr(
+        "The volume {name}, which holds downloads, could not be copied for the test: {error}",
+        name=first["volume"],
+        error=first["reason"],
+    )
+
+
+def partly(outcome: trial.Outcome) -> str:
+    """What a restore test verified and what it left out, when it could not start the
+    application because its downloads could not be staged."""
+    left = outcome.not_staged
+    return tr(
+        "The data came back complete: {restored}. The application was not started, because "
+        "its downloads could not be staged for the test: {volumes}. {reason}",
+        restored=", ".join(
+            f"{v['volume']} ({size_text(v['bytes'])})" for v in outcome.restored
+        ) or "–",
+        volumes=", ".join(
+            f"{v['volume']} ({size_text(v['bytes'])})" if v.get("bytes") is not None
+            else str(v["volume"])
+            for v in left
+        ),
+        reason=left[0]["reason"],
+    )  # fmt: skip
 
 
 async def try_out(
@@ -501,6 +606,7 @@ async def try_out(
     say: first_start.Say | None = None,
     settle: float = trial.SETTLE_SECONDS,
     key: str = "",
+    partial: bool = False,
 ) -> trial.Outcome:
     """Start the sealed sandbox `copy` on the application's host and run its checks;
     removes everything of it afterwards (containers, outbound proxy, networks, secrets,
@@ -509,23 +615,39 @@ async def try_out(
     Its data comes from `record`, a backup, if given. Its caches are copied from
     `production`, the application as it runs (`copy_caches`). A first start that takes
     long is waited for first (`seen_by`, see `first_start.follow`); `say` tells how far.
+
+    A cache that could not be copied fails the try, since the sandbox would download it
+    again onto the host. With `partial` (a restore test) the data is restored all the
+    same and the application not started: the outcome is ok, says what was restored and
+    lists what was left out (`Outcome.not_staged`). The application in operation is
+    never given to the sandbox, not even to read.
     """
     # In a thread: a secret may be in OpenBao, across the network.
     hidden = [await asyncio.to_thread(vault.reveal, s) for s in set(copy.secrets.values())]
     try:
+        restored: list[dict[str, Any]] = []
+        staging = Staging()
         try:
             plan = podman_plan(copy, "127.0.0.1", [], start=False)
             await manager.execute(plan, side.runner, vault)
             if record is not None and storage is not None:
-                await _fill(record, copy, side, storage, pull, key)
+                restored = await _fill(record, copy, side, storage, pull, key)
             if production is not None:
-                await copy_caches(copy, production, side, pull)
+                staging = await copy_caches(copy, production, side, pull)
+            if staging.left and not (partial and record is not None):
+                raise RuntimeError(not_staged(staging))
+            if staging.left:
+                return trial.Outcome(
+                    ok=True, restored=restored, staged=staging.copied, not_staged=staging.left
+                )
             await _start(side.runner, copy)
             if seen_by is not None:
                 await first_start.follow(copy, side.runner, seen_by, say)
         except Exception as exc:
             return await trial.failed(copy, side.runner, hidden, str(exc))
-        return await trial.observe(copy, side.runner, hidden, settle)
+        outcome = await trial.observe(copy, side.runner, hidden, settle)
+        outcome.restored, outcome.staged = restored, staging.copied
+        return outcome
     finally:
         await trial.discard(copy, side.runner)
 
@@ -544,6 +666,7 @@ async def rehearse(
     say: first_start.Say | None = None,
     way_out: NetworkPolicy | None = None,
     key: str = "",
+    partial: bool = False,
 ) -> trial.Outcome:
     """Start `snapshot` from the backup in a sealed sandbox and run its checks.
 
@@ -559,7 +682,7 @@ async def rehearse(
     copy = rehearsal(record, snapshot, side.host_id, way_out)
     return await try_out(
         copy, side, vault, pull, record=record, storage=storage, production=production,
-        seen_by=seen_by, say=say, settle=settle, key=key,
+        seen_by=seen_by, say=say, settle=settle, key=key, partial=partial,
     )  # fmt: skip
 
 

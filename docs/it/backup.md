@@ -94,6 +94,21 @@ devono restare attivi. Un test fallito mostra cosa diceva il log dell'applicazio
 resta in **Operatività → Serve il tuo intervento** finché un test più recente non passa o
 finché non elimini quel backup.
 
+I download vengono misurati prima di essere copiati. Se una copia lasciasse all'host meno
+spazio libero di quello che riserva alle sue applicazioni (2 GB, o un decimo del file
+system se è di più), o se la copia si interrompe, i download **non vengono predisposti**:
+il test ripristina i dati del backup e verifica che siano tornati completi, ma non avvia
+l'applicazione, che scaricherebbe di nuovo tutto sullo stesso host. Il backup mostra
+allora **Dati ripristinati, non avviata**, e l'operazione dice quali volumi sono tornati,
+quanto sono grandi, quali download sono stati lasciati fuori e perché (per esempio *Una
+copia richiede 36.0 GB; l’host ha 20.0 GB liberi e ne riserva 2.0 GB alle sue
+applicazioni.*). Non è un errore: il backup non ha nulla che non va, ma la sua
+applicazione non è stata provata. La sandbox non riceve mai il volume dell'applicazione
+stessa, nemmeno in lettura: l'applicazione in funzione continua a servire e nulla di essa
+viene modificato. Per avere di nuovo il test completo, dai all'host spazio per una seconda
+copia dei download. Un [aggiornamento](aggiornamenti-applicazioni.md) non viene eseguito
+senza i suoi download: viene provato con ciò che l'applicazione ha davvero, o per niente.
+
 Il test pianificato prende il backup più recente dell'applicazione così come gira ora,
 mai uno che un aggiornamento ha fatto per sé. Non gira mai insieme a un'altra operazione
 sulla stessa applicazione: un test che cade durante un aggiornamento o uno spostamento lo

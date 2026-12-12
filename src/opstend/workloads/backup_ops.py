@@ -12,7 +12,7 @@ from datetime import datetime
 from typing import Any
 
 from opstend.builder import trial as trials
-from opstend.core.jobs import SKIP
+from opstend.core.jobs import NOTE, SKIP
 from opstend.core.models import Host, Node, NodeState, Platform, utcnow
 from opstend.core.store import Store
 from opstend.disaster import copies
@@ -573,12 +573,16 @@ class BackupOps:
         await self.write({"op": "delete", "kind": KIND, "id": record.id})
 
     async def rehearse(
-        self, record: Backup, snapshot: Workload, way_out: NetworkPolicy | None = None
+        self,
+        record: Backup,
+        snapshot: Workload,
+        way_out: NetworkPolicy | None = None,
+        partial: bool = False,
     ) -> trials.Outcome:
         """Run `snapshot` on the backup's data in a sealed sandbox on the application's host.
         It reaches what the application in operation may reach (or `way_out`, the network
         policy of a new definition), nothing more, and gets a copy of its caches; a first
-        start that takes long is waited for.
+        start that takes long is waited for. `partial`: see `backups.try_out`.
         """
         production = self.workload(record.workload_id)
         side = self.side(production.host_id or "")[0]
@@ -592,7 +596,7 @@ class BackupOps:
         outcome = await backups.rehearse(
             record, snapshot, side, storage, self.pull, self.vault, production=production,
             seen_by=self.watch_start(snapshot), say=self.say, way_out=way_out,
-            key=await self.key(record.workload_id),
+            key=await self.key(record.workload_id), partial=partial,
         )  # fmt: skip
         record.sandbox = None
         await self.save(record)
@@ -646,20 +650,41 @@ class BackupOps:
             return {"backup": backup_id, SKIP: reason}
         if self.record(backup_id).workload_id != workload_id:
             raise RuntimeError(tr("This backup belongs to another application."))
-        await self.verify(backup_id)
-        return {"backup": backup_id}
+        test, outcome = await self._verify(backup_id)
+        # Exactly what was verified and what was left out, for the job.
+        result: dict[str, Any] = {
+            "backup": backup_id,
+            "started": test.started,
+            "restored": outcome.restored,
+            "staged": outcome.staged,
+            "not_staged": outcome.not_staged,
+        }
+        if not test.started:
+            result[NOTE] = test.detail
+        return result
 
     async def verify(self, backup_id: str) -> RestoreTest:
+        return (await self._verify(backup_id))[0]
+
+    async def _verify(self, backup_id: str) -> tuple[RestoreTest, trials.Outcome]:
+        """The restore test: the backup in a sealed sandbox. Downloads of the application
+        that cannot be staged beside it leave the application unstarted; the test then
+        verifies the data only and says so (`backups.partly`)."""
         record = self.record(backup_id)
         if record.state != "complete":
             raise RuntimeError(tr("This backup is not complete."))
         w = self.workload(record.workload_id)
         snapshot = record.snapshot()
         self.restore_checks(snapshot)
-        outcome = await self.rehearse(record, snapshot)
+        outcome = await self.rehearse(record, snapshot, partial=True)
         side = self.side(w.host_id or "")[0]
-        detail = explain(outcome)
-        test = RestoreTest(ok=outcome.ok, detail=detail, host_id=side.host_id)
+        detail = backups.partly(outcome) if outcome.not_staged else explain(outcome)
+        test = RestoreTest(
+            ok=outcome.ok,
+            detail=detail,
+            host_id=side.host_id,
+            not_staged=[str(v["volume"]) for v in outcome.not_staged],
+        )
         record.restore_test = test
         test.remember_texts("detail")
         await self.save(record)
@@ -667,7 +692,9 @@ class BackupOps:
             raise RuntimeError(
                 tr("The backup could not be restored: {reason}", reason=detail or "–")
             )
-        return test
+        if outcome.not_staged:
+            log.info("restore test of %s: data only: %s", record.id, detail)
+        return test, outcome
 
     # -- outside the fleet --------------------------------------------------
 
