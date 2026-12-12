@@ -250,6 +250,7 @@ ADMIN_ONLY = frozenset(
         "cluster.edit_node",
         "cluster.remove_node",
         "directory.setup",
+        "proxmox.adopt_on_node",
         "emergency.approve",
         "emergency.grant",
         "model_service.connect",
