@@ -2665,6 +2665,7 @@
  "The entry accepts connections": "Der Eingang nimmt Verbindungen an",
  "The entry could not be connected to {target}: {reason}": "Der Eingang konnte nicht mit {target} verbunden werden: {reason}",
  "The entry does not answer for this name.": "Der Eingang antwortet nicht für diesen Namen.",
+ "The entry does not reach the application behind it (HTTP {code}): the way from the entry's host to the application is closed, or the application does not answer on its port.": "Der Eingang erreicht die Anwendung dahinter nicht (HTTP {code}): Der Weg vom Host des Eingangs zur Anwendung ist gesperrt, oder die Anwendung antwortet nicht auf ihrem Port.",
  "The entry does not ask people to sign in; the application does that itself.": "Der Eingang verlangt keine Anmeldung; das macht die Anwendung selbst.",
  "The entry does not serve what is stored yet. OpsTend brings it up to date by itself; you can also do it now.": "Der Eingang bedient noch nicht, was gespeichert ist. OpsTend bringt ihn selbst auf den aktuellen Stand; du kannst es auch jetzt tun.",
  "The firewall of {host} could not be set: {reason}": "Die Firewall von {host} konnte nicht gesetzt werden: {reason}",

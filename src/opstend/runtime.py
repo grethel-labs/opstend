@@ -1428,6 +1428,13 @@ class Runtime:
         if self.load_vpn() is None:
             return
         try:
+            linked = await self.vpn().link_nodes()
+        except Exception as exc:
+            log.warning("VPN peers and their nodes: %s", exc)
+            linked = []
+        if linked:
+            self.audit.record("opstend", "vpn.link", "vpn/site", detail={"nodes": linked})
+        try:
             done = await self.vpn().keep_keys()
         except Exception as exc:  # tried again later with the same key
             log.warning("VPN preshared key: %s", exc)

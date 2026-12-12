@@ -526,6 +526,30 @@ class SiteVpn:
         renew_before = _ts(vpn.psk_renew_before) if vpn.psk_renew_before else 0.0
         return now - _ts(peer.psk_at) >= PSK_EVERY or _ts(peer.psk_at) < renew_before
 
+    async def link_nodes(self) -> list[str]:
+        """Give a peer back the node it belongs to: a node elsewhere has the peer's tunnel
+        address as its own. Without that link the peer's preshared key is never renewed,
+        a public entry on it gets no passage and removing the node leaves the peer behind.
+        Returns the nodes that were linked.
+        """
+        vpn = self.load()
+        if vpn is None or vpn.moving_until > time.time():
+            return []
+        nodes = [n for n in self.nodes() if NodeState(n.state) != NodeState.LEFT]
+        taken = {p.node_id for p in vpn.peers if p.node_id}
+        linked = []
+        for peer in vpn.peers:
+            if peer.node_id:
+                continue
+            match = [n for n in nodes if n.address == peer.address and n.id not in taken]
+            if len(match) == 1:
+                peer.node_id = match[0].id
+                taken.add(match[0].id)
+                linked.append(match[0].id)
+        if linked:
+            await self.save(vpn)
+        return linked
+
     async def keep_keys(self, now: float | None = None) -> dict[str, Any] | None:
         """On the leader: give one external node that needs it a (new) preshared key,
         or finish a replacement that was interrupted.

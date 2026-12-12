@@ -2694,6 +2694,7 @@
  "The entry accepts connections": "L'ingresso accetta connessioni",
  "The entry could not be connected to {target}: {reason}": "Non è stato possibile collegare l'ingresso a {target}: {reason}",
  "The entry does not answer for this name.": "L'ingresso non risponde per questo nome.",
+ "The entry does not reach the application behind it (HTTP {code}): the way from the entry's host to the application is closed, or the application does not answer on its port.": "L'ingresso non raggiunge l'applicazione dietro di esso (HTTP {code}): la via dall'host dell'ingresso all'applicazione è chiusa, oppure l'applicazione non risponde sulla sua porta.",
  "The entry does not ask people to sign in; the application does that itself.": "L'ingresso non chiede di accedere; lo fa l'applicazione stessa.",
  "The entry does not serve what is stored yet. OpsTend brings it up to date by itself; you can also do it now.": "L'ingresso non serve ancora ciò che è salvato. OpsTend lo aggiorna da sé; puoi farlo anche adesso.",
  "The firewall of {host} could not be set: {reason}": "Non è stato possibile impostare il firewall di {host}: {reason}",
