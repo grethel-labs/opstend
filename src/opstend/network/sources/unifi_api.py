@@ -262,7 +262,7 @@ class UnifiApi:
                               Report(self.id, TYPE, self.site, snapshot)])  # fmt: skip
             return SourceSnapshot(
                 devices=combined.devices, networks=combined.networks, clients=combined.clients,
-                firewall=combined.firewall, gaps=snapshot.gaps,
+                firewall=combined.firewall, tunnels=combined.tunnels, gaps=snapshot.gaps,
             )  # fmt: skip
         return snapshot
 

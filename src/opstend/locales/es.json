@@ -4085,5 +4085,6 @@
  "The VPN is being changed. Try again in a few minutes.": "La VPN se está cambiando. Inténtalo de nuevo en unos minutos.",
  "There is no VPN.": "No hay VPN.",
  "{users} person": "{users} persona",
- "{users} people": "{users} personas"
+ "{users} people": "{users} personas",
+ "OpsTend VPN": "VPN de OpsTend"
 }
