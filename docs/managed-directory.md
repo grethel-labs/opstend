@@ -96,6 +96,36 @@ is put back as it was at once and the job waits for a person. A node elsewhere g
 only once the VPN lets it reach the Directory's DNS over UDP and TCP. Turning the
 Directory off takes the setting out of every node again.
 
+## Hosts in the realm
+
+For every Linux host that is a node's machine and already resolves the Directory's zone,
+OpsTend proposes **Enroll {host} in the Directory**. The proposal waits for a person,
+because it changes who can sign in on the host. The job:
+
+1. asks the host for its own fully qualified name (`hostname -f`). A host without one is
+   refused with that message; OpsTend never renames a machine, so a Proxmox VE server
+   keeps its name.
+2. makes the host entry through OpsTend's account, with a one-time password and without
+   a DNS record (names come from the DNS job). A host the Directory knew before loses
+   its old key first.
+3. runs `opstend realm-apply` on the host through the agent: it installs the FreeIPA
+   client from the system's packages when it is missing (Debian, Ubuntu, Fedora, RHEL
+   and its rebuilds) and enrolls with `ipa-client-install --no-ntp --no-dns-sshfp
+   --mkhomedir`. Time keeping stays as it is; people of the Directory get a home
+   directory at their first login.
+4. reads back a Kerberos ticket with the new host key. When that fails, the host leaves
+   the realm again and the entry the job made is removed.
+
+A host that is already in the Directory's realm is only checked and keeps its key; a
+host in another realm is left alone. OpsTend never makes a host leave a realm it did not
+join. When a host is removed from OpsTend, the job **Remove {host} from the Directory**
+deletes its entry and key.
+
+The one-time password reaches the host on stdin and is in no job, log or result.
+FreeIPA's own `ipa-join` takes it as an argument, so local users of that host could see
+it in the process list for the seconds of the enrollment; it is valid once, for this
+host only, and only until the enrollment uses it.
+
 ## Switching providers
 
 To change providers, use **Connect external FreeIPA** and provide its independently

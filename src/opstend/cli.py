@@ -202,6 +202,10 @@ def build_parser() -> argparse.ArgumentParser:
         help="switch APT between Proxmox's enterprise and no-subscription repositories "
         "(JSON on stdin, root)",
     )
+    sub.add_parser(
+        "realm-apply",
+        help="enroll this host in the Directory's realm, or leave it (JSON on stdin, root)",
+    )
     sub.add_parser("backup-delete", help="delete one backup from this host (JSON on stdin, root)")
     sub.add_parser(
         "backup-store",
@@ -376,6 +380,10 @@ def main(argv: list[str] | None = None) -> int:
         from opstend.proxmox import hostside as pve_host
 
         return pve_host.cli()
+    if args.command == "realm-apply":
+        from opstend import realm
+
+        return realm.cli()
     if args.command == "resolver-apply":
         from opstend import resolver
 

@@ -261,3 +261,47 @@ class FreeIPA:
             return None
         count = result.get("count")
         return count if type(count) is int and 0 <= count <= 1000 else None
+
+
+async def host_password(call: Call, fqdn: str) -> str:
+    """A one-time password to enroll the host `fqdn`, through `signed_in`'s call. The host
+    entry is made when missing (without a DNS record: OpsTend's names come from the DNS
+    job); a host that was enrolled before loses its old key first."""
+    try:
+        found = await call("host_show", [fqdn], {})
+    except Unavailable as exc:
+        if not not_found(exc):
+            raise
+        found = None
+    if found is None:
+        made = await call("host_add", [fqdn], {
+            "force": True, "random": True, "description": "Enrolled by OpsTend",
+        })  # fmt: skip
+    else:
+        if (found.get("result") or {}).get("has_keytab"):
+            await call("host_disable", [fqdn], {})
+        made = await call("host_mod", [fqdn], {"random": True})
+    password = ((made or {}).get("result") or {}).get("randompassword")
+    if not isinstance(password, str) or not password:
+        raise Unavailable("the Directory gave no one-time password")
+    return password
+
+
+async def host_enrolled(call: Call, fqdn: str) -> bool | None:
+    """Whether the host has a key in the Directory; None when there is no such host."""
+    try:
+        found = await call("host_show", [fqdn], {})
+    except Unavailable as exc:
+        if not_found(exc):
+            return None
+        raise
+    return bool(((found or {}).get("result") or {}).get("has_keytab"))
+
+
+async def host_remove(call: Call, fqdn: str) -> None:
+    """Remove the host entry (and its key); a host that is not there is fine."""
+    try:
+        await call("host_del", [fqdn], {})
+    except Unavailable as exc:
+        if not not_found(exc):
+            raise

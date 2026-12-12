@@ -30,6 +30,7 @@ from opstend import (
     approval_links,
     directory,
     directory_dns,
+    directory_hosts,
     directory_reach,
     directory_resolver,
     directory_setup,
@@ -347,6 +348,8 @@ class Runtime:
         self.registry.register(directory_dns.Names(self))
         self.registry.register(directory_resolver.Resolvers(self))
         proxmox_repos.register(self)
+        self.registry.register(directory_hosts.Enroll(self))
+        self.registry.register(directory_hosts.Unenroll(self))
         self.images = self._images()
         self.builds = self._builder()
         self.catalog_trials = CatalogTrials(
@@ -2313,6 +2316,7 @@ class Runtime:
             + directory_dns.wanted(self)
             + directory_resolver.wanted(self)
             + proxmox_repos.wanted(self.engine.list(), {h.id: h.name for h in fleet.hosts()})
+            + directory_hosts.wanted(self)
             if configured
             else [],
             vulnerability_gap=str(vulndata.gap_sentence(self)),
