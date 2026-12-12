@@ -300,7 +300,7 @@ def main(argv: list[str] | None = None) -> int:
         for problem in problems:
             print(problem)
         if not problems:
-            print(f"{args.adapter}: the panel is valid")
+            print("The panel is valid.")
         return 1 if problems else 0
     if args.command == "setup-code":
         return _setup_code(args)

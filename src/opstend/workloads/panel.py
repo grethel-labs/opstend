@@ -221,14 +221,17 @@ def check_file(path: Path) -> list[str]:
 
     from opstend.workloads.catalog import Adapter
 
+    # The messages never repeat the path: what a person typed stays out of the output.
     try:
         data = yaml.safe_load(path.read_text())
-    except (OSError, UnicodeDecodeError, yaml.YAMLError) as exc:
-        return [f"{path}: {' '.join(str(exc).split())}"]
+    except OSError as exc:
+        return [f"the file cannot be read: {exc.strerror or type(exc).__name__}"]
+    except (UnicodeDecodeError, yaml.YAMLError) as exc:
+        return [f"the file is not YAML: {' '.join(str(exc).split())}"]
     if not isinstance(data, dict):
-        return [f"{path}: not an adapter (a YAML mapping)"]
+        return ["not an adapter (a YAML mapping)"]
     if not data.get("panel"):
-        return [f"{path}: the adapter has no panel"]
+        return ["the adapter has no panel"]
     rest = {k: v for k, v in data.items() if k != "panel"}
     problems: list[str] = []
     try:

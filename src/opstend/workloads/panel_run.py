@@ -95,6 +95,17 @@ def pages_of(rt: Runtime, workload_id: str, lang: str) -> list[dict[str, str]]:
     """The pages an application brings (id and title), for lists; none when it has none."""
     from opstend.workloads import panel
 
+    # Most applications have none: tell that from the stored definition, without reading
+    # the adapter (lists of a large fleet name many applications).
+    doc = rt.store.get("workload", workload_id) or {}
+    kept = doc.get("definition") or {}
+    if kept and not kept.get("panel"):
+        return []
+    if not kept:
+        drafted = rt.store.get("adapter", str(doc.get("adapter")))
+        builtin = rt.catalog.get(str(doc.get("adapter")))
+        if not (drafted or {}).get("panel") and (builtin is None or builtin.panel is None):
+            return []
     try:
         adapter = adapter_with_panel(rt, workload_id)
     except PanelError:
@@ -168,7 +179,7 @@ async def run(
                 workload_id, action.command, action.service, stdin, env, TIMEOUT
             )
         except TimeoutError:
-            log.info("%s of %s did not finish in %s s", action.id, workload_id, TIMEOUT)
+            log.info("a panel command of %s did not finish in %s s", doc.get("name"), TIMEOUT)
             raise Disagreed() from None
         except RuntimeError as exc:
             raise PanelError(
