@@ -5,8 +5,12 @@ agent). restic encrypts everything before it leaves the machine and sends only w
 new. A request arrives as JSON on standard input, secrets included, so that they never
 appear on a command line; the answer is JSON on standard output.
 
-Every value that reaches restic or ssh is checked against a strict pattern first. A
-repository is an S3 bucket or a directory reached over SFTP with a pinned host key.
+Every value that reaches restic, rclone or ssh is checked against a strict pattern first.
+A repository is an S3 bucket, a directory reached over SFTP with a pinned host key, a
+restic REST server, or a folder reached through OpsTend's pinned rclone (WebDAV, Internxt
+or a pasted rclone remote). For rclone the one remote is written into the operation's
+private folder; when rclone changes it (a rotated token), the new section goes back in
+the answer under `remote` and is never logged.
 
 On a fresh machine the same command finds OpsTend's own copies there and brings one
 back (`states`, `state-fetch`): what comes back is untrusted, so its size is bounded
@@ -32,9 +36,19 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from opstend.disaster import archive
-from opstend.workloads import hostprep, transfer
+from opstend.workloads import hostprep, rclone_remote, transfer
 
-OPERATIONS = ("check", "push", "list", "fetch", "forget", "state", "states", "state-fetch")
+OPERATIONS = (
+    "check",
+    "push",
+    "list",
+    "fetch",
+    "forget",
+    "state",
+    "states",
+    "state-fetch",
+    "sign-in",
+)
 HOST_TAG = "opstend"  # restic's "host": the same everywhere, so any node continues
 AGENT = "agent.sock"
 RECORD = "opstend-backup.json"  # the backup's record, travelling with its files
@@ -45,6 +59,15 @@ STATES_SHOWN = 20  # the newest ones; OpsTend keeps STATE_KEEP
 CONFIG = "/etc/opstend/opstend.yaml"
 TIMEOUT = 6 * 3600
 LOCK_WAIT = "30m"
+RCLONE_KINDS = ("webdav", "rclone", "internxt")  # reached through the pinned rclone
+REMOTE_NAME = "opstend"  # the one section of the private rclone config
+RCLONE_CONF = "rclone.conf"
+CA_FILE = "ca.pem"
+PACK_SIZE = "64"  # MiB: cloud drives are slow with many small files
+SIGN_IN_TIMEOUT = 120
+# rclone's words for a token that is lost or cannot be refreshed: every such message of
+# rclone 1.76.1 (Internxt, OAuth) asks to "run: rclone config reconnect".
+_SIGNIN_SIGNS = ("config reconnect", "failed to get token")
 
 _HOSTNAME = re.compile(r"[A-Za-z0-9]([A-Za-z0-9-]{0,62}[A-Za-z0-9])?(\.[A-Za-z0-9-]{1,63})*")
 _BUCKET = re.compile(r"[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]")
@@ -56,16 +79,28 @@ _HOSTKEY = re.compile(
     r"(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp(256|384|521)) [A-Za-z0-9+/=]{20,1200}"
 )
 _SNAPSHOT = re.compile(r"[0-9a-f]{8,64}")
+_VENDORS = ("nextcloud", "owncloud", "infinitescale", "sharepoint-ntlm", "rclone", "other")
+_DAV_USER = re.compile(r"[^\s:]{1,128}")
+_URL_PATH = re.compile(r"(/[A-Za-z0-9_.~%@+-]*)*")
+_REST_USER = re.compile(r"[A-Za-z0-9_.-]{1,64}")
+_EMAIL = re.compile(r"[^\s@]{1,64}@[A-Za-z0-9.-]{1,253}")
+_CODE = re.compile(r"\d{6}")
+_CERT_START = "-----BEGIN CERTIFICATE-----"
+_CERT_MAX = 8 * 1024
 
 
 class OffsiteError(RuntimeError):
     """`kind` names a refusal the caller explains in its own words: "password" (the
     repository password is wrong), "missing" (no repository there), "large" (the copy is
-    larger than the caller takes), "gone" (no such copy of the state)."""
+    larger than the caller takes), "gone" (no such copy of the state), "code" (Internxt
+    asks for a two-factor code to sign in), "signin" (the remote's token is lost or can
+    no longer be refreshed: sign in again). `remote` is the rclone section when rclone
+    changed it before the operation failed, so that a rotated token is not lost."""
 
     def __init__(self, message: str, kind: str = "") -> None:
         super().__init__(message)
         self.kind = kind
+        self.remote = ""
 
 
 def _last_lines(text: str) -> str:
@@ -93,17 +128,134 @@ def _port(value: Any, default: int) -> int:
     return port
 
 
+def _private_file(path: Path, text: str) -> None:
+    """A file only root reads, written without following a link."""
+    path.unlink(missing_ok=True)
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    with os.fdopen(fd, "w") as handle:
+        handle.write(text)
+
+
+def _address(url: Any, default_port: int) -> str:
+    """`server[:port]` of a split address, both checked; an IPv6 address in brackets."""
+    try:
+        port = url.port
+    except ValueError as exc:
+        raise OffsiteError("the port is not usable") from exc
+    host = _host(url.hostname)
+    named = f"[{host}]" if ":" in host else host
+    return named + (f":{_port(port, default_port)}" if port else "")
+
+
+def _webdav(
+    target: dict[str, Any], secrets: dict[str, str], run: Callable[..., Any], program: str
+) -> dict[str, str]:
+    url = urlsplit(str(target.get("url", "")))
+    if url.scheme not in ("https", "http") or url.query or url.fragment or "@" in url.netloc:
+        raise OffsiteError("the WebDAV address must look like https://server[:port]/folder")
+    path = url.path
+    if not _URL_PATH.fullmatch(path) or ".." in path:
+        raise OffsiteError(f"the WebDAV address is not usable: {path[:80]!r}")
+    vendor = str(target.get("vendor") or "other")
+    if vendor not in _VENDORS:
+        raise OffsiteError(f"the WebDAV server kind is not usable: {vendor[:40]!r}")
+    user = _need(_DAV_USER, target.get("user"), "the user name")
+    login = str(secrets.get("login", ""))
+    if not login:
+        raise OffsiteError("the WebDAV password is missing")
+    return {
+        "type": "webdav",
+        "url": f"{url.scheme}://{_address(url, 443)}{path}",
+        "vendor": vendor,
+        "user": user,
+        "pass": rclone_remote.obscure(login, run=run, program=program),
+    }
+
+
+def _through_rclone(
+    target: dict[str, Any],
+    secrets: dict[str, str],
+    env: dict[str, str],
+    private: Path,
+    run: Callable[..., Any],
+    program: str,
+) -> tuple[str, dict[str, str], list[str]]:
+    """WebDAV, Internxt or a pasted remote: one checked section named `REMOTE_NAME` in a
+    private config file. Only the parsed remote counts; `target["type"]` is for display.
+    """
+    kind = target.get("kind")
+    path = _need(_PATH, str(target.get("path") or "").rstrip("/"), "the folder")
+    try:
+        if kind == "webdav":
+            remote = _webdav(target, secrets, run, program)
+        else:
+            remote = rclone_remote.parse(str(secrets.get("remote") or ""))
+        if kind == "internxt" and remote.get("type") != "internxt":
+            raise OffsiteError("the Internxt remote is not of type internxt; sign in again")
+        text = rclone_remote.render(REMOTE_NAME, remote)
+    except rclone_remote.RemoteError as exc:
+        raise OffsiteError(str(exc)) from exc
+    conf = private / RCLONE_CONF
+    _private_file(conf, text)
+    env["RCLONE_CONFIG"] = str(conf)
+    return (
+        f"rclone:{REMOTE_NAME}:{path}",
+        env,
+        ["-o", f"rclone.program={program}", "--pack-size", PACK_SIZE],
+    )
+
+
+def _rest(
+    target: dict[str, Any], secrets: dict[str, str], env: dict[str, str], private: Path
+) -> tuple[str, dict[str, str], list[str]]:
+    """A restic REST server over https; the login travels in restic's environment."""
+    url = urlsplit(str(target.get("url", "")))
+    if url.scheme != "https" or url.path.strip("/") or url.query or url.fragment:
+        raise OffsiteError("the REST server address must look like https://server[:port]/")
+    if "@" in url.netloc:
+        raise OffsiteError("the REST server address must not hold a user name")
+    address = _address(url, 443)
+    folder = str(target.get("path") or "").strip("/")
+    if folder:
+        folder = _need(_PATH, folder, "the folder")
+    user, login = str(target.get("user") or ""), str(secrets.get("login", ""))
+    if user or login:
+        env["RESTIC_REST_USERNAME"] = _need(_REST_USER, user, "the user name")
+        if not login:
+            raise OffsiteError("the REST server's password is missing")
+        env["RESTIC_REST_PASSWORD"] = login
+    options: list[str] = []
+    if cacert := str(target.get("cacert") or ""):
+        if len(cacert.encode()) > _CERT_MAX or not cacert.startswith(_CERT_START):
+            raise OffsiteError("the CA certificate must be a PEM certificate of 8 KB at most")
+        ca = private / CA_FILE
+        _private_file(ca, cacert)
+        options = ["--cacert", str(ca)]
+    return f"rest:https://{address}/{folder}", env, options
+
+
 def repository(
-    target: dict[str, Any], secrets: dict[str, str], private: Path
+    target: dict[str, Any],
+    secrets: dict[str, str],
+    private: Path,
+    *,
+    run: Callable[..., Any] = subprocess.run,
+    program: str = rclone_remote.PROGRAM,
 ) -> tuple[str, dict[str, str], list[str]]:
     """The repository restic is given, its environment and extra options. For SFTP the
     pinned host key goes into `private`, and ssh takes its login key from the agent
-    listening there (see `login_agent`): the key itself is never written anywhere.
+    listening there (see `login_agent`): the key itself is never written anywhere. For
+    the rclone kinds the remote goes into `private` (`RCLONE_CONF`, mode 0600) and
+    `program` is the pinned rclone; a WebDAV password is obscured through it on stdin.
     """
     env = {"RESTIC_PASSWORD": str(secrets.get("password", ""))}
     if not env["RESTIC_PASSWORD"]:
         raise OffsiteError("the repository password is missing")
     kind = target.get("kind")
+    if kind in RCLONE_KINDS:
+        return _through_rclone(target, secrets, env, private, run, program)
+    if kind == "rest":
+        return _rest(target, secrets, env, private)
     if kind == "s3":
         url = urlsplit(str(target.get("endpoint", "")))
         if url.scheme not in ("https", "http") or url.path.strip("/") or url.query or url.username:
@@ -138,7 +290,7 @@ def repository(
             env,
             ["-o", f"sftp.args={arguments}"],
         )
-    raise OffsiteError("a repository is S3 or SFTP")
+    raise OffsiteError("a repository is S3, SFTP, WebDAV, rclone, Internxt or a REST server")
 
 
 @contextlib.contextmanager
@@ -199,6 +351,7 @@ class Restic:
         env: dict[str, str],
         options: list[str],
         run: Callable[..., Any] = subprocess.run,
+        rclone: bool = False,
     ) -> None:
         # Several copies can run at once, and thinning out locks the whole repository:
         # wait for it instead of failing.
@@ -210,6 +363,16 @@ class Restic:
             **env,
         }
         self.run = run
+        self.rclone = rclone  # through rclone: a lost token means signing in again
+
+    def _token_lost(self, text: str) -> bool:
+        lowered = text.lower()
+        return self.rclone and any(sign in lowered for sign in _SIGNIN_SIGNS)
+
+    def _failed(self, text: str) -> OffsiteError:
+        if self._token_lost(text):
+            return OffsiteError(_last_lines(text), kind="signin")
+        return OffsiteError(_last_lines(text))
 
     def __call__(self, *args: str, check: bool = True) -> Any:
         done = self.run(
@@ -222,7 +385,7 @@ class Restic:
         )
         if check and done.returncode != 0:
             # restic names the cause in its last lines; it never prints the password.
-            raise OffsiteError(_last_lines(done.stderr))
+            raise self._failed(done.stderr)
         return done
 
     def open(self) -> None:
@@ -230,6 +393,8 @@ class Restic:
         found = self("cat", "config", check=False)
         if found.returncode == 0:
             return
+        if self._token_lost(found.stderr):
+            raise self._failed(found.stderr)
         # Exit codes since restic 0.17: 10 no repository, 12 wrong password.
         if found.returncode == 12 or "wrong password" in found.stderr:
             raise OffsiteError("the repository password is wrong", kind="password")
@@ -237,18 +402,20 @@ class Restic:
             raise OffsiteError(
                 f"there is no repository here: {_last_lines(found.stderr)}", kind="missing"
             )
-        raise OffsiteError(_last_lines(found.stderr))
+        raise self._failed(found.stderr)
 
     def open_or_create(self) -> bool:
         """Whether the repository had to be created. Any other trouble is reported."""
         found = self("cat", "config", check=False)
         if found.returncode == 0:
             return False
+        if self._token_lost(found.stderr):
+            raise self._failed(found.stderr)
         # Exit code 10: there is no repository here yet.
         if found.returncode == 10 or "does not exist" in found.stderr:
             self("init")
             return True
-        raise OffsiteError(_last_lines(found.stderr))
+        raise self._failed(found.stderr)
 
     def snapshots(self, *tags: str) -> list[dict[str, Any]]:
         args = ["snapshots", "--json", "--host", HOST_TAG]
@@ -531,6 +698,119 @@ def fetch_state(restic: Restic, request: dict[str, Any], folder: Path) -> dict[s
     return {**answer, "bytes": len(blob), "copy": base64.b64encode(blob).decode()}
 
 
+def _rclone_env(conf: Path) -> dict[str, str]:
+    return {
+        "PATH": os.environ.get("PATH", "/usr/sbin:/usr/bin:/sbin:/bin"),
+        "HOME": "/root",
+        "LC_ALL": "C",
+        "RCLONE_CONFIG": str(conf),
+    }
+
+
+def _config_step(run: Callable[..., Any], argv: list[str], conf: Path) -> dict[str, Any]:
+    """One step of rclone's configuration; it answers JSON with `State` and `Option`."""
+    done = run(
+        argv,
+        env=_rclone_env(conf),
+        capture_output=True,
+        text=True,
+        timeout=SIGN_IN_TIMEOUT,
+        check=False,
+    )
+    if done.returncode != 0:
+        raise OffsiteError(_last_lines(done.stderr))
+    try:
+        out = json.loads(done.stdout)
+    except ValueError:
+        out = None
+    if not isinstance(out, dict):
+        raise OffsiteError("rclone gave no readable answer to the sign-in")
+    return out
+
+
+def _read_remote(conf: Path) -> dict[str, str]:
+    try:
+        return rclone_remote.parse(conf.read_text())
+    except (OSError, rclone_remote.RemoteError) as exc:
+        raise OffsiteError(f"rclone left no usable Internxt remote: {exc}") from exc
+
+
+def sign_in(
+    target: dict[str, Any],
+    secrets: dict[str, str],
+    private: Path,
+    run: Callable[..., Any],
+    ensure: Callable[[], str],
+) -> dict[str, Any]:
+    """Sign in to Internxt with rclone's own login and return the new remote section.
+
+    Nothing secret reaches a command line: the email and the obscured password are
+    written into the private config file first, and rclone's state machine reads them
+    from there (`rclone config update opstend --non-interactive`). When Internxt wants a
+    two-factor code, the code goes into the same file as `2fa_code` and rclone goes on at
+    its `login` state, which reads it from there. The code is never kept.
+    """
+    if target.get("kind") != "internxt":
+        raise OffsiteError("only an Internxt location signs in")
+    email = _need(_EMAIL, target.get("email"), "the email address")
+    login = str(secrets.get("login", ""))
+    if not login:
+        raise OffsiteError("the Internxt password is missing")
+    code = str(secrets.get("code") or "")
+    if code and not _CODE.fullmatch(code):
+        raise OffsiteError("the two-factor code must be six digits")
+    program = _pinned(ensure)
+    conf = private / RCLONE_CONF
+    try:
+        hidden = rclone_remote.obscure(login, run=run, program=program)
+        start = {"type": "internxt", "email": email, "pass": hidden}
+        _private_file(conf, rclone_remote.render(REMOTE_NAME, start))
+    except rclone_remote.RemoteError as exc:
+        raise OffsiteError(str(exc)) from exc
+    step = [program, "config", "update", REMOTE_NAME, "--non-interactive"]
+    out = _config_step(run, step, conf)
+    if out.get("State") == "2fa":
+        if not code:
+            raise OffsiteError("Internxt asks for a two-factor code", kind="code")
+        with_code = {**_read_remote(conf), "2fa_code": code}
+        _private_file(conf, rclone_remote.render(REMOTE_NAME, with_code))
+        out = _config_step(run, [*step, "--continue", "--state", "login"], conf)
+    if out.get("State") or out.get("Error"):
+        said = str(out.get("Error") or out.get("State"))[:200]
+        raise OffsiteError(f"rclone could not sign in to Internxt: {said}")
+    signed = {k: v for k, v in _read_remote(conf).items() if k != "2fa_code"}
+    if signed.get("type") != "internxt" or not signed.get("token") or not signed.get("mnemonic"):
+        raise OffsiteError("rclone did not keep the Internxt sign-in")
+    return {"remote": rclone_remote.render(REMOTE_NAME, signed)}
+
+
+def _pinned(ensure: Callable[[], str]) -> str:
+    try:
+        return ensure()
+    except rclone_remote.RemoteError as exc:
+        raise OffsiteError(str(exc)) from exc
+
+
+def _remote_now(private: Path) -> dict[str, str] | None:
+    try:
+        return rclone_remote.parse((private / RCLONE_CONF).read_text())
+    except (OSError, rclone_remote.RemoteError):
+        return None
+
+
+def _changed(private: Path, given: dict[str, str] | None) -> str:
+    """The remote section when rclone changed it during the operation, else ""."""
+    if given is None:
+        return ""
+    now = _remote_now(private)
+    if now is None or now == given:
+        return ""
+    try:
+        return rclone_remote.render(REMOTE_NAME, now)
+    except rclone_remote.RemoteError:
+        return ""
+
+
 def handle(
     request: dict[str, Any],
     run: Callable[..., Any] = subprocess.run,
@@ -549,21 +829,37 @@ def perform(
     request: dict[str, Any],
     run: Callable[..., Any] = subprocess.run,
     agent: Callable[[Path, str], contextlib.AbstractContextManager[None]] = login_agent,
+    ensure: Callable[[], str] = rclone_remote.ensure,
 ) -> dict[str, Any]:
     """Run one operation (`request["op"]`). The secrets are kept apart from everything
-    that is written to a file."""
+    that is written to a file, except the private rclone config of this operation. When
+    rclone changed that remote, the answer (or the refusal) carries it as `remote`."""
     operation = request.get("op")
     if operation not in OPERATIONS:
         raise OffsiteError("unknown operation")
+    kind = target.get("kind")
     with tempfile.TemporaryDirectory(prefix="opstend-offsite-") as folder:
-        repo, env, options = repository(target, secrets, Path(folder))
-        sftp = target.get("kind") == "sftp"
+        private = Path(folder)
+        if operation == "sign-in":
+            return sign_in(target, secrets, private, run, ensure)
+        through_rclone = kind in RCLONE_KINDS
+        program = _pinned(ensure) if through_rclone else rclone_remote.PROGRAM
+        repo, env, options = repository(target, secrets, private, run=run, program=program)
+        given = _remote_now(private) if through_rclone else None
         key = str(secrets.get("ssh_key", ""))
-        with agent(Path(folder), key) if sftp else contextlib.nullcontext():
-            restic = Restic(repo, env, options, run)
-            if operation == "state-fetch":
-                return fetch_state(restic, request, Path(folder))
-            return _operate(restic, str(operation), request)
+        try:
+            with agent(private, key) if kind == "sftp" else contextlib.nullcontext():
+                restic = Restic(repo, env, options, run, rclone=through_rclone)
+                if operation == "state-fetch":
+                    answer = fetch_state(restic, request, private)
+                else:
+                    answer = _operate(restic, str(operation), request)
+        except OffsiteError as exc:
+            exc.remote = _changed(private, given)
+            raise
+        if remote := _changed(private, given):
+            answer = {**answer, "remote": remote}
+        return answer
 
 
 def _operate(restic: Restic, operation: str, request: dict[str, Any]) -> dict[str, Any]:
@@ -591,8 +887,12 @@ def cli() -> int:
         answer = handle(request)
     except (OffsiteError, ValueError, OSError, subprocess.TimeoutExpired) as exc:
         print(str(exc)[:600], file=sys.stderr)
-        if kind := getattr(exc, "kind", ""):
-            print(json.dumps({"refused": kind}))
+        kind, remote = getattr(exc, "kind", ""), getattr(exc, "remote", "")
+        if kind or remote:
+            refusal = {"refused": kind}
+            if remote:  # a rotated token, kept even though the operation failed
+                refusal["remote"] = remote
+            print(json.dumps(refusal))
         return 1
     print(json.dumps(answer))
     return 0
