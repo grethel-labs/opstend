@@ -38,6 +38,7 @@ from opstend.core.store import Store
 from opstend.deploy.spec import Exposure
 from opstend.entry import caddy, preflight
 from opstend.entry import image as own_image
+from opstend.entry.endpoint import Endpoint
 from opstend.entry.hostside import Guard, HostRules, Reach
 from opstend.i18n import tr, trn
 from opstend.system_services import Slot
@@ -294,9 +295,7 @@ def document(
         proxy_host="",
         target=target_of(workload, host, port),
         public=not ranges,
-        workload_id=workload.id,
-        service=service,
-        port=port,
+        endpoint=Endpoint(kind="workload", workload=workload.id, service=service, port=port),
         access=ranges,
         certificate=certificate,
         max_upload_mb=max_upload_mb,
