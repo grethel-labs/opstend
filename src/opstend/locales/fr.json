@@ -4019,5 +4019,21 @@
  "speed not measured on this kind of machine": "vitesse non mesurée sur ce type de machine",
  "{speed} tokens/s in the last answer": "{speed} jetons/s dans la dernière réponse",
  "{tokens} tokens context": "{tokens} jetons de contexte",
- "{tokens} token context": "{tokens} jeton de contexte"
+ "{tokens} token context": "{tokens} jeton de contexte",
+ "Add your other hosts": "Ajouter vos autres hôtes",
+ "Save OpsTend's own backup": "Sauvegarder OpsTend lui-même",
+ "Copy backups outside the fleet": "Copier les sauvegardes hors de la flotte",
+ "Get notified when OpsTend needs you": "Être prévenu quand OpsTend a besoin de vous",
+ "Check the maintenance window": "Vérifier la fenêtre de maintenance",
+ "Choose how much OpsTend does on its own": "Choisir ce qu'OpsTend fait seul",
+ "Test a restore": "Tester une restauration",
+ "Give Zorec a model": "Donner un modèle à Zorec",
+ "Not reachable: {hosts}": "Injoignables : {hosts}",
+ "Waiting for the first copy.": "En attente de la première copie.",
+ "The last copy did not arrive.": "La dernière copie n'est pas arrivée.",
+ "The last restore test failed.": "Le dernier test de restauration a échoué.",
+ "First steps": "Premiers pas",
+ "Done: {done} of {total}": "Faits : {done} sur {total}",
+ "To do": "À faire",
+ "Send a test message.": "Envoyez un message de test."
 }

@@ -129,6 +129,9 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `GET /api/island` | viewer | Whether this node is cut off from the cluster (`active`, since when, how old its data is), what its automation rules let it do for its own machine meanwhile, its applications, and its journal (newest first) |
 | `POST /api/island/apps/{workload_id}/restart` | operator | While cut off: restart an application of this machine, or deploy it again from its stored definition if parts are missing, then check it |
 | `POST /api/island/apps/{workload_id}/backup` | operator | While cut off, if the automation rules allow backups while cut off: back up an application of this machine to this same machine now |
+| `GET /api/first-steps` | admin | What a new fleet still needs, step by step |
+| `PUT /api/first-steps` | admin | Hide (`dismissed: true`) or show the first-steps card for your own account |
+| `GET /api/docs/search` | viewer | Search OpsTend's own documentation, as installed with this version: the guide from installation to a working fleet, operations, backups, security and the rest |
 | `GET /api/web-certificate` | viewer | This node's web certificate (it is public), and whether a program using the address of this request will accept its names |
 | `GET /api/tokens` | admin | The API tokens, without their secrets |
 | `POST /api/tokens` | admin (web app only) | Create an API token |
@@ -461,6 +464,46 @@ The translation catalog of one language, keyed by the English text.
 | Parameter | In | Type | Required |
 | --- | --- | --- | --- |
 | `lang` | path | string | yes |
+
+## Getting started
+
+### `GET /api/first-steps`
+
+What a new fleet still needs, step by step. Each step's `state` is `done`,
+`open` or `failing` and comes from what really happened (for example, off-site is
+`done` only after a copy reached the storage outside); `detail` says why a step
+fails, `link` is the page of the web app that does it. `dismissed`: this account
+hid the card.
+
+Role: **admin**.
+
+### `PUT /api/first-steps`
+
+Hide (`dismissed: true`) or show the first-steps card for your own account.
+
+Role: **admin**.
+
+Body (`Dismissed`):
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `dismissed` | boolean | **required** |  |
+
+### `GET /api/docs/search`
+
+Search OpsTend's own documentation, as installed with this version: the guide
+from installation to a working fleet, operations, backups, security and the rest.
+Pages in `lang` (default: the language of the session) come first, English ones
+too. Each result has the page's title, the section, an excerpt and the address of
+the page on the documentation site. Lexical: name the words that would appear.
+
+Role: **viewer**.
+
+| Parameter | In | Type | Required |
+| --- | --- | --- | --- |
+| `q` | query | string | yes |
+| `lang` | query | string |  |
+| `limit` | query | integer |  |
 
 ## API tokens
 

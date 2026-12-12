@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, Any, Literal
 from fastapi import Depends, FastAPI, HTTPException
 from pydantic import BaseModel, Field
 
+from opstend import first_steps
 from opstend.api.console_api import shell_on
 from opstend.core.policy import PRESETS as POLICY_PRESETS
 from opstend.core.policy import preset as policy_preset
@@ -408,5 +409,6 @@ def routes(
         ai = rt.ai.model_copy(deep=True)
         ai.capabilities[Capability.RUN] = body.preset == "full"
         await rt.save_ai(ai)
+        await first_steps.mark_reviewed(rt, "automation")
         rt.audit.record(s.user, "policy.preset", "policy", detail={"preset": body.preset})
         return dump(policy)

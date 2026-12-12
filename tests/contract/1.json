@@ -161,7 +161,17 @@
    "required": [],
    "body": []
   },
+  "GET /api/docs/search": {
+   "required": [
+    "query:q"
+   ],
+   "body": []
+  },
   "GET /api/events": {
+   "required": [],
+   "body": []
+  },
+  "GET /api/first-steps": {
    "required": [],
    "body": []
   },
@@ -650,6 +660,15 @@
     "operation",
     "request_id",
     "settings"
+   ]
+  },
+  "MCP search_docs": {
+   "required": [
+    "body:q"
+   ],
+   "body": [
+    "lang",
+    "q"
    ]
   },
   "MCP security_findings": {
@@ -1726,6 +1745,14 @@
     "ca_pem",
     "ca_sha256",
     "hostname"
+   ]
+  },
+  "PUT /api/first-steps": {
+   "required": [
+    "body:dismissed"
+   ],
+   "body": [
+    "dismissed"
    ]
   },
   "PUT /api/hosts/{host_id}/update-mode": {

@@ -76,6 +76,7 @@ def fields_table(schema: dict[str, Any], docs: dict[str, str] | None = None, own
 
 GROUPS = [
     ("Sign-in and first start", ("/api/session", "/api/setup", "/api/account", "/api/i18n")),
+    ("Getting started", ("/api/first-steps", "/api/docs")),
     ("API tokens", ("/api/tokens", "/api/web-certificate", "/metrics",)),
     ("Accounts", ("/api/identity/oidc", "/api/users",)),
     ("System services", ("/api/system-services", "/api/directory")),

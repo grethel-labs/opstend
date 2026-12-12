@@ -242,6 +242,26 @@ TOOLS: tuple[Tool, ...] = (
         shown=30,
     ),
     _read(
+        "search_docs",
+        "Search OpsTend's guide",
+        "Search OpsTend's own documentation of this version: how to install, add hosts "
+        "(Debian, Ubuntu, RHEL family, Alpine, openSUSE, Arch, Proxmox, external over "
+        "WireGuard), set up Zorec and AI, backups, off-site copies, notifications, "
+        "maintenance window, automation, security, secrets, troubleshooting. Use it before "
+        "explaining how OpsTend works or how to do something in it, and cite the `url` of "
+        "the result. Lexical search: use the words the guide would use, in the person's "
+        "language or in English.",
+        "/api/docs/search",
+        params={
+            "q": _text("What to look for.", minLength=1, maxLength=300),
+            "lang": _text(
+                "Language of the pages that come first (default: the person's).",
+                enum=["en", "de", "fr", "it", "es"],
+            ),
+        },
+        required=("q",),
+    ),
+    _read(
         "cluster_status",
         "OpsTend cluster",
         "The machines running OpsTend, which of them decide, and which one leads.",

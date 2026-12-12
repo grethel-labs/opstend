@@ -2,6 +2,7 @@ import { useContext } from "react";
 import { asset } from "../mode";
 import { api, type AuditEntry, type Insight, type Job, type Service } from "../api";
 import { Icon } from "../components/Icon";
+import { FirstSteps } from "../components/FirstSteps";
 import { Card, Empty, Kpi, Loading, Meter, Pill, useJobFlow } from "../components/ui";
 import type { OwnBackupState } from "./OwnBackup";
 import { clock, gb, go, href, OverviewContext, useCan, useData, useLang, useSession, useT, useTn } from "../lib";
@@ -50,6 +51,8 @@ export function Operations() {
           <a className="btn small" href={href("/settings?tab=recovery")}>{own.kit ? t("Look at it") : t("Set it up")}</a>
         </div>
       )}
+
+      <FirstSteps />
 
       <div className="grid cols-2">
         <Card title={<span className="row"><Icon name="alert" />{t("Incidents")}</span>} action={<span className="pill plain">{incidents.length + data.unhealthy.length}</span>} flush>
