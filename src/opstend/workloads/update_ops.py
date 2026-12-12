@@ -23,7 +23,9 @@ from typing import Any
 
 from opstend.builder import trial as trials
 from opstend.builder.image import BUILT
+from opstend.core.jobs import StepFailed
 from opstend.i18n import tr
+from opstend.selfmanage import known_causes
 from opstend.workloads import backups, manager, redefine, requirements, updates
 from opstend.workloads.backup_ops import BackupOps, explain
 from opstend.workloads.backups import Backup, BackupKind, data_volumes
@@ -399,7 +401,7 @@ class UpdateOps(BackupOps):
         if not outcome.ok:
             reason = explain(outcome)
             await failed(reason)
-            raise RuntimeError(not_on_copy(reason))
+            raise StepFailed(not_on_copy(reason), {"trial": self._kept(outcome, target)})
 
         final: Backup | None = None
         if has_data:
@@ -426,6 +428,15 @@ class UpdateOps(BackupOps):
             await self.delete(proof.id)
         await self.prune(target)
         return {"backup": final.id if final else None}
+
+    def _kept(self, outcome: trials.Outcome, target: Workload) -> dict[str, Any]:
+        """What the job keeps of a copy that did not work (`trial.attachment`), with what
+        its cause depends on, so that self-management does not try the same again before
+        one of them changed (`selfmanage.known_causes`)."""
+        kept = trials.attachment(outcome)
+        if "cause" in kept:
+            kept["cause"]["inputs"] = known_causes.inputs(self.store, target)
+        return kept
 
     async def _put(self, w: Workload) -> None:
         await self.write(

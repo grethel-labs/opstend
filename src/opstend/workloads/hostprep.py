@@ -135,7 +135,14 @@ APPARMOR_ENABLED = Path("/sys/module/apparmor/parameters/enabled")
 CONTAINERS_CONF = Path("/etc/containers/containers.conf.d/50-opstend-apparmor.conf")
 
 
-def apparmor_profile() -> str:
+# The policy ABI the profile is written for. Without one, the parser compiles against
+# the features its distribution pins (Debian 13: /usr/share/apparmor-features), and a
+# newer kernel (7.0, as Proxmox VE ships it) then mediates AF_UNIX sockets that such a
+# profile cannot allow: every socketpair() in a container fails with EACCES.
+ABI = "abi/4.0"
+
+
+def apparmor_profile(abi: bool = True) -> str:
     """Podman's default container profile plus the signals it forgets.
 
     Where the runtime has an AppArmor profile of its own (Debian 13, Ubuntu 24.04 and
@@ -144,20 +151,27 @@ def apparmor_profile() -> str:
     their threads (gosu, used by Postgres, MariaDB and many others) wait forever.
     The two extra rules name exactly that combined label. Nothing else is relaxed.
     AppArmor writes the parts of a combined label in alphabetical order.
+
+    `abi` names the policy ABI 4.0 (`ABI`), so that "network," and "unix," allow local
+    sockets on kernels that mediate them; ABI 4.0 also mediates POSIX message queues,
+    which "mqueue," allows as before. A parser older than 4.0 knows neither.
     """
     combined = (f"crun//&{PROFILE}", f"{PROFILE}//&runc")
     extra = "".join(
         f"  signal (send,receive) peer={label},\n  ptrace (trace,read) peer={label},\n"
         for label in combined
     )
+    head = f"abi <{ABI}>,\n" if abi else ""
+    queues = "  mqueue,\n" if abi else ""
     return f"""# Written by OpsTend (opstend prepare-containers). Changes are overwritten.
-#include <tunables/global>
+{head}#include <tunables/global>
 
 profile {PROFILE} flags=(attach_disconnected,mediate_deleted) {{
   #include <abstractions/base>
 
   network,
-  capability,
+  unix,
+{queues}  capability,
   file,
   umount,
 
@@ -199,7 +213,7 @@ def ensure_confinement(
     if not (enabled.exists() and enabled.read_text().startswith("Y") and affected):
         return "container confinement unchanged"
     profile = apparmor_dir / PROFILE
-    text = apparmor_profile()
+    text = apparmor_profile(abi=(apparmor_dir / ABI).exists())
     unchanged = profile.exists() and profile.read_text() == text and config.exists()
     profile.write_text(text)
     profile.chmod(0o644)

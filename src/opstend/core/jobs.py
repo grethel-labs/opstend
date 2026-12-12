@@ -136,6 +136,16 @@ class JobError(RuntimeError):
     pass
 
 
+class StepFailed(RuntimeError):
+    """A step that failed with something to show: `output` is kept on the step, as the
+    result of a step that worked is (the logs of a sandbox that did not work, say).
+    It must not hold secrets."""
+
+    def __init__(self, message: str, output: dict[str, Any]) -> None:
+        super().__init__(message)
+        self.output = output
+
+
 class Kept(Exception):
     """Raised by a rollback: what this step changed stays, on purpose. Its update proved
     good already, or there is no way back; the step is left done, like one that cannot
@@ -475,6 +485,8 @@ class Engine:
                     return job
                 step.state = StepState.FAILED
                 step.error = str(exc)
+                if isinstance(exc, StepFailed):
+                    step.output = exc.output
                 # The reason in the reader's language, where the step gave a text of ours.
                 said = exc.args[0] if len(exc.args) == 1 else None
                 step.i18n.update(i18n.capture({"error": said}))

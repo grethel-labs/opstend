@@ -4039,5 +4039,22 @@
  "First steps": "Primi passi",
  "Done: {done} of {total}": "Fatti: {done} di {total}",
  "To do": "Da fare",
- "Send a test message.": "Invia un messaggio di prova."
+ "Send a test message.": "Invia un messaggio di prova.",
+ "Allow {hosts} for the application, or leave out what needs it; OpsTend tries again once the hosts it may reach changed": "Consenti {hosts} per l'applicazione oppure togli ciò che ne ha bisogno; OpsTend riprova appena cambiano gli host che può raggiungere",
+ "Free space on the host, or move the application to a host with more free space; OpsTend tries again once more space is free": "Libera spazio sull'host oppure sposta l'applicazione su un host con più spazio libero; OpsTend riprova appena c'è più spazio libero",
+ "Give {service} more memory, or run the application on a host with more memory; OpsTend tries again once its memory limit changed": "Dai più memoria a {service} oppure esegui l'applicazione su un host con più memoria; OpsTend riprova appena cambia il suo limite di memoria",
+ "Read the log of {service} in the job; OpsTend tries again after OpsTend or the application's images changed, or after a day": "Leggi il log di {service} nel job; OpsTend riprova dopo che OpsTend o le immagini dell'applicazione sono cambiati, oppure dopo un giorno",
+ "The container wrote nothing to its log.": "Il container non ha scritto nulla nel suo log.",
+ "The disk is full: {service} could not write ({line})": "Il disco è pieno: {service} non ha potuto scrivere ({line})",
+ "The last attempt did not work, and its cause has not changed: {cause}. {next}.": "L'ultimo tentativo non ha funzionato e la causa non è cambiata: {cause}. {next}.",
+ "The way out refused {hosts}, which {service} asked for: the application may not reach it": "L'uscita ha rifiutato {hosts}, richiesto da {service}: l'applicazione non può raggiungerlo",
+ "What stopped on the copy": "Cosa si è fermato sulla copia",
+ "exit code {code}": "codice di uscita {code}",
+ "out of memory (limit {limit} MB)": "memoria esaurita (limite {limit} MB)",
+ "restarts: {count}": "riavvii: {count}",
+ "{problem} {cause}.": "{problem} {cause}.",
+ "{service} ran out of memory and was stopped by the system": "{service} ha esaurito la memoria ed è stato fermato dal sistema",
+ "{service} ran out of memory and was stopped by the system; its limit is {limit} MB": "{service} ha esaurito la memoria ed è stato fermato dal sistema; il suo limite è {limit} MB",
+ "{service} stopped: {line}": "{service} si è fermato: {line}",
+ "{problem}. {cause}": "{problem}. {cause}"
 }

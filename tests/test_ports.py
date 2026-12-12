@@ -449,3 +449,35 @@ async def test_deploy_checks_generated_ingress_before_marking_the_application_up
         await backend.call("workload.deploy", params)
         assert store.get("workload", w.id)["state"] == "running"
     assert bool([args for args in machine.calls if args[-1] == "ingress-probe"]) == published
+
+
+async def test_a_start_that_fails_because_the_service_died_says_why_and_keeps_its_log():
+    """Live test: on Debian 13 with a 7.0 kernel the service died at start, and the job
+    only said "Forwarder ... cannot reach its service"."""
+    from opstend.adapters.runner import Result
+    from opstend.core.jobs import StepFailed
+
+    class Dies(Machine):
+        async def run(self, argv, **kw):
+            if argv[:2] == ["podman", "inspect"] and argv[-1].endswith("-server"):
+                return Result(argv, 0, "exited|1|2|false\n", "")
+            if argv[:2] == ["podman", "logs"] and argv[-1].endswith("-server"):
+                return Result(argv, 0, "boot\nPermissionError: [Errno 13] Permission denied\n", "")
+            if (
+                argv[:2] == ["podman", "run"]
+                and "--detach" in argv
+                and any(a.endswith("-server") for a in argv)
+            ):
+                return Result(argv, 125, "", "the container exited")
+            return await super().run(argv, **kw)
+
+    backend, store = backend_with(Dies(listening=""), fresh_gitea())
+    backend.vault = type("Vault", (), {"reveal": staticmethod(lambda sid: "s3cret-value")})()
+    with pytest.raises(StepFailed) as failed:
+        await backend.call("workload.deploy", {"workload": "git", "host": "linux:solo"})
+    said = str(failed.value)
+    assert "Log of server: PermissionError: [Errno 13] Permission denied" in said
+    [server] = failed.value.output["trial"]["containers"]
+    assert server["service"] == "server" and server["exit"] == 1 and server["restarts"] == 2
+    assert "PermissionError" in server["log"]
+    assert "PermissionError" in store.get("workload", "git")["message"]
