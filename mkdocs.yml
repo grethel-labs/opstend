@@ -165,6 +165,8 @@ nav:
       - Aufbau-Szenarien / setups: reference/scenarios.md
       - Target architecture: target-architecture.md
       - "Design: requirements and emergency path": design-requirements.md
+      - "Design: Zorec as an infrastructure agent": design-zorec-agent.md
+      - "Design: Zorec agent tests": design-zorec-agent-tests.md
       - Architecture today: architecture.md
       - Security: security.md
       - Threat model: threat-model.md
