@@ -503,13 +503,16 @@ def test_internxt_needs_internxt_type(tmp_path):
 def test_rest_repository_with_cacert(tmp_path):
     secrets = {"password": "p" * 20, "login": LOGIN}
     repo, env, options = offsite.repository({**REST, "cacert": CERT}, secrets, tmp_path)
-    assert repo == "rest:https://192.0.2.30:8000/fleet"
-    assert env["RESTIC_REST_USERNAME"] == "copies" and env["RESTIC_REST_PASSWORD"] == LOGIN
+    assert repo == "", "the repository travels in the environment only"
+    assert env["RESTIC_REPOSITORY"] == f"rest:https://copies:{LOGIN}@192.0.2.30:8000/fleet"
+    assert "RESTIC_REST_USERNAME" not in env and "RESTIC_REST_PASSWORD" not in env
     assert options == ["--cacert", str(tmp_path / "ca.pem")]
     assert (tmp_path / "ca.pem").read_text() == CERT
-    assert LOGIN not in repo and LOGIN not in json.dumps(options)
-    repo, env, options = offsite.repository({**REST, "path": "/a/b"}, secrets, tmp_path)
-    assert repo == "rest:https://192.0.2.30:8000/a/b" and options == []
+    assert LOGIN not in json.dumps(options)
+    _, env, options = offsite.repository({**REST, "path": "/a/b"}, secrets, tmp_path)
+    assert env["RESTIC_REPOSITORY"].endswith("@192.0.2.30:8000/a/b") and options == []
+    _, env, _ = offsite.repository({**REST, "user": ""}, {"password": "p" * 20}, tmp_path)
+    assert env["RESTIC_REPOSITORY"] == "rest:https://192.0.2.30:8000/fleet", "no login"
     for bad in (
         {**REST, "url": "http://192.0.2.30:8000/"},
         {**REST, "url": "https://u:p@192.0.2.30/"},
@@ -527,6 +530,51 @@ def test_rest_repository_with_cacert(tmp_path):
         offsite.repository(REST, {"password": "p" * 20}, tmp_path)
     with pytest.raises(offsite.OffsiteError, match="S3, SFTP, WebDAV, rclone, Internxt or a REST"):
         offsite.repository({"kind": "ftp"}, secrets, tmp_path)
+
+
+TRICKY = "p@ss:w/rd%?#"
+
+
+def test_rest_login_is_encoded_and_never_on_argv_or_in_errors(tmp_path):
+    from urllib.parse import quote, urlsplit
+
+    secrets = {"password": "p" * 20, "login": TRICKY}
+    _, env, _ = offsite.repository(REST, secrets, tmp_path)
+    encoded = quote(TRICKY, safe="")
+    assert env["RESTIC_REPOSITORY"] == f"rest:https://copies:{encoded}@192.0.2.30:8000/fleet"
+    parsed = urlsplit(env["RESTIC_REPOSITORY"][len("rest:") :])
+    assert parsed.hostname == "192.0.2.30" and parsed.port == 8000 and parsed.path == "/fleet"
+    assert parsed.username == "copies"
+    seen = []
+
+    def restic(argv, env=None, **kw):
+        seen.append(list(argv))
+        assert env["RESTIC_REPOSITORY"].startswith("rest:https://copies:")
+        return done(out="[]")
+
+    offsite.perform(REST, secrets, {"op": "list"}, restic)
+    assert seen and all("--repo" not in argv for argv in seen), "no --repo for REST"
+    flat = " ".join(a for argv in seen for a in argv)
+    assert TRICKY not in flat and encoded not in flat and "copies:" not in flat
+    echoed = (
+        f"Fatal: unable to open repository at rest:https://copies:{encoded}@192.0.2.30:8000/fleet:"
+        f" Get https://copies:{TRICKY}@192.0.2.30:8000/fleet/config: connection refused"
+    )
+    for code, op in ((1, "list"), (1, "states"), (10, "states"), (1, "check")):
+
+        def failing(argv, env=None, code=code, **kw):
+            return done(code=code, err=echoed)
+
+        with pytest.raises(offsite.OffsiteError) as refused:
+            offsite.perform(REST, secrets, {"op": op}, failing)
+        told = str(refused.value)
+        assert TRICKY not in told and encoded not in told and "copies:" not in told, op
+        assert "192.0.2.30" in told, "the server is still named"
+    s3_seen = []
+    offsite.perform(
+        S3, SECRETS, {"op": "list"}, lambda a, **kw: s3_seen.append(a) or done(out="[]")
+    )
+    assert s3_seen[0][:2] == ["restic", "--repo"], "other kinds keep --repo"
 
 
 def rotating(token):

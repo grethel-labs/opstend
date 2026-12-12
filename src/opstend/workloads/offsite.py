@@ -33,7 +33,7 @@ from collections.abc import Callable, Iterator
 from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
 from typing import Any
-from urllib.parse import urlsplit
+from urllib.parse import quote, unquote, urlsplit
 
 from opstend.disaster import archive
 from opstend.workloads import hostprep, rclone_remote, transfer
@@ -105,6 +105,16 @@ class OffsiteError(RuntimeError):
 
 def _last_lines(text: str) -> str:
     return " ".join(text.strip().splitlines()[-3:])[:600]
+
+
+_USERINFO = re.compile(r"://[^/\s@]*@")
+
+
+def _masked(text: str, hidden: tuple[str, ...]) -> str:
+    """`text` without any login: each hidden value, then any `user:login@` of a URL."""
+    for value in hidden:
+        text = text.replace(value, "***")
+    return _USERINFO.sub("://***@", text)
 
 
 def _need(pattern: re.Pattern[str], value: Any, what: str) -> str:
@@ -208,7 +218,10 @@ def _through_rclone(
 def _rest(
     target: dict[str, Any], secrets: dict[str, str], env: dict[str, str], private: Path
 ) -> tuple[str, dict[str, str], list[str]]:
-    """A restic REST server over https; the login travels in restic's environment."""
+    """A restic REST server over https. The repository, login included and URL-encoded,
+    travels only in restic's environment (`RESTIC_REPOSITORY`; restic reads it when no
+    `--repo` is given, in every version a distribution ships), never on a command line.
+    """
     url = urlsplit(str(target.get("url", "")))
     if url.scheme != "https" or url.path.strip("/") or url.query or url.fragment:
         raise OffsiteError("the REST server address must look like https://server[:port]/")
@@ -219,11 +232,13 @@ def _rest(
     if folder:
         folder = _need(_PATH, folder, "the folder")
     user, login = str(target.get("user") or ""), str(secrets.get("login", ""))
+    credentials = ""
     if user or login:
-        env["RESTIC_REST_USERNAME"] = _need(_REST_USER, user, "the user name")
+        user = _need(_REST_USER, user, "the user name")
         if not login:
             raise OffsiteError("the REST server's password is missing")
-        env["RESTIC_REST_PASSWORD"] = login
+        credentials = f"{quote(user, safe='')}:{quote(login, safe='')}@"
+    env["RESTIC_REPOSITORY"] = f"rest:https://{credentials}{address}/{folder}"
     options: list[str] = []
     if cacert := str(target.get("cacert") or ""):
         if len(cacert.encode()) > _CERT_MAX or not cacert.startswith(_CERT_START):
@@ -231,7 +246,7 @@ def _rest(
         ca = private / CA_FILE
         _private_file(ca, cacert)
         options = ["--cacert", str(ca)]
-    return f"rest:https://{address}/{folder}", env, options
+    return "", env, options
 
 
 def repository(
@@ -242,7 +257,8 @@ def repository(
     run: Callable[..., Any] = subprocess.run,
     program: str = rclone_remote.PROGRAM,
 ) -> tuple[str, dict[str, str], list[str]]:
-    """The repository restic is given, its environment and extra options. For SFTP the
+    """The repository restic is given ("" when it is in the environment as
+    `RESTIC_REPOSITORY`, as for REST servers), its environment and extra options. For SFTP the
     pinned host key goes into `private`, and ssh takes its login key from the agent
     listening there (see `login_agent`): the key itself is never written anywhere. For
     the rclone kinds the remote goes into `private` (`RCLONE_CONF`, mode 0600) and
@@ -355,7 +371,8 @@ class Restic:
     ) -> None:
         # Several copies can run at once, and thinning out locks the whole repository:
         # wait for it instead of failing.
-        self.base = ["restic", "--repo", repo, "--retry-lock", LOCK_WAIT, *options]
+        located = ["--repo", repo] if repo else []  # else RESTIC_REPOSITORY in `env`
+        self.base = ["restic", *located, "--retry-lock", LOCK_WAIT, *options]
         self.env = {
             "PATH": os.environ.get("PATH", "/usr/sbin:/usr/bin:/sbin:/bin"),
             "HOME": "/root",
@@ -364,6 +381,12 @@ class Restic:
         }
         self.run = run
         self.rclone = rclone  # through rclone: a lost token means signing in again
+        # restic may echo the repository: its login never leaves the node in a message.
+        secret = urlsplit(env.get("RESTIC_REPOSITORY", "").removeprefix("rest:")).password
+        self.hidden = tuple(v for v in {secret or "", unquote(secret or "")} if v)
+
+    def _tail(self, text: str) -> str:
+        return _last_lines(_masked(text, self.hidden))
 
     def _token_lost(self, text: str) -> bool:
         lowered = text.lower()
@@ -371,8 +394,8 @@ class Restic:
 
     def _failed(self, text: str) -> OffsiteError:
         if self._token_lost(text):
-            return OffsiteError(_last_lines(text), kind="signin")
-        return OffsiteError(_last_lines(text))
+            return OffsiteError(self._tail(text), kind="signin")
+        return OffsiteError(self._tail(text))
 
     def __call__(self, *args: str, check: bool = True) -> Any:
         done = self.run(
@@ -400,7 +423,7 @@ class Restic:
             raise OffsiteError("the repository password is wrong", kind="password")
         if found.returncode == 10 or "does not exist" in found.stderr:
             raise OffsiteError(
-                f"there is no repository here: {_last_lines(found.stderr)}", kind="missing"
+                f"there is no repository here: {self._tail(found.stderr)}", kind="missing"
             )
         raise self._failed(found.stderr)
 
