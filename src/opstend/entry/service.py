@@ -456,7 +456,17 @@ def _tunnel_sources(store: Store, entry_host: str, app_host: str) -> tuple[str |
         return None, []
     nodes = {n["id"]: n for n in store.list("node")}
     node = next((n for n in nodes.values() if n.get("host_id") == entry_host), None)
-    peer = next((p for p in vpn.get("peers", []) if node and p.get("node_id") == node["id"]), None)
+    if node is None:
+        return None, []
+    peers = vpn.get("peers", [])
+    peer = next((p for p in peers if p.get("node_id") == node["id"]), None)
+    if peer is None:
+        # A node outside is known by its tunnel address, also where its peer lost the
+        # node it belongs to (the VPN heals that, see `SiteVpn.link_nodes`).
+        peer = next(
+            (p for p in peers if not p.get("node_id") and p.get("address") == node.get("address")),
+            None,
+        )
     if peer is None:
         return None, []
     sources = [str(peer["address"])]
@@ -920,6 +930,24 @@ class Probe:
     issuer: str = ""
     error: str = ""
 
+    @property
+    def reached(self) -> bool:
+        """Whether the entry got an answer from the application: Caddy answers 502 when
+        it cannot connect to it and 504 when it waits for it in vain."""
+        return self.serving and self.code not in UNREACHED
+
+
+UNREACHED = (502, 504)
+
+
+def _unreached(code: int) -> str:
+    return str(
+        tr(
+            "The entry does not reach the application behind it (HTTP {code}): the way from the entry's host to the application is closed, or the application does not answer on its port.",
+            code=code,
+        )
+    )
+
 
 def parse_probe(stdout: str, stderr: str, exit_code: int) -> Probe:
     """What curl saw (`-v`, with the status code as the last line of its output)."""
@@ -1052,15 +1080,22 @@ async def _serving(ctx: Ctx, hostname: str, want: bool, wait: float) -> tuple[bo
         return True, ""
     last = ""
     deadline = asyncio.get_running_loop().time() + (wait if ctx.live else 0)
+    unreached = False
     while True:
         results = [await probe(ctx, e, hostname) for e in found]
-        if all(r.serving == want for r in results):
+        if all(r.serving == want and (r.reached or not want) for r in results):
             return True, ""
-        last = next((r.error for r in results if r.error), "")
+        # Served with its certificate, but without the application behind it: the way
+        # from the entry to the application is what is missing.
+        unreached = want and all(r.serving for r in results)
+        if unreached:
+            last = _unreached(next(r.code for r in results if not r.reached))
+        else:
+            last = next((r.error for r in results if r.error), "")
         if asyncio.get_running_loop().time() >= deadline:
             break
         await asyncio.sleep(3)
-    if want:
+    if want and not unreached:
         last = await _why_no_certificate(ctx, found[0], hostname) or last
     return False, last
 
@@ -1333,6 +1368,8 @@ async def observe(ctx: Ctx, only: str | None = None, force: bool = False) -> int
                 # What the certificate authority said tells more than a failed connection.
                 why = await _why_no_certificate(ctx, entry, pub.hostname) or seen.error
                 status.error = why or str(tr("The entry does not answer for this name."))
+            elif not seen.reached:
+                status.error = _unreached(seen.code)
             status.requests = counted if ctx.live else pub.status.requests
         problem = desired(ctx.store, adapters).problems.get(pub.id)
         if problem:
