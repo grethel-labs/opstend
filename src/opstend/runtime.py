@@ -321,6 +321,9 @@ class Runtime:
         # A self-update of this machine that is about to restart the service: its version
         # and when (see selfupdate.announce). The web app shows it.
         self.restart_announced: dict[str, Any] | None = None
+        # This process is that restart, and the update still restarts the agent: jobs
+        # that need the agent wait a moment longer.
+        self.restart_finishing = False
         # Machine -> whether its Podman updates health checks in place, and when asked.
         self._podman_health: dict[str, tuple[bool, float]] = {}
         self.demo_copies: dict[str, bytes] = {}  # the demo writes no files
@@ -490,7 +493,7 @@ class Runtime:
         Leading, list the running jobs that the restart would cut off (`selfupdate.hold`):
         the update lets them finish first, for a while. New ones wait (see `dispatch`).
         """
-        found: dict[str, Any] | None = selfupdate.announced()
+        found = self._read_restart()
         holds = self.data_dir / selfupdate.HOLDS
         try:
             if found is not None and self.raft.role == Role.LEADER:
@@ -506,6 +509,15 @@ class Runtime:
             self.restart_announced = found
             if found is not None:
                 self.publish({"type": "restart", **found})
+
+    def _read_restart(self) -> dict[str, Any] | None:
+        """The restart announced, unless this process is that restart: then the update
+        only confirms it and restarts the agent, and new jobs still wait for that."""
+        found: dict[str, Any] | None = selfupdate.announced()
+        self.restart_finishing = (
+            found is not None and datetime.fromisoformat(found["at"]) < self.started_at
+        )
+        return None if self.restart_finishing else found
 
     def _cut_off_by_restart(self) -> list[dict[str, str]]:
         """The jobs running here that would not carry on after a restart."""
@@ -857,6 +869,8 @@ class Runtime:
     # -- loops -----------------------------------------------------------
 
     async def start(self) -> None:
+        if not self.demo:
+            self.restart_announced = self._read_restart()  # before any job starts
         if not self.demo and self.fresh():
             setup.ensure_code(self.data_dir)
             log.info("not set up yet; `sudo opstend setup-code` shows the setup code")
@@ -1620,7 +1634,7 @@ class Runtime:
                 continue
             if job.id in self._active:
                 continue
-            if self.restart_announced and not survives_restart(job):
+            if (self.restart_announced or self.restart_finishing) and not survives_restart(job):
                 continue  # the restart would cut it off: it starts afterwards
             step = job.steps[0] if len(job.steps) == 1 else None
             if step and step.action in HOST_OPERATIONS and step.params.get("request_token"):

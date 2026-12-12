@@ -796,3 +796,21 @@ def test_only_a_fresh_list_of_jobs_holds_the_restart(tmp_path):
     for broken in ("{", "[]", '{"at": "x", "jobs": 3}'):
         path.write_text(broken)
         assert selfupdate.running_jobs(path) == []
+
+
+def test_the_announcement_stays_until_the_agent_has_restarted_too(tmp_path, monkeypatch):
+    """Regression (lab): the new service started a held job at once, and the agent's
+    restart a second later cut it off."""
+    from opstend.updates import selfupdate
+
+    up, _ = updater(tmp_path, "0.2.0", monkeypatch, [])
+    seen: list = []
+    monkeypatch.setattr(
+        selfupdate,
+        "restart_service",
+        lambda name="opstend": seen.append((name, announced(tmp_path))),
+    )
+    up.apply(release("0.2.0"), "https://x")
+    assert [name for name, _ in seen] == ["opstend", "opstend-agent"]
+    assert all(told is not None for _, told in seen), "announced through both restarts"
+    assert announced(tmp_path) is None

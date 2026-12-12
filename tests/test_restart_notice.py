@@ -114,3 +114,24 @@ async def test_while_a_restart_is_announced_jobs_it_would_break_wait(tmp_path, m
     await rt.dispatch()
     await asyncio.sleep(0.05)
     assert state(held) == JobState.SUCCEEDED
+
+
+async def test_the_new_process_does_not_repeat_the_announcement_it_restarted_for(
+    tmp_path, monkeypatch
+):
+    """Regression (lab): the updater removes the announcement only once the new version
+    answers. Meanwhile the new process read it, started the jobs held for the restart
+    and then said it waited for them."""
+    data = tmp_path / "data"
+    data.mkdir()
+    rt = Runtime(Config(data_dir=str(data)), demo=True, demo_delay=0.0)
+    root, real = tmp_path / "opt", selfupdate.announced
+    root.mkdir()
+    monkeypatch.setattr(selfupdate, "announced", lambda: real(root))
+    selfupdate.announce(root, "9.9.9", 0, at=rt.started_at - timedelta(seconds=1))
+    await rt._watch_restart()
+    assert rt.restart_announced is None, "not said again"
+    assert rt.restart_finishing, "but jobs that need the agent still wait for its restart"
+    (root / selfupdate.ANNOUNCED).unlink()
+    await rt._watch_restart()
+    assert not rt.restart_finishing

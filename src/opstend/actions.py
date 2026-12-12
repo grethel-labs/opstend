@@ -2361,6 +2361,14 @@ class LiveBackend:
             made = await manager.renew_forwarders(
                 wl, self.linux[wl.host_id].runner, wl.bind(machine.get("address", "")), p["names"]
             )
+            # Done: the reconciler must not see the old finding again before the next check.
+            from opstend.selfmanage.workloads import service_id
+
+            sid = service_id(wl.id)
+            service = self.store.get("service", sid)
+            if service and service.get("unchecked_forwarders"):
+                cleared = {**service, "unchecked_forwarders": []}
+                await self.write({"op": "put", "kind": "service", "id": sid, "data": cleared})
             return {"recreated": made}
         manager.restore_checks(wl, self._adapters())
         doc["tests"] = wl.tests

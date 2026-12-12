@@ -337,6 +337,8 @@ async def test_the_forwarder_job_makes_them_anew_with_a_health_check_and_checks_
             capacity=Resources(),
         )  # fmt: skip
         store.put("host", host.id, host.model_dump(mode="json"))
+        flagged = health.record(w, health.Check(ProbeResult.HEALTHY, unchecked=[name]), None)
+        store.put("service", flagged.id, flagged.model_dump(mode="json"))
         podman = OldPodman(w, "5.2.5", interval)
         backend = actions.LiveBackend(
             store, {}, {}, {"linux:a": type("M", (), {"runner": podman})()}
@@ -355,6 +357,8 @@ async def test_the_forwarder_job_makes_them_anew_with_a_health_check_and_checks_
             assert any("ingress-probe" in " ".join(argv) for argv in podman.calls)
         else:
             assert not runs, "already checked: nothing to do"
+        # Regression (lab): the flag stayed until the next check, and a second job followed.
+        assert store.get("service", "wl-who")["unchecked_forwarders"] == []
 
 
 def test_the_maintenance_category_waits_for_the_window_and_runs_by_itself():

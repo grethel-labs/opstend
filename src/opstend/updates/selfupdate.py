@@ -729,6 +729,7 @@ class SelfUpdater:
         """Install, switch, restart and confirm. Returns the active version afterwards."""
         os.umask(0o022)  # the unprivileged service must be able to read the release
         installed = self.layout.root == Path("/opt/opstend")
+        healthy_now = False
         try:
             dest = self.stage(rel)
             # Installed and ready: say so, let running jobs finish, then restart.
@@ -746,16 +747,25 @@ class SelfUpdater:
                         install_units(self.layout.releases / previous)
                     restart_service()
                 raise UpdateError(f"{rel.version} did not become healthy; returned to {previous}")
+            # The announcement stays, confirmed, until the agent has restarted too: the new
+            # service starts no job meanwhile that the agent's restart would cut off.
+            announce(self.layout.root, rel.version, 0, at=at)
+            healthy_now = True
         except Exception as exc:
             write_result(self.layout.root, rel.version, False, str(exc))
             raise
         finally:
+            if not healthy_now:
+                (self.layout.root / ANNOUNCED).unlink(missing_ok=True)
+        try:
+            write_result(self.layout.root, rel.version, True)
+            self.layout.prune()
+            if installed:
+                with contextlib.suppress(OSError):  # the update itself is done
+                    self.layout.link_command()
+            # Last: it may end whatever started this update (then the announcement goes
+            # stale by itself, see `announced`).
+            restart_service("opstend-agent")
+        finally:
             (self.layout.root / ANNOUNCED).unlink(missing_ok=True)
-        write_result(self.layout.root, rel.version, True)
-        self.layout.prune()
-        if installed:
-            with contextlib.suppress(OSError):  # the update itself is done
-                self.layout.link_command()
-        # Last: it may end whatever started this update.
-        restart_service("opstend-agent")
         return rel.version
