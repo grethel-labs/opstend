@@ -18,17 +18,12 @@ from opstend.core.models import Model, Node, Trust, trust_of, utcnow
 from opstend.core.store import Store
 from opstend.i18n import tr
 from opstend.secrets import Vault
+from opstend.workloads.locations import Keep, describe_target
 from opstend.workloads.plan import OPSTEND
 
 META = "offsite"  # {"target": …, "secrets": {name: secret id}, "keep": …, "set_at": …}
 SECRETS = ("password", "access_key", "secret_key", "ssh_key")
 TIMEOUT = 6 * 3600
-
-
-class Keep(Model):
-    daily: int = Field(default=7, ge=0, le=366)
-    weekly: int = Field(default=4, ge=0, le=520)
-    monthly: int = Field(default=6, ge=0, le=240)
 
 
 class Target(Model):
@@ -59,11 +54,7 @@ def secret_id(name: str) -> str:
 
 
 def describe(target: dict[str, Any]) -> str:
-    if target.get("kind") == "s3":
-        folder = str(target.get("prefix") or "").strip("/")
-        base = f"{target.get('endpoint')}/{target.get('bucket')}"
-        return f"{base}/{folder}" if folder else base
-    return f"{target.get('user')}@{target.get('host')}:{target.get('path')}"
+    return describe_target(target)
 
 
 def copy_of(record: dict[str, Any], target: dict[str, Any]) -> dict[str, Any]:

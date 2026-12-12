@@ -128,6 +128,7 @@ from opstend.workloads import (
     engines,
     fence,
     holdback,
+    locations,
     operations,
     outside,
     redefine,
@@ -2236,6 +2237,8 @@ class Runtime:
         _ = self.policy  # pick up policy changes committed by other nodes
         if self.island.active or self.joining():
             return
+        for op in locations.migration(self.store):  # the single storage becomes a location
+            await self.write(op)
         # A fresh host can still join a fleet whose provider is already running.
         configured = self.demo or not self.fresh()
         if configured:
