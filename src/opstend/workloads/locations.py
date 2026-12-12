@@ -8,7 +8,7 @@ all locations (meta `storage_password` holds its secret id) unless a location ha
 from __future__ import annotations
 
 import json
-import secrets as random
+import hashlib
 from datetime import datetime
 from typing import Any, Literal
 from urllib.parse import urlsplit
@@ -142,7 +142,8 @@ def _name_of(target: dict[str, Any]) -> str:
 
 def migration(store: Store) -> list[dict[str, Any]]:
     """Write operations that turn the single storage (meta `offsite`) into one location
-    and rules with one target. Nothing when rules exist or there is no old storage; meta
+    and rules with one target. The id comes from the old target, so a retry after a
+    partial write puts the same document again. Nothing when rules exist or there is no old storage; meta
     `offsite` stays as it is for nodes of an earlier version.
     """
     if store.meta(RULES):
@@ -158,7 +159,7 @@ def migration(store: Store) -> list[dict[str, Any]]:
     ids = dict(found.get("secrets") or {})
     shared = ids.pop("password", None)
     loc = Location(
-        id=random.token_hex(4),
+        id=hashlib.sha256(json.dumps(target, sort_keys=True).encode()).hexdigest()[:8],
         name=_name_of(target),
         kind=kind,
         target=target,

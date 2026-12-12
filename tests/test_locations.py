@@ -113,3 +113,12 @@ def test_secrets_use_the_shared_password_unless_own(tmp_path):
         "access_key": "v:k",
     }
     assert loc.secrets_for(Vault(), store, own) == {"password": "v:p"}
+
+
+def test_migration_is_safe_to_retry_after_a_partial_write(tmp_path):
+    store = Store(tmp_path / "s.db")
+    store.set_meta("offsite", json.dumps(OLD))
+    apply(store, loc.migration(store)[:1])  # the leader stopped after the location
+    apply(store, loc.migration(store))
+    assert len(loc.list_locations(store)) == 1
+    assert len(loc.targets(store)) == 1
