@@ -11,8 +11,10 @@ The release pipeline publishes the wheel, `SHA256SUMS` and a Sigstore bundle for
    Python (`PYTHON`) if this node runs on one OpsTend brought (otherwise, and if that
    Python or a dependency for it cannot be had, on the interpreter it runs on now);
    earlier Pythons stay, so that the previous release still starts,
-4. announces the restart for `ANNOUNCE_SECONDS` (the web app shows it to everyone
-   signed in), then switches the `current` link atomically and restarts the service,
+4. announces the restart for `ANNOUNCE_SECONDS` (five minutes; the web app shows it to
+   everyone signed in), then lets the jobs finish that a restart would break, for up
+   to `JOB_GRACE` (the leading node holds new ones meanwhile, see `hold`), then
+   switches the `current` link atomically and restarts the service,
 5. waits until the new version answers, otherwise switches back and restarts again,
 6. restarts the host agent, so that it runs the new version too; a starting agent
    rebuilds the workload firewall with the new release (see `workloads.isolation`).
@@ -60,10 +62,18 @@ PYTHON = "3.15.2"
 # arrives on that version's interpreter.
 RUNTIME_FEATURE = "python-move"
 RESULT = "update-result.json"
-# Before the service restarts into a new version, it says so for a moment: the web app
-# tells everyone signed in (see `announce`).
+# Before the service restarts into a new version, it says so five minutes ahead: the web
+# app tells everyone signed in (see `announce`). Only a test setting shortens it
+# (`updates.announce_seconds`).
 ANNOUNCED = "restart-announced.json"
-ANNOUNCE_SECONDS = 10
+ANNOUNCE_SECONDS = 300
+# Then jobs that a restart would break may finish: the service lists them in its data
+# directory (`hold`); the update waits for them up to `JOB_GRACE`, looking every
+# `JOB_POLL` seconds. Jobs still running then are interrupted, as announced.
+HOLDS = "restart-holds.json"
+JOB_GRACE = 1800
+JOB_POLL = 5
+HOLDS_FRESH = 30.0
 UNIT = "opstend-self-update"
 SYSTEMD = Path("/run/systemd/system")
 
@@ -372,29 +382,72 @@ def write_result(root: Path, version: str, ok: bool, message: str = "") -> None:
     part.replace(path)
 
 
-def announce(root: Path, version: str, seconds: float) -> None:
-    """Say that the service restarts into `version` in `seconds`. The service reads it
+def announce(
+    root: Path, version: str, seconds: float, at: datetime | None = None, grace: float = JOB_GRACE
+) -> datetime:
+    """Say that the service restarts into `version` in `seconds` (or at `at`, while it
+    waits for jobs), at the latest `grace` seconds later. The service reads it
     (`announced`) and tells the web app, which shows it and reconnects by itself."""
-    at = datetime.now(UTC) + timedelta(seconds=seconds)
+    now = datetime.now(UTC)
+    at = at or now + timedelta(seconds=seconds)
+    record = {
+        "version": version,
+        "at": at.isoformat(),
+        "latest": (at + timedelta(seconds=grace)).isoformat(),
+        "checked": now.isoformat(),
+    }
     path = root / ANNOUNCED
     part = path.with_suffix(".part")
-    part.write_text(json.dumps({"version": version, "at": at.isoformat()}))
+    part.write_text(json.dumps(record))
     part.chmod(0o644)  # the unprivileged service reads it
     part.replace(path)
+    return at
 
 
 def announced(root: Path = Path("/opt/opstend"), stale: float = 120.0) -> dict[str, str] | None:
-    """The restart announced on this machine, if one is under way: its version and when
-    (ISO time). One left behind by an update that stopped half-way is not."""
+    """The restart announced on this machine, if one is under way: its version, when (ISO
+    time) and when at the latest. One left behind by an update that stopped half-way is
+    not: the update confirms it while it waits for jobs (`checked`)."""
     try:
         found = json.loads((root / ANNOUNCED).read_text())
         version, at = str(found["version"]), datetime.fromisoformat(found["at"])
+        latest = datetime.fromisoformat(found.get("latest") or found["at"])
+        checked = datetime.fromisoformat(found.get("checked") or found["at"])
         parse_version(version)
-    except (OSError, ValueError, KeyError, TypeError):
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return None
-    if at.tzinfo is None or datetime.now(UTC) - at > timedelta(seconds=stale):
+    if at.tzinfo is None or latest.tzinfo is None or checked.tzinfo is None:
         return None
-    return {"version": version, "at": at.isoformat()}
+    if datetime.now(UTC) - max(at, checked) > timedelta(seconds=stale):
+        return None
+    return {"version": version, "at": at.isoformat(), "latest": latest.isoformat()}
+
+
+def hold(path: Path, jobs: list[dict[str, str]]) -> None:
+    """The service: the jobs running now that a restart would break (see `apply`)."""
+    record = {"at": datetime.now(UTC).isoformat(), "jobs": jobs}
+    part = path.with_suffix(".part")
+    with contextlib.suppress(FileNotFoundError):
+        part.unlink()
+    fd = os.open(part, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(fd, "w") as f:
+        json.dump(record, f)
+    part.replace(path)
+
+
+def running_jobs(path: Path, fresh: float = HOLDS_FRESH) -> list[str]:
+    """The titles of the jobs the service said run, if it said so just now. Read as root
+    from a file the service writes: small, and nothing but titles is taken from it."""
+    try:
+        with path.open("rb") as f:
+            found = json.loads(f.read(256 * 1024))
+        at = datetime.fromisoformat(found["at"])
+        jobs = [str(j["title"])[:200] for j in found["jobs"]]
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return []
+    if at.tzinfo is None or abs(datetime.now(UTC) - at) > timedelta(seconds=fresh):
+        return []
+    return jobs
 
 
 def start_in_background(version: str, run: Any = subprocess.run) -> str:
@@ -461,6 +514,10 @@ class SelfUpdater:
         self.client = client or httpx.Client(timeout=60.0, follow_redirects=True)
         self.verify = verify
         self.wait: Callable[[float], None] = time.sleep
+        self.clock: Callable[[], float] = time.monotonic
+        self.announce_seconds: float = ANNOUNCE_SECONDS
+        # The service's list of running jobs (`hold`); without it, nothing is waited for.
+        self.holds: Path | None = None
 
     def check(self, channel: str = "stable") -> Release | None:
         resp = self.client.get(
@@ -655,15 +712,29 @@ class SelfUpdater:
                     env=target,
                 )
 
+    def _let_jobs_finish(self, version: str, at: datetime) -> None:
+        """Wait while the service runs jobs that a restart would break, up to `JOB_GRACE`;
+        the announcement stays up and says until when at the latest."""
+        if self.holds is None:
+            return
+        start = self.clock()
+        while jobs := running_jobs(self.holds):
+            if self.clock() - start >= JOB_GRACE:
+                print(f"restarting although these jobs still run: {'; '.join(jobs)}")
+                return
+            announce(self.layout.root, version, 0, at=at)  # still waiting
+            self.wait(JOB_POLL)
+
     def apply(self, rel: Release, health_url: str) -> str:
         """Install, switch, restart and confirm. Returns the active version afterwards."""
         os.umask(0o022)  # the unprivileged service must be able to read the release
         installed = self.layout.root == Path("/opt/opstend")
         try:
             dest = self.stage(rel)
-            # Installed and ready: say so, then restart.
-            announce(self.layout.root, rel.version, ANNOUNCE_SECONDS)
-            self.wait(ANNOUNCE_SECONDS)
+            # Installed and ready: say so, let running jobs finish, then restart.
+            at = announce(self.layout.root, rel.version, self.announce_seconds)
+            self.wait(self.announce_seconds)
+            self._let_jobs_finish(rel.version, at)
             previous = self.layout.switch(dest.name)
             if installed:
                 install_units(dest)

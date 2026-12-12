@@ -319,9 +319,12 @@ class Zorec:
         events: list[dict[str, Any]] | None = None,
         run_mode: str = "off",
         kill_switch: bool = False,
+        restart: dict[str, Any] | None = None,
     ) -> None:
         self.run_mode = run_mode
         self.kill_switch = kill_switch
+        # A self-update about to restart OpsTend (see updates.selfupdate.announce).
+        self.restart = restart
         self.events = [
             {k: e.get(k) for k in ("at", "actor", "action", "target", "outcome")}
             for e in events or []
@@ -545,6 +548,20 @@ class Zorec:
                 1,
             ),
             ("events", self.events[:40], 4),
+            (
+                "opstend_restart",
+                [
+                    {
+                        **self.restart,
+                        "note": "OpsTend restarts at 'at' for this update. Jobs that a "
+                        "restart would cut off start only after the restart; running ones "
+                        "finish first, up to 'latest'. Answers given meanwhile may be cut off.",
+                    }
+                ]
+                if self.restart
+                else [],
+                0,
+            ),
             ("page", [page or {}], 0),
         ]
         lines = {

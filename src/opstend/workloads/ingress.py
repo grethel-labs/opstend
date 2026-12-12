@@ -90,15 +90,31 @@ def _podman(*args: str) -> subprocess.CompletedProcess[str]:
     return subprocess.run([podman, *args], capture_output=True, text=True, timeout=10)
 
 
+# `podman update --health-interval` exists from Podman 5.3 on. Older Podman keeps a
+# forwarder made without an interval that way until it is made anew (see
+# selfmanage.reconciler: a job in the maintenance window).
+UPDATES_HEALTH_FROM = (5, 3)
+
+
+def updates_health(version: str) -> bool:
+    """Whether the Podman that answered `podman --version` like this changes a running
+    container's health check interval in place."""
+    found = re.search(r"(\d+)\.(\d+)", version)
+    return found is not None and (int(found[1]), int(found[2])) >= UPDATES_HEALTH_FROM
+
+
 _FORWARDER = re.compile(r"^[a-z0-9][a-z0-9-]*-in-\d{1,5}$")
 
 
 def schedule_health_checks() -> list[str]:
     """Forwarders made by earlier versions had no health check interval: after any
     restart of the container Podman showed them as "starting" for good. Give them the
-    interval of new ones (run as root by the agent when it starts; Podman 5.3 or newer,
-    otherwise nothing changes). Returns the forwarders changed."""
+    interval of new ones (run as root by the agent when it starts). Only Podman 5.3 or
+    newer changes it in place; for older Podman the leader makes them anew in the
+    maintenance window. Returns the forwarders changed."""
     try:
+        if not updates_health(_podman("--version").stdout):
+            return []
         listed = _podman(
             "ps", "--all", "--filter", "label=opstend.workload", "--format", "{{.Names}}"
         )

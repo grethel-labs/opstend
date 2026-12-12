@@ -2247,6 +2247,7 @@
   "config:node.name",
   "config:node.site",
   "config:updates",
+  "config:updates.announce_seconds",
   "config:updates.channel",
   "config:updates.check",
   "config:zorec",

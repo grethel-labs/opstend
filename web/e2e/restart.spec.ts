@@ -26,7 +26,7 @@ test("the update banner shows when the server announces an update, and the page 
   });
   await page.goto("/");
   const notice = page.getByTestId("restart-notice");
-  await expect(notice).toContainText(/OpsTend updates to 9\.9\.9 in \d seconds?\. You stay signed in\./);
+  await expect(notice).toContainText(/OpsTend updates to 9\.9\.9 in \d sec\. Jobs that the restart would interrupt wait until after it\. You stay signed in\./);
   await expect(notice).toContainText("OpsTend is restarting with version 9.9.9", { timeout: 10_000 });
 
   // Back again: the page loads anew and is still signed in, without the notice.
@@ -37,14 +37,27 @@ test("the update banner shows when the server announces an update, and the page 
   await expect(page.getByTestId("restart-notice")).toHaveCount(0);
 });
 
-test("a page opened while a restart is announced shows it at once", async ({ page }) => {
-  const at = new Date(Date.now() + 60_000).toISOString();
+test("a page opened while a restart is announced shows it at once, in minutes and seconds", async ({ page }) => {
+  const at = new Date(Date.now() + 300_000).toISOString();
   await page.route("**/api/session", async (route) => {
     const response = await route.fetch();
     await route.fulfill({ response, json: { ...(await response.json()), restart: { version: "9.9.9", at } } });
   });
   await page.goto("/");
-  await expect(page.getByTestId("restart-notice")).toContainText(/OpsTend updates to 9\.9\.9 in (59|60) seconds/);
+  await expect(page.getByTestId("restart-notice")).toContainText(/OpsTend updates to 9\.9\.9 in (4 min 5\d sec|5 min 0 sec)\./);
+});
+
+test("after the countdown, the notice says which jobs OpsTend waits for and until when", async ({ page }) => {
+  const at = new Date(Date.now() - 5_000).toISOString();
+  const latest = new Date(Date.now() + 1_795_000).toISOString();
+  await page.route("**/api/session", async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...(await response.json()), restart: { version: "9.9.9", at, latest, jobs: 2 } } });
+  });
+  await page.goto("/");
+  await expect(page.getByTestId("restart-notice")).toContainText(
+    /OpsTend updates to 9\.9\.9 once 2 running jobs have finished, at the latest at \d\d:\d\d( [AP]M)?; jobs still running then are interrupted\./,
+  );
 });
 
 test("a Zorec answer cut off by a restart is reported as interrupted, and the question kept", async ({ page }) => {

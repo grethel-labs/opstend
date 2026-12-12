@@ -510,10 +510,9 @@ per ultimo. Su ogni nodo OpsTend
 
 1. verifica la firma Sigstore della versione rispetto al workflow di rilascio di OpsTend,
    e il pacchetto rispetto alla checksum firmata;
-2. lo installa accanto alla versione in esecuzione, annuncia il riavvio dieci secondi
-   prima (l'app web mostra a chi è connesso a quel nodo "OpsTend si aggiorna a … tra …
-   secondi"), passa alla nuova e riavvia. L'app web si ricollega da sola e nessuno viene
-   disconnesso: le sessioni sopravvivono al riavvio;
+2. lo installa accanto alla versione in esecuzione, annuncia il riavvio cinque minuti
+   prima (vedi sotto), passa alla nuova e riavvia. L'app web si ricollega da sola e
+   nessuno viene disconnesso: le sessioni sopravvivono al riavvio;
 3. attende che la nuova versione risponda, altrimenti torna indietro;
 4. riavvia l'agente dell'host e riferisce com'è andata.
 
@@ -522,6 +521,25 @@ aggiornato, si ferma e mostra il motivo; quel nodo resta sulla vecchia versione.
 nodo che guida si riavvia, il nuovo leader porta avanti il rollout. Su un nodo stesso,
 `sudo opstend self-update` fa lo stesso, e `journalctl -u opstend-self-update` mostra
 cosa ha fatto un aggiornamento avviato dall'app.
+
+**I cinque minuti prima di un riavvio.** L'app web mostra a chi è connesso a quel nodo
+"OpsTend si aggiorna a … tra 4 min 59 s", e Zorec lo sa. Nel frattempo il nodo che guida
+non avvia nessuna operazione che un riavvio interromperebbe; queste partono dopo. Le
+operazioni ancora in corso allo scadere del tempo possono prima finire, fino a 30
+minuti, e l'app web dice fino a quando. Un'operazione ancora in corso dopo viene
+interrotta: finisce come fallita e dice che il suo nodo si è fermato, a meno che non
+riprenda da sola (come l'aggiornamento di una macchina). Solo per i test,
+`updates.announce_seconds` in `/etc/opstend/opstend.yaml` accorcia l'annuncio (almeno
+10 secondi); altrove lascia 300.
+
+**I container ausiliari di OpsTend cambiano nella finestra di manutenzione.** Gli
+inoltri delle porte che OpsTend esegue accanto alle applicazioni vengono controllati
+ogni minuto. Quando il suo agente parte dopo un aggiornamento, una macchina con Podman
+5.3 o più recente dà questo intervallo sul posto agli inoltri creati da versioni
+precedenti. Un Podman più vecchio non può: OpsTend allora ricrea quegli inoltri, come
+operazione nella prossima finestra di manutenzione (area di automazione *Manutenere i
+container ausiliari di OpsTend*; di norma lì parte da sola). Ogni porta resta assente
+per un attimo. Cambiamenti simili non avvengono mai in silenzio all'avvio di un agente.
 
 **Le versioni fino alla 0.21 non potevano aggiornarsi dall'app.** Aggiorna ogni nodo una
 volta eseguendo di nuovo l'installer (vedi [Installare](#installare)).

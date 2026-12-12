@@ -72,7 +72,16 @@ from opstend.cluster.remote import Machines
 from opstend.cluster.transport import HttpTransport, LocalTransport
 from opstend.config import Config, read_secret
 from opstend.core.audit import AuditLog
-from opstend.core.jobs import ActionRegistry, Engine, Job, JobError, JobState, Step, StepState
+from opstend.core.jobs import (
+    ActionRegistry,
+    Engine,
+    Job,
+    JobError,
+    JobState,
+    Step,
+    StepState,
+    survives_restart,
+)
 from opstend.core.models import (
     DOWN_AFTER,
     SUSPECT_AFTER,
@@ -134,6 +143,7 @@ from opstend.workloads import (
     engines,
     fence,
     holdback,
+    ingress,
     operations,
     outside,
     proxmox_repos,
@@ -310,7 +320,9 @@ class Runtime:
         self.restart_requested = False
         # A self-update of this machine that is about to restart the service: its version
         # and when (see selfupdate.announce). The web app shows it.
-        self.restart_announced: dict[str, str] | None = None
+        self.restart_announced: dict[str, Any] | None = None
+        # Machine -> whether its Podman updates health checks in place, and when asked.
+        self._podman_health: dict[str, tuple[bool, float]] = {}
         self.demo_copies: dict[str, bytes] = {}  # the demo writes no files
         self.removed = False  # the cluster told this node that it was removed
         self._exports: dict[str, tuple[str, str, float]] = {}  # ticket -> volume, node, until
@@ -473,12 +485,36 @@ class Runtime:
         self.audit.record("setup", "cluster.join", f"node/{node_id}")
 
     async def _watch_restart(self) -> None:
-        """Tell the web app at once when a self-update is about to restart this service."""
-        found = selfupdate.announced()
+        """Tell the web app at once when a self-update is about to restart this service.
+
+        Leading, list the running jobs that the restart would cut off (`selfupdate.hold`):
+        the update lets them finish first, for a while. New ones wait (see `dispatch`).
+        """
+        found: dict[str, Any] | None = selfupdate.announced()
+        holds = self.data_dir / selfupdate.HOLDS
+        try:
+            if found is not None and self.raft.role == Role.LEADER:
+                held = self._cut_off_by_restart()
+                selfupdate.hold(holds, held)
+                if held:
+                    found = {**found, "jobs": len(held)}
+            else:
+                holds.unlink(missing_ok=True)
+        except OSError as exc:
+            log.warning("could not list the jobs a restart would cut off: %s", exc)
         if found != self.restart_announced:
             self.restart_announced = found
             if found is not None:
                 self.publish({"type": "restart", **found})
+
+    def _cut_off_by_restart(self) -> list[dict[str, str]]:
+        """The jobs running here that would not carry on after a restart."""
+        out = []
+        for job_id in self._active:
+            job = self.engine.get(job_id)
+            if not survives_restart(job):
+                out.append({"id": job.id, "title": str(job.title)})
+        return out
 
     def request_restart(self) -> None:
         self.restart_requested = True
@@ -676,6 +712,7 @@ class Runtime:
             events=self.audit.entries(limit=40),
             run_mode=ai.execution.chat,
             kill_switch=self.policy.kill_switch,
+            restart=self.restart_announced,
         )
 
     async def run_selection(self, user: str = "opstend") -> dict[str, Any]:
@@ -1293,6 +1330,8 @@ class Runtime:
                 log.warning("checking %s failed: %s", w.id, exc)
                 continue
             self._restarts[w.id] = counts
+            if found.unchecked and await self._podman_updates_health(w.host_id or ""):
+                found.unchecked = []  # its agent does that in place when it starts
             previous = self.store.get("service", sid)
             data = app_health.record(w, found, previous).model_dump(mode="json")
             if data != previous:
@@ -1301,6 +1340,19 @@ class Runtime:
             # Stopped, removed or moved away: no stale alarms from this node.
             if old.get("workload_id") and old.get("host_id") in mine and old["id"] not in wanted:
                 await self.write({"op": "delete", "kind": "service", "id": old["id"]})
+
+    async def _podman_updates_health(self, host_id: str) -> bool:
+        """Whether Podman on this machine changes a health check interval in place (5.3
+        or newer); asked once an hour at most, and only when it matters."""
+        known = self._podman_health.get(host_id)
+        if known is not None and time.monotonic() - known[1] < 3600:
+            return known[0]
+        result = await self.machines[host_id].runner.run(
+            ["podman", "--version"], check=False, timeout=30
+        )
+        can = ingress.updates_health(result.stdout) if result.code == 0 else True
+        self._podman_health[host_id] = (can, time.monotonic())
+        return can
 
     async def _stopped_but_running(self, doc: dict[str, Any]) -> None:
         """An application stored as stopped whose containers run: record the truth. It is
@@ -1568,6 +1620,8 @@ class Runtime:
                 continue
             if job.id in self._active:
                 continue
+            if self.restart_announced and not survives_restart(job):
+                continue  # the restart would cut it off: it starts afterwards
             step = job.steps[0] if len(job.steps) == 1 else None
             if step and step.action in HOST_OPERATIONS and step.params.get("request_token"):
                 operation = HOST_OPERATIONS[step.action]

@@ -71,6 +71,9 @@
   "OpsTend runs OpenBao for the secrets of applications and services, sealed and backed up like any application. {n} secret moves into it; it is read back before it leaves the built-in store, and the way back restores it.",
   "n"
  ],
+ "Podman on its machine is older than 5.3 and cannot give its {count} running forwarders ({names}) a health check interval, so they show as starting for good. Making them anew interrupts their ports for a moment": [
+  "Podman on its machine is older than 5.3 and cannot give its running forwarder ({names}) a health check interval, so it shows as starting for good. Making it anew interrupts its port for a moment"
+ ],
  "Rebooting it now would leave {left} of {needed} needed controllers. Wait until the others are healthy.": [
   "Rebooting it now would leave {left} of {needed} needed controller. Wait until the others are healthy.",
   "needed"

@@ -550,6 +550,7 @@ def test_the_running_version_moves_onto_the_new_python_and_can_go_back(tmp_path,
     old_python.mkdir(parents=True)
     on_python(monkeypatch, tmp_path, (3, 13, 18), own=True)
     up = selfupdate.SelfUpdater(layout, "1.1.0")
+    up.wait = lambda seconds: None  # the announcement
     assert up._wanted("1.1.0") and not up._wanted("1.0.0")
     moved = f"1.1.0+python{selfupdate.PYTHON}"
 
@@ -702,3 +703,96 @@ def test_packages_build_on_armv7_with_gcc_despite_clangs_flags(tmp_path, monkeyp
     assert out == ["-fno-omit-frame-pointer", "-marm", "-c", "a b.c"]
     script = (Path(__file__).resolve().parents[1] / "packaging" / "install.sh").read_text()
     assert "|".join(selfupdate.CLANG_ONLY) in script
+
+
+def test_the_restart_is_announced_five_minutes_ahead_unless_a_test_setting_says_less(
+    tmp_path, monkeypatch
+):
+    """The owner's rule: five minutes, so that people can finish what they do. Only a
+    documented test setting (`updates.announce_seconds`) shortens it."""
+    from opstend.config import Config, UpdatesConfig
+
+    assert ANNOUNCE_SECONDS == 300
+    assert Config().updates.announce_seconds == 300
+    with pytest.raises(ValueError):
+        UpdatesConfig(announce_seconds=5)
+    ran: list = []
+    up, _ = updater(tmp_path, "0.2.0", monkeypatch, ran)
+    up.announce_seconds = 20
+    up.apply(release("0.2.0"), "https://x")
+    assert ran[0] == "waited 20"
+
+
+def waiting_updater(tmp_path, monkeypatch, ran, running):
+    """An updater whose service reports, round by round, the jobs that still run."""
+    from opstend.updates import selfupdate
+
+    up, _ = updater(tmp_path, "0.2.0", monkeypatch, ran)
+    up.holds = tmp_path / "data" / selfupdate.HOLDS
+    up.holds.parent.mkdir()
+    clock = [0.0]
+    up.clock = lambda: clock[0]
+    seen: list = []
+
+    def wait(seconds):
+        ran.append(f"waited {seconds}")
+        clock[0] += seconds
+        seen.append(announced(tmp_path))
+        selfupdate.hold(up.holds, next(running, []))
+
+    up.wait = wait
+    return up, seen
+
+
+def test_after_the_countdown_running_jobs_finish_before_the_restart(tmp_path, monkeypatch):
+    """A job that would break when the service restarts gets to finish first; the
+    announcement stays up meanwhile and says until when OpsTend waits at the latest."""
+    from opstend.updates import selfupdate
+
+    ran: list = []
+    running = iter([[{"id": "j1", "title": "Back up files"}]] * 2 + [[]])
+    up, seen = waiting_updater(tmp_path, monkeypatch, ran, running)
+    up.apply(release("0.2.0"), "https://x")
+    every = selfupdate.JOB_POLL
+    assert ran == [
+        f"waited {ANNOUNCE_SECONDS}",
+        f"waited {every}",
+        f"waited {every}",
+        "opstend",
+        "opstend-agent",
+    ]
+    told = seen[-1]
+    assert told is not None, "still announced while the jobs finish"
+    at, latest = datetime.fromisoformat(told["at"]), datetime.fromisoformat(told["latest"])
+    assert latest - at == timedelta(seconds=selfupdate.JOB_GRACE)
+
+
+def test_jobs_that_run_too_long_are_interrupted_as_announced(tmp_path, monkeypatch, capsys):
+    from opstend.updates import selfupdate
+
+    ran: list = []
+    forever = iter(lambda: [{"id": "j1", "title": "Back up files"}], None)
+    up, _ = waiting_updater(tmp_path, monkeypatch, ran, forever)
+    up.apply(release("0.2.0"), "https://x")
+    waits = [r for r in ran if r.startswith("waited")]
+    assert len(waits) == 1 + selfupdate.JOB_GRACE // selfupdate.JOB_POLL
+    assert ran[-2:] == ["opstend", "opstend-agent"]
+    assert "Back up files" in capsys.readouterr().out
+
+
+def test_only_a_fresh_list_of_jobs_holds_the_restart(tmp_path):
+    """The service writes the list every few seconds. One it left behind (it stopped, or
+    lost the lead) holds nothing; nor does a broken one."""
+    from opstend.updates import selfupdate
+
+    path = tmp_path / selfupdate.HOLDS
+    assert selfupdate.running_jobs(path) == []
+    selfupdate.hold(path, [{"id": "j1", "title": "Back up files"}])
+    assert selfupdate.running_jobs(path) == ["Back up files"]
+    assert path.stat().st_mode & 0o777 == 0o600
+    old = datetime.now(UTC) - timedelta(minutes=5)
+    path.write_text(json.dumps({"at": old.isoformat(), "jobs": [{"id": "j", "title": "x"}]}))
+    assert selfupdate.running_jobs(path) == []
+    for broken in ("{", "[]", '{"at": "x", "jobs": 3}'):
+        path.write_text(broken)
+        assert selfupdate.running_jobs(path) == []

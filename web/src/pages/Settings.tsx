@@ -76,6 +76,7 @@ export function Settings({ theme, setTheme }: { theme: Theme; setTheme: (t: Them
     ["power", t("Power actions")],
     ["sandbox", t("Remove expired sandboxes")],
     ["system", t("Set up and repair system services"), t("The services OpsTend itself needs, such as the one for vulnerability data: install them, connect to them again after a move, and repair them.")],
+    ["maintenance", t("Maintain OpsTend's helper containers"), t("Settings of the containers OpsTend runs beside your applications, such as the port forwarders, that can only change by making the container anew. Always in the maintenance window.")],
   ];
   const presets: { id: string; title: string; text: string; icon: string }[] = [
     { id: "careful", title: t("Careful"), text: t("OpsTend prepares everything and waits for you, also before it sets up the system services for secrets and vulnerability data. Only expired sandboxes are removed."), icon: "eye" },

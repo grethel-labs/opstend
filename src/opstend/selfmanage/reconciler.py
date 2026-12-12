@@ -262,6 +262,35 @@ class Reconciler:
             key=f"reboot:{h.id}",
         )
 
+    @staticmethod
+    def _forwarders(svc: Service) -> Proposal:
+        """Forwarders made before they had a health check interval, on a Podman that
+        cannot give them one in place (older than 5.3): made anew, as a job in the
+        maintenance window - their ports are away for a moment."""
+        names = sorted(svc.unchecked_forwarders)
+        return Proposal(
+            Category.MAINTENANCE,
+            f"workload/{svc.workload_id}",
+            tr("Make the port forwarders of {name} anew with a health check", name=svc.name),
+            trn(
+                "Podman on its machine is older than 5.3 and cannot give its running "
+                "forwarder ({names}) a health check interval, so it shows as starting "
+                "for good. Making it anew interrupts its port for a moment",
+                "Podman on its machine is older than 5.3 and cannot give its {count} running "
+                "forwarders ({names}) a health check interval, so they show as starting "
+                "for good. Making them anew interrupts their ports for a moment",
+                count=len(names),
+                names=", ".join(names),
+            ),
+            [
+                Step(
+                    action="workload.forwarders",
+                    params={"workload": svc.workload_id, "names": names},
+                )
+            ],
+            key=f"forwarders:{svc.workload_id}",
+        )
+
     def propose(self, obs: Observations, now: datetime | None = None) -> list[Proposal]:
         now = now or datetime.now(UTC)
         out: list[Proposal] = []
@@ -279,6 +308,8 @@ class Reconciler:
                         key=f"restart:{svc.id}",
                     )
                 )
+            if svc.unchecked_forwarders and svc.workload_id:
+                out.append(self._forwarders(svc))
         for node in obs.nodes:
             if NodeState(node.state) == NodeState.DOWN and not _holds_roles(obs, node.id):
                 # Nothing left to move: it is simply down, until it returns or goes.

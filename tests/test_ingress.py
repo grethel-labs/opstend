@@ -88,6 +88,8 @@ def test_forwarders_made_before_get_their_health_checked_now_and_then(monkeypatc
 
     def podman(*args):
         calls.append(args)
+        if args == ("--version",):
+            return subprocess.CompletedProcess(args, 0, "podman version 5.4.2\n", "")
         if args[0] == "ps":
             names = "vault-server\nvault-in-8200\nnotes-in-443\nsomeone-in-80\nold-in-22\n"
             return subprocess.CompletedProcess(args, 0, names, "")
@@ -114,12 +116,24 @@ def test_an_older_podman_or_none_changes_nothing(monkeypatch):
     monkeypatch.setattr(ingress, "_podman", missing)
     assert ingress.schedule_health_checks() == []
 
+    calls = []
+
     def old(*args):
-        if args[0] == "update":
-            return subprocess.CompletedProcess(args, 125, "", "unknown flag: --health-interval")
+        calls.append(args)
+        if args == ("--version",):
+            return subprocess.CompletedProcess(args, 0, "podman version 5.2.5\n", "")
         if args[0] == "ps":
             return subprocess.CompletedProcess(args, 0, "vault-in-8200\n", "")
         return subprocess.CompletedProcess(args, 0, "vault-in-8200 0s vault", "")
 
     monkeypatch.setattr(ingress, "_podman", old)
     assert ingress.schedule_health_checks() == []
+    assert calls == [("--version",)], "older than 5.3: a job in the maintenance window does it"
+
+
+def test_which_podman_changes_a_health_check_in_place():
+    assert ingress.updates_health("podman version 5.3.0")
+    assert ingress.updates_health("podman version 6.0.1")
+    assert not ingress.updates_health("podman version 5.2.5")
+    assert not ingress.updates_health("podman version 4.9.3")
+    assert not ingress.updates_health("")

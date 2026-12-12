@@ -497,6 +497,9 @@ class Service(Localized):
     workload_id: str | None = None
     checks: list[str] = Field(default_factory=list)
     detail: str = ""
+    # Its port forwarders without a health check interval, on a Podman that cannot give
+    # them one in place: they are made anew in the maintenance window.
+    unchecked_forwarders: list[str] = Field(default_factory=list)
 
 
 # --- Security ---------------------------------------------------------------

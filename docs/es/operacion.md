@@ -509,10 +509,9 @@ dirige al final. En cada nodo, OpsTend
 
 1. comprueba la firma de Sigstore de la versión frente al flujo de publicación de
    OpsTend, y el paquete frente a la suma de verificación firmada;
-2. lo instala junto a la versión en marcha, anuncia el reinicio diez segundos antes (la
-   aplicación web muestra a quien tenga la sesión iniciada en ese nodo "OpsTend se
-   actualiza a … en … segundos"), cambia a la nueva y reinicia. La aplicación web se
-   vuelve a conectar sola y nadie pierde la sesión: las sesiones sobreviven al reinicio;
+2. lo instala junto a la versión en marcha, anuncia el reinicio cinco minutos antes (ver
+   abajo), cambia a la nueva y reinicia. La aplicación web se vuelve a conectar sola y
+   nadie pierde la sesión: las sesiones sobreviven al reinicio;
 3. espera a que la versión nueva responda; si no, vuelve atrás;
 4. reinicia el agente del host e informa de cómo ha ido.
 
@@ -521,6 +520,26 @@ actualizar, se detiene y muestra el motivo; ese nodo sigue con la versión antig
 el nodo que dirige se reinicia, el nuevo líder continúa el despliegue. En el propio nodo,
 `sudo opstend self-update` hace lo mismo, y `journalctl -u opstend-self-update` muestra
 lo que hizo una actualización iniciada desde la aplicación.
+
+**Los cinco minutos antes de un reinicio.** La aplicación web muestra a quien tenga la
+sesión iniciada en ese nodo "OpsTend se actualiza a … en 4 min 59 s", y Zorec lo sabe.
+Mientras tanto, el nodo que dirige no inicia ninguna tarea que un reinicio
+interrumpiría; esas empiezan después. Las tareas que sigan en curso cuando se acaba el
+tiempo pueden terminar primero, hasta 30 minutos, y la aplicación web dice hasta cuándo.
+Una tarea que siga en curso después se interrumpe: termina como fallida y dice que su
+nodo se detuvo, salvo que continúe sola (como la actualización de una máquina). Solo
+para pruebas, `updates.announce_seconds` en `/etc/opstend/opstend.yaml` acorta el
+anuncio (10 segundos como mínimo); en los demás casos deja 300.
+
+**Los contenedores auxiliares de OpsTend cambian en la ventana de mantenimiento.** Los
+reenviadores de puertos que OpsTend ejecuta junto a las aplicaciones comprueban su
+estado cada minuto. Cuando su agente arranca tras una actualización, una máquina con
+Podman 5.3 o más reciente da ese intervalo en el sitio a los reenviadores creados por
+versiones anteriores. Un Podman más antiguo no puede: OpsTend crea entonces esos
+reenviadores de nuevo, como tarea en la próxima ventana de mantenimiento (área de
+automatización *Mantener los contenedores auxiliares de OpsTend*; por defecto se ejecuta
+sola allí). Cada puerto desaparece un momento. Estos cambios nunca ocurren en silencio
+al arrancar un agente.
 
 **Las versiones hasta la 0.21 no podían actualizarse desde la aplicación.** Actualiza
 cada nodo una vez volviendo a ejecutar el instalador (ver [Instalar](#instalar)).

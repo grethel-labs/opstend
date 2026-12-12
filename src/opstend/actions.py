@@ -91,6 +91,7 @@ WORKLOAD_ACTIONS = (
     "workload.power",
     "workload.test",
     "workload.remove",
+    "workload.forwarders",
 )
 
 
@@ -1069,6 +1070,14 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
                 else tr("Deploy {workload} on {host}", workload=w(p), host=wh(p))
             ),
         ),
+        "workload.forwarders": (
+            Category.MAINTENANCE,
+            lambda p: tr(
+                "Make the port forwarders of {workload} anew, so that Podman checks their "
+                "health every minute; each port is away for a moment",
+                workload=w(p),
+            ),
+        ),
         "workload.power": (
             Category.POWER,
             lambda p: {
@@ -1770,6 +1779,9 @@ class DemoBackend:
         doc = s.get("workload", p["workload"])
         if doc is None:
             raise RuntimeError(f"workload {p['workload']} not found")
+        if action == "workload.forwarders":
+            await self._wait()
+            return {"recreated": list(p.get("names") or [])}
         if action == "workload.close":
             before = closeoff.close(doc)
             s.put("workload", doc["id"], doc)
@@ -2342,6 +2354,14 @@ class LiveBackend:
         if doc is None:
             raise RuntimeError(f"workload {p['workload']} not found")
         wl = Workload.model_validate(doc)
+        if action == "workload.forwarders":  # leaves the application and its message be
+            if not wl.host_id or wl.host_id not in self.linux:
+                raise RuntimeError(tr("No managed Linux host for this workload"))
+            machine = self.store.get("host", wl.host_id) or {}
+            made = await manager.renew_forwarders(
+                wl, self.linux[wl.host_id].runner, wl.bind(machine.get("address", "")), p["names"]
+            )
+            return {"recreated": made}
         manager.restore_checks(wl, self._adapters())
         doc["tests"] = wl.tests
         # A new action replaces the last message, including its translation template.
