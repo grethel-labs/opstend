@@ -31,7 +31,7 @@ def _why(item: dict[str, Any]) -> str:
             "OpsTend does this by itself or waits for your approval"
         )
     )
-    return tr("{what}. {then}.", what=item["reason"], then=rule)
+    return tr("{what}. {then}", what=item["reason"], then=rule)  # both() ends it
 
 
 def propose(wanted: list[dict[str, Any]]) -> list[Proposal]:
