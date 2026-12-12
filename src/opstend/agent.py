@@ -39,6 +39,7 @@ IMPORT_LINGER = 10.0  # seconds a failed import waits for its sender to stop
 # Fixed `opstend` subcommands that run as root; their input is validated there.
 OPSTEND_COMMANDS = (
     "prepare-containers",
+    "proxmox-repositories",
     "vpn-apply",
     "vpn-status",
     "vpn-keygen",

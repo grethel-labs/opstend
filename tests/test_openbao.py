@@ -928,6 +928,80 @@ async def test_the_setup_and_the_offered_move_stay_until_they_ran_or_a_person_de
     assert rt.engine.get(offered.id).state == JobState.AWAITING_APPROVAL
 
 
+async def fail(rt, job, error="OpenBao cannot be reached (ConnectError)", minutes_ago=60):
+    """The setup job as it is after its second step failed, `minutes_ago`."""
+    from datetime import UTC, datetime, timedelta
+
+    from opstend.core.jobs import JobState, StepState
+
+    job = rt.engine.get(job.id)
+    job.state = JobState.FAILED
+    job.steps[1].state, job.steps[1].error = StepState.FAILED, error
+    job.updated_at = datetime.now(UTC) - timedelta(minutes=minutes_ago)
+    job.created_at = job.updated_at - timedelta(minutes=2)
+    rt.store.put("job", job.id, job.model_dump(mode="json"))
+
+
+async def test_openbao_setup_is_tried_three_times_then_one_incident_asks_a_person(rt, bao):
+    # Found live: a failing setup was tried again every 15 minutes for six hours, each time
+    # approved anew, and the wizard had said there was nothing to do.
+    from opstend.core.jobs import JobState
+
+    live(rt)
+    await secretstore.save(rt, secretstore.Settings(provider="managed", chosen_by="ada"))
+    for n in range(3):
+        await secretstore.ensure(rt)
+        job = secretstore.setting_up(rt)
+        assert job is not None and job.state == JobState.SCHEDULED, n  # automatic
+        assert secretstore.attempts_incident(rt) is None
+        await fail(rt, job, minutes_ago=60 - n)
+    # The fourth is not started by itself: one job waits for a person, one incident says why.
+    await secretstore.ensure(rt)
+    job = secretstore.setting_up(rt)
+    assert job is not None and job.state == JobState.AWAITING_APPROVAL
+    assert job.approved_by is None
+    incident = secretstore.attempts_incident(rt)
+    assert incident is not None and incident.job_id == job.id
+    assert incident.state == "waiting"
+    assert "3 times" in incident.detail and "ConnectError" in incident.detail
+    assert "3 times" in job.reason
+    # Looking again makes no second job and keeps one incident.
+    await secretstore.ensure(rt)
+    assert len([j for j in rt.engine.list(open_only=True) if j.target == secretstore.TARGET]) == 1
+    # A person's retry that fails starts a new run: the next try is automatic again.
+    await rt.engine.approve(job.id, "ada")
+    await fail(rt, job, minutes_ago=30)
+    await secretstore.ensure(rt)
+    again = secretstore.setting_up(rt)
+    assert again is not None and again.state == JobState.SCHEDULED
+
+
+async def test_a_failed_openbao_setup_waits_before_its_next_try(rt, bao):
+    live(rt)
+    await secretstore.save(rt, secretstore.Settings(provider="managed", chosen_by="ada"))
+    await secretstore.ensure(rt)
+    job = secretstore.setting_up(rt)
+    await fail(rt, job, minutes_ago=0)
+    await secretstore.ensure(rt)
+    assert secretstore.setting_up(rt) is None  # ten minutes later at the earliest
+    await fail(rt, job, minutes_ago=11)
+    await secretstore.ensure(rt)
+    assert secretstore.setting_up(rt) is not None
+
+
+async def test_a_declined_retry_is_not_offered_again_by_itself(rt, bao):
+    live(rt)
+    await secretstore.save(rt, secretstore.Settings(provider="managed", chosen_by="ada"))
+    for n in range(3):
+        await secretstore.ensure(rt)
+        await fail(rt, secretstore.setting_up(rt), minutes_ago=60 - n)
+    await secretstore.ensure(rt)
+    offered = secretstore.setting_up(rt)
+    await rt.engine.reject(offered.id, "ada")
+    await secretstore.ensure(rt)
+    assert secretstore.setting_up(rt) is None  # Settings, Secrets offers it again
+
+
 async def test_with_your_own_openbao_nothing_is_installed(rt, bao):
     live(rt)
     await secretstore.save(rt, secretstore.Settings(provider="external", unseal="external"))

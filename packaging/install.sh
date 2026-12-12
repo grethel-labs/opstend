@@ -360,7 +360,9 @@ if [ "$INIT" = "systemd" ]; then
   done
   [ "$DEMO" = "yes" ] && sed -i 's|serve --config|serve --demo --config|' /etc/systemd/system/opstend.service
   systemctl daemon-reload
-  systemctl enable -q --now opstend-agent.service opstend.service
+  # Enabled, then started once: a new install starts each unit a single time, an update
+  # restarts them on the new release.
+  systemctl enable -q opstend-agent.service opstend.service
   systemctl restart opstend-agent.service opstend.service
 else
   for svc in opstend opstend-agent; do

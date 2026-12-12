@@ -193,6 +193,11 @@ def build_parser() -> argparse.ArgumentParser:
         "proxmox-token",
         help="create OpsTend's role, user and API token on this Proxmox VE server and print them (root)",
     )
+    sub.add_parser(
+        "proxmox-repositories",
+        help="switch APT between Proxmox's enterprise and no-subscription repositories "
+        "(JSON on stdin, root)",
+    )
     sub.add_parser("backup-delete", help="delete one backup from this host (JSON on stdin, root)")
     sub.add_parser(
         "backup-store",
@@ -355,6 +360,10 @@ def main(argv: list[str] | None = None) -> int:
         from opstend.workloads import offsite
 
         return offsite.cli()
+    if args.command == "proxmox-repositories":
+        from opstend.workloads import proxmox_repos
+
+        return proxmox_repos.cli()
     if args.command == "host-zfs-boot":
         from opstend.updates import zfs_boot
 

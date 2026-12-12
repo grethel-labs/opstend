@@ -131,6 +131,7 @@ from opstend.workloads import (
     holdback,
     operations,
     outside,
+    proxmox_repos,
     redefine,
     requirements,
     upstream,
@@ -335,6 +336,7 @@ class Runtime:
         actions.register(self.registry, self.store, self.backend)
         self.registry.register(directory_setup.Setup(self))
         self.registry.register(pve_on_node.AdoptOnNode(self))
+        proxmox_repos.register(self)
         self.images = self._images()
         self.builds = self._builder()
         self.catalog_trials = CatalogTrials(
@@ -2294,6 +2296,7 @@ class Runtime:
             system_services=vulndata.wanted(self)
             + directory_setup.wanted(self)
             + pve_on_node.wanted(self)
+            + proxmox_repos.wanted(self.engine.list(), {h.id: h.name for h in fleet.hosts()})
             if configured
             else [],
             vulnerability_gap=str(vulndata.gap_sentence(self)),
@@ -2325,6 +2328,8 @@ class Runtime:
                     "needs_operator",
                 )
             )
+        if (stopped := secretstore.attempts_incident(self)) is not None:
+            found.append(stopped)
         if (down := await asyncio.to_thread(secretstore.trouble, self)) is not None:
             reason, who = down
             texts = {
@@ -2359,7 +2364,9 @@ class Runtime:
         found += self._uses_incidents()
         if not self.demo:
             found += await emergency.look(self)
-        if (unreachable := self.vulnerability_data_incident()) is not None:
+        setting_up = any(i.id == vulndata.INSTALL_KEY for i in found)
+        if not setting_up and (unreachable := self.vulnerability_data_incident()) is not None:
+            # One incident: while self-management sets the service up, its own says it.
             found.append(unreachable)
         await self._publish_incidents(found)
         self.publish({"type": "incidents"})
@@ -2519,6 +2526,11 @@ class Runtime:
         notice = self.store.get("finding", security_scan.UNREACHABLE)
         if not since or notice is None:
             return None
+        # The scan wrote it; what is missing now can have changed since (first setup).
+        if vulndata.load(self).provider == "none" and (gap := vulndata.gap(self)):
+            notice = security_scan.unavailable_notice(
+                datetime.fromisoformat(since), gap["reason"], vulndata.pending_job(self) is not None
+            ).model_dump(mode="json")
         texts = notice.get("i18n") or {}
         # While the job that sets the service up runs, OpsTend is handling it.
         job = vulndata.pending_job(self)
