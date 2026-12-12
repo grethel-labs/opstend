@@ -108,3 +108,19 @@ def test_installer_repairs_existing_tls_permissions_without_rotating_the_pair(tm
     for path in (cert, key):
         assert path.stat().st_mode & 0o777 == 0o640
         assert path.read_text() == path.name
+
+
+def test_release_signing_retries_and_nothing_is_published_unsigned():
+    """Regression (#264): Rekor answered HTTP 500 now and then and one failure ended the release."""
+    import yaml
+
+    workflows = INSTALLER.parent.parent / ".github/workflows"
+    jobs = yaml.safe_load((workflows / "release.yml").read_text())["jobs"]
+    steps = jobs["build"]["steps"]
+    signing = [s for s in steps if "sigstore-python" in s.get("uses", "")]
+    assert len(signing) == 3
+    assert all(s.get("continue-on-error") is True for s in signing)
+    last = next(i for i, s in enumerate(steps) if s is signing[-1])
+    final = steps[last + 1]
+    assert "exit 1" in final["run"] and "sign3.outcome" in final["if"]
+    assert "build" in jobs["publish"]["needs"]
