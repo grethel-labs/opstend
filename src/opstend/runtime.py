@@ -29,6 +29,7 @@ from opstend import (
     actions,
     approval_links,
     directory,
+    directory_reach,
     directory_setup,
     i18n,
     model_service,
@@ -114,6 +115,7 @@ from opstend.updates import host_mode, host_way_back, releases, selfupdate
 from opstend.vpn.manager import DOC as VPN_DOC
 from opstend.vpn.manager import (
     PSK_FEATURE,
+    REACH_FEATURE,
     SiteVpn,
     Vpn,
     free_address,
@@ -156,6 +158,7 @@ FEATURES = [
     views.FEATURE,
     datakey.FEATURE,
     PSK_FEATURE,
+    REACH_FEATURE,
     uses.FEATURE,
     webdocs.FEATURE,
     built.FEATURE,
@@ -335,6 +338,7 @@ class Runtime:
         actions.register(self.registry, self.store, self.backend)
         self.registry.register(directory_setup.Setup(self))
         self.registry.register(pve_on_node.AdoptOnNode(self))
+        self.registry.register(directory_reach.Reachable(self))
         self.images = self._images()
         self.builds = self._builder()
         self.catalog_trials = CatalogTrials(
@@ -1386,6 +1390,9 @@ class Runtime:
         fixed = await self.vpn().enforce()
         if fixed:
             self.audit.record("opstend", "vpn.enforce", "vpn/site", detail={"nodes": fixed})
+        # Nodes elsewhere that missed the routes to a fleet service (they were down).
+        if peers := await self.vpn().check_reach():
+            self.audit.record("opstend", "vpn.reach", "vpn/site", detail={"peers": peers})
 
     def _post_quantum_between_nodes(self) -> bool:
         """Refuse classical key exchange between nodes only while every node can do the
@@ -2294,6 +2301,7 @@ class Runtime:
             system_services=vulndata.wanted(self)
             + directory_setup.wanted(self)
             + pve_on_node.wanted(self)
+            + directory_reach.wanted(self)
             if configured
             else [],
             vulnerability_gap=str(vulndata.gap_sentence(self)),

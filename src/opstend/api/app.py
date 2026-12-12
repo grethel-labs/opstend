@@ -1302,6 +1302,26 @@ def build_app(rt: Runtime) -> FastAPI:
         rt.audit.record(s.user, "directory.external", "directory")
         return directory.overview(rt)
 
+    @app.post("/api/directory/account", tags=["System services"], status_code=202)
+    async def directory_account(
+        body: directory.AccountRequest, s: Session = Depends(interactive)
+    ) -> dict[str, Any]:
+        """Make OpsTend's own account in the selected Directory: role `OpsTend` (DNS,
+        hosts, host enrollment, people, groups) and user `opstend`. The administrator's
+        login is used once by this task and kept nowhere; poll the task under
+        `/api/onboarding/tasks/{id}`. Running it again gives the account a new password.
+        """
+        password = body.password.get_secret_value()
+
+        async def work(progress: Any) -> dict[str, Any]:
+            result = await directory.make_account(rt, body.username, password, progress)
+            rt.audit.record(s.user, "directory.account", "directory")
+            return result
+
+        return dump(
+            rt.tasks.start("directory-account", tr("Make OpsTend's Directory account"), work)
+        )
+
     @app.get("/api/system-services", tags=["System services"])
     async def list_system_services(_: Session = Depends(viewer)) -> list[dict[str, Any]]:
         """Every slot the system needs and what fills it: built in, run by OpsTend, external,

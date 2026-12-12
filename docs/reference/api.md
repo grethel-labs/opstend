@@ -155,6 +155,7 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `GET /api/directory` | viewer | Selected FreeIPA provider, last verified connection, and available inventory counts |
 | `POST /api/directory/setup` | admin (web app only) | Preview a private Grethel Labs Directory deployment staged on the controller |
 | `PUT /api/directory/external` | admin (web app only) | Switch the fleet to an existing FreeIPA endpoint after verifying the private address, certificate hostname and independently pinned CA |
+| `POST /api/directory/account` | admin (web app only) | Make OpsTend's own account in the selected Directory: role `OpsTend` (DNS, hosts, host enrollment, people, groups) and user `opstend` |
 | `GET /api/system-services` | viewer | Every slot the system needs and what fills it: built in, run by OpsTend, external, not set up, or not possible yet |
 | `GET /api/network/topology` | viewer | The network as PlantUML for excaliplant |
 | `POST /api/network/explain` | viewer | How `src` reaches `dst` (optionally on `port`): the path through VLANs and the firewall, and what blocks it |
@@ -686,6 +687,22 @@ Body (`ExternalConnection`):
 | `address` | string | **required** | Private IPv4 address |
 | `ca_pem` | string | **required** | FreeIPA CA certificate in PEM form |
 | `ca_sha256` | string | **required** | Independently verified CA SHA-256 |
+
+### `POST /api/directory/account`
+
+Make OpsTend's own account in the selected Directory: role `OpsTend` (DNS,
+hosts, host enrollment, people, groups) and user `opstend`. The administrator's
+login is used once by this task and kept nowhere; poll the task under
+`/api/onboarding/tasks/{id}`. Running it again gives the account a new password.
+
+Role: **admin (web app only)**.
+
+Body (`AccountRequest`):
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `username` | string | `"admin"` | A Directory administrator, used once to make OpsTend's account |
+| `password` | string | **required** | That administrator's password; kept nowhere |
 
 ### `GET /api/system-services`
 

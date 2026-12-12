@@ -234,9 +234,14 @@ an engine remain open in the [design](docs/design-requirements.md).
 Linux users and groups, host enrollment, the private DNS zones and a private CA.
 New fleets select it during first start and can choose their own FreeIPA server or skip
 the connection. Administrators can connect an existing FreeIPA endpoint under Applications → System services.
-The controller configuration also supports a read-only inventory account. OpsTend verifies the private address, hostname and pinned CA and links
-to the native administration interface. OpsTend's own access and cluster certificate
-authority stay independent.
+OpsTend verifies the private address, hostname and pinned CA and links to the native
+administration interface. With a Directory administrator's login, used once, OpsTend
+makes its own account there (role `OpsTend`: DNS, hosts, host enrollment, people and
+groups), keeps its password as access data and replaces it every 30 days; the page then
+shows the Directory's numbers. Nodes elsewhere reach the Directory through the VPN hub,
+on its own ports only, kept up to date by a system job. OpsTend's own access and cluster
+certificate authority stay independent. The design for the remaining parts is in
+[docs/design-directory.md](docs/design-directory.md).
 
 A joining node inherits the fleet's choice and uses the existing Directory server.
 Joining a node is independent of installing or moving a fleet-wide system service.
@@ -251,8 +256,15 @@ managed realm. See [the controller handoff](docs/managed-directory.md).
   Review the private subnet, upstream resolvers, client networks and backup target before provisioning.
   Bind the job to the fleet's provider slot and retain the same workload ID across retries
   and leader changes.
-- [ ] Integrate scoped user, DNS, host and certificate changes with approval, live readback and
-  recovery. Keep private keys where they are used. Connect authentik through restricted LDAPS.
+- [x] OpsTend's own scoped account, made once from an administrator's login, rotated by itself.
+- [x] Nodes elsewhere reach the Directory through the VPN hub, limited to its ports.
+- [ ] Names of nodes, hosts and applications in the Directory's DNS, kept by jobs.
+- [ ] Nodes resolve the realm's zone through the Directory (split DNS).
+- [ ] Enroll Linux hosts in the realm as jobs, and remove them with the host.
+- [ ] People and groups managed from OpsTend as jobs.
+- [ ] Nightly Directory backups with the fleet's, an incident when it does not answer, Zorec tools.
+- [ ] Integrate certificate changes with approval, live readback and recovery. Keep private
+  keys where they are used. Connect authentik through restricted LDAPS.
 - [ ] Qualify the managed profile through fresh install, CA continuity after restore, Linux
   enrollment across sites and a denied request from outside the approved networks.
 
