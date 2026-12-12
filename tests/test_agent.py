@@ -35,6 +35,23 @@ def test_agent_only_accepts_the_fixed_host_zfs_boot_command():
             check(bad)
 
 
+def test_the_agent_only_accepts_the_bare_forward_command_with_json_on_stdin():
+    # The forwards of the entry's host arrive as JSON on stdin and are checked there
+    # (test_entry_forward); nothing on the command line can name a file or a rule.
+    owned = "/opt/opstend/current/bin/opstend"
+    check([owned, "entry-forward-apply"])
+    check(["opstend", "entry-forward-apply"])
+    for bad in (
+        [owned, "entry-forward-apply", "--file", "/etc/shadow"],
+        [owned, "entry-forward-apply", '{"forwards": []}'],
+        ["/tmp/opstend", "entry-forward-apply"],
+        ["nft", "-f", "/tmp/rules"],
+        ["nft", "flush", "ruleset"],
+    ):
+        with pytest.raises(PermissionError):
+            check(bad)
+
+
 def test_agent_only_accepts_the_fixed_proxmox_token_command():
     # It creates OpsTend's own role, user and token and takes no input at all: nothing a
     # caller says can choose another user, realm or privilege.

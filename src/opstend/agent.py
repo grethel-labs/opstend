@@ -47,6 +47,7 @@ OPSTEND_COMMANDS = (
     "isolate",
     "router-apply",
     "entry-apply",
+    "entry-forward-apply",
     "uses-apply",
     "reach-probe",
     "ingress-probe",
