@@ -65,7 +65,8 @@ def test_an_apt_401_from_the_proxmox_enterprise_repository_is_recognised(monkeyp
 
 def test_the_switch_turns_the_enterprise_sources_off_and_adds_the_no_subscription_ones():
     off, added = proxmox_repos.switch_sources(PVE + "\n" + CEPH)
-    assert off.count("Enabled: no") == 2 and "enterprise.proxmox.com" in off  # kept, off
+    assert off.count("Enabled: no") == 2  # kept, off
+    assert "URIs: https://enterprise.proxmox.com/debian/pve" in off.splitlines()
     assert [a["URIs"] for a in added] == [
         "http://download.proxmox.com/debian/pve",
         "http://download.proxmox.com/debian/ceph-squid",
@@ -110,6 +111,21 @@ def test_the_switch_on_the_host_keeps_the_old_files_and_its_way_back_restores_th
     assert (root / "pve-enterprise.sources").read_text() == PVE
     assert (root / "ceph.sources").read_text() == CEPH
     assert not (root / proxmox_repos.ADDED).exists()
+
+
+def test_each_source_file_keeps_its_own_mode_through_the_switch_and_back(apt):
+    """APT reads the sources as each host has them: the switch sets no mode of its own."""
+    root, saved = apt
+    (root / "pve-enterprise.sources").chmod(0o640)
+    (root / "ceph.sources").chmod(0o644)
+    proxmox_repos.switch(root, saved)
+    assert (root / "pve-enterprise.sources").stat().st_mode & 0o777 == 0o640
+    assert (root / "ceph.sources").stat().st_mode & 0o777 == 0o644
+    # The added file reads like the first one it stands in for; the kept copies, root only.
+    assert (root / proxmox_repos.ADDED).stat().st_mode & 0o777 == 0o644
+    assert (saved / "pve-enterprise.sources").stat().st_mode & 0o777 == 0o600
+    proxmox_repos.undo(root, saved)
+    assert (root / "pve-enterprise.sources").stat().st_mode & 0o777 == 0o640
 
 
 def test_the_switch_follows_no_symlink(apt, tmp_path):
