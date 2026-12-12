@@ -195,6 +195,14 @@ def test_a_new_port_or_capability_asks_a_person():
     assert "api gets the capability NET_BIND_SERVICE" in offered.changes
 
 
+def test_starting_containers_of_its_own_asks_a_person():
+    found = adapter("0.3.1")
+    found.services[0].nested_containers = True
+    offered = redefine.offer(installed("0.3.0"), found)
+    assert offered is not None and offered.asks and not offered.fixes_only
+    assert "api starts containers of its own" in offered.changes
+
+
 def test_a_host_that_goes_is_said_and_does_not_ask():
     offered = redefine.offer(
         installed("0.3.0"), adapter("0.3.1", network={"egress": "allowlist", "egress_hosts": []})

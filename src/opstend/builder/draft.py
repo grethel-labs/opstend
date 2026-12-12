@@ -581,6 +581,13 @@ def check(
         if violation.blocking and violation.rule not in ignored:
             draft.problems.append(f"{violation.service}: {violation.message}")
     for service in adapter.services:
+        if service.nested_containers and not by_person:
+            draft.problems.append(
+                tr(
+                    "{service}: only a person can let a part start containers of its own",
+                    service=service.name,
+                )
+            )
         if any(p.exposure == Exposure.PUBLIC for p in service.ports):
             draft.problems.append(
                 tr(

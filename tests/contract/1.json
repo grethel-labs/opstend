@@ -2027,6 +2027,7 @@
   "adapter:ServiceSpec.image_id",
   "adapter:ServiceSpec.memory_mb",
   "adapter:ServiceSpec.name",
+  "adapter:ServiceSpec.nested_containers",
   "adapter:ServiceSpec.ports",
   "adapter:ServiceSpec.prefers",
   "adapter:ServiceSpec.read_only",
