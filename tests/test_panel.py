@@ -149,3 +149,13 @@ def test_panel_check_cli_exit_codes(tmp_path, capsys):
     broken.write_text("services: [")
     assert main(["panel", "check", str(broken)]) == 1
     assert main(["panel", "check", str(tmp_path / "missing.yaml")]) == 1
+
+
+def test_a_table_key_need_not_be_a_shown_column():
+    """A row's identity may be a field the table does not show, and a row action may take
+    its input from it (a form prefilled with the row's group, say)."""
+    doc = data()
+    table = doc["panel"]["pages"][0]["sections"][1]
+    table["key"] = "dn"
+    table["row_actions"][0]["args"] = {"uid": "dn"}
+    assert panel.validate(Adapter.model_validate(doc)) == []

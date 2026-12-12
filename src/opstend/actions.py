@@ -139,6 +139,8 @@ def control_action(store: Store, p: dict[str, Any]) -> dict[str, Any]:
     found = next((a for a in adapter.actions if a.id == p["command"]), None) if adapter else None
     if found is None:
         raise JobError(tr("This application has no such command."))
+    if found.in_panel:  # its input, role and one-time values are the panel's to keep
+        raise JobError(tr("This command belongs to the application's own pages; run it there."))
     return dict(found.model_dump())
 
 

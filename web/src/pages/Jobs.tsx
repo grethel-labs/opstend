@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { api, type AuditEntry, type IslandStatus, type Job } from "../api";
 import { Icon } from "../components/Icon";
+import { PanelResult } from "../components/Panel";
 import { Card, Empty, Loading, Pill, Tabs } from "../components/ui";
 import { go, href, useCan, useData, useIsland, useLang, useRoute, useT, useTn, when } from "../lib";
 import { IslandEntries } from "./Island";
@@ -153,6 +154,7 @@ export function JobDetail({ id }: { id: string }) {
                   {typeof s.output?.output === "string" && <pre className="cmdout" aria-label={t("Output")}>{s.output.output}</pre>}
                   {typeof s.output?.reboot_waits === "string" && s.output.reboot_waits && <div className="muted small" data-testid="reboot-waits">{s.output.reboot_waits}</div>}
                   <TrialContainers output={s.output} />
+                  {s.action === "panel.action" && s.state === "done" && s.output && <PanelResult job={j} output={s.output} />}
                 </div>
               </li>
             ))}

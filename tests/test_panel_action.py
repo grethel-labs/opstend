@@ -170,3 +170,23 @@ def test_a_failed_action_says_what_the_service_said(client, monkeypatch):
         refused.status_code == 409
         and refused.json()["detail"] == "The topic is locked by its owner."
     )
+
+
+def test_a_panel_action_never_runs_as_a_plain_command(client):
+    """The commands list would run it without its input, role and one-time values."""
+    for command in ("topic-add", "settings-set", "topics"):
+        made = client.post(
+            "/api/workloads/push/actions", json={"action": "command", "command": command}
+        )
+        assert made.status_code in (409, 422), made.text
+
+
+def test_the_system_services_list_the_pages_of_their_applications(client):
+    slots = client.get("/api/system-services").json()
+    push = next(a for s in slots for a in s["applications"] if a["id"] == "push")
+    assert push["pages"] == [
+        {"id": "topics", "title": "Topics"},
+        {"id": "settings", "title": "Settings"},
+    ]
+    others = [a for s in slots for a in s["applications"] if a["id"] != "push"]
+    assert others and all(a["pages"] == [] for a in others)

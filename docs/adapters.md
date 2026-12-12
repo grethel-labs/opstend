@@ -71,6 +71,16 @@ as it is. Passwords OpsTend generated cannot be changed (a database keeps the pa
 its data was created with), and values composed from your settings are recomposed. Some
 software reads a password only at its first start; then change it in the software.
 
+## Pages of its own (panels)
+
+An adapter can also bring **pages** into the web app: facts, tables, forms, buttons and a
+link to the software's own interface, rendered by OpsTend in its look and languages. Their
+data comes from commands that only read; what they change is a job with the service's own
+preview and a person's approval, by the role the adapter names. Values the service makes
+for one look, such as a first password, are shown once and kept nowhere. The standard for
+service builders, with the JSON envelope the commands print and `opstend panel check`, is
+[Panels](reference/panels.md).
+
 ## Newer versions of an adapter
 
 An installed application keeps the definition it was installed with. When a newer version

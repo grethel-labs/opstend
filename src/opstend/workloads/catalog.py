@@ -160,6 +160,19 @@ class ControlAction(Model):
         description="Keys of the result that are shown once, and never stored or logged",
     )
 
+    @property
+    def in_panel(self) -> bool:
+        """Whether it is made for a panel: it reads, takes input, asks for an administrator,
+        previews or shows values once. Such an action runs only through the panel, which
+        keeps those promises (see `opstend.workloads.panel_run`)."""
+        return bool(
+            self.read
+            or self.input is not None
+            or self.role != "operator"
+            or self.preview
+            or self.secret
+        )
+
     @field_validator("input")
     @classmethod
     def _input_is_a_schema(cls, value: dict[str, Any] | None) -> dict[str, Any] | None:

@@ -91,6 +91,17 @@ def adapter_with_panel(rt: Runtime, workload_id: str) -> Adapter:
     return adapter
 
 
+def pages_of(rt: Runtime, workload_id: str, lang: str) -> list[dict[str, str]]:
+    """The pages an application brings (id and title), for lists; none when it has none."""
+    from opstend.workloads import panel
+
+    try:
+        adapter = adapter_with_panel(rt, workload_id)
+    except PanelError:
+        return []
+    return [{"id": p["id"], "title": p["title"]} for p in panel.view(adapter, lang)["pages"]]
+
+
 def action_of(rt: Runtime, workload_id: str, action_id: str) -> ControlAction:
     """An action the application's panel uses. Others (such as the actions that make keys
     for other applications) never run through a panel."""
