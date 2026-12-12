@@ -165,7 +165,12 @@ class Store:
         if op == "put":
             if command["kind"] == "secret":
                 self._sealed_with_the_current_key(command["data"])
-            return self.put(command["kind"], command["id"], command["data"])
+            try:
+                return self.put(
+                    command["kind"], command["id"], command["data"], command.get("expect_version")
+                )
+            except ConflictError:
+                return 0
         if op == "rekey":
             return self.rekey(command.get("secrets", {}), command.get("meta"))
         if op == "delete":

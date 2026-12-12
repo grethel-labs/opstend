@@ -25,6 +25,7 @@ from opstend import (
     accounts,
     actions,
     directory,
+    directory_setup,
     i18n,
     openbao,
     secretstore,
@@ -1268,6 +1269,15 @@ def build_app(rt: Runtime) -> FastAPI:
     async def directory_state(_: Session = Depends(viewer)) -> dict[str, Any]:
         """Selected FreeIPA provider, last verified connection, and available inventory counts."""
         return directory.overview(rt)
+
+    @app.post("/api/directory/setup", tags=["System services"], status_code=202)
+    async def directory_setup_preview(s: Session = Depends(interactive)) -> dict[str, Any]:
+        """Preview a private Grethel Labs Directory deployment staged on the controller.
+        The target comes from the controller configuration and requires an approved job.
+        """
+        if rt.raft.leader_id != rt.config.node.id:
+            raise JobError(tr("Open System services on the controller to set up Directory."))
+        return dump(await rt.engine.preview(directory_setup.job(rt, s.user)))
 
     @app.put("/api/directory/external", tags=["System services"])
     async def directory_external(

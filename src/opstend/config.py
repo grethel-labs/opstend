@@ -232,6 +232,23 @@ class DirectoryConfig(Strict):
         return self
 
 
+class ManagedDirectoryConfig(DirectoryConfig):
+    realm: str = Field(
+        max_length=253,
+        pattern=r"^[A-Z0-9]+(?:[.-][A-Z0-9]+)*$",
+        description="Kerberos realm of the staged private Directory deployment",
+    )
+
+    @model_validator(mode="after")
+    def matches_realm(self) -> ManagedDirectoryConfig:
+        domain = self.hostname.partition(".")[2]
+        if self.realm != domain.upper() or not domain.endswith(
+            (".internal", ".home.arpa", ".test")
+        ):
+            raise ValueError("the managed Directory hostname must belong to its private realm")
+        return self
+
+
 class Config(Strict):
     node: NodeConfig = Field(default_factory=NodeConfig)
     data_dir: str = "/var/lib/opstend"
@@ -240,6 +257,9 @@ class Config(Strict):
     integrations: Integrations = Field(default_factory=Integrations)
     directory: DirectoryConfig | None = Field(
         default=None, description="Private connection to the fleet FreeIPA directory"
+    )
+    managed_directory: ManagedDirectoryConfig | None = Field(
+        default=None, description="Staged Grethel Labs Directory on this OpsTend node"
     )
     zorec: ZorecConfig = Field(default_factory=ZorecConfig)
     agent: AgentConfig = Field(default_factory=AgentConfig)

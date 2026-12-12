@@ -82,6 +82,7 @@ zorec:
 | `cluster` | ClusterConfig |  | Cluster settings |
 | `integrations` | Integrations |  | Systems connected by file (usually added in the web app instead) |
 | `directory` | DirectoryConfig |  | Private connection to the fleet FreeIPA directory |
+| `managed_directory` | ManagedDirectoryConfig |  | Staged Grethel Labs Directory on this OpsTend node |
 | `zorec` | ZorecConfig |  | A first model for Zorec; afterwards managed in Settings → AI |
 | `agent` | AgentConfig |  | The privileged host agent |
 | `updates` | UpdatesConfig |  | Looking for new OpsTend releases |
@@ -142,6 +143,18 @@ zorec:
 | --- | --- | --- | --- |
 | `web` | string | `"127.0.0.1:8443"` | host:port of the web app and API |
 | `cluster` | string | `"0.0.0.0:47471"` | host:port for other nodes (mutual TLS only) |
+
+## ManagedDirectoryConfig
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `hostname` | string | **required** | FreeIPA's fully qualified hostname, also verified in its HTTPS certificate |
+| `address` | string | **required** | Private IPv4 address of the FreeIPA HTTPS listener |
+| `ca_file` | string | **required** | Trusted FreeIPA CA certificate in PEM format |
+| `ca_sha256` | string | **required** | SHA-256 of the CA certificate in DER form |
+| `username` | string |  | Optional dedicated FreeIPA account with read access to inventory |
+| `password_file` | string |  | Protected file or service credential for that read-only account |
+| `realm` | string | **required** | Kerberos realm of the staged private Directory deployment |
 
 ## NetworkSourceConfig
 

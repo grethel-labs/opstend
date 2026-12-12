@@ -149,6 +149,7 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `POST /api/network/blocks` | operator | Prepare a job that blocks traffic from one network of a router to another |
 | `POST /api/network/blocks/remove` | operator | Prepare a job that allows traffic again that OpsTend blocked on a router |
 | `GET /api/directory` | viewer | Selected FreeIPA provider, last verified connection, and available inventory counts |
+| `POST /api/directory/setup` | admin (web app only) | Preview a private Grethel Labs Directory deployment staged on the controller |
 | `PUT /api/directory/external` | admin (web app only) | Switch the fleet to an existing FreeIPA endpoint after verifying the private address, certificate hostname and independently pinned CA |
 | `GET /api/system-services` | viewer | Every slot the system needs and what fills it: built in, run by OpsTend, external, not set up, or not possible yet |
 | `GET /api/network/topology` | viewer | The network as PlantUML for excaliplant |
@@ -618,6 +619,13 @@ Role: **admin**.
 Selected FreeIPA provider, last verified connection, and available inventory counts.
 
 Role: **viewer**.
+
+### `POST /api/directory/setup`
+
+Preview a private Grethel Labs Directory deployment staged on the controller.
+The target comes from the controller configuration and requires an approved job.
+
+Role: **admin (web app only)**.
 
 ### `PUT /api/directory/external`
 

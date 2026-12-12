@@ -1,7 +1,7 @@
 import { useState } from "react";
-import { api } from "../api";
+import { api, type Job } from "../api";
 import { SystemApprovals } from "../components/SystemApprovals";
-import { Card, Loading, Pill } from "../components/ui";
+import { Card, Loading, Pill, useJobFlow } from "../components/ui";
 import { href, useCan, useData, useT } from "../lib";
 
 type Provider = "builtin" | "managed" | "external" | "none" | "planned";
@@ -12,6 +12,9 @@ type Slot = {
 };
 
 type Directory = {
+  mode: string;
+  state: string;
+  setup_available: boolean;
   web_url: string | null;
   checks: Record<string, number | null>;
 };
@@ -74,6 +77,7 @@ export function SystemServices() {
   const t = useT();
   const { data, reload } = useData<Slot[]>("/api/system-services");
   const canConnect = useCan("admin");
+  const setup = useJobFlow();
   const { data: directory, reload: reloadDirectory } = useData<Directory>("/api/directory");
   if (!data) return <Loading />;
   const words: Record<Provider, string> = {
@@ -115,6 +119,11 @@ export function SystemServices() {
       })}
     </Card>
     {canConnect && directory && <Card title={t("Linux directory, DNS and certificates")}>
+      {directory.setup_available && (directory.mode !== "directory" || directory.state !== "connected") &&
+        <button className="btn primary" onClick={() => setup.start(() => api.post<Job>("/api/directory/setup", {}))}>
+          {t("Set up Grethel Labs Directory")}
+        </button>}
+      {setup.dialog}
       <DirectoryConnection reload={() => { reloadDirectory(); reload(); }} />
     </Card>}
     </>

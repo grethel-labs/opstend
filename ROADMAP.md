@@ -240,8 +240,14 @@ authority stay independent.
 
 A joining node inherits the fleet's choice and uses the existing Directory server.
 Joining a node is independent of installing or moving a fleet-wide system service.
+When the controller has a prepared private Directory deployment, OpsTend proposes a
+system job during setup. Existing fleets can start the same job from System services.
+The job starts the controller's Directory unit, verifies the pinned CA and registers the
+managed provider. An external FreeIPA connection can take over without removing the
+managed realm. See [the controller handoff](docs/managed-directory.md).
 
-- [ ] Provision the pinned Podman profile as an approved OpsTend job on a dedicated Linux host.
+
+- [ ] Prepare the dedicated host and pinned Podman profile directly from OpsTend.
   Review the private subnet, upstream resolvers, client networks and backup target before provisioning.
   Bind the job to the fleet's provider slot and retain the same workload ID across retries
   and leader changes.

@@ -139,7 +139,7 @@ est la seule source qui fait foi, et elle ne compte que ce qui tourne sur de vra
 - Chacun a son propre compte (lecteur, opérateur ou administrateur) ; les modifications d'un compte valent immédiatement sur chaque nœud.
 - Un administrateur décide, pour chaque application et modèle, si une passerelle peut utiliser un fournisseur de secours en cas de panne du modèle local. L’interrupteur global a été testé sur une passerelle en service.
 - Une passerelle peut utiliser un moteur d’IA sur un autre hôte via TLS, avec sa propre clé et des ports restreints. Un modèle local a répondu dans cette configuration sur deux nœuds Linux.
-- Les nouvelles flottes sélectionnent Grethel Labs Directory pour les identités Linux, le DNS et les certificats privés. Vous pouvez choisir votre serveur FreeIPA ou continuer sans lui.
+- Les nouvelles flottes sélectionnent Grethel Labs Directory pour les identités Linux, le DNS et les certificats privés. Un déploiement préparé peut être activé comme service système OpsTend. Vous pouvez choisir votre serveur FreeIPA ou continuer sans lui.
 
 **Pas encore**
 
