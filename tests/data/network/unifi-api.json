@@ -15,5 +15,6 @@
   "networks":[{"id":"00000000-0000-4000-8000-000000000030","name":"IoT","vlanId":30}],
   "networks/00000000-0000-4000-8000-000000000030":{"id":"00000000-0000-4000-8000-000000000030","ipv4Configuration":{"hostIpAddress":"192.0.2.1","prefixLength":24}},
   "firewall/zones":[{"id":"00000000-0000-4000-8000-000000000040","name":"Internal"}],
-  "firewall/policies":[{"id":"00000000-0000-4000-8000-000000000050","name":"Guest isolation","action":{"type":"BLOCK"},"source":{"zoneId":"00000000-0000-4000-8000-000000000040"},"destination":{"zoneId":"00000000-0000-4000-8000-000000000041"},"enabled":true,"index":4}]
+  "firewall/policies":[{"id":"00000000-0000-4000-8000-000000000050","name":"Guest isolation","action":{"type":"BLOCK"},"source":{"zoneId":"00000000-0000-4000-8000-000000000040"},"destination":{"zoneId":"00000000-0000-4000-8000-000000000041"},"enabled":true,"index":4}],
+  "vpn/site-to-site-tunnels":[{"type":"IPSEC","id":"00000000-0000-4000-8000-000000000060","name":"Office Berlin","metadata":{"origin":"USER_DEFINED"}}]
 }

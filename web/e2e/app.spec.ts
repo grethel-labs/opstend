@@ -124,6 +124,13 @@ test("network insights join UniFi and Proxmox facts", async ({ page }) => {
   await expect(page.getByText(/runs at 100 instead of 1000 Mbit\/s/)).toBeVisible();
 });
 
+test("the network overview names both ends of a VPN tunnel", async ({ page }) => {
+  await page.goto("/#/network");
+  const tunnel = page.getByTestId("vpn-tunnel").filter({ hasText: "wg-edge" });
+  await expect(tunnel.getByText("edge-01 ⇄ host-b")).toBeVisible();
+  await expect(tunnel.getByText("linux:edge-01")).toHaveCount(0);
+});
+
 test("path check explains why the guest network is blocked", async ({ page }) => {
   await page.goto("/#/network/path");
   await page.getByLabel(/^From/).selectOption({ label: "phone-tom (Client)" });
