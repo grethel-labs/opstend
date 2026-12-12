@@ -114,6 +114,7 @@ from opstend.updates import host_mode, host_way_back, releases, selfupdate
 from opstend.vpn.manager import DOC as VPN_DOC
 from opstend.vpn.manager import (
     PSK_FEATURE,
+    REACH_FEATURE,
     SiteVpn,
     Vpn,
     free_address,
@@ -156,6 +157,7 @@ FEATURES = [
     views.FEATURE,
     datakey.FEATURE,
     PSK_FEATURE,
+    REACH_FEATURE,
     uses.FEATURE,
     webdocs.FEATURE,
     built.FEATURE,
@@ -1386,6 +1388,9 @@ class Runtime:
         fixed = await self.vpn().enforce()
         if fixed:
             self.audit.record("opstend", "vpn.enforce", "vpn/site", detail={"nodes": fixed})
+        # Nodes elsewhere that missed the routes to a fleet service (they were down).
+        if peers := await self.vpn().check_reach():
+            self.audit.record("opstend", "vpn.reach", "vpn/site", detail={"peers": peers})
 
     def _post_quantum_between_nodes(self) -> bool:
         """Refuse classical key exchange between nodes only while every node can do the

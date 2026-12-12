@@ -28,6 +28,7 @@ import subprocess
 import tempfile
 from enum import StrEnum
 from pathlib import Path
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -125,6 +126,8 @@ class Passage(BaseModel):
     source: str  # the peer's tunnel address
     target: str
     port: int = Field(ge=1, le=65535)
+    # A node of an earlier version knows only TCP passages; the field is sent only for UDP.
+    protocol: Literal["tcp", "udp"] = "tcp"
 
     @field_validator("source", "target")
     @classmethod
@@ -230,13 +233,15 @@ def _restrictions(cfg: SystemConfig, chain: str) -> str:
         if cfg.cluster_targets:
             targets = ", ".join(cfg.cluster_targets)
             lines.append(f"{peers} ip daddr {{ {targets} }} {ports} accept")
-        for p in sorted(set(cfg.passages), key=lambda p: (p.source, p.target, p.port)):
+        for p in sorted(
+            set(cfg.passages), key=lambda p: (p.source, p.target, p.port, p.protocol)
+        ):
             if p.source in cfg.restricted:
                 # The address the peer used, also when the port is forwarded to a
                 # container on this very host.
                 lines.append(
                     f'iifname "{IFACE}" ip saddr {p.source} '
-                    f"ct original ip daddr {p.target} tcp dport {p.port} accept"
+                    f"ct original ip daddr {p.target} {p.protocol} dport {p.port} accept"
                 )
     lines.append(f"{peers} drop")
     return "".join(f"\n    {line}" for line in lines)
@@ -662,7 +667,10 @@ def access_of(cfg: SystemConfig) -> dict[str, object]:
         "cluster_targets": cfg.cluster_targets,
     }
     if cfg.passages:
-        out["passages"] = sorted(f"{p.source}>{p.target}:{p.port}" for p in set(cfg.passages))
+        out["passages"] = sorted(
+            f"{p.source}>{p.target}:{p.port}{'/udp' if p.protocol == 'udp' else ''}"
+            for p in set(cfg.passages)
+        )
     return out
 
 

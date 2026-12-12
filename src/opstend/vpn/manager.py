@@ -52,6 +52,9 @@ SUBNETS = ("10.213.0.0/24", "10.214.0.0/24", "10.215.0.0/24", "172.30.213.0/24")
 # From this version on a node keeps the preshared keys when it applies a hub; keys are
 # handed out once every node has it (an older leader would leave them out).
 PSK_FEATURE = "wgpsk"
+# From this version on a node reads UDP passages; until every node has it, a hub gets the
+# TCP passages of `Vpn.reach` only.
+REACH_FEATURE = "udp-passages"
 PSK_EVERY = 24 * 3600.0  # a new preshared key every day
 PSK_RETRY = 300.0  # after a failed attempt
 PSK_LOCK = 120.0  # how long a replacement may hold off moves and the drift check
@@ -96,6 +99,18 @@ class Passage(Stored):
     port: int
 
 
+class Reach(Stored):
+    """A fleet service every node reaches, also an external one limited to OpsTend: its
+    address and ports. The hub lets node peers through to exactly these ports, and those
+    peers route the address into the tunnel.
+    """
+
+    name: str  # who wants it, e.g. "directory"
+    target: str
+    tcp: list[int] = Field(default_factory=list)
+    udp: list[int] = Field(default_factory=list)
+
+
 class Vpn(Stored):
     id: str = DOC
     subnet: str
@@ -107,6 +122,7 @@ class Vpn(Stored):
     networks: list[str] = Field(default_factory=list)  # local networks peers may reach
     peers: list[Peer] = Field(default_factory=list)
     passages: list[Passage] = Field(default_factory=list)
+    reach: list[Reach] = Field(default_factory=list)
     created_at: str = Field(default_factory=lambda: datetime.now(UTC).isoformat())
     moved_at: str | None = None
     # Set while a move is running (replicated, so every leader sees it); the drift
@@ -168,12 +184,14 @@ def hub_config(
     standby: bool = False,
     targets: list[str] | None = None,
     psks: dict[str, str] | None = None,
+    udp: bool = True,
 ) -> system.SystemConfig:
     """The hub's configuration.
 
     `standby` prepares a node before a move: keys and peers are loaded, but it has no
     endpoints and no keepalive, so it does not contact anyone before taking over.
-    `psks` are the preshared keys by public key of the peer.
+    `psks` are the preshared keys by public key of the peer. `udp`: every node reads UDP
+    passages (otherwise only the TCP ports of `vpn.reach` pass).
     """
     endpoints = endpoints or {}
     psks = psks or {}
@@ -203,8 +221,53 @@ def hub_config(
         cluster_targets=[vpn.hub_address, *(targets or [])],
         passages=[
             system.Passage(source=p.peer, target=p.target, port=p.port) for p in vpn.passages
-        ],
+        ]
+        + reach_passages(vpn, udp=udp),
     )
+
+
+def reach_passages(vpn: Vpn, udp: bool = True) -> list[system.Passage]:
+    """The ways through the hub to the fleet services in `vpn.reach`, for every peer that
+    is a node. Other external hosts (a NAS reached through the VPN) get none.
+    """
+    out: list[system.Passage] = []
+    for peer in vpn.peers:
+        if not peer.node_id:
+            continue
+        for r in vpn.reach:
+            ports = [(p, "tcp") for p in r.tcp] + ([(p, "udp") for p in r.udp] if udp else [])
+            out += [
+                system.Passage(source=peer.address, target=r.target, port=port, protocol=proto)
+                for port, proto in ports
+            ]
+    return out
+
+
+def routed(vpn: Vpn, peer: Peer) -> list[str]:
+    """What an external node sends into the tunnel: the VPN, the local networks it may
+    reach, and, for a node, the fleet services in `vpn.reach` not already among them.
+    """
+    out = [vpn.subnet, *vpn.networks]
+    if peer.node_id:
+        nets = [ipaddress.IPv4Network(n) for n in out]
+        for r in vpn.reach:
+            if not any(ipaddress.IPv4Address(r.target) in n for n in nets):
+                out.append(f"{r.target}/32")
+    return list(dict.fromkeys(out))
+
+
+def dump(cfg: system.SystemConfig) -> str:
+    """A configuration as a node reads it. A node of an earlier version refuses fields it
+    does not know: passages are named only when there are any, and a passage's protocol
+    only when it is UDP.
+    """
+    data = cfg.model_dump(mode="json")
+    if not cfg.passages:
+        data.pop("passages")
+    for p in data.get("passages", []):
+        if p["protocol"] == "tcp":
+            del p["protocol"]
+    return json.dumps(data)
 
 
 def peer_config(vpn: Vpn, peer: Peer, psk: str | None = None) -> system.SystemConfig:
@@ -217,7 +280,7 @@ def peer_config(vpn: Vpn, peer: Peer, psk: str | None = None) -> system.SystemCo
             system.WgPeer(
                 public_key=vpn.public_key,
                 preshared_key=psk,
-                allowed_ips=[vpn.subnet, *vpn.networks],
+                allowed_ips=routed(vpn, peer),
                 endpoint=vpn.endpoint if peer.direction == Direction.PEER_DIALS else None,
             )
         ],
@@ -231,10 +294,7 @@ def route_config(vpn: Vpn) -> system.SystemConfig:
 
 
 async def apply_on(runner: Runner, cfg: system.SystemConfig) -> str:
-    # A node of an earlier version refuses fields it does not know: name passages only
-    # when there are any.
-    text = cfg.model_dump_json(exclude=None if cfg.passages else {"passages"})
-    result = await runner.run([BIN, "vpn-apply"], input_data=text.encode(), timeout=600)
+    result = await runner.run([BIN, "vpn-apply"], input_data=dump(cfg).encode(), timeout=600)
     return result.stdout.strip()
 
 
@@ -416,8 +476,17 @@ class SiteVpn:
                 continue  # a host name: it must be reached through the whole-network access
         return out
 
+    def reach_ready(self) -> bool:
+        """Whether every node reads UDP passages."""
+        return all(
+            REACH_FEATURE in n.features
+            for n in self.nodes()
+            if NodeState(n.state) != NodeState.LEFT
+        )
+
     def hub(self, vpn: Vpn, key: str, **kw: Any) -> system.SystemConfig:
         kw.setdefault("psks", self.psks(vpn))
+        kw.setdefault("udp", self.reach_ready())
         return hub_config(vpn, key, targets=self.targets(), **kw)
 
     async def create(
@@ -506,6 +575,81 @@ class SiteVpn:
         await apply_on(self.runner_for(vpn.hub_node), self.hub(vpn, self.private_key()))
         await self.save(vpn)
         return True
+
+    async def set_reach(self, reach: list[Reach]) -> list[str]:
+        """Let every node reach these fleet services: first the hub, then each node
+        elsewhere through the tunnel. Returns the names of the node peers that could not
+        be given the routes now; `check_reach` gives them later.
+        """
+        vpn = self._require()
+        wanted = sorted(reach, key=lambda r: (r.name, r.target))
+        if vpn.reach == wanted:
+            return []
+        if vpn.moving_until > time.time():
+            raise RuntimeError(tr("The VPN is being changed. Try again in a few minutes."))
+        vpn.reach = wanted
+        hub_runner = self.runner_for(vpn.hub_node)
+        state = await status_on(hub_runner)
+        live = {p["public_key"]: p["endpoint"] for p in state.get("peers", []) if p.get("endpoint")}
+        await apply_on(hub_runner, self.hub(vpn, self.private_key(), endpoints=live))
+        await self.save(vpn)
+        healthy = {n.id for n in self.nodes() if NodeState(n.state) == NodeState.HEALTHY}
+        missed = []
+        for peer in vpn.peers:
+            if not peer.node_id:
+                continue
+            try:
+                if peer.node_id not in healthy:
+                    raise ConnectionError(peer.node_id)
+                await self._apply_retrying(
+                    self.runner_for(peer.node_id), self.peer_config(vpn, peer)
+                )
+            except Exception as exc:
+                log.warning("VPN routes for %s not set: %s; trying again later", peer.name, exc)
+                missed.append(peer.name)
+        return missed
+
+    async def repair_reach(self, routes: dict[str, str]) -> list[str]:
+        """Give node peers the routes of `vpn.reach` they lack. `routes`: what each node
+        sends into the tunnel now (node id: WireGuard's allowed IPs, comma separated).
+        Returns the names of the peers that were given their configuration again.
+        """
+        vpn = self.load()
+        if vpn is None or vpn.moving_until > time.time():
+            return []
+        fixed = []
+        for peer in vpn.peers:
+            if peer.node_id not in routes:
+                continue
+            has = {r.strip() for r in routes[peer.node_id].split(",") if r.strip()}
+            if set(routed(vpn, peer)) <= has:
+                continue
+            try:
+                await self._apply_retrying(
+                    self.runner_for(peer.node_id), self.peer_config(vpn, peer)
+                )
+                fixed.append(peer.name)
+            except Exception as exc:
+                log.debug("VPN routes for %s: %s", peer.name, exc)
+        return fixed
+
+    async def check_reach(self) -> list[str]:
+        """Read what each healthy node elsewhere routes into the tunnel, and repair it."""
+        vpn = self.load()
+        if vpn is None or not vpn.reach:
+            return []
+        healthy = {n.id for n in self.nodes() if NodeState(n.state) == NodeState.HEALTHY}
+        routes: dict[str, str] = {}
+        for peer in vpn.peers:
+            if peer.node_id in healthy:
+                try:
+                    state = await status_on(self.runner_for(peer.node_id))
+                except Exception as exc:
+                    log.debug("VPN status of %s: %s", peer.name, exc)
+                    continue
+                hub = [p for p in state.get("peers", []) if p.get("public_key") == vpn.public_key]
+                routes[peer.node_id] = str(hub[0].get("allowed_ips") or "") if hub else ""
+        return await self.repair_reach(routes)
 
     async def remove_peer(self, name: str) -> Vpn:
         vpn = self._require()
