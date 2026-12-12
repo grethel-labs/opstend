@@ -46,7 +46,7 @@ Not goals: a storage engine of our own; moving application data off the local di
 | A backup's copy state is one dict `Backup.outside` with `to` = `describe(target)`; a different target means "not copied" | `outside.copy_of`, `selfmanage/backups._outside` |
 | The reconciler proposes `workload.offsite_push` for the newest backup once per target; OpsTend's own state copy goes along (`state_outside`, meta `copies.OUTSIDE`) | `selfmanage/backups.py`, `workloads/backup_ops.py` |
 | The node that keeps a backup is chosen preferring nodes that may copy outside | `backup_ops` placement (`copying and not outside.may_copy(n)`) |
-| Restore on a fresh machine: `opstend disaster fetch --s3/--sftp`, and the setup-restore page | `disaster/cli.py`, `api/setup_restore.py` |
+| Restore on a fresh machine: `opstend recovery fetch --s3/--sftp`, and the setup-restore page | `disaster/cli.py`, `api/setup_restore.py` |
 | Web: tab "Storage outside" with S3/SFTP buttons | `web/src/pages/Offsite.tsx` |
 | The storage slot on the system services page: "cannot provide" | `system_services.py` |
 
