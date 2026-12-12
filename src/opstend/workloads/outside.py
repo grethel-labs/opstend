@@ -79,29 +79,52 @@ def reveal(vault: Vault, stored: dict[str, Any]) -> dict[str, str]:
     return {name: vault.reveal(sid) for name, sid in stored.get("secrets", {}).items()}
 
 
-class Refused(RuntimeError):
+class Failed(RuntimeError):
+    """The operation failed. `remote` is the rclone remote as rclone left it when it
+    changed it all the same (a rotated token): the caller keeps it, never shows it."""
+
+    def __init__(self, message: str, remote: str = "") -> None:
+        super().__init__(message)
+        self.remote = remote
+
+
+class Refused(Failed):
     """The storage said no for a reason the caller explains (see `offsite.OffsiteError`)."""
 
-    def __init__(self, message: str, kind: str) -> None:
-        super().__init__(message)
+    def __init__(self, message: str, kind: str, remote: str = "") -> None:
+        super().__init__(message, remote)
         self.kind = kind
 
 
+def _json(stdout: str) -> Any:
+    """The last line of stdout as JSON, or None."""
+    try:
+        return json.loads(stdout.strip().splitlines()[-1])
+    except (ValueError, IndexError):
+        return None
+
+
+def _refusal(stdout: str) -> dict[str, Any] | None:
+    """The refusal `opstend offsite` printed as its last line, if it did."""
+    found = _json(stdout)
+    return found if isinstance(found, dict) and "refused" in found else None
+
+
 async def call(runner: Any, body: bytes, timeout: float = TIMEOUT) -> dict[str, Any]:
-    """Run one operation through the agent of the machine `runner` reaches."""
+    """Run one operation through the agent of the machine `runner` reaches. The answer
+    may hold `remote` (see `Failed`). An error quotes stdout only when it is not a line
+    of JSON: answers and refusals can hold a remote, which must never be shown or logged."""
     result = await runner.run([OPSTEND, "offsite"], input_data=body, check=False, timeout=timeout)
     if result.code != 0:
-        try:
-            kind = str(json.loads(result.stdout.strip().splitlines()[-1])["refused"])
-        except (ValueError, IndexError, KeyError, TypeError):
-            kind = ""
+        refusal = _refusal(result.stdout or "")
+        kind = str((refusal or {}).get("refused") or "")
+        remote = str((refusal or {}).get("remote") or "")
         if kind:
-            raise Refused(result.stderr.strip()[-500:], kind)
-        raise RuntimeError(
-            tr(
-                "The storage outside could not be used: {reason}",
-                reason=(result.stderr or result.stdout).strip()[-500:],
-            )
+            raise Refused(result.stderr.strip()[-500:], kind, remote)
+        said = result.stderr or ("" if _json(result.stdout or "") else result.stdout)
+        raise Failed(
+            tr("The storage outside could not be used: {reason}", reason=said.strip()[-500:]),
+            remote,
         )
     return dict(json.loads(result.stdout.strip().splitlines()[-1]))
 

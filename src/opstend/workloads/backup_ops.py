@@ -21,6 +21,7 @@ from opstend.secrets import Vault
 from opstend.workloads import (
     backups,
     first_start,
+    locations,
     manager,
     outside,
     requirements,
@@ -30,6 +31,7 @@ from opstend.workloads import (
 )
 from opstend.workloads.backups import KIND, Backup, BackupKind, Format, RestoreTest
 from opstend.workloads.catalog import Adapter, load_builtin
+from opstend.workloads.locations import Keep, Location
 from opstend.workloads.models import NetworkPolicy, Workload, WorkloadState
 from opstend.workloads.move import Pull, Side
 from opstend.workloads.plan import container_names, match_devices, podman_plan
@@ -671,18 +673,117 @@ class BackupOps:
 
     # -- outside the fleet --------------------------------------------------
 
-    def _outside(self) -> tuple[dict[str, Any], dict[str, str]]:
-        stored = outside.settings(self.store)
-        if stored is None:
-            raise RuntimeError(tr("No storage outside the fleet is set up."))
-        return stored, outside.reveal(self.vault, stored)
+    def location(self, location_id: str) -> Location:
+        loc = locations.get(self.store, location_id)
+        if loc is None:
+            raise RuntimeError(tr("This storage location no longer exists."))
+        return loc
 
-    async def push_outside(self, backup_id: str) -> dict[str, Any]:
-        """Copy a backup to the storage outside the fleet, from the node keeping it."""
+    def _keep(self, loc: Location) -> Keep:
+        """How many copies the location keeps, as its backup target says."""
+        return next(
+            (keep for found, keep in locations.targets(self.store) if found.id == loc.id), Keep()
+        )
+
+    def _copies(self, record: Backup) -> dict[str, Any]:
+        """The copies of a backup by location. The shape before locations (`{"to": …}`)
+        belongs to the location it describes."""
+        found = dict(record.outside or {})
+        if "to" not in found and "state" not in found:
+            return found
+        place = next(
+            (loc.id for loc in locations.list_locations(self.store)
+             if locations.describe(loc) == found.get("to")),
+            None,
+        )  # fmt: skip
+        return {place: found} if place else {}
+
+    async def storage_call(
+        self, runner: Any, loc: Location, op: str, **more: Any
+    ) -> dict[str, Any]:
+        """One operation on a location, from the machine `runner` reaches; the only way
+        backup jobs reach storage. A remote that rclone changed (a rotated token) is
+        sealed again, also when the operation failed, and never returned. An Internxt
+        sign-in that is lost is renewed once with the sealed email and password; when
+        Internxt wants a two-factor code or the password does not work, a person is asked
+        (`locations.SIGN_IN`) and until then the location is not signed in to again.
+        """
+        try:
+            answer = await self._storage_once(runner, loc, op, **more)
+        except outside.Refused as exc:
+            if exc.kind == "code":
+                raise await self._needs_sign_in(loc) from exc
+            if exc.kind != "signin" or loc.kind != "internxt":
+                raise
+            if self.store.get(locations.SIGN_IN, loc.id) is not None:
+                raise self._waits(loc) from exc
+            await self._sign_in(runner, loc)
+            answer = await self._storage_once(runner, loc, op, **more)
+        if self.store.get(locations.SIGN_IN, loc.id) is not None:  # signed in since
+            await self.write({"op": "delete", "kind": locations.SIGN_IN, "id": loc.id})
+        return answer
+
+    async def _storage_once(
+        self, runner: Any, loc: Location, op: str, **more: Any
+    ) -> dict[str, Any]:
+        # Read every time: the operation before may have sealed a newer remote.
+        values = await asyncio.to_thread(locations.secrets_for, self.vault, self.store, loc)
+        body = outside.request(op, locations.node_target(loc), values, **more)
+        try:
+            answer = await outside.call(runner, body)
+        except outside.Failed as exc:
+            if exc.remote:
+                await self._keep_remote(loc, exc.remote)
+            raise
+        if remote := answer.pop("remote", None):
+            await self._keep_remote(loc, str(remote))
+        return answer
+
+    async def _keep_remote(self, loc: Location, remote: str) -> None:
+        sid = loc.secrets.get("remote") or locations.secret_id(loc.id, "remote")
+        doc = self.vault.seal(sid, remote, label=f"storage {loc.name}: remote", owner=outside.META)
+        await self.write({"op": "put", "kind": "secret", "id": sid, "data": doc})
+        loc.secrets["remote"] = sid
+        current = locations.get(self.store, loc.id)
+        if current is not None and current.secrets.get("remote") != sid:
+            current.secrets["remote"] = sid
+            data = current.model_dump(mode="json")
+            await self.write({"op": "put", "kind": locations.KIND, "id": loc.id, "data": data})
+
+    async def _sign_in(self, runner: Any, loc: Location) -> None:
+        """Sign in to Internxt again without a person: only without two-factor sign-in."""
+        values = await asyncio.to_thread(locations.secrets_for, self.vault, self.store, loc)
+        try:
+            if not values.get("login"):
+                raise RuntimeError("no Internxt password is kept")
+            body = outside.request(
+                "sign-in", locations.node_target(loc), {"login": values["login"]}
+            )
+            remote = str((await outside.call(runner, body)).get("remote") or "")
+            if not remote:
+                raise RuntimeError("rclone kept no sign-in")
+        except RuntimeError as exc:  # a code is needed, or the password does not work
+            raise await self._needs_sign_in(loc) from exc
+        await self._keep_remote(loc, remote)
+
+    async def _needs_sign_in(self, loc: Location) -> RuntimeError:
+        """Ask a person to sign in again (shown as an incident, `Runtime._storage_incidents`)."""
+        log.warning("a person must sign in to the Internxt location %s again", loc.id)
+        data = {"id": loc.id, "at": utcnow().isoformat()}
+        await self.write({"op": "put", "kind": locations.SIGN_IN, "id": loc.id, "data": data})
+        return self._waits(loc)
+
+    def _waits(self, loc: Location) -> RuntimeError:
+        return RuntimeError(
+            tr("Copies to {name} wait until someone signs in to Internxt again.", name=loc.name)
+        )
+
+    async def push_outside(self, backup_id: str, location_id: str) -> dict[str, Any]:
+        """Copy a backup to one storage location, from the node keeping it."""
         record = self.record(backup_id)
         if record.state != "complete":
             raise RuntimeError(tr("This backup is not complete."))
-        stored, values = self._outside()
+        loc = self.location(location_id)
         node = self.store.get("node", record.node_id)
         if not outside.may_copy(Node.model_validate(node) if node else None):
             raise RuntimeError(
@@ -692,72 +793,71 @@ class BackupOps:
                 )
             )
         runner = self.storage(record).runner
-        body = outside.request(
-            "push",
-            stored["target"],
-            values,
-            workload=record.workload_id,
-            backup=record.id,
-            record=record.model_dump(mode="json", exclude={"sandbox", "outside"}),
-        )
+        copies_now = self._copies(record)
         try:
             # A backup in the repository that is not the newest is unpacked meanwhile.
             async with backups.opened(
                 record, self.storage(record), await self.key(record.workload_id)
             ):
-                done = await outside.call(runner, body)
+                done = await self.storage_call(
+                    runner,
+                    loc,
+                    "push",
+                    workload=record.workload_id,
+                    backup=record.id,
+                    record=record.model_dump(mode="json", exclude={"sandbox", "outside"}),
+                )
         except Exception as exc:
-            record.outside = {
-                "state": "failed",
-                "at": utcnow().isoformat(),
-                "to": outside.describe(stored["target"]),
-                "error": _reason(exc),
-            }
+            failed = {"state": "failed", "at": utcnow().isoformat(), "error": _reason(exc)}
+            record.outside = {**copies_now, loc.id: failed}
             await self.save(record)
             raise
-        record.outside = {
+        copied = {
             "state": "copied",
             "at": utcnow().isoformat(),
-            "to": outside.describe(stored["target"]),
             "snapshot": done["snapshot"],
             "added_bytes": done.get("added_bytes", 0),
         }
+        record.outside = {**copies_now, loc.id: copied}
         await self.save(record)
-        tidy = outside.request(
-            "forget", stored["target"], values, workload=record.workload_id, keep=stored["keep"]
-        )
-        try:
-            await outside.call(runner, tidy)
-        except RuntimeError as exc:  # the copy is there; thinning out can wait
-            log.warning("old copies of %s stay for now: %s", record.workload_id, exc)
-        await self.state_outside(runner, stored, values)
+        if not loc.append_only:  # the server of an append-only location keeps what it wants
+            keep = self._keep(loc).model_dump()
+            try:
+                await self.storage_call(
+                    runner, loc, "forget", workload=record.workload_id, keep=keep
+                )
+            except RuntimeError as exc:  # the copy is there; thinning out can wait
+                log.warning("old copies of %s stay for now: %s", record.workload_id, exc)
+        await self.state_outside(runner, loc)
         return {"snapshot": done["snapshot"], "added_bytes": done.get("added_bytes", 0)}
 
-    async def state_outside(
-        self, runner: Any, stored: dict[str, Any], values: dict[str, str]
-    ) -> None:
-        """OpsTend's own newest copy goes along, from the same machine (every node keeps
-        it): when the whole site is lost, OpsTend can be restored from outside too. It is
-        encrypted for the recovery code already. Never fails the application's copy."""
+    async def state_outside(self, runner: Any, loc: Location) -> None:
+        """OpsTend's own newest copy goes along to the location, from the same machine
+        (every node keeps it): when the whole site is lost, OpsTend can be restored from
+        outside too. It is encrypted for the recovery code already. Never fails the
+        application's copy. The secrets are read for the operation itself, so that a
+        remote sealed again by the copy before is the one used."""
         newest = json.loads(self.store.meta(copies.LATEST) or "{}").get("name")
         if not newest:
             return
-        done_before = json.loads(self.store.meta(copies.OUTSIDE) or "{}")
-        if done_before.get("name") == newest and done_before.get("state") == "copied":
+        before = copies.outside_copies(self.store).get(loc.id) or {}
+        if before.get("name") == newest and before.get("state") == "copied":
             return
-        body = outside.request("state", stored["target"], values, name=newest)
         try:
-            done = await outside.call(runner, body)
+            done = await self.storage_call(runner, loc, "state", name=newest)
             result = {"state": "copied", "name": newest, "snapshot": done["snapshot"]}
         except Exception as exc:  # reported; the application's copy stands
-            log.warning("OpsTend's own copy did not go outside: %s", exc)
+            log.warning("OpsTend's own copy did not go to %s: %s", loc.id, exc)
             result = {"state": "failed", "name": newest, "error": _reason(exc)}
-        result |= {"at": utcnow().isoformat(), "to": outside.describe(stored["target"])}
-        await self.write({"op": "meta", "key": copies.OUTSIDE, "value": json.dumps(result)})
+        result |= {"at": utcnow().isoformat(), "to": locations.describe(loc)}
+        value = {**copies.outside_copies(self.store), loc.id: result}
+        await self.write({"op": "meta", "key": copies.OUTSIDE, "value": json.dumps(value)})
 
-    async def fetch_outside(self, workload_id: str, snapshot: str, node_id: str) -> dict[str, Any]:
-        """Bring a copy from outside back to a node, so that it can be restored."""
-        stored, values = self._outside()
+    async def fetch_outside(
+        self, workload_id: str, snapshot: str, node_id: str, location_id: str
+    ) -> dict[str, Any]:
+        """Bring a copy from a storage location back to a node, so that it can be restored."""
+        loc = self.location(location_id)
         doc = self.store.get("node", node_id)
         node = Node.model_validate(doc) if doc else None
         if node is None or not node.host_id or not outside.may_copy(node):
@@ -766,9 +866,8 @@ class BackupOps:
         # The copy becomes a backup of its own: the one it was made of, if still kept,
         # stays as it is, with its files where they are.
         new_id = uuid.uuid4().hex[:12]
-        found = await outside.call(
-            side.runner,
-            outside.request("fetch", stored["target"], values, snapshot=snapshot, **{"as": new_id}),
+        found = await self.storage_call(
+            side.runner, loc, "fetch", snapshot=snapshot, **{"as": new_id}
         )
         if found.get("workload") != workload_id:
             raise RuntimeError(tr("This copy belongs to another application."))
@@ -802,10 +901,7 @@ class BackupOps:
         )
         record.i18n.pop("error", None)
         record.outside = {
-            "state": "copied",
-            "at": utcnow().isoformat(),
-            "to": outside.describe(stored["target"]),
-            "snapshot": found["snapshot"],
+            loc.id: {"state": "copied", "at": utcnow().isoformat(), "snapshot": found["snapshot"]}
         }
         await self.save(record)
         return {"backup": record.id}

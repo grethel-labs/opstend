@@ -3974,5 +3974,10 @@
   "Set up Grethel Labs Directory": "Grethel Labs Directory einrichten",
   "Set up and verify Grethel Labs Directory at {host} ({address}), realm {realm}, on {node}.": "Grethel Labs Directory auf {host} ({address}), Kerberos-Realm {realm}, über {node} einrichten und prüfen.",
   "The Directory installation did not pass its health checks.": "Die Directory-Installation hat ihre Funktionsprüfungen nicht bestanden.",
-  "The controller has a prepared private Grethel Labs Directory deployment": "Auf dem Controller ist eine private Installation von Grethel Labs Directory vorbereitet"
+  "The controller has a prepared private Grethel Labs Directory deployment": "Auf dem Controller ist eine private Installation von Grethel Labs Directory vorbereitet",
+  "Copy the backup of {workload} from {when:%Y-%m-%d %H:%M} to {location}": "Das Backup von {workload} vom {when:%d.%m.%Y %H:%M} nach {location} kopieren",
+  "This storage location no longer exists.": "Diesen Speicherort gibt es nicht mehr.",
+  "Copies to {name} wait until someone signs in to Internxt again.": "Kopien nach {name} warten, bis sich jemand wieder bei Internxt anmeldet.",
+  "Sign in to Internxt again": "Wieder bei Internxt anmelden",
+  "Internxt asks for a two-factor code, or the password was changed. Until someone signs in again, no copies go to {name}; the other storage locations go on.": "Internxt verlangt einen Code für die Zwei-Faktor-Anmeldung, oder das Passwort wurde geändert. Bis sich jemand wieder anmeldet, gehen keine Kopien nach {name}; die anderen Speicherorte laufen weiter."
 }

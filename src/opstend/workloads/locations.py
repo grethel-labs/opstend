@@ -23,6 +23,12 @@ KIND = "storage_location"
 RULES = "storage_rules"  # meta key: {"backup": {"targets": [{"location", "keep"}]}}
 SHARED = "storage_password"  # meta key: the secret id of the shared repository password
 OLD = "offsite"  # meta key of the single storage before locations
+# A location a person must sign in to again (Internxt asks for a two-factor code, or the
+# password changed): {"id": location id, "at": …}; gone once an operation works there.
+SIGN_IN = "storage_sign_in"
+# Operations that went to the single storage before locations: a job made then has no
+# `location` and means the first backup target.
+OLD_ACTIONS = ("workload.offsite_push", "workload.offsite_fetch")
 KINDS = ("s3", "sftp", "webdav", "rclone", "internxt", "rest")
 EXCLUSIVE_KINDS = {"internxt"}
 RCLONE_KINDS = {"webdav", "rclone", "internxt"}
@@ -90,6 +96,28 @@ def targets(store: Store) -> list[tuple[Location, Keep]]:
         if loc is not None:
             found.append((loc, target.keep))
     return found
+
+
+def chosen(store: Store, location_id: str | None) -> Location | None:
+    """The location an operation names, or without a name the first backup target."""
+    if location_id:
+        return get(store, location_id)
+    found = targets(store)
+    return found[0][0] if found else None
+
+
+def lane(store: Store, action: str, params: dict[str, Any]) -> str | None:
+    """`storage:<id>` for an operation on an exclusive location: the controller runs one
+    such operation at a time. Any action whose params name a `location` gets it."""
+    if "location" not in params and action not in OLD_ACTIONS:
+        return None
+    loc = chosen(store, params.get("location"))
+    return f"storage:{loc.id}" if loc is not None and exclusive(loc) else None
+
+
+def node_target(loc: Location) -> dict[str, Any]:
+    """The target as `opstend offsite` reads it: the settings and the kind."""
+    return {**loc.target, "kind": loc.kind}
 
 
 def describe_target(target: dict[str, Any]) -> str:

@@ -14,7 +14,7 @@ from opstend.api.users import Confirmed
 from opstend.core.jobs import Job, Step
 from opstend.core.models import Model, NodeState
 from opstend.i18n import tr
-from opstend.workloads import outside
+from opstend.workloads import locations, outside
 from opstend.workloads.backups import KIND, data_volumes
 from opstend.workloads.models import Environment, Workload
 
@@ -60,10 +60,15 @@ def routes(
         for d in sorted(rt.store.list(KIND), key=lambda d: d["created_at"]):
             if d.get("state") == "complete":
                 newest[d["workload_id"]] = d
+        # The first backup target, which the single storage became (`locations.migration`).
+        first = locations.chosen(rt.store, None)
         rows = []
         for w in with_data:
             last = newest.get(w.id) or {}
-            copy = outside.copy_of(last, stored["target"]) if stored else {}
+            if first is not None:
+                copy = locations.copy_state(last, first)
+            else:
+                copy = outside.copy_of(last, stored["target"]) if stored else {}
             rows.append(
                 {
                     "workload": w.id,

@@ -575,3 +575,35 @@ def test_the_command_line_lists_and_saves_the_newest_copy(tmp_path, monkeypatch,
     assert recovery_cli.run(listing) == 1
     assert "password is wrong" in capsys.readouterr().err
     assert restic.calls and all(c[0] != "init" for c in restic.calls)
+
+
+async def test_state_copy_goes_to_each_location():
+    """OpsTend's own newest copy follows the applications' copies to each location,
+    once each; the value from before locations belongs to the location it names."""
+    from opstend.disaster import copies
+    from opstend.workloads import locations
+    from test_backups import BID, STATE, a_location, storage_lab
+
+    one, two = a_location("l1"), a_location("l2", "sftp")
+    store, _record, ops, keeper = await storage_lab(one, two)
+    store.set_meta(copies.LATEST, json.dumps({"name": STATE}))
+    old = {"state": "copied", "name": STATE, "snapshot": "cd34" * 16, "at": "x",
+           "to": locations.describe(one)}  # fmt: skip
+    store.set_meta(copies.OUTSIDE, json.dumps(old))
+    assert copies.outside_copies(store) == {"l1": old}
+    await ops.push_outside(BID, "l1")
+    assert [s["op"] for s in keeper.sent] == ["push", "forget"], "already there"
+    keeper.sent.clear()
+    await ops.push_outside(BID, "l2")
+    assert [s["op"] for s in keeper.sent] == ["push", "forget", "state"]
+    assert keeper.sent[-1]["name"] == STATE and keeper.sent[-1]["target"]["kind"] == "sftp"
+    found = copies.outside_copies(store)
+    assert set(found) == {"l1", "l2"} and found["l2"]["state"] == "copied"
+    assert found["l2"]["to"] == locations.describe(two)
+    keeper.sent.clear()
+    keeper.answers["state"] = [(1, {"refused": "missing"})]
+    store.set_meta(copies.LATEST, json.dumps({"name": STATE.replace("02", "03")}))
+    await ops.push_outside(BID, "l2")  # the application's copy stands
+    found = copies.outside_copies(store)
+    assert found["l2"]["state"] == "failed" and found["l1"]["state"] == "copied"
+    assert copies.outside_copies(Store()) == {}

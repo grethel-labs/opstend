@@ -968,3 +968,316 @@ async def test_a_skipped_step_is_neither_read_back_nor_a_failure():
     assert job.message == "Skipped: the application was being updated."
     assert job.i18n["message"]["t"] == "Skipped: the application was being updated."
     assert read_back == []
+
+
+# --- copies to every storage location ---------------------------------------------------
+
+STATE = "opstend-state-20261212T020000Z.opr"
+NEW_REMOTE = "[opstend]\ntype = internxt\nemail = me@example.com\ntoken = NEW-TOKEN\n"
+
+
+def a_location(lid, kind="s3", **changes):
+    from opstend.workloads.locations import Location
+
+    targets = {
+        "s3": {"kind": "s3", "endpoint": "https://198.51.100.7", "bucket": lid, "prefix": ""},
+        "sftp": {"kind": "sftp", "host": "198.51.100.8", "user": "u", "path": f"/{lid}"},
+        "rclone": {"type": "s3", "path": lid},
+        "internxt": {"email": "me@example.com", "path": lid},
+    }
+    return Location(id=lid, name=f"Place {lid}", kind=kind, target=targets[kind], **changes)
+
+
+class Reaching(Machine):
+    """The keeping host, which reaches the storage: answers `opstend offsite` as told.
+    `answers[op]` is a list of (exit code, last stdout line) used up in order; anything
+    else succeeds."""
+
+    def __init__(self, log, answers=None):
+        super().__init__(log, "b")
+        self.sent, self.answers = [], answers or {}
+
+    async def run(self, argv, *, check=True, input_data=None, timeout=None, env=None):
+        if argv[1:] != ["offsite"]:
+            return await super().run(argv, check=check, input_data=input_data, timeout=timeout)
+        asked = json.loads(input_data)
+        self.sent.append(asked)
+        if self.answers.get(asked["op"]):
+            code, out = self.answers[asked["op"]].pop(0)
+        else:
+            code, out = 0, {"snapshot": "ab12" * 16, "added_bytes": 5, "name": STATE}
+        return Result(argv, code, json.dumps(out) + "\n", "the storage refused" if code else "")
+
+
+async def storage_lab(*places, keep=None, **answers):
+    """A complete backup on node b, and storage locations with sealed secrets; the
+    first ones are the backup targets."""
+    from opstend.workloads import locations
+
+    log = []
+    store, record = lab()
+    keeper = Reaching(log, answers)
+    source = Side("linux:a", "node-a", "10.0.0.1", Machine(log, "a"))
+    ops = operations(log, store, source, Side("linux:b", "node-b", "10.0.0.2", keeper), puller(log))
+
+    async def seal(sid, value):
+        doc = ops.vault.seal(sid, value, label="test", owner="offsite")
+        await ops.write({"op": "put", "kind": "secret", "id": sid, "data": doc})
+
+    await seal("shared-password", "p" * 24)
+    store.set_meta(locations.SHARED, "shared-password")
+    for loc in places:
+        given = {
+            "s3": {"access_key": "AK", "secret_key": "SK"},
+            "sftp": {"ssh_key": "KEY"},
+            "rclone": {"remote": "[opstend]\ntype = s3\n"},
+            "internxt": {"login": "internxt-login", "remote": "[opstend]\ntype = internxt\n"},
+        }
+        for name, value in given[loc.kind].items():  # fmt: skip
+            sid = locations.secret_id(loc.id, name)
+            await seal(sid, value)
+            loc.secrets[name] = sid
+        store.put(locations.KIND, loc.id, loc)
+    rules = [{"location": loc.id, "keep": keep or {"daily": 3}} for loc in places]
+    store.set_meta(locations.RULES, json.dumps({"backup": {"targets": rules}}))
+    return store, record, ops, keeper
+
+
+async def test_push_records_per_location():
+    from opstend.workloads import locations
+
+    one, two = a_location("l1"), a_location("l2", "sftp")
+    store, record, ops, keeper = await storage_lab(one, two, push=[(0, {"snapshot": "s1" * 32})])
+    # Copied before there were locations: the old shape belongs to the location it names.
+    record.outside = {"state": "copied", "to": locations.describe(one), "snapshot": "old"}
+    store.put("backup", record.id, record)
+    done = await ops.push_outside(BID, "l2")
+    assert done == {"snapshot": "s1" * 32, "added_bytes": 0}
+    copied = store.get("backup", BID)["outside"]
+    assert set(copied) == {"l1", "l2"}
+    assert copied["l1"]["snapshot"] == "old", "the copy made before is kept"
+    assert copied["l2"]["state"] == "copied" and copied["l2"]["snapshot"] == "s1" * 32
+    pushed = keeper.sent[0]
+    assert pushed["op"] == "push" and pushed["target"]["kind"] == "sftp"
+    assert pushed["secrets"] == {"password": "p" * 24, "ssh_key": "KEY"}, "the shared password"
+    keeper.answers["push"] = [(1, {"refused": "missing"})]
+    with pytest.raises(RuntimeError):
+        await ops.push_outside(BID, "l1")
+    copied = store.get("backup", BID)["outside"]
+    assert copied["l1"]["state"] == "failed" and copied["l2"]["state"] == "copied"
+    with pytest.raises(RuntimeError, match="no longer exists"):
+        await ops.push_outside(BID, "gone")
+
+
+async def test_append_only_location_is_not_thinned():
+    kept, thinned = a_location("l1", append_only=True), a_location("l2")
+    _store, _record, ops, keeper = await storage_lab(kept, thinned, keep={"daily": 3, "weekly": 2})
+    await ops.push_outside(BID, "l1")
+    assert [s["op"] for s in keeper.sent if s["op"] != "state"] == ["push"]
+    keeper.sent.clear()
+    await ops.push_outside(BID, "l2")
+    forget = next(s for s in keeper.sent if s["op"] == "forget")
+    assert forget["keep"] == {"daily": 3, "weekly": 2, "monthly": 6}, "the target's own keep"
+
+
+async def test_changed_remote_is_sealed_again_and_not_in_record(caplog):
+    from opstend import actions
+    from opstend.workloads import locations
+
+    loc = a_location("l1", "rclone")
+    rotated = NEW_REMOTE.replace("internxt", "s3")
+    later = rotated.replace("NEW-TOKEN", "LATER-TOKEN")
+    store, _record, ops, keeper = await storage_lab(
+        loc, push=[(0, {"snapshot": "s1" * 32, "remote": rotated})],
+        forget=[(1, {"refused": "", "remote": later})],
+    )  # fmt: skip
+    backend = actions.LiveBackend(store, {}, {}, {})
+    backend.backup_ops = lambda: ops
+    result = await backend.call(
+        "workload.offsite_push", {"workload": "notes", "backup": BID, "location": "l1"}
+    )
+    assert "remote" not in result and "TOKEN" not in json.dumps(result)
+    sid = locations.secret_id("l1", "remote")
+    # Also kept when the next operation failed: rclone rotated it all the same.
+    assert ops.vault.reveal(sid) == later
+    retry = next(s for s in keeper.sent if s["op"] == "forget")
+    assert retry["secrets"]["remote"] == rotated, "each operation starts from the newest"
+    assert "TOKEN" not in json.dumps(store.get("backup", BID))
+    assert "TOKEN" not in json.dumps(store.dump()), "sealed, never in the open"
+    assert "TOKEN" not in caplog.text
+
+
+async def test_internxt_signs_in_again_without_code():
+    from opstend.workloads import locations
+
+    loc = a_location("ix", "internxt")
+    store, _record, ops, keeper = await storage_lab(
+        loc, push=[(1, {"refused": "signin"})], **{"sign-in": [(0, {"remote": NEW_REMOTE})]}
+    )
+    await ops.push_outside(BID, "ix")
+    assert [s["op"] for s in keeper.sent][:3] == ["push", "sign-in", "push"]
+    signing = keeper.sent[1]
+    assert (
+        signing["target"]["email"] == "me@example.com" and signing["target"]["kind"] == "internxt"
+    )
+    assert signing["secrets"] == {"login": "internxt-login"}, "only the login, never a code"
+    assert keeper.sent[2]["secrets"]["remote"] == NEW_REMOTE
+    assert ops.vault.reveal(locations.secret_id("ix", "remote")) == NEW_REMOTE
+    assert store.get("backup", BID)["outside"]["ix"]["state"] == "copied"
+    assert not store.list(locations.SIGN_IN), "nobody needs to sign in"
+
+
+@pytest.mark.parametrize("why", [(1, {"refused": "code"}), (1, {"refused": ""})])
+async def test_internxt_code_needed_raises_decision(why):
+    """A two-factor code, or a password that was changed: a person signs in again."""
+    from opstend.workloads import locations
+
+    loc, other = a_location("ix", "internxt"), a_location("l2")
+    store, _record, ops, keeper = await storage_lab(
+        loc, other, push=[(1, {"refused": "signin"}), (1, {"refused": "signin"})],
+        **{"sign-in": [why]},
+    )  # fmt: skip
+    with pytest.raises(RuntimeError, match="signs in to Internxt again"):
+        await ops.push_outside(BID, "ix")
+    assert [d["id"] for d in store.list(locations.SIGN_IN)] == ["ix"]
+    keeper.sent.clear()
+    with pytest.raises(RuntimeError, match="signs in to Internxt again"):
+        await ops.push_outside(BID, "ix")
+    assert [s["op"] for s in keeper.sent] == ["push"], "not signed in again and again"
+    await ops.push_outside(BID, "l2")  # the other targets go on
+    assert store.get("backup", BID)["outside"]["l2"]["state"] == "copied"
+    rt = _leader_with()
+    for kind in (locations.KIND, locations.SIGN_IN):
+        for doc in store.list(kind):
+            rt.store.put(kind, doc["id"], doc)
+    found = rt._storage_incidents()
+    assert [(i.id, i.title, i.state) for i in found] == [
+        ("storage-sign-in:ix", "Sign in to Internxt again", "needs_operator")
+    ]
+    assert "Place ix" in found[0].detail
+    # Signed in again (by a person): the next operation works and the decision goes.
+    await ops.push_outside(BID, "ix")
+    assert store.get("backup", BID)["outside"]["ix"]["state"] == "copied"
+    assert not store.list(locations.SIGN_IN)
+
+
+async def test_old_job_without_location_uses_first_target():
+    from opstend import actions
+    from opstend.workloads.locations import secret_id
+
+    store, record, ops, keeper = await storage_lab(a_location("l1"), a_location("l2"))
+    backend = actions.LiveBackend(store, {}, {}, {})
+    backend.backup_ops = lambda: ops
+    await backend.call("workload.offsite_push", {"workload": "notes", "backup": BID})
+    assert set(store.get("backup", BID)["outside"]) == {"l1"}
+    assert keeper.sent[0]["target"]["bucket"] == "l1"
+    keeper.sent.clear()
+    keeper.answers["fetch"] = [
+        (0, {"snapshot": "ab12" * 16, "workload": "notes", "backup": BID, "stored_as": into,
+             "record": record.model_dump(mode="json")})
+        for into in ("x" * 12, "y" * 12)
+    ]  # fmt: skip
+    store.delete("backup", BID)
+    fetch = {"workload": "notes", "snapshot": "ab12ab12", "node": "node-b"}
+    await backend.call("workload.offsite_fetch", fetch)
+    assert keeper.sent[0]["target"]["bucket"] == "l1"
+    assert set(store.get("backup", "x" * 12)["outside"]) == {"l1"}
+    await backend.call("workload.offsite_fetch", {**fetch, "location": "l2"})
+    assert keeper.sent[-1]["target"]["bucket"] == "l2"
+    # What the preview says, and what makes it stale.
+    store.put("backup", record.id, record)
+    describe = actions.descriptions(store)["workload.offsite_push"][1]
+    when = record.created_at.strftime("%Y-%m-%d %H:%M")
+    assert describe({"workload": "notes", "backup": BID}) == (
+        f"Copy the backup of Notes from {when} to Place l1"
+    )
+    assert describe({"workload": "notes", "backup": BID, "location": "l2"}).endswith("Place l2")
+    facts = actions.FACTS["workload.offsite_push"]
+    old = {"workload": "notes", "backup": BID}
+    assert facts(old, store) == actions._backup_facts(old, store), "old jobs stay approved"
+    assert facts({**old, "location": "l1"}, store) != facts({**old, "location": "l2"}, store)
+    assert secret_id("l1", "x") == "storage:l1:x"
+
+
+@pytest.mark.parametrize("kind", ["internxt", "s3"])
+async def test_two_pushes_to_internxt_do_not_run_together(kind):
+    """Internxt rotates its token with every call: one operation per location at a
+    time, fleet-wide. Other locations take two copies side by side."""
+    from opstend.core.jobs import JobState
+    from opstend.workloads import locations
+
+    rt = _leader_with([("workload", app()), ("workload", app(id="wiki", name="Wiki"))])
+    loc = a_location("ix", kind)
+    rt.store.put(locations.KIND, loc.id, loc)
+    rules = {"backup": {"targets": [{"location": "ix"}]}}
+    rt.store.set_meta(locations.RULES, json.dumps(rules))
+    release, running, most = asyncio.Event(), set(), []
+
+    async def push(params, ctx):
+        running.add(ctx.job.id)
+        most.append(len(running))
+        await release.wait()
+        running.discard(ctx.job.id)
+        return {}
+
+    _replace(rt, "workload.offsite_push", push)
+    one = await _job(rt, "workload.offsite_push", False, workload="notes", backup="b1",
+                     location="ix")  # fmt: skip
+    # An old job without a location goes to the first target, in the same lane.
+    two = await _job(rt, "workload.offsite_push", False, workload="wiki", backup="b2")
+    for _ in range(3):
+        await rt.dispatch()
+        await asyncio.sleep(0.01)
+    assert max(most) == (1 if kind == "internxt" else 2)
+    release.set()
+    await _until_done(rt, one, two)
+    assert {rt.engine.get(j).state for j in (one, two)} == {JobState.SUCCEEDED}
+
+
+def test_offsite_answers_as_before_after_migration():
+    """An update from a fleet with the single storage: what was copied there before
+    counts for the location it became, and `GET /api/offsite` keeps its answer."""
+    from opstend.workloads import locations
+
+    rt = Runtime(Config(), demo=True, demo_delay=0.0)
+    target = {"kind": "s3", "endpoint": "https://198.51.100.7", "bucket": "copies"}
+    old = {"target": target, "secrets": {}, "keep": {"daily": 2}, "set_at": "2026-12-01"}
+    rt.store.set_meta("offsite", json.dumps(old))
+    for op in locations.migration(rt.store):
+        rt.store.apply(op)
+    [(loc, _keep)] = locations.targets(rt.store)
+    for name, copied in (
+        ("notes", {"state": "copied", "to": locations.describe(loc), "at": "2026-12-01"}),
+        ("wiki", {loc.id: {"state": "copied", "at": "2026-12-12"}}),
+        ("chat", {loc.id: {"state": "failed", "at": "2026-12-12", "error": "no route"}}),
+    ):
+        w = app(id=name, name=name.title())
+        rt.store.put("workload", w.id, w)
+        record = new_record(w).model_copy(update={"id": f"{name:0<12}", "state": "complete"})
+        record.outside = copied
+        rt.store.put("backup", record.id, record)
+    with TestClient(build_app(rt)) as client:
+        client.get("/api/session")
+        answer = client.get("/api/offsite").json()
+    assert answer["configured"]["where"] == "https://198.51.100.7/copies"
+    rows = {r["workload"]: r for r in answer["applications"]}
+    assert [rows[n]["outside"] for n in ("notes", "wiki", "chat")] == ["copied", "copied", "failed"]
+    assert rows["chat"]["error"] == "no route"
+
+
+async def test_a_remote_in_a_failed_answer_never_reaches_an_error():
+    from opstend.workloads import outside
+
+    class Quiet:
+        def __init__(self, kind):
+            self.kind = kind
+
+        async def run(self, argv, **kw):
+            said = {"refused": self.kind, "remote": "[opstend]\ntype = s3\ntoken = T\n"}
+            return Result(argv, 1, json.dumps(said) + "\n", "")
+
+    for kind in ("", "signin"):
+        with pytest.raises(outside.Failed) as failed:
+            await outside.call(Quiet(kind), b"{}\n")
+        assert failed.value.remote.endswith("token = T\n"), "kept for sealing"
+        assert "token" not in str(failed.value) and "opstend" not in str(failed.value)

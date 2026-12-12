@@ -331,6 +331,7 @@ async def test_after_an_application_opstends_own_newest_copy_follows_once():
     from opstend.disaster import copies
     from opstend.secrets import DataKey, Vault
     from opstend.workloads.backup_ops import BackupOps
+    from opstend.workloads.locations import Location
 
     store = Store()
 
@@ -339,6 +340,7 @@ async def test_after_an_application_opstends_own_newest_copy_follows_once():
 
     ops = BackupOps(store=store, write=write, vault=Vault(store, DataKey.generate()),
                     pull=None, side=None, restore_checks=lambda _w: None)  # fmt: skip
+    loc = Location(id="l1", name="S3", kind="s3", target=S3)
 
     class Runner:
         def __init__(self, code=0):
@@ -349,20 +351,20 @@ async def test_after_an_application_opstends_own_newest_copy_follows_once():
             out = json.dumps({"snapshot": "cd34" * 16, "name": "x"})
             return type("R", (), {"code": self.code, "stdout": out, "stderr": "no space left"})()
 
-    await ops.state_outside(Runner(), {"target": S3}, SECRETS)
+    await ops.state_outside(Runner(), loc)
     assert store.meta(copies.OUTSIDE) is None, "nothing to send before the first copy"
     name = "opstend-state-20261202T013221Z.opr"
     store.apply({"op": "meta", "key": copies.LATEST, "value": json.dumps({"name": name})})
     failing = Runner(code=1)
-    await ops.state_outside(failing, {"target": S3}, SECRETS)
-    told = json.loads(store.meta(copies.OUTSIDE))
+    await ops.state_outside(failing, loc)
+    told = json.loads(store.meta(copies.OUTSIDE))["l1"]
     assert told["state"] == "failed" and "no space left" in told["error"]
     runner = Runner()
-    await ops.state_outside(runner, {"target": S3}, SECRETS)
+    await ops.state_outside(runner, loc)
     assert runner.sent[0]["op"] == "state" and runner.sent[0]["name"] == name
-    assert json.loads(store.meta(copies.OUTSIDE))["state"] == "copied"
+    assert json.loads(store.meta(copies.OUTSIDE))["l1"]["state"] == "copied"
     again = Runner()
-    await ops.state_outside(again, {"target": S3}, SECRETS)
+    await ops.state_outside(again, loc)
     assert again.sent == [], "the same copy goes outside once"
 
 

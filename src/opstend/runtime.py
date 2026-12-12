@@ -1510,6 +1510,9 @@ class Runtime:
                 doc = self.store.get("service", str(service)) or {}
                 if doc.get("workload_id"):  # repairing a service of an application
                     found.add(f"workload/{doc['workload_id']}")
+            # Internxt rotates its token with every call: one operation at a time there.
+            if lane := locations.lane(self.store, step.action, step.params):
+                found.add(lane)
         return frozenset(found)
 
     def _busy(self) -> set[str]:
@@ -2229,6 +2232,30 @@ class Runtime:
             for w, use, exc in uses.waiting(self)
         ]
 
+    def _storage_incidents(self) -> list[Incident]:
+        """Storage locations a person must sign in to again; the others go on."""
+        found = []
+        for doc in self.store.list(locations.SIGN_IN):
+            loc = locations.get(self.store, str(doc.get("id")))
+            if loc is None:
+                continue
+            found.append(
+                Incident(
+                    f"storage-sign-in:{loc.id}",
+                    f"storage/{loc.id}",
+                    tr("Sign in to Internxt again"),
+                    tr(
+                        "Internxt asks for a two-factor code, or the password was changed. "
+                        "Until someone signs in again, no copies go to {name}; the other "
+                        "storage locations go on.",
+                        name=loc.name,
+                    ),
+                    Severity.HIGH,
+                    "needs_operator",
+                )
+            )
+        return found
+
     async def _observe_directory(self) -> None:
         if not self.island.active:
             await directory.refresh(self)
@@ -2346,6 +2373,7 @@ class Runtime:
                 )
             )
         found += self._uses_incidents()
+        found += self._storage_incidents()
         if not self.demo:
             found += await emergency.look(self)
         if (unreachable := self.vulnerability_data_incident()) is not None:

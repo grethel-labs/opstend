@@ -30,7 +30,7 @@ from opstend.core.store import Store
 from opstend.i18n import tr, trn
 from opstend.network.sources import Action
 from opstend.security.catalog import ACTION as CATALOG_ASSESSMENT
-from opstend.workloads import closeoff, requirements
+from opstend.workloads import closeoff, locations, requirements
 from opstend.workloads.operations import ACTION as SCOPED_OPERATION
 
 log = logging.getLogger("opstend.actions")
@@ -788,9 +788,10 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
         "workload.offsite_push": (
             Category.BACKUP,
             lambda p: tr(
-                "Copy the backup of {workload} from {when:%Y-%m-%d %H:%M} to the storage outside",
+                "Copy the backup of {workload} from {when:%Y-%m-%d %H:%M} to {location}",
                 workload=w(p),
                 when=_backup_time(store, p),
+                location=_location(store, p).name,
             ),
         ),
         "workload.offsite_fetch": (
@@ -1269,6 +1270,26 @@ def _adapter_facts(p: dict[str, Any], s: Store) -> Any:
     ]
 
 
+def _location(store: Store, p: dict[str, Any]) -> locations.Location:
+    """The storage location of a copy; a job from before locations has none and means
+    the first backup target."""
+    found = locations.chosen(store, p.get("location"))
+    if found is None:
+        raise JobError(
+            tr("This storage location no longer exists.")
+            if p.get("location")
+            else tr("No storage outside the fleet is set up.")
+        )
+    return found
+
+
+def _offsite_facts(p: dict[str, Any], s: Store) -> Any:
+    """As `_backup_facts`, and the location named; a job from before locations keeps
+    the facts it was approved with."""
+    facts = _backup_facts(p, s)
+    return [facts, p["location"]] if p.get("location") else facts
+
+
 def _backup_facts(p: dict[str, Any], s: Store) -> Any:
     """A restore replaces data: it must still mean the backup and application it showed."""
     record = s.get("backup", str(p.get("backup"))) or {}
@@ -1372,8 +1393,12 @@ FACTS: dict[str, Callable[[dict[str, Any], Store], Any]] = {
     # Zorec's model sources as they were previewed: what the step changes.
     "model_service.connect": lambda p, s: _ai_facts(s),
     "model_service.forget": lambda p, s: _ai_facts(s),
-    "workload.offsite_push": _backup_facts,
-    "workload.offsite_fetch": lambda p, s: [p.get("snapshot"), s.get("node", p["node"]) and True],
+    "workload.offsite_push": _offsite_facts,
+    "workload.offsite_fetch": lambda p, s: [
+        p.get("snapshot"),
+        s.get("node", p["node"]) and True,
+        *([p["location"]] if p.get("location") else []),
+    ],
     # Where the service goes, and that the name is still free.
     "vulnerability_data.install": lambda p, s: [
         (s.get("host", p["host"]) or {}).get("address"),
@@ -2704,9 +2729,10 @@ class LiveBackend:
         if action == "workload.restore":
             return await ops.restore(p["backup"])
         if action == "workload.offsite_push":
-            return dict(await ops.push_outside(p["backup"]))
+            return dict(await ops.push_outside(p["backup"], _location(self.store, p).id))
         if action == "workload.offsite_fetch":
-            return dict(await ops.fetch_outside(p["workload"], p["snapshot"], p["node"]))
+            where = _location(self.store, p).id
+            return dict(await ops.fetch_outside(p["workload"], p["snapshot"], p["node"], where))
         await ops.delete(p["backup"])
         return {}
 
