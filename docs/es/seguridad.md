@@ -119,7 +119,14 @@ través de OpsTend.
 ## Inicio de sesión
 
 Las contraseñas se guardan como hashes scrypt; las sesiones son cookies HttpOnly con
-protección CSRF, y los intentos de inicio de sesión están limitados. En **Ajustes →
+protección CSRF, y los intentos de inicio de sesión están limitados. Para que un
+reinicio o una actualización no cierre la sesión de nadie, cada nodo guarda sus sesiones
+en un archivo propio (`sessions.db` en el directorio de datos, modo 0600, nunca en el
+almacén replicado ni en una copia de seguridad): solo un hash SHA-256 de cada token de
+sesión, la cuenta, su estado al iniciar sesión y la caducidad. El token CSRF se deriva del
+token de sesión y no se guarda en absoluto. Cerrar la sesión, una contraseña o un rol
+cambiados, un segundo factor y eliminar la cuenta terminan las sesiones guardadas como
+antes; unirse a otro clúster o una restauración las olvidan. En **Ajustes →
 Seguridad del inicio de sesión** puedes añadir un **segundo factor**: un código basado en
 el tiempo de una aplicación de autenticación (RFC 6238), configurado con un código QR.
 
