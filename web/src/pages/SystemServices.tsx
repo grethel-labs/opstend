@@ -2,7 +2,8 @@ import { useEffect, useState } from "react";
 import { api, type Job } from "../api";
 import { TaskSteps, useTask, type Task } from "./AddHost";
 import { SystemApprovals } from "../components/SystemApprovals";
-import { Card, Loading, Pill, useJobFlow } from "../components/ui";
+import { Copy } from "../components/Copy";
+import { Card, Dialog, Loading, Pill, useJobFlow } from "../components/ui";
 import { href, useCan, useData, useT } from "../lib";
 
 type Provider = "builtin" | "managed" | "external" | "none" | "planned";
@@ -78,6 +79,85 @@ function DirectoryAccount({ directory, reload }: { directory: Directory; reload:
     <p className="small">{t("OpsTend has no account in the Directory yet, so it cannot read or change anything there.")}</p>
     {accountForm}
   </>;
+}
+
+type Person = { user: string; name: string; locked: boolean; groups: string[]; protected: boolean };
+type People = { people: Person[]; groups: { name: string; description: string; members: string[] }[]; truncated: boolean };
+
+/** The Directory's people and groups. Every change is a job; a first password is shown once. */
+function DirectoryPeople() {
+  const t = useT();
+  // Read from the Directory itself: only again after a job, not on every tick.
+  const { data, error } = useData<People>("/api/directory/people", ["job"]);
+  const flow = useJobFlow();
+  const [secret, setSecret] = useState<{ user: string; password: string } | null>(null);
+  const [message, setMessage] = useState("");
+  const change = (body: Record<string, string>) => flow.start(() => api.post<Job>("/api/directory/people", body));
+  if (error) return <p className="small" role="status">{error}</p>;
+  if (!data) return <Loading />;
+  const groups = data.groups.map((g) => g.name);
+  return <section className="stack" aria-label={t("People and groups")}>
+    <h3>{t("People and groups")}</h3>
+    <div className="table-wrap" tabIndex={0}><table>
+      <thead><tr><th>{t("User name")}</th><th>{t("Name")}</th><th className="hide-sm">{t("Groups")}</th><th>{t("State")}</th><th /></tr></thead>
+      <tbody>{data.people.map((p) => (
+        <tr key={p.user} data-testid={`person-${p.user}`}>
+          <td className="mono">{p.user}</td>
+          <td>{p.name}</td>
+          <td className="hide-sm small">{p.groups.join(", ") || "–"}</td>
+          <td>{p.locked ? <Pill state="stopped">{t("Locked")}</Pill> : <Pill state="ok">{t("Active")}</Pill>}</td>
+          <td>{!p.protected && <span className="row small">
+            <button className="btn small" onClick={() => change({ op: p.locked ? "unlock" : "lock", user: p.user })}>{p.locked ? t("Unlock") : t("Lock")}</button>
+            <button className="btn small" onClick={async () => {
+              setMessage("");
+              try {
+                setSecret(await api.post<{ user: string; password: string }>(`/api/directory/people/${encodeURIComponent(p.user)}/password`, {}));
+              } catch (e) {
+                setMessage((e as Error).message);
+              }
+            }}>{t("First password")}</button>
+            <select className="field" aria-label={t("Group of {user}", { user: p.user })} defaultValue="" onChange={(e) => {
+              const [op, group] = e.currentTarget.value.split(":");
+              e.currentTarget.value = "";
+              if (group) change({ op, user: p.user, group });
+            }}>
+              <option value="">{t("Groups …")}</option>
+              {groups.filter((g) => !p.groups.includes(g)).map((g) => <option key={`j${g}`} value={`join:${g}`}>{t("Add to {group}", { group: g })}</option>)}
+              {p.groups.map((g) => <option key={`l${g}`} value={`leave:${g}`}>{t("Remove from {group}", { group: g })}</option>)}
+            </select>
+          </span>}</td>
+        </tr>
+      ))}</tbody>
+    </table></div>
+    {data.truncated && <p className="small muted">{t("The Directory has more people than shown here. Use FreeIPA's own interface for the rest.")}</p>}
+    <details><summary>{t("Add a person")}</summary>
+      <form className="stack" onSubmit={(event) => {
+        event.preventDefault();
+        const form = event.currentTarget;
+        const fields = new FormData(form);
+        change({
+          op: "add", user: String(fields.get("user")).trim().toLowerCase(),
+          first: String(fields.get("first")).trim(), last: String(fields.get("last")).trim(),
+        });
+        form.reset();
+      }}>
+        <p className="small">{t("The person has no password at first. Ask for a first one afterwards and hand it over; the Directory asks them to choose their own at the first sign-in.")}</p>
+        <label className="lbl">{t("User name")}<input className="field" name="user" required maxLength={32} pattern="[a-z_][a-z0-9_.\-]*" autoComplete="off" /></label>
+        <label className="lbl">{t("First name")}<input className="field" name="first" required maxLength={64} /></label>
+        <label className="lbl">{t("Last name")}<input className="field" name="last" required maxLength={64} /></label>
+        <button className="btn primary">{t("Add a person")}</button>
+      </form>
+    </details>
+    {message && <p role="status">{message}</p>}
+    {flow.dialog}
+    <Dialog open={secret !== null} onClose={() => setSecret(null)} title={t("First password for {user}", { user: secret?.user ?? "" })}
+      footer={<button className="btn primary" onClick={() => setSecret(null)}>{t("I handed it over")}</button>}>
+      <div className="stack" data-testid="first-password">
+        <p className="small">{t("Copy it now. It cannot be shown again. The person chooses their own password at the first sign-in.")}</p>
+        {secret && <Copy value={secret.password} label={t("First password")} />}
+      </div>
+    </Dialog>
+  </section>;
 }
 
 function DirectoryConnection({ reload }: { reload: () => void }) {
@@ -172,6 +252,7 @@ export function SystemServices() {
         </button>}
       {setup.dialog}
       <DirectoryAccount directory={directory} reload={() => { reloadDirectory(); reload(); }} />
+      {directory.account && directory.state === "connected" && <DirectoryPeople />}
       <DirectoryConnection reload={() => { reloadDirectory(); reload(); }} />
     </Card>}
     </>

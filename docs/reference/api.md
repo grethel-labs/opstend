@@ -156,6 +156,9 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `POST /api/directory/setup` | admin (web app only) | Preview a private Grethel Labs Directory deployment staged on the controller |
 | `PUT /api/directory/external` | admin (web app only) | Switch the fleet to an existing FreeIPA endpoint after verifying the private address, certificate hostname and independently pinned CA |
 | `POST /api/directory/account` | admin (web app only) | Make OpsTend's own account in the selected Directory: role `OpsTend` (DNS, hosts, host enrollment, people, groups) and user `opstend` |
+| `GET /api/directory/people` | admin | The Directory's people and groups, read now through OpsTend's own account |
+| `POST /api/directory/people` | admin | Preview a change to a person: add (without a password), lock, unlock, or add to or remove from a group |
+| `POST /api/directory/people/{user}/password` | admin (web app only) | A first password for a person, in this answer only and kept nowhere |
 | `GET /api/system-services` | viewer | Every slot the system needs and what fills it: built in, run by OpsTend, external, not set up, or not possible yet |
 | `GET /api/network/topology` | viewer | The network as PlantUML for excaliplant |
 | `POST /api/network/explain` | viewer | How `src` reaches `dst` (optionally on `port`): the path through VLANs and the firewall, and what blocks it |
@@ -629,7 +632,7 @@ Change how people sign in with an identity provider. Needs your password.
 
 Role: **admin (web app only)**.
 
-Body (`Change`):
+Body (`opstend__api__identity__Change`):
 
 | Field | Type | Default | Meaning |
 | --- | --- | --- | --- |
@@ -703,6 +706,40 @@ Body (`AccountRequest`):
 | --- | --- | --- | --- |
 | `username` | string | `"admin"` | A Directory administrator, used once to make OpsTend's account |
 | `password` | string | **required** | That administrator's password; kept nowhere |
+
+### `GET /api/directory/people`
+
+The Directory's people and groups, read now through OpsTend's own account.
+
+Role: **admin**.
+
+### `POST /api/directory/people`
+
+Preview a change to a person: add (without a password), lock, unlock, or add to
+or remove from a group. Approve it like any job.
+
+Role: **admin**.
+
+Body (`opstend__directory_people__Change`):
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `op` | `add` \\| `lock` \\| `unlock` \\| `join` \\| `leave` | **required** |  |
+| `user` | string | **required** |  |
+| `first` | string |  |  |
+| `last` | string |  |  |
+| `group` | string |  |  |
+
+### `POST /api/directory/people/{user}/password`
+
+A first password for a person, in this answer only and kept nowhere. The
+Directory makes the person choose their own at the first sign-in.
+
+Role: **admin (web app only)**.
+
+| Parameter | In | Type | Required |
+| --- | --- | --- | --- |
+| `user` | path | string | yes |
 
 ### `GET /api/system-services`
 

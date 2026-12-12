@@ -153,6 +153,10 @@
    "required": [],
    "body": []
   },
+  "GET /api/directory/people": {
+   "required": [],
+   "body": []
+  },
   "GET /api/disaster": {
    "required": [],
    "body": []
@@ -873,6 +877,25 @@
     "password",
     "username"
    ]
+  },
+  "POST /api/directory/people": {
+   "required": [
+    "body:op",
+    "body:user"
+   ],
+   "body": [
+    "first",
+    "group",
+    "last",
+    "op",
+    "user"
+   ]
+  },
+  "POST /api/directory/people/{user}/password": {
+   "required": [
+    "path:user"
+   ],
+   "body": []
   },
   "POST /api/directory/setup": {
    "required": [],

@@ -258,10 +258,10 @@ managed realm. See [the controller handoff](docs/managed-directory.md).
   and leader changes.
 - [x] OpsTend's own scoped account, made once from an administrator's login, rotated by itself.
 - [x] Nodes elsewhere reach the Directory through the VPN hub, limited to its ports.
-- [ ] Names of nodes, hosts and applications in the Directory's DNS, kept by jobs.
-- [ ] Nodes resolve the realm's zone through the Directory (split DNS).
+- [x] Names of nodes, hosts and applications in the Directory's DNS, kept by jobs.
+- [x] Nodes resolve the realm's zone through the Directory (split DNS).
 - [ ] Enroll Linux hosts in the realm as jobs, and remove them with the host.
-- [ ] People and groups managed from OpsTend as jobs.
+- [x] People and groups managed from OpsTend as jobs.
 - [ ] Nightly Directory backups with the fleet's, an incident when it does not answer, Zorec tools.
 - [ ] Integrate certificate changes with approval, live readback and recovery. Keep private
   keys where they are used. Connect authentik through restricted LDAPS.

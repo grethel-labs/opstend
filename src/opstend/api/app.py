@@ -25,6 +25,7 @@ from opstend import (
     accounts,
     actions,
     directory,
+    directory_people,
     directory_setup,
     first_steps,
     i18n,
@@ -1340,6 +1341,48 @@ def build_app(rt: Runtime) -> FastAPI:
         return dump(
             rt.tasks.start("directory-account", tr("Make OpsTend's Directory account"), work)
         )
+
+    @app.get("/api/directory/people", tags=["System services"])
+    async def directory_people_list(_: Session = Depends(admin)) -> dict[str, Any]:
+        """The Directory's people and groups, read now through OpsTend's own account."""
+        if directory.account(rt) is None:
+            raise HTTPException(409, tr("OpsTend has no account in the Directory yet."))
+        try:
+            return await directory_people.listing(rt)
+        except (directory.freeipa.Unavailable, JobError) as exc:
+            raise HTTPException(502, tr("The Directory did not answer: {reason}",
+                                        reason=str(exc)[:200])) from exc  # fmt: skip
+
+    @app.post("/api/directory/people", tags=["System services"])
+    async def directory_people_change(
+        body: directory_people.Change, s: Session = Depends(admin)
+    ) -> dict[str, Any]:
+        """Preview a change to a person: add (without a password), lock, unlock, or add to
+        or remove from a group. Approve it like any job."""
+        try:
+            job = directory_people.job(body, s.user)
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        job = await rt.engine.preview(job)
+        job.title = job.steps[0].effect
+        await rt.engine._save(job)
+        return dump(job)
+
+    @app.post("/api/directory/people/{user}/password", tags=["System services"])
+    async def directory_people_password(
+        user: str, s: Session = Depends(interactive)
+    ) -> dict[str, str]:
+        """A first password for a person, in this answer only and kept nowhere. The
+        Directory makes the person choose their own at the first sign-in."""
+        try:
+            password = await directory_people.first_password(rt, user)
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        except (directory.freeipa.Unavailable, JobError) as exc:
+            raise HTTPException(502, tr("The Directory did not answer: {reason}",
+                                        reason=str(exc)[:200])) from exc  # fmt: skip
+        rt.audit.record(s.user, "directory.first_password", f"directory/people/{user}")
+        return {"user": user, "password": password}
 
     @app.get("/api/system-services", tags=["System services"])
     async def list_system_services(_: Session = Depends(viewer)) -> list[dict[str, Any]]:

@@ -96,6 +96,26 @@ is put back as it was at once and the job waits for a person. A node elsewhere g
 only once the VPN lets it reach the Directory's DNS over UDP and TCP. Turning the
 Directory off takes the setting out of every node again.
 
+## People and groups
+
+With OpsTend's account in place, **Applications → System services → Linux directory, DNS
+and certificates** lists the Directory's people (user name, name, groups, locked or
+active) and its groups, read live from the Directory. Each change is a job with a
+preview, a readback and a way back:
+
+- **Add a person**: user name, first and last name. The person has no password yet.
+- **Lock** and **Unlock**: no more sign-ins with the account, or again.
+- **Add to {group}** and **Remove from {group}**.
+
+**First password** makes a password for a person and shows it once to the administrator
+who asked; OpsTend keeps it nowhere and records only that it was made. The Directory
+marks it as expired, so the person chooses their own at the first sign-in.
+
+OpsTend does not change its own account or the Directory's `admin` from here. What
+OpsTend's role may not do, the Directory refuses, and the job says so: OpsTend's role
+cannot change the `admins` group, for example. Anything else stays in FreeIPA's own
+interface.
+
 ## Switching providers
 
 To change providers, use **Connect external FreeIPA** and provide its independently

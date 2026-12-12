@@ -30,6 +30,7 @@ from opstend import (
     approval_links,
     directory,
     directory_dns,
+    directory_people,
     directory_reach,
     directory_resolver,
     directory_setup,
@@ -345,6 +346,7 @@ class Runtime:
         self.registry.register(directory_reach.Reachable(self))
         self.registry.register(directory_dns.Names(self))
         self.registry.register(directory_resolver.Resolvers(self))
+        self.registry.register(directory_people.People(self))
         self.images = self._images()
         self.builds = self._builder()
         self.catalog_trials = CatalogTrials(

@@ -250,6 +250,7 @@ ADMIN_ONLY = frozenset(
         "cluster.edit_node",
         "cluster.remove_node",
         "directory.dns",
+        "directory.people",
         "directory.reach",
         "directory.resolver",
         "directory.setup",
