@@ -189,6 +189,10 @@ def build_parser() -> argparse.ArgumentParser:
         help="fetch the source of one commit for an image build, or remove it (JSON on stdin, root)",
     )
     sub.add_parser("host-zfs-boot", help="manage update boot environments (JSON on stdin, root)")
+    sub.add_parser(
+        "proxmox-token",
+        help="create OpsTend's role, user and API token on this Proxmox VE server and print them (root)",
+    )
     sub.add_parser("backup-delete", help="delete one backup from this host (JSON on stdin, root)")
     sub.add_parser(
         "backup-store",
@@ -355,6 +359,10 @@ def main(argv: list[str] | None = None) -> int:
         from opstend.updates import zfs_boot
 
         return zfs_boot.cli()
+    if args.command == "proxmox-token":
+        from opstend.proxmox import hostside as pve_host
+
+        return pve_host.cli()
     if args.command == "build-source":
         from opstend.builder import hostside as build_host
 
