@@ -990,6 +990,8 @@ class BackupOps:
         if missing:
             raise RuntimeError("; ".join(missing))
         peers = {x["id"]: Workload.model_validate(x) for x in self.store.list("workload")}
+        others = [x for x in peers.values() if x.id != target.id]
+        target.host_ports = await manager.place_ports(target, host, side.runner, others)
         await self._state(current.id, WorkloadState.RESTORING)
         try:
             await requirements.verify(target, host, side.runner)

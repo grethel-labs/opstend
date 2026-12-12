@@ -240,13 +240,12 @@ def test_a_chosen_host_without_room_or_devices_is_refused_like_an_automatic_one(
     assert client.post("/api/workloads", json=proxmox).status_code == 409
 
 
-def test_moving_to_a_host_whose_port_is_taken_says_what_to_do(client):
-    """ntfy publishes port 80; the public entry on edge-01 listens on it."""
+def test_moving_beside_the_public_entry_is_not_refused_for_port_80(client):
+    """ntfy publishes port 80; the public entry on edge-01 listens on it. There ntfy's
+    port 80 is published on another port of the host."""
     r = client.post("/api/workloads/push/actions", json={"action": "move", "host": "linux:edge-01"})
-    assert r.status_code == 409
-    problem = r.json()["detail"]
-    assert "port 80 is used by Public entry" in problem and "edge-01" in problem
-    assert "Choose another host" in problem and "fixed address" in problem
+    problem = r.json()["detail"]  # edge-01 is too small for it, and says only that
+    assert "edge-01" in problem and "CPU" in problem and "port" not in problem
 
 
 class HostsListening:

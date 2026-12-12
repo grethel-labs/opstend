@@ -37,6 +37,7 @@ from opstend.workloads.plan import (
     candidates,
     cpu_need,
     holds_room,
+    host_ports_on,
     isolation_summary,
     match_devices,
     memory_committed,
@@ -281,6 +282,7 @@ def preview(
     host_doc = next((h for h in hosts if host and h.id == host.host_id), None)
     if host_doc:
         devices, _missing = match_devices(w.devices, host_doc.devices, w.id)
+        w.host_ports = host_ports_on(w, host_doc, others, (listening or {}).get(host_doc.id))
     plan = podman_plan(w, w.bind(host_doc.address if host_doc else "0.0.0.0"), devices)  # noqa: S104
     return {
         "workload": w.model_dump(mode="json"),
@@ -445,6 +447,16 @@ async def port_failure(step: str, taken: tuple[str, int], runner: Runner) -> str
     )
 
 
+async def place_ports(
+    w: Workload, host: Host, runner: Runner, others: list[Workload]
+) -> dict[str, int]:
+    """`plan.host_ports_on` for a deployment on `host`: when a port must be chosen there,
+    with what the host reports as listening."""
+    if not host_ports_on(w, host, others):
+        return {}
+    return host_ports_on(w, host, others, await read_listeners(runner))
+
+
 async def port_refusal(
     w: Workload, host: Host, runner: Runner, others: list[Workload]
 ) -> str | None:
@@ -505,12 +517,14 @@ async def verify_ingress(
     w: Workload, runner: Runner, bind: str, *, backend_ready: bool = True
 ) -> None:
     for service, port in ingress.ports(w):
+        outside = w.host_port(port.container)
         wanted = ingress.Probe.model_validate(
             {
                 "workload": w.id,
                 "address": bind,
                 "port": port.container,
                 "backend_ready": backend_ready,
+                "outside": outside if outside != port.container else None,
             }
         )
         passed = False
@@ -520,7 +534,7 @@ async def verify_ingress(
                 result = await runner.run(
                     [OPSTEND, "ingress-probe"],
                     check=False,
-                    input_data=wanted.model_dump_json().encode(),
+                    input_data=wanted.model_dump_json(exclude_none=True).encode(),
                     timeout=40,
                 )
             except PermissionError as exc:
@@ -544,7 +558,7 @@ async def verify_ingress(
             tr(
                 "TCP ingress for {service} at {endpoint} failed: {reason}",
                 service=service.name,
-                endpoint=ingress.endpoint(bind, port.container),
+                endpoint=ingress.endpoint(bind, outside),
                 reason=reason,
             )
         )

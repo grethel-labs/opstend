@@ -215,11 +215,14 @@ class Machine:
         self.listening, self.bind_failure, self.fail_on = listening, bind_failure, fail_on
         self.stop_at_start = stop_at_start
         self.calls: list[list[str]] = []
+        self.inputs: list[tuple[list[str], bytes]] = []
 
     async def run(self, argv, **kw):
         from opstend.adapters.runner import Result
 
         self.calls.append(list(argv))
+        if kw.get("input_data") is not None:
+            self.inputs.append((list(argv), kw["input_data"]))
         if argv[:2] == ["ss", "-Htulnp"]:
             return Result(argv, 0, self.listening, "")
         if self.stop_at_start and argv[:2] == ["podman", "run"]:
@@ -481,3 +484,118 @@ async def test_a_start_that_fails_because_the_service_died_says_why_and_keeps_it
     assert server["service"] == "server" and server["exit"] == 1 and server["restarts"] == 2
     assert "PermissionError" in server["log"]
     assert "PermissionError" in store.get("workload", "git")["message"]
+
+
+# --- beside the public entry ------------------------------------------------------------------
+# The entry holds 80 and 443 on every address of its host. An application whose own port is
+# 80 or 443 gets another host port there; inside, it keeps its own.
+
+ENTRY_SS = SS + (
+    "tcp   LISTEN 0      4096       0.0.0.0:80          0.0.0.0:*    "
+    'users:(("rootlessport",pid=990,fd=10))\n'
+    "tcp   LISTEN 0      4096       0.0.0.0:443         0.0.0.0:*    "
+    'users:(("rootlessport",pid=990,fd=11))\n'
+)
+
+
+def the_entry(host_id="linux:solo"):
+    from opstend.workloads.models import WorkloadState
+
+    w = CATALOG["caddy"].instantiate("entry", "Public entry", {}, {})
+    w.host_id, w.state = host_id, WorkloadState.RUNNING
+    return w
+
+
+def web_app(workload_id="media", exposure="lan", host_id=None, state="running"):
+    """whoami: one service, `web`, on port 80."""
+    w = CATALOG["whoami"].instantiate(workload_id, workload_id.title(), {}, {})
+    w.services[0].ports[0].exposure = exposure
+    w.host_id, w.state = host_id, state
+    return w
+
+
+def test_an_app_with_port_80_on_the_entry_host_gets_another_host_port():
+    from opstend.workloads.plan import MOVED_PORTS, host_ports_on, podman_plan, port_clashes
+
+    solo, entry = host(), the_entry()
+    first = web_app("media", host_id="linux:solo")
+    ports = host_ports_on(first, solo, [entry])
+    assert ports == {"80/tcp": MOVED_PORTS[0]} and MOVED_PORTS[0] not in (80, 443)
+    first.host_ports = ports
+    assert port_clashes(first, solo, [entry]) == [], "the entry no longer stands in its way"
+    publish = [a for c in podman_plan(first, "10.0.0.5", []) for a in c.argv if "10.0.0.5:" in a]
+    assert publish == [f"10.0.0.5:{MOVED_PORTS[0]}:80/tcp"], "inside, it keeps port 80"
+    # A second one gets the next port, also when another program holds the next one.
+    second = web_app("blog", host_id="linux:solo")
+    holder = [Listener("0.0.0.0", MOVED_PORTS[1], "tcp", "node")]
+    second.host_ports = host_ports_on(second, solo, [entry, first], holder)
+    assert second.host_ports == {"80/tcp": MOVED_PORTS[2]}
+    # Worked out again (a redeploy, a restart of OpsTend): each keeps its own, even while
+    # its own container holds it.
+    running = [Listener("10.0.0.5", MOVED_PORTS[0], "tcp", "rootlessport")]
+    assert host_ports_on(first, solo, [entry, second], running) == first.host_ports
+    assert host_ports_on(second, solo, [entry, first]) == second.host_ports
+    # A host without an entry: its own port, as before.
+    assert host_ports_on(first, solo, []) == {}
+    assert host_ports_on(entry, solo, [first]) == {}, "the entry keeps 80 and 443"
+
+
+async def test_its_publication_targets_the_chosen_host_port():
+    from opstend.entry import service
+    from opstend.entry.hostside import Guard, Reach
+    from opstend.workloads.plan import MOVED_PORTS
+    from test_entry_service import EDGE, HOME, World, app, entry, routes
+
+    w = web_app("media", exposure="public", host_id="linux:solo")
+    w.host_ports = {"80/tcp": MOVED_PORTS[0]}
+    assert service.target_of(w, host(), 80) == f"10.0.0.5:{MOVED_PORTS[0]}"
+    assert w.host_port(80) == MOVED_PORTS[0] and w.host_port(8080) == 8080
+    # Two entries: the one beside the application talks to port 80 over their own
+    # network; the other one reaches it at the host port, and only that port is opened.
+    media = {**app("media", HOME), "host_ports": {"80/tcp": MOVED_PORTS[0]}}
+    world = World(entry(), entry("entry-2", HOME), media)
+    await world.publish()
+    assert world.stored()["target"] == f"192.168.1.21:{MOVED_PORTS[0]}"
+    want = world.desired()
+    assert routes(want.configs["entry"]) == {"media.example.org": f"192.168.1.21:{MOVED_PORTS[0]}"}
+    assert routes(want.configs["entry-2"]) == {"media.example.org": "media-web:80"}
+    assert want.rules[EDGE].reach == [
+        Reach(network="opstend-wl-entry", address="192.168.1.21", port=MOVED_PORTS[0])
+    ]
+    assert want.rules[HOME].guards == [
+        Guard(address="192.168.1.21", port=MOVED_PORTS[0], sources=("192.168.1.20",))
+    ]
+
+
+async def test_install_on_the_entry_host_is_not_refused_for_port_80():
+    from opstend.workloads.plan import MOVED_PORTS
+
+    w = web_app("media", host_id="linux:solo", state="draft")
+    entry = the_entry()
+    # The preview a person approves: the entry's host fits, port 80 inside, another outside.
+    shown = manager.preview(
+        w, CATALOG["whoami"], [host()], [entry], {"linux:solo": parse_listeners(ENTRY_SS)}
+    )
+    assert shown["problems"] == [] and shown["host"] == "linux:solo"
+    assert shown["workload"]["host_ports"] == {"80/tcp": MOVED_PORTS[0]}
+
+    # The deployment: not refused, and the port it publishes is kept with the application.
+    class Answers(Machine):
+        async def run(self, argv, **kw):
+            from opstend.adapters.runner import Result
+
+            if argv[1:3] == ["run", "--rm"]:  # its own check, from inside its network
+                return Result(argv, 0, "Hostname: media-web\n200", "")
+            return await super().run(argv, **kw)
+
+    machine = Answers(listening=ENTRY_SS)
+    backend, store = backend_with(machine, w, [entry])
+    await backend.call(
+        "workload.deploy", {"workload": "media", "host": "linux:solo", "fresh": True}
+    )
+    assert store.get("workload", "media")["host_ports"] == {"80/tcp": MOVED_PORTS[0]}
+    published = [c for c in machine.calls if c[:2] == ["podman", "run"] and "--publish" in c]
+    assert [c[c.index("--publish") + 1] for c in published] == [f"10.0.0.5:{MOVED_PORTS[0]}:80/tcp"]
+    # Its forwarder is checked where it really is published.
+    [probe] = [kw for c, kw in machine.inputs if c[-1] == "ingress-probe"]
+    assert json.loads(probe)["outside"] == MOVED_PORTS[0]
