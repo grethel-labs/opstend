@@ -24,6 +24,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import stat
 import subprocess
 import sys
 from collections.abc import Callable, Iterable
@@ -130,9 +131,14 @@ def render(stanzas: Iterable[dict[str, str]]) -> str:
 # -- on the host, as root --------------------------------------------------------------
 
 
-def _write(path: Path, text: str, mode: int = 0o644) -> None:
+def _mode(path: Path) -> int:
+    return stat.S_IMODE(path.stat().st_mode)
+
+
+def _write(path: Path, text: str, mode: int) -> None:
+    """Replace `path` at once with `text`; `mode` is the host's own for APT's files."""
     temp = path.with_name(f".{path.name}.opstend")
-    fd = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, mode)
+    fd = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600)
     with os.fdopen(fd, "w") as fh:
         fh.write(text)
     os.chmod(temp, mode)
@@ -149,7 +155,7 @@ def switch(
     manifest: dict[str, Any] = (
         json.loads(manifest_path.read_text())
         if manifest_path.exists()
-        else {"changed": [], "added_existed": (root / ADDED).exists()}
+        else {"changed": [], "modes": {}, "added_existed": (root / ADDED).exists()}
     )
     changed, stanzas = [], []
     for path in sorted(root.iterdir()):
@@ -165,15 +171,19 @@ def switch(
         new, add = convert(text)
         if not add:
             continue
+        mode = _mode(path)  # APT reads the sources as this host has them
         if path.name not in manifest["changed"]:
             _write(saved / path.name, text, 0o600)
             manifest["changed"].append(path.name)
+            manifest["modes"][path.name] = mode
         _write(manifest_path, json.dumps(manifest), 0o600)
-        _write(path, new)
+        _write(path, new, mode)
         changed.append(path.name)
         stanzas += add
     if stanzas:
-        _write(root / ADDED, render(stanzas))
+        # Reads like the first file it stands in for.
+        first = manifest["changed"][0]
+        _write(root / ADDED, render(stanzas), manifest["modes"].get(first, _mode(root / first)))
     if refresh is not None and changed:
         try:
             refresh()
@@ -193,7 +203,8 @@ def undo(root: Path = SOURCES, saved: Path = SAVED) -> dict[str, Any]:
     for name in manifest["changed"]:
         kept, target = saved / Path(name).name, root / Path(name).name
         if kept.is_file() and not target.is_symlink():
-            _write(target, kept.read_text())
+            mode = manifest.get("modes", {}).get(target.name)
+            _write(target, kept.read_text(), _mode(target) if mode is None else mode)
             kept.unlink()
             restored.append(target.name)
     if not manifest.get("added_existed") and (root / ADDED).is_file():
