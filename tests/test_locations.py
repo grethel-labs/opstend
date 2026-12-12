@@ -132,3 +132,156 @@ def test_old_value_is_matched_by_one_helper(tmp_path):
     for other in ("", None, 5, "https://elsewhere/x"):
         assert loc.by_description(store, other) is None
         assert not loc.describes(found, other)
+
+
+# -- testing a location from every node ------------------------------------------------
+
+
+class Node:
+    """A node's agent: answers `opstend offsite` requests like the real one."""
+
+    def __init__(self, fail="", about=None, remote=None):
+        self.fail, self.about, self.remote, self.sent = fail, about, remote, []
+
+    async def run(self, argv, input_data=None, **kw):
+        body = json.loads(input_data)
+        self.sent.append(body["op"])
+        out = {"created": False, "copies": 2}
+        if body["op"] == "about":
+            if self.about is None:
+                return type(
+                    "R", (), {"code": 1, "stdout": "", "stderr": "about is not supported"}
+                )()
+            out = self.about
+        if self.remote:
+            out = {**out, "remote": self.remote}
+        if self.fail:
+            return type("R", (), {"code": 1, "stdout": "", "stderr": self.fail})()
+        return type("R", (), {"code": 0, "stdout": json.dumps(out), "stderr": ""})()
+
+
+def checking(tmp_path, kind, /, **target):
+    from opstend.secrets import DataKey, Vault
+    from opstend.workloads.backup_ops import BackupOps
+
+    store = Store(tmp_path / "s.db")
+    found = make(kind, **target)
+    store.put(loc.KIND, found.id, found.model_dump(mode="json"))
+
+    async def write(command):
+        return store.apply(command)
+
+    ops = BackupOps(store=store, write=write, vault=Vault(store, DataKey.generate()),
+                    pull=None, side=None, restore_checks=lambda _w: None)  # fmt: skip
+    return store, ops
+
+
+async def test_check_records_reachable_nodes(tmp_path):
+    store, ops = checking(tmp_path, "s3", **S3)
+    done = await ops.check_location("L1", {"a": Node(), "b": Node(fail="no route to host")})
+    assert done["ok"] is True and done["reachable_from"] == ["a"]
+    assert list(done["errors"]) == ["b"] and "no route to host" in done["errors"]["b"]
+    assert "free_bytes" not in done, "S3 has no free space to ask for"
+    assert loc.get(store, "L1").checked == done and done["at"]
+
+
+async def test_check_ok_when_one_node_reaches(tmp_path):
+    store, ops = checking(tmp_path, "s3", **S3)
+    none = await ops.check_location("L1", {"a": Node(fail="down"), "b": None})
+    assert none["ok"] is False and none["reachable_from"] == []
+    assert set(none["errors"]) == {"a", "b"}
+    one = await ops.check_location("L1", {"a": Node(fail="down"), "b": Node()})
+    assert one["ok"] is True and one["reachable_from"] == ["b"]
+    assert not loc.reaches(loc.get(store, "L1"), "a") and loc.reaches(loc.get(store, "L1"), "b")
+
+
+async def test_check_stores_free_space_for_rclone(tmp_path):
+    about = {"free_bytes": 5, "total_bytes": 100}
+    _store, ops = checking(tmp_path, "webdav", url="https://192.0.2.20/dav", path="x")
+    first, second = Node(about=about), Node(about=about)
+    done = await ops.check_location("L1", {"a": first, "b": second})
+    assert done["free_bytes"] == 5 and done["total_bytes"] == 100
+    assert first.sent == ["check", "about"] and second.sent == ["check"]
+    # A server that cannot tell is no failure.
+    unknown = await ops.check_location("L1", {"a": Node()})
+    assert unknown["ok"] is True and "free_bytes" not in unknown
+
+
+async def test_an_exclusive_location_is_tested_one_node_after_the_other(tmp_path):
+    import asyncio
+
+    _store, ops = checking(tmp_path, "internxt", email="me@example.com", path="x")
+    running, most = 0, 0
+
+    class Slow(Node):
+        async def run(self, argv, input_data=None, **kw):
+            nonlocal running, most
+            running += 1
+            most = max(most, running)
+            await asyncio.sleep(0.01)
+            running -= 1
+            return await super().run(argv, input_data, **kw)
+
+    await ops.check_location("L1", {"a": Slow(), "b": Slow(), "c": Slow()})
+    assert most == 1
+
+
+async def test_a_node_that_does_not_answer_is_an_error_not_a_hang(tmp_path, monkeypatch):
+    import asyncio
+
+    from opstend.workloads import backup_ops
+
+    _store, ops = checking(tmp_path, "s3", **S3)
+    monkeypatch.setattr(backup_ops, "CHECK_TIMEOUT", 0.05)
+
+    class Silent:
+        async def run(self, *a, **kw):
+            await asyncio.sleep(5)
+
+    done = await ops.check_location("L1", {"a": Silent(), "b": Node()})
+    assert done["reachable_from"] == ["b"] and "a" in done["errors"]
+
+
+async def test_a_rotated_remote_is_sealed_again_by_the_check(tmp_path):
+    store, ops = checking(tmp_path, "rclone", type="s3", path="x")
+    await ops.check_location("L1", {"a": Node(remote="[opstend]\ntype = s3\n")})
+    assert "remote" in loc.get(store, "L1").secrets
+
+
+def test_checks_are_due_daily_and_when_a_node_joined():
+    from datetime import UTC, datetime, timedelta
+
+    now = datetime(2026, 12, 12, 12, tzinfo=UTC)
+    fresh = {"ok": True, "at": now.isoformat(), "reachable_from": ["a"], "errors": {"b": "x"}}
+    found = make("s3")
+    assert loc.check_due(found, {"a"}, now), "never checked"
+    found.checked = fresh
+    assert not loc.check_due(found, {"a", "b"}, now)
+    assert loc.check_due(found, {"a", "b", "c"}, now), "a node joined"
+    assert not loc.check_due(found, {"a"}, now + timedelta(hours=23))
+    assert loc.check_due(found, {"a"}, now + timedelta(hours=25))
+
+
+def test_low_space_insight_below_ten_percent():
+    from datetime import UTC, datetime
+
+    from opstend.selfmanage import storage
+
+    now = datetime(2026, 12, 12, 12, tzinfo=UTC)
+    full = make("webdav", "L1")
+    full.checked = {"ok": True, "at": now.isoformat(), "reachable_from": ["a"],
+                    "errors": {}, "free_bytes": 9, "total_bytes": 100}  # fmt: skip
+    roomy = make("webdav", "L2")
+    roomy.checked = {**full.checked, "free_bytes": 10}
+    unknown = make("s3", "L3")
+    unknown.checked = {**full.checked}
+    unknown.checked.pop("free_bytes")
+    full.checked["errors"] = roomy.checked["errors"] = unknown.checked["errors"] = {}
+    found = storage.propose([full, roomy, unknown], {"a"}, now)
+    [warning] = found
+    assert warning.steps == [] and warning.key == "storage-space:L1"
+    assert "9 %" in warning.reason or "9" in warning.reason
+    due = make("s3", "L4")
+    [job] = storage.propose([due], {"a"}, now)
+    assert job.steps[0].action == "storage.check" and job.steps[0].params == {"location": "L4"}
+    assert job.key == "storage-check:L4"

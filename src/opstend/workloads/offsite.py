@@ -48,6 +48,7 @@ OPERATIONS = (
     "states",
     "state-fetch",
     "sign-in",
+    "about",
 )
 HOST_TAG = "opstend"  # restic's "host": the same everywhere, so any node continues
 AGENT = "agent.sock"
@@ -65,6 +66,7 @@ RCLONE_CONF = "rclone.conf"
 CA_FILE = "ca.pem"
 PACK_SIZE = "64"  # MiB: cloud drives are slow with many small files
 SIGN_IN_TIMEOUT = 120
+ABOUT_TIMEOUT = 100  # seconds; the controller waits 120 for the whole check
 # rclone's words for a token that is lost or cannot be refreshed: every such message of
 # rclone 1.76.1 (Internxt, OAuth) asks to "run: rclone config reconnect".
 _SIGNIN_SIGNS = ("config reconnect", "failed to get token")
@@ -883,6 +885,8 @@ def perform(
         if operation == "sign-in":
             return sign_in(target, secrets, private, run, ensure)
         through_rclone = kind in RCLONE_KINDS
+        if operation == "about" and not through_rclone:
+            raise OffsiteError("free space is known only for storage reached through rclone")
         repo, env, options = repository(
             target, secrets, private, run=run, ensure=lambda: _pinned(ensure)
         )
@@ -893,6 +897,8 @@ def perform(
                 restic = Restic(repo, env, options, run, rclone=through_rclone)
                 if operation == "state-fetch":
                     answer = fetch_state(restic, request, private)
+                elif operation == "about":
+                    answer = about(options, private, run)
                 else:
                     answer = _operate(restic, str(operation), request)
         except OffsiteError as exc:
@@ -908,6 +914,30 @@ def perform(
         if remote := _changed(private, given):
             answer = {**answer, "remote": remote}
         return answer
+
+
+def about(options: list[str], private: Path, run: Callable[..., Any]) -> dict[str, Any]:
+    """Free and total space of the remote, as `rclone about --json` tells. The program is
+    the pinned one `repository` put into the options; the config is the private file."""
+    program = next(o for o in options if o.startswith("rclone.program=")).split("=", 1)[1]
+    done = run(
+        [program, "about", "--json", f"{REMOTE_NAME}:"],
+        env=_rclone_env(private / RCLONE_CONF),
+        capture_output=True,
+        text=True,
+        timeout=ABOUT_TIMEOUT,
+        check=False,
+    )
+    if done.returncode != 0:
+        kind = "signin" if any(s in done.stderr.lower() for s in _SIGNIN_SIGNS) else ""
+        raise OffsiteError(_last_lines(done.stderr), kind=kind)
+    try:
+        found = json.loads(done.stdout)
+        total = int(found["total"])
+        free = int(found["free"]) if "free" in found else total - int(found["used"])
+    except (ValueError, KeyError, TypeError) as exc:
+        raise OffsiteError("this storage does not tell how much space is free") from exc
+    return {"free_bytes": max(free, 0), "total_bytes": total}
 
 
 def _operate(restic: Restic, operation: str, request: dict[str, Any]) -> dict[str, Any]:

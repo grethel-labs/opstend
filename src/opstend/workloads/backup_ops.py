@@ -44,6 +44,7 @@ SURVEY_EVERY = 86400.0
 # they were away: {"id": workload, "volumes": [...], "pending": [node ids]}. Each round
 # of `survey` tries those again; until then no new backup of the same name goes there.
 PURGE = "backup-purge"
+CHECK_TIMEOUT = 120.0  # seconds a machine has to test a storage location
 
 Write = Callable[[dict[str, Any]], Awaitable[Any]]
 
@@ -783,6 +784,60 @@ class BackupOps:
         return RuntimeError(
             tr("Copies to {name} wait until someone signs in to Internxt again.", name=loc.name)
         )
+
+    async def check_location(self, location_id: str, nodes: dict[str, Any]) -> dict[str, Any]:
+        """Test a location from every machine in `nodes` (node id -> its runner, or None
+        when the machine cannot be reached at all), and keep what each saw in the
+        location's `checked`: the machines that reach it, what the others said, and for
+        storage reached through rclone how much room is left. Machines go side by side,
+        except for an exclusive location (Internxt rotates its token with every call):
+        there they go one after the other. Every call goes through `storage_call`.
+        """
+        loc = self.location(location_id)
+        names = list(nodes)
+
+        async def one(node_id: str) -> str:
+            runner = nodes[node_id]
+            if runner is None:
+                return tr("This machine cannot be reached right now.")
+            try:
+                await asyncio.wait_for(self.storage_call(runner, loc, "check"), CHECK_TIMEOUT)
+            except TimeoutError:
+                return tr("This machine did not answer in time.")
+            except Exception as exc:  # this machine does not reach it; the others may
+                return _reason(exc)
+            return ""
+
+        if locations.exclusive(loc):
+            said = [await one(n) for n in names]
+        else:
+            said = list(await asyncio.gather(*(one(n) for n in names)))
+        errors = {n: text for n, text in zip(names, said, strict=True) if text}
+        reached = [n for n, text in zip(names, said, strict=True) if not text]
+        checked: dict[str, Any] = {
+            "ok": bool(reached),
+            "at": utcnow().isoformat(),
+            "reachable_from": reached,
+            "errors": errors,
+        }
+        if reached and loc.kind in locations.RCLONE_KINDS:
+            try:
+                space = await asyncio.wait_for(
+                    self.storage_call(nodes[reached[0]], loc, "about"), CHECK_TIMEOUT
+                )
+                checked |= {
+                    "free_bytes": int(space["free_bytes"]),
+                    "total_bytes": int(space["total_bytes"]),
+                }
+            except Exception as exc:  # not every server can tell; that is no failure
+                log.info("%s does not tell its free space: %s", loc.id, exc)
+        # Read again: the calls above may have sealed a rotated remote into the location.
+        current = locations.get(self.store, loc.id)
+        if current is not None:
+            current.checked = checked
+            data = current.model_dump(mode="json")
+            await self.write({"op": "put", "kind": locations.KIND, "id": loc.id, "data": data})
+        return checked
 
     async def push_outside(self, backup_id: str, location_id: str) -> dict[str, Any]:
         """Copy a backup to one storage location, from the node keeping it."""

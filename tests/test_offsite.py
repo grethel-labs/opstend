@@ -905,3 +905,48 @@ def test_a_bad_target_never_fetches_rclone_and_sign_in_needs_no_restic(capsys, m
     monkeypatch.setattr("sys.stdin", stdin(json.dumps({"op": "sign-in"})))
     assert offsite.cli() == 0
     assert json.loads(capsys.readouterr().out) == {"remote": "[opstend]\n"}
+
+
+def test_about_asks_rclone_for_free_space_with_the_private_config(tmp_path):
+    seen = []
+
+    def config(argv, env):
+        seen.append((argv, env))
+        text = Path(env["RCLONE_CONFIG"]).read_text()
+        assert text.startswith("[opstend]\n")
+        return done(out=json.dumps({"total": 1000, "used": 400, "free": 600, "other": 0}))
+
+    secrets = {"password": "p" * 20, "login": LOGIN}
+    answer = offsite.perform(
+        WEBDAV, secrets, {"op": "about"}, Rclone(config=config), ensure=lambda: RCLONE
+    )
+    assert answer == {"free_bytes": 600, "total_bytes": 1000}
+    assert seen[0][0] == [RCLONE, "about", "--json", "opstend:"]
+
+
+def test_about_works_out_free_space_from_used_and_refuses_other_kinds():
+    def config(argv, env):
+        return done(out=json.dumps({"total": 1000, "used": 250}))
+
+    secrets = {"password": "p" * 20, "login": LOGIN}
+    got = offsite.perform(
+        WEBDAV, secrets, {"op": "about"}, Rclone(config=config), ensure=lambda: RCLONE
+    )
+    assert got == {"free_bytes": 750, "total_bytes": 1000}
+    with pytest.raises(offsite.OffsiteError, match="rclone"):
+        offsite.perform(S3, SECRETS, {"op": "about"}, Rclone())
+
+
+def test_about_a_server_that_cannot_tell_fails_and_a_rotated_remote_still_comes_back():
+    def config(argv, env):
+        conf = Path(env["RCLONE_CONFIG"])
+        old = rclone_remote.parse(conf.read_text())
+        conf.write_text(rclone_remote.render("opstend", {**old, "token": json.dumps({"t": "z"})}))
+        return done(code=1, err="Failed to about: about not supported")
+
+    secrets = {"password": "p" * 20, "remote": INTERNXT_REMOTE}
+    with pytest.raises(offsite.OffsiteError) as failed:
+        offsite.perform(
+            INTERNXT, secrets, {"op": "about"}, Rclone(config=config), ensure=lambda: RCLONE
+        )
+    assert json.loads(rclone_remote.parse(failed.value.remote)["token"]) == {"t": "z"}

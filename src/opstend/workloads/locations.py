@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any, Literal
 from urllib.parse import urlsplit
 
@@ -261,3 +261,26 @@ def wanted(found: list[tuple[Location, Keep]], outside: str | list[str]) -> list
     if outside == "none":
         return []
     return [loc for loc, _keep in found if outside == "all" or loc.id in outside]
+
+
+CHECK_EVERY = timedelta(days=1)
+LOW_SPACE = 0.10  # less than this much of a location free is worth saying
+
+
+def check_due(loc: Location, nodes: set[str], now: datetime) -> bool:
+    """Whether a location is tested again: it never was, the last test is a day old, or a
+    node that may copy has joined since (it is in neither `reachable_from` nor `errors`).
+    """
+    at = loc.checked.get("at")
+    if not isinstance(at, str):
+        return True
+    seen = set(loc.checked.get("reachable_from") or []) | set(loc.checked.get("errors") or {})
+    return bool(nodes - seen) or now - datetime.fromisoformat(at) >= CHECK_EVERY
+
+
+def free_share(loc: Location) -> float | None:
+    """The part of the location that is free, when the last test could tell."""
+    free, total = loc.checked.get("free_bytes"), loc.checked.get("total_bytes")
+    if not isinstance(free, int) or not isinstance(total, int) or total <= 0:
+        return None
+    return max(free, 0) / total

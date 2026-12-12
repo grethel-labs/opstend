@@ -3981,5 +3981,13 @@
   "Sign in to Internxt again": "Accedi di nuovo a Internxt",
   "Internxt asks for a two-factor code, or the password was changed. Until someone signs in again, no copies go to {name}; the other storage locations go on.": "Internxt chiede un codice a due fattori, oppure la password è stata cambiata. Finché qualcuno non accede di nuovo, nessuna copia va in {name}; le altre posizioni di archiviazione proseguono.",
  "The backup of {name} cannot go to {place}": "Il backup di {name} non può andare su {place}",
- "None of your machines can reach {place} right now": "Nessuna delle tue macchine raggiunge {place} in questo momento"
+ "None of your machines can reach {place} right now": "Nessuna delle tue macchine raggiunge {place} in questo momento",
+ "This machine did not answer in time.": "Questa macchina non ha risposto in tempo.",
+ "None of your machines may copy to storage outside the fleet.": "Nessuna delle tue macchine può copiare su uno spazio di archiviazione fuori dalla flotta.",
+ "Only {percent} % of it is free. Make room there, or add another storage location, before new copies fail.": "È libero solo il {percent} %. Libera spazio o aggiungi un'altra posizione di archiviazione prima che le nuove copie falliscano.",
+ "Test the storage {name}": "Verifica lo spazio di archiviazione {name}",
+ "Test the storage {name} from every machine that may copy": "Verifica lo spazio di archiviazione {name} da ogni macchina autorizzata a copiare",
+ "The storage {name} is almost full": "Lo spazio di archiviazione {name} è quasi pieno",
+ "This machine cannot be reached right now.": "Questa macchina al momento non è raggiungibile.",
+ "to know which of your machines reach it, and how much room is left": "per sapere quali delle tue macchine lo raggiungono e quanto spazio resta"
 }
