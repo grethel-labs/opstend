@@ -107,3 +107,20 @@ def test_the_generated_website_guide_is_not_searched(tmp_path, monkeypatch):
     finally:
         for cached in (docs_search.index, docs_search._frequency, docs_search._matches):
             cached.cache_clear()
+
+
+def test_another_form_of_a_word_matches(tmp_path, monkeypatch):
+    # Questions use other forms of a verb than the headings: "configure" and "configuring".
+    (tmp_path / "index.md").write_text("# OpsTend\n")
+    (tmp_path / "hosts.md").write_text("# Hosts\n\n## Configuring a host\n\nIts settings.\n")
+    monkeypatch.setattr(docs_search, "folder", lambda: tmp_path)
+    for cached in (docs_search.index, docs_search._frequency, docs_search._matches):
+        cached.cache_clear()
+    try:
+        assert dict(docs_search._matches("configure")).get("configuring") == 0.7
+        assert (
+            docs_search.search("configure a host")["results"][0]["section"] == "Configuring a host"
+        )
+    finally:
+        for cached in (docs_search.index, docs_search._frequency, docs_search._matches):
+            cached.cache_clear()

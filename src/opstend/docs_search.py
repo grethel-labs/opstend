@@ -153,9 +153,18 @@ def _matches(term: str) -> tuple[tuple[str, float], ...]:
             out.append((known, 0.8))
         elif len(known) >= 5 and term.startswith(known):
             out.append((known, 0.6))
+        elif len(term) >= 5 and known.startswith(term[: _stem(term)]):
+            # Another form of the same word, such as a verb with another ending.
+            out.append((known, 0.7))
         elif len(term) >= 4 and term in known:
             out.append((known, 0.5))
     return tuple(out)
+
+
+def _stem(term: str) -> int:
+    """How much of a word stays the same when it is inflected: all but its last three
+    letters, and at least four."""
+    return max(4, len(term) - 3)
 
 
 def _score(section: Section, terms: list[str]) -> float:

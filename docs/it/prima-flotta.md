@@ -125,28 +125,24 @@ Dettagli: [gestione](gestione.md).
 
 ## 4. Attivare Zorec
 
-Zorec risponde con regole finché non ha un modello. **Impostazioni → Inference** prepara il
-servizio di modelli di OpsTend in un'unica operazione:
+Zorec risponde con regole finché non ha un modello. **Impostazioni → Inference** gliene dà
+uno in un solo passo:
 
-1. Scegli l'**Host** che esegue i modelli.
-2. Scegli dove girano i modelli: **Modelli su questo host · CPU**, **Modelli su questo
-   host · GPU** o **Altro host o fornitore esterno**. OpsTend mostra solo ciò che ci sta:
-   ogni modello dice quanta memoria riserva e, se non ci sta, perché.
-3. Scegli il modello e premi **Prepara**. Approvi l'operazione; aspetta fino a 2 ore,
-   perché prima il modello viene scaricato.
+1. Scegli l'**Host**. OpsTend elenca i modelli che ci stanno, ognuno **sulla GPU** o
+   **sulla CPU**, con la velocità di scrittura approssimativa, il contesto che riceve, il
+   download e la memoria che riserva. I modelli che non ci stanno sono elencati sotto,
+   ognuno con il motivo.
+2. Scegli il modello e premi **Prepara**. L'anteprima mostra un solo job: installare il
+   motore per il modello, attendere il suo download, installare il gateway IA accanto e
+   lasciare che Zorec usi il modello dopo una risposta vera. **Approva ed esegui** lo
+   avvia.
 
-![Preparare il servizio di modelli in Impostazioni, Inference](../first-fleet/inference.png)
+![Scegliere un modello in Impostazioni, Inference](../first-fleet/inference.png)
 
-Su una macchina senza GPU e con poca memoria libera, OpsTend preseleziona **Altro host o
-fornitore esterno**: lì ci sta solo il piccolo modello di prova, che non sa usare
-strumenti. Dettagli e dimensioni dei modelli: [il modello di Zorec](../model-service.md).
-
-!!! note "Questo passo diventerà più semplice"
-    Presto il servizio di modelli installerà motore e gateway insieme da un'unica scelta
-    e collegherà subito Zorec
-    ([issue 278](https://github.com/grethel-labs/opstend/issues/278)). Fino ad allora: un
-    gateway da solo (**Altro host o fornitore esterno**) risponde solo dopo che gli hai
-    aggiunto un motore o un fornitore.
+Sulla macchina di prova, senza GPU e con circa 4 GB di memoria libera, ci stava solo il
+piccolo modello di prova: Qwen3 0.6B sulla CPU, con 16.384 token di contesto e 2387 MB
+riservati. Basta per provare Zorec, non per lavorare. Dettagli e dimensioni dei modelli:
+[il modello di Zorec](../model-service.md).
 
 Poi, in **Impostazioni → Zorec e IA**:
 
@@ -193,7 +189,7 @@ I cinque errori più frequenti in una prima installazione, e che cosa fare:
 | `401 Unauthorized` da `enterprise.proxmox.com` | Proxmox VE senza abbonamento usa i repository enterprise | attivare `pve-no-subscription` (vedi [Che cosa ti serve](#che-cosa-ti-serve)), poi ripetere l'operazione |
 | «ha bisogno di 8 GB al picco» per il servizio di dati sulle vulnerabilità | meno di 8 GB liberi in `/var/lib` | liberare spazio, ingrandire il disco o lasciare che OpsTend scelga un altro host; senza Ubuntu serve molto meno |
 | «OpenBao non è raggiungibile» o «OpenBao è sigillato» | OpenBao non è ancora attivo, o è ripartito sigillato | **Applicazioni → Servizi di sistema** mostra il suo stato; OpsTend lo ripara come servizio di sistema. `sudo journalctl -u opstend` sul controller dice perché |
-| «no model yet» quando Zorec si collega | è stato installato solo un gateway, senza motore né fornitore | installare il servizio di modelli con **Modelli su questo host · CPU** o **Modelli su questo host · GPU**, o aggiungere un fornitore al gateway |
+| «no model yet» quando Zorec si collega | è stato installato solo un gateway (sotto Altri modi), senza motore né fornitore | scegliere un modello in **Impostazioni → Inference**, che installa insieme motore e gateway, o aggiungere un fornitore al gateway |
 | Aggiungere Ubuntu al mirror non riesce con «Instabile» | al servizio di dati sulle vulnerabilità sono mancati spazio o memoria durante il caricamento più grande | dare al suo host più disco in `/var/lib` e memoria (2 GB), poi riprovare |
 
 Chiedi a Zorec di ogni operazione non riuscita: legge l'operazione e i suoi passi. Con

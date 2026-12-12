@@ -126,29 +126,24 @@ Einzelheiten: [Betrieb](betrieb.md).
 
 ## 4. Zorec einschalten
 
-Zorec antwortet mit Regeln, bis es ein Modell hat. **Einstellungen → Inference** richtet
-den eigenen Modelldienst von OpsTend in einem Auftrag ein:
+Zorec antwortet mit Regeln, bis es ein Modell hat. **Einstellungen → Inference** gibt ihm
+eines in einem Schritt:
 
-1. Wähle den **Host**, auf dem die Modelle laufen.
-2. Wähle, wo die Modelle laufen: **Modelle auf diesem Host · CPU**, **Modelle auf diesem
-   Host · GPU** oder **Anderer Host oder externer Anbieter**. OpsTend zeigt nur, was passt:
-   Jedes Modell sagt, wie viel Speicher es reserviert, und warum es nicht passt, wenn es
-   nicht passt.
-3. Wähle das Modell und drücke **Vorbereiten**. Du gibst den Auftrag frei; er wartet bis
-   zu 2 Stunden, weil das Modell zuerst heruntergeladen wird.
+1. Wähle den **Host**. OpsTend zeigt die Modelle, die darauf passen, jeweils
+   **auf der GPU** oder **auf der CPU**, mit ungefähr der Schreibgeschwindigkeit, dem
+   Kontext, den es bekommt, dem Download und dem Speicher, den es reserviert. Die Modelle,
+   die nicht passen, stehen darunter, jeweils mit dem Grund.
+2. Wähle das Modell und drücke **Vorbereiten**. Die Vorschau zeigt einen Auftrag: die
+   Engine für das Modell installieren, auf ihren Download warten, das KI-Gateway daneben
+   installieren und Zorec das Modell nach einer echten Antwort nutzen lassen.
+   **Freigeben und ausführen** startet ihn.
 
-![Den Modelldienst unter Einstellungen, Inference einrichten](../first-fleet/inference.png)
+![Ein Modell unter Einstellungen, Inference wählen](../first-fleet/inference.png)
 
-Auf einer Maschine ohne GPU und mit wenig freiem Speicher wählt OpsTend **Anderer Host
-oder externer Anbieter** vor: Dort passt nur das kleine Testmodell, und das kann keine
-Werkzeuge nutzen. Einzelheiten und Modellgrößen: [Zorecs Modell](../model-service.md).
-
-!!! note "Dieser Schritt wird einfacher"
-    Der Modelldienst installiert bald Engine und Gateway zusammen aus einer Wahl und
-    verbindet Zorec sofort
-    ([Issue 278](https://github.com/grethel-labs/opstend/issues/278)). Bis dahin gilt:
-    Ein Gateway allein (**Anderer Host oder externer Anbieter**) antwortet erst, wenn du
-    ihm eine Engine oder einen Anbieter hinzufügst.
+Auf der Testmaschine, ohne GPU und mit etwa 4 GB freiem Speicher, passte nur das kleine
+Testmodell: Qwen3 0.6B auf der CPU, mit 16.384 Tokens Kontext und 2387 MB reserviert. Das
+reicht, um Zorec auszuprobieren, nicht zum Arbeiten. Einzelheiten und Modellgrößen:
+[Zorecs Modell](../model-service.md).
 
 Danach unter **Einstellungen → Zorec & KI**:
 
@@ -196,7 +191,7 @@ tun ist:
 | `401 Unauthorized` von `enterprise.proxmox.com` | Proxmox VE ohne Subskription nutzt die Enterprise-Paketquellen | `pve-no-subscription` einschalten (siehe [Was du brauchst](#was-du-brauchst)), dann den Auftrag wiederholen |
 | „braucht dort in der Spitze, beim ersten Laden, 8 GB“ beim Dienst für Schwachstellendaten | weniger als 8 GB frei unter `/var/lib` | Platz freimachen, die Platte vergrößern oder OpsTend einen anderen Host wählen lassen; ohne Ubuntu braucht er viel weniger |
 | „OpenBao ist nicht erreichbar“ oder „OpenBao ist versiegelt“ | OpenBao läuft noch nicht oder kam versiegelt wieder hoch | **Anwendungen → Systemdienste** zeigt seinen Zustand; OpsTend repariert es als Systemdienst. `sudo journalctl -u opstend` auf dem Controller sagt, warum |
-| „no model yet“, wenn Zorec sich verbindet | nur ein Gateway wurde installiert, ohne Engine oder Anbieter | den Modelldienst mit **Modelle auf diesem Host · CPU** oder **Modelle auf diesem Host · GPU** installieren oder dem Gateway einen Anbieter hinzufügen |
+| „no model yet“, wenn Zorec sich verbindet | nur ein Gateway wurde installiert (unter Andere Wege), ohne Engine oder Anbieter | unter **Einstellungen → Inference** ein Modell wählen, das installiert Engine und Gateway zusammen, oder dem Gateway einen Anbieter hinzufügen |
 | Ubuntu zu spiegeln scheitert mit „Nicht stabil“ | dem Dienst für Schwachstellendaten gingen beim größeren Laden Platz oder Speicher aus | seinem Host mehr Platte unter `/var/lib` und Speicher (2 GB) geben, dann wiederholen |
 
 Frag Zorec nach jedem gescheiterten Auftrag: Es liest den Auftrag und seine Schritte. Mit

@@ -126,29 +126,24 @@ Détails : [exploitation](exploitation.md).
 
 ## 4. Activer Zorec
 
-Zorec répond avec des règles tant qu'il n'a pas de modèle. **Paramètres → Inference** met
-en place le service de modèles d'OpsTend en une seule tâche :
+Zorec répond avec des règles tant qu'il n'a pas de modèle. **Paramètres → Inference** lui
+en donne un en une seule étape :
 
-1. Choisissez l'**Hôte** qui fait tourner les modèles.
-2. Choisissez où tournent les modèles : **Modèles sur cet hôte · CPU**, **Modèles sur cet
-   hôte · GPU** ou **Autre hôte ou fournisseur externe**. OpsTend ne montre que ce qui
-   convient : chaque modèle indique la mémoire qu'il réserve, et pourquoi il ne convient
-   pas, le cas échéant.
-3. Choisissez le modèle et appuyez sur **Préparer**. Vous approuvez la tâche ; elle attend
-   jusqu'à 2 heures, car le modèle est d'abord téléchargé.
+1. Choisissez l'**Hôte**. OpsTend liste les modèles qui y tiennent, chacun
+   **sur le GPU** ou **sur le CPU**, avec à peu près sa vitesse d'écriture, le contexte
+   qu'il obtient, le téléchargement et la mémoire qu'il réserve. Les modèles qui ne
+   tiennent pas sont listés dessous, chacun avec la raison.
+2. Choisissez le modèle et appuyez sur **Préparer**. L'aperçu montre une seule tâche :
+   installer le moteur du modèle, attendre son téléchargement, installer la passerelle IA
+   à côté, et laisser Zorec utiliser le modèle après une vraie réponse.
+   **Approuver et exécuter** la lance.
 
-![Mettre en place le service de modèles dans Paramètres, Inference](../first-fleet/inference.png)
+![Choisir un modèle dans Paramètres, Inference](../first-fleet/inference.png)
 
-Sur une machine sans GPU et avec peu de mémoire libre, OpsTend présélectionne **Autre
-hôte ou fournisseur externe** : seul le petit modèle de test y tient, et il ne sait pas
-utiliser d'outils. Détails et tailles des modèles : [le modèle de Zorec](../model-service.md).
-
-!!! note "Cette étape va être simplifiée"
-    Le service de modèles installera bientôt le moteur et la passerelle ensemble à partir
-    d'un seul choix et connectera Zorec aussitôt
-    ([issue 278](https://github.com/grethel-labs/opstend/issues/278)). D'ici là : une
-    passerelle seule (**Autre hôte ou fournisseur externe**) ne répond qu'après que vous
-    lui avez ajouté un moteur ou un fournisseur.
+Sur la machine de test, sans GPU et avec environ 4 Go de mémoire libre, seul le petit
+modèle de test tenait : Qwen3 0.6B sur le CPU, avec 16 384 tokens de contexte et 2387 Mo
+réservés. Il suffit pour essayer Zorec, pas pour travailler. Détails et tailles des
+modèles : [le modèle de Zorec](../model-service.md).
 
 Ensuite, dans **Paramètres → Zorec et IA** :
 
@@ -195,7 +190,7 @@ Les cinq échecs les plus fréquents lors d'une première installation, et que f
 | `401 Unauthorized` de `enterprise.proxmox.com` | Proxmox VE sans abonnement utilise les dépôts enterprise | activer `pve-no-subscription` (voir [Ce qu'il vous faut](#ce-quil-vous-faut)), puis relancer la tâche |
 | « a besoin de 8 Go au maximum » pour le service de données de vulnérabilités | moins de 8 Go libres sous `/var/lib` | libérer de la place, agrandir le disque ou laisser OpsTend choisir un autre hôte ; sans Ubuntu, il faut bien moins |
 | « OpenBao est injoignable » ou « OpenBao est scellé » | OpenBao ne tourne pas encore, ou a redémarré scellé | **Applications → Services système** montre son état ; OpsTend le répare comme service système. `sudo journalctl -u opstend` sur le contrôleur dit pourquoi |
-| « no model yet » quand Zorec se connecte | seule une passerelle a été installée, sans moteur ni fournisseur | installer le service de modèles avec **Modèles sur cet hôte · CPU** ou **Modèles sur cet hôte · GPU**, ou ajouter un fournisseur à la passerelle |
+| « no model yet » quand Zorec se connecte | seule une passerelle a été installée (sous Autres façons), sans moteur ni fournisseur | choisir un modèle dans **Paramètres → Inference**, qui installe le moteur et la passerelle ensemble, ou ajouter un fournisseur à la passerelle |
 | Ajouter Ubuntu au miroir échoue avec « Instable » | le service de données de vulnérabilités a manqué de place ou de mémoire pendant le chargement plus grand | donner à son hôte plus de disque sous `/var/lib` et de mémoire (2 Go), puis réessayer |
 
 Demandez à Zorec pour toute tâche en échec : il lit la tâche et ses étapes. Avec

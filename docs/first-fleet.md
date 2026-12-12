@@ -119,28 +119,23 @@ Details: [operations](operations.md).
 
 ## 4. Turn on Zorec
 
-Zorec answers with rules until it has a model. **Settings → Inference** sets up OpsTend's
-own model service in one job:
+Zorec answers with rules until it has a model. **Settings → Inference** gives it one in a
+single step:
 
-1. Choose the **Host** that runs the models.
-2. Choose where the models run: **Models on this host · CPU**, **Models on this host · GPU**
-   or **Another host or an external provider**. OpsTend shows only what fits: each model
-   says how much memory it reserves and why it does not fit, if it does not.
-3. Choose the model and press **Prepare**. You approve the job; it waits up to 2 hours,
-   because the model is downloaded first.
+1. Choose the **Host**. OpsTend lists the models that fit it, each **on the GPU** or
+   **on the CPU**, with about how fast it writes, the context it gets, the download and
+   the memory it reserves. The models that do not fit are listed below, each with the
+   reason.
+2. Choose the model and press **Prepare**. The preview shows one job: install the engine
+   for the model, wait for its download, install the AI gateway beside it, and let Zorec
+   use the model after one real answer. **Approve and run** starts it.
 
-![Setting up the model service under Settings, Inference](first-fleet/inference.png)
+![Choosing a model under Settings, Inference](first-fleet/inference.png)
 
-On a machine without a GPU and with little free memory, OpsTend preselects **Another
-host or an external provider**: only the small test model fits there, and it cannot use
-tools. Details and model sizes: [Zorec's model](model-service.md).
-
-!!! note "This step is being simplified"
-    The model service will soon install the engine and the gateway together from one
-    choice and connect Zorec at once
-    ([issue 278](https://github.com/grethel-labs/opstend/issues/278)). Until then: a
-    gateway alone (**Another host or an external provider**) answers only after you add
-    an engine or a provider to it.
+On the test machine, without a GPU and with about 4 GB of free memory, only the small
+test model fitted: Qwen3 0.6B on the CPU, with 16,384 tokens of context and 2387 MB
+reserved. It is enough to try Zorec, not for work. Details and model sizes:
+[Zorec's model](model-service.md).
 
 Then, under **Settings → Zorec & AI**:
 
@@ -185,7 +180,7 @@ The five failures seen most often on a first installation, with what to do:
 | `401 Unauthorized` from `enterprise.proxmox.com` | Proxmox VE without a subscription uses the enterprise repositories | turn on `pve-no-subscription` (see [What you need](#what-you-need)), then retry the job |
 | "needs 8 GB there at its peak" for the vulnerability data service | less than 8 GB free under `/var/lib` | free space, give the disk more, or let OpsTend choose another host; leaving out Ubuntu needs much less |
 | "OpenBao cannot be reached" or "OpenBao is sealed" | OpenBao is not up yet, or restarted sealed | **Applications → System services** shows its state; OpsTend repairs it as a system service. `sudo journalctl -u opstend` on the controller says why |
-| "no model yet" when Zorec connects | only a gateway was installed, without an engine or provider | install the model service with **Models on this host · CPU** or **Models on this host · GPU**, or add a provider to the gateway |
+| "no model yet" when Zorec connects | only a gateway was installed (under Other ways), without an engine or provider | choose a model under **Settings → Inference**, which installs the engine and the gateway together, or add a provider to the gateway |
 | Mirroring Ubuntu fails with "Not stable" | the vulnerability data service ran out of room or memory during the larger load | give its host more disk under `/var/lib` and memory (2 GB), then retry |
 
 Ask Zorec about any failed job: it reads the job and its steps. With **Run commands from

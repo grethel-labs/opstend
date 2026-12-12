@@ -121,28 +121,24 @@ Detalles: [operación](operacion.md).
 
 ## 4. Activar Zorec
 
-Zorec responde con reglas hasta que tiene un modelo. **Ajustes → Inference** prepara el
-servicio de modelos de OpsTend en una sola tarea:
+Zorec responde con reglas hasta que tiene un modelo. **Ajustes → Inference** le da uno en
+un solo paso:
 
-1. Elige el **Host** que ejecuta los modelos.
-2. Elige dónde se ejecutan los modelos: **Modelos en este host · CPU**, **Modelos en este
-   host · GPU** u **Otro host o un proveedor externo**. OpsTend solo muestra lo que cabe:
-   cada modelo dice cuánta memoria reserva y, si no cabe, por qué.
-3. Elige el modelo y pulsa **Preparar**. Apruebas la tarea; espera hasta 2 horas, porque
-   primero se descarga el modelo.
+1. Elige el **Host**. OpsTend lista los modelos que caben en él, cada uno **en la GPU** o
+   **en la CPU**, con más o menos la velocidad a la que escribe, el contexto que recibe,
+   la descarga y la memoria que reserva. Los modelos que no caben aparecen debajo, cada
+   uno con el motivo.
+2. Elige el modelo y pulsa **Preparar**. La vista previa muestra un solo trabajo:
+   instalar el motor del modelo, esperar a su descarga, instalar la pasarela de IA al
+   lado y dejar que Zorec use el modelo tras una respuesta real. **Aprobar y ejecutar** lo
+   inicia.
 
-![Preparar el servicio de modelos en Ajustes, Inference](../first-fleet/inference.png)
+![Elegir un modelo en Ajustes, Inference](../first-fleet/inference.png)
 
-En una máquina sin GPU y con poca memoria libre, OpsTend preselecciona **Otro host o un
-proveedor externo**: allí solo cabe el pequeño modelo de prueba, que no sabe usar
-herramientas. Detalles y tamaños de los modelos: [el modelo de Zorec](../model-service.md).
-
-!!! note "Este paso se va a simplificar"
-    Pronto el servicio de modelos instalará motor y pasarela juntos con una sola elección
-    y conectará Zorec enseguida
-    ([issue 278](https://github.com/grethel-labs/opstend/issues/278)). Hasta entonces: una
-    pasarela sola (**Otro host o un proveedor externo**) solo responde cuando le añades un
-    motor o un proveedor.
+En la máquina de prueba, sin GPU y con unos 4 GB de memoria libre, solo cabía el pequeño
+modelo de prueba: Qwen3 0.6B en la CPU, con 16.384 tokens de contexto y 2387 MB
+reservados. Basta para probar Zorec, no para trabajar. Detalles y tamaños de los
+modelos: [el modelo de Zorec](../model-service.md).
 
 Después, en **Ajustes → Zorec e IA**:
 
@@ -189,7 +185,7 @@ Los cinco fallos más frecuentes en una primera instalación, y qué hacer:
 | `401 Unauthorized` de `enterprise.proxmox.com` | Proxmox VE sin suscripción usa los repositorios enterprise | activar `pve-no-subscription` (ver [Qué necesitas](#que-necesitas)) y repetir la tarea |
 | «necesita allí 8 GB en su pico» para el servicio de datos de vulnerabilidades | menos de 8 GB libres en `/var/lib` | liberar espacio, ampliar el disco o dejar que OpsTend elija otro host; sin Ubuntu necesita mucho menos |
 | «No se puede llegar a OpenBao» u «OpenBao está sellado» | OpenBao aún no funciona, o se reinició sellado | **Aplicaciones → Servicios del sistema** muestra su estado; OpsTend lo repara como servicio del sistema. `sudo journalctl -u opstend` en el controlador dice por qué |
-| «no model yet» cuando Zorec se conecta | solo se instaló una pasarela, sin motor ni proveedor | instalar el servicio de modelos con **Modelos en este host · CPU** o **Modelos en este host · GPU**, o añadir un proveedor a la pasarela |
+| «no model yet» cuando Zorec se conecta | solo se instaló una pasarela (en Otras formas), sin motor ni proveedor | elegir un modelo en **Ajustes → Inference**, que instala el motor y la pasarela juntos, o añadir un proveedor a la pasarela |
 | Añadir Ubuntu a la réplica falla con «Inestable» | al servicio de datos de vulnerabilidades le faltó espacio o memoria durante la carga más grande | dar a su host más disco en `/var/lib` y memoria (2 GB) y reintentar |
 
 Pregunta a Zorec por cualquier tarea fallida: lee la tarea y sus pasos. Con **Ejecutar
