@@ -66,6 +66,7 @@ from opstend.api import users as users_api
 from opstend.api import workloads as workloads_api
 from opstend.api.auth import (
     RANK,
+    SESSIONS_FILE,
     Role,
     Session,
     Sessions,
@@ -83,6 +84,7 @@ from opstend.cluster.enrollment import EnrollmentError
 from opstend.cluster.node import web_routes
 from opstend.cluster.placement import ROLES
 from opstend.config import DirectoryMode
+from opstend.core.audit import condensed
 from opstend.core.jobs import Job, JobError, JobState, NeedsAPerson, Step
 from opstend.core.models import GuestKind, Health, Host, NodeState, Platform
 from opstend.core.policy import Policy
@@ -354,8 +356,11 @@ def _named_tunnels(f: Fleet) -> list[dict[str, Any]]:
     return out
 
 
-def build_app(rt: Runtime) -> FastAPI:
-    sessions = Sessions()
+def build_app(rt: Runtime, sessions: Sessions | None = None) -> FastAPI:
+    # Kept on this node, so that a restart or a self-update signs nobody out (the demo
+    # keeps nothing).
+    if sessions is None:
+        sessions = Sessions(path=None if rt.demo else rt.data_dir / SESSIONS_FILE)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
@@ -626,6 +631,8 @@ def build_app(rt: Runtime) -> FastAPI:
             "removed": rt.removed,
             "source": s.source,
             "island": island_api.banner(rt),
+            # A self-update restarts this node's service soon: version and when.
+            "restart": rt.restart_announced,
         }
 
     def set_cookie(resp: Response, s: Session, request: Request) -> None:
@@ -831,6 +838,7 @@ def build_app(rt: Runtime) -> FastAPI:
         if body.lang not in i18n.languages():
             raise HTTPException(422, "unsupported language")
         s.lang = body.lang
+        sessions.save(s)
         user = rt.store.get("user", s.user)
         if user is not None and user.get("lang") != body.lang:
             await rt.write(
@@ -1038,7 +1046,8 @@ def build_app(rt: Runtime) -> FastAPI:
             "app_insights": i18n.localize(
                 backup_plans.insights(rt.store.list("workload"), rt.store.list("backup"))
             ),
-            "activity": rt.audit.entries(limit=8),
+            # The tool calls of one Zorec answer as one entry; the log keeps each.
+            "activity": condensed(rt.audit.entries(limit=200), 8),
             "cluster": {
                 **rt.raft.status(),
                 "nodes": len(f.nodes()),

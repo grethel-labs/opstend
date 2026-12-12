@@ -103,7 +103,7 @@ def _unused(data_dir: Path) -> bool:
 def _forget(data_dir: Path) -> None:
     """Remove the empty cluster of an unused installation."""
     shutil.rmtree(data_dir / "cluster")
-    for name in ("state.db", "raft.db", "setup-code"):
+    for name in ("state.db", "raft.db", "setup-code", "sessions.db"):
         for suffix in ("", "-wal", "-shm"):
             (data_dir / f"{name}{suffix}").unlink(missing_ok=True)
 

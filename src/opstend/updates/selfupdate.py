@@ -11,7 +11,8 @@ The release pipeline publishes the wheel, `SHA256SUMS` and a Sigstore bundle for
    Python (`PYTHON`) if this node runs on one OpsTend brought (otherwise, and if that
    Python or a dependency for it cannot be had, on the interpreter it runs on now);
    earlier Pythons stay, so that the previous release still starts,
-4. switches the `current` link atomically and restarts the service,
+4. announces the restart for `ANNOUNCE_SECONDS` (the web app shows it to everyone
+   signed in), then switches the `current` link atomically and restarts the service,
 5. waits until the new version answers, otherwise switches back and restarts again,
 6. restarts the host agent, so that it runs the new version too; a starting agent
    rebuilds the workload firewall with the new release (see `workloads.isolation`).
@@ -38,6 +39,7 @@ import sys
 import tempfile
 import time
 import zipfile
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -58,6 +60,10 @@ PYTHON = "3.15.2"
 # arrives on that version's interpreter.
 RUNTIME_FEATURE = "python-move"
 RESULT = "update-result.json"
+# Before the service restarts into a new version, it says so for a moment: the web app
+# tells everyone signed in (see `announce`).
+ANNOUNCED = "restart-announced.json"
+ANNOUNCE_SECONDS = 10
 UNIT = "opstend-self-update"
 SYSTEMD = Path("/run/systemd/system")
 
@@ -366,6 +372,31 @@ def write_result(root: Path, version: str, ok: bool, message: str = "") -> None:
     part.replace(path)
 
 
+def announce(root: Path, version: str, seconds: float) -> None:
+    """Say that the service restarts into `version` in `seconds`. The service reads it
+    (`announced`) and tells the web app, which shows it and reconnects by itself."""
+    at = datetime.now(UTC) + timedelta(seconds=seconds)
+    path = root / ANNOUNCED
+    part = path.with_suffix(".part")
+    part.write_text(json.dumps({"version": version, "at": at.isoformat()}))
+    part.chmod(0o644)  # the unprivileged service reads it
+    part.replace(path)
+
+
+def announced(root: Path = Path("/opt/opstend"), stale: float = 120.0) -> dict[str, str] | None:
+    """The restart announced on this machine, if one is under way: its version and when
+    (ISO time). One left behind by an update that stopped half-way is not."""
+    try:
+        found = json.loads((root / ANNOUNCED).read_text())
+        version, at = str(found["version"]), datetime.fromisoformat(found["at"])
+        parse_version(version)
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    if at.tzinfo is None or datetime.now(UTC) - at > timedelta(seconds=stale):
+        return None
+    return {"version": version, "at": at.isoformat()}
+
+
 def start_in_background(version: str, run: Any = subprocess.run) -> str:
     """Run the update on its own, apart from the service and the agent it restarts."""
     command = [COMMAND, "self-update", "--version", version]
@@ -429,6 +460,7 @@ class SelfUpdater:
         self.current = current
         self.client = client or httpx.Client(timeout=60.0, follow_redirects=True)
         self.verify = verify
+        self.wait: Callable[[float], None] = time.sleep
 
     def check(self, channel: str = "stable") -> Release | None:
         resp = self.client.get(
@@ -629,6 +661,9 @@ class SelfUpdater:
         installed = self.layout.root == Path("/opt/opstend")
         try:
             dest = self.stage(rel)
+            # Installed and ready: say so, then restart.
+            announce(self.layout.root, rel.version, ANNOUNCE_SECONDS)
+            self.wait(ANNOUNCE_SECONDS)
             previous = self.layout.switch(dest.name)
             if installed:
                 install_units(dest)
@@ -643,6 +678,8 @@ class SelfUpdater:
         except Exception as exc:
             write_result(self.layout.root, rel.version, False, str(exc))
             raise
+        finally:
+            (self.layout.root / ANNOUNCED).unlink(missing_ok=True)
         write_result(self.layout.root, rel.version, True)
         self.layout.prune()
         if installed:

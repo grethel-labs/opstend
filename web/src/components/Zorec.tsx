@@ -482,7 +482,16 @@ export function Zorec({ fleet }: { fleet: FleetState | null }) {
       if (cmds.length) await runAll(id, cmds);
     } catch (e) {
       const offline = ONLINE_DEMO && e instanceof ApiError && e.body?.online_demo === true && !opts.note ? q : undefined;
-      setLog((l) => [...l, { id: newId(), role: "assistant", text: String((e as Error).message), offline }]);
+      // The connection broke off (OpsTend restarted for an update, or the network went):
+      // say so instead of a browser error, and keep the question to send again.
+      const interrupted = !(e instanceof ApiError) ? failureGesture(e) === "offline" : [502, 503, 504].includes(e.status);
+      if (interrupted && !opts.note) setText(q);
+      const text = !interrupted
+        ? String((e as Error).message)
+        : opts.note
+          ? t("The answer was interrupted: OpsTend could not be reached, for example while it restarted for an update. Ask again once OpsTend is back.")
+          : t("The answer was interrupted: OpsTend could not be reached, for example while it restarted for an update. Your question is in the box again; send it once OpsTend is back.");
+      setLog((l) => [...l, { id: newId(), role: "assistant", text, offline }]);
       setGesture(failureGesture(e));
     }
   }

@@ -156,6 +156,7 @@ def render(meta: dict[str, Any], lang: str | None = None) -> str:
     if one and is_one(lang, params.get(str(by or "count"))):
         template = str(one)  # this language says it of one thing
     for candidate in (translate(template, lang), template):
+        candidate = _one_full_stop(candidate, params)
         for values in (params, {k: _revive(v) for k, v in params.items()}):
             try:
                 return candidate.format(**values)
@@ -165,6 +166,31 @@ def render(meta: dict[str, Any], lang: str | None = None) -> str:
     return _PLACEHOLDER.sub(
         lambda m: str(params[m["name"]]) if m["name"] in params else m[0], translate(template, lang)
     )
+
+
+_ENDS_SENTENCE = (".", "!", "?", "…", "。", ":")
+_FULL_STOP_AFTER = re.compile(r"\{(\w+)\}\.(?!\.)")
+
+
+def _one_full_stop(template: str, params: dict[str, Any]) -> str:
+    """`{reason}. Then …` with a reason that ends its own sentence: without the second
+    full stop (no "..")."""
+
+    def keep(m: re.Match[str]) -> str:
+        value = params.get(m[1])
+        if isinstance(value, str) and value.rstrip().endswith(_ENDS_SENTENCE):
+            return "{" + m[1] + "}"
+        return m[0]
+
+    return _FULL_STOP_AFTER.sub(keep, template)
+
+
+def said(exc: BaseException, limit: int = 1500) -> str:
+    """The message of an exception to show or store. Our own text (`tr`) keeps its
+    template, so it is told in each reader's language; any other is cut to `limit`."""
+    if len(exc.args) == 1 and isinstance(exc.args[0], I18nStr):
+        return exc.args[0]
+    return str(exc)[:limit]
 
 
 def _revive(value: Any) -> Any:
