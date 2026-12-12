@@ -11,7 +11,7 @@ from __future__ import annotations
 import hashlib
 import secrets
 import ssl
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager, suppress
 from pathlib import Path
 from typing import Any
@@ -40,6 +40,13 @@ class Unavailable(RuntimeError):
 
 class Refused(Unavailable):
     """FreeIPA refused the sign-in."""
+
+
+Call = Callable[[str, list[Any], dict[str, Any]], Awaitable[Any]]
+
+
+def not_found(exc: Unavailable) -> bool:
+    return ": NotFound:" in str(exc)
 
 
 def new_password() -> str:
@@ -121,6 +128,26 @@ class FreeIPA:
             raise Unavailable
         return self.config.username, password
 
+    @asynccontextmanager
+    async def signed_in(self) -> AsyncIterator[Call]:
+        """A session as OpsTend's account (or the configured reader): `call(method, args,
+        options)` returns the JSON-RPC answer and raises `Unavailable` (with the error's
+        name, such as NotFound) when FreeIPA reports an error."""
+        async with self._client() as client:
+            reader = self._reader()
+            if reader is None:
+                raise Unavailable("no account")
+            await self._sign_in(client, *reader)
+
+            async def call(method: str, args: list[Any], options: dict[str, Any]) -> Any:
+                return (await self._call(client, method, args, options)).get("result")
+
+            try:
+                yield call
+            finally:
+                with suppress(httpx.HTTPError):
+                    await self._rpc(client, "session_logout", {})
+
     async def observe(self) -> dict[str, Any]:
         """Verify the private IP, TLS hostname, and CA; read bounded inventory if delegated."""
         async with self._client() as client:
@@ -197,7 +224,7 @@ class FreeIPA:
             await self._call(client, method, [name], {})
             return True
         except Unavailable as exc:
-            if ": NotFound:" in str(exc):
+            if not_found(exc):
                 return False
             raise
 

@@ -29,7 +29,9 @@ from opstend import (
     actions,
     approval_links,
     directory,
+    directory_dns,
     directory_reach,
+    directory_resolver,
     directory_setup,
     i18n,
     model_service,
@@ -159,6 +161,7 @@ FEATURES = [
     datakey.FEATURE,
     PSK_FEATURE,
     REACH_FEATURE,
+    directory_resolver.FEATURE,
     uses.FEATURE,
     webdocs.FEATURE,
     built.FEATURE,
@@ -339,6 +342,8 @@ class Runtime:
         self.registry.register(directory_setup.Setup(self))
         self.registry.register(pve_on_node.AdoptOnNode(self))
         self.registry.register(directory_reach.Reachable(self))
+        self.registry.register(directory_dns.Names(self))
+        self.registry.register(directory_resolver.Resolvers(self))
         self.images = self._images()
         self.builds = self._builder()
         self.catalog_trials = CatalogTrials(
@@ -2302,6 +2307,8 @@ class Runtime:
             + directory_setup.wanted(self)
             + pve_on_node.wanted(self)
             + directory_reach.wanted(self)
+            + directory_dns.wanted(self)
+            + directory_resolver.wanted(self)
             if configured
             else [],
             vulnerability_gap=str(vulndata.gap_sentence(self)),

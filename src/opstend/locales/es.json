@@ -4085,5 +4085,21 @@
  "The VPN is being changed. Try again in a few minutes.": "La VPN se está cambiando. Inténtalo de nuevo en unos minutos.",
  "There is no VPN.": "No hay VPN.",
  "{users} person": "{users} persona",
- "{users} people": "{users} personas"
+ "{users} people": "{users} personas",
+ "Let the nodes resolve the Directory's names": "Permitir que los nodos resuelvan los nombres del Directory",
+ "Names in the Directory's zone are asked at the Directory; all other names stay with the servers each node has": "Los nombres de la zona del Directory se consultan al Directory; todos los demás nombres siguen con los servidores que tiene cada nodo",
+ "Nodes, hosts and applications of the fleet get names in the Directory's zone {zone}": "Los nodos, hosts y aplicaciones de la flota reciben nombres en la zona {zone} del Directory",
+ "Nothing to change in {zone}.": "No hay nada que cambiar en {zone}.",
+ "OpsTend has no account in the Directory yet.": "OpsTend aún no tiene cuenta en el Directory.",
+ "Remove {count} name: {names}.": "Quitar {count} nombre: {names}.",
+ "Remove {count} names: {names}.": "Quitar {count} nombres: {names}.",
+ "Set {count} name in {zone}: {names}.": "Poner {count} nombre en {zone}: {names}.",
+ "Set {count} names in {zone}: {names}.": "Poner {count} nombres en {zone}: {names}.",
+ "The Directory refused a change: {reason}": "El Directory rechazó un cambio: {reason}",
+ "The names could not be set on {node}: {reason}": "No se pudieron poner los nombres en {node}: {reason}",
+ "Update the names in the Directory's DNS": "Actualizar los nombres en el DNS del Directory",
+ "{node} asks {servers} for names in {zone}; other names as before.": "{node} pregunta a {servers} por los nombres de {zone}; los demás nombres, como hasta ahora.",
+ "{node} cannot be reached: {reason}": "No se puede llegar a {node}: {reason}",
+ "{node} could not resolve {name} through the Directory; it was put back as it was.": "{node} no pudo resolver {name} a través del Directory; se dejó como estaba.",
+ "{node} no longer asks a Directory for names.": "{node} ya no pregunta nombres a ningún Directory."
 }
