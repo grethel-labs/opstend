@@ -99,6 +99,12 @@ existing once the machine is set up.
   - *Linux:* OpsTend installs itself over SSH and joins the node to the cluster.
   - *Proxmox VE:* enter the root password once. OpsTend creates the role `OpsTend`, the
     user `opstend@pve` and an API token, and keeps only the token (encrypted).
+  - *Proxmox VE under an OpsTend node* (OpsTend installed on the Proxmox server itself)
+    needs no password: OpsTend notices Proxmox VE there and proposes to use it as a
+    Proxmox system, as a system service job (**Settings → Automation → Set up and repair
+    system services**). The fixed root command `opstend proxmox-token` creates the same
+    role, user and token; the pinned certificate comes from `/etc/pve`. Its packages
+    count once, where OpsTend installs them.
 - **External host** (a VPS, a server at another site): OpsTend first looks for its VPN
   service. If there is none, it creates one on the best-placed node (wired, fast link,
   free capacity; the reasons are shown) and then connects the new host to it.

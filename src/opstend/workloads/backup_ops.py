@@ -11,6 +11,7 @@ from collections.abc import Awaitable, Callable
 from datetime import datetime
 from typing import Any
 
+from opstend.builder import causes
 from opstend.builder import trial as trials
 from opstend.core.jobs import NOTE, SKIP
 from opstend.core.models import Host, Node, NodeState, Platform, utcnow
@@ -89,31 +90,38 @@ def storage_node(store: Store, w: Workload) -> Node | None:
     )[0]
 
 
-_TROUBLE = re.compile(r"(?i)panic|fatal|error|corrupt|denied|could not|cannot|failed")
-
-
 def telling_line(logs: dict[str, str]) -> tuple[str, str] | None:
     """The line that most likely says why. Logs come in start order: what others depend
     on is first, so its complaint is the cause and theirs are consequences.
     """
-    for service, text in logs.items():
-        found = [line for line in text.splitlines() if _TROUBLE.search(line)]
-        if found:
-            return service, found[-1].strip()[:200]
-    for service, text in logs.items():
-        if lines := text.strip().splitlines():
-            return service, lines[-1][:200]
+    for trouble_only in (True, False):
+        for service, text in logs.items():
+            if line := causes.telling_line(text, trouble_only=trouble_only):
+                return service, line
     return None
 
 
 def explain(outcome: trials.Outcome) -> str:
-    """Why a sandbox did not work, with the line of the log that most likely says so."""
-    if not outcome.ok and (cause := telling_line(outcome.logs)):
+    """Why a sandbox did not work: the cause in plain words (`builder.causes`), or the
+    line of the log that most likely says so."""
+    if outcome.ok:
+        return outcome.error
+    cause = causes.classify(outcome)
+    if cause is not None and cause.kind == causes.Kind.CRASH:
         return tr(
             "{problem} Log of {service}: {line}",
             problem=outcome.error,
-            service=cause[0],
-            line=cause[1],
+            service=cause.service,
+            line=cause.line,
+        )
+    if cause is not None:
+        return tr("{problem} {cause}.", problem=outcome.error, cause=cause.text())
+    if found := telling_line(outcome.logs):
+        return tr(
+            "{problem} Log of {service}: {line}",
+            problem=outcome.error,
+            service=found[0],
+            line=found[1],
         )
     return outcome.error
 

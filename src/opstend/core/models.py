@@ -204,6 +204,8 @@ class Facts(Stored):
     labels: dict[str, str] | None = None  # of the OpsTend node that runs on it
     # Names on the internet and whether the host reached them (see `opstend.reach`).
     reach: dict[str, bool] | None = None
+    # The version of Proxmox VE on it; empty when it is not a Proxmox VE server.
+    proxmox: str | None = None
 
 
 class Host(Stored):

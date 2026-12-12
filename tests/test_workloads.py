@@ -245,6 +245,31 @@ def test_hosts_with_a_runtime_profile_get_a_container_profile_that_lets_gosu_wor
     assert not config.exists() and not (apparmor / "opstend-containers").exists()
 
 
+def test_the_container_profile_names_its_abi_so_unix_sockets_work_on_new_kernels(tmp_path):
+    """Regression: on Debian 13 with a 7.0 kernel (Proxmox VE), the parser compiles a profile
+    without an ABI against the features Debian pins, and the kernel then refused every
+    AF_UNIX socket: Python's asyncio (socketpair) died at start, so the copy of the
+    vulnerability data service never ran. Naming ABI 4.0 lets "network," cover them."""
+    from opstend.workloads import hostprep
+
+    apparmor, enabled = tmp_path / "apparmor.d", tmp_path / "enabled"
+    (apparmor / "abi").mkdir(parents=True)
+    enabled.write_text("Y\n")
+    (apparmor / "crun").write_text("profile crun flags=(unconfined) {}")
+    config = tmp_path / "containers.conf.d" / "50.conf"
+    args = (apparmor, enabled, config, lambda _argv: None)
+    # A parser older than 4.0 knows no such ABI and would refuse the profile: none named.
+    hostprep.ensure_confinement(*args)
+    old = (apparmor / "opstend-containers").read_text()
+    assert "abi <" not in old and "  network,\n  unix,\n  capability," in old
+    (apparmor / "abi" / "4.0").write_text("")
+    assert "installed" in hostprep.ensure_confinement(*args)
+    profile = (apparmor / "opstend-containers").read_text()
+    assert profile.index("abi <abi/4.0>,") < profile.index("#include <tunables/global>")
+    # ABI 4.0 mediates POSIX message queues too; they stay allowed as before.
+    assert "  network,\n  unix,\n  mqueue,\n  capability," in profile
+
+
 def test_mosquitto_makes_its_password_file_at_start_and_keeps_it_in_memory():
     """Regression: the broker refused every client, there was no way to sign in."""
     w = CATALOG["mosquitto"].instantiate("mqtt", "MQTT", {}, {"password": "s2"})

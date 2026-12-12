@@ -56,6 +56,7 @@ OPSTEND_COMMANDS = (
     "offsite",
     "build-source",
     "host-zfs-boot",
+    "proxmox-token",
 )
 
 

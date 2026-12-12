@@ -23,7 +23,7 @@ from opstend import hostpower, i18n
 from opstend.adapters.base import Compute, GuestAction
 from opstend.adapters.runner import Runner
 from opstend.builder.catalog_trials import ACTION as CATALOG_TRIAL
-from opstend.core.jobs import ActionRegistry, Context, FunctionAction, JobError
+from opstend.core.jobs import ActionRegistry, Context, FunctionAction, JobError, StepFailed
 from opstend.core.models import Guest, GuestKind, GuestState, Health
 from opstend.core.policy import Category
 from opstend.core.store import Store
@@ -250,6 +250,7 @@ ADMIN_ONLY = frozenset(
         "cluster.edit_node",
         "cluster.remove_node",
         "directory.setup",
+        "proxmox.adopt_on_node",
         "emergency.approve",
         "emergency.grant",
         "model_service.connect",
@@ -2385,8 +2386,20 @@ class LiveBackend:
                 await manager.verify_ingress(wl, runner, bind, backend_ready=not later)
             except Exception as exc:
                 message = exc.args[0] if isinstance(exc, manager.IngressError) else str(exc)[:500]
+                seen = await self._what_stopped(wl, runner)
+                if seen is not None:
+                    # "Cannot reach its service" says little when the service died.
+                    from opstend.workloads.backup_ops import explain
+
+                    message = tr(
+                        "{problem}. {cause}", problem=str(message).rstrip("."), cause=explain(seen)
+                    )
                 doc = i18n.with_text({**doc, "state": "failed"}, "message", message)
                 await self._save_workload(doc)
+                if seen is not None:
+                    from opstend.builder import trial as trials
+
+                    raise StepFailed(message, {"trial": trials.attachment(seen)}) from exc
                 raise
             from opstend.workloads import updates
 
@@ -2730,6 +2743,25 @@ class LiveBackend:
             raise
         await self.uses("done", made)
         return {**result, "connected": len(target.wiring)}
+
+    async def _what_stopped(self, wl: Any, runner: Any) -> Any:
+        """After a start that failed: the containers that stopped or restarted, with the
+        last lines of their logs (secrets hidden), or None when all of them run."""
+        from opstend.builder import trial as trials
+
+        try:
+            hidden = [
+                await asyncio.to_thread(self.vault.reveal, sid) for sid in set(wl.secrets.values())
+            ]
+            seen = await trials.failed(wl, runner, hidden, "")
+        except Exception:  # only an addition to the reason
+            return None
+        if not seen.failing:
+            return None
+        seen.error = tr(
+            "Not stable: {containers} stopped or restarted.", containers=", ".join(seen.failing)
+        )
+        return seen
 
     async def _move(self, wl: Any, doc: dict[str, Any], p: dict[str, Any]) -> dict[str, Any]:
         from opstend.workloads import move as moving

@@ -60,6 +60,34 @@ export function Jobs() {
   );
 }
 
+type TrialContainer = { service: string; status?: string; exit?: number; restarts?: number; oom?: boolean; memory_mb?: number | null; log?: string };
+
+/** What a failed step kept of a copy that did not work: every container that stopped or
+ * restarted, with its exit code, the memory flag and the last lines of its log. */
+function TrialContainers({ output }: { output?: Record<string, unknown> }) {
+  const t = useT();
+  const trial = output?.trial as { containers?: TrialContainer[] } | undefined;
+  const containers = Array.isArray(trial?.containers) ? trial.containers : [];
+  if (containers.length === 0) return null;
+  return (
+    <div className="trial" data-testid="trial-containers">
+      <div className="small"><b>{t("What stopped on the copy")}</b></div>
+      {containers.map((c) => (
+        <details key={c.service} open={containers.length === 1}>
+          <summary className="small">
+            <span className="mono">{c.service}</span>
+            {c.status !== undefined && <> · {c.status === "running" ? t("running") : t("Stopped")}</>}
+            {c.exit !== undefined && <> · {t("exit code {code}", { code: c.exit })}</>}
+            {c.restarts ? <> · {t("restarts: {count}", { count: c.restarts })}</> : null}
+            {c.oom && <> · <b>{c.memory_mb ? t("out of memory (limit {limit} MB)", { limit: c.memory_mb }) : t("out of memory")}</b></>}
+          </summary>
+          {c.log ? <pre className="cmdout" aria-label={t("Last log lines")}>{c.log}</pre> : <div className="muted small">{t("The container wrote nothing to its log.")}</div>}
+        </details>
+      ))}
+    </div>
+  );
+}
+
 export function JobDetail({ id }: { id: string }) {
   const t = useT();
   const lang = useLang();
@@ -124,6 +152,7 @@ export function JobDetail({ id }: { id: string }) {
                   {typeof s.output?.summary === "string" && <p className="muted small">{s.output.summary}</p>}
                   {typeof s.output?.output === "string" && <pre className="cmdout" aria-label={t("Output")}>{s.output.output}</pre>}
                   {typeof s.output?.reboot_waits === "string" && s.output.reboot_waits && <div className="muted small" data-testid="reboot-waits">{s.output.reboot_waits}</div>}
+                  <TrialContainers output={s.output} />
                 </div>
               </li>
             ))}

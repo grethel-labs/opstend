@@ -38,8 +38,11 @@ checks without changing anything. **Prepare** shows the job; after you approve i
 3. Caddy loads it. Requests in progress finish; the ports never stop answering. Open
    WebSocket connections end at a load and are opened again by the browser.
 4. OpsTend asks the entry for the name, from the entry's own host, and waits up to 90
-   seconds for the certificate. If the name does not answer, it is taken back: the
-   route is removed again and the job fails with what the certificate authority said.
+   seconds for the certificate and for the application's answer through the entry. If
+   the name does not answer, it is taken back: the route is removed again and the job
+   fails with what the certificate authority said. If the certificate is there but the
+   entry gets no answer from the application (HTTP 502 or 504), the name is taken back
+   as well, and the job says that the way from the entry to the application is closed.
 
 The configuration is generated from what is stored: the same public entries always give
 the same file. OpsTend keeps a fingerprint of what each host was given; if that differs
@@ -165,8 +168,9 @@ to `access.log` in the entry's `logs` volume. The file rotates at 20 MB; five fi
 at most 30 days are kept. The log is not part of the backup.
 
 The application's page shows, for each public entry: whether DNS points to the entry,
-until when the certificate is valid and who issued it, the last error, and **how many
-requests** it had since it was published. OpsTend counts them from the access log every
+until when the certificate is valid and who issued it, the last error (also when the
+entry no longer reaches the application), and **how many requests** it had since it was
+published. OpsTend counts them from the access log every
 five minutes; at a rotation the requests of the last minutes before it can be missed.
 
 Every job (publish, withdraw, remove, setting the entry up) is in the audit log with who

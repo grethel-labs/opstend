@@ -78,7 +78,12 @@ class Fleet:
     def updates(self) -> list[Update]:
         """Every pending update. Where the package manager does not mark security
         updates, OpsTend's vulnerability data does (see `updates.host_security`)."""
-        found = self._all("update", Update)
+        from opstend.proxmox.on_node import twins
+
+        # A Proxmox node that is a Linux host as well: its packages count once, where
+        # OpsTend installs them (the agent's list).
+        same = twins(self.store)
+        found = [u for u in self._all("update", Update) if u.target not in same]
         host_security.mark(self.store, found, self.store.list("host"), self.findings())
         return found + releases.offers(self.store.meta(releases.META), self.nodes())
 

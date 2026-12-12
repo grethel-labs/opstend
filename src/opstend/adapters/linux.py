@@ -322,6 +322,9 @@ class HostFacts:
     podman: bool = False
     podman_version: str = ""
     libvirt: bool = False
+    # The version of Proxmox VE (its package pve-manager); "" when it is none, None when
+    # it was not read (not a dpkg system, or an agent of an earlier version).
+    proxmox: str | None = None
 
     zfs_boot: bool = False
     snapper: bool = False  # a snapper configuration covers the btrfs root (openSUSE)
@@ -425,6 +428,16 @@ def parse_cpuinfo(text: str) -> list[str] | None:
         return None
     shared = set.intersection(*cores)
     return sorted(name for name, spelled in CPU_FEATURES.items() if shared.intersection(spelled))
+
+
+# Whether pve-manager is installed, and its version (dpkg-query exits 1 when unknown).
+PVE_QUERY = ["dpkg-query", "-W", "-f", "${db:Status-Status} ${Version}", "pve-manager"]
+
+
+def parse_pve_manager(text: str) -> str:
+    """`installed 9.2.2` -> `9.2.2`; anything else (removed, unknown) -> ``."""
+    state, _, version = text.strip().partition(" ")
+    return version.strip() if state == "installed" else ""
 
 
 def parse_podman_version(text: str) -> str:
@@ -572,6 +585,10 @@ class Linux:
         f.podman = podman.code == 0
         f.podman_version = parse_podman_version(podman.stdout) if f.podman else ""
         f.libvirt = (await self.runner.run(["virsh", "--version"], check=False)).code == 0
+        if f.manager == "apt":
+            with contextlib.suppress(CommandError, PermissionError, OSError):
+                pve = await self.runner.run(PVE_QUERY, check=False)
+                f.proxmox = parse_pve_manager(pve.stdout) if pve.code in (0, 1) else None
         if f.os.get("ID") in SNAPPER_OS:
             configs = await self.runner.run(["snapper", "-q", "list-configs"], check=False)
             f.snapper = configs.code == 0 and parse_snapper_configs(configs.stdout)
@@ -682,6 +699,7 @@ class Linux:
                     podman=f.podman_version if f.podman_version or not f.podman else None,
                     storage_free_gb=storage[0] - storage[1] if storage else None,
                     reach=reach,
+                    proxmox=f.proxmox,
                 ),
                 tags=[
                     f"arch={f.arch}",

@@ -101,6 +101,7 @@ from opstend.i18n import tr, trn
 from opstend.integrations import Integrations
 from opstend.network import modules as network_modules
 from opstend.onboarding.host_changes import HOST_OPERATIONS, HostChanges
+from opstend.proxmox import on_node as pve_on_node
 from opstend.secrets import DataKey, MissingKey, Vault
 from opstend.security import fleet as security_scan
 from opstend.security.catalog import CatalogAssessment, approved_images
@@ -333,6 +334,7 @@ class Runtime:
             )
         actions.register(self.registry, self.store, self.backend)
         self.registry.register(directory_setup.Setup(self))
+        self.registry.register(pve_on_node.AdoptOnNode(self))
         self.images = self._images()
         self.builds = self._builder()
         self.catalog_trials = CatalogTrials(
@@ -1435,6 +1437,13 @@ class Runtime:
         if self.load_vpn() is None:
             return
         try:
+            linked = await self.vpn().link_nodes()
+        except Exception as exc:
+            log.warning("VPN peers and their nodes: %s", exc)
+            linked = []
+        if linked:
+            self.audit.record("opstend", "vpn.link", "vpn/site", detail={"nodes": linked})
+        try:
             done = await self.vpn().keep_keys()
         except Exception as exc:  # tried again later with the same key
             log.warning("VPN preshared key: %s", exc)
@@ -2289,7 +2298,9 @@ class Runtime:
                 if h.platform == Platform.LINUX
             },
             roles=json.loads(self.store.meta("placement") or "{}").get("assignments"),
-            system_services=vulndata.wanted(self) + directory_setup.wanted(self)
+            system_services=vulndata.wanted(self)
+            + directory_setup.wanted(self)
+            + pve_on_node.wanted(self)
             if configured
             else [],
             vulnerability_gap=str(vulndata.gap_sentence(self)),
