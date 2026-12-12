@@ -50,7 +50,7 @@ class Node:
                 return Result(argv, 1, "", "the password does not work")
             return Result(argv, 0, json.dumps({"remote": REMOTE}) + "\n", "")
         if op == "check" and self.exists and secrets.get("password") != "own-password-123456":
-            return Result(argv, 1, "", "Fatal: wrong password or no key found")
+            return fail("the repository password is wrong", kind="password")
         if op == "check" and self.exists:
             return Result(argv, 0, json.dumps({"created": False, "copies": 5}) + "\n", "")
         if op == "about":
@@ -320,3 +320,57 @@ def test_new_location_joins_the_backup_targets_unless_told_not_to(api):
     api.node.down = True
     assert add(api, "Down", target={**S3, "bucket": "b4"}).status_code == 409
     assert [t.location for t in locations.rules(api.rt.store).backup_targets] == ids
+
+
+def test_wrong_own_password_is_said_so_not_called_an_existing_repository(api):
+    api.node.exists = True
+    r = add(api, secrets={**S3_SECRETS, "password": "not-the-one-123456"})
+    assert r.status_code == 409 and r.json()["detail"].startswith(
+        "The repository password is wrong"
+    )
+    assert api.get("/api/storage").json()["locations"] == []
+
+
+def test_kind_cannot_change_and_rules_refuse_a_duplicate(api):
+    ident = add(api).json()["id"]
+    r = api.put(
+        f"/api/storage/locations/{ident}",
+        json={"name": "N", "kind": "sftp", "target": {}, "your_password": PW},
+    )
+    assert r.status_code == 422 and "cannot be changed" in r.json()["detail"]
+    twice = {"backup_targets": [{"location": ident}, {"location": ident}], "your_password": PW}
+    r = api.put("/api/storage/rules", json=twice)
+    assert r.status_code == 422 and "only once" in r.json()["detail"]
+
+
+def test_a_check_that_fails_after_sign_in_does_not_undo_it(api, monkeypatch):
+    ident = add(api, "Chest", "internxt", INTERNXT, {"login": "pw"}).json()["id"]
+
+    async def boom(self, *a, **k):
+        raise RuntimeError("no machine")
+
+    monkeypatch.setattr(BackupOps, "check_location", boom)
+    r = api.post(
+        f"/api/storage/locations/{ident}/sign-in", json={"login": "new", "your_password": PW}
+    )
+    assert r.status_code == 200 and r.json() == {"id": ident, "ok": False}
+    assert api.rt.vault.reveal(locations.get(api.rt.store, ident).secrets["login"]) == "new"
+
+
+def test_deleting_the_migrated_storage_leaves_adding_possible(api):
+    """Regression: DELETE /api/offsite removed the shared password secret but left the
+    meta pointing at it, so every later add failed."""
+    target = {"kind": "s3", **S3}
+    sid = "offsite:password"
+    doc = api.rt.vault.seal(sid, "p" * 24, label="old", owner="offsite")
+    api.rt.store.put("secret", sid, doc)
+    old = {"target": target, "secrets": {"password": sid}, "keep": {"daily": 2}}
+    api.rt.store.set_meta("offsite", json.dumps(old))
+    for op in locations.migration(api.rt.store):
+        api.rt.store.apply(op)
+    assert api.rt.store.meta(locations.SHARED) == sid
+    assert api.delete("/api/offsite").status_code == 200
+    assert not api.rt.store.meta(locations.SHARED)
+    done = add(api)
+    assert done.status_code == 200, done.text
+    assert done.json()["password"], "a new shared password"

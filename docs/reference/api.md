@@ -294,7 +294,7 @@ Sign in with user name and password, and a `code` when a second factor is set up
 session cookie and returns the CSRF token. Rate limited. Scripts should use an API
 token instead.
 
-Body (`opstend__api__app__SignIn`):
+Body (`SignIn`):
 
 | Field | Type | Default | Meaning |
 | --- | --- | --- | --- |
@@ -1358,7 +1358,7 @@ Role: **admin (web app only)**.
 | --- | --- | --- | --- |
 | `location_id` | path | string | yes |
 
-Body (`opstend__api__storage__SignIn`):
+Body (`InternxtSignIn`):
 
 | Field | Type | Default | Meaning |
 | --- | --- | --- | --- |

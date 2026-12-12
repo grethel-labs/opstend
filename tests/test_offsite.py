@@ -235,12 +235,15 @@ async def test_settings_are_tried_before_they_are_kept_and_secrets_sealed():
         store.apply(command)
 
     class Runner:
-        def __init__(self, created=True, code=0, stderr="denied"):
+        def __init__(self, created=True, code=0, stderr="denied", refused=""):
             self.created, self.code, self.sent, self.stderr = created, code, [], stderr
+            self.refused = refused
 
         async def run(self, argv, input_data=None, **kw):
             self.sent.append(json.loads(input_data))
             out = json.dumps({"created": self.created, "copies": 0})
+            if self.refused:
+                out = json.dumps({"refused": self.refused})
             return type("R", (), {"code": self.code, "stdout": out, "stderr": self.stderr})()
 
     ops = BackupOps(
@@ -260,7 +263,7 @@ async def test_settings_are_tried_before_they_are_kept_and_secrets_sealed():
     with pytest.raises(RuntimeError, match="Enter its password"):
         await configure(
             {"access_key": "AK", "secret_key": "SK"},
-            Runner(code=1, stderr="Fatal: wrong password or no key found"),
+            Runner(code=1, refused="password"),
         )
     runner = Runner()
     done = await configure({"access_key": "AK", "secret_key": "SECRET-VALUE"}, runner)
@@ -272,6 +275,18 @@ async def test_settings_are_tried_before_they_are_kept_and_secrets_sealed():
     assert again["password"] is None
     [(loc, _keep)] = locations.targets(store)
     assert locations.secrets_for(vault, store, loc)["secret_key"] == "SECRET-VALUE"
+
+
+def test_a_wrong_repository_password_is_a_refusal_not_a_failure():
+    class Said:
+        def __init__(self, code, text):
+            self.returncode, self.stderr, self.stdout = code, text, ""
+
+    for code, text in ((12, ""), (1, "Fatal: wrong password or no key found")):
+        restic = offsite.Restic("s3:x", {}, [], run=lambda *a, __s=Said(code, text), **k: __s)
+        with pytest.raises(offsite.OffsiteError) as caught:
+            restic.open_or_create()
+        assert caught.value.kind == "password"
 
 
 def test_the_login_key_lives_only_in_an_agent_for_one_operation(tmp_path):

@@ -163,8 +163,7 @@ async def configure(
     )
     found = [t for t in locations.rules(store).backup_targets if t.location != answer["id"]]
     chosen = locations.BackupTarget(location=answer["id"], keep=wanted.keep)
-    value = {"backup": {"targets": [t.model_dump() for t in [chosen, *found]]}}
-    await write({"op": "meta", "key": locations.RULES, "value": json.dumps(value)})
+    await locations.write_rules(write, [chosen, *found])
     return {
         "created": answer["created"],
         "copies": answer["copies"],

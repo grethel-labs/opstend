@@ -4004,5 +4004,7 @@
  "The setting {name} is needed.": "Serve l'impostazione {name}.",
  "The setting {name} is not text.": "L'impostazione {name} non è testo.",
  "These settings do not belong to this kind of storage: {names}": "Queste impostazioni non appartengono a questo tipo di archivio: {names}",
- "This kind of storage is not known.": "Questo tipo di archivio non è noto."
+ "This kind of storage is not known.": "Questo tipo di archivio non è noto.",
+ "The kind of a storage location cannot be changed. Add a new one instead.": "Il tipo di una posizione di archiviazione non si può cambiare. Aggiungine una nuova.",
+ "A storage location can be a backup target only once.": "Una posizione di archiviazione può essere destinazione di backup una sola volta."
 }

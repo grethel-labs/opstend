@@ -323,7 +323,6 @@ SECRET_NEEDS: dict[str, tuple[str, ...]] = {
     "internxt": ("login",),
 }
 SHARED_ID = "storage:password"
-WRONG_PASSWORD = ("wrong password", "password is wrong")
 
 
 class Invalid(ValueError):
@@ -422,6 +421,10 @@ async def save(
     old = get(store, location_id) if location_id else None
     if location_id and old is None:
         raise Conflict(tr("This storage location no longer exists."))
+    if old is not None and old.kind != kind:
+        raise Invalid(
+            tr("The kind of a storage location cannot be changed. Add a new one instead.")
+        )
     held = dict(old.target) if old and old.kind == kind else {}
     found = clean_target(kind, target, held)
     keep_secrets = dict(old.secrets) if old and old.kind == kind else {}
@@ -473,7 +476,7 @@ async def save(
         await write({"op": "put", "kind": KIND, "id": ident, "data": loc.model_dump(mode="json")})
         checked = await ops.check_location(ident, nodes)
         if not checked["ok"]:
-            raise _refused(checked, "password" in values)
+            raise _refused(checked, "password" in values or "password" in keep_secrets)
         if join_rules and old is None:
             await _join(store, write, ident)
     except BaseException:
@@ -489,21 +492,32 @@ async def save(
     }
 
 
+async def write_rules(write: Any, found: list[BackupTarget]) -> None:
+    """Replace the backup targets of the rules."""
+    value = {"backup": {"targets": [t.model_dump() for t in found]}}
+    await write({"op": "meta", "key": RULES, "value": json.dumps(value)})
+
+
 async def _join(store: Store, write: Any, ident: str) -> None:
     """Append a location to the backup targets, unless it is there."""
     current = rules(store).backup_targets
-    if any(t.location == ident for t in current):
-        return
-    value = {"backup": {"targets": [t.model_dump() for t in [*current, BackupTarget(location=ident)]]}}  # fmt: skip
-    await write({"op": "meta", "key": RULES, "value": json.dumps(value)})
+    if not any(t.location == ident for t in current):
+        await write_rules(write, [*current, BackupTarget(location=ident)])
 
 
 def _refused(checked: dict[str, Any], own_password: bool) -> Conflict:
     from opstend.i18n import tr
 
-    said = [str(t) for t in (checked.get("errors") or {}).values()]
-    if not own_password and any(w in t.lower() for t in said for w in WRONG_PASSWORD):
+    if "password" in (checked.get("refused") or {}).values():
+        if own_password:
+            return Conflict(
+                tr(
+                    "The repository password is wrong. "
+                    "Use the one OpsTend showed when the storage was set up."
+                )
+            )
         return Conflict(tr("There is a repository already. Enter its password to use it."))
+    said = [str(t) for t in (checked.get("errors") or {}).values()]
     reason = said[0] if said else tr("No machine was asked.")
     return Conflict(tr("No machine of yours reaches this storage: {reason}", reason=reason[:300]))
 

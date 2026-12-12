@@ -797,6 +797,7 @@ class BackupOps:
         names = list(nodes)
 
         answers: dict[str, dict[str, Any]] = {}
+        refused: dict[str, str] = {}  # node id -> why the storage said no (`Refused.kind`)
 
         async def one(node_id: str) -> str:
             runner = nodes[node_id]
@@ -809,6 +810,8 @@ class BackupOps:
             except TimeoutError:
                 return tr("This machine did not answer in time.")
             except Exception as exc:  # this machine does not reach it; the others may
+                if isinstance(exc, outside.Refused) and exc.kind:
+                    refused[node_id] = exc.kind
                 return _reason(exc)
             return ""
 
@@ -823,6 +826,7 @@ class BackupOps:
             "at": utcnow().isoformat(),
             "reachable_from": reached,
             "errors": errors,
+            "refused": refused,
         }
         at = str(checked["at"])
         checked["first_at"] = loc.checked.get("first_at") or at

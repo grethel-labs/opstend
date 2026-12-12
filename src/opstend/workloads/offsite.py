@@ -457,6 +457,8 @@ class Restic:
         if found.returncode == 10 or "does not exist" in found.stderr:
             self("init")
             return True
+        if found.returncode == 12 or "wrong password" in found.stderr:
+            raise OffsiteError("the repository password is wrong", kind="password")
         raise self._failed(found.stderr)
 
     def snapshots(self, *tags: str) -> list[dict[str, Any]]:

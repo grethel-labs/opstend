@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-import json
+import asyncio
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any, cast
 
@@ -46,7 +46,7 @@ class LocationBody(Confirmed):
     secrets: Secrets = Field(default_factory=Secrets)
 
 
-class SignIn(Confirmed):
+class InternxtSignIn(Confirmed):
     login: str = Field(min_length=1, max_length=500)
     code: str = Field(default="", max_length=40)
 
@@ -59,9 +59,20 @@ def machinery(rt: Runtime) -> tuple[Any, dict[str, Any]]:
     """The operations on backups and the machines that may copy to storage outside."""
     backend = cast(Any, rt.backend)
     nodes: dict[str, Any] = backend.storage_nodes()
+    # Any controller can serve the web app: this machine's own agent is always at hand, the
+    # others are reached over the cluster like for every job (`Machines`).
+    if rt.config.node.id in nodes:
+        nodes[rt.config.node.id] = rt.runner_for(rt.config.node.id)
     if not nodes:
         raise HTTPException(409, tr("None of your machines may copy to storage outside the fleet."))
     return backend.backup_ops(), nodes
+
+
+def lock(rt: Runtime) -> asyncio.Lock:
+    """One change of storage locations at a time: a failed add takes back what it wrote,
+    which must not touch what another add has just used."""
+    held = cast(Any, rt).__dict__
+    return cast(asyncio.Lock, held.setdefault("_storage_lock", asyncio.Lock()))
 
 
 async def forget(rt: Runtime, loc: locations.Location) -> None:
@@ -154,20 +165,21 @@ def routes(
         ops, nodes = machinery(rt)
         given = {k: v for k, v in body.secrets.model_dump().items() if v}
         try:
-            answer = await locations.save(
-                store=rt.store,
-                vault=rt.vault,
-                write=rt.write,
-                ops=ops,
-                nodes=nodes,
-                location_id=location_id,
-                name=body.name,
-                kind=body.kind,
-                target=body.target,
-                append_only=body.append_only,
-                given=given,
-                join_rules=body.backup_target,
-            )
+            async with lock(rt):
+                answer = await locations.save(
+                    store=rt.store,
+                    vault=rt.vault,
+                    write=rt.write,
+                    ops=ops,
+                    nodes=nodes,
+                    location_id=location_id,
+                    name=body.name,
+                    kind=body.kind,
+                    target=body.target,
+                    append_only=body.append_only,
+                    given=given,
+                    join_rules=body.backup_target,
+                )
         except locations.Invalid as exc:
             raise HTTPException(422, str(exc)) from exc
         except locations.Conflict as exc:
@@ -228,7 +240,8 @@ def routes(
                         place=place,
                     ),
                 )
-        await forget(rt, loc)
+        async with lock(rt):
+            await forget(rt, loc)
         rt.audit.record(
             s.user, "storage.remove", "cluster", detail={"where": locations.describe(loc)}
         )
@@ -254,7 +267,7 @@ def routes(
 
     @app.post("/api/storage/locations/{location_id}/sign-in", tags=["Backups outside the fleet"])
     async def sign_in(
-        location_id: str, body: SignIn, s: Session = Depends(interactive)
+        location_id: str, body: InternxtSignIn, s: Session = Depends(interactive)
     ) -> dict[str, Any]:
         """Sign in to an Internxt location again (after a password change or when it asked
         for a two-factor code). The new sign-in replaces the old one and the request to
@@ -284,11 +297,14 @@ def routes(
         data = loc.model_dump(mode="json")
         await rt.write({"op": "put", "kind": locations.KIND, "id": loc.id, "data": data})
         await rt.write({"op": "delete", "kind": locations.SIGN_IN, "id": loc.id})
-        await ops.check_location(loc.id, nodes)
+        try:  # the sign-in is done; a test that fails now does not undo it
+            ok = bool((await ops.check_location(loc.id, nodes))["ok"])
+        except (RuntimeError, OSError):
+            ok = False
         rt.audit.record(
             s.user, "storage.sign_in", "cluster", detail={"where": locations.describe(loc)}
         )
-        return {"id": loc.id}
+        return {"id": loc.id, "ok": ok}
 
     @app.put("/api/storage/rules", tags=["Backups outside the fleet"])
     async def set_rules(body: RulesBody, s: Session = Depends(interactive)) -> dict[str, Any]:
@@ -298,11 +314,13 @@ def routes(
         changing(s, body)
         seen: set[str] = set()
         for target in body.backup_targets:
-            if locations.get(rt.store, target.location) is None or target.location in seen:
+            if locations.get(rt.store, target.location) is None:
                 raise HTTPException(422, tr("This storage location no longer exists."))
+            if target.location in seen:
+                raise HTTPException(422, tr("A storage location can be a backup target only once."))
             seen.add(target.location)
-        value = {"backup": {"targets": [t.model_dump() for t in body.backup_targets]}}
-        await rt.write({"op": "meta", "key": locations.RULES, "value": json.dumps(value)})
+        async with lock(rt):
+            await locations.write_rules(rt.write, body.backup_targets)
         found = [locations.get(rt.store, t.location) for t in body.backup_targets]
         rt.audit.record(
             s.user,

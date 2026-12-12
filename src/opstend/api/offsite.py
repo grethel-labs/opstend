@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any, cast
 
@@ -11,7 +10,7 @@ from pydantic import Field
 
 from opstend.api.auth import Session, Sessions
 from opstend.api.confirm import confirm as confirm_identity
-from opstend.api.storage import forget, machinery
+from opstend.api.storage import forget, lock, machinery
 from opstend.api.users import Confirmed
 from opstend.core.jobs import Job, Step
 from opstend.core.models import Model, NodeState
@@ -119,15 +118,16 @@ def routes(
         given = {name: getattr(body, name) for name in outside.SECRETS}
         ops, nodes = machinery(rt)
         try:
-            answer = await outside.configure(
-                body.settings,
-                given,
-                store=rt.store,
-                vault=rt.vault,
-                write=rt.write,
-                ops=ops,
-                nodes=nodes,
-            )
+            async with lock(rt):
+                answer = await outside.configure(
+                    body.settings,
+                    given,
+                    store=rt.store,
+                    vault=rt.vault,
+                    write=rt.write,
+                    ops=ops,
+                    nodes=nodes,
+                )
         except locations.Invalid as exc:
             raise HTTPException(422, str(exc)) from exc
         except (RuntimeError, ValueError, OSError) as exc:
@@ -143,22 +143,28 @@ def routes(
     @app.delete("/api/offsite", tags=["Backups outside the fleet"])
     async def turn_off(s: Session = Depends(interactive)) -> dict[str, Any]:
         """Stop copying backups outside. What is there stays there."""
-        first = locations.chosen(rt.store, None)
-        if first is not None:
-            rest = [t for t in locations.rules(rt.store).backup_targets if t.location != first.id]
-            value = {"backup": {"targets": [t.model_dump() for t in rest]}}
-            await rt.write({"op": "meta", "key": locations.RULES, "value": json.dumps(value)})
-            await forget(rt, first)
-            rt.audit.record(s.user, "offsite.off", "cluster")
-        stored = outside.settings(rt.store)
-        if stored:
-            kept = rt.store.meta(locations.SHARED)  # other locations may still use it
-            for sid in stored.get("secrets", {}).values():
-                if not (sid == kept and locations.list_locations(rt.store)):
-                    await rt.write({"op": "delete", "kind": "secret", "id": sid})
-            await rt.write({"op": "meta", "key": outside.META, "value": ""})
-            if first is None:
+        async with lock(rt):
+            first = locations.chosen(rt.store, None)
+            if first is not None:
+                rest = [
+                    t for t in locations.rules(rt.store).backup_targets if t.location != first.id
+                ]
+                await locations.write_rules(rt.write, rest)
+                await forget(rt, first)
                 rt.audit.record(s.user, "offsite.off", "cluster")
+            stored = outside.settings(rt.store)
+            if stored:
+                kept = rt.store.meta(locations.SHARED)  # other locations may still use it
+                shared_left = bool(locations.list_locations(rt.store))
+                for sid in stored.get("secrets", {}).values():
+                    if sid == kept and shared_left:
+                        continue
+                    await rt.write({"op": "delete", "kind": "secret", "id": sid})
+                    if sid == kept:  # nothing may point at a secret that is gone
+                        await rt.write({"op": "meta", "key": locations.SHARED, "value": ""})
+                await rt.write({"op": "meta", "key": outside.META, "value": ""})
+                if first is None:
+                    rt.audit.record(s.user, "offsite.off", "cluster")
         return overview()
 
     @app.get("/api/offsite/copies", tags=["Backups outside the fleet"])
