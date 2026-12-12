@@ -133,6 +133,16 @@ and the cluster port 47471 of your nodes). Nothing else in your network, not eve
 services on the VPN node. Allow **My whole network** per host only for hosts you trust like
 your own, such as a second site. Change it under **Network → VPN** (a previewed job).
 
+So SSH, OpenBao and the vulnerability data service on your nodes stay closed to such a
+host, on purpose. A *managed* host never needs them: SSH goes from your network to the
+host, never back; vulnerability data is looked up by the leading node; and a secret the
+host cannot read from OpenBao itself is passed on by the leading node for that one step.
+
+On the host, OpsTend hands the WireGuard settings to `wg` through a short-lived file that
+only root can read, in `/etc/wireguard`. That is the folder Ubuntu's AppArmor profile for
+`wg` allows, so the profile stays enforced. If WireGuard refuses the settings, the step
+shows what `wg` said (keys are never repeated).
+
 ### Your own VPN instead
 
 For an external host, choose how it reaches your network:
