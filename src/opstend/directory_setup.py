@@ -10,7 +10,7 @@ import httpx
 
 from opstend import directory
 from opstend.adapters import freeipa
-from opstend.core.jobs import Context, Job, JobError, Step
+from opstend.core.jobs import TERMINAL, Context, Job, JobError, Step
 from opstend.core.store import Store
 from opstend.i18n import tr
 
@@ -39,7 +39,7 @@ def wanted(rt: Runtime) -> list[dict[str, Any]]:
         or directory.selected(rt) != "directory"
         or directory.managed(rt)
         or rt.config.directory is not None
-        or any(job.target == TARGET for job in rt.engine.list())
+        or any(job.target == TARGET and job.state in TERMINAL for job in rt.engine.list())
     ):
         return []
     return [{
