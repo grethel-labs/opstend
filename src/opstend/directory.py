@@ -12,6 +12,7 @@ from pydantic import BaseModel, Field
 
 from opstend.adapters import freeipa
 from opstend.config import DirectoryConfig, DirectoryMode
+from opstend.core.jobs import JobError
 from opstend.i18n import tr
 
 if TYPE_CHECKING:
@@ -42,6 +43,7 @@ class ExternalConnection(BaseModel):
 
 
 async def connect_external(rt: Runtime, connection: ExternalConnection) -> None:
+    version = rt.store.version(KIND, SETTINGS)
     config = connection.config()
     if rt.demo:
         freeipa.authority(connection.ca_pem, config.ca_sha256)
@@ -49,7 +51,7 @@ async def connect_external(rt: Runtime, connection: ExternalConnection) -> None:
     else:
         async with asyncio.timeout(25):
             result = await freeipa.FreeIPA(config, ca_pem=connection.ca_pem).observe()
-    await _connect(rt, "own", connection, result["checks"])
+    await _connect(rt, "own", connection, result["checks"], version)
 
 
 def managed(rt: Runtime) -> dict[str, Any] | None:
@@ -57,9 +59,13 @@ def managed(rt: Runtime) -> dict[str, Any] | None:
 
 
 async def connect_managed(
-    rt: Runtime, connection: ExternalConnection, target: dict[str, Any], checks: dict[str, Any]
+    rt: Runtime,
+    connection: ExternalConnection,
+    target: dict[str, Any],
+    checks: dict[str, Any],
+    version: int,
 ) -> None:
-    await _connect(rt, "directory", connection, checks, target)
+    await _connect(rt, "directory", connection, checks, version, target)
 
 
 async def _connect(
@@ -67,6 +73,7 @@ async def _connect(
     mode: DirectoryMode,
     connection: ExternalConnection,
     checks: dict[str, Any],
+    version: int,
     target: dict[str, Any] | None = None,
 ) -> None:
     settings = rt.store.get(KIND, SETTINGS) or {}
@@ -83,7 +90,11 @@ async def _connect(
     )
     if target:
         settings["managed"] = target
-    await rt.write({"op": "put", "kind": KIND, "id": SETTINGS, "data": settings})
+    saved = await rt.write({
+        "op": "put", "kind": KIND, "id": SETTINGS, "data": settings, "expect_version": version,
+    })  # fmt: skip
+    if not saved:
+        raise JobError(tr("The target changed after the preview. Create a new preview."))
 
 
 def selected(rt: Runtime) -> str:

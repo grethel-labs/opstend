@@ -62,7 +62,7 @@ class Setup:
         self.rt = rt
 
     def fingerprint(self, params: dict[str, Any], store: Store) -> Any:
-        return [params, store.get(directory.KIND, directory.SETTINGS)]
+        return [params, store.version(directory.KIND, directory.SETTINGS)]
 
     async def preview(self, params: dict[str, Any], ctx: Context) -> str:
         if step(self.rt).params != params:
@@ -82,6 +82,7 @@ class Setup:
             raise JobError(
                 tr("A different managed Directory is already registered for this fleet.")
             )
+        version = rt.store.version(directory.KIND, directory.SETTINGS)
         try:
             config_node = rt.config.node.id
             result = await rt.runner_for(config_node).run(
@@ -108,7 +109,7 @@ class Setup:
             ca_pem=ca_pem,
             ca_sha256=config.ca_sha256,
         )
-        await directory.connect_managed(rt, connection, params, observed["checks"])
+        await directory.connect_managed(rt, connection, params, observed["checks"], version)
         return {"hostname": config.hostname, "realm": config.realm, "node": config_node}
 
     async def verify(self, params: dict[str, Any], ctx: Context, result: dict[str, Any]) -> bool:

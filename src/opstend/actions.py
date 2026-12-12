@@ -249,6 +249,7 @@ ADMIN_ONLY = frozenset(
         "cluster.add_node",
         "cluster.edit_node",
         "cluster.remove_node",
+        "directory.setup",
         "emergency.approve",
         "emergency.grant",
         "model_service.connect",
