@@ -64,7 +64,7 @@ export function Operations() {
                 <Pill state={i.state} />
               </div>
               <div className="muted small">{i.detail}</div>
-              {i.job_id && <div><a className="btn small" href={href(`/jobs/${i.job_id}`)}>{t("Follow the check")}<Icon name="arrow" size={14} /></a></div>}
+              {i.job_id && <div><a className={`btn small${i.state === "waiting" ? " primary" : ""}`} href={href(`/jobs/${i.job_id}`)}>{i.state === "waiting" ? t("Review details") : t("Follow the check")}<Icon name="arrow" size={14} /></a></div>}
             </div>
           ))}
           {data.unhealthy.filter((s) => !incidents.some((i) => i.target === `service/${s.id}`)).map((s) => (

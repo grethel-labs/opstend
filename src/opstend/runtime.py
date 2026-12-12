@@ -136,6 +136,7 @@ from opstend.workloads import (
     holdback,
     operations,
     outside,
+    proxmox_repos,
     redefine,
     requirements,
     upstream,
@@ -345,6 +346,7 @@ class Runtime:
         self.registry.register(directory_reach.Reachable(self))
         self.registry.register(directory_dns.Names(self))
         self.registry.register(directory_resolver.Resolvers(self))
+        proxmox_repos.register(self)
         self.images = self._images()
         self.builds = self._builder()
         self.catalog_trials = CatalogTrials(
@@ -2310,6 +2312,7 @@ class Runtime:
             + directory_reach.wanted(self)
             + directory_dns.wanted(self)
             + directory_resolver.wanted(self)
+            + proxmox_repos.wanted(self.engine.list(), {h.id: h.name for h in fleet.hosts()})
             if configured
             else [],
             vulnerability_gap=str(vulndata.gap_sentence(self)),
@@ -2341,6 +2344,8 @@ class Runtime:
                     "needs_operator",
                 )
             )
+        if (stopped := secretstore.attempts_incident(self)) is not None:
+            found.append(stopped)
         if (down := await asyncio.to_thread(secretstore.trouble, self)) is not None:
             reason, who = down
             texts = {
