@@ -10,6 +10,7 @@ anyone can use them in production.
 
 from __future__ import annotations
 
+import functools
 import re
 import secrets as pysecrets
 from enum import StrEnum
@@ -363,6 +364,12 @@ def load_builtin() -> dict[str, Adapter]:
     return out
 
 
+@functools.cache
+def builtin_names() -> dict[str, str]:
+    """The English name of each catalog adapter, by id (they ship with the release)."""
+    return {a.id: a.name for a in load_builtin().values()}
+
+
 def adapter_from_spec(spec: Any, origin: str | None) -> Adapter:
     """Draft an adapter from an analyzed repository (deploy.analyzer.WorkloadSpec). A
     service without a published image is built from the repository at the commit that
@@ -443,7 +450,7 @@ __all__ = [
 
 def texts(adapter: dict[str, Any]) -> list[str]:
     """Human-facing English texts of an adapter, for the language catalogs."""
-    out = [adapter.get("description") or ""]
+    out = [adapter.get("name") or "", adapter.get("description") or ""]
     for s in adapter.get("settings") or []:
         out += [s.get("label") or "", s.get("help") or ""]
     out += [d.get("reason") or "" for d in _devices(adapter)]
@@ -467,8 +474,9 @@ def localized(adapter: dict[str, Any]) -> dict[str, Any]:
     from opstend.i18n import translate as lookup
 
     data = dict(adapter)
-    if data.get("description"):
-        data["description"] = lookup(data["description"])
+    for key in ("name", "description"):
+        if data.get(key):
+            data[key] = lookup(data[key])
     data["settings"] = [
         {**s, **{k: lookup(s[k]) for k in ("label", "help") if s.get(k)}}
         for s in data.get("settings") or []

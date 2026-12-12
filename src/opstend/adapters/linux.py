@@ -447,6 +447,34 @@ async def with_files(runner: Runner, devices: list[HostDevice]) -> list[HostDevi
     return [d for d in devices if d.path in files] if files else devices
 
 
+GPU_MEMORY_FILES = {
+    "vram_total_mb": "mem_info_vram_total",
+    "vram_used_mb": "mem_info_vram_used",
+    "gtt_total_mb": "mem_info_gtt_total",
+    "gtt_used_mb": "mem_info_gtt_used",
+}
+
+
+async def with_gpu_memory(runner: Runner, devices: list[HostDevice]) -> list[HostDevice]:
+    """The memory of each GPU as its driver says it (amdgpu, in bytes); a value it does
+    not say, or an agent of an earlier version refuses to read, stays unknown."""
+    for d in devices:
+        node = re.fullmatch(r"/dev/dri/(renderD[0-9]{1,4})", d.path or "")
+        if d.kind != "gpu" or node is None:
+            continue
+        for attribute, name in GPU_MEMORY_FILES.items():
+            try:
+                found = await runner.run(
+                    ["cat", f"/sys/class/drm/{node.group(1)}/device/{name}"], check=False
+                )
+            except (CommandError, OSError):
+                continue
+            text = found.stdout.strip()
+            if found.code == 0 and text.isdigit():
+                setattr(d, attribute, int(text) // 2**20)
+    return devices
+
+
 def parse_podman_ps(text: str, host_id: str) -> list[Guest]:
     guests = []
     for c in json.loads(text or "[]"):
@@ -669,7 +697,8 @@ class Linux:
         if udev.code == 0:
             from opstend.workloads.plan import parse_udev
 
-            inv.hosts[-1].devices = await with_files(self.runner, parse_udev(udev.stdout))
+            found_devices = await with_files(self.runner, parse_udev(udev.stdout))
+            inv.hosts[-1].devices = await with_gpu_memory(self.runner, found_devices)
         if f.podman:
             inv.hosts[-1].tags.append("podman")
         inv.bridges += await self._bridges()

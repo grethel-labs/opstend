@@ -184,6 +184,13 @@ class HostDevice(Stored):
     in_use_by: str | None = None
     # Set while a plan is made: the one part of the application that gets this device.
     only_for: str | None = None
+    # A GPU's memory in MiB, as its driver says it (amdgpu); None when it does not say.
+    # GTT is system memory the GPU uses; on a GPU without much VRAM of its own it is
+    # where a model goes, outside any container's memory limit.
+    vram_total_mb: int | None = None
+    vram_used_mb: int | None = None
+    gtt_total_mb: int | None = None
+    gtt_used_mb: int | None = None
 
 
 class Facts(Stored):

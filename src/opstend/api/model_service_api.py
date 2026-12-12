@@ -66,6 +66,29 @@ class Run(BaseModel):
     )
 
 
+class Setup(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    host: str = Field(max_length=200, description="The host the engine runs on")
+    model: str = Field(max_length=200, description="A model of the engines' model table")
+    adapter: str = Field(
+        default="",
+        max_length=60,
+        description="`inference-engine` (CPU) or `inference-engine-vulkan` (GPU); empty: the "
+        "one the model is offered with first on this host (see `choices`, `engines`)",
+    )
+    names: str = Field(
+        default="",
+        max_length=600,
+        description="The address or name the gateway and the engine are reached by; it goes "
+        "into their certificates. Empty: the host's address",
+    )
+    use: bool = Field(
+        default=True,
+        description="Zorec uses the model from then on (AI is turned on; a model it uses now "
+        "stays as the fallback). False: the gateway only offers it",
+    )
+
+
 class Connect(BaseModel):
     model_config = ConfigDict(extra="forbid")
     workload: str = Field(
@@ -116,7 +139,96 @@ def routes(app: FastAPI, rt: Runtime, admin: Callable[..., Any]) -> None:
             "gpu": ms.gpu_of(doc),
             "names": doc.get("address") or "",
             **ms.choices(rt, doc),
+            "engines": ms.engine_choices(rt, doc),
+            "gateway": ms.gateway_overview(rt, ms.gateway_app(rt)),
         }
+
+    @app.post("/api/model-service/setup", tags=TAG)
+    async def setup(body: Setup, request: Request, s: Any = Depends(admin)) -> Any:
+        """From a model to a working Zorec in one job with a preview: installs an engine
+        for the model on the host (sized to it: never more than 85 % of the free memory
+        where it runs, with the longest context that fits), waits for its download and its
+        checks, installs the AI gateway beside it if there is none (or connects the one
+        there is to the new engine), and lets Zorec use the model after one real answer.
+        """
+        host = rt.store.get("host", body.host)
+        if host is None or not host.get("address"):
+            raise HTTPException(404, tr("Host not found"))
+        offered = ms.engine_choices(rt, host)
+        mine = [c for c in offered if c["model"] == body.model
+                and (c["adapter"] == body.adapter or not body.adapter)]  # fmt: skip
+        if not mine:
+            raise HTTPException(422, tr("{model} is not a model of this service.",
+                                        model=body.model[:80]))  # fmt: skip
+        chosen = next((c for c in mine if c["fits"]), mine[0])
+        known = ms.entry(chosen["model"], chosen["adapter"]) or {}
+        if not chosen["fits"]:
+            raise HTTPException(
+                409,
+                tr("{model} does not fit on {host}: {reasons}.", model=known.get("name") or body.model,
+                   host=host.get("name", body.host), reasons="; ".join(chosen["reasons"])),
+            )  # fmt: skip
+        found = rt.adapters().get(chosen["adapter"])
+        if found is None:
+            raise HTTPException(404, tr("Adapter not found"))
+        try:
+            names = ",".join(ms.valid_names(body.names or str(host["address"])))
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        hw = ms.setup_hardware(rt, host)
+        sized = ms.sizing.size(known, hw, "gpu" if chosen["gpu"] else "cpu")
+        engine_id = ms.free_id(rt, found.id)
+        engine = manager.InstallRequest(
+            adapter=found.id,
+            id=engine_id,
+            name=found.name,
+            host=body.host,
+            environment=Environment.PRODUCTION,
+            settings=ms.engine_settings(found, chosen["model"], names, sized, hw),
+            resources=ms.engine_resources(found, known, sized, hw.cpus),
+        )
+        allowed = ms.patience(known)
+        started = [Step(action="model_service.start", params={
+            "workload": engine_id, "model": chosen["model"], "name": known.get("name"),
+            "minutes": math.ceil(allowed / 60), "patience": allowed, "port": 9444,
+            "size": ms.gigabytes(ms.model_bytes(known)),
+        })]  # fmt: skip
+        parts = [(engine, {"later": True}, started)]
+        gateway = ms.gateway_app(rt)
+        then: list[Step] = []
+        if gateway is None:
+            gid = ms.free_id(rt, ms.GATEWAY_REMOTE)
+            remote = rt.adapters().get(ms.GATEWAY_REMOTE)
+            if remote is None:
+                raise HTTPException(404, tr("Adapter not found"))
+            # What the engine leaves of the host's CPUs: CPU time is shared, memory not.
+            free_cpu, _ = ms.room(rt, host)
+            left = max(
+                1.0, math.floor(free_cpu - engine.resources.cpus) if engine.resources else 1.0
+            )
+            gw = manager.InstallRequest(
+                adapter=remote.id, id=gid, name=remote.name, host=body.host,
+                environment=Environment.PRODUCTION, settings={ms.NAMES_SETTING: names},
+                resources=remote.resources.model_copy(
+                    update={"cpus": min(remote.resources.cpus, left)}
+                ),
+            )  # fmt: skip
+            port = ms.contract(remote).port
+            wait = [Step(action="model_service.start", params={
+                "workload": gid, "model": "", "name": remote.name, "minutes": 30,
+                "patience": 1800.0, "port": port,
+            })]  # fmt: skip
+            parts.append((gw, {"later": True}, wait))
+        else:
+            gid = gateway["id"]
+            then.append(Step(action="workload.rewire", params={"workload": gid}))
+        if body.use:
+            then.append(Step(action="model_service.connect", params={
+                "workload": gid, "model": f"local:{chosen['model']}", "use": True,
+            }))  # fmt: skip
+        return await request.app.state.install_many(
+            parts, s, then, title=tr("Run {model} for Zorec", model=known.get("name") or body.model)
+        )
 
     @app.post("/api/model-service", tags=TAG)
     async def run(body: Run, request: Request, s: Any = Depends(admin)) -> Any:

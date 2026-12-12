@@ -33,6 +33,7 @@ the secrets slot. It is deleted when Zorec stops using the service.
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import functools
 import json
 import math
@@ -46,6 +47,7 @@ import httpx
 from pydantic import BaseModel
 
 from opstend import i18n
+from opstend import model_sizing as sizing
 from opstend.i18n import tr, trn
 from opstend.workloads import first_start
 from opstend.workloads.catalog import (
@@ -62,8 +64,10 @@ if TYPE_CHECKING:
     from opstend.runtime import Runtime
 
 SLOT = "ai-model"
+ENGINE_SLOT = "ai-engine"
 CONFIG = "model-service.managed"  # store meta: the application Zorec's model source is
 PROGRESS = "model-service.progress"  # store meta: how far the first start is
+SPEED = "model-service.speed"  # store meta: how fast the model Zorec uses wrote last
 DEFAULT_ADAPTER = "inference"  # chosen first
 GPU_ADAPTER = "inference-vulkan"  # chosen first when the host has a GPU OpsTend knows
 # The settings the contract gives a meaning (docs/reference/interfaces.md, "ai-model, run
@@ -87,8 +91,16 @@ TABLES = {
     "inference-vulkan": TABLE,
     "inference-gateway": TABLE,
     "inference-gateway-vulkan": TABLE,
+    "inference-engine": TABLE,
+    "inference-engine-vulkan": TABLE,
 }
-LOG_FORMAT = frozenset({"inference", "inference-vulkan"})
+LOG_FORMAT = frozenset(
+    {"inference", "inference-vulkan", "inference-engine", "inference-engine-vulkan"}
+)
+# Engines alone (`provides: [ai-engine]`) and the gateway that uses every engine of the
+# fleet: what Settings, Inference installs in one step (`setup_steps`).
+ENGINES = {"cpu": "inference-engine", "gpu": "inference-engine-vulkan"}
+GATEWAY_REMOTE = "inference-gateway-remote"
 # The AI gateway: subscriptions and cloud connections besides local models. It is offered
 # but never chosen by itself: it is worth it only to someone who signs in there.
 GATEWAYS = frozenset({"inference-gateway", "inference-gateway-vulkan", "inference-gateway-remote"})
@@ -345,12 +357,7 @@ def model_setting(found: Adapter) -> Setting | None:
 
 
 def model_bytes(model: dict[str, Any] | None) -> int:
-    if model is None:
-        return 0
-    companions = [model.get("draft"), model.get("projector"), *model.get("artifacts", [])]
-    return int(model.get("size") or 0) + sum(
-        int(item.get("size") or 0) for item in companions if item and item.get("enabled", True)
-    )
+    return 0 if model is None else sizing.files_bytes(model)
 
 
 def patience(model: dict[str, Any] | None) -> float:
@@ -396,15 +403,93 @@ def _others(rt: Runtime, but: str = "") -> list[Any]:
     ]
 
 
-def room(rt: Runtime, host_doc: dict[str, Any]) -> tuple[float, int]:
-    """Free CPUs and memory (MB) of a host, counted as placement counts them."""
+def room(rt: Runtime, host_doc: dict[str, Any], but: str = "") -> tuple[float, int]:
+    """Free CPUs and memory (MB) of a host, counted as placement counts them; `but`: as if
+    that application did not run."""
     from opstend.core.models import Host
     from opstend.workloads.models import Resources, Workload
     from opstend.workloads.plan import candidates, reservations
 
     probe = Workload(id="model-probe", name="", resources=Resources(cpus=0, memory_mb=0))
-    found = candidates(probe, [Host.model_validate(host_doc)], [], reservations(_others(rt)))
+    found = candidates(probe, [Host.model_validate(host_doc)], [], reservations(_others(rt, but)))
     return (found[0].free_cpu, found[0].free_memory_mb) if found else (0.0, 0)
+
+
+def gpu_device(host_doc: dict[str, Any]) -> dict[str, Any]:
+    """The GPU a model would run on: the one with most memory the driver reports."""
+    gpus = [d for d in host_doc.get("devices") or [] if d.get("kind") == "gpu"]
+    return max(
+        gpus,
+        key=lambda d: (d.get("vendor") in MESA_VENDORS, d.get("gtt_total_mb") or 0,
+                       d.get("vram_total_mb") or 0),
+        default={},
+    )  # fmt: skip
+
+
+def hardware(
+    rt: Runtime, host_doc: dict[str, Any], but: str = "", using_mb: int = 0
+) -> sizing.Hardware:
+    """What a host has free for a model. `but` and `using_mb`: as if that engine and the
+    memory its model takes on the GPU now were free (to size the engine that runs)."""
+    cpus, free = room(rt, host_doc, but)
+    gpu = gpu_device(host_doc)
+    facts = host_doc.get("facts") or {}
+
+    def less(value: Any) -> int | None:
+        return None if value is None else max(0, int(value) - using_mb)
+
+    unified = (gpu.get("vram_total_mb") or 0) < sizing.UNIFIED_BELOW_MB
+    return sizing.Hardware(
+        ram_free_mb=free,
+        cpus=cpus,
+        gpu=gpu_of(host_doc),
+        gpu_name=str(gpu.get("name") or ""),
+        vram_total_mb=gpu.get("vram_total_mb"),
+        vram_used_mb=gpu.get("vram_used_mb") if unified else less(gpu.get("vram_used_mb")),
+        gtt_total_mb=gpu.get("gtt_total_mb"),
+        gtt_used_mb=less(gpu.get("gtt_used_mb")) if unified else gpu.get("gtt_used_mb"),
+        disk_free_gb=facts.get("storage_free_gb"),
+    )
+
+
+def runs_on(found: Adapter | None) -> str:
+    """`gpu` for an adapter whose engine needs a GPU, else `cpu`."""
+    return "gpu" if found is not None and any(d.kind == "gpu" for d in found.devices) else "cpu"
+
+
+def engine_of(rt: Runtime, doc: dict[str, Any], model_id: str) -> dict[str, Any]:
+    """The application that runs a model Zorec is given: the application itself, or for a
+    gateway the engine wired to it that loads that model."""
+    from opstend.workloads import engines
+
+    base = model_id.removeprefix("local:")
+    wired = {x.get("provider") for x in doc.get("wiring") or []}
+    for w in engines.every(rt):
+        if w.id in wired and str(w.settings.get(MODEL_SETTING) or "") == base:
+            return w.model_dump(mode="json")
+    return doc
+
+
+def context_for(rt: Runtime, doc: dict[str, Any], model_id: str, said: int | None) -> int:
+    """The context Zorec is told about: what the engine serves, capped by what fits the
+    memory of its host (as if the engine itself were not there, since it runs)."""
+    base = model_id.removeprefix("local:")
+    engine = engine_of(rt, doc, model_id)
+    known = entry(base, engine.get("adapter") or "") or entry(base)
+    # Behind a gateway, the engine's own setting is what it serves: the gateway lists a
+    # local model with the table's context (inference 1.5.0).
+    own = (engine.get("settings") or {}).get(CONTEXT_SETTING) if engine is not doc else None
+    served = int(own or said or (known or {}).get("context") or 8192)
+    host = rt.store.get("host", engine.get("host_id") or "")
+    if known is None or host is None:
+        return max(1024, served)
+    found = rt.adapters().get(engine.get("adapter") or "")
+    where = runs_on(found)
+    using = sizing.need_mb(known, min(served, int(known.get("context_max") or served)), where)
+    hw = hardware(rt, host, but=str(engine.get("id") or ""),
+                  using_mb=using if where == "gpu" else 0)  # fmt: skip
+    cap = sizing.largest_context(known, hw, where)
+    return max(1024, min(served, cap) if cap else served)
 
 
 def resources(
@@ -554,7 +639,7 @@ def choices(rt: Runtime, host_doc: dict[str, Any]) -> dict[str, Any]:
         adapters.append(
             {
                 "id": found.id,
-                "name": found.name,
+                "name": str(i18n.translate(found.name)),
                 "version": found.version,
                 "status": str(found.status),
                 "image": next((s.image for s in found.services if s.name == fit.service), None)
@@ -665,6 +750,138 @@ def choices(rt: Runtime, host_doc: dict[str, Any]) -> dict[str, Any]:
     for a in adapters:
         a["preselected"] = a["id"] == chosen
     return {"adapters": adapters, "choices": out}
+
+
+def gateway_app(rt: Runtime) -> dict[str, Any] | None:
+    """The AI gateway that uses every engine of the fleet, if one is installed."""
+    docs = [
+        d
+        for d in rt.store.list("workload")
+        if d.get("adapter") == GATEWAY_REMOTE
+        and d.get("state") not in ("removed", "draft", "expired")
+        and d.get("environment") != "sandbox"
+    ]
+    return min(docs, key=lambda d: d["id"], default=None)
+
+
+def _placed(
+    rt: Runtime, host_doc: dict[str, Any], found: Adapter, values: dict[str, Any],
+    resources: Any, wid: str,
+) -> tuple[Any, list[str]]:  # fmt: skip
+    """The application as it would be built for this host, and placement's reasons
+    against it (empty: it fits)."""
+    from opstend.core.models import Host
+    from opstend.workloads.plan import candidates, reservations
+
+    placeholders = {s.name: f"preview-{s.name}" for s in found.settings if s.type == "secret"}
+    w = found.instantiate(wid, found.name, values, placeholders)
+    w.resources = resources
+    others = _others(rt, wid)
+    host = Host.model_validate(host_doc)
+    ranked = candidates(w, [host], [], reservations(others), found.architectures, others)
+    return w, ([] if ranked and ranked[0].fits else (ranked[0].reasons if ranked else []))
+
+
+def engine_settings(
+    found: Adapter, model: str, names: str, sized: sizing.Sized, hw: sizing.Hardware
+) -> dict[str, Any]:
+    """The settings of an engine for a model sized for its host."""
+    have = {s.name for s in found.settings}
+    out: dict[str, Any] = {
+        MODEL_SETTING: model,
+        NAMES_SETTING: names,
+        CONTEXT_SETTING: sized.context,
+    }
+    if sized.where == "gpu" and hw.unified and "unified_memory" in have:
+        out["unified_memory"] = "1"  # the model's memory is the system's: the engine counts it so
+    return {k: v for k, v in out.items() if k in have}
+
+
+def engine_resources(found: Adapter, model: dict[str, Any], sized: sizing.Sized,
+                     free_cpu: float) -> Any:  # fmt: skip
+    from opstend.workloads.models import Resources
+
+    return Resources(
+        cpus=min(found.resources.cpus, max(1.0, float(math.floor(free_cpu)))),
+        memory_mb=sized.need_mb + MARGIN_MB,
+        storage_gb=max(found.resources.storage_gb, math.ceil(model_bytes(model) / 1e9) + 2),
+    )
+
+
+def setup_hardware(rt: Runtime, host_doc: dict[str, Any]) -> sizing.Hardware:
+    """What a host has free for an engine installed in one step: without the gateway's
+    share when the gateway comes along, so that both fit."""
+    hw = hardware(rt, host_doc)
+    remote = rt.adapters().get(GATEWAY_REMOTE)
+    if gateway_app(rt) is not None or remote is None:
+        return hw
+    return dataclasses.replace(
+        hw,
+        ram_free_mb=max(0, hw.ram_free_mb - remote.resources.memory_mb),
+        cpus=max(1.0, hw.cpus - remote.resources.cpus),
+    )
+
+
+def engine_choices(rt: Runtime, host_doc: dict[str, Any]) -> list[dict[str, Any]]:
+    """For one host: each model of the engines' table on its GPU and on its CPU, whether
+    it fits (never more than 85 % of the free memory where it runs, see `model_sizing`),
+    with the context it gets and about how fast it writes. The largest that fits and is
+    meant for work is chosen first, on the GPU before the CPU."""
+    hw = setup_hardware(rt, host_doc)
+    out: list[dict[str, Any]] = []
+    for where, adapter_id in ENGINES.items():
+        found = rt.adapters().get(adapter_id)
+        setting = model_setting(found) if found else None
+        if found is None or setting is None:
+            continue
+        for model in table(adapter_id):
+            if model["id"] not in setting.options:
+                continue
+            sized = sizing.size(model, hw, where)
+            reasons = list(sized.reasons)
+            res = engine_resources(found, model, sized, hw.cpus)
+            if not reasons:
+                values = engine_settings(
+                    found, model["id"], host_doc.get("address") or "x", sized, hw
+                )
+                _, why = _placed(rt, host_doc, found, values, res, free_id(rt, adapter_id))
+                reasons += [str(r) for r in why]
+            notes = []
+            if model.get("purpose") == "test":
+                notes.append(
+                    str(tr("For trying the installation: small and quick, not meant for work."))
+                )
+            if where == "gpu" and hw.gpu == "unknown":
+                notes.append(str(tr("Only if this machine has a GPU with an OpenGL/Vulkan driver (AMD or "
+                                    "Intel through Mesa); OpsTend cannot tell.")))  # fmt: skip
+            out.append(
+                {
+                    "adapter": adapter_id,
+                    "model": model["id"],
+                    "name": model.get("name") or model["id"],
+                    "purpose": model.get("purpose") or "chat",
+                    "gpu": where == "gpu",
+                    "size": model_bytes(model),
+                    "context": sized.context,
+                    "need_mb": sized.need_mb,
+                    "budget_mb": sized.budget_mb,
+                    "memory_mb": res.memory_mb,
+                    "cpus": res.cpus,
+                    "speed": sized.speed,
+                    "tools": bool(model.get("tools")),
+                    "fits": not reasons,
+                    "reasons": reasons,
+                    "notes": notes,
+                    "wait": str(waiting_time(patience(model))),
+                    "preselected": False,
+                }
+            )
+    usable = [c for c in out if c["fits"] and c["purpose"] != "test"
+              and (not c["gpu"] or hw.gpu == "yes")]  # fmt: skip
+    first = max(usable, key=lambda c: (c["gpu"], c["need_mb"]), default=None)
+    if first is not None:
+        first["preselected"] = True
+    return out
 
 
 def valid_names(names: str) -> list[str]:
@@ -817,7 +1034,7 @@ def application(rt: Runtime) -> dict[str, Any] | None:
     host = rt.store.get("host", doc.get("host_id") or "") or {}
     return {
         "id": doc["id"],
-        "name": doc.get("name", doc["id"]),
+        "name": shown_name(doc.get("name", doc["id"]), doc.get("adapter")),
         "adapter": doc.get("adapter"),
         "state": doc.get("state"),
         "model": (doc.get("settings") or {}).get(MODEL_SETTING)
@@ -843,8 +1060,11 @@ def overview(rt: Runtime) -> dict[str, Any]:
         for h in rt.store.list("host")
         if h.get("platform") == "linux" and "podman" in (h.get("tags") or []) and h.get("address")
     ]
+    gateway = gateway_app(rt)
     return {
         "application": application(rt),
+        "engines": engines_overview(rt, gateway),
+        "gateway": gateway_overview(rt, gateway),
         "managed": managed.model_dump(mode="json") if managed else None,
         "connected": provider is not None,
         "active": provider is not None and ai.active == provider.id,
@@ -853,6 +1073,101 @@ def overview(rt: Runtime) -> dict[str, Any]:
         "not_installable": str(not_installable(rt)),
         "hosts": sorted(hosts, key=lambda h: h["name"]),
         "release": (adapter(rt, DEFAULT_ADAPTER) or Adapter.model_construct(version="")).version,
+    }
+
+
+async def remember_speed(rt: Runtime) -> None:
+    """Keep how fast the model Zorec uses wrote its last answer, for the Inference page;
+    at most once a minute."""
+    from opstend.zorec.providers import LAST_SPEED
+
+    managed = load(rt)
+    said = LAST_SPEED.get(managed.provider) if managed else None
+    if said is None:
+        return
+    before = json.loads(rt.store.meta(SPEED) or "null") or {}
+    if before.get("at") and said[2] - float(before["at"]) < 60:
+        return
+    value = {"model": said[0], "tokens_per_s": said[1], "at": said[2]}
+    await rt.write({"op": "meta", "key": SPEED, "value": json.dumps(value)})
+
+
+def shown_name(name: str, adapter_id: str | None) -> str:
+    """An application's name in the reader's language, when it is its catalog adapter's."""
+    from opstend.workloads.catalog import builtin_names
+
+    english = builtin_names().get(adapter_id or "")
+    return str(i18n.translate(english)) if english and name == english else name
+
+
+def _checks(doc: dict[str, Any]) -> dict[str, int]:
+    tests = doc.get("tests") or []
+    return {"ok": sum(1 for t in tests if t.get("ok")), "all": len(tests)}
+
+
+def engines_overview(rt: Runtime, gateway: dict[str, Any] | None) -> list[dict[str, Any]]:
+    """Each engine of the fleet as the Inference page shows it."""
+    from opstend.workloads import engines
+
+    speed = json.loads(rt.store.meta(SPEED) or "null") or {}
+    wired = {x.get("provider") for x in (gateway or {}).get("wiring") or []}
+    out = []
+    for w in engines.every(rt):
+        host = rt.store.get("host", w.host_id or "") or {}
+        found = rt.adapters().get(w.adapter or "")
+        where = runs_on(found)
+        model = str(w.settings.get(MODEL_SETTING) or "")
+        known = entry(model, w.adapter or "") or {}
+        gpu = gpu_device(host) if where == "gpu" else {}
+        unified = (gpu.get("vram_total_mb") or 0) < sizing.UNIFIED_BELOW_MB
+        used, total = (
+            (gpu.get("gtt_used_mb"), gpu.get("gtt_total_mb"))
+            if unified
+            else (gpu.get("vram_used_mb"), gpu.get("vram_total_mb"))
+        )
+        out.append(
+            {
+                "id": w.id,
+                "name": shown_name(w.name, w.adapter),
+                "adapter": w.adapter,
+                "state": str(w.state),
+                "host": w.host_id,
+                "host_name": host.get("name", w.host_id),
+                "gpu": where == "gpu",
+                "gpu_name": gpu.get("name") or "",
+                "gpu_memory": {"used_mb": used, "total_mb": total} if total else None,
+                "memory_mb": w.resources.memory_mb,
+                "model": model,
+                "model_name": known.get("name") or model,
+                "context": int(w.settings.get(CONTEXT_SETTING) or known.get("context") or 0)
+                or None,
+                "checks": _checks(w.model_dump(mode="json")),
+                "speed": speed.get("tokens_per_s")
+                if speed.get("model") in (model, f"local:{model}")
+                else None,
+                "connected": w.id in wired,
+            }
+        )
+    return out
+
+
+def gateway_overview(rt: Runtime, doc: dict[str, Any] | None) -> dict[str, Any] | None:
+    if doc is None:
+        return None
+    host = rt.store.get("host", doc.get("host_id") or "") or {}
+    names = {d["id"]: (d.get("name", d["id"]), d.get("adapter")) for d in rt.store.list("workload")}
+    return {
+        "id": doc["id"],
+        "name": shown_name(doc.get("name", doc["id"]), doc.get("adapter")),
+        "state": doc.get("state"),
+        "host": doc.get("host_id"),
+        "host_name": host.get("name", doc.get("host_id")),
+        "checks": _checks(doc),
+        "engines": [
+            shown_name(*names.get(str(x.get("provider")), (str(x.get("provider")), None)))
+            for x in doc.get("wiring") or []
+            if x.get("slot") == ENGINE_SLOT
+        ],
     }
 
 
@@ -944,10 +1259,21 @@ def _api_of(rt: Runtime, doc: dict[str, Any]) -> tuple[str, int, bool]:
     its start is in its log.
     """
     found = rt.adapters().get(doc.get("adapter") or "")
+    if found is not None and is_engine(found):
+        # An engine alone: the first port it publishes answers requests (`engines.listens`).
+        published = [(s.name, p.container) for s in found.services for p in s.ports
+                     if p.exposure != "internal"]  # fmt: skip
+        if published:
+            return published[0][0], published[0][1], found.id in LOG_FORMAT
     fit = contract(found) if found else None
     if fit is None or not fit.service:
         raise RuntimeError(tr("This application is not the model service."))
     return fit.service, fit.port, found is not None and found.id in LOG_FORMAT
+
+
+def is_engine(found: Adapter) -> bool:
+    """An adapter of an AI engine alone, which a gateway uses (`provides: [ai-engine]`)."""
+    return ENGINE_SLOT in [str(s) for s in found.provides]
 
 
 async def wait_for_start(rt: Runtime, p: dict[str, Any]) -> dict[str, Any]:
@@ -1027,6 +1353,12 @@ async def wait_for_start(rt: Runtime, p: dict[str, Any]) -> dict[str, Any]:
         await rt.write({"op": "put", "kind": "workload", "id": doc["id"], "data": doc})
         if failed:
             raise RuntimeError(manager.checks_failed(failed))
+        found = rt.adapters().get(doc.get("adapter") or "")
+        if found is not None and is_engine(found):
+            from opstend.workloads import engines
+
+            # A gateway installed next is connected to it at once.
+            await engines.learn(rt, Workload.model_validate(doc))
     finally:
         await _done_starting(rt)
     return {"seconds": int(time.monotonic() - started)}
@@ -1035,12 +1367,14 @@ async def wait_for_start(rt: Runtime, p: dict[str, Any]) -> dict[str, Any]:
 waiting_text = first_start.waiting_text
 
 
-def _demo_connection(doc: dict[str, Any], url: str = "") -> dict[str, Any]:
-    """What the action `connection` prints, for the demo, which runs no containers."""
+def _demo_connection(doc: dict[str, Any], url: str = "", asked: str = "") -> dict[str, Any]:
+    """What the action `connection` prints, for the demo, which runs no containers. A
+    gateway offers the model it was asked for (an engine's, as `local:<id>`)."""
     settings = doc.get("settings") or {}
     names = str(settings.get(NAMES_SETTING) or "localhost").split(",")[0].strip()
-    model = entry(str(settings.get(MODEL_SETTING)), doc.get("adapter") or "") or {}
-    wanted = model.get("id") or settings.get(MODEL_SETTING) or "model"
+    chosen = str(settings.get(MODEL_SETTING) or asked.removeprefix("local:"))
+    model = entry(chosen, doc.get("adapter") or "") or entry(chosen) or {}
+    wanted = asked or model.get("id") or settings.get(MODEL_SETTING) or "model"
     return {
         "api": "openai",
         "url": url or f"https://{names}:9444/v1",
@@ -1114,7 +1448,7 @@ async def connect(rt: Runtime, p: dict[str, Any]) -> dict[str, Any]:
         raise RuntimeError(tr("This application is not the model service."))
     if fit.connection is not None:
         if rt.demo:
-            data = _demo_connection(doc)
+            data = _demo_connection(doc, asked=str(p.get("model") or ""))
         else:
             live: Any = rt.backend  # only the live backend runs commands in containers
             action = fit.connection
@@ -1146,8 +1480,8 @@ async def connect(rt: Runtime, p: dict[str, Any]) -> dict[str, Any]:
     if before.active == pid:
         before.active = None
     host = rt.store.get("host", doc.get("host_id") or "") or {}
-    known = entry(wanted, found.id if found else "") or {}
-    tokens = (offered.get(wanted) or {}).get("context_tokens") or known.get("context")
+    said = (offered.get(wanted) or {}).get("context_tokens")
+    tokens = context_for(rt, doc, wanted, int(str(said)) if str(said or "").isdigit() else None)
     cfg = ProviderConfig(
         id=pid,
         label=f"{doc.get('name') or fit.adapter.name} · {host.get('name', doc.get('host_id') or '')}".strip(
@@ -1158,7 +1492,8 @@ async def connect(rt: Runtime, p: dict[str, Any]) -> dict[str, Any]:
         url=str(data["url"]),
         model=wanted,
         ca_pem=data.get("ca_pem") or None,
-        context_tokens=max(1024, int(tokens or 8192)),
+        context_tokens=min(tokens, 2_000_000),
+        max_reply_tokens=sizing.reply_budget(tokens),
         local=True,
         timeout_s=300,
         secret_id=f"zorec-{pid}",
