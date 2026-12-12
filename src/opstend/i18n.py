@@ -175,6 +175,8 @@ _FULL_STOP_AFTER = re.compile(r"\{(\w+)\}\.(?!\.)")
 def _one_full_stop(template: str, params: dict[str, Any]) -> str:
     """`{reason}. Then …` with a reason that ends its own sentence: without the second
     full stop (no "..")."""
+    if "}." not in template:  # most texts: nothing to look at (renders are many)
+        return template
 
     def keep(m: re.Match[str]) -> str:
         value = params.get(m[1])
