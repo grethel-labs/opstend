@@ -21,6 +21,7 @@ import ipaddress
 import json
 import os
 import re
+import shutil
 import socket
 import subprocess
 import sys
@@ -30,6 +31,9 @@ from pathlib import Path
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 DROPIN = Path("/etc/systemd/resolved.conf.d/opstend-directory.conf")
+# Whose permissions a new file takes, first found: every user resolves names.
+LIKE = (Path("/etc/systemd/resolved.conf"), Path("/usr/lib/systemd/resolved.conf"),
+        Path("/etc/hosts"))  # fmt: skip
 RESOLV = Path("/etc/resolv.conf")
 BEGIN = "# OpsTend Directory: begin"
 END = "# OpsTend Directory: end"
@@ -63,8 +67,14 @@ class Request(BaseModel):
         return out
 
 
-def _write(path: Path, text: str, mode: int = 0o644) -> None:
-    """Replace a file atomically; a symlink in its place is refused."""
+def _like(*paths: Path) -> Path:
+    return next((p for p in (*paths, *LIKE) if p.is_file()), LIKE[-1])
+
+
+def _write(path: Path, text: str, like: Path) -> None:
+    """Replace a file atomically, with the permissions of `like` (the file it replaces,
+    or the configuration it adds to: every user resolves names). A symlink in its place
+    is refused."""
     if path.is_symlink():
         raise RuntimeError(f"{path} is a symbolic link; it is left alone")
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -72,7 +82,7 @@ def _write(path: Path, text: str, mode: int = 0o644) -> None:
     try:
         with os.fdopen(fd, "w") as fh:
             fh.write(text)
-        os.chmod(tmp, mode)
+        shutil.copymode(like, tmp)
         os.replace(tmp, path)
     except BaseException:
         Path(tmp).unlink(missing_ok=True)
@@ -118,7 +128,7 @@ def apply(req: Request) -> dict[str, object]:
     backend = "resolved" if _resolved() else "resolv.conf"
     if backend == "resolved":
         if req.zone:
-            _write(DROPIN, dropin(req))
+            _write(DROPIN, dropin(req), like=_like(DROPIN))
         else:
             DROPIN.unlink(missing_ok=True)
         subprocess.run(["systemctl", "restart", "systemd-resolved"], check=True)  # noqa: S607
@@ -131,7 +141,7 @@ def apply(req: Request) -> dict[str, object]:
         current = RESOLV.read_text() if RESOLV.exists() else ""
         wanted = with_block(current, req) if req.zone else without_block(current)
         if wanted != current:
-            _write(RESOLV, wanted)
+            _write(RESOLV, wanted, like=_like(RESOLV))
     found: list[str] = []
     if req.zone and req.name:
         try:

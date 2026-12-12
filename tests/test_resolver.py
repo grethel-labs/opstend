@@ -14,6 +14,7 @@ def host(tmp_path, monkeypatch):
     """A host without systemd-resolved: names come from /etc/resolv.conf."""
     resolv = tmp_path / "resolv.conf"
     resolv.write_text("# from the installer\nnameserver 1.1.1.1\nsearch example.org\n")
+    resolv.chmod(0o644)
     monkeypatch.setattr(resolver, "RESOLV", resolv)
     monkeypatch.setattr(resolver, "DROPIN", tmp_path / "resolved.conf.d" / "opstend-directory.conf")
     monkeypatch.setattr(
@@ -36,6 +37,7 @@ def test_the_directory_goes_first_and_the_old_servers_stay(host):
     ]
     assert "nameserver 1.1.1.1" in text and "search example.org" in text
     assert out == {"backend": "resolv.conf", "zone": "ipa.home.arpa", "resolved": ["10.96.0.10"]}
+    assert host.stat().st_mode & 0o777 == 0o644  # every user still resolves names
 
 
 def test_applying_twice_writes_one_block_and_off_removes_exactly_it(host):
@@ -69,6 +71,7 @@ def test_with_systemd_resolved_a_routing_domain_is_set(tmp_path, monkeypatch, ho
     ]
     assert ran == [["systemctl", "restart", "systemd-resolved"]]
     assert out["backend"] == "resolved"
+    assert resolver.DROPIN.stat().st_mode & 0o004  # readable by systemd-resolved's user
     assert host.read_text() == before
     resolver.apply(Request())
     assert not resolver.DROPIN.exists()
