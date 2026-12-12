@@ -1,0 +1,157 @@
+"""Nodes ask the Directory for the names of its zone, set and taken back as jobs."""
+
+import asyncio
+import json
+
+import pytest
+
+from opstend import directory, directory_resolver
+from opstend.adapters.runner import Result
+from opstend.config import Config
+from opstend.core.jobs import Job, JobState
+from opstend.runtime import Runtime
+from opstend.vpn import manager
+
+SETTINGS = {"mode": "own", "connection": {"hostname": "ipa01.ipa.home.arpa",
+            "address": "10.96.0.10", "ca_pem": "", "ca_sha256": "0" * 64}}  # fmt: skip
+ON = {"zone": "ipa.home.arpa", "servers": ["10.96.0.10"], "name": "ipa01.ipa.home.arpa"}
+
+
+class Agent:
+    def __init__(self, resolved=("10.96.0.10",), code=0):
+        self.calls: list[dict] = []
+        self.resolved = list(resolved)
+        self.code = code
+
+    async def run(self, argv, **kw):
+        assert argv == [directory_resolver.OPSTEND, "resolver-apply"]
+        asked = json.loads(kw["input_data"])
+        self.calls.append(asked)
+        if self.code:
+            return Result(argv, self.code, "", "/etc/resolv.conf is managed by another program")
+        out = {"backend": "resolv.conf", "zone": asked["zone"],
+               "resolved": self.resolved if asked["zone"] else []}  # fmt: skip
+        return Result(argv, 0, json.dumps(out), "")
+
+
+@pytest.fixture
+async def rt(tmp_path):
+    rt = Runtime(Config(data_dir=str(tmp_path)))
+    await rt.raft.tick()
+    yield rt
+    await rt.stop()
+
+
+async def node(rt, node_id, features=(directory_resolver.FEATURE,)):
+    await rt.write({"op": "put", "kind": "node", "id": node_id,
+                    "data": {"id": node_id, "name": node_id.removeprefix("node-"),
+                             "state": "healthy", "address": "10.10.1.9:8443",
+                             "features": list(features)}})  # fmt: skip
+
+
+async def run(rt, steps):
+    job = await rt.engine.preview(
+        Job(
+            title="t",
+            category="system",
+            target=directory_resolver.TARGET,
+            steps=steps,
+            requested_by="opstend",
+        )
+    )
+    await rt.engine.approve(job.id, "admin", job.fingerprint)
+    await rt.dispatch()
+    async with asyncio.timeout(5):
+        while rt.engine.get(job.id).state not in (JobState.SUCCEEDED, JobState.FAILED,
+                                                   JobState.ROLLED_BACK):  # fmt: skip
+            await asyncio.sleep(0.01)
+    return rt.engine.get(job.id)
+
+
+async def test_nodes_follow_the_directory(rt, monkeypatch):
+    agent = Agent()
+    monkeypatch.setattr(rt, "runner_for", lambda _node: agent)
+    await node(rt, "node-b")
+    await node(rt, "node-old", features=())  # cannot take it: left alone
+    assert directory_resolver.wanted(rt) == []  # no Directory: nothing to take away either
+    await rt.write({"op": "put", "kind": directory.KIND, "id": directory.SETTINGS,
+                    "data": SETTINGS})  # fmt: skip
+    proposal = directory_resolver.wanted(rt)[0]
+    assert proposal["ask"] is False
+    nodes = [s.params["node"] for s in proposal["steps"]]
+    assert "node-b" in nodes and "node-old" not in nodes
+    done = await run(rt, proposal["steps"])
+    assert done.state == JobState.SUCCEEDED
+    assert agent.calls and all(c == ON for c in agent.calls)
+    assert directory_resolver.applied(rt)["node-b"] == ON
+    assert "ipa.home.arpa" in done.steps[0].effect
+    assert directory_resolver.wanted(rt) == []
+
+    await directory.select(rt, "disabled")
+    removal = directory_resolver.wanted(rt)[0]
+    assert all(s.params["zone"] == "" for s in removal["steps"])
+    assert (await run(rt, removal["steps"])).state == JobState.SUCCEEDED
+    assert agent.calls[-1] == directory_resolver.OFF
+    assert directory_resolver.applied(rt) == {}
+    assert directory_resolver.wanted(rt) == []
+
+
+async def test_a_node_that_cannot_resolve_the_name_is_put_back(rt, monkeypatch):
+    agent = Agent(resolved=())
+    monkeypatch.setattr(rt, "runner_for", lambda _node: agent)
+    await node(rt, "node-b")
+    await rt.write({"op": "put", "kind": directory.KIND, "id": directory.SETTINGS,
+                    "data": SETTINGS})  # fmt: skip
+    steps = [s for s in directory_resolver.wanted(rt)[0]["steps"] if s.params["node"] == "node-b"]
+    done = await run(rt, steps)
+    assert done.state == JobState.FAILED
+    assert "put back" in (done.steps[0].error or "")
+    assert agent.calls == [ON, directory_resolver.OFF]
+    assert "node-b" not in directory_resolver.applied(rt)
+    assert directory_resolver.wanted(rt)[0]["ask"] is True  # waits for a person now
+
+
+async def test_a_refusal_on_the_node_is_shown(rt, monkeypatch):
+    monkeypatch.setattr(rt, "runner_for", lambda _node: Agent(code=1))
+    await node(rt, "node-b")
+    await rt.write({"op": "put", "kind": directory.KIND, "id": directory.SETTINGS,
+                    "data": SETTINGS})  # fmt: skip
+    steps = [s for s in directory_resolver.wanted(rt)[0]["steps"] if s.params["node"] == "node-b"]
+    done = await run(rt, steps)
+    assert done.state in (JobState.FAILED, JobState.ROLLED_BACK)
+    assert "managed by another program" in (done.steps[0].error or "")
+
+
+async def test_nodes_elsewhere_wait_for_the_vpn(rt, monkeypatch):
+    from opstend.vpn import system
+
+    await node(rt, "node-vps")
+    await rt.write({"op": "put", "kind": directory.KIND, "id": directory.SETTINGS,
+                    "data": SETTINGS})  # fmt: skip
+    key = system.new_private_key()
+    v = manager.Vpn(
+        subnet="10.213.0.0/24", hub_node=rt.config.node.id, vip="192.168.1.250/24",
+        endpoint="192.168.1.250:51820", public_key=system.public_key(key),
+        peers=[manager.Peer(name="vps", public_key=system.public_key(system.new_private_key()),
+                            address="10.213.0.2", direction="hub_dials", node_id="node-vps")],
+    )  # fmt: skip
+    await rt.write(
+        {"op": "put", "kind": "vpn", "id": manager.DOC, "data": v.model_dump(mode="json")}
+    )
+    assert directory_resolver.wanted_settings(rt)["node-vps"] == directory_resolver.OFF
+    v.reach = [manager.Reach(name="directory", target="10.96.0.10", tcp=[53], udp=[53])]
+    await rt.write(
+        {"op": "put", "kind": "vpn", "id": manager.DOC, "data": v.model_dump(mode="json")}
+    )
+    monkeypatch.setattr(type(rt.vpn()), "reach_ready", lambda self: False)
+    assert directory_resolver.wanted_settings(rt)["node-vps"] == directory_resolver.OFF
+    monkeypatch.setattr(type(rt.vpn()), "reach_ready", lambda self: True)
+    assert directory_resolver.wanted_settings(rt)["node-vps"] == ON
+
+
+async def test_a_public_directory_address_is_not_set(rt):
+    await node(rt, "node-b")
+    public = {**SETTINGS, "connection": {**SETTINGS["connection"], "address": "203.0.113.5"}}
+    await rt.write({"op": "put", "kind": directory.KIND, "id": directory.SETTINGS,
+                    "data": public})  # fmt: skip
+    assert directory_resolver.wanted_settings(rt)["node-b"] == directory_resolver.OFF

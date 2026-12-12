@@ -4085,5 +4085,21 @@
  "The VPN is being changed. Try again in a few minutes.": "La VPN è in fase di modifica. Riprova tra qualche minuto.",
  "There is no VPN.": "Non c'è una VPN.",
  "{users} person": "{users} persona",
- "{users} people": "{users} persone"
+ "{users} people": "{users} persone",
+ "Let the nodes resolve the Directory's names": "Consentire ai nodi di risolvere i nomi del Directory",
+ "Names in the Directory's zone are asked at the Directory; all other names stay with the servers each node has": "I nomi nella zona del Directory vengono chiesti al Directory; tutti gli altri nomi restano ai server di ciascun nodo",
+ "Nodes, hosts and applications of the fleet get names in the Directory's zone {zone}": "Nodi, host e applicazioni della flotta ricevono nomi nella zona {zone} del Directory",
+ "Nothing to change in {zone}.": "Niente da cambiare in {zone}.",
+ "OpsTend has no account in the Directory yet.": "OpsTend non ha ancora un account nel Directory.",
+ "Remove {count} name: {names}.": "Rimuovere {count} nome: {names}.",
+ "Remove {count} names: {names}.": "Rimuovere {count} nomi: {names}.",
+ "Set {count} name in {zone}: {names}.": "Impostare {count} nome in {zone}: {names}.",
+ "Set {count} names in {zone}: {names}.": "Impostare {count} nomi in {zone}: {names}.",
+ "The Directory refused a change: {reason}": "Il Directory ha rifiutato una modifica: {reason}",
+ "The names could not be set on {node}: {reason}": "Non è stato possibile impostare i nomi su {node}: {reason}",
+ "Update the names in the Directory's DNS": "Aggiornare i nomi nel DNS del Directory",
+ "{node} asks {servers} for names in {zone}; other names as before.": "{node} chiede a {servers} i nomi in {zone}; gli altri nomi come prima.",
+ "{node} cannot be reached: {reason}": "{node} non è raggiungibile: {reason}",
+ "{node} could not resolve {name} through the Directory; it was put back as it was.": "{node} non ha potuto risolvere {name} tramite il Directory; è stato rimesso com'era.",
+ "{node} no longer asks a Directory for names.": "{node} non chiede più nomi a un Directory."
 }

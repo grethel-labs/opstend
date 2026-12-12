@@ -61,6 +61,41 @@ replaces the old one, and turning the Directory off removes it. A node that was 
 gets its routes when it is back. The hub must itself reach the Directory's address, and
 the Directory must accept requests from the hub's address.
 
+## Names in the Directory's DNS
+
+With OpsTend's account in place, the job **Update the names in the Directory's DNS**
+gives every node, host and application with a port in the local network a name in the
+Directory's zone, the domain of its host name: with `ipa01.ipa.home.arpa` that is
+`cn-0001.ipa.home.arpa` or `jellyfin.ipa.home.arpa`. Only private addresses
+(10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 100.64.0.0/10) get a name; a name is the
+thing's name in lowercase, other characters as dashes. The job reads every record back.
+
+OpsTend changes only the records it made itself and keeps a list of them in its store.
+A name that already has records OpsTend did not make (the Directory's own names, a record
+a person added) is left alone and shown as taken; so is a name two things of the fleet
+want, such as a host and an application of the same name. Renaming or removing a thing
+moves or removes its name with the next job. After switching to another Directory, the
+names are made in the new zone and removed from the old one.
+
+## Nodes resolve the Directory's zone
+
+The job **Let the nodes resolve the Directory's names** makes every node ask the
+Directory for the names in its zone, and only those (`opstend resolver-apply`, run by
+the agent as root):
+
+- With systemd-resolved, a drop-in `/etc/systemd/resolved.conf.d/opstend-directory.conf`
+  sets the Directory as server for the zone only (`Domains=~ipa.home.arpa`).
+- Otherwise the Directory goes first in `/etc/resolv.conf`, inside a block marked
+  `# OpsTend Directory`, with a one-second timeout; the servers the node had stay behind
+  it, so other names still resolve when the Directory is down.
+- A `/etc/resolv.conf` that another program links (NetworkManager, resolvconf,
+  netconfig) is left alone, and the job says so.
+
+After setting it, the node looks up the Directory's own name. When that fails, the node
+is put back as it was at once and the job waits for a person. A node elsewhere gets it
+only once the VPN lets it reach the Directory's DNS over UDP and TCP. Turning the
+Directory off takes the setting out of every node again.
+
 ## Switching providers
 
 To change providers, use **Connect external FreeIPA** and provide its independently

@@ -57,6 +57,7 @@ OPSTEND_COMMANDS = (
     "build-source",
     "host-zfs-boot",
     "proxmox-token",
+    "resolver-apply",
 )
 
 
