@@ -49,6 +49,7 @@ from pydantic import BaseModel, Field, model_validator
 from opstend import i18n, secretstore
 from opstend.i18n import tr, trn
 from opstend.security import advisories
+from opstend.selfmanage import attempts
 
 if TYPE_CHECKING:
     from opstend.runtime import Runtime
@@ -595,6 +596,32 @@ def parse_df_free(text: str) -> int | None:
     return row[2] // 1024**2 if row is not None else None
 
 
+# Where data disks are mounted; the system's own folders never count.
+DATA_MOUNTS = ("/srv", "/mnt", "/media", "/data", "/opt", "/home")
+
+
+def data_volume(text: str, need: int) -> tuple[str, int] | None:
+    """A mounted local data disk (under one of DATA_MOUNTS, so never the file system
+    DATA_PATH is on) with at least `need` GB free, from plain `df`: the roomiest, as
+    (mount point, free GB). Network shares and memory file systems do not count."""
+    best: tuple[str, int] | None = None
+    words: list[str] = []
+    for line in text.splitlines()[1:]:
+        words += line.split()
+        if len(words) < 6:
+            continue
+        device, free, mount = words[0], words[3], " ".join(words[5:])
+        words = []
+        if not (device.startswith("/dev/") and free.isdigit() and mount.startswith("/")):
+            continue
+        if not any(mount == m or mount.startswith(m + "/") for m in DATA_MOUNTS):
+            continue
+        gb = int(free) // 1024**2
+        if gb >= need and (best is None or gb > best[1]):
+            best = (mount, gb)
+    return best
+
+
 async def disk_problem(rt: Runtime, host: str, need: int) -> str:
     """Why `host` has no room for the first load of the service, asked right now: the
     inventory can be hours old. "" when it has."""
@@ -606,12 +633,14 @@ async def disk_problem(rt: Runtime, host: str, need: int) -> str:
     machine = rt.machines.get(host)
     error = ""
     free = None
+    listing = ""
     if machine is None:
         error = str(tr("OpsTend's agent does not answer there"))
     else:
         try:
             done = await machine.runner.run(["df"], check=False, timeout=15)
-            free = parse_df_free(done.stdout) if done.code == 0 else None
+            listing = done.stdout if done.code == 0 else ""
+            free = parse_df_free(listing) if listing else None
             error = done.stderr.strip()[:200] or f"df: {done.code}"
         except (CommandError, OSError) as exc:
             error = str(exc)[:200]
@@ -623,6 +652,15 @@ async def disk_problem(rt: Runtime, host: str, need: int) -> str:
             host=name, error=error, need=need,
         )  # fmt: skip
     if free < need:
+        if (room := data_volume(listing, need)) is not None:
+            return tr(
+                "{host} has {free} GB of free disk under {path}; the vulnerability data "
+                "service needs {need} GB there at its peak, during its first load. {volume} "
+                "has {room} GB free on that host, but Podman keeps the data of applications "
+                "under {path}: move /var/lib/containers onto {volume}, free some space under "
+                "{path}, or let OpsTend choose another host. Then retry setup.",
+                host=name, free=free, path=DATA_PATH, need=need, volume=room[0], room=room[1],
+            )  # fmt: skip
         return tr(
             "{host} has {free} GB of free disk under {path}; the vulnerability data service "
             "needs {need} GB there at its peak, during its first load. Free some space there "
@@ -871,7 +909,7 @@ def gap(rt: Runtime) -> dict[str, Any] | None:
     elif made is not None and made["state"] in ("failed", "rolled_back"):
         then = made["host_problem"] or tr(
             "Setting up the vulnerability data service failed; the job says why. OpsTend "
-            "offers it again for your approval."
+            "tries again by itself, at most three times in all, then asks for your approval."
         )
     else:
         then = place_problem(rt) or tr("OpsTend sets up the vulnerability data service shortly.")
@@ -1122,13 +1160,29 @@ def more_ecosystems(rt: Runtime) -> dict[str, Any] | None:
     }  # fmt: skip
 
 
+def _runs_on(steps: list[Any]) -> str:
+    """Where a setup job would run the service: what makes a new run of attempts."""
+    return next((str(s.params.get("host") or "") for s in steps if "host" in s.params), "")
+
+
+def setup_attempts(rt: Runtime, steps: list[Any]) -> attempts.Attempts:
+    """The current run of failed setup jobs for a job with `steps` (selfmanage.attempts).
+    A job a person approved (a retry, or the switch of an existing fleet) starts a run."""
+    jobs = [j for j in rt.engine.list() if j.idempotency_key == INSTALL_KEY]
+    people = {j.id for j in jobs if j.approved_by not in (None, "policy")}
+    return attempts.series(jobs, retried=people, planned=_runs_on(steps), measure=_runs_on,
+                           since=attempts.fixed_at(rt.engine.list()))  # fmt: skip
+
+
 def wanted(rt: Runtime) -> list[dict[str, Any]]:
     """What the slot needs from self-management now, as proposals of the category
     `system` (see selfmanage.system_services):
 
     - no service, and no person chose that: install the service and switch to it. A
       new fleet runs this by itself; a fleet that used the former built-in lookup is
-      asked once (preview, approval). A job that failed is not tried again by itself.
+      asked once (preview, approval). A job that failed is tried again by itself, at
+      most `attempts.LIMIT` times in all and waiting longer each time; then a person
+      approves the next try (see selfmanage.attempts).
     - the service OpsTend runs moved to another host (a recovery, a move) and its
       certificate does not name the new address: switch it, as "read the connection
       again" does.
@@ -1144,7 +1198,6 @@ def wanted(rt: Runtime) -> list[dict[str, Any]]:
         last = last_job(rt)
         if last is not None and last["state"] == "rejected":
             return out  # a person declined; the gap says so, the page offers it again
-        failed = last is not None and last["state"] in ("failed", "rolled_back")
         doc = _existing(rt)
         if doc is not None:
             steps = use_steps(rt, doc)
@@ -1160,6 +1213,9 @@ def wanted(rt: Runtime) -> list[dict[str, Any]]:
             mirrors = needed(rt, found)
             steps = setup_steps(rt, found, wid, host, mirrors)
             where = str((rt.store.get("host", host) or {}).get("name") or host)
+        tries = setup_attempts(rt, steps)
+        if tries.wait(datetime.now(UTC)) > 0:
+            return out  # the next try waits a little longer after each failure
         out.append({
             "target": TARGET,
             "title": tr("Switch vulnerability data to the advisories service")
@@ -1182,10 +1238,16 @@ def wanted(rt: Runtime) -> list[dict[str, Any]]:
                 host=where,
             ),
             "steps": steps,
-            # An existing fleet decides once; after a failure a person looks first.
-            "ask": settings.legacy or failed,
+            # An existing fleet decides once; after the last automatic try, a person.
+            "ask": settings.legacy or tries.exhausted,
             "key": INSTALL_KEY,
         })  # fmt: skip
+        if tries.exhausted:
+            out[-1]["reason"] = tr(
+                "{summary}. OpsTend stopped trying by itself. {reason}",
+                summary=attempts.summary(tr("the vulnerability data service"), tries),
+                reason=out[-1]["reason"],
+            )
         return out
     if (more := more_ecosystems(rt)) is not None:
         out.append(more)

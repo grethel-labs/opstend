@@ -12,10 +12,17 @@ if TYPE_CHECKING:
     from opstend.core.jobs import Job
 
 JOB_MESSAGE = "Container preparation on {host} failed. {problem}"
+PROXMOX_PROBLEM = (
+    "Proxmox's enterprise repository refused APT: this Proxmox VE has no subscription. "
+    "OpsTend offers a job that switches the host to Proxmox's no-subscription "
+    "repository; after you approve it, setup is tried again."
+)
 
 
 def message(status: int, host: str) -> str:
-    if status == PackageFailure.REPOSITORY_ACCESS:
+    if status == PackageFailure.PROXMOX_SUBSCRIPTION:
+        problem = tr(PROXMOX_PROBLEM)
+    elif status == PackageFailure.REPOSITORY_ACCESS:
         problem = tr(
             "APT could not refresh the package index because a configured repository refused access. "
             "Check the repository credentials or subscription on the host, then retry setup."
@@ -41,6 +48,18 @@ def message(status: int, host: str) -> str:
             "then retry setup."
         )
     return tr(JOB_MESSAGE, host=host, problem=problem)
+
+
+def refused_by_proxmox(job: Job) -> str:
+    """The host whose Proxmox enterprise repository refused this job, or ""."""
+    for step in job.steps:
+        meta = step.i18n.get("error") or {}
+        problem = (meta.get("p") or {}).get("problem")
+        inner = problem.get("__i18n__") if isinstance(problem, dict) else None
+        template = inner.get("t") if isinstance(inner, dict) else None
+        if step.error and meta.get("t") == JOB_MESSAGE and template == PROXMOX_PROBLEM:
+            return str(step.params.get("host") or "")
+    return ""
 
 
 def job_problem(job: Job | None) -> str:

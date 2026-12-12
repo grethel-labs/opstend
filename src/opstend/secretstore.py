@@ -32,6 +32,7 @@ import hashlib
 import json
 import logging
 import time
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, Literal
 
 from pydantic import BaseModel, Field
@@ -40,6 +41,7 @@ from opstend import i18n, openbao, webtls
 from opstend.core.jobs import Job, JobState, StepState
 from opstend.i18n import tr, trn
 from opstend.secrets import HELD_OUTSIDE, NotReady, access_purpose, outside_path
+from opstend.selfmanage import attempts
 from opstend.workloads.models import Workload
 
 if TYPE_CHECKING:
@@ -56,8 +58,6 @@ TLS_SETTING = "tls_key"
 
 ADAPTER = "openbao"
 TARGET = "secrets/openbao"
-# The job that sets OpenBao up is tried again after this long when it failed.
-RETRY_S = 900.0
 OFFERED = "secrets.offered"  # store meta: the move of an updated fleet was offered
 # From this version on, a node reads every secret of applications and services from
 # OpenBao. The previous release did so only for applications, once the slot was active.
@@ -296,6 +296,41 @@ def last_setup(rt: Runtime) -> Job | None:
     return max(jobs, key=lambda j: j.created_at) if jobs else None
 
 
+def setup_attempts(rt: Runtime) -> attempts.Attempts:
+    """The current run of failed setup jobs (see selfmanage.attempts)."""
+    jobs = [j for j in rt.engine.list() if j.target == TARGET and j.steps
+            and j.steps[0].action == "workload.deploy"]  # fmt: skip
+    retry = attempts.offered(rt.store.meta(attempts.RETRIES), TARGET)
+    return attempts.series(jobs, retried={retry} if retry else set(),
+                           since=attempts.fixed_at(rt.engine.list()))  # fmt: skip
+
+
+def attempts_incident(rt: Runtime) -> Any:
+    """Once OpsTend stopped trying by itself: one incident with the step that failed, its
+    last error and the job that tries again when a person approves it. None otherwise."""
+    from opstend.core.models import Severity
+    from opstend.selfmanage.reconciler import Incident
+
+    job = setting_up(rt)
+    retry = attempts.offered(rt.store.meta(attempts.RETRIES), TARGET)
+    if job is None or job.id != retry or job.state != JobState.AWAITING_APPROVAL:
+        return None
+    tries = setup_attempts(rt)
+    return Incident(
+        f"setup:{TARGET}",
+        TARGET,
+        tr("OpenBao could not be set up"),
+        tr(
+            "{summary}. OpsTend stopped trying by itself. Look at the job, fix the cause if "
+            "you can, then approve it to try again.",
+            summary=attempts.summary("OpenBao", tries),
+        ),
+        Severity.HIGH,
+        "waiting",
+        job_id=job.id,
+    )
+
+
 def setup_problem(rt: Runtime) -> str:
     """Why OpenBao is not set up, in words: no host could take it, or what the last job
     that set it up said when it failed. "" while nothing went wrong.
@@ -374,6 +409,7 @@ async def setup(
     shares: int = 1,
     threshold: int = 1,
     auto: bool = False,
+    note: str = "",
 ) -> Job:
     """One job that runs OpenBao as a system service, sets it up and moves every secret
     that belongs there into it. `auto`: approved by the first account's choice on the setup
@@ -479,13 +515,15 @@ async def setup(
             "backed up like any application."
         )
     )
+    if note:
+        reason = tr("{what}. {then}", what=note, then=reason)
     job = Job(
         title=str(tr("Set up OpenBao for the secrets")),
         category="deploy",
         target=TARGET,
         steps=steps,
         requested_by=user,
-        reason=str(reason),
+        reason=reason,
     )
     # No idempotency key: those mark the reconciler's own offers, which it withdraws.
     created = await rt.engine.preview(job)
@@ -509,7 +547,9 @@ async def ensure(rt: Runtime) -> None:
     """On the leader: what the secrets slot needs next, without a person where possible.
 
     - A new OpsTend (managed, not set up): the job that sets OpenBao up, approved by the
-      first account's choice; after a failure it is tried again every `RETRY_S`.
+      first account's choice. After a failure it is tried again by itself, at most
+      `attempts.LIMIT` times in all and waiting longer each time; then one job waits for
+      a person, and `attempts_incident` says why (see selfmanage.attempts).
     - An updated fleet (builtin): the job that moves its secrets into OpenBao, offered
       once for a person to approve (Settings, Secrets offers it again).
     - Secrets left in the built-in store although OpenBao is used: their move, offered.
@@ -518,13 +558,24 @@ async def ensure(rt: Runtime) -> None:
         return  # wait for first setup or for the existing fleet's state
     settings = load(rt)
     if settings.provider == "managed" and not settings.active:
+        retry = attempts.offered(rt.store.meta(attempts.RETRIES), TARGET)
         last = last_setup(rt)
-        if last is not None and last.state in (JobState.FAILED, JobState.ROLLED_BACK):
-            if time.time() - last.updated_at.timestamp() < RETRY_S:
-                return
+        if last is not None and last.id == retry and last.state == JobState.REJECTED:
+            return  # a person declined the retry; Settings, Secrets offers it again
+        tries = setup_attempts(rt)
+        if tries.wait(datetime.now(UTC)) > 0:
+            return
+        unseal: Literal["auto", "manual"] = (
+            settings.unseal if settings.unseal != "external" else "auto"
+        )
         try:
-            await setup(rt, "opstend", unseal=settings.unseal if settings.unseal != "external"
-                        else "auto", auto=True)  # fmt: skip
+            if tries.exhausted:
+                job = await setup(rt, "opstend", unseal=unseal,
+                                  note=attempts.summary("OpenBao", tries))  # fmt: skip
+                value = attempts.offer(rt.store.meta(attempts.RETRIES), TARGET, job.id)
+                await rt.write({"op": "meta", "key": attempts.RETRIES, "value": value})
+            else:
+                await setup(rt, "opstend", unseal=unseal, auto=True)
         except RuntimeError as exc:
             log.info("OpenBao cannot be set up yet: %s", exc)
         return
