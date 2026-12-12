@@ -1,0 +1,110 @@
+# Vendored unchanged from https://github.com/grethel-labs/quality-guard, release 0.1.0 (asset opstend-adapter.yaml),
+# integration/opstend/adapter.yaml at commit 903c485ee6c34b02b5ed8dd01143358b24c9a255.
+# Replace it as a whole with the copy of a later release; do not edit it here.
+# OpsTend adapter for quality-guard. See README.md in this directory.
+# Source: https://github.com/grethel-labs/quality-guard (integration/opstend/adapter.yaml)
+id: quality-guard
+name: quality-guard
+version: "0.1.0"
+description: >-
+  Checks every repository against one house standard: linters, type checkers, tests
+  and structure rules for each language, run sealed in after each push, with the
+  results as commit statuses and pull request checks on GitHub, GitLab or Forgejo.
+category: development
+homepage: https://github.com/grethel-labs/quality-guard
+
+services:
+  - name: server
+    image: ghcr.io/grethel-labs/quality-guard:0.1.0@sha256:1181571dac9f157ce1ea8d17950c22e7ef1522d3dd5c4a6f68f9cdf217fb941f
+    # HTTPS only: the server makes its own authority and certificate at the first start
+    # and keeps them in the data volume. 8445, not 8443: OpsTend listens there itself.
+    command: [server, --data, /data, --listen, "0.0.0.0:8445", --name, server, --local-runner]
+    ports:
+      - {container: 8445, exposure: lan}
+    volumes:
+      - {name: data, path: /data}
+    health: {kind: tcp, port: 8445}
+    cpus: 1
+    memory_mb: 512
+    read_only: true
+  - name: runner
+    image: ghcr.io/grethel-labs/quality-guard:0.1.0@sha256:1181571dac9f157ce1ea8d17950c22e7ef1522d3dd5c4a6f68f9cdf217fb941f
+    # Each check runs in a sandbox of its own: rootless Podman inside this container,
+    # from the tools' files in the image, without network, read-only.
+    # It takes the server's authority from the server, checked with its token.
+    command: [runner, --server, "https://server:8445", --ca-from-server,
+              --work, /work, --nested, --tools-rootfs, /opt/quality-guard/tools-root]
+    volumes:
+      - {name: work, path: /work, backup: false}
+    cpus: 4
+    memory_mb: 4096
+    # Podman keeps its state in the home folder of the runner's user.
+    read_only: false
+    nested_containers: true
+    depends_on: [server]
+    # Podman 4.7 is the first that starts a container with a module of settings, which
+    # OpsTend uses for the profile of a part with containers of its own.
+    requires: {os: {podman_min: "4.7"}}
+
+settings:
+  - name: public_url
+    label: Address of quality-guard
+    type: string
+    required: true
+    env: QUALITY_GUARD_PUBLIC_URL
+    service: server
+    help: >-
+      How people and the platforms' webhooks reach the server, for example
+      https://192.168.1.20:8445. Its host name or address goes into the certificate.
+  - name: runner_token
+    label: Key of the runner
+    type: secret
+    required: true
+    generate: true
+    env: QUALITY_GUARD_RUNNER_TOKEN
+    help: >-
+      The server registers the runner "local" with it, and the runner signs in with
+      it. Made up by OpsTend; at least 24 characters.
+
+resources: {cpus: 5, memory_mb: 4608, storage_gb: 20}
+
+network:
+  # The hosts depend on the repositories: the platforms the server and the runner talk
+  # to. The checks themselves run without network.
+  egress: internet
+
+tests:
+  - name: The HTTPS port accepts connections
+    service: server
+    port: 8445
+    path: tcp
+
+actions:
+  - id: admin-token
+    label: Show the admin key
+    help: >-
+      Prints the key for the API and the command line. It was made at the first start
+      and is kept in the data volume.
+    service: server
+    command: [cat, /data/admin-token]
+  - id: ca
+    label: Show the authority's certificate
+    help: Clients trust the server's certificate through this authority.
+    service: server
+    command: [cat, /data/tls/ca.pem]
+  - id: version
+    label: Show the version
+    help: Prints the version of quality-guard in the image.
+    service: server
+    command: [quality-guard, --version]
+
+backup_paths: []
+update: minor
+architectures: [amd64]
+notes:
+  - >-
+    Open the address of quality-guard with the admin key (action "Show the admin key"),
+    add a connection to GitHub, GitLab or Forgejo and the repositories to check.
+  - >-
+    The runner needs an OpsTend with the service field nested_containers: its
+    sandboxes mount their own /proc, under OpsTend's AppArmor profile for such parts.
