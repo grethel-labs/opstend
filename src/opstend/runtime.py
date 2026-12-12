@@ -299,6 +299,9 @@ class Runtime:
         # Set by the server: stops it so the service manager starts it again.
         self.restart_hook: Callable[[], None] | None = None
         self.restart_requested = False
+        # A self-update of this machine that is about to restart the service: its version
+        # and when (see selfupdate.announce). The web app shows it.
+        self.restart_announced: dict[str, str] | None = None
         self.demo_copies: dict[str, bytes] = {}  # the demo writes no files
         self.removed = False  # the cluster told this node that it was removed
         self._exports: dict[str, tuple[str, str, float]] = {}  # ticket -> volume, node, until
@@ -454,6 +457,14 @@ class Runtime:
         # choose_node_name must be stored before the staging directory counts as ready.
         setup.mark_ready(self.data_dir)
         self.audit.record("setup", "cluster.join", f"node/{node_id}")
+
+    async def _watch_restart(self) -> None:
+        """Tell the web app at once when a self-update is about to restart this service."""
+        found = selfupdate.announced()
+        if found != self.restart_announced:
+            self.restart_announced = found
+            if found is not None:
+                self.publish({"type": "restart", **found})
 
     def request_restart(self) -> None:
         self.restart_requested = True
@@ -825,6 +836,11 @@ class Runtime:
             asyncio.create_task(self._loop(self._follow_data_key, 3.0, leader_only=False))
         )
         if not self.demo:
+            self._tasks.append(
+                asyncio.create_task(
+                    self._loop(self._watch_restart, 2.0, leader_only=False, without_leader=True)
+                )
+            )
             self._tasks.append(asyncio.create_task(self._loop(self._watch_entry, 60.0)))
             self._tasks.append(asyncio.create_task(self._loop(self._send_views, 2.0)))
         self._tasks.append(asyncio.create_task(self._loop(self.builds.recover, 15.0)))

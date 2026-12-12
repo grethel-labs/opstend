@@ -4019,5 +4019,19 @@
  "speed not measured on this kind of machine": "velocità non misurata su questo tipo di macchina",
  "{speed} tokens/s in the last answer": "{speed} token/s nell’ultima risposta",
  "{tokens} tokens context": "{tokens} token di contesto",
- "{tokens} token context": "{tokens} token di contesto"
+ "{tokens} token context": "{tokens} token di contesto",
+  "An AI program used {count} tool": "Un programma di IA ha usato {count} strumento",
+  "An AI program used {count} tools": "Un programma di IA ha usato {count} strumenti",
+  "Zorec used {count} tool": "Zorec ha usato {count} strumento",
+  "Zorec used {count} tools": "Zorec ha usato {count} strumenti",
+  "Cooldown active.": "Pausa attiva.",
+  "Retry budget used up.": "Budget di nuovi tentativi esaurito.",
+  "Copying it outside the fleet failed. Details: {details}": "La copia fuori dalla flotta non è riuscita. Dettagli: {details}",
+  "Details: {details}": "Dettagli: {details}",
+  "The restore test failed. Details: {details}": "Il test di ripristino non è riuscito. Dettagli: {details}",
+  "OpsTend is restarting with version {version}. This page connects again by itself, and you stay signed in.": "OpsTend si riavvia con la versione {version}. Questa pagina si ricollega da sola e resti connesso.",
+  "OpsTend updates to {version} in {count} second. You stay signed in.": "OpsTend si aggiorna a {version} tra {count} secondo. Resti connesso.",
+  "OpsTend updates to {version} in {count} seconds. You stay signed in.": "OpsTend si aggiorna a {version} tra {count} secondi. Resti connesso.",
+  "The answer was interrupted: OpsTend could not be reached, for example while it restarted for an update. Ask again once OpsTend is back.": "La risposta è stata interrotta: OpsTend non era raggiungibile, ad esempio durante un riavvio per un aggiornamento. Chiedi di nuovo quando OpsTend è tornato.",
+  "The answer was interrupted: OpsTend could not be reached, for example while it restarted for an update. Your question is in the box again; send it once OpsTend is back.": "La risposta è stata interrotta: OpsTend non era raggiungibile, ad esempio durante un riavvio per un aggiornamento. La tua domanda è di nuovo nel campo; inviala quando OpsTend è tornato."
 }

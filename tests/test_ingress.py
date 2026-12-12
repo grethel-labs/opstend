@@ -25,6 +25,10 @@ def test_the_forwarder_is_confined_and_joins_both_networks_at_start():
     assert networks == [w.entry_network(), w.network_name]
     assert "10.0.0.4:8200:8200/tcp" in sidecar
     assert "--health-cmd" in sidecar
+    # Checked now and then, so `podman ps` shows healthy (or not) and never stays at
+    # "starting" (seen live for nine hours).
+    assert f"--health-interval={ingress.HEALTH_EVERY}" in sidecar
+    assert not any(arg == "--health-interval=disable" for arg in sidecar)
     cfg = ingress.config_name(w.id, 8200)
     assert any(step.secret == cfg and "app:8200" in (step.stdin_text or "") for step in plan)
     assert any(step.argv == ["podman", "secret", "rm", cfg] for step in removal_plan(w))
@@ -70,3 +74,52 @@ def test_probe_verifies_the_published_socket_and_the_target(
     assert (error in problem) if error else (problem == "")
     if state == "vault false 132":
         assert len(calls) == 1
+
+
+def test_forwarders_made_before_get_their_health_checked_now_and_then(monkeypatch):
+    """Forwarders made by earlier versions had no interval: after a restart of the
+    container Podman showed "starting" for good. The agent gives them one when it starts."""
+    calls = []
+    inspected = {
+        "vault-in-8200": "vault-in-8200 0s vault",  # made before: no interval
+        "notes-in-443": "notes-in-443 1m0s notes",  # made now
+        "someone-in-80": "someone-in-80 0s other",  # not the forwarder of its workload
+    }
+
+    def podman(*args):
+        calls.append(args)
+        if args[0] == "ps":
+            names = "vault-server\nvault-in-8200\nnotes-in-443\nsomeone-in-80\nold-in-22\n"
+            return subprocess.CompletedProcess(args, 0, names, "")
+        if args[0] == "container":
+            name = args[-1]
+            if name not in inspected:  # no health check at all: Podman's template fails
+                return subprocess.CompletedProcess(args, 125, "", "nil pointer evaluating")
+            return subprocess.CompletedProcess(args, 0, inspected[name] + "\n", "")
+        return subprocess.CompletedProcess(args, 0, "", "")
+
+    monkeypatch.setattr(ingress, "_podman", podman)
+    assert ingress.schedule_health_checks() == ["vault-in-8200"]
+    assert ("update", f"--health-interval={ingress.HEALTH_EVERY}", "vault-in-8200") in calls
+    assert [c for c in calls if c[0] == "update"] == [
+        ("update", f"--health-interval={ingress.HEALTH_EVERY}", "vault-in-8200")
+    ]
+    assert not any("vault-server" in c for c in calls if c[0] == "container")
+
+
+def test_an_older_podman_or_none_changes_nothing(monkeypatch):
+    def missing(*args):
+        raise FileNotFoundError("podman")
+
+    monkeypatch.setattr(ingress, "_podman", missing)
+    assert ingress.schedule_health_checks() == []
+
+    def old(*args):
+        if args[0] == "update":
+            return subprocess.CompletedProcess(args, 125, "", "unknown flag: --health-interval")
+        if args[0] == "ps":
+            return subprocess.CompletedProcess(args, 0, "vault-in-8200\n", "")
+        return subprocess.CompletedProcess(args, 0, "vault-in-8200 0s vault", "")
+
+    monkeypatch.setattr(ingress, "_podman", old)
+    assert ingress.schedule_health_checks() == []

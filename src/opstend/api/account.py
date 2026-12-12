@@ -166,6 +166,7 @@ def routes(
         user["epoch"] = int(user.get("epoch", 0)) + 1
         await rt.write({"op": "put", "kind": "user", "id": user["id"], "data": user})
         s.epoch = user["epoch"]
+        sessions.save(s)
         pending.pop(s.token, None)
         sessions.drop_others(user["id"], s.token)
         rt.audit.record(s.user, "account.second_factor.on", "user")

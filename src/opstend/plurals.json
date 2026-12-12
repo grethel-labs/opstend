@@ -7,6 +7,9 @@
   "A security update that was installed at once takes effect only after a reboot. Rebooting now would leave {left} of {needed} needed controller, so the reboot waits for the maintenance window",
   "needed"
  ],
+ "An AI program used {count} tools": [
+  "An AI program used {count} tool"
+ ],
  "An adapter has 1 to {max} services.": [
   "An adapter has 1 service.",
   "max"
@@ -149,6 +152,9 @@
  ],
  "Your own reverse proxy; OpsTend lists {count} routes for it.": [
   "Your own reverse proxy; OpsTend lists {count} route for it."
+ ],
+ "Zorec used {count} tools": [
+  "Zorec used {count} tool"
  ],
  "cluster {name} with {n} nodes": [
   "cluster {name} with {n} node",

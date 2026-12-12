@@ -883,7 +883,7 @@ def podman_plan(
                     f"{cfg},type=mount,target={ingress.CONFIG_PATH},mode=0444",
                     "--health-cmd",
                     json.dumps(["busybox", "nc", "-z", "-w", "2", s.name, str(port)]),
-                    "--health-interval=disable",
+                    f"--health-interval={ingress.HEALTH_EVERY}",
                     '--entrypoint=["haproxy"]',  # Foreground single process, no master CLI socket.
                     ingress.IMAGE,
                     "-db",

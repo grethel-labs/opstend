@@ -4019,5 +4019,19 @@
  "speed not measured on this kind of machine": "Geschwindigkeit auf dieser Art Maschine nicht gemessen",
  "{speed} tokens/s in the last answer": "{speed} Tokens/s in der letzten Antwort",
  "{tokens} tokens context": "{tokens} Tokens Kontext",
- "{tokens} token context": "{tokens} Token Kontext"
+ "{tokens} token context": "{tokens} Token Kontext",
+  "An AI program used {count} tool": "Ein KI-Programm hat {count} Werkzeug benutzt",
+  "An AI program used {count} tools": "Ein KI-Programm hat {count} Werkzeuge benutzt",
+  "Zorec used {count} tool": "Zorec hat {count} Werkzeug benutzt",
+  "Zorec used {count} tools": "Zorec hat {count} Werkzeuge benutzt",
+  "Cooldown active.": "Pause aktiv.",
+  "Retry budget used up.": "Wiederholungsbudget aufgebraucht.",
+  "Copying it outside the fleet failed. Details: {details}": "Das Kopieren außerhalb der Flotte ist fehlgeschlagen. Details: {details}",
+  "Details: {details}": "Details: {details}",
+  "The restore test failed. Details: {details}": "Der Wiederherstellungstest ist fehlgeschlagen. Details: {details}",
+  "OpsTend is restarting with version {version}. This page connects again by itself, and you stay signed in.": "OpsTend startet mit Version {version} neu. Diese Seite verbindet sich von selbst wieder, und du bleibst angemeldet.",
+  "OpsTend updates to {version} in {count} second. You stay signed in.": "OpsTend wird in {count} Sekunde auf {version} aktualisiert. Du bleibst angemeldet.",
+  "OpsTend updates to {version} in {count} seconds. You stay signed in.": "OpsTend wird in {count} Sekunden auf {version} aktualisiert. Du bleibst angemeldet.",
+  "The answer was interrupted: OpsTend could not be reached, for example while it restarted for an update. Ask again once OpsTend is back.": "Die Antwort wurde unterbrochen: OpsTend war nicht erreichbar, zum Beispiel während eines Neustarts für ein Update. Frag noch einmal, sobald OpsTend wieder da ist.",
+  "The answer was interrupted: OpsTend could not be reached, for example while it restarted for an update. Your question is in the box again; send it once OpsTend is back.": "Die Antwort wurde unterbrochen: OpsTend war nicht erreichbar, zum Beispiel während eines Neustarts für ein Update. Deine Frage steht wieder im Eingabefeld; schick sie ab, sobald OpsTend wieder da ist."
 }

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ipaddress
+import re
 import shutil
 import socket
 import subprocess
@@ -16,6 +17,11 @@ from opstend.workloads.models import ID, Egress, Workload
 
 IMAGE = "docker.io/library/haproxy:3.2.28-alpine"
 CONFIG_PATH = "/usr/local/etc/haproxy/haproxy.cfg"
+# How often Podman checks that the forwarder reaches its service. Without an interval
+# the status stayed "starting" after every restart of the container; with it, `podman
+# ps` shows the truth within a minute. (Podman built without systemd, as on Alpine,
+# does not schedule it; `probe` still runs the check itself.)
+HEALTH_EVERY = "60s"
 
 
 def ports(w: Workload) -> list[tuple[ServiceSpec, PortSpec]]:
@@ -79,6 +85,40 @@ def _podman(*args: str) -> subprocess.CompletedProcess[str]:
     if podman is None:
         raise FileNotFoundError("podman")
     return subprocess.run([podman, *args], capture_output=True, text=True, timeout=10)
+
+
+_FORWARDER = re.compile(r"^[a-z0-9][a-z0-9-]*-in-\d{1,5}$")
+
+
+def schedule_health_checks() -> list[str]:
+    """Forwarders made by earlier versions had no health check interval: after any
+    restart of the container Podman showed them as "starting" for good. Give them the
+    interval of new ones (run as root by the agent when it starts; Podman 5.3 or newer,
+    otherwise nothing changes). Returns the forwarders changed."""
+    try:
+        listed = _podman(
+            "ps", "--all", "--filter", "label=opstend.workload", "--format", "{{.Names}}"
+        )
+    except (OSError, subprocess.SubprocessError):
+        return []
+    changed = []
+    for name in listed.stdout.split():
+        if not _FORWARDER.match(name):
+            continue
+        found = _podman(
+            "container", "inspect", "--format",
+            '{{.Name}} {{.Config.Healthcheck.Interval}} {{index .Config.Labels "opstend.workload"}}',
+            name,
+        )  # fmt: skip
+        parts = found.stdout.split()
+        if found.returncode or len(parts) != 3 or parts[0] != name:
+            continue  # gone meanwhile, or without any health check
+        _, interval, workload = parts
+        if interval != "0s" or name.rpartition("-in-")[0] != workload:
+            continue
+        if not _podman("update", f"--health-interval={HEALTH_EVERY}", name).returncode:
+            changed.append(name)
+    return changed
 
 
 def probe(wanted: Probe) -> str:
