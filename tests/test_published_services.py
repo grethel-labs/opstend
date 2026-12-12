@@ -377,7 +377,8 @@ def acme(web, token: str | None = None) -> None:
 def test_sources_start_with_grethel_labs_and_never_show_a_token(web):
     shown = web.get("/api/catalog/sources").json()
     assert [s["owner"] for s in shown["sources"]] == ["grethel-labs"]
-    assert "api.github.com" in shown["hosts"]
+    assert shown["hosts"] == list(published.HOSTS)
+    assert shown["hosts"][0] == "api.github.com"
     bad = web.put("/api/catalog/sources", json={"sources": [{"id": "a", "kind": "registry"}]})
     assert bad.status_code == 422
     assert (
