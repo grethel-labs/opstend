@@ -3965,5 +3965,14 @@
  "On needs CPU placement and mmap. Leave empty for the model default.": "L’attivazione richiede il posizionamento sulla CPU e mmap. Lascia vuoto per usare il valore del modello.",
  "Sets both the key and value cache type. Leave empty for the model default.": "Imposta il tipo di cache per chiavi e valori. Lascia vuoto per usare il valore del modello.",
  "Shared CPU and GPU memory": "Memoria condivisa tra CPU e GPU",
- "The service checks estimated memory for the model, context and concurrency against this budget.": "Il servizio verifica rispetto a questo budget la memoria stimata per modello, contesto e richieste simultanee."
+ "The service checks estimated memory for the model, context and concurrency against this budget.": "Il servizio verifica rispetto a questo budget la memoria stimata per modello, contesto e richieste simultanee.",
+  "A different managed Directory is already registered for this fleet.": "Per questa flotta è già registrata un’altra directory gestita.",
+  "Grethel Labs Directory at {host} could not be verified.": "Impossibile verificare Grethel Labs Directory su {host}.",
+  "Grethel Labs Directory at {host}, realm {realm}.": "Grethel Labs Directory su {host}, realm {realm}.",
+  "Open System services on the controller to set up Directory.": "Apri i servizi di sistema sul controller per configurare la directory.",
+  "Prepare the private Directory deployment on the controller first.": "Prepara prima l’installazione privata della directory sul controller.",
+  "Set up Grethel Labs Directory": "Configura Grethel Labs Directory",
+  "Set up and verify Grethel Labs Directory at {host} ({address}), realm {realm}, on {node}.": "Configura e verifica Grethel Labs Directory su {host} ({address}), realm {realm}, tramite {node}.",
+  "The Directory installation did not pass its health checks.": "L’installazione della directory non ha superato i controlli.",
+  "The controller has a prepared private Grethel Labs Directory deployment": "Sul controller è pronta un’installazione privata di Grethel Labs Directory"
 }

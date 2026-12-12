@@ -1,3 +1,4 @@
+import asyncio
 import hashlib
 import json
 from datetime import UTC, datetime, timedelta
@@ -144,3 +145,62 @@ def test_external_switch_keeps_existing_selection_until_verified(trust, monkeypa
         assert connected.status_code == 200
         assert connected.json()["mode"] == "own"
         assert connected.json()["state"] == "waiting"
+
+
+async def test_managed_job_starts_prepared_service_and_retains_realm_on_external_switch(
+    trust, tmp_path, monkeypatch
+):
+    from opstend import directory, directory_setup
+    from opstend.adapters.runner import Result
+    from opstend.cluster.consensus import Role
+    from opstend.config import ManagedDirectoryConfig
+    from opstend.core.jobs import JobState
+
+    pem, config = trust
+    staged = ManagedDirectoryConfig(**config.model_dump(), realm="FLEET.TEST")
+    rt = Runtime(Config(data_dir=str(tmp_path), managed_directory=staged))
+    await rt.raft.tick()
+    assert rt.raft.role == Role.LEADER
+    calls = []
+
+    class Runner:
+        async def run(self, argv, **_kwargs):
+            calls.append(argv)
+            return Result(argv, 0, "", "")
+
+    async def observe(_connection):
+        return {"checks": {"dnszone_find": 2}}
+
+    monkeypatch.setattr(rt, "runner_for", lambda _node: Runner())
+    monkeypatch.setattr(freeipa.FreeIPA, "observe", observe)
+    assert directory_setup.wanted(rt) == []
+    await directory.select(rt, "directory")
+    assert directory_setup.wanted(rt)[0]["ask"]
+    job = await rt.engine.preview(directory_setup.job(rt, "admin"))
+    assert not calls
+    assert job.state == JobState.AWAITING_APPROVAL
+    await rt.engine.approve(job.id, "admin", job.fingerprint)
+    await rt.dispatch()
+    async with asyncio.timeout(5):
+        while rt.engine.get(job.id).state not in (
+            JobState.SUCCEEDED,
+            JobState.FAILED,
+            JobState.ROLLED_BACK,
+        ):
+            await asyncio.sleep(0.01)
+    assert rt.engine.get(job.id).state == JobState.SUCCEEDED
+    assert calls == [["systemctl", "start", directory_setup.UNIT]]
+    assert directory.overview(rt)["checks"] == {"dnszone_find": 2}
+    assert directory.describe(rt)[0] == "managed"
+    await directory.connect_external(
+        rt,
+        directory.ExternalConnection(
+            hostname="ipa02.fleet.test",
+            address="10.20.30.11",
+            ca_pem=pem.decode(),
+            ca_sha256=config.ca_sha256,
+        ),
+    )
+    assert directory.describe(rt)[0] == "external"
+    assert directory.overview(rt)["managed"]["realm"] == "FLEET.TEST"
+    await rt.stop()

@@ -49,14 +49,41 @@ async def connect_external(rt: Runtime, connection: ExternalConnection) -> None:
     else:
         async with asyncio.timeout(25):
             result = await freeipa.FreeIPA(config, ca_pem=connection.ca_pem).observe()
-    await rt.write({
-        "op": "put", "kind": KIND, "id": SETTINGS,
-        "data": {"mode": "own", "connection": connection.model_dump(), "verified": {
-            "mode": "own", "binding": [config.hostname, str(config.address), config.ca_sha256],
+    await _connect(rt, "own", connection, result["checks"])
+
+
+def managed(rt: Runtime) -> dict[str, Any] | None:
+    return (rt.store.get(KIND, SETTINGS) or {}).get("managed")
+
+
+async def connect_managed(
+    rt: Runtime, connection: ExternalConnection, target: dict[str, Any], checks: dict[str, Any]
+) -> None:
+    await _connect(rt, "directory", connection, checks, target)
+
+
+async def _connect(
+    rt: Runtime,
+    mode: DirectoryMode,
+    connection: ExternalConnection,
+    checks: dict[str, Any],
+    target: dict[str, Any] | None = None,
+) -> None:
+    settings = rt.store.get(KIND, SETTINGS) or {}
+    settings.update(
+        mode=mode,
+        connection=connection.model_dump(),
+        verified={
+            "mode": mode,
+            "binding": [connection.hostname, connection.address, connection.ca_sha256],
             "observed_at": datetime.now(UTC).isoformat(),
-            "state": "waiting" if rt.demo else "connected", "checks": result["checks"],
-        }},
-    })  # fmt: skip
+            "state": "waiting" if rt.demo else "connected",
+            "checks": checks,
+        },
+    )
+    if target:
+        settings["managed"] = target
+    await rt.write({"op": "put", "kind": KIND, "id": SETTINGS, "data": settings})
 
 
 def selected(rt: Runtime) -> str:
@@ -92,8 +119,19 @@ async def refresh(rt: Runtime) -> None:
     """The leader reads the selected provider and replicates a dated, redacted observation."""
     mode = selected(rt)
     saved = (rt.store.get(KIND, SETTINGS) or {}).get("connection")
-    connection = ExternalConnection.model_validate(saved) if saved and mode == "own" else None
-    config = connection.config() if connection else rt.config.directory
+    connection = ExternalConnection.model_validate(saved) if saved else None
+    local = rt.config.managed_directory
+    if (
+        connection
+        and mode == "directory"
+        and local is not None
+        and (managed(rt) or {}).get("node") == rt.config.node.id
+        and (local.hostname, local.address, local.ca_sha256)
+        == (connection.hostname, IPv4Address(connection.address), connection.ca_sha256)
+    ):
+        config: DirectoryConfig | None = local
+    else:
+        config = connection.config() if connection else rt.config.directory
     if rt.demo or mode == "disabled" or config is None or not rt.store.list("user"):
         return
     prior = observation(rt, INTERVAL)
@@ -130,11 +168,26 @@ def overview(rt: Runtime) -> dict[str, Any]:
         else None,
         "observed_at": seen["observed_at"] if seen else None,
         "checks": seen["checks"] if seen else {},
+        "managed": managed(rt),
+        "setup_available": rt.config.managed_directory is not None
+        and not rt.demo
+        and rt.raft.leader_id == rt.config.node.id,
     }
 
 
 def describe(rt: Runtime) -> tuple[str, str]:
     current = overview(rt)
+    if current["mode"] == "directory" and current["managed"]:
+        target = current["managed"]
+        if current["state"] != "connected":
+            return "managed", tr(
+                "Grethel Labs Directory at {host} could not be verified.", host=target["hostname"]
+            )
+        return "managed", tr(
+            "Grethel Labs Directory at {host}, realm {realm}.",
+            host=target["hostname"],
+            realm=target["realm"],
+        )
     if current["state"] == "connected":
         return "external", tr("Private FreeIPA directory at {host}.", host=current["hostname"])
     if current["state"] == "unavailable":

@@ -3965,5 +3965,14 @@
  "On needs CPU placement and mmap. Leave empty for the model default.": "Aktiv erfordert CPU-Platzierung und mmap. Leer lassen für die Modellvorgabe.",
  "Sets both the key and value cache type. Leave empty for the model default.": "Legt den Cachetyp für Schlüssel und Werte fest. Leer lassen für die Modellvorgabe.",
  "Shared CPU and GPU memory": "Gemeinsamer Speicher für CPU und GPU",
- "The service checks estimated memory for the model, context and concurrency against this budget.": "Der Dienst prüft den geschätzten Speicherbedarf für Modell, Kontext und gleichzeitige Anfragen anhand dieses Budgets."
+ "The service checks estimated memory for the model, context and concurrency against this budget.": "Der Dienst prüft den geschätzten Speicherbedarf für Modell, Kontext und gleichzeitige Anfragen anhand dieses Budgets.",
+  "A different managed Directory is already registered for this fleet.": "Für diese Flotte ist bereits ein anderes verwaltetes Directory registriert.",
+  "Grethel Labs Directory at {host} could not be verified.": "Grethel Labs Directory auf {host} konnte nicht geprüft werden.",
+  "Grethel Labs Directory at {host}, realm {realm}.": "Grethel Labs Directory auf {host}, Kerberos-Realm {realm}.",
+  "Open System services on the controller to set up Directory.": "Öffne die Systemdienste auf dem Controller, um Directory einzurichten.",
+  "Prepare the private Directory deployment on the controller first.": "Bereite zuerst die private Directory-Installation auf dem Controller vor.",
+  "Set up Grethel Labs Directory": "Grethel Labs Directory einrichten",
+  "Set up and verify Grethel Labs Directory at {host} ({address}), realm {realm}, on {node}.": "Grethel Labs Directory auf {host} ({address}), Kerberos-Realm {realm}, über {node} einrichten und prüfen.",
+  "The Directory installation did not pass its health checks.": "Die Directory-Installation hat ihre Funktionsprüfungen nicht bestanden.",
+  "The controller has a prepared private Grethel Labs Directory deployment": "Auf dem Controller ist eine private Installation von Grethel Labs Directory vorbereitet"
 }

@@ -3965,5 +3965,14 @@
  "On needs CPU placement and mmap. Leave empty for the model default.": "L’activation nécessite le placement sur le CPU et mmap. Laissez vide pour utiliser la valeur du modèle.",
  "Sets both the key and value cache type. Leave empty for the model default.": "Définit le type de cache pour les clés et les valeurs. Laissez vide pour utiliser la valeur du modèle.",
  "Shared CPU and GPU memory": "Mémoire partagée entre CPU et GPU",
- "The service checks estimated memory for the model, context and concurrency against this budget.": "Le service compare la mémoire estimée pour le modèle, le contexte et les requêtes simultanées à ce budget."
+ "The service checks estimated memory for the model, context and concurrency against this budget.": "Le service compare la mémoire estimée pour le modèle, le contexte et les requêtes simultanées à ce budget.",
+  "A different managed Directory is already registered for this fleet.": "Un autre annuaire géré est déjà enregistré pour ce parc.",
+  "Grethel Labs Directory at {host} could not be verified.": "Impossible de vérifier Grethel Labs Directory sur {host}.",
+  "Grethel Labs Directory at {host}, realm {realm}.": "Grethel Labs Directory sur {host}, domaine Kerberos {realm}.",
+  "Open System services on the controller to set up Directory.": "Ouvre les services système sur le contrôleur pour configurer l’annuaire.",
+  "Prepare the private Directory deployment on the controller first.": "Prépare d’abord le déploiement privé de l’annuaire sur le contrôleur.",
+  "Set up Grethel Labs Directory": "Configurer Grethel Labs Directory",
+  "Set up and verify Grethel Labs Directory at {host} ({address}), realm {realm}, on {node}.": "Configurer et vérifier Grethel Labs Directory sur {host} ({address}), domaine {realm}, via {node}.",
+  "The Directory installation did not pass its health checks.": "L’installation de l’annuaire a échoué aux vérifications.",
+  "The controller has a prepared private Grethel Labs Directory deployment": "Un déploiement privé de Grethel Labs Directory est prêt sur le contrôleur"
 }

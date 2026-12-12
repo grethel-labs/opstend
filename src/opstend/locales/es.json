@@ -3965,5 +3965,14 @@
  "On needs CPU placement and mmap. Leave empty for the model default.": "Activar requiere colocar la tabla en la CPU y usar mmap. Déjalo vacío para usar el valor del modelo.",
  "Sets both the key and value cache type. Leave empty for the model default.": "Define el tipo de caché para claves y valores. Déjalo vacío para usar el valor del modelo.",
  "Shared CPU and GPU memory": "Memoria compartida entre CPU y GPU",
- "The service checks estimated memory for the model, context and concurrency against this budget.": "El servicio compara la memoria estimada del modelo, el contexto y las solicitudes simultáneas con este presupuesto."
+ "The service checks estimated memory for the model, context and concurrency against this budget.": "El servicio compara la memoria estimada del modelo, el contexto y las solicitudes simultáneas con este presupuesto.",
+  "A different managed Directory is already registered for this fleet.": "Ya hay otro directorio gestionado registrado para esta flota.",
+  "Grethel Labs Directory at {host} could not be verified.": "No se pudo verificar Grethel Labs Directory en {host}.",
+  "Grethel Labs Directory at {host}, realm {realm}.": "Grethel Labs Directory en {host}, dominio Kerberos {realm}.",
+  "Open System services on the controller to set up Directory.": "Abre los servicios del sistema en el controlador para configurar el directorio.",
+  "Prepare the private Directory deployment on the controller first.": "Prepara primero la instalación privada del directorio en el controlador.",
+  "Set up Grethel Labs Directory": "Configurar Grethel Labs Directory",
+  "Set up and verify Grethel Labs Directory at {host} ({address}), realm {realm}, on {node}.": "Configurar y verificar Grethel Labs Directory en {host} ({address}), dominio {realm}, mediante {node}.",
+  "The Directory installation did not pass its health checks.": "La instalación del directorio no superó las comprobaciones.",
+  "The controller has a prepared private Grethel Labs Directory deployment": "Hay una instalación privada de Grethel Labs Directory preparada en el controlador"
 }

@@ -29,6 +29,7 @@ from opstend import (
     actions,
     approval_links,
     directory,
+    directory_setup,
     i18n,
     model_service,
     notify,
@@ -331,6 +332,7 @@ class Runtime:
                 self.machines,  # type: ignore[arg-type]
             )
         actions.register(self.registry, self.store, self.backend)
+        self.registry.register(directory_setup.Setup(self))
         self.images = self._images()
         self.builds = self._builder()
         self.catalog_trials = CatalogTrials(
@@ -2277,7 +2279,9 @@ class Runtime:
                 if h.platform == Platform.LINUX
             },
             roles=json.loads(self.store.meta("placement") or "{}").get("assignments"),
-            system_services=vulndata.wanted(self) if configured else [],
+            system_services=vulndata.wanted(self) + directory_setup.wanted(self)
+            if configured
+            else [],
             vulnerability_gap=str(vulndata.gap_sentence(self)),
             names={
                 **{h.id: h.name for h in fleet.hosts()},

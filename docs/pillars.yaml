@@ -381,7 +381,7 @@ pillars:
         - Everyone has an own account (viewer, operator or administrator); changes to an account count at once on every node.
         - "An administrator controls whether a gateway may use a fallback provider during a local model outage, per application and model. The fleet-wide switch was tested on a live gateway."
         - "A gateway can use an AI engine on another host over TLS with its own key and restricted engine ports. A local model answered through this setup on two Linux nodes."
-        - New fleets select Grethel Labs Directory for private Linux identities, DNS and certificates at setup. You can choose your own FreeIPA server or skip it.
+        - New fleets select Grethel Labs Directory for private Linux identities, DNS and certificates at setup. A prepared deployment can be activated as an OpsTend system service. You can choose your own FreeIPA server or skip it.
       missing:
         - Rights per site - a role counts for the whole fleet. Passkeys.
     de:
@@ -397,7 +397,7 @@ pillars:
         - Andere KI-Programme verbinden sich über das Model Context Protocol, in der aktuellen und den früheren Versionen. Sie können lesen, Zorec fragen und Aufträge vorbereiten; freigeben oder Geheimnisse sehen können sie nicht. Bei Vollautomatisierung kann die Serverrichtlinie Host-Änderungen über HTTP oder MCP ausführen lassen, wenn der Zugang für genau diese Aktion und diesen Host berechtigt ist.
         - "Ein Administrator legt je Anwendung und Modell fest, ob ein Gateway beim Ausfall des lokalen Modells einen Ersatzanbieter nutzen darf. Der flottenweite Schalter wurde an einem laufenden Gateway getestet."
         - "Ein Gateway kann eine KI-Engine auf einem anderen Host über TLS mit eigenem Schlüssel und eingeschränkten Engine-Ports nutzen. Ein lokales Modell antwortete mit diesem Aufbau auf zwei Linux-Knoten."
-        - Neue Flotten wählen bei der Einrichtung Grethel Labs Directory für private Linux-Identitäten, DNS und Zertifikate. Du kannst einen eigenen FreeIPA-Server wählen oder ohne FreeIPA fortfahren.
+        - Neue Flotten wählen bei der Einrichtung Grethel Labs Directory für private Linux-Identitäten, DNS und Zertifikate. Eine vorbereitete Installation lässt sich als OpsTend-Systemdienst aktivieren. Du kannst einen eigenen FreeIPA-Server wählen oder ohne FreeIPA fortfahren.
       missing:
         - Rechte je Standort - eine Rolle gilt für die ganze Flotte. Passkeys.
     fr:
@@ -413,7 +413,7 @@ pillars:
         - "Chacun a son propre compte (lecteur, opérateur ou administrateur) ; les modifications d'un compte valent immédiatement sur chaque nœud."
         - "Un administrateur décide, pour chaque application et modèle, si une passerelle peut utiliser un fournisseur de secours en cas de panne du modèle local. L’interrupteur global a été testé sur une passerelle en service."
         - "Une passerelle peut utiliser un moteur d’IA sur un autre hôte via TLS, avec sa propre clé et des ports restreints. Un modèle local a répondu dans cette configuration sur deux nœuds Linux."
-        - Les nouvelles flottes sélectionnent Grethel Labs Directory pour les identités Linux, le DNS et les certificats privés. Vous pouvez choisir votre serveur FreeIPA ou continuer sans lui.
+        - Les nouvelles flottes sélectionnent Grethel Labs Directory pour les identités Linux, le DNS et les certificats privés. Un déploiement préparé peut être activé comme service système OpsTend. Vous pouvez choisir votre serveur FreeIPA ou continuer sans lui.
       missing:
         - "Des droits par site - un rôle vaut pour tout le parc. Les clés d'accès (passkeys)."
     it:
@@ -429,7 +429,7 @@ pillars:
         - "Ognuno ha il proprio account (osservatore, operatore o amministratore); le modifiche a un account valgono subito su ogni nodo."
         - "Un amministratore decide, per ogni applicazione e modello, se un gateway può usare un fornitore di riserva quando il modello locale è indisponibile. L’interruttore dell’intera flotta è stato provato su un gateway in funzione."
         - "Un gateway può usare un motore di IA su un altro host tramite TLS, con una chiave dedicata e porte ad accesso limitato. Un modello locale ha risposto con questa configurazione su due nodi Linux."
-        - Le nuove flotte selezionano Grethel Labs Directory per identità Linux, DNS e certificati privati. Puoi scegliere il tuo server FreeIPA o continuare senza.
+        - Le nuove flotte selezionano Grethel Labs Directory per identità Linux, DNS e certificati privati. Un’installazione preparata può essere attivata come servizio di sistema OpsTend. Puoi scegliere il tuo server FreeIPA o continuare senza.
       missing:
         - "Diritti per sede - un ruolo vale per l'intera flotta. Le passkey."
     es:
@@ -445,6 +445,6 @@ pillars:
         - "Cada persona tiene su propia cuenta (observador, operador o administrador); los cambios en una cuenta valen al momento en todos los nodos."
         - "Un administrador decide, por aplicación y modelo, si una pasarela puede usar un proveedor de respaldo cuando falla el modelo local. El interruptor de toda la flota se probó en una pasarela en funcionamiento."
         - "Una pasarela puede usar un motor de IA en otro host por TLS, con su propia clave y puertos de acceso restringido. Un modelo local respondió en esta configuración con dos nodos Linux."
-        - Las flotas nuevas seleccionan Grethel Labs Directory para las identidades de Linux, el DNS y los certificados privados. Puedes elegir tu servidor FreeIPA o continuar sin él.
+        - Las flotas nuevas seleccionan Grethel Labs Directory para las identidades de Linux, el DNS y los certificados privados. Se puede activar una instalación preparada como servicio de sistema de OpsTend. Puedes elegir tu servidor FreeIPA o continuar sin él.
       missing:
         - "Derechos por sede: un rol vale para toda la flota. Las llaves de acceso (passkeys)."

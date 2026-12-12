@@ -846,6 +846,10 @@
     "repo"
    ]
   },
+  "POST /api/directory/setup": {
+   "required": [],
+   "body": []
+  },
   "POST /api/disaster/copy": {
    "required": [],
    "body": []
@@ -2177,6 +2181,14 @@
   "config:listen",
   "config:listen.cluster",
   "config:listen.web",
+  "config:managed_directory",
+  "config:managed_directory[].address",
+  "config:managed_directory[].ca_file",
+  "config:managed_directory[].ca_sha256",
+  "config:managed_directory[].hostname",
+  "config:managed_directory[].password_file",
+  "config:managed_directory[].realm",
+  "config:managed_directory[].username",
   "config:node",
   "config:node.address",
   "config:node.id",

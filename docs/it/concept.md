@@ -138,7 +138,7 @@ elenco è l'unica fonte valida e conta solo ciò che gira su sistemi reali.
 - Ognuno ha il proprio account (osservatore, operatore o amministratore); le modifiche a un account valgono subito su ogni nodo.
 - Un amministratore decide, per ogni applicazione e modello, se un gateway può usare un fornitore di riserva quando il modello locale è indisponibile. L’interruttore dell’intera flotta è stato provato su un gateway in funzione.
 - Un gateway può usare un motore di IA su un altro host tramite TLS, con una chiave dedicata e porte ad accesso limitato. Un modello locale ha risposto con questa configurazione su due nodi Linux.
-- Le nuove flotte selezionano Grethel Labs Directory per identità Linux, DNS e certificati privati. Puoi scegliere il tuo server FreeIPA o continuare senza.
+- Le nuove flotte selezionano Grethel Labs Directory per identità Linux, DNS e certificati privati. Un’installazione preparata può essere attivata come servizio di sistema OpsTend. Puoi scegliere il tuo server FreeIPA o continuare senza.
 
 **Non ancora**
 
