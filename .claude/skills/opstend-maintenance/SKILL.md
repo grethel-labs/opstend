@@ -25,7 +25,6 @@ src/opstend/            Python package (one name everywhere)
 web/                    React PWA (Vite), e2e tests in web/e2e
 packaging/              install.sh, systemd and OpenRC units, example config
 tests/                  unit tests; tests/integration = multi-process cluster test
-scripts/release.py      next version and notes from Conventional Commits
 ```
 
 ## Everyday commands
@@ -50,10 +49,12 @@ Debian, Ubuntu, Fedora, Alpine, openSUSE and Arch on amd64 and arm64.
 
 ## Releasing (automatic)
 
-Merging to `main` runs `.github/workflows/release.yml`: CI → `scripts/release.py`
+Merging to `main` runs `.github/workflows/release.yml`: CI → the shared
+[release-plan](https://github.com/grethel-labs/.github/blob/main/actions/README.md)
 decides the version (feat → minor, fix/perf/security/refactor → patch, breaking →
-major, before 1.0 the minor) → build → Sigstore signature and provenance →
-GitHub release with `install.sh`, wheel and `SHA256SUMS` → it starts the separate
+major, before 1.0 the minor; the label `release:none` holds a merge back,
+`release:patch|minor|major` raise it, a `Release-As: X.Y.Z` footer names it) → build → Sigstore signature and provenance →
+GitHub release with `install.sh`, wheel and `SHA256SUMS`, and the Git tag `v1` moves to it → it starts the separate
 **Architectures** workflow (install tests on armv7, ppc64le, s390x, riscv64 and 386
 under QEMU; hours). Check that workflow after releases: it does not block them, so a
 red run is only visible there and on the README badge. Nodes find the release, verify it and
