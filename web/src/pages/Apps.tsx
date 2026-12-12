@@ -46,6 +46,7 @@ function devicesOf(a: Adapter): DeviceReq[] {
 type Test = { name: string; ok?: boolean; detail?: string };
 type Workload = {
   closed_off?: Record<string, unknown> | null;
+  host_ports?: Record<string, number>; // beside the public entry: "80/tcp" -> the port on the host
   id: string; name: string; adapter: string | null; environment: "production" | "sandbox"; state: string; host_id: string | null;
   services: Svc[]; settings: Record<string, unknown>; secrets: Record<string, string>; resources: { cpus: number; memory_mb: number; storage_gb: number };
   devices: DeviceReq[]; network: Network; connections: Connection[]; expires_at: string | null; sandbox_of: string | null;
@@ -490,7 +491,7 @@ export function WorkloadDetail({ id }: { id: string }) {
   const act = (action: string, extra: Record<string, unknown> = {}) => flow.start(() => api.post<Job>(`/api/workloads/${w.id}/actions`, { action, ...extra }));
   const sandbox = w.environment === "sandbox";
   const allOk = w.tests.length > 0 && w.tests.every((x) => x.ok);
-  const lanPorts = w.services.flatMap((s) => s.ports.filter((p) => p.exposure !== "internal").map((p) => p.container));
+  const lanPorts = w.services.flatMap((s) => s.ports.filter((p) => p.exposure !== "internal").map((p) => w.host_ports?.[`${p.container}/${p.protocol}`] ?? p.container));
 
   return (
     <>

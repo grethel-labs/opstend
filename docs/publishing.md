@@ -137,8 +137,10 @@ your local network. For each publication OpsTend opens exactly one way:
 - **Entry on an external host**: through OpsTend's VPN. An external host may otherwise
   reach only OpsTend itself; the hub lets it reach the one address and port.
 
-An application whose port 80 or 443 is published on a host cannot run on the same host
-as the entry, which holds these ports there; OpsTend says so when you place it.
+The entry holds ports 80 and 443 on every address of its host. An application whose own
+port is 80 or 443 can still run there: on that host OpsTend publishes it on a free port
+from 20000 on instead, keeps that port with the application, and the entry and the
+application's page use it. Inside, the application keeps its own port.
 
 ## Withdrawing and removing
 

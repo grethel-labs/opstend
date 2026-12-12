@@ -16,12 +16,15 @@ class Named(Protocol):
 
 
 def by_id_or_name[T: Named](items: list[T], wanted: str, missing: str) -> T:
-    """One item by its id, or by a name that only it has (in any case).
-    Several items of that name: 409 with their ids."""
+    """One item by its id, or by a name that only it has (in any case); a host also by
+    its machine name (`hostname`). Several items of that name: 409 with their ids."""
     found = next((x for x in items if x.id == wanted), None)
     if found is not None:
         return found
-    named = [x for x in items if x.name.lower() == wanted.strip().lower()]
+    want = wanted.strip().lower()
+    named = [x for x in items if x.name.lower() == want]
+    if not named:
+        named = [x for x in items if str(getattr(x, "hostname", "") or "").lower() == want]
     if len(named) == 1:
         return named[0]
     if named:

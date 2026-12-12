@@ -13,6 +13,7 @@ from typing import Any, TypeVar
 from pydantic import BaseModel
 
 from opstend.adapters.base import Bridge
+from opstend.core.host_names import named
 from opstend.core.models import (
     Client,
     Device,
@@ -46,7 +47,8 @@ class Fleet:
         return self._all("node", Node)
 
     def hosts(self) -> list[Host]:
-        return self._all("host", Host)
+        """Every host, a node's host under the node's name (`core.host_names`)."""
+        return named(self._all("host", Host), self.store.list("node"))
 
     def guests(self) -> list[Guest]:
         return self._all("guest", Guest)
@@ -130,7 +132,9 @@ class Fleet:
             ("service", self.services()),
         ):
             for item in items:
-                hay = " ".join(str(getattr(item, a, "") or "") for a in ("id", "name", "address"))
+                hay = " ".join(
+                    str(getattr(item, a, "") or "") for a in ("id", "name", "address", "hostname")
+                )
                 if needle in hay.lower():
                     out.append((kind, item.id, item.name))
         for c in self.clients():

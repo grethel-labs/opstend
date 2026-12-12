@@ -85,7 +85,8 @@ def test_ports_80_and_443_are_taken_once_per_host():
     web.host_id, web.state = HOST.id, WorkloadState.RUNNING
     web.services[0].ports[0].container = 80
     assert port_conflicts(second, HOST, [first]), "two entries on one host"
-    assert port_conflicts(web, HOST, [first]), "the entry listens on every address"
+    # The entry listens on every address: beside it, port 80 is published on another port.
+    assert not port_conflicts(web, HOST, [first])
     assert port_conflicts(first, HOST, [web])
     elsewhere = entry("entry-2")
     elsewhere.host_id = "linux:other"

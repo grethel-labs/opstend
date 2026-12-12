@@ -32,6 +32,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from opstend.adapters.runner import Runner
+from opstend.core.host_names import named
 from opstend.core.models import Host, Publication, PublicationState, PublicationStatus
 from opstend.core.store import Store
 from opstend.deploy.spec import Exposure
@@ -157,7 +158,9 @@ def public_addresses(entry: Workload) -> list[str]:
 
 
 def _hosts(store: Store) -> dict[str, Host]:
-    return {d["id"]: Host.model_validate(d) for d in store.list("host")}
+    """Hosts by id, a node's host under the node's name."""
+    found = named([Host.model_validate(d) for d in store.list("host")], store.list("node"))
+    return {h.id: h for h in found}
 
 
 def _port(w: Workload, service: str | None, port: int | None) -> Any:
@@ -185,8 +188,9 @@ def offered(w: Workload) -> list[dict[str, Any]]:
 
 
 def target_of(w: Workload, host: Host | None, port: int) -> str:
-    """Where a reverse proxy sends requests for this port."""
-    return f"{w.bind(host.address) if host else '?'}:{port}"
+    """Where a reverse proxy sends requests for this port: the port it is published on
+    at its host, which beside the public entry is not its own (`Workload.host_ports`)."""
+    return f"{w.bind(host.address) if host else '?'}:{w.host_port(port)}"
 
 
 def new_id(store: Store, hostname: str) -> str:
@@ -532,6 +536,7 @@ def desired(
             out.problems[p.id] = str(tr("The application is closed off."))
             continue
         bind = w.bind(host.address)
+        outside = w.host_port(int(p.port or 0))  # where it is published on its host
         sources: set[str] = set()
         for e in found:
             entry_host = hosts.get(e.host_id or "")
@@ -549,15 +554,15 @@ def desired(
                     )
                 )
             else:
-                upstream = f"{bind}:{p.port}"
+                upstream = f"{bind}:{outside}"
                 reach.setdefault(entry_host.id, set()).add(
-                    Reach(network=e.network_name, address=bind, port=int(p.port or 0))
+                    Reach(network=e.network_name, address=bind, port=outside)
                 )
                 sources.add(entry_host.address)
                 tunnel, arriving = _tunnel_sources(store, entry_host.id, host.id)
                 sources.update(arriving)
                 if tunnel and _restricted(store, tunnel):
-                    passages.add((tunnel, bind, int(p.port or 0)))
+                    passages.add((tunnel, bind, outside))
             routes[e.id].append(
                 caddy.Route(
                     hostname=p.hostname,
@@ -576,7 +581,7 @@ def desired(
                     valid.add(str(ipaddress.IPv4Address(s)))
                 except ValueError:
                     continue
-            guards.setdefault(host.id, {}).setdefault((bind, int(p.port or 0)), set()).update(valid)
+            guards.setdefault(host.id, {}).setdefault((bind, outside), set()).update(valid)
     for e in found:
         # Unique per (application, service): one path carries every port of it.
         seen: set[tuple[str, str]] = set()

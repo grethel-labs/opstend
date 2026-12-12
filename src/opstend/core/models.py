@@ -237,6 +237,9 @@ class Host(Stored):
     # this machine (the way back of its updates, updates.host_way_back).
     macs: list[str] = Field(default_factory=list)
     facts: Facts | None = None
+    # The machine's own name, when the host is shown under the name of the OpsTend node
+    # that runs on it (see `core.host_names`). Empty otherwise: then `name` is that name.
+    hostname: str = ""
 
 
 class GuestKind(StrEnum):

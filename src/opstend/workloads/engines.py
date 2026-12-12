@@ -65,7 +65,8 @@ def listens(rt: Runtime, w: Workload) -> tuple[str, int, int | None]:
     is not known."""
     host = rt.store.get("host", w.host_id or "") or {}
     address = str(w.address or "").split("/")[0] or str(host.get("address") or "")
-    ports = [p.container for s in w.services for p in s.ports if p.exposure != "internal"]
+    ports = [w.host_port(p.container, p.protocol)
+             for s in w.services for p in s.ports if p.exposure != "internal"]  # fmt: skip
     try:
         address = str(ipaddress.IPv4Address(address))
     except ValueError:

@@ -297,6 +297,10 @@ class Workload(Localized):
     # Published ports listen on every address of the host, not only on the one the
     # cluster knows: the public entry, whose host may have a public address as well.
     listen_all: bool = False
+    # Host ports of its published ports where they differ from its own ("80/tcp" ->
+    # 20000): on the host of the public entry, which holds 80 and 443 itself. Chosen once
+    # and kept (see `plan.host_ports_on`); inside, the application keeps its own port.
+    host_ports: dict[str, int] = Field(default_factory=dict)
     expires_at: datetime | None = None  # sandboxes only
     # Closed off (see workloads.closeoff): what each port was, to open it again.
     closed_off: dict[str, dict[str, dict[str, Any]]] | None = None
@@ -348,6 +352,10 @@ class Workload(Localized):
         while it has no internet."""
         egress = Egress(self.network.egress)
         return egress == Egress.ALLOWLIST or (egress == Egress.NONE and bool(self.wiring))
+
+    def host_port(self, port: int, protocol: str = "tcp") -> int:
+        """The port on its host that its own `port` is published on."""
+        return self.host_ports.get(f"{port}/{protocol}", port)
 
     def bind(self, host_address: str) -> str:
         """Where published ports listen: the workload's own address, or the host's."""

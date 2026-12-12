@@ -1146,6 +1146,7 @@
  "On a public server anyone who knows the topic can read the messages: use a long random one, your own server, or a server with access control.": "Su un server pubblico chiunque conosca l'argomento può leggere i messaggi: usane uno lungo e casuale, un tuo server o un server con controllo degli accessi.",
  "On the button in the corner": "Sul pulsante nell'angolo",
  "On the map": "Sulla mappa",
+ "Machine name: {name}": "Nome della macchina: {name}",
  "On the server, `cat /etc/ssh/ssh_host_ed25519_key.pub` shows it. OpsTend connects only to a server with exactly this key.": "Sul server, `cat /etc/ssh/ssh_host_ed25519_key.pub` la mostra. OpsTend si collega solo a un server con esattamente questa chiave.",
  "On this phone or computer, without an extra app. The message is encrypted for this browser; its push service cannot read it.": "Su questo telefono o computer, senza app aggiuntive. Il messaggio è cifrato per questo browser; il suo servizio push non può leggerlo.",
  "On. {count} recovery codes left.": "Attivo. Restano {count} codici di ripristino.",

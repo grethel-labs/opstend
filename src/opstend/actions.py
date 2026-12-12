@@ -2372,7 +2372,12 @@ class LiveBackend:
                 doc.update(wiring["fields"])
                 wl = Workload.model_validate(doc)
                 manager.restore_checks(wl, self._adapters())
-            doc.update(state="deploying", host_id=host_id)
+            # Beside the public entry, its ports 80 and 443 get other ports on the host.
+            others = [
+                Workload.model_validate(x) for x in self.store.list("workload") if x["id"] != wl.id
+            ]
+            wl.host_ports = await manager.place_ports(wl, host, runner, others)
+            doc.update(state="deploying", host_id=host_id, host_ports=wl.host_ports)
             await self._save_workload(doc)
             # A first start that takes long (a model service downloads gigabytes first):
             # here only that it started and that its way out works; a later step of the
@@ -2787,9 +2792,9 @@ class LiveBackend:
         peers = {x["id"]: Workload.model_validate(x) for x in self.store.list("workload")}
         from opstend.workloads import manager
 
-        if refusal := await manager.port_refusal(
-            moved, target_host, target.runner, [x for x in peers.values() if x.id != wl.id]
-        ):
+        others = [x for x in peers.values() if x.id != wl.id]
+        moved.host_ports = await manager.place_ports(moved, target_host, target.runner, others)
+        if refusal := await manager.port_refusal(moved, target_host, target.runner, others):
             raise RuntimeError(refusal)  # nothing is copied yet
         await requirements.verify(moved, target_host, target.runner)  # nor is this
         before = doc["state"]

@@ -185,13 +185,71 @@ class Candidate:
 TAKEN_PORTS = {(22, "tcp"): "SSH", (8443, "tcp"): "OpsTend", (47471, "tcp"): "OpsTend"}
 
 
-def published(w: Workload) -> list[tuple[int, str]]:
+def own_ports(w: Workload) -> list[tuple[int, str]]:
+    """The application's own ports it publishes, as its containers know them."""
     return [
         (p.container, p.protocol)
         for s in w.services
         for p in s.ports
         if p.exposure in (Exposure.LAN, Exposure.PUBLIC)
     ]
+
+
+def published(w: Workload) -> list[tuple[int, str]]:
+    """The ports the application holds on its host (`Workload.host_ports`)."""
+    return [(w.host_port(port, protocol), protocol) for port, protocol in own_ports(w)]
+
+
+# Host ports for an application's own ports that the public entry holds on its host (80
+# and 443 on every address): the first free one of these instead. Below the range Linux
+# hands out to outgoing connections (32768 and up).
+MOVED_PORTS = range(20000, 21000)
+
+
+def entry_ports(host_id: str, others: list[Workload]) -> set[tuple[int, str]]:
+    """The ports the public entry holds on this host."""
+    return {
+        held
+        for o in others
+        if o.listen_all and o.host_id == host_id and holds_room(o)
+        for held in published(o)
+    }
+
+
+def host_ports_on(
+    w: Workload, host: Host, others: list[Workload], listeners: list[Listener] | None = None
+) -> dict[str, int]:
+    """The host ports of `w` on `host` that differ from its own ports. On the public
+    entry's host, each of its ports the entry holds is published on a port from
+    `MOVED_PORTS`: the one it was given before while no other application or OpsTend uses
+    it (its own container may hold it now), else the first one nothing uses, including
+    what the host reports as listening. Elsewhere, and for the entry itself: none.
+    """
+    if w.listen_all:
+        return {}
+    peers = [o for o in others if o.id != w.id]
+    held = entry_ports(host.id, peers)
+    wanted = [(port, protocol) for port, protocol in own_ports(w) if (port, protocol) in held]
+    if not wanted:
+        return {}
+    taken = set(TAKEN_PORTS) | {(port, protocol) for port, protocol in own_ports(w)}
+    for o in peers:
+        if o.host_id == host.id and holds_room(o):
+            taken.update(published(o))
+    busy = {(found.port, found.protocol) for found in listeners or []}
+    out: dict[str, int] = {}
+    for port, protocol in sorted(set(wanted)):
+        key = f"{port}/{protocol}"
+        before = w.host_ports.get(key)
+        if before in MOVED_PORTS and (before, protocol) not in taken:
+            choice: int | None = before
+        else:
+            choice = next((n for n in MOVED_PORTS if (n, protocol) not in taken | busy), None)
+        if choice is None:
+            continue  # nothing free: the port stays as it is, and the check names it
+        taken.add((choice, protocol))
+        out[key] = choice
+    return out
 
 
 @dataclass(frozen=True)
@@ -214,7 +272,9 @@ def port_clashes(
     """
     here = w.bind(host.address)
     out: list[Clash] = []
-    for port, protocol in published(w):
+    # Where the entry holds its own port, the application gets another on this host.
+    placed = w.model_copy(update={"host_ports": host_ports_on(w, host, others, listeners)})
+    for port, protocol in published(placed):
         if here in (host.address, EVERY_ADDRESS) and (port, protocol) in TAKEN_PORTS:
             out.append(Clash(port, TAKEN_PORTS[(port, protocol)]))
         for other in others:
@@ -558,7 +618,8 @@ def service_args(
     if publish:
         for p in s.ports:
             if p.exposure in (Exposure.LAN, Exposure.PUBLIC):
-                args += ["--publish", f"{bind}:{p.container}:{p.container}/{p.protocol}"]
+                outside = w.host_port(p.container, p.protocol)
+                args += ["--publish", f"{bind}:{outside}:{p.container}/{p.protocol}"]
     args += _device_args([d for d in devices if d.only_for in (None, s.name)])
     # Health is checked from outside (a probe container in the workload network), so it
     # does not depend on tools inside the image.
@@ -886,7 +947,7 @@ def podman_plan(
                     "--memory=32m",
                     "--restart=always",
                     "--publish",
-                    f"{ingress.endpoint(bind, port)}:{port}/tcp",
+                    f"{ingress.endpoint(bind, w.host_port(port))}:{port}/tcp",
                     "--secret",
                     f"{cfg},type=mount,target={ingress.CONFIG_PATH},mode=0444",
                     "--health-cmd",

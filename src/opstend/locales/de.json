@@ -675,6 +675,7 @@
  "Off": "Aus",
  "Offline: you are seeing the last loaded state.": "Offline: du siehst den zuletzt geladenen Stand.",
  "On the map": "In der Karte",
+ "Machine name: {name}": "Maschinenname: {name}",
  "Onboarding page answers": "Einrichtungsseite antwortet",
  "One line to paste on a Linux host in your network. No password needed here.": "Eine Zeile zum Einfügen auf einem Linux-Host in deinem Netz. Hier ist kein Passwort nötig.",
  "One or more Proxmox nodes joined into one HA host.": "Ein oder mehrere Proxmox-Knoten, zu einem HA-Host verbunden.",

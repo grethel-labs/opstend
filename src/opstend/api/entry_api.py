@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Any, Literal
 from fastapi import Depends, FastAPI, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field
 
+from opstend.core.host_names import node_names
 from opstend.core.jobs import Job, Step
 from opstend.core.models import Publication, PublicationState
 from opstend.entry import caddy, preflight
@@ -192,7 +193,8 @@ def routes(
                         "Port {ports} on {host} is in use by another program. Stop that "
                         "program, or choose another host.",
                         ports=" / ".join(str(p) for p in busy),
-                        host=host.get("name", body.host),
+                        host=node_names(rt.store.list("node")).get(body.host)
+                        or host.get("name", body.host),
                     ),
                 )
         taken = {d["id"] for d in rt.store.list("workload") if d.get("state") != "removed"}
