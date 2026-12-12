@@ -78,9 +78,41 @@ jobs:
           uv export --format cyclonedx1.5 --no-dev --no-emit-project -q -o "release/opstend-${VERSION}-python.cdx.json"
           (cd web && npx --yes @cyclonedx/cyclonedx-npm@7.0.1 --omit dev --output-format JSON --output-file "../release/opstend-${VERSION}-web.cdx.json")
           (cd release && sha256sum -- * > SHA256SUMS)
-      - uses: sigstore/gh-action-sigstore-python@790bc6befb9d733738f18d8f895854b453640ec9 # v3.5.0
+      - name: Sign the release files (attempt 1)
+        id: sign1
+        continue-on-error: true
+        uses: sigstore/gh-action-sigstore-python@790bc6befb9d733738f18d8f895854b453640ec9 # v3.5.0
         with:
           inputs: release/SHA256SUMS release/*.whl release/install.sh
+      - name: Wait before signing again
+        if: steps.sign1.outcome == 'failure'
+        run: |
+          rm -f release/*.sigstore.json
+          sleep 30
+      - name: Sign the release files (attempt 2)
+        id: sign2
+        if: steps.sign1.outcome == 'failure'
+        continue-on-error: true
+        uses: sigstore/gh-action-sigstore-python@790bc6befb9d733738f18d8f895854b453640ec9 # v3.5.0
+        with:
+          inputs: release/SHA256SUMS release/*.whl release/install.sh
+      - name: Wait before signing again
+        if: steps.sign1.outcome == 'failure' && steps.sign2.outcome == 'failure'
+        run: |
+          rm -f release/*.sigstore.json
+          sleep 60
+      - name: Sign the release files (attempt 3)
+        id: sign3
+        if: steps.sign1.outcome == 'failure' && steps.sign2.outcome == 'failure'
+        continue-on-error: true
+        uses: sigstore/gh-action-sigstore-python@790bc6befb9d733738f18d8f895854b453640ec9 # v3.5.0
+        with:
+          inputs: release/SHA256SUMS release/*.whl release/install.sh
+      - name: Stop clearly if signing stayed unavailable
+        if: steps.sign1.outcome == 'failure' && steps.sign2.outcome == 'failure' && steps.sign3.outcome == 'failure'
+        run: |
+          echo "::error title=Signing service unavailable::Sigstore signing failed 3 times (Rekor or Fulcio returned errors). Nothing was published; the next run signs and publishes every unreleased change once."
+          exit 1
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: release/*.whl
