@@ -504,7 +504,10 @@ per ultimo. Su ogni nodo OpsTend
 
 1. verifica la firma Sigstore della versione rispetto al workflow di rilascio di OpsTend,
    e il pacchetto rispetto alla checksum firmata;
-2. lo installa accanto alla versione in esecuzione, passa alla nuova e riavvia;
+2. lo installa accanto alla versione in esecuzione, annuncia il riavvio dieci secondi
+   prima (l'app web mostra a chi è connesso a quel nodo "OpsTend si aggiorna a … tra …
+   secondi"), passa alla nuova e riavvia. L'app web si ricollega da sola e nessuno viene
+   disconnesso: le sessioni sopravvivono al riavvio;
 3. attende che la nuova versione risponda, altrimenti torna indietro;
 4. riavvia l'agente dell'host e riferisce com'è andata.
 

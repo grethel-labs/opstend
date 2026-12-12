@@ -503,7 +503,10 @@ dirige al final. En cada nodo, OpsTend
 
 1. comprueba la firma de Sigstore de la versión frente al flujo de publicación de
    OpsTend, y el paquete frente a la suma de verificación firmada;
-2. lo instala junto a la versión en marcha, cambia a la nueva y reinicia;
+2. lo instala junto a la versión en marcha, anuncia el reinicio diez segundos antes (la
+   aplicación web muestra a quien tenga la sesión iniciada en ese nodo "OpsTend se
+   actualiza a … en … segundos"), cambia a la nueva y reinicia. La aplicación web se
+   vuelve a conectar sola y nadie pierde la sesión: las sesiones sobreviven al reinicio;
 3. espera a que la versión nueva responda; si no, vuelve atrás;
 4. reinicia el agente del host e informa de cómo ha ido.
 

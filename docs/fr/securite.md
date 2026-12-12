@@ -122,7 +122,15 @@ ni modifier d'autre par OpsTend.
 ## Connexion
 
 Les mots de passe sont enregistrés sous forme de hachages scrypt ; les sessions sont des
-cookies HttpOnly avec protection CSRF, et les tentatives de connexion sont limitées. Sous
+cookies HttpOnly avec protection CSRF, et les tentatives de connexion sont limitées. Pour
+qu'un redémarrage ou une mise à jour ne déconnecte personne, chaque nœud garde ses
+sessions dans un fichier à lui (`sessions.db` dans le répertoire de données, mode 0600,
+jamais dans le stockage répliqué ni dans une sauvegarde) : seulement un hachage SHA-256
+de chaque jeton de session, le compte, son état à la connexion et l'expiration. Le jeton
+CSRF est dérivé du jeton de session et n'est pas conservé du tout. La déconnexion, un mot
+de passe ou un rôle modifié, un second facteur et la suppression du compte mettent fin
+aux sessions conservées comme avant ; rejoindre un autre cluster ou une restauration les
+oublie. Sous
 **Paramètres → Sécurité de connexion**, vous pouvez ajouter un **second facteur** : un
 code temporel d'une application d'authentification (RFC 6238), configuré avec un code
 QR.

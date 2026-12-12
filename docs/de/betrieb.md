@@ -503,7 +503,10 @@ den führenden Knoten zuletzt. Auf jedem Knoten
 
 1. prüft OpsTend die Sigstore-Signatur der Version gegen den Release-Workflow von OpsTend
    und das Paket gegen die signierte Prüfsumme;
-2. installiert es neben der laufenden Version, schaltet um und startet neu;
+2. installiert es neben der laufenden Version, kündigt den Neustart zehn Sekunden vorher
+   an (die Web-App zeigt allen, die an diesem Knoten angemeldet sind, „OpsTend wird in …
+   Sekunden auf … aktualisiert“), schaltet um und startet neu. Die Web-App verbindet sich
+   von selbst wieder, und niemand wird abgemeldet: Sitzungen überstehen den Neustart;
 3. wartet, bis die neue Version antwortet, sonst schaltet es zurück;
 4. startet den Host-Agenten neu und meldet, wie es gelaufen ist.
 
