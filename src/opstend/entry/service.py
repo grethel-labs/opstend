@@ -38,7 +38,7 @@ from opstend.core.store import Store
 from opstend.deploy.spec import Exposure
 from opstend.entry import caddy, preflight
 from opstend.entry import image as own_image
-from opstend.entry.endpoint import Endpoint
+from opstend.entry.endpoint import Endpoint, Problem, resolve
 from opstend.entry.hostside import Guard, HostRules, Reach
 from opstend.i18n import tr, trn
 from opstend.system_services import Slot
@@ -207,7 +207,7 @@ async def checks(
     adapters = ctx.adapters()
     names = {d["id"]: d.get("name", d["id"]) for d in ctx.store.list("workload")}
     taken = {
-        p.hostname: names.get(p.workload_id or "", p.workload_id or p.service_id)
+        p.hostname: names.get(p.workload_id or "", p.workload_id or "") or target_name(ctx.store, p)
         for p in publications(ctx.store)
         if p.id != exclude
     }
@@ -265,37 +265,80 @@ async def checks(
     )
 
 
+def service_id(endpoint: Endpoint) -> str:
+    """The id that names what a publication leads to (for audit and job targets)."""
+    if endpoint.kind == "workload":
+        return f"wl-{endpoint.workload}"
+    return f"{endpoint.kind}-{getattr(endpoint, endpoint.kind)}"
+
+
+def job_target(pub: Publication) -> str:
+    """What a job about a publication is about: its application, guest or host."""
+    e = pub.endpoint
+    if e.kind == "workload":
+        return f"workload/{e.workload}"
+    if e.kind in ("guest", "host"):
+        return f"{e.kind}/{getattr(e, e.kind)}"
+    return "entry/public"
+
+
 def document(
     store: Store,
-    workload: Workload,
+    target: Workload | Endpoint,
     *,
-    service: str,
-    port: int,
+    service: str | None = None,
+    port: int | None = None,
     hostname: str,
     access: list[str],
     certificate: str,
     max_upload_mb: int,
     user: str,
+    upstream_https: bool = False,
 ) -> dict[str, Any]:
-    """A new publication as it is stored, or ValueError with what is wrong."""
-    if _port(workload, service, port) is None:
-        raise ValueError(tr("The application does not offer this port."))
-    if workload.environment == "sandbox":
-        raise ValueError(tr("A sandbox is never published. Take it into operation first."))
-    if workload.listen_all:
-        raise ValueError(tr("The public entry itself cannot be published."))
+    """A new publication as it is stored, or ValueError with what is wrong. `target` is
+    an endpoint, or an application with `service` and `port` (as before endpoints)."""
+    if isinstance(target, Workload):
+        if port is None:
+            raise ValueError(tr("The application does not offer this port."))
+        endpoint = Endpoint(kind="workload", workload=target.id, service=service, port=port)
+        workload: Workload | None = target
+    else:
+        endpoint = target
+        workload = None
+        if endpoint.kind == "workload":
+            doc = store.get("workload", endpoint.workload or "")
+            if doc is None or doc.get("state") in GONE:
+                raise ValueError(tr("Application not found"))
+            workload = Workload.model_validate(doc)
+    if workload is not None:
+        if _port(workload, endpoint.service, endpoint.port) is None:
+            raise ValueError(tr("The application does not offer this port."))
+        if workload.environment == "sandbox":
+            raise ValueError(tr("A sandbox is never published. Take it into operation first."))
+        if workload.listen_all:
+            raise ValueError(tr("The public entry itself cannot be published."))
     if problem := preflight.ranges_problem(access):
         raise ValueError(problem)
-    host = _hosts(store).get(workload.host_id or "")
+    if workload is not None:
+        # Where an application's port is reached from another host; on the entry's own
+        # host the entry reaches it over a network of their own.
+        host = _hosts(store).get(workload.host_id or "")
+        target_text = target_of(workload, host, endpoint.port)
+    else:
+        found = resolve(store, endpoint)
+        if isinstance(found, Problem):
+            raise ValueError(found.text)
+        target_text = f"{found.address}:{found.port}"
     ranges = preflight.normal_ranges(access)
     return Publication(
         id=new_id(store, hostname),
         hostname=hostname,
-        service_id=f"wl-{workload.id}",
+        service_id=service_id(endpoint),
         proxy_host="",
-        target=target_of(workload, host, port),
+        target=target_text,
         public=not ranges,
-        endpoint=Endpoint(kind="workload", workload=workload.id, service=service, port=port),
+        endpoint=endpoint,
+        upstream_https=upstream_https,
         access=ranges,
         certificate=certificate,
         max_upload_mb=max_upload_mb,
@@ -487,6 +530,80 @@ def _restricted(store: Store, tunnel: str) -> bool:
     return peer is not None and peer.get("access", "cluster") == "cluster"
 
 
+def _in_vpn(store: Store, address: str) -> bool:
+    """Whether the VPN leads to this address: its own network or a local network of the
+    hub that peers route into the tunnel."""
+    vpn = store.get("vpn", "site") or {}
+    try:
+        ip = ipaddress.IPv4Address(address)
+    except ValueError:
+        return False
+    for net in [vpn.get("subnet"), *(vpn.get("networks") or [])]:
+        with contextlib.suppress(ValueError, TypeError):
+            if ip in ipaddress.IPv4Network(str(net), strict=False):
+                return True
+    return False
+
+
+def _toward(
+    store: Store,
+    p: Publication,
+    found: list[Workload],
+    hosts: dict[str, Host],
+    out: Desired,
+    routes: dict[str, list[caddy.Route]],
+    reach: dict[str, set[Reach]],
+    passages: set[tuple[str, str, int]],
+) -> None:
+    """A publication of a guest, a host or an address: every entry reaches the address
+    through one way out of its network, through the VPN hub where the entry is at
+    another site. OpsTend does not manage the target's firewall, so nothing is guarded
+    there."""
+    target = resolve(store, p.endpoint)
+    if isinstance(target, Problem):
+        out.problems[p.id] = target.text
+        return
+    ways: list[tuple[str, Reach, tuple[str, str, int] | None]] = []
+    for e in found:
+        entry_host = hosts.get(e.host_id or "")
+        if entry_host is None:
+            continue
+        passage = None
+        tunnel, _ = _tunnel_sources(store, entry_host.id, target.node_host or "")
+        if tunnel and target.node_host != entry_host.id:
+            if not _in_vpn(store, target.address):
+                out.problems[p.id] = str(
+                    tr(
+                        "The entry is at another site, and OpsTend's VPN does not lead to "
+                        "{address}. Add its network to the networks of the VPN, or run the "
+                        "entry where it reaches {address}.",
+                        address=target.address,
+                    )
+                )
+                return
+            if _restricted(store, tunnel):
+                passage = (tunnel, target.address, target.port)
+        ways.append(
+            (e.id, Reach(network=e.network_name, address=target.address, port=target.port), passage)
+        )
+    for entry_id, way, passage in ways:
+        entry = next(e for e in found if e.id == entry_id)
+        reach.setdefault(str(entry.host_id), set()).add(way)
+        if passage:
+            passages.add(passage)
+        routes[entry_id].append(
+            caddy.Route(
+                hostname=p.hostname,
+                upstream=f"{target.address}:{target.port}",
+                ranges=tuple(p.access),
+                certificate=p.certificate,
+                hsts=p.hsts and p.certificate != "internal",
+                max_upload_mb=p.max_upload_mb,
+                upstream_tls=p.upstream_https,
+            )
+        )
+
+
 def desired(
     store: Store,
     adapters: dict[str, Any],
@@ -524,6 +641,9 @@ def desired(
                 passages.add((tunnel, address, url.port or 443))
     for p in publications(store):
         if p.state != PublicationState.LIVE or not found:
+            continue
+        if p.endpoint.kind != "workload":
+            _toward(store, p, found, hosts, out, routes, reach, passages)
             continue
         w = workloads.get(p.workload_id or "")
         port = _port(w, p.service, p.port) if w else None
@@ -903,6 +1023,23 @@ def external_routes(store: Store, adapters: dict[str, Any]) -> list[dict[str, An
     workloads = {d["id"]: Workload.model_validate(d) for d in store.list("workload")}
     out = []
     for p in sorted(publications(store), key=lambda p: p.hostname):
+        if p.state != PublicationState.LIVE or p.protocol != "http":
+            continue  # forwarding TCP and UDP needs the entry OpsTend runs
+        if p.endpoint.kind != "workload":
+            target = resolve(store, p.endpoint)
+            if isinstance(target, Problem):
+                continue
+            out.append(
+                {
+                    "hostname": p.hostname,
+                    "upstream": f"{target.address}:{target.port}",
+                    "scheme": "https" if p.upstream_https else "http",
+                    "application": None,
+                    "access": list(p.access),
+                    "max_upload_mb": p.max_upload_mb,
+                }
+            )
+            continue
         w = workloads.get(p.workload_id or "")
         port = _port(w, p.service, p.port) if w else None
         host = hosts.get((w.host_id if w else None) or "")
@@ -1128,16 +1265,23 @@ async def _restore(ctx: Ctx, pub_id: str, before: dict[str, Any] | None) -> None
 def _fill(ctx: Ctx, doc: dict[str, Any]) -> dict[str, Any]:
     """Where a publication leads, from where its application is now."""
     adapters = ctx.adapters()
-    w_doc = ctx.store.get("workload", doc.get("workload_id") or "")
-    if w_doc is None:
-        raise EntryError(tr("The application no longer exists."))
-    w = Workload.model_validate(w_doc)
-    if _port(w, doc.get("service"), doc.get("port")) is None:
-        raise EntryError(tr("The application does not offer this port."))
-    host = _hosts(ctx.store).get(w.host_id or "")
     found = entries(ctx.store, adapters)
-    doc["service_id"] = f"wl-{w.id}"
-    doc["target"] = target_of(w, host, int(doc["port"]))
+    endpoint = Publication.model_validate(doc).endpoint
+    if endpoint.kind == "workload":
+        w_doc = ctx.store.get("workload", endpoint.workload or "")
+        if w_doc is None:
+            raise EntryError(tr("The application no longer exists."))
+        w = Workload.model_validate(w_doc)
+        if _port(w, endpoint.service, endpoint.port) is None:
+            raise EntryError(tr("The application does not offer this port."))
+        host = _hosts(ctx.store).get(w.host_id or "")
+        doc["target"] = target_of(w, host, endpoint.port)
+    else:
+        target = resolve(ctx.store, endpoint)
+        if isinstance(target, Problem):
+            raise EntryError(target.text)
+        doc["target"] = f"{target.address}:{target.port}"
+    doc["service_id"] = service_id(endpoint)
     doc["proxy_host"] = (found[0].host_id if found else None) or ""
     doc["public"] = not doc.get("access")
     doc["tls"] = True
@@ -1470,8 +1614,18 @@ def slot_state(store: Store, adapters: dict[str, Any]) -> tuple[Any, str, str]:
     )
 
 
+def target_name(store: Store, pub: Publication) -> str:
+    """What a publication leads to, for people: e.g. "office-pc (VM 4242), port 8080"."""
+    found = resolve(store, pub.endpoint, "udp" if pub.protocol == "udp" else "tcp")
+    if not isinstance(found, Problem):
+        return found.name
+    e = pub.endpoint
+    return f"{getattr(e, e.kind) or '?'}:{e.port}"
+
+
 def shown(store: Store, pub: Publication, names: dict[str, str]) -> dict[str, Any]:
     out = pub.model_dump(mode="json")
-    out["url"] = f"https://{pub.hostname}"
+    out["url"] = f"https://{pub.hostname}" if pub.protocol == "http" else ""
     out["workload_name"] = names.get(pub.workload_id or "", pub.workload_id or pub.service_id)
+    out["target_name"] = target_name(store, pub)
     return out
