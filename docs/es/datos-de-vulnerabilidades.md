@@ -301,7 +301,10 @@ coloca el servicio en un host con ese sitio. En una instalación pequeña:
 - justo antes de instalar, OpsTend pregunta al host cuánto disco hay libre en
   `/var/lib`, donde Podman guarda los datos de las aplicaciones. Con menos de los 8 GB que
   pide el adaptador, o si el host no puede decirlo, no se instala nada y la tarea dice
-  por qué;
+  por qué. Si un disco de datos montado (bajo `/srv`, `/mnt`, `/media`, `/data`, `/opt`
+  o `/home`) tiene espacio suficiente, la tarea lo nombra. Una configuración fallida se
+  reintenta por sí sola tras 10 y 30 minutos; tras el tercer fallo un incidente nombra el
+  paso y el último error, y el siguiente intento espera tu aprobación;
 - si una Raspberry Pi o similar es el único host, dale al servicio un disco USB o deja
   que otro host lo ejecute.
 

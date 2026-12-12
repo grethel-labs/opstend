@@ -304,7 +304,11 @@ Installation:
 - direkt vor dem Installieren fragt OpsTend den Host, wie viel Platte unter `/var/lib`
   frei ist, wo Podman die Daten der Anwendungen ablegt. Mit weniger als den 8 GB, die der
   Adapter verlangt, oder wenn der Host es nicht sagen kann, wird nichts installiert, und
-  der Auftrag sagt, warum;
+  der Auftrag sagt, warum. Hat eine eingehängte Datenplatte (unter `/srv`, `/mnt`,
+  `/media`, `/data`, `/opt` oder `/home`) genug Platz, nennt der Auftrag sie. Ein
+  fehlgeschlagenes Einrichten wird nach 10 und 30 Minuten selbst wiederholt; nach dem
+  dritten Fehlschlag nennt eine Störung den Schritt und den letzten Fehler, und der
+  nächste Versuch wartet auf deine Freigabe;
 - ist ein Raspberry Pi oder Ähnliches der einzige Host, gib dem Dienst eine USB-Platte
   oder lass einen anderen Host ihn betreiben.
 
