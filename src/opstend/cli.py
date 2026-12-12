@@ -692,8 +692,17 @@ def _vpn(command: str) -> int:
     from opstend.vpn import system
 
     if command == "vpn-apply":
+        import subprocess
+
         wanted = system.SystemConfig.model_validate_json(sys.stdin.read(256 * 1024))
-        print("; ".join(system.apply(wanted)))
+        try:
+            done = system.apply(wanted)
+        except (subprocess.CalledProcessError, RuntimeError, OSError) as exc:
+            # The caller (an onboarding task, a job) shows these words: say what failed,
+            # e.g. WireGuard's own message, not a traceback.
+            print(exc, file=sys.stderr)
+            return 1
+        print("; ".join(done))
     elif command == "vpn-up":
         from opstend.workloads import address, isolation
 

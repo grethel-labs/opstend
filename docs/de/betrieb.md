@@ -144,6 +144,17 @@ einmal andere Dienste auf dem VPN-Knoten. Erlaube **Mein ganzes Netz** je Host n
 Hosts, denen du wie deinen eigenen vertraust, etwa einem zweiten Standort. Ändern kannst
 du das unter **Netzwerk → VPN** (ein Auftrag mit Vorschau).
 
+SSH, OpenBao und der Dienst für Schwachstellendaten auf deinen Knoten bleiben für so einen
+Host also mit Absicht zu. Ein *verwalteter* Host braucht sie nie: SSH geht von deinem Netz
+zum Host, nie zurück; Schwachstellendaten fragt der führende Knoten ab; und ein Geheimnis,
+das der Host nicht selbst aus OpenBao lesen kann, reicht der führende Knoten für diesen
+einen Schritt weiter.
+
+Auf dem Host gibt OpsTend `wg` die WireGuard-Einstellungen über eine kurzlebige Datei, die
+nur root lesen kann, in `/etc/wireguard`. Diesen Ordner erlaubt Ubuntus AppArmor-Profil
+für `wg`, das Profil bleibt also durchgesetzt. Lehnt WireGuard die Einstellungen ab, zeigt
+der Schritt, was `wg` gemeldet hat (Schlüssel werden nie wiederholt).
+
 ### Stattdessen ein eigenes VPN
 
 Wähle für einen externen Host, wie er dein Netz erreicht:

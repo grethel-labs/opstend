@@ -143,6 +143,17 @@ nella tua rete, nemmeno altri servizi sul nodo VPN. Consenti **Tutta la mia rete
 solo a host di cui ti fidi come dei tuoi, ad esempio una seconda sede. Puoi cambiarlo in
 **Rete → VPN** (un'operazione con anteprima).
 
+SSH, OpenBao e il servizio dei dati sulle vulnerabilità sui tuoi nodi restano quindi chiusi
+per un host del genere, di proposito. Un host *gestito* non ne ha mai bisogno: SSH va dalla
+tua rete all'host, mai al contrario; i dati sulle vulnerabilità li consulta il nodo che
+guida; e un segreto che l'host non può leggere da solo in OpenBao glielo passa il nodo che
+guida, per quel solo passo.
+
+Sull'host, OpsTend passa le impostazioni di WireGuard a `wg` tramite un file di breve durata
+che solo root può leggere, in `/etc/wireguard`. È la cartella che il profilo AppArmor di
+Ubuntu per `wg` consente, quindi il profilo resta applicato. Se WireGuard rifiuta le
+impostazioni, il passo mostra che cosa ha risposto `wg` (le chiavi non vengono mai ripetute).
+
 ### La tua VPN al suo posto
 
 Per un host esterno, scegli come raggiunge la tua rete:

@@ -142,6 +142,17 @@ siquiera otros servicios en el nodo VPN. Permite **Toda mi red** por host solo p
 en los que confíes como en los tuyos, por ejemplo una segunda sede. Cámbialo en
 **Red → VPN** (una tarea con vista previa).
 
+SSH, OpenBao y el servicio de datos de vulnerabilidades de tus nodos quedan, por tanto,
+cerrados para un host así, a propósito. Un host *gestionado* nunca los necesita: SSH va de
+tu red al host, nunca al revés; los datos de vulnerabilidades los consulta el nodo que
+dirige; y un secreto que el host no puede leer por sí mismo en OpenBao se lo pasa el nodo
+que dirige, solo para ese paso.
+
+En el host, OpsTend entrega los ajustes de WireGuard a `wg` mediante un archivo de corta
+duración que solo root puede leer, en `/etc/wireguard`. Es la carpeta que permite el perfil
+AppArmor de Ubuntu para `wg`, así que el perfil sigue aplicado. Si WireGuard rechaza los
+ajustes, el paso muestra lo que respondió `wg` (las claves nunca se repiten).
+
 ### Tu propia VPN en su lugar
 
 Para un host externo, elige cómo alcanza tu red:
