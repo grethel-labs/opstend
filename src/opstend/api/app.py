@@ -51,6 +51,7 @@ from opstend.api import (
     model_service_api,
     network_sources_api,
     onboarding_api,
+    panel_api,
     proxmox_api,
     secrets_api,
     setup_restore,
@@ -1972,6 +1973,7 @@ def build_app(rt: Runtime) -> FastAPI:
 
     workloads_api.routes(app, rt, viewer, operator, admin, dump, repo_files, interactive)
     emergency_api.routes(app, rt, viewer, operator, admin, dump)
+    panel_api.routes(app, rt, viewer, operator, admin, dump)
     builds_api.routes(
         app, rt, viewer, operator, dump, repo_files, demo_page if rt.demo else webdocs.fetch
     )

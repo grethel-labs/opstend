@@ -397,6 +397,19 @@
    ],
    "body": []
   },
+  "GET /api/workloads/{workload_id}/panel": {
+   "required": [
+    "path:workload_id"
+   ],
+   "body": []
+  },
+  "GET /api/workloads/{workload_id}/panel/data/{action}": {
+   "required": [
+    "path:action",
+    "path:workload_id"
+   ],
+   "body": []
+  },
   "GET /api/workloads/{workload_id}/publications": {
    "required": [
     "path:workload_id"

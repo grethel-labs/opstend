@@ -224,6 +224,8 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `POST /api/workloads/{workload_id}/emergency/remove` | operator | Take an application's emergency path away (one alias, or all) |
 | `POST /api/workloads/{workload_id}/emergency/approve` | admin | Open a grant that asks first for the outage identified by `since` |
 | `POST /api/emergency/switch` | operator | Switch every emergency path with a job approved by this request |
+| `GET /api/workloads/{workload_id}/panel` | viewer | The pages the application brings (`pages`, in the reader's language; English where the service has no translation) and the actions they use (`actions`: label, whether it only reads, the role that may run it, whether it has a preview, its input schema) |
+| `GET /api/workloads/{workload_id}/panel/data/{action}` | viewer | Run a read action of the application's panel and return what it printed as `data` |
 | `GET /api/adapter-builds` | viewer | Adapters being written by a model, and which model would write the next one |
 | `POST /api/adapter-builds` | operator | Read the project and prepare a build |
 | `GET /api/adapter-builds/{build_id}` | viewer | One build with every draft, what was wrong with it and what its sandbox showed |
@@ -2434,6 +2436,35 @@ Body (`opstend__api__emergency_api__Approve`):
 | `app` | string | **required** |  |
 | `alias` | string |  |  |
 | `since` | string |  |  |
+
+### `GET /api/workloads/{workload_id}/panel`
+
+The pages the application brings (`pages`, in the reader's language; English
+where the service has no translation) and the actions they use (`actions`: label,
+whether it only reads, the role that may run it, whether it has a preview, its
+input schema). A `link` section carries `url`: the application's own interface
+through one of its publications, or null when it has none. An application without
+a panel has no pages.
+
+Role: **viewer**.
+
+| Parameter | In | Type | Required |
+| --- | --- | --- | --- |
+| `workload_id` | path | string | yes |
+
+### `GET /api/workloads/{workload_id}/panel/data/{action}`
+
+Run a read action of the application's panel and return what it printed as
+`data`. 502 when the service failed (its own words) or did not answer as agreed
+(not the envelope, more than 1 MiB, or not within 60 seconds); a changing action
+is refused here: it runs as a job.
+
+Role: **viewer**.
+
+| Parameter | In | Type | Required |
+| --- | --- | --- | --- |
+| `workload_id` | path | string | yes |
+| `action` | path | string | yes |
 
 ### `GET /api/adapter-builds`
 
