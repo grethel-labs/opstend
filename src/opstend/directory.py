@@ -102,6 +102,17 @@ def selected(rt: Runtime) -> str:
     return str((rt.store.get(KIND, SETTINGS) or {}).get("mode", default))
 
 
+def address(rt: Runtime) -> str | None:
+    """The private address of the selected Directory, or None when none is selected or
+    known yet."""
+    if selected(rt) == "disabled":
+        return None
+    saved = (rt.store.get(KIND, SETTINGS) or {}).get("connection")
+    if saved:
+        return str(saved["address"])
+    return str(rt.config.directory.address) if rt.config.directory else None
+
+
 async def select(rt: Runtime, mode: DirectoryMode) -> None:
     await rt.write({"op": "put", "kind": KIND, "id": SETTINGS, "data": {"mode": mode}})
 

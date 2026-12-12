@@ -219,9 +219,7 @@ def hub_config(
         forward=True,
         restricted=[p.address for p in vpn.peers if p.access == Access.CLUSTER],
         cluster_targets=[vpn.hub_address, *(targets or [])],
-        passages=[
-            system.Passage(source=p.peer, target=p.target, port=p.port) for p in vpn.passages
-        ]
+        passages=[system.Passage(source=p.peer, target=p.target, port=p.port) for p in vpn.passages]
         + reach_passages(vpn, udp=udp),
     )
 
@@ -235,10 +233,12 @@ def reach_passages(vpn: Vpn, udp: bool = True) -> list[system.Passage]:
         if not peer.node_id:
             continue
         for r in vpn.reach:
-            ports = [(p, "tcp") for p in r.tcp] + ([(p, "udp") for p in r.udp] if udp else [])
             out += [
-                system.Passage(source=peer.address, target=r.target, port=port, protocol=proto)
-                for port, proto in ports
+                system.Passage(source=peer.address, target=r.target, port=port) for port in r.tcp
+            ]
+            out += [
+                system.Passage(source=peer.address, target=r.target, port=port, protocol="udp")
+                for port in (r.udp if udp else [])
             ]
     return out
 

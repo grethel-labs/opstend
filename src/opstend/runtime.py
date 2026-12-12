@@ -29,6 +29,7 @@ from opstend import (
     actions,
     approval_links,
     directory,
+    directory_reach,
     directory_setup,
     i18n,
     model_service,
@@ -337,6 +338,7 @@ class Runtime:
         actions.register(self.registry, self.store, self.backend)
         self.registry.register(directory_setup.Setup(self))
         self.registry.register(pve_on_node.AdoptOnNode(self))
+        self.registry.register(directory_reach.Reachable(self))
         self.images = self._images()
         self.builds = self._builder()
         self.catalog_trials = CatalogTrials(
@@ -2299,6 +2301,7 @@ class Runtime:
             system_services=vulndata.wanted(self)
             + directory_setup.wanted(self)
             + pve_on_node.wanted(self)
+            + directory_reach.wanted(self)
             if configured
             else [],
             vulnerability_gap=str(vulndata.gap_sentence(self)),

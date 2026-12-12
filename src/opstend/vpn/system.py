@@ -233,9 +233,7 @@ def _restrictions(cfg: SystemConfig, chain: str) -> str:
         if cfg.cluster_targets:
             targets = ", ".join(cfg.cluster_targets)
             lines.append(f"{peers} ip daddr {{ {targets} }} {ports} accept")
-        for p in sorted(
-            set(cfg.passages), key=lambda p: (p.source, p.target, p.port, p.protocol)
-        ):
+        for p in sorted(set(cfg.passages), key=lambda p: (p.source, p.target, p.port, p.protocol)):
             if p.source in cfg.restricted:
                 # The address the peer used, also when the port is forwarded to a
                 # container on this very host.
