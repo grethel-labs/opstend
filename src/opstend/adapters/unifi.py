@@ -6,7 +6,7 @@ official Network Integration API, including LLDP and port profiles. Use a local
 UniFi OS API key where the controller accepts it, or a local account with cookie sign-in.
 
 Read: devices with port tables, LLDP neighbors, uplinks and PoE, clients,
-networks (VLANs), port profiles and firewall rules.
+networks (VLANs), port profiles, firewall rules and site-to-site VPNs.
 Write (as jobs): restart a device, upgrade firmware, power-cycle a PoE port, assign a
 port profile, block a client.
 
@@ -32,6 +32,7 @@ from opstend.core.models import (
     Observed,
     Port,
     RuleAction,
+    Tunnel,
 )
 from opstend.network.sources import Action, Read, SourceSnapshot, Unsupported
 from opstend.network.sources.http import check
@@ -72,6 +73,33 @@ def map_networks(raw: list[dict[str, Any]]) -> list[Network]:
                 purpose=n.get("purpose", "corporate"),
                 isolated=bool(n.get("network_isolation_enabled")),
                 source="unifi",
+            )
+        )
+    return out
+
+
+def map_tunnels(raw: list[dict[str, Any]], devices: list[Device]) -> list[Tunnel]:
+    """The enabled site-to-site VPNs (`purpose: site-vpn`) as tunnels from the gateway.
+
+    The controller's configuration names no tunnel state, so `up` stays unknown.
+    """
+    gateway = next((d.id for d in devices if d.kind == DeviceKind.GATEWAY), "unifi-gateway")
+    out = []
+    for n in raw:
+        if n.get("purpose") != "site-vpn" or n.get("enabled") is False:
+            continue
+        remote = n.get("ipsec_peer_ip") or n.get("openvpn_remote_host") or None
+        out.append(
+            Tunnel(
+                id=f"unifi-vpn:{n['_id']}",
+                name=n.get("name") or n["_id"],
+                kind=str(n.get("vpn_type") or "vpn").removesuffix("-vpn"),
+                a_host=gateway,
+                b_host=remote or f"unifi-vpn-peer:{n['_id']}",
+                networks=[str(x) for x in n.get("remote_vpn_subnets") or []],
+                up=None,
+                source="unifi",
+                remote=remote,
             )
         )
     return out
@@ -225,7 +253,15 @@ class Unifi:
 
     type = "unifi"
     reads = frozenset(
-        {Read.DEVICES, Read.PORTS, Read.LINKS, Read.CLIENTS, Read.NETWORKS, Read.FIREWALL}
+        {
+            Read.DEVICES,
+            Read.PORTS,
+            Read.LINKS,
+            Read.CLIENTS,
+            Read.NETWORKS,
+            Read.FIREWALL,
+            Read.TUNNELS,
+        }
     )
     actions = frozenset(
         {
@@ -317,13 +353,20 @@ class Unifi:
         return data.get("data", [])
 
     async def snapshot(self) -> SourceSnapshot:
-        networks = map_networks(await self._call("GET", "/rest/networkconf"))
+        netconf = await self._call("GET", "/rest/networkconf")
+        networks = map_networks(netconf)
         profiles = await self._call("GET", "/rest/portconf")
         devices = map_devices(await self._call("GET", "/stat/device"), networks, profiles)
         clients = map_clients(await self._call("GET", "/stat/sta"), networks)
         rules = map_firewall(await self._call("GET", "/rest/firewallrule"), networks)
         self.profiles = [{"id": p["_id"], "name": p.get("name", "")} for p in profiles]
-        return SourceSnapshot(devices=devices, networks=networks, clients=clients, firewall=rules)
+        return SourceSnapshot(
+            devices=devices,
+            networks=networks,
+            clients=clients,
+            firewall=rules,
+            tunnels=map_tunnels(netconf, devices),
+        )
 
     # -- actions ---------------------------------------------------------
 

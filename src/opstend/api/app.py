@@ -97,6 +97,7 @@ from opstend.onboarding import host_changes
 from opstend.runtime import Runtime
 from opstend.secrets import NotReady
 from opstend.security import fleet as security_scan
+from opstend.state import Fleet
 from opstend.updates import host_mode, host_way_back, releases
 from opstend.workloads import operations
 from opstend.workloads.holdback import HeldBack
@@ -332,6 +333,24 @@ async def fetch_repo(url: str) -> tuple[dict[str, str], str | None]:
         return await sources.fetch_public(url)
     except sources.SourceError as exc:
         raise HTTPException(422, str(exc)) from exc
+
+
+def _named_tunnels(f: Fleet) -> list[dict[str, Any]]:
+    """The tunnels with the names of both ends: a host or device OpsTend knows, or what the
+    VPN calls the other side."""
+    names = {h.id: h.name for h in f.hosts()} | {d.id: d.name for d in f.devices()}
+
+    def name(end: str) -> str:
+        if end in names:
+            return names[end]
+        for prefix in ("vpn-peer:", "unifi-vpn-peer:"):
+            end = end.removeprefix(prefix)
+        return end
+
+    out = dump(f.tunnels())
+    for t in out:
+        t["a_name"], t["b_name"] = name(t["a_host"]), name(t["b_host"])
+    return out
 
 
 def build_app(rt: Runtime) -> FastAPI:
@@ -1198,7 +1217,7 @@ def build_app(rt: Runtime) -> FastAPI:
             "clients": dump(f.clients()),
             "firewall": dump(f.firewall()),
             "forwards": sorted(rt.store.list("forward"), key=lambda x: str(x.get("id"))),
-            "tunnels": dump(f.tunnels()),
+            "tunnels": _named_tunnels(f),
             "publications": dump(f.publications()),
             "insights": [insight(i) for i in f.insights],
         }

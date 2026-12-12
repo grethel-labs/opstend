@@ -25,7 +25,7 @@ export function useSourceWords() {
   const reads: Record<string, string> = {
     devices: t("Devices"), ports: t("Ports"), links: t("Neighbours (LLDP)"), clients: t("Clients"),
     networks: t("Networks and VLANs"), firewall: t("Firewall rules"), port_forwards: t("Port forwards"),
-    dhcp_leases: t("DHCP leases"),
+    dhcp_leases: t("DHCP leases"), tunnels: t("VPN tunnels"),
   };
   const actions: Record<string, string> = {
     device_restart: t("Restart a device"), device_upgrade: t("Install firmware"), poe_cycle: t("Restart PoE on a port"),
