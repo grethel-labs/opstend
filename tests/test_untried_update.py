@@ -1,0 +1,208 @@
+"""The owner's decision on #272. An application whose downloads cannot be copied a second
+time cannot be tried on a copy before an update. A person may update it without the
+trial, approving that explicitly; the policy, an AI, an API token or a link in a message
+never can. A restore test that restored the data but could not start the application
+shows as an insight under Operations until a later test starts it again.
+"""
+
+from datetime import UTC, datetime, timedelta
+
+import pytest
+from fastapi.testclient import TestClient
+
+from opstend.api.app import build_app
+from opstend.config import Config
+from opstend.core.audit import AuditLog
+from opstend.core.jobs import (
+    PERSON,
+    ActionRegistry,
+    Engine,
+    FunctionAction,
+    Job,
+    JobError,
+    JobState,
+    Step,
+)
+from opstend.core.store import Store
+from opstend.runtime import Runtime
+from opstend.selfmanage import backups as plans
+from opstend.workloads.backups import Backup, RestoreTest
+from test_app_updates import NEW
+from test_backups import app
+from test_rehearsal import allowlisted, updating
+from test_restore_assets import GB, Measured
+
+# --- only a person approves ----------------------------------------------------------------
+
+
+def engine_with(ran):
+    async def go(params, ctx):
+        ran.append(params)
+        return {}
+
+    async def readback(params, ctx, result):
+        return True
+
+    registry = ActionRegistry()
+    registry.register(FunctionAction("t.go", "x", describe=lambda p: "x", execute=go,
+                                     check=readback))  # fmt: skip
+    return Engine(Store(), AuditLog(), registry)
+
+
+def personal(**params):
+    return Job(title="t", category="deploy", target="workload/notes",
+               steps=[Step(action="t.go", params={PERSON: True, **params})])  # fmt: skip
+
+
+async def test_a_step_for_a_person_is_never_approved_by_the_policy():
+    ran: list = []
+    engine = engine_with(ran)
+    job = await engine.preview(personal(), auto_approve=True)
+    assert job.state == JobState.AWAITING_APPROVAL and job.approved_by is None
+    with pytest.raises(JobError, match="person"):
+        await engine.approve(job.id, "ops-bot", job.fingerprint)
+    assert engine.get(job.id).state == JobState.AWAITING_APPROVAL
+    job = await engine.approve(job.id, "anna", job.fingerprint, in_person=True)
+    assert job.approved_by == "anna"
+    job = await engine.run(job.id)
+    assert job.state == JobState.SUCCEEDED and len(ran) == 1
+
+
+async def test_a_step_for_a_person_does_not_run_on_an_approval_by_the_policy():
+    ran: list = []
+    engine = engine_with(ran)
+    job = await engine.preview(personal())
+    job.state, job.approved_by = JobState.SCHEDULED, "policy"  # as if forged in the store
+    await engine._save(job)
+    job = await engine.run(job.id)
+    assert job.state != JobState.SUCCEEDED and ran == []
+    assert "person" in (job.steps[0].error or "")
+
+
+# --- the update itself ---------------------------------------------------------------------
+
+
+async def test_without_room_for_a_trial_the_update_says_so_and_changes_nothing(monkeypatch):
+    log: list[str] = []
+    runner = Measured(log, "a", cache_bytes=36 * GB, free=20 * GB)
+    _log, _copied, _said, store, ops = updating(monkeypatch, allowlisted(), runner=runner)
+    with pytest.raises(
+        RuntimeError, match=r"^No trial on a copy was possible.*A copy needs 36\.0 GB"
+    ):
+        await ops.update("notes", {"web": NEW})
+    assert store.get("workload", "notes")["services"][1]["image"] != NEW
+    failure = store.get("app_update", "notes")["failed"][f"web {NEW}"]
+    assert failure["no_trial"] is True, "the app offers an update without the trial"
+
+
+async def test_a_person_may_update_without_the_trial_and_the_way_back_stays(monkeypatch):
+    log: list[str] = []
+    runner = Measured(log, "a", cache_bytes=36 * GB, free=20 * GB)
+    _log, copied, _said, store, ops = updating(monkeypatch, allowlisted(), runner=runner)
+    result = await ops.update("notes", {"web": NEW}, untried=True)
+    assert store.get("workload", "notes")["services"][1]["image"] == NEW
+    # The downloads were never copied and no copy of the application was started.
+    assert not [c for c in copied if c[0] == "opstend-notes-cache"]
+    assert not any("podman start vfy-" in x for x in log)
+    # The backup right before the switch is kept: the way back.
+    kept = [b for b in store.list("backup") if b["workload_id"] == "notes"]
+    assert [b["id"] for b in kept] == [result["backup"]]
+    assert result["tried"] is False
+    assert result["not_staged"][0]["volume"] == "cache"
+    assert "not tried on a copy" in result["note"] and "A copy needs 36.0 GB" in result["note"]
+    assert (
+        "failed" not in (store.get("app_update", "notes") or {})
+        or not store.get("app_update", "notes")["failed"]
+    )
+
+
+async def test_with_room_the_trial_runs_even_when_a_person_allowed_to_skip_it(monkeypatch):
+    log: list[str] = []
+    runner = Measured(log, "a", cache_bytes=1 * GB, free=20 * GB)
+    _log, copied, _said, _store, ops = updating(monkeypatch, allowlisted(), runner=runner)
+    result = await ops.update("notes", {"web": NEW}, untried=True)
+    assert [c for c in copied if c[0] == "opstend-notes-cache"]
+    assert any("podman start vfy-" in x for x in log)
+    assert result["tried"] is True and "note" not in result
+
+
+# --- through the API ------------------------------------------------------------------------
+
+
+@pytest.fixture
+def client():
+    rt = Runtime(Config(), demo=True, demo_delay=0.0)
+    with TestClient(build_app(rt)) as c:
+        s = c.get("/api/session", headers={"accept-language": "en"}).json()
+        c.headers["x-csrf-token"] = s["csrf"]
+        c.rt = rt  # type: ignore[attr-defined]
+        yield c
+
+
+def untried_job(client):
+    offered = client.get("/api/workloads/kuma/updates").json()["items"][0]
+    made = client.post(
+        "/api/workloads/kuma/actions",
+        json={"action": "update", "images": {offered["service"]: offered["candidate"]},
+              "allow_without_trial": True},
+    )  # fmt: skip
+    assert made.status_code == 200, made.text
+    return made.json()
+
+
+def test_an_update_without_a_trial_says_so_and_waits_for_a_person(client):
+    job = untried_job(client)
+    step = job["steps"][0]
+    assert step["action"] == "workload.update" and step["params"]["untried"] is True
+    assert step["params"][PERSON] is True
+    assert "without trying it on a copy" in step["effect"]
+    assert job["state"] == "awaiting_approval"
+
+
+def test_an_api_token_cannot_approve_an_update_without_a_trial(client):
+    job = untried_job(client)
+    made = client.post("/api/tokens", json={"name": "script", "role": "admin", "kind": "api",
+                                            "days": 1})  # fmt: skip
+    assert made.status_code == 201, made.text
+    bare = TestClient(client.app)
+    refused = bare.post(
+        f"/api/jobs/{job['id']}/approve",
+        json={"fingerprint": job["fingerprint"]},
+        headers={"authorization": f"Bearer {made.json()['token']}"},
+    )
+    assert refused.status_code == 403, refused.text
+    assert client.get(f"/api/jobs/{job['id']}").json()["job"]["state"] == "awaiting_approval"
+    approved = client.post(
+        f"/api/jobs/{job['id']}/approve", json={"fingerprint": job["fingerprint"]}
+    )
+    assert approved.status_code == 200, approved.text
+
+
+# --- the insight under Operations -------------------------------------------------------------
+
+
+def with_test(at, ok=True, not_staged=()):
+    w = app()
+    return Backup(
+        id=f"b{at:011d}", workload_id="notes", name="Notes", host_id="linux:a",
+        stored_on="linux:b", node_id="node-b", state="complete",
+        created_at=datetime(2026, 12, 1, tzinfo=UTC) + timedelta(days=at),
+        workload=w.model_dump(mode="json"),
+        restore_test=RestoreTest(
+            ok=ok, not_staged=list(not_staged), detail="The data came back complete: db.",
+            at=datetime(2026, 12, 1, tzinfo=UTC) + timedelta(days=at, hours=1),
+        ),
+    )  # fmt: skip
+
+
+def test_a_restore_test_that_did_not_start_the_application_is_an_insight_until_one_does():
+    workloads = [app().model_dump(mode="json")]
+    partial = with_test(1, not_staged=["cache"])
+    (found,) = plans.insights(workloads, [partial.model_dump(mode="json")])
+    assert found["target"] == "workload/notes" and found["severity"] == "low"
+    assert found["title"] == "Restore test of Notes: data restored, not started"
+    assert found["detail"] == "The data came back complete: db."
+    # A later test that started the application clears it; a failed one is an incident.
+    for later in (with_test(2), with_test(2, ok=False)):
+        records = [partial.model_dump(mode="json"), later.model_dump(mode="json")]
+        assert plans.insights(workloads, records) == []

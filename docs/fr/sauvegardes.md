@@ -114,9 +114,11 @@ n'est pas un échec : la sauvegarde n'a aucun défaut, mais son application n'a 
 essayée. Le bac à sable ne reçoit jamais le volume de l'application elle-même, pas même en
 lecture : l'application en service continue de servir et rien d'elle n'est modifié. Pour
 retrouver le test complet, donnez à l'hôte la place d'une seconde copie des
-téléchargements. Une [mise à jour](mises-a-jour-applications.md) n'est pas effectuée sans
-ses téléchargements : elle est essayée avec ce que l'application a réellement, ou pas du
-tout.
+téléchargements. Une [mise à jour](mises-a-jour-applications.md#comment-se-deroule-une-mise-a-jour)
+ne peut pas non plus être essayée sans ses téléchargements ; une personne peut l'approuver
+sans l'essai. Jusqu'à ce qu'un test ultérieur démarre de nouveau l'application, la
+sauvegarde figure aussi sous **Exploitation → Analyses** : pas une perturbation, rien
+d'urgent.
 
 Le test planifié prend la sauvegarde la plus récente de l'application telle qu'elle
 tourne maintenant, jamais une sauvegarde qu'une mise à jour a faite pour elle-même. Il ne

@@ -107,8 +107,10 @@ Fehler: Mit dem Backup ist nichts falsch, aber seine Anwendung wurde nicht erpro
 Sandbox bekommt nie das Volume der Anwendung selbst, auch nicht zum Lesen: Die Anwendung im
 Betrieb läuft weiter, und nichts an ihr wird verändert. Für den ganzen Test braucht der
 Host Platz für eine zweite Kopie der Downloads. Ein
-[Update](anwendungs-updates.md) wird ohne seine Downloads nicht ausgeführt: Es wird mit
-dem erprobt, was die Anwendung wirklich hat, oder gar nicht.
+[Update](anwendungs-updates.md#wie-ein-update-ablauft) lässt sich ohne seine Downloads
+ebenfalls nicht erproben; eine Person kann es ohne die Erprobung freigeben. Bis ein späterer
+Test die Anwendung wieder startet, steht das Backup auch unter **Betrieb → Hinweise**: keine
+Störung, nichts Dringendes.
 
 Der geplante Test nimmt das neueste Backup der Anwendung, wie sie jetzt läuft, nie eines,
 das ein Update für sich selbst gemacht hat. Er läuft nie gleichzeitig mit einem anderen

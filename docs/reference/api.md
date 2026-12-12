@@ -138,7 +138,7 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `DELETE /api/tokens/{token_id}` | admin (web app only) | Revoke an API token at once, on every node |
 | `GET /api/i18n` |  | The available languages |
 | `GET /api/i18n/{lang}` |  | The translation catalog of one language, keyed by the English text |
-| `GET /api/overview` | viewer | What needs attention: incidents, unhealthy services, offline hosts, jobs waiting or running, and totals |
+| `GET /api/overview` | viewer | What needs attention: incidents, unhealthy services, offline hosts, jobs waiting or running, insights without hurry (`app_insights`), and totals |
 | `GET /api/hosts` | viewer | All hosts with their number of guests and pending updates |
 | `GET /api/hosts/{host_id}` | viewer | One host with its guests, bridges, updates, findings, OpsTend node and insights |
 | `PUT /api/hosts/{host_id}/update-mode` | admin | Which updates of this Linux machine OpsTend installs by itself in the maintenance window: `auto` (what suits its distribution), `security`, `all` or `manual` (only when a person starts them) |
@@ -1345,7 +1345,7 @@ Body (`Fetch`):
 ### `GET /api/overview`
 
 What needs attention: incidents, unhealthy services, offline hosts, jobs waiting or
-running, and totals.
+running, insights without hurry (`app_insights`), and totals.
 
 Role: **viewer**.
 
@@ -2347,6 +2347,7 @@ Body (`WorkloadAction`):
 | `command` | string |  |  |
 | `host` | string |  |  |
 | `address` | string |  |  |
+| `allow_without_trial` | boolean | `false` |  |
 
 ### `PUT /api/workloads/{workload_id}/network`
 
@@ -2761,7 +2762,9 @@ Role: **viewer**.
 ### `POST /api/jobs/{job_id}/approve`
 
 Approve a previewed job; it runs on the cluster leader. Send the `fingerprint` of the
-preview you saw: if the facts changed since, approval is refused.
+preview you saw: if the facts changed since, approval is refused. Some jobs only a
+person signed in to the web app can approve (an update without a trial on a copy):
+with an API token they are refused.
 
 Role: **operator**.
 

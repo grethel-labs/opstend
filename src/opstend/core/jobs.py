@@ -87,6 +87,18 @@ SKIP = "skipped"
 # of its result: that becomes what the job has to say (a restore test that could restore
 # the data but not start the application).
 NOTE = "note"
+# A step with this parameter set only runs after a person approved its job while signed
+# in to OpsTend: never the policy, an AI, an API token or a link in a message (the API
+# says who approves). An update without a trial on a copy is such a step.
+PERSON = "approved_by_a_person"
+
+
+def needs_a_person(job: Job) -> bool:
+    return any(step.params.get(PERSON) is True for step in job.steps)
+
+
+def _not_by_a_person() -> str:
+    return tr("Only a person signed in to OpsTend can approve this change.")
 
 
 class StepState(StrEnum):
@@ -144,6 +156,10 @@ class StepFailed(RuntimeError):
     def __init__(self, message: str, output: dict[str, Any]) -> None:
         super().__init__(message)
         self.output = output
+
+
+class NeedsAPerson(JobError):
+    """An approval of a step that waits for a person (`PERSON`), by anything else."""
 
 
 class Kept(Exception):
@@ -282,6 +298,7 @@ class Engine:
             if not step.title:
                 step.title = step.effect
         job.fingerprint = self._fingerprint(job)
+        auto_approve = auto_approve and not needs_a_person(job)
         job.state = JobState.SCHEDULED if auto_approve else JobState.AWAITING_APPROVAL
         if auto_approve:
             job.approved_by = "policy"
@@ -295,10 +312,16 @@ class Engine:
         )
         return job
 
-    async def approve(self, job_id: str, actor: str, fingerprint: str | None = None) -> Job:
+    async def approve(
+        self, job_id: str, actor: str, fingerprint: str | None = None, *, in_person: bool = False
+    ) -> Job:
+        """`in_person`: a person approves while signed in to OpsTend (see `PERSON`)."""
         job = self.get(job_id)
         if job.state != JobState.AWAITING_APPROVAL:
             raise JobError(f"job is {job.state}, not awaiting approval")
+        if needs_a_person(job) and not in_person:
+            self.audit.record(actor, "job.approve", job.target, "refused", job.id)
+            raise NeedsAPerson(_not_by_a_person())
         if fingerprint is not None and fingerprint != job.fingerprint:
             raise JobError("approval refers to a different preview")
         if not self.preview_matches(job):
@@ -445,6 +468,8 @@ class Engine:
             step.started_at = datetime.now(UTC)
             await self._save(job)
             try:
+                if step.params.get(PERSON) is True and job.approved_by in (None, "policy"):
+                    raise NeedsAPerson(_not_by_a_person())
                 result = await action.run(step.params, ctx)
                 if self._deposed(job):
                     return job

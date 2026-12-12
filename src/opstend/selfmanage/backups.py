@@ -22,11 +22,12 @@ from datetime import datetime, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
 
+from opstend import i18n
 from opstend.core.jobs import Step
 from opstend.core.policy import Category
 from opstend.i18n import tr
 from opstend.selfmanage.proposal import Proposal
-from opstend.workloads.backups import Backup, BackupKind, data_volumes, images
+from opstend.workloads.backups import Backup, BackupKind, RestoreTest, data_volumes, images
 from opstend.workloads.models import Environment, Workload, WorkloadState
 
 NIGHT = range(1, 5)  # local hours
@@ -69,6 +70,42 @@ def propose(
         out += _tests(w, mine, now, name)
         if copy_to_outside is not None:
             out += _outside(w, mine, now, name, *copy_to_outside)
+    return out
+
+
+def insights(
+    workloads: list[dict[str, Any]], records: list[dict[str, Any]]
+) -> list[dict[str, Any]]:
+    """Applications whose newest restore test restored the data but could not start the
+    application (its downloads did not fit beside it). Not an incident: nothing is wrong
+    with the backup. Shown under Operations until a newer test starts the application, or
+    fails (then it is an incident, see `_tests`).
+    """
+    newest: dict[str, RestoreTest] = {}
+    for doc in records:
+        record = Backup.model_validate(doc)
+        test = record.restore_test
+        if test is not None and (
+            record.workload_id not in newest or newest[record.workload_id].at < test.at
+        ):
+            newest[record.workload_id] = test
+    out = []
+    for doc in workloads:
+        w = Workload.model_validate(doc)
+        test = newest.get(w.id)
+        if w.state == WorkloadState.REMOVED or test is None or not test.ok or test.started:
+            continue
+        out.append(
+            {
+                "id": f"restore-test:{w.id}",
+                "target": f"workload/{w.id}",
+                "workload": w.id,
+                "severity": "low",
+                "title": tr("Restore test of {name}: data restored, not started", name=w.name),
+                "detail": i18n.stored(test.detail, test.i18n.get("detail")),
+                "at": test.at.isoformat(),
+            }
+        )
     return out
 
 

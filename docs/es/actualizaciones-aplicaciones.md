@@ -233,6 +233,18 @@ análisis a ella.
 Los [ajustes](../adapters.md#commands-and-settings) cambiados y una imagen tuya para la
 entrada pública se prueban de la misma manera.
 
+**Cuando no es posible probarla.** Una aplicación cuyas descargas (volúmenes con
+`backup: false`, como los modelos de un motor de IA) no caben una segunda vez en su host no
+se puede probar en una copia: la copia tendría que volver a descargarlas en el mismo disco.
+Entonces no cambia nada, y la actualización dice *No fue posible probarla en una copia* y
+por qué (por ejemplo *Una copia necesita 36.0 GB; el host tiene 20.0 GB libres y reserva
+2.0 GB de ellos para sus aplicaciones.*). Ofrece **Actualizar sin prueba**. Esa tarea lo dice
+en su vista previa, espera a una persona y nunca la aprueba la política, Zorec u otra IA, un
+token de API ni un enlace en un mensaje: solo una persona que haya iniciado sesión en
+OpsTend puede aprobarla. Las copias de seguridad antes de la actualización (pasos 1 y 3) y
+la vuelta atrás si falla (paso 5) siguen igual. Si las descargas caben cuando se ejecuta, la
+prueba se hace de todos modos.
+
 ## Lo que puede alcanzar la copia
 
 La copia recibe **la misma salida que la aplicación, y nada más**:

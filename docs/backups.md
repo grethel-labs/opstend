@@ -99,8 +99,10 @@ the host has 20.0 GB free and keeps 2.0 GB of that for its applications.*). That
 failure: nothing is wrong with the backup, but its application was not tried. The sandbox
 never gets the application's own volume, not even to read: the application in operation
 keeps serving and nothing of it is changed. To have the whole test again, give the host
-room for a second copy of the downloads. An [update](app-updates.md) is not carried out
-without its downloads: it is tried with what the application really has, or not at all.
+room for a second copy of the downloads. Until a later test starts the application again,
+it is also listed under **Operations → Insights**: not an incident, nothing to do right
+away. An [update](app-updates.md#how-an-update-runs) cannot be tried without its
+downloads either; a person may approve it without the trial.
 
 The scheduled test takes the newest backup of the application as it runs now, never one
 an update made for itself. It never runs at the same time as another job on the same
