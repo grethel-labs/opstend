@@ -109,7 +109,13 @@ OpsTend.
 ## Signing in
 
 Passwords are stored as scrypt hashes; sessions are HttpOnly cookies with CSRF
-protection, and sign-in attempts are limited. Under **Settings → Sign-in security** you
+protection, and sign-in attempts are limited. So that a restart or an update signs nobody
+out, each node keeps its sessions in a file of its own (`sessions.db` in the data
+directory, mode 0600, never in the replicated store and never in a backup): only a
+SHA-256 hash of each session token, the account, its state at sign-in and the expiry.
+The CSRF token is derived from the session token and not kept at all. Signing out, a
+changed password or role, a second factor and removing the account end kept sessions
+as before; joining another cluster or a restore forgets them. Under **Settings → Sign-in security** you
 can add a **second factor**: a time-based code from an authenticator app (RFC 6238),
 set up with a QR code.
 

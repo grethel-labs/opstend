@@ -37,7 +37,7 @@ from opstend.core.models import (
     Update,
 )
 from opstend.core.policy import Category, Decision, Governor, SecurityTiming, Verdict
-from opstend.i18n import tr, trn
+from opstend.i18n import I18nStr, tr, trn
 from opstend.selfmanage import (
     app_updates,
     backups,
@@ -113,14 +113,24 @@ def both(what: str, then: str) -> str:
     return tr("{what}. {then}", what=what, then=then)
 
 
+def _ours(text: str) -> str:
+    """A text of OpsTend's own, in each reader's language; a raw message (an error from
+    elsewhere) becomes the details of one."""
+    if isinstance(text, I18nStr) or not text:
+        return text
+    return tr("Details: {details}", details=text)
+
+
 def _incident(
     p: Proposal, ident: str, then: str, state: str, urgent_only: bool = False
 ) -> Incident:
+    """An incident for a proposal; `then` says what happens now. That it needs a person
+    is the incident's state, shown beside it, not part of the text."""
     return Incident(
         id=ident,
         target=p.target,
         title=p.title,
-        detail=both(p.reason, then),
+        detail=both(p.reason, then) if then else _ours(p.reason),
         severity=Severity.MEDIUM if urgent_only else Severity.HIGH,
         state=state,
     )
@@ -628,7 +638,7 @@ class Reconciler:
 
     async def _act_on(self, p: Proposal, now: datetime) -> Incident:
         if not p.steps:  # something only a person can sort out
-            return _incident(p, p.key or p.target, tr("Needs you."), "needs_operator")
+            return _incident(p, p.key or p.target, "", "needs_operator")
         budget = p.budget or p.target
         under_way = self._under_way(p, now)
         if under_way is not None:

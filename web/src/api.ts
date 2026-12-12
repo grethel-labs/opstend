@@ -15,6 +15,8 @@ export type Session = {
   source?: "local" | "oidc";
   oidc?: { label: string } | null;
   removed?: boolean;
+  /** A self-update restarts this node's service soon: the version, and when. */
+  restart?: { version: string; at: string } | null;
   /** Set while this node is cut off from the cluster (island mode). */
   island?: { since: string | null; state_from: string | null } | null;
   /** Set on a machine that only carries out: where the web app that decides runs. */

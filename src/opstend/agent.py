@@ -286,7 +286,10 @@ class Agent:
             keep_running_through_updates()
         log.info("agent listening on %s", self.path)
         watchers = (
-            [asyncio.create_task(w()) for w in (self._vpn_watchdog, self._isolation_watchdog)]
+            [
+                asyncio.create_task(w())
+                for w in (self._vpn_watchdog, self._isolation_watchdog, self._forwarder_health)
+            ]
             if os.geteuid() == 0
             else []
         )
@@ -321,6 +324,19 @@ class Agent:
             except Exception:
                 log.exception("could not check the workload firewall")
             await asyncio.sleep(every)
+
+    async def _forwarder_health(self) -> None:
+        """Once at start (after every update): forwarders made by earlier versions get
+        their health checked now and then, like new ones (see ingress)."""
+        from opstend.workloads import ingress
+
+        try:
+            changed = await asyncio.to_thread(ingress.schedule_health_checks)
+        except Exception:
+            log.exception("could not check the health check of the forwarders")
+            return
+        if changed:
+            log.info("forwarders now checked every %s: %s", ingress.HEALTH_EVERY, changed)
 
     async def _vpn_watchdog(self) -> None:
         """On external hosts: keep the VPN pointed at a live endpoint (see vpn.system)."""

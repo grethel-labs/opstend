@@ -115,7 +115,14 @@ OpsTend.
 ## Accesso
 
 Le password sono salvate come hash scrypt; le sessioni sono cookie HttpOnly con
-protezione CSRF, e i tentativi di accesso sono limitati. In **Impostazioni → Sicurezza
+protezione CSRF, e i tentativi di accesso sono limitati. Perché un riavvio o un
+aggiornamento non disconnetta nessuno, ogni nodo tiene le sue sessioni in un file proprio
+(`sessions.db` nella directory dei dati, modalità 0600, mai nell'archivio replicato e mai
+in un backup): solo un hash SHA-256 di ogni token di sessione, l'account, il suo stato
+all'accesso e la scadenza. Il token CSRF è derivato dal token di sessione e non viene
+salvato affatto. Uscire, una password o un ruolo cambiati, un secondo fattore e la
+rimozione dell'account chiudono le sessioni salvate come prima; l'adesione a un altro
+cluster o un ripristino le dimenticano. In **Impostazioni → Sicurezza
 dell'accesso** puoi aggiungere un **secondo fattore**: un codice a tempo da un'app di
 autenticazione (RFC 6238), configurato con un codice QR.
 

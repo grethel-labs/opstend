@@ -207,12 +207,12 @@ class Governor:
         if history and now - history[-1] < timedelta(minutes=budget.cooldown_minutes):
             return Decision(
                 verdict=Verdict.BLOCKED,
-                reason=tr("Cooldown active; needs you."),
+                reason=tr("Cooldown active."),
             )
         if len(history) >= budget.max_actions:
             return Decision(
                 verdict=Verdict.BLOCKED,
-                reason=tr("Retry budget used up; needs you."),
+                reason=tr("Retry budget used up."),
             )
         if category in DISRUPTIVE and not urgent and not self.policy.window.is_open(now):
             start, _ = self.policy.window.next_open(now)

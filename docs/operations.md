@@ -462,7 +462,10 @@ node last. On each node OpsTend
 
 1. checks the Sigstore signature of the release against OpsTend's release workflow, and
    the package against the signed checksum;
-2. installs it beside the running version, switches, and restarts;
+2. installs it beside the running version, announces the restart for ten seconds (the web
+   app shows "OpsTend updates to … in … seconds" to everyone signed in on that node),
+   switches, and restarts. The web app connects again by itself, and nobody is signed
+   out: sessions survive the restart;
 3. waits until the new version answers, otherwise switches back;
 4. restarts the host agent, and reports how it went.
 
