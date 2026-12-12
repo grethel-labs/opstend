@@ -217,14 +217,47 @@ def by_description(store: Store, to: Any) -> str | None:
     return next((loc.id for loc in list_locations(store) if describes(loc, to)), None)
 
 
+def legacy(store: Store) -> tuple[str, str] | None:
+    """The id and description of the location the single storage became, if there still
+    is a location that describes it."""
+    old = store.meta(OLD)
+    if not old:
+        return None
+    described = describe_target(dict(json.loads(old).get("target") or {}))
+    found = by_description(store, described)
+    return (found, described) if found else None
+
+
 def copy_state(record: dict[str, Any], loc: Location) -> dict[str, Any]:
     """The copy state of a backup in one location. The old shape (`{"to": …}`) belongs
     to the location it describes.
     """
+    return copy_state_of(record, loc.id, describe(loc))
+
+
+def copy_state_of(
+    record: dict[str, Any], location_id: str, described: str | None
+) -> dict[str, Any]:
+    """`copy_state` for a location known by its id and, if it is the one the single
+    storage became, its description (`describe`)."""
     found = dict(record.get("outside") or {})
-    own = found.get(loc.id)
+    own = found.get(location_id)
     if isinstance(own, dict):
         return dict(own)
-    if describes(loc, found.get("to")):
+    if described and found.get("to") == described:
         return found
     return {}
+
+
+def reaches(loc: Location, node_id: str) -> bool:
+    """Whether a node can reach the location. As long as it was not checked from the
+    nodes (no `reachable_from`), every node counts: nothing is held back for it."""
+    seen = loc.checked.get("reachable_from")
+    return not isinstance(seen, list) or node_id in seen
+
+
+def wanted(found: list[tuple[Location, Keep]], outside: str | list[str]) -> list[Location]:
+    """The backup targets an application's policy (`BackupPolicy.outside`) asks for."""
+    if outside == "none":
+        return []
+    return [loc for loc, _keep in found if outside == "all" or loc.id in outside]

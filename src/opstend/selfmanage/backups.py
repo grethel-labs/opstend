@@ -25,7 +25,6 @@ from opstend.i18n import tr
 from opstend.selfmanage.proposal import Proposal
 from opstend.workloads import locations
 from opstend.workloads.backups import Backup, BackupKind, data_volumes, images
-from opstend.workloads.locations import Location
 from opstend.workloads.models import Environment, Workload, WorkloadState
 
 NIGHT = range(1, 5)  # local hours
@@ -42,10 +41,13 @@ def propose(
     now: datetime,
     timezone: str,
     name: Callable[[str], str],
-    copy_to_outside: tuple[Location, set[str]] | None = None,
+    backup_targets: list[tuple[str, str, set[str]]] | None = None,
+    legacy: tuple[str, str] | None = None,
 ) -> list[Proposal]:
-    """`copy_to_outside`: with storage outside set up, the first backup target and which
-    nodes may copy backups there.
+    """`backup_targets`: the storage locations backups go to, each as (id, name, the nodes
+    that may copy there and reach it). `legacy`: the id and description of the location
+    the single storage of earlier versions became; its proposals keep their old keys, so
+    that a retry pause under way survives the update.
     """
     out: list[Proposal] = []
     backups = [Backup.model_validate(d) for d in records]
@@ -66,9 +68,17 @@ def propose(
             continue
         out += _due(w, mine, now, timezone, name)
         out += _tests(w, mine, now, name)
-        if copy_to_outside is not None:
-            out += _outside(w, mine, now, name, *copy_to_outside)
+        for where in backup_targets or []:
+            if _asked(w, where[0]):
+                out += _outside(w, mine, now, name, where, legacy)
     return out
+
+
+def _asked(w: Workload, location_id: str) -> bool:
+    """Whether the application's policy asks for a copy in this location."""
+    return w.backup.outside == "all" or (
+        w.backup.outside != "none" and location_id in w.backup.outside
+    )
 
 
 def _outside(
@@ -76,17 +86,36 @@ def _outside(
     mine: list[Backup],
     now: datetime,
     name: Callable[[str], str],
-    where: Location,
-    nodes: set[str],
+    where: tuple[str, str, set[str]],
+    legacy: tuple[str, str] | None,
 ) -> list[Proposal]:
-    """The newest backup belongs outside the fleet, once per storage."""
-    newest = next((b for b in mine if b.state == "complete" and b.node_id in nodes), None)
+    """The newest backup belongs outside the fleet, once per storage location."""
+    location_id, place, nodes = where
+    old = legacy is not None and legacy[0] == location_id
+    newest = next(
+        (b for b in mine if b.state == "complete" and (not nodes or b.node_id in nodes)), None
+    )
     if newest is None:
         return []
     # A copy in the shape from before storage locations counts for the location it names.
-    last = locations.copy_state(newest.model_dump(mode="json"), where)
+    last = locations.copy_state_of(
+        newest.model_dump(mode="json"), location_id, legacy[1] if legacy and old else None
+    )
     if last.get("state") == "copied":
         return []
+    if not nodes:
+        # Nothing can be done until a machine of yours reaches it: a person should know.
+        return [
+            Proposal(
+                Category.BACKUP,
+                f"workload/{w.id}",
+                tr("The backup of {name} cannot go to {place}", name=name(w.id), place=place),
+                tr("None of your machines can reach {place} right now", place=place),
+                [],
+                key=f"copy:{w.id}:{location_id}",
+            )
+        ]
+    key = f"copy:{w.id}:{location_id}"
     if last.get("state") == "failed" and now - datetime.fromisoformat(last["at"]) < RETRY:
         return [
             Proposal(
@@ -95,21 +124,26 @@ def _outside(
                 tr("The backup of {name} is not outside the fleet", name=name(w.id)),
                 str(last.get("error", ""))[:300],
                 [],
-                key=f"offsite:{w.id}",
+                key=f"offsite:{w.id}" if old else key,
             )
         ]
-    described = locations.describe(where)  # the key as before storage locations
-    copy_key = f"offsite:{newest.id}:{hashlib.sha256(described.encode()).hexdigest()[:8]}"
+    if old and legacy is not None:  # the key as before storage locations
+        key = f"offsite:{newest.id}:{hashlib.sha256(legacy[1].encode()).hexdigest()[:8]}"
     return [
         Proposal(
             Category.BACKUP,
             f"workload/{w.id}",
             tr("Copy the backup of {name} outside the fleet", name=name(w.id)),
             tr("so that it survives the loss of your machines"),
-            [Step(action="workload.offsite_push", params={"workload": w.id, "backup": newest.id})],
-            key=copy_key,
+            [
+                Step(
+                    action="workload.offsite_push",
+                    params={"workload": w.id, "backup": newest.id, "location": location_id},
+                )
+            ],
+            key=key,
             # Its own budget: the pause after another copy must not hold up this one.
-            budget=copy_key,
+            budget=key,
         )
     ]
 

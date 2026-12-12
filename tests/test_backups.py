@@ -685,7 +685,6 @@ def _night_scenarios():
     not_copied.created_at = NIGHT - timedelta(hours=1)
     not_copied.restore_test = RestoreTest(ok=True, at=not_copied.created_at)
     not_copied.outside = {"far": {"state": "failed", "at": NIGHT.isoformat(), "error": "boom"}}
-    far = a_location("far")
     bad_test = made("scheduled", 0, tested=False)
     bad_test.restore_test.detail = ""
     bad_test.created_at = bad_test.restore_test.at = NIGHT - timedelta(hours=1)
@@ -693,8 +692,8 @@ def _night_scenarios():
         "no backup yet": ([], None),
         "last backup": ([due], None),
         "a restore test is due": ([fresh], None),
-        "copy outside": ([copied], (far, {"node-b"})),
-        "the copy outside failed": ([not_copied], (far, {"node-b"})),
+        "copy outside": ([copied], [("far", "Place far", {"node-b"})]),
+        "the copy outside failed": ([not_copied], [("far", "Place far", {"node-b"})]),
         "the restore test failed": ([bad_test], None),
     }
 
@@ -1294,9 +1293,12 @@ async def test_a_pushed_copy_is_not_proposed_again():
     await ops.push_outside(BID, "l1")
     w = store.get("workload", "notes")
     first = locations.chosen(store, None)
+    legacy = (first.id, locations.describe(first))
 
     def copies(now):
-        found = planner.propose([w], store.list("backup"), now, "UTC", str, (first, {"node-b"}))
+        found = planner.propose(
+            [w], store.list("backup"), now, "UTC", str, [(first.id, first.name, {"node-b"})], legacy
+        )
         return [p for p in found if p.key.startswith("offsite:")]
 
     now = datetime.now(UTC)
@@ -1350,3 +1352,151 @@ def test_a_location_that_is_not_text_never_breaks_dispatch():
         assert locations.lane(store, "storage.check", {"location": odd}) is None
         assert locations.lane(store, "workload.offsite_push", {"location": odd}) == "storage:ix"
     assert locations.lane(store, "workload.backup", {"workload": "notes"}) is None
+
+
+# --- one proposal per application and storage location --------------------------------------
+
+
+def copy_planning(places, records, now=NIGHT, **changes):
+    """Proposals for copies only; `places` are (id, nodes that may copy and reach it)."""
+    found = planner.propose(
+        [app(**changes).model_dump(mode="json")],
+        [r.model_dump(mode="json") for r in records],
+        now,
+        "UTC",
+        str,
+        [(lid, f"Place {lid}", nodes) for lid, nodes in places],
+    )
+    return [p for p in found if p.key.startswith(("copy:", "offsite:"))]
+
+
+def stored(**outside):
+    record = made("scheduled", 0)
+    record.created_at = NIGHT - timedelta(hours=1)
+    record.restore_test = RestoreTest(ok=True, at=record.created_at)
+    record.outside = outside
+    return record
+
+
+def test_one_proposal_per_target():
+    found = copy_planning([("l1", {"node-b"}), ("l2", {"node-b"})], [stored()])
+    assert [p.key for p in found] == ["copy:notes:l1", "copy:notes:l2"]
+    assert [p.steps[0].params["location"] for p in found] == ["l1", "l2"]
+    assert all(p.steps[0].params["workload"] == "notes" for p in found)
+    assert len({p.budget for p in found}) == 2, "each has its own budget"
+
+
+def test_failed_target_retries_alone():
+    hour_ago = (NIGHT - timedelta(hours=1)).isoformat()
+    record = stored(l1={"state": "failed", "at": hour_ago, "error": "NAS is off"})
+    found = copy_planning([("l1", {"node-b"}), ("l2", {"node-b"})], [record])
+    [waiting, going] = found
+    assert (waiting.key, waiting.steps, waiting.reason) == ("copy:notes:l1", [], "NAS is off")
+    assert (going.key, going.steps[0].params["location"]) == ("copy:notes:l2", "l2")
+    later = copy_planning([("l1", {"node-b"}), ("l2", {"node-b"})], [record], NIGHT + planner.RETRY)
+    assert [p.steps[0].params["location"] for p in later] == ["l1", "l2"]
+
+
+def test_policy_none_and_subset():
+    places = [("l1", {"node-b"}), ("l2", {"node-b"}), ("l3", {"node-b"})]
+    records = [stored()]
+    none = BackupPolicy(outside="none").model_dump()
+    assert copy_planning(places, records, backup=none) == []
+    some = BackupPolicy(outside=["l3", "l1"]).model_dump()
+    found = copy_planning(places, records, backup=some)
+    assert [p.steps[0].params["location"] for p in found] == ["l1", "l3"]
+    assert BackupPolicy().outside == "all"
+    assert BackupPolicy.model_validate({"enabled": True}).outside == "all", "old workloads"
+    for bad in (["../x"], [""], [5], "some", ["a b"], ["x" * 65]):
+        with pytest.raises(ValueError):
+            BackupPolicy(outside=bad)
+
+
+def test_migrated_copy_is_not_proposed_again():
+    from opstend.workloads import locations
+
+    loc = a_location("l1")
+    old = {"state": "copied", "to": locations.describe(loc), "at": NIGHT.isoformat()}
+    record = stored()
+    record.outside = old
+    found = planner.propose(
+        [app().model_dump(mode="json")], [record.model_dump(mode="json")], NIGHT, "UTC", str,
+        [("l1", "Place l1", {"node-b"}), ("l2", "Place l2", {"node-b"})],
+        (loc.id, locations.describe(loc)),
+    )  # fmt: skip
+    assert [p.key for p in found if p.key.startswith("copy:")] == ["copy:notes:l2"]
+
+
+def test_the_migrated_location_keeps_its_key_across_the_update():
+    from opstend.workloads import locations
+
+    loc = a_location("l1")
+    record = stored()
+    hour_ago = (NIGHT - timedelta(hours=1)).isoformat()
+    legacy = (loc.id, locations.describe(loc))
+
+    def keys(outside):
+        record.outside = outside
+        found = planner.propose(
+            [app().model_dump(mode="json")], [record.model_dump(mode="json")], NIGHT, "UTC", str,
+            [("l1", "Place l1", {"node-b"}), ("l2", "Place l2", {"node-b"})], legacy,
+        )  # fmt: skip
+        return [p.key for p in found if p.key.startswith(("copy:", "offsite:"))]
+
+    pending = keys({})
+    assert pending[0].startswith(f"offsite:{record.id}:") and pending[1] == "copy:notes:l2"
+    failed = keys({"l1": {"state": "failed", "at": hour_ago, "error": "x"}})
+    assert failed == ["offsite:notes", "copy:notes:l2"]
+
+
+def test_placement_prefers_node_reaching_all_targets():
+    from opstend.workloads import locations
+
+    store = cluster(("a", "home", NodeState.HEALTHY, False), ("b", "home", NodeState.HEALTHY, False),
+                    ("c", "home", NodeState.HEALTHY, False), ("d", "home", NodeState.HEALTHY, False))  # fmt: skip
+    w = app()
+    store.put("workload", w.id, w)
+    for lid, seen in (("l1", ["node-b", "node-c"]), ("l2", ["node-c"])):
+        place = a_location(lid, checked={"reachable_from": seen})
+        store.put(locations.KIND, lid, place)
+    store.set_meta(
+        locations.RULES,
+        json.dumps({"backup": {"targets": [{"location": "l1"}, {"location": "l2"}]}}),
+    )
+    assert storage_node(store, w).name == "c", "only c reaches both"
+    only_l1 = app(backup=BackupPolicy(outside=["l1"]).model_dump())
+    assert storage_node(store, only_l1).name == "b", "the rule decides which must be reached"
+    none = app(backup=BackupPolicy(outside="none").model_dump())
+    assert storage_node(store, none).name == "b", "nothing to reach: the usual order"
+
+
+def test_unreached_means_unknown_until_a_check_says_so():
+    from opstend.workloads import locations
+
+    assert locations.reaches(a_location("l1"), "node-x"), "not checked yet: every node counts"
+    assert not locations.reaches(a_location("l1", checked={"reachable_from": []}), "node-x")
+
+
+def test_unreachable_target_is_reported():
+    found = copy_planning([("l1", {"node-b"}), ("l2", set())], [stored()])
+    by_key = {p.key: p for p in found}
+    assert by_key["copy:notes:l1"].steps
+    insight = by_key["copy:notes:l2"]
+    assert insight.steps == [] and "Place l2" in insight.title + insight.reason
+    assert (
+        copy_planning([("l2", set())], [stored()], backup=BackupPolicy(outside="none").model_dump())
+        == []
+    )
+    assert copy_planning([("l2", set())], [stored(l2={"state": "copied", "at": "x"})]) == []
+
+
+@pytest.mark.parametrize("scenario", ["unreachable"])
+def test_unreachable_text_is_told_in_every_language(scenario):
+    from opstend import i18n
+
+    [p] = copy_planning([("l2", set())], [stored()])
+    for field in (p.title, p.reason):
+        meta = i18n.capture({"x": field})
+        english = i18n.render(meta["x"], "en")
+        for lang in ("de", "es", "fr", "it"):
+            assert i18n.render(meta["x"], lang) != english, (lang, english)

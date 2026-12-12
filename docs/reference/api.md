@@ -2237,6 +2237,7 @@ Body (`NewBackupPolicy`):
 | `every_hours` | integer | `24` |  |
 | `keep` | integer | `3` |  |
 | `test_every_days` | integer | `7` |  |
+| `outside` | `all` \\| `none` \\| list of string | `"all"` |  |
 
 ### `POST /api/workloads/{workload_id}/actions`
 

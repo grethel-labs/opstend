@@ -2280,12 +2280,20 @@ class Runtime:
                 **self.probes,
             },
             nodes=fleet.nodes(),
-            copy_to_outside=(
-                first,
-                {n.id for n in fleet.nodes() if outside.may_copy(n)},
-            )
-            if (first := locations.chosen(self.store, None))
-            else None,
+            backup_targets=[
+                (
+                    loc.id,
+                    loc.name,
+                    {
+                        n.id
+                        for n in fleet.nodes()
+                        if outside.may_copy(n) and locations.reaches(loc, n.id)
+                    },
+                )
+                for loc, _keep in locations.targets(self.store)
+            ]
+            or None,
+            legacy_target=locations.legacy(self.store),
             findings=fleet.findings(),
             updates=fleet.updates(),
             publications={p.service_id: p.id for p in fleet.publications()},

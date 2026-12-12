@@ -185,18 +185,27 @@ def test_the_newest_backup_on_your_own_machines_is_copied_once():
     a = Location(id="la", name="A", kind="s3", target={**S3, "bucket": "a"})
     b = Location(id="lb", name="B", kind="s3", target={**S3, "bucket": "b"})
 
+    old = ("la", describe(a))  # the location the single storage became
+
     def propose(at=now, where=a):
-        return planner._outside(w, mine, at, lambda x: "Notes", where, {"own"})
+        place = (where.id, where.name, {"own"})
+        return planner._outside(w, mine, at, lambda x: "Notes", place, old)
 
     mine = [record(2, "managed", 1), record(1, "own", 2)]
     found = propose()
-    assert found[0].steps[0].params == {"workload": "notes", "backup": f"{1:012d}"}
+    assert found[0].steps[0].params == {
+        "workload": "notes",
+        "backup": f"{1:012d}",
+        "location": "la",
+    }
     mine[1].outside = {"state": "copied", "to": describe(a)}  # before storage locations
     assert propose() == []
     mine[1].outside = {"la": {"state": "copied"}}
     assert propose() == [], "copied in the shape per location"
     moved = propose(where=b)
     assert moved[0].key != found[0].key, "a new storage gets its own copy"
+    assert moved[0].key == "copy:notes:lb"
+    assert moved[0].steps[0].params["location"] == "lb"
     assert moved[0].budget != found[0].budget, "not held up by the pause after the first"
     failed = {"state": "failed", "at": now.isoformat(), "error": "no route"}
     for shape in ({**failed, "to": describe(a)}, {"la": failed}):

@@ -78,11 +78,14 @@ def storage_node(store: Store, w: Workload) -> Node | None:
     )
     last = earlier[0]["node_id"] if earlier else None
     site = own.site if own else "default"
-    copying = outside.settings(store) is not None
+    # The locations this application's backups must reach: nodes that reach all come first.
+    asked = locations.wanted(locations.targets(store), w.backup.outside)
+    copying = bool(asked)
     return sorted(
         others,
         key=lambda n: (
             copying and not outside.may_copy(n),
+            not all(locations.reaches(loc, n.id) for loc in asked),
             n.id != last,
             n.labels.get("external") == "yes",
             n.site != site,

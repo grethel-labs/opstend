@@ -50,7 +50,6 @@ from opstend.selfmanage.health import ProbeResult
 from opstend.selfmanage.proposal import Proposal
 from opstend.updates.host_way_back import Way
 from opstend.updates.host_way_back import steps as update_steps
-from opstend.workloads.locations import Location
 
 # Renewal starts at least 30 days before the end; this late something is wrong.
 CERT_WARNING = timedelta(days=14)
@@ -73,8 +72,11 @@ class Observations:
     services: list[Service] = field(default_factory=list)
     probes: dict[str, list[ProbeResult]] = field(default_factory=dict)  # newest last
     nodes: list[Node] = field(default_factory=list)
-    # With storage outside the fleet: the first backup target and which nodes may copy.
-    copy_to_outside: tuple[Location, set[str]] | None = None
+    # The storage locations backups go to: (id, name, the nodes that may copy there and
+    # reach it); None without storage outside the fleet.
+    backup_targets: list[tuple[str, str, set[str]]] | None = None
+    # The location the single storage of earlier versions became: (id, description).
+    legacy_target: tuple[str, str] | None = None
     findings: list[Finding] = field(default_factory=list)
     updates: list[Update] = field(default_factory=list)
     backups: list[dict[str, Any]] = field(default_factory=list)
@@ -521,7 +523,8 @@ class Reconciler:
             now,
             self.governor.policy.window.timezone,
             obs.name,
-            obs.copy_to_outside,
+            obs.backup_targets,
+            obs.legacy_target,
         )
         out += system_services.propose(obs.system_services)
         if obs.vulnerability_gap:

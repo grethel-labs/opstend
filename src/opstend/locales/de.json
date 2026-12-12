@@ -3979,5 +3979,7 @@
   "This storage location no longer exists.": "Diesen Speicherort gibt es nicht mehr.",
   "Copies to {name} wait until someone signs in to Internxt again.": "Kopien nach {name} warten, bis sich jemand wieder bei Internxt anmeldet.",
   "Sign in to Internxt again": "Wieder bei Internxt anmelden",
-  "Internxt asks for a two-factor code, or the password was changed. Until someone signs in again, no copies go to {name}; the other storage locations go on.": "Internxt verlangt einen Code für die Zwei-Faktor-Anmeldung, oder das Passwort wurde geändert. Bis sich jemand wieder anmeldet, gehen keine Kopien nach {name}; die anderen Speicherorte laufen weiter."
+  "Internxt asks for a two-factor code, or the password was changed. Until someone signs in again, no copies go to {name}; the other storage locations go on.": "Internxt verlangt einen Code für die Zwei-Faktor-Anmeldung, oder das Passwort wurde geändert. Bis sich jemand wieder anmeldet, gehen keine Kopien nach {name}; die anderen Speicherorte laufen weiter.",
+ "The backup of {name} cannot go to {place}": "Das Backup von {name} kann nicht nach {place}",
+ "None of your machines can reach {place} right now": "Keiner deiner Rechner erreicht {place} gerade"
 }
