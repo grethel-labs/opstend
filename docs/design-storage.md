@@ -78,7 +78,7 @@ A record of kind `storage_location` in the replicated store:
 | `name` | given by a person ("NAS at place A") |
 | `kind` | `s3`, `sftp`, `webdav`, `rclone`, `internxt`, `rest` |
 | `target` | the kind's settings without secrets (table below) |
-| `secrets` | name → sealed secret id (`storage:<id>:<name>`) |
+| `secrets` | name → sealed secret id (`storage:<id>:<name>`); `password` is always the restic repository password (4.1.1), a server's own login password is `login` |
 | `use` | `backup` now; `data` is reserved for part 2 |
 | `append_only` | the location refuses deleting; OpsTend never thins it out (see 4.4) |
 | `exclusive` | one operation at a time across the fleet (set by the kind, see Internxt) |
@@ -90,10 +90,10 @@ Kinds and their settings (secrets in *italics*):
 | --- | --- | --- |
 | `s3` | endpoint, bucket, prefix, region; *access_key, secret_key* | as today |
 | `sftp` | host, port, user, path, host_key; *ssh_key* | as today |
-| `webdav` | url (`https://…`, `http://` with a warning), user, vendor (`nextcloud`, `owncloud`, `infinitescale`, `sharepoint-ntlm`, `rclone`, `other`), path; *password* | rclone type `webdav` |
+| `webdav` | url (`https://…`, `http://` with a warning), user, vendor (`nextcloud`, `owncloud`, `infinitescale`, `sharepoint-ntlm`, `rclone`, `other`), path; *login* | rclone type `webdav` |
 | `rclone` | path; *remote* (a remote section as `rclone config show` prints it) | rclone, the given type |
-| `internxt` | email, path; *password*; a one-time 2FA code at sign-in | rclone type `internxt`; see 4.3 |
-| `rest` | url (`https://…`), path, optional pinned CA certificate; *user, password* | restic `rest:` |
+| `internxt` | email, path; *login*; a one-time 2FA code at sign-in | rclone type `internxt`; see 4.3 |
+| `rest` | url (`https://…`), path, optional pinned CA certificate; user; *login* | restic `rest:` |
 
 Every value that reaches restic or rclone is checked against a strict pattern first, as
 today. For `rclone`, the pasted section is parsed into key/value pairs:
@@ -103,9 +103,34 @@ today. For `rclone`, the pasted section is parsed into key/value pairs:
   `union`, `combine`, `chunker`, `crypt`, `compress`, `hasher`, `cache`, `memory`) and
   any type rclone does not know;
 - **refused keys**: every key ending in `_command`, and `ssh`, `server_command`,
-  `program`; these start programs as root.
+  `program` (they start programs as root); every key ending in `_file` (it makes root
+  read a file of the node; a person has no way to put files there through OpsTend, and
+  each such key has an inline twin such as `key_pem` or `service_account_credentials`,
+  which the error names). *Builder's call, confirmed in the design.*
 
 The error names the refused key or type and says why.
+
+### 4.1.1 The repository password
+
+**One repository password for all locations** (*my call*: a person keeps one password
+next to the recovery code, not one per location; every location holds the same data, so
+separate passwords would not protect anything more). The existing `offsite:password`
+becomes it on migration; a fleet without one gets one made when the first location is
+added, shown once, as today. A location that already holds a restic repository with a
+different password may keep its own (`password` in its secrets overrides the shared one);
+the add form asks for it only when the test finds such a repository ("There is a
+repository already. Enter its password to use it.", as today).
+
+### 4.1.2 Which nodes reach a location
+
+The test on saving runs **from every node that may copy**, side by side, and records
+`reachable_from` (node ids) with the result; it is refreshed when a node joins and once a
+day. A location is saved when at least one node reaches it; the page lists the nodes that
+cannot. Choosing the node that keeps a backup prefers nodes that reach **all** of the
+application's targets, then as today. The copy is always sent from the keeping node (goal
+4); a target that node cannot reach is shown as "not reachable from <node>" with a
+warning instead of being skipped silently. rclone is pinned for amd64 and arm64; a node of
+another architecture counts as not reaching rclone-based kinds. *My call.*
 
 ### 4.2 How rclone runs
 
@@ -135,11 +160,17 @@ node that may copy (`rclone config create … internxt … --non-interactive`, a
 Internxt wants one. The result (obscured password, mnemonic, token) is sealed as the
 location's `remote`. The account needs a plan that allows rclone (Internxt: Ultimate).
 
-Internxt **rotates the token on every call**. Therefore the kind is `exclusive`: the
+Internxt **rotates the token on every call** (rclone's source: "The refresh endpoint
+rotates the token on every successful call. Persist the rotated token"). Whether the old
+token stays valid is not documented. Therefore the kind is `exclusive`: the
 controller starts at most one operation per Internxt location at a time, fleet-wide, and
 each one starts from the newest sealed `remote` and writes it back (4.2). If the token
-cannot be refreshed (expired, password changed), the location's test fails and OpsTend
-raises a **decision** "Sign in to Internxt again", with the form (password, 2FA code).
+is lost or cannot be refreshed (an interrupted operation, a restored state copy with an
+old token, an expired token), OpsTend **signs in again by itself** with the sealed email
+and password when the account has no 2FA (*my call*, convenient and safe: no new secret
+is involved). Only when Internxt asks for a 2FA code, or the password was changed, OpsTend
+raises a **decision** "Sign in to Internxt again" with the form (password, 2FA code); until
+then the other targets go on.
 
 The second way the owner asked to keep selectable: **WebDAV through the Internxt CLI**.
 The CLI runs as an application from the catalog (`internxt-webdav`), placed on one node
@@ -203,7 +234,7 @@ Works at 390 px; every text in all five languages.
   identity, as `PUT /api/offsite` does today. Secrets never come back.
 - `GET /api/offsite` keeps its shape (first backup target); `PUT /api/offsite` keeps
   working on that location.
-- `opstend disaster fetch` gains `--webdav URL --user U`, `--rclone-config FILE
+- `opstend recovery fetch` gains `--webdav URL --user U`, `--rclone-config FILE
   [--rclone-remote NAME]`, `--internxt EMAIL`, `--rest URL --user U` (passwords asked or
   from the environment as today). The setup-restore page gets the same kinds.
 - The system services page lists every backup target in one sentence each.
@@ -223,7 +254,7 @@ Unit tests for every pattern, refused keys/types, migration, rules, proposals pe
 location, write-back of a changed remote, the exclusive lock. Live in the lab: a WebDAV
 server (`rclone serve webdav`), an rclone remote section, a REST server in append-only
 mode; a backup goes to all three, the state copy goes along, a copy is brought back and
-restored, and `opstend disaster fetch` restores on a fresh VM from each kind. Internxt
+restored, and `opstend recovery fetch` restores on a fresh VM from each kind. Internxt
 needs a real account: it is verified with the owner's account, and stays marked as not
 verified live until then.
 
