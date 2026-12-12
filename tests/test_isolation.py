@@ -128,6 +128,7 @@ def _host_with(monkeypatch, tmp_path, networks):
     monkeypatch.setattr(isolation.subprocess, "run", run)
     monkeypatch.setattr(isolation, "LOCK", tmp_path / "isolation.lock")
     monkeypatch.setattr(hostside, "stored", lambda: hostside.HostRules())
+    monkeypatch.setattr(hostside, "stored_uses", lambda: hostside.HostRules())
     monkeypatch.setattr(system, "_service", lambda enable: boot.append(enable))
     return loaded, boot
 

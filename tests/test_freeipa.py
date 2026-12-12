@@ -179,6 +179,7 @@ async def test_managed_job_starts_prepared_service_and_retains_realm_on_external
     job = await rt.engine.preview(directory_setup.job(rt, "admin"))
     assert not calls
     assert job.state == JobState.AWAITING_APPROVAL
+    assert directory_setup.wanted(rt)[0]["key"] == directory_setup.TARGET
     await rt.engine.approve(job.id, "admin", job.fingerprint)
     await rt.dispatch()
     async with asyncio.timeout(5):
