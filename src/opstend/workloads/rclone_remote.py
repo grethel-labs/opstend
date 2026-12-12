@@ -47,26 +47,91 @@ REFUSED_TYPES = frozenset(
         "compress",
         "hasher",
         "cache",
+        "archive",
         "memory",
     }
 )
 # Keys that start programs as root: refused.
 _REFUSED_KEYS = frozenset({"ssh", "server_command", "program"})
 
-# The backend names of rclone 1.76.1, refused ones included (so they are known but refused).
+# The backend names of rclone 1.76.1, taken from its source; refused ones included, so
+# they are known but refused. Two names hold a space.
 KNOWN_TYPES = frozenset(
     {
-        "azureblob", "azurefiles", "b2", "box", "drive", "dropbox", "fichier", "filefabric",
-        "filescom", "ftp", "gofile", "gcs", "gphotos", "hdfs", "hidrive", "http",
-        "iclouddrive", "imagekit", "internetarchive", "internxt", "jottacloud", "koofr",
-        "linkbox", "mailru", "mega", "netstorage", "onedrive", "opendrive",
-        "oracleobjectstorage", "pcloud", "pikpak", "pixeldrain", "premiumizeme",
-        "protondrive", "putio", "qingstor", "quatrix", "s3", "seafile", "sftp", "sharefile",
-        "sia", "smb", "storj", "sugarsync", "swift", "ulozto", "uptobox", "webdav",
-        "yandex", "zoho",
+        "alias",
+        "archive",
+        "azureblob",
+        "azurefiles",
+        "b2",
+        "box",
+        "cache",
+        "chunker",
+        "cloudinary",
+        "combine",
+        "compress",
+        "crypt",
+        "doi",
+        "dosya",
+        "drime",
+        "drive",
+        "dropbox",
+        "fichier",
+        "filefabric",
+        "filelu",
+        "filen",
+        "filescom",
+        "ftp",
+        "gofile",
+        "google cloud storage",
+        "google photos",
+        "hasher",
+        "hdfs",
+        "hidrive",
+        "http",
+        "huaweidrive",
+        "iclouddrive",
+        "imagekit",
+        "internetarchive",
+        "internxt",
+        "jottacloud",
+        "kdrive",
+        "koofr",
+        "linkbox",
+        "local",
+        "mailru",
+        "mega",
+        "memory",
+        "netstorage",
+        "onedrive",
+        "opendrive",
+        "oracleobjectstorage",
+        "pcloud",
+        "pikpak",
+        "pixeldrain",
+        "premiumizeme",
+        "protondrive",
+        "putio",
+        "qingstor",
+        "quatrix",
+        "s3",
+        "seafile",
+        "sftp",
+        "shade",
+        "sharefile",
+        "sia",
+        "smb",
+        "storj",
+        "sugarsync",
+        "swift",
+        "ulozto",
+        "union",
+        "webdav",
+        "yandex",
+        "zoho",
     }
-) | REFUSED_TYPES  # fmt: skip
+)
 
+_TYPE = re.compile(r"[a-z0-9]+( [a-z0-9]+)*")
 _KEY = re.compile(r"[a-z0-9_]{1,64}")
 _NAME = re.compile(r"[A-Za-z0-9_-]{1,64}")
 _CONTROL = re.compile(r"[\x00-\x08\x0a-\x1f\x7f]")  # all but tab; "\r" and "\n" included
@@ -93,6 +158,8 @@ def _check(options: dict[str, str]) -> None:
     kind = options.get("type", "")
     if not kind:
         raise RemoteError("the remote needs exactly one 'type' line")
+    if not _TYPE.fullmatch(kind):
+        raise RemoteError("the type is not an rclone backend name")
     if kind in REFUSED_TYPES:
         raise RemoteError(f"type '{kind}' is refused: it reaches local files or other remotes")
     if kind not in KNOWN_TYPES:

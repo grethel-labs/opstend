@@ -31,6 +31,7 @@ def test_parse_takes_one_section() -> None:
         "crypt",
         "compress",
         "hasher",
+        "archive",
         "cache",
         "memory",
     ],
@@ -184,3 +185,22 @@ def test_defaults() -> None:
     assert rr.PROGRAM == "/usr/local/lib/opstend/rclone/1.76.1/rclone"
     assert rr.VERSION == "1.76.1"
     assert {"internxt", "webdav", "s3", "sftp", "local", "crypt"} <= rr.KNOWN_TYPES
+
+
+def test_type_with_spaces_and_exact_known_types() -> None:
+    assert (
+        rr.parse("type = google cloud storage\nproject_number = 1")["type"]
+        == "google cloud storage"
+    )
+    assert rr.parse("type = google photos")["type"] == "google photos"
+    with pytest.raises(rr.RemoteError, match="archive"):
+        rr.parse("type = archive")
+    for bad in ("gcs", "gphotos", "uptobox", "google  photos"):
+        with pytest.raises(rr.RemoteError):
+            rr.parse(f"type = {bad}\nx = y" if bad.endswith(" ") else f"type = {bad}")
+    listed = (
+        Path(__file__).parent.parent
+        / ".superpowers/sdd/2026-12-12-storage-locations/rclone-1.76.1-types.txt"
+    )
+    if listed.exists():
+        assert set(listed.read_text().split("\n")) - {""} == rr.KNOWN_TYPES
