@@ -34,6 +34,7 @@ LISTEN = Path("/run/opstend/agent.sock")  # where the agent listens, always
 SOCKET = Path(os.environ.get("OPSTEND_AGENT_SOCKET") or LISTEN)
 MAX_REQUEST = 1024 * 1024
 MAX_ANSWER = 64 * 1024 * 1024
+IMPORT_LINGER = 10.0  # seconds a failed import waits for its sender to stop
 # Fixed `opstend` subcommands that run as root; their input is validated there.
 OPSTEND_COMMANDS = (
     "prepare-containers",
@@ -50,10 +51,21 @@ OPSTEND_COMMANDS = (
     "entry-requests",
     "backup-delete",
     "backup-store",
+    "volume-room",
     "offsite",
     "build-source",
     "host-zfs-boot",
 )
+
+
+async def _discard(reader: asyncio.StreamReader, seconds: float) -> None:
+    """Read and drop what still arrives, until the sender closes or `seconds` passed."""
+    try:
+        async with asyncio.timeout(seconds):
+            while await reader.read(256 * 1024):
+                pass
+    except (TimeoutError, OSError):
+        pass
 
 
 def check(argv: list[str]) -> None:
@@ -256,6 +268,10 @@ class Agent:
                     reply = json.loads(await answer)
                 writer.write(json.dumps(reply).encode() + b"\n")
                 await writer.drain()
+                if code:
+                    # The sender may still be sending: it reads the answer and stops. Closed
+                    # at once, its connection would be reset before it could read why.
+                    await _discard(reader, IMPORT_LINGER)
         finally:
             if proc.returncode is None:
                 proc.kill()

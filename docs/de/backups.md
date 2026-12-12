@@ -94,6 +94,22 @@ dauert. Die Prüfungen der Anwendung müssen bestehen, und ihre Container müsse
 bleiben. Ein fehlgeschlagener Test zeigt, was das Log der Anwendung sagte, und bleibt unter
 **Betrieb → Braucht dich**, bis ein neuerer Test besteht oder du dieses Backup löschst.
 
+Die Downloads werden gemessen, bevor sie kopiert werden. Ließe eine Kopie dem Host weniger
+freien Platz, als er für seine Anwendungen freihält (2 GB, oder ein Zehntel des
+Dateisystems, wenn das mehr ist), oder bricht die Kopie ab, werden die Downloads **nicht
+bereitgestellt**: Der Test stellt die Daten des Backups wieder her und prüft, dass sie
+vollständig zurückkamen, startet die Anwendung aber nicht, denn sie würde nur alles noch
+einmal auf denselben Host herunterladen. Das Backup zeigt dann **Daten wiederhergestellt,
+nicht gestartet**, und der Auftrag sagt, welche Volumes zurückkamen, wie groß sie sind,
+welche Downloads ausgelassen wurden und warum (zum Beispiel *Eine Kopie braucht 36.0 GB;
+der Host hat 20.0 GB frei und hält 2.0 GB davon für seine Anwendungen frei.*). Das ist kein
+Fehler: Mit dem Backup ist nichts falsch, aber seine Anwendung wurde nicht erprobt. Die
+Sandbox bekommt nie das Volume der Anwendung selbst, auch nicht zum Lesen: Die Anwendung im
+Betrieb läuft weiter, und nichts an ihr wird verändert. Für den ganzen Test braucht der
+Host Platz für eine zweite Kopie der Downloads. Ein
+[Update](anwendungs-updates.md) wird ohne seine Downloads nicht ausgeführt: Es wird mit
+dem erprobt, was die Anwendung wirklich hat, oder gar nicht.
+
 Der geplante Test nimmt das neueste Backup der Anwendung, wie sie jetzt läuft, nie eines,
 das ein Update für sich selbst gemacht hat. Er läuft nie gleichzeitig mit einem anderen
 Auftrag an derselben Anwendung: Ein Test, der in ein Update oder einen Umzug fällt, wartet

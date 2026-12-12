@@ -36,6 +36,13 @@ class Outcome:
     checks: list[dict[str, Any]] = field(default_factory=list)
     containers: list[dict[str, Any]] = field(default_factory=list)
     logs: dict[str, str] = field(default_factory=dict)
+    # A restore test (`workloads.backups.try_out`): the backup's data volumes it was filled
+    # with ({"volume", "files", "bytes"}), the volumes with downloads copied from the
+    # application, and those that were not ({"volume", "bytes", "reason"}). With any of
+    # the last the application was not started: `ok` then says only that the data came back.
+    restored: list[dict[str, Any]] = field(default_factory=list)
+    staged: list[str] = field(default_factory=list)
+    not_staged: list[dict[str, Any]] = field(default_factory=list)
 
 
 class _Throwaway:

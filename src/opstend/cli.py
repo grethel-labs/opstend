@@ -197,6 +197,10 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser(
         "offsite", help="copy backups to storage outside the fleet and back (JSON on stdin, root)"
     )
+    sub.add_parser(
+        "volume-room",
+        help="measure a volume and the free space beside another (JSON on stdin, root)",
+    )
     for name, text in (("volume-export", "write"), ("volume-import", "read")):
         volume = sub.add_parser(name, help=f"{text} a workload volume as a stream (root)")
         volume.add_argument("volume")
@@ -363,6 +367,10 @@ def main(argv: list[str] | None = None) -> int:
         from opstend.workloads import transfer
 
         return transfer.cli_delete_backup()
+    if args.command == "volume-room":
+        from opstend.workloads import transfer
+
+        return transfer.cli_room()
     if args.command in ("volume-export", "volume-import"):
         from opstend.workloads import transfer
 

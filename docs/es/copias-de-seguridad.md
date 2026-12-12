@@ -95,6 +95,21 @@ y sus contenedores tienen que seguir en marcha. Una prueba fallida muestra lo qu
 registro de la aplicación y se queda en **Operación → Te necesita** hasta que pase una
 prueba más reciente o borres esa copia.
 
+Las descargas se miden antes de copiarlas. Si una copia dejara al host menos espacio libre
+del que reserva para sus aplicaciones (2 GB, o una décima parte del sistema de archivos si
+es más), o si la copia se interrumpe, las descargas **no se preparan**: la prueba restaura
+los datos de la copia de seguridad y comprueba que volvieron completos, pero no inicia la
+aplicación, que solo volvería a descargarlo todo en el mismo host. La copia muestra
+entonces **Datos restaurados, no iniciada**, y la tarea dice qué volúmenes volvieron, qué
+tamaño tienen, qué descargas se dejaron fuera y por qué (por ejemplo *Una copia necesita
+36.0 GB; el host tiene 20.0 GB libres y reserva 2.0 GB de ellos para sus aplicaciones.*).
+No es un fallo: la copia de seguridad no tiene nada mal, pero su aplicación no se probó. El
+sandbox nunca recibe el volumen de la propia aplicación, ni siquiera para leer: la
+aplicación en funcionamiento sigue sirviendo y nada de ella cambia. Para tener de nuevo la
+prueba completa, da al host espacio para una segunda copia de las descargas. Una
+[actualización](actualizaciones-aplicaciones.md) no se lleva a cabo sin sus descargas: se
+prueba con lo que la aplicación tiene de verdad, o no se prueba.
+
 La prueba programada toma la copia más reciente de la aplicación tal como funciona ahora,
 nunca una que una actualización hizo para sí misma. Nunca se ejecuta a la vez que otra
 tarea sobre la misma aplicación: una prueba que coincide con una actualización o un
