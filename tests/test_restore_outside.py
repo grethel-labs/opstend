@@ -824,12 +824,17 @@ class Wire:
         self.blob, self.data_dir = blob, data_dir
         self.sent = []
         self.sign_ins = list(sign_ins)
+        self.rotate = ""  # the remote the next listing reports as changed
+        self.stale = ""  # a remote the storage no longer accepts
 
     async def run(self, argv, *, input_data=None, check=True, timeout=None, env=None):
         assert argv[1:] == ["offsite"]
         body = json.loads(input_data.decode())
         self.sent.append(body)
         op = body["op"]
+        if self.stale and body["secrets"].get("remote") == self.stale:
+            refused = json.dumps({"refused": "signin"})
+            return Result(argv, 1, refused + "\n", "the token is lost")
         if op == "sign-in":
             answer = self.sign_ins.pop(0)
             if answer == "code":
@@ -841,11 +846,32 @@ class Wire:
         if op == "states":
             copy = {"snapshot": NEW, "time": "2026-12-04T03:00:00+01:00", "bytes": len(self.blob)}
             copies = [{**copy, "name": name_of("20261204T020000Z")}]
-            return Result(argv, 0, json.dumps({"copies": copies}) + "\n", "")
+            answer = {"copies": copies, **({"remote": self.rotate} if self.rotate else {})}
+            return Result(argv, 0, json.dumps(answer) + "\n", "")
         staging = self.data_dir / setup.STAGING
         staging.mkdir(mode=0o700, exist_ok=True)
         (staging / offsite.DELIVERED).write_bytes(self.blob)
         return Result(argv, 0, json.dumps({"bytes": len(self.blob)}) + "\n", "")
+
+
+class Clock:
+    def __init__(self):
+        self.at = 1000.0
+
+    def __call__(self):
+        return self.at
+
+
+@pytest.fixture(autouse=True)
+def nothing_kept(monkeypatch):
+    """Each test starts without a signed-in Internxt remote and with a clock of its own."""
+    from opstend.api import setup_restore
+
+    setup_restore._signed_in.clear()
+    clock = Clock()
+    monkeypatch.setattr(setup_restore, "now", clock)
+    yield clock
+    setup_restore._signed_in.clear()
 
 
 @pytest.fixture
@@ -936,3 +962,70 @@ def test_a_kind_that_is_not_one_of_the_six_is_refused(fresh, wire):
     body = {"code": fresh.code, "target": {"kind": "ftp"}, "password": PASSWORD}
     assert fresh.post("/api/setup/outside/copies", json=body).status_code == 422
     assert not wire.sent
+
+
+INTERNXT = {"kind": "internxt", "email": "ann@example.com", "path": "opstend"}
+SIGNED = "[opstend]\ntype = internxt\ntoken = tok-secret\nmnemonic = words-secret\n"
+
+
+def internxt_body(fresh, **more):
+    return {"code": fresh.code, "target": INTERNXT, "password": PASSWORD, **more}
+
+
+def test_one_second_factor_code_serves_the_listing_and_the_restore(fresh, wire):
+    wire.sign_ins = [{"remote": SIGNED}]
+    first = internxt_body(fresh, login="x-login-secret", login_code="123456")
+    assert fresh.post("/api/setup/outside/copies", json=first).status_code == 200
+    # The restore comes without the login and the code: the sign-in is still held.
+    again = internxt_body(fresh, snapshot=NEW, recovery_code=wire.code)
+    done = fresh.post("/api/setup/outside", json=again)
+    assert done.status_code == 200, done.text
+    assert [s["op"] for s in wire.sent] == ["sign-in", "states", "state-fetch"]
+    assert wire.sent[-1]["secrets"] == {"password": PASSWORD, "remote": SIGNED}
+    assert "tok-secret" not in done.text and "x-login-secret" not in done.text
+    from opstend.api import setup_restore
+
+    assert not setup_restore._signed_in, "once restored it is not held any more"
+
+
+def test_a_held_sign_in_expires_after_ten_minutes(fresh, wire, nothing_kept):
+    wire.sign_ins = [{"remote": SIGNED}, {"remote": SIGNED}]
+    body = internxt_body(fresh, login="x-login-secret")
+    assert fresh.post("/api/setup/outside/copies", json=body).status_code == 200
+    nothing_kept.at += 599
+    assert fresh.post("/api/setup/outside/copies", json=internxt_body(fresh)).status_code == 200
+    assert [s["op"] for s in wire.sent] == ["sign-in", "states", "states"]
+    nothing_kept.at += 601
+    assert fresh.post("/api/setup/outside/copies", json=internxt_body(fresh)).status_code == 422
+    assert fresh.post("/api/setup/outside/copies", json=body).status_code == 200
+    assert [s["op"] for s in wire.sent][-2:] == ["sign-in", "states"]
+
+
+def test_a_rotated_remote_replaces_the_held_one(fresh, wire):
+    newer = SIGNED.replace("tok-secret", "tok-newer")
+    wire.sign_ins = [{"remote": SIGNED}]
+    wire.rotate = newer
+    body = internxt_body(fresh, login="x-login-secret")
+    found = fresh.post("/api/setup/outside/copies", json=body)
+    assert found.status_code == 200 and "tok-" not in found.text
+    wire.rotate = ""
+    assert fresh.post("/api/setup/outside/copies", json=internxt_body(fresh)).status_code == 200
+    assert wire.sent[-1]["secrets"]["remote"] == newer
+
+
+def test_a_held_sign_in_the_storage_refuses_is_dropped_and_signed_in_again(fresh, wire):
+    wire.sign_ins = [{"remote": SIGNED}, {"remote": SIGNED.replace("tok-secret", "tok-two")}]
+    body = internxt_body(fresh, login="x-login-secret")
+    assert fresh.post("/api/setup/outside/copies", json=body).status_code == 200
+    wire.stale = SIGNED
+    found = fresh.post("/api/setup/outside/copies", json=body)
+    assert found.status_code == 200, found.text
+    assert [s["op"] for s in wire.sent] == ["sign-in", "states", "states", "sign-in", "states"]
+    # With a code needed it asks for it instead.
+    wire.stale = wire.sent[-1]["secrets"]["remote"]
+    wire.sign_ins = ["code"]
+    asked_for = fresh.post("/api/setup/outside/copies", json=body)
+    assert asked_for.status_code == 409 and asked_for.json()["detail"]["need"] == "code"
+    # Without a login there is nothing to sign in with.
+    nothing = fresh.post("/api/setup/outside/copies", json=internxt_body(fresh))
+    assert nothing.status_code == 422
