@@ -170,6 +170,7 @@ nav:
       - Aufbau-Szenarien / setups: reference/scenarios.md
       - Target architecture: target-architecture.md
       - "Design: requirements and emergency path": design-requirements.md
+      - "Design: publish any service, sign-in, panels": design-publishing-and-panels.md
       - Architecture today: architecture.md
       - Security: security.md
       - Threat model: threat-model.md
