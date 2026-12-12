@@ -1252,6 +1252,10 @@ def wanted(rt: Runtime) -> list[dict[str, Any]]:
                 summary=attempts.summary(tr("the vulnerability data service"), tries),
                 reason=out[-1]["reason"],
             )
+            out[-1]["rule"] = tr(
+                "It failed three times in a row, so it waits for your approval before "
+                "OpsTend tries again, whatever the automation settings say"
+            )
         return out
     if (more := more_ecosystems(rt)) is not None:
         out.append(more)

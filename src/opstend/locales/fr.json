@@ -1293,6 +1293,7 @@
  "Platform": "Plateforme",
  "Please sign in": "Veuillez vous connecter",
  "PoE restart": "Redémarrage PoE",
+ "It failed three times in a row, so it waits for your approval before OpsTend tries again, whatever the automation settings say": "Elle a échoué trois fois de suite : elle attend donc votre approbation avant qu’OpsTend ne réessaie, quels que soient les réglages d’automatisation",
  "Policy: needs approval.": "Règle : nécessite une approbation.",
  "Policy: report only.": "Règle : signaler seulement.",
  "Port": "Port",
