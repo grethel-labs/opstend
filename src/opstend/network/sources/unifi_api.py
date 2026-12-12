@@ -21,6 +21,7 @@ from opstend.core.models import (
     Observed,
     Port,
     RuleAction,
+    Tunnel,
 )
 from opstend.network.sources import (
     Action,
@@ -80,6 +81,32 @@ def _network(sid: str, row: dict[str, Any]) -> Network:
         gateway=str(interface.ip) if interface else None,
         isolated=row.get("isolationEnabled", False), source=TYPE, source_id=sid,
     )  # fmt: skip
+
+
+def _tunnels(sid: str, rows: list[dict[str, Any]], devices: list[Device]) -> list[Tunnel]:
+    """Site-to-site VPNs from the gateway. The API names neither their state nor the
+    other side, so both stay unknown."""
+    gateway = next((d.id for d in devices if d.kind == DeviceKind.GATEWAY), "unifi-gateway")
+    return [
+        Tunnel(
+            id=f"unifi-vpn:{row['id']}",
+            name=str(row.get("name") or row["id"]),
+            kind=str(row.get("type") or "vpn").lower(),
+            a_host=gateway,
+            b_host=f"unifi-vpn-peer:{row['id']}",
+            up=None,
+            source="unifi",
+            source_id=sid,
+        )
+        for row in rows
+    ]
+
+
+def join_tunnels(private: list[Tunnel], official: list[Tunnel]) -> list[Tunnel]:
+    """The private API's tunnels (with the other side and its networks), and those only the
+    official API lists. Their ids differ, so the same tunnel is known by its name."""
+    names = {t.name for t in private}
+    return [*private, *(t for t in official if t.name not in names)]
 
 
 def parse(
@@ -162,7 +189,15 @@ class UnifiApi:
 
     type = TYPE
     reads = frozenset(
-        {Read.DEVICES, Read.PORTS, Read.LINKS, Read.CLIENTS, Read.NETWORKS, Read.FIREWALL}
+        {
+            Read.DEVICES,
+            Read.PORTS,
+            Read.LINKS,
+            Read.CLIENTS,
+            Read.NETWORKS,
+            Read.FIREWALL,
+            Read.TUNNELS,
+        }
     )
     actions = frozenset({Action.DEVICE_RESTART, Action.POE_CYCLE})
 
@@ -244,6 +279,8 @@ class UnifiApi:
         zones = (
             await self._optional(f"{prefix}/firewall/zones", gaps, Read.FIREWALL) if rules else []
         )
+        # Listed since UniFi Network 10.1; older controllers report it as a gap.
+        tunnels = await self._optional(f"{prefix}/vpn/site-to-site-tunnels", gaps, Read.TUNNELS)
         limit = asyncio.Semaphore(8)
         devices = await self._details(
             f"{prefix}/devices", devices, limit, gaps, Read.PORTS, Read.LINKS
@@ -255,6 +292,7 @@ class UnifiApi:
              Read.NETWORKS: networks, Read.FIREWALL: rules},
             {row["id"]: row["name"] for row in zones if isinstance(row.get("name"), str)},
         )  # fmt: skip
+        snapshot.tunnels = _tunnels(self.id, tunnels, snapshot.devices)
         snapshot.gaps = sorted(gaps.union(snapshot.gaps))
         if self._private is not None:
             private = await self._private.snapshot()
@@ -262,7 +300,8 @@ class UnifiApi:
                               Report(self.id, TYPE, self.site, snapshot)])  # fmt: skip
             return SourceSnapshot(
                 devices=combined.devices, networks=combined.networks, clients=combined.clients,
-                firewall=combined.firewall, tunnels=combined.tunnels, gaps=snapshot.gaps,
+                firewall=combined.firewall, tunnels=join_tunnels(private.tunnels, snapshot.tunnels),
+                gaps=snapshot.gaps,
             )  # fmt: skip
         return snapshot
 
