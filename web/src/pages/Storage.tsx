@@ -113,7 +113,7 @@ export function StorageSettings() {
       </Card>
       {data.locations.length > 0 && <Rules data={data} names={names} reload={reload} />}
       {data.locations.length > 0 && <Applications data={data} />}
-      {data.locations.length > 0 && <Copies where={data.rules.backup_targets[0] ? names[data.rules.backup_targets[0].location] : undefined} />}
+      {data.locations.length > 0 && <Copies targets={data.rules.backup_targets.map((x) => ({ id: x.location, name: names[x.location] ?? x.location }))} />}
     </>
   );
 }
@@ -524,35 +524,44 @@ function Applications({ data }: { data: State }) {
   );
 }
 
-/** What the first backup target holds, asked there when wanted. */
-function Copies({ where }: { where?: string }) {
+/** What a backup target holds, asked there when wanted; the target is chosen when there are several. */
+function Copies({ targets }: { targets: { id: string; name: string }[] }) {
   const t = useT();
   const lang = useLang();
   const flow = useJobFlow();
   const [copies, setCopies] = useState<Copied[] | null>(null);
+  const [chosen, setChosen] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  if (!where) return null;
+  if (targets.length === 0) return null;
+  const at = targets.find((x) => x.id === chosen) ?? targets[0];
   const look = async () => {
     setBusy(true);
     setError(null);
     try {
-      setCopies(await api.get<Copied[]>("/api/offsite/copies"));
+      setCopies(await api.get<Copied[]>(`/api/offsite/copies?location=${encodeURIComponent(at.id)}`));
     } catch (e) {
       setError(String((e as Error).message));
     }
     setBusy(false);
   };
   return (
-    <Card title={t("What is there")} sub={t("In {where}, the first backup target. To get data back when the machine that kept a backup is gone: bring a copy back, then restore it on the application's page.", { where })}
-      action={<button className="btn small" disabled={busy} onClick={look}><Icon name="search" size={14} />{busy ? t("Looking …") : t("Look")}</button>} flush>
+    <Card title={t("What is there")} sub={t("To get data back when the machine that kept a backup is gone: bring a copy back, then restore it on the application's page.")}
+      action={<span className="row">
+        {targets.length > 1 && (
+          <select className="field" style={{ width: "auto" }} name="storage-copies-location" aria-label={t("Storage to look in")} value={at.id} onChange={(e) => { setChosen(e.target.value); setCopies(null); }}>
+            {targets.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+          </select>
+        )}
+        <button className="btn small" disabled={busy} onClick={look}><Icon name="search" size={14} />{busy ? t("Looking …") : t("Look")}</button>
+      </span>} flush>
       {error && <div className="banner warn small">{error}</div>}
       {copies?.length === 0 && <Empty>{t("No copy yet.")}</Empty>}
       {copies?.map((c) => (
         <div key={c.snapshot} className="item small">
           <div className="row between">
             <span><b>{c.name ?? c.workload}</b> <span className="muted">· {new Date(c.time).toLocaleString(lang, { dateStyle: "medium", timeStyle: "short" })}</span></span>
-            <button className="btn small" onClick={() => flow.start(() => api.post<Job>("/api/offsite/fetch", { workload: c.workload, snapshot: c.snapshot }))}>{t("Bring back")}</button>
+            <button className="btn small" onClick={() => flow.start(() => api.post<Job>("/api/offsite/fetch", { workload: c.workload, snapshot: c.snapshot, location: at.id }))}>{t("Bring back")}</button>
           </div>
           <span className="muted mono">{c.snapshot.slice(0, 12)}{c.listed ? "" : ` · ${t("no longer listed here")}`}</span>
         </div>

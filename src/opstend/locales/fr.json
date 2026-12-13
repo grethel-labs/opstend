@@ -4054,12 +4054,12 @@
  "Choose a storage": "Choisir un stockage",
  "Save the backup targets": "Enregistrer les cibles de sauvegarde",
  "Less than a tenth of {name} is free.": "Moins d'un dixième de {name} est libre.",
- "In {where}, the first backup target. To get data back when the machine that kept a backup is gone: bring a copy back, then restore it on the application's page.": "Dans {where}, la première cible de sauvegarde. Pour récupérer des données quand la machine qui gardait une sauvegarde a disparu : ramène une copie, puis restaure-la sur la page de l'application.",
  "Enter the storage as it was in Settings → Storage. It is used for this restore only; the settings come back with your OpsTend.": "Saisis le stockage tel qu'il était dans Paramètres → Stockage. Il n'est utilisé que pour cette restauration ; les réglages reviennent avec ton OpsTend.",
  "Also copied to {name}": "Aussi copié vers {name}",
  "Not copied to {name}: {error}": "Pas copié vers {name} : {error}",
  "Copies outside the fleet": "Copies hors de la flotte",
  "to all backup targets": "vers toutes les cibles de sauvegarde",
  "none": "aucune",
- "to chosen storage only": "seulement vers le stockage choisi"
+ "to chosen storage only": "seulement vers le stockage choisi",
+ "Storage to look in": "Stockage à consulter"
 }

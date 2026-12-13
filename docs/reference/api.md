@@ -80,7 +80,7 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `GET /api/offsite` | admin | Where backups are copied to, and whether each application's newest one is there |
 | `PUT /api/offsite` | admin (web app only) | Try the storage and remember it |
 | `DELETE /api/offsite` | admin (web app only) | Stop copying backups outside |
-| `GET /api/offsite/copies` | admin | Every copy in the storage outside, newest first, asked there right now |
+| `GET /api/offsite/copies` | admin | Every copy in a storage location, newest first, asked there right now |
 | `POST /api/offsite/fetch` | operator | Bring a copy back to one of your machines, so it can be restored |
 | `GET /api/storage` | admin | Every storage location (never its secrets), the rules saying which of them backups go to, and for each application where its newest backup has been copied |
 | `POST /api/storage/locations` | admin (web app only) | Test a new location from every machine of yours and keep it if one reaches it |
@@ -1253,14 +1253,21 @@ Role: **admin (web app only)**.
 
 ### `GET /api/offsite/copies`
 
-Every copy in the storage outside, newest first, asked there right now.
+Every copy in a storage location, newest first, asked there right now. With
+`location` (an id from `/api/storage`) that location; without, the first backup
+target. An unknown location answers 404.
 
 Role: **admin**.
+
+| Parameter | In | Type | Required |
+| --- | --- | --- | --- |
+| `location` | query | string |  |
 
 ### `POST /api/offsite/fetch`
 
 Bring a copy back to one of your machines, so it can be restored. Returns the
-job to approve.
+job to approve. `location` names the storage location it is brought from (the
+first backup target without it); an unknown one answers 404.
 
 Role: **operator**.
 
@@ -1271,6 +1278,7 @@ Body (`Fetch`):
 | `workload` | string | **required** |  |
 | `snapshot` | string | **required** |  |
 | `node` | string |  |  |
+| `location` | string |  |  |
 
 ### `GET /api/storage`
 

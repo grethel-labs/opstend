@@ -376,6 +376,28 @@ test.describe("storage locations", () => {
     await expect(page.getByRole("alert")).toContainText("The remote type local is refused");
   });
 
+  test("what is there and bringing back ask which backup target", async ({ page }) => {
+    const looked: string[] = [];
+    const fetched: Record<string, unknown>[] = [];
+    await page.route("**/api/storage", (route) => route.fulfill({ json: LOCATIONS }));
+    await page.route("**/api/offsite/copies?*", (route) => {
+      looked.push(new URL(route.request().url()).searchParams.get("location") ?? "");
+      return route.fulfill({ json: [{ snapshot: "ab".repeat(8), time: "2026-12-01T02:00:00+00:00", workload: "w1", backup: "b1", name: "Wiki", listed: true }] });
+    });
+    await page.route("**/api/offsite/fetch", (route) => {
+      fetched.push(route.request().postDataJSON());
+      return route.fulfill({ status: 409, json: { detail: "stop here" } });
+    });
+    await page.goto("/#/settings?tab=storage");
+    const where = page.locator('[name="storage-copies-location"]');
+    await where.selectOption("bb22");
+    await page.getByRole("button", { name: "Look", exact: true }).click();
+    await expect.poll(() => looked).toEqual(["bb22"]);
+    await page.getByRole("button", { name: "Bring back" }).click();
+    await expect.poll(() => fetched.length).toBe(1);
+    expect(fetched[0]).toMatchObject({ workload: "w1", location: "bb22" });
+  });
+
   test("the backup rules of an application go to all targets, none or chosen ones", async ({ page }) => {
     const sent: Record<string, any>[] = [];
     await page.route("**/api/storage", (route) => route.fulfill({ json: LOCATIONS }));

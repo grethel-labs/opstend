@@ -36,6 +36,8 @@ class Fetch(Model):
     workload: str = Field(max_length=41)
     snapshot: str = Field(pattern="^[0-9a-f]{8,64}$")
     node: str | None = Field(default=None, max_length=80)
+    # The storage location to bring it from; without one, the first backup target.
+    location: str | None = Field(default=None, max_length=80)
 
 
 def routes(
@@ -168,9 +170,16 @@ def routes(
         return overview()
 
     @app.get("/api/offsite/copies", tags=["Backups outside the fleet"])
-    async def copies(_: Session = Depends(admin)) -> list[dict[str, Any]]:
-        """Every copy in the storage outside, newest first, asked there right now."""
-        first = locations.chosen(rt.store, None)
+    async def copies(
+        location: str | None = None, _: Session = Depends(admin)
+    ) -> list[dict[str, Any]]:
+        """Every copy in a storage location, newest first, asked there right now. With
+        `location` (an id from `/api/storage`) that location; without, the first backup
+        target. An unknown location answers 404.
+        """
+        first = locations.chosen(rt.store, location)
+        if location and first is None:
+            raise HTTPException(404, tr("This storage location no longer exists."))
         stored = outside.settings(rt.store)
         if (first is None and stored is None) or rt.demo:
             return []
@@ -199,8 +208,11 @@ def routes(
     @app.post("/api/offsite/fetch", tags=["Backups outside the fleet"])
     async def fetch(body: Fetch, s: Session = Depends(operator)) -> Any:
         """Bring a copy back to one of your machines, so it can be restored. Returns the
-        job to approve.
+        job to approve. `location` names the storage location it is brought from (the
+        first backup target without it); an unknown one answers 404.
         """
+        if body.location and locations.get(rt.store, body.location) is None:
+            raise HTTPException(404, tr("This storage location no longer exists."))
         w = rt.store.get("workload", body.workload)
         if w is None:
             raise HTTPException(
@@ -231,6 +243,7 @@ def routes(
                             "workload": body.workload,
                             "snapshot": body.snapshot,
                             "node": wanted,
+                            **({"location": body.location} if body.location else {}),
                         },
                     )
                 ],
