@@ -123,7 +123,10 @@ is put back as it was at once and the job waits for a person. The node then also
 Directory directly, and the job's error says which case it is: no answer reached the node
 (its route through the VPN hub, or a firewall on the way), the Directory refused it (the
 node's address is not among the Directory's clients), the Directory does not know the
-name, or the Directory answers but the node's own resolver did not ask it. A node elsewhere gets it
+name, or the Directory answers but the node's own resolver did not ask it. With
+systemd-resolved the error also quotes its own answer for the name and its protocols (DNS
+over TLS, DNSSEC); the job's output keeps where it sends names (global and per link). A
+node elsewhere gets it
 only once the VPN lets it reach the Directory's DNS over UDP and TCP. Turning the
 Directory off takes the setting out of every node again.
 

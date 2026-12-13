@@ -469,3 +469,75 @@ def test_with_systemd_resolved_containers_are_left_alone(host, podman, monkeypat
     assert ran == [["systemctl", "restart", "systemd-resolved"]]
     assert not resolver.CONTAINERS_DNS.exists() and not resolver.CONTAINERS_STATE.exists()
     assert "containers" not in out
+
+
+STATUS = """Global
+           Protocols: -LLMNR -mDNS +DNSOverTLS DNSSEC=no/unsupported
+    resolv.conf mode: stub
+  Current DNS Server: 10.96.0.10
+         DNS Servers: 10.96.0.10
+          DNS Domain: ~ipa.home.arpa
+
+Link 2 (eth0)
+    Current Scopes: DNS
+         Protocols: +DefaultRoute -LLMNR -mDNS +DNSOverTLS DNSSEC=no/unsupported
+       DNS Servers: 9.9.9.9
+        DNS Domain: ~.
+      Search Domains: example.org
+"""
+
+
+def test_systemd_resolved_says_why_it_found_nothing(tmp_path, monkeypatch, host):
+    monkeypatch.setattr(resolver, "_resolved", lambda: True)
+    monkeypatch.setattr(resolver.socket, "getaddrinfo", _no_name)
+    monkeypatch.setattr(resolver.time, "sleep", lambda s: None)
+    monkeypatch.setattr(resolver, "_exchange", lambda *a: _reply(int.from_bytes(a[1][:2], "big"),
+                                                                 addresses=("10.96.0.10",)))  # fmt: skip
+    ran = []
+
+    def run(argv, **kw):
+        ran.append(argv)
+        if argv[:2] == ["resolvectl", "query"]:
+            return subprocess.CompletedProcess(argv, 1, "", "ipa01.ipa.home.arpa: resolve call "
+                                               "failed: All attempts to contact name servers "
+                                               "or networks failed\n")  # fmt: skip
+        if argv[:2] == ["resolvectl", "status"]:
+            return subprocess.CompletedProcess(argv, 0, STATUS, "")
+        return subprocess.CompletedProcess(argv, 0, "", "")
+
+    monkeypatch.setattr(resolver.subprocess, "run", run)
+    out = resolver.apply(WANT)
+    assert ["resolvectl", "query", "--cache=no", "--legend=no", "-4", "ipa01.ipa.home.arpa"] in ran
+    view = out["resolvectl"]
+    assert view["query"] == (
+        "ipa01.ipa.home.arpa: resolve call failed: All attempts to contact name servers "
+        "or networks failed"
+    )
+    assert view["status"][:2] == [
+        "Global: Protocols: -LLMNR -mDNS +DNSOverTLS DNSSEC=no/unsupported",
+        "Global: resolv.conf mode: stub",
+    ]
+    assert "Link 2 (eth0): DNS Domain: ~." in view["status"]
+    assert not any("Search Domains" in line for line in view["status"])
+
+
+def test_without_resolvectl_the_view_is_empty(tmp_path, monkeypatch, host):
+    monkeypatch.setattr(resolver, "_resolved", lambda: True)
+    monkeypatch.setattr(resolver.socket, "getaddrinfo", _no_name)
+    monkeypatch.setattr(resolver.time, "sleep", lambda s: None)
+    monkeypatch.setattr(resolver, "_exchange", lambda *a: (_ for _ in ()).throw(TimeoutError()))
+
+    def run(argv, **kw):
+        if argv[0] == "resolvectl":
+            raise FileNotFoundError("resolvectl")
+        return subprocess.CompletedProcess(argv, 0, "", "")
+
+    monkeypatch.setattr(resolver.subprocess, "run", run)
+    assert resolver.apply(WANT)["resolvectl"] == {"query": "", "status": []}
+
+
+def test_a_host_without_systemd_resolved_gives_no_view(host, monkeypatch):
+    monkeypatch.setattr(resolver.socket, "getaddrinfo", _no_name)
+    monkeypatch.setattr(resolver.time, "sleep", lambda s: None)
+    monkeypatch.setattr(resolver, "_exchange", lambda *a: (_ for _ in ()).throw(TimeoutError()))
+    assert "resolvectl" not in resolver.apply(WANT)

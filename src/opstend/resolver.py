@@ -42,6 +42,8 @@ alone and reported.
 Afterwards the Directory's own name (`name`) is looked up and the answer printed. When
 that finds nothing, each server is also asked directly (one DNS question over UDP), so
 the answer tells a Directory the node cannot reach from a resolver that does not ask it.
+With systemd-resolved, its own answer (`resolvectl query`, cache bypassed) and the lines
+of `resolvectl status` that say where names go are added (`resolvectl`).
 """
 
 from __future__ import annotations
@@ -356,7 +358,53 @@ def apply(req: Request) -> dict[str, object]:
         out["resolved"] = found
         if not found:
             out["probes"] = [probe(s, req.name) for s in req.servers]
+            if backend == "resolved":
+                out["resolvectl"] = resolved_view(req.name)
     return out
+
+
+# What `resolvectl status` lines tell about why a name was not asked where expected.
+VIEW_KEYS = ("Protocols", "resolv.conf mode", "Current DNS Server", "DNS Servers",
+             "DNS Domain", "Default Route")  # fmt: skip
+VIEW_LINES = 40
+
+
+def _resolvectl(*args: str) -> tuple[int, str]:
+    try:
+        res = subprocess.run(
+            ["resolvectl", *args],  # noqa: S607
+            capture_output=True,
+            text=True,
+            timeout=20,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return -1, ""
+    return res.returncode, (res.stdout or "") + (res.stderr or "")
+
+
+def status_lines(text: str) -> list[str]:
+    """The lines of `resolvectl status` that say where names go, each with its section
+    (Global, Link 2 (eth0) …); search domains and the rest are left out."""
+    out: list[str] = []
+    section = ""
+    for line in text.splitlines():
+        if line and not line[0].isspace():
+            section = line.strip()
+            continue
+        key, sep, value = line.strip().partition(":")
+        if sep and key in VIEW_KEYS:
+            out.append(f"{section}: {key}: {value.strip()}"[:200])
+    return out[:VIEW_LINES]
+
+
+def resolved_view(name: str) -> dict[str, object]:
+    """What systemd-resolved says itself: its answer for `name` (bypassing its cache) and
+    where it sends names (global settings and every link's servers and domains)."""
+    _code, said = _resolvectl("query", "--cache=no", "--legend=no", "-4", name)
+    _code, status = _resolvectl("status", "--no-pager")
+    lines = [line.strip() for line in said.splitlines() if line.strip()]
+    return {"query": (lines[-1] if lines else "")[:300], "status": status_lines(status)}
 
 
 def lookup(name: str, tries: int = 2) -> list[str]:
