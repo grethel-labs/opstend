@@ -320,7 +320,7 @@ place le service que sur un hôte qui a cette place. Sur une petite installation
 
 ## Ce qu'aucune source ne couvre
 
-Personne ne publie, pour **Fedora** et **Arch Linux ARM**, de données vérifiables paquet par
+Personne ne publie, pour **Fedora**, de données vérifiables paquet par
 paquet : OSV n'en a pas. OpsTend installe leurs mises à jour, mais ne peut pas dire
 quelles failles connues ont leurs paquets. Un tel hôte affiche *Analyse de sécurité
 incomplète* avec cette raison, quoi qui remplisse cet emplacement.
@@ -333,6 +333,8 @@ vulnérabilités qui le copie répond pour les hôtes Arch Linux comme pour les 
 Les mêmes constats disent quelles mises à jour en attente d'Alpine, d'openSUSE Tumbleweed
 et d'Arch Linux corrigent un problème de sécurité (leurs gestionnaires de paquets ne le
 disent pas) : voir [Mises à jour des machines Linux](exploitation.md#mises-a-jour-des-machines-linux).
+
+Sur **Arch Linux ARM**, les paquets que lui seul construit (les noyaux nommés linux-aarch64 et semblables, les fichiers de démarrage des cartes, ses propres dépôts alarm et aur, et tout paquet sans dépôt) apparaissent dans une note de la page Sécurité : *Paquets qu'aucune donnée de vulnérabilités ne couvre*. Leurs mises à jour ne sont jamais présentées comme mises à jour de sécurité ; le reste de la machine est classé comme sur Arch Linux, car Arch Linux ARM construit la même version de la plupart des paquets.
 
 ## Versions d'une distribution
 

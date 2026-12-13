@@ -14,7 +14,7 @@ Every item serves one of the ideas in [What OpsTend is](docs/concept.md).
 | Idea | Today | What is missing |
 | --- | --- | --- |
 | [One fleet, across sites](docs/concept.md#fleet) | ✅ works | OPNsense, OpenWrt, MikroTik and SNMP were tested on virtual machines, not on hardware switches, firewalls or access points; UniFi inventory via both APIs ran on a real console; UniFi write actions have not been verified on hardware. For now OpsTend manages Linux only. Windows and macOS machines are not managed; they are for operating OpsTend in the browser. Rights per site (who may operate which location). SNMP, OPNsense, OpenWrt and MikroTik only read; changes go through UniFi and Linux routers. |
-| [Servers and applications maintain themselves](docs/concept.md#self-maintenance) | 🟡 partly | Hosts without managed Proxmox, Snapper or the supported ZFSBootMenu layout have no way back. A ZFSBootMenu host whose agent stays unreachable needs recovery from its console. Physical hardware is still unverified. Arch Linux ARM has no source of vulnerability data: its security updates are not told apart. Advisories still require an exact version from the image or its verified GitHub revision. Publishing an application through an entry node has run on lab machines with a certificate authority of the lab's own, not with Let's Encrypt and public DNS. |
+| [Servers and applications maintain themselves](docs/concept.md#self-maintenance) | 🟡 partly | Hosts without managed Proxmox, Snapper or the supported ZFSBootMenu layout have no way back. A ZFSBootMenu host whose agent stays unreachable needs recovery from its console. Physical hardware is still unverified. On Arch Linux ARM, packages that only it builds (its kernels, board and own-repository packages) have no vulnerability data: they are listed as not covered and their updates are not told apart. Advisories still require an exact version from the image or its verified GitHub revision. Publishing an application through an entry node has run on lab machines with a certificate authority of the lab's own, not with Let's Encrypt and public DNS. |
 | [Any software, through adapters built with AI](docs/concept.md#adapters) | 🟡 partly | Images built from source come only from public repositories on GitHub, GitLab.com and Codeberg. |
 | [Sealed environments – a break-in stays inside](docs/concept.md#isolation) | ✅ works | VMs and containers you create yourself in Proxmox or libvirt use your networks as you configured them. A kernel flaw that breaks out of a container also breaks this boundary; run software you do not trust at all in a VM. |
 | [You stay in control, with or without AI](docs/concept.md#control) | ✅ works | Rights per site - a role counts for the whole fleet. Passkeys. |
@@ -176,9 +176,12 @@ MikroTik (they read; see *Built*), QDevice and ZFS replication, acceptance on re
   24.04 with ZFSBootMenu on physical hardware and add recovery for unsupported boot
   layouts. Recovery when the agent stays unreachable still needs console access.
   [Issue #215](https://github.com/grethel-labs/opstend/issues/215)
-- [ ] **Security updates on Arch Linux ARM.** Find a vulnerability data source that
-  covers Arch Linux ARM packages and verify that OpsTend distinguishes security updates
-  on an Arch Linux ARM host. [Existing Arch Linux support](https://github.com/grethel-labs/opstend/pull/188)
+- [x] **Security updates on Arch Linux ARM.** No ARM-specific feed exists, so packages
+  Arch Linux also builds (95 % of `core` and `extra` have the same version) are checked
+  against the Arch Linux security tracker; the kernels, board packages and own
+  repositories of Arch Linux ARM are listed as not covered. Verified on an emulated
+  aarch64 lab machine with the vulnerability data service (advisories 1.1.0).
+  [#216](https://github.com/grethel-labs/opstend/issues/216)
 - [x] **Release notes from other forges and changelog files.** Versions include notes
   from GitLab.com, Codeberg and Markdown changelogs. Verified through the live update API
   on `cn-0001` with glab, Forgejo and Grafana. [#217](https://github.com/grethel-labs/opstend/issues/217)
