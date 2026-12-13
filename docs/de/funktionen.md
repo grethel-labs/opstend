@@ -60,11 +60,17 @@ zuerst in einer Sandbox aus.
 | [OpenBao](https://openbao.org) | Geheimnisspeicher (der offene Fork von Vault), der die Geheimnisse deiner Anwendungen und Dienste hält. OpsTend betreibt ihn als Systemdienst. |
 | [Paperless-ngx](https://docs.paperless-ngx.com) | Scannt, erkennt und archiviert Dokumente. |
 | [Public entry (Caddy)](https://caddyserver.com) | Die eine Tür von außen. Bedient deine Anwendungen unter ihren Hostnamen über HTTPS und holt ihre Zertifikate. |
+| [quality-guard](https://github.com/grethel-labs/quality-guard) | Prüft jedes Repository nach einem gemeinsamen Hausstandard: Linter, Typprüfer, Tests und Strukturregeln für jede Sprache, abgeschottet nach jedem Push ausgeführt, mit den Ergebnissen als Commit-Status und Pull-Request-Prüfungen auf GitHub, GitLab oder Forgejo. |
 | [Uptime Kuma](https://github.com/louislam/uptime-kuma) | Überwacht Websites und Dienste und meldet, wenn sie ausfallen. |
 | [Vaultwarden](https://github.com/dani-garcia/vaultwarden) | Passwortmanager, kompatibel mit den Bitwarden-Apps. |
 | [Whoami test service](https://github.com/traefik/whoami) | Kleiner Webdienst, der Anfragedetails zeigt. Praktisch zum Testen von Netzen und Freigaben. |
 
 <!-- /generated:catalog -->
+
+Neue Dienste, die Projekte für OpsTend veröffentlichen – von Haus aus die von grethel-labs
+auf GitHub –, erscheinen getrennt davon, mit geprüften Signaturen und per Digest
+festgelegten Images; du nimmst einen als Entwurf auf und probierst ihn zuerst in einer
+Sandbox aus ([wie](../adapters.md#services-their-projects-publish), englisch).
 
 ## Warum OpsTend?
 

@@ -153,7 +153,7 @@ def export(name: str, out: IO[bytes]) -> int:
         raise ValueError("invalid image")
     out.flush()
     return subprocess.run(
-        [PODMAN, "save", "--format", "oci-archive", ident], stdout=out, check=False
+        [PODMAN, "save", "--format", "docker-archive", ident], stdout=out, check=False
     ).returncode
 
 

@@ -17,10 +17,12 @@ import asyncio
 import json
 import logging
 import re
+import time
 import uuid
 from collections.abc import Awaitable, Callable
 from typing import Any
 
+from opstend.adapters.runner import CommandError
 from opstend.builder import trial as trials
 from opstend.builder.image import BUILT
 from opstend.core.jobs import NOTE, StepFailed
@@ -514,6 +516,40 @@ class UpdateOps(BackupOps):
                 )
             )
         return output
+
+    async def exchange(
+        self,
+        workload_id: str,
+        command: list[str],
+        service: str,
+        stdin: bytes,
+        env: dict[str, str],
+        timeout: int,
+    ) -> tuple[int, str]:
+        """One command of a panel in a one-off container beside the service: given JSON on
+        stdin, its exit code and what it printed are returned as they are (the caller
+        reads the envelope). Raises TimeoutError when it does not finish in time."""
+        w = self.running(workload_id)
+        found = next((s for s in w.services if s.name == service), None)
+        if found is None:
+            raise RuntimeError(tr("The application has no service {service}.", service=service))
+        side, _host = self.side(w.host_id or "")
+        name = f"{w.id}-panel-{uuid.uuid4().hex[:8]}"
+        argv = one_off_args(w, found, command, name, stdin=True, env=env, timeout=timeout)
+        started = time.monotonic()
+        try:
+            result = await side.runner.run(
+                argv, check=False, timeout=timeout + 15, input_data=stdin
+            )
+        except CommandError as exc:
+            if time.monotonic() - started >= timeout:
+                raise TimeoutError(str(exc)) from None
+            raise
+        finally:
+            await side.runner.run(["podman", "rm", "-f", "--ignore", name], check=False)
+        if time.monotonic() - started >= timeout:  # Podman stopped it (`--timeout`)
+            raise TimeoutError("the command did not finish in time")
+        return result.code, result.stdout
 
     async def _try_without_data(
         self, current: Workload, target: Workload, side: Side, way_out: NetworkPolicy | None = None
