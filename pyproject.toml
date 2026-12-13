@@ -11,6 +11,8 @@ dependencies = [
     "cryptography>=48",  # ML-KEM (join handover), see opstend.secrets
     "fastapi>=0.115",
     "httpx>=0.28",
+    # Checks the input of panel actions against the service's schema (opstend.workloads.panel).
+    "jsonschema>=4.23",
     "mcp>=2.3,<3",
     # 1.46.0 breaks FastAPI's built-in telemetry (every request fails). Earlier versions
     # install their updates without the tested versions, so the package itself says it.

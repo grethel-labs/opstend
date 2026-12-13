@@ -42,7 +42,7 @@ from opstend.agent_rules import BUILD_CAPS, BUILD_EMULATORS, BUILD_IDS, BUILD_RO
 from opstend.core.models import Localized, utcnow
 from opstend.forge import Repository
 from opstend.i18n import tr, trn
-from opstend.security import advisories, images
+from opstend.security import advisories, imagechecks, images, isolated
 from opstend.workloads import manager
 from opstend.workloads.models import Egress, Environment, NetworkPolicy, Workload
 from opstend.workloads.plan import OPSTEND, Command, podman_plan
@@ -400,6 +400,17 @@ class BuiltImage(Localized):
     allowed: list[str] = Field(default_factory=list)
     reached: list[str] = Field(default_factory=list)
     components: int | None = None  # in its SBOM
+    # What is embedded in the image (sanitized: rule, place and severity, never a value),
+    # and why that could not be checked. `secrets` is None until a check completed.
+    secrets: list[dict[str, str]] | None = None
+    checks_error: str = ""
+    # The image's own settings that a check dislikes, each with what the deployment does
+    # about it (`deployment`: overridden | limited | empty), and the same for the exact
+    # Containerfile before it was built. None: not checked (`config_error` says why).
+    config: list[dict[str, str]] | None = None
+    config_error: str = ""
+    containerfile_checks: list[dict[str, str]] | None = None
+    containerfile_error: str = ""
     vulnerabilities: dict[str, int] = Field(default_factory=dict)  # by severity
     scan_error: str = ""
     built_at: datetime = Field(default_factory=utcnow)
@@ -520,12 +531,45 @@ async def _cross_bases(
     return digests, {name: ids[ref] for name, ref in bases.items()}
 
 
+async def check(runner: Runner, record: BuiltImage, ref: str) -> None:
+    """Look for secrets in the image's files and configuration, before anyone approves
+    the image for production. Needs no vulnerability data."""
+    done = await images.scan_image([runner], ref, imagechecks.CHECKS)
+    if done.report is None:
+        record.secrets, record.checks_error = None, done.reason
+        record.config, record.config_error = None, done.reason
+        return
+    checks = imagechecks.from_report(done.report)
+    imagechecks.remember(checks)
+    record.secrets, record.checks_error = checks.secrets, ""
+    if checks.history:
+        record.config = [imagechecks.describe(i) for i in checks.config]
+        record.config_error = ""
+    else:
+        record.config = None
+        record.config_error = tr("the image carries no build history to read its settings from")
+
+
+async def check_containerfile(runner: Runner, text: str) -> tuple[list[dict[str, str]] | None, str]:
+    """The exact Containerfile of the build, checked before anything is built from it."""
+    data = text.encode()
+    if len(data) > imagechecks.MAX_CONTAINERFILE:
+        return None, tr("the Containerfile is too large to check")
+    done = await isolated.scan_files(
+        runner, images.TRIVY, {"Containerfile": data}, imagechecks.CONTAINERFILE, "Containerfile"
+    )
+    if done.report is None:
+        return None, done.reason
+    return list(done.report.get("config") or []), ""
+
+
 async def scan(runner: Runner, record: BuiltImage, service: advisories.Client | None) -> None:
     """List the image's contents and check them with the fleet's advisories service."""
     ref = images.built_ref(record.image_id)
-    doc, reason = await images._trivy(runner, images.bom_command(ref), ref)
-    if doc is None or doc.get("bomFormat") != "CycloneDX":
-        record.scan_error = tr("Not scanned: {reason}", reason=reason or "not a CycloneDX document")
+    await check(runner, record, ref)
+    doc, reason = await images.image_bom(runner, ref)
+    if doc is None:
+        record.scan_error = tr("Not scanned: {reason}", reason=reason)
         return
     record.components = len(doc.get("components") or [])
     if service is None:
@@ -601,6 +645,7 @@ async def build(
             digests, contexts = await _cross_bases(runner, bases, req.architecture)
         else:
             digests, contexts = await _pull_bases(runner, list(dict.fromkeys(bases.values()))), {}
+        containerfile_checks, containerfile_error = await check_containerfile(runner, containerfile)
         built = await runner.run(
             build_command(req, netns, proxy, contexts), check=False, timeout=TIMEOUT
         )
@@ -657,6 +702,8 @@ async def build(
             allowed=list(req.hosts),
             reached=outcome.reached,
         )
+        record.containerfile_checks = containerfile_checks
+        record.containerfile_error = containerfile_error
         await scan(runner, record, service)
         outcome.ok, outcome.image = True, record
         return outcome

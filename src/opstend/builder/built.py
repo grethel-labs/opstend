@@ -175,7 +175,7 @@ class Images:
         return [BuiltImage.model_validate(d) for d in self.store.list(KIND)]
 
     async def save(self, record: BuiltImage) -> None:
-        record.remember_texts("scan_error")
+        record.remember_texts("scan_error", "checks_error", "config_error", "containerfile_error")
         await self.write(
             {"op": "put", "kind": KIND, "id": record.id, "data": record.model_dump(mode="json")}
         )

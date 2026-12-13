@@ -235,6 +235,16 @@ INSTALLED = {
 }
 APK_LINE = re.compile(r"^(\S+?)-(\d[^-\s]*-r\d+)\s+\S+\s+\{([^}]+)\}")
 
+# Arch Linux ARM builds most packages from the recipes of Arch Linux, with the same
+# versions: the Arch Linux security tracker speaks for those. What it does not speak for:
+# the repositories only Arch Linux ARM has, packages no repository has, and the kernels
+# and boot files of the boards, which sit in `core` with names Arch Linux does not know.
+ARM_ONLY_REPOS = ("alarm", "aur")
+ARM_ONLY_NAMES = re.compile(
+    r"linux-(?:aarch64|armv7|rpi|gru|oak|odroid|espressobin)(?:-.+)?|archlinuxarm-keyring"
+)
+SYNC_LINE = re.compile(r"^(\S+) (\S+) (\S+)( \[installed.*)?$")
+
 ECOSYSTEM = {"apt": "Debian", "dnf": "Red Hat", "zypper": "SUSE", "apk": "Alpine", "pacman": "Arch"}
 
 
@@ -969,6 +979,33 @@ class Linux:
             ECOSYSTEM[self.facts.manager],
             parse_installed(self.facts.manager, await self._out(argv)),
         )
+
+    async def uncovered(self) -> dict[str, str]:
+        """Arch Linux ARM: the installed packages the Arch Linux security tracker cannot
+        speak for, name -> why (a repository only Arch Linux ARM has, no repository at all,
+        or a kernel or boot package of the boards). Empty on every other system. Asked
+        from the package databases of the host: when they cannot be read, every package
+        counts as uncovered, never as clean."""
+        if self.facts.manager != "pacman" or self.facts.os.get("ID") != "archarm":
+            return {}
+        found: dict[str, str] = {}
+        for repo in ARM_ONLY_REPOS:
+            res = await self.runner.run(["pacman", "-Sl", repo], check=False)
+            for line in res.stdout.splitlines():
+                m = SYNC_LINE.match(line.strip())
+                if m and m.group(4) and m.group(1) == repo:
+                    found[m.group(2)] = f"repository {repo}"
+        res = await self.runner.run(["pacman", "-Qm"], check=False)
+        everything = parse_installed("pacman", await self._out(INSTALLED["pacman"]))
+        if res.code not in (0, 1):  # 1: a package that no repository has... or none such
+            return {name: "not known" for name, _ in everything}
+        for line in res.stdout.splitlines():
+            if line.split():
+                found.setdefault(line.split()[0], "no repository")
+        for name, _ in everything:
+            if ARM_ONLY_NAMES.fullmatch(name):
+                found.setdefault(name, "Arch Linux ARM only")
+        return found
 
     async def upgrade(
         self,

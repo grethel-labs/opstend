@@ -207,6 +207,10 @@ def build_parser() -> argparse.ArgumentParser:
         help="create, finish or remove the Directory's own VM on this Proxmox VE server "
         "(JSON on stdin, root)",
     )
+    sub.add_parser(
+        "realm-apply",
+        help="enroll this host in the Directory's realm, or leave it (JSON on stdin, root)",
+    )
     sub.add_parser("backup-delete", help="delete one backup from this host (JSON on stdin, root)")
     sub.add_parser(
         "backup-store",
@@ -268,6 +272,16 @@ def build_parser() -> argparse.ArgumentParser:
 
     check = sub.add_parser("check-config", help="validate the configuration file")
     check.add_argument("--config", default="/etc/opstend/opstend.yaml")
+
+    panel = sub.add_parser("panel", help="tools for service builders: the pages an adapter brings")
+    panel_sub = panel.add_subparsers(dest="panel_command", required=True)
+    panel_check = panel_sub.add_parser(
+        "check",
+        help="check the panel of an adapter file (exit 0 valid, 1 with one line per problem)",
+    )
+    panel_check.add_argument(
+        "adapter", help="the adapter file, e.g. integration/opstend/adapter.yaml"
+    )
     return parser
 
 
@@ -288,6 +302,15 @@ def main(argv: list[str] | None = None) -> int:
         return agent_main()
     if args.command == "check-config":
         return _check(args)
+    if args.command == "panel":
+        from opstend.workloads import panel
+
+        problems = panel.check_file(Path(args.adapter))
+        for problem in problems:
+            print(problem)
+        if not problems:
+            print("The panel is valid.")
+        return 1 if problems else 0
     if args.command == "setup-code":
         return _setup_code(args)
     if args.command == "web-certificate":
@@ -313,9 +336,21 @@ def main(argv: list[str] | None = None) -> int:
     if args.command.startswith("vpn-"):
         return _vpn(args.command)
     if args.command == "isolate":
-        from opstend.workloads import isolation
+        import socket
+        import subprocess
 
-        print(isolation.apply())
+        from opstend.workloads import hostprep, isolation, prep_diagnostics
+
+        try:
+            print(isolation.apply())
+        except hostprep.PackagePreparationError as exc:
+            # What is missing in plain words; the job shows it, not a traceback.
+            print(prep_diagnostics.message(exc.failure, socket.gethostname()), file=sys.stderr)
+            return int(exc.failure)
+        except subprocess.CalledProcessError as exc:
+            said = (exc.stderr or "").strip() if isinstance(exc.stderr, str) else ""
+            print(f"{exc.cmd[0]}: {said[-600:] or exc.returncode}", file=sys.stderr)
+            return 1
         return 0
     if args.command == "router-apply":
         from opstend.network import router
@@ -381,6 +416,10 @@ def main(argv: list[str] | None = None) -> int:
         from opstend.proxmox import hostside as pve_host
 
         return pve_host.cli()
+    if args.command == "realm-apply":
+        from opstend import realm
+
+        return realm.cli()
     if args.command == "resolver-apply":
         from opstend import resolver
 

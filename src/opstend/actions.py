@@ -9,6 +9,7 @@ the same effects on the example data so every flow can be tried safely.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import logging
 import shlex
@@ -139,6 +140,8 @@ def control_action(store: Store, p: dict[str, Any]) -> dict[str, Any]:
     found = next((a for a in adapter.actions if a.id == p["command"]), None) if adapter else None
     if found is None:
         raise JobError(tr("This application has no such command."))
+    if found.in_panel:  # its input, role and one-time values are the panel's to keep
+        raise JobError(tr("This command belongs to the application's own pages; run it there."))
     return dict(found.model_dump())
 
 
@@ -224,6 +227,7 @@ OWN_ENDPOINT = frozenset(
         "model_service.forget",
         "model_service.start",
         "opstend.self_update",
+        "panel.action",
         "entry.image",
         "entry.release",
         "publication.publish",
@@ -257,8 +261,10 @@ ADMIN_ONLY = frozenset(
         "cluster.edit_node",
         "cluster.remove_node",
         "directory.dns",
+        "directory.enroll",
         "directory.reach",
         "directory.resolver",
+        "directory.unenroll",
         "directory.setup",
         "directory.vm",
         "proxmox.adopt_on_node",
@@ -275,6 +281,14 @@ ADMIN_ONLY = frozenset(
         "vulnerability_data.use",
     }
 )
+
+
+def admin_only(steps: Any) -> bool:
+    """Whether only administrators may approve a job of these steps: an action of
+    `ADMIN_ONLY`, or one of a panel whose adapter asks for an administrator."""
+    from opstend.workloads.panel_run import admin_only as panel_admin_only
+
+    return any(step.action in ADMIN_ONLY or panel_admin_only(step) for step in steps)
 
 
 async def follow_model_service(slot: Any, action: str, p: dict[str, Any]) -> None:
@@ -2439,7 +2453,12 @@ class LiveBackend:
                 if seen is not None:
                     from opstend.builder import trial as trials
 
-                    raise StepFailed(message, {"trial": trials.attachment(seen)}) from exc
+                    kept = trials.attachment(seen)
+                    if (kept.get("cause") or {}).get("kind") == "sockets_refused":
+                        # Restarts cannot help: without its socket it dies at every start.
+                        with contextlib.suppress(Exception):  # the cause is said anyway
+                            await self._power(wl, runner, "stop")
+                    raise StepFailed(message, {"trial": kept}) from exc
                 raise
             from opstend.workloads import updates
 

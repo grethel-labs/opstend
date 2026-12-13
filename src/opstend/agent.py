@@ -60,6 +60,7 @@ OPSTEND_COMMANDS = (
     "proxmox-token",
     "resolver-apply",
     "directory-vm",
+    "realm-apply",
 )
 
 

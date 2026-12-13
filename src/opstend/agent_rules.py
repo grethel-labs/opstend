@@ -217,7 +217,8 @@ def _rpm(args: list[str]) -> None:
 
 def _pacman(args: list[str]) -> None:
     for a in args:
-        if re.fullmatch(r"-[SQyuq]+", a) or a in ("--noconfirm", "--needed"):
+        # -Qm: what no repository has; -Sl: what a repository holds (both only read)
+        if re.fullmatch(r"-[SQyuq]+", a) or a in ("--noconfirm", "--needed", "-Qm", "-Sl"):
             continue
         if a.startswith("-") or not NAME.fullmatch(a):
             raise refuse(f"pacman {a[:40]} is not allowed through the agent")
@@ -356,10 +357,10 @@ PODMAN = {
     "inspect": set(), "logs": set(), "pull": set(), "port": set(), "stats": set(),
     "top": set(), "version": set(), "info": set(), "wait": set(), "update": set(),
     "healthcheck": {"run"},
-    "image": {"inspect", "exists", "ls", "list", "rm", "prune"},
+    "image": {"inspect", "exists", "ls", "list", "rm", "prune", "save"},
     "images": set(),
     "network": {"create", "rm", "connect", "disconnect", "inspect", "ls", "exists", "reload"},
-    "volume": {"create", "rm", "exists", "inspect", "ls"},
+    "volume": {"create", "rm", "exists", "inspect", "ls", "import"},
     "secret": {"create", "rm", "exists", "inspect", "ls"},
     "container": {"clone", "exists", "inspect", "ls", "list", "rm", "start", "stop",
                   "restart"},
@@ -472,6 +473,13 @@ def _run(args: list[str], module: bool = False) -> None:
             if not IMAGE.fullmatch(a) or pathlike(a):
                 raise refuse(f"podman runs images, not {a[:60]!r}")
             _nested_stays_sealed(seen, module)
+            if "aquasec/trivy" in a and not SCANNER.fullmatch(a):
+                raise refuse("the scanner runs only as the image OpsTend pinned by its digest")
+            if SCANNER.fullmatch(a):
+                if module:
+                    raise refuse("the scanner never gets the module for nested containers")
+                _scanner_run(args)
+                return
             return  # what follows belongs to the container
         name, value = _option(a)
         if name not in RUN_OPTIONS:
@@ -521,6 +529,119 @@ BUILD_SOURCE = re.compile(re.escape(BUILD_ROOT) + r"/([a-z0-9][a-z0-9-]{0,40})/s
 BUILT_IMAGE = re.compile(
     r"localhost/opstend-built/[a-z0-9][a-z0-9-]{0,80}:[a-z0-9][a-z0-9_.-]{0,127}"
 )
+
+
+# The scanner (Trivy, by digest) reads untrusted images and build inputs. It runs only in
+# one constrained form, which `opstend.security.isolated` writes: no network, no sockets,
+# no host folders, a read-only root, no capabilities but one to read files of other
+# owners, limits on memory, processes and time. The target is one image mounted
+# read-only by its ID, or an archive of it in a volume made for this scan. Anything else
+# given to the scanner's image is refused here.
+SCANNER = re.compile(
+    r"docker\.io/aquasec/trivy:[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}@sha256:[0-9a-f]{64}"
+)
+SCAN_VOLUME = re.compile(r"opstend-trivy-[0-9a-f]{12,32}")
+SCAN_ARCHIVE = re.compile(r"/scan/[0-9a-f]{64}\.tar")
+SAVED_ARCHIVE = re.compile(
+    r"/var/lib/containers/storage/volumes/(opstend-trivy-[0-9a-f]{12,32})/_data/([0-9a-f]{64})\.tar"
+)
+SCAN_RUN: dict[str, str | re.Pattern[str] | None] = {
+    "--rm": None, "--pull": "never", "--read-only": None, "--network": "none",
+    "--cap-drop": "ALL", "--cap-add": "DAC_OVERRIDE", "--log-driver": "none", "--security-opt": "no-new-privileges",
+    "--memory": re.compile(r"[1-9][0-9]{2,4}m"), "--cpus": re.compile(r"[1-4]"),
+    "--pids-limit": re.compile(r"[1-9][0-9]{2,3}"), "--timeout": re.compile(r"[1-9][0-9]{1,4}"),
+    "--tmpfs": re.compile(r"/root/\.cache:rw,noexec,nosuid,size=[1-9][0-9]{1,3}m"),
+    "--mount": re.compile(r"type=image,source=[0-9a-f]{64},target=" + re.escape(SCANNED_IMAGE)),
+    "--volume": re.compile(r"opstend-trivy-[0-9a-f]{12,32}:/scan:ro"),
+}  # fmt: skip
+SCAN_NEEDED = {"--rm", "--pull", "--read-only", "--network", "--cap-drop", "--security-opt",
+               "--log-driver",
+               "--memory", "--cpus", "--pids-limit", "--timeout", "--tmpfs"}  # fmt: skip
+SCAN_FLAGS = {"--quiet", "--skip-version-check", "--offline-scan", "--skip-db-update",
+              "--skip-check-update", "--skip-java-db-update", "--license-full", "--no-progress"}  # fmt: skip
+SCAN_VALUES = {
+    "--format": {"cyclonedx", "json"},
+    "--scanners": {"secret", "license", "misconfig", "secret,misconfig", "misconfig,secret"},
+    "--misconfig-scanners": {"dockerfile"},
+    "--image-config-scanners": {"secret", "misconfig", "secret,misconfig", "misconfig,secret"},
+}  # fmt: skip
+
+
+def _scanner_run(args: list[str]) -> None:
+    """`podman run` of the scanner exactly as `opstend.security.isolated` writes it."""
+    given: dict[str, str | None] = {}
+    i = 0
+    while not SCANNER.fullmatch(args[i]):
+        name, value = _option(args[i])
+        if value is None and name not in ("--rm", "--read-only"):
+            raise refuse("the scanner takes its options as --name=value")
+        if name not in SCAN_RUN or name in given:
+            raise refuse(f"the scanner is not run with {name[:40]}")
+        want = SCAN_RUN[name]
+        if want is None:
+            if value is not None:
+                raise refuse(f"the scanner's {name} takes no value")
+        elif isinstance(want, str):
+            if value != want:
+                raise refuse(f"the scanner runs with {name}={want}, not {str(value)[:40]!r}")
+        elif value is None or not want.fullmatch(value):
+            raise refuse(f"the scanner's {name} has a value OpsTend does not use")
+        given[name] = value
+        i += 1
+    if not given.keys() >= SCAN_NEEDED:
+        raise refuse("the scanner runs only with all of its limits")
+    if ("--mount" in given) == ("--volume" in given):
+        raise refuse("the scanner reads one image or one archive of it")
+    tool = args[i + 1 :]
+    if tool[:1] == ["rootfs"] and "--mount" in given:
+        rest, target = tool[1:-1], tool[-1:]
+        if target != [SCANNED_IMAGE]:
+            raise refuse("the scanner reads the mounted image only")
+    elif tool[:1] == ["image"] and "--volume" in given:
+        rest, target = tool[1:], []
+    elif tool[:1] == ["config"] and "--volume" in given:
+        rest, target = tool[1:-1], tool[-1:]
+        if target != ["/scan"]:
+            raise refuse("the scanner reads the files of its volume only")
+    else:
+        raise refuse("the scanner reads a mounted image or an archive of one")
+    seen: set[str] = set()
+    j = 0
+    while j < len(rest):
+        name, value = _option(rest[j])
+        if name in seen:
+            raise refuse(f"the scanner is not run twice with {name[:40]}")
+        seen.add(name)
+        if name in SCAN_FLAGS and value is None:
+            j += 1
+            continue
+        if value is None and j + 1 < len(rest):
+            value = rest[j + 1]
+            j += 1
+        j += 1
+        if name in SCAN_VALUES and value in SCAN_VALUES[name]:
+            continue
+        if name == "--input" and value and SCAN_ARCHIVE.fullmatch(value) and not target:
+            continue
+        raise refuse(f"the scanner is not run with {name[:40]}")
+    if tool[:1] == ["config"] and "--misconfig-scanners" not in seen:
+        raise refuse("the scanner is told what kind of file to check")
+    if ("--input" in seen) != (not target and tool[:1] == ["image"]):
+        raise refuse("the scanner reads an archive only through --input")
+
+
+def _save(args: list[str]) -> None:
+    """An image written as an archive into the volume of one scan, for the scanner to
+    read its configuration too: `podman image save` in this one form."""
+    found = SAVED_ARCHIVE.fullmatch(_option(args[1])[1] or "") if len(args) == 3 else None
+    if (
+        len(args) != 3
+        or args[0] != "--format=docker-archive"
+        or not args[1].startswith("--output=")
+        or not found
+        or args[2] != found.group(2)
+    ):
+        raise refuse("podman image save writes an archive of one image for the scanner only")
 
 
 def _in_build(path: str, build: str) -> None:
@@ -652,6 +773,14 @@ def _podman(args: list[str]) -> None:
             sub = (rest or ["?"])[0][:40]
             raise refuse(f"podman {command} {sub} is not allowed through the agent")
         key, rest = f"{command} {rest[0]}", rest[1:]
+    if key == "volume import":
+        # Files for one scan, from standard input into the volume made for it.
+        if len(rest) != 2 or rest[1] != "-" or not SCAN_VOLUME.fullmatch(rest[0]):
+            raise refuse("podman volume import fills the volume of one scan from standard input")
+        return
+    if key == "image save":
+        _save(rest)
+        return
     if key == "container clone":
         _run([*rest[:-2], "image"])  # its options are those of `run`
         _parse(rest[-2:], "podman container clone", {})

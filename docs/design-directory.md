@@ -140,9 +140,11 @@ work with either, and with a FreeIPA of your own.
 
 ### Part 7: operations
 
-- Backups: the Directory's own backup (`ipa-backup` inside the container, or the
-  Directory project's `backup`) runs nightly as a job and its result is copied with the
-  fleet's backups.
+- Backups: moved to part 8. The Directory's own backup (`ipa-backup`, run by the
+  Directory project's `bin/service backup`) needs root inside the Directory's guest and
+  takes IPA offline briefly; OpsTend can run it as a nightly job only once it runs the
+  Directory itself. Until then the Directory project's own backup to off-host Restic
+  storage stays in charge (`docs/adr/0003-directory-recovery.md` there).
 - Watch: the observation loop raises an incident after three failed observations and
   clears it when the Directory answers again.
 - Zorec: a read-only tool `directory_overview` (state, counts, records OpsTend keeps).
@@ -150,6 +152,8 @@ work with either, and with a FreeIPA of your own.
 ### Part 8: OpsTend runs the Directory
 
 Waits for the owner's decision (VM or container exception).
+
+It includes the nightly Directory backup as a job (see part 7).
 
 ## Order and testing
 

@@ -309,7 +309,7 @@ la máquina pide añadir la línea `DisableSandbox` a `/etc/pacman.conf`. Si fal
 | openSUSE Tumbleweed | sí | sí, a partir de los datos de vulnerabilidades de OpsTend | actualizaciones de seguridad; todas las actualizaciones mientras falten esos datos |
 | Alpine | sí | sí, a partir de los datos de vulnerabilidades de OpsTend | actualizaciones de seguridad; todas las actualizaciones mientras falten esos datos |
 | Arch (necesita `pacman-contrib` y `fakeroot`; el instalador los trae) | sí | sí, a partir del rastreador de seguridad de Arch Linux | nada; inicia las actualizaciones en **Actualizaciones** |
-| Arch Linux ARM | sí | no | nada; inicia las actualizaciones en **Actualizaciones** |
+| Arch Linux ARM | sí | sí para los paquetes que Arch Linux también construye (según el rastreador de seguridad de Arch Linux); no para sus paquetes propios | nada; inicia las actualizaciones en **Actualizaciones** |
 
 Cada máquina se puede configurar de otro modo en su página (**Sistemas → la máquina →
 Actualizaciones**): *automático* (lo indicado arriba), *actualizaciones de seguridad*,
@@ -347,9 +347,11 @@ seguridad sigue trayendo todas las demás.
 Qué **fallos conocidos** tienen los paquetes instalados lo responde el análisis de
 seguridad (ver [datos de vulnerabilidades](datos-de-vulnerabilidades.md)): para Debian,
 Ubuntu, Alpine, AlmaLinux, Rocky Linux, Red Hat Enterprise Linux, SUSE, openSUSE y,
-mediante su propio rastreador, Arch Linux. Para **Fedora** y **Arch Linux ARM** nadie
+mediante su propio rastreador, Arch Linux. Para **Fedora** nadie
 publica datos que se puedan comprobar paquete por paquete; estas máquinas reciben sus
 actualizaciones, y la página Seguridad las muestra como no comprobadas.
+
+En **Arch Linux ARM**, los paquetes que solo él construye (los kernels llamados linux-aarch64 y similares, los archivos de arranque de las placas, sus repositorios alarm y aur, y todo lo que no tenga repositorio) aparecen en una nota de la página Seguridad: *Paquetes que ningún dato de vulnerabilidades cubre*. Sus actualizaciones nunca se tratan como de seguridad; el resto del equipo se clasifica como en Arch Linux, porque Arch Linux ARM construye la misma versión de la mayoría de los paquetes.
 
 ### La vía de vuelta de una actualización
 

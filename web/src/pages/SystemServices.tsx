@@ -9,7 +9,7 @@ type Provider = "builtin" | "managed" | "external" | "none" | "planned";
 const providerOrder: Provider[] = ["builtin", "managed", "external", "none", "planned"];
 type Slot = {
   slot: string; title: string; provider: Provider; detail: string; link: string;
-  applications: { id: string; name: string; host_name: string | null; state: string; in_use: boolean }[];
+  applications: { id: string; name: string; host_name: string | null; state: string; in_use: boolean; pages?: { id: string; title: string }[] }[];
 };
 
 type Directory = {
@@ -156,6 +156,10 @@ export function SystemServices() {
                       {a.name}{a.host_name ? ` · ${a.host_name}` : ""}{down[a.state] ? ` · ${down[a.state]}` : ""}{a.in_use ? "" : ` · ${t("not in use")}`}
                     </a>
                   ))}
+                  {/* The pages these applications bring (panel), right under their slot. */}
+                  {s.applications.flatMap((a) => (a.pages ?? []).map((p) => (
+                    <a key={`${a.id}/${p.id}`} href={href(`/apps/${a.id}?tab=${p.id}`)} data-testid={`slot-page-${a.id}-${p.id}`}>{a.name} · {p.title}</a>
+                  )))}
                   {s.slot === "directory" && directory && <DirectoryDetails directory={directory} />}
                   {s.link && <a href={href(s.link)}>{s.provider === "none" ? t("Set up") : t("Open")}</a>}
                 </span>
