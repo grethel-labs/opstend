@@ -113,12 +113,19 @@ class PodmanBackend:
 
     # --- state ---------------------------------------------------------------------
 
-    async def states(self, runner: Runner, names: list[str]) -> dict[str, UnitState]:
-        """The units of these names that exist. Podman fails when one is missing and
-        still reports the others."""
+    async def states(
+        self, runner: Runner, names: list[str], *, timeout: float = 30, strict: bool = False
+    ) -> dict[str, UnitState]:
+        """The units of these names that exist. Podman fails (125) when one is missing and
+        still reports the others. Any other failure, such as the agent's timeout (124),
+        means Podman could not say: with `strict` that raises `Unknown`."""
         result = await runner.run(
-            ["podman", "inspect", "--format", STATES, *names], check=False, timeout=30
+            ["podman", "inspect", "--format", STATES, *names], check=False, timeout=timeout
         )
+        if strict and result.code not in (0, 125):
+            from opstend.workloads.backends import Unknown
+
+            raise Unknown(result.stderr.strip()[:200] or str(result.code))
         return parse_states(result.stdout)
 
     async def exists(self, runner: Runner, name: str) -> bool:

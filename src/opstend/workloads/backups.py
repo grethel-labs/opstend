@@ -40,7 +40,7 @@ from opstend.core.models import Localized, Stored, utcnow
 from opstend.i18n import tr, trn
 from opstend.secrets import Vault
 from opstend.workloads import first_start, transfer
-from opstend.workloads.backends import backend_for
+from opstend.workloads.backends import Unknown, backend_for
 from opstend.workloads.models import NetworkPolicy, Workload, WorkloadState
 from opstend.workloads.move import Pull, Side, _running
 from opstend.workloads.plan import OPSTEND, volume_owners
@@ -243,7 +243,12 @@ async def _stop(runner: Runner, names: list[str]) -> None:
 
 
 async def _still_running(runner: Runner, names: list[str]) -> bool:
-    return len(await _running(runner, names)) < len(names)
+    """Whether any of them still runs. Unknown counts as running: copying volumes an
+    application still writes would give a broken backup."""
+    try:
+        return len(await _running(runner, names, strict=True)) < len(names)
+    except Unknown:
+        return True
 
 
 async def _start(runner: Runner, w: Workload, check: bool = True) -> None:

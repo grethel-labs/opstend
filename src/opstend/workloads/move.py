@@ -54,9 +54,10 @@ async def _address(runner: Runner, action: str, address: str, check: bool = True
     )
 
 
-async def _running(runner: Runner, names: list[str]) -> list[str]:
-    """Containers that are not running (a few seconds after the start)."""
-    found = await backend_for().states(runner, names)
+async def _running(runner: Runner, names: list[str], *, strict: bool = False) -> list[str]:
+    """Containers that are not running (a few seconds after the start). With `strict`,
+    `backends.Unknown` when the host could not say. The runner's own timeout, as before."""
+    found = await backend_for().states(runner, names, timeout=120, strict=strict)
     return [n for n in names if not (n in found and found[n].running)]
 
 
@@ -72,7 +73,8 @@ async def move(
     settle: float = 3.0,
 ) -> dict[str, Any]:
     """Move `current` (on source) to `moved` (on target). Returns what happened."""
-    backend = backend_for(current)
+    backend = backend_for(current)  # the source side
+    there = backend_for(moved)  # the target side
     names = backend.units(current)
     volumes = volume_owners(current)
     was_running = current.state != "stopped"
@@ -82,12 +84,12 @@ async def move(
         await _address(target.runner, "check", moved.address)
 
     async def clean_target() -> None:
-        await backend.remove(moved, target.runner, purge=True)
+        await there.remove(moved, target.runner, purge=True)
 
     try:
         # A stopped application stays stopped there, also when that host restarts.
         policy = "always" if was_running else "no"
-        plan = backend.create_plan(
+        plan = there.create_plan(
             moved,
             moved.bind(target.address),
             devices,
@@ -96,11 +98,11 @@ async def move(
             restart=policy,
             dns=target.dns,
         )
-        await backend.execute(plan, target.runner, vault)
+        await there.execute(plan, target.runner, vault)
         # Load the check image now, not while the service is stopped.
-        await backend.fetch_probe(target.runner)
+        await there.fetch_probe(target.runner)
         source_maps = {v: await backend.id_map(source.runner, c) for v, c in volumes.items()}
-        target_maps = {v: await backend.id_map(target.runner, c) for v, c in volumes.items()}
+        target_maps = {v: await there.id_map(target.runner, c) for v, c in volumes.items()}
         passes: dict[str, dict[str, Any]] = {}
         for volume in volumes:
             result = await pull(
@@ -139,7 +141,7 @@ async def move(
         if moved.address:
             await _address(target.runner, "add", moved.address)
         if was_running:
-            await backend.start_all(target.runner, names, moved.network_name)
+            await there.start_all(target.runner, names, moved.network_name)
             await asyncio.sleep(settle)
             down = await _running(target.runner, names)
             if down:

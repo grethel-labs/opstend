@@ -1025,3 +1025,20 @@ async def test_stop_order_kept(monkeypatch):
         "a: podman stop --time 30 x-db",
         "a: podman stop --time 30 x-egress",
     ]
+
+
+async def test_an_unknown_state_is_not_stopped():
+    """When Podman cannot say (the agent's timeout, 124), the application is not taken
+    for stopped: a backup would copy volumes that are still being written."""
+
+    class Busy(Machine):
+        async def run(self, argv, *, check=True, input_data=None, timeout=None, env=None):
+            if argv[:2] == ["podman", "inspect"]:
+                self.log.append(f"{self.name}: inspect timeout={timeout}")
+                return Result(argv, 124, "", "timed out")
+            return await super().run(argv, check=check, input_data=input_data, timeout=timeout)
+
+    log: list[str] = []
+    with pytest.raises(RuntimeError):
+        await backups._stop(Busy(log, "a"), ["x-egress", "x-web"])
+    assert "a: inspect timeout=120" in log, "as long as before the runtime interface"

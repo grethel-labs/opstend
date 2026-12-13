@@ -24,8 +24,6 @@ import struct
 import termios
 from typing import Any
 
-from opstend.workloads.backends import backend_for
-
 DATA, RESIZE, EXIT = 0, 1, 2
 MAX_FRAME = 1024 * 1024
 CONTAINER = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$")
@@ -57,6 +55,8 @@ def command_for(target: str) -> list[str]:
         name = target.removeprefix("container:")
         if not CONTAINER.fullmatch(name):
             raise ValueError("invalid container name")
+        from opstend.workloads.backends import backend_for  # the root agent imports this module
+
         return backend_for().console_argv(name, None)
     raise ValueError("unknown console target")
 
@@ -162,6 +162,8 @@ def shell_argv(target: str, command: str) -> list[str]:
         name = target.removeprefix("container:")
         if not CONTAINER.fullmatch(name):
             raise ValueError("invalid container name")
+        from opstend.workloads.backends import backend_for
+
         return backend_for().console_argv(name, command)
     raise ValueError("unknown command target")
 

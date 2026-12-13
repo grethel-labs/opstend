@@ -24,6 +24,10 @@ if TYPE_CHECKING:
     from opstend.workloads.plan import Command
 
 
+class Unknown(RuntimeError):
+    """The backend could not say what state its units are in."""
+
+
 class Kind(StrEnum):
     """What a backend runs an application's units as."""
 
@@ -76,7 +80,12 @@ class Backend(Protocol):
 
     def units(self, w: Workload) -> list[str]: ...
 
-    async def states(self, runner: Runner, names: list[str]) -> dict[str, UnitState]: ...
+    async def states(
+        self, runner: Runner, names: list[str], *, timeout: float = 30, strict: bool = False
+    ) -> dict[str, UnitState]:
+        """The units of these names that exist. With `strict`, raise `Unknown` when the
+        backend could not say (rather than reporting every unit as gone)."""
+        ...
 
     async def start_all(
         self, runner: Runner, names: list[str], network: str = "", check: bool = True

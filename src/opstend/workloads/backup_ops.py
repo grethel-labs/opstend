@@ -1077,8 +1077,8 @@ class BackupOps:
         peers = {x["id"]: Workload.model_validate(x) for x in self.store.list("workload")}
         if self.built is not None:  # images built from source come along first
             await self.built.ensure_workload(target, side.host_id)
+        await backend_for(current).remove(current, side.runner, purge=False)
         backend = backend_for(target)
-        await backend.remove(current, side.runner, purge=False)
         plan = backend.create_plan(
             target, target.bind(host.address), devices, peers, start=False, dns=side.dns
         )
