@@ -208,7 +208,7 @@ def test_type_with_spaces_and_exact_known_types() -> None:
     [
         "client_certificate_path", "db_path", "chunk_path", "tmp_upload_path",
         "use_az", "use_msi", "msi_client_id", "msi_object_id", "msi_mi_res_id",
-        "kerberos_ccache", "profile", "config_profile",
+        "kerberos_ccache", "service_principal_name", "profile", "config_profile",
     ],
 )  # fmt: skip
 def test_refuses_path_and_identity_keys(key: str) -> None:
@@ -216,7 +216,7 @@ def test_refuses_path_and_identity_keys(key: str) -> None:
         rr.parse(f"type = s3\n{key} = x")
 
 
-@pytest.mark.parametrize("key", ["env_auth", "key_use_agent"])
+@pytest.mark.parametrize("key", ["env_auth", "key_use_agent", "use_kerberos"])
 @pytest.mark.parametrize("value", ["true", "1", "", "False", "yes"])
 def test_refuses_machine_credentials(key: str, value: str) -> None:
     with pytest.raises(rr.RemoteError, match=f"{key}.*machine's own credentials"):
@@ -225,6 +225,7 @@ def test_refuses_machine_credentials(key: str, value: str) -> None:
 
 def test_allows_false_credential_flags_and_oracle_no_auth() -> None:
     assert rr.parse("type = s3\nenv_auth = false\nkey_use_agent = false")["env_auth"] == "false"
+    assert rr.parse("type = smb\nuse_kerberos = false")["use_kerberos"] == "false"
     assert rr.parse("type = oracleobjectstorage\nprovider = no_auth")["provider"] == "no_auth"
     for provider in ("instance_principal_auth", "user_principal_auth", "env_auth"):
         with pytest.raises(rr.RemoteError, match="provider"):

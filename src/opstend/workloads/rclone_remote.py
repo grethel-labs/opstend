@@ -62,12 +62,14 @@ _IDENTITY_KEYS = frozenset(
         "msi_object_id",
         "msi_mi_res_id",
         "kerberos_ccache",
+        "service_principal_name",  # hdfs: root's Kerberos ticket cache
         "profile",
         "config_profile",
     }
 )
 # Keys that may only be "false": true would use the machine's own credentials.
-_FALSE_ONLY_KEYS = frozenset({"env_auth", "key_use_agent"})
+# smb's `use_kerberos` loads root's Kerberos ticket cache.
+_FALSE_ONLY_KEYS = frozenset({"env_auth", "key_use_agent", "use_kerberos"})
 _QUOTES = ('"', "'", "`")  # rclone's config reader unquotes such values, over several lines
 
 # The backend names of rclone 1.76.1, taken from its source; refused ones included, so

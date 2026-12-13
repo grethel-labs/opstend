@@ -108,9 +108,11 @@ today. For `rclone`, the pasted section is parsed into key/value pairs:
     person has no way to put files there through OpsTend, and each `_file` key has an
     inline twin such as `key_pem` or `service_account_credentials`, which the error names);
   - `use_az`, `use_msi`, `msi_client_id`, `msi_object_id`, `msi_mi_res_id`,
-    `kerberos_ccache`, `profile`, `config_profile` (they use the machine's own identity);
-  - `env_auth` and `key_use_agent` unless `false`, and for `oracleobjectstorage` a
-    `provider` other than `no_auth` (they use the machine's own credentials);
+    `kerberos_ccache`, `service_principal_name`, `profile`, `config_profile` (they use
+    the machine's own identity);
+  - `env_auth`, `key_use_agent` and `use_kerberos` unless `false`, and for
+    `oracleobjectstorage` a `provider` other than `no_auth` (they use the machine's own
+    credentials);
   - values starting with a quote or backtick (rclone's reader would unquote them over
     several lines). *Builder's call, confirmed in the design.*
 
