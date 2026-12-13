@@ -177,6 +177,7 @@ class Pass:
 
 VULNERABILITY = FindingKind.VULNERABILITY.value
 HARDENING = FindingKind.HARDENING.value
+CONFIGURATION = FindingKind.CONFIGURATION.value
 
 
 async def collect(
@@ -246,6 +247,30 @@ async def collect(
     }
     own = next(iter(sorted(rt.integrations.local)), "")
     runner = rt.machines[own].runner if own in rt.machines else None
+    # The scanner is checked first (scanner_trust): one that is not an approved, verified
+    # release runs nothing, not even the checks that need no vulnerability data; what was
+    # known about the images stays, as unknown, never as clean.
+    status = (
+        await trusted(rt, done)
+        if runner is not None or any(where.values())
+        else scanner_trust.Status("unverified", reason="no machine can run the scanner")
+    )
+    if not status.usable:
+        done.unknown |= {(t, VULNERABILITY) for t in targets}
+        done.unknown |= {(t, CONFIGURATION) for t in targets}
+        if status.digest:
+            done.findings += [
+                scanner.coverage_gap(
+                    t,
+                    tr(
+                        "The scanner is not trusted: {reason}", reason=status.reason or status.state
+                    ),
+                    part="scanner",
+                    advice=tr("See the finding about the scanner; the next scan tries again."),
+                )
+                for t in sorted(targets)
+            ]
+        return done
     # Secrets and the configuration of the images need no vulnerability data.
     checked = await images.check_images(runner, workloads, where)
     done.findings += checked.findings
@@ -253,21 +278,6 @@ async def collect(
     if service is None or (runner is None and not any(where.values())):
         # Nothing here can run the scanner: what was known about the images stays.
         done.unknown |= {(t, VULNERABILITY) for t in targets}
-        return done
-    # The scanner is checked first (scanner_trust): one that is not an approved,
-    # verified release does not run; the images stay as they were known, not clean.
-    status = await trusted(rt, done)
-    if not status.usable:
-        done.unknown |= {(t, VULNERABILITY) for t in targets}
-        done.findings += [
-            scanner.coverage_gap(
-                t,
-                tr("The scanner is not trusted: {reason}", reason=status.reason or status.state),
-                part="scanner",
-                advice=tr("See the finding about the scanner; the next scan tries again."),
-            )
-            for t in sorted(targets)
-        ]
         return done
     done.scanned |= targets
     try:

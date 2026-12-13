@@ -161,3 +161,41 @@ def test_a_candidate_needs_a_version_and_digest():
         asyncio.run(trust.candidate("latest", "sha256:" + "0" * 64))
     with pytest.raises(trust.ProofError):
         asyncio.run(trust.candidate("0.77.0", "nothing"))
+
+
+async def test_a_revoked_scanner_runs_nothing_not_even_the_image_checks(monkeypatch, tmp_path):
+    """The gate comes before every use of the scanner (checks of secrets and configuration
+    included), and what was known stays unknown, not clean."""
+    from opstend.security import fleet, images
+
+    ran: list[str] = []
+
+    async def spy(*a, **k):
+        ran.append("check_images")
+        raise AssertionError("the scanner must not run")
+
+    monkeypatch.setattr(images, "check_images", spy)
+    pol = trust.Policy(NEW.approved, {ENTRY.platforms["amd64"]: "revoked in the test"})
+    monkeypatch.setattr(trust, "load_policy", lambda *a, **k: pol)
+
+    class Rt:
+        pass
+
+    from opstend.adapters.linux import Linux
+    from opstend.config import Config
+    from opstend.runtime import Runtime
+    from test_vulnerability_data import Machine
+
+    runtime = Runtime(Config(), demo=True, demo_delay=0.0)
+    runtime.demo = False
+    runtime.machines = {"linux:pi": Linux("linux:pi", "10.0.0.9", Machine())}
+    for kind in ("workload", "host"):
+        for doc in runtime.store.list(kind):
+            runtime.store.delete(kind, doc["id"])
+    runtime.store.put("workload", "blog", {"id": "blog", "name": "Blog", "state": "running",
+        "host_id": "linux:pi", "services": [{"name": "web", "image": "docker.io/library/ghost:5", "ports": []}]})  # fmt: skip
+    done = await fleet.collect(runtime, object(), only=None)  # type: ignore[arg-type]
+    assert not ran
+    assert ("workload/blog", "vulnerability") in done.unknown
+    assert ("workload/blog", "configuration") in done.unknown
+    assert any(f.target == "scanner/trivy" and "revoked" in f.title for f in done.findings)
