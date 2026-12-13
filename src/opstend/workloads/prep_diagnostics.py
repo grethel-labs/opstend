@@ -19,6 +19,11 @@ PROXMOX_PROBLEM = (
 )
 
 
+def is_known(status: int) -> bool:
+    """Whether an exit status is one of `PackageFailure`."""
+    return status in {int(failure) for failure in PackageFailure}
+
+
 def message(status: int, host: str) -> str:
     if status == PackageFailure.PROXMOX_SUBSCRIPTION:
         problem = tr(PROXMOX_PROBLEM)
@@ -36,6 +41,12 @@ def message(status: int, host: str) -> str:
         problem = tr(
             "The host could not install Podman or its container DNS dependency. Check the "
             "host's package manager and configured repositories, then retry setup."
+        )
+    elif status == PackageFailure.FIREWALL:
+        problem = tr(
+            "The host lacks nft, which OpsTend needs for the firewall around applications, "
+            "and could not install it (package nftables). Install nftables with the host's "
+            "package manager, then try again."
         )
     elif status == PackageFailure.NO_MANAGER:
         problem = tr(
