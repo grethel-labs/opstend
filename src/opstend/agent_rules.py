@@ -37,6 +37,7 @@ READABLE = {
     "/run/systemd/container",  # which container this machine is, if any
     "/etc/pacman.conf",  # whether pacman's download sandbox is turned off (Arch Linux)
     "/proc/cpuinfo",  # the instruction sets of the processor, for placement
+    "/etc/opstend/role",  # what the machine is reserved for (the Directory's own VM)
 }
 # Variables a caller may set for a command, with the values they may have (None: any).
 ENVIRONMENT: dict[str, frozenset[str] | None] = {

@@ -26,6 +26,7 @@ from opstend import (
     actions,
     directory,
     directory_setup,
+    directory_vm,
     first_steps,
     i18n,
     openbao,
@@ -1308,6 +1309,24 @@ def build_app(rt: Runtime) -> FastAPI:
         if rt.raft.leader_id != rt.config.node.id:
             raise JobError(tr("Open System services on the controller to set up Directory."))
         return dump(await rt.engine.preview(directory_setup.job(rt, s.user)))
+
+    @app.get("/api/directory/vm", tags=["System services"])
+    async def directory_vm_state(_: Session = Depends(admin)) -> dict[str, Any]:
+        """The Directory VM OpsTend runs, if any, and the Proxmox VE servers it can make
+        one on, with their bridges."""
+        return directory_vm.overview(rt)
+
+    @app.post("/api/directory/vm", tags=["System services"], status_code=202)
+    async def directory_vm_preview(
+        body: directory_vm.Settings, s: Session = Depends(admin)
+    ) -> dict[str, Any]:
+        """Preview the job that makes the Directory's own VM on a Proxmox VE server and adds
+        it as a node without a vote. A person approves it before anything is created."""
+        try:
+            job = directory_vm.job(rt, body, s.user)
+        except ValueError as exc:
+            raise JobError(str(exc)) from exc
+        return dump(await rt.engine.preview(job))
 
     @app.put("/api/directory/external", tags=["System services"])
     async def directory_external(

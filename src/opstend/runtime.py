@@ -34,6 +34,7 @@ from opstend import (
     directory_reach,
     directory_resolver,
     directory_setup,
+    directory_vm,
     i18n,
     model_service,
     notify,
@@ -349,6 +350,7 @@ class Runtime:
         self.registry.register(directory_dns.Names(self))
         self.registry.register(directory_resolver.Resolvers(self))
         proxmox_repos.register(self)
+        self.registry.register(directory_vm.MakeVm(self))
         self.registry.register(directory_hosts.Enroll(self))
         self.registry.register(directory_hosts.Unenroll(self))
         self.registry.register(panel_run.PanelAction(self))

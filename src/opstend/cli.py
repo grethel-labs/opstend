@@ -203,6 +203,11 @@ def build_parser() -> argparse.ArgumentParser:
         "(JSON on stdin, root)",
     )
     sub.add_parser(
+        "directory-vm",
+        help="create, finish or remove the Directory's own VM on this Proxmox VE server "
+        "(JSON on stdin, root)",
+    )
+    sub.add_parser(
         "realm-apply",
         help="enroll this host in the Directory's realm, or leave it (JSON on stdin, root)",
     )
@@ -419,6 +424,10 @@ def main(argv: list[str] | None = None) -> int:
         from opstend import resolver
 
         return resolver.cli()
+    if args.command == "directory-vm":
+        from opstend.proxmox import directory_vm
+
+        return directory_vm.cli()
     if args.command == "build-source":
         from opstend.builder import hostside as build_host
 
