@@ -169,6 +169,7 @@ export function ApiAccess() {
       </Card>
       <McpCard origin={origin} />
       <AgentsCard taken={data.map((x) => x.name)} onCreated={(token) => { setCreated({ token, kind: "ai", hermes: true }); reload(); }} />
+      <TokenReach />
       <Card title={t("Use the API")}>
         <div className="stack small">
           <Copy value={`curl -H "Authorization: Bearer $OPSTEND_TOKEN" ${origin}/api/hosts`} label="curl" />
@@ -192,6 +193,25 @@ export function ApiAccess() {
         </div>
       </Dialog>
     </>
+  );
+}
+
+/** Whether administrator tokens may also make connection codes and change the automation.
+ * Only a person in the web app can change this, so a token never allows itself. */
+function TokenReach() {
+  const t = useT();
+  const { data, reload } = useData<{ connection_codes_and_automation: boolean }>("/api/tokens/settings", []);
+  const [error, setError] = useState<string | null>(null);
+  if (!data) return null;
+  const change = (allowed: boolean) => {
+    setError(null);
+    api.put("/api/tokens/settings", { connection_codes_and_automation: allowed }).then(reload, (e) => setError(String(e.message)));
+  };
+  return (
+    <Card title={t("What tokens may do")} sub={t("Connection codes for new nodes and the automation policy are changed in the web app. Allow it for scripts that add nodes or switch automation.")}>
+      <label className="chk"><input type="checkbox" name="tokens-join-and-automation" checked={data.connection_codes_and_automation} onChange={(e) => change(e.target.checked)} />{t("Administrator tokens may make connection codes and change the automation policy")}</label>
+      {error && <div className="banner warn">{error}</div>}
+    </Card>
   );
 }
 

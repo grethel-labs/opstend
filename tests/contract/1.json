@@ -381,6 +381,10 @@
    "required": [],
    "body": []
   },
+  "GET /api/tokens/settings": {
+   "required": [],
+   "body": []
+  },
   "GET /api/updates": {
    "required": [],
    "body": []
@@ -1991,6 +1995,12 @@
    ],
    "body": [
     "lang"
+   ]
+  },
+  "PUT /api/tokens/settings": {
+   "required": [],
+   "body": [
+    "connection_codes_and_automation"
    ]
   },
   "PUT /api/users/{user_id}": {

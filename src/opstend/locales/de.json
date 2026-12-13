@@ -4333,5 +4333,10 @@
  "the image carries no build history to read its settings from": "das Image hat keinen Build-Verlauf, aus dem sich seine Einstellungen lesen ließen",
  "the {instruction} instruction of its configuration": "die Anweisung {instruction} seiner Konfiguration",
  "{what} not checked: {reason}": "{what} nicht geprüft: {reason}",
- "{what}: nothing found": "{what}: nichts gefunden"
+ "{what}: nothing found": "{what}: nichts gefunden",
+ "{action} is a step OpsTend adds by itself, never a job of its own.": "{action} ist ein Schritt, den OpsTend selbst hinzufügt, nie ein eigener Auftrag.",
+ "This can only be done in the web app, unless an administrator allows it for API tokens under Settings, API access.": "Das geht nur in der Weboberfläche, außer ein Administrator erlaubt es API-Tokens unter Einstellungen, API-Zugang.",
+ "What tokens may do": "Was Tokens dürfen",
+ "Connection codes for new nodes and the automation policy are changed in the web app. Allow it for scripts that add nodes or switch automation.": "Verbindungscodes für neue Knoten und die Automatisierungsregeln werden in der Weboberfläche geändert. Erlaube es für Skripte, die Knoten hinzufügen oder die Automatisierung umschalten.",
+ "Administrator tokens may make connection codes and change the automation policy": "Administrator-Tokens dürfen Verbindungscodes erstellen und die Automatisierungsregeln ändern"
 }

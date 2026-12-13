@@ -231,6 +231,8 @@ OWN_ENDPOINT = frozenset(
         "entry.image",
         "entry.release",
         "publication.publish",
+        "secrets.initialize",
+        "secrets.move",
         "vpn.access",
         "vpn.move",
         "vulnerability_data.connect",
@@ -272,6 +274,8 @@ ADMIN_ONLY = frozenset(
         "emergency.grant",
         "model_service.connect",
         "model_service.forget",
+        "secrets.initialize",
+        "secrets.move",
         "vpn.access",
         "vpn.move",
         "vulnerability_data.connect",
@@ -279,6 +283,70 @@ ADMIN_ONLY = frozenset(
         "vulnerability_data.install",
         "vulnerability_data.load",
         "vulnerability_data.use",
+    }
+)
+# Steps OpsTend adds by itself around another one: the way back of a host update, and
+# reading the secrets' address again after an application moved. Never a job of their own.
+INTERNAL = frozenset(
+    {
+        "host.update_apps_start",
+        "host.update_apps_stop",
+        "host.update_check",
+        "host.update_keep",
+        "host.update_snapshot",
+        "host.update_vote",
+        "host.update_vote_back",
+        "secrets.follow",
+    }
+)
+# What `POST /api/jobs` prepares from the steps it is given. Every registered action is
+# in exactly one of OWN_ENDPOINT, INTERNAL and FREEFORM (tests/test_access_matrix.py), so
+# a new action is refused there until it is placed on purpose.
+FREEFORM = frozenset(
+    {
+        "directory.dns",
+        "directory.reach",
+        "directory.resolver",
+        "directory.setup",
+        "entry.apply",
+        "guest.backup",
+        "guest.clone",
+        "guest.migrate",
+        "guest.power",
+        "guest.snapshot",
+        "guest.snapshot_delete",
+        "guest.snapshot_rollback",
+        "host.bridge_vlan_aware",
+        "host.patch",
+        "host.proxmox_no_subscription",
+        "host.reboot",
+        "network.client_block",
+        "network.device_restart",
+        "network.device_upgrade",
+        "network.firewall_block",
+        "network.poe_cycle",
+        "network.port_profile",
+        "network.port_vlans",
+        "proxmox.adopt_on_node",
+        "publication.remove",
+        "publication.withdraw",
+        "pve.ha_disable",
+        "pve.ha_enable",
+        "router.block",
+        "router.unblock",
+        "service.restart",
+        "unifi.client_block",
+        "unifi.device_restart",
+        "unifi.device_upgrade",
+        "unifi.firewall_block",
+        "unifi.poe_cycle",
+        "unifi.port_profile",
+        "unifi.port_vlans",
+        "workload.close",
+        "workload.power",
+        "workload.remove",
+        "workload.reopen",
+        "workload.test",
     }
 )
 
