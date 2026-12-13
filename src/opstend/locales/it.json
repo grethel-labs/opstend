@@ -2849,6 +2849,7 @@
  "The public entry on {node} is not running.": "L'ingresso pubblico su {node} non è in esecuzione.",
  "The root certificate must be in PEM form (-----BEGIN CERTIFICATE-----).": "Il certificato radice deve essere in formato PEM (-----BEGIN CERTIFICATE-----).",
  "The way through the VPN could not be set: {reason}": "Non è stato possibile impostare il passaggio attraverso la VPN: {reason}",
+ "The entry reaches the target.": "L'ingresso raggiunge la destinazione.",
  "The table of {host} holds other forwards than it was given: {held}": "La tabella di {host} contiene inoltri diversi da quelli ricevuti: {held}",
  "A TCP or UDP publication needs a public port.": "Una pubblicazione TCP o UDP ha bisogno di una porta pubblica.",
  "Nobody can be asked to sign in in front of a TCP or UDP port. Limit it to address ranges instead.": "Davanti a una porta TCP o UDP non si può chiedere a nessuno di accedere. Limitala invece a intervalli di indirizzi.",

@@ -26,7 +26,7 @@ import json
 import logging
 import re
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from typing import Any, Literal
 from urllib.parse import urlsplit
@@ -473,6 +473,8 @@ class Desired:
     targets: dict[str, str] = field(default_factory=dict)
     udp_passages: list[tuple[str, str, int]] = field(default_factory=list)  # peer, target, port
     forwards: dict[str, list[forward.Forward]] = field(default_factory=dict)  # host id -> L4
+    # entry id -> what it serves (not part of the digests: `configs` holds the same)
+    routes: dict[str, list[caddy.Route]] = field(default_factory=dict)
 
     def digests(self) -> dict[str, Any]:
         # Named only where there are any, so that what was applied before TCP and UDP
@@ -628,6 +630,41 @@ def _in_vpn(store: Store, address: str) -> bool:
     return False
 
 
+def _hub_routes(store: Store, address: str) -> bool:
+    """Whether the VPN hub reaches this address itself, without the tunnel: a network of
+    one of its interfaces (an internal bridge it is the gateway of) or a route it has, as
+    the hub last said (`Vpn.hub_routes`; unknown counts as no)."""
+    vpn = store.get("vpn", "site") or {}
+    try:
+        ip = ipaddress.IPv4Address(address)
+    except ValueError:
+        return False
+    for net in vpn.get("hub_routes") or []:
+        with contextlib.suppress(ValueError, TypeError):
+            if ip in ipaddress.IPv4Network(str(net), strict=False):
+                return True
+    return False
+
+
+def _beyond_vpn(store: Store, tunnel: str, address: str) -> str | None:
+    """Why an entry at another site (its peer: `tunnel`) cannot reach `address`, or None.
+    A peer limited to OpsTend is also led to an address the hub reaches itself: exactly
+    that address, through the passage of the publication (`manager.routed`). A peer with
+    access to the local networks is never widened."""
+    if _in_vpn(store, address):
+        return None
+    if _restricted(store, tunnel) and _hub_routes(store, address):
+        return None
+    return str(
+        tr(
+            "The entry is at another site, and OpsTend's VPN does not lead to "
+            "{address}. Add its network to the networks of the VPN, or run the "
+            "entry where it reaches {address}.",
+            address=address,
+        )
+    )
+
+
 def _toward(
     store: Store,
     p: Publication,
@@ -655,15 +692,8 @@ def _toward(
         passage = None
         tunnel, _ = _tunnel_sources(store, entry_host.id, target.node_host or "")
         if tunnel and target.node_host != entry_host.id:
-            if not _in_vpn(store, target.address):
-                out.problems[p.id] = str(
-                    tr(
-                        "The entry is at another site, and OpsTend's VPN does not lead to "
-                        "{address}. Add its network to the networks of the VPN, or run the "
-                        "entry where it reaches {address}.",
-                        address=target.address,
-                    )
-                )
+            if why := _beyond_vpn(store, tunnel, target.address):
+                out.problems[p.id] = why
                 return
             if _restricted(store, tunnel):
                 passage = (tunnel, target.address, target.port)
@@ -746,15 +776,8 @@ def _forward(
         passage = None
         tunnel, arriving = _tunnel_sources(store, entry_host.id, target.node_host or "")
         if tunnel and target.node_host != entry_host.id:
-            if not _in_vpn(store, target.address):
-                out.problems[p.id] = str(
-                    tr(
-                        "The entry is at another site, and OpsTend's VPN does not lead to "
-                        "{address}. Add its network to the networks of the VPN, or run the "
-                        "entry where it reaches {address}.",
-                        address=target.address,
-                    )
-                )
+            if why := _beyond_vpn(store, tunnel, target.address):
+                out.problems[p.id] = why
                 return
             if _restricted(store, tunnel):
                 passage = (tunnel, target.address, target.port)
@@ -851,9 +874,11 @@ def desired(
     adapters: dict[str, Any],
     without: str | None = None,
     extra: Workload | None = None,
+    adding: Publication | None = None,
 ) -> Desired:
     """What every entry serves and what the hosts must allow for it. `extra` is an
     entry that is not stored yet: what it would serve is worked out before it exists.
+    `adding` is a publication that is not stored yet, planned as if it were live.
     """
     out = Desired()
     found = [e for e in entries(store, adapters, without) if e.host_id]
@@ -897,7 +922,11 @@ def desired(
             tunnel, _ = _tunnel_sources(store, e.host_id, "")
             if tunnel and _restricted(store, tunnel):
                 passages.add((tunnel, address, url.port or 443))
-    for p in publications(store):
+    every = publications(store)
+    if adding is not None:
+        live = adding.model_copy(update={"state": PublicationState.LIVE})
+        every = [x for x in every if x.id != adding.id] + [live]
+    for p in every:
         if p.state != PublicationState.LIVE or not found:
             continue
         if p.protocol != "http":
@@ -984,7 +1013,14 @@ def desired(
         )
     out.passages = sorted(passages)
     out.udp_passages = sorted(udp)
+    out.routes = routes
     return out
+
+
+def plan_problem(store: Store, adapters: dict[str, Any], pub: Publication) -> str | None:
+    """Why the entries could not serve this publication, as planning finds it (the VPN
+    does not lead to its target, the target is gone, ...), before anything is stored."""
+    return desired(store, adapters, adding=pub).problems.get(pub.id)
 
 
 def applied(store: Store) -> dict[str, Any]:
@@ -1481,6 +1517,17 @@ def _probe_argv(entry: Workload, image: str, hostname: str) -> list[str]:
     ]  # fmt: skip
 
 
+def _upstream_argv(entry: Workload, image: str, route: caddy.Route) -> list[str]:
+    """Ask the target itself, from a container in the entry's own network: the way Caddy
+    takes to it, through the same rules, with nothing opened for the probe."""
+    scheme = "https" if route.upstream_tls else "http"
+    return [
+        "podman", "run", "--rm", "--network", entry.network_name, "--cap-drop=ALL", image,
+        "-sS", "-k", "--max-time", "10", "-o", "/dev/null", "-w", "\n%{http_code}",
+        f"{scheme}://{route.upstream}/",
+    ]  # fmt: skip
+
+
 def _image(ctx: Ctx) -> str:
     if ctx.probe_image:
         return ctx.probe_image
@@ -1507,7 +1554,23 @@ async def probe(ctx: Ctx, entry: Workload, hostname: str) -> Probe:
     res = await ctx.runner(entry.host_id).run(
         _probe_argv(entry, _image(ctx), hostname), check=False, timeout=90
     )
-    return parse_probe(res.stdout, res.stderr, res.code)
+    seen = parse_probe(res.stdout, res.stderr, res.code)
+    if not seen.serving:
+        return seen
+    served = desired(ctx.store, ctx.adapters()).routes.get(entry.id, [])
+    route = next((r for r in served if r.hostname == hostname), None)
+    if route is None or not route.ranges:
+        return seen
+    # Limited to address ranges: the probe is outside them, and what it gets is the range
+    # check's 403, which says nothing about the target. The way to the target is asked
+    # directly; Caddy's range check stays without an exception for anyone.
+    way = await ctx.runner(entry.host_id).run(
+        _upstream_argv(entry, _image(ctx), route), check=False, timeout=90
+    )
+    behind = parse_probe(way.stdout, way.stderr, way.code)
+    if behind.code == 0:  # no answer of the target at all: Caddy answers 502 then
+        return replace(seen, code=502, error=behind.error)
+    return seen
 
 
 async def new_requests(ctx: Ctx) -> dict[str, int]:
@@ -1900,6 +1963,12 @@ async def run(ctx: Ctx, action: str, p: dict[str, Any]) -> dict[str, Any]:
             raise EntryError(problem)
         if problem := sign_in_problem(ctx.store, ctx.adapters(), Publication.model_validate(doc)):
             raise EntryError(problem)
+        if managed and (
+            problem := plan_problem(ctx.store, ctx.adapters(), Publication.model_validate(doc))
+        ):
+            # Planning knows why the entries cannot serve it: say that, not what a probe
+            # of a name that was never served would find.
+            raise EntryError(problem)
         # The guard comes first: a name that requires sign-in is never served without.
         added = await _guards_before(ctx, before, doc)
         await _put(ctx, doc)
@@ -2000,7 +2069,13 @@ async def verify(ctx: Ctx, action: str, p: dict[str, Any], result: dict[str, Any
         if want:
             await observe(ctx, only=p["publication"])
         return ok
-    ok, why = await _serving(ctx, hostname, want, ctx.wait if want else 20.0)
+    problem = desired(ctx.store, adapters).problems.get(pub.id) if want and pub else None
+    if problem:
+        # Planning knows why the entries cannot serve it: no probe is waited for, and
+        # what it would find (a name without a route) is not what is wrong.
+        ok, why = False, problem
+    else:
+        ok, why = await _serving(ctx, hostname, want, ctx.wait if want else 20.0)
     if not ok and want:
         # The job engine takes back the steps before a failed one, not the failed one:
         # a name that does not answer is taken back here, so nothing half done stays.

@@ -118,10 +118,39 @@ class NewPublication(BaseModel):
 
 
 class Preflight(BaseModel):
+    """A host name to check, and optionally what it would lead to (the fields of
+    `NewPublication`): then whether the entries can reach that target is checked too."""
+
     model_config = ConfigDict(extra="forbid")
     hostname: str = Field(min_length=1, max_length=253)
     certificate: Literal["acme", "internal"] = "acme"
     protocol: Literal["http", "tcp", "udp"] = "http"
+    kind: Literal["workload", "guest", "host", "address"] = "workload"
+    workload: str | None = Field(default=None, max_length=100)
+    service: str | None = Field(default=None, max_length=60)
+    guest: str | None = Field(default=None, max_length=200)
+    host: str | None = Field(default=None, max_length=200)
+    address: str | None = Field(default=None, max_length=15)
+    via: str | None = Field(default=None, max_length=100)
+    port: int | None = Field(default=None, ge=1, le=65535)
+    public_port: int | None = Field(default=None, ge=1, le=65535)
+    upstream_https: bool = False
+    access: list[str] = Field(default_factory=list, max_length=32)
+
+
+_KIND_FIELDS = {
+    "workload": ("workload", "service"),
+    "guest": ("guest",),
+    "host": ("host",),
+    "address": ("address", "via"),
+}
+
+
+def _endpoint(body: NewPublication | Preflight, port: int) -> Endpoint:
+    """What a request leads to; ValueError when the fields of its kind are missing."""
+    return Endpoint(
+        kind=body.kind, port=port, **{k: getattr(body, k) for k in _KIND_FIELDS[body.kind]}
+    )
 
 
 def routes(
@@ -391,6 +420,30 @@ def routes(
             "publications": [p for p in listed() if p["workload_id"] == workload_id],
         }
 
+    def reach_check(body: Preflight, name: str) -> preflight.Check:
+        """Whether the entries can reach what the publication would lead to."""
+        try:
+            document = entry.document(
+                rt.store,
+                _endpoint(body, int(body.port or 0)),
+                hostname=name,
+                access=body.access,
+                certificate=body.certificate,
+                max_upload_mb=1024,
+                user="",
+                upstream_https=body.upstream_https,
+                protocol=body.protocol,
+                public_port=body.public_port,
+            )
+            why = entry.plan_problem(rt.store, adapters(), Publication.model_validate(document))
+        except ValueError as exc:
+            why = str(exc)
+        return preflight.Check(
+            "target",
+            why is None,
+            why or str(tr("The entry reaches the target.")),
+        )
+
     @app.post("/api/publications/preflight")
     async def check(body: Preflight, _: Any = Depends(operator)) -> dict[str, Any]:
         """Check a host name before publishing: is it valid and free, does it point to
@@ -401,6 +454,8 @@ def routes(
 
         name = body.hostname.strip().lower()
         found = await entry.checks(rt.entry_ctx(), name, body.certificate, protocol=body.protocol)
+        if body.port is not None:
+            found.append(reach_check(body, name))
         return {
             "hostname": name,
             "ok": not preflight.blocking(found),
@@ -503,19 +558,7 @@ def routes(
             if doc is None or doc.get("state") in entry.GONE:
                 raise HTTPException(404, tr("Application not found"))
         try:
-            endpoint = Endpoint(
-                kind=body.kind,
-                port=body.port,
-                **{
-                    k: getattr(body, k)
-                    for k in {
-                        "workload": ("workload", "service"),
-                        "guest": ("guest",),
-                        "host": ("host",),
-                        "address": ("address", "via"),
-                    }[body.kind]
-                },
-            )
+            endpoint = _endpoint(body, body.port)
         except ValueError as exc:
             raise HTTPException(
                 422, tr("Say what to publish: the fields of its kind are missing or wrong.")
@@ -558,6 +601,9 @@ def routes(
                 pub, document["sign_in"] = required, {"mode": "required", "groups": []}
         if problem := entry.sign_in_problem(rt.store, adapters(), pub):
             raise HTTPException(422, problem)
+        if why := entry.plan_problem(rt.store, adapters(), pub):
+            # Refused now, with the reason planning knows, before a job exists.
+            raise HTTPException(422, why)
         guarded = guard.guarded(pub)
         if body.port in ADMIN_PORTS and not body.access and not guarded and not body.admin_port_ok:
             raise HTTPException(
