@@ -197,7 +197,12 @@ SOON_SECONDS = 2.0  # when a background task could not run yet
 VIEW_TIMEOUT = 5.0  # for a view to arrive, plus time for its size
 TICKET_SECONDS = 600  # how long a granted volume copy may take to start
 # Actions that only copy and check data: they run beside the other jobs.
-DATA_ACTIONS = ("workload.backup", "workload.verify_backup", "workload.offsite_push")
+DATA_ACTIONS = (
+    "workload.backup",
+    "workload.verify_backup",
+    "workload.offsite_push",
+    "workload.offsite_verify",
+)
 MAX_COPIES = 2
 FIREWALL_RETRY = 10.0  # seconds between tries to rebuild the firewall after a start
 FIREWALL_TRIES = 60

@@ -141,6 +141,10 @@ def carry_out(store: Store, action: str, p: dict[str, Any]) -> dict[str, Any]:
     elif action == "workload.offsite_push":
         record.outside = {"state": "copied", "at": utcnow().isoformat(), "snapshot": "0" * 64}
         store.put(KIND, record.id, record.model_dump(mode="json"))
+    elif action == "workload.offsite_verify":
+        now = utcnow().isoformat()
+        record.outside = {**(record.outside or {}), "verified": {"at": now, "checked": ["demo"]}}
+        store.put(KIND, record.id, record.model_dump(mode="json"))
     elif action == "workload.verify_backup":
         record.restore_test = RestoreTest(ok=True, host_id=record.host_id)
         store.put(KIND, record.id, record.model_dump(mode="json"))

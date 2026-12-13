@@ -14,6 +14,7 @@ import { Notifications } from "./Notifications";
 import { Offsite } from "./Offsite";
 import { PublicEntrySettings } from "./PublicEntry";
 import { OwnBackup } from "./OwnBackup";
+import { Recovery } from "./Recovery";
 import { ChangePassword, SignInSecurity } from "./SignInSecurity";
 import { Users } from "./Users";
 
@@ -128,7 +129,7 @@ export function Settings({ theme, setTheme }: { theme: Theme; setTheme: (t: Them
       {tab === "api" && <ApiAccess />}
       {tab === "signin" && <><ChangePassword /><SignInSecurity /></>}
       {tab === "users" && <Users />}
-      {tab === "recovery" && <OwnBackup />}
+      {tab === "recovery" && <><OwnBackup /><Recovery /></>}
       {tab === "offsite" && <Offsite />}
       {tab === "notifications" && <Notifications />}
       {tab === "secrets" && <SecretsSettings />}

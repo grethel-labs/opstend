@@ -32,6 +32,7 @@ from opstend.workloads.models import Environment, Workload, WorkloadState
 
 NIGHT = range(1, 5)  # local hours
 RETRY = timedelta(hours=6)  # after a backup that did not work
+CHECK_EVERY = timedelta(days=7)  # a copy outside is read back and checked this often
 
 
 def _night(now: datetime, timezone: str) -> bool:
@@ -125,7 +126,7 @@ def _outside(
     if last.get("to") != where:
         last = {}
     if last.get("state") == "copied":
-        return []
+        return _checked(w, newest, last, now, name)
     if last.get("state") == "failed" and now - datetime.fromisoformat(last["at"]) < RETRY:
         return [
             Proposal(
@@ -151,6 +152,46 @@ def _outside(
             key=copy_key,
             # Its own budget: the pause after another copy must not hold up this one.
             budget=copy_key,
+        )
+    ]
+
+
+def _checked(
+    w: Workload, newest: Backup, last: dict[str, Any], now: datetime, name: Callable[[str], str]
+) -> list[Proposal]:
+    """A copy outside counts once it was read back and checked, and is checked again every
+    so often: copies rot, and the storage may lose or change an object."""
+    failed = (last.get("verify_failed") or {}).get("at")
+    passed = (last.get("verified") or {}).get("at")
+    open_failure = bool(failed) and (not passed or str(failed) > passed)
+    if open_failure and now - datetime.fromisoformat(str(failed)) < RETRY:
+        return [
+            Proposal(
+                Category.BACKUP,
+                f"workload/{w.id}",
+                tr("The copy of {name} outside the fleet did not pass its check", name=name(w.id)),
+                str(last["verify_failed"].get("error", ""))[:300],
+                [],
+                urgent=True,
+                key=f"offsite-check:{w.id}",
+            )
+        ]
+    if not open_failure and passed and now - datetime.fromisoformat(passed) < CHECK_EVERY:
+        return []
+    key = f"offsite-check:{newest.id}:{(failed or passed or 'never')[:13]}"
+    return [
+        Proposal(
+            Category.BACKUP,
+            f"workload/{w.id}",
+            tr("Check the copy of {name} outside the fleet", name=name(w.id)),
+            tr("A copy only counts once it was read back and checked"),
+            [
+                Step(
+                    action="workload.offsite_verify", params={"workload": w.id, "backup": newest.id}
+                )
+            ],
+            key=key,
+            budget=key,
         )
     ]
 

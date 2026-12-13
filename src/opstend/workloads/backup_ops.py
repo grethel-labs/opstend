@@ -8,7 +8,7 @@ import logging
 import re
 import uuid
 from collections.abc import Awaitable, Callable
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any
 
 from opstend.builder import causes
@@ -43,6 +43,11 @@ SURVEY_EVERY = 86400.0
 # they were away: {"id": workload, "volumes": [...], "pending": [node ids]}. Each round
 # of `survey` tries those again; until then no new backup of the same name goes there.
 PURGE = "backup-purge"
+# A copy outside is read back and checked after it went there, and again this often.
+VERIFY_EVERY = timedelta(days=7)
+# The part of the repository's data that is read and hashed each time (in percent); a
+# person can ask for all of it. A copy of OpsTend's own state is always read whole.
+VERIFY_SAMPLE = 10
 
 Write = Callable[[dict[str, Any]], Awaitable[Any]]
 
@@ -756,6 +761,9 @@ class BackupOps:
             "to": outside.describe(stored["target"]),
             "snapshot": done["snapshot"],
             "added_bytes": done.get("added_bytes", 0),
+            # What a later check holds the copy against (see `verify_outside`).
+            "record_sha256": done.get("record_sha256", ""),
+            "bytes": record.bytes,
         }
         await self.save(record)
         tidy = outside.request(
@@ -783,12 +791,112 @@ class BackupOps:
         body = outside.request("state", stored["target"], values, name=newest)
         try:
             done = await outside.call(runner, body)
-            result = {"state": "copied", "name": newest, "snapshot": done["snapshot"]}
+            result = {
+                "state": "copied",
+                "name": newest,
+                "snapshot": done["snapshot"],
+                "sha256": done.get("sha256", ""),
+                "bytes": done.get("bytes", 0),
+            }
         except Exception as exc:  # reported; the application's copy stands
             log.warning("OpsTend's own copy did not go outside: %s", exc)
             result = {"state": "failed", "name": newest, "error": _reason(exc)}
         result |= {"at": utcnow().isoformat(), "to": outside.describe(stored["target"])}
         await self.write({"op": "meta", "key": copies.OUTSIDE, "value": json.dumps(result)})
+
+    async def verify_outside(self, backup_id: str, thorough: bool = False) -> dict[str, Any]:
+        """Read the copy of a backup in the storage outside back and check it against what
+        was recorded when it went there; the same for OpsTend's own newest copy there when
+        that was not checked lately. What passed is marked verified in the record, and the
+        storage keeps it when it thins out copies. A failure is recorded and raised: the
+        copy before it, if it was verified, stays protected."""
+        record = self.record(backup_id)
+        stored, values = self._outside()
+        where = outside.describe(stored["target"])
+        sent = dict(record.outside or {})
+        if sent.get("to") != where or sent.get("state") != "copied":
+            raise RuntimeError(tr("This backup is not outside the fleet yet."))
+        runner = self.storage(record).runner
+        body = outside.request(
+            "verify",
+            stored["target"],
+            values,
+            what="app",
+            snapshot=sent["snapshot"],
+            workload=record.workload_id,
+            backup=record.id,
+            expect={
+                "record_sha256": sent.get("record_sha256", ""),
+                "bytes": sent.get("bytes", record.bytes),
+            },
+            sample=100 if thorough else VERIFY_SAMPLE,
+        )
+        problems: list[str] = []
+        try:
+            done = await outside.call(runner, body)
+        except Exception as exc:
+            sent["verify_failed"] = {"at": utcnow().isoformat(), "error": _reason(exc)}
+            record.outside = sent
+            await self.save(record)
+            problems.append(_reason(exc))
+            done = {}
+        else:
+            sent["snapshot"] = done["snapshot"]
+            sent["verified"] = {
+                "at": utcnow().isoformat(),
+                "snapshot": done["snapshot"],
+                "checked": done.get("checked", []),
+            }
+            sent.pop("verify_failed", None)
+            record.outside = sent
+            await self.save(record)
+        try:
+            await self.verify_state_outside(runner, stored, values)
+        except Exception as exc:
+            problems.append(_reason(exc))
+        if problems:
+            raise RuntimeError(
+                tr("The copy outside the fleet did not pass: {reason}", reason="; ".join(problems))
+            )
+        return {"snapshot": done["snapshot"], "checked": done.get("checked", [])}
+
+    async def verify_state_outside(
+        self, runner: Any, stored: dict[str, Any], values: dict[str, str]
+    ) -> None:
+        """OpsTend's own copy in the storage outside: checked when it was never, or not
+        lately. The result is recorded next to where the copy was recorded."""
+        sent = json.loads(self.store.meta(copies.OUTSIDE) or "{}")
+        if sent.get("state") != "copied" or sent.get("to") != outside.describe(stored["target"]):
+            return
+        passed = (sent.get("verified") or {}).get("at")
+        if passed and utcnow() - datetime.fromisoformat(passed) < VERIFY_EVERY:
+            return
+        body = outside.request(
+            "verify",
+            stored["target"],
+            values,
+            what="state",
+            snapshot=sent["snapshot"],
+            expect={
+                "name": sent["name"],
+                "sha256": sent.get("sha256", ""),
+                "bytes": sent.get("bytes", 0),
+            },
+        )
+        try:
+            done = await outside.call(runner, body)
+        except Exception as exc:
+            sent["verify_failed"] = {"at": utcnow().isoformat(), "error": _reason(exc)}
+            await self.write({"op": "meta", "key": copies.OUTSIDE, "value": json.dumps(sent)})
+            raise
+        sent["snapshot"] = done["snapshot"]
+        sent["verified"] = {
+            "at": utcnow().isoformat(),
+            "snapshot": done["snapshot"],
+            "checked": done.get("checked", []),
+        }
+        sent.pop("verify_failed", None)
+        await self.write({"op": "meta", "key": copies.OUTSIDE, "value": json.dumps(sent)})
 
     async def fetch_outside(self, workload_id: str, snapshot: str, node_id: str) -> dict[str, Any]:
         """Bring a copy from outside back to a node, so that it can be restored."""
@@ -801,9 +909,25 @@ class BackupOps:
         # The copy becomes a backup of its own: the one it was made of, if still kept,
         # stays as it is, with its files where they are.
         new_id = uuid.uuid4().hex[:12]
+        # What the cluster recorded of this copy, if it knows it: the copy must be it.
+        expect: dict[str, Any] = {"workload": workload_id}
+        for doc in self.store.list(KIND):
+            sent = dict(doc.get("outside") or {})
+            if doc.get("workload_id") == workload_id and snapshot in (
+                sent.get("snapshot"),
+                (sent.get("verified") or {}).get("snapshot"),
+            ):
+                expect |= {"backup": doc["id"], "record_sha256": sent.get("record_sha256", "")}
         found = await outside.call(
             side.runner,
-            outside.request("fetch", stored["target"], values, snapshot=snapshot, **{"as": new_id}),
+            outside.request(
+                "fetch",
+                stored["target"],
+                values,
+                snapshot=snapshot,
+                expect=expect,
+                **{"as": new_id},
+            ),
         )
         if found.get("workload") != workload_id:
             raise RuntimeError(tr("This copy belongs to another application."))

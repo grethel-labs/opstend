@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import base64
 import contextlib
+import hashlib
 import json
 import os
 import re
@@ -34,11 +35,14 @@ from urllib.parse import urlsplit
 from opstend.disaster import archive
 from opstend.workloads import hostprep, transfer
 
-OPERATIONS = ("check", "push", "list", "fetch", "forget", "state", "states", "state-fetch")
+OPERATIONS = (
+    "check", "push", "list", "fetch", "forget", "state", "states", "state-fetch", "verify"
+)  # fmt: skip
 HOST_TAG = "opstend"  # restic's "host": the same everywhere, so any node continues
 AGENT = "agent.sock"
 RECORD = "opstend-backup.json"  # the backup's record, travelling with its files
 STATE_TAG = "opstend-state"  # OpsTend's own encrypted state, next to the applications
+VERIFIED = "opstend-verified"  # on the newest copy that was read back and checked; pruning keeps it
 STATE_KEEP = 7
 STATE_NAME = re.compile(r"opstend-state-\d{8}T\d{6}Z\.opr")
 STATES_SHOWN = 20  # the newest ones; OpsTend keeps STATE_KEEP
@@ -56,6 +60,8 @@ _HOSTKEY = re.compile(
     r"(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp(256|384|521)) [A-Za-z0-9+/=]{20,1200}"
 )
 _SNAPSHOT = re.compile(r"[0-9a-f]{8,64}")
+_FULL = re.compile(r"[0-9a-f]{64}")  # a restore names the copy exactly, never by a prefix
+_SHA256 = re.compile(r"[0-9a-f]{64}")
 
 
 class OffsiteError(RuntimeError):
@@ -268,9 +274,21 @@ class Restic:
                         # The folder it was taken of: the backup's own one, or the working
                         # copy of the application's backups (see `backup_store`).
                         "path": (item.get("paths") or [""])[0],
+                        "verified": VERIFIED in (item.get("tags") or []),
                     }
                 )
         return out
+
+
+def _full_id(restic: Restic, given: str) -> str:
+    """The whole name of a snapshot restic confirmed (older versions print a short one)."""
+    if _FULL.fullmatch(given):
+        return given
+    _need(_SNAPSHOT, given, "the copy")
+    found = json.loads(restic("snapshots", "--json", given).stdout or "[]")
+    if len(found) != 1 or not _FULL.fullmatch(str(found[0].get("id", ""))):
+        raise OffsiteError("restic did not confirm the copy")
+    return str(found[0]["id"])
 
 
 def push(restic: Restic, request: dict[str, Any]) -> dict[str, Any]:
@@ -284,6 +302,7 @@ def push(restic: Restic, request: dict[str, Any]) -> dict[str, Any]:
     record = directory / RECORD
     record.write_text(json.dumps(request.get("record") or {}))
     record.chmod(0o600)
+    record_sha256 = hashlib.sha256(record.read_bytes()).hexdigest()
     try:
         restic.open_or_create()
         # Removes only locks that no running restic holds any more (a node that died).
@@ -300,21 +319,44 @@ def push(restic: Restic, request: dict[str, Any]) -> dict[str, Any]:
     if not summary.get("snapshot_id"):
         raise OffsiteError("restic did not confirm the copy")
     return {
-        "snapshot": summary["snapshot_id"],
+        "snapshot": _full_id(restic, summary["snapshot_id"]),
+        "record_sha256": record_sha256,
         "added_bytes": int(summary.get("data_added", 0)),
         "total_bytes": int(summary.get("total_bytes_processed", 0)),
     }
 
 
+def _chosen(restic: Restic, request: dict[str, Any]) -> dict[str, Any]:
+    """The one copy a restore is about: the snapshot named exactly (never by a prefix),
+    and it must be the application and backup the caller expects. A copy that was marked
+    verified got a new name when it was marked; if the caller still holds the old one, the
+    copy is found by the application and backup it was made of, which must be unique."""
+    snapshot = _need(_FULL, request.get("snapshot"), "the copy")
+    expect = dict(request.get("expect") or {})
+    everything = restic.snapshots()
+    found = [s for s in everything if s["snapshot"] == snapshot]
+    if not found and expect.get("workload") and expect.get("backup"):
+        found = [
+            s
+            for s in everything
+            if s["workload"] == expect["workload"] and s["backup"] == expect["backup"]
+        ]
+    if len(found) != 1:
+        raise OffsiteError("there is no such copy", kind="gone")
+    item = found[0]
+    for field in ("workload", "backup"):
+        if expect.get(field) and expect[field] != item[field]:
+            raise OffsiteError(f"this copy is of another {field} than expected", kind="mismatch")
+    return item
+
+
 def fetch(restic: Restic, request: dict[str, Any]) -> dict[str, Any]:
     """Bring a copy back into this machine's backup folder; returns its record. With
-    `as`, the copy becomes the backup of that id, beside the one it was made of.
+    `as`, the copy becomes the backup of that id, beside the one it was made of. The copy
+    is named exactly and checked against what the caller expects of it (see `_chosen`).
     """
-    snapshot = _need(_SNAPSHOT, request.get("snapshot"), "the copy")
-    found = [s for s in restic.snapshots() if s["snapshot"].startswith(snapshot)]
-    if len(found) != 1:
-        raise OffsiteError("there is no such copy")
-    item = found[0]
+    item = _chosen(restic, request)
+    expect = dict(request.get("expect") or {})
     stored_as = str(request.get("as") or item["backup"])
     directory = Path(transfer.backup_directory(item["workload"], stored_as))
     original = transfer.backup_directory(item["workload"], item["backup"])
@@ -329,7 +371,15 @@ def fetch(restic: Restic, request: dict[str, Any]) -> dict[str, Any]:
             taken = original  # copies of version 1.0 name the backup's own folder
         source = f"{item['snapshot']}:{taken}"
         restic("restore", source, "--target", str(directory))
-        record = json.loads((directory / RECORD).read_text())
+        text = (directory / RECORD).read_bytes()
+        if (
+            expect.get("record_sha256")
+            and hashlib.sha256(text).hexdigest() != expect["record_sha256"]
+        ):
+            raise OffsiteError(
+                "the record of this copy is not the one that was saved", kind="mismatch"
+            )
+        record = json.loads(text)
     except BaseException:
         shutil.rmtree(directory, ignore_errors=True)
         raise
@@ -341,7 +391,8 @@ def forget(restic: Restic, request: dict[str, Any]) -> dict[str, Any]:
     workload = str(request.get("workload"))
     transfer.backup_directory(workload, "0" * 12)  # checks the name
     keep = request.get("keep") or {}
-    rules: list[str] = ["--keep-last", "2"]
+    # The newest copy that was read back and checked stays however old it gets.
+    rules: list[str] = ["--keep-last", "2", "--keep-tag", VERIFIED]
     for name in ("daily", "weekly", "monthly"):
         count = int(keep.get(name, 0))
         if not 0 <= count <= 1000:
@@ -366,6 +417,7 @@ def push_state(restic: Restic, request: dict[str, Any]) -> dict[str, Any]:
     path = Path(Config.load(CONFIG).data_dir) / "recovery" / name
     if not path.is_file():
         raise OffsiteError("this copy is not on this machine")
+    sha256 = hashlib.sha256(path.read_bytes()).hexdigest()
     restic.open_or_create()
     restic("unlock", check=False)
     done = restic(
@@ -379,9 +431,14 @@ def push_state(restic: Restic, request: dict[str, Any]) -> dict[str, Any]:
         raise OffsiteError("restic did not confirm the copy")
     restic(
         "forget", "--host", HOST_TAG, "--tag", STATE_TAG, "--group-by", "host",
-        "--keep-last", str(STATE_KEEP), "--prune",
+        "--keep-last", str(STATE_KEEP), "--keep-tag", VERIFIED, "--prune",
     )  # fmt: skip
-    return {"snapshot": summary["snapshot_id"], "name": name}
+    return {
+        "snapshot": _full_id(restic, summary["snapshot_id"]),
+        "name": name,
+        "sha256": sha256,
+        "bytes": path.stat().st_size,
+    }
 
 
 def _when(item: dict[str, Any]) -> datetime:
@@ -430,6 +487,7 @@ def list_states(restic: Restic) -> dict[str, Any]:
                     "time": _when(item).isoformat(),
                     "name": found["name"],
                     "bytes": found["bytes"],
+                    "verified": VERIFIED in (item.get("tags") or []),
                 }
             )
     return {"copies": out}
@@ -493,18 +551,20 @@ def fetch_state(restic: Restic, request: dict[str, Any], folder: Path) -> dict[s
     restore` checks a file before it is opened, and bounded in size. With `deliver` it
     goes into the join staging folder for the service (`DELIVERED`); otherwise it is
     base64 in the answer (the command line, which runs as root itself)."""
-    wanted = _need(_SNAPSHOT, request.get("snapshot"), "the copy")
+    # The copy is named exactly, as `states` listed it, never by a prefix.
+    snapshot = _need(_FULL, request.get("snapshot"), "the copy")
+    expect = dict(request.get("expect") or {})
     limit = min(int(request.get("limit") or archive.MAX_ARCHIVE), archive.MAX_ARCHIVE)
     restic.open()
     listed = restic("snapshots", "--json", "--host", HOST_TAG, "--tag", STATE_TAG).stdout
     ids = [str(i.get("id", "")) for i in json.loads(listed or "[]") or [] if isinstance(i, dict)]
-    matches = [i for i in ids if i.startswith(wanted)]
-    if len(matches) != 1:
+    if snapshot not in ids:
         raise OffsiteError("there is no such copy of OpsTend's state", kind="gone")
-    snapshot = _need(_SNAPSHOT, matches[0], "the copy")
     found = _state_file(restic, snapshot)
     if found is None:
         raise OffsiteError("this snapshot holds no copy of OpsTend's state", kind="gone")
+    if expect.get("name") and expect["name"] != found["name"]:
+        raise OffsiteError("this is not the copy that was expected", kind="mismatch")
     if found["bytes"] > limit:
         raise _too_large(limit)
     target = folder / "copy"
@@ -522,6 +582,9 @@ def fetch_state(restic: Restic, request: dict[str, Any], folder: Path) -> dict[s
         except archive.ArchiveError as exc:
             raise OffsiteError(str(exc)) from exc
         handle.seek(0)
+        if expect.get("sha256") and _digest(handle) != expect["sha256"]:
+            raise OffsiteError("this is not the copy that was saved", kind="mismatch")
+        handle.seek(0)
         answer: dict[str, Any] = {"snapshot": snapshot, "name": found["name"]}
         if request.get("deliver"):
             return {**answer, "bytes": _deliver(handle, limit), "delivered": DELIVERED}
@@ -529,6 +592,162 @@ def fetch_state(restic: Restic, request: dict[str, Any], folder: Path) -> dict[s
     if len(blob) > limit:
         raise _too_large(limit)
     return {**answer, "bytes": len(blob), "copy": base64.b64encode(blob).decode()}
+
+
+def _digest(handle: Any) -> str:
+    whole = hashlib.sha256()
+    while chunk := handle.read(CHUNK):
+        whole.update(chunk)
+    return whole.hexdigest()
+
+
+def _restored_file(folder: Path, relative: str) -> Path:
+    """The one file restic wrote below the private folder; never through a link."""
+    path = folder / relative.lstrip("/")
+    if os.path.realpath(path) != os.path.join(os.path.realpath(folder), relative.lstrip("/")):
+        raise OffsiteError("the copy came back in an unexpected place", kind="corrupt")
+    if not path.is_file() or path.is_symlink():
+        raise OffsiteError("the copy came back without the file that was asked for", kind="corrupt")
+    return path
+
+
+def _mark_verified(restic: Restic, snapshot: str, group: str) -> str:
+    """Mark the copy verified and take the mark off the older ones of its group, so that
+    pruning keeps exactly one. restic gives a re-tagged snapshot a new name; it is returned."""
+    items = json.loads(restic("snapshots", "--json", "--host", HOST_TAG, "--tag", group).stdout)
+    current = next((i for i in items if i.get("id") == snapshot), None)
+    new = snapshot
+    if current is not None and VERIFIED not in (current.get("tags") or []):
+        done = restic("tag", "--json", "--add", VERIFIED, snapshot)
+        for line in done.stdout.splitlines():
+            if line.startswith("{") and '"new_snapshot_id"' in line:
+                new = str(json.loads(line)["new_snapshot_id"])
+    older = [
+        str(i["id"]) for i in items if i.get("id") != snapshot and VERIFIED in (i.get("tags") or [])
+    ]
+    if older:
+        restic("tag", "--remove", VERIFIED, *older)
+    return _need(_FULL, new, "the copy")
+
+
+def verify(restic: Restic, request: dict[str, Any], folder: Path) -> dict[str, Any]:
+    """Read a copy back and check it against what the caller recorded of it. `what` is
+    "app" (an application's backup: the record that travels with it, its structure) or
+    "state" (OpsTend's own copy: its size, its checksum and its format). restic reads
+    back `sample` percent of the repository's data and checks every hash (a copy of the
+    state is always read whole). A copy that passes is marked verified, which pruning
+    keeps; one that does not passes nothing and is reported with the reason. Names the
+    copy exactly; a copy renamed by an earlier marking is found by what it was made of.
+    The restore step reads every blob it needs back and checks its hash (`--verify`).
+    """
+    what = request.get("what")
+    if what not in ("app", "state"):
+        raise OffsiteError("verify an application's backup or OpsTend's own state")
+    expect = dict(request.get("expect") or {})
+    sample = min(100, max(1, int(request.get("sample") or 100)))
+    snapshot = _need(_FULL, request.get("snapshot"), "the copy")
+    restic.open()
+    group = STATE_TAG if what == "state" else f"app={request.get('workload')}"
+    if what == "app":
+        transfer.backup_directory(str(request.get("workload")), "0" * 12)  # checks the name
+    items = json.loads(restic("snapshots", "--json", "--host", HOST_TAG, "--tag", group).stdout)
+    items = [i for i in items or [] if isinstance(i, dict)]
+    found = [i for i in items if i.get("id") == snapshot]
+    if not found and what == "app":
+        found = [i for i in items if f"backup={request.get('backup')}" in (i.get("tags") or [])]
+    if not found and what == "state" and expect.get("name"):
+        found = [i for i in items if _holds(restic, str(i.get("id")), str(expect["name"]))]
+    if len(found) != 1:
+        raise OffsiteError("the copy is not in the storage any more", kind="gone")
+    item = found[0]
+    snapshot = _need(_FULL, item.get("id"), "the copy")
+    checked: list[str] = []
+    # 1. the storage itself: the repository's structure, and for a backup `sample` percent
+    # of its data, every hash checked. A copy of the state is read whole below, by restore.
+    subset: list[str] = []
+    if what == "app":
+        subset = ["--read-data"] if sample >= 100 else [f"--read-data-subset={sample}%"]
+    done = restic("check", *subset, check=False)
+    if done.returncode != 0:
+        raise OffsiteError(_last_lines(done.stderr or done.stdout), kind="corrupt")
+    checked.append("repository" if not subset else f"repository, data {sample}%")
+    target = folder / "verify"
+    target.mkdir(mode=0o700)
+    # 2. the copy itself against what was recorded of it
+    if what == "app":
+        tags = item.get("tags") or []
+        if (
+            f"app={request.get('workload')}" not in tags
+            or f"backup={request.get('backup')}" not in tags
+        ):
+            raise OffsiteError("the copy is of another backup than expected", kind="mismatch")
+        taken = str((item.get("paths") or [""])[0])
+        if ".." in taken or not taken.startswith("/"):
+            raise OffsiteError("the copy names an unexpected folder", kind="corrupt")
+        wanted = f"{taken.rstrip('/')}/{RECORD}"
+        restic("restore", snapshot, "--target", str(target), "--include", wanted, "--verify")
+        text = _restored_file(target, wanted).read_bytes()
+        if (
+            expect.get("record_sha256")
+            and hashlib.sha256(text).hexdigest() != expect["record_sha256"]
+        ):
+            raise OffsiteError("the record of the copy is not the one saved", kind="mismatch")
+        try:
+            record = json.loads(text)
+            same = record["id"] == request.get("backup") and record["workload_id"] == request.get(
+                "workload"
+            )
+        except (ValueError, KeyError, TypeError):
+            same = False
+        if not same:
+            raise OffsiteError("the record of the copy does not belong to it", kind="corrupt")
+        checked.append("record")
+        files, size = 0, 0
+        for line in restic("ls", "--json", snapshot).stdout.splitlines():
+            try:
+                node = json.loads(line)
+            except ValueError:
+                continue
+            if isinstance(node, dict) and node.get("type") == "file" and node.get("name") != RECORD:
+                files += 1
+                size += int(node.get("size") or 0)
+        if int(expect.get("bytes") or 0) > 0 and files == 0:
+            raise OffsiteError("the copy holds none of the files that were saved", kind="corrupt")
+        checked.append(f"{files} files")
+    else:
+        state = _state_file(restic, snapshot)
+        if state is None:
+            raise OffsiteError("this snapshot holds no copy of OpsTend's state", kind="corrupt")
+        if expect.get("name") and expect["name"] != state["name"]:
+            raise OffsiteError("this is not the copy that was expected", kind="mismatch")
+        restic("restore", snapshot, "--target", str(target), "--include", state["path"], "--verify")
+        with open(_restored_file(target, state["path"]), "rb") as handle:
+            head = handle.read(64 * 1024)
+            handle.seek(0)
+            digest = _digest(handle)
+        if expect.get("sha256") and digest != expect["sha256"]:
+            raise OffsiteError("the copy is not the one that was saved", kind="mismatch")
+        if expect.get("bytes") and int(expect["bytes"]) != state["bytes"]:
+            raise OffsiteError("the copy has not the size that was saved", kind="mismatch")
+        try:
+            archive.facts(head)
+        except archive.ArchiveError as exc:
+            raise OffsiteError(str(exc), kind="corrupt") from exc
+        checked += ["checksum", "format"]
+        size = state["bytes"]
+    marked = _mark_verified(restic, snapshot, group)
+    return {
+        "snapshot": marked,
+        "verified_at": datetime.now(UTC).isoformat(),
+        "sample": sample if what == "app" else 100,
+        "checked": checked,
+        "bytes": size,
+    }
+
+
+def _holds(restic: Restic, snapshot: str, name: str) -> bool:
+    found = _state_file(restic, snapshot)
+    return found is not None and found["name"] == name
 
 
 def handle(
@@ -563,6 +782,8 @@ def perform(
             restic = Restic(repo, env, options, run)
             if operation == "state-fetch":
                 return fetch_state(restic, request, Path(folder))
+            if operation == "verify":
+                return verify(restic, request, Path(folder))
             return _operate(restic, str(operation), request)
 
 

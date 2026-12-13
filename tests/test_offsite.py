@@ -1,5 +1,6 @@
 """Backups outside the fleet: what reaches restic, and which backups go where."""
 
+import hashlib
 import json
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -145,14 +146,19 @@ def test_copying_thinning_out_and_bringing_back(tmp_path, monkeypatch):
     forgot = restic.calls[0]
     assert forgot[0] == "forget" and "app=notes" in forgot and "--keep-weekly" not in forgot
     assert forgot[forgot.index("--keep-last") + 1] == "2", "never all of them"
+    assert forgot[forgot.index("--keep-tag") + 1] == offsite.VERIFIED, "the verified copy stays"
     directory = tmp_path / "backups" / "notes" / "ba9876543210"
     restic = Restic(snapshots=[snapshot(backup="ba9876543210")], restore_record={"id": "x"})
     got = offsite.handle(
-        {"op": "fetch", "target": S3, "secrets": SECRETS, "snapshot": "ab12ab12"}, restic
+        {"op": "fetch", "target": S3, "secrets": SECRETS, "snapshot": "ab12" * 16}, restic
     )
     assert got["workload"] == "notes" and got["record"] == {"id": "x"} and directory.is_dir()
     assert restic.calls[-1][1].endswith(f":{directory}")
     with pytest.raises(offsite.OffsiteError, match="already"):
+        offsite.handle(
+            {"op": "fetch", "target": S3, "secrets": SECRETS, "snapshot": "ab12" * 16}, restic
+        )
+    with pytest.raises(offsite.OffsiteError, match="not usable"):  # never a prefix
         offsite.handle(
             {"op": "fetch", "target": S3, "secrets": SECRETS, "snapshot": "ab12ab12"}, restic
         )
@@ -189,7 +195,19 @@ def test_the_newest_backup_on_your_own_machines_is_copied_once():
     found = propose()
     assert found[0].steps[0].params == {"workload": "notes", "backup": f"{1:012d}"}
     mine[1].outside = {"state": "copied", "to": "s3/a"}
+    # A copy outside counts once it was read back; then again every week.
+    checking = propose()
+    assert checking[0].steps[0].action == "workload.offsite_verify"
+    assert checking[0].steps[0].params == {"workload": "notes", "backup": f"{1:012d}"}
+    mine[1].outside = {"state": "copied", "to": "s3/a", "verified": {"at": now.isoformat()}}
     assert propose() == []
+    assert propose(now + timedelta(days=8))[0].steps[0].action == "workload.offsite_verify"
+    mine[1].outside["verify_failed"] = {"at": now.isoformat(), "error": "damaged"}
+    mine[1].outside["verified"] = {"at": (now - timedelta(days=1)).isoformat()}
+    flagged = propose()
+    assert flagged[0].steps == [] and flagged[0].urgent and "damaged" in flagged[0].reason
+    assert propose(now + timedelta(hours=7))[0].steps[0].action == "workload.offsite_verify"
+    mine[1].outside = {"state": "copied", "to": "s3/a", "verified": {"at": now.isoformat()}}
     moved = propose(where="s3/b")
     assert moved[0].key != found[0].key, "a new storage gets its own copy"
     assert moved[0].budget != found[0].budget, "not held up by the pause after the first"
@@ -299,12 +317,15 @@ def test_opstends_own_copy_goes_outside_by_its_checked_name(tmp_path, monkeypatc
     (tmp_path / "recovery" / name).write_bytes(b"sealed for the recovery code")
     restic = Restic()
     done = offsite.handle({"op": "state", "target": S3, "secrets": SECRETS, "name": name}, restic)
-    assert done == {"snapshot": "ab12" * 16, "name": name}
+    assert done["snapshot"] == "ab12" * 16 and done["name"] == name
+    assert done["sha256"] == hashlib.sha256(b"sealed for the recovery code").hexdigest()
+    assert done["bytes"] == len(b"sealed for the recovery code")
     pushed = next(c for c in restic.calls if c[0] == "backup")
     assert "opstend,opstend-state" in pushed and pushed[-1] == str(tmp_path / "recovery" / name)
     forgot = restic.calls[-1]
     assert forgot[0] == "forget" and "opstend-state" in forgot and "--prune" in forgot
     assert forgot[forgot.index("--keep-last") + 1] == "7"
+    assert forgot[forgot.index("--keep-tag") + 1] == offsite.VERIFIED, "the verified copy stays"
     for bad in ("../../etc/shadow", "opstend-state-x.opr", "notes.opr"):
         with pytest.raises(offsite.OffsiteError, match="not a copy"):
             offsite.handle({"op": "state", "target": S3, "secrets": SECRETS, "name": bad}, Restic())

@@ -79,6 +79,7 @@ BACKUP_ACTIONS = (
     "workload.run_action",
     "workload.recover",
     "workload.offsite_push",
+    "workload.offsite_verify",
     "workload.offsite_fetch",
 )
 # The other actions on an application that real systems carry out. Anything else is an
@@ -247,6 +248,7 @@ OWN_ENDPOINT = frozenset(
         "workload.move",
         "workload.offsite_fetch",
         "workload.offsite_push",
+        "workload.offsite_verify",
         "workload.recover",
         "workload.rewire",
         "workload.restore",
@@ -866,6 +868,14 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
                 when=_backup_time(store, p),
             ),
         ),
+        "workload.offsite_verify": (
+            Category.BACKUP,
+            lambda p: tr(
+                "Check the copy of {workload} from {when:%Y-%m-%d %H:%M} in the storage outside",
+                workload=w(p),
+                when=_backup_time(store, p),
+            ),
+        ),
         "workload.offsite_fetch": (
             Category.DEPLOY,
             lambda p: tr(
@@ -1454,6 +1464,7 @@ FACTS: dict[str, Callable[[dict[str, Any], Store], Any]] = {
     "model_service.connect": lambda p, s: _ai_facts(s),
     "model_service.forget": lambda p, s: _ai_facts(s),
     "workload.offsite_push": _backup_facts,
+    "workload.offsite_verify": _backup_facts,
     "workload.offsite_fetch": lambda p, s: [p.get("snapshot"), s.get("node", p["node"]) and True],
     # Where the service goes, and that the name is still free.
     "vulnerability_data.install": lambda p, s: [
@@ -2830,6 +2841,8 @@ class LiveBackend:
             return await ops.restore(p["backup"])
         if action == "workload.offsite_push":
             return dict(await ops.push_outside(p["backup"]))
+        if action == "workload.offsite_verify":
+            return dict(await ops.verify_outside(p["backup"], bool(p.get("thorough"))))
         if action == "workload.offsite_fetch":
             return dict(await ops.fetch_outside(p["workload"], p["snapshot"], p["node"]))
         await ops.delete(p["backup"])

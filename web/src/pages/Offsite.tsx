@@ -10,7 +10,8 @@ export type Target = { kind: "s3" | "sftp"; endpoint: string; bucket: string; pr
 type Keep = { daily: number; weekly: number; monthly: number };
 type State = {
   configured: { target: Target; where: string; keep: Keep; set_at: string } | null;
-  applications: { workload: string; name: string; backup: string | null; outside: string | null; at: string | null; error: string }[];
+  applications: { workload: string; name: string; backup: string | null; outside: string | null; at: string | null; error: string; verified: string | null; verify_failed: { at: string; error: string } | null }[];
+  state: { state: string | null; at: string | null; error: string; verified: string | null; verify_failed: { at: string; error: string } | null } | null;
 };
 type Copied = { snapshot: string; time: string; workload: string; backup: string; name: string | null; listed: boolean };
 
@@ -26,6 +27,7 @@ export function Offsite() {
   const { data, reload } = useData<State>(isAdmin ? "/api/offsite" : null, ["job", "tick"]);
   const [editing, setEditing] = useState(false);
   const [made, setMade] = useState<string | null>(null);
+  const flow = useJobFlow();
   if (!isAdmin) return <div className="banner">{t("Only administrators can manage backups outside the fleet.")}</div>;
   if (!data) return <Loading />;
   const set = data.configured;
@@ -70,11 +72,34 @@ export function Offsite() {
               </div>
               <span className="muted">{a.backup ? t("Backup from {when}", { when: when(a.backup, lang) }) : t("No backup yet.")}</span>
               {a.outside === "failed" && <span>{a.error}</span>}
+              {a.outside === "copied" && (
+                <div className="row between">
+                  <span className={a.verify_failed && (!a.verified || a.verify_failed.at > a.verified) ? "" : "muted"}>
+                    {a.verify_failed && (!a.verified || a.verify_failed.at > a.verified)
+                      ? t("The check of this copy did not pass: {reason}", { reason: a.verify_failed.error })
+                      : a.verified ? t("Read back and checked {when}", { when: when(a.verified, lang) }) : t("Not read back and checked yet")}
+                  </span>
+                  <button className="btn small" onClick={() => flow.start(() => api.post<Job>("/api/offsite/verify", { workload: a.workload }))}>{t("Check now")}</button>
+                </div>
+              )}
             </div>
           ))}
         </Card>
       )}
+      {set && data.state && (
+        <Card title={t("OpsTend's own copy outside")} flush>
+          <div className="item small">
+            <span className="muted">
+              {data.state.state === "failed" ? t("It could not go outside: {reason}", { reason: data.state.error })
+                : data.state.verified ? t("Read back and checked {when}", { when: when(data.state.verified, lang) })
+                  : t("Not read back and checked yet")}
+            </span>
+            {data.state.verify_failed && (!data.state.verified || data.state.verify_failed.at > data.state.verified) && <span>{t("The check of this copy did not pass: {reason}", { reason: data.state.verify_failed.error })}</span>}
+          </div>
+        </Card>
+      )}
       {set && <Copies />}
+      {flow.dialog}
     </>
   );
 }

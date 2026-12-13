@@ -211,7 +211,8 @@ def _fetch(args: argparse.Namespace) -> int:
     if args.list:
         for item in found:
             when = item["time"][:19].replace("T", " ")
-            print(f"{item['snapshot'][:12]}  {when}  {_size(item['bytes'])}")
+            mark = "  verified" if item.get("verified") else ""
+            print(f"{item['snapshot'][:12]}  {when}  {_size(item['bytes'])}{mark}")
         return 0
     chosen = [c for c in found if c["snapshot"].startswith(args.copy)] if args.copy else found[:1]
     if len(chosen) != 1:
