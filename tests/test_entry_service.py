@@ -43,6 +43,8 @@ class Hosts(Runner):
         self.counts = True
         self.version = "2.11.9"  # what Caddy in the entry's container reports
         self.unreached: set[str] = set()  # names whose application the entry cannot reach
+        self.limited: set[str] = set()  # names Caddy refuses outside their ranges (403)
+        self.down: set[str] = set()  # address:port the entry's network does not reach
 
     def on(self, host_id: str) -> "Hosts":
         self.host = host_id
@@ -77,16 +79,29 @@ class Hosts(Runner):
                 served = self.loaded["apps"]["http"]["servers"]["entry"]["routes"]
                 names = {r["match"][0]["host"][0] for r in served if "match" in r}
                 self.serving = names if self.issues else set()
+                self.limited = {
+                    r["match"][0]["host"][0]
+                    for r in served
+                    if "match" in r and len(r["handle"][0]["routes"]) > 1
+                }
             return answer()
         if argv[:3] == ["podman", "network", "connect"] and self.refuse == "connect":
             return answer(125, err="Error: no container with name")
         if argv[:2] == ["podman", "run"] and "--connect-to" in argv:
             name = argv[-1].removeprefix("https://").strip("/")
+            if name in self.serving and name in self.limited:
+                # The probe is outside the ranges: Caddy's range check answers.
+                return answer(out="\n403", err=CERT)
             if name in self.serving:
                 return answer(out="\n502" if name in self.unreached else "\n200", err=CERT)
             if self.loaded is not None and not self.issues:
                 return answer(35, out="\n000", err="curl: (35) TLS alert, internal error (592)")
             return answer(out="\n421", err=CERT)
+        if argv[:2] == ["podman", "run"] and argv[-1].startswith(("http://", "https://")):
+            target = argv[-1].split("://")[1].strip("/")
+            if target in self.down:
+                return answer(28, out="\n000", err="curl: (28) Connection timed out after 10002 ms")
+            return answer(out="\n200")
         if argv[:2] == ["podman", "logs"]:
             return answer(
                 out='{"level":"error","msg":"could not get certificate","identifier":'

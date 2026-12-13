@@ -51,6 +51,16 @@ checks without changing anything. **Prepare** shows the job; after you approve i
    fails with what the certificate authority said. If the certificate is there but the
    entry gets no answer from the application (HTTP 502 or 504), the name is taken back
    as well, and the job says that the way from the entry to the application is closed.
+   A name limited to address ranges answers this probe with 403 (the probe is not in
+   the ranges), which says nothing about the application: OpsTend then asks the target
+   itself, from a container in the entry's own network - the way Caddy takes, through
+   the same firewall rules. Nothing is opened for the probe, and the range check has no
+   exception for anyone.
+
+A target the entry cannot reach (an entry at another site, and the VPN does not lead to
+the target) is refused before a job exists, with the reason; **Check the name** says it
+too once a target is chosen. A job that meets such a target later fails with the same
+reason.
 
 The configuration is generated from what is stored: the same public entries always give
 the same file. OpsTend keeps a fingerprint of what each host was given; if that differs
@@ -204,6 +214,17 @@ network may reach and, for an entry at another site, a passage through the VPN h
 the target's own address. That address must be in a network the VPN leads to; otherwise
 the public entry says so. OpsTend does not manage the target's firewall, so nothing is
 guarded there.
+
+A target that **only the VPN hub reaches** - a container on an internal bridge the hub
+is the gateway of, for example - needs no change to the VPN when the entry's host may
+reach only OpsTend (the default for a host at another site): the entry's host sends
+exactly that one address into the tunnel, and the hub lets it through to the one port of
+the publication only. The hub's network is never opened as a whole, and an external host
+with access to the whole local network is not widened this way. The hub says which
+networks it reaches itself (the networks of its interfaces and its other routes, not its
+default route); an address it has no route for stays refused. Withdrawing the
+publication takes the address back out of the tunnel. The hub's **own** address (its web
+interface on 8006, for example) works the same way.
 
 A target that **speaks HTTPS itself** (Proxmox on port 8006, for example) is reached
 over HTTPS when you tick that box; its own certificate is not checked, since nobody

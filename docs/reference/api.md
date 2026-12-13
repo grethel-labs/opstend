@@ -1293,6 +1293,17 @@ Body (`Preflight`):
 | `hostname` | string | **required** |  |
 | `certificate` | `acme` \\| `internal` | `"acme"` |  |
 | `protocol` | `http` \\| `tcp` \\| `udp` | `"http"` |  |
+| `kind` | `workload` \\| `guest` \\| `host` \\| `address` | `"workload"` |  |
+| `workload` | string |  |  |
+| `service` | string |  |  |
+| `guest` | string |  |  |
+| `host` | string |  |  |
+| `address` | string |  |  |
+| `via` | string |  |  |
+| `port` | integer |  |  |
+| `public_port` | integer |  |  |
+| `upstream_https` | boolean | `false` |  |
+| `access` | list of string |  |  |
 
 ### `GET /api/publications/targets`
 

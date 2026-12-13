@@ -505,7 +505,11 @@ export function PublishDialog({ preset, managed, onClose, start }: { preset?: Pu
   async function check() {
     setError(null);
     try {
-      setChecks((await api.post<{ checks: Check[] }>("/api/publications/preflight", { hostname: name, certificate: internal ? "internal" : "acme", protocol })).checks);
+      // With the target once it is chosen: whether the entry reaches it is checked too.
+      const { open_to_everyone: _open, admin_port_ok: _admin, ...chosen } = body() as Record<string, unknown>;
+      const named = targetPort > 0 && (kind === "address" ? address.trim() !== "" : target !== "");
+      const asked = named ? { ...chosen, certificate: internal ? "internal" : "acme" } : { hostname: name, certificate: internal ? "internal" : "acme", protocol };
+      setChecks((await api.post<{ checks: Check[] }>("/api/publications/preflight", asked)).checks);
     } catch (e) {
       setError(String((e as Error).message));
     }
