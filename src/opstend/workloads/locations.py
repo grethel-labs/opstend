@@ -107,6 +107,27 @@ def targets(store: Store) -> list[tuple[Location, Keep]]:
     return found
 
 
+def tested(loc: Location) -> bool:
+    """Whether copies may go to a location: not while a new one waits for its first
+    check (`checked.pending`, written by `save`). A location migrated from the single
+    storage was never checked from the nodes and is used as before."""
+    return not loc.checked.get("pending")
+
+
+def ready_targets(store: Store) -> list[tuple[Location, Keep]]:
+    """The backup targets copies go to now: `targets` without the ones not `tested`."""
+    return [(found, keep) for found, keep in targets(store) if tested(found)]
+
+
+def push_targets(store: Store, copy_nodes: set[str]) -> list[tuple[str, str, set[str]]]:
+    """For the reconciler: each target copies go to now, by id and name, with the
+    machines among `copy_nodes` (those that may copy) that reach it."""
+    return [
+        (found.id, found.name, {n for n in copy_nodes if reaches(found, n)})
+        for found, _keep in ready_targets(store)
+    ]
+
+
 def chosen(store: Store, location_id: str | None) -> Location | None:
     """The location an operation names, or without a name the first backup target."""
     if location_id:
@@ -523,7 +544,9 @@ async def _save(
         secrets=keep_secrets,
         append_only=append_only,
         created_at=old.created_at if old else utcnow(),
-        checked=old.checked if old else {},
+        # A new location is in the rules during its check (`_join` comes first), but no
+        # copy goes there before that check has passed (`tested`).
+        checked=old.checked if old else {"pending": True},
     )
     names = {*SECRET_KEYS[kind], "password"}
     before = {sid: store.get("secret", sid) for sid in (secret_id(ident, n) for n in names)}

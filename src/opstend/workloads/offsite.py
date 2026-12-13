@@ -495,6 +495,18 @@ class Restic:
         return out
 
 
+def ready(restic: Restic, request: dict[str, Any]) -> bool:
+    """Open the repository, or create it when the request allows (`create`, default
+    true for controllers of an earlier version); whether it was created. The controller
+    lets exactly one machine create a repository, in the check: two machines creating
+    one in the same place at once leave keys of two master keys behind, and from then on
+    restic cannot open it anywhere."""
+    if request.get("create", True) is False:
+        restic.open()
+        return False
+    return restic.open_or_create()
+
+
 def push(restic: Restic, request: dict[str, Any]) -> dict[str, Any]:
     workload, backup = str(request.get("workload")), str(request.get("backup"))
     found = transfer.backup_source(workload, backup)
@@ -507,7 +519,7 @@ def push(restic: Restic, request: dict[str, Any]) -> dict[str, Any]:
     record.write_text(json.dumps(request.get("record") or {}))
     record.chmod(0o600)
     try:
-        restic.open_or_create()
+        ready(restic, request)
         # Removes only locks that no running restic holds any more (a node that died).
         restic("unlock", check=False)
         tags = f"opstend,app={workload},backup={backup}"
@@ -588,7 +600,7 @@ def push_state(restic: Restic, request: dict[str, Any]) -> dict[str, Any]:
     path = Path(Config.load(CONFIG).data_dir) / "recovery" / name
     if not path.is_file():
         raise OffsiteError("this copy is not on this machine")
-    restic.open_or_create()
+    ready(restic, request)
     restic("unlock", check=False)
     done = restic(
         "backup", "--json", "--host", HOST_TAG, "--tag", f"opstend,{STATE_TAG}", str(path)
@@ -958,7 +970,7 @@ def about(options: list[str], private: Path, run: Callable[..., Any]) -> dict[st
 
 def _operate(restic: Restic, operation: str, request: dict[str, Any]) -> dict[str, Any]:
     if operation == "check":
-        created = restic.open_or_create()
+        created = ready(restic, request)
         return {"created": created, "copies": len(restic.snapshots())}
     if operation == "push":
         return push(restic, request)

@@ -1001,3 +1001,29 @@ def test_about_a_server_that_cannot_tell_fails_and_a_rotated_remote_still_comes_
             INTERNXT, secrets, {"op": "about"}, Rclone(config=config), ensure=lambda: RCLONE
         )
     assert json.loads(rclone_remote.parse(failed.value.remote)["token"]) == {"t": "z"}
+
+
+def test_a_machine_told_not_to_create_only_opens(tmp_path, monkeypatch):
+    """Only one machine creates a repository (`BackupOps.check_location`); a check,
+    push or state copy with `create: false` finds none and says so, and makes none."""
+    from opstend.workloads import transfer
+
+    (tmp_path / "copy").mkdir()
+    monkeypatch.setattr(transfer, "backup_source", lambda *_a: str(tmp_path / "copy"))
+    config = tmp_path / "opstend.yaml"
+    config.write_text(f"data_dir: {tmp_path}\n")
+    monkeypatch.setattr(offsite, "CONFIG", str(config))
+    (tmp_path / "recovery").mkdir()
+    name = "opstend-state-20261202T013221Z.opr"
+    (tmp_path / "recovery" / name).write_bytes(b"sealed")
+    for op in ("check", "push", "state"):
+        restic = Restic(exists=False)
+        asked = {"op": op, "target": S3, "secrets": SECRETS, "create": False, "name": name}
+        asked |= {"workload": "notes", "backup": "0123456789ab"}
+        with pytest.raises(offsite.OffsiteError) as missing:
+            offsite.handle(asked, restic)
+        assert missing.value.kind == "missing"
+        assert ["init"] not in [c[:1] for c in restic.calls], f"{op} made no repository"
+    allowed = Restic(exists=False)
+    done = offsite.handle({"op": "check", "target": S3, "secrets": SECRETS}, allowed)
+    assert done["created"] is True and ["init"] in [c[:1] for c in allowed.calls]

@@ -561,3 +561,23 @@ def test_a_sign_in_changes_only_what_it_owns(api, monkeypatch):
     assert after.checked == meanwhile, "the test result written meanwhile stays"
     assert api.rt.vault.reveal(after.secrets["login"]) == "new"
     assert api.rt.vault.reveal(after.secrets["remote"]) == REMOTE
+
+
+def test_a_location_being_added_is_no_push_target_during_its_check(api, monkeypatch):
+    """N1: the new location is in the rules while it is checked, but the reconciler and
+    the placement of backups leave it out until that check has passed."""
+    seen = []
+    run = api.node.run
+
+    async def checking(argv, input_data=b"", check=False, timeout=0):
+        if json.loads(input_data)["op"] == "check":
+            ruled = [t.location for t in locations.rules(api.rt.store).backup_targets]
+            ready = [found.id for found, _keep in locations.ready_targets(api.rt.store)]
+            seen.append((ruled, ready))
+        return await run(argv, input_data, check, timeout)
+
+    monkeypatch.setattr(api.node, "run", checking)
+    ident = add(api).json()["id"]
+    assert seen == [([ident], [])], "in the rules, not yet a target"
+    assert [found.id for found, _keep in locations.ready_targets(api.rt.store)] == [ident]
+    assert "pending" not in locations.get(api.rt.store, ident).checked

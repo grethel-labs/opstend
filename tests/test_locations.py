@@ -389,3 +389,78 @@ def test_a_webdav_location_takes_no_ca_certificate():
         loc.clean_target("webdav", target, {})
     rest = {"url": "https://192.0.2.20", "cacert": "-----BEGIN CERTIFICATE-----"}
     assert loc.clean_target("rest", rest, {})["cacert"].startswith("-----BEGIN")
+
+
+def test_a_new_location_is_no_push_target_until_its_first_check_passed(tmp_path):
+    """A new location joins the rules before its check (so that nothing after a check
+    that made a repository can fail): until that check has passed, no copy goes there
+    and no machine is chosen for it. Migrated and checked locations are targets."""
+    store = Store(tmp_path / "s.db")
+    new = make("s3", "new", **S3).model_copy(update={"checked": {"pending": True}})
+    migrated = make("s3", "old", **S3)  # never checked from the nodes: every node counts
+    tested = make("s3", "ok", **S3).model_copy(
+        update={"checked": {"ok": True, "at": "2026-12-12T08:00:00+00:00", "reachable_from": ["a"]}}
+    )
+    for found in (new, migrated, tested):
+        store.put(loc.KIND, found.id, found.model_dump(mode="json"))
+    rules = {"backup": {"targets": [{"location": i} for i in ("new", "old", "ok")]}}
+    store.set_meta(loc.RULES, json.dumps(rules))
+    assert [found.id for found, _keep in loc.ready_targets(store)] == ["old", "ok"]
+    assert loc.push_targets(store, {"a", "b"}) == [("old", "x", {"a", "b"}), ("ok", "x", {"a"})]
+    assert not loc.tested(new) and loc.tested(migrated) and loc.tested(tested)
+
+
+@pytest.mark.parametrize("kind", ["s3", "webdav", "internxt"])
+async def test_only_one_machine_creates_the_repository_and_before_the_others(tmp_path, kind):
+    """Found in the lab: the first check ran on every machine at once, and each made a
+    repository of its own in the same place (two keys of different master keys, the
+    config written twice); from then on every machine failed with "ciphertext
+    verification failed". One machine creates it; the others check after that, and only
+    open it."""
+    import asyncio
+
+    target = {
+        "s3": S3,
+        "webdav": {"url": "https://192.0.2.20/dav", "path": "x"},
+        "internxt": {"email": "me@example.com", "path": "x"},
+    }[kind]
+    _store, ops = checking(tmp_path, kind, **target)
+    events, repository = [], {"made": 0}
+
+    class Empty(Node):
+        """A machine in front of storage that holds no repository yet."""
+
+        def __init__(self, name):
+            super().__init__()
+            self.name = name
+
+        async def run(self, argv, input_data=None, **kw):
+            body = json.loads(input_data)
+            if body["op"] != "check":
+                return await super().run(argv, input_data, **kw)
+            events.append(("start", self.name, body.get("create", True)))
+            await asyncio.sleep(0.01)
+            if not repository["made"]:
+                if body.get("create", True) is False:
+                    events.append(("missing", self.name))
+                    out = {"refused": "missing"}
+                    return type("R", (), {"code": 1, "stdout": json.dumps(out), "stderr": "no repository"})()  # fmt: skip
+                repository["made"] += 1
+                events.append(("init", self.name))
+            events.append(("end", self.name))
+            out = {"created": events[-2] == ("init", self.name), "copies": 0}
+            return type("R", (), {"code": 0, "stdout": json.dumps(out), "stderr": ""})()
+
+    done = await ops.check_location("L1", {"a": Empty("a"), "b": Empty("b"), "c": Empty("c")})
+    assert repository["made"] == 1 and done["created"] is True
+    assert sorted(done["reachable_from"]) == ["a", "b", "c"]
+    creators = [e for e in events if e[0] == "start" and e[2] is not False]
+    assert creators == [("start", "a", True)], "one machine may create"
+    first_end = events.index(("end", "a"))
+    assert all(events.index(("start", n, False)) > first_end for n in "bc"), "the others after"
+    # A machine that cannot be reached is no creator: the next one is.
+    events.clear()
+    repository["made"] = 0
+    done = await ops.check_location("L1", {"a": None, "b": Empty("b"), "c": Empty("c")})
+    assert repository["made"] == 1 and done["reachable_from"] == ["b", "c"]
+    assert [e for e in events if e[0] == "start"] == [("start", "b", True), ("start", "c", False)]

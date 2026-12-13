@@ -92,7 +92,7 @@ def storage_node(store: Store, w: Workload) -> Node | None:
     last = earlier[0]["node_id"] if earlier else None
     site = own.site if own else "default"
     # The locations this application's backups must reach: nodes that reach all come first.
-    asked = locations.wanted(locations.targets(store), w.backup.outside)
+    asked = locations.wanted(locations.ready_targets(store), w.backup.outside)
     copying = bool(asked)
     return sorted(
         others,
@@ -942,9 +942,11 @@ class BackupOps:
         """Test a location from every machine in `nodes` (node id -> its runner, or None
         when the machine cannot be reached at all), and keep what each saw in the
         location's `checked`: the machines that reach it, what the others said, and for
-        storage reached through rclone how much room is left. Machines go side by side,
-        except for an exclusive location (Internxt rotates its token with every call):
-        there they go one after the other. Every call goes through `storage_call`.
+        storage reached through rclone how much room is left. Only the first machine that
+        reaches the storage may create the repository; the others are asked after it and
+        only open it, side by side, except for an exclusive location (Internxt rotates
+        its token with every call), where they go one after the other. Every call goes
+        through `storage_call`.
         """
         loc = self.location(location_id)
         async with self.one_at_a_time(loc):
@@ -956,7 +958,7 @@ class BackupOps:
         answers: dict[str, dict[str, Any]] = {}
         refused: dict[str, str] = {}  # node id -> why the storage said no (`Refused.kind`)
 
-        async def one(node_id: str) -> str:
+        async def one(node_id: str, create: bool) -> str:
             runner = nodes[node_id]
             if runner is None:
                 return tr("This machine cannot be reached right now.")
@@ -964,7 +966,7 @@ class BackupOps:
                 # The machine's own limit, not a cancel here: its answer may hold a
                 # rotated token, which must be sealed (the node ends a check earlier).
                 answers[node_id] = await self.storage_call(
-                    runner, loc, "check", timeout=CHECK_TIMEOUT
+                    runner, loc, "check", timeout=CHECK_TIMEOUT, create=create
                 )
             except TimeoutError:
                 return tr("This machine did not answer in time.")
@@ -974,10 +976,20 @@ class BackupOps:
                 return _reason(exc)
             return ""
 
-        if locations.exclusive(loc):
-            said = [await one(n) for n in names]
+        # Exactly one machine may create the repository, and the others come after it
+        # and only open it: two that create one in the same place at once leave keys of
+        # two master keys behind, which no machine can open afterwards. Machines are
+        # asked one after the other until one has reached the storage.
+        said: list[str] = []
+        for node_id in names:
+            said.append(await one(node_id, create=True))
+            if not said[-1]:
+                break
+        rest = names[len(said) :]
+        if locations.exclusive(loc):  # Internxt rotates its token: one after the other
+            said += [await one(n, create=False) for n in rest]
         else:
-            said = list(await asyncio.gather(*(one(n) for n in names)))
+            said += await asyncio.gather(*(one(n, create=False) for n in rest))
         errors = {n: text for n, text in zip(names, said, strict=True) if text}
         reached = [n for n, text in zip(names, said, strict=True) if not text]
         checked: dict[str, Any] = {
@@ -1043,6 +1055,7 @@ class BackupOps:
                     runner,
                     loc,
                     "push",
+                    create=False,  # only a check creates a repository (`check_location`)
                     workload=record.workload_id,
                     backup=record.id,
                     record=record.model_dump(mode="json", exclude={"sandbox", "outside"}),
@@ -1085,7 +1098,7 @@ class BackupOps:
             return
         try:
             done = await self.storage_call(
-                runner, loc, "state", name=newest, thin=not loc.append_only
+                runner, loc, "state", name=newest, thin=not loc.append_only, create=False
             )
             result = {"state": "copied", "name": newest, "snapshot": done["snapshot"]}
         except Exception as exc:  # reported; the application's copy stands

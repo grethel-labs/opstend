@@ -1059,6 +1059,7 @@ async def test_push_records_per_location():
     assert copied["l2"]["state"] == "copied" and copied["l2"]["snapshot"] == "s1" * 32
     pushed = keeper.sent[0]
     assert pushed["op"] == "push" and pushed["target"]["kind"] == "sftp"
+    assert pushed["create"] is False, "only a check creates the repository, on one machine"
     assert pushed["secrets"] == {"password": "p" * 24, "ssh_key": "KEY"}, "the shared password"
     keeper.answers["push"] = [(1, {"refused": "missing"})]
     with pytest.raises(RuntimeError):
@@ -1092,6 +1093,7 @@ async def test_the_state_copy_to_an_append_only_location_is_not_thinned():
     await ops.push_outside(BID, "l2")
     sent = [s for s in keeper.sent if s["op"] == "state"]
     assert [s["thin"] for s in sent] == [False, True]
+    assert {s["create"] for s in sent} == {False}, "only a check creates the repository"
     told = json.loads(store.meta(copies.OUTSIDE))
     assert told["l1"]["state"] == "copied" and told["l2"]["state"] == "copied"
 
@@ -1617,3 +1619,4 @@ def test_unreachable_text_is_told_in_every_language(scenario):
         english = i18n.render(meta["x"], "en")
         for lang in ("de", "es", "fr", "it"):
             assert i18n.render(meta["x"], lang) != english, (lang, english)
+
