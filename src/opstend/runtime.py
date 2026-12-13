@@ -30,9 +30,11 @@ from opstend import (
     approval_links,
     directory,
     directory_dns,
+    directory_hosts,
     directory_reach,
     directory_resolver,
     directory_setup,
+    directory_vm,
     i18n,
     model_service,
     notify,
@@ -43,7 +45,7 @@ from opstend import (
     webpush,
 )
 from opstend.adapters.runner import Result, Runner
-from opstend.builder import built, forges, sources, webdocs
+from opstend.builder import built, forges, published, sources, webdocs
 from opstend.builder.catalog_trials import ACTION as CATALOG_TRIAL
 from opstend.builder.catalog_trials import CatalogTrials
 from opstend.builder.service import MIN_CONTEXT, Builder
@@ -136,6 +138,7 @@ from opstend.workloads import (
     holdback,
     operations,
     outside,
+    panel_run,
     proxmox_repos,
     redefine,
     requirements,
@@ -348,6 +351,10 @@ class Runtime:
         self.registry.register(directory_dns.Names(self))
         self.registry.register(directory_resolver.Resolvers(self))
         proxmox_repos.register(self)
+        self.registry.register(directory_vm.MakeVm(self))
+        self.registry.register(directory_hosts.Enroll(self))
+        self.registry.register(directory_hosts.Unenroll(self))
+        self.registry.register(panel_run.PanelAction(self))
         self.images = self._images()
         self.builds = self._builder()
         self.catalog_trials = CatalogTrials(
@@ -359,6 +366,9 @@ class Runtime:
             demo=self.demo,
         )
         self.catalog_trials.register(self.registry)
+        # Services projects publish for OpsTend, and the look running now (if any).
+        self.published = published.Finder()
+        self.published_look: asyncio.Task[Any] | None = None
         self.catalog_assessment = CatalogAssessment(self)
         self.backend.builds = self.builds
         self.backend.images = self.images
@@ -865,6 +875,10 @@ class Runtime:
             self._tasks.append(asyncio.create_task(self._loop(self._send_views, 2.0)))
         self._tasks.append(asyncio.create_task(self._loop(self.builds.recover, 15.0)))
         self._tasks.append(asyncio.create_task(self._loop(self.catalog_trials.recover, 15.0)))
+        if not self.demo:
+            self._tasks.append(
+                asyncio.create_task(self._loop(lambda: published.look_when_due(self), 3600.0))
+            )
         if not self.demo:
             self._tasks.append(asyncio.create_task(self._loop(self._notify, 30.0)))
         self._tasks.append(asyncio.create_task(self._loop(self._recover_backups, 60.0)))
@@ -1910,7 +1924,7 @@ class Runtime:
     @staticmethod
     def linkable(job: Any) -> bool:
         """May this job be approved through a link? Never what needs an administrator."""
-        return not any(step.action in actions.ADMIN_ONLY for step in job.steps)
+        return not actions.admin_only(job.steps)
 
     async def _notify(self) -> None:
         """On the leader: tell people what newly waits for them - over the channel, and
@@ -2335,6 +2349,7 @@ class Runtime:
             + directory_dns.wanted(self)
             + directory_resolver.wanted(self)
             + proxmox_repos.wanted(self.engine.list(), {h.id: h.name for h in fleet.hosts()})
+            + directory_hosts.wanted(self)
             if configured
             else [],
             vulnerability_gap=str(vulndata.gap_sentence(self)),
@@ -2406,6 +2421,8 @@ class Runtime:
         if not setting_up and (unreachable := self.vulnerability_data_incident()) is not None:
             # One incident: while self-management sets the service up, its own says it.
             found.append(unreachable)
+        if (silent := directory.incident(self)) is not None:
+            found.append(silent)
         await self._publish_incidents(found)
         self.publish({"type": "incidents"})
 

@@ -139,6 +139,30 @@ fleet, an adapter that says any of this is not stored; update that node first.
 | `origin` | string |  | Set by OpsTend: where a draft came from |
 | `requires` | Requires |  | What a host **must** offer; applies to all parts, and each part may add to it. A host that does not meet it, or whose answer is not read yet, is never offered. See [Requirements](#requirements-of-a-host). |
 | `prefers` | Prefers |  | What is nicer: changes the order of the hosts that fit, excludes none |
+| `panel` | Panel |  | Pages the application brings into the web app: facts, tables, forms, buttons and a link to its own interface. See [panels](panels.md). |
+
+### Actions
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `type` | `actions` | **required** | `actions` |
+| `title` | string |  | A heading above the section, in English |
+| `actions` | list of Button | **required** | The buttons |
+
+### Button
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `action` | string | **required** | A changing action of the adapter |
+| `label` | string | **required** | The button, in English |
+
+### Column
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `key` | string | **required** | The key of the value in each row's object |
+| `label` | string | **required** | The column's heading, in English |
+| `format` | `text` \\| `bool` \\| `number` \\| `datetime` \\| `bytes` \\| `list` | `"text"` | How the value is shown: `text` (default), `bool`, `number`, `datetime` (ISO 8601), `bytes` or `list` (a list of strings) |
 
 ### ConfigFile
 
@@ -157,6 +181,11 @@ fleet, an adapter that says any of this is not stored; update that node first.
 | `help` | string |  | What it does and when to use it |
 | `service` | string | **required** | The service whose image, data, settings and network the command gets |
 | `command` | list of string | **required** | The command, one list entry per argument; it runs once in its own container |
+| `read` | boolean | `false` | Only reads: runs for viewers directly, without a job, and may be a panel's `source` |
+| `input` | object |  | A JSON Schema (2020-12) of an object: the input, given as JSON on stdin. OpsTend checks it before anything runs. |
+| `role` | `operator` \\| `admin` | `"operator"` | Who may run and approve a changing action: `operator` or `admin`. Read actions are for viewers. |
+| `preview` | boolean | `false` | OpsTend first runs the command with `OPSTEND_PREVIEW=1`; the `effect` it prints is shown in the job's preview |
+| `secret` | list of string |  | Keys of the result that are shown once, and never stored or logged |
 
 ### DeviceRequest
 
@@ -180,11 +209,29 @@ fleet, an adapter that says any of this is not stored; update that node first.
 | `secret` | boolean | `false` | Filled from the encrypted secret store; normally created by a setting of type `secret` |
 | `required` | boolean | `false` | Kept from a repository analysis; settings decide what is required |
 
+### Facts
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `type` | `facts` | **required** | `facts` |
+| `title` | string |  | A heading above the section, in English |
+| `source` | string | **required** | A read action whose data is an object |
+| `items` | list of Item | **required** | The values shown |
+
 ### FirstStart
 
 | Field | Type | Default | Meaning |
 | --- | --- | --- | --- |
 | `download_gb` | number |  | About how much the first start downloads, in GB |
+
+### Form
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `type` | `form` | **required** | `form` |
+| `title` | string |  | A heading above the section, in English |
+| `source` | string |  | A read action whose object fills the fields |
+| `submit` | string | **required** | The changing action that takes the values |
 
 ### HealthSpec
 
@@ -193,6 +240,24 @@ fleet, an adapter that says any of this is not stored; update that node first.
 | `kind` | string | `"http"` | **No effect today.** Accepted and kept, but OpsTend does not act on it. |
 | `path` | string | `"/"` | **No effect today.** Accepted and kept, but OpsTend does not act on it. |
 | `port` | integer |  | **No effect today.** Accepted and kept, but OpsTend does not act on it. |
+
+### Item
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `key` | string | **required** | The key of the value in the source's object |
+| `label` | string | **required** | What it is, in English |
+| `format` | `text` \\| `bool` \\| `number` \\| `datetime` \\| `bytes` \\| `list` | `"text"` | How the value is shown: `text` (default), `bool`, `number`, `datetime` (ISO 8601), `bytes` or `list` (a list of strings) |
+
+### Link
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `type` | `link` | **required** | `link` |
+| `title` | string |  | A heading above the section, in English |
+| `label` | string | **required** | The link's text, in English |
+| `service` | string | **required** | The service that answers |
+| `port` | integer | **required** | Its container port |
 
 ### NetworkPolicy
 
@@ -215,6 +280,21 @@ fleet, an adapter that says any of this is not stored; update that node first.
 | --- | --- | --- | --- |
 | `slot` | string |  | Applications that fill this slot, e.g. `ai-model` |
 | `adapter` | string |  | Applications of this adapter |
+
+### Page
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `id` | string | **required** | Lowercase letters, digits and dashes |
+| `title` | string | **required** | The tab, in English |
+| `sections` | list of object | **required** | What the page shows, from top to bottom |
+
+### Panel
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `texts` | map to map to string |  | Translations: language (`de`, `fr`, `it`, `es`) → English text → text. Missing texts are shown in English; other languages are ignored. |
+| `pages` | list of Page | **required** | The pages, as tabs |
 
 ### PortSpec
 
@@ -259,6 +339,14 @@ fleet, an adapter that says any of this is not stored; update that node first.
 | `cpus` | number | `1.0` | CPUs |
 | `memory_mb` | integer | `512` | Memory in MB |
 | `storage_gb` | integer | `5` | Disk space in GB |
+
+### RowAction
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `action` | string | **required** | A changing action of the adapter |
+| `label` | string | **required** | The button, in English |
+| `args` | map to string |  | Input field of the action ← column of the row it takes its value from |
 
 ### ServiceSpec
 
@@ -321,6 +409,17 @@ fleet, an adapter that says any of this is not stored; update that node first.
 | `commit` | string | **required** | The exact commit that is built (40 hex digits) |
 | `version` | string |  | The release tag of that commit, if it is one. Newer release tags are offered as updates. |
 | `egress_hosts` | list of string |  | Host names the build may download from through its outbound proxy (package mirrors, registries). A person approves them before the build runs. |
+
+### Table
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `type` | `table` | **required** | `table` |
+| `title` | string |  | A heading above the section, in English |
+| `source` | string | **required** | A read action whose data is a list of objects |
+| `key` | string | **required** | The key that tells the rows apart |
+| `columns` | list of Column | **required** | The columns shown |
+| `row_actions` | list of RowAction |  | Buttons on every row |
 
 ### Target
 

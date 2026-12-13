@@ -183,10 +183,8 @@ def apply_locked() -> str:
     if shutil.which("nft") is None:
         if not networks and entry.empty():
             return "nothing to isolate"
-        for tool, argv in hostprep.INSTALL:
-            if shutil.which(tool):
-                hostprep._run([*argv[:-1], "nftables"])
-                break
+        # Raises PackagePreparationError (FIREWALL) when nft cannot be installed.
+        hostprep.ensure_tools()
     subprocess.run(
         ["nft", "-f", "-"],  # noqa: S607
         input=rules(networks, entry),

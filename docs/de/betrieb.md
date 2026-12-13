@@ -314,7 +314,7 @@ genauso gesagt.
 | openSUSE Tumbleweed | ja | ja, aus den Schwachstellendaten von OpsTend | Sicherheitsupdates; alle Updates, solange diese Daten fehlen |
 | Alpine | ja | ja, aus den Schwachstellendaten von OpsTend | Sicherheitsupdates; alle Updates, solange diese Daten fehlen |
 | Arch (braucht `pacman-contrib` und `fakeroot`; der Installer bringt sie mit) | ja | ja, aus dem Arch Linux Security Tracker | nichts; starte Updates unter **Updates** |
-| Arch Linux ARM | ja | nein | nichts; starte Updates unter **Updates** |
+| Arch Linux ARM | ja | ja für Pakete, die auch Arch Linux baut (aus dem Arch-Linux-Security-Tracker); nicht für seine eigenen Pakete | nichts; starte Updates unter **Updates** |
 
 Jeder Rechner lässt sich auf seiner Seite anders einstellen (**Systeme → der Rechner →
 Updates**): *automatisch* (der Standard oben), *Sicherheitsupdates*, *alle Updates* oder
@@ -349,9 +349,11 @@ starte*, weil ein Sicherheitsupdate dort weiterhin jedes andere Update mitbringt
 Welche **bekannten Schwachstellen** die installierten Pakete haben, beantwortet der
 Sicherheits-Scan (siehe [Schwachstellendaten](schwachstellendaten.md)): für Debian,
 Ubuntu, Alpine, AlmaLinux, Rocky Linux, Red Hat Enterprise Linux, SUSE, openSUSE und,
-über seinen eigenen Tracker, Arch Linux. Für **Fedora** und **Arch Linux ARM**
+über seinen eigenen Tracker, Arch Linux. Für **Fedora**
 veröffentlicht niemand Daten, die sich Paket für Paket prüfen lassen; diese Rechner
 bekommen ihre Updates, und die Seite Sicherheit zeigt sie als nicht geprüft.
+
+Auf **Arch Linux ARM** erscheinen die Pakete, die nur es baut (die Kernel namens linux-aarch64 und ähnliche, die Boot-Dateien der Boards, seine eigenen Repositories alarm und aur und alles ohne Repository), als Hinweis auf der Seite Sicherheit: *Pakete, die keine Schwachstellendaten abdecken*. Ihre Updates gelten nie als Sicherheitsupdates; der Rest des Rechners wird wie bei Arch Linux eingestuft. Die übrigen Pakete werden wie bei Arch Linux mit dem Security Tracker verglichen, denn Arch Linux ARM baut von den meisten dieselbe Version.
 
 ### Der Weg zurück eines Updates
 

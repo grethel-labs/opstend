@@ -26,6 +26,7 @@ from opstend import (
     actions,
     directory,
     directory_setup,
+    directory_vm,
     first_steps,
     i18n,
     openbao,
@@ -43,6 +44,7 @@ from opstend.ai_tools import server as mcp_server
 from opstend.api import account as account_api
 from opstend.api import (
     build_sources_api,
+    catalog_sources_api,
     console_api,
     deprecation,
     emergency_api,
@@ -51,6 +53,7 @@ from opstend.api import (
     model_service_api,
     network_sources_api,
     onboarding_api,
+    panel_api,
     proxmox_api,
     secrets_api,
     setup_restore,
@@ -1309,6 +1312,24 @@ def build_app(rt: Runtime) -> FastAPI:
             raise JobError(tr("Open System services on the controller to set up Directory."))
         return dump(await rt.engine.preview(directory_setup.job(rt, s.user)))
 
+    @app.get("/api/directory/vm", tags=["System services"])
+    async def directory_vm_state(_: Session = Depends(admin)) -> dict[str, Any]:
+        """The Directory VM OpsTend runs, if any, and the Proxmox VE servers it can make
+        one on, with their bridges."""
+        return directory_vm.overview(rt)
+
+    @app.post("/api/directory/vm", tags=["System services"], status_code=202)
+    async def directory_vm_preview(
+        body: directory_vm.Settings, s: Session = Depends(admin)
+    ) -> dict[str, Any]:
+        """Preview the job that makes the Directory's own VM on a Proxmox VE server and adds
+        it as a node without a vote. A person approves it before anything is created."""
+        try:
+            job = directory_vm.job(rt, body, s.user)
+        except ValueError as exc:
+            raise JobError(str(exc)) from exc
+        return dump(await rt.engine.preview(job))
+
     @app.put("/api/directory/external", tags=["System services"])
     async def directory_external(
         body: directory.ExternalConnection, s: Session = Depends(interactive)
@@ -1694,7 +1715,7 @@ def build_app(rt: Runtime) -> FastAPI:
                 steps = rt.engine.get(job_id).steps
             except JobError as exc:
                 raise HTTPException(404, str(exc)) from exc
-            if any(step.action in actions.ADMIN_ONLY for step in steps):
+            if actions.admin_only(steps):
                 raise HTTPException(403, tr("Only administrators can approve this."))
         try:
             in_person = bearer_value(request) is None and bridge.SESSION not in request.scope
@@ -1972,8 +1993,11 @@ def build_app(rt: Runtime) -> FastAPI:
             return DEMO_REPOS[url.rstrip("/")], "demo"
         return await fetch_repo(url)
 
+    # Before the catalog's own routes: /api/catalog/{adapter_id} would take these paths.
+    catalog_sources_api.routes(app, rt, viewer, operator, admin, dump)
     workloads_api.routes(app, rt, viewer, operator, admin, dump, repo_files, interactive)
     emergency_api.routes(app, rt, viewer, operator, admin, dump)
+    panel_api.routes(app, rt, viewer, operator, admin, dump)
     builds_api.routes(
         app, rt, viewer, operator, dump, repo_files, demo_page if rt.demo else webdocs.fetch
     )

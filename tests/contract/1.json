@@ -118,6 +118,14 @@
    ],
    "body": []
   },
+  "GET /api/catalog/published": {
+   "required": [],
+   "body": []
+  },
+  "GET /api/catalog/sources": {
+   "required": [],
+   "body": []
+  },
   "GET /api/catalog/{adapter_id}": {
    "required": [
     "path:adapter_id"
@@ -163,11 +171,19 @@
    "required": [],
    "body": []
   },
+  "GET /api/directory/vm": {
+   "required": [],
+   "body": []
+  },
   "GET /api/disaster": {
    "required": [],
    "body": []
   },
   "GET /api/disaster/copy": {
+   "required": [],
+   "body": []
+  },
+  "GET /api/disaster/inventory": {
    "required": [],
    "body": []
   },
@@ -232,6 +248,12 @@
    "body": []
   },
   "GET /api/jobs/{job_id}": {
+   "required": [
+    "path:job_id"
+   ],
+   "body": []
+  },
+  "GET /api/jobs/{job_id}/panel-result": {
    "required": [
     "path:job_id"
    ],
@@ -407,6 +429,19 @@
    ],
    "body": []
   },
+  "GET /api/workloads/{workload_id}/panel": {
+   "required": [
+    "path:workload_id"
+   ],
+   "body": []
+  },
+  "GET /api/workloads/{workload_id}/panel/data/{action}": {
+   "required": [
+    "path:action",
+    "path:workload_id"
+   ],
+   "body": []
+  },
   "GET /api/workloads/{workload_id}/publications": {
    "required": [
     "path:workload_id"
@@ -451,6 +486,10 @@
    ]
   },
   "MCP cluster_status": {
+   "required": [],
+   "body": []
+  },
+  "MCP directory_overview": {
    "required": [],
    "body": []
   },
@@ -799,6 +838,18 @@
     "adapter_yaml"
    ]
   },
+  "POST /api/catalog/published/look": {
+   "required": [],
+   "body": []
+  },
+  "POST /api/catalog/published/take": {
+   "required": [
+    "body:key"
+   ],
+   "body": [
+    "key"
+   ]
+  },
   "POST /api/catalog/{adapter_id}/approve": {
    "required": [
     "path:adapter_id"
@@ -898,6 +949,24 @@
   "POST /api/directory/setup": {
    "required": [],
    "body": []
+  },
+  "POST /api/directory/vm": {
+   "required": [
+    "body:address",
+    "body:bridge",
+    "body:gateway",
+    "body:server"
+   ],
+   "body": [
+    "address",
+    "bridge",
+    "fqdn",
+    "gateway",
+    "memory_mb",
+    "nameservers",
+    "server",
+    "storage"
+   ]
   },
   "POST /api/disaster/copy": {
    "required": [],
@@ -1648,6 +1717,15 @@
     "app"
    ]
   },
+  "POST /api/workloads/{workload_id}/panel/actions/{action}": {
+   "required": [
+    "path:action",
+    "path:workload_id"
+   ],
+   "body": [
+    "input"
+   ]
+  },
   "POST /api/workloads/{workload_id}/rewire": {
    "required": [
     "path:workload_id"
@@ -1744,6 +1822,16 @@
    "body": [
     "current",
     "new"
+   ]
+  },
+  "PUT /api/catalog/sources": {
+   "required": [
+    "body:sources"
+   ],
+   "body": [
+    "clear_tokens",
+    "sources",
+    "tokens"
    ]
   },
   "PUT /api/catalog/{adapter_id}/build-hosts": {
@@ -1986,13 +2074,26 @@
   }
  },
  "config": [
+  "adapter:Actions.actions",
+  "adapter:Actions.title",
+  "adapter:Actions.type",
+  "adapter:Button.action",
+  "adapter:Button.label",
+  "adapter:Column.format",
+  "adapter:Column.key",
+  "adapter:Column.label",
   "adapter:ConfigFile.content",
   "adapter:ConfigFile.path",
   "adapter:ConfigFile.service",
   "adapter:ControlAction.command",
   "adapter:ControlAction.help",
   "adapter:ControlAction.id",
+  "adapter:ControlAction.input",
   "adapter:ControlAction.label",
+  "adapter:ControlAction.preview",
+  "adapter:ControlAction.read",
+  "adapter:ControlAction.role",
+  "adapter:ControlAction.secret",
   "adapter:ControlAction.service",
   "adapter:DeviceRequest.api",
   "adapter:DeviceRequest.kind",
@@ -2006,10 +2107,26 @@
   "adapter:EnvVar.required",
   "adapter:EnvVar.secret",
   "adapter:EnvVar.value",
+  "adapter:Facts.items",
+  "adapter:Facts.source",
+  "adapter:Facts.title",
+  "adapter:Facts.type",
   "adapter:FirstStart.download_gb",
+  "adapter:Form.source",
+  "adapter:Form.submit",
+  "adapter:Form.title",
+  "adapter:Form.type",
   "adapter:HealthSpec.kind",
   "adapter:HealthSpec.path",
   "adapter:HealthSpec.port",
+  "adapter:Item.format",
+  "adapter:Item.key",
+  "adapter:Item.label",
+  "adapter:Link.label",
+  "adapter:Link.port",
+  "adapter:Link.service",
+  "adapter:Link.title",
+  "adapter:Link.type",
   "adapter:NetworkPolicy.egress",
   "adapter:NetworkPolicy.egress_hosts",
   "adapter:NetworkPolicy.lan",
@@ -2017,6 +2134,11 @@
   "adapter:OsNeeds.podman_min",
   "adapter:Other.adapter",
   "adapter:Other.slot",
+  "adapter:Page.id",
+  "adapter:Page.sections",
+  "adapter:Page.title",
+  "adapter:Panel.pages",
+  "adapter:Panel.texts",
   "adapter:PortSpec.container",
   "adapter:PortSpec.exposure",
   "adapter:PortSpec.hostname",
@@ -2036,6 +2158,9 @@
   "adapter:Resources.cpus",
   "adapter:Resources.memory_mb",
   "adapter:Resources.storage_gb",
+  "adapter:RowAction.action",
+  "adapter:RowAction.args",
+  "adapter:RowAction.label",
   "adapter:ServiceSpec.build_context",
   "adapter:ServiceSpec.build_target",
   "adapter:ServiceSpec.capabilities",
@@ -2078,6 +2203,12 @@
   "adapter:SourceBuild.egress_hosts",
   "adapter:SourceBuild.repository",
   "adapter:SourceBuild.version",
+  "adapter:Table.columns",
+  "adapter:Table.key",
+  "adapter:Table.row_actions",
+  "adapter:Table.source",
+  "adapter:Table.title",
+  "adapter:Table.type",
   "adapter:Target.env",
   "adapter:Target.service",
   "adapter:Use.many",
@@ -2103,6 +2234,7 @@
   "adapter:network",
   "adapter:notes",
   "adapter:origin",
+  "adapter:panel",
   "adapter:prefers",
   "adapter:provides",
   "adapter:requires",

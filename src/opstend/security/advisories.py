@@ -590,6 +590,39 @@ def notes(report: Report, target: str, what: str = "") -> list[Finding]:
     return out
 
 
+def no_coverage(target: str, what: str, names: dict[str, str]) -> Finding:
+    """Packages of a host that no vulnerability data speaks for, though the rest of the host
+    has data (Arch Linux ARM: its own repositories and kernels). Said once per host, as a
+    low finding: updates of these packages are never called security updates, and it does
+    not keep the other packages from being classified."""
+    shown = sorted(names)
+    listed = ", ".join(shown[:12]) + (f", +{len(shown) - 12}" if len(shown) > 12 else "")
+    return Finding(
+        id="note-" + scanner.gap_id(target, f"no-coverage:{what}").removeprefix("gap-"),
+        target=target,
+        kind=FindingKind.CONFIGURATION,
+        severity=Severity.LOW,
+        title=tr("Packages that no vulnerability data covers"),
+        detail=trn(
+            "{count} package of {what} is not covered by any vulnerability data: {names}. "
+            "Nobody publishes advisories for packages that only Arch Linux ARM builds, so "
+            "nothing is known about their flaws, and their updates are not marked as "
+            "security updates.",
+            "{count} packages of {what} are not covered by any vulnerability data: {names}. "
+            "Nobody publishes advisories for packages that only Arch Linux ARM builds, so "
+            "nothing is known about their flaws, and their updates are not marked as "
+            "security updates.",
+            count=len(shown),
+            what=what,
+            names=listed,
+        ),
+        recommendation=tr(
+            "Keep them up to date. The other packages of this machine are checked against the "
+            "Arch Linux security tracker."
+        ),
+    )
+
+
 # A release without a new advisory for this long has most likely lost its security support.
 SILENT_DAYS = 365
 

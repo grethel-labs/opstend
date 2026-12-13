@@ -405,6 +405,7 @@ ADAPTER_DOCS = {
     "Adapter.network": "What the application may reach",
     "Adapter.tests": "Checks that must pass in the sandbox, and then every 30 seconds while it runs. At least one.",
     "Adapter.actions": "Maintenance commands a person can run, at most 8",
+    "Adapter.panel": "Pages the application brings into the web app: facts, tables, forms, buttons and a link to its own interface. See [panels](panels.md).",
     "Adapter.backup_paths": NOT_APPLIED + " What is backed up is decided by each volume's `backup`.",
     "Adapter.update": "How far updates are offered: `none`, `patch`, `minor` or `major`. Only rebuilt images and patch releases install themselves; major versions always ask.",
     "Adapter.architectures": "Processor architectures the images exist for; other hosts are not offered",
@@ -587,6 +588,13 @@ def adapter_schema() -> str:
         **Adapter.model_json_schema(),
     }
     return json.dumps(schema, indent=2)
+
+
+def panel_schema() -> str:
+    """JSON Schema (2020-12) of an adapter's `panel:` section, for service builders."""
+    from opstend.workloads import panel
+
+    return json.dumps(panel.schema(), indent=2)
 
 
 def adapter_page() -> str:
@@ -891,6 +899,7 @@ def main() -> int:
         "apply.md": apply_md,
         "apply.schema.json": apply_schema,
         "adapter.schema.json": adapter_schema(),
+        "panel.schema.json": panel_schema(),
         "config.md": config_page(),
         "cli.md": cli_page(),
     }

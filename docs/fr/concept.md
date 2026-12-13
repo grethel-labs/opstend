@@ -78,7 +78,7 @@ est la seule source qui fait foi, et elle ne compte que ce qui tourne sur de vra
 **Pas encore**
 
 - Les hôtes sans Proxmox géré, Snapper ou la configuration ZFSBootMenu prise en charge restent sans retour. Si l’agent ZFSBootMenu reste injoignable, il faut passer par la console. L’essai sur matériel physique reste à faire.
-- Arch Linux ARM n'a pas de source de données de vulnérabilités : ses mises à jour de sécurité ne sont pas distinguées.
+- Sur Arch Linux ARM, les paquets que lui seul construit (noyaux, paquets de cartes et de ses propres dépôts) n'ont pas de données de vulnérabilités : ils sont signalés comme non couverts et leurs mises à jour de sécurité ne sont pas distinguées.
 - Les avis nécessitent une version exacte fournie par l’image ou sa révision GitHub vérifiée.
 - Publier une application par un nœud d'entrée a tourné sur les machines du labo, avec une autorité de certification propre au labo, pas avec Let's Encrypt ni un DNS public.
 
