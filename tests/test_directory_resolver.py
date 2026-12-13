@@ -18,10 +18,11 @@ ON = {"zone": "ipa.home.arpa", "servers": ["10.96.0.10"], "name": "ipa01.ipa.hom
 
 
 class Agent:
-    def __init__(self, resolved=("10.96.0.10",), code=0):
+    def __init__(self, resolved=("10.96.0.10",), code=0, probes=None):
         self.calls: list[dict] = []
         self.resolved = list(resolved)
         self.code = code
+        self.probes = probes
 
     async def run(self, argv, **kw):
         assert argv == [directory_resolver.OPSTEND, "resolver-apply"]
@@ -31,6 +32,8 @@ class Agent:
             return Result(argv, self.code, "", "/etc/resolv.conf is managed by another program")
         out = {"backend": "resolv.conf", "zone": asked["zone"],
                "resolved": self.resolved if asked["zone"] else []}  # fmt: skip
+        if asked["zone"] and not self.resolved and self.probes is not None:
+            out["probes"] = self.probes
         return Result(argv, 0, json.dumps(out), "")
 
 
@@ -109,6 +112,38 @@ async def test_a_node_that_cannot_resolve_the_name_is_put_back(rt, monkeypatch):
     assert agent.calls == [ON, directory_resolver.OFF]
     assert "node-b" not in directory_resolver.applied(rt)
     assert directory_resolver.wanted(rt)[0]["ask"] is True  # waits for a person now
+
+
+@pytest.mark.parametrize(
+    ("probes", "reason"),
+    [
+        ([{"server": "10.96.0.10", "answer": "silent"}], "check the node's route"),
+        (
+            [{"server": "10.96.0.10", "answer": "unreachable", "error": "Network is unreachable"}],
+            "check the node's route",
+        ),
+        ([{"server": "10.96.0.10", "answer": "refused"}], "among its clients"),
+        ([{"server": "10.96.0.10", "answer": "nxdomain"}], "does not know that name"),
+        (
+            [{"server": "10.96.0.10", "answer": "addresses", "addresses": ["10.96.0.10"]}],
+            "own resolver (resolv.conf) did not ask it",
+        ),
+        ([{"server": "10.96.0.10", "answer": "garbled"}], "no usable answer"),
+        ([], None),  # an agent from before the probe
+    ],
+)
+async def test_the_failure_says_why_the_node_found_nothing(rt, monkeypatch, probes, reason):
+    monkeypatch.setattr(rt, "runner_for", lambda _node: Agent(resolved=(), probes=probes))
+    await node(rt, "node-b")
+    await rt.write({"op": "put", "kind": directory.KIND, "id": directory.SETTINGS,
+                    "data": SETTINGS})  # fmt: skip
+    steps = [s for s in directory_resolver.wanted(rt)[0]["steps"] if s.params["node"] == "node-b"]
+    error = (await run(rt, steps)).steps[0].error or ""
+    assert error.startswith("node-b could not resolve ipa01.ipa.home.arpa")
+    if reason is None:
+        assert error.endswith("as it was.")
+    else:
+        assert reason in error
 
 
 async def test_a_refusal_on_the_node_is_shown(rt, monkeypatch):

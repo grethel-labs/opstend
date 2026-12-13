@@ -92,7 +92,11 @@ the agent as root):
   netconfig) is left alone, and the job says so.
 
 After setting it, the node looks up the Directory's own name. When that fails, the node
-is put back as it was at once and the job waits for a person. A node elsewhere gets it
+is put back as it was at once and the job waits for a person. The node then also asks the
+Directory directly, and the job's error says which case it is: no answer reached the node
+(its route through the VPN hub, or a firewall on the way), the Directory refused it (the
+node's address is not among the Directory's clients), the Directory does not know the
+name, or the Directory answers but the node's own resolver did not ask it. A node elsewhere gets it
 only once the VPN lets it reach the Directory's DNS over UDP and TCP. Turning the
 Directory off takes the setting out of every node again.
 

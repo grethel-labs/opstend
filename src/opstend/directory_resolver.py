@@ -187,6 +187,42 @@ async def _apply(rt: Runtime, node_id: str, setting: dict[str, Any]) -> dict[str
     return out if isinstance(out, dict) else {}
 
 
+def why(node_id: str, out: dict[str, Any]) -> str:
+    """The reason a node found nothing, from its direct question to each server (an
+    agent from before the probe sends none: then nothing is added)."""
+    probes = [p for p in out.get("probes") or [] if isinstance(p, dict)]
+    if not probes:
+        return ""
+    answers = {str(p.get("answer")) for p in probes}
+    server = ", ".join(str(p.get("server")) for p in probes)
+    if "addresses" in answers:
+        text = tr(
+            "The Directory answers {node} directly, but the node's own resolver ({backend}) "
+            "did not ask it.",
+            node=node_id,
+            backend=str(out.get("backend") or "–"),
+        )
+    elif "refused" in answers:
+        text = tr(
+            "The Directory ({server}) refused to answer {node}: it does not count the node's "
+            "address among its clients.",
+            server=server,
+            node=node_id,
+        )
+    elif "nxdomain" in answers:
+        text = tr("The Directory ({server}) does not know that name.", server=server)
+    elif answers <= {"silent", "unreachable"}:
+        text = tr(
+            "No answer reached {node} from {server}: check the node's route to the Directory "
+            "(through the VPN hub) and the firewalls on the way.",
+            node=node_id,
+            server=server,
+        )
+    else:
+        text = tr("The Directory ({server}) gave no usable answer.", server=server)
+    return " " + text
+
+
 async def _save(rt: Runtime, node_id: str, setting: dict[str, Any]) -> None:
     nodes = applied(rt)
     if setting["zone"]:
@@ -232,6 +268,7 @@ class Resolvers:
                     node=node_id,
                     name=params["name"],
                 )
+                + why(node_id, out)
             )
         await _save(self.rt, node_id, _setting(params))
         return {"before": before, "resolved": resolved}

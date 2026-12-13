@@ -82,6 +82,8 @@ def test_an_unknown_name_still_answers(host, monkeypatch):
         raise OSError("no such name")
 
     monkeypatch.setattr(resolver.socket, "getaddrinfo", fail)
+    monkeypatch.setattr(resolver.time, "sleep", lambda s: None)
+    monkeypatch.setattr(resolver, "_exchange", lambda *a: (_ for _ in ()).throw(TimeoutError()))
     assert resolver.apply(WANT)["resolved"] == []
 
 
@@ -128,3 +130,87 @@ def test_the_agent_runs_only_the_bare_command():
     ):
         with pytest.raises(PermissionError):
             agent.check(bad)
+
+
+def _reply(ident: int, code: int = 0, addresses: tuple[str, ...] = ()) -> bytes:
+    import socket
+    import struct
+
+    q = resolver.question("ipa01.ipa.home.arpa", ident)[12:]
+    head = struct.pack("!HHHHHH", ident, 0x8180 | code, 1, len(addresses), 0, 0)
+    answers = b"".join(
+        b"\xc0\x0c" + struct.pack("!HHIH", 1, 1, 60, 4) + socket.inet_aton(a) for a in addresses
+    )
+    return head + q + answers
+
+
+def test_a_name_found_by_the_host_needs_no_probe(host):
+    assert "probes" not in resolver.apply(WANT)
+
+
+@pytest.mark.parametrize(
+    ("reply", "expected"),
+    [
+        (
+            lambda i: _reply(i, addresses=("10.96.0.10",)),
+            {"answer": "addresses", "addresses": ["10.96.0.10"]},
+        ),
+        (lambda i: _reply(i, code=5), {"answer": "refused"}),
+        (lambda i: _reply(i, code=3), {"answer": "nxdomain"}),
+        (lambda i: _reply(i ^ 1), {"answer": "garbled"}),  # the reply to another question
+    ],
+)
+def test_a_host_that_finds_nothing_asks_each_server_directly(host, monkeypatch, reply, expected):
+    monkeypatch.setattr(resolver.socket, "getaddrinfo", _no_name)
+    monkeypatch.setattr(resolver.time, "sleep", lambda s: None)
+    asked = []
+
+    def exchange(server, packet, timeout):
+        asked.append((server, packet[12:]))
+        return reply(int.from_bytes(packet[:2], "big"))
+
+    monkeypatch.setattr(resolver, "_exchange", exchange)
+    out = resolver.apply(WANT)
+    assert out["resolved"] == []
+    assert out["probes"] == [{"server": "10.96.0.10", **expected}]
+    assert asked == [("10.96.0.10", resolver.question("ipa01.ipa.home.arpa", 0)[12:])]
+
+
+@pytest.mark.parametrize(
+    ("error", "expected"),
+    [
+        (TimeoutError(), {"answer": "silent"}),
+        (
+            OSError(101, "Network is unreachable"),
+            {"answer": "unreachable", "error": "Network is unreachable"},
+        ),
+    ],
+)
+def test_a_server_that_does_not_reply_is_told_apart(host, monkeypatch, error, expected):
+    monkeypatch.setattr(resolver.socket, "getaddrinfo", _no_name)
+    monkeypatch.setattr(resolver.time, "sleep", lambda s: None)
+
+    def exchange(server, packet, timeout):
+        raise error
+
+    monkeypatch.setattr(resolver, "_exchange", exchange)
+    assert resolver.apply(WANT)["probes"] == [{"server": "10.96.0.10", **expected}]
+
+
+def test_the_lookup_is_tried_twice(host, monkeypatch):
+    calls = []
+
+    def once_late(*a, **k):
+        calls.append(a[0])
+        if len(calls) == 1:
+            raise OSError("not yet")
+        return [(2, 1, 6, "", ("10.96.0.10", 0))]
+
+    monkeypatch.setattr(resolver.socket, "getaddrinfo", once_late)
+    monkeypatch.setattr(resolver.time, "sleep", lambda s: None)
+    assert resolver.apply(WANT)["resolved"] == ["10.96.0.10"]
+    assert len(calls) == 2
+
+
+def _no_name(*a, **k):
+    raise OSError("no such name")
