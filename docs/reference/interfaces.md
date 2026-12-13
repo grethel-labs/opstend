@@ -278,9 +278,9 @@ GET /api/public-entry/routes        (any API token or signed-in account)
 | --- | --- |
 | `format` | `1`. It changes only if a field changes its meaning; fields may be added |
 | `hostname` | the full host name to serve, lowercase, never with `*` |
-| `upstream` | IPv4 address and TCP port to send the requests to, as things are now: it follows an application that moves |
-| `scheme` | always `http`: the application's port is plain HTTP; TLS towards the internet is the proxy's |
-| `application` | the application's id in OpsTend |
+| `upstream` | IPv4 address and TCP port to send the requests to, as things are now: it follows an application that moves and a virtual machine that gets another address |
+| `scheme` | `http` for applications and most targets; `https` where the person said the target answers over HTTPS itself (its own certificate, which the entry does not check). TLS towards the internet is the proxy's |
+| `application` | the application's id in OpsTend; empty for a virtual machine, host or address |
 | `access` | address ranges (CIDR) that may open the name; empty means anyone. Enforcing it is the proxy's job |
 | `max_upload_mb` | the largest request body the entry was added with |
 

@@ -131,6 +131,97 @@ def test_what_cannot_be_published_is_refused_with_the_reason(client, change, cod
 # --- publishing, withdrawing, removing ----------------------------------------------------
 
 
+GUEST = {
+    "kind": "guest",
+    "guest": "pve:home:101",
+    "port": 8096,
+    "hostname": "media.workshop.example",
+}
+
+
+def test_targets_lists_guests_and_hosts(client):
+    found = client.get("/api/publications/targets").json()
+    media = next(g for g in found["guests"] if g["id"] == "pve:home:101")
+    assert media["address"] == "10.20.20.21" and media["kind"] == "vm" and media["host_name"]
+    assert all(not g["id"].startswith("linux:") for g in found["guests"]), "apps are apps"
+    assert "pve:home:9000" not in [g["id"] for g in found["guests"]], "no templates"
+    assert {"id": "linux:nuc-c", "name": "nuc-c", "address": "10.20.10.13"} in found["hosts"]
+    kuma = next(w for w in found["workloads"] if w["id"] == "kuma")
+    assert {"service": "app", "port": 3001, "protocol": "tcp"} in kuma["ports"]
+    assert "entry" not in [w["id"] for w in found["workloads"]]
+
+
+def test_publish_a_guest_port(client):
+    r = client.post("/api/publications", json=GUEST)
+    assert r.status_code == 200, r.text
+    assert r.json()["target"] == "guest/pve:home:101"
+    assert r.json()["title"] == "Publish media (VM 101), port 8096 under media.workshop.example"
+    finish(client, r)
+    made = names(client)["media.workshop.example"]
+    assert made["endpoint"] == {
+        "kind": "guest", "port": 8096, "guest": "pve:home:101", "workload": None,
+        "service": None, "host": None, "address": None, "via": None,
+    }  # fmt: skip
+    assert made["target"] == "10.20.20.21:8096" and made["workload_id"] is None
+    assert made["target_name"] == "media (VM 101), port 8096"
+    assert made["protocol"] == "http" and made["sign_in"] == {"mode": "none", "groups": []}
+    # Withdrawn and removed like any other.
+    finish(client, client.post(f"/api/publications/{made['id']}/withdraw"))
+    finish(client, client.delete(f"/api/publications/{made['id']}"))
+    assert "media.workshop.example" not in names(client)
+
+
+@pytest.mark.parametrize(
+    ("change", "text"),
+    [
+        ({"guest": "pve:home:9000"}, "not running"),
+        ({"guest": None}, "fields of its kind"),
+        ({"kind": "address", "address": "198.51.100.5"}, "not a private address"),
+        ({"kind": "address", "address": "203.0.113.10"}, "not a private address"),
+        ({"kind": "host", "host": "linux:gone"}, "gone"),
+    ],
+)
+def test_a_target_that_leads_nowhere_is_refused(client, change, text):
+    r = client.post("/api/publications", json={**GUEST, **change})
+    assert r.status_code == 422 and text in r.text, r.text
+
+
+def test_admin_ports_without_sign_in_need_a_choice(client):
+    for port in (8006, 22):
+        r = client.post("/api/publications", json={**GUEST, "port": port})
+        assert r.status_code == 422 and "administer" in r.text
+    # Limited to address ranges, or chosen knowingly: then it is a job like any other.
+    limited = {**GUEST, "port": 8006, "access": ["10.20.0.0/16"], "upstream_https": True}
+    assert client.post("/api/publications", json=limited).status_code == 200
+    chosen = {**GUEST, "port": 8006, "admin_port_ok": True}
+    assert client.post("/api/publications", json=chosen).status_code == 200
+
+
+def test_a_layer4_publication_needs_ranges_or_an_explicit_open_choice(client):
+    game = {**GUEST, "hostname": "game.workshop.example", "port": 25565, "protocol": "tcp",
+            "public_port": 25565}  # fmt: skip
+    r = client.post("/api/publications", json=game)
+    assert r.status_code == 422 and "address ranges" in r.text
+    for reserved in (443, 22):
+        r = client.post("/api/publications", json={**game, "public_port": reserved,
+                                                   "open_to_everyone": True})  # fmt: skip
+        assert r.status_code == 422 and str(reserved) in r.text
+    r = client.post("/api/publications", json={**game, "open_to_everyone": True})
+    assert r.status_code == 200, r.text
+    assert r.json()["title"] == (
+        "Forward TCP port 25565 under game.workshop.example to media (VM 101), port 25565"
+    )
+    finish(client, r)
+    made = names(client)["game.workshop.example"]
+    assert made["protocol"] == "tcp" and made["public_port"] == 25565 and made["url"] == ""
+    assert made["status"]["serving"] is True
+    # The same public port again is refused; the same number over UDP is another port.
+    again = client.post("/api/publications", json={**game, "open_to_everyone": True})
+    assert again.status_code == 422 and "25565" in again.text
+    udp = {**game, "protocol": "udp", "access": ["198.51.100.0/24"]}
+    assert client.post("/api/publications", json=udp).status_code == 200
+
+
 def test_publishing_is_a_job_that_says_who_can_open_the_name(client):
     r = client.post("/api/publications", json=KUMA)
     job = r.json()
@@ -485,6 +576,7 @@ ROLES = {
     ("PUT", "/api/public-entry/{workload_id}/image"): "admin",
     ("POST", "/api/public-entry/apply"): "operator",
     ("GET", "/api/publications"): "viewer",
+    ("GET", "/api/publications/targets"): "viewer",
     ("GET", "/api/workloads/{workload_id}/publications"): "viewer",
     ("POST", "/api/publications/preflight"): "operator",
     ("POST", "/api/publications"): "operator",
@@ -512,7 +604,7 @@ def test_every_route_of_the_entry_declares_who_may_call_it(accounts):  # noqa: F
 def no_checks(monkeypatch):
     """The checks of a name ask the DNS of the real world; these tests are about roles."""
 
-    async def nothing(ctx, hostname, certificate="acme", exclude=None):
+    async def nothing(ctx, hostname, certificate="acme", exclude=None, protocol="http"):
         return []
 
     monkeypatch.setattr(service, "checks", nothing)
@@ -698,3 +790,13 @@ async def test_a_flaw_on_the_host_of_the_entry_ranks_above_the_same_flaw_elsewhe
     assert at_the_entry.exposed and at_the_entry.severity == "critical"
     assert "reachable from the internet" in at_the_entry.recommendation
     assert not inside.exposed and inside.severity == "high"
+
+
+def test_the_preview_names_what_is_forwarded_and_for_whom(client):
+    game = {**GUEST, "hostname": "game.workshop.example", "port": 25565, "protocol": "udp",
+            "public_port": 34197, "access": ["198.51.100.0/24"]}  # fmt: skip
+    step = client.post("/api/publications", json=game).json()["steps"][0]
+    assert step["effect"] == (
+        "Forward UDP port 34197 of the entry to media (VM 101), port 25565 - only for "
+        "198.51.100.0/24"
+    )

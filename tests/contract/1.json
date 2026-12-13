@@ -351,6 +351,10 @@
    "required": [],
    "body": []
   },
+  "GET /api/publications/targets": {
+   "required": [],
+   "body": []
+  },
   "GET /api/push": {
    "required": [],
    "body": []
@@ -1371,11 +1375,21 @@
    ],
    "body": [
     "access",
+    "address",
+    "admin_port_ok",
     "certificate",
+    "guest",
+    "host",
     "hostname",
+    "kind",
     "max_upload_mb",
+    "open_to_everyone",
     "port",
+    "protocol",
+    "public_port",
     "service",
+    "upstream_https",
+    "via",
     "workload"
    ]
   },
@@ -1385,7 +1399,8 @@
    ],
    "body": [
     "certificate",
-    "hostname"
+    "hostname",
+    "protocol"
    ]
   },
   "POST /api/publications/{pub_id}/restore": {

@@ -2,7 +2,8 @@
 
 Everything that changes what the internet reaches is a job with a preview that a person
 approves. An entry is either open to everyone or limited to address ranges; it never
-asks people to sign in.
+asks people to sign in yet. A publication leads to an application, a virtual machine or
+container, a host or a private address, over HTTPS or as a forwarded TCP or UDP port.
 """
 
 from __future__ import annotations
@@ -17,8 +18,10 @@ from opstend.core.host_names import node_names
 from opstend.core.jobs import Job, Step
 from opstend.core.models import Publication, PublicationState
 from opstend.entry import caddy, preflight
+from opstend.entry import endpoint as endpoint_mod
 from opstend.entry import image as own_image
 from opstend.entry import service as entry
+from opstend.entry.endpoint import Endpoint
 from opstend.i18n import tr
 from opstend.workloads import manager
 from opstend.workloads.models import Environment, Workload
@@ -55,17 +58,43 @@ class External(BaseModel):
     enabled: bool
 
 
+# Ports of administration interfaces: published to everyone without a sign-in in front,
+# they need an explicit choice (SSH, remote desktop, VNC, Proxmox, OpsTend, Cockpit).
+ADMIN_PORTS = frozenset({22, 3389, 5900, 8006, 8443, 9090})
+
+
 class NewPublication(BaseModel):
-    """Publish one port of an application under a host name."""
+    """Publish one port of an application, a virtual machine or container, a host or a
+    private address under a host name: over HTTPS through the entry's reverse proxy, or
+    as a TCP or UDP port the entry's host forwards as it is."""
 
     model_config = ConfigDict(extra="forbid")
-    workload: str = Field(max_length=100)
-    service: str = Field(max_length=60)
-    port: int = Field(ge=1, le=65535)
+    # What it leads to. workload: `workload` and `service`; guest: `guest` (its id, such
+    # as pve:<cluster>:<vmid>); host: `host` (its id); address: a private IPv4 `address`
+    # that node `via` reaches (empty: the VPN hub).
+    kind: Literal["workload", "guest", "host", "address"] = "workload"
+    workload: str | None = Field(default=None, max_length=100)
+    service: str | None = Field(default=None, max_length=60)
+    guest: str | None = Field(default=None, max_length=200)
+    host: str | None = Field(default=None, max_length=200)
+    address: str | None = Field(default=None, max_length=15)
+    via: str | None = Field(default=None, max_length=100)
+    port: int = Field(ge=1, le=65535)  # the port at the target
     hostname: str = Field(min_length=1, max_length=253)
+    # http: HTTPS with a certificate through the entry. tcp/udp: `public_port` of the
+    # entry's host is forwarded to the target as it is (no certificate, no sign-in).
+    protocol: Literal["http", "tcp", "udp"] = "http"
+    public_port: int | None = Field(default=None, ge=1, le=65535)
+    # http: the target itself answers over HTTPS (its certificate is not checked).
+    upstream_https: bool = False
     # Address ranges that may open it (such as the VPN and the local network). Empty:
     # anyone.
     access: list[str] = Field(default_factory=list, max_length=32)
+    # tcp/udp without `access`: the person chose to open the port to everyone.
+    open_to_everyone: bool = False
+    # An administration port (SSH, Proxmox, ...) open to everyone without a sign-in: the
+    # person chose it knowingly.
+    admin_port_ok: bool = False
     # acme: from the entry's certificate authority. internal: from Caddy's own
     # authority, for names that are not public.
     certificate: Literal["acme", "internal"] = "acme"
@@ -76,6 +105,7 @@ class Preflight(BaseModel):
     model_config = ConfigDict(extra="forbid")
     hostname: str = Field(min_length=1, max_length=253)
     certificate: Literal["acme", "internal"] = "acme"
+    protocol: Literal["http", "tcp", "udp"] = "http"
 
 
 def routes(
@@ -135,7 +165,8 @@ def routes(
     @app.get("/api/public-entry/routes")
     async def routes_for_a_proxy(_: Any = Depends(viewer)) -> dict[str, Any]:
         """For a reverse proxy of your own: every host name to serve and the address
-        and port to send its requests to (plain HTTP), who may open it (`access`: address
+        and port to send its requests to (`scheme`: plain HTTP, or HTTPS where the target
+        answers so with a certificate of its own), who may open it (`access`: address
         ranges; empty means anyone) and the largest upload. The list is complete: a name
         that is not in it must not be served. Read it with an API token; `format` only
         changes when a field changes its meaning.
@@ -353,50 +384,191 @@ def routes(
         from opstend.api.app import dump
 
         name = body.hostname.strip().lower()
-        found = await entry.checks(rt.entry_ctx(), name, body.certificate)
+        found = await entry.checks(rt.entry_ctx(), name, body.certificate, protocol=body.protocol)
         return {
             "hostname": name,
             "ok": not preflight.blocking(found),
             "checks": dump([c.dump() for c in found]),
         }
 
+    @app.get("/api/publications/targets")
+    async def targets(_: Any = Depends(viewer)) -> dict[str, Any]:
+        """What can be published: applications with the ports they offer outside,
+        virtual machines and containers of the hypervisors with the address OpsTend
+        knows (empty: none known, such a guest cannot be published now), and hosts with
+        their address. A private address that a node reaches can be published as well
+        (kind `address`); `nodes` are the nodes that can reach one.
+        """
+        hosts = {d["id"]: d for d in rt.store.list("host")}
+        vpn = rt.store.get("vpn", "site") or {}
+        workloads = []
+        for d in rt.store.list("workload"):
+            if d.get("state") in entry.GONE or d.get("environment") == "sandbox":
+                continue
+            w = Workload.model_validate(d)
+            if w.listen_all:
+                continue
+            workloads.append(
+                {
+                    "id": w.id,
+                    "name": w.name,
+                    "state": w.state,
+                    "ports": [
+                        {"service": s.name, "port": p.container, "protocol": p.protocol}
+                        for s in w.services
+                        for p in s.ports
+                        if p.exposure in ("lan", "public")
+                    ],
+                }
+            )
+        guests = []
+        for g in rt.store.list("guest"):
+            if g.get("template") or str(g.get("id", "")).startswith("linux:"):
+                continue  # containers OpsTend runs are applications
+            guests.append(
+                {
+                    "id": g["id"],
+                    "name": g.get("name", g["id"]),
+                    "kind": g.get("kind"),
+                    "native_id": g.get("native_id"),
+                    "host": g.get("host_id"),
+                    "host_name": hosts.get(g.get("host_id") or "", {}).get(
+                        "name", g.get("host_id")
+                    ),
+                    "state": g.get("state"),
+                    "address": endpoint_mod.guest_address(
+                        g.get("nics") or [], vpn.get("networks") or []
+                    )
+                    if g.get("state") not in ("stopped", "paused")
+                    else None,
+                }
+            )
+        return {
+            "workloads": sorted(workloads, key=lambda x: str(x["name"]).lower()),
+            "guests": sorted(guests, key=lambda x: str(x["name"]).lower()),
+            "hosts": sorted(
+                (
+                    {"id": h["id"], "name": h.get("name", h["id"]), "address": h.get("address", "")}
+                    for h in hosts.values()
+                ),
+                key=lambda x: str(x["name"]).lower(),
+            ),
+            "nodes": [
+                {"id": n["id"], "name": n.get("name", n["id"])}
+                for n in rt.store.list("node")
+                if n.get("state") != "left"
+            ],
+        }
+
     @app.post("/api/publications")
     async def publish(body: NewPublication, s: Any = Depends(operator)) -> Any:
-        """Publish a port of an application under a host name: the previewed job, which
-        a person approves. Checks that block (see `/api/publications/preflight`) refuse
-        it with what to do; warnings are part of the job's reason.
+        """Publish a port of an application, a virtual machine or container, a host or a
+        private address under a host name: the previewed job, which a person approves.
+        Checks that block (see `/api/publications/preflight`) refuse it with what to do;
+        warnings are part of the job's reason. A TCP or UDP port needs address ranges or
+        `open_to_everyone`; an administration port (SSH, Proxmox, ...) open to everyone
+        without sign-in needs `admin_port_ok`. Only the fields of `kind` count.
         """
-        if entry.provider(rt.store, adapters()) == "none":
+        provider = entry.provider(rt.store, adapters())
+        if provider == "none":
             raise HTTPException(
                 409, tr("There is no public entry. Set one up under Settings, Public access.")
             )
-        doc = rt.store.get("workload", body.workload)
-        if doc is None or doc.get("state") in entry.GONE:
-            raise HTTPException(404, tr("Application not found"))
-        w = Workload.model_validate(doc)
+        layer4 = body.protocol != "http"
+        if layer4 and provider != "managed":
+            raise HTTPException(
+                409,
+                tr(
+                    "Only the entry OpsTend runs forwards TCP and UDP; a reverse proxy of your own does not."
+                ),
+            )
+        if body.kind == "workload":
+            doc = rt.store.get("workload", body.workload or "")
+            if doc is None or doc.get("state") in entry.GONE:
+                raise HTTPException(404, tr("Application not found"))
+        try:
+            endpoint = Endpoint(
+                kind=body.kind,
+                port=body.port,
+                **{
+                    k: getattr(body, k)
+                    for k in {
+                        "workload": ("workload", "service"),
+                        "guest": ("guest",),
+                        "host": ("host",),
+                        "address": ("address", "via"),
+                    }[body.kind]
+                },
+            )
+        except ValueError as exc:
+            raise HTTPException(
+                422, tr("Say what to publish: the fields of its kind are missing or wrong.")
+            ) from exc
+        if layer4 and not body.access and not body.open_to_everyone:
+            raise HTTPException(
+                422,
+                tr(
+                    "A TCP or UDP port has no sign-in and no certificate: limit it to address "
+                    "ranges, or choose explicitly to open it to everyone."
+                ),
+            )
+        if body.port in ADMIN_PORTS and not body.access and not body.admin_port_ok:
+            raise HTTPException(
+                422,
+                tr(
+                    "Port {port} is the way to administer a machine. Open to everyone and "
+                    "without a sign-in in front, anyone may try to log in. Limit it to "
+                    "address ranges, or choose explicitly to publish it like this.",
+                    port=body.port,
+                ),
+            )
         name = body.hostname.strip().lower()
-        found = await entry.checks(rt.entry_ctx(), name, body.certificate)
+        found = await entry.checks(rt.entry_ctx(), name, body.certificate, protocol=body.protocol)
         failed = preflight.blocking(found)
         if failed:
             raise HTTPException(422, " ".join(f"{c.text} {c.todo}".strip() for c in failed))
         try:
             document = entry.document(
                 rt.store,
-                w,
-                service=body.service,
-                port=body.port,
+                endpoint,
                 hostname=name,
                 access=body.access,
                 certificate=body.certificate,
                 max_upload_mb=body.max_upload_mb,
                 user=s.user,
+                upstream_https=body.upstream_https,
+                protocol=body.protocol,
+                public_port=body.public_port,
             )
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from exc
+        pub = Publication.model_validate(document)
         warnings = [f"{c.text} {c.todo}".strip() for c in found if not c.ok]
+        if layer4:
+            title = tr(
+                "Forward {protocol} port {port} under {hostname} to {target}",
+                protocol=body.protocol.upper(),
+                port=body.public_port,
+                hostname=name,
+                target=entry.target_name(rt.store, pub),
+            )
+            reason = " ".join(warnings) or str(
+                tr("No certificate and no sign-in: only who may open it limits it.")
+            )
+        else:
+            title = tr(
+                "Publish {app} under {hostname}",
+                app=(rt.store.get("workload", body.workload or "") or {}).get("name")
+                if body.kind == "workload"
+                else entry.target_name(rt.store, pub),
+                hostname=name,
+            )
+            reason = " ".join(warnings) or str(
+                tr("The name points to the entry, and its ports answer.")
+            )
         return await job(
-            tr("Publish {app} under {hostname}", app=w.name, hostname=name),
-            f"workload/{w.id}",
+            title,
+            entry.job_target(pub),
             [
                 Step(
                     action="publication.publish",
@@ -404,8 +576,7 @@ def routes(
                 )
             ],
             s.user,
-            reason=" ".join(warnings)
-            or str(tr("The name points to the entry, and its ports answer.")),
+            reason=reason,
         )
 
     @app.post("/api/publications/{pub_id}/withdraw")
@@ -418,7 +589,7 @@ def routes(
             raise HTTPException(409, tr("This entry is withdrawn already."))
         return await job(
             "",
-            f"workload/{pub.workload_id}" if pub.workload_id else f"service/{pub.service_id}",
+            entry.job_target(pub),
             [Step(action="publication.withdraw", params={"publication": pub.id})],
             s.user,
         )
@@ -429,13 +600,17 @@ def routes(
         pub = get(pub_id)
         if pub.state == PublicationState.LIVE:
             raise HTTPException(409, tr("This entry is live already."))
-        found = await entry.checks(rt.entry_ctx(), pub.hostname, pub.certificate, exclude=pub.id)
+        found = await entry.checks(
+            rt.entry_ctx(), pub.hostname, pub.certificate, exclude=pub.id, protocol=pub.protocol
+        )
         failed = preflight.blocking(found)
         if failed:
             raise HTTPException(422, " ".join(f"{c.text} {c.todo}".strip() for c in failed))
+        if problem := entry.taken_problem(rt.store, pub):
+            raise HTTPException(409, problem)
         return await job(
             "",
-            f"workload/{pub.workload_id}",
+            entry.job_target(pub),
             [Step(action="publication.publish", params={"publication": pub.id})],
             s.user,
         )
@@ -448,7 +623,7 @@ def routes(
         pub = get(pub_id)
         return await job(
             "",
-            f"workload/{pub.workload_id}" if pub.workload_id else f"service/{pub.service_id}",
+            entry.job_target(pub),
             [Step(action="publication.remove", params={"publication": pub.id})],
             s.user,
         )

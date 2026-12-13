@@ -33,7 +33,7 @@ import time
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 from enum import StrEnum
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import Field
 
@@ -97,6 +97,9 @@ class Passage(Stored):
     peer: str  # tunnel address of the peer
     target: str
     port: int
+    # UDP passages (a publication forwarded as UDP) reach a hub only once every node
+    # reads them (`REACH_FEATURE`).
+    protocol: Literal["tcp", "udp"] = "tcp"
 
 
 class Reach(Stored):
@@ -219,7 +222,11 @@ def hub_config(
         forward=True,
         restricted=[p.address for p in vpn.peers if p.access == Access.CLUSTER],
         cluster_targets=[vpn.hub_address, *(targets or [])],
-        passages=[system.Passage(source=p.peer, target=p.target, port=p.port) for p in vpn.passages]
+        passages=[
+            system.Passage(source=p.peer, target=p.target, port=p.port, protocol=p.protocol)
+            for p in vpn.passages
+            if udp or p.protocol == "tcp"
+        ]
         + reach_passages(vpn, udp=udp),
     )
 
@@ -568,7 +575,7 @@ class SiteVpn:
     async def set_passages(self, passages: list[Passage]) -> bool:
         """The single ports restricted peers may reach; True when something changed."""
         vpn = self.load()
-        wanted = sorted(passages, key=lambda p: (p.peer, p.target, p.port))
+        wanted = sorted(passages, key=lambda p: (p.peer, p.target, p.port, p.protocol))
         if vpn is None or vpn.passages == wanted:
             return False
         vpn.passages = wanted

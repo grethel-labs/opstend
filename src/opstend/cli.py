@@ -190,6 +190,10 @@ def build_parser() -> argparse.ArgumentParser:
         help="set the firewall rules of the public entry on this host (JSON on stdin, root)",
     )
     sub.add_parser(
+        "entry-forward-apply",
+        help="set the TCP and UDP ports the public entry forwards on this host (JSON on stdin, root)",
+    )
+    sub.add_parser(
         "uses-apply",
         help="set the ways of applications to the services they use on this host (JSON on stdin, root)",
     )
@@ -398,6 +402,20 @@ def main(argv: list[str] | None = None) -> int:
         from opstend.entry import hostside
 
         print(hostside.apply(hostside.HostRules.model_validate_json(sys.stdin.read(256 * 1024))))
+        return 0
+    if args.command == "entry-forward-apply":
+        import json
+        import subprocess
+
+        from opstend.entry import forward, hostside
+
+        forwards = forward.Forwards.model_validate_json(sys.stdin.read(256 * 1024))
+        try:
+            applied = hostside.apply_forwards(forwards)
+        except (subprocess.CalledProcessError, RuntimeError, OSError) as exc:
+            print(getattr(exc, "stderr", None) or exc, file=sys.stderr)
+            return 1
+        print(json.dumps({"forwards": applied}))
         return 0
     if args.command == "uses-apply":
         from opstend.entry import hostside
@@ -829,6 +847,9 @@ def _vpn(command: str) -> int:
         from opstend.network import router
 
         print(router.restore())
+        from opstend.entry import hostside
+
+        print(hostside.restore_forwards())
 
         stored = system.read_config()
         if stored is not None:

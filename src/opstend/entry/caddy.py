@@ -65,11 +65,15 @@ class Route:
     """One publication as the entry serves it."""
 
     hostname: str
-    upstream: str  # address:port or name:port, plain HTTP
+    upstream: str  # address:port or name:port, plain HTTP unless `upstream_tls`
     ranges: tuple[str, ...] = ()  # who may open it; empty: anyone
     certificate: str = "acme"  # acme | internal
     hsts: bool = False  # only once a certificate was seen working
     max_upload_mb: int = 1024
+    # The target speaks HTTPS with a certificate of its own (a hypervisor's web interface,
+    # for instance), which nobody outside the target's network can check: the connection
+    # is encrypted, its certificate is not checked.
+    upstream_tls: bool = False
 
 
 @dataclass(frozen=True)
@@ -115,15 +119,18 @@ def _host_route(route: Route) -> dict[str, Any]:
             }
         )
     handlers.append({"handler": "request_body", "max_size": route.max_upload_mb * 1024 * 1024})
+    transport: dict[str, Any] = {
+        "protocol": "http",
+        "dial_timeout": DIAL_TIMEOUT,
+        "response_header_timeout": RESPONSE_HEADER_TIMEOUT,
+    }
+    if route.upstream_tls:
+        transport["tls"] = {"insecure_skip_verify": True}
     handlers.append(
         {
             "handler": "reverse_proxy",
             "upstreams": [{"dial": route.upstream}],
-            "transport": {
-                "protocol": "http",
-                "dial_timeout": DIAL_TIMEOUT,
-                "response_header_timeout": RESPONSE_HEADER_TIMEOUT,
-            },
+            "transport": transport,
         }
     )
     steps.append({"handle": handlers})
