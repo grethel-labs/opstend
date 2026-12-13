@@ -16,10 +16,10 @@ from opstend.core.policy import PRESETS, Category, Governor, Verdict
 from opstend.core.store import Store
 from opstend.i18n import tr
 from opstend.workloads import configure, redefine
+from opstend.workloads.backends import backend_for
 from opstend.workloads.backups import Backup, data_volumes
 from opstend.workloads.catalog import Adapter, SettingType
 from opstend.workloads.models import Environment, Workload, WorkloadState
-from opstend.workloads.plan import container_names
 
 if TYPE_CHECKING:
     from opstend.runtime import Runtime
@@ -360,16 +360,10 @@ class ApplicationOperations:
         if self.rt.demo:
             return True
         runner = self.rt.host_runner(app.host_id or "")
-        names = container_names(app)
+        backend = backend_for(app)
+        names = backend.units(app)
         if runner is None or not names:
             return False
-        for name in names:
-            status = await runner.run(
-                ["podman", "inspect", "--format", "{{.State.Status}}", name],
-                check=False,
-                timeout=60,
-            )
-            want = {"created", "configured", "exited", "stopped"} if stopping else {"running"}
-            if status.code != 0 or status.stdout.strip() not in want:
-                return False
-        return True
+        found = await backend.states(runner, names)
+        want = {"created", "configured", "exited", "stopped"} if stopping else {"running"}
+        return all(name in found and found[name].status in want for name in names)
