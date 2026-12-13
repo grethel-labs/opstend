@@ -32,6 +32,7 @@ ALLOWED_PODMAN = {
     # The public entry, scanners and other systems' containers.
     "entry/image.py",
     "entry/service.py",
+    "directory_serve.py",  # FreeIPA in the Directory's own VM, a system service there
     "security/isolated.py",
     "security/scanner_trust.py",
     # Hosts as integrations, the agent's rules, and what a spec may run.
