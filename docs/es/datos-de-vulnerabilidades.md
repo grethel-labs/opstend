@@ -310,7 +310,7 @@ coloca el servicio en un host con ese sitio. En una instalación pequeña:
 
 ## Lo que ninguna fuente cubre
 
-Nadie publica datos comprobables paquete por paquete para **Fedora** y **Arch Linux ARM**:
+Nadie publica datos comprobables paquete por paquete para **Fedora**:
 OSV no tiene esos datos. OpsTend instala sus actualizaciones, pero no puede decir qué
 fallos conocidos tienen sus paquetes. Un host así muestra *Análisis de seguridad
 incompleto* con ese motivo, sea lo que sea lo que llene esta ranura.
@@ -324,6 +324,8 @@ el adaptador que se entrega
 Los mismos hallazgos dicen qué actualizaciones pendientes de Alpine, openSUSE Tumbleweed
 y Arch Linux corrigen un problema de seguridad (sus gestores de paquetes no lo dicen):
 ver [Actualizaciones de máquinas Linux](operacion.md#actualizaciones-de-maquinas-linux).
+
+En **Arch Linux ARM**, los paquetes que solo él construye (los kernels llamados linux-aarch64 y similares, los archivos de arranque de las placas, sus repositorios alarm y aur, y todo lo que no tenga repositorio) aparecen en una nota de la página Seguridad: *Paquetes que ningún dato de vulnerabilidades cubre*. Sus actualizaciones nunca se tratan como de seguridad; el resto del equipo se clasifica como en Arch Linux, porque Arch Linux ARM construye la misma versión de la mayoría de los paquetes.
 
 ## Versiones de una distribución
 

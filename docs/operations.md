@@ -286,7 +286,7 @@ A missing `fakeroot` is said the same way.
 | openSUSE Tumbleweed | yes | yes, from OpsTend's vulnerability data | security updates; all updates while that data is missing |
 | Alpine | yes | yes, from OpsTend's vulnerability data | security updates; all updates while that data is missing |
 | Arch (needs `pacman-contrib` and `fakeroot`; the installer brings them) | yes | yes, from the Arch Linux security tracker | nothing; start updates under **Updates** |
-| Arch Linux ARM | yes | no | nothing; start updates under **Updates** |
+| Arch Linux ARM | yes | yes for packages Arch Linux also builds (from the Arch Linux security tracker); not for its own packages | nothing; start updates under **Updates** |
 
 Each machine can be set otherwise on its page (**Systems → the machine → Updates**):
 *automatic* (the default above), *security updates*, *all updates* or *only when I start
@@ -319,9 +319,13 @@ there still brings every other update.
 Which **known flaws** the installed packages have is answered by the security scan (see
 [Vulnerability data](vulnerability-data.md)): for Debian, Ubuntu, Alpine, AlmaLinux,
 Rocky Linux, Red Hat Enterprise Linux, SUSE, openSUSE and, through its own tracker,
-Arch Linux. For **Fedora** and **Arch Linux ARM** nobody publishes data that can be
-checked package by package; these machines get their updates, and the Security page
-shows them as not checked.
+Arch Linux and, package by package, Arch Linux ARM. For **Fedora** nobody publishes data
+that can be checked package by package; these machines get their updates, and the
+Security page shows them as not checked. On **Arch Linux ARM** the packages that only it
+builds (the kernels called linux-aarch64 and the like, the boot files of the boards, its
+own repositories alarm and aur, and anything no repository has) are listed in a note
+on the Security page, *Packages that no vulnerability data covers*; their updates are
+never called security updates, and the rest of the machine is classified as on Arch Linux.
 
 ### The way back of an update
 

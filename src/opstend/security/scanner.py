@@ -30,7 +30,7 @@ from opstend.updates import versions
 AGENT = f"OpsTend/{__version__} (+https://github.com/grethel-labs/opstend)"
 # Distributions for which neither OSV nor Trivy has data (checked on 3 December 2026:
 # the list of OSV ecosystems, and the operating systems Trivy 0.76 covers).
-NO_SOURCE = {"fedora": "Fedora", "archarm": "Arch Linux ARM"}
+NO_SOURCE = {"fedora": "Fedora"}
 
 
 def osv_ecosystem(manager_ecosystem: str, os_release: dict[str, str]) -> str | None:
@@ -50,9 +50,11 @@ def osv_ecosystem(manager_ecosystem: str, os_release: dict[str, str]) -> str | N
         return f"Rocky Linux:{vid.split('.')[0]}"
     if os_id == "almalinux" and vid:
         return f"AlmaLinux:{vid.split('.')[0]}"
-    if os_id == "arch":
+    if os_id in ("arch", "archarm"):
         # Not an OSV ecosystem: the vulnerability data service mirrors the Arch Linux
-        # security tracker under this name. Arch Linux ARM builds its packages itself.
+        # security tracker under this name. Arch Linux ARM builds the same versions of most
+        # of its packages (13,000 of 13,500 in core and extra on 13 December 2026), so the
+        # tracker speaks for those; `Linux.uncovered` names the packages it cannot speak for.
         return "Arch Linux"
     if os_id == "opensuse-tumbleweed":
         # Its own records: the fixed versions of Leap and SLES do not apply to it.

@@ -48,6 +48,8 @@ OWN = [
     ["apk", "list", "--installed"],
     ["pacman", "-Syu", "--noconfirm"],
     ["pacman", "-Q"],
+    ["pacman", "-Qm"],
+    ["pacman", "-Sl", "alarm"],
     ["rpm", "-qa", "--qf", "%{NAME}\t%{EPOCHNUM}:%{VERSION}-%{RELEASE}\t%{ARCH}\n"],
     [
         "dpkg-query",

@@ -314,7 +314,7 @@ Installation:
 
 ## Was keine Quelle abdeckt
 
-Für **Fedora** und **Arch Linux ARM** veröffentlicht niemand Daten, die sich Paket für Paket
+Für **Fedora** veröffentlicht niemand Daten, die sich Paket für Paket
 prüfen lassen: OSV hat keine solchen Daten. OpsTend installiert ihre Updates, kann aber
 nicht sagen, welche bekannten Schwachstellen ihre Pakete haben. Ein solcher Host zeigt
 *Sicherheitsscan unvollständig* mit diesem Grund, egal was diesen Platz füllt.
@@ -327,6 +327,8 @@ spiegelt, antwortet für Arch-Linux-Hosts wie für alle anderen; der mitgeliefer
 Dieselben Befunde sagen, welche wartenden Updates von Alpine, openSUSE Tumbleweed und
 Arch Linux eine Sicherheitslücke beheben (ihre Paketmanager sagen das nicht): siehe
 [Updates von Linux-Rechnern](betrieb.md#updates-von-linux-rechnern).
+
+Auf **Arch Linux ARM** erscheinen die Pakete, die nur es baut (die Kernel namens linux-aarch64 und ähnliche, die Boot-Dateien der Boards, seine eigenen Repositories alarm und aur und alles ohne Repository), als Hinweis auf der Seite Sicherheit: *Pakete, die keine Schwachstellendaten abdecken*. Ihre Updates gelten nie als Sicherheitsupdates; der Rest des Rechners wird wie bei Arch Linux eingestuft. Die übrigen Pakete werden wie bei Arch Linux mit dem Security Tracker verglichen, denn Arch Linux ARM baut von den meisten dieselbe Version.
 
 ## Releases einer Distribution
 

@@ -46,3 +46,63 @@ def test_agent_limits_firewall_and_sshd_to_reading():
     for bad in (["nft", "flush", "ruleset"], ["sshd", "-D"]):
         with pytest.raises(PermissionError):
             check(bad)
+
+
+# --- Arch Linux ARM: the Arch Linux tracker for most packages, "no coverage" for the rest ---
+
+ARM_OUT = {
+    ("cat", "/etc/os-release"): 'ID=archarm\nID_LIKE=arch\nPRETTY_NAME="Arch Linux ARM"\n',
+    ("uname", "-n", "-m", "-r"): "pi 6.12 aarch64\n",
+    ("pacman", "-Q"): "openssl 3.4.0-1\nlinux-aarch64 6.12.1-1\nwiringpi 3.0-1\nmytool 1-1\n",
+    ("pacman", "-Sl", "alarm"): "alarm wiringpi 3.0-1 [installed]\nalarm devmem 1-1\n",
+    ("pacman", "-Sl", "aur"): "aur browsh 1-1\n",
+    ("pacman", "-Qm"): "mytool 1-1\n",
+}
+
+
+class ArmFake(Fake):
+    async def run(self, argv, **kw):
+        out = ARM_OUT.get(tuple(argv))
+        if out is not None:
+            return Result(argv, 0, out, "")
+        return await super().run(argv, **kw)
+
+
+class Service:
+    """What the vulnerability data service sees: only the packages the tracker speaks for."""
+
+    def __init__(self):
+        self.asked = []
+
+    async def report(self, packages):
+        from opstend.security import advisories
+
+        self.asked = packages
+        return advisories.Report([], [advisories.Coverage("Arch Linux", "mirror", None, 1)])
+
+    async def vuln(self, _):
+        return None
+
+
+async def test_arch_linux_arm_asks_the_tracker_for_what_it_covers_and_says_the_rest():
+    host = Linux("linux:pi", "10.0.0.9", ArmFake())  # type: ignore[arg-type]
+    service = Service()
+    result = await scan_host(host, service=service)  # type: ignore[arg-type]
+    assert service.asked == [{"ecosystem": "Arch Linux", "name": "openssl", "version": "3.4.0-1"}]
+    (note,) = [
+        f for f in result.findings if f.title == "Packages that no vulnerability data covers"
+    ]
+    assert note.severity == "low"
+    assert "3 packages" in note.detail
+    for name in ("linux-aarch64", "mytool", "wiringpi"):
+        assert name in note.detail
+    assert "openssl" not in note.detail
+    # What is covered is still decided: the host is not "incomplete" for the others.
+    assert not [f for f in result.findings if f.title == "Security scan incomplete"]
+    assert host.facts.security == "data"
+
+
+async def test_other_systems_have_nothing_uncovered():
+    host = Linux("linux:pi", "10.0.0.9", Fake())  # type: ignore[arg-type]
+    await host.detect()
+    assert await host.uncovered() == {}

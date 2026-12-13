@@ -216,7 +216,8 @@ def _rpm(args: list[str]) -> None:
 
 def _pacman(args: list[str]) -> None:
     for a in args:
-        if re.fullmatch(r"-[SQyuq]+", a) or a in ("--noconfirm", "--needed"):
+        # -Qm: what no repository has; -Sl: what a repository holds (both only read)
+        if re.fullmatch(r"-[SQyuq]+", a) or a in ("--noconfirm", "--needed", "-Qm", "-Sl"):
             continue
         if a.startswith("-") or not NAME.fullmatch(a):
             raise refuse(f"pacman {a[:40]} is not allowed through the agent")
