@@ -364,3 +364,93 @@ async def test_after_an_application_opstends_own_newest_copy_follows_once():
     again = Runner()
     await ops.state_outside(again, {"target": S3}, SECRETS)
     assert again.sent == [], "the same copy goes outside once"
+
+
+def test_opstends_own_state_goes_outside_without_waiting_for_the_next_backup():
+    """The state copy is made every ten minutes, a backup once a day: the copy outside
+    must not lag by a day (a site loss would undo what was decided since)."""
+    from opstend.workloads.backups import Backup
+
+    now = datetime(2026, 11, 30, 12, tzinfo=UTC)
+    w = type("W", (), {"id": "notes"})()
+    done = Backup(
+        id="0123456789ab",
+        workload_id="notes",
+        name="Notes",
+        state="complete",
+        created_at=now - timedelta(hours=3),
+        host_id="h",
+        stored_on="s",
+        node_id="own",
+        outside={"state": "copied", "to": "s3/a"},
+    )
+    found = planner._state_outside(w, [done], ("s3/a", {"own"}), "opstend-state-2.opr")
+    assert [s.params for s in found[0].steps] == [
+        {"workload": "notes", "backup": "0123456789ab", "state_only": True}
+    ]
+    again = planner._state_outside(w, [done], ("s3/a", {"own"}), "opstend-state-3.opr")
+    assert again[0].key != found[0].key, "every new copy is sent"
+    # no backup of this application is outside, or on a machine that may copy: nothing here
+    done.outside = None
+    assert planner._state_outside(w, [done], ("s3/a", {"own"}), "x.opr") == []
+    done.outside = {"state": "copied", "to": "s3/a"}
+    assert planner._state_outside(w, [done], ("s3/a", {"other"}), "x.opr") == []
+
+    sent = planner.propose(
+        [
+            {
+                "id": "notes",
+                "name": "Notes",
+                "adapter": "x",
+                "environment": "production",
+                "state": "running",
+                "host_id": "h",
+                "services": [
+                    {
+                        "name": "a",
+                        "image": "i",
+                        "volumes": [{"name": "d", "path": "/d", "backup": True}],
+                    }
+                ],
+            }
+        ],
+        [done.model_dump(mode="json")],
+        now,
+        "UTC",
+        lambda x: "Notes",
+        ("s3/a", {"own"}),
+        "opstend-state-2.opr",
+    )
+    assert any(p.key.startswith("offsite-state:") for p in sent)
+    assert len([p for p in sent if p.key.startswith("offsite-state:")]) == 1, "once per round"
+
+
+def test_the_state_copy_is_not_resent_and_a_failed_try_waits():
+    import json
+
+    from opstend.disaster import copies
+
+    class Meta:
+        def __init__(self, **values):
+            self.values = {k: json.dumps(v) for k, v in values.items()}
+
+        def meta(self, key):
+            return self.values.get(key)
+
+    now = datetime(2026, 11, 30, 12, tzinfo=UTC)
+    newest = {"name": "n2.opr"}
+    assert copies.unsent_outside(Meta(), "s3/a", now) is None, "no copy yet"
+    assert copies.unsent_outside(Meta(**{copies.LATEST: newest}), "s3/a", now) == "n2.opr"
+    done = {"name": "n2.opr", "state": "copied", "to": "s3/a"}
+    assert (
+        copies.unsent_outside(Meta(**{copies.LATEST: newest, copies.OUTSIDE: done}), "s3/a", now)
+        is None
+    )
+    assert (
+        copies.unsent_outside(Meta(**{copies.LATEST: newest, copies.OUTSIDE: done}), "s3/b", now)
+        == "n2.opr"
+    ), "another storage"
+    failed = {"name": "n2.opr", "state": "failed", "to": "s3/a", "at": now.isoformat()}
+    held = Meta(**{copies.LATEST: newest, copies.OUTSIDE: failed})
+    assert copies.unsent_outside(held, "s3/a", now + timedelta(minutes=5)) is None
+    assert copies.unsent_outside(held, "s3/a", now + timedelta(minutes=11)) == "n2.opr"

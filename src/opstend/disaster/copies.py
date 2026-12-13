@@ -20,6 +20,8 @@ import httpx
 
 from opstend.cluster.consensus import Role
 from opstend.cluster.enrollment import ClusterCA
+from opstend.core.models import utcnow
+from opstend.core.store import Store
 from opstend.disaster import archive
 from opstend.i18n import tr
 
@@ -228,3 +230,24 @@ def overview(rt: Runtime) -> dict[str, Any]:
         "outside": _meta(rt, OUTSIDE) or None,
         "ready": bool(chosen) and bool(current),
     }
+
+
+RETRY_OUTSIDE = timedelta(minutes=10)  # after a copy of the state that did not reach the storage
+
+
+def unsent_outside(store: Store, where: str, now: datetime | None = None) -> str | None:
+    """The name of the newest copy of OpsTend's state when it is not in the storage outside
+    the fleet (`where`, as `outside.describe` names it) yet; None when it is there, or when
+    the last try failed less than ten minutes ago.
+    """
+    newest = json.loads(store.meta(LATEST) or "{}").get("name")
+    if not newest:
+        return None
+    done = json.loads(store.meta(OUTSIDE) or "{}")
+    if done.get("name") == newest and done.get("to") == where:
+        if done.get("state") == "copied":
+            return None
+        at = done.get("at")
+        if at and (now or utcnow()) - datetime.fromisoformat(at) < RETRY_OUTSIDE:
+            return None
+    return str(newest)

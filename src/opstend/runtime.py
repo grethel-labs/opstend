@@ -2411,6 +2411,11 @@ class Runtime:
                 if d.get("adapter") == entry_service.ADAPTER
                 and (changed := entry_service.certificates_changed(self.store))
             },
+            state_to_outside=state_copies.unsent_outside(
+                self.store, outside.describe(stored["target"])
+            )
+            if stored
+            else None,
             findings=fleet.findings(),
             updates=fleet.updates(),
             publications={p.service_id: p.id for p in fleet.publications()},

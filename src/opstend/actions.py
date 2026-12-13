@@ -860,10 +860,14 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
         ),
         "workload.offsite_push": (
             Category.BACKUP,
-            lambda p: tr(
-                "Copy the backup of {workload} from {when:%Y-%m-%d %H:%M} to the storage outside",
-                workload=w(p),
-                when=_backup_time(store, p),
+            lambda p: (
+                tr("Copy OpsTend's own state to the storage outside")
+                if p.get("state_only")
+                else tr(
+                    "Copy the backup of {workload} from {when:%Y-%m-%d %H:%M} to the storage outside",
+                    workload=w(p),
+                    when=_backup_time(store, p),
+                )
             ),
         ),
         "workload.offsite_fetch": (
@@ -2829,7 +2833,7 @@ class LiveBackend:
         if action == "workload.restore":
             return await ops.restore(p["backup"])
         if action == "workload.offsite_push":
-            return dict(await ops.push_outside(p["backup"]))
+            return dict(await ops.push_outside(p["backup"], state_only=bool(p.get("state_only"))))
         if action == "workload.offsite_fetch":
             return dict(await ops.fetch_outside(p["workload"], p["snapshot"], p["node"]))
         await ops.delete(p["backup"])

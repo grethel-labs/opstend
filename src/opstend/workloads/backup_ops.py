@@ -712,8 +712,11 @@ class BackupOps:
             raise RuntimeError(tr("No storage outside the fleet is set up."))
         return stored, outside.reveal(self.vault, stored)
 
-    async def push_outside(self, backup_id: str) -> dict[str, Any]:
-        """Copy a backup to the storage outside the fleet, from the node keeping it."""
+    async def push_outside(self, backup_id: str, *, state_only: bool = False) -> dict[str, Any]:
+        """Copy a backup to the storage outside the fleet, from the node keeping it. With
+        `state_only` the backup is outside already: only OpsTend's own newest state copy
+        goes (it is made every ten minutes, a backup once a day).
+        """
         record = self.record(backup_id)
         if record.state != "complete":
             raise RuntimeError(tr("This backup is not complete."))
@@ -727,6 +730,9 @@ class BackupOps:
                 )
             )
         runner = self.storage(record).runner
+        if state_only:
+            await self.state_outside(runner, stored, values)
+            return {"snapshot": (record.outside or {}).get("snapshot", ""), "added_bytes": 0}
         body = outside.request(
             "push",
             stored["target"],

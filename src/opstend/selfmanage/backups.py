@@ -46,13 +46,17 @@ def propose(
     name: Callable[[str], str],
     copy_to_outside: tuple[str, set[str]] | None = None,
     data_changed: dict[str, datetime] | None = None,
+    state_to_outside: str | None = None,
 ) -> list[Proposal]:
     """`copy_to_outside`: with storage outside set up, where it is and which nodes may
     copy backups there. `data_changed`: applications whose newest data was made after their
-    last backup need one at once (see `_due`).
+    last backup need one at once (see `_due`). `state_to_outside`: the newest copy of
+    OpsTend's own state, when it is not there yet: it goes on its own, without waiting for
+    the next application backup.
     """
     out: list[Proposal] = []
     backups = [Backup.model_validate(d) for d in records]
+    state_sent = state_to_outside is None
     for doc in workloads:
         w = Workload.model_validate(doc)
         if (
@@ -71,7 +75,11 @@ def propose(
         out += _due(w, mine, now, timezone, name, (data_changed or {}).get(w.id))
         out += _tests(w, mine, now, name)
         if copy_to_outside is not None:
-            out += _outside(w, mine, now, name, *copy_to_outside)
+            found = _outside(w, mine, now, name, *copy_to_outside)
+            if not found and not state_sent and state_to_outside:
+                found = _state_outside(w, mine, copy_to_outside, state_to_outside)
+                state_sent = bool(found)
+            out += found
     return out
 
 
@@ -109,6 +117,38 @@ def insights(
             }
         )
     return out
+
+
+def _state_outside(
+    w: Workload,
+    mine: list[Backup],
+    where: tuple[str, set[str]],
+    state: str,
+) -> list[Proposal]:
+    """OpsTend's own newest state copy belongs outside the fleet as well, within minutes
+    of being made. It travels with the push of one backup that is outside already
+    (`state_only`: that backup is not sent again), from a node that may copy there.
+    """
+    newest = next((b for b in mine if b.state == "complete" and b.node_id in where[1]), None)
+    if newest is None or (newest.outside or {}).get("state") != "copied":
+        return []
+    key = f"offsite-state:{state}:{hashlib.sha256(where[0].encode()).hexdigest()[:8]}"
+    return [
+        Proposal(
+            Category.BACKUP,
+            f"workload/{w.id}",
+            tr("Copy OpsTend's own state outside the fleet"),
+            tr("so that a recovery after losing every machine finds what was decided last"),
+            [
+                Step(
+                    action="workload.offsite_push",
+                    params={"workload": w.id, "backup": newest.id, "state_only": True},
+                )
+            ],
+            key=key,
+            budget=key,
+        )
+    ]
 
 
 def _outside(
