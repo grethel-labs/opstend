@@ -1,0 +1,384 @@
+"""Access to OpenBao for applications outside OpsTend (docs/design-app-access.md).
+
+An administrator gives an application that runs outside OpsTend - the workstation
+service on a Proxmox host, say - an OpenBao AppRole of its own, and stores the values
+it reads. The access reads only below `apps/<name>/` of OpsTend's KV mount and never
+writes; both the input and the policy text are checked here before anything is written.
+
+The role ID and secret IDs are shown once to the person who made them and kept nowhere
+by OpsTend: not in its state, its logs or its audit log. Values are listed by path and
+field, never by value.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import ipaddress
+import re
+import secrets as pysecrets
+import string
+import time
+import uuid
+from typing import TYPE_CHECKING, Any
+
+from pydantic import BaseModel, ConfigDict, Field
+
+from opstend import openbao, secretstore
+from opstend.i18n import tr
+from opstend.openbao import MOUNT
+
+if TYPE_CHECKING:
+    from opstend.runtime import Runtime
+
+PREFIX = openbao.APP_PREFIX
+KIND = "app_access"  # store: one record per access, never its role ID or secret IDs
+VALUE = "app_value"  # store: path and fields of a value OpsTend stored, never the value
+TARGET = "app_access/{name}"
+TOKEN_TTL = "15m"
+TOKEN_MAX_TTL = "1h"
+SECRET_ID_DAYS = 365
+WARN_DAYS = 30
+NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,39}")
+SEGMENT = re.compile(r"[a-z0-9][a-z0-9_.-]{0,62}")
+FIELD = re.compile(r"[A-Za-z0-9_.-]{1,64}")
+DEPTH = 8  # segments below apps/<name>/
+ALPHABET = string.ascii_letters + string.digits
+LENGTH = 32  # about 190 bits
+
+
+def valid_name(name: str) -> str:
+    if not NAME.fullmatch(name):
+        raise ValueError(
+            tr(
+                "A name has 1 to 40 small letters, digits and hyphens, and starts with a "
+                "letter or digit."
+            )
+        )
+    return name
+
+
+def role_name(name: str) -> str:
+    """The AppRole and the policy of an access in OpenBao."""
+    return PREFIX + valid_name(name)
+
+
+def _segments(parts: list[str]) -> list[str]:
+    if len(parts) > DEPTH or not all(SEGMENT.fullmatch(p) and ".." not in p for p in parts):
+        raise ValueError(
+            tr(
+                "Each part of a path has small letters, digits, dots, hyphens or "
+                "underscores, and starts with a letter or digit."
+            )
+        )
+    return parts
+
+
+def prefix(name: str, raw: str) -> str:
+    """A prefix the access may read, as `apps/<name>/…/`. Anything outside
+    `apps/<name>/`, and wildcards, are refused.
+    """
+    valid_name(name)
+    parts = raw.strip().strip("/").split("/")
+    if parts[:2] != ["apps", name]:
+        raise ValueError(tr("An access reads only below apps/{name}/.", name=name))
+    rest = _segments(parts[2:])
+    return "/".join(["apps", name, *rest]) + "/"
+
+
+def value_path(name: str, rel: str) -> str:
+    """Where a value lives: `apps/<name>/<rel>`; `rel` has at least one part."""
+    valid_name(name)
+    parts = rel.strip().split("/")
+    if not rel.strip() or not all(parts):
+        raise ValueError(tr("Give a path such as {example}.", example="ws-main/anna"))
+    return "/".join(["apps", name, *_segments(parts)])
+
+
+def valid_field(field: str) -> str:
+    if not FIELD.fullmatch(field):
+        raise ValueError(
+            tr("A field has 1 to 64 letters, digits, dots, hyphens or underscores.")
+        )
+    return field
+
+
+def generate(length: int = LENGTH) -> str:
+    """A strong random value of letters and digits: safe to type and to put anywhere."""
+    return "".join(pysecrets.choice(ALPHABET) for _ in range(length))
+
+
+_DATA = '{{ capabilities = ["read"] }}'
+_META = '{{ capabilities = ["read", "list"] }}'
+
+
+def rules(name: str, prefixes: list[str]) -> str:
+    """The policy of an access: read and list below each prefix, nothing else."""
+    lines = [f"# OpsTend: access for the application {name}; read only"]
+    for raw in sorted(set(prefixes)):
+        p = prefix(name, raw)
+        if p != raw:
+            raise ValueError(tr("An access reads only below apps/{name}/.", name=name))
+        lines.append(f'path "{MOUNT}/data/{p}*" ' + _DATA.format())
+        lines.append(f'path "{MOUNT}/metadata/{p}*" ' + _META.format())
+    check_rules(name, "\n".join(lines))
+    return "\n".join(lines)
+
+
+_LINE = re.compile(
+    r'path "' + re.escape(MOUNT) + r'/(data|metadata)/([^"*]+)\*" '
+    r'\{ capabilities = (\["read"\]|\["read", "list"\]) \}'
+)
+
+
+def check_rules(name: str, text: str) -> None:
+    """Refuse a policy with any path outside `apps/<name>/` or any right beyond reading.
+    A second check, independent of how the policy was made.
+    """
+    for line in text.splitlines():
+        if not line.strip() or line.startswith("#"):
+            continue
+        found = _LINE.fullmatch(line)
+        if found is None:
+            raise ValueError(tr("OpsTend refused to write this policy: {line}", line=line))
+        kind, path, caps = found.groups()
+        wanted = '["read"]' if kind == "data" else '["read", "list"]'
+        if caps != wanted or prefix(name, path) != path:
+            raise ValueError(tr("OpsTend refused to write this policy: {line}", line=line))
+
+
+# -- accesses ------------------------------------------------------------------------------
+
+
+class Conflict(RuntimeError):
+    """The request does not fit what exists; the text says why."""
+
+
+class Request(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    name: str = Field(max_length=40, description="`[a-z0-9-]`, starts with a letter or digit")
+    prefixes: list[str] = Field(
+        default_factory=list, max_length=20,
+        description="what it may read, each below `apps/<name>/`; empty: `apps/<name>/`",
+    )  # fmt: skip
+    secret_id_days: int = Field(
+        default=SECRET_ID_DAYS, ge=0, le=3650, description="secret ID lifetime; 0: no expiry"
+    )
+    secret_id_uses: int = Field(
+        default=0, ge=0, le=1_000_000, description="sign-ins per secret ID; 0: unlimited"
+    )
+    cidrs: list[str] = Field(
+        default_factory=list, max_length=20,
+        description="networks the application signs in from (CIDR); empty: any",
+    )  # fmt: skip
+
+
+def _networks(cidrs: list[str]) -> list[str]:
+    out = []
+    for raw in cidrs:
+        try:
+            out.append(str(ipaddress.ip_network(raw.strip(), strict=False)))
+        except ValueError as exc:
+            raise ValueError(tr("{value} is no network (CIDR).", value=raw[:60])) from exc
+    return out
+
+
+def role_settings(record: dict[str, Any]) -> dict[str, Any]:
+    """The AppRole of an access: short tokens with its policy only; its secret IDs as
+    chosen.
+    """
+    days = int(record.get("secret_id_days", SECRET_ID_DAYS))
+    body: dict[str, Any] = {
+        "token_policies": [role_name(record["name"])],
+        "token_ttl": TOKEN_TTL,
+        "token_max_ttl": TOKEN_MAX_TTL,
+        "token_type": "service",
+        "bind_secret_id": True,
+        "secret_id_ttl": f"{days * 24}h" if days else 0,
+        "secret_id_num_uses": int(record.get("secret_id_uses", 0)),
+    }
+    if record.get("cidrs"):
+        body["secret_id_bound_cidrs"] = list(record["cidrs"])
+        body["token_bound_cidrs"] = list(record["cidrs"])
+    return body
+
+
+def _expires(record: dict[str, Any], now: float) -> float | None:
+    days = int(record.get("secret_id_days", SECRET_ID_DAYS))
+    return now + days * 86400 if days else None
+
+
+def _client(rt: Runtime) -> openbao.Client:
+    settings = secretstore.load(rt)
+    bao = secretstore.client(rt, settings)
+    if bao is None or not settings.active:
+        raise Conflict(tr("OpenBao is not set up. Set it up under Settings, Secrets."))
+    return bao
+
+
+def _check_rights(bao: openbao.Client) -> None:
+    if missing(bao):
+        raise Conflict(
+            tr(
+                "OpsTend needs more rights in OpenBao once before it can do this; see "
+                "Settings, Secrets."
+            )
+        )
+
+
+def _taken(rt: Runtime, name: str) -> None:
+    doc = rt.store.get("workload", name)
+    if doc is not None and doc.get("state") != "removed":
+        raise Conflict(
+            tr(
+                "An application of OpsTend is called {name}; its secrets are in "
+                "apps/{name}/. Choose another name.",
+                name=name,
+            )
+        )
+
+
+def record_of(rt: Runtime, name: str) -> dict[str, Any]:
+    doc = rt.store.get(KIND, valid_name(name))
+    if doc is None:
+        raise LookupError(tr("There is no access {name}.", name=name))
+    return doc
+
+
+async def create(rt: Runtime, req: Request, user: str) -> dict[str, Any]:
+    """Make an access: its policy and AppRole in OpenBao, and the record here. Returns
+    the record with the role ID and a secret ID, for the person to see once.
+    """
+    name = valid_name(req.name)
+    prefixes = sorted({prefix(name, p) for p in req.prefixes or [f"apps/{name}/"]})
+    cidrs = _networks(req.cidrs)
+    _taken(rt, name)
+    if rt.store.get(KIND, name) is not None:
+        raise Conflict(tr("There is an access {name} already.", name=name))
+    now = time.time()
+    record: dict[str, Any] = {
+        "id": name, "name": name, "prefixes": prefixes,
+        "secret_id_days": req.secret_id_days, "secret_id_uses": req.secret_id_uses,
+        "cidrs": cidrs, "token_ttl": TOKEN_TTL, "token_max_ttl": TOKEN_MAX_TTL,
+        "by": user, "at": now, "renewed_by": user, "renewed_at": now,
+        "expires_at": _expires({"secret_id_days": req.secret_id_days}, now),
+    }  # fmt: skip
+    text = rules(name, prefixes)
+    if rt.demo:
+        role_id, secret_id = f"demo-{uuid.uuid4()}", f"demo-{uuid.uuid4()}"
+    else:
+        bao = _client(rt)
+        role = role_name(name)
+
+        def make() -> tuple[str, str]:
+            _check_rights(bao)
+            check_rules(name, text)
+            try:
+                bao.put_policy(role, text)
+                bao.put_role(role, role_settings(record))
+                return bao.read_role_id(role), bao.new_secret_id(role)[0]
+            except Exception:
+                with contextlib.suppress(Exception):
+                    bao.forget_role(role)
+                raise
+
+        role_id, secret_id = await asyncio.to_thread(make)
+    await rt.write({"op": "put", "kind": KIND, "id": name, "data": record})
+    rt.audit.record(user, "secrets.app_access.create", TARGET.format(name=name))
+    return {"access": record, "role_id": role_id, "secret_id": secret_id}
+
+
+async def renew(rt: Runtime, name: str, keep_old: bool, user: str) -> dict[str, Any]:
+    """A new secret ID; the earlier ones end unless `keep_old` (for a hand-over)."""
+    record = record_of(rt, name)
+    if rt.demo:
+        role_id, secret_id = f"demo-{uuid.uuid4()}", f"demo-{uuid.uuid4()}"
+    else:
+        bao = _client(rt)
+        role = role_name(name)
+
+        def again() -> tuple[str, str]:
+            secret_id, accessor = bao.new_secret_id(role)
+            if not keep_old:
+                for old in bao.secret_id_accessors(role):
+                    if old != accessor:
+                        bao.destroy_secret_id(role, old)
+            return bao.read_role_id(role), secret_id
+
+        role_id, secret_id = await asyncio.to_thread(again)
+    now = time.time()
+    record = {**record, "renewed_by": user, "renewed_at": now, "expires_at": _expires(record, now)}
+    await rt.write({"op": "put", "kind": KIND, "id": name, "data": record})
+    rt.audit.record(user, "secrets.app_access.renew", TARGET.format(name=name))
+    return {"access": record, "role_id": role_id, "secret_id": secret_id}
+
+
+async def remove(rt: Runtime, name: str, user: str) -> None:
+    """End an access: its AppRole and policy go; its values stay."""
+    record_of(rt, name)
+    if not rt.demo:
+        bao = _client(rt)
+        await asyncio.to_thread(bao.forget_role, role_name(name))
+    await rt.write({"op": "delete", "kind": KIND, "id": name})
+    rt.audit.record(user, "secrets.app_access.remove", TARGET.format(name=name))
+
+
+# -- OpsTend's own rights ----------------------------------------------------------------
+
+# For your own OpenBao or Vault: the lines OpsTend's policy needs in addition.
+RIGHTS_LINES = "\n".join(
+    line for line in openbao.OPSTEND_RULES.strip().splitlines() if PREFIX in line
+    or line.startswith('path "auth/approle/role"')
+)
+
+
+def missing(bao: openbao.Client) -> list[str]:
+    """The paths where OpsTend lacks a right it needs for the access of applications."""
+    found = bao.capabilities(list(openbao.APP_RIGHTS))
+    return [
+        path for path, wanted in openbao.APP_RIGHTS.items()
+        if "root" not in found[path] and not wanted <= found[path]
+    ]  # fmt: skip
+
+
+def rights(rt: Runtime) -> dict[str, Any]:
+    """Whether OpsTend may manage the access of applications in OpenBao, and what a
+    person can do when it may not.
+    """
+    settings = secretstore.load(rt)
+    state: dict[str, Any] = {
+        "state": "ok", "provider": settings.provider, "unseal": settings.unseal,
+        "threshold": settings.threshold, "lines": RIGHTS_LINES, "problem": "",
+    }  # fmt: skip
+    if rt.demo:
+        return state
+    bao = secretstore.client(rt, settings)
+    if bao is None or not settings.active:
+        return {**state, "state": "none"}
+    try:
+        state["state"] = "missing" if missing(bao) else "ok"
+    except (openbao.Unavailable, KeyError) as exc:
+        return {**state, "state": "unknown", "problem": str(exc)}
+    return state
+
+
+async def overview(rt: Runtime) -> dict[str, Any]:
+    """The rights, and every access with whether OpenBao still has it (never an ID)."""
+    seen = await asyncio.to_thread(rights, rt)
+    present: set[str] | None = None
+    if not rt.demo and seen["state"] == "ok":
+        bao = secretstore.client(rt)
+        if bao is not None:
+            with contextlib.suppress(openbao.Unavailable):
+                present = {r for r in await asyncio.to_thread(bao.roles) if r.startswith(PREFIX)}
+    now = time.time()
+    accesses = []
+    for doc in sorted(rt.store.list(KIND), key=lambda d: d["name"]):
+        expires = doc.get("expires_at")
+        accesses.append({
+            **doc,
+            "present": True if rt.demo else (None if present is None
+                                             else role_name(doc["name"]) in present),
+            "expiring": bool(expires) and expires - now < WARN_DAYS * 86400,
+        })  # fmt: skip
+    return {"rights": seen, "accesses": accesses}
