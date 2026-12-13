@@ -235,6 +235,12 @@
    "required": [],
    "body": []
   },
+  "GET /api/images/{image_id}/licenses": {
+   "required": [
+    "path:image_id"
+   ],
+   "body": []
+  },
   "GET /api/integrations": {
    "required": [],
    "body": []
@@ -1019,6 +1025,15 @@
   "POST /api/identity/oidc/test": {
    "required": [],
    "body": []
+  },
+  "POST /api/images/{image_id}/licenses": {
+   "required": [
+    "path:image_id"
+   ],
+   "body": [
+    "deny",
+    "extended"
+   ]
   },
   "POST /api/island/apps/{workload_id}/backup": {
    "required": [
