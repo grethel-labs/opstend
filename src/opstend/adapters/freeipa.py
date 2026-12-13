@@ -318,10 +318,9 @@ async def app_account_add(call: Call, name: str, scope: str, base: str) -> tuple
     `manage`: a user in the group of applications; FreeIPA marks its password as expired,
     so the caller replaces it before the application uses it (`change_password`)."""
     if scope == "manage":
-        made = await call("user_add", [name], {
-            "givenname": "OpsTend", "sn": name, "random": True,
-            "description": "An application that OpsTend runs",
-        })  # fmt: skip
+        # user_add knows no description; the name "OpsTend <name>" and the group of
+        # applications say what it is.
+        made = await call("user_add", [name], {"givenname": "OpsTend", "sn": name, "random": True})
         dn = f"uid={name},cn=users,cn=accounts,{base}"
     else:
         made = await call("sysaccount_add", [name], {
