@@ -42,6 +42,13 @@ def message(status: int, host: str) -> str:
             "The host has no supported package manager. Install Podman and aardvark-dns on "
             "the host or choose another host, then retry setup."
         )
+    elif status == PackageFailure.SOCKETS_REFUSED:
+        problem = tr(
+            "AppArmor on this host refuses network sockets for containers, under every "
+            "profile OpsTend can give them, so nothing was started. The host's kernel log "
+            "(journalctl -k) shows the refusals. Update the host's kernel and try again, or "
+            "choose another host."
+        )
     else:
         problem = tr(
             "Run sudo opstend prepare-containers on the host to see the failure, fix it, "

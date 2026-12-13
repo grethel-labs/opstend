@@ -87,11 +87,13 @@ async def test_a_stopped_container_keeps_its_log_and_its_exception_is_the_cause(
     server = kept["containers"][0]
     assert server["exit"] == 1 and server["restarts"] == 1 and server["oom"] is False
     assert "PermissionError" in server["log"] and server["memory_mb"] == 1024
-    assert kept["cause"]["kind"] == "crash"
+    # socketpair() refused: the host's security rules, named as such.
+    assert kept["cause"]["kind"] == "sockets_refused"
     assert kept["cause"]["line"] == "PermissionError: [Errno 13] Permission denied"
     # Not the proxy's line of a connection that the dying server left.
     said = explain(outcome)
-    assert "Log of server: PermissionError: [Errno 13] Permission denied" in said
+    assert "may not open network sockets" in said
+    assert "PermissionError: [Errno 13] Permission denied" in said
     assert "transaction-end" not in said
 
 
@@ -155,6 +157,42 @@ async def test_a_full_disk_is_named():
     assert cause is not None and cause.kind == Kind.DISK_FULL and "No space left" in cause.line
 
 
+@pytest.mark.parametrize(
+    "log",
+    [
+        # whoami (Go) on Ubuntu 24.04, live test of #312.
+        "2026/12/12 23:55:54 Starting up on port 80\n"
+        "2026/12/12 23:55:54 listen tcp :80: socket: permission denied",
+        # BusyBox.
+        "nc: socket(AF_INET,1,0): Permission denied",
+        # Java.
+        "java.net.SocketException: Permission denied",
+        # Python: asyncio's socketpair() at start (Debian 13 with a 7.0 kernel, #289).
+        TRACEBACK,
+    ],
+)
+async def test_a_service_that_may_not_open_sockets_is_named_so(log):
+    outcome, _ = await observed({}, {"server": "exited|1|0|false"}, {"server": log})
+    cause = causes.classify(outcome)
+    assert cause is not None and cause.kind == Kind.SOCKETS_REFUSED and cause.service == "server"
+    assert "ermission denied" in cause.line
+    said = explain(outcome)
+    assert "server may not open network sockets" in said and "AppArmor" in said
+    assert cause.line in said
+
+
+async def test_a_permission_error_that_is_not_about_sockets_is_a_crash():
+    log = (
+        "Traceback (most recent call last):\n"
+        '  File "/app/main.py", line 3, in <module>\n'
+        "    open('/data/config')\n"
+        "PermissionError: [Errno 13] Permission denied: '/data/config'"
+    )
+    outcome, _ = await observed({}, {"server": "exited|1|0|false"}, {"server": log})
+    cause = causes.classify(outcome)
+    assert cause is not None and cause.kind == Kind.CRASH
+
+
 @pytest.mark.parametrize("lang", ["de", "fr", "it", "es"])
 @pytest.mark.parametrize(
     "cause",
@@ -164,6 +202,7 @@ async def test_a_full_disk_is_named():
         Cause(Kind.DISK_FULL, "server", line="No space left on device"),
         Cause(Kind.HOST_REFUSED, "server", hosts=["mirror.example.org"]),
         Cause(Kind.CRASH, "server", line="PermissionError"),
+        Cause(Kind.SOCKETS_REFUSED, "server", line="socket: permission denied"),
     ],
 )
 def test_every_cause_and_its_next_step_are_said_in_every_language(lang, cause):

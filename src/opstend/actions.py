@@ -9,6 +9,7 @@ the same effects on the example data so every flow can be tried safely.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import logging
 import shlex
@@ -2438,7 +2439,12 @@ class LiveBackend:
                 if seen is not None:
                     from opstend.builder import trial as trials
 
-                    raise StepFailed(message, {"trial": trials.attachment(seen)}) from exc
+                    kept = trials.attachment(seen)
+                    if (kept.get("cause") or {}).get("kind") == "sockets_refused":
+                        # Restarts cannot help: without its socket it dies at every start.
+                        with contextlib.suppress(Exception):  # the cause is said anyway
+                            await self._power(wl, runner, "stop")
+                    raise StepFailed(message, {"trial": kept}) from exc
                 raise
             from opstend.workloads import updates
 
