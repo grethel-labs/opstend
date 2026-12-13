@@ -98,7 +98,12 @@ existing once the machine is set up.
   the fingerprint it shows (compare it with the host's console), enter a login once.
   - *Linux:* OpsTend installs itself over SSH and joins the node to the cluster.
   - *Proxmox VE:* enter the root password once. OpsTend creates the role `OpsTend`, the
-    user `opstend@pve` and an API token, and keeps only the token (encrypted).
+    user `opstend@pve` and an API token, and keeps only the token (encrypted). The role
+    has every privilege of Proxmox VE 9.2 (the same as the built-in `Administrator`), as
+    decided, so OpsTend can manage Proxmox as a whole. A role made by an earlier version
+    has fewer: the security scan says which are missing, and on a Proxmox VE server
+    OpsTend runs on, self-management offers a job that gives the role all of them
+    through the same fixed root command (it also replaces OpsTend's token).
   - *Proxmox VE under an OpsTend node* (OpsTend installed on the Proxmox server itself)
     needs no password: OpsTend notices Proxmox VE there and proposes to use it as a
     Proxmox system, as a system service job (**Settings → Automation → Set up and repair
@@ -244,6 +249,9 @@ secret in its own file under `/etc/opstend/secrets/` with mode 0600:
 - **Proxmox:** create a user `opstend@pve` and an API token; grant `PVEAuditor` for
   read-only, add `PVEVMAdmin` for power, snapshot and clone actions, `PVEDatastoreUser`
   for backups.
+  With `PVEAuditor` (`Sys.Audit` and `VM.Audit`) OpsTend also reads the Proxmox firewall
+  (read only) and checks Proxmox itself: firewall, second factors, API
+  tokens and backup jobs ([security](security.md#proxmox-ve)).
 - **Network sources** (UniFi, SNMP, OPNsense, OpenWrt, MikroTik): under
   `integrations.network`; what each needs on the device is in
   [network sources](network-sources.md#what-each-kind-needs-on-the-device).

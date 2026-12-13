@@ -122,6 +122,7 @@ pillars:
         - Advisories still require an exact version from the image or its verified GitHub revision.
         - Publishing an application through an entry node has run on lab machines with a certificate authority of the lab's own, not with Let's Encrypt and public DNS.
         - Publishing a virtual machine, a host or a private address, and forwarding TCP and UDP ports from the entry, are tested with stand-ins only, not yet on real hosts.
+        - The checks of Proxmox VE itself (its firewall, second factors, API tokens, backups and OpsTend's role) and its firewall as a read-only network source are tested against answers recorded from Proxmox VE 9.2.2, not yet run by OpsTend on a real Proxmox system.
     de:
       title: Server und Anwendungen warten sich selbst
       short: OpsTend bemerkt Probleme und behebt sie selbst, innerhalb von Regeln, Budgets und einem Notaus, die du festlegst.
@@ -150,6 +151,7 @@ pillars:
         - Sicherheitsmeldungen brauchen eine genaue Version aus dem Image oder seiner verifizierten GitHub-Revision.
         - Eine Anwendung über einen Eingangsknoten veröffentlichen ist auf Lab-Maschinen gelaufen, mit einer eigenen Zertifizierungsstelle des Labs, nicht mit Let's Encrypt und öffentlichem DNS.
         - Eine virtuelle Maschine, einen Host oder eine private Adresse veröffentlichen und TCP- und UDP-Ports vom Eingang weiterleiten ist nur mit Stellvertretern erprobt, noch nicht auf echten Hosts.
+        - Die Prüfungen von Proxmox VE selbst (Firewall, zweite Faktoren, API-Token, Sicherungen und die Rolle von OpsTend) und seine Firewall als nur lesende Netzquelle sind gegen Antworten getestet, die von Proxmox VE 9.2.2 aufgezeichnet wurden; OpsTend hat sie noch nicht auf einem echten Proxmox-System ausgeführt.
     fr:
       title: "Les serveurs et les applications s'entretiennent d'eux-mêmes"
       short: "OpsTend remarque les problèmes et les corrige de lui-même, dans le cadre de règles, de budgets et d'un arrêt d'urgence que vous maîtrisez."
@@ -178,6 +180,7 @@ pillars:
         - "Les avis nécessitent une version exacte fournie par l’image ou sa révision GitHub vérifiée."
         - "Publier une application par un nœud d'entrée a tourné sur les machines du labo, avec une autorité de certification propre au labo, pas avec Let's Encrypt ni un DNS public."
         - "Publier une machine virtuelle, un hôte ou une adresse privée, et rediriger des ports TCP et UDP depuis l'entrée, n'est testé qu'avec des substituts, pas encore sur de vrais hôtes."
+        - "Les vérifications de Proxmox VE lui-même (pare-feu, seconds facteurs, jetons d’API, sauvegardes et rôle d’OpsTend) et son pare-feu comme source réseau en lecture seule sont testés contre des réponses enregistrées sur Proxmox VE 9.2.2, pas encore exécutés par OpsTend sur un vrai système Proxmox."
     it:
       title: "Server e applicazioni si curano da soli"
       short: "OpsTend nota i problemi e li risolve da solo, entro regole, budget e un interruttore di emergenza che controlli tu."
@@ -206,6 +209,7 @@ pillars:
         - "Gli avvisi richiedono una versione esatta dall’immagine o dalla sua revisione GitHub verificata."
         - "Pubblicare un'applicazione tramite un nodo d'ingresso ha girato sulle macchine del laboratorio, con un'autorità di certificazione propria del laboratorio, non con Let's Encrypt e un DNS pubblico."
         - "Pubblicare una macchina virtuale, un host o un indirizzo privato e inoltrare porte TCP e UDP dall'ingresso è provato solo con sostituti, non ancora su host reali."
+        - "I controlli di Proxmox VE stesso (firewall, secondi fattori, token API, backup e ruolo di OpsTend) e il suo firewall come sorgente di rete in sola lettura sono provati con risposte registrate da Proxmox VE 9.2.2, non ancora eseguiti da OpsTend su un vero sistema Proxmox."
     es:
       title: "Los servidores y las aplicaciones se cuidan solos"
       short: "OpsTend detecta los problemas y los arregla por sí solo, dentro de reglas, presupuestos y un interruptor de emergencia que controlas tú."
@@ -234,6 +238,7 @@ pillars:
         - "Los avisos requieren una versión exacta de la imagen o de su revisión verificada de GitHub."
         - "Publicar una aplicación a través de un nodo de entrada se ha ejecutado en las máquinas del laboratorio, con una autoridad de certificación propia del laboratorio, no con Let's Encrypt ni DNS público."
         - "Publicar una máquina virtual, un host o una dirección privada, y reenviar puertos TCP y UDP desde la entrada, solo se ha probado con sustitutos, aún no en hosts reales."
+        - "Las comprobaciones de Proxmox VE en sí (cortafuegos, segundos factores, tokens de API, copias de seguridad y el rol de OpsTend) y su cortafuegos como fuente de red de solo lectura están probadas con respuestas grabadas de Proxmox VE 9.2.2, aún no ejecutadas por OpsTend en un sistema Proxmox real."
 
   - id: adapters
     status: partly

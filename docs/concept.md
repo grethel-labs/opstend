@@ -80,6 +80,7 @@ project's single source of truth, and it only counts what runs on real systems.
 - Advisories still require an exact version from the image or its verified GitHub revision.
 - Publishing an application through an entry node has run on lab machines with a certificate authority of the lab's own, not with Let's Encrypt and public DNS.
 - Publishing a virtual machine, a host or a private address, and forwarding TCP and UDP ports from the entry, are tested with stand-ins only, not yet on real hosts.
+- The checks of Proxmox VE itself (its firewall, second factors, API tokens, backups and OpsTend's role) and its firewall as a read-only network source are tested against answers recorded from Proxmox VE 9.2.2, not yet run by OpsTend on a real Proxmox system.
 
 <a id="adapters"></a>
 

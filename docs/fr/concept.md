@@ -82,6 +82,7 @@ est la seule source qui fait foi, et elle ne compte que ce qui tourne sur de vra
 - Les avis nécessitent une version exacte fournie par l’image ou sa révision GitHub vérifiée.
 - Publier une application par un nœud d'entrée a tourné sur les machines du labo, avec une autorité de certification propre au labo, pas avec Let's Encrypt ni un DNS public.
 - Publier une machine virtuelle, un hôte ou une adresse privée, et rediriger des ports TCP et UDP depuis l'entrée, n'est testé qu'avec des substituts, pas encore sur de vrais hôtes.
+- Les vérifications de Proxmox VE lui-même (pare-feu, seconds facteurs, jetons d’API, sauvegardes et rôle d’OpsTend) et son pare-feu comme source réseau en lecture seule sont testés contre des réponses enregistrées sur Proxmox VE 9.2.2, pas encore exécutés par OpsTend sur un vrai système Proxmox.
 
 <a id="adapters"></a>
 
