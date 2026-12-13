@@ -1172,7 +1172,7 @@ test("local network access for an application is an explicit choice", async ({ p
 test("public access shows what is published, who may open it and what OpsTend last saw", async ({ page }) => {
   await page.goto("/#/settings?tab=entry");
   await expect(page.getByTestId("entry-provider")).toHaveText("Caddy, run by OpsTend");
-  await expect(page.getByText("It does not ask people to sign in", { exact: false }).first()).toBeVisible();
+  await expect(page.getByText("asks people to sign in first at the service Users and sign-in", { exact: false }).first()).toBeVisible();
   await expect(page.getByTestId("entry-node-edge-01")).toContainText("Let's Encrypt");
   const open = page.getByTestId("entry-status.workshop.example");
   await expect(open).toContainText("open to everyone");
@@ -1195,6 +1195,8 @@ test("a port of a virtual machine is published from its page, and a TCP port is 
   await expect(form.locator('select[name="publish-target"]')).toHaveValue("pve:home:101");
   await form.locator('input[name="publish-target-port"]').fill("8096");
   await form.locator('input[name="publish-hostname"]').fill("media.workshop.example");
+  // Without a sign-in service, the form says what would ask people to sign in first.
+  await expect(form).toContainText("no sign-in service runs");
   await form.getByRole("button", { name: "Prepare" }).click();
   await expect(page.getByRole("dialog")).toContainText("Publish media (VM 101), port 8096 under media.workshop.example");
   await page.getByRole("button", { name: "Approve and run" }).click();

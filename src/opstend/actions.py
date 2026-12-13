@@ -191,10 +191,18 @@ ENTRY_ACTIONS = frozenset(
         "publication.publish",
         "publication.withdraw",
         "publication.remove",
+        "publication.sign_in",
+        "entry.guards",
     }
 )
 ENTRY_REVERSIBLE = frozenset(
-    {"entry.image", "publication.publish", "publication.withdraw", "publication.remove"}
+    {
+        "entry.image",
+        "publication.publish",
+        "publication.withdraw",
+        "publication.remove",
+        "publication.sign_in",
+    }
 )
 # After these the public entry looks again at where the application is.
 ENTRY_FOLLOWS = REBUILDS | {"workload.remove"}
@@ -230,8 +238,10 @@ OWN_ENDPOINT = frozenset(
         "opstend.self_update",
         "panel.action",
         "entry.image",
+        "entry.guards",
         "entry.release",
         "publication.publish",
+        "publication.sign_in",
         "vpn.access",
         "vpn.move",
         "vulnerability_data.connect",
@@ -401,6 +411,24 @@ def _publish_effect(store: Store, p: dict[str, Any]) -> str:
             port=port,
             app=app,
         )
+    sign_in = doc.get("sign_in") or {}
+    if sign_in.get("mode") == "required":
+        said = tr(
+            "Publish {app} under https://{hostname} - people sign in first",
+            app=app,
+            hostname=doc.get("hostname"),
+        )
+        if sign_in.get("groups"):
+            said = tr(
+                "Publish {app} under https://{hostname} - people sign in first, only "
+                "members of {groups} pass",
+                app=app,
+                hostname=doc.get("hostname"),
+                groups=", ".join(sign_in["groups"]),
+            )
+        if doc.get("access"):
+            return tr("{said}, and only from {ranges}", said=said, ranges=", ".join(doc["access"]))
+        return said
     if doc.get("access"):
         return tr(
             "Publish {app} under https://{hostname} - only for {ranges}",
@@ -413,6 +441,28 @@ def _publish_effect(store: Store, p: dict[str, Any]) -> str:
         app=app,
         hostname=doc.get("hostname"),
     )
+
+
+def _sign_in_effect(store: Store, p: dict[str, Any]) -> str:
+    hostname = (store.get("publication", p["publication"]) or {}).get("hostname")
+    wanted = p.get("sign_in") or {}
+    if wanted.get("mode") != "required":
+        return tr(
+            "Let everyone who may open {hostname} through without signing in", hostname=hostname
+        )
+    if wanted.get("groups"):
+        return tr(
+            "Require sign-in for {hostname}: only for the groups {groups}",
+            hostname=hostname,
+            groups=", ".join(wanted["groups"]),
+        )
+    return tr("Require sign-in for {hostname}: anyone who can sign in", hostname=hostname)
+
+
+def _guards_effect(p: dict[str, Any]) -> str:
+    from opstend.entry import guard
+
+    return str(guard.describe(p))
 
 
 def _version(image: str) -> str:
@@ -749,6 +799,8 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
                 hostname=(store.get("publication", p["publication"]) or {}).get("hostname"),
             ),
         ),
+        "publication.sign_in": (Category.NETWORK, lambda p: _sign_in_effect(store, p)),
+        "entry.guards": (Category.SYSTEM, lambda p: _guards_effect(p)),
         "entry.apply": (
             Category.RESTART,
             lambda p: tr(
@@ -1365,6 +1417,13 @@ def _publication_facts(p: dict[str, Any], s: Store) -> Any:
     return {k: v for k, v in doc.items() if k not in ("status", "hsts", "i18n")}
 
 
+def _guards_facts(s: Store) -> Any:
+    """The identity service that was asked, and what the publications need of it."""
+    from opstend.entry import guard
+
+    return [guard.seen(s).get("provider"), guard.wanted(s, {})]
+
+
 def _removal_facts(p: dict[str, Any], s: Store) -> Any:
     """What the preview showed: the node, what runs on it and what it keeps."""
     node = s.get("node", p["node"]) or {}
@@ -1488,6 +1547,9 @@ FACTS: dict[str, Callable[[dict[str, Any], Store], Any]] = {
     "publication.withdraw": lambda p, s: _publication_facts(p, s),
     "publication.publish": lambda p, s: _publication_facts(p, s),
     "publication.remove": lambda p, s: _publication_facts(p, s),
+    "publication.sign_in": lambda p, s: _publication_facts(p, s),
+    # Another identity service, or another answer of it since the preview: ask again.
+    "entry.guards": lambda p, s: _guards_facts(s),
     "host.patch": lambda p, s: sorted(
         u["id"] for u in s.list("update") if u["target"] == p["host"]
     ),
@@ -3081,7 +3143,8 @@ class LiveBackend:
             await self.secrets("undo:secrets.initialize", result)
             return
         if action in (
-            "entry.image", "publication.publish", "publication.withdraw", "publication.remove"
+            "entry.image", "publication.publish", "publication.withdraw", "publication.remove",
+            "publication.sign_in",
         ):  # fmt: skip
             await self.entry("undo", action, p, result)
             return

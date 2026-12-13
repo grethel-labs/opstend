@@ -298,6 +298,52 @@ serves; it counts every application in the list as reached from the internet. Wi
 an entry and without *I run a reverse proxy myself* the list is empty (`provider` is
 `none`): public entries that are still stored are served by nothing.
 
+### Sign-in in front of publications
+
+The slot `identity` (the system service *Users and sign-in*) can also check sign-in for
+the public entry OpsTend runs. The oldest running application in production whose
+adapter says `provides: [identity]` and has a `forward_auth` block does it:
+
+```yaml
+forward_auth:
+  service: server                 # answers the checks; plain HTTP
+  port: 9000                      # offered with exposure lan or public
+  path: /outpost.goauthentik.io/auth/caddy
+  prefix: /outpost.goauthentik.io/
+  copy_headers: [X-Authentik-Username, X-Authentik-Groups, X-Authentik-Email]
+```
+
+**What the entry does** for a name that asks for sign-in: requests under `prefix` go to
+the identity service as they are (its sign-in pages and callbacks). Every other request
+is first sent as `GET <path>` with the original method and address in
+`X-Forwarded-Method` and `X-Forwarded-Uri` (plus `X-Forwarded-Proto` and
+`X-Forwarded-Host`), its cookies and headers, and without its body. A 2xx answer lets
+the request through, with the `copy_headers` of the answer set on it; the entry removes
+those headers from the client's request first, so they cannot be forged. Any other
+answer (a redirect to the sign-in page, 401, 403) goes back to the person as it is. When
+the identity service does not answer, the name answers **503** and lets nobody through.
+
+**What the adapter must offer**, as actions run in a one-off container beside the
+service. OpsTend appends `--` and the arguments; nothing comes on standard input; the
+answer is the panel envelope `{"format": 1, "data": ...}` on standard output:
+
+| Action id | Arguments | Must |
+| --- | --- | --- |
+| `guard-add` | `<hostname> <groups>` | protect the name; `<groups>` is a comma-separated list (lowercase letters, digits, `.`, `_`, `-`) or empty for everyone who can sign in. Adding a name again replaces its groups |
+| `guard-remove` | `<hostname>` | stop protecting the name; succeed when it is not protected |
+| `guard-list` (read) | none | `data`: a list of `{"hostname": ..., "groups": [...]}` of every name it protects |
+| `groups-list` (read, optional) | none | `data`: a list of `{"name": ...}`; the publish form offers them |
+
+A guard is added before the name opens (a refused one stops the job) and removed after
+the name is withdrawn or removed. The reconciler asks `guard-list` every ten minutes and
+proposes the job `entry.guards` for names that are missing or left over. A drafted
+adapter with `forward_auth` runs only on nodes with the node feature `entry-sign-in`.
+
+**API.** `sign_in` in `POST /api/publications` (`{"mode": "none" | "required",
+"groups": [...]}`; unset: `required` for a web name open to everyone when a provider
+exists, else `none`), `PUT /api/publications/{id}/sign-in` (a job) and
+`GET /api/publications/sign-in-groups`.
+
 ## Services an application uses
 
 An application says which services of the fleet it uses with `uses` in its
@@ -309,14 +355,18 @@ uses:
     required: false            # true: not installed or started without it
     service: app               # the service of the application that gets the variables
   - slot: ai-model
-    scope: local               # local (default), subscription or cloud; ai-model only
+    scope: local               # local (default), subscription or cloud
+  - slot: directory
+    scope: read                # read (default) or manage; see "The Directory" below
 ```
 
-Only `ai-model` and `vulnerability-data` can be used; any other id is refused when the
-adapter is checked, and the error lists the ones that can. Each slot is named once.
+Only `ai-model`, `vulnerability-data`, `ai-engine` (with `many: true`) and `directory`
+can be used; any other id is refused when the adapter is checked, and the error lists the
+ones that can. Each slot is named once.
 
-**How far the key of the AI model service reaches.** `scope` (only for `ai-model`; for
-`vulnerability-data` it is refused, its key can only read) is one of `local` (default: the
+**How far the key of the AI model service reaches.** `scope` (for `ai-model`, and for
+`directory` as described below; for `vulnerability-data` it is refused, its key can only
+read) is one of `local` (default: the
 models of this machine), `subscription` (also the AI subscriptions signed in to the
 gateway) or `cloud` (also cloud models). Anything above `local` lets the application spend
 your subscriptions and the credit behind them, so it is said in plain words when the
@@ -392,6 +442,56 @@ every ten minutes), proposes the job `workload.rewire` and the application gets 
 The service finds the key by comparing in constant time, and keeps the keys apart per
 client. A service whose adapter does not have the actions yet is reported to the person ("needs an
 update"), and the application is not given a shared key instead.
+
+### The Directory
+
+`uses: [{slot: directory}]` gives an application the FreeIPA of the integration
+*Directory*. OpsTend does not run it, so OpsTend makes the application's account itself,
+through its own account there (*Make OpsTend's account* under System services,
+Directory). The name is `opstend-<application>-<8 hex digits>`, at most 32 characters
+(FreeIPA's default limit for user names), and new for every account, like the keys
+above.
+
+| `scope` | Account | `OPSTEND_DIRECTORY_URL` | Way there |
+| --- | --- | --- | --- |
+| `read` (default) | a system account (`uid=<name>,cn=sysaccounts,cn=etc,<base DN>`), made with `sysaccount_add` and a random password | `ldaps://<directory host name>:636` | a network of its own that leads to exactly that address and port 636 and nowhere else (no HTTP proxy carries LDAPS) |
+| `manage` | a user (`uid=<name>,cn=users,cn=accounts,<base DN>`) in the group `opstend-applications` | `https://<directory host name>/ipa` (JSON-RPC) | the outbound proxy, to that address and port 443 |
+
+Besides `OPSTEND_DIRECTORY_URL`, `_TOKEN` (the password) and `_CA_FILE` (the Directory's
+authority, mode 0444), the application gets `OPSTEND_DIRECTORY_BIND_DN` (its account's
+DN) and `OPSTEND_DIRECTORY_BASE_DN` (such as `dc=example,dc=org`). Every container of the
+application, its outbound proxy and the one-off containers of its panel commands have an
+entry in `/etc/hosts` for the Directory's host name, so the name resolves without the
+fleet's DNS and certificates and FreeIPA's Referer check see the right name. The one-off
+containers also get the same variables, secrets and networks as the service.
+
+**What `read` may read.** The system account has no rights of its own: it reads what
+FreeIPA lets every signed-in account read. With FreeIPA's default permissions that is,
+under `cn=accounts`, of people `uid` and `cn` (*System: Read User Standard Attributes*),
+`mail` (*System: Read User Addressbook Attributes*), `ipaUniqueID` (*System: Read User
+IPA Attributes*) and `memberOf` (*System: Read User Membership*), and of groups their
+names and `member` (*System: Read Groups*, *System: Read Group Membership*). Whoever
+narrowed these permissions narrows what the application sees.
+
+**What `manage` may do.** The group `opstend-applications` holds the role *OpsTend
+applications* with the privileges *User Administrators*, *Group Administrators* and
+*OpsTend applications: read DNS* (the permission *System: Read DNS Entries*); hosts are
+readable by every account. OpsTend's own account may not make roles - that would let it
+raise its own rights - so the role, the group and the privilege are made with the
+administrator's login of *Make OpsTend's account*, together with the privilege *System
+Accounts Administrators* for OpsTend's role. A fleet whose account was made before this
+needs *Make OpsTend's account* once more. `manage` is said in plain words before the
+application is installed and needs a person's approval, like an AI key above the least.
+FreeIPA marks a password set by an administrator as expired: OpsTend changes it once
+through `/ipa/session/change_password` before the application gets it, asks every ten
+minutes whether the account still signs in, and gives a new account after 60 days,
+before FreeIPA's default of 90 lets the password run out.
+
+**Limits.** System accounts need FreeIPA 4.13 or later; an older one refuses `read`
+with a clear reason. An application on an older OpsTend node is not given the Directory
+(node feature `directory-uses`). The account goes when the application is removed or
+no longer uses the Directory; a Directory that cannot be asked then is asked again until
+it answers.
 
 ## Not built
 

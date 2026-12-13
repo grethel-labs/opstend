@@ -357,6 +357,10 @@
    "required": [],
    "body": []
   },
+  "GET /api/publications/sign-in-groups": {
+   "required": [],
+   "body": []
+  },
   "GET /api/publications/targets": {
    "required": [],
    "body": []
@@ -1404,6 +1408,7 @@
     "protocol",
     "public_port",
     "service",
+    "sign_in",
     "upstream_https",
     "via",
     "workload"
@@ -2068,6 +2073,16 @@
     "image"
    ]
   },
+  "PUT /api/publications/{pub_id}/sign-in": {
+   "required": [
+    "path:pub_id",
+    "body:mode"
+   ],
+   "body": [
+    "groups",
+    "mode"
+   ]
+  },
   "PUT /api/secrets/external": {
    "required": [
     "body:address",
@@ -2221,6 +2236,11 @@
   "adapter:Form.submit",
   "adapter:Form.title",
   "adapter:Form.type",
+  "adapter:ForwardAuth.copy_headers",
+  "adapter:ForwardAuth.path",
+  "adapter:ForwardAuth.port",
+  "adapter:ForwardAuth.prefix",
+  "adapter:ForwardAuth.service",
   "adapter:HealthSpec.kind",
   "adapter:HealthSpec.path",
   "adapter:HealthSpec.port",
@@ -2333,6 +2353,7 @@
   "adapter:devices",
   "adapter:files",
   "adapter:first_start",
+  "adapter:forward_auth",
   "adapter:homepage",
   "adapter:id",
   "adapter:name",

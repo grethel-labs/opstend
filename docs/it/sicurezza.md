@@ -344,7 +344,8 @@ fissa ciò che gira; OpsTend la analizza per vulnerabilità note come ogni immag
 esecuzione e non offre aggiornamenti per essa. Con un tuo reverse proxy non vale nulla di
 questa sezione: OpsTend lì non isola niente.
 
-**Che cosa non c'è.** L'ingresso non chiede a nessuno di accedere, non filtra le
+**Che cosa non c'è.** L'ingresso chiede l'accesso solo davanti ai nomi che lo
+richiedono, tramite il servizio di sistema Utenti e accesso; non filtra le
 richieste (nessun web application firewall) e non limita quanto spesso un indirizzo può
 chiedere. Le metriche proprie di Caddy sono disattivate: tengono contatori per ogni
 grafia del nome richiesto, che un estraneo potrebbe usare per riempire la memoria.

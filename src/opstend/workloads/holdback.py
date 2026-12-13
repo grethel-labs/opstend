@@ -40,7 +40,30 @@ def _engine(data: dict[str, Any]) -> bool:
 
 def _kept() -> list[tuple[Callable[[dict[str, Any]], bool], str, Callable[[str], Any]]]:
     """(whether the adapter says it, the node feature it needs, why not yet)."""
+    from opstend.entry import guard
+
     return [
+        (
+            lambda data: bool(data.get("forward_auth")),
+            guard.FEATURE,
+            lambda names: tr(
+                "Update OpsTend on these nodes first: {names}. An older version could not "
+                "read an adapter that checks sign-in for published names.",
+                names=names,
+            ),
+        ),
+        (
+            lambda data: any(
+                isinstance(u, dict) and u.get("slot") == uses.DIRECTORY
+                for u in data.get("uses") or []
+            ),
+            uses.DIRECTORY_FEATURE,
+            lambda names: tr(
+                "Update OpsTend on these nodes first: {names}. An older version could not "
+                "give an application the Directory.",
+                names=names,
+            ),
+        ),
         (
             _engine,
             engines.FEATURE,

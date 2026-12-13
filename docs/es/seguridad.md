@@ -346,7 +346,8 @@ lo que se ejecuta; OpsTend la analiza en busca de vulnerabilidades conocidas com
 cualquier imagen en marcha y no ofrece actualizaciones para ella. Con un proxy inverso
 tuyo, nada de esta sección se aplica: OpsTend no aísla nada allí.
 
-**Lo que no hay.** La entrada no pide a nadie que inicie sesión, no filtra peticiones
+**Lo que no hay.** La entrada pide iniciar sesión solo delante de los nombres que lo
+exigen, mediante el servicio del sistema Usuarios e inicio de sesión; no filtra peticiones
 (ningún cortafuegos de aplicaciones web) y no limita cuántas veces puede preguntar una
 dirección. Las métricas propias de Caddy están desactivadas: llevan contadores por cada
 forma de escribir el nombre pedido, que un extraño podría usar para llenar la memoria.

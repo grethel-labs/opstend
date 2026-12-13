@@ -12,10 +12,12 @@ reaches - see [Publishing anything in the fleet](#publishing-anything-in-the-fle
 besides web pages over HTTPS, the entry's host can **forward a TCP or UDP port** as it is
 (a game server, a VPN of its own) - see [TCP and UDP ports](#tcp-and-udp-ports).
 
-An entry is either **open to everyone** who knows the name or **limited to address
-ranges**. It does not ask people to sign in - the application does that itself. If an
-application has no sign-in of its own, limit its entry to the ranges you trust (your
-local network, your VPN).
+An entry is **open to everyone** who knows the name, **limited to address ranges**, or
+asks people to **sign in first** at the service *Users and sign-in* - see
+[Sign-in in front of a name](#sign-in-in-front-of-a-name). Without that service, the
+application asks for sign-in itself. If an application has no sign-in of its own and no
+sign-in service runs, limit its entry to the ranges you trust (your local network, your
+VPN).
 
 ## Three ways to fill the slot
 
@@ -114,6 +116,8 @@ and part of its [backup](backups.md).
 
 - **Who may open it**: everyone, or only the address ranges you name. Other addresses
   get the answer 403 before anything reaches the application.
+- **Sign-in first**, if chosen: the sign-in service is asked about each request before
+  the application sees it (see below).
 - **Security headers**, where the application does not send its own:
   `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`,
   `X-Frame-Options: SAMEORIGIN`. `Strict-Transport-Security` (180 days, for the one
@@ -126,6 +130,40 @@ and part of its [backup](backups.md).
   UDP port 443 open as well.
 - A name that is not published gets **no connection** (there is no certificate for it);
   a request whose name does not match its connection gets the answer 421.
+
+## Sign-in in front of a name
+
+With the system service **Users and sign-in** running (an application whose adapter
+checks sign-in for the entry, such as authentik), a web entry can ask people to sign in
+before anything reaches the application:
+
+- **The default** for a new web entry that is open to everyone. An entry limited to
+  address ranges, a TCP or UDP port and the sign-in service's own name have no sign-in
+  in front unless you choose it (TCP and UDP cannot have one).
+- **Groups**: with groups named, only their members pass; others are refused by the
+  sign-in service. Empty: everyone who can sign in. The form lists the groups when the
+  sign-in service can name them, otherwise you type them.
+- **Change it** on the entry's line, under **Sign-in**: a job like publishing.
+
+How it works: for each request, the entry asks the sign-in service whether the person
+is signed in, with the request's method and address but without its body. If the
+answer is yes, the request goes on to the application with the headers the sign-in
+service names (such as the user name and the groups); a client cannot send those headers
+itself, the entry removes them first. Otherwise the person is sent to the sign-in page
+and comes back afterwards. WebSockets pass the same way.
+
+Before a name with sign-in opens, the sign-in service is told about it (its *guard* for
+the name); a guard it refuses stops the job before anything is published. Withdrawing
+or removing the entry removes the guard; one that stays behind is removed by the
+reconciler, which asks the sign-in service every ten minutes which names it protects.
+
+**When the sign-in service does not answer**, the names with sign-in answer
+**503 - Sign-in is not available right now** and never let anyone through. Stopping or
+removing the sign-in service therefore closes them. Publishing a new name with sign-in
+needs the service to be installed; without it, the form and the API say what to
+install.
+
+Administration ports with sign-in in front need no extra choice.
 
 ## What the entry can reach
 
@@ -179,7 +217,8 @@ by now. A target that was removed marks its public entry as broken, with what to
 
 **Administration ports** - SSH (22), remote desktop (3389), VNC (5900), Proxmox (8006),
 OpsTend (8443), Cockpit (9090) - open to everyone and without a sign-in in front need an
-explicit choice in the form; limit them to address ranges instead where you can.
+explicit choice in the form; ask for sign-in or limit them to address ranges instead
+where you can.
 
 ## TCP and UDP ports
 
@@ -324,7 +363,8 @@ file; it is reported as different.
 
 - IPv4 only: the entry does not listen on IPv6, and a name with a record of type AAAA is
   refused for certificates from the entry's authority.
-- No sign-in at the entry (forward authentication) and no wildcard names.
+- Sign-in at the entry needs the system service Users and sign-in; one sign-in service
+  serves all names. No wildcard names.
 - A file (`opstend apply`) publishes applications only; virtual machines, hosts,
   addresses and TCP or UDP ports are published in the web app or through the API.
 - At most two entries; both use the same certificate authority, and each gets its own

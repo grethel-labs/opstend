@@ -353,7 +353,8 @@ hast oder dem du vertraust. Sein Digest legt fest, was läuft; OpsTend scannt es
 laufende Image auf bekannte Schwachstellen und bietet keine Updates dafür an. Mit einem
 eigenen Reverse-Proxy gilt nichts aus diesem Abschnitt: OpsTend kapselt dort nichts ab.
 
-**Was es nicht gibt.** Der Eingang verlangt von niemandem eine Anmeldung, filtert keine
+**Was es nicht gibt.** Der Eingang verlangt eine Anmeldung nur vor Namen, die sie
+fordern, über den Systemdienst Benutzer und Anmeldung; er filtert keine
 Anfragen (keine Web Application Firewall) und begrenzt nicht, wie oft eine Adresse fragen
 darf. Die eigenen Metriken von Caddy sind aus: Sie führen Zähler je Schreibweise des
 angefragten Namens, mit denen ein Fremder den Speicher füllen könnte. OpsTend zählt

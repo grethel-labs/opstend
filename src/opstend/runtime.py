@@ -111,6 +111,7 @@ from opstend.core.policy import stored as stored_policy
 from opstend.core.store import StaleKey, Store
 from opstend.disaster import copies as state_copies
 from opstend.entry import forward as entry_forward
+from opstend.entry import guard as entry_guard
 from opstend.entry import service as entry_service
 from opstend.i18n import tr, trn
 from opstend.integrations import Integrations
@@ -179,6 +180,7 @@ FEATURES = [
     REACH_FEATURE,
     directory_resolver.FEATURE,
     uses.FEATURE,
+    uses.DIRECTORY_FEATURE,
     webdocs.FEATURE,
     built.FEATURE,
     built.FORGES_FEATURE,
@@ -189,6 +191,7 @@ FEATURES = [
     selfupdate.RUNTIME_FEATURE,
     secretstore.FEATURE,
     entry_forward.FEATURE,
+    entry_guard.FEATURE,
 ]
 if tlsgroups.hybrid_available():
     FEATURES.append(tlsgroups.FEATURE)
@@ -2274,6 +2277,7 @@ class Runtime:
             vpn=self.vpn if self.load_vpn() is not None else None,
             live=not self.demo,
             use_image=use_image,
+            ask=lambda action, args: entry_guard.ask(self, action, args),
         )
 
     async def entry_action(
@@ -2294,6 +2298,15 @@ class Runtime:
     async def _watch_entry(self) -> None:
         if self.store.list("publication"):
             await entry_service.observe(self.entry_ctx())
+
+    async def _watch_guards(self) -> None:
+        """What the sign-in service protects, for the reconciler (`entry.guard`)."""
+        if self.demo:
+            return
+        try:
+            await entry_service.look_at_guards(self.entry_ctx())
+        except Exception:
+            log.warning("the names the sign-in service protects could not be read", exc_info=True)
 
     async def _secrets_follow_job(self, job: Job) -> None:
         """A node that starts an application gets to read its secrets as the step begins,
@@ -2392,6 +2405,7 @@ class Runtime:
             await vulndata.learn(self)
         fleet = self.fleet()
         rewires = await self._service_uses()
+        await self._watch_guards()
         obs = Observations(
             services=fleet.services(),
             probes={
@@ -2442,6 +2456,7 @@ class Runtime:
             + directory_resolver.wanted(self)
             + proxmox_repos.wanted(self.engine.list(), {h.id: h.name for h in fleet.hosts()})
             + directory_hosts.wanted(self)
+            + entry_guard.proposal(self.store, dict(self.adapters()))
             if configured
             else [],
             vulnerability_gap=str(vulndata.gap_sentence(self)),

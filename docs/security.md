@@ -367,7 +367,8 @@ keys. Use an image you built or trust. Its digest fixes what runs; OpsTend scans
 known vulnerabilities like every running image and offers no updates for it. With a
 reverse proxy of your own, none of this section holds: OpsTend seals nothing there.
 
-**What is not there.** The entry does not ask anyone to sign in, does not filter
+**What is not there.** The entry asks people to sign in only in front of names that
+require it, through the system service Users and sign-in; it does not filter
 requests (no web application firewall) and does not limit how often an address may ask.
 Caddy's own metrics are off: they keep counters per spelling of the requested name,
 which a stranger could use to fill the memory. OpsTend counts requests from the access
