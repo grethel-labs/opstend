@@ -84,6 +84,7 @@ type DirectoryVmState = {
   vm: { server: string; vmid: number; fqdn: string; address: string; node: string } | null;
   servers: { node: string; name: string; bridges: { name: string; address: string | null }[] }[];
   admin_password: boolean;
+  backups: { id: string; created_at: string; node: string; bytes: number }[];
 };
 
 /** The Directory in a VM OpsTend makes and runs on a Proxmox VE server of the fleet. */
@@ -97,6 +98,9 @@ function DirectoryVm({ directory, start }: { directory: Directory; start: (make:
   if (data.vm) {
     return <div className="stack">
       <p className="small">{t("OpsTend runs the Directory {name} in VM {vmid} on {server}.", { name: data.vm.fqdn, vmid: data.vm.vmid, server: data.vm.server })}</p>
+      <p className="small muted" data-testid="directory-backups">{data.backups.length
+        ? t("Backed up every night while it runs. Backups kept: {count}, the newest from {at}.", { count: data.backups.length, at: new Date(data.backups[0].created_at).toLocaleString() })
+        : t("Backed up every night while it runs; no backup yet.")}</p>
       {data.admin_password && <div className="row">
         <button className="btn" type="button" onClick={async () => {
           setMessage("");

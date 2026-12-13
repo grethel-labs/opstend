@@ -8,6 +8,10 @@ Part 8b of docs/design-directory-vm.md. Input is JSON on stdin, `action` one of:
   the install options. Prints the CA certificate. Run again, it only checks and starts
   what is there: an installed realm is never installed again.
 - `status`: whether the container runs and is healthy, and the CA certificate.
+- `backup`: `ipa-backup --data --online` in the running container (no outage), moved
+  into the volume `opstend-directory-realm-backup`, which OpsTend then copies like an
+  application's volume into its backups (part 8c). The volume holds the newest backup
+  only, always as `ipa-data/`, so that each copy adds only what changed.
 
 The administrator and Directory Manager passwords arrive on stdin and go into a Podman
 secret mounted where the image's installer reads its options; that secret is removed
@@ -24,6 +28,7 @@ from __future__ import annotations
 import ipaddress
 import json
 import re
+import shutil
 import subprocess
 import sys
 import time
@@ -46,6 +51,10 @@ QUADLET = Path(f"/etc/containers/systemd/{NAME}.container")
 FIREWALL = Path(f"/etc/opstend/{NAME}.nft")
 SYSCTL = Path("/etc/sysctl.d/90-opstend-directory.conf")
 INSTALLED = Path(f"/etc/opstend/{NAME}.installed")
+# The backups' volume: OpsTend keeps them as those of the application `directory-realm`.
+BACKUP_VOLUME = "opstend-directory-realm-backup"
+BACKUP_NAME = re.compile(r"^ipa-data-\d{4}(?:-\d{2}){5}$")
+BACKED_UP = re.compile(r"Backed up to /var/lib/ipa/backup/(\S+)")
 TCP = "53, 80, 88, 389, 443, 464, 636"
 UDP = "53, 88, 464"
 HEALTHY_WITHIN_S = 1800
@@ -59,7 +68,7 @@ Run = Callable[..., subprocess.CompletedProcess[str]]
 class Request(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    action: Literal["install", "status"]
+    action: Literal["install", "status", "backup"]
     fqdn: str = Field(default="", max_length=253)
     address: str = ""
     forwarders: list[str] = Field(default_factory=list, max_length=3)
@@ -309,11 +318,63 @@ def status(run: Run) -> dict[str, Any]:
     return out
 
 
+def _mountpoint(run: Run, volume: str) -> Path:
+    out = run(["podman", "volume", "inspect", volume, "--format", "{{.Mountpoint}}"])
+    if out.returncode != 0 or not out.stdout.strip().startswith("/"):
+        raise RuntimeError(f"the volume {volume} cannot be found")
+    return Path(out.stdout.strip())
+
+
+def _empty(folder: Path) -> None:
+    for entry in folder.iterdir():
+        if entry.is_dir() and not entry.is_symlink():
+            shutil.rmtree(entry)
+        else:
+            entry.unlink()
+
+
+def backup(run: Run) -> dict[str, Any]:
+    if not INSTALLED.exists() or not healthy(run):
+        raise RuntimeError("the Directory is not installed and healthy here")
+    made = run(["podman", "exec", NAME, "ipa-backup", "--data", "--online"], timeout=1800)
+    found = BACKED_UP.search(made.stdout + made.stderr)
+    if made.returncode != 0 or not found or not BACKUP_NAME.fullmatch(found.group(1)):
+        tail = " ".join((made.stderr or made.stdout).split())[-300:]
+        raise RuntimeError(f"ipa-backup failed: {tail or made.returncode}")
+    name = found.group(1)
+    try:
+        data = _mountpoint(run, VOLUME)
+        source = data / "var/lib/ipa/backup" / name
+        if source.is_symlink() or not source.resolve().is_relative_to(data.resolve()):
+            raise RuntimeError("the backup is not where ipa-backup said")
+        run(["podman", "volume", "create", "--ignore", BACKUP_VOLUME], check=True)
+        target = _mountpoint(run, BACKUP_VOLUME)
+        _empty(target)
+        into = target / "ipa-data"
+        into.mkdir(mode=0o700)
+        size = 0
+        for item in sorted(source.iterdir()):
+            if not item.is_file() or item.is_symlink():
+                continue
+            shutil.copyfile(item, into / item.name)
+            (into / item.name).chmod(0o600)
+            size += item.stat().st_size
+        note = target / "backup.json"
+        note.write_text(json.dumps({"name": name, "at": time.time()}) + "\n")
+        note.chmod(0o600)
+    finally:
+        # The data volume keeps no copy: it would grow every night.
+        run(["podman", "exec", NAME, "rm", "-rf", f"/var/lib/ipa/backup/{name}"])
+    return {"backup": name, "bytes": size, "volume": BACKUP_VOLUME}
+
+
 def handle(
     req: Request, run: Run = _run, sleep: Callable[[float], None] = time.sleep
 ) -> dict[str, Any]:
     req = req.checked()
-    return install(req, run, sleep) if req.action == "install" else status(run)
+    if req.action == "install":
+        return install(req, run, sleep)
+    return backup(run) if req.action == "backup" else status(run)
 
 
 def cli() -> int:

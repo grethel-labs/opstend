@@ -114,6 +114,12 @@ is audited.
 
 ### 8c: nightly backup
 
+Built as: `directory-serve backup` moves the result of `ipa-backup --data --online` into
+the volume `opstend-directory-realm-backup` (newest only, always `ipa-data/`), and the job
+copies that volume with the applications' backup machinery (`backup-store` begin/commit,
+`pull_volume`) as the backups of `directory-realm`. A full offline backup and a restore
+job are not built yet; restoring is documented in docs/managed-directory.md.
+
 Job `directory.backup`, proposed nightly by self-management. The VM's agent runs
 `opstend directory-backup`. It runs `ipa-backup --data --online` inside the container,
 so there is no outage, and packs the result. The archive goes into OpsTend's backup

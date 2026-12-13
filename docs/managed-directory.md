@@ -54,7 +54,24 @@ name is `ipa01.ipa.home.arpa`. Review the preview and approve the job. It has tw
    the Directory and makes its own account `opstend` there.
 
 When the second step fails, the job takes the VM and both passwords away again, so a
-new try starts clean. The page then shows the VM, and **Show the administrator password**
+new try starts clean.
+
+Every night self-management backs the Directory up with the job **Back up the
+Directory** (`directory.backup`). FreeIPA keeps running: the VM runs `ipa-backup --data
+--online` in the container (`opstend directory-serve` with `backup`) and moves the result
+into the volume `opstend-directory-realm-backup`. Another healthy Linux node copies that
+volume into its backups like an application's, as `directory-realm`: a restic repository
+whose password OpsTend keeps sealed, so each night adds only what changed. The newest
+seven are kept. After a failed backup the next try waits six hours; without any backup,
+or after two days without one, it runs at once and not only at night. An application
+named `directory-realm` stops the job instead of mixing its backups with the Directory's.
+
+To restore, put a backup's `ipa-data/` files back into the data volume as
+`/var/lib/ipa/backup/<name>/`, owned like `/var/lib/ipa`, and run `podman exec -i
+directory-ipa ipa-restore --data --online /var/lib/ipa/backup/<name>`. It reads the
+Directory Manager password and then `yes` from standard input; with `--unattended` it
+refuses to run without the password as an argument. FreeIPA keeps running. This was
+tried in the lab: a person deleted after the backup was there again. The page then shows the VM, and **Show the administrator password**
 shows the password of `admin` for the FreeIPA web interface. Only an administrator can do
 that, in the web app and not with an API token, and every time is recorded in the audit
 log.

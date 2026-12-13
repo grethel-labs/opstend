@@ -29,6 +29,7 @@ from opstend import (
     actions,
     approval_links,
     directory,
+    directory_backup,
     directory_dns,
     directory_hosts,
     directory_reach,
@@ -378,6 +379,7 @@ class Runtime:
         proxmox_repos.register(self)
         self.registry.register(directory_vm.MakeVm(self))
         self.registry.register(directory_realm.MakeRealm(self))
+        self.registry.register(directory_backup.BackUp(self))
         self.registry.register(directory_hosts.Enroll(self))
         self.registry.register(directory_hosts.Unenroll(self))
         self.registry.register(panel_run.PanelAction(self))
@@ -2461,6 +2463,7 @@ class Runtime:
             + proxmox_repos.wanted(self.engine.list(), {h.id: h.name for h in fleet.hosts()})
             + directory_hosts.wanted(self)
             + entry_guard.proposal(self.store, dict(self.adapters()))
+            + directory_backup.wanted(self)
             if configured
             else [],
             vulnerability_gap=str(vulndata.gap_sentence(self)),
