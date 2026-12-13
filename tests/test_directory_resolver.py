@@ -155,3 +155,39 @@ async def test_a_public_directory_address_is_not_set(rt):
     await rt.write({"op": "put", "kind": directory.KIND, "id": directory.SETTINGS,
                     "data": public})  # fmt: skip
     assert directory_resolver.wanted_settings(rt)["node-b"] == directory_resolver.OFF
+
+
+async def test_an_agent_from_before_the_update_is_tried_once_more_by_itself(rt, monkeypatch):
+    from datetime import timedelta
+
+    class OldAgent(Agent):
+        async def run(self, argv, **kw):
+            self.calls.append(json.loads(kw["input_data"]))
+            return Result(argv, 1, "", "opstend is not allowed through the agent")
+
+    old = OldAgent()
+    monkeypatch.setattr(rt, "runner_for", lambda _node: old)
+    await node(rt, "node-b")
+    await rt.write({"op": "put", "kind": directory.KIND, "id": directory.SETTINGS,
+                    "data": SETTINGS})  # fmt: skip
+    first = await run(rt, directory_resolver.wanted(rt)[0]["steps"])
+    assert first.state == JobState.FAILED
+    assert directory_resolver.wanted(rt) == []  # the agent is being restarted: wait a minute
+    monkeypatch.setattr(directory_resolver, "RETRY_AFTER", timedelta(0))
+    again = directory_resolver.wanted(rt)[0]
+    assert again["ask"] is False  # proposed again by itself
+    second = await run(rt, again["steps"])
+    assert second.state == JobState.FAILED
+    assert directory_resolver.wanted(rt)[0]["ask"] is True  # twice: a person looks at it
+    monkeypatch.setattr(rt, "runner_for", lambda _node: Agent())
+    done = await run(rt, directory_resolver.wanted(rt)[0]["steps"])
+    assert done.state == JobState.SUCCEEDED
+
+
+async def test_other_failures_still_wait_for_a_person(rt, monkeypatch):
+    monkeypatch.setattr(rt, "runner_for", lambda _node: Agent(code=1))
+    await node(rt, "node-b")
+    await rt.write({"op": "put", "kind": directory.KIND, "id": directory.SETTINGS,
+                    "data": SETTINGS})  # fmt: skip
+    await run(rt, directory_resolver.wanted(rt)[0]["steps"])
+    assert directory_resolver.wanted(rt)[0]["ask"] is True

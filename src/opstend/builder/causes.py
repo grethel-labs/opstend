@@ -6,6 +6,8 @@ their logs and what the outbound proxy saw. This names the cause:
 * out of memory: the system stopped a container at its memory limit (`OOMKilled`);
 * disk full: a container could not write;
 * a refused host: the way out refused a host the application asked for;
+* refused sockets: the host's security rules (AppArmor) do not let a container open a
+  network socket, so the service died at start;
 * a crash: a container stopped, with the line of its log that most likely says why.
 
 Each cause has a sentence for the job and the incident, and the next step a person can
@@ -31,6 +33,7 @@ class Kind(StrEnum):
     OUT_OF_MEMORY = "out_of_memory"
     DISK_FULL = "disk_full"
     HOST_REFUSED = "host_refused"
+    SOCKETS_REFUSED = "sockets_refused"
     CRASH = "crash"
 
 
@@ -42,6 +45,10 @@ _DISK = re.compile(
 _PROXY = re.compile(r"(?i)\b403\b|forbidden|proxy|tunnel connection failed")
 # The last line of a Python traceback: "PermissionError: [Errno 13] Permission denied".
 _RAISED = re.compile(r"^[A-Za-z_][\w.]*(Error|Exception|Exit|Interrupt|Warning)\b.*")
+# A socket the kernel refused: Go ("listen tcp :80: socket: permission denied"),
+# BusyBox ("socket(AF_INET,1,0): Permission denied"), Java ("SocketException: Permission
+# denied"). Python says only "PermissionError" and names the socket in its traceback.
+_SOCKET_REFUSED = re.compile(r"(?i)\bsocket\w*(\([^)\n]*\))?:\s*permission denied")
 LINE_CHARS = 200
 
 
@@ -82,6 +89,13 @@ class Cause:
                 hosts=", ".join(self.hosts),
                 service=self.service,
             )
+        if self.kind == Kind.SOCKETS_REFUSED:
+            return tr(
+                "{service} may not open network sockets: the host's security rules (such "
+                "as AppArmor) refuse them ({line})",
+                service=self.service,
+                line=self.line,
+            )
         return tr("{service} stopped: {line}", service=self.service, line=self.line)
 
     def next_step(self) -> str:
@@ -102,6 +116,12 @@ class Cause:
                 "Allow {hosts} for the application, or leave out what needs it; OpsTend "
                 "tries again once the hosts it may reach changed",
                 hosts=", ".join(self.hosts),
+            )
+        if self.kind == Kind.SOCKETS_REFUSED:
+            return tr(
+                "The host's kernel log (journalctl -k) names the rule that refused them; "
+                "OpsTend tries again after OpsTend or the application's images changed, "
+                "or after a day"
             )
         return tr(
             "Read the log of {service} in the job; OpsTend tries again after OpsTend or "
@@ -148,6 +168,22 @@ def raised(text: str) -> str | None:
     return found
 
 
+def refused_socket(text: str) -> str | None:
+    """The line saying that the kernel refused a socket, or None."""
+    lines = text.splitlines()
+    for line in reversed(lines):
+        if _SOCKET_REFUSED.search(line):
+            return line.strip()[:LINE_CHARS]
+    said = raised(text)
+    if said is None or not said.startswith("PermissionError"):
+        return None
+    # Python: the frames of the traceback that ended in it show the socket.
+    end = max(i for i, line in enumerate(lines) if line.strip() == said)
+    start = max(i for i, line in enumerate(lines[:end]) if line.startswith("Traceback"))
+    frames = "\n".join(lines[start:end])
+    return said[:LINE_CHARS] if re.search(r"\bsocket", frames) else None
+
+
 def telling_line(text: str, *, trouble_only: bool = False) -> str | None:
     """The line of one log that most likely says why; with `trouble_only` only a line
     that complains, else also its last line."""
@@ -181,6 +217,9 @@ def classify(outcome: Outcome) -> Cause | None:
         for line in outcome.logs.get(service, "").splitlines():
             if _DISK.search(line):
                 return Cause(Kind.DISK_FULL, service, line=line.strip()[:LINE_CHARS])
+    for service in outcome.failing:
+        if service != "egress" and (socket := refused_socket(outcome.logs.get(service, ""))):
+            return Cause(Kind.SOCKETS_REFUSED, service, line=socket)
     refused = _refused(outcome)
     crashed = [
         (service, said)
