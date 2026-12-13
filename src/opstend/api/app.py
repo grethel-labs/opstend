@@ -42,8 +42,8 @@ from opstend.ai_tools import catalog as tools_catalog
 from opstend.ai_tools import http as mcp_http
 from opstend.ai_tools import server as mcp_server
 from opstend.api import account as account_api
-from opstend.api import builds as builds_api
 from opstend.api import (
+    build_sources_api,
     catalog_sources_api,
     console_api,
     deprecation,
@@ -60,6 +60,7 @@ from opstend.api import (
     vulnerability_api,
     zorec_api,
 )
+from opstend.api import builds as builds_api
 from opstend.api import disaster as disaster_api
 from opstend.api import identity as identity_api
 from opstend.api import island as island_api
@@ -866,6 +867,7 @@ def build_app(rt: Runtime) -> FastAPI:
     disaster_api.routes(app, rt, sessions, admin, interactive)
     offsite_api.routes(app, rt, sessions, admin, operator, interactive)
     secrets_api.routes(app, rt, admin, interactive)
+    build_sources_api.routes(app, rt, viewer, interactive)
     entry_api.routes(app, rt, viewer, operator, admin)
     model_service_api.routes(app, rt, admin)
     vulnerability_api.routes(app, rt, viewer, operator, admin)

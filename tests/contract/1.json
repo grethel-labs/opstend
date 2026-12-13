@@ -6,6 +6,12 @@
    ],
    "body": []
   },
+  "DELETE /api/build-sources/{host}": {
+   "required": [
+    "path:host"
+   ],
+   "body": []
+  },
   "DELETE /api/integrations/{integration_id}": {
    "required": [
     "path:integration_id"
@@ -82,6 +88,10 @@
    "required": [
     "path:token"
    ],
+   "body": []
+  },
+  "GET /api/build-sources": {
+   "required": [],
    "body": []
   },
   "GET /api/catalog": {
@@ -798,6 +808,17 @@
    ],
    "body": [
     "decision"
+   ]
+  },
+  "POST /api/build-sources": {
+   "required": [
+    "body:host"
+   ],
+   "body": [
+    "ca_pem",
+    "host",
+    "kind",
+    "token"
    ]
   },
   "POST /api/catalog/draft": {
@@ -1645,6 +1666,7 @@
     "action",
     "adapter",
     "address",
+    "allow_without_trial",
     "backup",
     "command",
     "host",

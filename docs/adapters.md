@@ -290,6 +290,20 @@ version, within the adapter's `update` setting. It never installs itself: approv
 builds the new commit on the application's host, sealed in as above, and then tries it
 on a copy of the application's data before it replaces the running one.
 
+## Private repositories and your own forge
+
+A repository on a Forgejo, Gitea or GitLab of your own, or a private one on GitHub,
+GitLab.com or Codeberg, is built from after you name its forge once
+(`POST /api/build-sources`: address, kind `gitea` (also Forgejo), `gitlab` or `github`, a
+read-only token, and the certificate authority if the forge uses your own certificate).
+The token is held in OpenBao like any secret of a service. For the fetch only, the host
+that builds reads it (a grant for that one area, taken away when the fetch is over) and
+sends it in one header to that forge over https; a redirect never carries it along.
+It does not reach the build container, the logs or the jobs, and the Containerfile is read
+from the fetched source on that host, not by the node that leads. A refused token ends
+the build with a sentence that says so. Updates of such a source are not looked up yet,
+and the AI does not read private repositories.
+
 ## Which model
 
 Any model set up under **Settings → AI** with a window of at least 16,000 tokens, with
@@ -300,7 +314,8 @@ container files.
 
 ## Limits today
 
-- Images are built from public GitHub, GitLab.com and Codeberg repositories. Cross-platform builds require a
+- Images are built from GitHub, GitLab.com and Codeberg, and from forges you name
+  ([private repositories](#private-repositories-and-your-own-forge)). Cross-platform builds require a
   preconfigured QEMU user-mode emulator for the target architecture. The build receives
   the approved proxy settings as its only build arguments.
 - Pages behind a sign-in, or that build their text with JavaScript, cannot be read;

@@ -1,8 +1,12 @@
 """What runs as root on a host for images built from source.
 
-* `opstend build-source` fetches the source of one commit from GitHub into a folder of
-  its own, or removes that folder again. Its input is a small JSON document on standard
-  input; the address is put together here, never taken from the caller.
+* `opstend build-source` fetches the source of one commit from a code forge into a folder
+  of its own, reads one file of it, or removes that folder again. Its input is a small JSON
+  document on one line of standard input; the address is put together here, never taken
+  from the caller. For a private repository a second line carries the read-only access
+  token: it lives only in this process's memory, goes only to the forge it was registered
+  for (never along a redirect to another host) and is never written, logged or passed to
+  the build.
 * `opstend volume-export image:<id>` and `volume-import image:<id>` carry a built image
   from one host to another over OpsTend's own connection between nodes (the one that
   carries volumes, with a one-time ticket from the leader): `podman save` as an OCI
@@ -17,10 +21,12 @@ import json
 import os
 import re
 import shutil
+import ssl
 import subprocess
 import sys
 import tarfile
 import tempfile
+import urllib.error
 import urllib.request
 from collections.abc import Iterator
 from pathlib import Path
@@ -30,6 +36,7 @@ from opstend.agent_rules import BUILD_ROOT, BUILT_IMAGE
 from opstend.forge import Repository
 
 MAX_ARCHIVE = 512 * 1024 * 1024  # bytes of a source archive
+MAX_FILE = 64 * 1024
 MAX_FILES = 200_000
 MAX_UNPACKED = 4 * 1024 * 1024 * 1024
 CHUNK = 1024 * 1024
@@ -45,6 +52,52 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
         self, req: Any, fp: Any, code: int, msg: str, headers: Any, newurl: str
     ) -> None:
         return None
+
+
+class _Redirects(urllib.request.HTTPRedirectHandler):
+    """Follow a redirect of a download (GitHub hands the archive to another host), only over
+    https. The token is an unredirected header: it never goes along to the next address."""
+
+    def redirect_request(
+        self, req: Any, fp: Any, code: int, msg: str, headers: Any, newurl: str
+    ) -> Any:
+        if not newurl.startswith("https://"):
+            return None
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+class Refused(ValueError):
+    """The forge said no. The first word names why, so the host that asked can say it in
+    the reader's language: `token`, `missing`, `certificate`, `forge`."""
+
+
+def _opener(source: Repository, token: str, ca_pem: str) -> Any:
+    context = ssl.create_default_context(cadata=ca_pem) if ca_pem else ssl.create_default_context()
+    handler = urllib.request.build_opener(
+        _Redirects(), urllib.request.HTTPSHandler(context=context)
+    )
+    header, value = source.header(token) if token else ("", "")
+
+    def open_(url: str, timeout: float = 60) -> Any:
+        if not url.startswith("https://"):
+            raise Refused("forge address")
+        request = urllib.request.Request(url)  # noqa: S310 - https only, checked above
+        if header:
+            request.add_unredirected_header(header, value)
+        try:
+            return handler.open(request, timeout=timeout)
+        except urllib.error.HTTPError as exc:
+            if exc.code in (401, 403):
+                raise Refused("token") from None
+            if exc.code == 404:
+                raise Refused("missing") from None
+            raise Refused(f"forge {exc.code}") from None
+        except urllib.error.URLError as exc:
+            if isinstance(exc.reason, ssl.SSLError):
+                raise Refused("certificate") from None
+            raise Refused(f"forge {type(exc.reason).__name__}") from None
+
+    return open_
 
 
 def _members(tar: tarfile.TarFile) -> Iterator[tarfile.TarInfo]:
@@ -67,14 +120,16 @@ def _members(tar: tarfile.TarFile) -> Iterator[tarfile.TarInfo]:
         yield member
 
 
-def fetch(request: dict[str, Any], root: str = BUILD_ROOT, opener: Any = None) -> dict[str, Any]:
+def fetch(
+    request: dict[str, Any], root: str = BUILD_ROOT, opener: Any = None, token: str = ""
+) -> dict[str, Any]:
     build, owner, repo, commit = (
         str(request.get(k, "")) for k in ("build", "owner", "repo", "commit")
     )
     if not BUILD.fullmatch(build) or not COMMIT.fullmatch(commit):
         raise ValueError("invalid build request")
     if request.get("repository"):
-        source = Repository.parse(str(request["repository"]))
+        source = Repository.parse(str(request["repository"]), str(request.get("kind", "")))
     elif NAME.fullmatch(owner) and NAME.fullmatch(repo):
         source = Repository.parse(f"https://github.com/{owner}/{repo}")
     else:
@@ -85,8 +140,11 @@ def fetch(request: dict[str, Any], root: str = BUILD_ROOT, opener: Any = None) -
     if folder.exists():
         shutil.rmtree(folder)
     folder.mkdir(mode=0o700)
-    url = source.archive(commit)
-    if opener is None and source.host != "github.com":
+    url = source.archive(commit, private=bool(token))
+    if opener is None and (token or not source.known):
+        # A forge of your own (or any with a token): its certificate may be one you made.
+        opener = _opener(source, token, str(request.get("ca", "")))
+    elif opener is None and source.host != "github.com":
         opener = urllib.request.build_opener(_NoRedirect()).open
     digest = hashlib.sha256()
     size = 0
@@ -108,6 +166,23 @@ def fetch(request: dict[str, Any], root: str = BUILD_ROOT, opener: Any = None) -
     return {"sha256": digest.hexdigest(), "bytes": size}
 
 
+def read(request: dict[str, Any], root: str = BUILD_ROOT) -> dict[str, Any]:
+    """One file of the fetched source (the Containerfile), so a private repository is read
+    on this host only, never by the host that leads."""
+    build, path = str(request.get("build", "")), str(request.get("path", ""))
+    if not BUILD.fullmatch(build) or not re.fullmatch(r"[\w.@+-]+(/[\w.@+-]+)*", path):
+        raise ValueError("invalid build request")
+    if ".." in path.split("/"):
+        raise ValueError("invalid build request")
+    top = Path(root) / build / "src"
+    file = (top / path).resolve()
+    if not file.is_relative_to(top.resolve()) or not file.is_file():
+        raise ValueError("missing: the file is not in the repository")
+    with file.open("rb") as handle:
+        text = handle.read(MAX_FILE)
+    return {"text": text.decode("utf-8", errors="replace")}
+
+
 def remove(request: dict[str, Any], root: str = BUILD_ROOT) -> dict[str, Any]:
     build = str(request.get("build", ""))
     if not BUILD.fullmatch(build):
@@ -123,10 +198,13 @@ def cli_source() -> int:
     if os.geteuid() != 0:
         print("must run as root", file=sys.stderr)
         return 1
-    request = json.loads(sys.stdin.buffer.read(64 * 1024) or b"{}")
+    first, _, rest = sys.stdin.buffer.read(64 * 1024).partition(b"\n")
+    request = json.loads(first or b"{}")
     try:
         if request.get("action") == "fetch":
-            answer = fetch(request)
+            answer = fetch(request, token=rest.decode().strip())
+        elif request.get("action") == "read":
+            answer = read(request)
         elif request.get("action") == "remove":
             answer = remove(request)
         else:

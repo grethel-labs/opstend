@@ -102,7 +102,7 @@ est la seule source qui fait foi, et elle ne compte que ce qui tourne sur de vra
 
 **Pas encore**
 
-- Les images construites depuis les sources ne viennent que de dépôts publics sur GitHub, GitLab.com et Codeberg.
+- Les images construites depuis les sources viennent de GitHub, GitLab.com, Codeberg et des forges que vous déclarez (Forgejo, Gitea, GitLab), aussi depuis des dépôts privés avec un jeton en lecture seule que seul l'hôte qui construit lit. Les mises à jour d'une telle source ne sont pas encore recherchées.
 
 <a id="isolation"></a>
 
