@@ -161,6 +161,10 @@
    "required": [],
    "body": []
   },
+  "GET /api/disaster/inventory": {
+   "required": [],
+   "body": []
+  },
   "GET /api/docs/search": {
    "required": [
     "query:q"
