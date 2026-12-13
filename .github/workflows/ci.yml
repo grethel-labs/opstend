@@ -261,9 +261,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { browser: chromium, projects: "desktop desktop-management guide unit" }
+          - { browser: chromium, projects: "desktop desktop-management guide" }
           - { browser: chromium, projects: "phone narrow" }
-          - { browser: chromium, projects: "accessibility large online-demo" }
+          - { browser: chromium, projects: "accessibility large online-demo unit" }
           - { browser: firefox, projects: "firefox firefox-management firefox-narrow" }
           - { browser: webkit, projects: "safari safari-management" }
           - { browser: webkit, projects: "iphone safari-narrow" }

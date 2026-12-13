@@ -23,6 +23,8 @@ def test_parallel_checks_are_required_and_each_browser_project_runs_once():
     config = (ROOT / "web/playwright.config.ts").read_text()
     projects = re.findall(r'^\s*\{ name: "([^"]+)"', config, re.MULTILINE)
     scheduled = ci["browsers"]["strategy"]["matrix"]["include"]
+    # The prompt budget test reads the recordings made by the online demo server.
+    assert any({"unit", "online-demo"} <= set(row["projects"].split()) for row in scheduled)
     assert Counter(projects) == Counter(
         name for row in scheduled for name in row["projects"].split()
     )
