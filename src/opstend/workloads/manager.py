@@ -36,6 +36,7 @@ from opstend.workloads.plan import (
     Reserved,
     candidates,
     cpu_need,
+    forwarder_command,
     holds_room,
     host_ports_on,
     isolation_summary,
@@ -564,6 +565,30 @@ async def verify_ingress(
                 reason=reason,
             )
         )
+
+
+async def renew_forwarders(w: Workload, runner: Runner, bind: str, names: list[str]) -> list[str]:
+    """Make the named forwarders anew with a health check interval: Podman older than
+    5.3 cannot give a running container one. Only those that still lack it; then their
+    ports are checked. Returns the forwarders made anew."""
+    made = []
+    for service, port in ingress.ports(w):
+        name = ingress.container_name(w.id, port.container)
+        if name not in names:
+            continue
+        found = await runner.run(
+            ["podman", "container", "inspect", "--format",
+             "{{.Config.Healthcheck.Interval}}", name],
+            check=False,
+            timeout=30,
+        )  # fmt: skip
+        if found.code or found.stdout.strip() != "0s":
+            continue  # gone, or checked already
+        await runner.run(forwarder_command(w, service, port, bind), timeout=120)
+        made.append(name)
+    if made:
+        await verify_ingress(w, runner, bind)
+    return made
 
 
 PROBE_IMAGE = "docker.io/curlimages/curl:8.16.0"

@@ -8,6 +8,7 @@ person presses one. And it has tools of its own for acting in the app.
 from __future__ import annotations
 
 import re
+import secrets
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, field
 from typing import Any
@@ -67,7 +68,8 @@ class Toolbox:
             host_access=person.host_access,
             application_access=person.application_access,
         )
-        self.note = server.audit_with(record)
+        # One answer, many tool calls: they are told as one in the recent activity.
+        self.note = server.audit_with(record, answer=secrets.token_hex(6))
         self.prepare = prepare
         self.propose_only = propose_only
 

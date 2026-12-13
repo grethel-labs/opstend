@@ -7,6 +7,9 @@
   "A security update that was installed at once takes effect only after a reboot. Rebooting now would leave {left} of {needed} needed controller, so the reboot waits for the maintenance window",
   "needed"
  ],
+ "An AI program used {count} tools": [
+  "An AI program used {count} tool"
+ ],
  "An adapter has 1 to {max} services.": [
   "An adapter has 1 service.",
   "max"
@@ -67,6 +70,9 @@
  "OpsTend runs OpenBao for the secrets of applications and services, sealed and backed up like any application. {n} secrets move into it; each is read back before it leaves the built-in store, and the way back restores them.": [
   "OpsTend runs OpenBao for the secrets of applications and services, sealed and backed up like any application. {n} secret moves into it; it is read back before it leaves the built-in store, and the way back restores it.",
   "n"
+ ],
+ "Podman on its machine is older than 5.3 and cannot give its {count} running forwarders ({names}) a health check interval, so they show as starting for good. Making them anew interrupts their ports for a moment": [
+  "Podman on its machine is older than 5.3 and cannot give its running forwarder ({names}) a health check interval, so it shows as starting for good. Making it anew interrupts its port for a moment"
  ],
  "Rebooting it now would leave {left} of {needed} needed controllers. Wait until the others are healthy.": [
   "Rebooting it now would leave {left} of {needed} needed controller. Wait until the others are healthy.",
@@ -158,6 +164,9 @@
  ],
  "Your own reverse proxy; OpsTend lists {count} routes for it.": [
   "Your own reverse proxy; OpsTend lists {count} route for it."
+ ],
+ "Zorec used {count} tools": [
+  "Zorec used {count} tool"
  ],
  "cluster {name} with {n} nodes": [
   "cluster {name} with {n} node",

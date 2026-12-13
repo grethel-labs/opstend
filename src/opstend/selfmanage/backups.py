@@ -132,7 +132,10 @@ def _outside(
                 Category.BACKUP,
                 f"workload/{w.id}",
                 tr("The backup of {name} is not outside the fleet", name=name(w.id)),
-                str(last.get("error", ""))[:300],
+                tr(
+                    "Copying it outside the fleet failed. Details: {details}",
+                    details=str(last.get("error", ""))[:300] or "-",
+                ),
                 [],
                 key=f"offsite:{w.id}",
             )
@@ -185,6 +188,17 @@ def _due(
     ]
 
 
+def _why(test: RestoreTest) -> str:
+    """Why a restore test failed, in each reader's language. A message that is not one
+    of OpsTend's own texts (a raw error) is shown as details only."""
+    detail = test.stored_text("detail")
+    if not detail:
+        return tr("The restore test failed")
+    if isinstance(detail, i18n.I18nStr):
+        return detail
+    return tr("The restore test failed. Details: {details}", details=detail[:500])
+
+
 def _tests(
     w: Workload, mine: list[Backup], now: datetime, name: Callable[[str], str]
 ) -> list[Proposal]:
@@ -199,7 +213,7 @@ def _tests(
                 Category.BACKUP,
                 f"workload/{w.id}",
                 tr("The backup of {name} could not be restored", name=name(w.id)),
-                tested[0].detail or tr("The restore test failed"),
+                _why(tested[0]),
                 [],
                 urgent=True,
                 key=f"restore-test:{w.id}",

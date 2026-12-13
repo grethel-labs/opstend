@@ -93,7 +93,10 @@ def _self_update(args: argparse.Namespace) -> int:
     if args.check:
         print(f"update available: {__version__} -> {rel.version}")
         return 0
-    port = Config.load("/etc/opstend/opstend.yaml").listen.web.rpartition(":")[2]
+    config = Config.load("/etc/opstend/opstend.yaml")
+    port = config.listen.web.rpartition(":")[2]
+    updater.announce_seconds = config.updates.announce_seconds
+    updater.holds = Path(config.data_dir) / selfupdate.HOLDS
     health_url = args.health_url or f"https://127.0.0.1:{port}/api/session"
     try:
         print(f"updated to {updater.apply(rel, health_url)}")

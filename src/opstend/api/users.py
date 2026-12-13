@@ -214,6 +214,7 @@ def routes(
         )
         if user_id == s.user:
             s.epoch = user["epoch"]  # the person doing it stays signed in
+            sessions.save(s)
         return shown(get(user_id))
 
     @app.post("/api/users/{user_id}/remove", tags=["Accounts"])
@@ -257,5 +258,6 @@ def routes(
         user["epoch"] = int(user.get("epoch", 0)) + 1
         await save(user)
         s.epoch = user["epoch"]
+        sessions.save(s)
         rt.audit.record(s.user, "account.password", "user")
         return {"changed": True}

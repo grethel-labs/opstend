@@ -135,8 +135,10 @@ def _answer(
     )
 
 
-def audit_with(record: Callable[..., Any]) -> Note:
-    """Note every call in the audit log: who, which tool, with what."""
+def audit_with(record: Callable[..., Any], answer: str = "") -> Note:
+    """Note every call in the audit log: who, which tool, with what. `answer` names the
+    answer of Zorec the calls were made for; the activity on the dashboard shows them
+    as one entry (see `audit.condensed`)."""
 
     def note(session: Session, name: str, arguments: dict[str, Any], ok: bool) -> None:
         shown = {
@@ -151,7 +153,7 @@ def audit_with(record: Callable[..., Any]) -> Note:
             "ai.tool",
             f"tool/{name}",
             "ok" if ok else "failed",
-            detail={"arguments": shown},
+            detail={"arguments": shown, **({"answer": answer} if answer else {})},
         )
 
     return note

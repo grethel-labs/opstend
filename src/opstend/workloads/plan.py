@@ -21,7 +21,7 @@ from dataclasses import dataclass, field
 from typing import Any, NamedTuple
 
 from opstend.core.models import Guest, Host, HostDevice, Platform
-from opstend.deploy.spec import Exposure, ServiceSpec
+from opstend.deploy.spec import Exposure, PortSpec, ServiceSpec
 from opstend.i18n import tr, trn
 from opstend.workloads import ingress, requirements
 from opstend.workloads.models import (
@@ -706,6 +706,44 @@ def address_request(action: str, address: str) -> str:
     return json.dumps({"action": action, "address": address})
 
 
+def forwarder_command(w: Workload, s: ServiceSpec, p: PortSpec, bind: str) -> list[str]:
+    """The command that starts the forwarder of one published port (see ingress); it
+    replaces one there is."""
+    port = p.container
+    return [
+        "podman",
+        "run",
+        "--detach",
+        "--replace",
+        "--name",
+        ingress.container_name(w.id, port),
+        "--label",
+        f"opstend.workload={w.id}",
+        "--network",
+        w.entry_network(),
+        "--network",
+        w.network_name,
+        "--cap-drop=ALL",
+        UNPRIVILEGED_PORTS,
+        "--security-opt=no-new-privileges",
+        "--read-only",
+        "--memory=32m",
+        "--restart=always",
+        "--publish",
+        f"{ingress.endpoint(bind, w.host_port(port))}:{port}/tcp",
+        "--secret",
+        f"{ingress.config_name(w.id, port)},type=mount,target={ingress.CONFIG_PATH},mode=0444",
+        "--health-cmd",
+        json.dumps(["busybox", "nc", "-z", "-w", "2", s.name, str(port)]),
+        f"--health-interval={ingress.HEALTH_EVERY}",
+        '--entrypoint=["haproxy"]',  # Foreground single process, no master CLI socket.
+        ingress.IMAGE,
+        "-db",
+        "-f",
+        ingress.CONFIG_PATH,
+    ]
+
+
 def container_names(w: Workload) -> list[str]:
     """Every container of a workload, in the order they have to be started."""
     names = [f"{w.id}-egress"] if w.through_proxy() else []
@@ -943,38 +981,7 @@ def podman_plan(
         )
         plan.append(
             Command(
-                [
-                    "podman",
-                    "run",
-                    "--detach",
-                    "--replace",
-                    "--name",
-                    name,
-                    "--label",
-                    f"opstend.workload={w.id}",
-                    "--network",
-                    w.entry_network(),
-                    "--network",
-                    w.network_name,
-                    "--cap-drop=ALL",
-                    UNPRIVILEGED_PORTS,
-                    "--security-opt=no-new-privileges",
-                    "--read-only",
-                    "--memory=32m",
-                    "--restart=always",
-                    "--publish",
-                    f"{ingress.endpoint(bind, w.host_port(port))}:{port}/tcp",
-                    "--secret",
-                    f"{cfg},type=mount,target={ingress.CONFIG_PATH},mode=0444",
-                    "--health-cmd",
-                    json.dumps(["busybox", "nc", "-z", "-w", "2", s.name, str(port)]),
-                    "--health-interval=disable",
-                    '--entrypoint=["haproxy"]',  # Foreground single process, no master CLI socket.
-                    ingress.IMAGE,
-                    "-db",
-                    "-f",
-                    ingress.CONFIG_PATH,
-                ],
+                forwarder_command(w, s, p, bind),
                 tr("Open port {port} for {service}", port=port, service=s.name),
                 undo=["podman", "rm", "-f", "--time", "0", name],
             )

@@ -472,7 +472,9 @@ node last. On each node OpsTend
 
 1. checks the Sigstore signature of the release against OpsTend's release workflow, and
    the package against the signed checksum;
-2. installs it beside the running version, switches, and restarts;
+2. installs it beside the running version, announces the restart five minutes ahead (see
+   below), switches, and restarts. The web app connects again by itself, and nobody is
+   signed out: sessions survive the restart;
 3. waits until the new version answers, otherwise switches back;
 4. restarts the host agent, and reports how it went.
 
@@ -480,6 +482,23 @@ The rollout waits for each node to report the new version. If one cannot be upda
 stops and shows why; that node runs the old version. When the leading node restarts, the
 new leader carries the rollout on. On a node itself, `sudo opstend self-update` does the
 same, and `journalctl -u opstend-self-update` shows what an update from the app did.
+
+**The five minutes before a restart.** The web app shows "OpsTend updates to … in 4 min
+59 s" to everyone signed in on that node, and Zorec knows of it. Meanwhile the leading
+node starts no job that a restart would interrupt; those start after it. Jobs still
+running when the time is up may finish first, for up to 30 minutes, and the web app says
+until when. A job still running then is interrupted: it ends as failed and says that its
+node stopped, unless it carries on by itself (as the update of a machine does). Only for
+tests, `updates.announce_seconds` in `/etc/opstend/opstend.yaml` shortens the
+announcement (10 seconds at least); leave it at 300 everywhere else.
+
+**OpsTend's helper containers change in the maintenance window.** The port forwarders
+OpsTend runs beside applications have their health checked every minute. When its agent
+starts after an update, a machine with Podman 5.3 or newer gives forwarders made by
+earlier versions that interval in place. Older Podman cannot: OpsTend then makes those
+forwarders anew, as a job in the next maintenance window (automation area *Maintain
+OpsTend's helper containers*; by default it runs by itself there). Each port is away for
+a moment. Such changes never happen silently at an agent's start.
 
 **Versions up to 0.21 could not update themselves from the app.** Update each node once
 by running the installer again (see [Install](#install)).
