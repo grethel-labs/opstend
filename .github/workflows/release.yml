@@ -23,25 +23,13 @@ jobs:
     uses: ./.github/workflows/ci.yml
 
   plan:
-    needs: ci
-    runs-on: ubuntu-24.04
-    outputs:
-      release: ${{ steps.next.outputs.release }}
-      version: ${{ steps.next.outputs.version }}
-      tag: ${{ steps.next.outputs.tag }}
-      major-tag: ${{ steps.next.outputs.major-tag }}
-      prerelease: ${{ steps.next.outputs.prerelease }}
-      notes: ${{ steps.next.outputs.notes }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-      - id: next
-        uses: grethel-labs/.github/actions/release-plan@83101af701bfceec136f5d0283677486af32466d # v1
+    permissions:
+      contents: read
+      pull-requests: read
+    uses: grethel-labs/repo-guard/.github/workflows/release-plan.yml@2cdd51dd0d772c0a03393a4d98cb93e16574f6bb
 
   build:
-    needs: plan
+    needs: [ci, plan]
     if: needs.plan.outputs.release == 'true' && github.event_name == 'push'
     runs-on: ubuntu-24.04
     permissions:
