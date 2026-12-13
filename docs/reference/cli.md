@@ -7,12 +7,12 @@ what the host agent runs; you rarely call them yourself.
 
 ```text
 usage: opstend [-h] [--version]
-               {serve,demo,agent,self-update,prepare-containers,vpn-apply,vpn-up,vpn-status,vpn-keygen,isolate,router-apply,entry-apply,uses-apply,reach-probe,ingress-probe,entry-requests,service-address,build-source,host-zfs-boot,proxmox-token,resolver-apply,proxmox-repositories,backup-delete,backup-store,offsite,volume-room,volume-export,volume-import,second-factor-off,emergency-reset,recovery,setup-code,island,web-certificate,plan,apply,fingerprint,check-config} ...
+               {serve,demo,agent,self-update,prepare-containers,vpn-apply,vpn-up,vpn-status,vpn-keygen,isolate,router-apply,entry-apply,uses-apply,reach-probe,ingress-probe,entry-requests,service-address,build-source,host-zfs-boot,proxmox-token,resolver-apply,proxmox-repositories,backup-delete,backup-store,offsite,volume-room,volume-export,volume-import,second-factor-off,emergency-reset,recovery,setup-code,island,web-certificate,plan,apply,fingerprint,check-config,panel} ...
 
 OpsTend node
 
 positional arguments:
-  {serve,demo,agent,self-update,prepare-containers,vpn-apply,vpn-up,vpn-status,vpn-keygen,isolate,router-apply,entry-apply,uses-apply,reach-probe,ingress-probe,entry-requests,service-address,build-source,host-zfs-boot,proxmox-token,resolver-apply,proxmox-repositories,backup-delete,backup-store,offsite,volume-room,volume-export,volume-import,second-factor-off,emergency-reset,recovery,setup-code,island,web-certificate,plan,apply,fingerprint,check-config}
+  {serve,demo,agent,self-update,prepare-containers,vpn-apply,vpn-up,vpn-status,vpn-keygen,isolate,router-apply,entry-apply,uses-apply,reach-probe,ingress-probe,entry-requests,service-address,build-source,host-zfs-boot,proxmox-token,resolver-apply,proxmox-repositories,backup-delete,backup-store,offsite,volume-room,volume-export,volume-import,second-factor-off,emergency-reset,recovery,setup-code,island,web-certificate,plan,apply,fingerprint,check-config,panel}
     serve               run this node (web app, API, automation)
     demo                try OpsTend with example data on http://127.0.0.1:8080
     agent               run the privileged host agent (root, Unix socket only)
@@ -69,6 +69,7 @@ positional arguments:
     apply               set up or change an OpsTend as described in a YAML file
     fingerprint         show the identity of a host before adding it
     check-config        validate the configuration file
+    panel               tools for service builders: the pages an adapter brings
 
 options:
   -h, --help            show this help message and exit
@@ -503,4 +504,18 @@ usage: opstend check-config [-h] [--config CONFIG]
 options:
   -h, --help       show this help message and exit
   --config CONFIG
+```
+
+## `opstend panel`
+
+```text
+usage: opstend panel [-h] {check} ...
+
+positional arguments:
+  {check}
+    check     check the panel of an adapter file (exit 0 valid, 1 with one line per
+              problem)
+
+options:
+  -h, --help  show this help message and exit
 ```

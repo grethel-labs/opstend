@@ -436,7 +436,8 @@ def _public_entry(f: _Fleet) -> Filled:
 
 def overview(rt: Runtime) -> list[dict[str, Any]]:
     """What fills each slot today, and the applications that offer it."""
-    from opstend import directory
+    from opstend import directory, i18n
+    from opstend.workloads import panel_run
 
     f = _Fleet(rt)
     provider, description = directory.describe(rt)
@@ -478,6 +479,8 @@ def overview(rt: Runtime) -> list[dict[str, Any]]:
                 "host_name": f.host_name(w) or None,
                 "state": w.state,
                 "in_use": w.id in used,
+                # The pages it brings into the web app (panel), listed under its slot.
+                "pages": panel_run.pages_of(rt, w.id, i18n.current.get()),
             }
             for w in listed
         ]

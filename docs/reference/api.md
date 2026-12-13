@@ -224,6 +224,10 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `POST /api/workloads/{workload_id}/emergency/remove` | operator | Take an application's emergency path away (one alias, or all) |
 | `POST /api/workloads/{workload_id}/emergency/approve` | admin | Open a grant that asks first for the outage identified by `since` |
 | `POST /api/emergency/switch` | operator | Switch every emergency path with a job approved by this request |
+| `GET /api/workloads/{workload_id}/panel` | viewer | The pages the application brings (`pages`, in the reader's language; English where the service has no translation) and the actions they use (`actions`: label, whether it only reads, the role that may run it, whether it has a preview, its input schema) |
+| `GET /api/workloads/{workload_id}/panel/data/{action}` | viewer | Run a read action of the application's panel and return what it printed as `data` |
+| `POST /api/workloads/{workload_id}/panel/actions/{action}` | operator | Prepare a changing action of the application's panel as a job `panel.action` |
+| `GET /api/jobs/{job_id}/panel-result` | operator | The values of a panel action's result that the adapter marks secret, such as a first password: once, for the person who prepared or approved the job (or an administrator) |
 | `GET /api/adapter-builds` | viewer | Adapters being written by a model, and which model would write the next one |
 | `POST /api/adapter-builds` | operator | Read the project and prepare a build |
 | `GET /api/adapter-builds/{build_id}` | viewer | One build with every draft, what was wrong with it and what its sandbox showed |
@@ -1093,7 +1097,7 @@ source. Until then Zorec stays as it is.
 
 Role: **admin**.
 
-Body (`Run`):
+Body (`opstend__api__model_service_api__Run`):
 
 | Field | Type | Default | Meaning |
 | --- | --- | --- | --- |
@@ -2435,6 +2439,57 @@ Body (`opstend__api__emergency_api__Approve`):
 | `alias` | string |  |  |
 | `since` | string |  |  |
 
+### `GET /api/workloads/{workload_id}/panel`
+
+The pages the application brings (`pages`, in the reader's language; English
+where the service has no translation) and the actions they use (`actions`: label,
+whether it only reads, the role that may run it, whether it has a preview, its
+input schema). A `link` section carries `url`: the application's own interface
+through one of its publications, or null when it has none. An application without
+a panel has no pages.
+
+Role: **viewer**.
+
+| Parameter | In | Type | Required |
+| --- | --- | --- | --- |
+| `workload_id` | path | string | yes |
+
+### `GET /api/workloads/{workload_id}/panel/data/{action}`
+
+Run a read action of the application's panel and return what it printed as
+`data`. 502 when the service failed (its own words) or did not answer as agreed
+(not the envelope, more than 1 MiB, or not within 60 seconds); a changing action
+is refused here: it runs as a job.
+
+Role: **viewer**.
+
+| Parameter | In | Type | Required |
+| --- | --- | --- | --- |
+| `workload_id` | path | string | yes |
+| `action` | path | string | yes |
+
+### `POST /api/workloads/{workload_id}/panel/actions/{action}`
+
+Prepare a changing action of the application's panel as a job `panel.action`.
+The input is checked against the action's schema first; with `preview` in the
+adapter the service says in the preview what it will do. An action the adapter
+gives the role `admin` is prepared and approved by administrators only. After the
+job ran, its step output holds the result (`data`); keys listed in `secret` are
+fetched once with `GET /api/jobs/{job}/panel-result`.
+
+Role: **operator**.
+
+| Parameter | In | Type | Required |
+| --- | --- | --- | --- |
+| `workload_id` | path | string | yes |
+| `action` | path | string | yes |
+
+Body (`opstend__api__panel_api__Run`):
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `input` | object |  |  |
+
 ### `GET /api/adapter-builds`
 
 Adapters being written by a model, and which model would write the next one.
@@ -2821,6 +2876,18 @@ Body (`Policy`):
 | `require_backup_before_disruptive` | boolean | `true` |  |
 | `island_backups` | boolean | `false` |  |
 | `security_updates` | SecurityUpdates |  | When security updates install: at once, known exploited at once and the rest in the maintenance window (default), or all in the window. |
+
+### `GET /api/jobs/{job_id}/panel-result`
+
+The values of a panel action's result that the adapter marks secret, such as a
+first password: once, for the person who prepared or approved the job (or an
+administrator). Afterwards OpsTend keeps no copy and answers 404.
+
+Role: **operator**.
+
+| Parameter | In | Type | Required |
+| --- | --- | --- | --- |
+| `job_id` | path | string | yes |
 
 ### `POST /api/policy/preset`
 

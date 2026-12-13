@@ -196,6 +196,7 @@ nav:
       - Operations: operations.md
   - Reference / Referenz:
       - Adapter format: reference/adapter.md
+      - Panels from services: reference/panels.md
       - HTTP API: reference/api.md
       - Interfaces and standards: reference/interfaces.md
       - opstend apply: reference/apply.md
