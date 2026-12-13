@@ -143,11 +143,20 @@ def fit(files: dict[str, str], budget: int) -> dict[str, str]:
 
 def source_repository(repository: str) -> Repository:
     try:
-        return Repository.parse(repository)
+        found = Repository.parse(repository)
     except ValueError as exc:
         raise SourceError(
             tr("Use a public GitHub, GitLab.com, or Codeberg repository URL.")
         ) from exc
+    if not found.known:
+        raise SourceError(
+            tr(
+                "{host} is a forge of your own: OpsTend reads its files only while it builds, "
+                "on the host that builds.",
+                host=found.host[:80],
+            )
+        )
+    return found
 
 
 async def _read_file(client: httpx.AsyncClient, url: str) -> str | None:

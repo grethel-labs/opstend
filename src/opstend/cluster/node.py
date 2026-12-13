@@ -707,7 +707,8 @@ def cluster_app(rt: Runtime, connections: Connections) -> FastAPI:
                 raise HTTPException(503, f"OpenBao: {exc}") from exc
             except (openbao.Unavailable, KeyError, OSError) as exc:
                 raise HTTPException(409, f"OpenBao: {exc}") from exc
-            data = value.encode()
+            # Anything sent as stdin comes first (a request on one line), the secret after it.
+            data = (data or b"") + value.encode()
         try:
             result = await AgentRunner(timeout=timeout).run(
                 argv,

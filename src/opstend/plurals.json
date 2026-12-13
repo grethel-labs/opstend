@@ -191,6 +191,9 @@
  "{count} network devices have new firmware.": [
   "{count} network device has new firmware."
  ],
+ "{count} packages of {what} are not covered by any vulnerability data: {names}. Nobody publishes advisories for packages that only Arch Linux ARM builds, so nothing is known about their flaws, and their updates are not marked as security updates.": [
+  "{count} package of {what} is not covered by any vulnerability data: {names}. Nobody publishes advisories for packages that only Arch Linux ARM builds, so nothing is known about their flaws, and their updates are not marked as security updates."
+ ],
  "{count} questions": [
   "{count} question"
  ],

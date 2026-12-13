@@ -2,6 +2,41 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://raw.githubusercontent.com/grethel-labs/opstend/main/docs/reference/adapter.schema.json",
   "$defs": {
+    "Actions": {
+      "additionalProperties": false,
+      "description": "Buttons for changing actions; each asks for its input first.",
+      "properties": {
+        "type": {
+          "const": "actions",
+          "description": "`actions`",
+          "title": "Type",
+          "type": "string"
+        },
+        "title": {
+          "default": "",
+          "description": "A heading above the section, in English",
+          "maxLength": 80,
+          "title": "Title",
+          "type": "string"
+        },
+        "actions": {
+          "description": "The buttons",
+          "items": {
+            "$ref": "#/$defs/Button"
+          },
+          "maxItems": 12,
+          "minItems": 1,
+          "title": "Actions",
+          "type": "array"
+        }
+      },
+      "required": [
+        "type",
+        "actions"
+      ],
+      "title": "Actions",
+      "type": "object"
+    },
     "AdapterStatus": {
       "enum": [
         "curated",
@@ -11,6 +46,70 @@
       ],
       "title": "AdapterStatus",
       "type": "string"
+    },
+    "Button": {
+      "additionalProperties": false,
+      "description": "A button of an `actions` section.",
+      "properties": {
+        "action": {
+          "description": "A changing action of the adapter",
+          "pattern": "^[a-z0-9][a-z0-9-]{0,30}$",
+          "title": "Action",
+          "type": "string"
+        },
+        "label": {
+          "description": "The button, in English",
+          "maxLength": 40,
+          "minLength": 1,
+          "title": "Label",
+          "type": "string"
+        }
+      },
+      "required": [
+        "action",
+        "label"
+      ],
+      "title": "Button",
+      "type": "object"
+    },
+    "Column": {
+      "additionalProperties": false,
+      "description": "One column of a `table` section.",
+      "properties": {
+        "key": {
+          "description": "The key of the value in each row's object",
+          "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.-]{0,63}$",
+          "title": "Key",
+          "type": "string"
+        },
+        "label": {
+          "description": "The column's heading, in English",
+          "maxLength": 80,
+          "minLength": 1,
+          "title": "Label",
+          "type": "string"
+        },
+        "format": {
+          "default": "text",
+          "description": "How the value is shown: `text` (default), `bool`, `number`, `datetime` (ISO 8601), `bytes` or `list` (a list of strings)",
+          "enum": [
+            "text",
+            "bool",
+            "number",
+            "datetime",
+            "bytes",
+            "list"
+          ],
+          "title": "Format",
+          "type": "string"
+        }
+      },
+      "required": [
+        "key",
+        "label"
+      ],
+      "title": "Column",
+      "type": "object"
     },
     "ConfigFile": {
       "additionalProperties": false,
@@ -67,6 +166,51 @@
           "maxItems": 20,
           "minItems": 1,
           "title": "Command",
+          "type": "array"
+        },
+        "read": {
+          "default": false,
+          "description": "Only reads: runs for viewers directly, without a job, and may be a panel's `source`",
+          "title": "Read",
+          "type": "boolean"
+        },
+        "input": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "A JSON Schema (2020-12) of an object: the input, given as JSON on stdin. OpsTend checks it before anything runs.",
+          "title": "Input"
+        },
+        "role": {
+          "default": "operator",
+          "description": "Who may run and approve a changing action: `operator` or `admin`. Read actions are for viewers.",
+          "enum": [
+            "operator",
+            "admin"
+          ],
+          "title": "Role",
+          "type": "string"
+        },
+        "preview": {
+          "default": false,
+          "description": "OpsTend first runs the command with `OPSTEND_PREVIEW=1`; the `effect` it prints is shown in the job's preview",
+          "title": "Preview",
+          "type": "boolean"
+        },
+        "secret": {
+          "description": "Keys of the result that are shown once, and never stored or logged",
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 20,
+          "title": "Secret",
           "type": "array"
         }
       },
@@ -218,6 +362,48 @@
       "title": "Exposure",
       "type": "string"
     },
+    "Facts": {
+      "additionalProperties": false,
+      "description": "Values with labels, read from one object.",
+      "properties": {
+        "type": {
+          "const": "facts",
+          "description": "`facts`",
+          "title": "Type",
+          "type": "string"
+        },
+        "title": {
+          "default": "",
+          "description": "A heading above the section, in English",
+          "maxLength": 80,
+          "title": "Title",
+          "type": "string"
+        },
+        "source": {
+          "description": "A read action whose data is an object",
+          "pattern": "^[a-z0-9][a-z0-9-]{0,30}$",
+          "title": "Source",
+          "type": "string"
+        },
+        "items": {
+          "description": "The values shown",
+          "items": {
+            "$ref": "#/$defs/Item"
+          },
+          "maxItems": 40,
+          "minItems": 1,
+          "title": "Items",
+          "type": "array"
+        }
+      },
+      "required": [
+        "type",
+        "source",
+        "items"
+      ],
+      "title": "Facts",
+      "type": "object"
+    },
     "FirstStart": {
       "additionalProperties": false,
       "description": "A first start that takes long: the software downloads or prepares much before its\nchecks can pass. OpsTend then waits for it, on installation and when it tries a\nchange on a copy of the data (see `opstend.workloads.first_start`).",
@@ -238,6 +424,51 @@
         }
       },
       "title": "FirstStart",
+      "type": "object"
+    },
+    "Form": {
+      "additionalProperties": false,
+      "description": "Fields from the input schema of `submit`, filled with the current values.",
+      "properties": {
+        "type": {
+          "const": "form",
+          "description": "`form`",
+          "title": "Type",
+          "type": "string"
+        },
+        "title": {
+          "default": "",
+          "description": "A heading above the section, in English",
+          "maxLength": 80,
+          "title": "Title",
+          "type": "string"
+        },
+        "source": {
+          "anyOf": [
+            {
+              "pattern": "^[a-z0-9][a-z0-9-]{0,30}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "A read action whose object fills the fields",
+          "title": "Source"
+        },
+        "submit": {
+          "description": "The changing action that takes the values",
+          "pattern": "^[a-z0-9][a-z0-9-]{0,30}$",
+          "title": "Submit",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "submit"
+      ],
+      "title": "Form",
       "type": "object"
     },
     "HealthSpec": {
@@ -267,6 +498,93 @@
         }
       },
       "title": "HealthSpec",
+      "type": "object"
+    },
+    "Item": {
+      "additionalProperties": false,
+      "description": "One value of a `facts` section.",
+      "properties": {
+        "key": {
+          "description": "The key of the value in the source's object",
+          "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.-]{0,63}$",
+          "title": "Key",
+          "type": "string"
+        },
+        "label": {
+          "description": "What it is, in English",
+          "maxLength": 80,
+          "minLength": 1,
+          "title": "Label",
+          "type": "string"
+        },
+        "format": {
+          "default": "text",
+          "description": "How the value is shown: `text` (default), `bool`, `number`, `datetime` (ISO 8601), `bytes` or `list` (a list of strings)",
+          "enum": [
+            "text",
+            "bool",
+            "number",
+            "datetime",
+            "bytes",
+            "list"
+          ],
+          "title": "Format",
+          "type": "string"
+        }
+      },
+      "required": [
+        "key",
+        "label"
+      ],
+      "title": "Item",
+      "type": "object"
+    },
+    "Link": {
+      "additionalProperties": false,
+      "description": "The service's own interface, only through a publication of this application.",
+      "properties": {
+        "type": {
+          "const": "link",
+          "description": "`link`",
+          "title": "Type",
+          "type": "string"
+        },
+        "title": {
+          "default": "",
+          "description": "A heading above the section, in English",
+          "maxLength": 80,
+          "title": "Title",
+          "type": "string"
+        },
+        "label": {
+          "description": "The link's text, in English",
+          "maxLength": 80,
+          "minLength": 1,
+          "title": "Label",
+          "type": "string"
+        },
+        "service": {
+          "description": "The service that answers",
+          "maxLength": 60,
+          "minLength": 1,
+          "title": "Service",
+          "type": "string"
+        },
+        "port": {
+          "description": "Its container port",
+          "maximum": 65535,
+          "minimum": 1,
+          "title": "Port",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "type",
+        "label",
+        "service",
+        "port"
+      ],
+      "title": "Link",
       "type": "object"
     },
     "NetworkPolicy": {
@@ -338,6 +656,100 @@
         }
       },
       "title": "Other",
+      "type": "object"
+    },
+    "Page": {
+      "additionalProperties": false,
+      "description": "One page of the panel: a tab on the application's page.",
+      "properties": {
+        "id": {
+          "description": "Lowercase letters, digits and dashes",
+          "pattern": "^[a-z0-9][a-z0-9-]{0,30}$",
+          "title": "Id",
+          "type": "string"
+        },
+        "title": {
+          "description": "The tab, in English",
+          "maxLength": 40,
+          "minLength": 1,
+          "title": "Title",
+          "type": "string"
+        },
+        "sections": {
+          "description": "What the page shows, from top to bottom",
+          "items": {
+            "discriminator": {
+              "mapping": {
+                "actions": "#/$defs/Actions",
+                "facts": "#/$defs/Facts",
+                "form": "#/$defs/Form",
+                "link": "#/$defs/Link",
+                "table": "#/$defs/Table"
+              },
+              "propertyName": "type"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/$defs/Facts"
+              },
+              {
+                "$ref": "#/$defs/Table"
+              },
+              {
+                "$ref": "#/$defs/Form"
+              },
+              {
+                "$ref": "#/$defs/Actions"
+              },
+              {
+                "$ref": "#/$defs/Link"
+              }
+            ]
+          },
+          "maxItems": 20,
+          "minItems": 1,
+          "title": "Sections",
+          "type": "array"
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "sections"
+      ],
+      "title": "Page",
+      "type": "object"
+    },
+    "Panel": {
+      "additionalProperties": false,
+      "description": "Pages the application brings into OpsTend's web app (panel v1).",
+      "properties": {
+        "texts": {
+          "additionalProperties": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "description": "Translations: language (`de`, `fr`, `it`, `es`) \u2192 English text \u2192 text. Missing texts are shown in English; other languages are ignored.",
+          "title": "Texts",
+          "type": "object"
+        },
+        "pages": {
+          "description": "The pages, as tabs",
+          "items": {
+            "$ref": "#/$defs/Page"
+          },
+          "maxItems": 12,
+          "minItems": 1,
+          "title": "Pages",
+          "type": "array"
+        }
+      },
+      "required": [
+        "pages"
+      ],
+      "title": "Panel",
       "type": "object"
     },
     "PortSpec": {
@@ -517,6 +929,40 @@
         }
       },
       "title": "Resources",
+      "type": "object"
+    },
+    "RowAction": {
+      "additionalProperties": false,
+      "description": "A button on each row of a table.",
+      "properties": {
+        "action": {
+          "description": "A changing action of the adapter",
+          "pattern": "^[a-z0-9][a-z0-9-]{0,30}$",
+          "title": "Action",
+          "type": "string"
+        },
+        "label": {
+          "description": "The button, in English",
+          "maxLength": 40,
+          "minLength": 1,
+          "title": "Label",
+          "type": "string"
+        },
+        "args": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "Input field of the action \u2190 column of the row it takes its value from",
+          "maxProperties": 20,
+          "title": "Args",
+          "type": "object"
+        }
+      },
+      "required": [
+        "action",
+        "label"
+      ],
+      "title": "RowAction",
       "type": "object"
     },
     "ServiceSpec": {
@@ -886,7 +1332,7 @@
       "description": "Images OpsTend builds itself from the project's source, for software that publishes\nnone: from the repository's Containerfile at one exact commit, sealed in on one of\nthe fleet's hosts (see `opstend.builder.image`).",
       "properties": {
         "repository": {
-          "pattern": "^https://(?:(?:github\\.com|codeberg\\.org)/[A-Za-z0-9][A-Za-z0-9_.-]{0,99}/[A-Za-z0-9][A-Za-z0-9_.-]{0,99}|gitlab\\.com/[A-Za-z0-9][A-Za-z0-9_.-]{0,99}(?:/[A-Za-z0-9][A-Za-z0-9_.-]{0,99}){1,7})$",
+          "pattern": "^https://(?:(?:github\\.com|codeberg\\.org)/[A-Za-z0-9][A-Za-z0-9_.-]{0,99}/[A-Za-z0-9][A-Za-z0-9_.-]{0,99}|gitlab\\.com/[A-Za-z0-9][A-Za-z0-9_.-]{0,99}(?:/[A-Za-z0-9][A-Za-z0-9_.-]{0,99}){1,7}|(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,62}[A-Za-z0-9])?)(?:\\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,62}[A-Za-z0-9])?){0,8}(?::[0-9]{1,5})?/[A-Za-z0-9][A-Za-z0-9_.-]{0,99}(?:/[A-Za-z0-9][A-Za-z0-9_.-]{0,99}){1,7})$",
           "title": "Repository",
           "type": "string"
         },
@@ -922,6 +1368,64 @@
         "commit"
       ],
       "title": "SourceBuild",
+      "type": "object"
+    },
+    "Table": {
+      "additionalProperties": false,
+      "description": "Rows read from a list of objects, with buttons per row.",
+      "properties": {
+        "type": {
+          "const": "table",
+          "description": "`table`",
+          "title": "Type",
+          "type": "string"
+        },
+        "title": {
+          "default": "",
+          "description": "A heading above the section, in English",
+          "maxLength": 80,
+          "title": "Title",
+          "type": "string"
+        },
+        "source": {
+          "description": "A read action whose data is a list of objects",
+          "pattern": "^[a-z0-9][a-z0-9-]{0,30}$",
+          "title": "Source",
+          "type": "string"
+        },
+        "key": {
+          "description": "The key that tells the rows apart",
+          "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.-]{0,63}$",
+          "title": "Key",
+          "type": "string"
+        },
+        "columns": {
+          "description": "The columns shown",
+          "items": {
+            "$ref": "#/$defs/Column"
+          },
+          "maxItems": 12,
+          "minItems": 1,
+          "title": "Columns",
+          "type": "array"
+        },
+        "row_actions": {
+          "description": "Buttons on every row",
+          "items": {
+            "$ref": "#/$defs/RowAction"
+          },
+          "maxItems": 6,
+          "title": "Row Actions",
+          "type": "array"
+        }
+      },
+      "required": [
+        "type",
+        "source",
+        "key",
+        "columns"
+      ],
+      "title": "Table",
       "type": "object"
     },
     "Target": {
@@ -1211,6 +1715,17 @@
       "anyOf": [
         {
           "$ref": "#/$defs/Prefers"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "panel": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Panel"
         },
         {
           "type": "null"

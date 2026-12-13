@@ -78,7 +78,7 @@ es la única fuente válida y solo cuenta lo que funciona en sistemas reales.
 **Todavía no**
 
 - Los hosts sin Proxmox gestionado, Snapper o la configuración compatible de ZFSBootMenu siguen sin vía de vuelta. Si el agente sigue inaccesible, se necesita la consola. Falta la prueba en hardware físico.
-- Arch Linux ARM no tiene fuente de datos de vulnerabilidades: sus actualizaciones de seguridad no se distinguen.
+- En Arch Linux ARM, los paquetes que solo él construye (kernels, paquetes de placas y de sus propios repositorios) no tienen datos de vulnerabilidades: se indican como no cubiertos y sus actualizaciones de seguridad no se distinguen.
 - Los avisos requieren una versión exacta de la imagen o de su revisión verificada de GitHub.
 - Publicar una aplicación a través de un nodo de entrada se ha ejecutado en las máquinas del laboratorio, con una autoridad de certificación propia del laboratorio, no con Let's Encrypt ni DNS público.
 
@@ -102,7 +102,7 @@ es la única fuente válida y solo cuenta lo que funciona en sistemas reales.
 
 **Todavía no**
 
-- Las imágenes compiladas desde el código fuente solo vienen de repositorios públicos de GitHub, GitLab.com y Codeberg.
+- Las imágenes compiladas desde el código fuente vienen de GitHub, GitLab.com, Codeberg y de forjas que usted nombra (Forgejo, Gitea, GitLab), también de repositorios privados con un token de solo lectura que solo lee el host que compila. Las actualizaciones de esa fuente aún no se buscan.
 
 <a id="isolation"></a>
 

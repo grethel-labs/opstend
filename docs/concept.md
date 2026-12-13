@@ -67,7 +67,7 @@ project's single source of truth, and it only counts what runs on real systems.
 - Each offered version of an application shows its release notes since the running version, from the public GitHub, GitLab.com or Codeberg repository its image or adapter names, with Markdown changelogs as a fallback, with lines about breaking changes, migrations and security marked. Security advisories of the application itself (GitHub and OSV) that the running version is in become findings ranked with the scan's, and make an update that fixes them more urgent - a newer version still waits for you.
 - When a host is gone for 10 minutes, its applications can start on another host from their backups, after asking or by itself. A host that returns stops its old copy and keeps its data. Tested by powering off a machine.
 - If no other host qualifies, the incident names the available hosts and explains what each lacks. A real network outage between two Linux nodes confirmed that the incident appears and clears when the host returns.
-- Security updates are told apart on every supported distribution - apt and dnf mark them, openSUSE Leap through its security patches; on Alpine, openSUSE Tumbleweed and Arch OpsTend compares each update with its vulnerability data. When that data cannot be reached, the host says so and nothing is installed as a security update. Arch, which supports only complete upgrades, upgrades completely when a security update is waiting.
+- Security updates are told apart on every supported distribution - apt and dnf mark them, openSUSE Leap through its security patches; on Alpine, openSUSE Tumbleweed, Arch and Arch Linux ARM OpsTend compares each update with its vulnerability data. When that data cannot be reached, the host says so and nothing is installed as a security update. Arch, which supports only complete upgrades, upgrades completely when a security update is waiting.
 - Before a host update OpsTend takes a way back - a Proxmox snapshot when the host is a VM or container of a Proxmox VE it manages, a snapper snapshot on openSUSE - and goes back to it when the package manager fails, the host does not answer after the update, or a service fails that did not fail before. On a Proxmox guest that runs an OpsTend node, the node first lends its vote and the applications stop, so going back loses no decision of the cluster and no application data; this is tested with real cluster processes and on lab machines, also when the update fails and when the node leads the cluster.
 - Ubuntu 24.04 with an opted-in ZFSBootMenu setup can boot a copy of the pre-update root while keeping OpsTend and application data on separate datasets. Tested in a lab VM after a failed package update.
 - When the automation policy allows it, a known exploited vulnerability can trigger withdrawal of an application's public entry. Verified on a lab machine with a controlled finding and real Caddy.
@@ -76,7 +76,7 @@ project's single source of truth, and it only counts what runs on real systems.
 **Not yet**
 
 - Hosts without managed Proxmox, Snapper or the supported ZFSBootMenu layout have no way back. A ZFSBootMenu host whose agent stays unreachable needs recovery from its console. Physical hardware is still unverified.
-- Arch Linux ARM has no source of vulnerability data: its security updates are not told apart.
+- On Arch Linux ARM, packages that only it builds (its kernels, board and own-repository packages) have no vulnerability data: they are listed as not covered and their updates are not told apart.
 - Advisories still require an exact version from the image or its verified GitHub revision.
 - Publishing an application through an entry node has run on lab machines with a certificate authority of the lab's own, not with Let's Encrypt and public DNS.
 
@@ -100,7 +100,7 @@ project's single source of truth, and it only counts what runs on real systems.
 
 **Not yet**
 
-- Images built from source come only from public repositories on GitHub, GitLab.com and Codeberg.
+- Images built from source come from GitHub, GitLab.com, Codeberg and forges you name (Forgejo, Gitea, GitLab), also from private repositories with a read-only token that only the building host reads. Updates of such a source are not looked up yet.
 
 <a id="isolation"></a>
 

@@ -59,6 +59,10 @@ ARCH_ALIASES = {
     "loongarch64": "loong64",
 }
 
+# What a machine is reserved for, written when OpsTend made it for one purpose.
+ROLE_FILE = "/etc/opstend/role"
+ROLE = re.compile(r"^[a-z][a-z-]{0,31}$")
+
 
 def normalize_arch(machine: str) -> str:
     return ARCH_ALIASES.get(machine.strip().lower(), machine.strip().lower())
@@ -231,6 +235,16 @@ INSTALLED = {
 }
 APK_LINE = re.compile(r"^(\S+?)-(\d[^-\s]*-r\d+)\s+\S+\s+\{([^}]+)\}")
 
+# Arch Linux ARM builds most packages from the recipes of Arch Linux, with the same
+# versions: the Arch Linux security tracker speaks for those. What it does not speak for:
+# the repositories only Arch Linux ARM has, packages no repository has, and the kernels
+# and boot files of the boards, which sit in `core` with names Arch Linux does not know.
+ARM_ONLY_REPOS = ("alarm", "aur")
+ARM_ONLY_NAMES = re.compile(
+    r"linux-(?:aarch64|armv7|rpi|gru|oak|odroid|espressobin)(?:-.+)?|archlinuxarm-keyring"
+)
+SYNC_LINE = re.compile(r"^(\S+) (\S+) (\S+)( \[installed.*)?$")
+
 ECOSYSTEM = {"apt": "Debian", "dnf": "Red Hat", "zypper": "SUSE", "apk": "Alpine", "pacman": "Arch"}
 
 
@@ -332,6 +346,8 @@ class HostFacts:
     # ("tools": fakeroot or checkupdates missing; "sandbox": its download sandbox
     # cannot work in this container).
     pacman_problem: str = ""
+    # What the machine is reserved for (`/etc/opstend/role`, e.g. "directory"); "" for none.
+    role: str = ""
 
     @property
     def security(self) -> str:
@@ -597,6 +613,8 @@ class Linux:
                 f.zfs_boot = bool((await zfs_boot.remote(self.runner, "probe")).get("root"))
         if f.manager == "pacman":
             f.pacman_problem = await self._pacman_problem()
+        role = (await self.runner.run(["cat", ROLE_FILE], check=False)).stdout.strip()
+        f.role = role if ROLE.fullmatch(role) else ""
         self.facts = f
         return f
 
@@ -708,6 +726,7 @@ class Linux:
                     *([f"security={f.security}"] if f.security else []),
                     *(["rollback=snapper"] if f.snapper else []),
                     *([f"rollback={zfs_boot.WAY}"] if f.zfs_boot else []),
+                    *([f"role={f.role}"] if f.role else []),
                 ],
             )
         )
@@ -960,6 +979,33 @@ class Linux:
             ECOSYSTEM[self.facts.manager],
             parse_installed(self.facts.manager, await self._out(argv)),
         )
+
+    async def uncovered(self) -> dict[str, str]:
+        """Arch Linux ARM: the installed packages the Arch Linux security tracker cannot
+        speak for, name -> why (a repository only Arch Linux ARM has, no repository at all,
+        or a kernel or boot package of the boards). Empty on every other system. Asked
+        from the package databases of the host: when they cannot be read, every package
+        counts as uncovered, never as clean."""
+        if self.facts.manager != "pacman" or self.facts.os.get("ID") != "archarm":
+            return {}
+        found: dict[str, str] = {}
+        for repo in ARM_ONLY_REPOS:
+            res = await self.runner.run(["pacman", "-Sl", repo], check=False)
+            for line in res.stdout.splitlines():
+                m = SYNC_LINE.match(line.strip())
+                if m and m.group(4) and m.group(1) == repo:
+                    found[m.group(2)] = f"repository {repo}"
+        res = await self.runner.run(["pacman", "-Qm"], check=False)
+        everything = parse_installed("pacman", await self._out(INSTALLED["pacman"]))
+        if res.code not in (0, 1):  # 1: a package that no repository has... or none such
+            return {name: "not known" for name, _ in everything}
+        for line in res.stdout.splitlines():
+            if line.split():
+                found.setdefault(line.split()[0], "no repository")
+        for name, _ in everything:
+            if ARM_ONLY_NAMES.fullmatch(name):
+                found.setdefault(name, "Arch Linux ARM only")
+        return found
 
     async def upgrade(
         self,

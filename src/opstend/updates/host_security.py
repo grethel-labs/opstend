@@ -9,7 +9,9 @@ a security issue when an open finding of the machine names its package (or the s
 package it was built from), the installed version is older than the version that fixes
 the flaw and the new version reaches it. The findings come from the security scan,
 that is from the vulnerability data service: OSV's records for Alpine and Tumbleweed,
-its copy of the Arch Linux security tracker for Arch.
+its copy of the Arch Linux security tracker for Arch and, package by package, for Arch
+Linux ARM (which builds the same versions of most packages; the ones only it has are not
+covered, see `Linux.uncovered`).
 
 When that data is missing, old or could not be reached, nothing is called a security
 update: `problem()` says why, and in the mode "security" nothing is installed.
@@ -33,7 +35,12 @@ DATA = "data"
 # Distributions whose package manager marks security updates, by os-release ID.
 PATCHES = {"opensuse-leap", "sles", "sled", "sles_sap"}
 # Distributions whose updates OpsTend compares with its vulnerability data.
-WITH_DATA = {("apk", "alpine"), ("zypper", "opensuse-tumbleweed"), ("pacman", "arch")}
+WITH_DATA = {
+    ("apk", "alpine"),
+    ("zypper", "opensuse-tumbleweed"),
+    ("pacman", "arch"),
+    ("pacman", "archarm"),
+}
 SCAN = "security.scan"  # store meta written by opstend.security.fleet
 CHECKED = "checked"  # in it: host id -> {"at": iso time, "complete": bool}
 OLDEST = timedelta(hours=24)  # older data does not decide any more

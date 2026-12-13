@@ -134,7 +134,7 @@ def test_prepare_writes_the_module_on_every_host_and_the_profile_with_apparmor(t
     apparmor, enabled, modules = tmp_path / "apparmor.d", tmp_path / "enabled", tmp_path / "m"
     (apparmor / "abi").mkdir(parents=True)
     loaded: list[list[str]] = []
-    args = (apparmor, enabled, modules, loaded.append)
+    args = (apparmor, enabled, modules, loaded.append, lambda _label: True)
     # Without AppArmor: a module that changes nothing, so that a start never fails for it.
     assert "no profile" in hostprep.ensure_nested_confinement(*args)
     module = modules / hostprep.NESTED_MODULE
