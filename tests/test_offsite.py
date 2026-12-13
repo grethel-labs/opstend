@@ -342,6 +342,11 @@ def test_opstends_own_copy_goes_outside_by_its_checked_name(tmp_path, monkeypatc
             {"op": "state", "target": S3, "secrets": SECRETS, "name": name.replace("01", "02")},
             Restic(),
         )
+    # An append-only location refuses thinning out: the copy is there, nothing is forgotten.
+    restic = Restic()
+    asked = {"op": "state", "target": S3, "secrets": SECRETS, "name": name, "thin": False}
+    assert offsite.handle(asked, restic) == {"snapshot": "ab12" * 16, "name": name}
+    assert [c[0] for c in restic.calls if c[0] == "forget"] == []
     # Only copies of applications are listed as such.
     restic = Restic(
         snapshots=[

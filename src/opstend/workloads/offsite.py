@@ -588,10 +588,12 @@ def push_state(restic: Restic, request: dict[str, Any]) -> dict[str, Any]:
             summary = json.loads(line)
     if not summary.get("snapshot_id"):
         raise OffsiteError("restic did not confirm the copy")
-    restic(
-        "forget", "--host", HOST_TAG, "--tag", STATE_TAG, "--group-by", "host",
-        "--keep-last", str(STATE_KEEP), "--prune",
-    )  # fmt: skip
+    # An append-only location refuses deleting: its server keeps what it wants.
+    if request.get("thin", True) is not False:
+        restic(
+            "forget", "--host", HOST_TAG, "--tag", STATE_TAG, "--group-by", "host",
+            "--keep-last", str(STATE_KEEP), "--prune",
+        )  # fmt: skip
     return {"snapshot": summary["snapshot_id"], "name": name}
 
 

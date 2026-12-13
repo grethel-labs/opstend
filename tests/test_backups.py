@@ -1080,6 +1080,22 @@ async def test_append_only_location_is_not_thinned():
     assert forget["keep"] == {"daily": 3, "weekly": 2, "monthly": 6}, "the target's own keep"
 
 
+async def test_the_state_copy_to_an_append_only_location_is_not_thinned():
+    """Regression: the state copy always ran `forget --prune`, which an append-only
+    REST server refuses, so the copy that had gone there was reported as failed."""
+    from opstend.disaster import copies
+
+    kept, thinned = a_location("l1", append_only=True), a_location("l2")
+    store, _record, ops, keeper = await storage_lab(kept, thinned)
+    store.set_meta(copies.LATEST, json.dumps({"name": STATE}))
+    await ops.push_outside(BID, "l1")
+    await ops.push_outside(BID, "l2")
+    sent = [s for s in keeper.sent if s["op"] == "state"]
+    assert [s["thin"] for s in sent] == [False, True]
+    told = json.loads(store.meta(copies.OUTSIDE))
+    assert told["l1"]["state"] == "copied" and told["l2"]["state"] == "copied"
+
+
 async def test_changed_remote_is_sealed_again_and_not_in_record(caplog):
     from opstend import actions
     from opstend.workloads import locations

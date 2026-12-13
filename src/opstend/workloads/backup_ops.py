@@ -924,7 +924,9 @@ class BackupOps:
         if before.get("name") == newest and before.get("state") == "copied":
             return
         try:
-            done = await self.storage_call(runner, loc, "state", name=newest)
+            done = await self.storage_call(
+                runner, loc, "state", name=newest, thin=not loc.append_only
+            )
             result = {"state": "copied", "name": newest, "snapshot": done["snapshot"]}
         except Exception as exc:  # reported; the application's copy stands
             log.warning("OpsTend's own copy did not go to %s: %s", loc.id, exc)
