@@ -246,6 +246,7 @@ def why(node_id: str, out: dict[str, Any]) -> str:
             node=node_id,
             backend=str(out.get("backend") or "–"),
         )
+        text += said(out.get("resolvectl"))
     elif "refused" in answers:
         text = tr(
             "The Directory ({server}) refused to answer {node}: it does not count the node's "
@@ -265,6 +266,31 @@ def why(node_id: str, out: dict[str, Any]) -> str:
     else:
         text = tr("The Directory ({server}) gave no usable answer.", server=server)
     return " " + text
+
+
+def said(view: object) -> str:
+    """What systemd-resolved on the node said about the name, with its global protocols
+    (DNS over TLS, DNSSEC); empty for a node that does not use it or does not say."""
+    if not isinstance(view, dict):
+        return ""
+    query = str(view.get("query") or "").strip()
+    status = view.get("status")
+    lines = [str(x) for x in status] if isinstance(status, list) else []
+    protocols = next(
+        (
+            x.removeprefix("Global: Protocols: ")
+            for x in lines
+            if x.startswith("Global: Protocols:")
+        ),
+        "–",
+    )
+    if not query and protocols == "–":
+        return ""
+    return " " + tr(
+        "systemd-resolved says: {said} (its protocols: {protocols}).",
+        said=query or "–",
+        protocols=protocols,
+    )
 
 
 def containers_note(node_id: str, out: dict[str, Any]) -> str:
