@@ -23,7 +23,14 @@ from opstend import hostpower, i18n
 from opstend.adapters.base import Compute, GuestAction
 from opstend.adapters.runner import Runner
 from opstend.builder.catalog_trials import ACTION as CATALOG_TRIAL
-from opstend.core.jobs import ActionRegistry, Context, FunctionAction, JobError, StepFailed
+from opstend.core.jobs import (
+    PERSON,
+    ActionRegistry,
+    Context,
+    FunctionAction,
+    JobError,
+    StepFailed,
+)
 from opstend.core.models import Guest, GuestKind, GuestState, Health
 from opstend.core.policy import Category
 from opstend.core.store import Store
@@ -378,6 +385,23 @@ def _version(image: str) -> str:
     return f"{tag} ({digest[:19]})" if digest else tag
 
 
+def _untried(p: dict[str, Any]) -> bool:
+    """An update without its trial on a copy, when none is possible: only in a step that
+    waits for a person (`jobs.PERSON`), whom the engine and the API make sure of."""
+    return p.get("untried") is True and p.get(PERSON) is True
+
+
+def _untried_text(p: dict[str, Any], text: str) -> str:
+    """An update a person allowed without its trial says so in its preview."""
+    if not (p.get("untried") and p.get(PERSON)):
+        return text
+    return tr(
+        "{update}. If its downloads cannot be copied for that trial, it is updated without "
+        "trying it on a copy; the backup made right before stays the way back",
+        update=text,
+    )
+
+
 def _adapter_update_text(p: dict[str, Any], workload: str) -> str:
     """The step of an adapter update: the version and the exact images it runs."""
     images = p.get("images") or {}
@@ -724,24 +748,31 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
         ),
         "workload.update": (
             Category.DEPLOY,
-            lambda p: (
-                _adapter_update_text(p, w(p))
-                if p.get("adapter")
-                else tr(
-                    "Update {workload}: build {versions} from source, sealed in on its host; then try it on a copy of its data",
-                    workload=w(p),
-                    versions=", ".join(
-                        f"{name} {_version(image)}" for name, image in sorted(p["images"].items())
-                    ),
-                )
-                if any(str(i).startswith("localhost/opstend-built/") for i in p["images"].values())
-                else tr(
-                    "Update {workload}: {versions}. First tried on a copy of its data",
-                    workload=w(p),
-                    versions=", ".join(
-                        f"{name} {_version(image)}" for name, image in sorted(p["images"].items())
-                    ),
-                )
+            lambda p: _untried_text(
+                p,
+                (
+                    _adapter_update_text(p, w(p))
+                    if p.get("adapter")
+                    else tr(
+                        "Update {workload}: build {versions} from source, sealed in on its host; then try it on a copy of its data",
+                        workload=w(p),
+                        versions=", ".join(
+                            f"{name} {_version(image)}"
+                            for name, image in sorted(p["images"].items())
+                        ),
+                    )
+                    if any(
+                        str(i).startswith("localhost/opstend-built/") for i in p["images"].values()
+                    )
+                    else tr(
+                        "Update {workload}: {versions}. First tried on a copy of its data",
+                        workload=w(p),
+                        versions=", ".join(
+                            f"{name} {_version(image)}"
+                            for name, image in sorted(p["images"].items())
+                        ),
+                    )
+                ),
             ),
         ),
         "workload.run_action": (
@@ -2700,10 +2731,13 @@ class LiveBackend:
         if action == "workload.update" and p.get("adapter"):
             found = adapter_of(self.store, p["workload"])
             return dict(
-                await ops.update_adapter(p["workload"], found, p["adapter"], p.get("images") or {})
-            )
+                await ops.update_adapter(
+                    p["workload"], found, p["adapter"], p.get("images") or {},
+                    untried=_untried(p),
+                )
+            )  # fmt: skip
         if action == "workload.update":
-            return dict(await ops.update(p["workload"], p["images"]))
+            return dict(await ops.update(p["workload"], p["images"], untried=_untried(p)))
         if action == "workload.recover":
             return dict(await ops.recover_elsewhere(p["workload"], p["backup"], p["host"]))
         if action == "workload.run_action":

@@ -106,8 +106,10 @@ applicazioni.*). Non è un errore: il backup non ha nulla che non va, ma la sua
 applicazione non è stata provata. La sandbox non riceve mai il volume dell'applicazione
 stessa, nemmeno in lettura: l'applicazione in funzione continua a servire e nulla di essa
 viene modificato. Per avere di nuovo il test completo, dai all'host spazio per una seconda
-copia dei download. Un [aggiornamento](aggiornamenti-applicazioni.md) non viene eseguito
-senza i suoi download: viene provato con ciò che l'applicazione ha davvero, o per niente.
+copia dei download. Neanche un [aggiornamento](aggiornamenti-applicazioni.md#come-si-svolge-un-aggiornamento)
+può essere provato senza i suoi download; una persona può approvarlo senza la prova. Finché
+un test successivo non avvia di nuovo l'applicazione, il backup compare anche in
+**Operatività → Analisi**: non è un'anomalia, niente di urgente.
 
 Il test pianificato prende il backup più recente dell'applicazione così come gira ora,
 mai uno che un aggiornamento ha fatto per sé. Non gira mai insieme a un'altra operazione

@@ -1345,7 +1345,11 @@ test("Settings, Inference: one choice installs an engine and the gateway, and th
   await expect(dialog).toContainText("Deploy AI gateway (engines elsewhere) on host-b");
   await expect(dialog).toContainText("then let Zorec use local:qwen3.5-4b");
   await dialog.getByRole("button", { name: "Approve and run" }).click();
-  await expect(page.locator("main")).toContainText("Done", { timeout: 30_000 });
+  // The whole job, not the first of its steps: each finished step says "Done" too, while
+  // the gateway may still be starting and Zorec not yet connected to it.
+  await page.waitForURL(/#\/jobs\/[^/?]+$/);
+  const jobId = decodeURIComponent(new URL(page.url()).hash.split("/").pop() ?? "");
+  await expect.poll(async () => (await (await page.request.get(`/api/jobs/${jobId}`)).json()).job.state, { timeout: 60_000 }).toBe("succeeded");
 
   await page.goto("/#/settings?tab=inference");
   const engine = card.getByTestId("engine-card");
@@ -1385,7 +1389,8 @@ test("a step whose copy did not work shows what stopped and the last lines of it
   await page.route("**/api/jobs/trialfailed", (route) => route.fulfill({ json: { job, events: [] } }));
   await page.goto("/#/jobs/trialfailed");
   const kept = page.getByTestId("trial-containers");
-  await expect(kept).toContainText("server");
+  // The page waits for the session first, which a busy demo can answer slowly.
+  await expect(kept).toContainText("server", { timeout: 15_000 });
   await expect(kept).toContainText("exit code 1");
   await expect(kept.locator("pre")).toContainText("PermissionError: [Errno 13] Permission denied");
   await expect(kept.locator("pre")).toContainText("line 0");

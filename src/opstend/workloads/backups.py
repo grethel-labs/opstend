@@ -564,9 +564,9 @@ async def copy_caches(copy: Workload, production: Workload, side: Side, pull: Pu
     return staging
 
 
-def not_staged(staging: Staging) -> str:
-    """Why a sandbox cannot be tried without the downloads it did not get."""
-    first = staging.left[0]
+def not_staged(left: list[dict[str, Any]]) -> str:
+    """Why a sandbox cannot be tried without the downloads it did not get (`Staging.left`)."""
+    first = left[0]
     return tr(
         "The volume {name}, which holds downloads, could not be copied for the test: {error}",
         name=first["volume"],
@@ -617,9 +617,10 @@ async def try_out(
     long is waited for first (`seen_by`, see `first_start.follow`); `say` tells how far.
 
     A cache that could not be copied fails the try, since the sandbox would download it
-    again onto the host. With `partial` (a restore test) the data is restored all the
-    same and the application not started: the outcome is ok, says what was restored and
-    lists what was left out (`Outcome.not_staged`). The application in operation is
+    again onto the host. With `partial` the data is restored all the same and the
+    application not started: the outcome is ok, says what was restored and lists what was
+    left out (`Outcome.not_staged`); the caller decides what that means (a restore test
+    of the data only; an update refused, or approved by a person without its trial). The application in operation is
     never given to the sandbox, not even to read.
     """
     # In a thread: a secret may be in OpenBao, across the network.
@@ -634,8 +635,8 @@ async def try_out(
                 restored = await _fill(record, copy, side, storage, pull, key)
             if production is not None:
                 staging = await copy_caches(copy, production, side, pull)
-            if staging.left and not (partial and record is not None):
-                raise RuntimeError(not_staged(staging))
+            if staging.left and not partial:
+                raise RuntimeError(not_staged(staging.left))
             if staging.left:
                 return trial.Outcome(
                     ok=True, restored=restored, staged=staging.copied, not_staged=staging.left

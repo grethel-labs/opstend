@@ -236,6 +236,19 @@ déplace l'analyse.
 Les [paramètres](../adapters.md#commands-and-settings) modifiés et une image à vous pour
 l'entrée publique sont essayés de la même façon.
 
+**Quand aucun essai n'est possible.** Une application dont les téléchargements (volumes
+avec `backup: false`, comme les modèles d'un moteur d'IA) ne tiennent pas une seconde fois
+sur son hôte ne peut pas être essayée sur une copie : la copie devrait les retélécharger
+sur le même disque. Rien ne change alors, et la mise à jour indique *Aucun essai sur une
+copie n'a été possible* et pourquoi (par exemple *Une copie nécessite 36.0 GB ; l'hôte a
+20.0 GB de libre et en réserve 2.0 GB pour ses applications.*). Elle propose **Mettre à
+jour sans essai**. Cette tâche le dit dans son aperçu, attend une personne et n'est jamais
+approuvée par la politique, par Zorec ou une autre IA, par un jeton d'API ni par un lien
+dans un message : seule une personne connectée à OpsTend peut l'approuver. Les sauvegardes
+avant la mise à jour (étapes 1 et 3) et le retour en arrière en cas d'échec (étape 5)
+restent inchangés. Si les téléchargements tiennent au moment où elle s'exécute, l'essai a
+lieu quand même.
+
 ## Ce que la copie peut atteindre
 
 La copie reçoit **la même voie de sortie que l'application, et rien de plus** :

@@ -107,8 +107,10 @@ No es un fallo: la copia de seguridad no tiene nada mal, pero su aplicación no 
 sandbox nunca recibe el volumen de la propia aplicación, ni siquiera para leer: la
 aplicación en funcionamiento sigue sirviendo y nada de ella cambia. Para tener de nuevo la
 prueba completa, da al host espacio para una segunda copia de las descargas. Una
-[actualización](actualizaciones-aplicaciones.md) no se lleva a cabo sin sus descargas: se
-prueba con lo que la aplicación tiene de verdad, o no se prueba.
+[actualización](actualizaciones-aplicaciones.md#como-se-hace-una-actualizacion) tampoco se
+puede probar sin sus descargas; una persona puede aprobarla sin la prueba. Hasta que una
+prueba posterior vuelva a iniciar la aplicación, la copia aparece también en **Operación →
+Análisis**: no es una incidencia, nada urgente.
 
 La prueba programada toma la copia más reciente de la aplicación tal como funciona ahora,
 nunca una que una actualización hizo para sí misma. Nunca se ejecuta a la vez que otra

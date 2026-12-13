@@ -14,6 +14,8 @@ type Overview = {
   capacity: { cpu_cores: number; memory_mb: number; memory_used_mb: number; disk_gb: number; disk_used_gb: number; measured: number };
   sites: { name: string; hosts: number; ok: number; workloads: number; stale: number }[];
   insights: Insight[]; activity: AuditEntry[];
+  /** Applications to look at without hurry: a restore test that restored the data but did not start the application. */
+  app_insights?: { id: string; workload: string; title: string; detail: string; severity: string }[];
   cluster: { role: string; term: number; leader: string | null; voters: string[]; nodes: number; quorum?: boolean };
 };
 
@@ -96,6 +98,17 @@ export function Operations() {
           ))}
         </Card>
       </div>
+
+      {(data.app_insights?.length ?? 0) > 0 && (
+        <Card title={<span className="row"><Icon name="info" />{t("Insights")}</span>} sub={t("Nothing to do right away")} flush>
+          {data.app_insights!.map((i) => (
+            <div key={i.id} className={`item sev-stripe ${i.severity}`} data-testid="app-insight">
+              <span className="title"><a href={href(`/apps/${i.workload}`)}>{i.title}</a></span>
+              <div className="muted small">{i.detail}</div>
+            </div>
+          ))}
+        </Card>
+      )}
 
       {data.working.length > 0 && (
         <Card title={<span className="row"><img src={asset("brand/zorec.svg")} alt="" width={22} />{t("Zorec is working on")}</span>} flush>

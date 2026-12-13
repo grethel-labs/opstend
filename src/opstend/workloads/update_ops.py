@@ -23,7 +23,7 @@ from typing import Any
 
 from opstend.builder import trial as trials
 from opstend.builder.image import BUILT
-from opstend.core.jobs import StepFailed
+from opstend.core.jobs import NOTE, StepFailed
 from opstend.i18n import tr
 from opstend.selfmanage import known_causes
 from opstend.workloads import backups, manager, redefine, requirements, updates
@@ -70,12 +70,17 @@ class UpdateOps(BackupOps):
         )
 
     async def _failed(
-        self, workload_id: str, images: dict[str, str], reason: str, adapter: str = ""
+        self,
+        workload_id: str,
+        images: dict[str, str],
+        reason: str,
+        adapter: str = "",
+        no_trial: bool = False,
     ) -> None:
         found = self.known(workload_id) or AppUpdates(id=workload_id)
         keys = [redefine.failed_key(adapter)] if adapter else []
         for key in keys or [f"{name} {image}" for name, image in images.items()]:
-            found.failed[key] = Failure(reason=reason)
+            found.failed[key] = Failure(reason=reason, no_trial=no_trial)
         await self._remember(found)
 
     async def _installed(self, workload_id: str, images: dict[str, str], adapter: str = "") -> None:
@@ -133,7 +138,10 @@ class UpdateOps(BackupOps):
                     service["image_id"] = made[service["name"]].image_id
         return target, {n: i for n, i in images.items() if n not in built}
 
-    async def update(self, workload_id: str, images: dict[str, str]) -> dict[str, Any]:
+    async def update(
+        self, workload_id: str, images: dict[str, str], untried: bool = False
+    ) -> dict[str, Any]:
+        """Update to `images`, tried on a copy first. `untried`: see `change`."""
         current = self.running(workload_id)
         built, pulled = await self._from_source(current, images)
         try:
@@ -151,8 +159,8 @@ class UpdateOps(BackupOps):
                 )
             )
 
-        async def failed(reason: str) -> None:
-            await self._failed(current.id, images, reason)
+        async def failed(reason: str, no_trial: bool) -> None:
+            await self._failed(current.id, images, reason, no_trial=no_trial)
 
         result = await self.change(
             current,
@@ -167,6 +175,7 @@ class UpdateOps(BackupOps):
                 error=reason,
             ),
             failed=failed,
+            untried=untried,
         )
         await self._installed(current.id, images)
         return result
@@ -178,6 +187,7 @@ class UpdateOps(BackupOps):
         version: str,
         images: dict[str, str] | None,
         values: dict[str, Any] | None = None,
+        untried: bool = False,
     ) -> dict[str, Any]:
         """Build the application again from a newer version of its adapter, on the same
         careful path as an update: tried on a copy of the data first, with the way out
@@ -229,8 +239,10 @@ class UpdateOps(BackupOps):
             current, found, base, digests=digests, values=values, secret_ids=made
         )
 
-        async def failed(reason: str) -> None:
-            await self._failed(current.id, offered.images, reason, adapter=found.version)
+        async def failed(reason: str, no_trial: bool) -> None:
+            await self._failed(
+                current.id, offered.images, reason, adapter=found.version, no_trial=no_trial
+            )
 
         try:
             result = await self.change(
@@ -248,6 +260,7 @@ class UpdateOps(BackupOps):
                 ),
                 failed=failed,
                 way_out=target.network,
+                untried=untried,
             )
         except Exception:
             for secret_id in made.values():
@@ -311,7 +324,7 @@ class UpdateOps(BackupOps):
                 raise RuntimeError(tr("The application has no service {service}.", service=name))
             services[name].image = image
 
-        async def failed(_reason: str) -> None:
+        async def failed(_reason: str, _no_trial: bool) -> None:
             return None
 
         return await self.change(
@@ -333,7 +346,7 @@ class UpdateOps(BackupOps):
     async def configure(self, current: Workload, target: Workload) -> dict[str, Any]:
         """Switch to new settings, on the same careful path as an update."""
 
-        async def failed(_reason: str) -> None:
+        async def failed(_reason: str, _no_trial: bool) -> None:
             return None
 
         return await self.change(
@@ -365,12 +378,18 @@ class UpdateOps(BackupOps):
         done: str,
         not_on_copy: Callable[[str], str],
         not_for_real: Callable[[str], str],
-        failed: Callable[[str], Awaitable[None]],
+        failed: Callable[[str, bool], Awaitable[None]],
         way_out: NetworkPolicy | None = None,
+        untried: bool = False,
     ) -> dict[str, Any]:
         """Prove `target` on a copy of the data, switch to it, or go back to `current`.
         The copy reaches what `current` may reach, or `way_out` when given: the network
         policy of a new definition, which the copy needs to work as it describes.
+
+        A copy whose downloads cannot be staged beside the application (no room for them
+        a second time) cannot be tried. Then nothing changes, and `failed` hears that no
+        trial was possible, unless `untried`: a person approved the change without its
+        trial (`jobs.PERSON`). The backup right before the switch stays the way back.
         """
         side, _host = self.side(current.host_id or "")
         # Going back means these exact images, not whatever their tags point to later.
@@ -395,13 +414,24 @@ class UpdateOps(BackupOps):
         proof: Backup | None = None
         if has_data:
             proof = await self.backup(current.id, BackupKind.BEFORE_UPDATE)
-            outcome = await self.rehearse(proof, target, way_out)
+            outcome = await self.rehearse(proof, target, way_out, partial=True)
         else:
             outcome = await self._try_without_data(current, target, side, way_out)
+        no_trial = backups.not_staged(outcome.not_staged) if outcome.not_staged else ""
+        if no_trial and not untried:
+            await failed(no_trial, True)
+            raise RuntimeError(
+                tr(
+                    "No trial on a copy was possible, so nothing was changed: {reason}",
+                    reason=no_trial,
+                )
+            )
         if not outcome.ok:
             reason = explain(outcome)
-            await failed(reason)
+            await failed(reason, False)
             raise StepFailed(not_on_copy(reason), {"trial": self._kept(outcome, target)})
+        if no_trial:
+            log.info("%s changes without a trial on a copy, as approved: %s", current.id, no_trial)
 
         final: Backup | None = None
         if has_data:
@@ -413,7 +443,7 @@ class UpdateOps(BackupOps):
             log.warning("changing %s failed, going back: %s", current.id, exc)
             await self._go_back(target, current, final)
             reason = str(exc)[:300]
-            await failed(reason)
+            await failed(reason, False)
             raise RuntimeError(not_for_real(reason)) from exc
         target.pins = {**target.pins, **await updates.pins(target, side.runner)}
         # The checks of the new definition, run: stored unrun they read as failed.
@@ -427,7 +457,18 @@ class UpdateOps(BackupOps):
             # The one made right before switching is newer; one copy of before is enough.
             await self.delete(proof.id)
         await self.prune(target)
-        return {"backup": final.id if final else None}
+        result: dict[str, Any] = {
+            "backup": final.id if final else None,
+            "tried": not no_trial,
+            "not_staged": outcome.not_staged,
+        }
+        if no_trial:
+            result[NOTE] = tr(
+                "{done} It was not tried on a copy first, as a person approved: {why}",
+                done=done,
+                why=no_trial,
+            )
+        return result
 
     def _kept(self, outcome: trials.Outcome, target: Workload) -> dict[str, Any]:
         """What the job keeps of a copy that did not work (`trial.attachment`), with what
@@ -496,7 +537,7 @@ class UpdateOps(BackupOps):
             await self.follow_secrets()
             return await backups.try_out(
                 sandbox, side, self.vault, self.pull, production=current,
-                seen_by=self.watch_start(sandbox), say=self.say,
+                seen_by=self.watch_start(sandbox), say=self.say, partial=True,
             )  # fmt: skip
         finally:
             await self.write({"op": "delete", "kind": backups.SANDBOX, "id": sandbox.id})

@@ -83,7 +83,7 @@ from opstend.cluster.enrollment import EnrollmentError
 from opstend.cluster.node import web_routes
 from opstend.cluster.placement import ROLES
 from opstend.config import DirectoryMode
-from opstend.core.jobs import Job, JobError, JobState, Step
+from opstend.core.jobs import Job, JobError, JobState, NeedsAPerson, Step
 from opstend.core.models import GuestKind, Health, Host, NodeState, Platform
 from opstend.core.policy import Policy
 from opstend.core.store import StaleKey
@@ -97,6 +97,7 @@ from opstend.onboarding import host_changes
 from opstend.runtime import Runtime
 from opstend.secrets import NotReady
 from opstend.security import fleet as security_scan
+from opstend.selfmanage import backups as backup_plans
 from opstend.state import Fleet
 from opstend.updates import host_mode, host_way_back, releases
 from opstend.workloads import operations
@@ -980,7 +981,7 @@ def build_app(rt: Runtime) -> FastAPI:
     @app.get("/api/overview")
     async def overview(_: Session = Depends(viewer)) -> dict[str, Any]:
         """What needs attention: incidents, unhealthy services, offline hosts, jobs waiting or
-        running, and totals.
+        running, insights without hurry (`app_insights`), and totals.
         """
         f = rt.fleet()
         hosts, guests, services = as_known(f.hosts(), f.nodes()), f.guests(), f.services()
@@ -1032,6 +1033,11 @@ def build_app(rt: Runtime) -> FastAPI:
             "capacity": cap,
             "sites": list(sites.values()),
             "insights": [insight(i) for i in f.insights[:4]],
+            # Applications to look at without hurry (not incidents): a restore test that
+            # restored the data but could not start the application.
+            "app_insights": i18n.localize(
+                backup_plans.insights(rt.store.list("workload"), rt.store.list("backup"))
+            ),
             "activity": rt.audit.entries(limit=8),
             "cluster": {
                 **rt.raft.status(),
@@ -1672,9 +1678,13 @@ def build_app(rt: Runtime) -> FastAPI:
         return {"job": dump(j), "events": rt.audit.entries(job_id=job_id)}
 
     @app.post("/api/jobs/{job_id}/approve")
-    async def approve(job_id: str, body: Approve, s: Session = Depends(operator)) -> Any:
+    async def approve(
+        job_id: str, body: Approve, request: Request, s: Session = Depends(operator)
+    ) -> Any:
         """Approve a previewed job; it runs on the cluster leader. Send the `fingerprint` of the
-        preview you saw: if the facts changed since, approval is refused.
+        preview you saw: if the facts changed since, approval is refused. Some jobs only a
+        person signed in to the web app can approve (an update without a trial on a copy):
+        with an API token they are refused.
         """
         decided_by_a_person(s)
         if s.role != Role.ADMIN:
@@ -1685,7 +1695,12 @@ def build_app(rt: Runtime) -> FastAPI:
             if any(step.action in actions.ADMIN_ONLY for step in steps):
                 raise HTTPException(403, tr("Only administrators can approve this."))
         try:
-            j = await rt.engine.approve(job_id, s.user, body.fingerprint)
+            in_person = bearer_value(request) is None and bridge.SESSION not in request.scope
+            j = await rt.engine.approve(
+                job_id, s.user, body.fingerprint, in_person=in_person and not s.ai
+            )
+        except NeedsAPerson as exc:
+            raise HTTPException(403, str(exc)) from exc
         except JobError as exc:
             raise HTTPException(409, str(exc)) from exc
         await rt.dispatch()

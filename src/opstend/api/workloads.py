@@ -20,7 +20,7 @@ from opstend.builder import discovery
 from opstend.builder import draft as draft_rules
 from opstend.builder import image as image_build
 from opstend.builder.built import containerfile_path, needs_build
-from opstend.core.jobs import Job, JobState, Step
+from opstend.core.jobs import PERSON, Job, JobState, Step
 from opstend.core.models import Host, NodeState, Platform, Trust, trust_of, utcnow
 from opstend.deploy import analyzer
 from opstend.deploy.spec import WorkloadSpec, validate
@@ -93,6 +93,9 @@ class WorkloadAction(BaseModel):
     command: str | None = Field(default=None, max_length=32)  # command: the action's id
     host: str | None = None  # move: the new host
     address: str | None = Field(default=None, max_length=18)  # move: fixed LAN address
+    # update: if its downloads cannot be copied for a trial on a copy, update without the
+    # trial. Only a person signed in to the web app can approve such a job.
+    allow_without_trial: bool = False
 
 
 class NewSettings(BaseModel):
@@ -160,6 +163,14 @@ class DeployFromSpec(BaseModel):
     # As for `/api/workloads`: values of the drafted adapter's settings; secrets write-only.
     settings: dict[str, Any] = Field(default_factory=dict)
     secrets: dict[str, str] = Field(default_factory=dict)
+
+
+def untried(step: Step) -> Step:
+    """An update step a person allowed to run without its trial on a copy, when none is
+    possible. Its job waits for a person signed in to the web app (`jobs.PERSON`)."""
+    if step.action != "workload.update":
+        return step
+    return step.model_copy(update={"params": {**step.params, "untried": True, PERSON: True}})
 
 
 def routes(
@@ -1390,6 +1401,8 @@ def routes(
                 raise HTTPException(409, tr("Choose one of the offered versions."))
             if found.blocked:
                 raise HTTPException(409, found.blocked)
+            if body.allow_without_trial:
+                steps = [untried(step) for step in steps]
             return await job(
                 "",
                 target,
@@ -1409,10 +1422,11 @@ def routes(
             offered = {(i["service"], i["candidate"]) for i in versions_of(w)["items"]}
             if not body.images or any(pair not in offered for pair in body.images.items()):
                 raise HTTPException(409, tr("Choose one of the offered versions."))
+            step = Step(action="workload.update", params={"workload": w.id, "images": body.images})
             return await job(
                 "",
                 target,
-                [Step(action="workload.update", params={"workload": w.id, "images": body.images})],
+                [untried(step) if body.allow_without_trial else step],
                 s.user,
                 reason=tr(
                     "A backup first; the new version must pass on a copy of the data before anything changes. If it fails afterwards, data and version go back."
