@@ -35,7 +35,11 @@ class Starting(Runner):
         if argv[:2] == ["podman", "inspect"]:
             state = self.states[min(self.inspected, len(self.states) - 1)]
             self.inspected += 1
-            return Result(argv, 0, state, "")
+            status, _, restarts = state.partition("|")
+            running = "true" if status == "running" else "false"
+            # The backend's one inspect format (backends.podman.STATES), for each name.
+            lines = "".join(f"{n}\t{running}\t{status}\t{restarts}\t{{}}\t\n" for n in argv[4:])
+            return Result(argv, 0, lines, "")
         self.probes += 1
         if self.probes <= self.silent:
             return Result(argv, 7, "\n000", "curl: (7) Failed to connect")
