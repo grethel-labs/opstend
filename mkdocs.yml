@@ -185,6 +185,7 @@ nav:
       - Zorec in other agent systems: agents.md
       - Zorec's model, run by OpsTend: model-service.md
       - Disaster recovery: disaster-recovery.md
+      - Recovery inventory: recovery-inventory.md
       - Backups: backups.md
       - Secrets and OpenBao: secrets.md
       - Publishing an application: publishing.md

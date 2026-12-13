@@ -74,6 +74,7 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `GET /api/data-key` | admin | The key stored secrets are sealed with: when it was last replaced, and whether it is being replaced right now |
 | `POST /api/data-key/replace` | admin (web app only) | Replace the data key: all stored secrets are sealed with a new one |
 | `GET /api/disaster` | admin | Whether OpsTend's own state is saved, and which nodes hold a current copy |
+| `GET /api/disaster/inventory` | admin | For every system-service slot: the durable state of its provider, how it is backed up, where it goes, what is made again and who owns backup and restore; and for what is backed up, the newest backup, copy outside the fleet and restore test, each apart, with the steps that are overdue or failed |
 | `POST /api/disaster/kit` | admin (web app only) | Create a recovery kit |
 | `GET /api/disaster/copy` | admin (web app only) | The newest copy of the state, encrypted for the recovery code |
 | `POST /api/disaster/copy` | admin (web app only) | Save OpsTend's state now |
@@ -746,6 +747,15 @@ Body (`Confirmed`):
 ### `GET /api/disaster`
 
 Whether OpsTend's own state is saved, and which nodes hold a current copy.
+
+Role: **admin**.
+
+### `GET /api/disaster/inventory`
+
+For every system-service slot: the durable state of its provider, how it is
+backed up, where it goes, what is made again and who owns backup and restore;
+and for what is backed up, the newest backup, copy outside the fleet and restore
+test, each apart, with the steps that are overdue or failed.
 
 Role: **admin**.
 
