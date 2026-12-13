@@ -72,6 +72,9 @@ RESOLV = Path("/etc/resolv.conf")
 BEGIN = "# OpsTend Directory: begin"
 END = "# OpsTend Directory: end"
 CONTAINERS_DNS = Path("/etc/containers/containers.conf.d/50-opstend-directory-dns.conf")
+# The configuration that drop-in adds to: every user's Podman reads it.
+CONTAINERS_CONF = (Path("/etc/containers/containers.conf"),
+                   Path("/usr/share/containers/containers.conf"))  # fmt: skip
 CONTAINERS_STATE = Path("/etc/opstend/directory-dns.json")  # network -> servers added
 CONTAINER_SERVERS = 3  # what Podman writes into a container's resolv.conf at most
 NAME = re.compile(r"^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,62}$")
@@ -108,10 +111,10 @@ def _like(*paths: Path) -> Path:
     return next((p for p in (*paths, *LIKE) if p.is_file()), LIKE[-1])
 
 
-def _write(path: Path, text: str, like: Path | None = None, mode: int = 0o644) -> None:
+def _write(path: Path, text: str, like: Path | None = None) -> None:
     """Replace a file atomically, with the permissions of `like` (the file it replaces,
-    or the configuration it adds to: every user resolves names), else `mode`. A symlink
-    in its place, or as its directory or the one above, is refused."""
+    or the configuration it adds to: every user resolves names), else for root only
+    (0600). A symlink in its place, or as its directory or the one above, is refused."""
     _refuse_links(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(prefix=f".{path.name}-", dir=path.parent)
@@ -119,7 +122,7 @@ def _write(path: Path, text: str, like: Path | None = None, mode: int = 0o644) -
         with os.fdopen(fd, "w") as fh:
             fh.write(text)
         if like is None:
-            os.chmod(tmp, mode)
+            os.chmod(tmp, 0o600)
         else:
             shutil.copymode(like, tmp)
         os.replace(tmp, path)
@@ -311,13 +314,13 @@ def containers(servers: list[str]) -> dict[str, object]:
     if servers:
         text = containers_conf(servers)
         if not CONTAINERS_DNS.is_file() or CONTAINERS_DNS.read_text() != text:
-            _write(CONTAINERS_DNS, text, mode=0o644)
+            _write(CONTAINERS_DNS, text, like=_like(CONTAINERS_DNS, *CONTAINERS_CONF))
     synced = sync_networks(servers, before or {}, adopted)
     if not servers and _linked(CONTAINERS_DNS) is None:
         CONTAINERS_DNS.unlink(missing_ok=True)
     record = synced["record"]
     if record:
-        _write(CONTAINERS_STATE, json.dumps({"networks": record}, sort_keys=True), mode=0o600)
+        _write(CONTAINERS_STATE, json.dumps({"networks": record}, sort_keys=True))
     elif _linked(CONTAINERS_STATE) is None:
         CONTAINERS_STATE.unlink(missing_ok=True)
     out: dict[str, object] = {"servers": servers, "networks": synced["changed"]}

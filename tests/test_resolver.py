@@ -64,6 +64,10 @@ def host(tmp_path, monkeypatch, podman):
     conf_d = tmp_path / "containers" / "containers.conf.d"
     monkeypatch.setattr(resolver, "CONTAINERS_DNS", conf_d / "50-opstend-directory-dns.conf")
     monkeypatch.setattr(resolver, "CONTAINERS_STATE", tmp_path / "opstend" / "directory-dns.json")
+    containers_conf = tmp_path / "containers.conf"  # as /usr/share/containers has it
+    containers_conf.write_text("[containers]\n")
+    containers_conf.chmod(0o644)
+    monkeypatch.setattr(resolver, "CONTAINERS_CONF", (containers_conf,))
     monkeypatch.setattr(
         resolver.socket, "getaddrinfo", lambda *a, **k: [(2, 1, 6, "", ("10.96.0.10", 0))]
     )
@@ -305,6 +309,17 @@ def test_a_host_with_no_other_server_writes_nothing_for_containers_and_says_so(h
     assert not resolver.CONTAINERS_DNS.exists()
     assert out["containers"] == {"servers": [], "networks": 0}
     assert podman.updates() == []
+
+
+def test_the_containers_drop_in_is_as_readable_as_the_configuration_it_adds_to(host, podman):
+    """Podman reads the drop-in for every user, so it takes the permissions of
+    containers.conf; what only root reads (the record of added servers) stays 0600."""
+    resolver.CONTAINERS_CONF[0].chmod(0o640)
+    host.write_text("nameserver 192.0.2.1\n")
+    podman.networks = {"opstend-wl-app": network("opstend-wl-app")}
+    resolver.apply(WANT)
+    assert resolver.CONTAINERS_DNS.stat().st_mode & 0o777 == 0o640
+    assert resolver.CONTAINERS_STATE.stat().st_mode & 0o777 == 0o600
 
 
 def test_every_network_gets_only_the_servers_it_lacks(host, podman):
