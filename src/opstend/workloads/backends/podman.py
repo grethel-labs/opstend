@@ -1,0 +1,351 @@
+"""Podman as the backend of applications: every container argument list the controller
+runs for an application lives here (or in `plan`, which builds the create and remove
+plans). The host's agent runs them; nothing here needs more than the agent allows.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+from collections.abc import Awaitable, Callable, Sequence
+from typing import TYPE_CHECKING, Any
+
+from opstend.workloads import plan as podman_plans
+from opstend.workloads.backends import Kind, UnitState
+
+if TYPE_CHECKING:
+    from opstend.adapters.runner import Result, Runner
+    from opstend.core.models import HostDevice
+    from opstend.deploy.spec import ServiceSpec
+    from opstend.secrets import Vault
+    from opstend.workloads.models import Workload
+    from opstend.workloads.plan import Command
+
+# The image that checks an application's ports from inside its network.
+PROBE_IMAGE = "docker.io/curlimages/curl:8.16.0"
+
+# One look at every unit: name, running, status, restarts, networks, health check interval.
+STATES = (
+    "{{.Name}}\t{{.State.Running}}\t{{.State.Status}}\t{{.RestartCount}}"
+    "\t{{json .NetworkSettings.Networks}}"
+    "\t{{if .Config.Healthcheck}}{{.Config.Healthcheck.Interval}}{{end}}"
+)
+INTERACTIVE = "command -v bash >/dev/null 2>&1 && exec bash -l || exec sh -l"
+PROXY_PATIENCE = 60  # looks, a second apart, until a started outbound proxy answers
+
+
+def is_pull(argv: list[str]) -> bool:
+    """Whether a plan's command downloads an image."""
+    return argv[:2] == ["podman", "pull"]
+
+
+def parse_states(text: str) -> dict[str, UnitState]:
+    """The lines of `podman inspect --format STATES`; lines it cannot read are left out
+    (a missing container gives none, the others still do)."""
+    out: dict[str, UnitState] = {}
+    for line in text.splitlines():
+        parts = line.split("\t")
+        if len(parts) not in (5, 6):
+            continue
+        try:
+            networks = json.loads(parts[4]) or {}
+        except ValueError:
+            networks = {}
+        restarts = parts[3].strip()
+        out[parts[0].lstrip("/")] = UnitState(
+            running=parts[1] == "true",
+            status=parts[2].strip(),
+            restarts=int(restarts) if restarts.isdigit() else 0,
+            addresses={name: str((n or {}).get("IPAddress") or "") for name, n in networks.items()},
+            health_every=parts[5].strip() if len(parts) == 6 else "",
+        )
+    return out
+
+
+class PodmanBackend:
+    """Applications as rootful Podman containers on a Linux host."""
+
+    name: str = "podman"
+    kind: Kind = Kind.CONTAINER
+
+    # --- create, remove ------------------------------------------------------------
+
+    def create_plan(
+        self,
+        w: Workload,
+        bind: str,
+        devices: list[HostDevice],
+        peers: dict[str, Workload] | None = None,
+        start: bool = True,
+        restart: str = "always",
+        dns: Sequence[str] = (),
+    ) -> list[Command]:
+        return podman_plans.podman_plan(w, bind, devices, peers, start, restart, dns)
+
+    def removal_plan(self, w: Workload, purge_data: bool = False) -> list[Command]:
+        return podman_plans.removal_plan(w, purge_data)
+
+    async def execute(
+        self,
+        plan: list[Command],
+        runner: Runner,
+        vault: Vault,
+        log: Callable[[str], Awaitable[None] | None] | None = None,
+        *,
+        host_name: str = "",
+    ) -> list[list[str]]:
+        from opstend.workloads import manager
+
+        return await manager.execute(plan, runner, vault, log, host_name=host_name)
+
+    async def remove(self, w: Workload, runner: Runner, purge: bool) -> None:
+        from opstend.workloads import manager
+
+        await manager.remove(w, runner, purge)
+
+    def units(self, w: Workload) -> list[str]:
+        return podman_plans.container_names(w)
+
+    def one_off_args(
+        self, w: Workload, found: ServiceSpec, command: list[str], name: str, **kw: Any
+    ) -> list[str]:
+        return podman_plans.one_off_args(w, found, command, name, **kw)
+
+    # --- state ---------------------------------------------------------------------
+
+    async def states(self, runner: Runner, names: list[str]) -> dict[str, UnitState]:
+        """The units of these names that exist. Podman fails when one is missing and
+        still reports the others."""
+        result = await runner.run(
+            ["podman", "inspect", "--format", STATES, *names], check=False, timeout=30
+        )
+        return parse_states(result.stdout)
+
+    async def exists(self, runner: Runner, name: str) -> bool:
+        found = await runner.run(["podman", "container", "exists", name], check=False, timeout=60)
+        return found.code == 0
+
+    async def listed(self, runner: Runner, workload_id: str) -> list[str] | None:
+        """Every container labelled as the application's; None when Podman could not say."""
+        found = await runner.run(
+            [
+                "podman",
+                "ps",
+                "--all",
+                "--format",
+                "{{.Names}}",
+                "--filter",
+                f"label=opstend.workload={workload_id}",
+            ],
+            check=False,
+            timeout=60,
+        )
+        if found.code != 0:
+            return None
+        return found.stdout.split()
+
+    async def log_tail(self, runner: Runner, name: str, lines: int = 60) -> str:
+        """The last lines of a unit's log, what it printed and its errors."""
+        logs = await runner.run(
+            ["podman", "logs", "--tail", str(lines), name], check=False, timeout=30
+        )
+        return f"{logs.stdout}\n{logs.stderr}"
+
+    async def id_map(self, runner: Runner, name: str) -> list[str]:
+        """The user ID mapping of a container (its `UidMap`), checked."""
+        from opstend.workloads.transfer import parse_idmap
+
+        result = await runner.run(
+            ["podman", "inspect", "--format", "{{json .HostConfig.IDMappings}}", name]
+        )
+        data = json.loads(result.stdout or "null") or {}
+        entries = [str(x) for x in data.get("UidMap") or []]
+        parse_idmap(entries)  # validate
+        return entries
+
+    async def image_digest(self, runner: Runner, name: str) -> str:
+        """The digest of the image a container runs, "" when unknown."""
+        result = await runner.run(
+            ["podman", "inspect", "--format", "{{.ImageDigest}}", name], check=False, timeout=60
+        )
+        return result.stdout.strip() if result.code == 0 else ""
+
+    async def local_digests(self, runner: Runner, image: str) -> list[str]:
+        """Every digest the host knows the image by."""
+        result = await runner.run(
+            [
+                "podman",
+                "image",
+                "inspect",
+                "--format",
+                "{{range .RepoDigests}}{{println .}}{{end}}",
+                image,
+            ],
+            check=False,
+            timeout=60,
+        )
+        return [line.rpartition("@")[2] for line in result.stdout.split() if "@sha256:" in line]
+
+    async def volume_exists(self, runner: Runner, name: str) -> bool:
+        found = await runner.run(["podman", "volume", "exists", name], check=False)
+        return found.code == 0
+
+    # --- lifecycle -----------------------------------------------------------------
+
+    async def start_all(
+        self, runner: Runner, names: list[str], network: str = "", check: bool = True
+    ) -> None:
+        """Start an application's containers in order. Its outbound proxy comes first, and
+        the others only once it answers (or after `PROXY_PATIENCE` looks): software that
+        downloads at its start would otherwise find no way out yet and stop.
+        """
+        proxy = [n for n in names if n.endswith("-egress")]
+        for name in proxy:
+            await runner.run(["podman", "start", name], check=check, timeout=300)
+        if proxy and network:
+            for _ in range(PROXY_PATIENCE):
+                found = await self.probe_tcp(runner, network, "egress", 3128)
+                if found.code in (0, 28, 49):  # connected; the telnet scheme ends with a timeout
+                    break
+                await asyncio.sleep(1)
+        for name in names:
+            if name not in proxy:
+                await runner.run(["podman", "start", name], check=check, timeout=300)
+
+    async def stop(
+        self,
+        runner: Runner,
+        names: list[str],
+        *,
+        grace: int | None = None,
+        timeout: int = 300,
+        check: bool = False,
+    ) -> None:
+        """Stop these units with one command, `grace` seconds each before they are killed
+        (Podman's default without)."""
+        wait = ["--time", str(grace)] if grace is not None else []
+        await runner.run(["podman", "stop", *wait, *names], check=check, timeout=timeout)
+
+    async def restart(self, runner: Runner, names: list[str], *, check: bool = True) -> Result:
+        return await runner.run(["podman", "restart", *names], check=check, timeout=300)
+
+    async def set_restart_policy(self, runner: Runner, name: str, policy: str) -> int:
+        """Change a container's restart policy in place (Podman 5.1 and later); its exit
+        code. An agent that does not allow it raises `PermissionError`."""
+        changed = await runner.run(
+            ["podman", "update", f"--restart={policy}", name], check=False, timeout=60
+        )
+        return changed.code
+
+    async def discard(
+        self,
+        runner: Runner,
+        names: list[str],
+        *,
+        force: bool = False,
+        timeout: float | None = None,
+    ) -> None:
+        """Remove these containers; `force` also running ones, and none is no error."""
+        flags = ["-f", "--ignore"] if force else []
+        argv = ["podman", "rm", *flags, *names]
+        if timeout is None:
+            await runner.run(argv, check=False)
+        else:
+            await runner.run(argv, check=False, timeout=timeout)
+
+    # --- checks --------------------------------------------------------------------
+
+    async def probe_tcp(
+        self,
+        runner: Runner,
+        network: str,
+        service: str,
+        port: int,
+        max_time: int = 5,
+        *,
+        image: str = PROBE_IMAGE,
+        write_out: str | None = None,
+    ) -> Result:
+        """Open a port from inside the application's network (curl's telnet scheme ends
+        with a timeout once connected: exit codes 0, 28 and 49 mean it opened)."""
+        shown = ["-w", write_out] if write_out is not None else []
+        return await runner.run(
+            ["podman", "run", "--rm", "--network", network, "--cap-drop=ALL", image,
+             "-sS", "--max-time", str(max_time), "-o", "/dev/null", *shown,
+             f"telnet://{service}:{port}"],
+            check=False,
+            timeout=60,
+        )  # fmt: skip
+
+    async def probe_http(
+        self,
+        runner: Runner,
+        network: str,
+        url: str,
+        max_time: int = 10,
+        *,
+        image: str = PROBE_IMAGE,
+    ) -> Result:
+        """Ask an HTTP address from inside the application's network; the body, then
+        the status code on the last line."""
+        return await runner.run(
+            ["podman", "run", "--rm", "--network", network, "--cap-drop=ALL", image,
+             "-sS", "--max-time", str(max_time), "-w", "\n%{http_code}", url],
+            check=False,
+            timeout=60,
+        )  # fmt: skip
+
+    async def fetch_probe(self, runner: Runner) -> None:
+        """Download the check image ahead, so that checks do not wait for it later."""
+        await runner.run(["podman", "pull", "--quiet", PROBE_IMAGE], check=False, timeout=600)
+
+    async def run_check(self, runner: Runner, name: str, *, timeout: float) -> Result:
+        """Run a container's health check now (its command check)."""
+        return await runner.run(
+            ["podman", "healthcheck", "run", name], check=False, timeout=timeout
+        )
+
+    async def last_check(self, runner: Runner, name: str) -> tuple[int | None, str]:
+        """Exit code and output of the newest run of a container's health check."""
+        found = await runner.run(
+            ["podman", "inspect", "--format", "{{json .State.Health}}", name],
+            check=False,
+            timeout=30,
+        )
+        try:
+            log = (json.loads(found.stdout or "null") or {}).get("Log") or []
+            last = log[-1]
+            return int(last.get("ExitCode")), str(last.get("Output") or "")
+        except (ValueError, TypeError, AttributeError, IndexError):
+            return None, ""
+
+    async def check_interval(self, runner: Runner, name: str) -> str | None:
+        """How often a container's health check runs ("0s": never); None when it is gone."""
+        found = await runner.run(
+            ["podman", "container", "inspect", "--format",
+             "{{.Config.Healthcheck.Interval}}", name],
+            check=False,
+            timeout=30,
+        )  # fmt: skip
+        return None if found.code else found.stdout.strip()
+
+    # --- consoles ------------------------------------------------------------------
+
+    def console_argv(self, name: str, command: str | None) -> list[str]:
+        """A console in a container (None: an interactive login shell), or one command."""
+        if command is None:
+            return ["podman", "exec", "-it", "--env", "TERM=xterm-256color", name,
+                    "sh", "-c", INTERACTIVE]  # fmt: skip
+        return ["podman", "exec", name, "sh", "-c", command]
+
+    # --- secrets -------------------------------------------------------------------
+
+    async def secret_exists(self, runner: Runner, secret: str) -> bool:
+        found = await runner.run(["podman", "secret", "exists", secret], check=False)
+        return found.code == 0
+
+    async def discard_secret(self, runner: Runner, secret: str) -> None:
+        await runner.run(["podman", "secret", "rm", secret], check=False)
+
+
+PODMAN = PodmanBackend()

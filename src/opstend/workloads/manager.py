@@ -17,6 +17,7 @@ from opstend.core.models import Host, HostDevice, Model
 from opstend.i18n import tr
 from opstend.secrets import Vault
 from opstend.workloads import ingress, prep_diagnostics
+from opstend.workloads.backends import podman as podman_backend
 from opstend.workloads.catalog import Adapter, SettingType
 from opstend.workloads.models import (
     Connection,
@@ -592,7 +593,7 @@ async def renew_forwarders(w: Workload, runner: Runner, bind: str, names: list[s
     return made
 
 
-PROBE_IMAGE = "docker.io/curlimages/curl:8.16.0"
+PROBE_IMAGE = podman_backend.PROBE_IMAGE  # where it was before the runtime interface
 ATTEMPTS = 12  # a check that fails is tried again, PAUSE seconds apart
 PAUSE = 5
 # Beyond ATTEMPTS, a check that got no answer at all is tried again while its service is
