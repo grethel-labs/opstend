@@ -171,7 +171,10 @@ def _proxmox_type() -> dict[str, Any]:
         "type": PROXMOX, "label": tr("Proxmox firewall"),
         "standard": tr("Proxmox VE API, /cluster/firewall and the firewall of each node and guest"),
         "reads": sorted(ProxmoxFirewall.reads), "actions": [], "fields": [], "official": True,
-        "tested": tr("Tested in the lab on Proxmox VE 9.2.2."),
+        "tested": tr(
+            "Built from the Proxmox VE 9.2.2 API documentation and answers recorded on a lab "
+            "system."
+        ),
         "https": True,
     }  # fmt: skip
 

@@ -4639,5 +4639,6 @@
  "Missing: {privileges}. OpsTend cannot manage everything the owner allowed.": "Manquants : {privileges}. OpsTend ne peut pas gérer tout ce que le propriétaire a autorisé.",
  "Approve the job that updates the role, or add the Proxmox system again with the root login.": "Approuvez la tâche qui met à jour le rôle, ou ajoutez à nouveau le système Proxmox avec la connexion root.",
  "The privileges of OpsTend's role in Proxmox cluster {cluster} could not be read.": "Les privilèges du rôle d’OpsTend dans le cluster Proxmox {cluster} n’ont pas pu être lus.",
+ "Built from the Proxmox VE 9.2.2 API documentation and answers recorded on a lab system.": "Conçu à partir de la documentation de l'API de Proxmox VE 9.2.2 et de réponses enregistrées sur un système de laboratoire.",
  "It gives OpsTend more privileges, so it always waits for your approval, whatever the automation settings say": "Cela donne plus de privilèges à OpsTend, donc cela attend toujours votre approbation, quels que soient les paramètres d'automatisation"
 }

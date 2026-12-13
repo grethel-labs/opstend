@@ -77,4 +77,6 @@ async def test_overview_names_type(tmp_path):
     assert entry["about"]["official"] is True and entry["about"]["actions"] == []
     assert entry["about"]["label"] == "Proxmox firewall"
     assert entry["about"]["reads"] == ["firewall"]
+    # No lab claim before a live check happened.
+    assert entry["about"]["tested"].startswith("Built from the Proxmox VE 9.2.2 API")
     await rt.stop()
