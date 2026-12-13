@@ -205,6 +205,18 @@ def test_an_application_resolves_to_where_it_publishes_its_port():
     assert isinstance(resolve(world.store, gone), Problem)
 
 
+def test_an_application_beside_the_entry_resolves_to_the_host_port_it_got():
+    world = World(entry(), app("media", HOME))
+    doc = world.store.get("workload", "media")
+    world.store.put("workload", "media", {**doc, "host_ports": {"80/tcp": 20000}})
+    found = resolve(
+        world.store, Endpoint(kind="workload", workload="media", service="web", port=80)
+    )
+    assert isinstance(found, Resolved)
+    assert (found.address, found.port) == ("192.168.1.21", 20000)
+    assert "port 80" in found.name
+
+
 # --- what the entry is given for it ------------------------------------------------------
 
 

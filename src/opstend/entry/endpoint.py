@@ -252,7 +252,7 @@ def resolve(store: Store, endpoint: Endpoint, protocol: str = "tcp") -> Resolved
             return Problem(str(tr("The application or its port no longer exists.")))
         return Resolved(
             address=w.bind(str(host.get("address") or "")),
-            port=port,
+            port=w.host_port(port, protocol),  # beside the entry, not always its own port
             node_host=w.host_id,
             name=str(tr("{name}, port {port}", name=w.name, port=port)),
         )
