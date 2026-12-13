@@ -357,7 +357,8 @@ vulnérabilités connues comme toute image en cours et ne propose pas de mises �
 elle. Avec votre propre proxy inverse, rien de cette section ne vaut : OpsTend n'y isole
 rien.
 
-**Ce qui n'y est pas.** L'entrée ne demande à personne de se connecter, ne filtre pas les
+**Ce qui n'y est pas.** L'entrée ne demande une connexion que devant les noms qui
+l'exigent, par le service système Utilisateurs et connexion ; elle ne filtre pas les
 requêtes (pas de pare-feu applicatif web) et ne limite pas la fréquence à laquelle une
 adresse peut demander. Les métriques propres de Caddy sont désactivées : elles tiennent
 des compteurs par graphie du nom demandé, qu'un inconnu pourrait utiliser pour remplir la

@@ -112,6 +112,8 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `POST /api/publications/{pub_id}/withdraw` | operator | Stop serving a name without forgetting it: a job |
 | `POST /api/publications/{pub_id}/restore` | operator | Serve a withdrawn name again: the previewed job, which a person approves |
 | `DELETE /api/publications/{pub_id}` | operator | Remove a public entry for good: a job |
+| `PUT /api/publications/{pub_id}/sign-in` | operator | Ask people to sign in before a web publication, or no longer: a job |
+| `GET /api/publications/sign-in-groups` | viewer | The groups people can be limited to, as the sign-in service lists them |
 | `GET /api/model-service` | admin | The model service OpsTend runs for Zorec: the application, whether Zorec uses it, how far its first start is (`starting`: text and percent while the model downloads), the hosts that can run it and, if OpsTend cannot, why |
 | `POST /api/model-service` | admin | Let OpsTend run the model service: one job with a preview |
 | `DELETE /api/model-service` | admin | Stop running the model service: one job with a preview |
@@ -1123,6 +1125,7 @@ Body (`NewPublication`):
 | `admin_port_ok` | boolean | `false` |  |
 | `certificate` | `acme` \\| `internal` | `"acme"` |  |
 | `max_upload_mb` | integer | `1024` |  |
+| `sign_in` | SignInChoice |  |  |
 
 ### `POST /api/publications/preflight`
 
@@ -1181,6 +1184,32 @@ Role: **operator**.
 | Parameter | In | Type | Required |
 | --- | --- | --- | --- |
 | `pub_id` | path | string | yes |
+
+### `PUT /api/publications/{pub_id}/sign-in`
+
+Ask people to sign in before a web publication, or no longer: a job. With
+`groups`, only their members pass. The identity slot's service is asked first;
+without one, it is refused with what to install.
+
+Role: **operator**.
+
+| Parameter | In | Type | Required |
+| --- | --- | --- | --- |
+| `pub_id` | path | string | yes |
+
+Body (`SignInChoice`):
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `mode` | `none` \\| `required` | **required** |  |
+| `groups` | list of string |  |  |
+
+### `GET /api/publications/sign-in-groups`
+
+The groups people can be limited to, as the sign-in service lists them.
+`listed` false: it cannot list them (or none runs); groups are typed by name.
+
+Role: **viewer**.
 
 ## Model service
 

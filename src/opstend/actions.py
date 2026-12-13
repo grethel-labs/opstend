@@ -411,6 +411,24 @@ def _publish_effect(store: Store, p: dict[str, Any]) -> str:
             port=port,
             app=app,
         )
+    sign_in = doc.get("sign_in") or {}
+    if sign_in.get("mode") == "required":
+        said = tr(
+            "Publish {app} under https://{hostname} - people sign in first",
+            app=app,
+            hostname=doc.get("hostname"),
+        )
+        if sign_in.get("groups"):
+            said = tr(
+                "Publish {app} under https://{hostname} - people sign in first, only "
+                "members of {groups} pass",
+                app=app,
+                hostname=doc.get("hostname"),
+                groups=", ".join(sign_in["groups"]),
+            )
+        if doc.get("access"):
+            return tr("{said}, and only from {ranges}", said=said, ranges=", ".join(doc["access"]))
+        return said
     if doc.get("access"):
         return tr(
             "Publish {app} under https://{hostname} - only for {ranges}",

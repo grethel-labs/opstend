@@ -298,6 +298,52 @@ serves; it counts every application in the list as reached from the internet. Wi
 an entry and without *I run a reverse proxy myself* the list is empty (`provider` is
 `none`): public entries that are still stored are served by nothing.
 
+### Sign-in in front of publications
+
+The slot `identity` (the system service *Users and sign-in*) can also check sign-in for
+the public entry OpsTend runs. The oldest running application in production whose
+adapter says `provides: [identity]` and has a `forward_auth` block does it:
+
+```yaml
+forward_auth:
+  service: server                 # answers the checks; plain HTTP
+  port: 9000                      # offered with exposure lan or public
+  path: /outpost.goauthentik.io/auth/caddy
+  prefix: /outpost.goauthentik.io/
+  copy_headers: [X-Authentik-Username, X-Authentik-Groups, X-Authentik-Email]
+```
+
+**What the entry does** for a name that asks for sign-in: requests under `prefix` go to
+the identity service as they are (its sign-in pages and callbacks). Every other request
+is first sent as `GET <path>` with the original method and address in
+`X-Forwarded-Method` and `X-Forwarded-Uri` (plus `X-Forwarded-Proto` and
+`X-Forwarded-Host`), its cookies and headers, and without its body. A 2xx answer lets
+the request through, with the `copy_headers` of the answer set on it; the entry removes
+those headers from the client's request first, so they cannot be forged. Any other
+answer (a redirect to the sign-in page, 401, 403) goes back to the person as it is. When
+the identity service does not answer, the name answers **503** and lets nobody through.
+
+**What the adapter must offer**, as actions run in a one-off container beside the
+service. OpsTend appends `--` and the arguments; nothing comes on standard input; the
+answer is the panel envelope `{"format": 1, "data": ...}` on standard output:
+
+| Action id | Arguments | Must |
+| --- | --- | --- |
+| `guard-add` | `<hostname> <groups>` | protect the name; `<groups>` is a comma-separated list (lowercase letters, digits, `.`, `_`, `-`) or empty for everyone who can sign in. Adding a name again replaces its groups |
+| `guard-remove` | `<hostname>` | stop protecting the name; succeed when it is not protected |
+| `guard-list` (read) | none | `data`: a list of `{"hostname": ..., "groups": [...]}` of every name it protects |
+| `groups-list` (read, optional) | none | `data`: a list of `{"name": ...}`; the publish form offers them |
+
+A guard is added before the name opens (a refused one stops the job) and removed after
+the name is withdrawn or removed. The reconciler asks `guard-list` every ten minutes and
+proposes the job `entry.guards` for names that are missing or left over. A drafted
+adapter with `forward_auth` runs only on nodes with the node feature `entry-sign-in`.
+
+**API.** `sign_in` in `POST /api/publications` (`{"mode": "none" | "required",
+"groups": [...]}`; unset: `required` for a web name open to everyone when a provider
+exists, else `none`), `PUT /api/publications/{id}/sign-in` (a job) and
+`GET /api/publications/sign-in-groups`.
+
 ## Services an application uses
 
 An application says which services of the fleet it uses with `uses` in its

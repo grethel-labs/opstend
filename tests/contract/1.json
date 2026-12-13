@@ -351,6 +351,10 @@
    "required": [],
    "body": []
   },
+  "GET /api/publications/sign-in-groups": {
+   "required": [],
+   "body": []
+  },
   "GET /api/publications/targets": {
    "required": [],
    "body": []
@@ -1388,6 +1392,7 @@
     "protocol",
     "public_port",
     "service",
+    "sign_in",
     "upstream_https",
     "via",
     "workload"
@@ -1991,6 +1996,16 @@
    ],
    "body": [
     "image"
+   ]
+  },
+  "PUT /api/publications/{pub_id}/sign-in": {
+   "required": [
+    "path:pub_id",
+    "body:mode"
+   ],
+   "body": [
+    "groups",
+    "mode"
    ]
   },
   "PUT /api/secrets/external": {
