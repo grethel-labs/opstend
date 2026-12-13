@@ -111,7 +111,7 @@ def targets(facts: Facts) -> set[str]:
 
 
 def _id(code: str, key: str) -> str:
-    digest = hashlib.sha1(key.encode(), usedforsecurity=False).hexdigest()[:8]
+    digest = hashlib.sha256(key.encode()).hexdigest()[:8]
     return f"pve-{code}-{digest}"
 
 

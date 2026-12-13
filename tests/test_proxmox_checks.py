@@ -53,7 +53,7 @@ def facts(**kw: Any) -> Facts:
 
 
 def fid(code: str, key: str) -> str:
-    return f"pve-{code}-{hashlib.sha1(key.encode(), usedforsecurity=False).hexdigest()[:8]}"
+    return f"pve-{code}-{hashlib.sha256(key.encode()).hexdigest()[:8]}"
 
 
 def codes(found) -> list[str]:
