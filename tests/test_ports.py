@@ -599,3 +599,62 @@ async def test_install_on_the_entry_host_is_not_refused_for_port_80():
     # Its forwarder is checked where it really is published.
     [probe] = [kw for c, kw in machine.inputs if c[-1] == "ingress-probe"]
     assert json.loads(probe)["outside"] == MOVED_PORTS[0]
+
+
+async def test_a_service_that_may_not_open_sockets_is_stopped_and_named_once():
+    """Live test on Ubuntu 24.04 (#312): AppArmor refused whoami's socket, the job said only
+    that, and its forwarder restarted thousands of times afterwards."""
+    from opstend.adapters.runner import Result
+    from opstend.core.jobs import StepFailed
+
+    class Refuses(Machine):
+        async def run(self, argv, **kw):
+            if argv[:2] == ["podman", "inspect"] and argv[-1].endswith("-server"):
+                return Result(argv, 0, "exited|1|1|false\n", "")
+            if argv[:2] == ["podman", "logs"] and argv[-1].endswith("-server"):
+                log = "Starting up on port 3000\nlisten tcp :3000: socket: permission denied\n"
+                return Result(argv, 0, log, "")
+            if (
+                argv[:2] == ["podman", "run"]
+                and "--detach" in argv
+                and any(a.endswith("-server") for a in argv)
+            ):
+                return Result(argv, 125, "", "the container exited")
+            return await super().run(argv, **kw)
+
+    machine = Refuses(listening="")
+    backend, store = backend_with(machine, fresh_gitea())
+    backend.vault = type("Vault", (), {"reveal": staticmethod(lambda sid: "s3cret-value")})()
+    with pytest.raises(StepFailed) as failed:
+        await backend.call("workload.deploy", {"workload": "git", "host": "linux:solo"})
+    said = str(failed.value)
+    assert "server may not open network sockets" in said and "AppArmor" in said
+    assert failed.value.output["trial"]["cause"]["kind"] == "sockets_refused"
+    # Its containers are stopped and lose `always`, so that nothing restarts in a loop.
+    stops = [c for c in machine.calls if c[:2] == ["podman", "stop"]]
+    assert stops and "git-server" in stops[0]
+    assert any(c[:3] == ["podman", "update", "--restart=no"] for c in machine.calls)
+    doc = store.get("workload", "git")
+    assert doc["state"] == "failed" and "may not open network sockets" in doc["message"]
+
+
+async def test_a_service_that_crashed_for_another_reason_is_left_to_its_restarts():
+    from opstend.adapters.runner import Result
+    from opstend.core.jobs import StepFailed
+
+    class Crashes(Machine):
+        async def run(self, argv, **kw):
+            if argv[:2] == ["podman", "inspect"] and argv[-1].endswith("-server"):
+                return Result(argv, 0, "exited|1|1|false\n", "")
+            if argv[:2] == ["podman", "logs"] and argv[-1].endswith("-server"):
+                return Result(argv, 0, "fatal: database not ready\n", "")
+            if argv[:2] == ["podman", "run"] and any(a.endswith("-server") for a in argv):
+                return Result(argv, 125, "", "the container exited")
+            return await super().run(argv, **kw)
+
+    machine = Crashes(listening="")
+    backend, _ = backend_with(machine, fresh_gitea())
+    backend.vault = type("Vault", (), {"reveal": staticmethod(lambda sid: "s3cret-value")})()
+    with pytest.raises(StepFailed):
+        await backend.call("workload.deploy", {"workload": "git", "host": "linux:solo"})
+    assert not [c for c in machine.calls if c[:2] == ["podman", "stop"]]

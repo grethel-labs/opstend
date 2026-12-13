@@ -55,6 +55,36 @@ jobs:
         working-directory: web
         run: npm audit --omit=dev --audit-level=moderate
 
+  trivy:
+    name: Trivy (secrets and configuration)
+    # Read-only and credential-free: no token is passed on, nothing is published or signed
+    # here. It reports findings sanitized (docs/ci-scanning.md); a scan that could not run
+    # fails on pull requests. On main (the release's own run) it never holds a release back
+    # while the baseline is being established.
+    continue-on-error: ${{ github.event_name != 'pull_request' }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+      - name: Install the pinned, verified Trivy
+        run: scripts/ci/install-trivy.sh "$RUNNER_TEMP/trivy-bin"
+      - name: Scan the repository for secrets and misconfiguration
+        env:
+          TRIVY_DISABLE_TELEMETRY: "true"
+          TRIVY_SKIP_DIRS: web/node_modules,.git
+        run: |
+          "$RUNNER_TEMP/trivy-bin/trivy" fs --scanners secret,misconfig --format json \
+            --output "$RUNNER_TEMP/trivy-source.json" --exit-code 0 --quiet .
+      - name: Sanitized summary
+        if: always()
+        run: |
+          python3 scripts/ci/trivy_report.py --trivy-version 0.76.2 \
+            --check source "$RUNNER_TEMP/trivy-source.json"
+
   python:
     name: Python ${{ matrix.python }}
     runs-on: ubuntu-24.04

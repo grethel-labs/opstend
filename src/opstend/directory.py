@@ -24,7 +24,9 @@ from pydantic import BaseModel, Field, SecretStr
 from opstend.adapters import freeipa
 from opstend.config import DirectoryConfig, DirectoryMode
 from opstend.core.jobs import JobError
+from opstend.core.models import Severity
 from opstend.i18n import tr, trn
+from opstend.selfmanage.reconciler import Incident
 
 if TYPE_CHECKING:
     from opstend.runtime import Runtime
@@ -34,6 +36,8 @@ SETTINGS = "settings"
 OBSERVATION = "observation"
 INTERVAL = timedelta(minutes=1)
 EXPIRES = 3 * INTERVAL
+# Three observations in a row without an answer make an incident.
+DOWN_AFTER = 3 * INTERVAL
 ACCOUNT_SECRET = "directory-account"  # noqa: S105 - the id of the secret
 ACCOUNT_NEXT = "directory-account-next"
 ACCOUNT_OWNER = "integration/directory"
@@ -224,14 +228,53 @@ async def rotate_account(rt: Runtime, now: datetime | None = None) -> bool:
 
 
 async def _observed(rt: Runtime, state: str, bound: list[str], result: dict[str, Any]) -> None:
+    now = datetime.now(UTC).isoformat()
+    prior = rt.store.get(KIND, OBSERVATION) or {}
+    # Since when the same Directory has not answered (None while it answers).
+    since = None
+    if state != "connected":
+        same = prior.get("binding") == bound and prior.get("state") != "connected"
+        since = (prior.get("unavailable_since") or prior.get("observed_at")) if same else now
     await rt.write({
         "op": "put", "kind": KIND, "id": OBSERVATION,
         "data": {
             "mode": selected(rt), "binding": bound,
-            "observed_at": datetime.now(UTC).isoformat(),
+            "observed_at": now,
             "state": state, "checks": result.get("checks", {}),
+            "unavailable_since": since,
         },
     })  # fmt: skip
+
+
+def incident(rt: Runtime, now: datetime | None = None) -> Incident | None:
+    """An incident once the selected Directory has not answered for three observations in
+    a row; it ends by itself when the Directory answers again."""
+    if selected(rt) == "disabled":
+        return None
+    seen = rt.store.get(KIND, OBSERVATION) or {}
+    since = seen.get("unavailable_since")
+    if seen.get("state") == "connected" or not since:
+        return None
+    started = datetime.fromisoformat(since)
+    if (now or datetime.now(UTC)) - started < DOWN_AFTER:
+        return None
+    host, address = (seen.get("binding") or ["?", "?"])[:2]
+    return Incident(
+        "directory-unreachable",
+        "system/directory",
+        tr("The Directory does not answer"),
+        tr(
+            "OpsTend has not reached the Directory {host} at {address} since {time}. "
+            "Sign-ins with Directory accounts, names in its zone and joining hosts may not "
+            "work; signing in to OpsTend itself is not affected.",
+            host=host,
+            address=address,
+            time=started.strftime("%Y-%m-%d %H:%M UTC"),
+        ),
+        Severity.HIGH,
+        "needs_operator",
+        since=started,
+    )
 
 
 def managed(rt: Runtime) -> dict[str, Any] | None:
@@ -364,6 +407,13 @@ def overview(rt: Runtime) -> dict[str, Any]:
         "checks": seen["checks"] if seen else {},
         "managed": managed(rt),
         "account": (account(rt) or {}).get("name"),
+        # What OpsTend keeps in the Directory and on the nodes (see directory_dns,
+        # directory_resolver, directory_hosts): names only, never a secret.
+        "names": sorted((rt.store.get(KIND, "records") or {}).get("records") or {}),
+        "taken": sorted((rt.store.get(KIND, "records") or {}).get("taken") or []),
+        "resolving_nodes": sorted((rt.store.get(KIND, "resolvers") or {}).get("nodes") or {}),
+        "enrolled_hosts": sorted((rt.store.get(KIND, "hosts") or {}).get("hosts") or {}),
+        "unavailable_since": (rt.store.get(KIND, OBSERVATION) or {}).get("unavailable_since"),
         "setup_available": rt.config.managed_directory is not None
         and not rt.demo
         and rt.raft.leader_id == rt.config.node.id,
