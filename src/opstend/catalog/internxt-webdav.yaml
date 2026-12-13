@@ -57,7 +57,7 @@ settings:
     generate: true
     env: WEBDAV_USERNAME
     service: server
-    help: Made up by OpsTend. The action "Show the connection data" prints it.
+    help: Made up by OpsTend. Shown on this application's page under "Generated secrets", button "Show".
   - name: webdav_password
     label: Password of the WebDAV server
     type: secret
@@ -65,7 +65,7 @@ settings:
     generate: true
     env: WEBDAV_PASSWORD
     service: server
-    help: Made up by OpsTend. The action "Show the connection data" prints it.
+    help: Made up by OpsTend. Shown on this application's page under "Generated secrets", button "Show".
 resources: {cpus: 0.5, memory_mb: 512, storage_gb: 1}
 # The CLI talks to gateway.internxt.com and drive.internxt.com, and uploads go to storage
 # addresses the gateway hands out, which are not a fixed list: an allowlist would break uploads.
@@ -76,16 +76,16 @@ actions:
   - id: connection
     label: Show the connection data
     help: >-
-      Port, user name and password to enter as a WebDAV location under Settings,
-      Storage. The address is that of the host shown under "Runs on" for this
-      application.
+      Port and address to enter as a WebDAV location under Settings, Storage. The
+      address is that of the host shown under "Runs on" for this application. User
+      name and password are on this application's page under "Generated secrets".
     service: server
     command:
       - sh
       - -c
       - >-
-        printf 'port: %s\nuser: %s\npassword: %s\naddress: the address of the host shown under "Runs on" for this application in OpsTend\n'
-        "$WEBDAV_PORT" "$WEBDAV_USERNAME" "$WEBDAV_PASSWORD"
+        printf 'port: %s\naddress: that of the host under "Runs on"\nuser and password: under "Generated secrets", button "Show"\n'
+        "$WEBDAV_PORT"
 backup_paths: []
 architectures: [amd64, arm64]
 notes:
@@ -97,5 +97,6 @@ notes:
     The image puts the Internxt password on a command line inside its own container
     while it signs in.
   - >-
-    Add it under Settings, Storage, WebDAV with the data of the action "Show the
-    connection data".
+    Add it under Settings, Storage, WebDAV with the port and address of the action
+    "Show the connection data", and the user name and password from this application's
+    page under "Generated secrets", button "Show".

@@ -160,11 +160,12 @@ una de las ubicaciones que elijas como **destinos de copia**, con
     nuevo por sí solo, o pide el código de dos pasos en **Iniciar sesión de nuevo**
     mientras los demás destinos siguen.
     Otra vía es el servidor WebDAV propio de Internxt, una aplicación del catálogo
-    («Internxt WebDAV»): añádela y después introdúcela como ubicación **WebDAV** con los
-    datos de su acción «Mostrar los datos de conexión». Todas las copias pasan entonces por
-    la máquina que la ejecuta, y la imagen pone la contraseña de Internxt en una línea de
-    comandos dentro de su propio contenedor. La vía directa de arriba sigue siendo la
-    recomendada.
+    («Internxt WebDAV»): añádela y después introdúcela como ubicación **WebDAV** con el
+    puerto y la dirección que da su acción «Mostrar los datos de conexión», y el nombre de
+    usuario y la contraseña de su página en «Secretos generados» (botón «Mostrar»; mostrarlos
+    queda en el registro de auditoría). Todas las copias pasan entonces por la máquina que la
+    ejecuta, y la imagen pone la contraseña de Internxt en una línea de comandos dentro de
+    su propio contenedor. La vía directa de arriba sigue siendo la recomendada.
   - **Servidor REST**: un servidor REST de restic (`rest-server`) al que se llega por
     https, con usuario y contraseña, y el certificado del servidor si no procede de una
     autoridad conocida. Lo más seguro es `--append-only` en el servidor: así nadie que se

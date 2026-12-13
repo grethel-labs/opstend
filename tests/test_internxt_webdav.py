@@ -38,7 +38,26 @@ def test_credentials_are_secrets_and_the_server_login_is_generated():
     assert "both factors" in by_name["otp_token"].help
 
 
-def test_the_connection_action_prints_user_and_password():
-    action = next(a for a in entry().actions if a.id == "connection")
+def test_the_action_shows_no_secret_because_their_values_are_masked():
+    """The user name and password are read on the application's page, "Generated secrets"."""
+    adapter = entry()
+    action = next(a for a in adapter.actions if a.id == "connection")
     script = " ".join(action.command)
-    assert "$WEBDAV_USERNAME" in script and "$WEBDAV_PASSWORD" in script
+    assert "WEBDAV_USERNAME" not in script and "WEBDAV_PASSWORD" not in script
+    assert "Generated secrets" in script and "Generated secrets" in action.help
+    by_name = {s.name: s for s in adapter.settings}
+    for name in ("webdav_user", "webdav_password"):
+        assert by_name[name].type == SettingType.SECRET and by_name[name].generate
+        assert "Generated secrets" in by_name[name].help
+
+
+def test_fixed_settings_network_and_health():
+    adapter = entry()
+    service = adapter.services[0]
+    assert {e.name: e.value for e in service.env} == {
+        "WEBDAV_PROTOCOL": "http",
+        "WEBDAV_PORT": "3005",
+        "WEBDAV_CUSTOM_AUTH": "true",
+    }
+    assert adapter.network.egress == "internet"
+    assert service.health.kind == "tcp" and service.health.port == 3005

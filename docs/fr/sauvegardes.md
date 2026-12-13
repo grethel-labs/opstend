@@ -170,7 +170,9 @@ avec [restic](https://restic.net) :
     **Se reconnecter** pendant que les autres cibles continuent.
     Une autre voie est le serveur WebDAV propre à Internxt, une application du catalogue
     (« Internxt WebDAV ») : ajoutez-la, puis saisissez-la comme emplacement **WebDAV** avec
-    les données de son action « Afficher les données de connexion ». Toutes les copies
+    le port et l'adresse que donne son action « Afficher les données de connexion », et le
+    nom d'utilisateur et le mot de passe de sa page sous « Secrets générés » (bouton
+    « Afficher » ; l'affichage est consigné dans le journal d'audit). Toutes les copies
     passent alors par la machine qui l'exécute, et l'image place le mot de passe Internxt
     sur une ligne de commande dans son propre conteneur. La voie directe ci-dessus reste
     la recommandée.
