@@ -32,6 +32,7 @@ from opstend.core.models import Finding, FindingKind, Severity
 from opstend.core.store import Store
 from opstend.entry import service as entry_service
 from opstend.i18n import tr, trn
+from opstend.onboarding.proxmox import own_token
 from opstend.proxmox import on_node as pve_on_node
 from opstend.security import advisories, images, proxmox_checks, scanner, scanner_trust
 from opstend.security.run import scan_host
@@ -301,8 +302,12 @@ async def proxmox(rt: Runtime, done: Pass) -> None:
     """The security of each Proxmox system itself (proxmox_checks). One that does not
     answer keeps what was found before: its nodes and guests are unknown, not clean."""
     for pve in rt.integrations.proxmox:
+        # OpsTend keeps its role only where it added the system with its own token in the
+        # web app (as `proxmox.on_node.own`); the configuration file's are the person's.
+        stored = any(entry[2] is pve for entry in rt.integrations.stored.values())
+        own_role = stored and own_token(pve.token_id)
         try:
-            facts = await proxmox_checks.gather(pve)
+            facts = await proxmox_checks.gather(pve, own_role=own_role)
         except Exception as exc:
             log.warning("proxmox %s was not checked: %s", pve.cluster, exc)
             prefix = f"pve:{pve.cluster}:"

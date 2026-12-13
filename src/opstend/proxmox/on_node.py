@@ -31,7 +31,7 @@ from urllib.parse import urlsplit
 from opstend.core.jobs import TERMINAL, Context, Job, JobError, Step
 from opstend.core.store import Store
 from opstend.i18n import tr
-from opstend.onboarding.proxmox import ROLE, TOKEN_NAME, USER
+from opstend.onboarding.proxmox import ROLE, own_token
 
 if TYPE_CHECKING:
     from opstend.runtime import Runtime
@@ -66,7 +66,7 @@ def own(store: Store, host: dict[str, Any]) -> dict[str, Any] | None:
     for doc in store.list("integration"):
         if (
             doc.get("type") == "proxmox"
-            and doc.get("token_id") == f"{USER}!{TOKEN_NAME}"
+            and own_token(str(doc.get("token_id") or ""))
             and any(urlsplit(str(u)).hostname == address for u in doc.get("urls", []))
         ):
             return doc

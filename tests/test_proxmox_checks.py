@@ -323,6 +323,31 @@ async def test_the_scan_checks_every_proxmox_system(tmp_path):
     await rt.stop()
 
 
+async def test_only_a_proxmox_system_added_in_the_app_has_its_role_checked(tmp_path):
+    from opstend.proxmox import on_node
+
+    rt = await leader(tmp_path)
+    short = {p: 1 for p in FULL_PRIVILEGES - {"Pool.Allocate"}}
+    data = {GROUPS: {"/access/groups": {}}, "/cluster/backup": [],
+            "/access/roles/OpsTend": short, **written()}  # fmt: skip
+    # From the configuration file, even with a token named like OpsTend's own: the role
+    # is the person's, so no role check, no gap and nothing for self-management.
+    configured = pve(data)
+    rt.integrations.proxmox.append(configured)
+    done = await fleet.collect(rt, None)
+    assert not [f for f in done.findings if f.id.startswith(("pve-role-", "gap-"))
+                and ("role" in f.id or f.id == scanner.gap_id(NODE, "proxmox-role"))]  # fmt: skip
+    assert rt.store.meta(on_node.role_key("home")) is None
+    # Added in the web app with OpsTend's own token: checked, and the update offered.
+    rt.integrations.stored["proxmox-home"] = ("digest", "pve:home:", configured)
+    done = await fleet.collect(rt, None)
+    assert "pve-role" in codes(done.findings)
+    assert json.loads(rt.store.meta(on_node.role_key("home")) or "{}") == {
+        "missing": ["Pool.Allocate"]
+    }
+    await rt.stop()
+
+
 async def test_unreachable_keeps_findings(tmp_path):
     rt = await leader(tmp_path)
 

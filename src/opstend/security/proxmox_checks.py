@@ -25,7 +25,7 @@ import httpx
 from opstend.adapters.proxmox import Proxmox, ProxmoxError, guest_id
 from opstend.core.models import Finding, FindingKind, Severity
 from opstend.i18n import tr
-from opstend.onboarding.proxmox import ROLE, TOKEN_NAME, USER
+from opstend.onboarding.proxmox import ROLE, USER, own_token
 from opstend.proxmox import firewall
 from opstend.proxmox.firewall import FirewallView
 from opstend.proxmox.role import missing
@@ -50,13 +50,15 @@ class Facts:
     # Guest ids a backup job that is turned on selects; None when a job could not be read.
     backed_up: set[str] | None
     role: dict[str, Any] | None = None  # GET /access/roles/OpsTend
-    # Whether the integration uses OpsTend's own token, so the role OpsTend is OpsTend's
-    # to keep. A token a person made for the configuration file has a role of their own.
+    # Whether the role OpsTend is OpsTend's to keep: a Proxmox system added in the web app
+    # with OpsTend's own token. One from the configuration file has a role of its owner's.
     own_role: bool = True
 
 
-async def gather(pve: Proxmox) -> Facts:
-    """Read everything the checks need. Raises when the cluster does not answer at all."""
+async def gather(pve: Proxmox, own_role: bool = False) -> Facts:
+    """Read everything the checks need. Raises when the cluster does not answer at all.
+    `own_role`: the role OpsTend is OpsTend's to keep (`fleet.proxmox` decides), so it is
+    read and checked."""
     resources = [r for r in await pve.get("/cluster/resources") or [] if isinstance(r, dict)]
     nodes = sorted({str(r["node"]) for r in resources if r.get("type") == "node"})
     guests = {
@@ -80,8 +82,7 @@ async def gather(pve: Proxmox) -> Facts:
     if any(privileges.get(p) for p in ("Sys.Audit", "User.Modify")):
         users = _rows(await optional("/access/users", full=1))
         tfa = _rows(await optional("/access/tfa"))
-    own = getattr(pve, "token_id", "") == f"{USER}!{TOKEN_NAME}"
-    role = await optional(f"/access/roles/{ROLE}") if own else None
+    role = await optional(f"/access/roles/{ROLE}") if own_role else None
     jobs = _rows(await optional("/cluster/backup"))
     return Facts(
         cluster=pve.cluster,
@@ -93,7 +94,7 @@ async def gather(pve: Proxmox) -> Facts:
         backup_jobs=jobs,
         backed_up=await _backed_up(pve, jobs, optional),
         role=role if isinstance(role, dict) else None,
-        own_role=own,
+        own_role=own_role,
     )
 
 
@@ -273,7 +274,7 @@ def _users(facts: Facts, first: str) -> list[Finding]:
             if not isinstance(t, dict) or _on(t.get("privsep")):
                 continue
             token = f"{name}!{t.get('tokenid')}"
-            if token == f"{USER}!{TOKEN_NAME}":
+            if own_token(token):
                 continue  # OpsTend's own: its role has what it needs (onboarding.proxmox)
             if name == "root@pam":
                 out.append(_finding(

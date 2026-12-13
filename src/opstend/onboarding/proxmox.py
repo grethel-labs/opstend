@@ -21,6 +21,13 @@ from opstend.adapters.base import pinned_context
 ROLE = "OpsTend"
 USER = "opstend@pve"
 TOKEN_NAME = "opstend"  # noqa: S105 - a name, not a secret
+
+
+def own_token(token_id: str) -> bool:
+    """Whether an API token id is OpsTend's own (`opstend@pve!opstend`)."""
+    return token_id == f"{USER}!{TOKEN_NAME}"
+
+
 # Every privilege of Proxmox VE 9.2 (the built-in role Administrator has the same), as the
 # owner decided for OpsTend's role (#306): OpsTend manages Proxmox as a whole - templates
 # from registries, pools, SDN, users of its own. `proxmox.role.missing` finds a role made

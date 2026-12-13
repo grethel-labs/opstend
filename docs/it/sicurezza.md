@@ -305,7 +305,7 @@ API e con il token di OpsTend (in sola lettura):
 | Un token API ha tutti i diritti del suo utente | media | ogni altro token senza separazione dei privilegi, tranne quello di OpsTend |
 | Proxmox non esegue il backup di nulla | media | nessun job di backup è attivo |
 | Un guest non è in alcun job di backup | bassa | ci sono job di backup attivi, ma nessuno seleziona il guest (un job disattivato non conta, anche se l’elenco di Proxmox lo conta) |
-| Al ruolo di OpsTend in Proxmox mancano dei privilegi | media (configurazione) | il ruolo `OpsTend` ha meno privilegi di quelli che riceve ([gestione](gestione.md#aggiungere-host-nellapp-web)); solo dove OpsTend ha creato ruolo e token |
+| Al ruolo di OpsTend in Proxmox mancano dei privilegi | media (configurazione) | il ruolo `OpsTend` ha meno privilegi di quelli che riceve ([gestione](gestione.md#aggiungere-host-nellapp-web)); solo per un sistema Proxmox aggiunto nell’app web con il token di OpsTend, mai per uno del file di configurazione |
 
 I rilievi sull’intero cluster compaiono una volta, sul suo primo nodo. Proxmox risponde
 agli elenchi degli utenti e dei secondi fattori solo con l’utente dell’account quando a

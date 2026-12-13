@@ -307,7 +307,7 @@ su API y con el token de OpsTend (solo lectura):
 | Un token de API tiene todos los derechos de su usuario | media | cualquier otro token sin separación de privilegios, salvo el de OpsTend |
 | Proxmox no hace copia de seguridad de nada | media | ninguna tarea de copia de seguridad está activada |
 | Un invitado no está en ninguna tarea de copia de seguridad | baja | hay tareas de copia de seguridad activadas, pero ninguna selecciona el invitado (una tarea desactivada no cuenta, aunque la lista propia de Proxmox la cuente) |
-| Al rol de OpsTend en Proxmox le faltan privilegios | media (configuración) | el rol `OpsTend` tiene menos privilegios de los que recibe ([operación](operacion.md#anadir-hosts-en-la-aplicacion-web)); solo donde OpsTend creó el rol y el token |
+| Al rol de OpsTend en Proxmox le faltan privilegios | media (configuración) | el rol `OpsTend` tiene menos privilegios de los que recibe ([operación](operacion.md#anadir-hosts-en-la-aplicacion-web)); solo para un sistema Proxmox añadido en la aplicación web con el token propio de OpsTend, nunca para uno del archivo de configuración |
 
 Los hallazgos sobre todo el clúster aparecen una vez, en su primer nodo. Proxmox responde a
 las listas de usuarios y segundos factores solo con el usuario de la cuenta cuando a esta le
