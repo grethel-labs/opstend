@@ -595,6 +595,10 @@ async def renew_forwarders(w: Workload, runner: Runner, bind: str, names: list[s
 PROBE_IMAGE = "docker.io/curlimages/curl:8.16.0"
 ATTEMPTS = 12  # a check that fails is tried again, PAUSE seconds apart
 PAUSE = 5
+# Beyond ATTEMPTS, a check that got no answer at all is tried again while its service is
+# still starting (running, never restarted since): software that prepares its database on
+# the first start takes minutes. About ten minutes at most.
+STARTING_ATTEMPTS = 120
 DETAIL_CHARS = 160
 _ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
 
@@ -733,7 +737,8 @@ async def smoke_tests(
                 f"http://{test['service']}:{test['port']}{test.get('path', '/')}",
             ]
         ok, detail = False, ""
-        for _attempt in range(ATTEMPTS):
+        tries, waited, started = 0, 0, None
+        while True:
             res = await runner.run(argv, check=False, timeout=60)
             body, _, code = res.stdout.rpartition("\n")
             if test.get("path") == "tcp":
@@ -751,10 +756,40 @@ async def smoke_tests(
                 detail = code.strip() or res.stderr.strip()[:120]
             if ok:
                 break
+            tries += 1
+            if tries >= ATTEMPTS:
+                # A wrong answer is an answer: only silence is waited for.
+                silent = test.get("path") == "tcp" or code.strip() in ("", "000")
+                if not silent or waited >= STARTING_ATTEMPTS:
+                    break
+                state = await _state(w, runner, test["service"])
+                started = started or state
+                if state is None or started is None or state != ("running", started[1]):
+                    break  # stopped, or restarted since the wait began
+                waited += 1
             await asyncio.sleep(PAUSE)
         # Keep the definition next to the result: the checks run again later.
         results.append({**test, "ok": ok, "detail": detail})
     return results
+
+
+async def _state(w: Workload, runner: Runner, service: str) -> tuple[str, str] | None:
+    """The status of a service's container and how often it restarted, or None."""
+    res = await runner.run(
+        [
+            "podman",
+            "inspect",
+            "--format",
+            "{{.State.Status}}|{{.RestartCount}}",
+            w.container(service),
+        ],
+        check=False,
+        timeout=30,
+    )
+    status, sep, restarts = res.stdout.strip().partition("|")
+    if res.code != 0 or not sep or not restarts.isdigit():
+        return None
+    return status, restarts
 
 
 def checks_failed(failed: list[dict[str, Any]]) -> str:
