@@ -620,7 +620,7 @@ async def keep_secrets(plan: list[Command], runner: Runner, vault: Vault) -> Non
             gone.append(cmd)
     if not gone:
         return
-    log.warning("the secrets of a trial copy were gone, stored again: %s", [c.secret for c in gone])
+    log.warning("%d secrets of a trial copy were gone, stored again", len(gone))
     try:
         await manager.execute(gone, runner, vault)
     except Exception as exc:
