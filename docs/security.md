@@ -273,6 +273,14 @@ health from outside), and a root user is *limited* (own user namespace, dropped 
 These notes change no runtime rule: OpsTend's isolation stays as it is. An image without
 build history cannot have its settings checked and is shown as a gap.
 
+**License reports.** For an image OpsTend built, a person can ask for a license report (on the
+build card, or POST /api/images/{id}/licenses). It is bound to the image ID, lists the
+licenses Trivy found with the package each comes from and the ones it could not classify
+("unknown"), and says its scope: packages only, or also loose files (slower, only when
+asked). A scan that fails or is cut short is stored as an incomplete report, not an empty
+one. Nothing is blocked: only when a person names license categories for one request does the
+report say which licenses violate that policy.
+
 What cannot be checked is never shown as clean: an image that cannot be scanned, a host
 that does not answer, a distribution the service has no data for (Fedora and Arch Linux
 ARM have none anywhere; Arch Linux only in a service that mirrors its own security tracker) each show up as *Security scan incomplete* with the reason and what

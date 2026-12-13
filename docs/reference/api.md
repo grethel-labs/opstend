@@ -245,6 +245,8 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `DELETE /api/adapter-builds/{build_id}` | operator | Delete the history of a build |
 | `POST /api/adapter-builds/{build_id}/continue` | operator | Go on with a build that stopped: allow images it asked for (administrators), give the model a hint or more attempts |
 | `POST /api/adapter-builds/{build_id}/cancel` | operator | Stop a build and remove its sandbox |
+| `GET /api/images/{image_id}/licenses` | viewer | The license report of an image OpsTend built, if one was asked for: bound to the image ID, with its scope and whether the scan finished |
+| `POST /api/images/{image_id}/licenses` | operator | Ask for the license report of an image OpsTend built (opt-in) |
 | `GET /api/notifications` | admin | Where messages about things that need a person are sent |
 | `PUT /api/notifications` | admin | Set up notifications: `kind` is `ntfy` (with `url` and `topic`) or `webhook` |
 | `POST /api/notifications/test` | admin | Send a test message to the saved channel |
@@ -2701,6 +2703,38 @@ Role: **operator**.
 | Parameter | In | Type | Required |
 | --- | --- | --- | --- |
 | `build_id` | path | string | yes |
+
+### `GET /api/images/{image_id}/licenses`
+
+The license report of an image OpsTend built, if one was asked for: bound to
+the image ID, with its scope and whether the scan finished.
+
+Role: **viewer**.
+
+| Parameter | In | Type | Required |
+| --- | --- | --- | --- |
+| `image_id` | path | string | yes |
+
+### `POST /api/images/{image_id}/licenses`
+
+Ask for the license report of an image OpsTend built (opt-in). It lists the
+licenses found in its packages, which package each comes from and what could not
+be classified; `extended` looks at loose files too. Nothing is blocked unless
+`deny` names license categories, and then only this report says what violates
+them. A scan that fails or is cut short is stored as incomplete.
+
+Role: **operator**.
+
+| Parameter | In | Type | Required |
+| --- | --- | --- | --- |
+| `image_id` | path | string | yes |
+
+Body (`LicenseReport`):
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `extended` | boolean | `false` |  |
+| `deny` | list of string |  |  |
 
 ## Network and VPN
 

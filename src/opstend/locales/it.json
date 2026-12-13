@@ -4333,5 +4333,15 @@
  "the image carries no build history to read its settings from": "l'immagine non ha una cronologia di build da cui leggere le impostazioni",
  "the {instruction} instruction of its configuration": "l'istruzione {instruction} della sua configurazione",
  "{what} not checked: {reason}": "{what} non verificato: {reason}",
- "{what}: nothing found": "{what}: nessun rilievo"
+ "{what}: nothing found": "{what}: nessun rilievo",
+ "License report incomplete: {reason}": "Rapporto sulle licenze incompleto: {reason}",
+ "License reports also look at loose files (slower)": "I rapporti sulle licenze esaminano anche i file sciolti (più lento)",
+ "Licenses ({scope}, image {id}): {known} found, {unknown} unknown": "Licenze ({scope}, immagine {id}): {known} trovate, {unknown} sconosciute",
+ "Make a license report": "Crea un rapporto sulle licenze",
+ "No license report": "Nessun rapporto sulle licenze",
+ "No machine that has this image can be reached.": "Nessuna macchina con questa immagine è raggiungibile.",
+ "This image is not known.": "Questa immagine non è nota.",
+ "Unknown license categories: {names}": "Categorie di licenza sconosciute: {names}",
+ "packages": "pacchetti",
+ "packages and loose files": "pacchetti e file sciolti"
 }

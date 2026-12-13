@@ -421,6 +421,9 @@ class BuiltImage(Localized):
     config_error: str = ""
     containerfile_checks: list[dict[str, str]] | None = None
     containerfile_error: str = ""
+    # The license report, when a person asked for one (security.licenses): bound to this
+    # image's ID, with its scope and whether the scan finished.
+    licenses: dict[str, Any] | None = None
     vulnerabilities: dict[str, int] = Field(default_factory=dict)  # by severity
     scan_error: str = ""
     built_at: datetime = Field(default_factory=utcnow)
