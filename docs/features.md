@@ -59,6 +59,7 @@ Each runs sealed in, with the devices and network access you allow – try it in
 | [OpenBao](https://openbao.org) | Secrets store (the open fork of Vault) that holds the secrets of your applications and services. OpsTend runs it as a system service. |
 | [Paperless-ngx](https://docs.paperless-ngx.com) | Scans, recognizes and archives documents. |
 | [Public entry (Caddy)](https://caddyserver.com) | The one door from outside. Serves your applications under their host names over HTTPS and gets their certificates. |
+| [quality-guard](https://github.com/grethel-labs/quality-guard) | Checks every repository against one house standard: linters, type checkers, tests and structure rules for each language, run sealed in after each push, with the results as commit statuses and pull request checks on GitHub, GitLab or Forgejo. |
 | [Uptime Kuma](https://github.com/louislam/uptime-kuma) | Monitors websites and services and notifies you when they fail. |
 | [Vaultwarden](https://github.com/dani-garcia/vaultwarden) | Password manager compatible with Bitwarden apps. |
 | [Whoami test service](https://github.com/traefik/whoami) | Tiny web service that shows request details. Useful to test networks and publishing. |
