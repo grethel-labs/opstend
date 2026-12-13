@@ -596,6 +596,7 @@ class Runtime:
                 host_id,
                 service=vulndata.client(self),
                 fetch_source=fetch_source,
+                dns=directory_resolver.container_dns(self.store, host_id),
             )
 
         extra: dict[str, Any] = {"build": build}

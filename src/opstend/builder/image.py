@@ -30,7 +30,7 @@ import hashlib
 import json
 import logging
 import re
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
@@ -626,10 +626,13 @@ async def build(
     *,
     service: advisories.Client | None = None,
     fetch_source: FetchSource | None = None,
+    dns: Sequence[str] = (),
 ) -> Outcome:
     """Build one image on the host of `runner`. Never raises for what the build did;
     everything it set up is removed again. `containerfile` is None when the repository is
-    private: it is then read on the host after that fetched the source."""
+    private: it is then read on the host after that fetched the source. `dns`: the servers
+    the build's networks ask for other names, on a host that has the Directory first
+    (`directory_resolver.container_dns`)."""
     outcome = Outcome()
     try:
         check_request(req)
@@ -639,7 +642,7 @@ async def build(
         return outcome
     w = sandbox(req)
     try:
-        await manager.execute(podman_plan(w, "127.0.0.1", []), runner, None)  # type: ignore[arg-type]
+        await manager.execute(podman_plan(w, "127.0.0.1", [], dns=dns), runner, None)  # type: ignore[arg-type]
         await manager.execute(
             [
                 Command(

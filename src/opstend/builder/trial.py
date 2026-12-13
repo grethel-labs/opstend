@@ -11,6 +11,7 @@ import asyncio
 import contextlib
 import re
 import secrets as pysecrets
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -255,11 +256,13 @@ async def run(
     secrets: dict[str, str],
     runner: Runner,
     settle: float = SETTLE_SECONDS,
+    dns: Sequence[str] = (),
 ) -> Outcome:
-    """Deploy, check, wait, check again. Removes everything afterwards."""
+    """Deploy, check, wait, check again. Removes everything afterwards. `dns`: the
+    servers the trial's networks ask for other names (`directory_resolver.container_dns`)."""
     hidden = list(secrets.values())
     try:
-        plan = podman_plan(w, "127.0.0.1", [])
+        plan = podman_plan(w, "127.0.0.1", [], dns=dns)
         try:
             await manager.execute(plan, runner, _Throwaway(secrets))  # type: ignore[arg-type]
         except Exception as exc:

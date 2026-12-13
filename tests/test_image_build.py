@@ -942,3 +942,22 @@ def client():
     from test_builder import client as make
 
     yield from make.__wrapped__()
+
+
+async def test_a_build_on_a_host_behind_the_directory_names_its_dns_servers():
+    """The build's networks ask the servers the host had before the Directory, which
+    answers only its own zone: otherwise the build's proxy reaches no host at all."""
+    host = FakeHost()
+    outcome = await image.build(  # type: ignore[arg-type]
+        host, request(), CONTAINERFILE, "linux:a", dns=["192.0.2.53"]
+    )
+    assert outcome.ok, outcome.error
+    created = [c for c in host.calls if c[:3] == ["podman", "network", "create"]]
+    assert created and all(c[c.index("--dns") + 1] == "192.0.2.53" for c in created)
+
+
+async def test_a_build_elsewhere_names_no_dns_servers():
+    host = FakeHost()
+    await image.build(host, request(), CONTAINERFILE, "linux:a")  # type: ignore[arg-type]
+    created = [c for c in host.calls if c[:3] == ["podman", "network", "create"]]
+    assert created and not any("--dns" in c for c in created)
