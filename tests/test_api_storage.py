@@ -489,3 +489,19 @@ def test_the_old_api_switches_kind_by_adding_a_first_target(api):
     assert made.kind == "sftp" and rules[0].keep.daily == 3
     assert locations.get(api.rt.store, first).kind == "s3", "the old location stays"
     assert api.get("/api/offsite").json()["configured"]["target"]["kind"] == "sftp"
+
+
+def test_nothing_is_made_on_the_storage_before_the_location_is_kept(api, monkeypatch):
+    """Regression: joining the rules came after the check. When it failed, the shared
+    password was taken back although the check had made a repository with it, and nobody
+    had seen that password."""
+
+    async def broken(*_a, **_k):
+        raise RuntimeError("the rules could not be written")
+
+    monkeypatch.setattr(locations, "_join", broken)
+    r = add(api)
+    assert r.status_code == 409
+    assert [c["op"] for c in api.node.calls] == [], "no repository was made"
+    assert locations.list_locations(api.rt.store) == []
+    assert not api.rt.store.meta(locations.SHARED)

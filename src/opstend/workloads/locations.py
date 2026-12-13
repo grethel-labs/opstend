@@ -475,11 +475,13 @@ async def save(
             await write({"op": "meta", "key": SHARED, "value": sid})
             shared_new = True
         await write({"op": "put", "kind": KIND, "id": ident, "data": loc.model_dump(mode="json")})
+        # Joined before the check: once the check has made a repository with the shared
+        # password, nothing may fail that would take that password back.
+        if join_rules and old is None:
+            await _join(store, write, ident)
         checked = await ops.check_location(ident, nodes)
         if not checked["ok"]:
             raise _refused(checked, "password" in values or "password" in keep_secrets)
-        if join_rules and old is None:
-            await _join(store, write, ident)
     except BaseException:
         await _undo(store, write, old, ident, before, shared_new, rules_before)
         raise
