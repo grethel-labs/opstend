@@ -209,7 +209,7 @@ Cómo se comprueba:
 Lo que cambia para las personas que inician sesión así:
 
 - No tienen contraseña en OpsTend. Donde una acción necesita tu contraseña (cuentas,
-  código de recuperación, clave de datos, almacenamiento fuera de las instalaciones),
+  código de recuperación, clave de datos, almacenamiento fuera de la flota),
   cuenta en su lugar un inicio de sesión de los **últimos diez minutos**; si no, cierra la
   sesión y vuelve a iniciarla.
 - Su segundo factor es cosa del proveedor.

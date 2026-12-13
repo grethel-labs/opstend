@@ -83,10 +83,15 @@ einen dieser Wege.
 ### Aus dem Speicher außerhalb der Flotte, in der App
 
 Ist [Speicher außerhalb der Flotte](backups.md#auerhalb-der-flotte) eingerichtet, liegt
-die neueste Kopie dort. Du brauchst, was du unter **Einstellungen → Außer Haus**
-eingegeben hast (S3: Serveradresse, Bucket, Ordner, Zugangs- und geheimer Schlüssel;
-SFTP: Server, Port, Benutzer, Ordner, Host-Schlüssel und privater Schlüssel), das
-Passwort des Repositorys, das OpsTend damals gezeigt hat, und den Wiederherstellungscode.
+die neueste Kopie dort. Du brauchst, was du unter **Einstellungen → Speicher** für einen
+der Orte eingegeben hast: S3 (Serveradresse, Bucket, Ordner, Zugangs- und geheimer
+Schlüssel), SFTP (Server, Port, Benutzer, Ordner, Host-Schlüssel und privater Schlüssel),
+WebDAV (Adresse, Art des Servers, Benutzer, Ordner, Passwort), Internxt (E-Mail-Adresse
+des Kontos, Passwort, Ordner), rclone (das eingefügte Remote) oder einen REST-Server
+(Adresse, Ordner, Benutzer und Passwort, das Zertifikat des Servers, wenn es keine
+bekannte Stelle ausgestellt hat). Dazu das Passwort des Repositorys, das OpsTend damals
+gezeigt hat, und den Wiederherstellungscode. Internxt ist hier gebaut und mit Unit-Tests
+geprüft, aber noch nicht mit einem echten Konto ausprobiert.
 
 1. Öffne den Link, den das Installationsprogramm ausgegeben hat. Wähle auf dem ersten
    Bildschirm **Mein OpsTend wiederherstellen**.
@@ -109,9 +114,13 @@ begrenzt, und sie muss sich mit dem Wiederherstellungscode öffnen lassen. Bis d
 ### Aus dem Speicher außerhalb der Flotte, auf der Befehlszeile
 
 Ohne Browser zeigt `opstend recovery fetch` die Kopien dort und speichert eine (die
-neueste oder die mit `--copy` genannte). Es nutzt das restic, das OpsTend installiert.
-Das Passwort des Repositorys kommt aus `--password-file` oder `RESTIC_PASSWORD`, die
-S3-Schlüssel aus `AWS_ACCESS_KEY_ID` und `AWS_SECRET_ACCESS_KEY`; was fehlt, fragt es ab.
+neueste oder die mit `--copy` genannte). Es nutzt das restic, das OpsTend installiert,
+und für Arten auf rclone-Basis das festgelegte rclone, das OpsTend installiert. Das
+Passwort des Repositorys kommt aus `--password-file` oder `RESTIC_PASSWORD`, die
+S3-Schlüssel aus `AWS_ACCESS_KEY_ID` und `AWS_SECRET_ACCESS_KEY`, das Passwort eines
+WebDAV- oder REST-Servers aus `--login-file` oder `OPSTEND_STORAGE_LOGIN`, das Passwort
+von Internxt aus `OPSTEND_STORAGE_LOGIN` und sein Zwei-Faktor-Code (nur wenn verlangt)
+aus `OPSTEND_STORAGE_CODE`; was fehlt, fragt es ab.
 
 ```sh
 # S3
@@ -120,6 +129,15 @@ sudo opstend recovery fetch --s3 https://s3.example.com/bucket/folder
 # SFTP
 sudo opstend recovery fetch --sftp backup@storage.example.com:/srv/opstend \
   --host-key "ssh-ed25519 AAAA…" --ssh-key-file /root/storage-key
+# WebDAV (--vendor nextcloud, owncloud … if it is one of those)
+sudo opstend recovery fetch --webdav https://cloud.example.com/remote.php/dav/files/me \
+  --user me --path opstend
+# rclone: a file with the remote, as `rclone config show` prints it
+sudo opstend recovery fetch --rclone-config /root/remote.conf --path opstend
+# Internxt
+sudo opstend recovery fetch --internxt me@example.com --path opstend
+# restic REST server (--cacert for a certificate that is not from a known authority)
+sudo opstend recovery fetch --rest https://nas.example.com:8000 --user me --path opstend
 ```
 
 Es speichert `opstend-state-….opr` im aktuellen Ordner (`--to` nennt einen anderen, der
@@ -210,7 +228,7 @@ Was dich erwartet:
   überlebenden Rechner wieder her (Anwendung öffnen, **Sicherungen**). Die auf der
   Maschine, die die neue ersetzt hat, sagen, dass ihre Daten nicht mehr auf ihrem Host
   liegen: Hole ihre neueste Kopie von außerhalb der Flotte zurück
-  (**Einstellungen → Außer Haus**), wenn kein Rechner eine behalten hat, und stelle sie
+  (**Einstellungen → Speicher**), wenn kein Rechner eine behalten hat, und stelle sie
   dann wieder her. Erprobt am 2. Dezember 2026: ein ganzer Standort verloren, OpsTend und
   eine Anwendung auf einer frischen Maschine aus den Kopien außerhalb wiederhergestellt.
 - Backups, die nach der Kopie entstanden sind, werden nicht aufgeführt. Die Kopie ist

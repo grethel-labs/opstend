@@ -218,7 +218,7 @@ Wie geprüft wird:
 Was sich für Personen ändert, die sich so anmelden:
 
 - Sie haben kein Passwort in OpsTend. Wo eine Aktion dein Passwort braucht (Konten,
-  Wiederherstellungscode, Datenschlüssel, Speicher außer Haus), zählt stattdessen eine
+  Wiederherstellungscode, Datenschlüssel, Speicher außerhalb der Flotte), zählt stattdessen eine
   Anmeldung in den **letzten zehn Minuten**; sonst melde dich ab und wieder an.
 - Ihr zweiter Faktor ist Sache des Anbieters.
 - **Lokale Konten funktionieren weiter**, und den letzten lokalen Administrator kann

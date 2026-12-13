@@ -60,7 +60,7 @@ project's single source of truth, and it only counts what runs on real systems.
 - Security scans of Linux hosts, ranked by what is actively exploited; security updates run as jobs in the maintenance window. Updates are looked up and installed on Debian, Ubuntu, AlmaLinux, Fedora, openSUSE, Alpine and Arch, tested with real updates on lab machines.
 - OpsTend updates itself from the app, one controller at a time with the leading one last, with signature check and going back when the new version does not answer. Tested on lab machines with two published releases.
 - The newest backup of every application is copied to storage outside the fleet (S3 or SFTP), encrypted, sending only what changed, and can be brought back. Tested with S3 and SFTP on lab machines.
-- OpsTend saves its own state, encrypted for a recovery code only you hold, to every node and, with off-site storage set up, outside the fleet. With one controller left it carries on; with none, it is restored onto a new machine. Applications whose data is gone are never started empty. Both ways tested on lab machines, also after losing a whole site.
+- OpsTend saves its own state, encrypted for a recovery code only you hold, to every node and, with storage outside the fleet set up, outside it. With one controller left it carries on; with none, it is restored onto a new machine. Applications whose data is gone are never started empty. Both ways tested on lab machines, also after losing a whole site.
 - Applications are backed up every night to another host, with a stop of a few seconds at most for small data; OpsTend restores the newest backup in a sealed sandbox to prove it works, and can put an application back to any backup.
 - On your own machines too, each backup stores only what changed, encrypted with restic on the host that keeps it, and only what changed crosses the network.
 - Applications update themselves - rebuilt images and fix releases in the maintenance window, newer versions after asking. Each version must first work on a copy of the data; if it fails for real, data and the exact old version come back. Tested live, including a database migration.
@@ -76,6 +76,7 @@ project's single source of truth, and it only counts what runs on real systems.
 **Not yet**
 
 - Hosts without managed Proxmox, Snapper or the supported ZFSBootMenu layout have no way back. A ZFSBootMenu host whose agent stays unreachable needs recovery from its console. Physical hardware is still unverified.
+- Storage locations (several backup targets of the kinds S3, SFTP, WebDAV, rclone, Internxt and restic REST server, each with a way to recover from it) are built and tested in code; the check on lab machines is still to come. Internxt has not been tried with a real account yet and needs an Internxt plan that allows rclone.
 - Arch Linux ARM has no source of vulnerability data: its security updates are not told apart.
 - Advisories still require an exact version from the image or its verified GitHub revision.
 - Publishing an application through an entry node has run on lab machines with a certificate authority of the lab's own, not with Let's Encrypt and public DNS.
