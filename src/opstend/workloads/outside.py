@@ -140,12 +140,16 @@ async def configure(
     nodes: dict[str, Any],
 ) -> dict[str, Any]:
     """The single storage of before locations, as the first backup target: it is tested
-    from every machine and saved as that location (a new one when there is none), and the
-    first target of the rules keeps as many copies as asked. A new repository gets a
+    from every machine and saved as that location (a new one when there is none or it is
+    of another kind), and the first target of the rules keeps as many copies as asked. A new repository gets a
     password made here, returned once so that a person can keep it too.
     """
-    first = locations.chosen(store, None)
     kind = wanted.target.kind
+    # Another kind used to replace the single storage: now it is a new location, put in
+    # front of the others, and the old one stays until someone removes it.
+    first = locations.chosen(store, None)
+    if first is not None and first.kind != kind:
+        first = None
     dumped = wanted.target.model_dump()
     target = {k: dumped[k] for k in locations.TARGET_KEYS[kind] if dumped[k] not in ("", None)}
     answer = await locations.save(

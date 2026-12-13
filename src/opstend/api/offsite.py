@@ -111,7 +111,9 @@ def routes(
     async def set_up(
         body: SetUp, request: Request, s: Session = Depends(interactive)
     ) -> dict[str, Any]:
-        """Try the storage and remember it. For a new repository the answer holds the
+        """Try the storage and remember it as the first backup target. A storage of
+        another kind than that target becomes a new location in front of it; the old one
+        stays until someone removes it. For a new repository the answer holds the
         password OpsTend made, **once**: keep it with the recovery code.
         """
         confirm(s, body.your_password)
@@ -143,8 +145,12 @@ def routes(
         return answer
 
     @app.delete("/api/offsite", tags=["Backups outside the fleet"])
-    async def turn_off(s: Session = Depends(interactive)) -> dict[str, Any]:
-        """Stop copying backups outside. What is there stays there."""
+    async def turn_off(body: Confirmed, s: Session = Depends(interactive)) -> dict[str, Any]:
+        """Stop copying backups to the first backup target. That location is removed
+        with its secrets, except those another location still uses; what is stored there
+        stays there. Needs `your_password`, as `DELETE /api/storage/locations/{id}` does.
+        """
+        confirm(s, body.your_password)
         async with lock(rt):
             first = locations.chosen(rt.store, None)
             if first is not None:
@@ -157,9 +163,10 @@ def routes(
             stored = outside.settings(rt.store)
             if stored:
                 kept = rt.store.meta(locations.SHARED)  # other locations may still use it
-                shared_left = bool(locations.list_locations(rt.store))
+                left = locations.list_locations(rt.store)
+                used = {sid for loc in left for sid in loc.secrets.values()}
                 for sid in stored.get("secrets", {}).values():
-                    if sid == kept and shared_left:
+                    if sid in used or (sid == kept and left):
                         continue
                     await rt.write({"op": "delete", "kind": "secret", "id": sid})
                     if sid == kept:  # nothing may point at a secret that is gone

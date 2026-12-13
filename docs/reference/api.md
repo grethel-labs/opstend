@@ -78,8 +78,8 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `GET /api/disaster/copy` | admin (web app only) | The newest copy of the state, encrypted for the recovery code |
 | `POST /api/disaster/copy` | admin (web app only) | Save OpsTend's state now |
 | `GET /api/offsite` | admin | Where backups are copied to, and whether each application's newest one is there |
-| `PUT /api/offsite` | admin (web app only) | Try the storage and remember it |
-| `DELETE /api/offsite` | admin (web app only) | Stop copying backups outside |
+| `PUT /api/offsite` | admin (web app only) | Try the storage and remember it as the first backup target |
+| `DELETE /api/offsite` | admin (web app only) | Stop copying backups to the first backup target |
 | `GET /api/offsite/copies` | admin | Every copy in a storage location, newest first, asked there right now |
 | `POST /api/offsite/fetch` | operator | Bring a copy back to one of your machines, so it can be restored |
 | `GET /api/storage` | admin | Every storage location (never its secrets), the rules saying which of them backups go to, and for each application where its newest backup has been copied |
@@ -1229,7 +1229,9 @@ Role: **admin**.
 
 ### `PUT /api/offsite`
 
-Try the storage and remember it. For a new repository the answer holds the
+Try the storage and remember it as the first backup target. A storage of
+another kind than that target becomes a new location in front of it; the old one
+stays until someone removes it. For a new repository the answer holds the
 password OpsTend made, **once**: keep it with the recovery code.
 
 Role: **admin (web app only)**.
@@ -1247,9 +1249,17 @@ Body (`SetUp`):
 
 ### `DELETE /api/offsite`
 
-Stop copying backups outside. What is there stays there.
+Stop copying backups to the first backup target. That location is removed
+with its secrets, except those another location still uses; what is stored there
+stays there. Needs `your_password`, as `DELETE /api/storage/locations/{id}` does.
 
 Role: **admin (web app only)**.
+
+Body (`Confirmed`):
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `your_password` | string |  |  |
 
 ### `GET /api/offsite/copies`
 

@@ -483,7 +483,10 @@ async def save(
     except BaseException:
         await _undo(store, write, old, ident, before, shared_new, rules_before)
         raise
-    for sid in set(old.secrets.values() if old else ()) - set(loc.secrets.values()):
+    # The single storage's secrets stay while meta `offsite` names them: a node of the
+    # earlier version still reads them during a rolling update (see `migration`).
+    named = set((json.loads(store.meta(OLD) or "{}").get("secrets") or {}).values())
+    for sid in set(old.secrets.values() if old else ()) - set(loc.secrets.values()) - named:
         await write({"op": "delete", "kind": "secret", "id": sid})
     return {
         "id": ident,

@@ -24,7 +24,9 @@
   },
   "DELETE /api/offsite": {
    "required": [],
-   "body": []
+   "body": [
+    "your_password"
+   ]
   },
   "DELETE /api/public-entry/{workload_id}": {
    "required": [
@@ -1045,6 +1047,7 @@
     "body:workload"
    ],
    "body": [
+    "location",
     "node",
     "snapshot",
     "workload"
@@ -1395,8 +1398,11 @@
    "body": [
     "access_key",
     "code",
+    "login",
+    "login_code",
     "password",
     "recovery_code",
+    "remote",
     "secret_key",
     "snapshot",
     "ssh_key",
@@ -1411,7 +1417,10 @@
    "body": [
     "access_key",
     "code",
+    "login",
+    "login_code",
     "password",
+    "remote",
     "secret_key",
     "ssh_key",
     "target"

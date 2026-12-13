@@ -302,7 +302,11 @@ def test_offsite_compat_get_put(api):
     assert len(locations.list_locations(api.rt.store)) == 1
     assert api.get("/api/offsite").json()["configured"]["where"].endswith("/more")
     assert api.get("/api/storage").json()["rules"]["backup_targets"][0]["keep"]["daily"] == 2
-    off = api.delete("/api/offsite")
+    assert api.delete("/api/offsite").status_code == 422, "the identity is confirmed"
+    wrong = api.request("DELETE", "/api/offsite", json={"your_password": "not it"})
+    assert wrong.status_code == 403
+    assert len(locations.list_locations(api.rt.store)) == 1, "nothing removed without it"
+    off = api.request("DELETE", "/api/offsite", json={"your_password": PW})
     assert off.status_code == 200 and off.json()["configured"] is None
     assert locations.list_locations(api.rt.store) == []
     assert locations.rules(api.rt.store).backup_targets == []
@@ -374,7 +378,7 @@ def test_deleting_the_migrated_storage_leaves_adding_possible(api):
     for op in locations.migration(api.rt.store):
         api.rt.store.apply(op)
     assert api.rt.store.meta(locations.SHARED) == sid
-    assert api.delete("/api/offsite").status_code == 200
+    assert api.request("DELETE", "/api/offsite", json={"your_password": PW}).status_code == 200
     assert not api.rt.store.meta(locations.SHARED)
     done = add(api)
     assert done.status_code == 200, done.text
@@ -412,3 +416,76 @@ def test_copies_and_bringing_back_ask_a_location(api, monkeypatch):
     assert api.post("/api/offsite/fetch", json=body).status_code == 200
     assert sent[0]["location"] == second
     assert "location" not in sent[1], "the default is left to the first target"
+
+
+def migrated(api):
+    """The single storage of an earlier version with its own secrets, turned into a
+    location as the update does."""
+    target = {"kind": "s3", **S3}
+    ids = {}
+    for name, value in (("password", "p" * 24), *S3_SECRETS.items()):
+        sid = f"offsite:{name}"
+        api.rt.store.put("secret", sid, api.rt.vault.seal(sid, value, label="old", owner="offsite"))
+        ids[name] = sid
+    old = {"target": target, "secrets": ids, "keep": {"daily": 2}}
+    api.rt.store.set_meta("offsite", json.dumps(old))
+    for op in locations.migration(api.rt.store):
+        api.rt.store.apply(op)
+    [(loc, _keep)] = locations.targets(api.rt.store)
+    return loc, ids
+
+
+def test_turning_off_the_old_storage_keeps_secrets_another_location_uses(api):
+    """Regression: DELETE /api/offsite removed every secret meta `offsite` names, also
+    when the location they belong to was no longer the first backup target."""
+    loc, ids = migrated(api)
+    newer = add(api, "Newer", target={**S3, "bucket": "newer"}).json()["id"]
+    order = {"backup_targets": [{"location": newer}, {"location": loc.id}], "your_password": PW}
+    assert api.put("/api/storage/rules", json=order).status_code == 200
+    off = api.request("DELETE", "/api/offsite", json={"your_password": PW})
+    assert off.status_code == 200
+    assert [x.id for x in locations.list_locations(api.rt.store)] == [loc.id]
+    for name in ("access_key", "secret_key", "password"):
+        assert api.rt.vault.reveal(ids[name]), f"{name} is still used by {loc.id}"
+    assert api.rt.store.meta(locations.SHARED) == ids["password"]
+
+
+def test_editing_a_migrated_location_leaves_the_old_secrets_for_older_nodes(api):
+    """During a rolling update, nodes of the earlier version still read meta `offsite`
+    and the secrets it names: new credentials go next to them, not over them."""
+    loc, ids = migrated(api)
+    body = {
+        "name": loc.name,
+        "kind": "s3",
+        "target": S3,
+        "secrets": {"access_key": "AK-NEW", "secret_key": "SK-NEW"},
+        "your_password": PW,
+    }
+    assert api.put(f"/api/storage/locations/{loc.id}", json=body).status_code == 200
+    edited = locations.get(api.rt.store, loc.id)
+    assert api.rt.vault.reveal(edited.secrets["access_key"]) == "AK-NEW"
+    assert api.rt.vault.reveal(ids["access_key"]) == S3_SECRETS["access_key"]
+    assert api.rt.vault.reveal(ids["secret_key"]) == S3_SECRETS["secret_key"]
+
+
+def test_the_old_api_switches_kind_by_adding_a_first_target(api):
+    """PUT /api/offsite once replaced the single storage whatever its kind: a new kind
+    becomes a new location in front of the others."""
+    first = add(api).json()["id"]
+    key = "-----BEGIN OPENSSH PRIVATE KEY-----\nAAAA\n-----END OPENSSH PRIVATE KEY-----\n"
+    sftp = {
+        "kind": "sftp",
+        "host": "192.0.2.20",
+        "user": "backup",
+        "path": "/srv/copies",
+        "host_key": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl",
+    }
+    body = {"settings": {"target": sftp, "keep": {"daily": 3}}, "your_password": PW, "ssh_key": key}
+    done = api.put("/api/offsite", json=body)
+    assert done.status_code == 200, done.text
+    rules = locations.rules(api.rt.store).backup_targets
+    assert len(rules) == 2 and rules[1].location == first
+    made = locations.get(api.rt.store, rules[0].location)
+    assert made.kind == "sftp" and rules[0].keep.daily == 3
+    assert locations.get(api.rt.store, first).kind == "s3", "the old location stays"
+    assert api.get("/api/offsite").json()["configured"]["target"]["kind"] == "sftp"
