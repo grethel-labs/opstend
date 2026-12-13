@@ -2781,8 +2781,8 @@ class LiveBackend:
         if keep_secrets:
             kept = []
             for cmd in plan:
-                if cmd.stdin_secret and cmd.secret:
-                    if await backend.secret_exists(runner, cmd.secret):
+                if cmd.stdin_secret and cmd.creates:
+                    if await backend.secret_exists(runner, cmd.creates):
                         continue
                 kept.append(cmd)
             plan = kept

@@ -347,12 +347,12 @@ class PodmanBackend:
 
     # --- secrets -------------------------------------------------------------------
 
-    async def secret_exists(self, runner: Runner, secret: str) -> bool:
-        found = await runner.run(["podman", "secret", "exists", secret], check=False)
+    async def secret_exists(self, runner: Runner, name: str) -> bool:
+        found = await runner.run(["podman", "secret", "exists", name], check=False)
         return found.code == 0
 
-    async def discard_secret(self, runner: Runner, secret: str) -> None:
-        await runner.run(["podman", "secret", "rm", secret], check=False)
+    async def discard_secret(self, runner: Runner, name: str) -> None:
+        await runner.run(["podman", "secret", "rm", name], check=False)
 
 
 PODMAN = PodmanBackend()
