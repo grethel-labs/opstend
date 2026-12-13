@@ -311,6 +311,16 @@ writing its own. The owner let the decisions be taken by one rule: **what is con
 and what is safe are combined; where they cannot be, it is a setting, and the safe choice
 is the default.** Each item is done only when it runs in the lab.
 
+**Vulnerability coverage**
+
+- **Trivy's own scanner next to the Advisories service** (issue 235): measured on 13
+  December 2026 with the same image digests, see
+  [the evaluation](docs/design-trivy-vs-advisories.md). Trivy adds no confirmed
+  findings for Alpine, npm, PyPI, Go or Debian images; the service finds 132 more on
+  Debian. **Decided: production stays on Advisories.** Open for a later decision:
+  measure Java, .NET, Ruby, Rust and distributions OSV lacks, and add Debian's tracker
+  to the service if unfixed issues matter.
+
 **Ways in**
 
 - **Ansible collection** `grethel_labs.opstend`, in its own public repository with its
