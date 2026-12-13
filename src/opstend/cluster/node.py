@@ -401,7 +401,7 @@ def web_routes(app: FastAPI, rt: Runtime) -> None:
                     "site": str(info.get("site", "default"))[:64],
                     "labels": labels,
                     "capacity": info.get("capacity") or {},
-                    "features": [str(f)[:32] for f in list(info.get("features") or [])[:16]],
+                    "features": features_of(list(info.get("features") or [])),
                 }
             ).model_dump(mode="json")
         except ValidationError as exc:
@@ -443,6 +443,18 @@ def web_routes(app: FastAPI, rt: Runtime) -> None:
 STALE_KEY = "stale data key"
 # The longest a command the leader runs on this node's machine may take.
 EXEC_LIMIT = 6 * 3600.0
+
+
+# What a node says it can do. Bounded, but with room: a feature cut off here silently
+# turns it off for that node (see tests/test_node_features.py).
+MAX_FEATURES = 64
+
+
+def features_of(found: Any) -> list[str]:
+    """The features a node reports, as names of at most 32 characters."""
+    if not isinstance(found, list):
+        return []
+    return [str(f)[:32] for f in found[:MAX_FEATURES]]
 
 
 def _python_of(found: Any) -> dict[str, Any] | None:
@@ -849,10 +861,7 @@ def cluster_app(rt: Runtime, connections: Connections) -> FastAPI:
                 who, what = _one_line(node["id"]), _one_line(claimed)
                 log.warning("%s may not report the machine %s", who, what)
         # A node says what it can do now; an older version says nothing.
-        features = body.get("features")
-        node["features"] = (
-            [str(f)[:32] for f in features[:16]] if isinstance(features, list) else []
-        )
+        node["features"] = features_of(body.get("features"))
         node["update_result"] = _update_result(body.get("update_result"))
         node["python"] = _python_of(body.get("python"))
         held = body.get("data_keys")
