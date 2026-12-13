@@ -73,7 +73,7 @@ class Place(Model):
     email: str = Field(default="", max_length=100, description="Internxt: the account")
     user: str = Field(default="", max_length=128, description="SFTP, WebDAV or REST user")
     path: str = Field(default="", max_length=300, description="The folder")
-    cacert: str = Field(default="", max_length=8192, description="REST or WebDAV: a PEM CA")
+    cacert: str = Field(default="", max_length=8192, description="REST server: a PEM CA")
 
     def given(self) -> dict[str, Any]:
         """The settings the kind uses, as the node-side operation reads them."""

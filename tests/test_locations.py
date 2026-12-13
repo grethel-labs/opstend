@@ -2,6 +2,8 @@
 
 import json
 
+import pytest
+
 from opstend.core.store import Store
 from opstend.workloads import locations as loc
 from opstend.workloads import outside
@@ -364,3 +366,16 @@ async def test_check_keeps_when_it_last_worked(tmp_path):
         and down["ok_at"] == first["ok_at"]
         and down["first_at"] == first["first_at"]
     )
+
+
+def test_a_webdav_location_takes_no_ca_certificate():
+    """rclone has no per-remote CA, so a WebDAV certificate would be a silent no-op."""
+    target = {
+        "url": "https://192.0.2.20/dav",
+        "user": "me",
+        "cacert": "-----BEGIN CERTIFICATE-----",
+    }
+    with pytest.raises(loc.Invalid, match="cacert"):
+        loc.clean_target("webdav", target, {})
+    rest = {"url": "https://192.0.2.20", "cacert": "-----BEGIN CERTIFICATE-----"}
+    assert loc.clean_target("rest", rest, {})["cacert"].startswith("-----BEGIN")

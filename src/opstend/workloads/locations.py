@@ -293,7 +293,7 @@ def free_share(loc: Location) -> float | None:
 TARGET_KEYS: dict[str, tuple[str, ...]] = {
     "s3": ("endpoint", "bucket", "prefix", "region"),
     "sftp": ("host", "port", "user", "path", "host_key"),
-    "webdav": ("url", "vendor", "user", "path", "cacert"),
+    "webdav": ("url", "vendor", "user", "path"),
     "rest": ("url", "user", "path", "cacert"),
     "rclone": ("path",),
     "internxt": ("email", "path"),
