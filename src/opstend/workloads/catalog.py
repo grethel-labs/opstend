@@ -115,12 +115,37 @@ class ConfigFile(Model):
 
 
 class SmokeTest(Model):
+    """A check that the software works: its answer on a port (HTTP, or `path: tcp` for an
+    open port), or, for a service without a port, a command run in its running container
+    that ends with exit code 0 (see `opstend.workloads.manager.smoke_tests`).
+    """
+
     name: str
     service: str
-    port: int
+    port: int | None = Field(default=None, exclude_if=lambda value: value is None)
     path: str = "/"
     expect_status: list[int] = Field(default_factory=lambda: [200])
     expect_text: str | None = None
+    command: list[str] | None = Field(
+        default=None,
+        min_length=1,
+        max_length=8,
+        exclude_if=lambda value: value is None,
+        description="Instead of a port: run in the service's running container, as its "
+        "Podman health check; passes when it ends with exit code 0 within 30 seconds (and "
+        "prints `expect_text`, if set)",
+    )
+
+    @model_validator(mode="after")
+    def _port_or_command(self) -> SmokeTest:
+        if (self.port is None) == (self.command is None):
+            raise ValueError(f"check {self.name}: give either a port or a command")
+        if self.command is not None and (self.path != "/" or self.expect_status != [200]):
+            raise ValueError(
+                f"check {self.name}: a command check has no path or expect_status; its "
+                "exit code counts"
+            )
+        return self
 
 
 class ControlAction(Model):
@@ -363,6 +388,14 @@ class Adapter(Model):
                 f"forward_auth: the service {found.service} must offer port {found.port} "
                 "beyond its own network (exposure lan or public)"
             )
+        return self
+
+    @model_validator(mode="after")
+    def _one_check_command_per_service(self) -> Adapter:
+        # It becomes the Podman health check of the service's container (plan.service_args).
+        checked = [t.service for t in self.tests if t.command is not None]
+        if len(set(checked)) != len(checked):
+            raise ValueError("tests: a service has at most one check with a command")
         return self
 
     @model_validator(mode="after")

@@ -189,7 +189,7 @@ async def move(
                 raise RuntimeError(
                     tr("These containers do not run on the target: {names}", names=", ".join(down))
                 )
-            moved.tests = await manager.smoke_tests(moved, target.runner)
+            moved.tests = await manager.smoke_tests(moved, target.runner, vault=vault)
             failed = [t for t in moved.tests if not t["ok"]]
             if failed:
                 raise RuntimeError(manager.checks_failed(failed))

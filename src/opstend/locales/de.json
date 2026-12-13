@@ -4580,5 +4580,12 @@
  "Unseal it again afterwards on this page; until then applications that need a secret cannot start.": "Entsiegle es danach auf dieser Seite wieder; bis dahin können Anwendungen, die ein Geheimnis brauchen, nicht starten.",
  "Update OpenBao first: the newer version of its adapter has the local socket OpsTend needs for this. OpenBao restarts once.": "Aktualisiere zuerst OpenBao: Die neuere Version seines Adapters hat den lokalen Socket, den OpsTend dafür braucht. OpenBao startet dabei einmal neu.",
  "OpsTend was restored from a copy of {made}": "OpsTend wurde aus einer Kopie vom {made} wiederhergestellt",
- "What was decided after that time is gone: an API token, account, second factor or machine that was revoked or removed since may work or be listed again, and tokens, accounts and settings made since are missing. Look at Accounts, API tokens and Cluster and roles, and remove again what should stay gone.": "Was nach diesem Zeitpunkt entschieden wurde, ist weg: Ein seither widerrufenes oder entferntes API-Token, Konto, ein zweiter Faktor oder eine Maschine kann wieder funktionieren oder gelistet sein, und seither angelegte Token, Konten und Einstellungen fehlen. Sehen Sie unter Konten, API-Token und Cluster und Rollen nach und entfernen Sie erneut, was weg bleiben soll."
+ "What was decided after that time is gone: an API token, account, second factor or machine that was revoked or removed since may work or be listed again, and tokens, accounts and settings made since are missing. Look at Accounts, API tokens and Cluster and roles, and remove again what should stay gone.": "Was nach diesem Zeitpunkt entschieden wurde, ist weg: Ein seither widerrufenes oder entferntes API-Token, Konto, ein zweiter Faktor oder eine Maschine kann wieder funktionieren oder gelistet sein, und seither angelegte Token, Konten und Einstellungen fehlen. Sehen Sie unter Konten, API-Token und Cluster und Rollen nach und entfernen Sie erneut, was weg bleiben soll.",
+ "Check {name}: each part is one short line": "Prüfung {name}: jeder Teil ist eine kurze Zeile",
+ "Exit code {code}": "Exit-Code {code}",
+ "The command took longer than {seconds} s": "Der Befehl brauchte länger als {seconds} s",
+ "{service} fails its check {name} ({problem})": "{service} besteht seine Prüfung {name} nicht ({problem})",
+ "{service}: command {command}": "{service}: Befehl {command}",
+ "{service}: port {port}": "{service}: Port {port}",
+ "Podman could not run the check: {error}": "Podman konnte die Prüfung nicht ausführen: {error}"
 }

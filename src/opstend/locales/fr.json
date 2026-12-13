@@ -4580,5 +4580,12 @@
  "Unseal it again afterwards on this page; until then applications that need a secret cannot start.": "Descellez-le ensuite sur cette page ; d'ici là, les applications qui ont besoin d'un secret ne peuvent pas démarrer.",
  "Update OpenBao first: the newer version of its adapter has the local socket OpsTend needs for this. OpenBao restarts once.": "Mettez d'abord OpenBao à jour : la version plus récente de son adaptateur a le socket local dont OpsTend a besoin pour cela. OpenBao redémarre une fois.",
  "OpsTend was restored from a copy of {made}": "OpsTend a été restauré à partir d'une copie du {made}",
- "What was decided after that time is gone: an API token, account, second factor or machine that was revoked or removed since may work or be listed again, and tokens, accounts and settings made since are missing. Look at Accounts, API tokens and Cluster and roles, and remove again what should stay gone.": "Ce qui a été décidé après ce moment est perdu : un jeton d'API, un compte, un second facteur ou une machine révoqués ou retirés depuis peuvent fonctionner ou figurer de nouveau, et les jetons, comptes et réglages créés depuis manquent. Vérifiez Comptes, Jetons d'API et Cluster et rôles, et retirez de nouveau ce qui doit rester exclu."
+ "What was decided after that time is gone: an API token, account, second factor or machine that was revoked or removed since may work or be listed again, and tokens, accounts and settings made since are missing. Look at Accounts, API tokens and Cluster and roles, and remove again what should stay gone.": "Ce qui a été décidé après ce moment est perdu : un jeton d'API, un compte, un second facteur ou une machine révoqués ou retirés depuis peuvent fonctionner ou figurer de nouveau, et les jetons, comptes et réglages créés depuis manquent. Vérifiez Comptes, Jetons d'API et Cluster et rôles, et retirez de nouveau ce qui doit rester exclu.",
+ "Check {name}: each part is one short line": "Vérification {name} : chaque partie est une ligne courte",
+ "Exit code {code}": "Code de sortie {code}",
+ "The command took longer than {seconds} s": "La commande a pris plus de {seconds} s",
+ "{service} fails its check {name} ({problem})": "{service} échoue à sa vérification {name} ({problem})",
+ "{service}: command {command}": "{service} : commande {command}",
+ "{service}: port {port}": "{service} : port {port}",
+ "Podman could not run the check: {error}": "Podman n'a pas pu exécuter la vérification : {error}"
 }

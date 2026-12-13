@@ -41,6 +41,7 @@ EGRESS_PROXY_IMAGE = "docker.io/ubuntu/squid:6.6-24.04_edge"
 OPSTEND = "/opt/opstend/current/bin/opstend"  # the agent runs host preparation through it
 # Low ports inside a container without NET_BIND_SERVICE (namespaced sysctl, no capability).
 UNPRIVILEGED_PORTS = "--sysctl=net.ipv4.ip_unprivileged_port_start=0"
+CHECK_SECONDS = 30  # a check command that takes longer fails
 
 
 # --- devices -----------------------------------------------------------------------------
@@ -625,13 +626,36 @@ def service_args(
             if p.exposure in (Exposure.LAN, Exposure.PUBLIC):
                 outside = w.host_port(p.container, p.protocol)
                 args += ["--publish", f"{bind}:{outside}:{p.container}/{p.protocol}"]
+    if (check := check_command(w, s.name)) is not None:
+        # A service without a port is checked with a command in its running container
+        # (`manager.command_check`). It is fixed here, with the container: OpsTend only
+        # asks Podman to run it (`podman healthcheck run`), never by itself on a timer.
+        args += [
+            "--health-cmd",
+            json.dumps(check),
+            "--health-interval=disable",
+            f"--health-timeout={CHECK_SECONDS}s",
+        ]
     args += _device_args([d for d in devices if d.only_for in (None, s.name)])
-    # Health is checked from outside (a probe container in the workload network), so it
+    # Ports are checked from outside (a probe container in the workload network), so it
     # does not depend on tools inside the image.
     args.append(image_of(w, s) or f"localhost/opstend-{w.id}-{s.name}:latest")
     if s.command:
         args += s.command
     return args
+
+
+def check_command(w: Workload, service: str) -> list[str] | None:
+    """The command that checks a service without a port, if it has one: the first such
+    check of the service (an adapter has at most one per service)."""
+    return next(
+        (
+            [str(a) for a in t["command"]]
+            for t in w.tests
+            if t.get("service") == service and t.get("command")
+        ),
+        None,
+    )
 
 
 def one_off_args(
@@ -663,7 +687,9 @@ def one_off_args(
             break
         if option in ("--detach", "--replace") or option.startswith(("--restart", "--userns")):
             continue
-        if option in ("--name", "--network", "--volume", "--log-opt"):
+        if option.startswith("--health-") and "=" in option:
+            continue  # a one-off command is not checked
+        if option in ("--name", "--network", "--volume", "--log-opt", "--health-cmd"):
             next(options)
             continue
         if option == "--label":

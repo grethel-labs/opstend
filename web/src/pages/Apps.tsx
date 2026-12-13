@@ -6,7 +6,7 @@ import { api, type Guest, type Job, type Service } from "../api";
 import { Diagram } from "../components/Diagram";
 import { ConsolePanel } from "../components/ConsolePanel";
 import { Icon } from "../components/Icon";
-import { AppCommands, AppSettings, GeneratedSecrets, inPanel, type ActionSpec } from "../components/AppControls";
+import { AppCommands, AppSettings, checkTarget, GeneratedSecrets, inPanel, type ActionSpec, type CheckSpec } from "../components/AppControls";
 import { AppVersions } from "../components/AppVersions";
 import { Backups } from "../components/Backups";
 import { EmergencyPath } from "../components/EmergencyPath";
@@ -45,7 +45,7 @@ function devicesOf(a: Adapter): DeviceReq[] {
   return [...a.devices, ...(a.requires?.devices ?? []), ...parts.flatMap((p) => p.requires?.devices ?? [])]
     .map((d) => ({ kind: d.kind, selector: d.selector ?? "", optional: d.optional ?? false, reason: d.reason ?? "" }));
 }
-type Test = { name: string; ok?: boolean; detail?: string };
+type Test = CheckSpec & { ok?: boolean; detail?: string };
 type Workload = {
   closed_off?: Record<string, unknown> | null;
   host_ports?: Record<string, number>; // beside the public entry: "80/tcp" -> the port on the host
@@ -562,7 +562,7 @@ export function WorkloadDetail({ id }: { id: string }) {
         <div className="grid">
             <Card title={t("Checks")} flush>
               {w.tests.length === 0 ? <Empty>{t("This application has no checks.")}</Empty> : w.tests.map((x) => (
-                <div key={x.name} className="item small"><div className="row between"><span>{x.name}</span>{x.ok === undefined ? <span className="pill plain">–</span> : <Pill state={x.ok ? "ok" : "failed"}>{x.ok ? t("passed") : t("failed")}</Pill>}</div>{x.detail && <span className="muted">{x.detail}</span>}</div>
+                <div key={x.name} className="item small"><div className="row between"><span>{x.name}{x.service && <span className="muted"> · {checkTarget(t, x)}</span>}</span>{x.ok === undefined ? <span className="pill plain">–</span> : <Pill state={x.ok ? "ok" : "failed"}>{x.ok ? t("passed") : t("failed")}</Pill>}</div>{x.detail && <span className="muted">{x.detail}</span>}</div>
               ))}
             </Card>
             <Card title={t("Resources")}>

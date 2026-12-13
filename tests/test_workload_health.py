@@ -131,7 +131,7 @@ async def test_repair_restarts_or_deploys_again_when_containers_are_gone(monkeyp
     from opstend.core.store import Store
     from opstend.workloads import manager
 
-    async def checks(wl, runner, *a):
+    async def checks(wl, runner, *a, **kw):
         return [{"ok": True}]
 
     monkeypatch.setattr(manager, "smoke_tests", checks)

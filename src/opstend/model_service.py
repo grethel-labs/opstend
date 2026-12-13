@@ -1337,7 +1337,7 @@ async def wait_for_start(rt: Runtime, p: dict[str, Any]) -> dict[str, Any]:
                 time=allowed,
             ),
         )  # fmt: skip
-        tests = await manager.smoke_tests(w, runner)
+        tests = await manager.smoke_tests(w, runner, vault=rt.vault)
         doc = _workload(rt, p["workload"])
         doc = i18n.with_text({**doc, "tests": tests}, "message", "")
         failed = [t for t in tests if not t["ok"]]

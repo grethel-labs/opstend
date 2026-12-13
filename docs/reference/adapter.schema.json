@@ -1330,6 +1330,7 @@
     },
     "SmokeTest": {
       "additionalProperties": false,
+      "description": "A check that the software works: its answer on a port (HTTP, or `path: tcp` for an\nopen port), or, for a service without a port, a command run in its running container\nthat ends with exit code 0 (see `opstend.workloads.manager.smoke_tests`).",
       "properties": {
         "name": {
           "title": "Name",
@@ -1340,8 +1341,16 @@
           "type": "string"
         },
         "port": {
-          "title": "Port",
-          "type": "integer"
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Port"
         },
         "path": {
           "default": "/",
@@ -1366,12 +1375,29 @@
           ],
           "default": null,
           "title": "Expect Text"
+        },
+        "command": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 8,
+              "minItems": 1,
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Instead of a port: run in the service's running container, as its Podman health check; passes when it ends with exit code 0 within 30 seconds (and prints `expect_text`, if set)",
+          "title": "Command"
         }
       },
       "required": [
         "name",
-        "service",
-        "port"
+        "service"
       ],
       "title": "SmokeTest",
       "type": "object"
