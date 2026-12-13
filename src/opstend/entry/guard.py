@@ -246,3 +246,50 @@ def describe(params: dict[str, Any]) -> Any:
     if add:
         return tr("Require sign-in for {added}", added=", ".join(sorted(add)))
     return tr("No longer require sign-in for {removed}", removed=", ".join(remove))
+
+
+# -- asking the provider ---------------------------------------------------------------------
+
+
+async def ask(rt: Any, action_id: str, args: list[str]) -> Any:
+    """Run one of the provider's guard actions (or `groups-list`) in a one-off container
+    beside its service and return the `data` of its answer. The demo answers itself."""
+    from opstend.workloads import panel_run
+
+    found = provider(rt.store, dict(rt.adapters()))
+    if found is None:
+        raise RuntimeError(
+            tr("No sign-in service runs now. Start it under System services, then try again.")
+        )
+    action = next((a for a in found.adapter.actions if a.id == action_id), None)
+    if action is None:
+        raise RuntimeError(
+            tr(
+                "{name} needs an update before it can protect published names: its adapter "
+                "has no action {action}.",
+                name=found.workload.name,
+                action=action_id,
+            )
+        )
+    if rt.demo:
+        return _demo(rt.store, action_id, args)
+    try:
+        code, out = await rt.backend.backup_ops().exchange(
+            found.workload.id, argv(action, args), action.service, b"", {}, panel_run.TIMEOUT
+        )
+    except TimeoutError:
+        raise RuntimeError(str(panel_run.Disagreed().message)) from None
+    try:
+        return panel_run.read(code, out).data
+    except panel_run.PanelError as exc:
+        raise RuntimeError(exc.message) from None
+
+
+def _demo(store: Store, action_id: str, args: list[str]) -> Any:
+    if action_id == ADD:
+        return {"hostname": args[0], "groups": [g for g in args[1].split(",") if g]}
+    if action_id == REMOVE:
+        return {"hostname": args[0], "removed": True}
+    if action_id == LIST:
+        return [{"hostname": n, "groups": g} for n, g in wanted(store, {}).items()]
+    return [{"name": "family"}, {"name": "friends"}, {"name": "ops"}]

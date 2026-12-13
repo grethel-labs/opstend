@@ -36,7 +36,7 @@ from opstend.core.host_names import named
 from opstend.core.models import Host, Publication, PublicationState, PublicationStatus
 from opstend.core.store import Store
 from opstend.deploy.spec import Exposure
-from opstend.entry import caddy, forward, preflight
+from opstend.entry import caddy, forward, guard, preflight
 from opstend.entry import image as own_image
 from opstend.entry.endpoint import Endpoint, Problem, SignIn, resolve
 from opstend.entry.hostside import Guard, HostRules, Reach
@@ -85,6 +85,8 @@ class Ctx:
     # (entry, image) -> switch the entry to this image on the careful path of an update:
     # tried on a copy of its data first, the old image again if the new one fails.
     use_image: Callable[[str, str], Awaitable[Any]] | None = None
+    # (action, arguments) -> what the guard provider's action answered (see entry.guard).
+    ask: Callable[[str, list[str]], Awaitable[Any]] | None = None
 
 
 # --- what is stored ---------------------------------------------------------------------
@@ -635,6 +637,7 @@ def _toward(
     routes: dict[str, list[caddy.Route]],
     reach: dict[str, set[Reach]],
     passages: set[tuple[str, str, int]],
+    guards: dict[str, caddy.Guard | None] | None = None,
 ) -> None:
     """A publication of a guest, a host or an address: every entry reaches the address
     through one way out of its network, through the VPN hub where the entry is at
@@ -682,6 +685,7 @@ def _toward(
                 hsts=p.hsts and p.certificate != "internal",
                 max_upload_mb=p.max_upload_mb,
                 upstream_tls=p.upstream_https,
+                guard=(guards or {}).get(entry_id),
             )
         )
 
@@ -790,6 +794,48 @@ def _forward(
                 ).update(_guard_sources(sources))
 
 
+def _guard_of(
+    store: Store,
+    e: Workload,
+    found: guard.GuardProvider | None,
+    hosts: dict[str, Host],
+    out: Desired,
+    reach: dict[str, set[Reach]],
+    passages: set[tuple[str, str, int]],
+) -> caddy.Guard:
+    """How entry `e` asks the guard provider: over a network of their own on one host,
+    else one way out to its published port (through the VPN hub where needed). Without
+    a provider it can reach, nothing passes (`dial` empty)."""
+    if found is None:
+        return caddy.Guard(dial="", path="/", prefix="/")
+    w, fa = found.workload, found.forward_auth
+    closed = caddy.Guard(dial="", path=fa.path, prefix=fa.prefix)
+    port = _port(w, fa.service, fa.port)
+    host = hosts.get(w.host_id or "")
+    entry_host = hosts.get(e.host_id or "")
+    if port is None or host is None or entry_host is None or w.closed_off:
+        return closed
+    if e.host_id == w.host_id:
+        dial = f"{w.container(fa.service)}:{fa.port}"
+        out.links[e.id].append(
+            Connection(to_workload=w.id, to_service=fa.service, port=fa.port, reason=LINK_REASON)
+        )
+    elif port.exposure == Exposure.INTERNAL:
+        return closed
+    else:
+        bind, outside = w.bind(host.address), w.host_port(fa.port)
+        dial = f"{bind}:{outside}"
+        reach.setdefault(entry_host.id, set()).add(
+            Reach(network=e.network_name, address=bind, port=outside)
+        )
+        tunnel, _ = _tunnel_sources(store, entry_host.id, host.id)
+        if tunnel and _restricted(store, tunnel):
+            passages.add((tunnel, bind, outside))
+    return caddy.Guard(
+        dial=dial, path=fa.path, prefix=fa.prefix, copy_headers=tuple(fa.copy_headers)
+    )
+
+
 def _all_read_udp(store: Store) -> bool:
     from opstend.vpn.manager import REACH_FEATURE
 
@@ -821,6 +867,21 @@ def desired(
     passages: set[tuple[str, str, int]] = set()
     udp: set[tuple[str, str, int]] = set()
     looked_up = authority_addresses(store)
+    provider = guard.provider(store, adapters, running=False)
+    signs_in: dict[str, caddy.Guard] = {}  # entry -> how it asks the provider, once needed
+
+    def guards_for(p: Publication) -> dict[str, caddy.Guard | None]:
+        if not guard.guarded(p) or (
+            provider is not None
+            and p.endpoint.kind == "workload"
+            and p.endpoint.workload == provider.workload.id
+        ):
+            return {}  # the identity service's own names never ask it: nobody could sign in
+        for e in found:
+            if e.id not in signs_in:
+                signs_in[e.id] = _guard_of(store, e, provider, hosts, out, reach, passages)
+        return {e.id: signs_in[e.id] for e in found}
+
     for e in found:
         out.links[e.id] = []
         # A certificate authority in a private network is a single way out as well:
@@ -843,7 +904,7 @@ def desired(
             _forward(store, p, found, hosts, out, guards, passages, udp)
             continue
         if p.endpoint.kind != "workload":
-            _toward(store, p, found, hosts, out, routes, reach, passages)
+            _toward(store, p, found, hosts, out, routes, reach, passages, guards_for(p))
             continue
         w = workloads.get(p.workload_id or "")
         port = _port(w, p.service, p.port) if w else None
@@ -857,6 +918,7 @@ def desired(
         bind = w.bind(host.address)
         outside = w.host_port(int(p.port or 0))  # where it is published on its host
         sources: set[str] = set()
+        signs = guards_for(p)
         for e in found:
             entry_host = hosts.get(e.host_id or "")
             if entry_host is None:
@@ -890,6 +952,7 @@ def desired(
                     certificate=p.certificate,
                     hsts=p.hsts and p.certificate != "internal",
                     max_upload_mb=p.max_upload_mb,
+                    guard=signs.get(e.id),
                 )
             )
         if port.exposure == Exposure.PUBLIC:
@@ -1621,11 +1684,196 @@ def taken_problem(store: Store, pub: Publication) -> str | None:
     )
 
 
+# --- sign-in in front of names (see opstend.entry.guard) -------------------------------
+
+
+def _guard_of_pub(ctx: Ctx, doc: dict[str, Any] | None) -> tuple[str, list[str]] | None:
+    """(host name, groups) of the guard a stored publication needs; None for none."""
+    if not doc:
+        return None
+    pub = Publication.model_validate(doc)
+    if pub.state != PublicationState.LIVE or not guard.guarded(pub):
+        return None
+    if guard.is_provider_target(ctx.store, ctx.adapters(), pub):
+        return None
+    return pub.hostname, sorted(set(pub.sign_in.groups))
+
+
+def sign_in_problem(store: Store, adapters: dict[str, Any], pub: Publication) -> str | None:
+    """Why this publication cannot require sign-in, or None."""
+    if pub.sign_in.mode != "required":
+        return None
+    if pub.protocol != "http":
+        return str(
+            tr(
+                "Nobody can be asked to sign in in front of a TCP or UDP port. Limit it "
+                "to address ranges instead."
+            )
+        )
+    found = guard.provider(store, adapters, running=False)
+    if found is None:
+        return str(
+            tr(
+                "Sign-in needs the service Users and sign-in: an application that checks "
+                "sign-in for the public entry, such as authentik (identity). Install it "
+                "under System services, then ask for sign-in here."
+            )
+        )
+    if pub.endpoint.kind == "workload" and pub.endpoint.workload == found.workload.id:
+        return str(
+            tr(
+                "{name} is where people sign in; it is published without sign-in in front, "
+                "or nobody could reach it.",
+                name=found.workload.name,
+            )
+        )
+    if not guard.can_guard(found.adapter):
+        return str(
+            tr(
+                "{name} needs an update before it can protect published names: its adapter "
+                "lacks the actions guard-add, guard-remove and guard-list.",
+                name=found.workload.name,
+            )
+        )
+    return None
+
+
+async def _ask(ctx: Ctx, action: str, args: list[str]) -> Any:
+    if ctx.ask is None:
+        raise EntryError(tr("Sign-in in front of names cannot be changed on this node."))
+    try:
+        return await ctx.ask(action, args)
+    except EntryError:
+        raise
+    except Exception as exc:
+        raise EntryError(
+            tr(
+                "The sign-in service did not take the change: {reason}",
+                reason=" ".join(str(exc).split())[:300],
+            )
+        ) from exc
+
+
+async def _noted(ctx: Ctx, hostname: str, groups: list[str] | None) -> None:
+    """What the provider holds now, after a guard was added (`groups`) or removed (None),
+    so that the reconciler does not propose it again."""
+    found = guard.seen(ctx.store)
+    if not found:
+        return
+    held = dict(found.get("guards") or {})
+    if groups is None:
+        held.pop(hostname, None)
+    else:
+        held[hostname] = groups
+    await ctx.write(
+        {"op": "meta", "key": guard.SEEN, "value": json.dumps({**found, "guards": held})}
+    )
+
+
+async def guard_add(ctx: Ctx, hostname: str, groups: list[str]) -> None:
+    """The provider protects `hostname`; a failure stops the job."""
+    await _ask(ctx, guard.ADD, guard.arguments(guard.ADD, hostname, groups))
+    await _noted(ctx, hostname, sorted(set(groups)))
+
+
+async def guard_remove(ctx: Ctx, hostname: str, strict: bool = False) -> str:
+    """The provider no longer protects `hostname`. A failure is said and left to the
+    reconciler unless `strict`: the name no longer leads anywhere through the entry."""
+    try:
+        await _ask(ctx, guard.REMOVE, guard.arguments(guard.REMOVE, hostname))
+    except EntryError as exc:
+        if strict:
+            raise
+        log.warning("the guard of %s stays for now: %s", hostname, exc)
+        return str(exc)
+    await _noted(ctx, hostname, None)
+    return ""
+
+
+async def _guards_before(ctx: Ctx, old: dict[str, Any] | None, new: dict[str, Any] | None) -> bool:
+    """Before the entry changes: the guard the new state needs is there. Returns whether
+    one was added that the old state did not have (to take it back on failure)."""
+    wanted = _guard_of_pub(ctx, new)
+    if wanted is None:
+        return False
+    if wanted == _guard_of_pub(ctx, old):
+        return False
+    await guard_add(ctx, *wanted)
+    return True
+
+
+async def _guards_after(ctx: Ctx, old: dict[str, Any] | None, new: dict[str, Any] | None) -> str:
+    """After the entry changed: a guard the new state no longer needs goes."""
+    had, wanted = _guard_of_pub(ctx, old), _guard_of_pub(ctx, new)
+    if had is None or (wanted is not None and wanted[0] == had[0]):
+        return ""
+    return await guard_remove(ctx, had[0])
+
+
+async def _apply_guards(ctx: Ctx, p: dict[str, Any]) -> dict[str, Any]:
+    """`entry.guards`: the provider's guards as the publications need them."""
+    add = {guard.check_hostname(str(n)): guard.check_groups(list(g)) for n, g in
+           dict(p.get("add") or {}).items()}  # fmt: skip
+    remove = [guard.check_hostname(str(n)) for n in p.get("remove") or []]
+    for hostname, groups in sorted(add.items()):
+        await guard_add(ctx, hostname, groups)
+    for hostname in remove:
+        await guard_remove(ctx, hostname, strict=True)
+    return {"added": sorted(add), "removed": remove}
+
+
+async def look_at_guards(ctx: Ctx, force: bool = False) -> bool:
+    """Ask the provider which names it protects (`guard-list`), at most every ten
+    minutes, and keep the answer for the reconciler. False when it could not be asked."""
+    found = guard.provider(ctx.store, ctx.adapters())
+    if found is None or not guard.can_guard(found.adapter) or ctx.ask is None:
+        return False
+    if not force and not guard.due_to_look(ctx.store, found.workload.id):
+        return True
+    try:
+        held = guard.listed(await ctx.ask(guard.LIST, []))
+    except Exception as exc:
+        log.info("the guards of %s could not be read: %s", found.workload.name, exc)
+        return False
+    value = {"provider": found.workload.id, "at": datetime.now(UTC).isoformat(), "guards": held}
+    await ctx.write({"op": "meta", "key": guard.SEEN, "value": json.dumps(value, sort_keys=True)})
+    return True
+
+
+async def _sign_in(ctx: Ctx, p: dict[str, Any]) -> dict[str, Any]:
+    """`publication.sign_in`: another sign-in in front of a live web publication."""
+    from opstend.entry.endpoint import SignIn
+
+    before = dict(_doc(ctx, p["publication"]))
+    doc = {**before, "sign_in": SignIn.model_validate(p["sign_in"]).model_dump(mode="json")}
+    pub = Publication.model_validate(doc)
+    if problem := sign_in_problem(ctx.store, ctx.adapters(), pub):
+        raise EntryError(problem)
+    added = await _guards_before(ctx, before, doc)
+    await _put(ctx, doc)
+    if entries(ctx.store, ctx.adapters()):
+        try:
+            await sync(ctx)
+        except Exception:
+            await _put(ctx, before)
+            if added:
+                await guard_remove(ctx, pub.hostname)
+            raise
+    note = await _guards_after(ctx, before, doc)
+    return {"before": before, "hostname": pub.hostname, "added": added, "note": note}
+
+
 async def run(ctx: Ctx, action: str, p: dict[str, Any]) -> dict[str, Any]:
     """Carry out one step of a job. Each change is: store it, then sync."""
     managed = bool(entries(ctx.store, ctx.adapters()))
     if action == "entry.apply":
         return await sync(ctx)
+    if action == "entry.guards":
+        result = await _apply_guards(ctx, p)
+        await look_at_guards(ctx, force=True)
+        return result
+    if action == "publication.sign_in":
+        return await _sign_in(ctx, p)
     if action == "entry.release":
         # Before an entry is removed: nothing on the hosts keeps pointing at it.
         result = await sync(ctx, strict=False, without=p["workload"])
@@ -1636,6 +1884,7 @@ async def run(ctx: Ctx, action: str, p: dict[str, Any]) -> dict[str, Any]:
         return await _use_image(ctx, p["workload"], str(p.get("image") or ""))
     pub_id = p["publication"]
     before = ctx.store.get("publication", pub_id)
+    added = False
     if action == "publication.publish":
         doc = dict(p["document"]) if p.get("document") else dict(_doc(ctx, pub_id))
         doc["id"] = pub_id
@@ -1649,6 +1898,10 @@ async def run(ctx: Ctx, action: str, p: dict[str, Any]) -> dict[str, Any]:
             )
         if problem := taken_problem(ctx.store, Publication.model_validate(doc)):
             raise EntryError(problem)
+        if problem := sign_in_problem(ctx.store, ctx.adapters(), Publication.model_validate(doc)):
+            raise EntryError(problem)
+        # The guard comes first: a name that requires sign-in is never served without.
+        added = await _guards_before(ctx, before, doc)
         await _put(ctx, doc)
     elif action == "publication.withdraw":
         doc = dict(_doc(ctx, pub_id))
@@ -1665,8 +1918,18 @@ async def run(ctx: Ctx, action: str, p: dict[str, Any]) -> dict[str, Any]:
         except Exception:
             # Nothing half done: what was stored before counts again.
             await _restore(ctx, pub_id, before)
+            if added:
+                await guard_remove(ctx, str(doc["hostname"]))
             raise
-    return {"before": before, "hostname": (before or {}).get("hostname") or p.get("hostname")}
+    after = ctx.store.get("publication", pub_id)
+    out = {"before": before, "hostname": (before or {}).get("hostname") or p.get("hostname")}
+    if note := await _guards_after(ctx, before, after):
+        out["note"] = tr(
+            "The sign-in service still protects {name}; OpsTend removes that later: {reason}",
+            name=out["hostname"],
+            reason=note,
+        )
+    return out
 
 
 async def _use_image(ctx: Ctx, workload_id: str, image: str) -> dict[str, Any]:
@@ -1695,8 +1958,14 @@ async def verify(ctx: Ctx, action: str, p: dict[str, Any], result: dict[str, Any
         doc = ctx.store.get("workload", p["workload"]) or {}
         services = doc.get("services") or [{}]
         return bool(services[0].get("image") == result.get("image"))
-    if action in ("entry.apply", "entry.release"):
+    if action in ("entry.apply", "entry.release", "publication.sign_in"):
         return action == "entry.release" or not stale(ctx.store, adapters)
+    if action == "entry.guards":
+        held = dict(guard.seen(ctx.store).get("guards") or {})
+        added = dict(p.get("add") or {})
+        return all(held.get(n) == sorted(set(g)) for n, g in added.items()) and not (
+            set(p.get("remove") or []) & set(held)
+        )
     doc = ctx.store.get("publication", p["publication"]) or result.get("before") or {}
     hostname = str(doc.get("hostname") or "")
     if not entries(ctx.store, adapters):
@@ -1768,9 +2037,14 @@ async def undo(ctx: Ctx, action: str, p: dict[str, Any], result: dict[str, Any])
         return
     if not action.startswith("publication."):
         return
-    await _restore(ctx, p["publication"], result.get("before"))
+    now = ctx.store.get("publication", p["publication"])
+    was: dict[str, Any] | None = result.get("before")
+    with contextlib.suppress(EntryError):
+        await _guards_before(ctx, now, was)
+    await _restore(ctx, p["publication"], was)
     if entries(ctx.store, ctx.adapters()):
         await sync(ctx, strict=False)
+    await _guards_after(ctx, now, was)
 
 
 async def follow(ctx: Ctx, workload_id: str) -> dict[str, Any]:
