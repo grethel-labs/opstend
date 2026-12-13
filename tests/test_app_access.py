@@ -560,3 +560,95 @@ async def test_removing_a_value_deletes_it_everywhere(rt, bao):
     await appaccess.remove_value(rt, "workstation", "ws-main/anna", "ada")
     assert "apps/workstation/ws-main/anna" not in bao.data
     assert rt.store.get(appaccess.VALUE, "workstation:ws-main/anna") is None
+
+
+# -- OpsTend's own rights, once ----------------------------------------------------------
+
+from opstend.onboarding.tasks import Progress, Task  # noqa: E402
+
+
+def progress() -> Progress:
+    return Progress(Task(id="t", kind="secrets-rights", title="x"), lambda task: None)
+
+
+async def made_before(rt, bao, **kw):
+    """An installation made before this feature: OpsTend's policy without the rights."""
+    settings = await in_use(rt, bao, **kw)
+    bao.policies["opstend"] = OLD_RULES
+    return settings
+
+
+async def test_a_new_installation_has_the_rights(rt, bao):
+    await in_use(rt, bao)
+    assert appaccess.rights(rt)["state"] == "ok"
+
+
+async def test_an_installation_made_before_gets_the_rights_once_with_kept_shares(rt, bao):
+    await made_before(rt, bao)
+    assert appaccess.rights(rt)["state"] == "missing"
+    with pytest.raises(appaccess.Conflict, match="more rights"):
+        await appaccess.create(rt, appaccess.Request(name="workstation"), "ada")
+    step = progress()
+    await appaccess.upgrade(rt, [], restart=False, progress=step)
+    assert [s.state for s in step.task.steps] == ["done"] * 5
+    assert bao.policies["opstend"] == openbao.OPSTEND_RULES
+    assert not bao.root_tokens and bao.attempt is None  # the root token is gone at once
+    assert appaccess.rights(rt)["state"] == "ok"
+    await appaccess.create(rt, appaccess.Request(name="workstation"), "ada")
+
+
+async def test_in_manual_mode_the_person_gives_the_shares(rt, bao):
+    await made_before(rt, bao, unseal="manual", shares=3, threshold=2)
+    with pytest.raises(ValueError):
+        await appaccess.upgrade(rt, ["share-0"], restart=False, progress=progress())
+    assert bao.attempt is None  # nothing started with too few shares
+    await appaccess.upgrade(rt, ["share-0", "share-2"], restart=False, progress=progress())
+    assert bao.policies["opstend"] == openbao.OPSTEND_RULES and not bao.root_tokens
+
+
+async def test_the_root_token_is_revoked_even_when_the_policy_write_fails(rt, bao):
+    await made_before(rt, bao)
+    bao.fail_policy_write = True
+    step = progress()
+    with pytest.raises(openbao.Unavailable, match="storage is full"):
+        await appaccess.upgrade(rt, [], restart=False, progress=step)
+    assert not bao.root_tokens  # generated, then revoked
+    assert bao.policies["opstend"] == OLD_RULES
+    assert "failed" in [s.state for s in step.task.steps]
+    assert ("POST", "auth/token/revoke-self") in bao.requests
+
+
+async def test_a_wrong_share_cancels_the_attempt(rt, bao):
+    await made_before(rt, bao, unseal="manual", shares=3, threshold=2)
+    with pytest.raises(openbao.Unavailable):
+        await appaccess.upgrade(rt, ["share-0", "wrong"], restart=False, progress=progress())
+    assert bao.attempt is None and not bao.root_tokens
+
+
+async def test_an_attempt_under_way_is_left_alone_unless_the_person_says_so(rt, bao):
+    await made_before(rt, bao)
+    bao.attempt = {"nonce": "someone-else", "otp": "x" * 28, "given": []}
+    with pytest.raises(appaccess.Conflict, match="under way"):
+        await appaccess.upgrade(rt, [], restart=False, progress=progress())
+    assert bao.attempt["nonce"] == "someone-else"
+    await appaccess.upgrade(rt, [], restart=True, progress=progress())
+    assert bao.policies["opstend"] == openbao.OPSTEND_RULES
+
+
+async def test_with_your_own_openbao_opstend_names_the_lines_and_tries_nothing(rt, bao):
+    await made_before(rt, bao)
+    settings = secretstore.load(rt)
+    await secretstore.save(rt, settings.model_copy(update={"provider": "external"}))
+    seen = appaccess.rights(rt)
+    assert seen["state"] == "missing" and 'path "auth/approle/role"' in seen["lines"]
+    assert 'path "sys/policies/acl/opstend-app-*"' in seen["lines"]
+    with pytest.raises(appaccess.Conflict):
+        await appaccess.upgrade(rt, [], restart=False, progress=progress())
+    assert not any(p.startswith("sys/generate-root") for _, p in bao.requests)
+
+
+def test_a_root_token_is_decoded_from_its_one_time_password():
+    otp = "abcdefghijklmnopqrstuvwxyz12"
+    token = "s.0123456789abcdefghijklmno"[:28].ljust(28, "x")
+    encoded = base64.b64encode(bytes(a ^ b for a, b in zip(token.encode(), otp.encode()))).decode()
+    assert openbao.decode_root(encoded.rstrip("="), otp) == token

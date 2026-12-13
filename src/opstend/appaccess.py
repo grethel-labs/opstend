@@ -15,6 +15,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import ipaddress
+import json
 import re
 import secrets as pysecrets
 import string
@@ -26,8 +27,8 @@ from typing import TYPE_CHECKING, Any
 from pydantic import BaseModel, ConfigDict, Field
 
 from opstend import openbao, secretstore
-from opstend.i18n import tr
-from opstend.openbao import MOUNT
+from opstend.i18n import tr, trn
+from opstend.openbao import MOUNT, Unavailable
 
 if TYPE_CHECKING:
     from opstend.runtime import Runtime
@@ -492,3 +493,138 @@ async def overview(rt: Runtime) -> dict[str, Any]:
             "expiring": bool(expires) and expires - now < WARN_DAYS * 86400,
         })  # fmt: skip
     return {"rights": seen, "accesses": accesses}
+
+
+UPGRADE_STEPS = (
+    "Check OpenBao",
+    "Start a one-time root token",
+    "Give the unseal key shares",
+    "Give OpsTend the new rights",
+    "Give the root token up and check",
+)
+
+
+async def upgrade(rt: Runtime, shares: list[str], restart: bool, progress: Any) -> dict[str, Any]:
+    """Give OpsTend's policy the rights an installation made before them lacks, once:
+    OpenBao's generate-root with a one-time password and the unseal key shares (those
+    OpsTend keeps in automatic mode, `shares` typed by a person in manual mode). The
+    root token lives in this function only and is revoked in any case, also when a step
+    fails; an unfinished attempt is cancelled. Only for an OpenBao OpsTend runs.
+    """
+    settings = secretstore.load(rt)
+    if settings.provider != "managed":
+        raise Conflict(
+            tr(
+                "OpsTend gets its rights in your own OpenBao or Vault from you: add the lines "
+                "shown to its policy."
+            )
+        )
+    bao = _client(rt)
+    if settings.unseal == "auto" and not shares:
+        try:
+            shares = [str(s) for s in json.loads(rt.vault.reveal(secretstore.SHARES))]
+        except KeyError:
+            shares = []
+    shares = [s.strip() for s in shares if s.strip()]
+    if len(shares) < settings.threshold:
+        raise ValueError(
+            trn("Give {count} unseal key share.", "Give {count} unseal key shares.",
+                count=settings.threshold)
+        )  # fmt: skip
+    progress.plan(*(tr(t) for t in UPGRADE_STEPS))
+    found: dict[str, Any] = {}
+
+    async def check() -> str:
+        status = await asyncio.to_thread(bao.status)
+        if status.sealed:
+            raise Conflict(tr("OpenBao is sealed"))
+        if not await asyncio.to_thread(missing, bao):
+            found["already"] = True
+        return ""
+
+    await progress.step(0, check)
+    if found.get("already"):
+        for index in range(1, len(UPGRADE_STEPS)):
+            progress.skip(index, tr("OpsTend has these rights already."))
+        return {"done": True}
+
+    state: dict[str, Any] = {"started": False, "token": ""}
+
+    async def start() -> str:
+        under_way = await asyncio.to_thread(bao.root_attempt)
+        if under_way.get("started"):
+            if not restart:
+                raise Conflict(
+                    tr(
+                        "A root token generation is under way in OpenBao already. Finish it, "
+                        "or let OpsTend cancel it and start again."
+                    )
+                )
+            await asyncio.to_thread(bao.cancel_root)
+        state["nonce"], state["otp"] = await asyncio.to_thread(bao.start_root)
+        state["started"] = True
+        return ""
+
+    async def give() -> str:
+        for share in shares:
+            answer = await asyncio.to_thread(bao.give_root_share, share, state["nonce"])
+            if answer.get("complete"):
+                encoded = str(answer.get("encoded_token") or answer.get("encoded_root_token"))
+                state["token"] = openbao.decode_root(encoded, state["otp"])
+                return ""
+        raise Unavailable(tr("OpenBao needs more unseal key shares than were given."))
+
+    async def rewrite() -> str:
+        root = openbao.Client(bao.address, bao.ca_pem, token=state["token"], pinned=bao.pinned)
+        state["root"] = root
+        await asyncio.to_thread(root.put_policy, openbao.POLICY, openbao.OPSTEND_RULES)
+        if (await asyncio.to_thread(root.policy, openbao.POLICY)).strip() != (
+            openbao.OPSTEND_RULES.strip()
+        ):
+            raise Unavailable(tr("OpenBao gave back another policy than was written."))
+        return ""
+
+    try:
+        await progress.step(1, start)
+        await progress.step(2, give)
+        await progress.step(3, rewrite)
+    finally:
+        problem = await asyncio.to_thread(_give_up, bao, state)
+        state.clear()
+        shares.clear()
+    if problem:
+        progress.note(4, problem)
+        raise Unavailable(problem)
+
+    async def verify() -> str:
+        if await asyncio.to_thread(missing, bao):
+            raise Unavailable(tr("OpenBao still refuses OpsTend the new rights."))
+        return tr("The root token was revoked; OpsTend has the new rights.")
+
+    await progress.step(4, verify)
+    return {"done": True}
+
+
+def _give_up(bao: openbao.Client, state: dict[str, Any]) -> str:
+    """Revoke the root token, or cancel an attempt that did not finish. Returns a problem
+    in words, or "". Never says the token.
+    """
+    if state.get("token"):
+        root = state.get("root") or openbao.Client(
+            bao.address, bao.ca_pem, token=state["token"], pinned=bao.pinned
+        )
+        for _ in range(3):
+            try:
+                root.revoke_self()
+                return ""
+            except openbao.Unavailable as exc:
+                reason = str(exc)
+        return tr(
+            "OpsTend could not revoke the one-time root token ({reason}). Nobody knows it, "
+            "but revoke the root tokens in OpenBao to be sure.",
+            reason=reason,
+        )
+    if state.get("started"):
+        with contextlib.suppress(openbao.Unavailable):
+            bao.cancel_root()
+    return ""
