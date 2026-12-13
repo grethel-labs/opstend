@@ -156,6 +156,11 @@ scegli come **destinazioni di backup**, con [restic](https://restic.net):
     una tale posizione e tiene il token più recente. Se va perso, si ricollega da solo, o
     chiede il codice a due fattori in **Accedi di nuovo** mentre le altre destinazioni
     proseguono.
+    Un'altra via è il server WebDAV di Internxt, un'applicazione del catalogo («Internxt
+    WebDAV»): aggiungila, poi inseriscila come posizione **WebDAV** con i dati della sua
+    azione «Mostra i dati di connessione». Tutte le copie passano allora dalla macchina che
+    la esegue, e l'immagine mette la password Internxt su una riga di comando nel proprio
+    container. La via diretta qui sopra resta quella consigliata.
   - **Server REST**: un server REST di restic (`rest-server`) raggiunto in https, con
     utente e password, e il certificato del server se non proviene da un'autorità nota. Il
     più sicuro è `--append-only` sul server: allora nessuno che si impadronisce di una

@@ -144,6 +144,11 @@ targets**, with [restic](https://restic.net):
     one operation at a time on such a location and keeps the newest token; if the token
     is lost, it signs in again by itself, or asks for the two-factor code under **Sign in
     again** while the other targets carry on.
+    Another way is Internxt's own WebDAV server, an application in the catalog ("Internxt
+    WebDAV"): add it, then enter it as a **WebDAV** location with the data of its action
+    "Show the connection data". All copies then pass the machine that runs it, and the
+    image puts the Internxt password on a command line inside its own container. The
+    direct way above stays the recommended one.
   - **REST server**: a restic REST server (`rest-server`) reached over https, with a user
     and password, and the server's certificate if it is not from a known authority.
     Safest with `--append-only` on the server: then nobody who takes over a machine can

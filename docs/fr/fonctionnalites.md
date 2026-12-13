@@ -56,6 +56,7 @@ d'abord dans un bac à sable.
 | [Inference (GPU)](https://github.com/grethel-labs/inference) | Modèles de langage sur votre propre matériel derrière une API compatible OpenAI (llama.cpp). Tourne sur un GPU via Vulkan. |
 | [Inference engine (CPU)](https://github.com/grethel-labs/inference) | Un modèle de langage local en tant que service autonome (llama.cpp sur CPU), accessible à la passerelle d’IA depuis tout hôte du parc. |
 | [Inference engine (GPU)](https://github.com/grethel-labs/inference) | Un modèle de langage local en tant que service autonome (llama.cpp sur GPU avec Vulkan), accessible à la passerelle d’IA depuis tout hôte du parc. |
+| [Internxt WebDAV](https://github.com/internxt/cli) | Le serveur WebDAV propre à Internxt. Il se connecte à votre compte Internxt et propose le stockage comme emplacement WebDAV dans la flotte, en alternative à la voie directe sous Paramètres, Stockage. |
 | [Jellyfin](https://jellyfin.org) | Serveur multimédia pour films, séries, musique et photos. |
 | [Mosquitto MQTT](https://mosquitto.org) | Broker MQTT pour capteurs et domotique. |
 | [OpenBao](https://openbao.org) | Coffre à secrets (le fork libre de Vault) qui garde les secrets de vos applications et services. OpsTend le fait tourner comme service système. |

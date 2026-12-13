@@ -158,6 +158,11 @@ die du als **Backup-Ziele** wählst, mit [restic](https://restic.net):
     zugleich aus und behält den neuesten Token. Geht er verloren, meldet es sich von
     selbst neu an oder fragt unter **Neu anmelden** nach dem Zwei-Faktor-Code, während die
     anderen Ziele weiterlaufen.
+    Ein anderer Weg ist der eigene WebDAV-Server von Internxt, eine Anwendung im Katalog
+    („Internxt WebDAV“): hinzufügen, dann mit den Daten seiner Aktion „Verbindungsdaten
+    anzeigen“ als **WebDAV**-Ort eintragen. Alle Kopien laufen dann über den Rechner, auf
+    dem er läuft, und das Image legt das Internxt-Passwort in seinem eigenen Container auf
+    eine Kommandozeile. Der direkte Weg oben bleibt der empfohlene.
   - **REST-Server**: ein restic-REST-Server (`rest-server`) über https, mit Benutzer und
     Passwort und dem Zertifikat des Servers, wenn es nicht von einer bekannten Stelle
     stammt. Am sichersten mit `--append-only` auf dem Server: Dann kann niemand, der einen

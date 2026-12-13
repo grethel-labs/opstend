@@ -4061,5 +4061,17 @@
  "none": "nessuna",
  "to chosen storage only": "solo verso lo storage scelto",
  "Storage to look in": "Storage in cui guardare",
- "Bucket": "Bucket"
+ "Bucket": "Bucket",
+ "Internxt's own WebDAV server. It signs in to your Internxt account and offers the storage as a WebDAV location inside the fleet, as an alternative to the direct way under Settings, Storage.": "Il server WebDAV di Internxt. Accede al tuo account Internxt e offre lo spazio come posizione WebDAV nella flotta, in alternativa alla via diretta in Impostazioni, Archiviazione.",
+ "The e-mail address of the Internxt account, entered once.": "L'indirizzo e-mail dell'account Internxt, inserito una sola volta.",
+ "Internxt account password": "Password dell'account Internxt",
+ "Entered once. The image puts this password on a command line inside its own container when it signs in.": "Inserita una sola volta. L'immagine mette questa password su una riga di comando nel proprio container durante l'accesso.",
+ "Two-factor secret of the account (optional)": "Segreto a due fattori dell'account (facoltativo)",
+ "Only for accounts with two-factor sign-in, and only if the server must start without a person. Storing it means OpsTend holds both factors of the account: the password and the secret that makes the codes. Leave it empty to keep one factor with you.": "Solo per account con accesso a due fattori, e solo se il server deve avviarsi senza una persona. Conservarlo significa che OpsTend detiene entrambi i fattori dell'account: la password e il segreto che genera i codici. Lascialo vuoto per tenere un fattore con te.",
+ "User name of the WebDAV server": "Nome utente del server WebDAV",
+ "Made up by OpsTend. The action \"Show the connection data\" prints it.": "Generato da OpsTend. L'azione «Mostra i dati di connessione» lo stampa.",
+ "Password of the WebDAV server": "Password del server WebDAV",
+ "The WebDAV port accepts connections": "La porta WebDAV accetta connessioni",
+ "Port, user name and password to enter as a WebDAV location under Settings, Storage. The address is that of this application inside the fleet.": "Porta, nome utente e password da inserire come posizione WebDAV in Impostazioni, Archiviazione. L'indirizzo è quello di questa applicazione nella flotta.",
+ "Another way: Internxt's own WebDAV server, added from the catalog and then entered here as WebDAV. All copies then pass the machine that runs it, and its image puts the Internxt password on a command line inside its own container. This direct way stays the recommended one.": "Un'altra via: il server WebDAV di Internxt, aggiunto dal catalogo e poi inserito qui come WebDAV. Tutte le copie passano allora dalla macchina che lo esegue, e la sua immagine mette la password Internxt su una riga di comando nel proprio container. Questa via diretta resta quella consigliata."
 }

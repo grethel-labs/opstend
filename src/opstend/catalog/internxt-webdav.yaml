@@ -1,0 +1,98 @@
+id: internxt-webdav
+name: Internxt WebDAV
+version: "1.0.0"
+description: >-
+  Internxt's own WebDAV server. It signs in to your Internxt account and offers the
+  storage as a WebDAV location inside the fleet, as an alternative to the direct way
+  under Settings, Storage.
+category: tools
+homepage: https://github.com/internxt/cli
+services:
+  - name: server
+    # Release v1.6.13 of docker.io/internxt/webdav, amd64 and arm64, pinned by digest.
+    image: docker.io/internxt/webdav@sha256:589352e12c2de4def62c25e4394041001a5fb8e7c7b66bbcaa11bc66bce4f7c1
+    # Inside the fleet's encrypted network only: never published to the LAN or the internet.
+    ports: [{container: 3005, exposure: internal}]
+    env:
+      - {name: WEBDAV_PROTOCOL, value: http}
+      - {name: WEBDAV_PORT, value: "3005"}
+      - {name: WEBDAV_CUSTOM_AUTH, value: "true"}
+    volumes:
+      # The sign-in of the Internxt CLI (its session token). It is made again from the
+      # account's password at the next start, so it stays out of the backups.
+      - {name: session, path: /root/.internxt-cli, backup: false}
+    health: {kind: tcp, port: 3005}
+    memory_mb: 512
+settings:
+  - name: account
+    label: Internxt account (e-mail address)
+    type: string
+    required: true
+    env: INXT_USER
+    service: server
+    help: The e-mail address of the Internxt account, entered once.
+  - name: account_password
+    label: Internxt account password
+    type: secret
+    required: true
+    env: INXT_PASSWORD
+    service: server
+    help: >-
+      Entered once. The image puts this password on a command line inside its own
+      container when it signs in.
+  - name: otp_token
+    label: Two-factor secret of the account (optional)
+    type: secret
+    env: INXT_OTPTOKEN
+    service: server
+    help: >-
+      Only for accounts with two-factor sign-in, and only if the server must start
+      without a person. Storing it means OpsTend holds both factors of the account:
+      the password and the secret that makes the codes. Leave it empty to keep one
+      factor with you.
+  - name: webdav_user
+    label: User name of the WebDAV server
+    type: secret
+    required: true
+    generate: true
+    env: WEBDAV_USERNAME
+    service: server
+    help: Made up by OpsTend. The action "Show the connection data" prints it.
+  - name: webdav_password
+    label: Password of the WebDAV server
+    type: secret
+    required: true
+    generate: true
+    env: WEBDAV_PASSWORD
+    service: server
+    help: Made up by OpsTend. The action "Show the connection data" prints it.
+resources: {cpus: 0.5, memory_mb: 512, storage_gb: 1}
+network: {egress: internet}
+tests:
+  - {name: The WebDAV port accepts connections, service: server, port: 3005, path: tcp}
+actions:
+  - id: connection
+    label: Show the connection data
+    help: >-
+      Port, user name and password to enter as a WebDAV location under Settings,
+      Storage. The address is that of this application inside the fleet.
+    service: server
+    command:
+      - sh
+      - -c
+      - >-
+        printf 'url: http://<address of this application in the fleet>:%s\nuser: %s\npassword: %s\n'
+        "$WEBDAV_PORT" "$WEBDAV_USERNAME" "$WEBDAV_PASSWORD"
+backup_paths: []
+architectures: [amd64, arm64]
+notes:
+  - >-
+    An alternative to the direct way under Settings, Storage, Internxt, which stays
+    the recommended one. Here every copy passes the machine that runs this
+    application on its way to Internxt.
+  - >-
+    The image puts the Internxt password on a command line inside its own container
+    while it signs in.
+  - >-
+    Add it under Settings, Storage, WebDAV with the data of the action "Show the
+    connection data".

@@ -332,7 +332,7 @@ export function StorageFields({ target, onTarget, secret, onSecret, unchanged = 
     s3: t("Any S3 server: Amazon, Wasabi, MinIO, Backblaze and others."),
     sftp: t("A server you reach over SSH."),
     webdav: t("A WebDAV server, such as Nextcloud or ownCloud. Use an app password where the server offers one."),
-    internxt: t("Needs an Internxt plan that allows rclone. If your account uses two-factor sign-in, OpsTend asks for a code once."),
+    internxt: `${t("Needs an Internxt plan that allows rclone. If your account uses two-factor sign-in, OpsTend asks for a code once.")} ${t("Another way: Internxt's own WebDAV server, added from the catalog and then entered here as WebDAV. All copies then pass the machine that runs it, and its image puts the Internxt password on a command line inside its own container. This direct way stays the recommended one.")}`,
     rclone: t("Paste one remote as `rclone config show` prints it. Options that start programs or read files of the machine are refused."),
     rest: t("Safest with --append-only on the server: then nobody who takes over a machine can delete older copies."),
   };

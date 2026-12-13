@@ -168,6 +168,12 @@ avec [restic](https://restic.net) :
     fois sur un tel emplacement et garde le jeton le plus récent. S'il est perdu, OpsTend
     se reconnecte de lui-même, ou demande le code de la connexion en deux étapes sous
     **Se reconnecter** pendant que les autres cibles continuent.
+    Une autre voie est le serveur WebDAV propre à Internxt, une application du catalogue
+    (« Internxt WebDAV ») : ajoutez-la, puis saisissez-la comme emplacement **WebDAV** avec
+    les données de son action « Afficher les données de connexion ». Toutes les copies
+    passent alors par la machine qui l'exécute, et l'image place le mot de passe Internxt
+    sur une ligne de commande dans son propre conteneur. La voie directe ci-dessus reste
+    la recommandée.
   - **Serveur REST** : un serveur REST de restic (`rest-server`) joint en https, avec un
     utilisateur et un mot de passe, et le certificat du serveur s'il ne vient pas d'une
     autorité connue. Le plus sûr : `--append-only` sur le serveur ; alors personne qui

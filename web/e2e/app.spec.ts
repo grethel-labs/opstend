@@ -379,6 +379,7 @@ test.describe("storage locations", () => {
     await page.getByRole("button", { name: "Add storage" }).click();
     await page.getByRole("button", { name: "Internxt", exact: true }).click();
     await expect(page.getByText("Needs an Internxt plan that allows rclone.")).toBeVisible();
+    await expect(page.getByText("This direct way stays the recommended one.")).toBeVisible();
     await expect(page.locator('[name="storage-code"]')).toHaveCount(0);
     await page.locator('[name="storage-name"]').fill("Internxt");
     await page.locator('[name="storage-email"]').fill("me@example.com");
