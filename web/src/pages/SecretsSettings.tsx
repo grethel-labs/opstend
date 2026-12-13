@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { api, type Host, type Job } from "../api";
 import { Card, Loading, useJobFlow } from "../components/ui";
-import { useCan, useData, useLang, useT, useTn } from "../lib";
+import { href, useCan, useData, useLang, useT, useTn } from "../lib";
 import { TaskSteps, useTask, type Task } from "./AddHost";
 
 type Status = { initialized: boolean; sealed: boolean; progress: number; threshold: number; shares: number; version: string };
@@ -295,7 +295,7 @@ function NodeAccess() {
   );
 }
 
-type Rights = { state: "ok" | "missing" | "unknown" | "none"; provider: State["provider"]; unseal: State["unseal"]; threshold: number; lines: string; problem: string };
+type Rights = { state: "ok" | "missing" | "update" | "unknown" | "none"; provider: State["provider"]; unseal: State["unseal"]; threshold: number; lines: string; problem: string; workload: string };
 type AccessDoc = { name: string; prefixes: string[]; secret_id_days: number; secret_id_uses: number; cidrs: string[]; by: string; renewed_at: number; expires_at: number | null; present: boolean | null; expiring: boolean };
 type Apps = { rights: Rights; accesses: AccessDoc[] };
 type Issued = { access: AccessDoc; role_id: string; secret_id: string };
@@ -329,6 +329,7 @@ function AppAccess() {
     <Card title={t("Access for applications outside OpsTend")} sub={t("An application that runs elsewhere - a service on a Proxmox host, say - reads its secrets from OpenBao with an AppRole of its own. It may only read below apps/<name>/, never write. OpenBao writes down every use.")}>
       <div className="stack" data-testid="app-access">
         {data.rights.state === "missing" && <MoreRights rights={data.rights} onDone={reload} />}
+        {data.rights.state === "update" && <UpdateFirst rights={data.rights} />}
         {data.rights.state === "unknown" && <div className="banner warn small">{t("OpsTend cannot tell whether it may manage these accesses: {reason}", { reason: data.rights.problem })}</div>}
         {issued && <ShowIssued issued={issued} onDone={() => setIssued(null)} />}
         {data.accesses.length > 0 && (
@@ -485,6 +486,19 @@ function AppValues({ name }: { name: string }) {
 }
 
 /** Once: OpsTend's own policy in OpenBao gets the rights to manage these accesses. */
+/** Before OpsTend can give itself the rights: OpenBao needs the local socket of its newer adapter, and restarts once for it. */
+function UpdateFirst({ rights }: { rights: Rights }) {
+  const t = useT();
+  return (
+    <div className="banner warn stack" data-testid="more-rights">
+      <b>{t("OpsTend needs more rights in OpenBao once: update OpenBao first")}</b>
+      <span className="small">{t("OpsTend gives itself these rights through a local socket of OpenBao that only root on its host reaches. The newer version of OpenBao's adapter adds that socket: approve its update on OpenBao's page. OpenBao restarts once and is sealed after it.")}</span>
+      <span className="small">{rights.unseal === "auto" ? t("OpsTend unseals it again by itself.") : t("Unseal it again afterwards on this page; until then applications that need a secret cannot start.")}</span>
+      <div><a className="btn" href={href(`/apps/${rights.workload}`)}>{t("Open OpenBao's page")}</a></div>
+    </div>
+  );
+}
+
 function MoreRights({ rights, onDone }: { rights: Rights; onDone: () => void }) {
   const t = useT();
   const tn = useTn();
@@ -515,7 +529,7 @@ function MoreRights({ rights, onDone }: { rights: Rights; onDone: () => void }) 
   return (
     <form className="banner stack" data-testid="more-rights" onSubmit={(e) => { e.preventDefault(); start(); }}>
       <b>{t("OpsTend needs more rights in OpenBao once")}</b>
-      <span className="small">{t("OpenBao was set up before OpsTend could manage these accesses. OpsTend makes a one-time root token with the unseal keys, adds the rights to its own policy, and gives the token up at once - also if a step fails. Nothing of the keys or the token is kept.")}</span>
+      <span className="small">{t("OpenBao was set up before OpsTend could manage these accesses. The agent on OpenBao's host makes a one-time root token with the unseal keys over OpenBao's local socket, writes OpsTend's own policy, and revokes the token at once - also if a step fails. The token never leaves that host; nothing of the keys or the token is kept.")}</span>
       {rights.unseal === "manual" && (
         <label className="lbl">{tn("Give {count} unseal key", "Give {count} unseal keys", rights.threshold)}<textarea className="field mono" rows={2} name="rights-shares" autoComplete="off" value={keys} onChange={(e) => setKeys(e.target.value)} /></label>
       )}

@@ -26,7 +26,7 @@ from typing import TYPE_CHECKING, Any
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from opstend import openbao, secretstore
+from opstend import openbao, openbao_rights, secretstore
 from opstend.i18n import tr, trn
 from opstend.openbao import MOUNT, Unavailable
 
@@ -47,6 +47,8 @@ FIELD = re.compile(r"[A-Za-z0-9_.-]{1,64}")
 DEPTH = 8  # segments below apps/<name>/
 ALPHABET = string.ascii_letters + string.digits
 LENGTH = 32  # about 190 bits
+# The host agent runs root-side commands through it (see opstend.openbao_rights).
+OPSTEND = "/opt/opstend/current/bin/opstend"
 
 
 def valid_name(name: str) -> str:
@@ -453,14 +455,26 @@ def missing(bao: openbao.Client) -> list[str]:
     ]  # fmt: skip
 
 
+def has_socket(rt: Runtime, workload_id: str) -> bool:
+    """Whether the OpenBao OpsTend runs was built from an adapter with the local socket
+    (catalog/openbao.yaml 1.1.0 and newer), through which its host agent gives OpsTend
+    its rights."""
+    doc = rt.store.get("workload", workload_id) or {}
+    wanted = f"/openbao/data/{openbao_rights.SOCKET}"
+    return any(wanted in str(f.get("content") or "") for f in doc.get("files") or [])
+
+
 def rights(rt: Runtime) -> dict[str, Any]:
     """Whether OpsTend may manage the access of applications in OpenBao, and what a
-    person can do when it may not.
+    person can do when it may not: `missing` (OpsTend can give itself the rights),
+    `update` (OpenBao must be updated to the adapter with the local socket first; it
+    restarts once), `unknown`, `none`.
     """
     settings = secretstore.load(rt)
     state: dict[str, Any] = {
         "state": "ok", "provider": settings.provider, "unseal": settings.unseal,
         "threshold": settings.threshold, "lines": RIGHTS_LINES, "problem": "",
+        "workload": settings.workload if settings.provider == "managed" else "",
     }  # fmt: skip
     if rt.demo:
         return state
@@ -471,6 +485,9 @@ def rights(rt: Runtime) -> dict[str, Any]:
         state["state"] = "missing" if missing(bao) else "ok"
     except (openbao.Unavailable, KeyError) as exc:
         return {**state, "state": "unknown", "problem": str(exc)}
+    if state["state"] == "missing" and settings.provider == "managed":
+        if not has_socket(rt, settings.workload):
+            state["state"] = "update"
     return state
 
 
@@ -506,12 +523,37 @@ def upgrade_steps() -> list[str]:
     ]
 
 
+# What the host agent's reason codes mean (opstend.openbao_rights).
+def _said(problem: str, detail: str) -> str:
+    texts = {
+        "sealed": tr("OpenBao is sealed"),
+        "under_way": tr(
+            "A root token generation is under way in OpenBao already. Finish it, or let "
+            "OpsTend cancel it and start again."
+        ),
+        "shares": tr("OpenBao did not accept the unseal key shares that were given."),
+        "different": tr("OpenBao gave back another policy than was written."),
+        "revoke": tr(
+            "OpsTend could not revoke the one-time root token. Nobody knows it, but revoke "
+            "the root tokens in OpenBao to be sure."
+        ),
+        "socket": tr("The host agent could not reach OpenBao's local socket."),
+        "request": tr("The host agent refused the request."),
+    }
+    text = texts.get(problem) or tr("OpenBao refused the request.")
+    return f"{text} ({detail})" if detail else text
+
+
 async def upgrade(rt: Runtime, shares: list[str], restart: bool, progress: Any) -> dict[str, Any]:
-    """Give OpsTend's policy the rights an installation made before them lacks, once:
-    OpenBao's generate-root with a one-time password and the unseal key shares (those
-    OpsTend keeps in automatic mode, `shares` typed by a person in manual mode). The
-    root token lives in this function only and is revoked in any case, also when a step
-    fails; an unfinished attempt is cancelled. Only for an OpenBao OpsTend runs.
+    """Give OpsTend's policy the rights an installation made before them lacks, once.
+
+    OpenBao generates a root token without signing in only on its local socket, which
+    only root on its host reaches; so the host agent there does the whole sequence
+    (`opstend openbao-rights`): generate-root with a one-time password and the unseal key
+    shares (those OpsTend keeps in automatic mode, `shares` typed by a person in manual
+    mode), OpsTend's compiled policy written and read back, the root token revoked in any
+    case. The token never reaches this process. Only for an OpenBao OpsTend runs, built
+    from an adapter with that socket (`rights` says `update` otherwise).
     """
     settings = secretstore.load(rt)
     if settings.provider != "managed":
@@ -521,6 +563,21 @@ async def upgrade(rt: Runtime, shares: list[str], restart: bool, progress: Any) 
                 "shown to its policy."
             )
         )
+    if not has_socket(rt, settings.workload):
+        raise Conflict(
+            tr(
+                "Update OpenBao first: the newer version of its adapter has the local socket "
+                "OpsTend needs for this. OpenBao restarts once."
+            )
+        )
+    doc = rt.store.get("workload", settings.workload) or {}
+    host_id = str(doc.get("host_id") or "")
+    runner = rt.host_runner(host_id)
+    if runner is None:
+        raise Conflict(
+            tr("OpsTend cannot reach the agent of the host that runs OpenBao ({host}).",
+               host=(rt.store.get("host", host_id) or {}).get("name") or host_id or "?")
+        )  # fmt: skip
     bao = _client(rt)
     if settings.unseal == "auto" and not shares:
         try:
@@ -551,83 +608,54 @@ async def upgrade(rt: Runtime, shares: list[str], restart: bool, progress: Any) 
             progress.skip(index, tr("OpsTend has these rights already."))
         return {"done": True}
 
-    state: dict[str, Any] = {"started": False}
+    answer: dict[str, Any] = {}
 
-    async def start() -> str:
-        under_way = await asyncio.to_thread(bao.root_attempt)
-        if under_way.get("started"):
-            if not restart:
-                raise Conflict(
-                    tr(
-                        "A root token generation is under way in OpenBao already. Finish it, "
-                        "or let OpsTend cancel it and start again."
-                    )
-                )
-            await asyncio.to_thread(bao.cancel_root)
-        state["nonce"], state["otp"] = await asyncio.to_thread(bao.start_root)
-        state["started"] = True
-        return ""
+    async def ask_agent() -> None:
+        body = json.dumps({"workload": settings.workload, "shares": shares, "restart": restart})
+        try:
+            res = await runner.run([OPSTEND, "openbao-rights"], input_data=body.encode(),
+                                   check=False, timeout=180)  # fmt: skip
+        finally:
+            shares.clear()
+            body = ""
+        lines = (res.stdout or "").strip().splitlines()
+        try:
+            answer.update(json.loads(lines[-1]) if lines else {})
+        except ValueError:
+            answer.update({"done": [], "problem": "request", "detail": ""})
+        if not answer:
+            answer.update({"done": [], "problem": "request", "detail": f"exit {res.code}"})
 
-    async def give() -> str:
-        for share in shares:
-            answer = await asyncio.to_thread(bao.give_root_share, share, state["nonce"])
-            if answer.get("complete"):
-                encoded = str(answer.get("encoded_token") or answer.get("encoded_root_token"))
-                state["token"] = openbao.decode_root(encoded, state["otp"])
-                return ""
-        raise Unavailable(tr("OpenBao needs more unseal key shares than were given."))
+    def outcome(name: str) -> Any:
+        async def run() -> str:
+            if name == "start" and not answer:
+                await ask_agent()
+            if name not in answer.get("done", []):
+                text = _said(answer.get("problem", ""), answer.get("detail", ""))
+                if answer.get("problem") == "under_way":
+                    raise Conflict(text)
+                raise Unavailable(text)
+            return ""
 
-    async def rewrite() -> str:
-        root = openbao.Client(bao.address, bao.ca_pem, token=state["token"], pinned=bao.pinned)
-        state["root"] = root
-        await asyncio.to_thread(root.put_policy, openbao.POLICY, openbao.OPSTEND_RULES)
-        if (await asyncio.to_thread(root.policy, openbao.POLICY)).strip() != (
-            openbao.OPSTEND_RULES.strip()
-        ):
-            raise Unavailable(tr("OpenBao gave back another policy than was written."))
-        return ""
+        return run
 
     try:
-        await progress.step(1, start)
-        await progress.step(2, give)
-        await progress.step(3, rewrite)
-    finally:
-        problem = await asyncio.to_thread(_give_up, bao, state)
-        state.clear()
-        shares.clear()
-    if problem:
-        progress.note(4, problem)
-        raise Unavailable(problem)
+        await progress.step(1, outcome("start"))
+        await progress.step(2, outcome("shares"))
+        await progress.step(3, outcome("policy"))
+    except Exception:
+        if answer.get("revoke"):
+            progress.note(4, _said("revoke", answer["revoke"]))
+        elif "revoke" in answer.get("done", []):
+            progress.note(4, tr("The root token was revoked."))
+        raise
 
     async def verify() -> str:
+        if "revoke" not in answer.get("done", []):
+            raise Unavailable(_said(answer.get("problem") or "revoke", answer.get("detail", "")))
         if await asyncio.to_thread(missing, bao):
             raise Unavailable(tr("OpenBao still refuses OpsTend the new rights."))
         return tr("The root token was revoked; OpsTend has the new rights.")
 
     await progress.step(4, verify)
     return {"done": True}
-
-
-def _give_up(bao: openbao.Client, state: dict[str, Any]) -> str:
-    """Revoke the root token, or cancel an attempt that did not finish. Returns a problem
-    in words, or "". Never says the token.
-    """
-    if state.get("token"):
-        root = state.get("root") or openbao.Client(
-            bao.address, bao.ca_pem, token=state["token"], pinned=bao.pinned
-        )
-        for _ in range(3):
-            try:
-                root.revoke_self()
-                return ""
-            except openbao.Unavailable as exc:
-                reason = str(exc)
-        return tr(
-            "OpsTend could not revoke the one-time root token ({reason}). Nobody knows it, "
-            "but revoke the root tokens in OpenBao to be sure.",
-            reason=reason,
-        )
-    if state.get("started"):
-        with contextlib.suppress(openbao.Unavailable):
-            bao.cancel_root()
-    return ""

@@ -1,14 +1,17 @@
 """A fake OpenBao for the access of applications (see test_app_access.py): FakeBao of
 test_openbao, plus policies checked for OpsTend and applications, AppRoles with secret
-IDs, entries with several fields, and generate-root.
+IDs, entries with several fields, and generate-root - which, as OpenBao 2.5.3 and newer,
+answers only on its local socket (`socket()`), never on the network listener.
 """
 
 import base64
+import contextlib
 import json
 
 import httpx
 
-from opstend import openbao, secretstore
+from opstend import openbao, openbao_rights, secretstore
+from opstend.adapters.runner import Result
 from opstend.config import Config
 from opstend.runtime import FEATURES, Runtime
 from test_openbao import FakeBao, managed
@@ -48,7 +51,14 @@ class AppBao(FakeBao):
         self.attempt: dict | None = None
         self.root_tokens: set[str] = set()
         self.fail_policy_write = False
+        self.fail_revoke = False
         self.issued = 0
+        self.ever_root: list[str] = []  # every root token it handed out
+        self.socket_requests: list[tuple[str, str]] = []
+
+    def socket(self) -> httpx.MockTransport:
+        """OpenBao's local socket (the listener only root on its host reaches)."""
+        return httpx.MockTransport(lambda request: self(request, via_socket=True))
 
     def policies_of(self, token):
         held = self.tokens.get(token)
@@ -61,7 +71,7 @@ class AppBao(FakeBao):
         rules = self.policies_of(token)
         return rules is None or cap in allowed(rules, path)
 
-    def __call__(self, request):
+    def __call__(self, request, via_socket=False):
         path = request.url.path.removeprefix("/v1/")
         body = json.loads(request.content) if request.content else {}
         token = request.headers.get("x-vault-token")
@@ -74,7 +84,12 @@ class AppBao(FakeBao):
         def denied():
             return ok({"errors": ["permission denied"]}, 403)
 
+        if via_socket:
+            self.socket_requests.append((method, path))
         if path.startswith("sys/generate-root/"):
+            if not via_socket:
+                # disable_unauthed_generate_root_endpoints, the default since 2.5.3
+                return ok({"errors": ["unsupported operation"]}, 405)
             return self.generate_root(path, method, body, ok)
         if self.sealed or path in ("sys/seal-status", "sys/health", "sys/init", "sys/unseal"):
             return super().__call__(request)
@@ -97,6 +112,8 @@ class AppBao(FakeBao):
             }
             return ok({**answer, "data": answer})
         if path == "auth/token/revoke-self":
+            if self.fail_revoke and token in self.root_tokens:
+                return ok({"errors": ["internal error"]}, 500)
             self.root_tokens.discard(token)
             return super().__call__(request)
         if path.startswith("sys/policies/acl/"):
@@ -222,6 +239,7 @@ class AppBao(FakeBao):
             root = f"s.root{len(self.root_tokens) + 1:024d}"[:28]
             self.tokens[root] = "root"
             self.root_tokens.add(root)
+            self.ever_root.append(root)
             encoded = bytes(x ^ y for x, y in zip(root.encode(), a["otp"].encode(), strict=True))
             self.attempt = None
             return ok({"started": True, "complete": True, "progress": self.threshold,
@@ -269,3 +287,41 @@ async def in_use(rt, bao, **kw):
 
 def as_app(role_id: str, secret_id: str) -> openbao.Client:
     return openbao.Client("https://10.0.0.5:8200", "", role_id=role_id, secret_id=secret_id)
+
+
+SOCKET_CONFIG = f'listener "unix" {{ address = "/openbao/data/{openbao_rights.SOCKET}" }}'
+
+
+class HostAgent:
+    """The host agent of OpenBao's host: runs `opstend openbao-rights` in-process, with
+    the fake's socket in place of the real one."""
+
+    def __init__(self, bao: AppBao):
+        self.bao = bao
+        self.calls: list[tuple[list[str], bytes]] = []
+
+    async def run(self, argv, *, check=True, input_data=None, timeout=None, env=None):
+        self.calls.append((argv, input_data))
+        assert argv[1:] == ["openbao-rights"]
+
+        @contextlib.contextmanager
+        def connect(workload):
+            assert workload == "openbao"
+            yield self.bao.socket()
+
+        code, answer = openbao_rights.handle(input_data, connect)
+        return Result(argv, code, json.dumps(answer) + "\n", "")
+
+
+def on_host(rt, bao, socket=True) -> HostAgent:
+    """The application that runs OpenBao, on a host whose agent answers. `socket`: its
+    adapter has the local socket (1.1.0 and newer)."""
+    files = [{"service": "server", "path": "/openbao/config/opstend.hcl",
+              "content": SOCKET_CONFIG if socket else 'listener "tcp" {}'}]  # fmt: skip
+    rt.store.put("workload", "openbao", {
+        "id": "openbao", "name": "OpenBao", "adapter": "openbao", "host_id": "h1",
+        "adapter_version": "1.1.0" if socket else "1.0.1", "state": "running", "files": files,
+    })  # fmt: skip
+    agent = HostAgent(bao)
+    rt.host_runner = lambda host_id: agent if host_id == "h1" else None
+    return agent

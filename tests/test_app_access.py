@@ -6,10 +6,11 @@ never writes. See docs/design-app-access.md.
 
 import base64
 import json
+import logging
 
 import pytest
 
-from appbao import OLD_RULES, as_app, in_use, install, real_runtime
+from appbao import OLD_RULES, as_app, in_use, install, on_host, real_runtime
 from opstend import appaccess, openbao, secretstore
 from opstend.onboarding.tasks import Progress, Task
 
@@ -340,11 +341,12 @@ def progress() -> Progress:
     return Progress(Task(id="t", kind="secrets-rights", title="x"), lambda task: None)
 
 
-async def made_before(rt, bao, **kw):
-    """An installation made before this feature: OpsTend's policy without the rights."""
+async def made_before(rt, bao, socket=True, **kw):
+    """An installation made before this feature: OpsTend's policy without the rights.
+    `socket`: OpenBao was updated to the adapter version with the local socket."""
     settings = await in_use(rt, bao, **kw)
     bao.policies["opstend"] = OLD_RULES
-    return settings
+    return settings, on_host(rt, bao, socket=socket)
 
 
 async def test_a_new_installation_has_the_rights(rt, bao):
@@ -353,7 +355,7 @@ async def test_a_new_installation_has_the_rights(rt, bao):
 
 
 async def test_an_installation_made_before_gets_the_rights_once_with_kept_shares(rt, bao):
-    await made_before(rt, bao)
+    _, agent = await made_before(rt, bao)
     assert appaccess.rights(rt)["state"] == "missing"
     with pytest.raises(appaccess.Conflict, match="more rights"):
         await appaccess.create(rt, appaccess.AccessRequest(name="workstation"), "ada")
@@ -361,16 +363,41 @@ async def test_an_installation_made_before_gets_the_rights_once_with_kept_shares
     await appaccess.upgrade(rt, [], restart=False, progress=step)
     assert [s.state for s in step.task.steps] == ["done"] * 5
     assert bao.policies["opstend"] == openbao.OPSTEND_RULES
-    assert not bao.root_tokens and bao.attempt is None  # the root token is gone at once
+    assert len(bao.ever_root) == 1 and not bao.root_tokens and bao.attempt is None
+    # Only the agent on OpenBao's host spoke to generate-root, over the socket.
+    assert len(agent.calls) == 1
+    assert {p for _, p in bao.socket_requests} >= {"sys/generate-root/attempt",
+                                                   "sys/generate-root/update"}  # fmt: skip
     assert appaccess.rights(rt)["state"] == "ok"
     await appaccess.create(rt, appaccess.AccessRequest(name="workstation"), "ada")
 
 
+async def test_the_server_never_asks_openbao_for_a_root_token_itself(rt, bao):
+    await made_before(rt, bao)
+    await appaccess.upgrade(rt, [], restart=False, progress=progress())
+    tcp = [p for m, p in bao.requests if p.startswith("sys/generate-root")]
+    assert len(tcp) == len([p for _, p in bao.socket_requests if p.startswith("sys/generate")])
+
+
+async def test_the_shares_reach_the_agent_and_nothing_else(rt, bao, caplog):
+    caplog.set_level(logging.DEBUG)
+    _, agent = await made_before(rt, bao, unseal="manual", shares=3, threshold=2)
+    step = progress()
+    await appaccess.upgrade(rt, ["share-0", "share-2"], restart=False, progress=step)
+    sent = json.loads(agent.calls[0][1])
+    assert sent == {"workload": "openbao", "shares": ["share-0", "share-2"], "restart": False}
+    shown = json.dumps([s.model_dump(mode="json") for s in step.task.steps])
+    for text in (shown, caplog.text, json.dumps(rt.store.dump()),
+                 json.dumps(rt.audit.entries(limit=100))):  # fmt: skip
+        assert "share-0" not in text and "o" * 28 not in text
+        assert not any(root in text for root in bao.ever_root)
+
+
 async def test_in_manual_mode_the_person_gives_the_shares(rt, bao):
-    await made_before(rt, bao, unseal="manual", shares=3, threshold=2)
+    _, agent = await made_before(rt, bao, unseal="manual", shares=3, threshold=2)
     with pytest.raises(ValueError):
         await appaccess.upgrade(rt, ["share-0"], restart=False, progress=progress())
-    assert bao.attempt is None  # nothing started with too few shares
+    assert not agent.calls  # nothing started with too few shares
     await appaccess.upgrade(rt, ["share-0", "share-2"], restart=False, progress=progress())
     assert bao.policies["opstend"] == openbao.OPSTEND_RULES and not bao.root_tokens
 
@@ -381,15 +408,23 @@ async def test_the_root_token_is_revoked_even_when_the_policy_write_fails(rt, ba
     step = progress()
     with pytest.raises(openbao.Unavailable, match="storage is full"):
         await appaccess.upgrade(rt, [], restart=False, progress=step)
-    assert not bao.root_tokens  # generated, then revoked
+    assert bao.ever_root and not bao.root_tokens  # generated, then revoked
     assert bao.policies["opstend"] == OLD_RULES
-    assert "failed" in [s.state for s in step.task.steps]
-    assert ("POST", "auth/token/revoke-self") in bao.requests
+    assert [s.state for s in step.task.steps][:4] == ["done", "done", "done", "failed"]
+
+
+async def test_a_token_the_agent_could_not_revoke_is_said(rt, bao):
+    await made_before(rt, bao)
+    bao.fail_revoke = True
+    step = progress()
+    with pytest.raises(openbao.Unavailable, match="revoke"):
+        await appaccess.upgrade(rt, [], restart=False, progress=step)
+    assert step.task.steps[-1].state == "failed"
 
 
 async def test_a_wrong_share_cancels_the_attempt(rt, bao):
     await made_before(rt, bao, unseal="manual", shares=3, threshold=2)
-    with pytest.raises(openbao.Unavailable):
+    with pytest.raises(openbao.Unavailable, match="share"):
         await appaccess.upgrade(rt, ["share-0", "wrong"], restart=False, progress=progress())
     assert bao.attempt is None and not bao.root_tokens
 
@@ -402,6 +437,22 @@ async def test_an_attempt_under_way_is_left_alone_unless_the_person_says_so(rt, 
     assert bao.attempt["nonce"] == "someone-else"
     await appaccess.upgrade(rt, [], restart=True, progress=progress())
     assert bao.policies["opstend"] == openbao.OPSTEND_RULES
+
+
+async def test_openbao_without_the_socket_must_be_updated_first(rt, bao):
+    _, agent = await made_before(rt, bao, socket=False)
+    seen = appaccess.rights(rt)
+    assert seen["state"] == "update" and seen["workload"] == "openbao"
+    with pytest.raises(appaccess.Conflict, match="Update OpenBao"):
+        await appaccess.upgrade(rt, [], restart=False, progress=progress())
+    assert not agent.calls and bao.attempt is None
+
+
+async def test_a_host_whose_agent_cannot_be_reached_is_said(rt, bao):
+    await made_before(rt, bao)
+    rt.host_runner = lambda host_id: None
+    with pytest.raises(appaccess.Conflict, match="host"):
+        await appaccess.upgrade(rt, [], restart=False, progress=progress())
 
 
 async def test_with_your_own_openbao_opstend_names_the_lines_and_tries_nothing(rt, bao):

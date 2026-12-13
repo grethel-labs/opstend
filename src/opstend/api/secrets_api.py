@@ -456,10 +456,12 @@ def routes(
     @app.post("/api/secrets/rights")
     async def upgrade_rights(body: Rights, s: Any = Depends(interactive)) -> Any:
         """Once, for an OpenBao OpsTend runs that was set up before application accesses
-        existed: OpsTend makes a one-time root token with OpenBao's generate-root and the
-        unseal key shares (kept ones in automatic mode, `shares` in manual mode), adds
-        the rights to its own policy and revokes the token at once, also on failure.
-        Nothing of the shares or the token is kept. Poll the task under
+        existed: the host agent where OpenBao runs makes a one-time root token over
+        OpenBao's local socket with generate-root and the unseal key shares (kept ones in
+        automatic mode, `shares` in manual mode), writes OpsTend's compiled policy and
+        revokes the token at once, also on failure. The token never leaves the agent;
+        nothing of the shares or the token is kept. 409 while OpenBao must be updated to
+        the adapter with that socket first. Poll the task under
         `/api/onboarding/tasks/{id}`.
         """
         from opstend.api.app import dump
@@ -475,6 +477,10 @@ def routes(
                                          count=settings.threshold))  # fmt: skip
         if rt.demo:
             raise HTTPException(409, tr("The demo has no OpenBao; this works on real systems."))
+        if not appaccess.has_socket(rt, settings.workload):
+            raise HTTPException(409, tr("Update OpenBao first: the newer version of its "
+                                        "adapter has the local socket OpsTend needs for "
+                                        "this. OpenBao restarts once."))  # fmt: skip
 
         async def work(progress: Any) -> dict[str, Any]:
             try:

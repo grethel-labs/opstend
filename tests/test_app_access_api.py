@@ -9,7 +9,7 @@ import logging
 import httpx
 import pytest
 
-from appbao import OLD_RULES, in_use, install, real_runtime
+from appbao import OLD_RULES, in_use, install, on_host, real_runtime
 from opstend import appaccess
 from opstend.api.app import build_app
 from opstend.api.auth import hash_password
@@ -117,6 +117,12 @@ async def test_the_rights_are_upgraded_through_the_api_without_leaving_a_trace(
     caplog.set_level(logging.DEBUG)
     await in_use(rt, bao, unseal="manual", shares=3, threshold=2)
     bao.policies["opstend"] = OLD_RULES
+    on_host(rt, bao, socket=False)
+    seen = (await admin.get("/api/secrets/apps")).json()["rights"]
+    assert seen["state"] == "update" and seen["workload"] == "openbao"
+    first = await admin.post("/api/secrets/rights", json={"shares": ["share-0", "share-1"]})
+    assert first.status_code == 409 and "Update OpenBao" in first.text
+    on_host(rt, bao)
     assert (await admin.get("/api/secrets/apps")).json()["rights"]["state"] == "missing"
     few = await admin.post("/api/secrets/rights", json={"shares": ["share-0"]})
     assert few.status_code == 422
@@ -126,7 +132,7 @@ async def test_the_rights_are_upgraded_through_the_api_without_leaving_a_trace(
     task = (await admin.get(f"/api/onboarding/tasks/{started.json()['id']}")).json()
     assert task["state"] == "done", task
     assert (await admin.get("/api/secrets/apps")).json()["rights"]["state"] == "ok"
-    assert not bao.root_tokens
+    assert bao.ever_root and not bao.root_tokens
     for text in (json.dumps(rt.store.dump()), json.dumps(rt.audit.entries(limit=200)),
                  caplog.text, json.dumps(task)):  # fmt: skip
         assert "share-0" not in text and "s.root" not in text and "o" * 28 not in text
