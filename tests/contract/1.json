@@ -153,6 +153,10 @@
    "required": [],
    "body": []
   },
+  "GET /api/directory/vm": {
+   "required": [],
+   "body": []
+  },
   "GET /api/disaster": {
    "required": [],
    "body": []
@@ -877,6 +881,24 @@
   "POST /api/directory/setup": {
    "required": [],
    "body": []
+  },
+  "POST /api/directory/vm": {
+   "required": [
+    "body:address",
+    "body:bridge",
+    "body:gateway",
+    "body:server"
+   ],
+   "body": [
+    "address",
+    "bridge",
+    "fqdn",
+    "gateway",
+    "memory_mb",
+    "nameservers",
+    "server",
+    "storage"
+   ]
   },
   "POST /api/disaster/copy": {
    "required": [],

@@ -59,6 +59,10 @@ ARCH_ALIASES = {
     "loongarch64": "loong64",
 }
 
+# What a machine is reserved for, written when OpsTend made it for one purpose.
+ROLE_FILE = "/etc/opstend/role"
+ROLE = re.compile(r"^[a-z][a-z-]{0,31}$")
+
 
 def normalize_arch(machine: str) -> str:
     return ARCH_ALIASES.get(machine.strip().lower(), machine.strip().lower())
@@ -332,6 +336,8 @@ class HostFacts:
     # ("tools": fakeroot or checkupdates missing; "sandbox": its download sandbox
     # cannot work in this container).
     pacman_problem: str = ""
+    # What the machine is reserved for (`/etc/opstend/role`, e.g. "directory"); "" for none.
+    role: str = ""
 
     @property
     def security(self) -> str:
@@ -597,6 +603,8 @@ class Linux:
                 f.zfs_boot = bool((await zfs_boot.remote(self.runner, "probe")).get("root"))
         if f.manager == "pacman":
             f.pacman_problem = await self._pacman_problem()
+        role = (await self.runner.run(["cat", ROLE_FILE], check=False)).stdout.strip()
+        f.role = role if ROLE.fullmatch(role) else ""
         self.facts = f
         return f
 
@@ -708,6 +716,7 @@ class Linux:
                     *([f"security={f.security}"] if f.security else []),
                     *(["rollback=snapper"] if f.snapper else []),
                     *([f"rollback={zfs_boot.WAY}"] if f.zfs_boot else []),
+                    *([f"role={f.role}"] if f.role else []),
                 ],
             )
         )

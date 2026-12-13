@@ -260,6 +260,7 @@ ADMIN_ONLY = frozenset(
         "directory.reach",
         "directory.resolver",
         "directory.setup",
+        "directory.vm",
         "proxmox.adopt_on_node",
         "emergency.approve",
         "emergency.grant",

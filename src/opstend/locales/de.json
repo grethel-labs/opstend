@@ -4139,5 +4139,17 @@
  "{host} has {free} GB of free disk under {path}; the vulnerability data service needs {need} GB there at its peak, during its first load. {volume} has {room} GB free on that host, but Podman keeps the data of applications under {path}: move /var/lib/containers onto {volume}, free some space under {path}, or let OpsTend choose another host. Then retry setup.": "{host} hat {free} GB freien Speicher unter {path}; der Schwachstellendienst braucht dort in der Spitze {need} GB, beim ersten Laden. {volume} hat auf diesem Host {room} GB frei, aber Podman legt die Daten von Anwendungen unter {path} ab: Verschiebe /var/lib/containers auf {volume}, gib unter {path} Platz frei oder lass OpsTend einen anderen Host wählen. Versuche das Einrichten danach erneut.",
  "{summary}. OpsTend stopped trying by itself. Look at the job, fix the cause if you can, then approve it to try again.": "{summary}. OpsTend versucht es nicht mehr selbst. Sieh dir den Auftrag an, behebe die Ursache, wenn du kannst, und gib ihn dann frei, um es erneut zu versuchen.",
  "{summary}. OpsTend stopped trying by itself. {reason}": "{summary}. OpsTend versucht es nicht mehr selbst. {reason}",
- "Proxmox's enterprise repository refused APT: this Proxmox VE has no subscription. OpsTend offers a job that switches the host to Proxmox's no-subscription repository; after you approve it, setup is tried again.": "Das Enterprise-Repository von Proxmox hat APT abgewiesen: Dieses Proxmox VE hat kein Abonnement. OpsTend bietet einen Auftrag an, der den Host auf das No-Subscription-Repository von Proxmox umstellt; nach deiner Freigabe wird das Einrichten erneut versucht."
+ "Proxmox's enterprise repository refused APT: this Proxmox VE has no subscription. OpsTend offers a job that switches the host to Proxmox's no-subscription repository; after you approve it, setup is tried again.": "Das Enterprise-Repository von Proxmox hat APT abgewiesen: Dieses Proxmox VE hat kein Abonnement. OpsTend bietet einen Auftrag an, der den Host auf das No-Subscription-Repository von Proxmox umstellt; nach deiner Freigabe wird das Einrichten erneut versucht.",
+ "The new VM did not answer over SSH: {reason}": "Die neue VM hat über SSH nicht geantwortet: {reason}",
+ "Create a VM {name} on {server} (bridge {bridge}, {address}, {memory} MB memory, Rocky Linux 9) and add it as a node without a vote that runs no applications.": "Eine VM {name} auf {server} anlegen (Bridge {bridge}, {address}, {memory} MB Speicher, Rocky Linux 9) und als Node ohne Stimme aufnehmen, der keine Anwendungen ausführt.",
+ "Run the Directory in its own VM": "Das Directory in einer eigenen VM betreiben",
+ "The Proxmox VE server {node} refused: {reason}": "Der Proxmox-VE-Server {node} hat abgelehnt: {reason}",
+ "OpsTend already runs a Directory VM.": "OpsTend betreibt bereits eine Directory-VM.",
+ "Another Directory is selected. Turn it off on System services before OpsTend makes its own.": "Ein anderes Directory ist ausgewählt. Schalte es unter Systemdienste ab, bevor OpsTend ein eigenes anlegt.",
+ "{node} is not a Proxmox VE server OpsTend manages.": "{node} ist kein Proxmox-VE-Server, den OpsTend verwaltet.",
+ "The Directory needs a full DNS name.": "Das Directory braucht einen vollständigen DNS-Namen.",
+ "The gateway is not in the address's network.": "Das Gateway liegt nicht im Netz der Adresse.",
+ "The settings for the Directory's VM are not valid.": "Die Einstellungen für die VM des Directory sind ungültig.",
+ "The Directory's VM could not be made: {reason}": "Die VM des Directory konnte nicht angelegt werden: {reason}",
+ "it is the Directory's own machine": "es ist die eigene Maschine des Directory"
 }

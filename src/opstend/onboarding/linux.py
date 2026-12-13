@@ -47,6 +47,8 @@ class LinuxRequest:
     # External hosts: "managed" only carries out; "member" may vote and take over apps.
     trust: str = "managed"
     name: str = ""
+    # What the new node says about itself beyond the defaults ("voter=no", "role=…").
+    labels: tuple[str, ...] = ()
 
 
 def external_labels(trust: str) -> list[str]:
@@ -296,8 +298,17 @@ async def add_linux_host(
 
             async def do_install() -> None:
                 token = await cluster.join_token()
+                labels = [part for label in req.labels for part in ("--label", label)]
                 await _install(
-                    session, work, wheel, "--name", name, "--address", req.address, join=token
+                    session,
+                    work,
+                    wheel,
+                    "--name",
+                    name,
+                    "--address",
+                    req.address,
+                    *labels,
+                    join=token,
                 )
 
             await progress.step(2, do_copy)

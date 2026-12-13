@@ -33,6 +33,7 @@ from opstend import (
     directory_reach,
     directory_resolver,
     directory_setup,
+    directory_vm,
     i18n,
     model_service,
     notify,
@@ -347,6 +348,7 @@ class Runtime:
         self.registry.register(directory_dns.Names(self))
         self.registry.register(directory_resolver.Resolvers(self))
         proxmox_repos.register(self)
+        self.registry.register(directory_vm.MakeVm(self))
         self.images = self._images()
         self.builds = self._builder()
         self.catalog_trials = CatalogTrials(

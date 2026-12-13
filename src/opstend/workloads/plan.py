@@ -373,6 +373,8 @@ def candidates(
                 )
         if h.health in ("critical",):
             lacks("health", tr("the host is not healthy"))
+        if "role=directory" in h.tags:
+            lacks("role", tr("it is the Directory's own machine"))
         # What its adapter requires. What already lies on its own host is not asked again.
         staying = h.id == workload.host_id and workload.has_data
         checks += requirements.check(workload, h, staying)

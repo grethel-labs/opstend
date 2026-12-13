@@ -202,6 +202,11 @@ def build_parser() -> argparse.ArgumentParser:
         help="switch APT between Proxmox's enterprise and no-subscription repositories "
         "(JSON on stdin, root)",
     )
+    sub.add_parser(
+        "directory-vm",
+        help="create, finish or remove the Directory's own VM on this Proxmox VE server "
+        "(JSON on stdin, root)",
+    )
     sub.add_parser("backup-delete", help="delete one backup from this host (JSON on stdin, root)")
     sub.add_parser(
         "backup-store",
@@ -380,6 +385,10 @@ def main(argv: list[str] | None = None) -> int:
         from opstend import resolver
 
         return resolver.cli()
+    if args.command == "directory-vm":
+        from opstend.proxmox import directory_vm
+
+        return directory_vm.cli()
     if args.command == "build-source":
         from opstend.builder import hostside as build_host
 
