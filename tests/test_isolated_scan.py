@@ -23,7 +23,7 @@ def test_the_scan_has_no_network_sockets_folders_or_credentials_and_has_limits()
     argv = scan()
     agent.check(argv)
     for fixed in ("--network=none", "--read-only", "--cap-drop=ALL", "--pull=never",
-                  "--security-opt=no-new-privileges", "--rm"):  # fmt: skip
+                  "--security-opt=no-new-privileges", "--rm", "--log-driver=none"):  # fmt: skip
         assert fixed in argv
     assert any(a.startswith("--memory=") for a in argv)
     assert any(a.startswith("--cpus=") for a in argv)
@@ -56,6 +56,8 @@ def test_an_archive_is_read_from_a_volume_of_this_scan_only_and_read_only():
         lambda a: [x for x in a if not x.startswith("--memory")],
         lambda a: [x for x in a if not x.startswith("--pids-limit")],
         lambda a: [x for x in a if not x.startswith("--timeout")],
+        lambda a: [x for x in a if not x.startswith("--log-driver")],
+        lambda a: ["--log-driver=journald" if x.startswith("--log-driver") else x for x in a],
         lambda a: ["--cap-drop=ALL" if x == "--cap-drop=ALL" else x for x in a] + ["--privileged"],
         lambda a: [*a[:2], "--cap-add=SYS_ADMIN", *a[2:]],
         lambda a: [*a[:2], "--volume=/run/podman/podman.sock:/s", *a[2:]],

@@ -110,6 +110,7 @@ def scan_command(
     return [
         "podman", "run", "--rm", "--pull=never", "--network=none", "--read-only",
         "--cap-drop=ALL", "--cap-add=DAC_OVERRIDE", "--security-opt=no-new-privileges",
+        "--log-driver=none",  # the report goes to OpsTend, not into the host's journal
         f"--memory={MEMORY}", f"--cpus={CPUS}", f"--pids-limit={PIDS}", f"--timeout={seconds}",
         f"--tmpfs=/root/.cache:rw,noexec,nosuid,size={SCRATCH}",
         *target, trivy, *tool,

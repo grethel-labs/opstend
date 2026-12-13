@@ -545,7 +545,7 @@ SAVED_ARCHIVE = re.compile(
 )
 SCAN_RUN: dict[str, str | re.Pattern[str] | None] = {
     "--rm": None, "--pull": "never", "--read-only": None, "--network": "none",
-    "--cap-drop": "ALL", "--cap-add": "DAC_OVERRIDE", "--security-opt": "no-new-privileges",
+    "--cap-drop": "ALL", "--cap-add": "DAC_OVERRIDE", "--log-driver": "none", "--security-opt": "no-new-privileges",
     "--memory": re.compile(r"[1-9][0-9]{2,4}m"), "--cpus": re.compile(r"[1-4]"),
     "--pids-limit": re.compile(r"[1-9][0-9]{2,3}"), "--timeout": re.compile(r"[1-9][0-9]{1,4}"),
     "--tmpfs": re.compile(r"/root/\.cache:rw,noexec,nosuid,size=[1-9][0-9]{1,3}m"),
@@ -553,6 +553,7 @@ SCAN_RUN: dict[str, str | re.Pattern[str] | None] = {
     "--volume": re.compile(r"opstend-trivy-[0-9a-f]{12,32}:/scan:ro"),
 }  # fmt: skip
 SCAN_NEEDED = {"--rm", "--pull", "--read-only", "--network", "--cap-drop", "--security-opt",
+               "--log-driver",
                "--memory", "--cpus", "--pids-limit", "--timeout", "--tmpfs"}  # fmt: skip
 SCAN_FLAGS = {"--quiet", "--skip-version-check", "--offline-scan", "--skip-db-update",
               "--skip-check-update", "--skip-java-db-update", "--license-full", "--no-progress"}  # fmt: skip
