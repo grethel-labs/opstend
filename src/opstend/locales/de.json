@@ -4139,5 +4139,19 @@
  "{host} has {free} GB of free disk under {path}; the vulnerability data service needs {need} GB there at its peak, during its first load. {volume} has {room} GB free on that host, but Podman keeps the data of applications under {path}: move /var/lib/containers onto {volume}, free some space under {path}, or let OpsTend choose another host. Then retry setup.": "{host} hat {free} GB freien Speicher unter {path}; der Schwachstellendienst braucht dort in der Spitze {need} GB, beim ersten Laden. {volume} hat auf diesem Host {room} GB frei, aber Podman legt die Daten von Anwendungen unter {path} ab: Verschiebe /var/lib/containers auf {volume}, gib unter {path} Platz frei oder lass OpsTend einen anderen Host wählen. Versuche das Einrichten danach erneut.",
  "{summary}. OpsTend stopped trying by itself. Look at the job, fix the cause if you can, then approve it to try again.": "{summary}. OpsTend versucht es nicht mehr selbst. Sieh dir den Auftrag an, behebe die Ursache, wenn du kannst, und gib ihn dann frei, um es erneut zu versuchen.",
  "{summary}. OpsTend stopped trying by itself. {reason}": "{summary}. OpsTend versucht es nicht mehr selbst. {reason}",
- "Proxmox's enterprise repository refused APT: this Proxmox VE has no subscription. OpsTend offers a job that switches the host to Proxmox's no-subscription repository; after you approve it, setup is tried again.": "Das Enterprise-Repository von Proxmox hat APT abgewiesen: Dieses Proxmox VE hat kein Abonnement. OpsTend bietet einen Auftrag an, der den Host auf das No-Subscription-Repository von Proxmox umstellt; nach deiner Freigabe wird das Einrichten erneut versucht."
+ "Proxmox's enterprise repository refused APT: this Proxmox VE has no subscription. OpsTend offers a job that switches the host to Proxmox's no-subscription repository; after you approve it, setup is tried again.": "Das Enterprise-Repository von Proxmox hat APT abgewiesen: Dieses Proxmox VE hat kein Abonnement. OpsTend bietet einen Auftrag an, der den Host auf das No-Subscription-Repository von Proxmox umstellt; nach deiner Freigabe wird das Einrichten erneut versucht.",
+ "OpsTend's scanner reads Linux images only; nothing is known about this one.": "Der Scanner von OpsTend liest nur Linux-Images; über dieses ist nichts bekannt.",
+ "The image may be very large or the machine busy; the next scan tries again.": "Das Image ist vielleicht sehr groß oder der Rechner ausgelastet; der nächste Scan versucht es erneut.",
+ "The machine's agent refused the scanner's command. Update OpsTend on that machine.": "Der Agent des Rechners hat den Befehl des Scanners abgelehnt. Aktualisieren Sie OpsTend auf diesem Rechner.",
+ "The scanner could not read this image. Look at the image; the next scan tries again.": "Der Scanner konnte dieses Image nicht lesen. Prüfen Sie das Image; der nächste Scan versucht es erneut.",
+ "the agent refused: {error}": "der Agent hat abgelehnt: {error}",
+ "the built image is no longer on this machine": "das gebaute Image ist nicht mehr auf diesem Rechner",
+ "the image could not be downloaded: {error}": "das Image konnte nicht heruntergeladen werden: {error}",
+ "the image could not be identified: {error}": "das Image konnte nicht identifiziert werden: {error}",
+ "the image could not be prepared: {error}": "das Image konnte nicht vorbereitet werden: {error}",
+ "the scan did not finish in time": "der Scan wurde nicht rechtzeitig fertig",
+ "the scanner could not be downloaded: {error}": "der Scanner konnte nicht heruntergeladen werden: {error}",
+ "the scanner failed (exit code {code})": "der Scanner ist fehlgeschlagen (Exit-Code {code})",
+ "the scanner reads Linux images, this one is for {platform}": "der Scanner liest Linux-Images, dieses ist für {platform}",
+ "the scanner's report cannot be read": "der Bericht des Scanners ist nicht lesbar"
 }

@@ -4139,5 +4139,19 @@
  "{host} has {free} GB of free disk under {path}; the vulnerability data service needs {need} GB there at its peak, during its first load. {volume} has {room} GB free on that host, but Podman keeps the data of applications under {path}: move /var/lib/containers onto {volume}, free some space under {path}, or let OpsTend choose another host. Then retry setup.": "{host} tiene {free} GB de disco libre en {path}; el servicio de datos de vulnerabilidades necesita allí {need} GB en su punto máximo, durante su primera carga. {volume} tiene {room} GB libres en ese host, pero Podman guarda los datos de las aplicaciones en {path}: mueve /var/lib/containers a {volume}, libera espacio en {path} o deja que OpsTend elija otro host. Después vuelve a intentar la configuración.",
  "{summary}. OpsTend stopped trying by itself. Look at the job, fix the cause if you can, then approve it to try again.": "{summary}. OpsTend dejó de intentarlo por sí mismo. Mira la tarea, corrige la causa si puedes y luego apruébala para volver a intentarlo.",
  "{summary}. OpsTend stopped trying by itself. {reason}": "{summary}. OpsTend dejó de intentarlo por sí mismo. {reason}",
- "Proxmox's enterprise repository refused APT: this Proxmox VE has no subscription. OpsTend offers a job that switches the host to Proxmox's no-subscription repository; after you approve it, setup is tried again.": "El repositorio enterprise de Proxmox rechazó APT: este Proxmox VE no tiene suscripción. OpsTend ofrece una tarea que cambia el host al repositorio sin suscripción de Proxmox; después de que la apruebes, se vuelve a intentar la configuración."
+ "Proxmox's enterprise repository refused APT: this Proxmox VE has no subscription. OpsTend offers a job that switches the host to Proxmox's no-subscription repository; after you approve it, setup is tried again.": "El repositorio enterprise de Proxmox rechazó APT: este Proxmox VE no tiene suscripción. OpsTend ofrece una tarea que cambia el host al repositorio sin suscripción de Proxmox; después de que la apruebes, se vuelve a intentar la configuración.",
+ "OpsTend's scanner reads Linux images only; nothing is known about this one.": "El escáner de OpsTend solo lee imágenes de Linux; no se sabe nada de esta.",
+ "The image may be very large or the machine busy; the next scan tries again.": "La imagen puede ser muy grande o la máquina estar ocupada; el próximo análisis lo intenta de nuevo.",
+ "The machine's agent refused the scanner's command. Update OpsTend on that machine.": "El agente de la máquina rechazó el comando del escáner. Actualice OpsTend en esa máquina.",
+ "The scanner could not read this image. Look at the image; the next scan tries again.": "El escáner no pudo leer esta imagen. Revise la imagen; el próximo análisis lo intenta de nuevo.",
+ "the agent refused: {error}": "el agente lo rechazó: {error}",
+ "the built image is no longer on this machine": "la imagen compilada ya no está en esta máquina",
+ "the image could not be downloaded: {error}": "no se pudo descargar la imagen: {error}",
+ "the image could not be identified: {error}": "no se pudo identificar la imagen: {error}",
+ "the image could not be prepared: {error}": "no se pudo preparar la imagen: {error}",
+ "the scan did not finish in time": "el análisis no terminó a tiempo",
+ "the scanner could not be downloaded: {error}": "no se pudo descargar el escáner: {error}",
+ "the scanner failed (exit code {code})": "el escáner falló (código de salida {code})",
+ "the scanner reads Linux images, this one is for {platform}": "el escáner lee imágenes de Linux; esta es para {platform}",
+ "the scanner's report cannot be read": "no se puede leer el informe del escáner"
 }
