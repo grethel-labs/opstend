@@ -131,10 +131,14 @@ repository already. Enter its password to use it.", as today).
 
 ### 4.1.2 Which nodes reach a location
 
-The test on saving runs **from every node that may copy**, side by side, and records
-`reachable_from` (node ids) with the result; it is refreshed when a node joins and once a
-day. A location is saved when at least one node reaches it; the page lists the nodes that
-cannot. Choosing the node that keeps a backup prefers nodes that reach **all** of the
+The test on saving runs **from every node that may copy** and records `reachable_from`
+(node ids) with the result; it is refreshed when a node joins and once a day. Only the
+first node that reaches the storage may create the repository; the others are tested
+after it, side by side, and only open it. Two nodes that create a repository in the same
+place at once leave keys of two master keys behind, and restic cannot open it anywhere
+afterwards (seen in the lab). Copies only open a repository, too. A location is saved
+when at least one node reaches it; the page lists the nodes that cannot. A new location
+joins the rules before its test but receives no copies until that test has passed. Choosing the node that keeps a backup prefers nodes that reach **all** of the
 application's targets, then as today. The copy is always sent from the keeping node (goal
 4); a target that node cannot reach is shown as "not reachable from <node>" with a
 warning instead of being skipped silently. rclone is pinned for amd64 and arm64; a node of
