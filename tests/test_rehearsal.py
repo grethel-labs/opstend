@@ -22,6 +22,7 @@ from opstend.core.models import NodeState
 from opstend.core.store import Store
 from opstend.runtime import Runtime
 from opstend.workloads import backups, first_start, transfer
+from opstend.workloads.backends.podman import STATES
 from opstend.workloads.backups import VolumeCopy
 from opstend.workloads.catalog import Adapter, load_builtin
 from opstend.workloads.models import Egress, NetworkPolicy
@@ -307,8 +308,8 @@ class Slow(Updating):
         self.probes = 0
 
     async def run(self, argv, **kw):
-        if argv[:2] == ["podman", "inspect"] and argv[3] == "{{.State.Running}}":
-            return Result(argv, 0, "true\n", "")
+        if argv[:2] == ["podman", "inspect"] and argv[3] == STATES:
+            return Result(argv, 0, f"{argv[4]}\ttrue\trunning\t0\t{{}}\t\n", "")
         if argv[:2] == ["podman", "logs"]:
             return Result(argv, 0, "", "loading\n")
         if any(a.startswith("telnet://web:8080") for a in argv):
@@ -357,8 +358,8 @@ async def test_the_model_services_copy_follows_its_download_and_its_failure(monk
             self.logs = list(logs)
 
         async def run(self, argv, **kw):
-            if argv[:2] == ["podman", "inspect"] and argv[3] == "{{.State.Running}}":
-                return Result(argv, 0, "true\n", "")
+            if argv[:2] == ["podman", "inspect"] and argv[3] == STATES:
+                return Result(argv, 0, f"{argv[4]}\ttrue\trunning\t0\t{{}}\t\n", "")
             if (
                 argv[:2] == ["podman", "logs"]
                 and "--tail" in argv
