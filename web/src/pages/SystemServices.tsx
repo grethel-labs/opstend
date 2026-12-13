@@ -80,6 +80,69 @@ function DirectoryAccount({ directory, reload }: { directory: Directory; reload:
   </>;
 }
 
+type DirectoryVmState = {
+  vm: { server: string; vmid: number; fqdn: string; address: string; node: string } | null;
+  servers: { node: string; name: string; bridges: { name: string; address: string | null }[] }[];
+  admin_password: boolean;
+};
+
+/** The Directory in a VM OpsTend makes and runs on a Proxmox VE server of the fleet. */
+function DirectoryVm({ directory, start }: { directory: Directory; start: (make: () => Promise<Job>) => void }) {
+  const t = useT();
+  const { data } = useData<DirectoryVmState>("/api/directory/vm");
+  const [server, setServer] = useState("");
+  const [shown, setShown] = useState<string | null>(null);
+  const [message, setMessage] = useState("");
+  if (!data) return null;
+  if (data.vm) {
+    return <div className="stack">
+      <p className="small">{t("OpsTend runs the Directory {name} in VM {vmid} on {server}.", { name: data.vm.fqdn, vmid: data.vm.vmid, server: data.vm.server })}</p>
+      {data.admin_password && <div className="row">
+        <button className="btn" type="button" onClick={async () => {
+          setMessage("");
+          try {
+            setShown((await api.post<{ password: string }>("/api/directory/admin-password", {})).password);
+          } catch (error) {
+            setMessage((error as Error).message);
+          }
+        }}>{t("Show the administrator password")}</button>
+        {shown && <span className="small">admin · <code className="mono" data-testid="directory-admin-password">{shown}</code></span>}
+      </div>}
+      {message && <p role="status">{message}</p>}
+    </div>;
+  }
+  if (directory.mode !== "disabled" && directory.state === "connected") return null;
+  const chosen = data.servers.find((s) => s.node === server) ?? data.servers[0];
+  return <details>
+    <summary>{t("Run the Directory in its own VM")}</summary>
+    {!chosen ? <p className="small">{t("No Proxmox VE server of the fleet can take the Directory's VM yet.")}</p> :
+    <form className="stack" onSubmit={(event) => {
+      event.preventDefault();
+      const fields = new FormData(event.currentTarget);
+      const text = (name: string) => String(fields.get(name) ?? "").trim();
+      const nameservers = text("nameservers").split(/[\s,]+/).filter(Boolean);
+      start(() => api.post<Job>("/api/directory/vm", {
+        server: chosen.node, bridge: text("bridge"), address: text("address"), gateway: text("gateway"),
+        nameservers, fqdn: text("fqdn").toLowerCase(), memory_mb: Number(text("memory_mb")),
+      }));
+    }}>
+      <p className="small">{t("OpsTend makes a Rocky Linux VM on the server, adds it as a node that runs nothing else, installs FreeIPA in it and makes its own account there. It keeps the administrator password sealed and shows it here on request.")}</p>
+      <label className="lbl">{t("Proxmox VE server")}<select className="field" value={chosen.node} onChange={(e) => setServer(e.target.value)}>
+        {data.servers.map((s) => <option key={s.node} value={s.node}>{s.name}</option>)}
+      </select></label>
+      <label className="lbl">{t("Bridge")}<select className="field" name="bridge" required>
+        {chosen.bridges.map((b) => <option key={b.name} value={b.name}>{b.name}{b.address ? ` · ${b.address}` : ""}</option>)}
+      </select></label>
+      <label className="lbl">{t("Host name")}<input className="field" name="fqdn" defaultValue="ipa01.ipa.home.arpa" required maxLength={253} /></label>
+      <label className="lbl">{t("Address with prefix")}<input className="field mono" name="address" placeholder="10.10.1.20/24" required maxLength={18} /></label>
+      <label className="lbl">{t("Gateway")}<input className="field mono" name="gateway" required maxLength={15} /></label>
+      <label className="lbl">{t("Name servers (empty: those of the server)")}<input className="field mono" name="nameservers" maxLength={60} /></label>
+      <label className="lbl">{t("Memory (MB)")}<input className="field" name="memory_mb" type="number" min={4096} max={65536} step={512} defaultValue={6144} required /></label>
+      <button className="btn primary">{t("Preview")}</button>
+    </form>}
+  </details>;
+}
+
 function DirectoryConnection({ reload }: { reload: () => void }) {
   const t = useT();
   const [busy, setBusy] = useState(false);
@@ -175,6 +238,7 @@ export function SystemServices() {
           {t("Set up Grethel Labs Directory")}
         </button>}
       {setup.dialog}
+      <DirectoryVm directory={directory} start={(make) => setup.start(make)} />
       <DirectoryAccount directory={directory} reload={() => { reloadDirectory(); reload(); }} />
       <DirectoryConnection reload={() => { reloadDirectory(); reload(); }} />
     </Card>}

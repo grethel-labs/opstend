@@ -25,6 +25,7 @@ from opstend import (
     accounts,
     actions,
     directory,
+    directory_realm,
     directory_setup,
     directory_vm,
     first_steps,
@@ -1340,6 +1341,19 @@ def build_app(rt: Runtime, sessions: Sessions | None = None) -> FastAPI:
         except ValueError as exc:
             raise JobError(str(exc)) from exc
         return dump(await rt.engine.preview(job))
+
+    @app.post("/api/directory/admin-password", tags=["System services"])
+    async def directory_admin_password(
+        response: Response, s: Session = Depends(interactive)
+    ) -> dict[str, str]:
+        """The password of the administrator `admin` of the Directory OpsTend runs in its own
+        VM. Only in the web app, by an administrator; each time is recorded."""
+        if not directory_realm.has_secret(rt, directory_realm.ADMIN_SECRET):
+            raise HTTPException(404, tr("OpsTend keeps no administrator password of a Directory."))
+        value = await asyncio.to_thread(rt.vault.reveal, directory_realm.ADMIN_SECRET)
+        rt.audit.record(s.user, "directory.admin_password.reveal", "system/directory")
+        response.headers["Cache-Control"] = "no-store"
+        return {"username": "admin", "password": value}
 
     @app.put("/api/directory/external", tags=["System services"])
     async def directory_external(

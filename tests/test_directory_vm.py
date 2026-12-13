@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from opstend import agent, directory, directory_vm
+from opstend import agent, directory, directory_realm, directory_vm
 from opstend.adapters.runner import Result
 from opstend.config import Config
 from opstend.core.jobs import Job, JobError, JobState
@@ -25,6 +25,7 @@ CREATE = {
     "address": "10.0.0.20/24", "gateway": "10.0.0.1", "nameservers": ["10.0.0.1"],
     "host_key": HOST_PRIVATE, "host_key_public": HOST_PUBLIC, "setup_key": SETUP_PUBLIC,
 }  # fmt: skip
+CA_PEM = "-----BEGIN CERTIFICATE-----\nY2VydGlmaWNhdGU=\n-----END CERTIFICATE-----\n"
 MEMINFO = "MemTotal: 65000000 kB\nMemAvailable: 32000000 kB\n"
 
 
@@ -112,7 +113,7 @@ def test_cloud_init_pins_the_host_key_and_turns_itself_off():
 def test_create_checks_the_image_and_uses_the_next_free_id(tmp_path, image):
     pve = Pve(tmp_path)
     out = hostside.handle(hostside.Request.model_validate(CREATE), pve, lambda: MEMINFO)
-    assert out == {"vmid": 9301, "storage": "local-lvm"}
+    assert out == {"vmid": 9301, "storage": "local-lvm", "nameservers": ["10.0.0.1"]}
     assert "import" in pve.content and "snippets" in pve.content
     assert (tmp_path / "import" / hostside.IMAGE_FILE).read_bytes() == b"image"
     created = next(c for c in pve.calls if c[:2] == ["qm", "create"])
@@ -236,10 +237,17 @@ class Server:
         self.rt = rt
         self.calls: list[dict] = []
 
+    serve_code = 0
+
     async def run(self, argv, **kw):
-        assert argv == [directory_vm.OPSTEND, "directory-vm"]
+        assert argv in ([directory_vm.OPSTEND, "directory-vm"],
+                        [directory_vm.OPSTEND, "directory-serve"])  # fmt: skip
         asked = json.loads(kw["input_data"])
         self.calls.append(asked)
+        if argv[1] == "directory-serve":
+            if self.serve_code:
+                return Result(argv, self.serve_code, "", "the Directory did not become healthy")
+            return Result(argv, 0, json.dumps({"state": "healthy", "ca_pem": CA_PEM}), "")
         out = {"vmid": 9301, "storage": "local-lvm"} if asked["action"] == "create" else {}
         return Result(argv, 0, json.dumps(out), "")
 
@@ -283,6 +291,18 @@ def fake_vm(rt, monkeypatch, joined=True):
         await rt.write({"op": "delete", "kind": "node", "id": node_id})
         return {}
 
+    async def observe(self):
+        return {"checks": {"user_find": 1}}
+
+    async def make_account(rt_, admin, password, progress):
+        seen["account"] = (admin, password)
+        conn = directory._connection(rt_)
+        await directory._keep_password(rt_, directory.ACCOUNT_SECRET, "opstend-pw")
+        await directory._save_account(rt_, conn)
+        return {"account": "opstend"}
+
+    monkeypatch.setattr(directory_realm.freeipa.FreeIPA, "observe", observe)
+    monkeypatch.setattr(directory_realm.directory, "make_account", make_account)
     monkeypatch.setattr(directory_vm, "_first_boot", first_boot)
     monkeypatch.setattr(directory_vm.MakeVm, "_join", join)
     monkeypatch.setattr(directory_vm, "_drop_setup_login", drop)
@@ -295,7 +315,7 @@ async def test_the_job_makes_the_vm_and_keeps_no_key(rt, monkeypatch):
     assert [s["node"] for s in directory_vm.overview(rt)["servers"]] == ["node-pve"]
     done = await run_job(rt)
     assert done.state == JobState.SUCCEEDED, done.steps[0].error
-    assert [c["action"] for c in server.calls] == ["create", "finish"]
+    assert [c["action"] for c in server.calls] == ["create", "finish", "install"]
     create = server.calls[0]
     assert create["host_key_public"] == seen["boot"][1] and seen["join"] == "10.0.0.20"
     assert seen["dropped"] == "10.0.0.20"

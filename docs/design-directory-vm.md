@@ -92,7 +92,10 @@ Root command `opstend directory-serve` on the Directory VM, with `action` set to
 - It writes a Quadlet `directory-ipa.container`:
   - the pinned image `quay.io/freeipa/freeipa-server:almalinux-9@sha256:…`, the same
     one the Directory project pins;
-  - host network, `--systemd=always`, a read-only root and a data volume.
+  - host network, `--systemd=always`, a read-only root and a data volume;
+  - `AddHost` pins the host name to the VM's address: by itself the name would also
+    resolve to the link-local IPv6 address, which `ipa-server-install` refuses (found
+    in the lab).
 - The administrator and Directory Manager passwords come over stdin and go into Podman
   secrets. They never appear in arguments or logs.
 - First start: `ipa-server-install --unattended --setup-dns`, with forwarders set to

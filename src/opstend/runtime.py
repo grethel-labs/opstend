@@ -32,6 +32,7 @@ from opstend import (
     directory_dns,
     directory_hosts,
     directory_reach,
+    directory_realm,
     directory_resolver,
     directory_setup,
     directory_vm,
@@ -376,6 +377,7 @@ class Runtime:
         self.registry.register(directory_resolver.Resolvers(self))
         proxmox_repos.register(self)
         self.registry.register(directory_vm.MakeVm(self))
+        self.registry.register(directory_realm.MakeRealm(self))
         self.registry.register(directory_hosts.Enroll(self))
         self.registry.register(directory_hosts.Unenroll(self))
         self.registry.register(panel_run.PanelAction(self))

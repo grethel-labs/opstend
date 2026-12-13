@@ -15,7 +15,7 @@ Neither key is stored: the host key is pinned by the join like any other node's,
 the setup login is gone once the node runs. What is kept (`directory/vm`) holds only
 where the VM runs and which node it is.
 
-FreeIPA inside it is part 8b.
+FreeIPA inside it is the job's second step, part 8b (`directory_realm`).
 """
 
 from __future__ import annotations
@@ -31,7 +31,7 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
-from opstend import directory
+from opstend import directory, directory_realm
 from opstend.core.jobs import Context, Job, JobError, Step
 from opstend.core.store import Store
 from opstend.i18n import tr
@@ -100,7 +100,11 @@ def servers(rt: Runtime) -> list[dict[str, Any]]:
 
 
 def overview(rt: Runtime) -> dict[str, Any]:
-    return {"vm": current(rt), "servers": servers(rt)}
+    return {
+        "vm": current(rt),
+        "servers": servers(rt),
+        "admin_password": directory_realm.has_secret(rt, directory_realm.ADMIN_SECRET),
+    }
 
 
 def step(settings: Settings) -> Step:
@@ -113,7 +117,7 @@ def job(rt: Runtime, settings: Settings, user: str) -> Job:
         title=tr("Run the Directory in its own VM"),
         category="system",
         target=TARGET,
-        steps=[step(settings)],
+        steps=[step(settings), directory_realm.step(settings.fqdn)],
         requested_by=user,
         idempotency_key=f"{TARGET}:{settings.fqdn}",
     )
@@ -278,6 +282,7 @@ class MakeVm:
         doc = {
             "server": s.server, "vmid": made["vmid"], "storage": made.get("storage"),
             "node": made["node"], "host": made["host"], "fqdn": s.fqdn, "address": address,
+            "network": s.address, "nameservers": made.get("nameservers") or s.nameservers,
             "made_at": datetime.now(UTC).isoformat(),
         }  # fmt: skip
         await rt.write({"op": "put", "kind": directory.KIND, "id": DOC, "data": doc})
@@ -306,6 +311,7 @@ class MakeVm:
         if made.get("vmid"):
             with contextlib.suppress(Exception):
                 await _on_server(self.rt, s.server, {"action": "remove", "vmid": made["vmid"]}, 300)
+            await directory_realm.forget_passwords(self.rt)
 
     async def verify(self, params: dict[str, Any], ctx: Context, result: dict[str, Any]) -> bool:
         doc = current(self.rt) or {}

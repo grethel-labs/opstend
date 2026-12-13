@@ -172,6 +172,7 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `POST /api/directory/setup` | admin (web app only) | Preview a private Grethel Labs Directory deployment staged on the controller |
 | `GET /api/directory/vm` | admin | The Directory VM OpsTend runs, if any, and the Proxmox VE servers it can make one on, with their bridges |
 | `POST /api/directory/vm` | admin | Preview the job that makes the Directory's own VM on a Proxmox VE server and adds it as a node without a vote |
+| `POST /api/directory/admin-password` | admin (web app only) | The password of the administrator `admin` of the Directory OpsTend runs in its own VM |
 | `PUT /api/directory/external` | admin (web app only) | Switch the fleet to an existing FreeIPA endpoint after verifying the private address, certificate hostname and independently pinned CA |
 | `POST /api/directory/account` | admin (web app only) | Make OpsTend's own account in the selected Directory: role `OpsTend` (DNS, hosts, host enrollment, people, groups) and user `opstend` |
 | `GET /api/system-services` | viewer | Every slot the system needs and what fills it: built in, run by OpsTend, external, not set up, or not possible yet |
@@ -727,6 +728,13 @@ Body (`opstend__directory_vm__Settings`):
 | `fqdn` | string | `"ipa01.ipa.home.arpa"` |  |
 | `storage` | string |  |  |
 | `memory_mb` | integer | `6144` |  |
+
+### `POST /api/directory/admin-password`
+
+The password of the administrator `admin` of the Directory OpsTend runs in its own
+VM. Only in the web app, by an administrator; each time is recorded.
+
+Role: **admin (web app only)**.
 
 ### `PUT /api/directory/external`
 
