@@ -110,6 +110,7 @@ from opstend.core.policy import (
 from opstend.core.policy import stored as stored_policy
 from opstend.core.store import StaleKey, Store
 from opstend.disaster import copies as state_copies
+from opstend.entry import forward as entry_forward
 from opstend.entry import service as entry_service
 from opstend.i18n import tr, trn
 from opstend.integrations import Integrations
@@ -187,6 +188,7 @@ FEATURES = [
     engines.FEATURE,
     selfupdate.RUNTIME_FEATURE,
     secretstore.FEATURE,
+    entry_forward.FEATURE,
 ]
 if tlsgroups.hybrid_available():
     FEATURES.append(tlsgroups.FEATURE)

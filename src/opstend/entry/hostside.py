@@ -22,7 +22,9 @@ import ipaddress
 import json
 import os
 import re
+import shutil
 import stat
+import subprocess
 import tempfile
 from pathlib import Path
 from typing import Any
@@ -210,6 +212,73 @@ def _write(path: Path, text: str) -> None:
         os.replace(part, path)
     finally:
         Path(part).unlink(missing_ok=True)
+
+
+# --- forwarding TCP and UDP (layer 4) ---------------------------------------------------
+
+FORWARDS = Path("/etc/opstend/entry-l4.json")
+IP_FORWARD = Path("/proc/sys/net/ipv4/ip_forward")
+
+
+def read_forwards() -> list[dict[str, Any]]:
+    """The forwards the kernel holds now, read from OpsTend's own table."""
+    from opstend.entry import forward
+
+    res = subprocess.run(
+        ["nft", "-j", "list", "table", "inet", forward.TABLE],  # noqa: S607
+        capture_output=True,
+        text=True,
+    )
+    return forward.read_back(res.stdout) if res.returncode == 0 else []
+
+
+def _load_forwards(wanted: Any) -> None:
+    from opstend.entry import forward
+
+    if wanted.forwards:
+        # The host passes the forwarded connections on.
+        IP_FORWARD.write_text("1\n")
+    subprocess.run(
+        ["nft", "-f", "-"],  # noqa: S607
+        input=forward.ruleset(wanted.forwards),
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+
+
+def apply_forwards(wanted: Any, path: Path = FORWARDS) -> list[dict[str, Any]]:
+    """As root: replace OpsTend's table of forwards in one step (`nft -f`), keep what
+    was given for the next boot, and return what the kernel holds afterwards. A table
+    nftables refuses changes nothing: the one in use stays, and so does the file."""
+    if os.geteuid() != 0:
+        raise PermissionError("must run as root")
+    if shutil.which("nft") is None:
+        raise RuntimeError("nftables (nft) is not installed on this host")
+    _load_forwards(wanted)
+    if wanted.forwards:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        _write(path, wanted.model_dump_json())
+        from opstend.vpn import system
+
+        system._service(True)  # loads the table again at boot (`opstend vpn-up`)
+    else:
+        path.unlink(missing_ok=True)
+    return read_forwards()
+
+
+def restore_forwards(path: Path = FORWARDS) -> str:
+    """At boot: load the forwards that were given last."""
+    from opstend.entry import forward
+
+    try:
+        wanted = forward.Forwards.model_validate_json(path.read_text())
+    except FileNotFoundError:
+        return "no forwards for the entry"
+    if shutil.which("nft") is None:
+        return "nftables is missing: no forwards for the entry"
+    _load_forwards(wanted)
+    return f"{len(wanted.forwards)} forward(s) for the entry"
 
 
 # --- counting requests ------------------------------------------------------------------

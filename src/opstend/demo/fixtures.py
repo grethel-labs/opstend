@@ -50,6 +50,7 @@ from opstend.core.models import (
     Usage,
 )
 from opstend.core.store import Store
+from opstend.entry.endpoint import Endpoint
 from opstend.workloads.backups import RestoreTest
 from opstend.workloads.models import UpdatePolicy, Workload
 
@@ -800,9 +801,7 @@ PUBLICATIONS = [
         target="10.20.10.13:3001",
         tunnel_id="wg-edge",
         public=True,
-        workload_id="kuma",
-        service="app",
-        port=3001,
+        endpoint=Endpoint(kind="workload", workload="kuma", service="app", port=3001),
         hsts=True,
         created_by="anna",
         created_at=NOW - timedelta(days=40),
@@ -824,9 +823,7 @@ PUBLICATIONS = [
         target="10.20.10.12:80",
         tunnel_id="wg-edge",
         public=False,
-        workload_id="push",
-        service="ntfy",
-        port=80,
+        endpoint=Endpoint(kind="workload", workload="push", service="ntfy", port=80),
         access=["10.20.0.0/16", "10.31.0.0/24"],
         certificate="internal",
         created_by="anna",
@@ -906,6 +903,7 @@ NODES = [
         capacity=Resources(cpu_cores=2, memory_mb=4096),
         usage=Usage(cpu_pct=4, memory_mb=900),
         labels={"arch": "arm64", "voter": "no"},
+        features=["entry-l4"],  # the entry's host forwards TCP and UDP
     ),
 ]
 

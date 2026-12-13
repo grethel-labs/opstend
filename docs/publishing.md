@@ -6,6 +6,12 @@ application reachable under a host name over HTTPS, through the **public entry**
 entry is the one place that is open to the outside; everything behind it stays where it
 is. **Settings → Public access.**
 
+Not only applications OpsTend runs can be published: also a port of a **virtual machine
+or container** of a hypervisor, of a **host**, or of a **private address** a node
+reaches - see [Publishing anything in the fleet](#publishing-anything-in-the-fleet). And
+besides web pages over HTTPS, the entry's host can **forward a TCP or UDP port** as it is
+(a game server, a VPN of its own) - see [TCP and UDP ports](#tcp-and-udp-ports).
+
 An entry is either **open to everyone** who knows the name or **limited to address
 ranges**. It does not ask people to sign in - the application does that itself. If an
 application has no sign-in of its own, limit its entry to the ranges you trust (your
@@ -142,6 +148,60 @@ port is 80 or 443 can still run there: on that host OpsTend publishes it on a fr
 from 20000 on instead, keeps that port with the application, and the entry and the
 application's page use it. Inside, the application keeps its own port.
 
+## Publishing anything in the fleet
+
+**Settings → Public access → Public entries → Publish** opens one form for every kind of
+target; the page of a virtual machine, a container or a host has **Publish a port**,
+which opens the same form with the target chosen.
+
+| Target | Where the entry sends requests |
+| --- | --- |
+| **An application** | Where it publishes its port, as above. |
+| **A virtual machine or container** of a hypervisor | The address its facts name: one in a network the VPN knows first, then a private one. Container bridges inside it (`172.17.0.0/16`, `10.88.0.0/16`), IPv6 and link-local addresses are left out. |
+| **A host** | Its address. |
+| **An address in your network** | A private IPv4 address (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `100.64.0.0/10`) that a node reaches; by default the VPN hub. The entry's own addresses are refused. |
+
+The way to the target is the one described above: one address and port the entry's
+network may reach and, for an entry at another site, a passage through the VPN hub to
+the target's own address. That address must be in a network the VPN leads to; otherwise
+the public entry says so. OpsTend does not manage the target's firewall, so nothing is
+guarded there.
+
+A target that **speaks HTTPS itself** (Proxmox on port 8006, for example) is reached
+over HTTPS when you tick that box; its own certificate is not checked, since nobody
+outside its network could check it.
+
+**Targets change.** A virtual machine that gets another address, or moves to another
+node, makes the entry out of date; OpsTend proposes the job that brings it up to date,
+with the new address and passage. A virtual machine that is stopped, or whose address is
+not known (no guest agent), leads nowhere: its old address may belong to another machine
+by now. A target that was removed marks its public entry as broken, with what to do.
+
+**Administration ports** - SSH (22), remote desktop (3389), VNC (5900), Proxmox (8006),
+OpsTend (8443), Cockpit (9090) - open to everyone and without a sign-in in front need an
+explicit choice in the form; limit them to address ranges instead where you can.
+
+## TCP and UDP ports
+
+Choose **TCP port** or **UDP port** under *How*: the entry's host forwards a **public
+port** to the target's port as it is. There is no certificate and nobody signs in in
+front of it, so such a port needs **address ranges** or the explicit choice to open it
+to everyone. Only the entry OpsTend runs can do this.
+
+- The entry's host gets the forward in a table of its own, `inet opstend_entry_l4`,
+  through the root command `opstend entry-forward-apply` (the forwards as JSON on stdin).
+  The table is replaced in one step and read back; what the host holds is what the page
+  shows. It is loaded again at boot.
+- The target sees the entry's host as the sender, so its answers go back the same way.
+- Ports 22, 80, 443, 8443 and the VPN's port are never forwarded, and a public port is
+  forwarded for one public entry only; TCP and UDP of the same number are two ports.
+- For an entry at another site, the VPN hub gets a passage of the same protocol to the
+  target. UDP passages need every node at a version that has them.
+- The entry's node needs a version with the node feature `entry-l4`.
+- An application on the entry's own host cannot be forwarded this way.
+- Your provider's or your router's firewall must let the public port through to the
+  entry's host.
+
 ## Withdrawing and removing
 
 **Withdraw** stops serving a name and keeps the entry in the list: the route is removed,
@@ -230,8 +290,11 @@ of host names and where each one leads:
 curl -H "Authorization: Bearer $TOKEN" https://opstend.example:8443/api/public-entry/routes
 ```
 
-Each route has `hostname`, `upstream` (address and port, plain HTTP), `access` (address
-ranges that may open it; empty means anyone) and `max_upload_mb`. The list is complete:
+Each route has `hostname`, `upstream` (address and port), `scheme` (`http`, or `https`
+where the target answers over HTTPS itself), `application` (empty for a virtual machine,
+host or address), `access` (address ranges that may open it; empty means anyone) and
+`max_upload_mb`. TCP and UDP ports are not in the list: only the entry OpsTend runs
+forwards them. The list is complete:
 **a name that is not in it must not be served**. That is how a withdrawal reaches your
 proxy, so read the list regularly. Certificates, the proxy's configuration and its
 updates stay yours. The fields are defined in
@@ -262,6 +325,8 @@ file; it is reported as different.
 - IPv4 only: the entry does not listen on IPv6, and a name with a record of type AAAA is
   refused for certificates from the entry's authority.
 - No sign-in at the entry (forward authentication) and no wildcard names.
+- A file (`opstend apply`) publishes applications only; virtual machines, hosts,
+  addresses and TCP or UDP ports are published in the web app or through the API.
 - At most two entries; both use the same certificate authority, and each gets its own
   certificates.
 - The DNS-01 check is not used, so every name must be reachable by the certificate

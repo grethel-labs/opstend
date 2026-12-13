@@ -1151,6 +1151,35 @@ test("public access shows what is published, who may open it and what OpsTend la
   await expect(card.getByRole("button", { name: "Withdraw" })).toHaveCount(0);
 });
 
+test("a port of a virtual machine is published from its page, and a TCP port is forwarded", async ({ page }) => {
+  await page.goto("/#/guests/pve%3Ahome%3A101");
+  await page.getByTestId("publish-port").click();
+  const form = page.getByTestId("publish-form");
+  await expect(form.locator('select[name="publish-target"]')).toHaveValue("pve:home:101");
+  await form.locator('input[name="publish-target-port"]').fill("8096");
+  await form.locator('input[name="publish-hostname"]').fill("media.workshop.example");
+  await form.getByRole("button", { name: "Prepare" }).click();
+  await expect(page.getByRole("dialog")).toContainText("Publish media (VM 101), port 8096 under media.workshop.example");
+  await page.getByRole("button", { name: "Approve and run" }).click();
+  await expect(page).toHaveURL(/#\/jobs\//);
+  await expect(page.locator(".pill", { hasText: "Done" }).first()).toBeVisible({ timeout: 20_000 });
+  await page.goto("/#/settings?tab=entry");
+  await expect(page.getByTestId("entry-media.workshop.example")).toContainText("media (VM 101), port 8096");
+
+  // TCP: no certificate and no sign-in, so it is opened to everyone only knowingly.
+  await page.getByTestId("publish").click();
+  const tcp = page.getByTestId("publish-form");
+  await tcp.locator('select[name="publish-kind"]').selectOption("guest");
+  await tcp.locator('select[name="publish-target"]').selectOption("pve:home:104");
+  await tcp.getByText("TCP port, forwarded as it is").click();
+  await tcp.locator('input[name="publish-target-port"]').fill("25565");
+  await tcp.locator('input[name="publish-hostname"]').fill("game.workshop.example");
+  await expect(tcp.locator('input[name="publish-open"]')).toBeVisible();
+  await tcp.locator('input[name="publish-open"]').check();
+  await tcp.getByRole("button", { name: "Prepare" }).click();
+  await expect(page.getByRole("dialog")).toContainText("Forward TCP port 25565 of the entry to control-a (container 104), port 25565 - open to everyone");
+});
+
 test("an application is published under a name after its checks, withdrawn and published again", async ({ page }) => {
   await page.goto("/#/apps/kuma");
   const card = page.locator("section", { has: page.getByRole("heading", { name: "Public entries" }) });

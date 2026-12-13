@@ -99,15 +99,16 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `DELETE /api/build-sources/{host}` | admin (web app only) | Forget a forge and delete its token |
 | `GET /api/public-entry` | viewer | What fills the slot "public access": nothing, Caddy run by OpsTend (on which hosts, with which certificate authority), or a reverse proxy of your own; and the hosts an entry can run on |
 | `POST /api/public-entry` | admin | Run the public entry (Caddy) on a host: one job with a preview |
-| `GET /api/public-entry/routes` | viewer | For a reverse proxy of your own: every host name to serve and the address and port to send its requests to (plain HTTP), who may open it (`access`: address ranges; empty means anyone) and the largest upload |
+| `GET /api/public-entry/routes` | viewer | For a reverse proxy of your own: every host name to serve and the address and port to send its requests to (`scheme`: plain HTTP, or HTTPS where the target answers so with a certificate of its own), who may open it (`access`: address ranges; empty means anyone) and the largest upload |
 | `PUT /api/public-entry/{workload_id}/image` | admin | Run an entry from an image of your own, another one, or (empty) the one OpsTend provides again: one job with a preview |
 | `DELETE /api/public-entry/{workload_id}` | admin | Remove an entry OpsTend runs: one job |
 | `PUT /api/public-entry/external` | admin | Say that a reverse proxy of your own is the public entry (or no longer) |
 | `POST /api/public-entry/apply` | operator | Check and load the entry's configuration again, and set the firewall rules that belong to it: a job |
 | `GET /api/publications` | viewer | Every public entry: host name, application, who may open it, where its certificate comes from, and what OpsTend last saw (DNS, certificate, requests) |
-| `POST /api/publications` | operator | Publish a port of an application under a host name: the previewed job, which a person approves |
+| `POST /api/publications` | operator | Publish a port of an application, a virtual machine or container, a host or a private address under a host name: the previewed job, which a person approves |
 | `GET /api/workloads/{workload_id}/publications` | viewer | The public entries of one application, the ports that can get one, and whether there is an entry at all |
 | `POST /api/publications/preflight` | operator | Check a host name before publishing: is it valid and free, does it point to the entry, do ports 80 and 443 answer |
+| `GET /api/publications/targets` | viewer | What can be published: applications with the ports they offer outside, virtual machines and containers of the hypervisors with the address OpsTend knows (empty: none known, such a guest cannot be published now), and hosts with their address |
 | `POST /api/publications/{pub_id}/withdraw` | operator | Stop serving a name without forgetting it: a job |
 | `POST /api/publications/{pub_id}/restore` | operator | Serve a withdrawn name again: the previewed job, which a person approves |
 | `DELETE /api/publications/{pub_id}` | operator | Remove a public entry for good: a job |
@@ -1020,7 +1021,8 @@ Body (`Install`):
 ### `GET /api/public-entry/routes`
 
 For a reverse proxy of your own: every host name to serve and the address
-and port to send its requests to (plain HTTP), who may open it (`access`: address
+and port to send its requests to (`scheme`: plain HTTP, or HTTPS where the target
+answers so with a certificate of its own), who may open it (`access`: address
 ranges; empty means anyone) and the largest upload. The list is complete: a name
 that is not in it must not be served. Read it with an API token; `format` only
 changes when a field changes its meaning.
@@ -1091,9 +1093,12 @@ Role: **viewer**.
 
 ### `POST /api/publications`
 
-Publish a port of an application under a host name: the previewed job, which
-a person approves. Checks that block (see `/api/publications/preflight`) refuse
-it with what to do; warnings are part of the job's reason.
+Publish a port of an application, a virtual machine or container, a host or a
+private address under a host name: the previewed job, which a person approves.
+Checks that block (see `/api/publications/preflight`) refuse it with what to do;
+warnings are part of the job's reason. A TCP or UDP port needs address ranges or
+`open_to_everyone`; an administration port (SSH, Proxmox, ...) open to everyone
+without sign-in needs `admin_port_ok`. Only the fields of `kind` count.
 
 Role: **operator**.
 
@@ -1101,11 +1106,21 @@ Body (`NewPublication`):
 
 | Field | Type | Default | Meaning |
 | --- | --- | --- | --- |
-| `workload` | string | **required** |  |
-| `service` | string | **required** |  |
+| `kind` | `workload` \\| `guest` \\| `host` \\| `address` | `"workload"` |  |
+| `workload` | string |  |  |
+| `service` | string |  |  |
+| `guest` | string |  |  |
+| `host` | string |  |  |
+| `address` | string |  |  |
+| `via` | string |  |  |
 | `port` | integer | **required** |  |
 | `hostname` | string | **required** |  |
+| `protocol` | `http` \\| `tcp` \\| `udp` | `"http"` |  |
+| `public_port` | integer |  |  |
+| `upstream_https` | boolean | `false` |  |
 | `access` | list of string |  |  |
+| `open_to_everyone` | boolean | `false` |  |
+| `admin_port_ok` | boolean | `false` |  |
 | `certificate` | `acme` \\| `internal` | `"acme"` |  |
 | `max_upload_mb` | integer | `1024` |  |
 
@@ -1123,6 +1138,17 @@ Body (`Preflight`):
 | --- | --- | --- | --- |
 | `hostname` | string | **required** |  |
 | `certificate` | `acme` \\| `internal` | `"acme"` |  |
+| `protocol` | `http` \\| `tcp` \\| `udp` | `"http"` |  |
+
+### `GET /api/publications/targets`
+
+What can be published: applications with the ports they offer outside,
+virtual machines and containers of the hypervisors with the address OpsTend
+knows (empty: none known, such a guest cannot be published now), and hosts with
+their address. A private address that a node reaches can be published as well
+(kind `address`); `nodes` are the nodes that can reach one.
+
+Role: **viewer**.
 
 ### `POST /api/publications/{pub_id}/withdraw`
 
