@@ -216,6 +216,26 @@ Was dich erwartet:
 - Backups, die nach der Kopie entstanden sind, werden nicht aufgeführt. Die Kopie ist
   höchstens zehn Minuten älter als die letzte Änderung, wenn das Sichern funktioniert hat.
 
+## Was eine Wiederherstellung nicht zurückbringt
+
+Eine Kopie ist ein Bild eines Augenblicks. Eine Wiederherstellung daraus bringt diesen
+Augenblick zurück, nicht die Flotte, wie sie beim Verlust des Standorts war. Am 13. Dezember
+2026 live erprobt (ein ganzer Standort zerstört, Wiederherstellung auf frischen Maschinen
+allein aus dem Speicher außerhalb):
+
+| Absichtlich verloren | Warum, und was zu tun ist |
+| --- | --- |
+| Alles, was nach der neuesten Kopie entschieden wurde: höchstens zehn Minuten Änderungen auf den Maschinen und so viel, wie seit der neuesten Kopie vergangen ist, die den Speicher außerhalb erreicht hat | OpsTend schickt jede neue Kopie seines Zustands von selbst nach außen, ohne auf das nächste Backup einer Anwendung zu warten. Sieh dir das Alter unter **Einstellungen → Außer Haus** an. |
+| **Widerrufe nach der Kopie**: Ein API-Token, Konto, zweiter Faktor oder eine Maschine, die seitdem widerrufen oder entfernt wurde, funktioniert oder steht wieder in der Liste. Seitdem erstellte Tokens und Konten sind weg | Nach einer Wiederherstellung sagt OpsTend das zwei Wochen lang auf der Startseite. Sieh dir Konten, API-Tokens und Cluster und Rollen an und entferne erneut, was weg bleiben soll. Ersetze den [Datenschlüssel](sicherheit.md#den-datenschlussel-ersetzen), wenn eine Maschine entfernt wurde, weil man ihr nicht trauen konnte. |
+| Die Daten von Anwendungen, die nach ihrem letzten Backup entstanden sind (darunter die Geheimnisse von OpenBao) | Backups laufen täglich. Ein öffentlicher Zugang wird erneut gesichert, sobald ein neuer Name live ging, damit seine Zertifikate nicht verloren gehen. |
+| Deine DNS-Einträge und die Weiterleitung am Router für den öffentlichen Zugang | Sie liegen nicht in OpsTend. Richte die Namen auf den Ersatz-Zugangsrechner (oder gib ihm die alte Adresse). Bis der Name dort antwortet, liefert OpsTend ihn nicht wieder aus und sagt, welcher Eintrag fehlt. |
+| Aufträge, die geplant waren oder liefen | Sie werden abgebrochen oder als fehlgeschlagen markiert: Sie können seitdem gelaufen sein. |
+
+Anwendungen werden nie mit leeren Daten gestartet. OpenBao, eine Anwendung, die Daten
+hielt, und ein öffentlicher Zugang, dessen Backup fehlt, bleiben gestoppt und sagen
+warum; stelle jede aus der Kopie außerhalb wieder her (**Einstellungen → Außer Haus**,
+dann **Wiederherstellen**).
+
 ## Warum zurückkehrende Controller nichts übernehmen können
 
 Aufgegebene Controller wissen nichts davon. Zwei von ihnen wären zusammen noch immer die

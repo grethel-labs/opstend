@@ -214,6 +214,26 @@ Qué esperar:
 - Las copias de seguridad hechas después de la copia no aparecen. La copia tiene como
   mucho diez minutos de retraso respecto al último cambio, si el guardado funcionó.
 
+## Lo que una recuperación no puede devolver
+
+Una copia es una imagen de un momento. Recuperar desde ella devuelve ese momento, no la
+flota tal como estaba cuando se perdió el sitio. Probado en vivo el 13 de diciembre de 2026
+(un sitio entero destruido, recuperación en máquinas nuevas solo desde el almacenamiento
+exterior):
+
+| Perdido a propósito | Por qué, y qué hacer |
+| --- | --- |
+| Todo lo decidido después de la copia más reciente: como máximo diez minutos de cambios en las máquinas, y tanto como el tiempo desde la copia más reciente que llegó al almacenamiento exterior | OpsTend envía cada nueva copia de su estado al exterior por sí mismo, sin esperar a la próxima copia de seguridad de una aplicación. Mira la antigüedad que se muestra en **Ajustes → Fuera de las instalaciones**. |
+| **Revocaciones después de la copia**: un token de API, cuenta, segundo factor o máquina que se revocó o quitó desde entonces funciona o aparece de nuevo. Los tokens y cuentas creados desde entonces desaparecen | Tras una restauración, OpsTend lo dice en la página de inicio durante dos semanas. Revisa Cuentas, Tokens de API y Clúster y roles, y quita de nuevo lo que debe seguir fuera. Sustituye la [clave de datos](seguridad.md#sustituir-la-clave-de-datos) si se quitó una máquina porque no era de fiar. |
+| Los datos de las aplicaciones creadas después de su última copia de seguridad (entre ellos los secretos de OpenBao) | Las copias de seguridad se hacen a diario. Una entrada pública se vuelve a copiar en cuanto un nombre nuevo pasó a estar activo, para que no se pierdan sus certificados. |
+| Tus registros DNS y el reenvío de puertos del router para la entrada pública | No están en OpsTend. Apunta los nombres a la máquina de entrada de reemplazo (o dale la dirección antigua). Hasta que el nombre responda allí, OpsTend se niega a servirlo de nuevo y dice qué registro falta. |
+| Las tareas programadas o en curso | Se cancelan o se marcan como fallidas: pueden haberse ejecutado desde entonces. |
+
+Las aplicaciones nunca se inician con datos vacíos. OpenBao, una aplicación que tenía
+datos y una entrada pública cuya copia falta permanecen detenidas y dicen por qué;
+restaura cada una desde la copia exterior (**Ajustes → Fuera de las instalaciones**, luego
+**Restaurar**).
+
 ## Por qué los controladores que vuelven no pueden tomar el mando
 
 Los controladores dados por perdidos no lo saben. Dos de ellos juntos seguirían siendo
