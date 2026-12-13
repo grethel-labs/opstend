@@ -189,12 +189,28 @@ kann seine Geheimnisse mit einer eigenen AppRole aus dem OpenBao von OpsTend les
   beide würden `apps/<name>/` teilen.
 
 Ein OpenBao, das vor dieser Funktion eingerichtet wurde, braucht **einmal mehr Rechte
-für OpsTend**: Die Seite sagt es. OpsTend erzeugt mit generate-root von OpenBao und den
-Entsiegelungsschlüsseln ein einmaliges Root-Token (im automatischen Modus mit denen, die
-es aufbewahrt; im manuellen Modus gibst du sie ein), ergänzt die Rechte in seiner
-eigenen Policy, prüft sie und widerruft das Token sofort - auch wenn ein Schritt
-fehlschlägt. Von den Schlüsseln und dem Token wird nichts aufbewahrt. Für dein eigenes
-OpenBao oder Vault ergänze in der Policy von OpsTend:
+für OpsTend**: Die Seite sagt es. OpenBao 2.5.3 und neuer erzeugt ein Root-Token ohne
+Anmeldung (generate-root) nur dort, wo es ausdrücklich erlaubt ist. Darum bringt Version
+1.1.0 des Adapters von OpenBao einen **lokalen Socket** im Datenvolume von OpenBao mit: Er
+gehört dem eigenen Benutzer von OpenBao (Modus 0600), nur root auf dem Host von OpenBao
+erreicht ihn, und nur dort ist generate-root erlaubt. Der Netzwerk-Listener lehnt es
+weiter ab.
+
+1. **Aktualisiere OpenBao** auf dieser Seite auf diese Adapterversion (Versionen, ein
+   gewöhnliches Adapter-Update mit Backup und Probelauf auf einer Kopie). OpenBao startet
+   dabei einmal neu und ist danach versiegelt: Im automatischen Modus entsiegelt OpsTend
+   es; im manuellen Modus entsiegelst du es unter Einstellungen → Geheimnisse. Eine neue
+   Installation hat den Socket von Anfang an.
+2. **Gib OpsTend die Rechte**: Der Host-Agent von OpsTend auf dem Host von OpenBao
+   (`opstend openbao-rights`, root) erzeugt über den Socket mit den
+   Entsiegelungsschlüsseln ein einmaliges Root-Token (im automatischen Modus mit denen,
+   die OpsTend aufbewahrt; im manuellen Modus gibst du sie ein), schreibt die eigene
+   Policy von OpsTend, wie sie in diese Version eingebaut ist - nichts anderes, und die
+   Anfrage kann keinen anderen Text nennen -, liest sie zurück und widerruft das Token
+   sofort, auch wenn ein Schritt fehlschlägt. Das Token verlässt den Agenten nie; von den
+   Schlüsseln und dem Token wird nichts aufbewahrt.
+
+Für dein eigenes OpenBao oder Vault ergänze in der Policy von OpsTend:
 
 ```hcl
 path "sys/policies/acl/opstend-app-*"  { capabilities = ["create", "read", "update", "delete"] }

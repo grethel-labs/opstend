@@ -186,11 +186,27 @@ exemple - peut lire ses secrets dans l'OpenBao d'OpsTend avec son propre AppRole
   partageraient `apps/<name>/`.
 
 Un OpenBao configuré avant cette fonction a besoin **une fois de plus de droits pour
-OpsTend** : la page le dit. OpsTend crée un jeton root unique avec le generate-root
-d'OpenBao et les clés de déverrouillage (celles qu'il garde en mode automatique ; vous
-les saisissez en mode manuel), ajoute les droits à sa propre politique, les vérifie et
-révoque aussitôt le jeton - même si une étape échoue. Rien des clés ni du jeton n'est
-conservé. Pour votre propre OpenBao ou Vault, ajoutez à la politique d'OpsTend :
+OpsTend** : la page le dit. OpenBao 2.5.3 et plus récent ne crée un jeton root sans
+connexion (generate-root) que là où c'est permis explicitement ; la version 1.1.0 de
+l'adaptateur d'OpenBao ajoute donc un **socket local** dans le volume de données
+d'OpenBao : il appartient à l'utilisateur propre d'OpenBao (mode 0600), seul root sur
+l'hôte d'OpenBao l'atteint, et generate-root n'est permis que là. L'écoute réseau
+continue de le refuser.
+
+1. **Mettez OpenBao à jour** vers cette version de l'adaptateur sur sa page (Versions,
+   une mise à jour d'adaptateur ordinaire avec sauvegarde et essai sur une copie).
+   OpenBao redémarre une fois et est scellé ensuite : en mode automatique, OpsTend le
+   descelle ; en mode manuel, vous le descellez dans Paramètres → Secrets. Une nouvelle
+   installation a le socket dès le départ.
+2. **Donnez les droits à OpsTend** : l'agent d'hôte d'OpsTend sur l'hôte d'OpenBao
+   (`opstend openbao-rights`, root) crée via le socket un jeton root unique avec les
+   clés de déverrouillage (celles qu'OpsTend garde en mode automatique ; vous les
+   saisissez en mode manuel), écrit la politique propre d'OpsTend telle qu'elle est
+   compilée dans cette version - rien d'autre, et la demande ne peut nommer aucun autre
+   texte -, la relit et révoque aussitôt le jeton, même si une étape échoue. Le jeton ne
+   quitte jamais l'agent ; rien des clés ni du jeton n'est conservé.
+
+Pour votre propre OpenBao ou Vault, ajoutez à la politique d'OpsTend :
 
 ```hcl
 path "sys/policies/acl/opstend-app-*"  { capabilities = ["create", "read", "update", "delete"] }

@@ -18,8 +18,8 @@ PASSWORD = "admin password long"
 
 
 @pytest.fixture
-def rt():
-    return real_runtime()
+def rt(tmp_path):
+    return real_runtime(tmp_path)
 
 
 @pytest.fixture
@@ -121,7 +121,7 @@ async def test_the_rights_are_upgraded_through_the_api_without_leaving_a_trace(
     seen = (await admin.get("/api/secrets/apps")).json()["rights"]
     assert seen["state"] == "update" and seen["workload"] == "openbao"
     first = await admin.post("/api/secrets/rights", json={"shares": ["share-0", "share-1"]})
-    assert first.status_code == 409 and "Update OpenBao" in first.text
+    assert first.status_code == 409 and "socket" in first.text.lower()
     on_host(rt, bao)
     assert (await admin.get("/api/secrets/apps")).json()["rights"]["state"] == "missing"
     few = await admin.post("/api/secrets/rights", json={"shares": ["share-0"]})

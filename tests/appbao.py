@@ -248,11 +248,12 @@ class AppBao(FakeBao):
         return ok({"errors": [f"unknown {path}"]}, 404)
 
 
-def real_runtime() -> Runtime:
+def real_runtime(data_dir=None) -> Runtime:
     """The demo's data as a real system without OpenBao (as test_openbao's `rt`), and
-    without the demo's access.
+    without the demo's access. `data_dir`: where the web app keeps its sessions.
     """
-    runtime = Runtime(Config(), demo=True, demo_delay=0.0)
+    config = Config(data_dir=str(data_dir)) if data_dir else Config()
+    runtime = Runtime(config, demo=True, demo_delay=0.0)
     runtime.store.delete("workload", "openbao")
     for kind in ("app_access", "app_value"):
         for doc in runtime.store.list(kind):

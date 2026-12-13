@@ -182,11 +182,26 @@ Proxmox - puede leer sus secretos del OpenBao de OpsTend con un AppRole propio.
   compartirían `apps/<name>/`.
 
 Un OpenBao configurado antes de esta función necesita **una vez más derechos para
-OpsTend**: la página lo dice. OpsTend crea un token root de un solo uso con el
-generate-root de OpenBao y las claves de desbloqueo (las que guarda en modo automático;
-en modo manual las escribes tú), añade los derechos a su propia política, los comprueba
-y revoca el token enseguida - también si falla un paso. No se guarda nada de las claves
-ni del token. Para tu propio OpenBao o Vault, añade a la política de OpsTend:
+OpsTend**: la página lo dice. OpenBao 2.5.3 y posteriores crean un token root sin iniciar
+sesión (generate-root) solo donde se permite expresamente; por eso la versión 1.1.0 del
+adaptador de OpenBao añade un **socket local** en el volumen de datos de OpenBao: pertenece
+al usuario propio de OpenBao (modo 0600), solo root en el host de OpenBao llega a él, y
+solo allí se permite generate-root. El listener de red lo sigue rechazando.
+
+1. **Actualiza OpenBao** a esa versión del adaptador en su página (Versiones, una
+   actualización de adaptador normal con copia de seguridad y prueba sobre una copia).
+   OpenBao se reinicia una vez y queda sellado después: en modo automático OpsTend lo
+   desella; en modo manual lo desellas tú en Ajustes → Secretos. Una instalación nueva
+   tiene el socket desde el principio.
+2. **Da los derechos a OpsTend**: el agente de host de OpsTend en el host de OpenBao
+   (`opstend openbao-rights`, root) crea a través del socket un token root de un solo uso
+   con las claves de desbloqueo (las que OpsTend guarda en modo automático; en modo
+   manual las escribes tú), escribe la política propia de OpsTend tal como está compilada
+   en esta versión - nada más, y la solicitud no puede nombrar otro texto -, la vuelve a
+   leer y revoca el token enseguida, también si falla un paso. El token nunca sale del
+   agente; no se guarda nada de las claves ni del token.
+
+Para tu propio OpenBao o Vault, añade a la política de OpsTend:
 
 ```hcl
 path "sys/policies/acl/opstend-app-*"  { capabilities = ["create", "read", "update", "delete"] }

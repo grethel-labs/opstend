@@ -145,7 +145,7 @@ def test_an_attempt_under_way_is_left_alone_unless_asked(bao):
 
 def test_a_sealed_openbao_is_left_alone(bao):
     bao.sealed = True
-    code, answer = openbao_rights.handle(request(), over_socket(bao))
+    _, answer = openbao_rights.handle(request(), over_socket(bao))
     assert answer["problem"] == "sealed" and bao.attempt is None
 
 
@@ -236,15 +236,17 @@ def test_a_link_in_place_of_the_socket_is_refused(volume):
 
 def test_a_file_in_place_of_the_socket_is_refused(volume):
     (volume / openbao_rights.SOCKET).write_text("x")
-    with pytest.raises(openbao_rights.Refused, match="not a socket"), openbao_rights.opened(
-        "openbao"
+    with (
+        pytest.raises(openbao_rights.Refused, match="not a socket"),
+        openbao_rights.opened("openbao"),
     ):
         pass
 
 
 def test_no_socket_is_said(volume):
-    with pytest.raises(openbao_rights.Refused, match="no local socket"), openbao_rights.opened(
-        "openbao"
+    with (
+        pytest.raises(openbao_rights.Refused, match="no local socket"),
+        openbao_rights.opened("openbao"),
     ):
         pass
 
@@ -261,8 +263,9 @@ def test_a_socket_of_another_user_is_refused(volume, monkeypatch):
 
     monkeypatch.setattr(os, "fstat", fstat)
     try:
-        with pytest.raises(openbao_rights.Refused, match="another user"), openbao_rights.opened(
-            "openbao"
+        with (
+            pytest.raises(openbao_rights.Refused, match="another user"),
+            openbao_rights.opened("openbao"),
         ):
             pass
     finally:
@@ -271,8 +274,9 @@ def test_a_socket_of_another_user_is_refused(volume, monkeypatch):
 
 def test_a_volume_outside_podman_is_refused(volume, monkeypatch):
     monkeypatch.setattr(openbao_rights, "VOLUMES", "/var/lib/containers/storage/volumes/")
-    with pytest.raises(openbao_rights.Refused, match="Podman volume"), openbao_rights.opened(
-        "openbao"
+    with (
+        pytest.raises(openbao_rights.Refused, match="Podman volume"),
+        openbao_rights.opened("openbao"),
     ):
         pass
 

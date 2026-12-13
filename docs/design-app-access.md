@@ -25,7 +25,8 @@ policies outside OpsTend, which nobody sees and nobody keeps.
    one later (recorded, web app only).
 3. **OpsTend's own rights**: new installations get the rights to manage these accesses at
    set-up; an installation made before gets them once, with OpenBao's own generate-root
-   flow and the unseal key shares, and gives the root token up at once.
+   flow and the unseal key shares over a local socket only root on OpenBao's host
+   reaches, and gives the root token up at once.
 4. Your own OpenBao or Vault: the page names the policy lines to add; OpsTend never tries
    generate-root there.
 
@@ -61,8 +62,26 @@ certificates, so whoever holds it controls OpenBao either way. Parameter constra
 for a root token: there is none any more, and making one by hand is what this replaces.
 (b) OpenBao's generate-root with a one-time password (`sys/generate-root/attempt`,
 `update`), fed with the unseal key shares OpsTend keeps (automatic mode) or the shares an
-administrator types (manual mode). **Chosen: (b)**, once; the token lives in memory for
-one task and is revoked in a `finally`.
+administrator types (manual mode). **Chosen: (b)**, once.
+
+Where generate-root runs was decided after a live test (owner, 2026-12-13, "local
+socket"): OpenBao 2.5.3 and newer refuse the unauthenticated generate-root endpoints on
+every listener unless `disable_unauthed_generate_root_endpoints = false`; on the network
+listener OpsTend talks to, `GET sys/generate-root/attempt` answers 405. (a) Allow them on
+the TCP listener: anyone who reaches the port could cancel a generation under way, and
+OpenBao calls them a risk there. (b) A token with `sudo` made at set-up for later: a
+standing root-like credential, which is what this avoids. (c) A **Unix socket** in
+OpenBao's data volume, only for this: its file belongs to OpenBao's own user, mode
+0600, so only root on OpenBao's host reaches it; the generate-root endpoints are allowed
+there and nowhere else. **Chosen: (c).** The sequence then runs in a root process on that
+host - the host agent's command `opstend openbao-rights` - so the root token never
+reaches OpsTend's service: it lives in that process only and is revoked in a `finally`.
+The command writes only the policy text compiled into the installed OpsTend
+(`OPSTEND_RULES`) under the name `opstend`; its request has no field for a policy, a
+name or an address. An installation made before gets the socket with an ordinary
+adapter update of OpenBao (catalog 1.1.0): OpenBao restarts once, visibly, as a job a
+person approves (adapter updates of system services follow the fleet's rule for
+upgrades, which asks by default).
 
 **Job or task.** Jobs are replicated, approved later and run on the leader; unseal key
 shares typed by a person must never be in one. (a) A job for automatic mode and something
@@ -124,17 +143,27 @@ path "auth/approle/role"               { capabilities = ["list"] }
 
 - Whether OpsTend has them is asked of OpenBao (`sys/capabilities-self`, allowed by
   OpenBao's default policy), so it is right for every kind of OpenBao and after a restore.
-- `POST /api/secrets/rights` starts the task *Give OpsTend more rights in OpenBao*:
-  1. check that OpenBao is open and the rights are missing;
-  2. start a root token generation (`sys/generate-root/attempt`, OpenBao makes the
-     one-time password); an attempt already under way is refused unless the person
-     chooses to cancel it;
-  3. give the unseal key shares (kept ones in automatic mode, typed ones in manual mode);
-  4. decode the token (base64, XOR with the one-time password), rewrite policy `opstend`,
-     read it back;
-  5. revoke the root token, check with OpsTend's own AppRole that the rights are there.
-  The token is revoked in a `finally` that also runs when 4 fails, and an unfinished
-  attempt is cancelled.
+- OpenBao built from an adapter before 1.1.0 has no local socket: the page says
+  *update OpenBao first*, links to OpenBao's page with its adapter update, and says that
+  OpenBao restarts once and is sealed afterwards (automatic mode: OpsTend unseals it;
+  manual mode: the administrator unseals it on the secrets page).
+- `POST /api/secrets/rights` (409 while the socket is missing) starts the task *Give
+  OpsTend more rights in OpenBao*:
+  1. check that OpenBao is open and the rights are missing (OpsTend's service, over TLS);
+  2. the host agent on OpenBao's host runs `opstend openbao-rights` with JSON on standard
+     input - the application that runs OpenBao, the shares, whether to cancel an attempt
+     under way. It opens the socket without following a link, checks that it is a socket
+     of the volume's owner and connects through that open file, then: starts a root token
+     generation (an attempt already under way is refused unless the person chose to
+     cancel it), gives the shares, decodes the token (base64, XOR with the one-time
+     password);
+  3. (shown as its own step) the shares were accepted;
+  4. writes policy `opstend` = `OPSTEND_RULES`, reads it back and compares;
+  5. revokes the root token in a `finally` that also runs when a step fails, or cancels an
+     unfinished attempt; OpsTend's service then checks with its own AppRole that the
+     rights are there.
+  The agent answers which steps were done and, on failure, a reason code and OpenBao's
+  words - never the token, the one-time password or a share.
 - Your own OpenBao or Vault: the page shows the lines above.
 
 ### API
@@ -168,3 +197,6 @@ as the demo's.
 - An application may list below its prefixes (names, not values): it can read them anyway.
 - Removing an access keeps its values; they are removed one by one.
 - The rights step is a task, not a job (see above).
+- The socket is `/openbao/data/opstend-root.sock` with `socket_user`/`socket_group` 0
+  (root inside the container, an unprivileged ID on the host): OpenBao 2.7.3 applies
+  `socket_mode` only when both are named (tried).

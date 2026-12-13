@@ -198,4 +198,3 @@ def cli() -> int:
     code, answer = handle(sys.stdin.buffer.read(MAX_REQUEST + 1), opened)
     print(json.dumps(answer))
     return code
-

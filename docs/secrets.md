@@ -174,10 +174,25 @@ Access for applications outside OpsTend**:
   would share `apps/<name>/`.
 
 OpenBao set up before this existed needs **more rights for OpsTend once**: the page says
-so. OpsTend makes a one-time root token with OpenBao's generate-root and the unseal keys
-(those it keeps in automatic mode; you type them in manual mode), adds the rights to its
-own policy, checks them and revokes the token at once - also when a step fails. Nothing
-of the keys or the token is kept. For your own OpenBao or Vault, add to OpsTend's policy:
+so. OpenBao 2.5.3 and newer make a root token without signing in (generate-root) only
+where it is allowed explicitly, so version 1.1.0 of OpenBao's adapter adds a **local
+socket** in OpenBao's data volume: it belongs to OpenBao's own user (mode 0600), only root
+on OpenBao's host reaches it, and only there is generate-root allowed. The network
+listener keeps refusing it.
+
+1. **Update OpenBao** to that adapter version on its page (Versions, an ordinary adapter
+   update with a backup and a trial on a copy). OpenBao restarts once and is sealed
+   afterwards: in automatic mode OpsTend unseals it; in manual mode you unseal it on
+   Settings → Secrets. A new installation has the socket from the start.
+2. **Give OpsTend the rights**: OpsTend's host agent on OpenBao's host
+   (`opstend openbao-rights`, root) makes a one-time root token over the socket with the
+   unseal keys (those OpsTend keeps in automatic mode; you type them in manual mode),
+   writes OpsTend's own policy as compiled into this version - nothing else, and the
+   request cannot name another text - reads it back and revokes the token at once, also
+   when a step fails. The token never leaves the agent; nothing of the keys or the token
+   is kept.
+
+For your own OpenBao or Vault, add to OpsTend's policy:
 
 ```hcl
 path "sys/policies/acl/opstend-app-*"  { capabilities = ["create", "read", "update", "delete"] }

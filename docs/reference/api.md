@@ -102,7 +102,7 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `POST /api/secrets/apps/{name}/values` | admin (web app only) | Store one field of an entry below `apps/<name>/`: the `value` given, or with `generate` a random one of `length` letters and digits, which the answer carries once |
 | `POST /api/secrets/apps/{name}/values/reveal` | admin (web app only) | One value, for a person in the web app; each time is recorded with access, path and field |
 | `POST /api/secrets/apps/{name}/values/remove` | admin (web app only) | Delete an entry below `apps/<name>/` with every version of it |
-| `POST /api/secrets/rights` | admin (web app only) | Once, for an OpenBao OpsTend runs that was set up before application accesses existed: OpsTend makes a one-time root token with OpenBao's generate-root and the unseal key shares (kept ones in automatic mode, `shares` in manual mode), adds the rights to its own policy and revokes the token at once, also on failure |
+| `POST /api/secrets/rights` | admin (web app only) | Once, for an OpenBao OpsTend runs that was set up before application accesses existed: the host agent where OpenBao runs makes a one-time root token over OpenBao's local socket with generate-root and the unseal key shares (kept ones in automatic mode, `shares` in manual mode), writes OpsTend's compiled policy and revokes the token at once, also on failure |
 | `GET /api/build-sources` | viewer | The forges images are built from, whether each has a token (never its value) |
 | `POST /api/build-sources` | admin (web app only) | Name a forge, and give a read-only token for its private repositories |
 | `DELETE /api/build-sources/{host}` | admin (web app only) | Forget a forge and delete its token |
@@ -1090,10 +1090,12 @@ Body (`EntryRef`):
 ### `POST /api/secrets/rights`
 
 Once, for an OpenBao OpsTend runs that was set up before application accesses
-existed: OpsTend makes a one-time root token with OpenBao's generate-root and the
-unseal key shares (kept ones in automatic mode, `shares` in manual mode), adds
-the rights to its own policy and revokes the token at once, also on failure.
-Nothing of the shares or the token is kept. Poll the task under
+existed: the host agent where OpenBao runs makes a one-time root token over
+OpenBao's local socket with generate-root and the unseal key shares (kept ones in
+automatic mode, `shares` in manual mode), writes OpsTend's compiled policy and
+revokes the token at once, also on failure. The token never leaves the agent;
+nothing of the shares or the token is kept. 409 while OpenBao must be updated to
+the adapter with that socket first. Poll the task under
 `/api/onboarding/tasks/{id}`.
 
 Role: **admin (web app only)**.
