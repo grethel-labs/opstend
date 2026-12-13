@@ -297,10 +297,12 @@ options:
 ## `opstend proxmox-token`
 
 ```text
-usage: opstend proxmox-token [-h]
+usage: opstend proxmox-token [-h] [--prune NAME]
 
 options:
-  -h, --help  show this help message and exit
+  -h, --help    show this help message and exit
+  --prune NAME  remove OpsTend's other API tokens and keep this one (after it was
+                stored)
 ```
 
 ## `opstend openbao-rights`

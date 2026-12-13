@@ -16,6 +16,7 @@ from __future__ import annotations
 import httpx
 
 from opstend.adapters.proxmox import Proxmox, ProxmoxError
+from opstend.i18n import tr
 from opstend.network.sources import Problem, Read, ReadOnly, SourceError, SourceSnapshot, problem_of
 from opstend.proxmox import firewall
 
@@ -27,6 +28,16 @@ def problem(exc: BaseException) -> Problem:
     if isinstance(exc, ProxmoxError):
         return {401: Problem.SIGN_IN, 403: Problem.PERMISSION}.get(exc.status or 0, Problem.ANSWER)
     return problem_of(exc)
+
+
+def problem_text(exc: BaseException) -> str:
+    """Why a Proxmox system could not be read, in OpsTend's words (never its own)."""
+    return {
+        Problem.UNREACHABLE: tr("it does not answer"),
+        Problem.SIGN_IN: tr("it refused OpsTend's API token"),
+        Problem.PERMISSION: tr("OpsTend's API token may not read it"),
+        Problem.CERTIFICATE: tr("its certificate is not the one OpsTend pinned"),
+    }.get(problem(exc), tr("its answer was not understood"))
 
 
 class ProxmoxFirewall(ReadOnly):

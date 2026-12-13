@@ -109,7 +109,9 @@ Sobald der Rechner eingerichtet ist, gibt es ihn nicht mehr.
     Eine Rolle aus einer früheren Version hat weniger: Der Sicherheitsscan nennt, was
     fehlt, und auf einem Proxmox-VE-Server, auf dem OpsTend läuft, bietet die
     Selbstverwaltung einen Auftrag an, der der Rolle über denselben festen root-Befehl
-    alle Rechte gibt (er ersetzt dabei auch das Token von OpsTend). Dieser Auftrag wartet
+    alle Rechte gibt, ein Auftrag je Proxmox-System. Der Befehl legt OpsTend ein neues
+    Token an und behält das frühere; OpsTend speichert das neue, prüft damit die Rolle und
+    entfernt erst dann das frühere (`opstend proxmox-token --prune`). Dieser Auftrag wartet
     immer auf einen Menschen, egal was die Automatisierung sagt, und seine Vorschau nennt
     die Rechte, die er hinzufügt.
   - *Proxmox VE unter einem OpsTend-Knoten* (OpsTend auf dem Proxmox-Server selbst

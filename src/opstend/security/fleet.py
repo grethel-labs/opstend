@@ -32,6 +32,7 @@ from opstend.core.models import Finding, FindingKind, Severity
 from opstend.core.store import Store
 from opstend.entry import service as entry_service
 from opstend.i18n import tr, trn
+from opstend.network.sources.proxmox_firewall import problem_text
 from opstend.onboarding.proxmox import own_token
 from opstend.proxmox import on_node as pve_on_node
 from opstend.security import advisories, images, proxmox_checks, scanner, scanner_trust
@@ -325,7 +326,7 @@ async def proxmox(rt: Runtime, done: Pass) -> None:
                     tr(
                         "Proxmox cluster {cluster} could not be checked: {problem}.",
                         cluster=pve.cluster,
-                        problem=_problem(exc),
+                        problem=problem_text(exc),
                     ),
                     part="proxmox",
                     advice=tr("Check that Proxmox answers; the next scan tries again."),
@@ -341,19 +342,6 @@ async def proxmox(rt: Runtime, done: Pass) -> None:
             value = json.dumps({"missing": absent})
             if rt.store.meta(key) != value:
                 await rt.write({"op": "meta", "key": key, "value": value})
-
-
-def _problem(exc: BaseException) -> str:
-    """Why a Proxmox system could not be read, in OpsTend's words (never its own)."""
-    from opstend.network.sources import Problem
-    from opstend.network.sources.proxmox_firewall import problem
-
-    return {
-        Problem.UNREACHABLE: tr("it does not answer"),
-        Problem.SIGN_IN: tr("it refused OpsTend's API token"),
-        Problem.PERMISSION: tr("OpsTend's API token may not read it"),
-        Problem.CERTIFICATE: tr("its certificate is not the one OpsTend pinned"),
-    }.get(problem(exc), tr("its answer was not understood"))
 
 
 async def trusted(rt: Runtime, done: Pass) -> scanner_trust.Status:

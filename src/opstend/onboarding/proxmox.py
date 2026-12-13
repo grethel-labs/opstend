@@ -23,9 +23,15 @@ USER = "opstend@pve"
 TOKEN_NAME = "opstend"  # noqa: S105 - a name, not a secret
 
 
+# OpsTend's token names: `opstend`, and `opstend-<UTC yyyymmddhhmmss>` for a token the
+# fixed root command made while an earlier one still worked (`proxmox.hostside`).
+TOKEN_NAMES = re.compile(r"opstend(-[0-9]{14})?")
+
+
 def own_token(token_id: str) -> bool:
-    """Whether an API token id is OpsTend's own (`opstend@pve!opstend`)."""
-    return token_id == f"{USER}!{TOKEN_NAME}"
+    """Whether an API token id is one of OpsTend's own (`opstend@pve!opstend…`)."""
+    user, _, name = token_id.partition("!")
+    return user == USER and TOKEN_NAMES.fullmatch(name) is not None
 
 
 # Every privilege of Proxmox VE 9.2 (the built-in role Administrator has the same), as the
@@ -173,9 +179,11 @@ class Admin:
         await self.request(
             "PUT", "/access/acl", data={"path": "/", "users": USER, "roles": ROLE, "propagate": 1}
         )
-        existing = await self.get(f"/access/users/{USER}/token")
-        if any(t.get("tokenid") == token_name for t in existing):
-            await self.delete(f"/access/users/{USER}/token/{token_name}")
+        # OpsTend's earlier tokens go, also those its agent made; a person's stay.
+        for t in await self.get(f"/access/users/{USER}/token"):
+            name = str(t.get("tokenid") or "")
+            if name == token_name or TOKEN_NAMES.fullmatch(name):
+                await self.delete(f"/access/users/{USER}/token/{name}")
         created = await self.post(
             f"/access/users/{USER}/token/{token_name}", privsep=0, comment="OpsTend"
         )
