@@ -1,0 +1,90 @@
+# An adapter with a panel of every section type (panel v1, docs/reference/panels.md).
+id: people-demo
+name: People
+version: "1.0.0"
+description: Keeps people and their settings.
+category: tools
+services:
+  - name: web
+    image: docker.io/library/nginx:1.27
+    ports: [{container: 443, exposure: lan}]
+  - name: glue
+    image: docker.io/library/python:3.13
+tests:
+  - {name: Answers, service: web, port: 443, path: /, expect_status: [200]}
+actions:
+  - id: status
+    label: State
+    service: glue
+    command: [glue, status]
+    read: true
+  - id: people-list
+    label: People
+    service: glue
+    command: [glue, people-list]
+    read: true
+  - id: person-lock
+    label: Lock a person
+    service: glue
+    command: [glue, person-lock]
+    role: admin
+    preview: true
+    input:
+      type: object
+      properties:
+        uid: {type: string, title: User name}
+      required: [uid]
+  - id: person-add
+    label: Add a person
+    service: glue
+    command: [glue, person-add]
+    preview: true
+    secret: [password]
+    input:
+      type: object
+      properties:
+        uid: {type: string, title: User name, pattern: "^[a-z][a-z0-9-]{0,31}$"}
+        name: {type: string, title: Full name}
+      required: [uid]
+  - id: settings-get
+    label: Settings
+    service: glue
+    command: [glue, settings-get]
+    read: true
+  - id: settings-set
+    label: Change the settings
+    service: glue
+    command: [glue, settings-set]
+    input:
+      type: object
+      properties:
+        greeting: {type: string, title: Greeting}
+        open: {type: boolean, title: Open to everyone}
+panel:
+  texts:
+    de: {"People": "Personen", "User name": "Benutzername", "Lock": "Sperren"}
+    xx: {"People": "should never be shown"}
+  pages:
+    - id: people
+      title: People
+      sections:
+        - type: facts
+          title: State
+          source: status
+          items: [{key: users, label: People, format: number}, {key: ok, label: Answers, format: bool}]
+        - type: table
+          title: People
+          source: people-list
+          key: uid
+          columns: [{key: uid, label: User name}, {key: locked, label: Locked, format: bool}]
+          row_actions: [{action: person-lock, label: Lock, args: {uid: uid}}]
+        - type: form
+          title: Settings
+          source: settings-get
+          submit: settings-set
+        - type: actions
+          actions: [{action: person-add, label: Add person}]
+        - type: link
+          label: Open the full interface
+          service: web
+          port: 443

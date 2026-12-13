@@ -227,6 +227,12 @@
    ],
    "body": []
   },
+  "GET /api/jobs/{job_id}/panel-result": {
+   "required": [
+    "path:job_id"
+   ],
+   "body": []
+  },
   "GET /api/model-service": {
    "required": [],
    "body": []
@@ -397,6 +403,19 @@
    ],
    "body": []
   },
+  "GET /api/workloads/{workload_id}/panel": {
+   "required": [
+    "path:workload_id"
+   ],
+   "body": []
+  },
+  "GET /api/workloads/{workload_id}/panel/data/{action}": {
+   "required": [
+    "path:action",
+    "path:workload_id"
+   ],
+   "body": []
+  },
   "GET /api/workloads/{workload_id}/publications": {
    "required": [
     "path:workload_id"
@@ -441,6 +460,10 @@
    ]
   },
   "MCP cluster_status": {
+   "required": [],
+   "body": []
+  },
+  "MCP directory_overview": {
    "required": [],
    "body": []
   },
@@ -1626,6 +1649,15 @@
     "app"
    ]
   },
+  "POST /api/workloads/{workload_id}/panel/actions/{action}": {
+   "required": [
+    "path:action",
+    "path:workload_id"
+   ],
+   "body": [
+    "input"
+   ]
+  },
   "POST /api/workloads/{workload_id}/rewire": {
    "required": [
     "path:workload_id"
@@ -1964,13 +1996,26 @@
   }
  },
  "config": [
+  "adapter:Actions.actions",
+  "adapter:Actions.title",
+  "adapter:Actions.type",
+  "adapter:Button.action",
+  "adapter:Button.label",
+  "adapter:Column.format",
+  "adapter:Column.key",
+  "adapter:Column.label",
   "adapter:ConfigFile.content",
   "adapter:ConfigFile.path",
   "adapter:ConfigFile.service",
   "adapter:ControlAction.command",
   "adapter:ControlAction.help",
   "adapter:ControlAction.id",
+  "adapter:ControlAction.input",
   "adapter:ControlAction.label",
+  "adapter:ControlAction.preview",
+  "adapter:ControlAction.read",
+  "adapter:ControlAction.role",
+  "adapter:ControlAction.secret",
   "adapter:ControlAction.service",
   "adapter:DeviceRequest.api",
   "adapter:DeviceRequest.kind",
@@ -1984,10 +2029,26 @@
   "adapter:EnvVar.required",
   "adapter:EnvVar.secret",
   "adapter:EnvVar.value",
+  "adapter:Facts.items",
+  "adapter:Facts.source",
+  "adapter:Facts.title",
+  "adapter:Facts.type",
   "adapter:FirstStart.download_gb",
+  "adapter:Form.source",
+  "adapter:Form.submit",
+  "adapter:Form.title",
+  "adapter:Form.type",
   "adapter:HealthSpec.kind",
   "adapter:HealthSpec.path",
   "adapter:HealthSpec.port",
+  "adapter:Item.format",
+  "adapter:Item.key",
+  "adapter:Item.label",
+  "adapter:Link.label",
+  "adapter:Link.port",
+  "adapter:Link.service",
+  "adapter:Link.title",
+  "adapter:Link.type",
   "adapter:NetworkPolicy.egress",
   "adapter:NetworkPolicy.egress_hosts",
   "adapter:NetworkPolicy.lan",
@@ -1995,6 +2056,11 @@
   "adapter:OsNeeds.podman_min",
   "adapter:Other.adapter",
   "adapter:Other.slot",
+  "adapter:Page.id",
+  "adapter:Page.sections",
+  "adapter:Page.title",
+  "adapter:Panel.pages",
+  "adapter:Panel.texts",
   "adapter:PortSpec.container",
   "adapter:PortSpec.exposure",
   "adapter:PortSpec.hostname",
@@ -2014,6 +2080,9 @@
   "adapter:Resources.cpus",
   "adapter:Resources.memory_mb",
   "adapter:Resources.storage_gb",
+  "adapter:RowAction.action",
+  "adapter:RowAction.args",
+  "adapter:RowAction.label",
   "adapter:ServiceSpec.build_context",
   "adapter:ServiceSpec.build_target",
   "adapter:ServiceSpec.capabilities",
@@ -2056,6 +2125,12 @@
   "adapter:SourceBuild.egress_hosts",
   "adapter:SourceBuild.repository",
   "adapter:SourceBuild.version",
+  "adapter:Table.columns",
+  "adapter:Table.key",
+  "adapter:Table.row_actions",
+  "adapter:Table.source",
+  "adapter:Table.title",
+  "adapter:Table.type",
   "adapter:Target.env",
   "adapter:Target.service",
   "adapter:Use.many",
@@ -2081,6 +2156,7 @@
   "adapter:network",
   "adapter:notes",
   "adapter:origin",
+  "adapter:panel",
   "adapter:prefers",
   "adapter:provides",
   "adapter:requires",

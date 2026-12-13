@@ -12,6 +12,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 from collections.abc import Callable
 from enum import IntEnum
 from pathlib import Path
@@ -58,6 +59,8 @@ class PackageFailure(IntEnum):
     NO_MANAGER = 23
     # Proxmox's enterprise repository refused: a Proxmox VE without a subscription.
     PROXMOX_SUBSCRIPTION = 24
+    # Not a package: AppArmor refuses containers network sockets under every profile.
+    SOCKETS_REFUSED = 25
     # nft (the firewall around applications) is missing and could not be installed.
     FIREWALL = 26
 
@@ -241,28 +244,134 @@ profile {PROFILE} flags=(attach_disconnected,mediate_deleted) {{
 """
 
 
+# The runtimes that may have a profile of their own in the apparmor package. Containers
+# start with no-new-privileges, so the kernel stacks that profile with OpsTend's.
+RUNTIMES = ("crun", "runc")
+# The exit status of `SOCKET_PROBE` when the kernel refused a socket.
+REFUSED = 13
+# Run under a container's label: may it open the sockets applications need (streams, and
+# datagrams for name lookups)? Families the host lacks (IPv6 switched off) are no refusal.
+SOCKET_PROBE = f"""import socket, sys
+try:
+    for family in (socket.AF_INET, socket.AF_INET6, socket.AF_UNIX):
+        for kind in (socket.SOCK_STREAM, socket.SOCK_DGRAM):
+            try:
+                socket.socket(family, kind).close()
+            except PermissionError:
+                raise
+            except OSError:
+                pass
+    for end in socket.socketpair():
+        end.close()
+except PermissionError:
+    sys.exit({REFUSED})
+"""
+# Enters the label for the next program, then runs the check as that program.
+_ENTER = """import os, sys
+path = "/proc/self/attr/apparmor/exec"
+if not os.path.exists(path):
+    path = "/proc/self/attr/exec"
+with open(path, "w") as fh:
+    fh.write("exec " + sys.argv[1])
+os.execv(sys.executable, [sys.executable, "-I", "-S", "-c", sys.argv[2]])
+"""
+
+
+def sockets_allowed(label: str) -> bool | None:
+    """Whether a process under the AppArmor `label` may open inet, inet6 and local
+    sockets: the label a container gets, tried with this host's own Python before any
+    container starts. None when it cannot be checked (no such label, no AppArmor)."""
+    try:
+        done = subprocess.run(
+            [sys.executable, "-I", "-S", "-c", _ENTER, label, SOCKET_PROBE],
+            check=False,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            timeout=60,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if done.returncode == 0:
+        return True
+    return False if done.returncode == REFUSED else None
+
+
+def container_labels(apparmor_dir: Path, profile: str) -> list[str]:
+    """The labels containers under `profile` carry: stacked with the runtime's own profile
+    where the apparmor package has one."""
+    return [f"{rt}//&{profile}" for rt in RUNTIMES if (apparmor_dir / rt).exists()] or [profile]
+
+
+def kernel_release() -> str:
+    return os.uname().release
+
+
+def _load_working(
+    path: Path,
+    write: Callable[[bool], str],
+    labels: list[str],
+    abi_known: bool,
+    load: Callable[[list[str]], None],
+    probe: Callable[[str], bool | None],
+) -> bool | None:
+    """Write and load the profile at `path`, first for ABI 4.0 where the parser knows it,
+    then without an ABI, and keep the first under which every label may open sockets.
+
+    Ubuntu 24.04's kernel (6.8) refuses inet sockets to the stack of `crun` and a profile
+    written for ABI 4.0, and allows them without an ABI; Debian 13 with a 7.0 kernel
+    needs ABI 4.0 for local sockets (Debian pins older features for profiles without
+    one). Returns whether ABI 4.0 was kept, None when no profile lets containers open
+    sockets (the last one tried stays loaded). Raises OSError or CalledProcessError when
+    the parser refuses the profile.
+
+    Every refused attempt leaves a denial in the kernel log, and this runs before every
+    deployment: a profile written without ABI 4.0 says under which kernel ABI 4.0 was
+    refused, and on that kernel it is tried first."""
+    refused = f"# ABI 4.0 refused sockets to containers under kernel {kernel_release()}.\n"
+    remembered = abi_known and path.exists() and path.read_text().startswith(refused)
+    order = ([False, True] if remembered else [True, False]) if abi_known else [False]
+    for abi in order:
+        path.write_text((refused if remembered and not abi else "") + write(abi))
+        path.chmod(0o644)
+        load(["apparmor_parser", "--replace", str(path)])
+        if all(probe(label) is not False for label in labels):
+            return abi
+        remembered = remembered or abi
+    return None
+
+
 def ensure_confinement(
     apparmor_dir: Path = APPARMOR_DIR,
     enabled: Path = APPARMOR_ENABLED,
     config: Path = CONTAINERS_CONF,
     load: Callable[[list[str]], None] = _run,
+    probe: Callable[[str], bool | None] = sockets_allowed,
 ) -> str:
-    """Give containers on affected hosts a profile under which user switching works."""
-    affected = any((apparmor_dir / runtime).exists() for runtime in ("crun", "runc"))
+    """Give containers on affected hosts a profile under which user switching works, and
+    under which they may open network sockets (`_load_working`)."""
+    affected = any((apparmor_dir / runtime).exists() for runtime in RUNTIMES)
     if not (enabled.exists() and enabled.read_text().startswith("Y") and affected):
         return "container confinement unchanged"
     profile = apparmor_dir / PROFILE
-    text = apparmor_profile(abi=(apparmor_dir / ABI).exists())
-    unchanged = profile.exists() and profile.read_text() == text and config.exists()
-    profile.write_text(text)
-    profile.chmod(0o644)
+    before = profile.read_text() if profile.exists() else None
+    abi_known = (apparmor_dir / ABI).exists()
     try:
         # Also after every boot: apparmor.service loads the directory before containers start.
-        load(["apparmor_parser", "--replace", str(profile)])
+        kept = _load_working(
+            profile,
+            lambda abi: apparmor_profile(abi=abi),
+            container_labels(apparmor_dir, PROFILE),
+            abi_known,
+            load,
+            probe,
+        )
     except (OSError, subprocess.CalledProcessError):
         profile.unlink(missing_ok=True)
         config.unlink(missing_ok=True)
         return "AppArmor profile could not be loaded; Podman's default stays"
+    if kept is None:
+        raise PackagePreparationError(PackageFailure.SOCKETS_REFUSED)
+    unchanged = before == profile.read_text() and config.exists()
     config.parent.mkdir(parents=True, exist_ok=True)
     config.parent.chmod(0o755)  # the agent's umask would hide it from rootless Podman
     config.write_text(
@@ -270,7 +379,10 @@ def ensure_confinement(
         f'[containers]\napparmor_profile = "{PROFILE}"\n'
     )
     config.chmod(0o644)
-    return "AppArmor profile present" if unchanged else "AppArmor profile installed"
+    said = "AppArmor profile present" if unchanged else "AppArmor profile installed"
+    if abi_known and not kept:
+        said += " without ABI 4.0, under which this kernel refuses sockets to containers"
+    return said
 
 
 NESTED_PROFILE = "opstend-nested"
@@ -310,26 +422,36 @@ def ensure_nested_confinement(
     enabled: Path = APPARMOR_ENABLED,
     modules: Path = MODULES_DIR,
     load: Callable[[list[str]], None] = _run,
+    probe: Callable[[str], bool | None] = sockets_allowed,
 ) -> str:
     """The Podman module that parts with containers of their own start with
     (`podman --module opstend-nested.conf run`): with AppArmor it names
     `NESTED_PROFILE`, without it changes nothing. Written on every host, so that such
-    a start never fails for a missing module."""
+    a start never fails for a missing module. Its profile is chosen as that of every
+    container (`_load_working`)."""
     module = modules / NESTED_MODULE
     head = "# Written by OpsTend (opstend prepare-containers).\n[containers]\n"
     content, said = head, "nested containers need no profile here"
     if enabled.exists() and enabled.read_text().startswith("Y"):
         profile = apparmor_dir / NESTED_PROFILE
-        profile.write_text(nested_profile(abi=(apparmor_dir / ABI).exists()))
-        profile.chmod(0o644)
         try:
-            load(["apparmor_parser", "--replace", str(profile)])
+            kept = _load_working(
+                profile,
+                lambda abi: nested_profile(abi=abi),
+                container_labels(apparmor_dir, NESTED_PROFILE),
+                (apparmor_dir / ABI).exists(),
+                load,
+                probe,
+            )
         except (OSError, subprocess.CalledProcessError):
             profile.unlink(missing_ok=True)
             module.unlink(missing_ok=True)
             return "AppArmor profile for nested containers could not be loaded"
         content += f'apparmor_profile = "{NESTED_PROFILE}"\n'
         said = "AppArmor profile for nested containers present"
+        if kept is None:
+            # Only parts with containers of their own: the others are not held up.
+            said = "AppArmor refuses network sockets under the profile for nested containers"
     modules.mkdir(parents=True, exist_ok=True)
     modules.chmod(0o755)  # the agent's umask would hide it from Podman
     module.write_text(content)

@@ -155,6 +155,11 @@ class Recorder:
         for i in ids(lists["/api/workloads"]):
             for part in ("", "/backups", "/recovery", "/updates", "/move-targets", "/publications", "/emergency"):
                 self.read(f"/api/workloads/{i}{part}")
+            # The pages the application brings, and what their read commands answer.
+            shown = self.read(f"/api/workloads/{i}/panel") or {}
+            for action, about in (shown.get("actions") or {}).items():
+                if about.get("read"):
+                    self.read(f"/api/workloads/{i}/panel/data/{action}")
         # Every way the network map can be asked for.
         layers = ["access", "network", "physical"]
         for mask in range(1, 8):

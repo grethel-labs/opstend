@@ -629,11 +629,22 @@ def service_args(
     return args
 
 
-def one_off_args(w: Workload, s: ServiceSpec, command: list[str], name: str) -> list[str]:
+def one_off_args(
+    w: Workload,
+    s: ServiceSpec,
+    command: list[str],
+    name: str,
+    *,
+    stdin: bool = False,
+    env: dict[str, str] | None = None,
+    timeout: int | None = None,
+) -> list[str]:
     """A container that runs one command beside a service and is removed afterwards.
 
     It sees the service's data (same volumes, same user namespace), its settings and
-    the application's network, with the same hardening. It publishes nothing.
+    the application's network, with the same hardening. It publishes nothing. With
+    `stdin` it reads what it is given; `env` adds variables, `timeout` makes Podman stop
+    it after that many seconds.
     """
     running = w.container(s.name)
     full = service_args(w, s, "", [], w.through_proxy(), publish=False)
@@ -668,6 +679,9 @@ def one_off_args(w: Workload, s: ServiceSpec, command: list[str], name: str) -> 
         "--volumes-from",
         running,
         *keep,
+        *(["--interactive"] if stdin else []),
+        *(x for k, v in sorted((env or {}).items()) for x in ("--env", f"{k}={v}")),
+        *(["--timeout", str(timeout)] if timeout else []),
         f"--entrypoint={json.dumps([command[0]])}",
         image,
         *command[1:],
