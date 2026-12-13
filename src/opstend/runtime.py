@@ -2405,6 +2405,12 @@ class Runtime:
             )
             if (stored := outside.settings(self.store))
             else None,
+            data_changed={
+                d["id"]: changed
+                for d in self.store.list("workload")
+                if d.get("adapter") == entry_service.ADAPTER
+                and (changed := entry_service.certificates_changed(self.store))
+            },
             findings=fleet.findings(),
             updates=fleet.updates(),
             publications={p.service_id: p.id for p in fleet.publications()},

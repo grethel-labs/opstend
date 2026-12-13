@@ -76,6 +76,9 @@ class Observations:
     nodes: list[Node] = field(default_factory=list)
     # With storage outside the fleet: where it is and which nodes may copy there.
     copy_to_outside: tuple[str, set[str]] | None = None
+    # Application -> when its data last changed in a way its next backup should not wait for
+    # (a public entry: a certificate was obtained).
+    data_changed: dict[str, datetime] = field(default_factory=dict)
     findings: list[Finding] = field(default_factory=list)
     updates: list[Update] = field(default_factory=list)
     backups: list[dict[str, Any]] = field(default_factory=list)
@@ -564,6 +567,7 @@ class Reconciler:
             self.governor.policy.window.timezone,
             obs.name,
             obs.copy_to_outside,
+            data_changed=obs.data_changed,
         )
         out += system_services.propose(obs.system_services)
         if obs.vulnerability_gap:

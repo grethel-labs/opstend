@@ -45,9 +45,11 @@ def propose(
     timezone: str,
     name: Callable[[str], str],
     copy_to_outside: tuple[str, set[str]] | None = None,
+    data_changed: dict[str, datetime] | None = None,
 ) -> list[Proposal]:
     """`copy_to_outside`: with storage outside set up, where it is and which nodes may
-    copy backups there.
+    copy backups there. `data_changed`: applications whose newest data was made after their
+    last backup need one at once (see `_due`).
     """
     out: list[Proposal] = []
     backups = [Backup.model_validate(d) for d in records]
@@ -66,7 +68,7 @@ def propose(
         )
         if any(b.state == "running" for b in mine):
             continue
-        out += _due(w, mine, now, timezone, name)
+        out += _due(w, mine, now, timezone, name, (data_changed or {}).get(w.id))
         out += _tests(w, mine, now, name)
         if copy_to_outside is not None:
             out += _outside(w, mine, now, name, *copy_to_outside)
@@ -161,17 +163,20 @@ def _due(
     now: datetime,
     timezone: str,
     name: Callable[[str], str],
+    changed: datetime | None = None,
 ) -> list[Proposal]:
     if not w.backup.enabled:
         return []
     interval = timedelta(hours=w.backup.every_hours)
     good = next((b for b in mine if b.state == "complete"), None)
     # Half an hour of slack, or a daily backup would drift later every night.
-    if good and now - good.created_at < interval - timedelta(minutes=30):
+    # Data that is hard to make again (a certificate just obtained) is not left for the night.
+    stale = changed is not None and (good is None or good.created_at < changed)
+    if good and not stale and now - good.created_at < interval - timedelta(minutes=30):
         return []
     if mine and mine[0].state == "failed" and now - mine[0].created_at < RETRY:
         return []
-    overdue = good is not None and now - good.created_at > interval * 2
+    overdue = stale or (good is not None and now - good.created_at > interval * 2)
     if w.backup.every_hours >= 24 and not overdue and not _night(now, timezone):
         return []
     return [
