@@ -60,6 +60,13 @@ class Mode:
     # What stays of the report. Applied at once, before anything else sees it: a report
     # can quote what it read (matched values, commands, the image's configuration).
     reduce: Callable[[dict[str, Any]], dict[str, Any]] | None = None
+    # Files given to the scanner instead of an image (a Containerfile before the build):
+    # `misconfig` names the kind of file it may check.
+    misconfig: str | None = None
+
+    @property
+    def files(self) -> bool:
+        return self.misconfig is not None
 
     @property
     def archive(self) -> bool:
@@ -89,6 +96,15 @@ class Outcome:
         return self.report is not None
 
 
+_RUN = [
+    "podman", "run", "--rm", "--pull=never", "--network=none", "--read-only",
+    "--cap-drop=ALL", "--cap-add=DAC_OVERRIDE", "--security-opt=no-new-privileges",
+    "--log-driver=none",  # the report goes to OpsTend, not into the host's journal
+    f"--memory={MEMORY}", f"--cpus={CPUS}", f"--pids-limit={PIDS}",
+    f"--tmpfs=/root/.cache:rw,noexec,nosuid,size={SCRATCH}",
+]  # fmt: skip
+
+
 def scan_command(
     trivy: str,
     mode: Mode,
@@ -100,9 +116,15 @@ def scan_command(
     """The one form in which the scanner runs; see `agent_rules._scanner_run`."""
     target = (
         [f"--volume={volume}:/scan:ro"]
-        if mode.archive and volume
+        if (mode.archive or mode.files) and volume
         else [f"--mount=type=image,source={image_id},target={SCANNED_IMAGE}"]
     )
+    if mode.files:
+        tool = ["config", "--quiet", "--skip-version-check", "--skip-check-update"]
+        tool += ["--format", mode.fmt, "--misconfig-scanners", mode.misconfig or "", "/scan"]
+        return [
+            *_RUN, f"--timeout={seconds}", *target, trivy, *tool,
+        ]  # fmt: skip
     tool = ["image" if mode.archive else "rootfs", "--quiet", "--skip-version-check"]
     tool += ["--offline-scan", "--format", mode.fmt]
     if mode.scanners:
@@ -111,14 +133,7 @@ def scan_command(
         tool += ["--image-config-scanners", mode.config]
     tool += list(mode.extra)
     tool += ["--input", f"/scan/{image_id}.tar"] if mode.archive else [SCANNED_IMAGE]
-    return [
-        "podman", "run", "--rm", "--pull=never", "--network=none", "--read-only",
-        "--cap-drop=ALL", "--cap-add=DAC_OVERRIDE", "--security-opt=no-new-privileges",
-        "--log-driver=none",  # the report goes to OpsTend, not into the host's journal
-        f"--memory={MEMORY}", f"--cpus={CPUS}", f"--pids-limit={PIDS}", f"--timeout={seconds}",
-        f"--tmpfs=/root/.cache:rw,noexec,nosuid,size={SCRATCH}",
-        *target, trivy, *tool,
-    ]  # fmt: skip
+    return [*_RUN, f"--timeout={seconds}", *target, trivy, *tool]
 
 
 def save_command(image_id: str, volume: str) -> list[str]:
@@ -130,10 +145,15 @@ def _last(text: str) -> str:
     return (text.strip().splitlines() or ["no answer"])[-1][:200]
 
 
-async def _run(runner: Any, argv: list[str], seconds: float) -> tuple[int, str, str]:
+async def _run(
+    runner: Any, argv: list[str], seconds: float, stdin: bytes | None = None
+) -> tuple[int, str, str]:
     """(exit code, standard output, standard error). 124: out of time; 126: refused."""
     try:
-        result = await runner.run(argv, check=False, timeout=seconds)
+        if stdin is None:
+            result = await runner.run(argv, check=False, timeout=seconds)
+        else:
+            result = await runner.run(argv, check=False, timeout=seconds, input_data=stdin)
     except PermissionError as exc:
         return 126, "", str(exc)
     except Exception as exc:
@@ -142,9 +162,8 @@ async def _run(runner: Any, argv: list[str], seconds: float) -> tuple[int, str, 
     return result.code, result.stdout, result.stderr
 
 
-async def acquire(runner: Any, trivy: str, ref: str) -> Outcome:
-    """The scanner and the image on this machine, by immutable identity. The only step
-    that uses the network."""
+async def _scanner(runner: Any, trivy: str) -> Outcome:
+    """The scanner's image on this machine, by digest."""
     out = Outcome(scanner=trivy)
     if (await _run(runner, ["podman", "image", "exists", trivy], 60))[0] != 0:
         code, _, err = await _run(runner, ["podman", "pull", "--quiet", trivy], 900)
@@ -153,6 +172,15 @@ async def acquire(runner: Any, trivy: str, ref: str) -> Outcome:
             out.reason = tr("the scanner could not be downloaded: {error}", error=_last(err))
             return out
         out.steps.append("pulled the scanner")
+    return out
+
+
+async def acquire(runner: Any, trivy: str, ref: str) -> Outcome:
+    """The scanner and the image on this machine, by immutable identity. The only step
+    that uses the network."""
+    out = await _scanner(runner, trivy)
+    if out.kind:
+        return out
     if ref.startswith(BUILT):
         known = ref.removeprefix(BUILT)
         if (
@@ -233,6 +261,14 @@ async def scan(
     finally:
         if volume:
             await _run(runner, ["podman", "volume", "rm", "--force", volume], 60)
+    _classify(out, mode, code, text, err)
+    if out.kind:
+        log.warning("scan %s of %s: %s", mode.name, ref, out.reason)
+    return out
+
+
+def _classify(out: Outcome, mode: Mode, code: int, text: str, err: str) -> None:
+    """What a finished scanner run came to; the scanner's own messages are not kept."""
     if code == 126:
         out.kind, out.reason = "refused", tr("the agent refused: {error}", error=_last(err))
     elif code in (124, 137) or "timed out" in err:
@@ -252,6 +288,49 @@ async def scan(
             out.report = mode.reduce(data) if mode.reduce else data
         else:
             out.kind, out.reason = "failed", tr("the scanner's report cannot be read")
+
+
+async def scan_files(
+    runner: Any, trivy: str, files: dict[str, bytes], mode: Mode, name: str = "files"
+) -> Outcome:
+    """Check files that are not in an image (a Containerfile, before it is built): they
+    go into a volume made for this scan, which the scanner reads without network."""
+    out = await _scanner(runner, trivy)
     if out.kind:
-        log.warning("scan %s of %s: %s", mode.name, ref, out.reason)
+        return out
+    volume = f"opstend-trivy-{uuid.uuid4().hex[:16]}"
+    try:
+        made = await _run(
+            runner, ["podman", "volume", "create", "--label", "opstend.scan=trivy", volume], 60
+        )
+        put = (
+            await _run(runner, ["podman", "volume", "import", volume, "-"], 120, _tar(files))
+            if made[0] == 0
+            else made
+        )
+        if put[0] != 0:
+            out.kind = "refused" if put[0] == 126 else "failed"
+            out.reason = tr("the files could not be prepared: {error}", error=_last(put[2]))
+            return out
+        code, text, err = await _run(
+            runner, scan_command(trivy, mode, image_id="", volume=volume), SCAN_SECONDS + 60
+        )
+    finally:
+        await _run(runner, ["podman", "volume", "rm", "--force", volume], 60)
+    _classify(out, mode, code, text, err)
+    if out.kind:
+        log.warning("scan %s of %s: %s", mode.name, name, out.reason)
     return out
+
+
+def _tar(files: dict[str, bytes]) -> bytes:
+    import io
+    import tarfile
+
+    buffer = io.BytesIO()
+    with tarfile.open(fileobj=buffer, mode="w") as archive:
+        for name, data in files.items():
+            info = tarfile.TarInfo(name)
+            info.size, info.mode, info.mtime = len(data), 0o444, 0
+            archive.addfile(info, io.BytesIO(data))
+    return buffer.getvalue()
