@@ -4523,11 +4523,7 @@
  "the newest drill failed": "die neueste Übung ist fehlgeschlagen",
  "the newest restore test failed": "der neueste Wiederherstellungstest ist fehlgeschlagen",
  "there is no backup yet": "es gibt noch keine Sicherung",
- "{days} d {hours} h": "{days} T {hours} Std.",
- "{hours} h {minutes} min": "{hours} Std. {minutes} Min.",
- "{minutes} min": "{minutes} Min.",
  "{name}: {problem}": "{name}: {problem}",
- "{seconds} s": "{seconds} Sek.",
  "this slot has no recovery inventory entry": "dieser Platz hat keinen Eintrag im Wiederherstellungsinventar",
  "no application fills this slot yet": "noch keine Anwendung füllt diesen Platz"
 }

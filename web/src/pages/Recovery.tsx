@@ -28,13 +28,14 @@ type Row = {
   problems: string[];
 };
 
-/** A length of time as people say it: the two largest units. */
-export function span(seconds: number, t: ReturnType<typeof useT>) {
+/** A length of time as people say it: the two largest units, in the reader's language. */
+export function span(seconds: number, lang: string) {
+  const unit = (value: number, name: string) => new Intl.NumberFormat(lang, { style: "unit", unit: name, unitDisplay: "narrow" }).format(value);
   const days = Math.floor(seconds / 86400), hours = Math.floor((seconds % 86400) / 3600), minutes = Math.floor((seconds % 3600) / 60);
-  if (days) return t("{days} d {hours} h", { days, hours });
-  if (hours) return t("{hours} h {minutes} min", { hours, minutes });
-  if (minutes) return t("{minutes} min", { minutes });
-  return t("{seconds} s", { seconds });
+  if (days) return `${unit(days, "day")} ${unit(hours, "hour")}`;
+  if (hours) return `${unit(hours, "hour")} ${unit(minutes, "minute")}`;
+  if (minutes) return unit(minutes, "minute");
+  return unit(seconds, "second");
 }
 
 /** What can be recovered, per service: what is saved, what outside, what was checked and rehearsed. */
@@ -59,7 +60,7 @@ export function Recovery() {
       {s.latest_offsite_verify_failed && <div className="banner warn small">{t("The last check of the copy outside did not pass ({when}).", { when: when(s.latest_offsite_verify_failed, lang) })}</div>}
       {line(t("Newest restore test or drill"), s.latest_restore_test, t("never"))}
       {line(t("Restored from a copy outside"), s.latest_restore_from_offsite, t("never"))}
-      {s.latest_drill && <div className="small muted">{t("Last drill: recovery point {rpo}, recovery time {rto}.", { rpo: span(s.latest_drill.rpo_s, t), rto: span(s.latest_drill.rto_s, t) })}</div>}
+      {s.latest_drill && <div className="small muted">{t("Last drill: recovery point {rpo}, recovery time {rto}.", { rpo: span(s.latest_drill.rpo_s, lang), rto: span(s.latest_drill.rto_s, lang) })}</div>}
       {workload && s.latest_offsite_copy && (
         <div><button className="btn small" onClick={() => flow.start(() => api.post<Job>("/api/offsite/verify", { workload }))}>{t("Check the copy now")}</button></div>
       )}
@@ -156,7 +157,7 @@ function Drills({ rows, drills, onSaved }: { rows: Row[]; drills: Drill[]; onSav
             <span><b>{d.what}</b> <span className="muted">· {d.scope} · {when(d.at, lang)}</span></span>
             {d.ok ? <Pill state="ok">{t("Worked")}</Pill> : <Pill state="failed">{t("Failed")}</Pill>}
           </div>
-          <span className="muted">{d.from === "offsite" ? t("From the storage outside the fleet") : t("From a local copy")} · {t("Recovery point {rpo}", { rpo: span(d.rpo_s, t) })} · {t("Recovery time {rto}", { rto: span(d.rto_s, t) })}</span>
+          <span className="muted">{d.from === "offsite" ? t("From the storage outside the fleet") : t("From a local copy")} · {t("Recovery point {rpo}", { rpo: span(d.rpo_s, lang) })} · {t("Recovery time {rto}", { rto: span(d.rto_s, lang) })}</span>
           {d.note && <span>{d.note}</span>}
         </div>
       ))}

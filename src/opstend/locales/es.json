@@ -4523,11 +4523,7 @@
  "the newest drill failed": "el ensayo más reciente falló",
  "the newest restore test failed": "la prueba de restauración más reciente falló",
  "there is no backup yet": "todavía no hay copia de seguridad",
- "{days} d {hours} h": "{days} d {hours} h",
- "{hours} h {minutes} min": "{hours} h {minutes} min",
- "{minutes} min": "{minutes} min",
  "{name}: {problem}": "{name}: {problem}",
- "{seconds} s": "{seconds} s",
  "this slot has no recovery inventory entry": "esta ranura no tiene entrada en el inventario de recuperación",
  "no application fills this slot yet": "ninguna aplicación ocupa aún esta ranura"
 }

@@ -4523,11 +4523,7 @@
  "the newest drill failed": "l'exercice le plus récent a échoué",
  "the newest restore test failed": "le test de restauration le plus récent a échoué",
  "there is no backup yet": "il n'y a pas encore de sauvegarde",
- "{days} d {hours} h": "{days} j {hours} h",
- "{hours} h {minutes} min": "{hours} h {minutes} min",
- "{minutes} min": "{minutes} min",
  "{name}: {problem}": "{name} : {problem}",
- "{seconds} s": "{seconds} s",
  "this slot has no recovery inventory entry": "cet emplacement n'a pas d'entrée dans l'inventaire de reprise",
  "no application fills this slot yet": "aucune application ne remplit encore cet emplacement"
 }
