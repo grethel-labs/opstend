@@ -20,7 +20,7 @@ from typing import Any, Protocol
 
 import httpx
 
-from opstend import hostpower, i18n
+from opstend import directory_resolver, hostpower, i18n
 from opstend.adapters.base import Compute, GuestAction
 from opstend.adapters.runner import Runner
 from opstend.builder.catalog_trials import ACTION as CATALOG_TRIAL
@@ -2545,7 +2545,8 @@ class LiveBackend:
                 if self.images is not None:  # images built from source come along first
                     await self.images.ensure_workload(wl, host_id)
                 bind = wl.bind(host.address)
-                plan = podman_plan(wl, bind, devices, peers)
+                dns = directory_resolver.container_dns(self.store, host_id)
+                plan = podman_plan(wl, bind, devices, peers, dns=dns)
                 await manager.execute(plan, runner, self.vault, host_name=host.name)
                 checked = wl.model_copy(update={"tests": []}) if later else wl
                 doc["tests"] = await manager.smoke_tests(checked, runner, vault=self.vault)
@@ -2776,7 +2777,8 @@ class LiveBackend:
         if missing:
             raise RuntimeError("; ".join(missing))
         peers = {x["id"]: Workload.model_validate(x) for x in self.store.list("workload")}
-        plan = podman_plan(wl, wl.bind(host.address), devices, peers, start, restart)
+        dns = directory_resolver.container_dns(self.store, wl.host_id or "")
+        plan = podman_plan(wl, wl.bind(host.address), devices, peers, start, restart, dns)
         if keep_secrets:
             kept = []
             for cmd in plan:
@@ -2823,7 +2825,8 @@ class LiveBackend:
                 tr("This needs hosts that run OpsTend themselves (add them as hosts).")
             )
         host = Host.model_validate(self.store.get("host", host_id))
-        return Side(host_id, node["id"], host.address, self.linux[host_id].runner), host
+        dns = tuple(directory_resolver.container_dns(self.store, host_id))
+        return Side(host_id, node["id"], host.address, self.linux[host_id].runner, dns), host
 
     def backup_ops(self, job_id: str | None = None) -> Any:
         """The careful operations on applications; `job_id` names the job they tell how far

@@ -31,6 +31,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any, Literal
 from urllib.parse import urlsplit
 
+from opstend import directory_resolver
 from opstend.adapters.runner import Runner
 from opstend.core.host_names import named
 from opstend.core.models import Host, Publication, PublicationState, PublicationStatus
@@ -1102,10 +1103,13 @@ async def _attach(ctx: Ctx, entry: Workload, links: list[Connection]) -> None:
     if not entry.host_id:
         return
     runner = ctx.runner(entry.host_id)
+    # A host that asks the Directory first: Podman's DNS forwards to the servers it had.
+    dns = [x for s in directory_resolver.container_dns(ctx.store, entry.host_id)
+           for x in ("--dns", s)]  # fmt: skip
     for c in links:
         await runner.run(
             ["podman", "network", "create", "--internal", "--label",
-             f"opstend.workload={entry.id}", "--ignore", _link(entry, c)],
+             f"opstend.workload={entry.id}", "--ignore", *dns, _link(entry, c)],
             check=False, timeout=60,
         )  # fmt: skip
     if links:

@@ -17,6 +17,7 @@ from __future__ import annotations
 import ipaddress
 import json
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import Any, NamedTuple
 
@@ -814,14 +815,18 @@ def podman_plan(
     peers: dict[str, Workload] | None = None,
     start: bool = True,
     restart: str = "always",
+    dns: Sequence[str] = (),
 ) -> list[Command]:
     """Commands that create the workload. Each command lists how to undo it.
 
     With ``start=False`` containers are only created (to prepare a move), and the
     workload's fixed address is left where it is. ``restart="no"``: the containers do
-    not start with their machine (an application a person stopped).
+    not start with their machine (an application a person stopped). ``dns``: the servers
+    Podman's DNS of each new network forwards other names to, on a host that asks the
+    Directory first (`directory_resolver.container_dns`); empty: the host's.
     """
     peers = peers or {}
+    upstream = [x for s in dns for x in ("--dns", s)]
     plan: list[Command] = [
         Command(
             [OPSTEND, "prepare-containers"],
@@ -847,7 +852,7 @@ def podman_plan(
     net += ["--internal"] if internal else ["--opt", "isolate=true"]
     plan.append(
         Command(
-            [*net, w.network_name],
+            [*net, *upstream, w.network_name],
             tr("Create the isolated network"),
             undo=["podman", "network", "rm", "-f", w.network_name],
             check=False,
@@ -911,6 +916,7 @@ def podman_plan(
                     f"opstend.workload={w.id}",
                     "--opt",
                     "isolate=true",
+                    *upstream,
                     out_net,
                 ],
                 tr("Create the proxy's way out"),
@@ -930,7 +936,8 @@ def podman_plan(
             Command(
                 [
                     "podman", "network", "create", "--label", f"opstend.workload={w.id}",
-                    "--label", "opstend.ways=yes", "--opt", "isolate=true", w.direct_network,
+                    "--label", "opstend.ways=yes", "--opt", "isolate=true", *upstream,
+                    w.direct_network,
                 ],
                 tr("Create the way to the Directory, closed to everything else"),
                 undo=["podman", "network", "rm", "-f", w.direct_network],
@@ -1008,6 +1015,7 @@ def podman_plan(
                     "--label",
                     f"opstend.workload={w.id}",
                     *how,
+                    *upstream,
                     in_net,
                 ],
                 tr("Create the entry network"),
@@ -1046,6 +1054,7 @@ def podman_plan(
                     "--internal",
                     "--label",
                     f"opstend.workload={w.id}",
+                    *upstream,
                     link,
                 ],
                 tr("Create the path to {target}", target=f"{c.to_workload}/{c.to_service}"),

@@ -18,11 +18,12 @@ ON = {"zone": "ipa.home.arpa", "servers": ["10.96.0.10"], "name": "ipa01.ipa.hom
 
 
 class Agent:
-    def __init__(self, resolved=("10.96.0.10",), code=0, probes=None):
+    def __init__(self, resolved=("10.96.0.10",), code=0, probes=None, containers=None):
         self.calls: list[dict] = []
         self.resolved = list(resolved)
         self.code = code
         self.probes = probes
+        self.containers = containers  # what a node of this version says; None: older
 
     async def run(self, argv, **kw):
         assert argv == [directory_resolver.OPSTEND, "resolver-apply"]
@@ -34,6 +35,8 @@ class Agent:
                "resolved": self.resolved if asked["zone"] else []}  # fmt: skip
         if asked["zone"] and not self.resolved and self.probes is not None:
             out["probes"] = self.probes
+        if self.containers is not None:
+            out["containers"] = self.containers if asked["zone"] else {"servers": [], "networks": 1}
         return Result(argv, 0, json.dumps(out), "")
 
 
@@ -49,6 +52,7 @@ async def node(rt, node_id, features=(directory_resolver.FEATURE,)):
     await rt.write({"op": "put", "kind": "node", "id": node_id,
                     "data": {"id": node_id, "name": node_id.removeprefix("node-"),
                              "state": "healthy", "address": "10.10.1.9:8443",
+                             "host_id": node_id.replace("node-", "host-"),
                              "features": list(features)}})  # fmt: skip
 
 
@@ -226,3 +230,83 @@ async def test_other_failures_still_wait_for_a_person(rt, monkeypatch):
                     "data": SETTINGS})  # fmt: skip
     await run(rt, directory_resolver.wanted(rt)[0]["steps"])
     assert directory_resolver.wanted(rt)[0]["ask"] is True
+
+
+async def _on(rt, monkeypatch, agent):
+    monkeypatch.setattr(rt, "runner_for", lambda _node: agent)
+    await node(rt, "node-b")
+    await rt.write({"op": "put", "kind": directory.KIND, "id": directory.SETTINGS,
+                    "data": SETTINGS})  # fmt: skip
+    return [s for s in directory_resolver.wanted(rt)[0]["steps"] if s.params["node"] == "node-b"]
+
+
+async def test_the_servers_containers_keep_are_shown_and_kept_for_the_host(rt, monkeypatch):
+    kept = {"servers": ["192.0.2.1", "2001:db8::53"], "networks": 3}
+    steps = await _on(rt, monkeypatch, Agent(containers=kept))
+    done = await run(rt, steps)
+    assert done.state == JobState.SUCCEEDED
+    assert done.steps[0].output["containers"] == kept
+    assert directory_resolver.container_dns(rt.store, "host-b") == ["192.0.2.1", "2001:db8::53"]
+    assert directory_resolver.container_dns(rt.store, "host-other") == []
+    assert directory_resolver.applied(rt)["node-b"] == ON  # what is compared stays the same
+    assert directory_resolver.wanted(rt) == []
+
+    await directory.select(rt, "disabled")
+    assert (await run(rt, directory_resolver.wanted(rt)[0]["steps"])).state == JobState.SUCCEEDED
+    assert directory_resolver.container_dns(rt.store, "host-b") == []
+
+
+async def test_a_node_with_no_other_server_says_its_containers_lack_public_names(rt, monkeypatch):
+    steps = await _on(rt, monkeypatch, Agent(containers={"servers": [], "networks": 0}))
+    done = await run(rt, steps)
+    assert done.state == JobState.SUCCEEDED
+    assert "cannot resolve public names" in done.message
+    assert directory_resolver.container_dns(rt.store, "host-b") == []
+
+
+async def test_networks_that_did_not_take_the_servers_are_named(rt, monkeypatch):
+    kept = {"servers": ["192.0.2.1"], "networks": 1, "failed": ["opstend-wl-app"]}
+    done = await run(rt, await _on(rt, monkeypatch, Agent(containers=kept)))
+    assert done.state == JobState.SUCCEEDED
+    assert "opstend-wl-app" in done.message
+
+
+async def test_only_addresses_are_kept_and_an_older_node_gets_none(rt, monkeypatch):
+    odd = {"servers": ["192.0.2.1", "--privileged", "not an address"], "networks": 0}
+    await run(rt, await _on(rt, monkeypatch, Agent(containers=odd)))
+    assert directory_resolver.container_dns(rt.store, "host-b") == ["192.0.2.1"]
+    rt2_agent = Agent()  # a node from before: its output has no `containers`
+    monkeypatch.setattr(rt, "runner_for", lambda _node: rt2_agent)
+    await directory.select(rt, "disabled")
+    await run(rt, directory_resolver.wanted(rt)[0]["steps"])
+    await rt.write({"op": "put", "kind": directory.KIND, "id": directory.SETTINGS,
+                    "data": SETTINGS})  # fmt: skip
+    done = await run(rt, directory_resolver.wanted(rt)[0]["steps"])
+    assert done.state == JobState.SUCCEEDED
+    assert "containers" not in done.steps[0].output
+    assert directory_resolver.container_dns(rt.store, "host-b") == []
+
+
+async def test_a_node_set_before_this_version_is_set_once_more_for_its_containers(rt, monkeypatch):
+    """A node that resolved the zone before containers kept their servers: once it can
+    say which, it is asked once; a node that cannot, or already did, is left alone."""
+    agent = Agent(containers={"servers": ["192.0.2.1"], "networks": 2})
+    monkeypatch.setattr(rt, "runner_for", lambda _node: agent)
+    both = (directory_resolver.FEATURE, directory_resolver.CONTAINERS_FEATURE)
+    await node(rt, "node-new", features=both)
+    await node(rt, "node-old")
+    await rt.write({"op": "put", "kind": directory.KIND, "id": directory.SETTINGS,
+                    "data": SETTINGS})  # fmt: skip
+    await rt.write({"op": "put", "kind": directory.KIND, "id": directory_resolver.APPLIED,
+                    "data": {"nodes": {"node-new": ON, "node-old": ON}}})  # fmt: skip
+    (proposal,) = directory_resolver.wanted(rt)
+    assert [s.params for s in proposal["steps"]] == [{"node": "node-new", **ON}]
+    assert (await run(rt, proposal["steps"])).state == JobState.SUCCEEDED
+    assert directory_resolver.container_dns(rt.store, "host-new") == ["192.0.2.1"]
+    assert directory_resolver.wanted(rt) == []
+    agent.containers = None  # a node with systemd-resolved says nothing about containers
+    await rt.write({"op": "put", "kind": directory.KIND, "id": directory_resolver.APPLIED,
+                    "data": {"nodes": {"node-new": ON, "node-old": ON}}})  # fmt: skip
+    assert (await run(rt, directory_resolver.wanted(rt)[0]["steps"])).state == JobState.SUCCEEDED
+    assert directory_resolver.container_dns(rt.store, "host-new") == []
+    assert directory_resolver.wanted(rt) == []  # asked once, not again

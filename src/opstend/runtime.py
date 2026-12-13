@@ -179,6 +179,7 @@ FEATURES = [
     PSK_FEATURE,
     REACH_FEATURE,
     directory_resolver.FEATURE,
+    directory_resolver.CONTAINERS_FEATURE,
     uses.FEATURE,
     uses.DIRECTORY_FEATURE,
     webdocs.FEATURE,

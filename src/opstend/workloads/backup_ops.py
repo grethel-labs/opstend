@@ -1001,7 +1001,12 @@ class BackupOps:
                 # Refused if anything still answers there: then the old copy is alive.
                 await _address(side.runner, "check", target.address)
             plan = podman_plan(
-                target, target.bind(host.address), devices, peers, start=record is None
+                target,
+                target.bind(host.address),
+                devices,
+                peers,
+                start=record is None,
+                dns=side.dns,
             )
             await manager.execute(plan, side.runner, self.vault)
             if record is not None and storage is not None:
@@ -1070,7 +1075,9 @@ class BackupOps:
         if self.built is not None:  # images built from source come along first
             await self.built.ensure_workload(target, side.host_id)
         await manager.remove(current, side.runner, purge=False)
-        plan = podman_plan(target, target.bind(host.address), devices, peers, start=False)
+        plan = podman_plan(
+            target, target.bind(host.address), devices, peers, start=False, dns=side.dns
+        )
         await manager.execute(plan, side.runner, self.vault)
         if target.address:
             from opstend.workloads.move import _address

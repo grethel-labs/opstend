@@ -754,3 +754,19 @@ async def test_when_the_last_entry_goes_no_name_is_shown_as_answering():
     assert await service.observe(world.ctx) == 1
     assert world.stored()["status"]["serving"] is True
     assert await service.observe(world.ctx) == 0
+
+
+async def test_the_path_to_an_application_names_the_dns_servers_of_a_host_behind_the_directory():
+    """A host whose resolv.conf asks the Directory first: the entry's network to the
+    application forwards other names to the servers the host had (`resolver`)."""
+    from opstend import agent, directory_resolver
+
+    world = World(entry(host_id=HOME), app("media", HOME))
+    world.store.put("node", "node-home", {"id": "node-home", "host_id": HOME})
+    world.store.put("directory", directory_resolver.APPLIED,
+                    {"nodes": {}, "containers": {"node-home": ["192.0.2.1"]}})  # fmt: skip
+    await world.publish()
+    (argv,) = world.hosts.did("network", "create", "opstend-link-entry-media")
+    assert argv[-3:] == ["--dns", "192.0.2.1", "opstend-link-entry-media"]
+    assert "--internal" in argv
+    agent.check(argv)
