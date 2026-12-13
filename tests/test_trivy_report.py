@@ -92,6 +92,8 @@ def test_a_failed_scan_is_not_clean(tmp_path, capsys, content):
 
 
 def test_the_install_script_pins_what_it_installs():
-    text = (ROOT / "scripts/ci/install-trivy.sh").read_text()
+    lines = (ROOT / "scripts/ci/install-trivy.sh").read_text().splitlines()
+    assert 'ISSUER="https://token.actions.githubusercontent.com"' in lines
+    text = "\n".join(lines)
     assert "sha256sum -c" in text and "cosign verify-blob" in text
-    assert "--certificate-identity" in text and "token.actions.githubusercontent.com" in text
+    assert '--certificate-identity "$IDENTITY" --certificate-oidc-issuer "$ISSUER"' in text
