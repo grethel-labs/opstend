@@ -2404,8 +2404,10 @@ Role: **viewer**.
 
 ### `POST /api/catalog/import`
 
-Take an adapter you wrote. It is checked with the same rules as a model's draft and
-then runs in sandboxes only, until its checks passed and an administrator approved it.
+Take an adapter you wrote. It is checked with every safety rule of a model's draft,
+and with the limits of a published adapter (up to 20 actions, settings without a
+default, the resources it names), and then runs in sandboxes only, until its checks
+passed and an administrator approved it.
 
 Role: **operator**.
 

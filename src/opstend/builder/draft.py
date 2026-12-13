@@ -521,7 +521,7 @@ def check(
     the adapter's `build`. Image IDs are always OpsTend's to set, after building.
 
     `published`: an adapter a project publishes itself, which a person takes into the
-    catalog (`opstend.builder.published`). Every safety rule applies; the limits that keep
+    catalog (`opstend.builder.published`), or one a person writes in. Every safety rule applies; the limits that keep
     a draft small enough to test without anybody (resources, number of commands, a default
     for every required setting) do not: the person sees what it asks for before it runs,
     and enters the values its sandbox needs.
