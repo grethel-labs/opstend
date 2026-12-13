@@ -14,7 +14,7 @@ import yaml
 from fastapi import Depends, FastAPI, HTTPException, Response
 from pydantic import BaseModel, ConfigDict, Field
 
-from opstend import vulndata
+from opstend import appaccess, vulndata
 from opstend.api.names import by_id_or_name
 from opstend.builder import discovery
 from opstend.builder import draft as draft_rules
@@ -599,6 +599,10 @@ def routes(
         existing = rt.store.get("workload", built.id)
         if existing and existing.get("state") != WorkloadState.REMOVED:
             raise HTTPException(409, tr("The name {id} is already used.", id=built.id))
+        # An access for an application outside OpsTend reads apps/<its name>/ (appaccess).
+        for taken in {req.id, built.id}:
+            if rt.store.get(appaccess.KIND, taken) is not None:
+                raise HTTPException(409, tr("The name {id} is already used.", id=taken))
         during_removal(built.id, existing)
         return built, found
 

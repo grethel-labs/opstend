@@ -4,9 +4,14 @@ Paths and policies are checked in code: an access reads only below `apps/<name>/
 never writes. See docs/design-app-access.md.
 """
 
+import base64
+import json
+
 import pytest
 
-from opstend import appaccess
+from appbao import OLD_RULES, as_app, in_use, install, real_runtime
+from opstend import appaccess, openbao, secretstore
+from opstend.onboarding.tasks import Progress, Task
 
 # -- names, prefixes and the policy ----------------------------------------------------
 
@@ -133,248 +138,14 @@ def test_a_generated_value_is_long_and_of_letters_and_digits():
     assert len(appaccess.generate(64)) == 64
 
 
-# -- a fake OpenBao that knows AppRoles of applications, rights and fields --------------
-
-import base64  # noqa: E402
-import json  # noqa: E402
-
-import httpx  # noqa: E402
-
-from opstend import openbao, secretstore  # noqa: E402
-from test_openbao import FakeBao, managed, rt  # noqa: E402, F401
-
-# OpsTend's policy as installations made before this feature have it.
-OLD_RULES = """
-path "opstend/data/*" { capabilities = ["create", "read", "update", "delete"] }
-path "opstend/metadata/*" { capabilities = ["read", "list", "delete"] }
-path "sys/seal-status" { capabilities = ["read"] }
-path "sys/policies/acl/opstend-node-*" { capabilities = ["create", "read", "update", "delete"] }
-"""
-
-
-def allowed(rules: str, path: str) -> set[str]:
-    """What a policy text allows on a path: exact paths, or a prefix ending in `*`."""
-    caps: set[str] = set()
-    for line in rules.splitlines():
-        if not line.strip().startswith("path"):
-            continue
-        pattern = line.split('"')[1]
-        if (pattern.endswith("*") and path.startswith(pattern[:-1])) or pattern == path:
-            caps |= set(json.loads(line.split("capabilities =")[1].split("}")[0]))
-    return caps
-
-
-class AppBao(FakeBao):
-    """FakeBao, plus: policies checked for OpsTend and applications, AppRoles of
-    applications with secret IDs, KV entries with several fields, generate-root.
-    """
-
-    def __init__(self):
-        super().__init__()
-        self.app_roles: dict[str, dict] = {}
-        self.secret_ids: dict[str, dict[str, str]] = {}  # role -> accessor -> secret id
-        self.data: dict[str, dict] = {}  # KV path -> {"data": {...}, "version": n}
-        self.attempt: dict | None = None
-        self.root_tokens: set[str] = set()
-        self.fail_policy_write = False
-        self.issued = 0
-
-    def policies_of(self, token):
-        held = self.tokens.get(token)
-        if held == "root":
-            return None  # everything
-        names = [held] if isinstance(held, str) else list(held or [])
-        return "\n".join(self.policies.get(n, "") for n in names)
-
-    def may(self, token, path, cap):
-        rules = self.policies_of(token)
-        return rules is None or cap in allowed(rules, path)
-
-    def __call__(self, request):
-        path = request.url.path.removeprefix("/v1/")
-        body = json.loads(request.content) if request.content else {}
-        token = request.headers.get("x-vault-token")
-        method = request.method
-
-        def ok(data=None, status=200):
-            self.requests.append((method, path))
-            return httpx.Response(status, json=data if data is not None else {})
-
-        def denied():
-            return ok({"errors": ["permission denied"]}, 403)
-
-        if path.startswith("sys/generate-root/"):
-            return self.generate_root(path, method, body, ok)
-        if self.sealed or path in ("sys/seal-status", "sys/health", "sys/init", "sys/unseal"):
-            return super().__call__(request)
-        if path == "auth/approle/login" and body.get("role_id", "").startswith("rid-"):
-            name = body["role_id"].removeprefix("rid-")
-            ids = self.secret_ids.get(name, {})
-            if body.get("secret_id") not in ids.values():
-                return ok({"errors": ["invalid role or secret ID"]}, 400)
-            self.issued += 1
-            new = f"apptoken-{self.issued}"
-            self.tokens[new] = self.app_roles[name]["token_policies"]
-            return ok({"auth": {"client_token": new, "lease_duration": 900}})
-        if token not in self.tokens or str(token).startswith("node:"):
-            return super().__call__(request)
-        if path == "sys/capabilities-self":
-            rules = self.policies_of(token)
-            answer = {
-                p: (["root"] if rules is None else sorted(allowed(rules, p)) or ["deny"])
-                for p in body["paths"]
-            }
-            return ok({**answer, "data": answer})
-        if path == "auth/token/revoke-self":
-            self.root_tokens.discard(token)
-            return super().__call__(request)
-        if path.startswith("sys/policies/acl/"):
-            name = path.removeprefix("sys/policies/acl/")
-            if name.startswith("opstend-app-") or name == "opstend":
-                cap = {"GET": "read", "PUT": "update", "DELETE": "delete"}[method]
-                if not self.may(token, path, cap):
-                    return denied()
-                if method == "GET":
-                    if name not in self.policies:
-                        return ok(status=404)
-                    return ok({"data": {"name": name, "policy": self.policies[name]}})
-                if method == "PUT" and self.fail_policy_write and name == "opstend":
-                    return ok({"errors": ["storage is full"]}, 500)
-        if path == "auth/approle/role" and method == "LIST":
-            if not self.may(token, path, "list"):
-                return denied()
-            keys = sorted(["opstend", *(f"opstend-app-{n}" for n in self.app_roles)])
-            return ok({"data": {"keys": keys}})
-        if path.startswith("auth/approle/role/opstend-app-"):
-            return self.app_role(token, path, method, body, ok, denied)
-        if path.startswith(("opstend/data/", "opstend/metadata/")):
-            return self.kv_fields(token, path, method, body, ok, denied)
-        return super().__call__(request)
-
-    def app_role(self, token, path, method, body, ok, denied):
-        rest = path.removeprefix("auth/approle/role/opstend-app-")
-        name, _, sub = rest.partition("/")
-        cap = {"GET": "read", "POST": "update", "DELETE": "delete", "LIST": "list"}[method]
-        if not self.may(token, path, cap):
-            return denied()
-        if not sub:
-            if method == "DELETE":
-                self.app_roles.pop(name, None)
-                self.secret_ids.pop(name, None)
-                return ok(status=204)
-            if method == "GET":
-                return ok({"data": self.app_roles[name]}) if name in self.app_roles else ok(status=404)
-            self.app_roles[name] = body
-            return ok(status=204)
-        if name not in self.app_roles:
-            return ok(status=404) if method in ("GET", "LIST") else ok({"errors": ["no role"]}, 400)
-        if sub == "role-id":
-            return ok({"data": {"role_id": f"rid-{name}"}})
-        if sub == "secret-id" and method == "LIST":
-            keys = sorted(self.secret_ids.get(name, {}))
-            return ok({"data": {"keys": keys}}) if keys else ok(status=404)
-        if sub == "secret-id":
-            self.issued += 1
-            accessor, secret = f"acc-{self.issued}", f"sid-{name}-{self.issued}"
-            self.secret_ids.setdefault(name, {})[accessor] = secret
-            ttl = self.app_roles[name].get("secret_id_ttl", 0)
-            return ok({"data": {"secret_id": secret, "secret_id_accessor": accessor,
-                                "secret_id_ttl": ttl}})  # fmt: skip
-        if sub == "secret-id-accessor/destroy":
-            self.secret_ids.get(name, {}).pop(body["secret_id_accessor"], None)
-            return ok(status=204)
-        return ok({"errors": [f"unknown {path}"]}, 404)
-
-    def kv_fields(self, token, path, method, body, ok, denied):
-        kind, _, key = path.removeprefix("opstend/").partition("/")
-        cap = {"GET": "read", "POST": "create", "PUT": "update", "DELETE": "delete",
-               "LIST": "list"}[method]  # fmt: skip
-        if not self.may(token, path, cap):
-            return denied()
-        if kind == "metadata" and method == "LIST":
-            children = sorted({
-                k.removeprefix(key).split("/")[0] + ("/" if "/" in k.removeprefix(key) else "")
-                for k in self.data if k.startswith(key)
-            })  # fmt: skip
-            return ok({"data": {"keys": children}}) if children else ok(status=404)
-        if kind == "metadata" and method == "DELETE":
-            self.data.pop(key, None)
-            self.kv.pop(key, None)
-            return ok(status=204)
-        if kind == "metadata":
-            return ok({"data": {"current_version": self.data[key]["version"]}}) \
-                if key in self.data else ok(status=404)  # fmt: skip
-        if method == "POST":
-            found = self.data.get(key)
-            cas = (body.get("options") or {}).get("cas")
-            if cas is not None and cas != (found["version"] if found else 0):
-                return ok({"errors": ["check-and-set parameter did not match"]}, 400)
-            version = (found["version"] if found else 0) + 1
-            self.data[key] = {"data": dict(body["data"]), "version": version}
-            if "value" in body["data"]:
-                self.kv[key] = body["data"]["value"]
-            return ok({"data": {"version": version}})
-        if key not in self.data:
-            return ok(status=404)
-        entry = self.data[key]
-        return ok({"data": {"data": entry["data"], "metadata": {"version": entry["version"]}}})
-
-    def generate_root(self, path, method, body, ok):
-        if path == "sys/generate-root/attempt":
-            if method == "GET":
-                a = self.attempt or {}
-                return ok({"started": bool(a), "nonce": a.get("nonce", ""),
-                           "progress": len(a.get("given", [])), "required": self.threshold,
-                           "complete": False})  # fmt: skip
-            if method == "DELETE":
-                self.attempt = None
-                return ok(status=204)
-            if self.attempt:
-                return ok({"errors": ["root generation already in progress"]}, 400)
-            otp = "o" * 28
-            self.attempt = {"nonce": "nonce-1", "otp": otp, "given": []}
-            return ok({"started": True, "nonce": "nonce-1", "otp": otp, "otp_length": 28,
-                       "progress": 0, "required": self.threshold, "complete": False})  # fmt: skip
-        if path == "sys/generate-root/update":
-            a = self.attempt
-            if not a or body.get("nonce") != a["nonce"]:
-                return ok({"errors": ["no root generation in progress"]}, 400)
-            if body["key"] not in self.shares:
-                return ok({"errors": ["invalid key"]}, 400)
-            if body["key"] not in a["given"]:
-                a["given"].append(body["key"])
-            if len(a["given"]) < self.threshold:
-                return ok({"started": True, "nonce": a["nonce"], "progress": len(a["given"]),
-                           "required": self.threshold, "complete": False})  # fmt: skip
-            root = f"s.root{len(self.root_tokens) + 1:024d}"[:28]
-            self.tokens[root] = "root"
-            self.root_tokens.add(root)
-            encoded = bytes(x ^ y for x, y in zip(root.encode(), a["otp"].encode(), strict=True))
-            self.attempt = None
-            return ok({"started": True, "complete": True, "progress": self.threshold,
-                       "required": self.threshold,
-                       "encoded_token": base64.b64encode(encoded).decode().rstrip("=")})  # fmt: skip
-        return ok({"errors": [f"unknown {path}"]}, 404)
+@pytest.fixture
+def rt():
+    return real_runtime()
 
 
 @pytest.fixture
 def bao(monkeypatch):
-    fake = AppBao()
-    monkeypatch.setattr(openbao, "TRANSPORT", httpx.MockTransport(fake))
-    secretstore._clients.clear()
-    secretstore._synced.clear()
-    return fake
-
-
-async def in_use(rt, bao, **kw):
-    """OpenBao run by OpsTend, set up and holding the secrets."""
-    settings = await managed(rt, **kw)
-    await secretstore.move(rt, "openbao")
-    return settings
-
-
-def as_app(role_id: str, secret_id: str) -> openbao.Client:
-    return openbao.Client("https://10.0.0.5:8200", "", role_id=role_id, secret_id=secret_id)
+    return install(monkeypatch)
 
 
 # -- accesses ----------------------------------------------------------------------------
@@ -564,8 +335,6 @@ async def test_removing_a_value_deletes_it_everywhere(rt, bao):
 
 # -- OpsTend's own rights, once ----------------------------------------------------------
 
-from opstend.onboarding.tasks import Progress, Task  # noqa: E402
-
 
 def progress() -> Progress:
     return Progress(Task(id="t", kind="secrets-rights", title="x"), lambda task: None)
@@ -650,5 +419,7 @@ async def test_with_your_own_openbao_opstend_names_the_lines_and_tries_nothing(r
 def test_a_root_token_is_decoded_from_its_one_time_password():
     otp = "abcdefghijklmnopqrstuvwxyz12"
     token = "s.0123456789abcdefghijklmno"[:28].ljust(28, "x")
-    encoded = base64.b64encode(bytes(a ^ b for a, b in zip(token.encode(), otp.encode()))).decode()
+    encoded = base64.b64encode(
+        bytes(a ^ b for a, b in zip(token.encode(), otp.encode(), strict=True))
+    ).decode()
     assert openbao.decode_root(encoded.rstrip("="), otp) == token

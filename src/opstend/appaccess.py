@@ -37,8 +37,8 @@ PREFIX = openbao.APP_PREFIX
 KIND = "app_access"  # store: one record per access, never its role ID or secret IDs
 VALUE = "app_value"  # store: path and fields of a value OpsTend stored, never the value
 TARGET = "app_access/{name}"
-TOKEN_TTL = "15m"
-TOKEN_MAX_TTL = "1h"
+LOGIN_TTL = "15m"
+LOGIN_MAX_TTL = "1h"
 SECRET_ID_DAYS = 365
 WARN_DAYS = 30
 NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,39}")
@@ -99,9 +99,7 @@ def value_path(name: str, rel: str) -> str:
 
 def valid_field(field: str) -> str:
     if not FIELD.fullmatch(field):
-        raise ValueError(
-            tr("A field has 1 to 64 letters, digits, dots, hyphens or underscores.")
-        )
+        raise ValueError(tr("A field has 1 to 64 letters, digits, dots, hyphens or underscores."))
     return field
 
 
@@ -192,8 +190,8 @@ def role_settings(record: dict[str, Any]) -> dict[str, Any]:
     days = int(record.get("secret_id_days", SECRET_ID_DAYS))
     body: dict[str, Any] = {
         "token_policies": [role_name(record["name"])],
-        "token_ttl": TOKEN_TTL,
-        "token_max_ttl": TOKEN_MAX_TTL,
+        "token_ttl": LOGIN_TTL,
+        "token_max_ttl": LOGIN_MAX_TTL,
         "token_type": "service",
         "bind_secret_id": True,
         "secret_id_ttl": f"{days * 24}h" if days else 0,
@@ -261,7 +259,7 @@ async def create(rt: Runtime, req: Request, user: str) -> dict[str, Any]:
     record: dict[str, Any] = {
         "id": name, "name": name, "prefixes": prefixes,
         "secret_id_days": req.secret_id_days, "secret_id_uses": req.secret_id_uses,
-        "cidrs": cidrs, "token_ttl": TOKEN_TTL, "token_max_ttl": TOKEN_MAX_TTL,
+        "cidrs": cidrs, "token_ttl": LOGIN_TTL, "token_max_ttl": LOGIN_MAX_TTL,
         "by": user, "at": now, "renewed_by": user, "renewed_at": now,
         "expires_at": _expires({"secret_id_days": req.secret_id_days}, now),
     }  # fmt: skip
@@ -438,8 +436,9 @@ async def remove_value(rt: Runtime, name: str, rel: str, user: str) -> None:
 
 # For your own OpenBao or Vault: the lines OpsTend's policy needs in addition.
 RIGHTS_LINES = "\n".join(
-    line for line in openbao.OPSTEND_RULES.strip().splitlines() if PREFIX in line
-    or line.startswith('path "auth/approle/role"')
+    line
+    for line in openbao.OPSTEND_RULES.strip().splitlines()
+    if PREFIX in line or line.startswith('path "auth/approle/role"')
 )
 
 
@@ -490,7 +489,7 @@ async def overview(rt: Runtime) -> dict[str, Any]:
             **doc,
             "present": True if rt.demo else (None if present is None
                                              else role_name(doc["name"]) in present),
-            "expiring": bool(expires) and expires - now < WARN_DAYS * 86400,
+            "expiring": expires is not None and expires - now < WARN_DAYS * 86400,
         })  # fmt: skip
     return {"rights": seen, "accesses": accesses}
 
@@ -548,7 +547,7 @@ async def upgrade(rt: Runtime, shares: list[str], restart: bool, progress: Any) 
             progress.skip(index, tr("OpsTend has these rights already."))
         return {"done": True}
 
-    state: dict[str, Any] = {"started": False, "token": ""}
+    state: dict[str, Any] = {"started": False}
 
     async def start() -> str:
         under_way = await asyncio.to_thread(bao.root_attempt)

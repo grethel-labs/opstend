@@ -292,7 +292,9 @@ class Client:
     def write_fields(self, path: str, data: dict[str, str], cas: int) -> int:
         """Write an entry only if it is still at version `cas` (0: it is new)."""
         body = {"options": {"cas": cas}, "data": data}
-        return int(self.request("POST", f"{MOUNT}/data/{path}", body).get("data", {}).get("version", 0))
+        return int(
+            self.request("POST", f"{MOUNT}/data/{path}", body).get("data", {}).get("version", 0)
+        )
 
     def tree(self, path: str, limit: int = 500) -> list[str]:
         """The entries below `path` (ending in /), as paths relative to it."""
