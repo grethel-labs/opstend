@@ -30,7 +30,7 @@ from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
 from opstend import directory, directory_dns, directory_reach
-from opstend.core.jobs import NOTE, TERMINAL, Context, Job, JobError, Step
+from opstend.core.jobs import NOTE, TERMINAL, Context, Job, JobError, JobState, Step
 from opstend.core.store import Store
 from opstend.i18n import tr
 from opstend.vpn.manager import Access
@@ -137,7 +137,11 @@ def steps(rt: Runtime) -> list[Step]:
 
 
 def _last(rt: Runtime) -> Job | None:
-    done = [j for j in rt.engine.list() if j.target == TARGET and j.state in TERMINAL]
+    # A withdrawn job (a stale preview) changed nothing: the one before it counts.
+    done = [
+        j for j in rt.engine.list()
+        if j.target == TARGET and j.state in TERMINAL and j.state != JobState.CANCELLED
+    ]  # fmt: skip
     return max(done, key=lambda j: j.created_at, default=None)
 
 

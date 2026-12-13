@@ -8,7 +8,7 @@ import pytest
 from opstend import directory, directory_resolver
 from opstend.adapters.runner import Result
 from opstend.config import Config
-from opstend.core.jobs import Job, JobState
+from opstend.core.jobs import Job, JobError, JobState
 from opstend.runtime import Runtime
 from opstend.vpn import manager
 
@@ -335,3 +335,22 @@ async def test_a_node_set_before_this_version_is_set_once_more_for_its_container
     assert (await run(rt, directory_resolver.wanted(rt)[0]["steps"])).state == JobState.SUCCEEDED
     assert directory_resolver.container_dns(rt.store, "host-new") == []
     assert directory_resolver.wanted(rt) == []  # asked once, not again
+
+
+async def test_a_stale_preview_after_a_failure_still_waits_for_a_person(rt, monkeypatch):
+    monkeypatch.setattr(rt, "runner_for", lambda _node: Agent(resolved=()))
+    await node(rt, "node-b")
+    await rt.write({"op": "put", "kind": directory.KIND, "id": directory.SETTINGS,
+                    "data": SETTINGS})  # fmt: skip
+    steps = [s for s in directory_resolver.wanted(rt)[0]["steps"] if s.params["node"] == "node-b"]
+    assert (await run(rt, steps)).state == JobState.FAILED
+    proposal = directory_resolver.wanted(rt)[0]
+    assert proposal["ask"] is True
+    job = await rt.engine.preview(Job(title="t", category="system", target=proposal["target"],
+                                      steps=proposal["steps"]))  # fmt: skip
+    monkeypatch.setattr(rt.engine, "preview_matches", lambda _job: False)
+    with pytest.raises(JobError):
+        await rt.engine.approve(job.id, "alice", job.fingerprint)
+    assert rt.engine.get(job.id).state == JobState.CANCELLED
+    again = directory_resolver.wanted(rt)
+    assert again and again[0]["ask"] is True  # proposed again, still for a person
