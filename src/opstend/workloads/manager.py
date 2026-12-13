@@ -389,7 +389,9 @@ async def execute(
         res = await runner.run(cmd.argv, check=False, input_data=stdin, timeout=900)
         if res.code != 0 and cmd.check:
             await _undo(done, runner)
-            if cmd.argv == [OPSTEND, "prepare-containers"]:
+            if cmd.argv == [OPSTEND, "prepare-containers"] or (
+                cmd.argv == [OPSTEND, "isolate"] and prep_diagnostics.is_known(res.code)
+            ):
                 raise RuntimeError(prep_diagnostics.message(res.code, host_name or tr("this host")))
             if cmd.argv[:2] == ["podman", "pull"]:
                 raise RuntimeError(pull_failure(cmd.argv[-1], res.stderr))

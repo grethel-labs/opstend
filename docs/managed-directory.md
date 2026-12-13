@@ -126,6 +126,19 @@ FreeIPA's own `ipa-join` takes it as an argument, so local users of that host co
 it in the process list for the seconds of the enrollment; it is valid once, for this
 host only, and only until the enrollment uses it.
 
+## When the Directory does not answer
+
+OpsTend looks at the selected Directory every few minutes. Once it has not answered
+three times in a row, the incident **The Directory does not answer** opens with the
+time it stopped. Sign-ins with Directory accounts, names in its zone and joining hosts
+may fail meanwhile; signing in to OpsTend itself does not depend on it, and nodes still
+resolve other names. The incident closes by itself when the Directory answers again.
+`/api/directory` shows the same time as `unavailable_since`.
+
+Zorec reads the Directory with the tool `directory_overview`: whether it answers, its
+counts, the names OpsTend keeps in its zone, the nodes that ask it for names and the
+hosts enrolled in its realm. It never sees a password.
+
 ## Switching providers
 
 To change providers, use **Connect external FreeIPA** and provide its independently

@@ -111,14 +111,14 @@ pillars:
         - Each offered version of an application shows its release notes since the running version, from the public GitHub, GitLab.com or Codeberg repository its image or adapter names, with Markdown changelogs as a fallback, with lines about breaking changes, migrations and security marked. Security advisories of the application itself (GitHub and OSV) that the running version is in become findings ranked with the scan's, and make an update that fixes them more urgent - a newer version still waits for you.
         - When a host is gone for 10 minutes, its applications can start on another host from their backups, after asking or by itself. A host that returns stops its old copy and keeps its data. Tested by powering off a machine.
         - "If no other host qualifies, the incident names the available hosts and explains what each lacks. A real network outage between two Linux nodes confirmed that the incident appears and clears when the host returns."
-        - Security updates are told apart on every supported distribution - apt and dnf mark them, openSUSE Leap through its security patches; on Alpine, openSUSE Tumbleweed and Arch OpsTend compares each update with its vulnerability data. When that data cannot be reached, the host says so and nothing is installed as a security update. Arch, which supports only complete upgrades, upgrades completely when a security update is waiting.
+        - Security updates are told apart on every supported distribution - apt and dnf mark them, openSUSE Leap through its security patches; on Alpine, openSUSE Tumbleweed, Arch and Arch Linux ARM OpsTend compares each update with its vulnerability data. When that data cannot be reached, the host says so and nothing is installed as a security update. Arch, which supports only complete upgrades, upgrades completely when a security update is waiting.
         - Before a host update OpsTend takes a way back - a Proxmox snapshot when the host is a VM or container of a Proxmox VE it manages, a snapper snapshot on openSUSE - and goes back to it when the package manager fails, the host does not answer after the update, or a service fails that did not fail before. On a Proxmox guest that runs an OpsTend node, the node first lends its vote and the applications stop, so going back loses no decision of the cluster and no application data; this is tested with real cluster processes and on lab machines, also when the update fails and when the node leads the cluster.
         - Ubuntu 24.04 with an opted-in ZFSBootMenu setup can boot a copy of the pre-update root while keeping OpsTend and application data on separate datasets. Tested in a lab VM after a failed package update.
         - When the automation policy allows it, a known exploited vulnerability can trigger withdrawal of an application's public entry. Verified on a lab machine with a controlled finding and real Caddy.
         - For a pinned image with a floating tag, OpsTend can match application advisories when its verified OCI revision identifies a single release version on GitHub.
       missing:
         - Hosts without managed Proxmox, Snapper or the supported ZFSBootMenu layout have no way back. A ZFSBootMenu host whose agent stays unreachable needs recovery from its console. Physical hardware is still unverified.
-        - "Arch Linux ARM has no source of vulnerability data: its security updates are not told apart."
+        - "On Arch Linux ARM, packages that only it builds (its kernels, board and own-repository packages) have no vulnerability data: they are listed as not covered and their updates are not told apart."
         - Advisories still require an exact version from the image or its verified GitHub revision.
         - Publishing an application through an entry node has run on lab machines with a certificate authority of the lab's own, not with Let's Encrypt and public DNS.
     de:
@@ -145,7 +145,7 @@ pillars:
         - Bei einem per Digest fixierten Image mit beweglichem Tag kann OpsTend Sicherheitsmeldungen zuordnen, wenn die verifizierte OCI-Revision eine eindeutige Release-Version auf GitHub ergibt.
       missing:
         - Hosts ohne verwaltetes Proxmox, Snapper oder das unterstützte ZFSBootMenu-Layout haben keinen Weg zurück. Bleibt der Agent auf einem ZFSBootMenu-Host unerreichbar, ist die Konsole nötig. Der Test auf physischer Hardware steht aus.
-        - "Für Arch Linux ARM gibt es keine Quelle für Schwachstellendaten: seine Sicherheitsupdates werden nicht unterschieden."
+        - "Für Arch Linux ARM gibt es zu Paketen, die nur dort gebaut werden (Kernel, Board- und eigene Repository-Pakete), keine Schwachstellendaten: Sie werden als nicht abgedeckt aufgeführt, ihre Sicherheitsupdates werden nicht unterschieden."
         - Sicherheitsmeldungen brauchen eine genaue Version aus dem Image oder seiner verifizierten GitHub-Revision.
         - Eine Anwendung über einen Eingangsknoten veröffentlichen ist auf Lab-Maschinen gelaufen, mit einer eigenen Zertifizierungsstelle des Labs, nicht mit Let's Encrypt und öffentlichem DNS.
     fr:
@@ -172,7 +172,7 @@ pillars:
         - Pour une image épinglée par digest avec un tag flottant, OpsTend peut associer les avis de sécurité si la révision OCI vérifiée désigne une seule version sur GitHub.
       missing:
         - Les hôtes sans Proxmox géré, Snapper ou la configuration ZFSBootMenu prise en charge restent sans retour. Si l’agent ZFSBootMenu reste injoignable, il faut passer par la console. L’essai sur matériel physique reste à faire.
-        - "Arch Linux ARM n'a pas de source de données de vulnérabilités : ses mises à jour de sécurité ne sont pas distinguées."
+        - "Sur Arch Linux ARM, les paquets que lui seul construit (noyaux, paquets de cartes et de ses propres dépôts) n'ont pas de données de vulnérabilités : ils sont signalés comme non couverts et leurs mises à jour de sécurité ne sont pas distinguées."
         - "Les avis nécessitent une version exacte fournie par l’image ou sa révision GitHub vérifiée."
         - "Publier une application par un nœud d'entrée a tourné sur les machines du labo, avec une autorité de certification propre au labo, pas avec Let's Encrypt ni un DNS public."
     it:
@@ -199,7 +199,7 @@ pillars:
         - Per un’immagine fissata per digest con un tag mobile, OpsTend può associare gli avvisi se la revisione OCI verificata identifica una sola versione su GitHub.
       missing:
         - Gli host senza Proxmox gestito, Snapper o la configurazione ZFSBootMenu supportata non hanno una via di ritorno. Se l’agente ZFSBootMenu resta irraggiungibile, serve la console. Resta da provare su hardware fisico.
-        - "Arch Linux ARM non ha una fonte di dati sulle vulnerabilità: i suoi aggiornamenti di sicurezza non vengono distinti."
+        - "Su Arch Linux ARM i pacchetti che costruisce solo lui (kernel, pacchetti delle schede e dei suoi repository) non hanno dati sulle vulnerabilità: sono indicati come non coperti e i loro aggiornamenti di sicurezza non vengono distinti."
         - "Gli avvisi richiedono una versione esatta dall’immagine o dalla sua revisione GitHub verificata."
         - "Pubblicare un'applicazione tramite un nodo d'ingresso ha girato sulle macchine del laboratorio, con un'autorità di certificazione propria del laboratorio, non con Let's Encrypt e un DNS pubblico."
     es:
@@ -226,7 +226,7 @@ pillars:
         - Para una imagen fijada por digest con una etiqueta flotante, OpsTend puede asociar los avisos si la revisión OCI verificada identifica una única versión en GitHub.
       missing:
         - Los hosts sin Proxmox gestionado, Snapper o la configuración compatible de ZFSBootMenu siguen sin vía de vuelta. Si el agente sigue inaccesible, se necesita la consola. Falta la prueba en hardware físico.
-        - "Arch Linux ARM no tiene fuente de datos de vulnerabilidades: sus actualizaciones de seguridad no se distinguen."
+        - "En Arch Linux ARM, los paquetes que solo él construye (kernels, paquetes de placas y de sus propios repositorios) no tienen datos de vulnerabilidades: se indican como no cubiertos y sus actualizaciones de seguridad no se distinguen."
         - "Los avisos requieren una versión exacta de la imagen o de su revisión verificada de GitHub."
         - "Publicar una aplicación a través de un nodo de entrada se ha ejecutado en las máquinas del laboratorio, con una autoridad de certificación propia del laboratorio, no con Let's Encrypt ni DNS público."
 
