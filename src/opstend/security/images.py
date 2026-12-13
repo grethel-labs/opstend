@@ -11,14 +11,13 @@ opstend.vulndata) says which of it has known flaws.
 
 from __future__ import annotations
 
-import json
 import logging
 from typing import Any
 
 from opstend.agent_rules import SCANNED_IMAGE
 from opstend.core.models import Finding
 from opstend.i18n import tr
-from opstend.security import advisories, scanner
+from opstend.security import advisories, isolated, scanner
 
 log = logging.getLogger("opstend.security")
 
@@ -26,23 +25,14 @@ TRIVY = (
     "docker.io/aquasec/trivy:0.76.2"
     "@sha256:6fa071ef8daa2e58b90cbf1710bedca91adbb3bf98693533226f442035b836a6"
 )
-CACHE = "opstend-trivy-cache"
 # An image OpsTend built from source is in no registry. Trivy reads it where it is: the
 # image's files are mounted read-only into Trivy's container, named by the image's ID.
-BUILT = "built:"
+BUILT = isolated.BUILT
 MOUNTED = SCANNED_IMAGE
 
 
 def built_ref(image_id: str) -> str:
     return BUILT + image_id.removeprefix("sha256:")
-
-
-def _target(ref: str) -> tuple[list[str], str]:
-    """How Trivy is pointed at an image: by reference, or mounted for a built one."""
-    if ref.startswith(BUILT):
-        mount = f"type=image,source={ref.removeprefix(BUILT)},target={MOUNTED}"
-        return ["--mount", mount, TRIVY, "rootfs"], MOUNTED
-    return [TRIVY, "image"], ref
 
 
 def images(workloads: list[dict[str, Any]]) -> dict[str, list[str]]:
@@ -64,16 +54,22 @@ def images(workloads: list[dict[str, Any]]) -> dict[str, list[str]]:
     return found
 
 
-def bom_command(ref: str) -> list[str]:
-    """List what an image contains as a CycloneDX document. With this format Trivy
-    does no security scanning and downloads no vulnerability database (Trivy 0.76,
-    "SBOM": `--format cyclonedx` disables security scanning).
-    """
-    how, what = _target(ref)
-    return [
-        "podman", "run", "--rm", "--pull=missing", "-v", f"{CACHE}:/root/.cache",
-        *how, "--quiet", "--format", "cyclonedx", what,
-    ]  # fmt: skip
+def _advice(kind: str) -> str | None:
+    """What to do about a scan that could not be done, by what went wrong."""
+    return {
+        "unsupported": tr(
+            "OpsTend's scanner reads Linux images only; nothing is known about this one."
+        ),
+        "timeout": tr(
+            "The image may be very large or the machine busy; the next scan tries again."
+        ),
+        "failed": tr(
+            "The scanner could not read this image. Look at the image; the next scan tries again."
+        ),
+        "refused": tr(
+            "The machine's agent refused the scanner's command. Update OpsTend on that machine."
+        ),
+    }.get(kind)
 
 
 def _not_scanned(
@@ -94,39 +90,28 @@ def _not_scanned(
     ]
 
 
-async def _trivy(runner: Any, argv: list[str], ref: str) -> tuple[dict[str, Any] | None, str]:
-    """Trivy's JSON answer for one image, or why there is none."""
-    result = await runner.run(argv, check=False, timeout=1800)
-    if result.code != 0 or not result.stdout.strip():
-        reason = (result.stderr.strip().splitlines() or ["no answer"])[-1][:200]
-        log.warning("could not scan %s: %s", ref, reason)
-        return None, reason
-    try:
-        return scanner.load_trivy_json(result.stdout), ""
-    except (ValueError, json.JSONDecodeError):
-        return None, "unreadable report"
-
-
 async def image_bom(runner: Any, reference: str) -> tuple[dict[str, Any] | None, str]:
-    """List the components of a single image using the same fixed scanner as fleet scans."""
-    bom, reason = await _trivy(runner, bom_command(reference), reference)
-    if bom is None or bom.get("bomFormat") != "CycloneDX":
-        return None, reason or "not a CycloneDX document"
-    return bom, ""
+    """List the components of a single image using the same constrained scanner as fleet
+    scans (see opstend.security.isolated)."""
+    done = await isolated.scan(runner, TRIVY, reference, isolated.SBOM)
+    if done.report is None or done.report.get("bomFormat") != "CycloneDX":
+        return None, done.reason or "not a CycloneDX document"
+    return done.report, ""
 
 
-async def _first(
-    runners: list[Any], argv: list[str], ref: str
-) -> tuple[dict[str, Any] | None, str]:
-    """Try the machines in order until one lists the image; the first reason otherwise."""
-    first = "no machine can run the scanner"
+async def scan_image(
+    runners: list[Any], ref: str, mode: isolated.Mode = isolated.SBOM
+) -> isolated.Outcome:
+    """Try the machines in order until one reads the image; the first one's outcome
+    otherwise."""
+    first = isolated.Outcome(kind="missing", reason="no machine can run the scanner")
     for i, runner in enumerate(runners):
-        report, reason = await _trivy(runner, argv, ref)
-        if report is not None:
-            return report, ""
+        done = await isolated.scan(runner, TRIVY, ref, mode)
+        if done.ok:
+            return done
         if i == 0:
-            first = reason
-    return None, first
+            first = done
+    return first
 
 
 def _runners(runner: Any, where: dict[str, list[Any]] | None, ref: str) -> list[Any]:
@@ -150,9 +135,15 @@ async def scan_with_service(
     out: list[Finding] = []
     coverage: list[advisories.Coverage] = []
     for ref, owners in images(workloads).items():
-        bom, reason = await _first(_runners(runner, where, ref), bom_command(ref), ref)
+        done = await scan_image(_runners(runner, where, ref), ref)
+        bom = done.report
         if bom is None or bom.get("bomFormat") != "CycloneDX":
-            out += _not_scanned(ref, owners, reason or "not a CycloneDX document")
+            out += _not_scanned(
+                ref,
+                owners,
+                done.reason or "not a CycloneDX document",
+                _advice(done.kind),
+            )
             continue
         try:
             report = await service.report_bom(bom)

@@ -189,7 +189,7 @@ EPSS e risponde con una richiesta per host o immagine. OpsTend gli invia:
 - per un **host**: l'elenco dei pacchetti installati con le loro versioni e il nome OSV
   della distribuzione (ad esempio `Debian:12`);
 - per un'**immagine**: l'elenco del suo contenuto come documento **CycloneDX**. Trivy
-  scrive questo elenco (`trivy image --format cyclonedx`) senza scansionare e senza
+  scrive questo elenco (`trivy rootfs --format cyclonedx`) senza scansionare e senza
   scaricare un database delle vulnerabilità; gira come container con un digest fisso
   dove gira l'immagine;
 - per gli **avvisi di un'applicazione** (la scheda delle versioni, vedi

@@ -15,7 +15,7 @@ from opstend.api.confirm import confirm as confirm_identity
 from opstend.api.users import Confirmed
 from opstend.cluster import datakey
 from opstend.core.models import utcnow
-from opstend.disaster import archive, copies
+from opstend.disaster import archive, copies, inventory
 from opstend.i18n import tr
 
 if TYPE_CHECKING:
@@ -67,6 +67,14 @@ def routes(
     async def state(_: Session = Depends(admin)) -> dict[str, Any]:
         """Whether OpsTend's own state is saved, and which nodes hold a current copy."""
         return copies.overview(rt)
+
+    @app.get("/api/disaster/inventory", tags=["Disaster recovery"])
+    async def recovery_inventory(_: Session = Depends(admin)) -> list[dict[str, Any]]:
+        """For every system-service slot: the durable state of its provider, how it is
+        backed up, where it goes, what is made again and who owns backup and restore;
+        and for what is backed up, the newest backup, copy outside the fleet and restore
+        test, each apart, with the steps that are overdue or failed."""
+        return inventory.overview(rt)
 
     @app.post("/api/disaster/kit", tags=["Disaster recovery"])
     async def new_kit(

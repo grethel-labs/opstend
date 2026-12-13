@@ -15,6 +15,7 @@ Who might attack and what is left over: [threat model](threat-model.md).
 | Node ↔ node | Mutual TLS 1.3 with the cluster CA; who gets a vote is never decided over the network; a volume or backup leaves a machine only with a one-time ticket from the leader; join tokens are single-use, expire after 30 min and are bound to the certificate request and to what the node says about itself. A joining node sends its request only over a connection pinned to the issuer's web certificate, after the CA from the token has signed for that certificate. The cluster signs its answer (certificate, peers, data key) for that request, so nothing between the two machines can change it |
 | OpsTend → Proxmox and network sources | Least-privilege accounts (read-only where a source only reads); HTTPS certificate pinned when added; SNMPv3 signed and encrypted, SNMPv2c only where a person chose it |
 | OpsTend → Linux | SSH keys, `StrictHostKeyChecking=yes` with a pinned known_hosts |
+| Sources of new services → catalog | A found adapter is untrusted data: read with the rules for your own adapters, images pinned by digest, signed build records verified and shown, only fixed hosts asked with size and time limits, a GitHub token sent only to `api.github.com`. Nothing is installed; a person adds it as a draft, which runs in sandboxes until an administrator approves it ([details](adapters.md#services-their-projects-publish)) |
 | Adding a host | The person confirms the SSH host key or certificate fingerprint first; the password or key is used once, kept in memory only and never replicated |
 | External host → your network | The VPN hub's firewall lets it reach only OpsTend's two ports unless you allow your whole network for it; a taken-over VPS does not open your LAN |
 | VPN configuration (root) | A validated schema without hooks or free text; applied with `ip`, `wg` and `nft` argument lists |
@@ -230,6 +231,25 @@ Where the knowledge about flaws comes from is a system service, described in
   anywhere, and only lists the contents (a CycloneDX document) of the digest that
   actually runs; it downloads no database. Nothing of the scan leaves your network; a
   fleet without internet can be scanned as long as the service has its data.
+
+**The scanner on a host.**
+
+Images are untrusted input, so the scanner (Trivy, by digest) never runs with more than it
+needs. OpsTend first **acquires** what the scan needs, by immutable identity: the scanner's
+image and the image to look at are pulled by digest (an image OpsTend built from source is
+named by its ID and never pulled). Then it **scans with the network off**: a container without
+network, without the Podman or Docker socket, without folders of the host or credentials,
+with a read-only root, no capabilities but one to read files of other owners, limits on
+memory, processes, time and scratch space (memory only, no execution). The image is mounted
+read-only by its ID; where an image's configuration is read too, it is an archive in a
+volume made for that scan alone and removed after it. The root agent accepts the scanner only
+in exactly this form: any other argument, mount, option or program is refused. Scans of
+images that are present run on a machine without internet access.
+
+Every way a check can fail is told apart in the coverage gap of that image: an input the
+scanner does not read (not a Linux image), an artifact that is not there (image not
+downloadable, built image gone), a timeout, a failed scanner, a refusal by the agent. The
+scanner's own messages are never copied into a gap, because they may quote what it read.
 
 What cannot be checked is never shown as clean: an image that cannot be scanned, a host
 that does not answer, a distribution the service has no data for (Fedora and Arch Linux

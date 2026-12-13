@@ -74,6 +74,7 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `GET /api/data-key` | admin | The key stored secrets are sealed with: when it was last replaced, and whether it is being replaced right now |
 | `POST /api/data-key/replace` | admin (web app only) | Replace the data key: all stored secrets are sealed with a new one |
 | `GET /api/disaster` | admin | Whether OpsTend's own state is saved, and which nodes hold a current copy |
+| `GET /api/disaster/inventory` | admin | For every system-service slot: the durable state of its provider, how it is backed up, where it goes, what is made again and who owns backup and restore; and for what is backed up, the newest backup, copy outside the fleet and restore test, each apart, with the steps that are overdue or failed |
 | `POST /api/disaster/kit` | admin (web app only) | Create a recovery kit |
 | `GET /api/disaster/copy` | admin (web app only) | The newest copy of the state, encrypted for the recovery code |
 | `POST /api/disaster/copy` | admin (web app only) | Save OpsTend's state now |
@@ -187,6 +188,11 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `GET /api/cluster/ca` |  | The cluster's CA certificate |
 | `GET /api/cluster/web-proof` |  | The cluster's CA certificate and its signature over this node's web certificate |
 | `POST /api/cluster/join` |  | Used by a joining node: redeem a one-time connection code for a node certificate |
+| `GET /api/catalog/sources` | viewer | Where OpsTend looks for new services that projects publish for it: GitHub organisations by topic, container images by their labels, Docker Hub namespaces |
+| `PUT /api/catalog/sources` | admin | Replace the sources of new services |
+| `GET /api/catalog/published` | viewer | What the last look in the sources found: each adapter with its source, release, file and checksum, its images pinned by digest with the result of their signature check, problems that keep it out of the catalog, the version OpsTend ships under the same id (`newer`: a later one was found), and `in_catalog` once a person took it |
+| `POST /api/catalog/published/look` | operator | Look in every enabled source now, in the background (up to a few minutes) |
+| `POST /api/catalog/published/take` | operator | Add a found service to the catalog as a draft |
 | `GET /api/catalog` | viewer | The application catalog: curated and drafted adapters |
 | `GET /api/catalog/discovery` | viewer | Compare catalog choices, public GitHub repositories and reviewed vendor references |
 | `GET /api/catalog/discovery/repository` | operator | Resolve a public GitHub repository by its complete URL |
@@ -741,6 +747,15 @@ Body (`Confirmed`):
 ### `GET /api/disaster`
 
 Whether OpsTend's own state is saved, and which nodes hold a current copy.
+
+Role: **admin**.
+
+### `GET /api/disaster/inventory`
+
+For every system-service slot: the durable state of its provider, how it is
+backed up, where it goes, what is made again and who owns backup and restore;
+and for what is backed up, the newest backup, copy outside the fleet and restore
+test, each apart, with the steps that are overdue or failed.
 
 Role: **admin**.
 
@@ -1906,6 +1921,65 @@ Body (`Analyze`):
 | `repo` | string |  |  |
 | `name` | string |  |  |
 | `files` | map to string |  |  |
+
+### `GET /api/catalog/sources`
+
+Where OpsTend looks for new services that projects publish for it: GitHub
+organisations by topic, container images by their labels, Docker Hub namespaces.
+`hosts` lists what looking connects to besides the registries images name. Tokens
+are never returned, only `has_token`.
+
+Role: **viewer**.
+
+### `PUT /api/catalog/sources`
+
+Replace the sources of new services. A GitHub token in `tokens` (by source id)
+is stored as a secret and sent only to api.github.com; a source keeps its token
+until it is removed or named in `clear_tokens`. Administrators only.
+
+Role: **admin**.
+
+Body (`SourcesChange`):
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `sources` | list of object | **required** | every source: id, kind (github, registry, docker-hub), enabled, owner (organisation, user or namespace), topic (github), images (registry) |
+| `tokens` | map to string |  | source id -> a GitHub token for it; write-only, never sent back |
+| `clear_tokens` | list of string |  | source ids whose stored token is removed |
+
+### `GET /api/catalog/published`
+
+What the last look in the sources found: each adapter with its source, release,
+file and checksum, its images pinned by digest with the result of their signature
+check, problems that keep it out of the catalog, the version OpsTend ships under the
+same id (`newer`: a later one was found), and `in_catalog` once a person took it.
+`looking` is true while a look runs. Nothing here is installed.
+
+Role: **viewer**.
+
+### `POST /api/catalog/published/look`
+
+Look in every enabled source now, in the background (up to a few minutes). Read
+the result with `GET /api/catalog/published`. The leader also looks by itself once
+a day. Nothing is installed or added to the catalog.
+
+Role: **operator**.
+
+### `POST /api/catalog/published/take`
+
+Add a found service to the catalog as a draft. It is read again with the rules
+for every adapter, its images are pinned to the digests checked when it was found,
+and it runs in sandboxes only until its checks passed there and an administrator
+approved it. A built-in adapter with the same id stays; the found one gets its
+version added to its id.
+
+Role: **operator**.
+
+Body (`Take`):
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `key` | string | **required** | `key` of a service the last look found |
 
 ### `GET /api/catalog`
 
