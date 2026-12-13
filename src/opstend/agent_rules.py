@@ -627,7 +627,7 @@ def _save(args: list[str]) -> None:
     found = SAVED_ARCHIVE.fullmatch(_option(args[1])[1] or "") if len(args) == 3 else None
     if (
         len(args) != 3
-        or args[0] != "--format=oci-archive"
+        or args[0] != "--format=docker-archive"
         or not args[1].startswith("--output=")
         or not found
         or args[2] != found.group(2)

@@ -95,11 +95,11 @@ def test_other_programs_may_not_use_the_scanner_image_or_the_image_mounts():
         agent.check(["podman", "run", "--rm", "docker.io/aquasec/trivy:0.76.2", "version"])
     for bad in (
         ["podman", "image", "save", "--output=/etc/cron.d/x", ID],
-        ["podman", "image", "save", "--format=oci-archive", "--output=/tmp/x.tar", ID],
-        ["podman", "image", "save", "--format=oci-archive",
+        ["podman", "image", "save", "--format=docker-archive", "--output=/tmp/x.tar", ID],
+        ["podman", "image", "save", "--format=docker-archive",
          f"--output=/var/lib/containers/storage/volumes/opstend-trivy-{'a' * 16}/_data/../../x.tar",
          ID],
-        ["podman", "image", "save", "--format=oci-archive",
+        ["podman", "image", "save", "--format=docker-archive",
          f"--output=/var/lib/containers/storage/volumes/opstend-trivy-{'a' * 16}/_data/{'d' * 64}.tar",
          ID],
         ["podman", "image", "save", "alpine"],

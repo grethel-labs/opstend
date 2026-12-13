@@ -527,7 +527,7 @@ def test_a_built_image_travels_as_an_oci_archive_and_only_the_asked_one_stays(po
     answer = hostside.receive(f"image:{ident}", {"image": tag}, io.BytesIO(sent))
     assert answer == {"image_id": IMAGE_ID}
     log = podman.read_text()
-    assert f"save --format oci-archive {ident}" in log and f"tag {ident} {tag}" in log
+    assert f"save --format docker-archive {ident}" in log and f"tag {ident} {tag}" in log
     other = "d" * 64
     with pytest.raises(RuntimeError, match="not the one"):
         hostside.receive(f"image:{ident}", {}, io.BytesIO(other.encode()))

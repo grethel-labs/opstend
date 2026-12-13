@@ -42,7 +42,7 @@ from opstend.agent_rules import BUILD_CAPS, BUILD_EMULATORS, BUILD_IDS, BUILD_RO
 from opstend.core.models import Localized, utcnow
 from opstend.forge import Repository
 from opstend.i18n import tr, trn
-from opstend.security import advisories, images
+from opstend.security import advisories, imagechecks, images
 from opstend.workloads import manager
 from opstend.workloads.models import Egress, Environment, NetworkPolicy, Workload
 from opstend.workloads.plan import OPSTEND, Command, podman_plan
@@ -400,6 +400,10 @@ class BuiltImage(Localized):
     allowed: list[str] = Field(default_factory=list)
     reached: list[str] = Field(default_factory=list)
     components: int | None = None  # in its SBOM
+    # What is embedded in the image (sanitized: rule, place and severity, never a value),
+    # and why that could not be checked. `secrets` is None until a check completed.
+    secrets: list[dict[str, str]] | None = None
+    checks_error: str = ""
     vulnerabilities: dict[str, int] = Field(default_factory=dict)  # by severity
     scan_error: str = ""
     built_at: datetime = Field(default_factory=utcnow)
@@ -520,9 +524,22 @@ async def _cross_bases(
     return digests, {name: ids[ref] for name, ref in bases.items()}
 
 
+async def check(runner: Runner, record: BuiltImage, ref: str) -> None:
+    """Look for secrets in the image's files and configuration, before anyone approves
+    the image for production. Needs no vulnerability data."""
+    done = await images.scan_image([runner], ref, imagechecks.CHECKS)
+    if done.report is None:
+        record.secrets, record.checks_error = None, done.reason
+        return
+    checks = imagechecks.from_report(done.report)
+    imagechecks.remember(checks)
+    record.secrets, record.checks_error = checks.secrets, ""
+
+
 async def scan(runner: Runner, record: BuiltImage, service: advisories.Client | None) -> None:
     """List the image's contents and check them with the fleet's advisories service."""
     ref = images.built_ref(record.image_id)
+    await check(runner, record, ref)
     doc, reason = await images.image_bom(runner, ref)
     if doc is None:
         record.scan_error = tr("Not scanned: {reason}", reason=reason)

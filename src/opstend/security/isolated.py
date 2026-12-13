@@ -27,6 +27,7 @@ import json
 import logging
 import re
 import uuid
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -56,6 +57,9 @@ class Mode:
     config: str | None = None  # --image-config-scanners (needs the archive)
     fmt: str = "json"
     extra: tuple[str, ...] = ()
+    # What stays of the report. Applied at once, before anything else sees it: a report
+    # can quote what it read (matched values, commands, the image's configuration).
+    reduce: Callable[[dict[str, Any]], dict[str, Any]] | None = None
 
     @property
     def archive(self) -> bool:
@@ -119,7 +123,7 @@ def scan_command(
 
 def save_command(image_id: str, volume: str) -> list[str]:
     path = f"{VOLUME_ROOT}/{volume}/_data/{image_id}.tar"
-    return ["podman", "image", "save", "--format=oci-archive", f"--output={path}", image_id]
+    return ["podman", "image", "save", "--format=docker-archive", f"--output={path}", image_id]
 
 
 def _last(text: str) -> str:
@@ -187,13 +191,24 @@ async def acquire(runner: Any, trivy: str, ref: str) -> Outcome:
     return out
 
 
-async def scan(runner: Any, trivy: str, ref: str, mode: Mode = SBOM) -> Outcome:
+async def scan(
+    runner: Any,
+    trivy: str,
+    ref: str,
+    mode: Mode = SBOM,
+    known: Callable[[str], dict[str, Any] | None] | None = None,
+) -> Outcome:
     """Acquire what is needed, then scan with the network off. Never raises for what a
     scan did; `Outcome.kind` says what went wrong.
     """
     out = await acquire(runner, trivy, ref)
     if out.kind:
         log.warning("could not get %s ready for a scan (%s): %s", ref, mode.name, out.reason)
+        return out
+    if known is not None and (again := known(out.image_id)) is not None:
+        # The same artifact identity (one image ID is one platform's image) was checked
+        # recently: its result stands, and nothing is read again.
+        out.report, out.steps = again, [*out.steps, "reused a result"]
         return out
     volume = f"opstend-trivy-{uuid.uuid4().hex[:16]}" if mode.archive else None
     try:
@@ -232,8 +247,9 @@ async def scan(runner: Any, trivy: str, ref: str, mode: Mode = SBOM) -> Outcome:
             data = json.loads(text)
         except json.JSONDecodeError:
             data = None
+        text = ""
         if isinstance(data, dict):
-            out.report = data
+            out.report = mode.reduce(data) if mode.reduce else data
         else:
             out.kind, out.reason = "failed", tr("the scanner's report cannot be read")
     if out.kind:

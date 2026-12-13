@@ -4153,5 +4153,15 @@
  "the scanner could not be downloaded: {error}": "der Scanner konnte nicht heruntergeladen werden: {error}",
  "the scanner failed (exit code {code})": "der Scanner ist fehlgeschlagen (Exit-Code {code})",
  "the scanner reads Linux images, this one is for {platform}": "der Scanner liest Linux-Images, dieses ist für {platform}",
- "the scanner's report cannot be read": "der Bericht des Scanners ist nicht lesbar"
+ "the scanner's report cannot be read": "der Bericht des Scanners ist nicht lesbar",
+ "No embedded secrets": "Keine eingebetteten Geheimnisse",
+ "Rule {rule} matched in {where} of image {image} (ID {id}). The value is not shown or kept.": "Regel {rule} hat in {where} des Images {image} (ID {id}) angeschlagen. Der Wert wird weder angezeigt noch gespeichert.",
+ "Secret embedded in an image: {rule}": "Geheimnis in einem Image eingebettet: {rule}",
+ "Secrets and configuration of image {image} not checked: {reason}": "Geheimnisse und Konfiguration des Images {image} nicht geprüft: {reason}",
+ "Secrets not checked: {reason}": "Geheimnisse nicht geprüft: {reason}",
+ "The next scan tries again. A clean result needs the scan to complete; until then nothing is known about secrets inside this image.": "Der nächste Scan versucht es erneut. Ein sauberes Ergebnis setzt einen vollständigen Scan voraus; bis dahin ist über Geheimnisse in diesem Image nichts bekannt.",
+ "Treat the credential as exposed to everyone who can pull this image: replace it, then build or pull an image without it. Give secrets to the application at run time, not in the image.": "Betrachten Sie die Zugangsdaten als offengelegt für alle, die dieses Image abrufen können: Ersetzen Sie sie und bauen oder laden Sie dann ein Image ohne sie. Geben Sie Geheimnisse der Anwendung zur Laufzeit mit, nicht im Image.",
+ "no answer": "keine Antwort",
+ "{count} embedded secret": "{count} eingebettetes Geheimnis",
+ "{count} embedded secrets": "{count} eingebettete Geheimnisse"
 }

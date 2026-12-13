@@ -4153,5 +4153,15 @@
  "the scanner could not be downloaded: {error}": "no se pudo descargar el escáner: {error}",
  "the scanner failed (exit code {code})": "el escáner falló (código de salida {code})",
  "the scanner reads Linux images, this one is for {platform}": "el escáner lee imágenes de Linux; esta es para {platform}",
- "the scanner's report cannot be read": "no se puede leer el informe del escáner"
+ "the scanner's report cannot be read": "no se puede leer el informe del escáner",
+ "No embedded secrets": "Sin secretos incrustados",
+ "Rule {rule} matched in {where} of image {image} (ID {id}). The value is not shown or kept.": "La regla {rule} coincidió en {where} de la imagen {image} (ID {id}). El valor no se muestra ni se guarda.",
+ "Secret embedded in an image: {rule}": "Secreto incrustado en una imagen: {rule}",
+ "Secrets and configuration of image {image} not checked: {reason}": "Secretos y configuración de la imagen {image} sin comprobar: {reason}",
+ "Secrets not checked: {reason}": "Secretos sin comprobar: {reason}",
+ "The next scan tries again. A clean result needs the scan to complete; until then nothing is known about secrets inside this image.": "El próximo análisis lo intenta de nuevo. Un resultado limpio exige que el análisis termine; hasta entonces no se sabe nada de secretos en esta imagen.",
+ "Treat the credential as exposed to everyone who can pull this image: replace it, then build or pull an image without it. Give secrets to the application at run time, not in the image.": "Considere la credencial expuesta a todos los que puedan descargar esta imagen: reemplácela y luego compile o descargue una imagen sin ella. Entregue los secretos a la aplicación en tiempo de ejecución, no en la imagen.",
+ "no answer": "sin respuesta",
+ "{count} embedded secret": "{count} secreto incrustado",
+ "{count} embedded secrets": "{count} secretos incrustados"
 }

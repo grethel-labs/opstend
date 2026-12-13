@@ -250,6 +250,17 @@ scanner does not read (not a Linux image), an artifact that is not there (image 
 downloadable, built image gone), a timeout, a failed scanner, a refusal by the agent. The
 scanner's own messages are never copied into a gap, because they may quote what it read.
 
+**Secrets inside images.** The same constrained scanner reads the files and the configuration
+(environment, labels, history) of every image that runs, and of every image OpsTend builds
+from source before anyone approves it. It needs no vulnerability data, so it works with the
+Advisories service offline. A finding names the rule, where in the image it is and the image
+by its ID, never the value: the scanner's report is reduced to those fields at once, before
+anything else sees it, so no log, job, API answer, AI context or replicated store holds a
+matched value, a snippet or the raw report. A check that did not complete is its own
+*Security scan incomplete* finding, so a clean image and a failed scan look different. The
+result of one image ID is reused for the same ID on other applications and machines for a
+day. Findings are for review; nothing is blocked yet.
+
 What cannot be checked is never shown as clean: an image that cannot be scanned, a host
 that does not answer, a distribution the service has no data for (Fedora and Arch Linux
 ARM have none anywhere; Arch Linux only in a service that mirrors its own security tracker) each show up as *Security scan incomplete* with the reason and what

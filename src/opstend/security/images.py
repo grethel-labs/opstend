@@ -12,12 +12,13 @@ opstend.vulndata) says which of it has known flaws.
 from __future__ import annotations
 
 import logging
+from dataclasses import dataclass, field
 from typing import Any
 
 from opstend.agent_rules import SCANNED_IMAGE
-from opstend.core.models import Finding
+from opstend.core.models import Finding, FindingKind
 from opstend.i18n import tr
-from opstend.security import advisories, isolated, scanner
+from opstend.security import advisories, imagechecks, isolated, scanner
 
 log = logging.getLogger("opstend.security")
 
@@ -100,13 +101,16 @@ async def image_bom(runner: Any, reference: str) -> tuple[dict[str, Any] | None,
 
 
 async def scan_image(
-    runners: list[Any], ref: str, mode: isolated.Mode = isolated.SBOM
+    runners: list[Any],
+    ref: str,
+    mode: isolated.Mode = isolated.SBOM,
+    known: Any = None,
 ) -> isolated.Outcome:
     """Try the machines in order until one reads the image; the first one's outcome
     otherwise."""
     first = isolated.Outcome(kind="missing", reason="no machine can run the scanner")
     for i, runner in enumerate(runners):
-        done = await isolated.scan(runner, TRIVY, ref, mode)
+        done = await isolated.scan(runner, TRIVY, ref, mode, known)
         if done.ok:
             return done
         if i == 0:
@@ -166,6 +170,47 @@ async def scan_with_service(
             out += advisories.notes(report, f"workload/{owner}", ref)
             out += advisories.unsupported(report, f"workload/{owner}", ref)
     return out, coverage
+
+
+@dataclass
+class Checked:
+    findings: list[Finding] = field(default_factory=list)
+    unknown: set[tuple[str, str]] = field(default_factory=set)  # (target, kind) not completed
+
+
+async def check_images(
+    runner: Any, workloads: list[dict[str, Any]], where: dict[str, list[Any]] | None = None
+) -> Checked:
+    """Secrets in the files and the configuration of every image that runs. Needs no
+    vulnerability data: it runs when the Advisories service is offline, too. A check that
+    did not complete is a gap of the applications that run the image, never a clean
+    result; findings known before stay for those applications.
+    """
+    out = Checked()
+    for ref, owners in images(workloads).items():
+        done = await scan_image(
+            _runners(runner, where, ref),
+            ref,
+            imagechecks.CHECKS,
+            lambda image_id: _known(image_id),
+        )
+        if done.report is None:
+            for owner in owners:
+                out.findings.append(imagechecks.not_checked(f"workload/{owner}", ref, done))
+                out.unknown.add((f"workload/{owner}", FindingKind.CONFIGURATION.value))
+            continue
+        checks = imagechecks.from_report(done.report)
+        imagechecks.remember(checks)
+        for owner in owners:
+            out.findings += imagechecks.secret_findings(checks, f"workload/{owner}", ref)
+    return out
+
+
+def _known(image_id: str) -> dict[str, Any] | None:
+    found = imagechecks.remembered(image_id)
+    return None if found is None else {
+        "image_id": found.image_id, "secrets": found.secrets, "config": found.config,
+    }  # fmt: skip
 
 
 def reached_from_the_internet(
