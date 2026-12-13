@@ -46,7 +46,7 @@ def facts(**kw: Any) -> Facts:
         "cluster": "home", "nodes": ["pve1"], "guests": {"pve:home:101": "web"},
         "firewall": fw(cluster_on=True, guests={"pve:home:101": True}),
         "users": [user("root@pam")], "tfa": tfa_of("root@pam"),
-        "backup_jobs": [{"id": "daily", "enabled": 1}], "not_backed_up": [],
+        "backup_jobs": [{"id": "daily", "enabled": 1}], "backed_up": {"pve:home:101"},
         "role": dict.fromkeys(FULL_PRIVILEGES, 1),
     }  # fmt: skip
     return Facts(**{**base, **kw})
@@ -185,20 +185,70 @@ def test_token_without_privilege_separation():
 
 
 def test_no_backup_job():
-    nothing = facts(backup_jobs=[], not_backed_up=[{"vmid": 101, "type": "qemu", "name": "web"}])
+    nothing = facts(backup_jobs=[], backed_up=set())
     (found,) = proxmox_checks.findings(nothing)
     assert found.id == fid("no-backup", NODE) and found.severity == Severity.MEDIUM
     assert found.title == "Proxmox backs up nothing" and "home" in found.detail
     # A job that is turned off backs up nothing either.
-    off = facts(backup_jobs=[{"id": "p0", "enabled": 0}], not_backed_up=[])
+    off = facts(backup_jobs=[{"id": "p0", "enabled": 0}], backed_up=set())
     assert codes(proxmox_checks.findings(off)) == ["pve-no-backup"]
 
 
 def test_guest_not_backed_up():
-    some = facts(not_backed_up=[{"vmid": 101, "type": "qemu", "name": "web"}])
+    some = facts(backed_up=set())
     (found,) = proxmox_checks.findings(some)
     assert found.id == fid("guest-backup", "pve:home:101") and found.target == "pve:home:101"
     assert found.severity == Severity.LOW and found.title == "web is in no Proxmox backup job"
+
+
+def volumes(*vmids: int) -> dict[str, Any]:
+    """GET /cluster/backup/{id}/included_volumes, written by hand from the Proxmox VE 9.2
+    API documentation: the guests a job selects, each with its volumes."""
+    return {"children": [
+        {"id": v, "name": f"g{v}", "type": "qemu",
+         "children": [{"id": "scsi0", "name": f"local-lvm:vm-{v}-disk-0", "included": 1,
+                       "reason": "default"}]}
+        for v in vmids
+    ]}  # fmt: skip
+
+
+def two_guests() -> dict[str, Any]:
+    data = written()
+    data["/cluster/resources"] = [*data["/cluster/resources"],
+                                  {"id": "qemu/102", "type": "qemu", "vmid": 102,
+                                   "node": "pve1", "name": "db"}]  # fmt: skip
+    return {GROUPS: {"/access/groups": {}}, **data}
+
+
+async def test_a_guest_only_a_disabled_job_covers_is_not_backed_up():
+    # Proxmox's own not-backed-up list counts turned-off jobs as coverage: OpsTend reads
+    # what each job that is turned on selects.
+    data = {**two_guests(), "/cluster/backup": [
+        {"id": "daily", "enabled": 1, "vmid": "101"}, {"id": "old", "enabled": 0, "vmid": "102"},
+    ], "/cluster/backup/daily/included_volumes": volumes(101),
+       "/cluster/backup-info/not-backed-up": []}  # fmt: skip
+    found = await proxmox_checks.gather(pve(data))
+    assert found.backed_up == {"pve:home:101"}
+    backups = [f for f in proxmox_checks.findings(found) if "backup" in f.id]
+    assert [(f.id, f.title) for f in backups] == [
+        (fid("guest-backup", "pve:home:102"), "db is in no Proxmox backup job"),
+    ]
+
+
+async def test_a_backup_job_that_cannot_be_read_is_a_gap():
+    data = {**two_guests(), "/cluster/backup": [
+        {"id": "daily", "enabled": 1, "all": 1}, {"id": "more", "enabled": 1, "vmid": "102"},
+    ], "/cluster/backup/daily/included_volumes": volumes(101, 102)}  # fmt: skip
+    found = await proxmox_checks.gather(
+        pve(data, status={"/cluster/backup/more/included_volumes": 403})
+    )
+    assert found.backed_up is None
+    result = proxmox_checks.findings(found)
+    assert not [f for f in result if f.id.startswith("pve-guest-backup")]
+    assert scanner.gap_id(NODE, "proxmox-backup") in {f.id for f in result}
+    assert {("pve:home:101", fleet.HARDENING), ("pve:home:102", fleet.HARDENING)} <= (
+        proxmox_checks.unknown(found)
+    )
 
 
 def test_cluster_findings_once():

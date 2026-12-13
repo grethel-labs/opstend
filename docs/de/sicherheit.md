@@ -314,7 +314,7 @@ Token von OpsTend (nur lesend):
 | Ein API-Token hat alle Rechte von root | hoch | ein Token von `root@pam` ohne Rechtetrennung |
 | Ein API-Token hat alle Rechte seines Benutzers | mittel | jedes andere Token ohne Rechtetrennung außer dem von OpsTend |
 | Proxmox sichert nichts | mittel | kein Sicherungsauftrag ist eingeschaltet |
-| Ein Gast ist in keinem Sicherungsauftrag | niedrig | Sicherungsaufträge laufen, aber Proxmox führt den Gast als nicht gesichert |
+| Ein Gast ist in keinem Sicherungsauftrag | niedrig | Sicherungsaufträge sind eingeschaltet, aber keiner wählt den Gast aus (ein ausgeschalteter Auftrag zählt nicht, auch wenn die eigene Liste von Proxmox ihn mitzählt) |
 | Der Rolle von OpsTend in Proxmox fehlen Rechte | mittel (Konfiguration) | die Rolle `OpsTend` hat weniger Rechte, als sie bekommt ([Betrieb](betrieb.md#hosts-in-der-web-app-hinzufugen)); nur wo OpsTend Rolle und Token angelegt hat |
 
 Befunde zum ganzen Cluster stehen einmal, an seinem ersten Knoten. Proxmox beantwortet die

@@ -316,7 +316,7 @@ et avec le jeton d’OpsTend (en lecture seule) :
 | Un jeton d’API a tous les droits de root | élevée | un jeton de `root@pam` sans séparation des privilèges |
 | Un jeton d’API a tous les droits de son utilisateur | moyenne | tout autre jeton sans séparation des privilèges, sauf celui d’OpsTend |
 | Proxmox ne sauvegarde rien | moyenne | aucune tâche de sauvegarde n’est activée |
-| Un invité ne fait partie d’aucune tâche de sauvegarde | faible | des tâches de sauvegarde tournent, mais Proxmox indique l’invité comme non sauvegardé |
+| Un invité ne fait partie d’aucune tâche de sauvegarde | faible | des tâches de sauvegarde sont activées, mais aucune ne sélectionne l’invité (une tâche désactivée ne compte pas, même si la liste de Proxmox la compte) |
 | Il manque des privilèges au rôle d’OpsTend dans Proxmox | moyenne (configuration) | le rôle `OpsTend` a moins de privilèges qu’il n’en reçoit ([exploitation](exploitation.md#ajouter-des-hotes-dans-lapplication-web)) ; seulement là où OpsTend a créé le rôle et le jeton |
 
 Les constats sur tout le cluster apparaissent une fois, sur son premier nœud. Proxmox ne

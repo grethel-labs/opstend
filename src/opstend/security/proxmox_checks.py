@@ -3,7 +3,9 @@ in with a second factor, which API tokens have all the rights of their user, and
 anything backed up.
 
 `gather` reads the facts over the API with the token of the integration (`Sys.Audit` on
-`/` is enough). Proxmox filters `/access/users` and `/access/tfa` silently: without
+`/` is enough). Which guests are backed up comes from the jobs that are turned on, each
+read with `/cluster/backup/{id}/included_volumes`: Proxmox's own list of guests not backed
+up (`/cluster/backup-info/not-backed-up`) counts turned-off jobs too. Proxmox filters `/access/users` and `/access/tfa` silently: without
 `Sys.Audit` or `User.Modify` on `/access/groups` they answer with the own user only. So
 that is checked first; without either, users and second factors are a gap, never "all
 fine". `findings` is pure. Findings that hold for the whole cluster are given once, on
@@ -13,9 +15,10 @@ its first node (`cluster_target`).
 from __future__ import annotations
 
 import hashlib
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Any
-from urllib.parse import urlencode
+from urllib.parse import quote, urlencode
 
 import httpx
 
@@ -44,7 +47,8 @@ class Facts:
     users: list[dict[str, Any]] | None
     tfa: list[dict[str, Any]] | None
     backup_jobs: list[dict[str, Any]] | None
-    not_backed_up: list[dict[str, Any]] | None
+    # Guest ids a backup job that is turned on selects; None when a job could not be read.
+    backed_up: set[str] | None
     role: dict[str, Any] | None = None  # GET /access/roles/OpsTend
     # Whether the integration uses OpsTend's own token, so the role OpsTend is OpsTend's
     # to keep. A token a person made for the configuration file has a role of their own.
@@ -78,6 +82,7 @@ async def gather(pve: Proxmox) -> Facts:
         tfa = _rows(await optional("/access/tfa"))
     own = getattr(pve, "token_id", "") == f"{USER}!{TOKEN_NAME}"
     role = await optional(f"/access/roles/{ROLE}") if own else None
+    jobs = _rows(await optional("/cluster/backup"))
     return Facts(
         cluster=pve.cluster,
         nodes=nodes,
@@ -85,11 +90,36 @@ async def gather(pve: Proxmox) -> Facts:
         firewall=view,
         users=users,
         tfa=tfa,
-        backup_jobs=_rows(await optional("/cluster/backup")),
-        not_backed_up=_rows(await optional("/cluster/backup-info/not-backed-up")),
+        backup_jobs=jobs,
+        backed_up=await _backed_up(pve, jobs, optional),
         role=role if isinstance(role, dict) else None,
         own_role=own,
     )
+
+
+async def _backed_up(
+    pve: Proxmox,
+    jobs: list[dict[str, Any]] | None,
+    optional: Callable[..., Awaitable[Any]],
+) -> set[str] | None:
+    """The guests that a job that is turned on selects (by id, all, pool, node or
+    exclusion, as Proxmox works it out). None when any such job could not be read."""
+    if jobs is None:
+        return None
+    out: set[str] = set()
+    for job in jobs:
+        if not _on(job.get("enabled")) or not job.get("id"):
+            continue
+        found = await optional(f"/cluster/backup/{quote(str(job['id']), safe='')}/included_volumes")
+        guests = found.get("children") if isinstance(found, dict) else None
+        if not isinstance(guests, list):
+            return None
+        out |= {
+            guest_id(pve.cluster, g["id"])
+            for g in guests
+            if isinstance(g, dict) and g.get("id") is not None
+        }
+    return out
 
 
 def _rows(value: Any) -> list[dict[str, Any]] | None:
@@ -278,19 +308,18 @@ def _backups(facts: Facts, first: str) -> list[Finding]:
                    "applications."),
             )
         ]  # fmt: skip
-    out = []
-    for g in facts.not_backed_up or []:
-        if g.get("vmid") is None:
-            continue
-        gid = guest_id(facts.cluster, g["vmid"])
-        out.append(_finding(
+    if facts.backed_up is None:
+        return []  # a gap (_gaps)
+    return [
+        _finding(
             "guest-backup", gid, Severity.LOW,
-            tr("{guest} is in no Proxmox backup job",
-               guest=facts.guests.get(gid) or str(g.get("name") or g["vmid"])),
+            tr("{guest} is in no Proxmox backup job", guest=name),
             tr("If its disk fails, its data is lost."),
-            tr("Add it to a backup job."),
-        ))  # fmt: skip
-    return out
+            tr("Add it to a backup job that is turned on."),
+        )
+        for gid, name in sorted(facts.guests.items())
+        if gid not in facts.backed_up
+    ]  # fmt: skip
 
 
 def _gaps(facts: Facts, first: str) -> list[Finding]:
@@ -313,7 +342,7 @@ def _gaps(facts: Facts, first: str) -> list[Finding]:
             advice=tr("Give OpsTend's role Sys.Audit on /access/groups, or add the Proxmox "
                       "system again with the root login."),
         ))  # fmt: skip
-    if facts.backup_jobs is None or facts.not_backed_up is None:
+    if facts.backup_jobs is None or facts.backed_up is None:
         out.append(scanner.coverage_gap(
             first,
             tr("The backup jobs of Proxmox cluster {cluster} could not be read.",
@@ -343,7 +372,7 @@ def unknown(facts: Facts) -> set[tuple[str, str]]:
     out: set[tuple[str, str]] = set()
     if facts.users is None or facts.tfa is None:
         out.add((first, HARDENING))
-    if facts.backup_jobs is None or facts.not_backed_up is None:
+    if facts.backup_jobs is None or facts.backed_up is None:
         out |= {(t, HARDENING) for t in (first, *facts.guests)}
     if facts.own_role and facts.role is None:
         out.add((first, CONFIGURATION))

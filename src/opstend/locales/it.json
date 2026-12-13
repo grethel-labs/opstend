@@ -4641,5 +4641,6 @@
  "The privileges of OpsTend's role in Proxmox cluster {cluster} could not be read.": "Non è stato possibile leggere i privilegi del ruolo di OpsTend nel cluster Proxmox {cluster}.",
  "Built from the Proxmox VE 9.2.2 API documentation and answers recorded on a lab system.": "Realizzato in base alla documentazione dell'API di Proxmox VE 9.2.2 e a risposte registrate su un sistema di laboratorio.",
  "It gives OpsTend more privileges, so it always waits for your approval, whatever the automation settings say": "Dà più privilegi a OpsTend, quindi attende sempre la tua approvazione, qualunque cosa dicano le impostazioni di automazione",
- "Its firewall is on, but none of its network cards uses it, so its rules are not applied.": "Il suo firewall è attivo, ma nessuna delle sue schede di rete lo usa, quindi le sue regole non vengono applicate."
+ "Its firewall is on, but none of its network cards uses it, so its rules are not applied.": "Il suo firewall è attivo, ma nessuna delle sue schede di rete lo usa, quindi le sue regole non vengono applicate.",
+ "Add it to a backup job that is turned on.": "Aggiungilo a un job di backup attivo."
 }
