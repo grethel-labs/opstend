@@ -27,12 +27,11 @@ def live():
     return store, backend, registry
 
 
-async def test_the_list_of_demo_only_actions_is_exact(monkeypatch):
-    async def instant(_seconds):
-        return None
-
-    monkeypatch.setattr(actions.asyncio, "sleep", instant)
+async def test_the_list_of_demo_only_actions_is_exact():
     _, backend, registry = live()
+    # This empty backend has no controller to return a vote. Mocking sleep alone
+    # makes host.update_vote_back spin until the real three-minute deadline.
+    backend.vote_patience = 0
     missing = set()
     for name in {actions.canonical(n) for n in registry.names()}:
         try:

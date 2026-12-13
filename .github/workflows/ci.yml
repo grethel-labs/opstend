@@ -139,8 +139,9 @@ jobs:
         with:
           python-version: "3.15"  # what nodes run on (packaging/install.sh)
       - run: uv sync --locked
-      # The tests mostly wait for real processes, so all of them run at once.
-      - run: uv run pytest -m cluster -n 6 tests/integration -v --durations=6
+      # Work stealing gives the first (island) test a worker of its own.
+      # Round-robin would queue another cluster test behind it.
+      - run: uv run pytest -m cluster -n 6 --dist=worksteal tests/integration -v --durations=6
 
   entry:
     name: Public entry (Caddy, ACME, host firewall)
@@ -260,9 +261,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { browser: chromium, projects: "desktop desktop-management" }
+          - { browser: chromium, projects: "desktop desktop-management guide unit" }
           - { browser: chromium, projects: "phone narrow" }
-          - { browser: chromium, projects: "accessibility guide large online-demo unit" }
+          - { browser: chromium, projects: "accessibility large online-demo" }
           - { browser: firefox, projects: "firefox firefox-management firefox-narrow" }
           - { browser: webkit, projects: "safari safari-management" }
           - { browser: webkit, projects: "iphone safari-narrow" }
