@@ -4427,5 +4427,10 @@
  "This image is not known.": "Cette image n'est pas connue.",
  "Unknown license categories: {names}": "Catégories de licence inconnues : {names}",
  "packages": "paquets",
- "packages and loose files": "paquets et fichiers isolés"
+ "packages and loose files": "paquets et fichiers isolés",
+ "The Directory answers {node} directly, but the node's own resolver ({backend}) did not ask it.": "Le Directory répond directement à {node}, mais le résolveur du nœud ({backend}) ne l'a pas interrogé.",
+ "The Directory ({server}) refused to answer {node}: it does not count the node's address among its clients.": "Le Directory ({server}) a refusé de répondre à {node} : il ne compte pas l'adresse du nœud parmi ses clients.",
+ "The Directory ({server}) does not know that name.": "Le Directory ({server}) ne connaît pas ce nom.",
+ "No answer reached {node} from {server}: check the node's route to the Directory (through the VPN hub) and the firewalls on the way.": "Aucune réponse de {server} n'est parvenue à {node} : vérifiez la route du nœud vers le Directory (via le hub VPN) et les pare-feu sur le chemin.",
+ "The Directory ({server}) gave no usable answer.": "Le Directory ({server}) n'a pas donné de réponse exploitable."
 }

@@ -12,7 +12,9 @@ Input is JSON on stdin: `{"zone": "ipa.home.arpa", "servers": ["10.96.0.10"],
 
 Nothing is written through a symlink; a `/etc/resolv.conf` that is a link not to
 systemd-resolved (resolvconf, NetworkManager, netconfig) is left alone and reported.
-Afterwards the Directory's own name (`name`) is looked up and the answer printed.
+Afterwards the Directory's own name (`name`) is looked up and the answer printed. When
+that finds nothing, each server is also asked directly (one DNS question over UDP), so
+the answer tells a Directory the node cannot reach from a resolver that does not ask it.
 """
 
 from __future__ import annotations
@@ -21,11 +23,14 @@ import ipaddress
 import json
 import os
 import re
+import secrets
 import shutil
 import socket
+import struct
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -142,15 +147,88 @@ def apply(req: Request) -> dict[str, object]:
         wanted = with_block(current, req) if req.zone else without_block(current)
         if wanted != current:
             _write(RESOLV, wanted, like=_like(RESOLV))
-    found: list[str] = []
+    out: dict[str, object] = {"backend": backend, "zone": req.zone, "resolved": []}
     if req.zone and req.name:
+        found = lookup(req.name)
+        out["resolved"] = found
+        if not found:
+            out["probes"] = [probe(s, req.name) for s in req.servers]
+    return out
+
+
+def lookup(name: str, tries: int = 2) -> list[str]:
+    """The addresses the host's own resolver gives for `name`; asked twice, since a
+    resolver that was just restarted may miss the first question."""
+    for attempt in range(tries):
         try:
-            found = sorted(
-                {str(a[4][0]) for a in socket.getaddrinfo(req.name, None, socket.AF_INET)}
-            )
+            return sorted({str(a[4][0]) for a in socket.getaddrinfo(name, None, socket.AF_INET)})
         except OSError:
-            found = []
-    return {"backend": backend, "zone": req.zone, "resolved": found}
+            if attempt + 1 < tries:
+                time.sleep(1)
+    return []
+
+
+def question(name: str, ident: int) -> bytes:
+    """A DNS query for the A records of `name`, recursion desired."""
+    labels = b"".join(bytes([len(p)]) + p.encode() for p in name.split("."))
+    return struct.pack("!HHHHHH", ident, 0x0100, 1, 0, 0, 0) + labels + b"\0" + b"\0\1\0\1"
+
+
+def _skip_name(data: bytes, at: int) -> int:
+    while True:
+        n = data[at]
+        if n & 0xC0 == 0xC0:
+            return at + 2
+        if n == 0:
+            return at + 1
+        at += n + 1
+
+
+def answer(data: bytes, ident: int) -> dict[str, object]:
+    """What a DNS reply says: `answer` is addresses, nxdomain, refused or servfail."""
+    got, flags, qd, an = struct.unpack("!HHHH", data[:8])
+    if got != ident or not flags & 0x8000:
+        raise ValueError("not the reply to the question")
+    code = flags & 0xF
+    if code:
+        return {"answer": {2: "servfail", 3: "nxdomain", 5: "refused"}.get(code, f"rcode {code}")}
+    at = 12
+    for _ in range(qd):
+        at = _skip_name(data, at) + 4
+    found = []
+    for _ in range(an):
+        at = _skip_name(data, at)
+        kind, _cls, _ttl, size = struct.unpack("!HHIH", data[at : at + 10])
+        at += 10
+        if kind == 1 and size == 4:
+            found.append(socket.inet_ntoa(data[at : at + 4]))
+        at += size
+    return {"answer": "addresses", "addresses": sorted(set(found))}
+
+
+def _exchange(server: str, packet: bytes, timeout: float) -> bytes:
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+        s.settimeout(timeout)
+        s.connect((server, 53))
+        s.send(packet)
+        return s.recv(4096)
+
+
+def probe(server: str, name: str, timeout: float = 2.0) -> dict[str, object]:
+    """Ask `server` for `name` directly. `answer` is addresses, nxdomain, refused or
+    servfail when it replied, silent when nothing came back, unreachable when the host
+    could not send to it (no route)."""
+    ident = secrets.randbelow(0x10000)
+    try:
+        data = _exchange(server, question(name, ident), timeout)
+    except TimeoutError:
+        return {"server": server, "answer": "silent"}
+    except OSError as exc:
+        return {"server": server, "answer": "unreachable", "error": exc.strerror or str(exc)}
+    try:
+        return {"server": server, **answer(data, ident)}
+    except (ValueError, IndexError, struct.error):
+        return {"server": server, "answer": "garbled"}
 
 
 def cli() -> int:
