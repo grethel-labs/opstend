@@ -22,7 +22,7 @@ from opstend.builder.built import Images, containerfile_path, needs_build
 from opstend.builder.draft import check
 from opstend.builder.image import BuildError, Request, base_images, proposed_hosts, proxy_log
 from opstend.core.store import Store
-from opstend.security import advisories
+from opstend.security import advisories, isolated
 from opstend.security import images as scans
 from opstend.workloads import updates
 from opstend.workloads.catalog import Adapter
@@ -228,21 +228,21 @@ def test_a_build_without_its_seal_is_refused():
 
 
 def test_the_scanner_may_mount_a_built_image_and_nothing_else():
-    ref = scans.built_ref(IMAGE_ID)
-    argv = scans.bom_command(ref)
+    argv = isolated.scan_command(
+        scans.TRIVY, isolated.SBOM, image_id=IMAGE_ID.removeprefix("sha256:")
+    )
     agent.check(argv)
-    assert f"type=image,source={'c' * 64},target=/opstend-image" in argv
-    assert argv[-1] == "/opstend-image" and "rootfs" in argv
-    plain = scans.bom_command("docker.io/library/nginx:1@sha256:" + "d" * 64)
-    assert "image" in plain and "--mount" not in plain
+    assert f"--mount=type=image,source={'c' * 64},target=/opstend-image" in argv
+    assert argv[-1] == "/opstend-image" and "rootfs" in argv and "--network=none" in argv
     for mount in (
         "type=image,source=docker.io/library/alpine:3,target=/opstend-image",
         f"type=image,source={'c' * 64},target=/etc",
         f"type=image,source={'c' * 64},target=/opstend-image,rw=true",
         "type=bind,source=/,target=/host",
     ):
+        bad = [f"--mount={mount}" if a.startswith("--mount=") else a for a in argv]
         with pytest.raises(PermissionError):
-            agent.check(["podman", "run", "--rm", "--mount", mount, scans.TRIVY, "rootfs", "/"])
+            agent.check(bad)
 
 
 def test_only_opstends_own_source_command_and_image_streams_reach_root():
@@ -282,6 +282,8 @@ class FakeHost:
             out = json.dumps({"sha256": "e" * 64, "bytes": 1234})
         elif argv[:3] == ["podman", "image", "inspect"] and "Digest" in text:
             out = "sha256:" + "f" * 64
+        elif argv[:3] == ["podman", "image", "inspect"] and "{{.Os}}" in text and "{{.Id}}" in text:
+            out = "c" * 64 + " linux/amd64"
         elif argv[:3] == ["podman", "image", "inspect"] and "{{.Id}}" in text:
             out = "c" * 64
         elif argv[:2] == ["podman", "build"]:

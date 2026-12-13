@@ -523,9 +523,9 @@ async def _cross_bases(
 async def scan(runner: Runner, record: BuiltImage, service: advisories.Client | None) -> None:
     """List the image's contents and check them with the fleet's advisories service."""
     ref = images.built_ref(record.image_id)
-    doc, reason = await images._trivy(runner, images.bom_command(ref), ref)
-    if doc is None or doc.get("bomFormat") != "CycloneDX":
-        record.scan_error = tr("Not scanned: {reason}", reason=reason or "not a CycloneDX document")
+    doc, reason = await images.image_bom(runner, ref)
+    if doc is None:
+        record.scan_error = tr("Not scanned: {reason}", reason=reason)
         return
     record.components = len(doc.get("components") or [])
     if service is None:
