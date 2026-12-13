@@ -49,24 +49,24 @@ for (const { code: lang, locale } of LANGUAGES.filter((l) => l.code !== "en")) {
 }
 
 test.describe("storage locations", () => {
-test.use({ serviceWorkers: "block" });
-test("storage locations become cards on a phone and do not scroll sideways", async ({ page }) => {
-  const location = (id: string, name: string) => ({
-    id, name, kind: "webdav", target: {}, where: "https://a-very-long-server-name.example.com/remote.php/dav/files/someone/opstend-backups", use: "backup", append_only: false,
-    own_repository_key: false, needs_sign_in: false, checked: { ok: true, at: new Date().toISOString(), free_bytes: 5e9, total_bytes: 1e12 }, created_at: "2026-12-01T00:00:00+00:00",
+  test.use({ serviceWorkers: "block" });
+  test("storage locations become cards on a phone and do not scroll sideways", async ({ page }) => {
+    const location = (id: string, name: string) => ({
+      id, name, kind: "webdav", target: {}, where: "https://a-very-long-server-name.example.com/remote.php/dav/files/someone/opstend-backups", use: "backup", append_only: false,
+      own_repository_key: false, needs_sign_in: false, checked: { ok: true, at: new Date().toISOString(), free_bytes: 5e9, total_bytes: 1e12 }, created_at: "2026-12-01T00:00:00+00:00",
+    });
+    await page.route("**/api/storage", (route) => route.fulfill({
+      json: {
+        locations: [location("aa11", "NAS at the first site"), location("bb22", "Second site")],
+        rules: { backup_targets: [{ location: "aa11", keep: { daily: 7, weekly: 4, monthly: 6 } }] },
+        applications: [{ workload: "w1", name: "Wiki", backup: new Date().toISOString(), copies: { aa11: { state: "copied", at: new Date().toISOString(), error: "" } } }],
+      },
+    }));
+    await settled(page, "/settings?tab=storage");
+    await expect(page.getByTestId("location-aa11")).toBeVisible();
+    const { overflow, out } = await sticksOut(page);
+    expect(overflow).toBeLessThanOrEqual(1);
+    expect(out).toEqual([]);
+    expect(await violations(page)).toEqual([]);
   });
-  await page.route("**/api/storage", (route) => route.fulfill({
-    json: {
-      locations: [location("aa11", "NAS at the first site"), location("bb22", "Second site")],
-      rules: { backup_targets: [{ location: "aa11", keep: { daily: 7, weekly: 4, monthly: 6 } }] },
-      applications: [{ workload: "w1", name: "Wiki", backup: new Date().toISOString(), copies: { aa11: { state: "copied", at: new Date().toISOString(), error: "" } } }],
-    },
-  }));
-  await settled(page, "/settings?tab=storage");
-  await expect(page.getByTestId("location-aa11")).toBeVisible();
-  const { overflow, out } = await sticksOut(page);
-  expect(overflow).toBeLessThanOrEqual(1);
-  expect(out).toEqual([]);
-  expect(await violations(page)).toEqual([]);
-});
 });

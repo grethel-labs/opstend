@@ -1240,6 +1240,8 @@ def test_offsite_answers_as_before_after_migration():
     from opstend.workloads import locations
 
     rt = Runtime(Config(), demo=True, demo_delay=0.0)
+    rt.store.replace_kind(locations.KIND, {})  # the demo's own locations are not the fleet tested
+    rt.store.set_meta(locations.RULES, "")
     target = {"kind": "s3", "endpoint": "https://198.51.100.7", "bucket": "copies"}
     old = {"target": target, "secrets": {}, "keep": {"daily": 2}, "set_at": "2026-12-01"}
     rt.store.set_meta("offsite", json.dumps(old))

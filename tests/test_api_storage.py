@@ -88,6 +88,9 @@ def api(monkeypatch):
             "boss",
             {"id": "boss", "name": "Boss", "role": "admin", "password": hash_password(PW)},
         )
+        # The demo has two locations; these tests start from none.
+        rt.store.replace_kind(locations.KIND, {})
+        rt.store.set_meta(locations.RULES, "")
         monkeypatch.setattr(rt, "demo", False)
         monkeypatch.setattr(rt, "fresh", lambda: False)
         client = TestClient(app, client=("10.1.0.1", 4000))
@@ -211,7 +214,10 @@ def test_existing_repository_asks_for_its_password(api):
     api.node.exists = True
     r = add(api)
     assert r.status_code == 409
-    assert r.json()["detail"] == "There is a repository already. Enter its password to use it."
+    assert r.json()["detail"] == {
+        "need": "password",
+        "detail": "There is a repository already. Enter its password to use it.",
+    }
     own = add(api, secrets={**S3_SECRETS, "password": "own-password-123456"})
     assert own.status_code == 200 and own.json()["password"] is None
     assert own.json()["created"] is False and own.json()["copies"] == 5, "as the node saw it"
@@ -325,9 +331,8 @@ def test_new_location_joins_the_backup_targets_unless_told_not_to(api):
 def test_wrong_own_password_is_said_so_not_called_an_existing_repository(api):
     api.node.exists = True
     r = add(api, secrets={**S3_SECRETS, "password": "not-the-one-123456"})
-    assert r.status_code == 409 and r.json()["detail"].startswith(
-        "The repository password is wrong"
-    )
+    assert r.status_code == 409 and r.json()["detail"]["need"] == "password"
+    assert r.json()["detail"]["detail"].startswith("The repository password is wrong")
     assert api.get("/api/storage").json()["locations"] == []
 
 

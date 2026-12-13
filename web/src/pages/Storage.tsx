@@ -73,11 +73,12 @@ function freeShare(c: Checked): number | null {
   return typeof c.free_bytes === "number" && typeof c.total_bytes === "number" && c.total_bytes > 0 ? Math.max(c.free_bytes, 0) / c.total_bytes : null;
 }
 
-/** What the API said when a change needs more: the sign-in code of Internxt. */
-function needsCode(err: unknown): boolean {
+/** What the API says a change needs more: `code` (the Internxt sign-in code) or `password` (of the repository that is there). */
+function needs(err: unknown): string {
   const detail = (err as ApiError).body?.detail as { need?: string } | string | undefined;
-  return typeof detail === "object" && detail?.need === "code";
+  return typeof detail === "object" ? detail?.need ?? "" : "";
 }
+const needsCode = (err: unknown) => needs(err) === "code";
 function sayings(err: unknown): string {
   const detail = (err as ApiError).body?.detail as { detail?: string } | string | undefined;
   return typeof detail === "object" && detail?.detail ? detail.detail : String((err as Error).message);
@@ -132,10 +133,10 @@ function Locations({ data, reload, onEdit }: { data: State; reload: () => void; 
     try {
       const c = await api.post<Checked>(`/api/storage/locations/${l.id}/check`);
       const n = c.reachable_from?.length ?? 0;
-      setSaid({ ...said, [l.id]: c.ok ? tn("{count} of your machines reaches it.", "{count} of your machines reach it.", n, { count: n }) : Object.values(c.errors ?? {})[0] ?? t("No machine of yours reaches it.") });
+      setSaid((prev) => ({ ...prev, [l.id]: c.ok ? tn("{count} of your machines reaches it.", "{count} of your machines reach it.", n, { count: n }) : Object.values(c.errors ?? {})[0] ?? t("No machine of yours reaches it.") }));
       reload();
     } catch (e) {
-      setSaid({ ...said, [l.id]: sayings(e) });
+      setSaid((prev) => ({ ...prev, [l.id]: sayings(e) }));
     }
     setBusy(null);
   }
@@ -267,8 +268,6 @@ function LocationForm({ current, onCancel, onSaved }: { current: Location | null
   const { mine, setMine, ready } = useConfirmation();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const exists = t("There is a repository already. Enter its password to use it.");
-  const wrong = t("The repository password is wrong. Use the one OpsTend showed when the storage was set up.");
   async function save(e: React.FormEvent) {
     e.preventDefault();
     setBusy(true);
@@ -285,7 +284,7 @@ function LocationForm({ current, onCancel, onSaved }: { current: Location | null
     } catch (err) {
       const said = sayings(err);
       if (needsCode(err)) setCode(true);
-      if (said === exists || said === wrong) setOwnPassword(true);
+      if (needs(err) === "password") setOwnPassword(true);
       setError(said);
     }
     setBusy(false);
@@ -348,7 +347,7 @@ export function StorageFields({ target, onTarget, secret, onSecret, unchanged = 
       {target.kind === "s3" && (
         <>
           {field("endpoint", t("Server address"), "https://s3.example.com")}
-          {field("bucket", "Bucket")}
+          {field("bucket", t("Bucket"))}
           {field("prefix", t("Folder"))}
           {field("region", t("Region (only if your provider asks for one)"))}
           {hidden("access_key", t("Access key"))}
@@ -358,7 +357,7 @@ export function StorageFields({ target, onTarget, secret, onSecret, unchanged = 
       {target.kind === "sftp" && (
         <>
           {field("host", t("Server"))}
-          {field("port", "Port")}
+          {field("port", t("Port"))}
           {field("user", t("User name"))}
           {field("path", t("Folder"), "/srv/opstend")}
           {field("host_key", t("The server's host key"), "ssh-ed25519 AAAA…")}
@@ -547,9 +546,9 @@ function Copies({ targets }: { targets: { id: string; name: string }[] }) {
   };
   return (
     <Card title={t("What is there")} sub={t("To get data back when the machine that kept a backup is gone: bring a copy back, then restore it on the application's page.")}
-      action={<span className="row">
+      action={<span className="row" style={{ minWidth: 0, maxWidth: "100%" }}>
         {targets.length > 1 && (
-          <select className="field" style={{ width: "auto" }} name="storage-copies-location" aria-label={t("Storage to look in")} value={at.id} onChange={(e) => { setChosen(e.target.value); setCopies(null); }}>
+          <select className="field" style={{ width: "auto", maxWidth: "min(100%, 20rem)", minWidth: 0 }} name="storage-copies-location" aria-label={t("Storage to look in")} value={at.id} onChange={(e) => { setChosen(e.target.value); setCopies(null); }}>
             {targets.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
           </select>
         )}

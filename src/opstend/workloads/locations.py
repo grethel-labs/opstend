@@ -331,7 +331,8 @@ class Invalid(ValueError):
 
 class Conflict(RuntimeError):
     """The location cannot be saved as it stands (answered as 409). `need` names what the
-    person has to add (`"code"`: the Internxt two-factor code)."""
+    person has to add (`"code"`: the Internxt two-factor code; `"password"`: the password
+    of the repository that is already there)."""
 
     def __init__(self, message: str, need: str = "") -> None:
         super().__init__(message)
@@ -514,9 +515,12 @@ def _refused(checked: dict[str, Any], own_password: bool) -> Conflict:
                 tr(
                     "The repository password is wrong. "
                     "Use the one OpsTend showed when the storage was set up."
-                )
+                ),
+                need="password",
             )
-        return Conflict(tr("There is a repository already. Enter its password to use it."))
+        return Conflict(
+            tr("There is a repository already. Enter its password to use it."), need="password"
+        )
     said = [str(t) for t in (checked.get("errors") or {}).values()]
     reason = said[0] if said else tr("No machine was asked.")
     return Conflict(tr("No machine of yours reaches this storage: {reason}", reason=reason[:300]))

@@ -385,8 +385,8 @@ textarea.field { width: 100%; font-family: ui-monospace, monospace; font-size: 0
 @media (max-width: 860px) {
   table.cards-sm thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
   table.cards-sm, table.cards-sm tbody, table.cards-sm tr, table.cards-sm td { display: block; width: 100%; }
-  table.cards-sm tr { padding: 12px 16px; border-top: 1px solid var(--line); display: grid; gap: 6px; }
-  table.cards-sm td { padding: 0; border: 0; overflow-wrap: anywhere; }
+  table.cards-sm tr { padding: 12px 16px; border-top: 1px solid var(--line); display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
+  table.cards-sm td { padding: 0; border: 0; overflow-wrap: anywhere; min-width: 0; }
   table.cards-sm td[data-label]::before { content: attr(data-label); display: block; font-size: 0.75rem; color: var(--muted); }
 }
 
@@ -525,3 +525,7 @@ div.mono, p.mono, span.mono { overflow-wrap: anywhere; }
 .advisory { display: grid; gap: 2px; padding-left: 8px; margin-top: 6px; }
 /* A group of buttons that can be disabled at once (e.g. while cut off from the cluster). */
 fieldset.bare { border: 0; padding: 0; margin: 0; min-width: 0; }
+
+/* A chip with a long storage name wraps instead of widening the page. */
+.chips .pill { white-space: normal; max-width: 100%; overflow-wrap: anywhere; }
+.pill { max-width: 100%; }

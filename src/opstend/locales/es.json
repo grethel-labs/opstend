@@ -4061,5 +4061,6 @@
  "to all backup targets": "a todos los destinos de copia",
  "none": "ninguna",
  "to chosen storage only": "solo al almacenamiento elegido",
- "Storage to look in": "Almacenamiento donde mirar"
+ "Storage to look in": "Almacenamiento donde mirar",
+ "Bucket": "Bucket"
 }
