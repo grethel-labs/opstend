@@ -580,6 +580,12 @@ prints is kept short (160 characters), without the application's secrets; the he
 shown for a running application keeps only how it ended. A service that people open
 still needs a check on its port.
 
+A check that fails is tried again for about a minute. While a port gives no answer at
+all and its service is still starting (its container runs and has not restarted), it
+is waited for longer, up to about ten minutes: software that prepares its database on
+the first start passes. A wrong answer, or a service that stops or restarts, ends the
+wait.
+
 ## What is refused
 
 The same rules apply whether a model or a person wrote the file:
