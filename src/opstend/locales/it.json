@@ -4261,5 +4261,15 @@
  "The host's kernel log (journalctl -k) names the rule that refused them; OpsTend tries again after OpsTend or the application's images changed, or after a day": "Il log del kernel dell'host (journalctl -k) indica la regola che li ha rifiutati; OpsTend riprova dopo che OpsTend o le immagini dell'applicazione sono cambiati, oppure dopo un giorno",
  "{service} may not open network sockets: the host's security rules (such as AppArmor) refuse them ({line})": "{service} non può aprire socket di rete: le regole di sicurezza dell'host (come AppArmor) li rifiutano ({line})",
  "The Directory does not answer": "Il Directory non risponde",
- "OpsTend has not reached the Directory {host} at {address} since {time}. Sign-ins with Directory accounts, names in its zone and joining hosts may not work; signing in to OpsTend itself is not affected.": "OpsTend non raggiunge il Directory {host} all'indirizzo {address} dal {time}. Gli accessi con account del Directory, i nomi nella sua zona e l'aggiunta di host potrebbero non funzionare; l'accesso a OpsTend stesso non è interessato."
+ "OpsTend has not reached the Directory {host} at {address} since {time}. Sign-ins with Directory accounts, names in its zone and joining hosts may not work; signing in to OpsTend itself is not affected.": "OpsTend non raggiunge il Directory {host} all'indirizzo {address} dal {time}. Gli accessi con account del Directory, i nomi nella sua zona e l'aggiunta di host potrebbero non funzionare; l'accesso a OpsTend stesso non è interessato.",
+ "No embedded secrets": "Nessun segreto incorporato",
+ "Rule {rule} matched in {where} of image {image} (ID {id}). The value is not shown or kept.": "La regola {rule} ha trovato una corrispondenza in {where} dell'immagine {image} (ID {id}). Il valore non viene mostrato né conservato.",
+ "Secret embedded in an image: {rule}": "Segreto incorporato in un'immagine: {rule}",
+ "Secrets and configuration of image {image} not checked: {reason}": "Segreti e configurazione dell'immagine {image} non verificati: {reason}",
+ "Secrets not checked: {reason}": "Segreti non verificati: {reason}",
+ "The next scan tries again. A clean result needs the scan to complete; until then nothing is known about secrets inside this image.": "La prossima scansione riprova. Un risultato pulito richiede che la scansione termini; fino ad allora non si sa nulla dei segreti in questa immagine.",
+ "Treat the credential as exposed to everyone who can pull this image: replace it, then build or pull an image without it. Give secrets to the application at run time, not in the image.": "Consideri la credenziale esposta a chiunque possa scaricare questa immagine: la sostituisca, poi costruisca o scarichi un'immagine senza di essa. Fornisca i segreti all'applicazione in esecuzione, non nell'immagine.",
+ "no answer": "nessuna risposta",
+ "{count} embedded secret": "{count} segreto incorporato",
+ "{count} embedded secrets": "{count} segreti incorporati"
 }

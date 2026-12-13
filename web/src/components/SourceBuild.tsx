@@ -9,6 +9,7 @@ export type SourceBuildSpec = { repository: string; commit: string; version: str
 export type BuiltRecord = {
   image: string; image_id: string; commit: string; version: string | null; source_sha256: string;
   allowed: string[]; reached: string[]; components: number | null; vulnerabilities: Record<string, number>; scan_error: string | null;
+  secrets?: { rule: string; title: string; severity: string; location: string }[] | null; checks_error?: string | null;
 };
 
 export function sourceLine(build: SourceBuildSpec): string {
@@ -44,6 +45,11 @@ export function SourceBuildCard({ adapterId, build, built, onSaved }: { adapterI
             {" · "}{t("reached: {hosts}", { hosts: b.reached.join(", ") || t("Nothing") })}
             {b.components !== null && <>{" · "}{tn("{count} component", "{count} components", b.components)}</>}
             {" · "}{b.scan_error || tn("{count} known vulnerability", "{count} known vulnerabilities", Object.values(b.vulnerabilities).reduce((a, c) => a + c, 0))}
+            {" · "}{b.secrets == null
+              ? t("Secrets not checked: {reason}", { reason: b.checks_error || t("no answer") })
+              : b.secrets.length === 0
+                ? t("No embedded secrets")
+                : tn("{count} embedded secret", "{count} embedded secrets", b.secrets.length) + ": " + b.secrets.map((x) => `${x.title} (${x.location})`).join(", ")}
           </td></tr>
         ))}
       </tbody></table></div>
