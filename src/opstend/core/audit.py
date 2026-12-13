@@ -128,3 +128,63 @@ class AuditLog:
                 return False
             prev = digest
         return True
+
+
+TOOL_CALL = "ai.tool"
+TOOLS_USED = "ai.tools"
+
+
+def condensed(entries: list[dict[str, Any]], limit: int) -> list[dict[str, Any]]:
+    """The newest `limit` entries (newest first) as the dashboard shows them: the tool
+    calls of one Zorec answer, or calls of an AI program one after another, as one entry
+    ("Zorec used 6 tools"). The log itself keeps every call."""
+    out: list[dict[str, Any]] = []
+    for entry in entries:
+        if entry["action"] != TOOL_CALL:
+            if len(out) == limit:
+                break
+            out.append(entry)
+            continue
+        answer = (entry.get("detail") or {}).get("answer", "")
+        tool = str(entry["target"]).removeprefix("tool/")
+        last = out[-1] if out else None
+        if (
+            last is not None
+            and last["action"] == TOOLS_USED
+            and last["actor"] == entry["actor"]
+            and last["detail"]["answer"] == answer
+        ):
+            last["detail"]["count"] += 1
+            last["detail"]["tools"].append(tool)
+            if entry["outcome"] != "ok":
+                last["outcome"] = entry["outcome"]
+            continue
+        if len(out) == limit:
+            break
+        out.append(
+            {
+                **entry,
+                "action": TOOLS_USED,
+                "detail": {"answer": answer, "count": 1, "tools": [tool]},
+            }
+        )
+    for entry in out:
+        if entry["action"] == TOOLS_USED:
+            _describe(entry)
+    return out
+
+
+def _describe(entry: dict[str, Any]) -> None:
+    from opstend.i18n import trn
+
+    detail = entry["detail"]
+    count = detail["count"]
+    detail["title"] = str(
+        trn("Zorec used {count} tool", "Zorec used {count} tools", count=count)
+        if str(entry["actor"]).startswith("zorec:")
+        else trn("An AI program used {count} tool", "An AI program used {count} tools", count=count)
+    )
+    # Oldest first, each once.
+    names = list(dict.fromkeys(reversed(detail["tools"])))
+    detail["tools"] = names
+    entry["target"] = ", ".join(names[:3]) + (" …" if len(names) > 3 else "")

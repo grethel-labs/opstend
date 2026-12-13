@@ -91,7 +91,7 @@ GROUPS = [
     ("Cluster", ("/api/cluster", "/api/island")),
     ("Hosts, guests and services", ("/api/hosts", "/api/guests", "/api/services")),
     ("Proxmox", ("/api/proxmox",)),
-    ("Applications", ("/api/catalog", "/api/adapter-builds", "/api/app-updates", "/api/workloads", "/api/application-operations", "/api/deploy")),
+    ("Applications", ("/api/catalog", "/api/adapter-builds", "/api/images", "/api/app-updates", "/api/workloads", "/api/application-operations", "/api/deploy")),
     ("Network and VPN", ("/api/network", "/api/vpn")),
     ("Jobs, updates and policy", ("/api/jobs", "/api/rollouts", "/api/updates", "/api/policy")),
     ("Notifications", ("/api/notifications", "/api/push", "/api/approval-links")),
@@ -697,6 +697,10 @@ CONFIG_DOCS = {
     "ZorecConfig.local": "Data stays in your network (default true for ollama)",
     "AgentConfig.consoles": "Administrators may open root consoles on this host",
     "Config.updates": "Looking for new OpsTend releases",
+    "UpdatesConfig.announce_seconds": (
+        "Seconds a self-update announces its restart to everyone signed in. 300; set it "
+        "lower only on test machines"
+    ),
     "UpdatesConfig.check": "Ask GitHub every six hours for a newer release",
     "UpdatesConfig.channel": "stable, or preview to be offered pre-releases too",
 }

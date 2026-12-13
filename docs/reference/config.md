@@ -226,6 +226,7 @@ zorec:
 | --- | --- | --- | --- |
 | `check` | boolean | `true` | Ask GitHub every six hours for a newer release |
 | `channel` | `stable` \\| `preview` | `"stable"` | stable, or preview to be offered pre-releases too |
+| `announce_seconds` | integer | `300` | Seconds a self-update announces its restart to everyone signed in. 300; set it lower only on test machines |
 
 ## ZorecConfig
 

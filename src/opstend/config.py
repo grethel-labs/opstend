@@ -194,6 +194,9 @@ class AgentConfig(Strict):
 class UpdatesConfig(Strict):
     check: bool = True  # ask GitHub for new OpsTend releases
     channel: Literal["stable", "preview"] = "stable"
+    # How long a self-update announces the restart. Five minutes; shorter only in tests
+    # (the lab), longer if people need more time.
+    announce_seconds: int = Field(default=300, ge=10, le=900)
 
 
 DirectoryMode = Literal["directory", "own", "disabled"]

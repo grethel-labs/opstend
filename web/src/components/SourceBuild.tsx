@@ -5,6 +5,13 @@ import { Card } from "./ui";
 
 /** Where an adapter's images are built from, when it builds any from source. */
 export type SourceBuildSpec = { repository: string; commit: string; version: string | null; egress_hosts: string[] };
+/** The opt-in license report of one image, bound to its ID (see opstend.security.licenses). */
+export type LicenseReport = {
+  status: "complete" | "incomplete"; image_id: string; scope: string; reason?: string; unknown?: number;
+  counts?: Record<string, number>; licenses: { license: string; category: string; package: string; file: string }[];
+  policy?: { deny: string[]; violated: boolean; violations: { license: string; package: string }[] } | null;
+};
+
 /** A setting of an image or a line of its Containerfile that a rule dislikes (see opstend.security.imagechecks). */
 export type CheckedSetting = { id: string; title: string; severity: string; resolution: string; instruction: string; line?: string; deployment?: string };
 
@@ -20,6 +27,7 @@ export type BuiltRecord = {
   allowed: string[]; reached: string[]; components: number | null; vulnerabilities: Record<string, number>; scan_error: string | null;
   secrets?: { rule: string; title: string; severity: string; location: string }[] | null; checks_error?: string | null;
   config?: CheckedSetting[] | null; config_error?: string | null; containerfile_checks?: CheckedSetting[] | null; containerfile_error?: string | null;
+  licenses?: LicenseReport | null;
 };
 
 export function sourceLine(build: SourceBuildSpec): string {
@@ -33,6 +41,16 @@ export function SourceBuildCard({ adapterId, build, built, onSaved }: { adapterI
   const isAdmin = useCan("admin");
   const [text, setText] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [extended, setExtended] = useState(false);
+  async function askLicenses(imageId: string) {
+    setError(null);
+    try {
+      await api.post(`/api/images/${encodeURIComponent(imageId)}/licenses`, { extended, deny: [] });
+      onSaved();
+    } catch (e) {
+      setError(String((e as Error).message));
+    }
+  }
   async function save() {
     setError(null);
     try {
@@ -62,6 +80,13 @@ export function SourceBuildCard({ adapterId, build, built, onSaved }: { adapterI
                 : tn("{count} embedded secret", "{count} embedded secrets", b.secrets.length) + ": " + b.secrets.map((x) => `${x.title} (${x.location})`).join(", ")}
             <br />{settings(b.containerfile_checks, b.containerfile_error, t("Containerfile"), t)}
             <br />{settings(b.config, b.config_error, t("Image settings"), t)}
+            <br />{b.licenses
+              ? b.licenses.status === "complete"
+                ? t("Licenses ({scope}, image {id}): {known} found, {unknown} unknown", { scope: b.licenses.scope === "packages" ? t("packages") : t("packages and loose files"), id: b.licenses.image_id.slice(0, 12), known: b.licenses.licenses.length - (b.licenses.unknown ?? 0), unknown: b.licenses.unknown ?? 0 })
+                  + ": " + Object.entries(b.licenses.counts ?? {}).filter(([, n]) => n > 0).map(([c, n]) => `${c} ${n}`).join(", ")
+                : t("License report incomplete: {reason}", { reason: b.licenses.reason ?? "" })
+              : t("No license report")}
+            {isAdmin && <> <button className="btn ghost" onClick={() => askLicenses(b.image_id)}>{t("Make a license report")}</button></>}
           </td></tr>
         ))}
       </tbody></table></div>
@@ -72,6 +97,7 @@ export function SourceBuildCard({ adapterId, build, built, onSaved }: { adapterI
             <textarea className="field mono" name="build-hosts" rows={4} value={text} onChange={(e) => setText(e.target.value)} /></label>
           <div className="row"><button className="btn primary" onClick={save}>{t("Save")}</button><button className="btn ghost" onClick={() => setText(null)}>{t("Cancel")}</button></div>
         </div>)}
+      {isAdmin && built.length > 0 && <label className="lbl" style={{ marginTop: 8 }}><input type="checkbox" name="licenses-files" checked={extended} onChange={(e) => setExtended(e.target.checked)} /> {t("License reports also look at loose files (slower)")}</label>}
       {error && <div className="banner warn small" style={{ marginTop: 8 }}>{error}</div>}
     </Card>
   );
