@@ -20,6 +20,7 @@ import secrets as pysecrets
 import string
 import time
 import uuid
+import weakref
 from typing import TYPE_CHECKING, Any
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -321,6 +322,115 @@ async def remove(rt: Runtime, name: str, user: str) -> None:
         await asyncio.to_thread(bao.forget_role, role_name(name))
     await rt.write({"op": "delete", "kind": KIND, "id": name})
     rt.audit.record(user, "secrets.app_access.remove", TARGET.format(name=name))
+
+
+# -- values -------------------------------------------------------------------------------
+
+# The demo has no OpenBao: values it is given stay in memory, per runtime.
+_demo: weakref.WeakKeyDictionary[Any, dict[str, dict[str, str]]] = weakref.WeakKeyDictionary()
+
+
+def _demo_values(rt: Runtime) -> dict[str, dict[str, str]]:
+    return _demo.setdefault(rt, {})
+
+
+def _value_id(name: str, rel: str) -> str:
+    return f"{name}:{rel}"
+
+
+async def put_value(
+    rt: Runtime, name: str, rel: str, field: str, value: str | None, length: int, user: str
+) -> dict[str, Any]:
+    """Store one field of an entry below `apps/<name>/`: the value typed, or (None) one
+    OpsTend generates, which the answer carries once. Other fields of the entry stay.
+    """
+    record_of(rt, name)
+    path = value_path(name, rel)
+    rel = path.removeprefix(f"apps/{name}/")
+    valid_field(field)
+    generated = value is None
+    value = generate(length) if value is None else value
+    if not value:
+        raise ValueError(tr("Give a value, or let OpsTend make one."))
+    if rt.demo:
+        _demo_values(rt).setdefault(path, {})[field] = value
+    else:
+        bao = _client(rt)
+
+        def write() -> None:
+            try:
+                data, version = bao.fields(path)
+            except KeyError:
+                data, version = {}, 0
+            bao.write_fields(path, {**data, field: value}, cas=version)
+
+        await asyncio.to_thread(write)
+    vid = _value_id(name, rel)
+    before = rt.store.get(VALUE, vid) or {}
+    doc = {
+        "id": vid, "access": name, "path": rel,
+        "fields": sorted({*before.get("fields", []), field}),
+        "by": user, "at": time.time(),
+    }  # fmt: skip
+    await rt.write({"op": "put", "kind": VALUE, "id": vid, "data": doc})
+    rt.audit.record(user, "secrets.app_value.put", TARGET.format(name=name),
+                    detail={"path": rel, "field": field, "generated": generated})  # fmt: skip
+    return {"path": rel, "field": field, "value": value if generated else None}
+
+
+async def values(rt: Runtime, name: str) -> list[dict[str, Any]]:
+    """The entries below `apps/<name>/`: their paths (from OpenBao) and the fields OpsTend
+    stored (from its records); never a value.
+    """
+    record_of(rt, name)
+    kept = {d["path"]: d for d in rt.store.list(VALUE) if d.get("access") == name}
+    if rt.demo:
+        paths = {p.removeprefix(f"apps/{name}/") for p in _demo_values(rt)
+                 if p.startswith(f"apps/{name}/")} | set(kept)  # fmt: skip
+    else:
+        bao = _client(rt)
+        paths = set(await asyncio.to_thread(bao.tree, f"apps/{name}/"))
+    return [
+        {"path": p, "fields": kept.get(p, {}).get("fields", []), "by": kept.get(p, {}).get("by"),
+         "at": kept.get(p, {}).get("at"), "known": p in kept}
+        for p in sorted(paths)
+    ]  # fmt: skip
+
+
+async def reveal(rt: Runtime, name: str, rel: str, field: str, user: str) -> str:
+    """One value, for a person in the web app; recorded with path and field."""
+    record_of(rt, name)
+    path = value_path(name, rel)
+    rel = path.removeprefix(f"apps/{name}/")
+    valid_field(field)
+    if rt.demo:
+        data = _demo_values(rt).get(path, {})
+    else:
+        bao = _client(rt)
+        try:
+            data = (await asyncio.to_thread(bao.fields, path))[0]
+        except KeyError:
+            data = {}
+    if field not in data:
+        raise LookupError(tr("There is no value {field} at {path}.", field=field, path=rel))
+    rt.audit.record(user, "secrets.app_value.reveal", TARGET.format(name=name),
+                    detail={"path": rel, "field": field})  # fmt: skip
+    return data[field]
+
+
+async def remove_value(rt: Runtime, name: str, rel: str, user: str) -> None:
+    """Delete an entry with every version of it."""
+    record_of(rt, name)
+    path = value_path(name, rel)
+    rel = path.removeprefix(f"apps/{name}/")
+    if rt.demo:
+        _demo_values(rt).pop(path, None)
+    else:
+        bao = _client(rt)
+        await asyncio.to_thread(bao.delete, path)
+    await rt.write({"op": "delete", "kind": VALUE, "id": _value_id(name, rel)})
+    rt.audit.record(user, "secrets.app_value.remove", TARGET.format(name=name),
+                    detail={"path": rel})  # fmt: skip
 
 
 # -- OpsTend's own rights ----------------------------------------------------------------

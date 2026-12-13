@@ -482,3 +482,81 @@ async def test_the_overview_says_whether_openbao_still_knows_each_access(rt, bao
     present = {a["name"]: a["present"] for a in seen["accesses"]}
     assert present == {"printer": False, "workstation": True}
     assert "role_id" not in json.dumps(seen)
+
+
+# -- values ----------------------------------------------------------------------------
+
+
+async def test_a_generated_value_is_stored_and_shown_once(rt, bao):
+    await in_use(rt, bao)
+    await appaccess.create(rt, appaccess.Request(name="workstation"), "ada")
+    made = await appaccess.put_value(rt, "workstation", "ws-tv/tv", "password", None, 32, "ada")
+    assert len(made["value"]) == 32
+    assert bao.data["apps/workstation/ws-tv/tv"]["data"] == {"password": made["value"]}
+    record = rt.store.get(appaccess.VALUE, "workstation:ws-tv/tv")
+    assert record["fields"] == ["password"] and record["by"] == "ada"
+    assert made["value"] not in json.dumps(rt.store.dump())
+
+
+async def test_a_typed_value_is_not_given_back(rt, bao):
+    await in_use(rt, bao)
+    await appaccess.create(rt, appaccess.Request(name="workstation"), "ada")
+    made = await appaccess.put_value(
+        rt, "workstation", "ws-main/anna", "password", "typed-pw", 32, "ada"
+    )
+    assert made.get("value") is None
+    assert bao.data["apps/workstation/ws-main/anna"]["data"] == {"password": "typed-pw"}
+
+
+async def test_a_second_field_keeps_the_first(rt, bao):
+    await in_use(rt, bao)
+    await appaccess.create(rt, appaccess.Request(name="workstation"), "ada")
+    await appaccess.put_value(rt, "workstation", "ws-main/ben", "password", "a", 32, "ada")
+    await appaccess.put_value(rt, "workstation", "ws-main/ben", "pin", "1234", 32, "ada")
+    assert bao.data["apps/workstation/ws-main/ben"]["data"] == {"password": "a", "pin": "1234"}
+    assert rt.store.get(appaccess.VALUE, "workstation:ws-main/ben")["fields"] == ["password", "pin"]
+
+
+async def test_values_are_listed_by_path_and_field_never_by_value(rt, bao):
+    await in_use(rt, bao)
+    await appaccess.create(rt, appaccess.Request(name="workstation"), "ada")
+    await appaccess.put_value(rt, "workstation", "ws-main/anna", "password", "pw-1", 32, "ada")
+    # One made in OpenBao by hand: its path shows, its fields are not known here.
+    bao.data["apps/workstation/ws-tv/tv"] = {"data": {"password": "pw-2"}, "version": 1}
+    found = await appaccess.values(rt, "workstation")
+    assert [(v["path"], v["fields"]) for v in found] == [
+        ("ws-main/anna", ["password"]),
+        ("ws-tv/tv", []),
+    ]
+    assert "pw-1" not in json.dumps(found) and "pw-2" not in json.dumps(found)
+
+
+async def test_a_value_is_revealed_and_that_is_recorded_without_it(rt, bao):
+    await in_use(rt, bao)
+    await appaccess.create(rt, appaccess.Request(name="workstation"), "ada")
+    await appaccess.put_value(rt, "workstation", "ws-main/anna", "password", "pw-1", 32, "ada")
+    assert await appaccess.reveal(rt, "workstation", "ws-main/anna", "password", "ada") == "pw-1"
+    rows = [r for r in rt.audit.entries(limit=50) if r["action"] == "secrets.app_value.reveal"]
+    assert rows and rows[0]["detail"] == {"path": "ws-main/anna", "field": "password"}
+    with pytest.raises(LookupError):
+        await appaccess.reveal(rt, "workstation", "ws-main/anna", "pin", "ada")
+
+
+async def test_values_need_their_access_and_stay_below_it(rt, bao):
+    await in_use(rt, bao)
+    with pytest.raises(LookupError):
+        await appaccess.put_value(rt, "workstation", "a/b", "password", "x", 32, "ada")
+    await appaccess.create(rt, appaccess.Request(name="workstation"), "ada")
+    with pytest.raises(ValueError):
+        await appaccess.put_value(rt, "workstation", "../other/x", "password", "x", 32, "ada")
+    with pytest.raises(ValueError):
+        await appaccess.put_value(rt, "workstation", "a/b", "pass word", "x", 32, "ada")
+
+
+async def test_removing_a_value_deletes_it_everywhere(rt, bao):
+    await in_use(rt, bao)
+    await appaccess.create(rt, appaccess.Request(name="workstation"), "ada")
+    await appaccess.put_value(rt, "workstation", "ws-main/anna", "password", "pw-1", 32, "ada")
+    await appaccess.remove_value(rt, "workstation", "ws-main/anna", "ada")
+    assert "apps/workstation/ws-main/anna" not in bao.data
+    assert rt.store.get(appaccess.VALUE, "workstation:ws-main/anna") is None
