@@ -2386,6 +2386,8 @@ class Runtime:
         if not setting_up and (unreachable := self.vulnerability_data_incident()) is not None:
             # One incident: while self-management sets the service up, its own says it.
             found.append(unreachable)
+        if (silent := directory.incident(self)) is not None:
+            found.append(silent)
         await self._publish_incidents(found)
         self.publish({"type": "incidents"})
 

@@ -96,6 +96,19 @@ is put back as it was at once and the job waits for a person. A node elsewhere g
 only once the VPN lets it reach the Directory's DNS over UDP and TCP. Turning the
 Directory off takes the setting out of every node again.
 
+## When the Directory does not answer
+
+OpsTend looks at the selected Directory every few minutes. Once it has not answered
+three times in a row, the incident **The Directory does not answer** opens with the
+time it stopped. Sign-ins with Directory accounts, names in its zone and joining hosts
+may fail meanwhile; signing in to OpsTend itself does not depend on it, and nodes still
+resolve other names. The incident closes by itself when the Directory answers again.
+`/api/directory` shows the same time as `unavailable_since`.
+
+Zorec reads the Directory with the tool `directory_overview`: whether it answers, its
+counts, the names OpsTend keeps in its zone, the nodes that ask it for names and the
+hosts enrolled in its realm. It never sees a password.
+
 ## Switching providers
 
 To change providers, use **Connect external FreeIPA** and provide its independently
