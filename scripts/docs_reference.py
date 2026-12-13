@@ -406,6 +406,7 @@ ADAPTER_DOCS = {
     "Adapter.tests": "Checks that must pass in the sandbox, and then every 30 seconds while it runs. At least one.",
     "Adapter.actions": "Maintenance commands a person can run, at most 8",
     "Adapter.panel": "Pages the application brings into the web app: facts, tables, forms, buttons and a link to its own interface. See [panels](panels.md).",
+    "Adapter.forward_auth": "Only with `provides: [identity]`: how the public entry checks sign-in in front of a published name. `service` and `port` (offered with exposure `lan` or `public`, plain HTTP) answer; every request to a guarded name goes to `path` first, a 2xx answer lets it through with `copy_headers` added, any other answer goes back to the person; requests under `prefix` go to the identity service. The adapter also needs the actions `guard-add`, `guard-remove` and `guard-list`; see [Sign-in in front of publications](interfaces.md#sign-in-in-front-of-publications).",
     "Adapter.backup_paths": NOT_APPLIED + " What is backed up is decided by each volume's `backup`.",
     "Adapter.update": "How far updates are offered: `none`, `patch`, `minor` or `major`. Only rebuilt images and patch releases install themselves; major versions always ask.",
     "Adapter.architectures": "Processor architectures the images exist for; other hosts are not offered",

@@ -140,6 +140,7 @@ fleet, an adapter that says any of this is not stored; update that node first.
 | `requires` | Requires |  | What a host **must** offer; applies to all parts, and each part may add to it. A host that does not meet it, or whose answer is not read yet, is never offered. See [Requirements](#requirements-of-a-host). |
 | `prefers` | Prefers |  | What is nicer: changes the order of the hosts that fit, excludes none |
 | `panel` | Panel |  | Pages the application brings into the web app: facts, tables, forms, buttons and a link to its own interface. See [panels](panels.md). |
+| `forward_auth` | ForwardAuth |  | Only with `provides: [identity]`: how the public entry checks sign-in in front of a published name. `service` and `port` (offered with exposure `lan` or `public`, plain HTTP) answer; every request to a guarded name goes to `path` first, a 2xx answer lets it through with `copy_headers` added, any other answer goes back to the person; requests under `prefix` go to the identity service. The adapter also needs the actions `guard-add`, `guard-remove` and `guard-list`; see [Sign-in in front of publications](interfaces.md#sign-in-in-front-of-publications). |
 
 ### Actions
 
@@ -232,6 +233,16 @@ fleet, an adapter that says any of this is not stored; update that node first.
 | `title` | string |  | A heading above the section, in English |
 | `source` | string |  | A read action whose object fills the fields |
 | `submit` | string | **required** | The changing action that takes the values |
+
+### ForwardAuth
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `service` | string | **required** | The service that answers |
+| `port` | integer | **required** | Its container port, plain HTTP |
+| `path` | string | **required** | The check: 2xx means allowed |
+| `prefix` | string | **required** | Paths on a guarded name that belong to the identity service |
+| `copy_headers` | list of string |  | Headers of an allowing answer given to the application |
 
 ### HealthSpec
 

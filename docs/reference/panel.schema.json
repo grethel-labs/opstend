@@ -49,7 +49,7 @@
         },
         "label": {
           "description": "The button, in English",
-          "maxLength": 40,
+          "maxLength": 80,
           "minLength": 1,
           "title": "Label",
           "type": "string"
@@ -349,7 +349,7 @@
         },
         "label": {
           "description": "The button, in English",
-          "maxLength": 40,
+          "maxLength": 80,
           "minLength": 1,
           "title": "Label",
           "type": "string"
