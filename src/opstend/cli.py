@@ -327,9 +327,21 @@ def main(argv: list[str] | None = None) -> int:
     if args.command.startswith("vpn-"):
         return _vpn(args.command)
     if args.command == "isolate":
-        from opstend.workloads import isolation
+        import socket
+        import subprocess
 
-        print(isolation.apply())
+        from opstend.workloads import hostprep, isolation, prep_diagnostics
+
+        try:
+            print(isolation.apply())
+        except hostprep.PackagePreparationError as exc:
+            # What is missing in plain words; the job shows it, not a traceback.
+            print(prep_diagnostics.message(exc.failure, socket.gethostname()), file=sys.stderr)
+            return int(exc.failure)
+        except subprocess.CalledProcessError as exc:
+            said = (exc.stderr or "").strip() if isinstance(exc.stderr, str) else ""
+            print(f"{exc.cmd[0]}: {said[-600:] or exc.returncode}", file=sys.stderr)
+            return 1
         return 0
     if args.command == "router-apply":
         from opstend.network import router

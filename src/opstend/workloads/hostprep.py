@@ -61,6 +61,8 @@ class PackageFailure(IntEnum):
     PROXMOX_SUBSCRIPTION = 24
     # Not a package: AppArmor refuses containers network sockets under every profile.
     SOCKETS_REFUSED = 25
+    # nft (the firewall around applications) is missing and could not be installed.
+    FIREWALL = 26
 
 
 class PackagePreparationError(RuntimeError):
@@ -81,11 +83,9 @@ def has_container_dns() -> bool:
     return any(path.exists() for path in DNS_PATHS) or bool(shutil.which("aardvark-dns"))
 
 
-def ensure_podman() -> str:
-    present = bool(shutil.which("podman"))
-    if present and has_container_dns():
-        return "podman present"
-    wanted = ["aardvark-dns"] if present else PACKAGES
+def install(packages: list[str], failure: PackageFailure = PackageFailure.INSTALL) -> str:
+    """Install `packages` with the host's package manager (`INSTALL`). A failed install
+    raises `failure`; a host without a known package manager `NO_MANAGER`."""
     for tool, argv in INSTALL:
         if shutil.which(tool):
             if tool == "apt-get":
@@ -110,11 +110,40 @@ def ensure_podman() -> str:
                 except OSError:
                     raise PackagePreparationError(PackageFailure.REPOSITORY_REFRESH) from None
             try:
-                _run([*argv, *wanted])
+                _run([*argv, *packages])
             except (subprocess.CalledProcessError, OSError):
-                raise PackagePreparationError(PackageFailure.INSTALL) from None
-            return f"{' and '.join(wanted)} installed"
+                raise PackagePreparationError(failure) from None
+            return f"{' and '.join(packages)} installed"
     raise PackagePreparationError(PackageFailure.NO_MANAGER)
+
+
+def ensure_podman() -> str:
+    present = bool(shutil.which("podman"))
+    if present and has_container_dns():
+        return "podman present"
+    return install(["aardvark-dns"] if present else PACKAGES)
+
+
+# Commands OpsTend runs on a host with containers, and the package that brings each on
+# every supported distribution. Minimal images lack them (openSUSE Leap's has no nft).
+TOOLS = {"nft": "nftables"}
+
+
+def ensure_tools() -> str:
+    """Install the packages of the `TOOLS` the host lacks. Raises `FIREWALL` when they
+    cannot be installed or are still missing afterwards."""
+    missing = [package for command, package in TOOLS.items() if not shutil.which(command)]
+    if not missing:
+        return f"{', '.join(TOOLS)} present"
+    try:
+        said = install(missing, PackageFailure.FIREWALL)
+    except PackagePreparationError as exc:
+        if exc.failure == PackageFailure.NO_MANAGER:
+            raise PackagePreparationError(PackageFailure.FIREWALL) from None
+        raise
+    if any(not shutil.which(command) for command in TOOLS):
+        raise PackagePreparationError(PackageFailure.FIREWALL)
+    return said
 
 
 def ensure_user() -> str:
@@ -456,6 +485,7 @@ def prepare() -> list[str]:
         raise PermissionError("must run as root")
     return [
         ensure_podman(),
+        ensure_tools(),
         ensure_user(),
         ensure_range(Path("/etc/subuid")),
         ensure_range(Path("/etc/subgid")),
