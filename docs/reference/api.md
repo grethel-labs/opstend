@@ -294,7 +294,7 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `GET /api/vpn` | viewer | The site VPN: hub, virtual address, peers and their live handshakes |
 | `POST /api/vpn/access` | admin | Preview changing what an external host may reach through the VPN: only OpsTend (`cluster`, the default) or your local networks (`network`) |
 | `POST /api/vpn/move` | admin | Preview moving the VPN service to another node |
-| `GET /api/network/sources` | viewer | Every network source (UniFi, SNMP, OPNsense, OpenWrt, MikroTik, Linux routers): where it comes from (`origin`: `app`, `file` or `router`), what it reads and can change, and how its last read went (`ok`, `problem`, `gaps`, `counts`, `since`) |
+| `GET /api/network/sources` | viewer | Every network source (UniFi, SNMP, OPNsense, OpenWrt, MikroTik, Linux routers, the firewall of each Proxmox system): where it comes from (`origin`: `app`, `file`, `router` or `proxmox`), what it reads and can change, and how its last read went (`ok`, `problem`, `gaps`, `counts`, `since`) |
 | `POST /api/network/sources` | admin | Add a network source |
 | `GET /api/network/source-types` | viewer | The kinds of network source that can be added, with the standard each uses, what it reads and changes, how it was tested and the fields to fill in |
 | `POST /api/network/sources/certificate` | admin | The SHA-256 fingerprint of the certificate at an `https://` address, for the person to compare with the one the device shows before anything is sent to it |
@@ -3083,8 +3083,9 @@ Body (`VpnMove`):
 
 ### `GET /api/network/sources`
 
-Every network source (UniFi, SNMP, OPNsense, OpenWrt, MikroTik, Linux routers):
-where it comes from (`origin`: `app`, `file` or `router`), what it reads and can
+Every network source (UniFi, SNMP, OPNsense, OpenWrt, MikroTik, Linux routers, the
+firewall of each Proxmox system): where it comes from (`origin`: `app`, `file`,
+`router` or `proxmox`), what it reads and can
 change, and how its last read went (`ok`, `problem`, `gaps`, `counts`, `since`).
 Secrets are never part of the answer.
 

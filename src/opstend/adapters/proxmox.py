@@ -43,7 +43,9 @@ GB = 1024 * MB
 
 
 class ProxmoxError(RuntimeError):
-    pass
+    def __init__(self, message: str, status: int | None = None) -> None:
+        super().__init__(message)
+        self.status = status  # the HTTP status of the answer, when there was one
 
 
 def parse_net(value: str) -> dict[str, str]:
@@ -125,7 +127,8 @@ class Proxmox:
                 else resp.text[:200]
             )
             raise ProxmoxError(
-                f"{method} {path}: {resp.status_code} {reason or resp.reason_phrase}"
+                f"{method} {path}: {resp.status_code} {reason or resp.reason_phrase}",
+                status=resp.status_code,
             )
         return resp.json().get("data")
 
