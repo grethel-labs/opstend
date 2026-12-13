@@ -1,0 +1,482 @@
+{
+ "admin": {
+  "listen": "unix//tmp/caddy-admin.sock"
+ },
+ "apps": {
+  "http": {
+   "servers": {
+    "entry": {
+     "idle_timeout": "5m",
+     "listen": [
+      ":443"
+     ],
+     "logs": {},
+     "max_header_bytes": 65536,
+     "protocols": [
+      "h1",
+      "h2"
+     ],
+     "read_header_timeout": "10s",
+     "routes": [
+      {
+       "handle": [
+        {
+         "handler": "subroute",
+         "routes": [
+          {
+           "handle": [
+            {
+             "body": "This address may not open this application.\n",
+             "handler": "static_response",
+             "status_code": 403
+            }
+           ],
+           "match": [
+            {
+             "not": [
+              {
+               "remote_ip": {
+                "ranges": [
+                 "192.168.1.0/24"
+                ]
+               }
+              }
+             ]
+            }
+           ],
+           "terminal": true
+          },
+          {
+           "handle": [
+            {
+             "handler": "headers",
+             "request": {
+              "delete": [
+               "X-Authentik-Username",
+               "X-Authentik-Groups"
+              ]
+             }
+            }
+           ]
+          },
+          {
+           "handle": [
+            {
+             "errors": {
+              "routes": [
+               {
+                "handle": [
+                 {
+                  "body": "Sign-in is not available right now.\n",
+                  "handler": "static_response",
+                  "status_code": 503
+                 }
+                ]
+               }
+              ]
+             },
+             "handler": "subroute",
+             "routes": [
+              {
+               "handle": [
+                {
+                 "handler": "reverse_proxy",
+                 "transport": {
+                  "dial_timeout": "5s",
+                  "protocol": "http",
+                  "response_header_timeout": "10s"
+                 },
+                 "upstreams": [
+                  {
+                   "dial": "192.168.1.30:9000"
+                  }
+                 ]
+                }
+               ]
+              }
+             ]
+            }
+           ],
+           "match": [
+            {
+             "path": [
+              "/outpost.goauthentik.io/*"
+             ]
+            }
+           ],
+           "terminal": true
+          },
+          {
+           "handle": [
+            {
+             "handler": "headers",
+             "response": {
+              "require": {
+               "headers": {
+                "Referrer-Policy": null
+               }
+              },
+              "set": {
+               "Referrer-Policy": [
+                "strict-origin-when-cross-origin"
+               ]
+              }
+             }
+            },
+            {
+             "handler": "headers",
+             "response": {
+              "require": {
+               "headers": {
+                "X-Content-Type-Options": null
+               }
+              },
+              "set": {
+               "X-Content-Type-Options": [
+                "nosniff"
+               ]
+              }
+             }
+            },
+            {
+             "handler": "headers",
+             "response": {
+              "require": {
+               "headers": {
+                "X-Frame-Options": null
+               }
+              },
+              "set": {
+               "X-Frame-Options": [
+                "SAMEORIGIN"
+               ]
+              }
+             }
+            },
+            {
+             "handler": "request_body",
+             "max_size": 1073741824
+            },
+            {
+             "errors": {
+              "routes": [
+               {
+                "handle": [
+                 {
+                  "body": "Sign-in is not available right now.\n",
+                  "handler": "static_response",
+                  "status_code": 503
+                 }
+                ]
+               }
+              ]
+             },
+             "handler": "subroute",
+             "routes": [
+              {
+               "handle": [
+                {
+                 "handle_response": [
+                  {
+                   "match": {
+                    "status_code": [
+                     2
+                    ]
+                   },
+                   "routes": [
+                    {
+                     "handle": [
+                      {
+                       "handler": "headers",
+                       "request": {
+                        "set": {
+                         "X-Authentik-Username": [
+                          "{http.reverse_proxy.header.X-Authentik-Username}"
+                         ]
+                        }
+                       }
+                      }
+                     ],
+                     "match": [
+                      {
+                       "not": [
+                        {
+                         "vars": {
+                          "{http.reverse_proxy.header.X-Authentik-Username}": [
+                           ""
+                          ]
+                         }
+                        }
+                       ]
+                      }
+                     ]
+                    },
+                    {
+                     "handle": [
+                      {
+                       "handler": "headers",
+                       "request": {
+                        "set": {
+                         "X-Authentik-Groups": [
+                          "{http.reverse_proxy.header.X-Authentik-Groups}"
+                         ]
+                        }
+                       }
+                      }
+                     ],
+                     "match": [
+                      {
+                       "not": [
+                        {
+                         "vars": {
+                          "{http.reverse_proxy.header.X-Authentik-Groups}": [
+                           ""
+                          ]
+                         }
+                        }
+                       ]
+                      }
+                     ]
+                    },
+                    {
+                     "handle": [
+                      {
+                       "errors": {
+                        "routes": [
+                         {
+                          "handle": [
+                           {
+                            "handler": "static_response",
+                            "status_code": "{http.error.status_code}"
+                           }
+                          ]
+                         }
+                        ]
+                       },
+                       "handler": "subroute",
+                       "routes": [
+                        {
+                         "handle": [
+                          {
+                           "handler": "reverse_proxy",
+                           "transport": {
+                            "dial_timeout": "5s",
+                            "protocol": "http",
+                            "response_header_timeout": "5m"
+                           },
+                           "upstreams": [
+                            {
+                             "dial": "192.168.1.21:30000"
+                            }
+                           ]
+                          }
+                         ]
+                        }
+                       ]
+                      }
+                     ]
+                    }
+                   ]
+                  }
+                 ],
+                 "handler": "reverse_proxy",
+                 "headers": {
+                  "request": {
+                   "set": {
+                    "X-Forwarded-Method": [
+                     "{http.request.method}"
+                    ],
+                    "X-Forwarded-Uri": [
+                     "{http.request.uri}"
+                    ]
+                   }
+                  }
+                 },
+                 "rewrite": {
+                  "method": "GET",
+                  "uri": "/outpost.goauthentik.io/auth/caddy"
+                 },
+                 "transport": {
+                  "dial_timeout": "5s",
+                  "protocol": "http",
+                  "response_header_timeout": "10s"
+                 },
+                 "upstreams": [
+                  {
+                   "dial": "192.168.1.30:9000"
+                  }
+                 ]
+                }
+               ]
+              }
+             ]
+            }
+           ]
+          }
+         ]
+        }
+       ],
+       "match": [
+        {
+         "host": [
+          "games.example.org"
+         ]
+        }
+       ],
+       "terminal": true
+      },
+      {
+       "handle": [
+        {
+         "handler": "subroute",
+         "routes": [
+          {
+           "handle": [
+            {
+             "handler": "headers",
+             "response": {
+              "deferred": true,
+              "set": {
+               "Strict-Transport-Security": [
+                "max-age=15552000"
+               ]
+              }
+             }
+            },
+            {
+             "handler": "headers",
+             "response": {
+              "require": {
+               "headers": {
+                "Referrer-Policy": null
+               }
+              },
+              "set": {
+               "Referrer-Policy": [
+                "strict-origin-when-cross-origin"
+               ]
+              }
+             }
+            },
+            {
+             "handler": "headers",
+             "response": {
+              "require": {
+               "headers": {
+                "X-Content-Type-Options": null
+               }
+              },
+              "set": {
+               "X-Content-Type-Options": [
+                "nosniff"
+               ]
+              }
+             }
+            },
+            {
+             "handler": "headers",
+             "response": {
+              "require": {
+               "headers": {
+                "X-Frame-Options": null
+               }
+              },
+              "set": {
+               "X-Frame-Options": [
+                "SAMEORIGIN"
+               ]
+              }
+             }
+            },
+            {
+             "handler": "request_body",
+             "max_size": 1073741824
+            },
+            {
+             "handler": "reverse_proxy",
+             "transport": {
+              "dial_timeout": "5s",
+              "protocol": "http",
+              "response_header_timeout": "5m"
+             },
+             "upstreams": [
+              {
+               "dial": "192.168.1.21:8096"
+              }
+             ]
+            }
+           ]
+          }
+         ]
+        }
+       ],
+       "match": [
+        {
+         "host": [
+          "media.example.org"
+         ]
+        }
+       ],
+       "terminal": true
+      },
+      {
+       "handle": [
+        {
+         "body": "No application is published under this name.\n",
+         "handler": "static_response",
+         "status_code": 421
+        }
+       ]
+      }
+     ],
+     "strict_sni_host": true,
+     "tls_connection_policies": [
+      {}
+     ]
+    }
+   }
+  },
+  "tls": {
+   "automation": {
+    "policies": [
+     {
+      "issuers": [
+       {
+        "ca": "https://acme-v02.api.letsencrypt.org/directory",
+        "module": "acme"
+       }
+      ],
+      "subjects": [
+       "games.example.org",
+       "media.example.org"
+      ]
+     }
+    ]
+   }
+  }
+ },
+ "logging": {
+  "logs": {
+   "access": {
+    "encoder": {
+     "format": "json"
+    },
+    "include": [
+     "http.log.access"
+    ],
+    "writer": {
+     "filename": "/var/log/caddy/access.log",
+     "output": "file",
+     "roll_keep": 5,
+     "roll_keep_days": 30,
+     "roll_size_mb": 20
+    }
+   },
+   "default": {
+    "exclude": [
+     "http.log.access"
+    ]
+   }
+  }
+ }
+}
