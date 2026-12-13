@@ -3325,6 +3325,7 @@ Body (`AgentAsk`):
 | `question` | string | **required** | The question or task |
 | `prepare` | boolean | `false` | Prepare the jobs Zorec proposes; they wait for a person's approval. Needs an access that may prepare changes. |
 | `history` | list of Turn |  | Earlier turns of this conversation |
+| `request_id` | string |  | Durable ID of this question. Asking again with the same ID returns the same answer and never prepares a second job. |
 
 ### `POST /api/zorec/console`
 

@@ -456,6 +456,11 @@ TOOLS: tuple[Tool, ...] = (
                 "description": "Prepare the jobs Zorec proposes, for a person to approve "
                 "(default false: only propose).",
             },
+            "request_id": _text(
+                "Durable ID of this question. Retry a question whose answer was lost with the "
+                "same ID: it returns the same answer and never prepares a second job.",
+                pattern="^[A-Za-z0-9_-]{12,80}$",
+            ),
         },
         required=("question",),
         may_prepare=True,

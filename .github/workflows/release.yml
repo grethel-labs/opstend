@@ -75,6 +75,10 @@ jobs:
           sed -i "s/\"version\": \"[^\"]*\"/\"version\": \"${VERSION}\"/" integrations/hermes/opstend/plugin.json
           tar --sort=name --owner=0 --group=0 --numeric-owner --mtime=@0 \
             -C integrations/hermes -czf release/opstend-hermes-plugin.tar.gz opstend
+          # The connector that lets Paperclip assign work to Zorec: docs/agents.md.
+          sed -i "s/^VERSION = .*/VERSION = \"${VERSION}\"/" integrations/paperclip/opstend_paperclip.py
+          tar --sort=name --owner=0 --group=0 --numeric-owner --mtime=@0 \
+            -C integrations/paperclip -czf release/opstend-paperclip-connector.tar.gz opstend_paperclip.py
           # What is inside, as CycloneDX software bills of materials (signed with the rest).
           uv export --format cyclonedx1.5 --no-dev --no-emit-project -q -o "release/opstend-${VERSION}-python.cdx.json"
           (cd web && npx --yes @cyclonedx/cyclonedx-npm@7.0.1 --omit dev --output-format JSON --output-file "../release/opstend-${VERSION}-web.cdx.json")

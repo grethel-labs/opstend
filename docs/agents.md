@@ -111,6 +111,70 @@ configuration, with the token in its secrets file.
 (`trust: untrusted` on the `opstend` entry). OpsTend does not rely on it: a job waits for
 your approval in OpsTend whatever Hermes does.
 
+## Paperclip
+
+[Paperclip](https://github.com/paperclipai/paperclip) runs "companies" of AI agents that work on issues. Zorec can be one of them:
+people and other agents assign Zorec an issue ("Find out why Photos is unavailable and
+restart it if the evidence points to a hung service"); Zorec looks at the live fleet,
+and the answer, the job it prepared and its outcome come back into the issue. OpsTend keeps the
+preview, the approval and the execution: **the AI access never approves, so a person approves
+in OpsTend**.
+
+Tested with **Paperclip 2026.1207.0** (release of 7 December 2026, npm `paperclipai@2026.1207.0`), the
+`process` adapter, `local_trusted` private deployment.
+
+1. **Settings -> API -> Agent systems -> Connect Paperclip.** Choose *Look only* or *Look and prepare
+   changes*. OpsTend creates the AI access `paperclip` for 90 days and shows the steps with your
+   address and the token filled in.
+2. On the machine that runs Paperclip, put the token in a file only Paperclip's user can read
+   (`/etc/opstend-paperclip/token`, mode 0600) and OpsTend's certificate next to it.
+3. Install the connector, one Python file with no dependencies (a release file of OpsTend, in
+   `SHA256SUMS`): `opstend-paperclip-connector.tar.gz`, or from a checkout
+   [`integrations/paperclip/opstend_paperclip.py`](https://github.com/grethel-labs/opstend/blob/main/integrations/paperclip/opstend_paperclip.py).
+4. In Paperclip create an agent with the `process` adapter, command `python3`, args
+   `/opt/opstend-paperclip/opstend_paperclip.py run`, and the settings below as `env`
+   ([example](https://github.com/grethel-labs/opstend/blob/main/integrations/paperclip/agent.example.json)).
+5. Check: `opstend_paperclip.py check` connects, verifies the certificate and prints the **coverage
+   matrix**: what Zorec can do with this access, and what needs a wider access, a host grant or a person.
+
+| Setting | Meaning |
+| --- | --- |
+| `OPSTEND_URL` | `https://<node>:8443`. Always checked against the certificate. |
+| `OPSTEND_TOKEN_FILE` | The AI access token. A file that others can read is refused. |
+| `OPSTEND_CA_FILE` | OpsTend's own certificate, if it is self-signed. |
+| `OPSTEND_PREPARE` | `1` lets Zorec prepare jobs (the access must allow it too). Default `0`. |
+| `OPSTEND_INCIDENTS` | `1`: open one Paperclip issue per OpsTend incident and close it when OpsTend reports recovery. `OPSTEND_INCIDENT_SEVERITY` chooses the levels. |
+| `OPSTEND_REVIEW_HOURS` | A scheduled fleet review into one standing issue every N hours (set the agent's heartbeat to match). |
+| `OPSTEND_STATE` | Where company, issue, run and job references are kept (survives restarts). |
+
+**How a run goes.** The connector follows Paperclip's heartbeat protocol: it checks that the run
+token belongs to its agent and company, lists its issues, checks an issue out (on a 409 it leaves that
+issue alone for the run), and asks Zorec with `ask_zorec` over MCP. The issue text is passed as data.
+What Zorec may do is decided by the access, never by the text. Then it follows the jobs with `get_job`
+on its next runs:
+
+| OpsTend | Paperclip issue |
+| --- | --- |
+| only an answer | comment, `done` |
+| job waits for approval | comment with the link, `blocked` (the agent itself is named as the one to unblock, because Paperclip lets an agent name only itself) |
+| job scheduled or running | `in_progress` |
+| job succeeded | Zorec asks again, read only, and reports what it saw, `done` |
+| failed, rolled back, rejected, cancelled | the actual outcome and a next step, `blocked`; a new comment from a person starts a new question |
+
+**No duplicate jobs.** `ask_zorec` takes a `request_id`. The connector derives it from company, agent,
+issue and the comment that caused the question, and writes it down before it asks. If the run is cut off or
+the answer is lost, the next run asks with the same ID: OpsTend returns the stored answer, or, if it
+was cut off while working, the jobs it had already prepared, and never asks the model or prepares
+a second time. Comments carry a marker, so a retry never posts one twice.
+
+**Rights.** Use a separate AI access per company; revoking it ends all access at once (the run then
+reports `401`). A look-only access gets a look-only Zorec, which proposes and links to the page where a
+person does it. Changes follow the usual approval, policy, maintenance window and rollout rules.
+
+Not covered: the HTTP adapter for a remote Paperclip (the `process` adapter runs next to Paperclip);
+installing applications and anything that needs a password or secret (a person does it in OpsTend,
+Zorec links to it).
+
 ## Other agent systems
 
 The same AI access works everywhere; only where the configuration goes differs.
@@ -123,7 +187,8 @@ The same AI access works everywhere; only where the configuration goes differs.
 | Any MCP client | Streamable HTTP, `Authorization: Bearer ot_…` | any program that reads Agent Skills |
 | Any A2A client (the official `a2a-sdk`, Google ADK, LangGraph and others) | the Agent Card at `https://opstend.example:8443/.well-known/agent-card.json`, Bearer token, header `A2A-Version: 1.0` | |
 
-`ask_zorec` takes `question` and, to have jobs prepared, `prepare: true`. The answer
+`ask_zorec` takes `question`, to have jobs prepared `prepare: true`, and optionally a `request_id`
+(12 to 80 characters; asking again with it returns the same answer and never prepares a second job). The answer
 holds Zorec's `text`, the prepared `jobs` (each with `id`, `title`, `state` and a `url`
 to approve it), `proposals` that were not prepared (with the reason, and for a look-only
 access the `page` where a person can do it), `links` into OpsTend, and `source` and

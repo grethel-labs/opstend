@@ -1104,6 +1104,21 @@ test("Hermes Agent gets an AI access that looks, and the steps to paste", async 
   await expect(row).toHaveCount(0);
 });
 
+test("Paperclip gets an AI access that looks, and the steps for the connector", async ({ page }) => {
+  await page.goto("/#/settings?tab=api");
+  const card = page.getByTestId("agent-systems");
+  await card.getByRole("button", { name: "Connect Paperclip" }).click();
+  const steps = page.getByTestId("paperclip-steps");
+  await expect(steps).toContainText("1. On the machine that runs Paperclip");
+  await expect(steps).toContainText("OPSTEND_TOKEN_FILE=/etc/opstend-paperclip/token");
+  await expect(steps).toContainText("opstend_paperclip.py");
+  await page.getByRole("button", { name: "I saved it" }).click();
+  const row = page.locator(".item", { hasText: "paperclip" });
+  await expect(row).toContainText("Look only");
+  await row.getByRole("button", { name: "Revoke" }).click();
+  await expect(row).toHaveCount(0);
+});
+
 test("an external host can use your own VPN instead", async ({ page }) => {
   await page.goto("/#/infra/add");
   await page.getByRole("button", { name: /External host/ }).click();
