@@ -196,7 +196,7 @@ répond en une requête par hôte ou par image. OpsTend lui envoie :
 - pour un **hôte** : la liste des paquets installés avec leurs versions et le nom OSV de
   la distribution (par exemple `Debian:12`) ;
 - pour une **image** : la liste de son contenu sous forme de document **CycloneDX**.
-  Trivy écrit cette liste (`trivy image --format cyclonedx`) sans analyser et sans
+  Trivy écrit cette liste (`trivy rootfs --format cyclonedx`) sans analyser et sans
   télécharger de base de vulnérabilités ; il tourne comme conteneur d'un digest fixe là
   où tourne l'image ;
 - pour les **avis d'une application** (la carte des versions, voir

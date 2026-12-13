@@ -201,6 +201,15 @@ MikroTik (they read; see *Built*), QDevice and ZFS replication, acceptance on re
 
 - [ ] **Source builds from private repositories.** Fetch the pinned commit with a read-only
   credential and keep that credential out of the sealed build. [Existing source builds](https://github.com/grethel-labs/opstend/pull/174)
+- [ ] **New services from where their projects publish them.** Built: the catalog looks in
+  sources a person chooses (default: GitHub repositories of grethel-labs with the topic
+  `opstend-service`; also container images by their labels and Docker Hub namespaces),
+  reads the adapter of the latest release, pins its images by digest, verifies their
+  signed build records and offers them apart from the built-in ones; a person adds one as
+  a draft, which runs in sandboxes only until approved ([how](docs/adapters.md#services-their-projects-publish)).
+  Tried against the real GitHub, ghcr.io and Docker Hub from a workstation; open: a run on
+  the lab fleet, cosign signatures in the registry (today the GitHub build record), listing
+  the packages of a ghcr.io organisation, a release file with pinned images for advisories.
 - [x] **Source builds for another CPU architecture.** A QEMU-enabled builder can
   supply a Linux amd64 or arm64 target when a native builder has no room.
   On `cn-0001`, built for arm64 on an amd64 VM, imported the same image ID into a
@@ -304,6 +313,16 @@ that core stays OpsTend's own; around it, OpsTend builds on existing projects in
 writing its own. The owner let the decisions be taken by one rule: **what is convenient
 and what is safe are combined; where they cannot be, it is a setting, and the safe choice
 is the default.** Each item is done only when it runs in the lab.
+
+**Vulnerability coverage**
+
+- **Trivy's own scanner next to the Advisories service** (issue 235): measured on 13
+  December 2026 with the same image digests, see
+  [the evaluation](docs/design-trivy-vs-advisories.md). Trivy adds no confirmed
+  findings for Alpine, npm, PyPI, Go or Debian images; the service finds 132 more on
+  Debian. **Decided: production stays on Advisories.** Open for a later decision:
+  measure Java, .NET, Ruby, Rust and distributions OSV lacks, and add Debian's tracker
+  to the service if unfixed issues matter.
 
 **Ways in**
 

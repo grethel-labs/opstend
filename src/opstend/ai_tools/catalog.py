@@ -225,6 +225,15 @@ TOOLS: tuple[Tool, ...] = (
     ),
     _read("list_updates", "Updates", "Waiting updates and the rollout plan.", "/api/updates"),
     _read(
+        "directory_overview",
+        "Directory",
+        "The fleet's Directory (FreeIPA): whether it answers and since when not, its host "
+        "name, OpsTend's own account there, counts of people, groups, DNS zones, hosts and "
+        "certificates, the names OpsTend keeps in its DNS zone and those taken by others, "
+        "the nodes that ask it for names, and the hosts enrolled in its realm.",
+        "/api/directory",
+    ),
+    _read(
         "list_jobs",
         "Jobs",
         "Jobs: what was done, what runs and what waits for approval.",

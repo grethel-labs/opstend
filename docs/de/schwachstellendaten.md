@@ -192,7 +192,7 @@ und antwortet mit einer Anfrage je Host oder Image. OpsTend sendet ihm:
 - für einen **Host**: die Liste der installierten Pakete mit ihren Versionen und den
   OSV-Namen der Distribution (zum Beispiel `Debian:12`);
 - für ein **Image**: die Liste seines Inhalts als **CycloneDX**-Dokument. Trivy schreibt
-  diese Liste (`trivy image --format cyclonedx`), ohne zu scannen und ohne eine
+  diese Liste (`trivy rootfs --format cyclonedx`), ohne zu scannen und ohne eine
   Schwachstellendatenbank herunterzuladen; es läuft als Container mit festem Digest dort,
   wo das Image läuft;
 - für die **Sicherheitsmeldungen einer Anwendung** (die Versionskarte, siehe

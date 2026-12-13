@@ -38,7 +38,7 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - id: next
-        uses: grethel-labs/.github/actions/release-plan@8a1a7bc11f0a85809f662ab9bcc675a03e08f33f # v1
+        uses: grethel-labs/.github/actions/release-plan@83101af701bfceec136f5d0283677486af32466d # v1
 
   build:
     needs: plan
@@ -122,8 +122,72 @@ jobs:
           name: release
           path: release/
 
-  publish:
+  scan:
+    name: Trivy check of the release files
+    # Looks at the exact files the build made, before they are published: no signing or
+    # publishing credentials (read-only token only), pinned and verified scanner, a manifest
+    # check that binds the result to the bytes. In the baseline phase findings are only
+    # reported and the job cannot hold a release back (continue-on-error); a scan that could
+    # not run shows as a failed step. See docs/ci-scanning.md.
     needs: [plan, build]
+    continue-on-error: true
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+          path: artifacts/release
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+      - name: Install the pinned, verified Trivy
+        run: scripts/ci/install-trivy.sh "$RUNNER_TEMP/trivy-bin"
+      - name: The files are the ones in the manifest
+        working-directory: artifacts/release
+        run: sha256sum --check --strict SHA256SUMS
+      - name: Unpack what is inside
+        run: |
+          u="$RUNNER_TEMP/unpacked"
+          mkdir -p "$u/wheel" "$u/sdist" "$u/hermes" "$u/installer"
+          unzip -q artifacts/release/*.whl -d "$u/wheel"
+          tar -xzf artifacts/release/opstend-[0-9]*.tar.gz -C "$u/sdist"
+          tar -xzf artifacts/release/opstend-hermes-plugin.tar.gz -C "$u/hermes"
+          cp artifacts/release/install.sh "$u/installer/"
+      - name: Scan
+        env:
+          TRIVY_DISABLE_TELEMETRY: "true"
+        run: |
+          t="$RUNNER_TEMP/trivy-bin/trivy"; u="$RUNNER_TEMP/unpacked"; r="$RUNNER_TEMP/reports"; mkdir -p "$r"
+          # Wheel (with the bundled web app), source distribution, Hermes plugin, installer:
+          # secrets and configuration. The distributed SBOMs: known vulnerabilities of what they list.
+          for d in wheel sdist hermes installer; do
+            "$t" fs --scanners secret,misconfig --format json --output "$r/$d.json" --exit-code 0 --quiet "$u/$d" || true
+          done
+          for f in artifacts/release/*.cdx.json; do
+            "$t" sbom --scanners vuln --format json --output "$r/sbom-$(basename "$f" .cdx.json).json" --exit-code 0 --quiet "$f" || true
+          done
+      - name: Sanitized summary and evidence bound to the manifest
+        run: |
+          set --
+          for f in "$RUNNER_TEMP"/reports/*.json; do set -- "$@" --check "$(basename "$f" .json)" "$f"; done
+          for d in wheel sdist hermes installer; do
+            [ -f "$RUNNER_TEMP/reports/$d.json" ] || set -- "$@" --check "$d" "$RUNNER_TEMP/reports/$d.json"
+          done
+          python3 scripts/ci/trivy_report.py --trivy-version 0.76.2 "$@" \
+            --evidence "$RUNNER_TEMP/reports/evidence.json" --assets artifacts/release/SHA256SUMS
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: trivy-release-report
+          path: ${{ runner.temp }}/reports/evidence.json
+
+  publish:
+    needs: [plan, build, scan]
+    # scan only has to have finished (baseline phase), the build has to have succeeded
+    if: ${{ !cancelled() && needs.build.result == 'success' }}
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -132,10 +196,13 @@ jobs:
         with:
           name: release
           path: artifacts/release
+      - name: The files are the ones the build signed
+        working-directory: artifacts/release
+        run: sha256sum --check --strict SHA256SUMS
       # The build signed and attested the files already (SHA256SUMS included), with
       # the identity self-update checks; publishing adds nothing to them.
       - name: Create the GitHub release and move the major tag
-        uses: grethel-labs/.github/actions/release-publish@8a1a7bc11f0a85809f662ab9bcc675a03e08f33f # v1
+        uses: grethel-labs/.github/actions/release-publish@83101af701bfceec136f5d0283677486af32466d # v1
         with:
           version: ${{ needs.plan.outputs.version }}
           tag: ${{ needs.plan.outputs.tag }}

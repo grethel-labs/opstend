@@ -190,7 +190,7 @@ puntuaciones EPSS y responde con una petición por host o imagen. OpsTend le env
 - para un **host**: la lista de paquetes instalados con sus versiones y el nombre OSV de
   la distribución (por ejemplo `Debian:12`);
 - para una **imagen**: la lista de su contenido como documento **CycloneDX**. Trivy
-  escribe esa lista (`trivy image --format cyclonedx`) sin analizar y sin descargar una
+  escribe esa lista (`trivy rootfs --format cyclonedx`) sin analizar y sin descargar una
   base de datos de vulnerabilidades; funciona como contenedor de un digest fijo donde
   funciona la imagen;
 - para los **avisos de una aplicación** (la tarjeta de versiones, ver
