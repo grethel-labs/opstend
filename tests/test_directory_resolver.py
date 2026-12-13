@@ -172,6 +172,7 @@ async def test_the_failure_quotes_what_systemd_resolved_says(rt, monkeypatch):
     assert "own resolver (resolved) did not ask it" in error
     assert "All attempts to contact name servers or networks failed" in error
     assert "+DNSOverTLS" in error
+    assert "global servers: 10.96.0.10" in error
     assert "Link 2 (eth0): DNS Domain: ~." not in error  # the whole view stays in the output
 
 

@@ -1,5 +1,7 @@
 import io
 import json
+import os
+import stat
 import subprocess
 
 import pytest
@@ -556,3 +558,57 @@ def test_a_host_without_systemd_resolved_gives_no_view(host, monkeypatch):
     monkeypatch.setattr(resolver.time, "sleep", lambda s: None)
     monkeypatch.setattr(resolver, "_exchange", lambda *a: (_ for _ in ()).throw(TimeoutError()))
     assert "resolvectl" not in resolver.apply(WANT)
+
+
+def test_the_drop_in_directory_is_readable_whatever_the_umask(tmp_path, monkeypatch, host):
+    """The agent runs with UMask=0077; systemd-resolved reads its drop-ins as its own user."""
+    monkeypatch.setattr(resolver, "_resolved", lambda: True)
+    monkeypatch.setattr(resolver.subprocess, "run", lambda argv, **kw: None)
+    conf = tmp_path / "systemd"
+    conf.mkdir()
+    conf.chmod(0o755)
+    monkeypatch.setattr(resolver, "DROPIN", conf / "resolved.conf.d" / "opstend-directory.conf")
+    old = os.umask(0o077)
+    try:
+        out = resolver.apply(WANT)
+    finally:
+        os.umask(old)
+    assert stat.S_IMODE(resolver.DROPIN.parent.stat().st_mode) == 0o755
+    assert "repaired" not in out
+
+
+def test_a_drop_in_directory_others_cannot_read_is_repaired(tmp_path, monkeypatch, host):
+    monkeypatch.setattr(resolver, "_resolved", lambda: True)
+    monkeypatch.setattr(resolver.subprocess, "run", lambda argv, **kw: None)
+    conf = tmp_path / "systemd"
+    (conf / "resolved.conf.d").mkdir(parents=True)
+    conf.chmod(0o755)
+    (conf / "resolved.conf.d").chmod(0o700)  # what an earlier version left
+    monkeypatch.setattr(resolver, "DROPIN", conf / "resolved.conf.d" / "opstend-directory.conf")
+    out = resolver.apply(WANT)
+    assert stat.S_IMODE(resolver.DROPIN.parent.stat().st_mode) == 0o755
+    assert out["repaired"] == [str(conf / "resolved.conf.d")]
+
+
+def test_a_private_directory_above_is_not_widened(tmp_path, monkeypatch, host):
+    monkeypatch.setattr(resolver, "_resolved", lambda: True)
+    monkeypatch.setattr(resolver.subprocess, "run", lambda argv, **kw: None)
+    conf = tmp_path / "private"
+    (conf / "resolved.conf.d").mkdir(parents=True)
+    conf.chmod(0o700)
+    (conf / "resolved.conf.d").chmod(0o700)
+    monkeypatch.setattr(resolver, "DROPIN", conf / "resolved.conf.d" / "opstend-directory.conf")
+    assert "repaired" not in resolver.apply(WANT)
+    assert stat.S_IMODE(resolver.DROPIN.parent.stat().st_mode) == 0o700
+
+
+def test_the_containers_drop_in_directory_is_readable_whatever_the_umask(tmp_path, host):
+    conf = tmp_path / "containers"
+    conf.mkdir()
+    conf.chmod(0o755)
+    old = os.umask(0o077)
+    try:
+        resolver.apply(WANT)
+    finally:
+        os.umask(old)
+    assert stat.S_IMODE(resolver.CONTAINERS_DNS.parent.stat().st_mode) == 0o755
