@@ -183,6 +183,14 @@ class Agent:
             env = agent_rules.allowed_env(req.get("env") or {})
             env.update(agent_rules.build_environment(argv))
             runner = self.runner or Runner()
+            # A container takes volumes only from one that has no folders of the host.
+            for source in agent_rules.volume_sources(argv):
+                seen = await runner.run(
+                    [argv[0], "container", "inspect", "--format", "{{json .Mounts}}", source],
+                    check=False,
+                    timeout=30,
+                )
+                agent_rules.check_volume_source(source, seen.code, seen.stdout)
             stdin = base64.b64decode(req["stdin"]) if req.get("stdin") else None
             result = await runner.run(
                 argv,
