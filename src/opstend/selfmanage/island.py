@@ -42,7 +42,7 @@ from enum import StrEnum
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from opstend import i18n
+from opstend import directory_resolver, i18n
 from opstend.adapters.runner import Runner
 from opstend.core.jobs import JobState
 from opstend.core.models import DOWN_AFTER
@@ -1016,7 +1016,8 @@ def for_runtime(rt: Runtime) -> Island:
     def side(w: Workload) -> Side:
         host = rt.store.get("host", w.host_id or "") or {}
         address = str(host.get("address") or rt.config.node.address)
-        return Side(w.host_id or "", me, address, rt.machines[w.host_id or ""].runner)
+        dns = tuple(directory_resolver.container_dns(rt.store, w.host_id or ""))
+        return Side(w.host_id or "", me, address, rt.machines[w.host_id or ""].runner, dns)
 
     async def backup(w: Workload, ident: str) -> dict[str, Any]:
         here = side(w)

@@ -586,7 +586,7 @@ class UpdateOps(BackupOps):
             raise RuntimeError("; ".join(missing))
         peers = {x["id"]: Workload.model_validate(x) for x in self.store.list("workload")}
         await manager.remove(current, side.runner, purge=False)
-        plan = podman_plan(target, target.bind(host.address), devices, peers)
+        plan = podman_plan(target, target.bind(host.address), devices, peers, dns=side.dns)
         await manager.execute(plan, side.runner, self.vault)
         outcome = await trials.observe(target, side.runner, await self._hidden(target))
         if not outcome.ok:

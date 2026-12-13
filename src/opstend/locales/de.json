@@ -4587,5 +4587,7 @@
  "{service} fails its check {name} ({problem})": "{service} besteht seine Prüfung {name} nicht ({problem})",
  "{service}: command {command}": "{service}: Befehl {command}",
  "{service}: port {port}": "{service}: Port {port}",
- "Podman could not run the check: {error}": "Podman konnte die Prüfung nicht ausführen: {error}"
+ "Podman could not run the check: {error}": "Podman konnte die Prüfung nicht ausführen: {error}",
+ "Containers on {node} cannot resolve public names: the node has no DNS server besides the Directory.": "Container auf {node} können keine öffentlichen Namen auflösen: Der Node hat außer dem Directory keinen DNS-Server.",
+ "These Podman networks on {node} did not take the DNS servers: {networks}.": "Diese Podman-Netzwerke auf {node} haben die DNS-Server nicht übernommen: {networks}."
 }

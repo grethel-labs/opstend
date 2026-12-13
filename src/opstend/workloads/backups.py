@@ -630,7 +630,7 @@ async def try_out(
         restored: list[dict[str, Any]] = []
         staging = Staging()
         try:
-            plan = podman_plan(copy, "127.0.0.1", [], start=False)
+            plan = podman_plan(copy, "127.0.0.1", [], start=False, dns=side.dns)
             await manager.execute(plan, side.runner, vault)
             if record is not None and storage is not None:
                 restored = await _fill(record, copy, side, storage, pull, key)
