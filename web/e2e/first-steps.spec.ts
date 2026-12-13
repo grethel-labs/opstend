@@ -19,8 +19,8 @@ test("the first steps card shows, links to its pages and stays hidden after a re
     }
 
     await card.locator('[data-step="offsite"]').click();
-    await expect(page).toHaveURL(/#\/settings\?tab=offsite/);
-    await expect(page.getByRole("tab", { name: "Off-site", selected: true })).toBeVisible();
+    await expect(page).toHaveURL(/#\/settings\?tab=storage/);
+    await expect(page.getByRole("tab", { name: "Storage", selected: true })).toBeVisible();
 
     await page.goto("/");
     await card.locator('[data-step="window"]').click();

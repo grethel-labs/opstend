@@ -123,7 +123,15 @@ ni modifier d'autre par OpsTend.
 ## Connexion
 
 Les mots de passe sont enregistrés sous forme de hachages scrypt ; les sessions sont des
-cookies HttpOnly avec protection CSRF, et les tentatives de connexion sont limitées. Sous
+cookies HttpOnly avec protection CSRF, et les tentatives de connexion sont limitées. Pour
+qu'un redémarrage ou une mise à jour ne déconnecte personne, chaque nœud garde ses
+sessions dans un fichier à lui (`sessions.db` dans le répertoire de données, mode 0600,
+jamais dans le stockage répliqué ni dans une sauvegarde) : seulement un hachage SHA-256
+de chaque jeton de session, le compte, son état à la connexion et l'expiration. Le jeton
+CSRF est dérivé du jeton de session et n'est pas conservé du tout. La déconnexion, un mot
+de passe ou un rôle modifié, un second facteur et la suppression du compte mettent fin
+aux sessions conservées comme avant ; rejoindre un autre cluster ou une restauration les
+oublie. Sous
 **Paramètres → Sécurité de connexion**, vous pouvez ajouter un **second facteur** : un
 code temporel d'une application d'authentification (RFC 6238), configuré avec un code
 QR.
@@ -349,7 +357,8 @@ vulnérabilités connues comme toute image en cours et ne propose pas de mises �
 elle. Avec votre propre proxy inverse, rien de cette section ne vaut : OpsTend n'y isole
 rien.
 
-**Ce qui n'y est pas.** L'entrée ne demande à personne de se connecter, ne filtre pas les
+**Ce qui n'y est pas.** L'entrée ne demande une connexion que devant les noms qui
+l'exigent, par le service système Utilisateurs et connexion ; elle ne filtre pas les
 requêtes (pas de pare-feu applicatif web) et ne limite pas la fréquence à laquelle une
 adresse peut demander. Les métriques propres de Caddy sont désactivées : elles tiennent
 des compteurs par graphie du nom demandé, qu'un inconnu pourrait utiliser pour remplir la

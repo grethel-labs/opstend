@@ -20,7 +20,7 @@ from typing import Any, Protocol
 
 import httpx
 
-from opstend import hostpower, i18n
+from opstend import directory_resolver, hostpower, i18n
 from opstend.adapters.base import Compute, GuestAction
 from opstend.adapters.runner import Runner
 from opstend.builder.catalog_trials import ACTION as CATALOG_TRIAL
@@ -92,6 +92,7 @@ WORKLOAD_ACTIONS = (
     "workload.power",
     "workload.test",
     "workload.remove",
+    "workload.forwarders",
 )
 
 
@@ -190,10 +191,18 @@ ENTRY_ACTIONS = frozenset(
         "publication.publish",
         "publication.withdraw",
         "publication.remove",
+        "publication.sign_in",
+        "entry.guards",
     }
 )
 ENTRY_REVERSIBLE = frozenset(
-    {"entry.image", "publication.publish", "publication.withdraw", "publication.remove"}
+    {
+        "entry.image",
+        "publication.publish",
+        "publication.withdraw",
+        "publication.remove",
+        "publication.sign_in",
+    }
 )
 # After these the public entry looks again at where the application is.
 ENTRY_FOLLOWS = REBUILDS | {"workload.remove"}
@@ -229,8 +238,10 @@ OWN_ENDPOINT = frozenset(
         "opstend.self_update",
         "panel.action",
         "entry.image",
+        "entry.guards",
         "entry.release",
         "publication.publish",
+        "publication.sign_in",
         "vpn.access",
         "vpn.move",
         "vulnerability_data.connect",
@@ -378,7 +389,47 @@ def _image_effect(store: Store, p: dict[str, Any]) -> str:
 
 def _publish_effect(store: Store, p: dict[str, Any]) -> str:
     doc = p.get("document") or store.get("publication", p["publication"]) or {}
-    app = _name(store, "workload", doc.get("workload_id"))
+    if doc.get("workload_id") or not doc:
+        app = _name(store, "workload", doc.get("workload_id"))
+    else:
+        from opstend.core.models import Publication
+        from opstend.entry.service import target_name
+
+        app = target_name(store, Publication.model_validate(doc))
+    if doc.get("protocol") in ("tcp", "udp"):
+        protocol, port = str(doc["protocol"]).upper(), doc.get("public_port")
+        if doc.get("access"):
+            return tr(
+                "Forward {protocol} port {port} of the entry to {app} - only for {ranges}",
+                protocol=protocol,
+                port=port,
+                app=app,
+                ranges=", ".join(doc["access"]),
+            )
+        return tr(
+            "Forward {protocol} port {port} of the entry to {app} - open to everyone",
+            protocol=protocol,
+            port=port,
+            app=app,
+        )
+    sign_in = doc.get("sign_in") or {}
+    if sign_in.get("mode") == "required":
+        said = tr(
+            "Publish {app} under https://{hostname} - people sign in first",
+            app=app,
+            hostname=doc.get("hostname"),
+        )
+        if sign_in.get("groups"):
+            said = tr(
+                "Publish {app} under https://{hostname} - people sign in first, only "
+                "members of {groups} pass",
+                app=app,
+                hostname=doc.get("hostname"),
+                groups=", ".join(sign_in["groups"]),
+            )
+        if doc.get("access"):
+            return tr("{said}, and only from {ranges}", said=said, ranges=", ".join(doc["access"]))
+        return said
     if doc.get("access"):
         return tr(
             "Publish {app} under https://{hostname} - only for {ranges}",
@@ -391,6 +442,28 @@ def _publish_effect(store: Store, p: dict[str, Any]) -> str:
         app=app,
         hostname=doc.get("hostname"),
     )
+
+
+def _sign_in_effect(store: Store, p: dict[str, Any]) -> str:
+    hostname = (store.get("publication", p["publication"]) or {}).get("hostname")
+    wanted = p.get("sign_in") or {}
+    if wanted.get("mode") != "required":
+        return tr(
+            "Let everyone who may open {hostname} through without signing in", hostname=hostname
+        )
+    if wanted.get("groups"):
+        return tr(
+            "Require sign-in for {hostname}: only for the groups {groups}",
+            hostname=hostname,
+            groups=", ".join(wanted["groups"]),
+        )
+    return tr("Require sign-in for {hostname}: anyone who can sign in", hostname=hostname)
+
+
+def _guards_effect(p: dict[str, Any]) -> str:
+    from opstend.entry import guard
+
+    return str(guard.describe(p))
 
 
 def _version(image: str) -> str:
@@ -727,6 +800,8 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
                 hostname=(store.get("publication", p["publication"]) or {}).get("hostname"),
             ),
         ),
+        "publication.sign_in": (Category.NETWORK, lambda p: _sign_in_effect(store, p)),
+        "entry.guards": (Category.SYSTEM, lambda p: _guards_effect(p)),
         "entry.apply": (
             Category.RESTART,
             lambda p: tr(
@@ -1093,6 +1168,14 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
                 else tr("Deploy {workload} on {host}", workload=w(p), host=wh(p))
             ),
         ),
+        "workload.forwarders": (
+            Category.MAINTENANCE,
+            lambda p: tr(
+                "Make the port forwarders of {workload} anew, so that Podman checks their "
+                "health every minute; each port is away for a moment",
+                workload=w(p),
+            ),
+        ),
         "workload.power": (
             Category.POWER,
             lambda p: {
@@ -1363,6 +1446,13 @@ def _publication_facts(p: dict[str, Any], s: Store) -> Any:
     return {k: v for k, v in doc.items() if k not in ("status", "hsts", "i18n")}
 
 
+def _guards_facts(s: Store) -> Any:
+    """The identity service that was asked, and what the publications need of it."""
+    from opstend.entry import guard
+
+    return [guard.seen(s).get("provider"), guard.wanted(s, {})]
+
+
 def _removal_facts(p: dict[str, Any], s: Store) -> Any:
     """What the preview showed: the node, what runs on it and what it keeps."""
     node = s.get("node", p["node"]) or {}
@@ -1492,6 +1582,9 @@ FACTS: dict[str, Callable[[dict[str, Any], Store], Any]] = {
     "publication.withdraw": lambda p, s: _publication_facts(p, s),
     "publication.publish": lambda p, s: _publication_facts(p, s),
     "publication.remove": lambda p, s: _publication_facts(p, s),
+    "publication.sign_in": lambda p, s: _publication_facts(p, s),
+    # Another identity service, or another answer of it since the preview: ask again.
+    "entry.guards": lambda p, s: _guards_facts(s),
     "host.patch": lambda p, s: sorted(
         u["id"] for u in s.list("update") if u["target"] == p["host"]
     ),
@@ -1834,6 +1927,9 @@ class DemoBackend:
         doc = s.get("workload", p["workload"])
         if doc is None:
             raise RuntimeError(f"workload {p['workload']} not found")
+        if action == "workload.forwarders":
+            await self._wait()
+            return {"recreated": list(p.get("names") or [])}
         if action == "workload.close":
             before = closeoff.close(doc)
             s.put("workload", doc["id"], doc)
@@ -2408,6 +2504,22 @@ class LiveBackend:
         if doc is None:
             raise RuntimeError(f"workload {p['workload']} not found")
         wl = Workload.model_validate(doc)
+        if action == "workload.forwarders":  # leaves the application and its message be
+            if not wl.host_id or wl.host_id not in self.linux:
+                raise RuntimeError(tr("No managed Linux host for this workload"))
+            machine = self.store.get("host", wl.host_id) or {}
+            made = await manager.renew_forwarders(
+                wl, self.linux[wl.host_id].runner, wl.bind(machine.get("address", "")), p["names"]
+            )
+            # Done: the reconciler must not see the old finding again before the next check.
+            from opstend.selfmanage.workloads import service_id
+
+            sid = service_id(wl.id)
+            service = self.store.get("service", sid)
+            if service and service.get("unchecked_forwarders"):
+                cleared = {**service, "unchecked_forwarders": []}
+                await self.write({"op": "put", "kind": "service", "id": sid, "data": cleared})
+            return {"recreated": made}
         manager.restore_checks(wl, self._adapters())
         doc["tests"] = wl.tests
         # A new action replaces the last message, including its translation template.
@@ -2484,10 +2596,11 @@ class LiveBackend:
                 if self.images is not None:  # images built from source come along first
                     await self.images.ensure_workload(wl, host_id)
                 bind = wl.bind(host.address)
-                plan = podman_plan(wl, bind, devices, peers)
+                dns = directory_resolver.container_dns(self.store, host_id)
+                plan = podman_plan(wl, bind, devices, peers, dns=dns)
                 await manager.execute(plan, runner, self.vault, host_name=host.name)
                 checked = wl.model_copy(update={"tests": []}) if later else wl
-                doc["tests"] = await manager.smoke_tests(checked, runner)
+                doc["tests"] = await manager.smoke_tests(checked, runner, vault=self.vault)
                 await manager.verify_ingress(wl, runner, bind, backend_ready=not later)
             except Exception as exc:
                 message = exc.args[0] if isinstance(exc, manager.IngressError) else str(exc)[:500]
@@ -2541,7 +2654,7 @@ class LiveBackend:
             doc["state"] = "stopped" if p["action"] == "stop" else "running"
             doc["keep_stopped"] = p["action"] == "stop"
         elif action == "workload.test":
-            doc["tests"] = await manager.smoke_tests(wl, runner)
+            doc["tests"] = await manager.smoke_tests(wl, runner, vault=self.vault)
         elif action == "workload.remove":
             await manager.remove(wl, runner, bool(p.get("purge")))
             doc["state"] = "removed"
@@ -2612,7 +2725,7 @@ class LiveBackend:
 
         try:
             seconds = await first_start.follow(wl, runner, seen_by, say)
-            doc["tests"] = await manager.smoke_tests(wl, runner)
+            doc["tests"] = await manager.smoke_tests(wl, runner, vault=self.vault)
             await manager.verify_ingress(wl, runner, bind)
         except Exception as exc:
             message = exc.args[0] if isinstance(exc, manager.IngressError) else str(exc)[:500]
@@ -2715,7 +2828,8 @@ class LiveBackend:
         if missing:
             raise RuntimeError("; ".join(missing))
         peers = {x["id"]: Workload.model_validate(x) for x in self.store.list("workload")}
-        plan = podman_plan(wl, wl.bind(host.address), devices, peers, start, restart)
+        dns = directory_resolver.container_dns(self.store, wl.host_id or "")
+        plan = podman_plan(wl, wl.bind(host.address), devices, peers, start, restart, dns)
         if keep_secrets:
             kept = []
             for cmd in plan:
@@ -2746,7 +2860,7 @@ class LiveBackend:
             if gone := await missing_data(wl, runner):
                 raise RuntimeError(data_is_gone(gone))
             await self._recreate(wl, runner)
-        failed = [t for t in await manager.smoke_tests(wl, runner) if not t["ok"]]
+        failed = [t for t in await manager.smoke_tests(wl, runner, vault=self.vault) if not t["ok"]]
         if failed:
             raise RuntimeError(manager.checks_failed(failed))
         return redeployed
@@ -2762,7 +2876,8 @@ class LiveBackend:
                 tr("This needs hosts that run OpsTend themselves (add them as hosts).")
             )
         host = Host.model_validate(self.store.get("host", host_id))
-        return Side(host_id, node["id"], host.address, self.linux[host_id].runner), host
+        dns = tuple(directory_resolver.container_dns(self.store, host_id))
+        return Side(host_id, node["id"], host.address, self.linux[host_id].runner, dns), host
 
     def backup_ops(self, job_id: str | None = None) -> Any:
         """The careful operations on applications; `job_id` names the job they tell how far
@@ -3104,7 +3219,8 @@ class LiveBackend:
             await self.secrets("undo:secrets.initialize", result)
             return
         if action in (
-            "entry.image", "publication.publish", "publication.withdraw", "publication.remove"
+            "entry.image", "publication.publish", "publication.withdraw", "publication.remove",
+            "publication.sign_in",
         ):  # fmt: skip
             await self.entry("undo", action, p, result)
             return

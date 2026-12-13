@@ -110,7 +110,13 @@ OpsTend.
 ## Signing in
 
 Passwords are stored as scrypt hashes; sessions are HttpOnly cookies with CSRF
-protection, and sign-in attempts are limited. Under **Settings → Sign-in security** you
+protection, and sign-in attempts are limited. So that a restart or an update signs nobody
+out, each node keeps its sessions in a file of its own (`sessions.db` in the data
+directory, mode 0600, never in the replicated store and never in a backup): only a
+SHA-256 hash of each session token, the account, its state at sign-in and the expiry.
+The CSRF token is derived from the session token and not kept at all. Signing out, a
+changed password or role, a second factor and removing the account end kept sessions
+as before; joining another cluster or a restore forgets them. Under **Settings → Sign-in security** you
 can add a **second factor**: a time-based code from an authenticator app (RFC 6238),
 set up with a QR code.
 
@@ -273,6 +279,14 @@ health from outside), and a root user is *limited* (own user namespace, dropped 
 These notes change no runtime rule: OpsTend's isolation stays as it is. An image without
 build history cannot have its settings checked and is shown as a gap.
 
+**License reports.** For an image OpsTend built, a person can ask for a license report (on the
+build card, or POST /api/images/{id}/licenses). It is bound to the image ID, lists the
+licenses Trivy found with the package each comes from and the ones it could not classify
+("unknown"), and says its scope: packages only, or also loose files (slower, only when
+asked). A scan that fails or is cut short is stored as an incomplete report, not an empty
+one. Nothing is blocked: only when a person names license categories for one request does the
+report say which licenses violate that policy.
+
 What cannot be checked is never shown as clean: an image that cannot be scanned, a host
 that does not answer, a distribution the service has no data for (Fedora and Arch Linux
 ARM have none anywhere; Arch Linux only in a service that mirrors its own security tracker) each show up as *Security scan incomplete* with the reason and what
@@ -353,7 +367,8 @@ keys. Use an image you built or trust. Its digest fixes what runs; OpsTend scans
 known vulnerabilities like every running image and offers no updates for it. With a
 reverse proxy of your own, none of this section holds: OpsTend seals nothing there.
 
-**What is not there.** The entry does not ask anyone to sign in, does not filter
+**What is not there.** The entry asks people to sign in only in front of names that
+require it, through the system service Users and sign-in; it does not filter
 requests (no web application firewall) and does not limit how often an address may ask.
 Caddy's own metrics are off: they keep counters per spelling of the requested name,
 which a stranger could use to fill the memory. OpsTend counts requests from the access

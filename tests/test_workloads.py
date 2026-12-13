@@ -834,3 +834,31 @@ async def test_container_preparation_reports_repository_access_and_can_be_retrie
     allowed = True
     assert await manager.execute(plan, agent, None, host_name="cn-test") == [argv]
     assert len(package_calls) == 3 and package_calls[-1][-1] == "aardvark-dns"
+
+
+def _every_network_created(plan):
+    return [c.argv for c in plan if c.argv[:3] == ["podman", "network", "create"]]
+
+
+def test_networks_on_a_host_behind_the_directory_name_its_dns_servers(monkeypatch):
+    """On a host whose resolv.conf has the Directory first, every network OpsTend makes
+    forwards other names to the servers the host had: internal ones too (an egress proxy
+    asks its internal network first) and the way to the Directory."""
+    from opstend import agent
+    from opstend.workloads.models import Connection, Workload
+
+    w = _with_allowlist_secret()
+    w.connections = [Connection(to_workload="db", to_service="sql", port=5432)]
+    monkeypatch.setattr(Workload, "direct_ways", lambda self: [("10.96.0.10", 636)])
+    dns = ["192.0.2.1", "2001:db8::53"]
+    plain = _every_network_created(podman_plan(w, "10.0.0.5", []))
+    made = _every_network_created(podman_plan(w, "10.0.0.5", [], dns=dns))
+    names = [argv[-1] for argv in made]
+    assert names == [argv[-1] for argv in plain]
+    assert {"opstend-wl-jf", "opstend-wl-jf-out", "opstend-wl-jf-dir",
+            "opstend-link-jf-db"} <= set(names)  # fmt: skip
+    assert "--internal" in made[names.index("opstend-wl-jf")]
+    for before, argv in zip(plain, made, strict=True):
+        assert argv == [*before[:-1], "--dns", "192.0.2.1", "--dns", "2001:db8::53", before[-1]]
+        assert "--dns" not in before  # a host without the Directory first: as ever
+        agent.check(argv)

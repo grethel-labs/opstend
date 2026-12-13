@@ -1510,7 +1510,8 @@ def test_failed_target_retries_alone():
     record = stored(l1={"state": "failed", "at": hour_ago, "error": "NAS is off"})
     found = copy_planning([("l1", {"node-b"}), ("l2", {"node-b"})], [record])
     [waiting, going] = found
-    assert (waiting.key, waiting.steps, waiting.reason) == ("copy:notes:l1", [], "NAS is off")
+    assert (waiting.key, waiting.steps) == ("copy:notes:l1", [])
+    assert waiting.reason == "Copying it outside the fleet failed. Details: NAS is off"
     assert (going.key, going.steps[0].params["location"]) == ("copy:notes:l2", "l2")
     later = copy_planning([("l1", {"node-b"}), ("l2", {"node-b"})], [record], NIGHT + planner.RETRY)
     assert [p.steps[0].params["location"] for p in later] == ["l1", "l2"]
@@ -1755,3 +1756,32 @@ async def test_a_renewal_after_the_location_was_removed_leaves_no_lease(monkeypa
             await asyncio.sleep(0.01)
     assert tries.count(True) >= 1, "a renewal was tried after the removal"
     assert store.get(locations.LANE, "ix") is None
+
+
+def test_a_public_entry_is_backed_up_at_once_after_it_got_a_certificate():
+    """A replacement host can only use the certificates (and the account at the authority)
+    that a backup holds; waiting for the night would lose a day of them."""
+    docs = [app().model_dump(mode="json")]
+    changed = NOON - timedelta(minutes=5)
+
+    def due(records, changes=None):
+        found = planner.propose(
+            docs,
+            [r.model_dump(mode="json") for r in records],
+            NOON,
+            "Europe/Berlin",
+            str,
+            data_changed=changes if changes is not None else {"notes": changed},
+        )
+        return [
+            p.steps[0].action for p in found if p.steps and p.steps[0].action == "workload.backup"
+        ]
+
+    assert due([]) == ["workload.backup"], "none yet: now, not at night"
+    older = made("scheduled", 0)
+    older.created_at = NOON - timedelta(hours=2)
+    assert due([older]) == ["workload.backup"]
+    newer = made("scheduled", 0)
+    newer.created_at = NOON - timedelta(minutes=1)
+    assert due([newer]) == [], "the backup holds the certificate already"
+    assert due([], {"other": changed}) == [], "other applications keep waiting for the night"

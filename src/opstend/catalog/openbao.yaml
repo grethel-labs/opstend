@@ -1,6 +1,6 @@
 id: openbao
 name: OpenBao
-version: "1.0.1"
+version: "1.1.0"
 description: Secrets store (the open fork of Vault) that holds the secrets of your applications and services. OpsTend runs it as a system service.
 category: security
 homepage: https://openbao.org
@@ -51,6 +51,18 @@ files:
         tls_cert_file = "/tmp/tls/cert.pem"
         tls_key_file  = "/tmp/tls/key.pem"
         tls_min_version = "tls12"
+      }
+      # Only root on this host reaches this socket: it belongs to OpenBao's own user,
+      # mode 0600 (OpenBao sets the mode only when user and group are named too).
+      # Through it the host agent gives OpsTend's policy new rights once
+      # (`opstend openbao-rights`). Generating a root token without signing in stays
+      # off on the network listener above (OpenBao's default since 2.5.3).
+      listener "unix" {
+        address      = "/openbao/data/opstend-root.sock"
+        socket_mode  = "600"
+        socket_user  = "0"
+        socket_group = "0"
+        disable_unauthed_generate_root_endpoints = false
       }
 resources: {cpus: 0.5, memory_mb: 128, storage_gb: 1}
 network: {egress: none}

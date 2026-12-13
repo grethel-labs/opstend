@@ -17,6 +17,16 @@ export type ActionSpec = {
 /** Whether an action belongs to the application's pages (panel) rather than its commands. */
 export const inPanel = (a: ActionSpec) => !!(a.read || a.input || (a.role && a.role !== "operator") || a.preview || a.secret?.length);
 
+/** An adapter's check: on a port of a service, or a command run in its container. */
+export type CheckSpec = { name: string; service?: string; port?: number | null; path?: string; command?: string[] | null };
+
+/** Where a check looks, in a few words. */
+export function checkTarget(t: ReturnType<typeof useT>, c: CheckSpec): string {
+  if (c.command?.length) return t("{service}: command {command}", { service: c.service ?? "", command: c.command.join(" ") });
+  if (c.port) return t("{service}: port {port}", { service: c.service ?? "", port: c.port });
+  return c.service ?? "";
+}
+
 /** Secrets OpsTend generated, such as the password of an application's own page: shown to
  * an administrator on request, one at a time; each time is recorded. */
 export function GeneratedSecrets({ workload, specs }: { workload: string; specs: SettingSpec[] }) {

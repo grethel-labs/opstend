@@ -2,9 +2,10 @@
 
 Every node checks its own applications: all containers run and do not keep
 restarting, and every service answers its check (HTTP or an open port) on the
-container's address. The results are stored as one service entry per application,
-written only when something changes. After a few failed checks in a row the
-reconciler restarts it, within the automation policy's budget and cooldown.
+container's address, or its check command, run in its container, ends well. The
+results are stored as one service entry per application, written only when something
+changes. After a few failed checks in a row the reconciler restarts it, within the
+automation policy's budget and cooldown.
 """
 
 from __future__ import annotations
@@ -12,7 +13,7 @@ from __future__ import annotations
 import asyncio
 import json
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 import httpx
@@ -21,12 +22,16 @@ from opstend.adapters.runner import Runner
 from opstend.core.models import Health, Service
 from opstend.i18n import tr
 from opstend.selfmanage.health import ProbeResult
+from opstend.workloads import ingress, manager
 from opstend.workloads.models import Workload, WorkloadState
 from opstend.workloads.plan import container_names
 
 WINDOW = 5  # results kept; the reconciler looks at the last three
 WATCHED = (WorkloadState.RUNNING, WorkloadState.TESTING)
-INSPECT = "{{.Name}}\t{{.State.Running}}\t{{.RestartCount}}\t{{json .NetworkSettings.Networks}}"
+INSPECT = (
+    "{{.Name}}\t{{.State.Running}}\t{{.RestartCount}}\t{{json .NetworkSettings.Networks}}"
+    "\t{{if .Config.Healthcheck}}{{.Config.Healthcheck.Interval}}{{end}}"
+)
 
 
 @dataclass
@@ -34,19 +39,22 @@ class Container:
     running: bool
     restarts: int
     addresses: dict[str, str]  # network -> address
+    health_every: str = ""  # its health check interval ("0s": never), empty without one
 
 
 @dataclass
 class Check:
     result: ProbeResult
     detail: str = ""
+    # Forwarders whose health Podman never checks by itself (see workloads.ingress).
+    unchecked: list[str] = field(default_factory=list)
 
 
 def parse_inspect(text: str) -> dict[str, Container]:
     out = {}
     for line in text.splitlines():
         parts = line.split("\t")
-        if len(parts) != 4:
+        if len(parts) not in (4, 5):
             continue
         try:
             networks = json.loads(parts[3]) or {}
@@ -56,6 +64,7 @@ def parse_inspect(text: str) -> dict[str, Container]:
             parts[1] == "true",
             int(parts[2] or 0),
             {name: str(n.get("IPAddress") or "") for name, n in networks.items()},
+            parts[4].strip() if len(parts) == 5 else "",
         )
     return out
 
@@ -96,6 +105,19 @@ async def check(
 ) -> tuple[Check, dict[str, int]]:
     """One round of checks, and the restart counters to compare the next round with."""
     found = await containers(w, runner)
+    checked, restarts = await _check(w, found, restarts_before, probe, runner)
+    forwarders = [ingress.container_name(w.id, p.container) for _, p in ingress.ports(w)]
+    checked.unchecked = [n for n in forwarders if n in found and found[n].health_every == "0s"]
+    return checked, restarts
+
+
+async def _check(
+    w: Workload,
+    found: dict[str, Container],
+    restarts_before: dict[str, int],
+    probe: Answers,
+    runner: Runner,
+) -> tuple[Check, dict[str, int]]:
     restarts = {name: c.restarts for name, c in found.items()}
     missing = [n for n in container_names(w) if n not in found]
     if missing:
@@ -111,6 +133,18 @@ async def check(
         return Check(ProbeResult.UNHEALTHY, text), restarts
     for test in w.tests:
         if test.get("service") in (None, "egress"):
+            continue
+        if test.get("command"):
+            # Without its output: the entry is shown to everybody who sees the fleet.
+            ok, problem = await manager.command_check(w, runner, test, None)
+            if not ok:
+                text = tr(
+                    "{service} fails its check {name} ({problem})",
+                    service=test["service"],
+                    name=test.get("name") or "",
+                    problem=problem,
+                )
+                return Check(ProbeResult.UNHEALTHY, text), restarts
             continue
         container = found.get(w.container(str(test["service"])))
         address = container.addresses.get(w.network_name, "") if container else ""
@@ -161,6 +195,7 @@ def record(w: Workload, found: Check, previous: dict[str, Any] | None) -> Servic
         workload_id=w.id,
         checks=history,
         detail=found.detail,
+        unchecked_forwarders=found.unchecked,
     )
     service.remember_texts("detail")
     return service

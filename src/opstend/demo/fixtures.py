@@ -50,6 +50,7 @@ from opstend.core.models import (
     Usage,
 )
 from opstend.core.store import Store
+from opstend.entry.endpoint import Endpoint
 from opstend.workloads.backups import RestoreTest
 from opstend.workloads.models import UpdatePolicy, Workload
 
@@ -800,9 +801,7 @@ PUBLICATIONS = [
         target="10.20.10.13:3001",
         tunnel_id="wg-edge",
         public=True,
-        workload_id="kuma",
-        service="app",
-        port=3001,
+        endpoint=Endpoint(kind="workload", workload="kuma", service="app", port=3001),
         hsts=True,
         created_by="anna",
         created_at=NOW - timedelta(days=40),
@@ -824,9 +823,7 @@ PUBLICATIONS = [
         target="10.20.10.12:80",
         tunnel_id="wg-edge",
         public=False,
-        workload_id="push",
-        service="ntfy",
-        port=80,
+        endpoint=Endpoint(kind="workload", workload="push", service="ntfy", port=80),
         access=["10.20.0.0/16", "10.31.0.0/24"],
         certificate="internal",
         created_by="anna",
@@ -906,6 +903,7 @@ NODES = [
         capacity=Resources(cpu_cores=2, memory_mb=4096),
         usage=Usage(cpu_pct=4, memory_mb=900),
         labels={"arch": "arm64", "voter": "no"},
+        features=["entry-l4"],  # the entry's host forwards TCP and UDP
     ),
 ]
 
@@ -1219,6 +1217,20 @@ def load(store: Store) -> None:
     )
     bao.host_id, bao.state, bao.created_by = "linux:nuc-c", WorkloadState.RUNNING, "opstend"
     _containers(store, bao)  # the slot's settings: see secretstore.DEMO
+    # An application outside OpsTend reads its passwords from OpenBao (opstend.appaccess);
+    # the demo keeps no values, only what OpsTend records about them.
+    made = (NOW - timedelta(days=20)).timestamp()
+    store.put("app_access", "workstation", {
+        "id": "workstation", "name": "workstation", "prefixes": ["apps/workstation/"],
+        "secret_id_days": 365, "secret_id_uses": 0, "cidrs": [], "token_ttl": "15m",
+        "token_max_ttl": "1h", "by": "admin", "at": made, "renewed_by": "admin",
+        "renewed_at": made, "expires_at": made + 365 * 86400,
+    })  # fmt: skip
+    for rel in ("ws-main/anna", "ws-tv/tv"):
+        store.put("app_value", f"workstation:{rel}", {
+            "id": f"workstation:{rel}", "access": "workstation", "path": rel,
+            "fields": ["password"], "by": "admin", "at": made,
+        })  # fmt: skip
     for wl in (kuma, mqtt, sandbox, push, entry, advisories, bao):
         wl.tests = [{**t, "ok": True, "detail": "200"} for t in wl.tests]
         store.put("workload", wl.id, wl.model_dump(mode="json"))

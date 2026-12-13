@@ -2,6 +2,7 @@
 role does what it may, and what the pages show follows what is published.
 """
 
+import json
 import time
 
 import httpx
@@ -129,6 +130,97 @@ def test_what_cannot_be_published_is_refused_with_the_reason(client, change, cod
 
 
 # --- publishing, withdrawing, removing ----------------------------------------------------
+
+
+GUEST = {
+    "kind": "guest",
+    "guest": "pve:home:101",
+    "port": 8096,
+    "hostname": "media.workshop.example",
+}
+
+
+def test_targets_lists_guests_and_hosts(client):
+    found = client.get("/api/publications/targets").json()
+    media = next(g for g in found["guests"] if g["id"] == "pve:home:101")
+    assert media["address"] == "10.20.20.21" and media["kind"] == "vm" and media["host_name"]
+    assert all(not g["id"].startswith("linux:") for g in found["guests"]), "apps are apps"
+    assert "pve:home:9000" not in [g["id"] for g in found["guests"]], "no templates"
+    assert {"id": "linux:nuc-c", "name": "nuc-c", "address": "10.20.10.13"} in found["hosts"]
+    kuma = next(w for w in found["workloads"] if w["id"] == "kuma")
+    assert {"service": "app", "port": 3001, "protocol": "tcp"} in kuma["ports"]
+    assert "entry" not in [w["id"] for w in found["workloads"]]
+
+
+def test_publish_a_guest_port(client):
+    r = client.post("/api/publications", json=GUEST)
+    assert r.status_code == 200, r.text
+    assert r.json()["target"] == "guest/pve:home:101"
+    assert r.json()["title"] == "Publish media (VM 101), port 8096 under media.workshop.example"
+    finish(client, r)
+    made = names(client)["media.workshop.example"]
+    assert made["endpoint"] == {
+        "kind": "guest", "port": 8096, "guest": "pve:home:101", "workload": None,
+        "service": None, "host": None, "address": None, "via": None,
+    }  # fmt: skip
+    assert made["target"] == "10.20.20.21:8096" and made["workload_id"] is None
+    assert made["target_name"] == "media (VM 101), port 8096"
+    assert made["protocol"] == "http" and made["sign_in"] == {"mode": "none", "groups": []}
+    # Withdrawn and removed like any other.
+    finish(client, client.post(f"/api/publications/{made['id']}/withdraw"))
+    finish(client, client.delete(f"/api/publications/{made['id']}"))
+    assert "media.workshop.example" not in names(client)
+
+
+@pytest.mark.parametrize(
+    ("change", "text"),
+    [
+        ({"guest": "pve:home:9000"}, "not running"),
+        ({"guest": None}, "fields of its kind"),
+        ({"kind": "address", "address": "198.51.100.5"}, "not a private address"),
+        ({"kind": "address", "address": "203.0.113.10"}, "not a private address"),
+        ({"kind": "host", "host": "linux:gone"}, "gone"),
+    ],
+)
+def test_a_target_that_leads_nowhere_is_refused(client, change, text):
+    r = client.post("/api/publications", json={**GUEST, **change})
+    assert r.status_code == 422 and text in r.text, r.text
+
+
+def test_admin_ports_without_sign_in_need_a_choice(client):
+    for port in (8006, 22):
+        r = client.post("/api/publications", json={**GUEST, "port": port})
+        assert r.status_code == 422 and "administer" in r.text
+    # Limited to address ranges, or chosen knowingly: then it is a job like any other.
+    limited = {**GUEST, "port": 8006, "access": ["10.20.0.0/16"], "upstream_https": True}
+    assert client.post("/api/publications", json=limited).status_code == 200
+    chosen = {**GUEST, "port": 8006, "admin_port_ok": True}
+    assert client.post("/api/publications", json=chosen).status_code == 200
+
+
+def test_a_layer4_publication_needs_ranges_or_an_explicit_open_choice(client):
+    game = {**GUEST, "hostname": "game.workshop.example", "port": 25565, "protocol": "tcp",
+            "public_port": 25565}  # fmt: skip
+    r = client.post("/api/publications", json=game)
+    assert r.status_code == 422 and "address ranges" in r.text
+    for reserved in (443, 22):
+        r = client.post("/api/publications", json={**game, "public_port": reserved,
+                                                   "open_to_everyone": True})  # fmt: skip
+        assert r.status_code == 422 and str(reserved) in r.text
+    r = client.post("/api/publications", json={**game, "open_to_everyone": True})
+    assert r.status_code == 200, r.text
+    assert r.json()["title"] == (
+        "Forward TCP port 25565 under game.workshop.example to media (VM 101), port 25565"
+    )
+    finish(client, r)
+    made = names(client)["game.workshop.example"]
+    assert made["protocol"] == "tcp" and made["public_port"] == 25565 and made["url"] == ""
+    assert made["status"]["serving"] is True
+    # The same public port again is refused; the same number over UDP is another port.
+    again = client.post("/api/publications", json={**game, "open_to_everyone": True})
+    assert again.status_code == 422 and "25565" in again.text
+    udp = {**game, "protocol": "udp", "access": ["198.51.100.0/24"]}
+    assert client.post("/api/publications", json=udp).status_code == 200
 
 
 def test_publishing_is_a_job_that_says_who_can_open_the_name(client):
@@ -485,12 +577,15 @@ ROLES = {
     ("PUT", "/api/public-entry/{workload_id}/image"): "admin",
     ("POST", "/api/public-entry/apply"): "operator",
     ("GET", "/api/publications"): "viewer",
+    ("GET", "/api/publications/targets"): "viewer",
     ("GET", "/api/workloads/{workload_id}/publications"): "viewer",
     ("POST", "/api/publications/preflight"): "operator",
     ("POST", "/api/publications"): "operator",
     ("POST", "/api/publications/{pub_id}/withdraw"): "operator",
     ("POST", "/api/publications/{pub_id}/restore"): "operator",
     ("DELETE", "/api/publications/{pub_id}"): "operator",
+    ("PUT", "/api/publications/{pub_id}/sign-in"): "operator",
+    ("GET", "/api/publications/sign-in-groups"): "viewer",
 }
 
 
@@ -512,7 +607,7 @@ def test_every_route_of_the_entry_declares_who_may_call_it(accounts):  # noqa: F
 def no_checks(monkeypatch):
     """The checks of a name ask the DNS of the real world; these tests are about roles."""
 
-    async def nothing(ctx, hostname, certificate="acme", exclude=None):
+    async def nothing(ctx, hostname, certificate="acme", exclude=None, protocol="http"):
         return []
 
     monkeypatch.setattr(service, "checks", nothing)
@@ -698,3 +793,99 @@ async def test_a_flaw_on_the_host_of_the_entry_ranks_above_the_same_flaw_elsewhe
     assert at_the_entry.exposed and at_the_entry.severity == "critical"
     assert "reachable from the internet" in at_the_entry.recommendation
     assert not inside.exposed and inside.severity == "high"
+
+
+def test_the_preview_names_what_is_forwarded_and_for_whom(client):
+    game = {**GUEST, "hostname": "game.workshop.example", "port": 25565, "protocol": "udp",
+            "public_port": 34197, "access": ["198.51.100.0/24"]}  # fmt: skip
+    step = client.post("/api/publications", json=game).json()["steps"][0]
+    assert step["effect"] == (
+        "Forward UDP port 34197 of the entry to media (VM 101), port 25565 - only for "
+        "198.51.100.0/24"
+    )
+
+
+# --- sign-in in front of a published name -------------------------------------------------
+
+
+def with_identity(c):
+    from test_entry_guard import identity_app
+
+    host = c.rt.store.get("workload", "kuma")["host_id"]
+    found = identity_app(c.rt.store, host=host)
+    # As the reconciler found it last: the service protects no name yet.
+    c.rt.store.set_meta(service.guard.SEEN, json.dumps({"provider": found.id, "guards": {}}))
+    return found
+
+
+def test_public_web_publications_ask_for_sign_in_by_default(client):
+    with_identity(client)
+    r = client.post("/api/publications", json=KUMA)
+    assert "people sign in first" in r.json()["steps"][0]["effect"]
+    finish(client, r)
+    made = names(client)["kuma.workshop.example"]
+    assert made["sign_in"] == {"mode": "required", "groups": []}
+    assert service.guard.seen(client.rt.store)["guards"] == {"kuma.workshop.example": []}
+    # Limited to address ranges, or chosen explicitly: no sign-in in front.
+    inside = {**KUMA, "hostname": "inside.workshop.example", "access": ["192.168.1.0/24"]}
+    finish(client, client.post("/api/publications", json=inside))
+    assert names(client)["inside.workshop.example"]["sign_in"]["mode"] == "none"
+    bare = {**KUMA, "hostname": "bare.workshop.example", "sign_in": {"mode": "none"}}
+    r = client.post("/api/publications", json=bare)
+    assert "open to everyone who knows the name" in r.json()["steps"][0]["effect"]
+    # The place where people sign in is never put behind itself.
+    door = {"workload": "sign-in", "service": "server", "port": 9000,
+            "hostname": "login.workshop.example"}  # fmt: skip
+    finish(client, client.post("/api/publications", json=door))
+    assert names(client)["login.workshop.example"]["sign_in"]["mode"] == "none"
+    # An administration port behind a sign-in needs no extra choice.
+    admin = {**GUEST, "port": 8006, "hostname": "pve.workshop.example",
+             "sign_in": {"mode": "required", "groups": ["ops"]}}  # fmt: skip
+    r = client.post("/api/publications", json=admin)
+    assert r.status_code == 200, r.text
+    assert "members of ops" in r.json()["steps"][0]["effect"]
+
+
+def test_sign_in_without_identity_explains_what_is_needed(client):
+    asked = {**KUMA, "sign_in": {"mode": "required"}}
+    r = client.post("/api/publications", json=asked)
+    assert r.status_code == 422 and "Users and sign-in" in r.text
+    # Without one, a public name stays as before: open to everyone who knows it.
+    r = client.post("/api/publications", json=KUMA)
+    assert "open to everyone who knows the name" in r.json()["steps"][0]["effect"]
+    with_identity(client)
+    bad = {**asked, "sign_in": {"mode": "required", "groups": ["Ops Team"]}}
+    r = client.post("/api/publications", json=bad)
+    assert r.status_code == 422 and "lowercase" in r.text
+    tcp = {**asked, "protocol": "tcp", "public_port": 3001, "open_to_everyone": True}
+    r = client.post("/api/publications", json=tcp)
+    assert r.status_code == 422 and "TCP or UDP" in r.text
+
+
+def test_changing_sign_in_is_a_job(client):
+    url = f"/api/publications/{STATUS}/sign-in"
+    r = client.put(url, json={"mode": "required", "groups": ["family"]})
+    assert r.status_code == 422 and "Users and sign-in" in r.text
+    with_identity(client)
+    r = client.put(url, json={"mode": "required", "groups": ["family"]})
+    assert r.json()["steps"][0]["action"] == "publication.sign_in"
+    assert names(client)["status.workshop.example"]["sign_in"]["mode"] == "none"
+    finish(client, r)
+    assert names(client)["status.workshop.example"]["sign_in"]["groups"] == ["family"]
+    assert service.guard.seen(client.rt.store)["guards"] == {"status.workshop.example": ["family"]}
+    again = client.put(url, json={"mode": "required", "groups": ["family"]})
+    assert again.status_code == 409
+    finish(client, client.put(url, json={"mode": "none"}))
+    assert service.guard.seen(client.rt.store)["guards"] == {}
+    assert client.put("/api/publications/nothing/sign-in", json={"mode": "none"}).status_code == 404
+    # Groups are typed by name unless the sign-in service can list them.
+    groups = client.get("/api/publications/sign-in-groups").json()
+    assert groups == {"listed": False, "groups": [], "provider": "Sign-in"}
+    doc = client.rt.store.get("workload", "sign-in")
+    doc["definition"]["actions"].append(
+        {"id": "groups-list", "label": "Groups", "service": "glue", "command": ["glue", "groups"],
+         "read": True}
+    )  # fmt: skip
+    client.rt.store.put("workload", "sign-in", doc)
+    groups = client.get("/api/publications/sign-in-groups").json()
+    assert groups["listed"] and groups["groups"] == ["family", "friends", "ops"]

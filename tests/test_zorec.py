@@ -751,3 +751,13 @@ def test_only_a_plain_api_address_reaches_a_request():
     ):
         with pytest.raises(ProviderError):
             api_url(bad)
+
+
+def test_zorec_knows_of_an_announced_restart(zorec_parts):
+    """During the five minutes before a self-update restarts OpsTend, Zorec can say so:
+    jobs it proposes that a restart would cut off start after it."""
+    fleet, engine = zorec_parts
+    assert "opstend_restart" not in Zorec(fleet, engine).context()
+    restart = {"version": "9.9.9", "at": "2026-12-12T10:05:00+00:00", "jobs": 1}
+    told = Zorec(fleet, engine, restart=restart).context()
+    assert "## opstend_restart" in told and "9.9.9" in told and "after the restart" in told

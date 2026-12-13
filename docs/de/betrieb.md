@@ -512,7 +512,9 @@ den führenden Knoten zuletzt. Auf jedem Knoten
 
 1. prüft OpsTend die Sigstore-Signatur der Version gegen den Release-Workflow von OpsTend
    und das Paket gegen die signierte Prüfsumme;
-2. installiert es neben der laufenden Version, schaltet um und startet neu;
+2. installiert es neben der laufenden Version, kündigt den Neustart fünf Minuten vorher
+   an (siehe unten), schaltet um und startet neu. Die Web-App verbindet sich von selbst
+   wieder, und niemand wird abgemeldet: Sitzungen überstehen den Neustart;
 3. wartet, bis die neue Version antwortet, sonst schaltet es zurück;
 4. startet den Host-Agenten neu und meldet, wie es gelaufen ist.
 
@@ -521,6 +523,26 @@ aktualisieren, hält er an und zeigt den Grund; dieser Knoten läuft mit der alt
 Startet der führende Knoten neu, führt der neue Leader den Rollout weiter. Auf einem
 Knoten selbst tut `sudo opstend self-update` dasselbe, und
 `journalctl -u opstend-self-update` zeigt, was ein Update aus der App getan hat.
+
+**Die fünf Minuten vor einem Neustart.** Die Web-App zeigt allen, die an diesem Knoten
+angemeldet sind, „OpsTend wird in 4 Min. 59 Sek. auf … aktualisiert“, und Zorec weiß
+davon. Währenddessen startet der führende Knoten keinen Auftrag, den ein Neustart
+unterbrechen würde; solche starten danach. Aufträge, die bei Ablauf der Zeit noch laufen,
+dürfen zuerst fertig werden, bis zu 30 Minuten lang, und die Web-App sagt, bis wann. Ein
+Auftrag, der dann noch läuft, wird unterbrochen: Er endet als fehlgeschlagen und sagt,
+dass sein Knoten angehalten wurde, außer er macht von selbst weiter (wie das Update einer
+Maschine). Nur für Tests verkürzt `updates.announce_seconds` in
+`/etc/opstend/opstend.yaml` die Ankündigung (mindestens 10 Sekunden); überall sonst
+bleibt es bei 300.
+
+**Die Hilfscontainer von OpsTend ändern sich im Wartungsfenster.** Die
+Port-Weiterleitungen, die OpsTend neben Anwendungen betreibt, werden jede Minute auf
+ihren Zustand geprüft. Startet nach einem Update ihr Agent, gibt eine Maschine mit
+Podman 5.3 oder neuer Weiterleitungen früherer Versionen dieses Intervall direkt. Ältere
+Podman-Versionen können das nicht: OpsTend legt diese Weiterleitungen dann neu an, als
+Auftrag im nächsten Wartungsfenster (Automatisierungsbereich *Hilfscontainer von OpsTend
+pflegen*; standardmäßig läuft er dort von selbst). Jeder Port ist dabei kurz weg. Solche
+Änderungen geschehen nie unbemerkt beim Start eines Agenten.
 
 **Versionen bis 0.21 konnten sich nicht aus der App aktualisieren.** Aktualisiere jeden
 Knoten einmal, indem du den Installer erneut ausführst (siehe [Installieren](#installieren)).

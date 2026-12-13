@@ -82,6 +82,7 @@ die einzige verbindliche Quelle, und sie zählt nur, was auf echten Systemen lä
 - Für Arch Linux ARM gibt es zu Paketen, die nur dort gebaut werden (Kernel, Board- und eigene Repository-Pakete), keine Schwachstellendaten: Sie werden als nicht abgedeckt aufgeführt, ihre Sicherheitsupdates werden nicht unterschieden.
 - Sicherheitsmeldungen brauchen eine genaue Version aus dem Image oder seiner verifizierten GitHub-Revision.
 - Eine Anwendung über einen Eingangsknoten veröffentlichen ist auf Lab-Maschinen gelaufen, mit einer eigenen Zertifizierungsstelle des Labs, nicht mit Let's Encrypt und öffentlichem DNS.
+- Eine virtuelle Maschine, einen Host oder eine private Adresse veröffentlichen und TCP- und UDP-Ports vom Eingang weiterleiten ist nur mit Stellvertretern erprobt, noch nicht auf echten Hosts.
 
 <a id="adapters"></a>
 

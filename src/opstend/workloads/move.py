@@ -48,6 +48,8 @@ class Side:
     node_id: str
     address: str
     runner: Runner
+    # The DNS servers new networks there forward to (`directory_resolver.container_dns`).
+    dns: tuple[str, ...] = ()
 
 
 async def _idmap(runner: Runner, container: str) -> list[str]:
@@ -135,7 +137,13 @@ async def move(
         # A stopped application stays stopped there, also when that host restarts.
         policy = "always" if was_running else "no"
         plan = podman_plan(
-            moved, moved.bind(target.address), devices, peers, start=False, restart=policy
+            moved,
+            moved.bind(target.address),
+            devices,
+            peers,
+            start=False,
+            restart=policy,
+            dns=target.dns,
         )
         await manager.execute(plan, target.runner, vault)
         # Load the check image now, not while the service is stopped.
@@ -189,7 +197,7 @@ async def move(
                 raise RuntimeError(
                     tr("These containers do not run on the target: {names}", names=", ".join(down))
                 )
-            moved.tests = await manager.smoke_tests(moved, target.runner)
+            moved.tests = await manager.smoke_tests(moved, target.runner, vault=vault)
             failed = [t for t in moved.tests if not t["ok"]]
             if failed:
                 raise RuntimeError(manager.checks_failed(failed))

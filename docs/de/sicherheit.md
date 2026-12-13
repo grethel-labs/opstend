@@ -123,7 +123,14 @@ oder ändern.
 ## Anmelden
 
 Passwörter werden als scrypt-Hashes gespeichert; Sitzungen sind HttpOnly-Cookies mit
-CSRF-Schutz, und Anmeldeversuche sind begrenzt. Unter **Einstellungen →
+CSRF-Schutz, und Anmeldeversuche sind begrenzt. Damit ein Neustart oder ein
+Update niemanden abmeldet, hält jeder Knoten seine Sitzungen in einer eigenen Datei
+(`sessions.db` im Datenverzeichnis, Modus 0600, nie im replizierten Speicher und nie in
+einem Backup): nur einen SHA-256-Hash jedes Sitzungstokens, das Konto, seinen Stand bei
+der Anmeldung und das Ablaufdatum. Das CSRF-Token wird aus dem Sitzungstoken abgeleitet
+und gar nicht gespeichert. Abmelden, ein geändertes Passwort oder eine geänderte Rolle,
+ein zweiter Faktor und das Entfernen des Kontos beenden gespeicherte Sitzungen wie
+bisher; der Beitritt zu einem anderen Cluster oder eine Wiederherstellung verwirft sie. Unter **Einstellungen →
 Anmeldesicherheit** kannst du einen **zweiten Faktor** hinzufügen: einen zeitbasierten
 Code aus einer Authenticator-App (RFC 6238), eingerichtet mit einem QR-Code.
 
@@ -346,7 +353,8 @@ hast oder dem du vertraust. Sein Digest legt fest, was läuft; OpsTend scannt es
 laufende Image auf bekannte Schwachstellen und bietet keine Updates dafür an. Mit einem
 eigenen Reverse-Proxy gilt nichts aus diesem Abschnitt: OpsTend kapselt dort nichts ab.
 
-**Was es nicht gibt.** Der Eingang verlangt von niemandem eine Anmeldung, filtert keine
+**Was es nicht gibt.** Der Eingang verlangt eine Anmeldung nur vor Namen, die sie
+fordern, über den Systemdienst Benutzer und Anmeldung; er filtert keine
 Anfragen (keine Web Application Firewall) und begrenzt nicht, wie oft eine Adresse fragen
 darf. Die eigenen Metriken von Caddy sind aus: Sie führen Zähler je Schreibweise des
 angefragten Namens, mit denen ein Fremder den Speicher füllen könnte. OpsTend zählt

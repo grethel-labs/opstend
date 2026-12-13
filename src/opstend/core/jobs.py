@@ -101,6 +101,11 @@ def _not_by_a_person() -> str:
     return tr("Only a person signed in to OpsTend can approve this change.")
 
 
+def survives_restart(job: Job) -> bool:
+    """Whether the job carries on by itself when the leader restarts (see `adopt`)."""
+    return all(s.action in RESUMABLE for s in job.steps if s.state != StepState.DONE)
+
+
 class StepState(StrEnum):
     PENDING = "pending"
     RUNNING = "running"
@@ -405,7 +410,7 @@ class Engine:
 
     async def _abandoned(self, job: Job) -> None:
         open_steps = [s for s in job.steps if s.state != StepState.DONE]
-        if all(s.action in RESUMABLE for s in open_steps):
+        if survives_restart(job):
             for step in open_steps:
                 step.state = StepState.PENDING
             job.state = JobState.SCHEDULED

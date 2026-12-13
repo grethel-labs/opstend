@@ -46,6 +46,12 @@
    ],
    "body": []
   },
+  "DELETE /api/secrets/apps/{name}": {
+   "required": [
+    "path:name"
+   ],
+   "body": []
+  },
   "DELETE /api/secrets/openbao": {
    "required": [],
    "body": []
@@ -245,6 +251,12 @@
    "required": [],
    "body": []
   },
+  "GET /api/images/{image_id}/licenses": {
+   "required": [
+    "path:image_id"
+   ],
+   "body": []
+  },
   "GET /api/integrations": {
    "required": [],
    "body": []
@@ -355,6 +367,14 @@
    "required": [],
    "body": []
   },
+  "GET /api/publications/sign-in-groups": {
+   "required": [],
+   "body": []
+  },
+  "GET /api/publications/targets": {
+   "required": [],
+   "body": []
+  },
   "GET /api/push": {
    "required": [],
    "body": []
@@ -365,6 +385,16 @@
   },
   "GET /api/secrets/access": {
    "required": [],
+   "body": []
+  },
+  "GET /api/secrets/apps": {
+   "required": [],
+   "body": []
+  },
+  "GET /api/secrets/apps/{name}/values": {
+   "required": [
+    "path:name"
+   ],
    "body": []
   },
   "GET /api/security": {
@@ -1034,6 +1064,15 @@
    "required": [],
    "body": []
   },
+  "POST /api/images/{image_id}/licenses": {
+   "required": [
+    "path:image_id"
+   ],
+   "body": [
+    "deny",
+    "extended"
+   ]
+  },
   "POST /api/island/apps/{workload_id}/backup": {
    "required": [
     "path:workload_id"
@@ -1371,11 +1410,22 @@
    ],
    "body": [
     "access",
+    "address",
+    "admin_port_ok",
     "certificate",
+    "guest",
+    "host",
     "hostname",
+    "kind",
     "max_upload_mb",
+    "open_to_everyone",
     "port",
+    "protocol",
+    "public_port",
     "service",
+    "sign_in",
+    "upstream_https",
+    "via",
     "workload"
    ]
   },
@@ -1385,7 +1435,8 @@
    ],
    "body": [
     "certificate",
-    "hostname"
+    "hostname",
+    "protocol"
    ]
   },
   "POST /api/publications/{pub_id}/restore": {
@@ -1430,6 +1481,58 @@
     "targets"
    ]
   },
+  "POST /api/secrets/apps": {
+   "required": [
+    "body:name"
+   ],
+   "body": [
+    "cidrs",
+    "name",
+    "prefixes",
+    "secret_id_days",
+    "secret_id_uses"
+   ]
+  },
+  "POST /api/secrets/apps/{name}/secret-id": {
+   "required": [
+    "path:name"
+   ],
+   "body": [
+    "keep_old"
+   ]
+  },
+  "POST /api/secrets/apps/{name}/values": {
+   "required": [
+    "path:name",
+    "body:path"
+   ],
+   "body": [
+    "field",
+    "generate",
+    "length",
+    "path",
+    "value"
+   ]
+  },
+  "POST /api/secrets/apps/{name}/values/remove": {
+   "required": [
+    "path:name",
+    "body:path"
+   ],
+   "body": [
+    "path"
+   ]
+  },
+  "POST /api/secrets/apps/{name}/values/reveal": {
+   "required": [
+    "path:name",
+    "body:path"
+   ],
+   "body": [
+    "field",
+    "path"
+   ]
+  },
   "POST /api/secrets/grants": {
    "required": [
     "body:area",
@@ -1469,6 +1572,13 @@
     "shares",
     "threshold",
     "unseal"
+   ]
+  },
+  "POST /api/secrets/rights": {
+   "required": [],
+   "body": [
+    "restart",
+    "shares"
    ]
   },
   "POST /api/secrets/shares": {
@@ -2016,6 +2126,16 @@
     "image"
    ]
   },
+  "PUT /api/publications/{pub_id}/sign-in": {
+   "required": [
+    "path:pub_id",
+    "body:mode"
+   ],
+   "body": [
+    "groups",
+    "mode"
+   ]
+  },
   "PUT /api/secrets/external": {
    "required": [
     "body:address",
@@ -2195,6 +2315,11 @@
   "adapter:Form.submit",
   "adapter:Form.title",
   "adapter:Form.type",
+  "adapter:ForwardAuth.copy_headers",
+  "adapter:ForwardAuth.path",
+  "adapter:ForwardAuth.port",
+  "adapter:ForwardAuth.prefix",
+  "adapter:ForwardAuth.service",
   "adapter:HealthSpec.kind",
   "adapter:HealthSpec.path",
   "adapter:HealthSpec.port",
@@ -2272,6 +2397,7 @@
   "adapter:Setting.service",
   "adapter:Setting.template",
   "adapter:Setting.type",
+  "adapter:SmokeTest.command",
   "adapter:SmokeTest.expect_status",
   "adapter:SmokeTest.expect_text",
   "adapter:SmokeTest.name",
@@ -2307,6 +2433,7 @@
   "adapter:devices",
   "adapter:files",
   "adapter:first_start",
+  "adapter:forward_auth",
   "adapter:homepage",
   "adapter:id",
   "adapter:name",
@@ -2480,6 +2607,7 @@
   "config:node.name",
   "config:node.site",
   "config:updates",
+  "config:updates.announce_seconds",
   "config:updates.channel",
   "config:updates.check",
   "config:zorec",

@@ -93,7 +93,10 @@ def _self_update(args: argparse.Namespace) -> int:
     if args.check:
         print(f"update available: {__version__} -> {rel.version}")
         return 0
-    port = Config.load("/etc/opstend/opstend.yaml").listen.web.rpartition(":")[2]
+    config = Config.load("/etc/opstend/opstend.yaml")
+    port = config.listen.web.rpartition(":")[2]
+    updater.announce_seconds = config.updates.announce_seconds
+    updater.holds = Path(config.data_dir) / selfupdate.HOLDS
     health_url = args.health_url or f"https://127.0.0.1:{port}/api/session"
     try:
         print(f"updated to {updater.apply(rel, health_url)}")
@@ -109,6 +112,29 @@ def _check(args: argparse.Namespace) -> int:
     config = Config.load(args.config)
     print(json.dumps(config.model_dump(mode="json"), indent=2))
     return 0
+
+
+def _verify_scanner(args: argparse.Namespace) -> int:
+    import asyncio
+    from dataclasses import asdict
+
+    from opstend.security import images, scanner_trust
+
+    if args.version or args.index:
+        try:
+            entry = asyncio.run(
+                scanner_trust.candidate(
+                    args.version or "", args.index or "", args.registry or scanner_trust.REGISTRY
+                )
+            )
+        except Exception as exc:
+            print(json.dumps({"verified": False, "reason": f"{type(exc).__name__}: {exc}"[:300]}))
+            return 1
+        print(json.dumps({"verified": True, "approve": entry}, indent=2))
+        return 0
+    status = scanner_trust.assess(images.TRIVY)
+    print(json.dumps(asdict(status), indent=2))
+    return 0 if status.state == "verified" else 1
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -164,6 +190,10 @@ def build_parser() -> argparse.ArgumentParser:
         help="set the firewall rules of the public entry on this host (JSON on stdin, root)",
     )
     sub.add_parser(
+        "entry-forward-apply",
+        help="set the TCP and UDP ports the public entry forwards on this host (JSON on stdin, root)",
+    )
+    sub.add_parser(
         "uses-apply",
         help="set the ways of applications to the services they use on this host (JSON on stdin, root)",
     )
@@ -192,6 +222,11 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser(
         "proxmox-token",
         help="create OpsTend's role, user and API token on this Proxmox VE server and print them (root)",
+    )
+    sub.add_parser(
+        "openbao-rights",
+        help="give OpsTend's policy in the OpenBao on this host its rights, over OpenBao's "
+        "local socket (JSON on stdin, root)",
     )
     sub.add_parser(
         "resolver-apply",
@@ -270,6 +305,15 @@ def build_parser() -> argparse.ArgumentParser:
 
     add_commands(sub)
 
+    verify = sub.add_parser(
+        "verify-scanner",
+        help="check the pinned vulnerability scanner (Trivy) against upstream's signature, "
+        "or a candidate release before it is approved",
+    )
+    verify.add_argument("--version", help="candidate: the release, like 0.77.0")
+    verify.add_argument("--index", help="candidate: digest of its multi-architecture index")
+    verify.add_argument("--registry", help="read the evidence from this registry or mirror")
+
     check = sub.add_parser("check-config", help="validate the configuration file")
     check.add_argument("--config", default="/etc/opstend/opstend.yaml")
 
@@ -311,6 +355,8 @@ def main(argv: list[str] | None = None) -> int:
         if not problems:
             print("The panel is valid.")
         return 1 if problems else 0
+    if args.command == "verify-scanner":
+        return _verify_scanner(args)
     if args.command == "setup-code":
         return _setup_code(args)
     if args.command == "web-certificate":
@@ -361,6 +407,20 @@ def main(argv: list[str] | None = None) -> int:
         from opstend.entry import hostside
 
         print(hostside.apply(hostside.HostRules.model_validate_json(sys.stdin.read(256 * 1024))))
+        return 0
+    if args.command == "entry-forward-apply":
+        import json
+        import subprocess
+
+        from opstend.entry import forward, hostside
+
+        forwards = forward.Forwards.model_validate_json(sys.stdin.read(256 * 1024))
+        try:
+            applied = hostside.apply_forwards(forwards)
+        except (subprocess.CalledProcessError, RuntimeError, OSError) as exc:
+            print(getattr(exc, "stderr", None) or exc, file=sys.stderr)
+            return 1
+        print(json.dumps({"forwards": applied}))
         return 0
     if args.command == "uses-apply":
         from opstend.entry import hostside
@@ -420,6 +480,10 @@ def main(argv: list[str] | None = None) -> int:
         from opstend import realm
 
         return realm.cli()
+    if args.command == "openbao-rights":
+        from opstend import openbao_rights
+
+        return openbao_rights.cli()
     if args.command == "resolver-apply":
         from opstend import resolver
 
@@ -792,6 +856,9 @@ def _vpn(command: str) -> int:
         from opstend.network import router
 
         print(router.restore())
+        from opstend.entry import hostside
+
+        print(hostside.restore_forwards())
 
         stored = system.read_config()
         if stored is not None:

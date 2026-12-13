@@ -116,7 +116,14 @@ OpsTend.
 ## Accesso
 
 Le password sono salvate come hash scrypt; le sessioni sono cookie HttpOnly con
-protezione CSRF, e i tentativi di accesso sono limitati. In **Impostazioni → Sicurezza
+protezione CSRF, e i tentativi di accesso sono limitati. Perché un riavvio o un
+aggiornamento non disconnetta nessuno, ogni nodo tiene le sue sessioni in un file proprio
+(`sessions.db` nella directory dei dati, modalità 0600, mai nell'archivio replicato e mai
+in un backup): solo un hash SHA-256 di ogni token di sessione, l'account, il suo stato
+all'accesso e la scadenza. Il token CSRF è derivato dal token di sessione e non viene
+salvato affatto. Uscire, una password o un ruolo cambiati, un secondo fattore e la
+rimozione dell'account chiudono le sessioni salvate come prima; l'adesione a un altro
+cluster o un ripristino le dimenticano. In **Impostazioni → Sicurezza
 dell'accesso** puoi aggiungere un **secondo fattore**: un codice a tempo da un'app di
 autenticazione (RFC 6238), configurato con un codice QR.
 
@@ -337,7 +344,8 @@ fissa ciò che gira; OpsTend la analizza per vulnerabilità note come ogni immag
 esecuzione e non offre aggiornamenti per essa. Con un tuo reverse proxy non vale nulla di
 questa sezione: OpsTend lì non isola niente.
 
-**Che cosa non c'è.** L'ingresso non chiede a nessuno di accedere, non filtra le
+**Che cosa non c'è.** L'ingresso chiede l'accesso solo davanti ai nomi che lo
+richiedono, tramite il servizio di sistema Utenti e accesso; non filtra le
 richieste (nessun web application firewall) e non limita quanto spesso un indirizzo può
 chiedere. Le metriche proprie di Caddy sono disattivate: tengono contatori per ogni
 grafia del nome richiesto, che un estraneo potrebbe usare per riempire la memoria.

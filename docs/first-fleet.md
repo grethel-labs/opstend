@@ -81,7 +81,7 @@ System services** shows what fills each place.
 
 ![System services after setup: secrets and vulnerability data run, the directory waits](first-fleet/system-services.png)
 
-## 3. Add hosts
+## 3. Add a host
 
 **Systems → Add a host**. Three ways:
 

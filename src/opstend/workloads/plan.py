@@ -17,11 +17,12 @@ from __future__ import annotations
 import ipaddress
 import json
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import Any, NamedTuple
 
 from opstend.core.models import Guest, Host, HostDevice, Platform
-from opstend.deploy.spec import Exposure, ServiceSpec
+from opstend.deploy.spec import Exposure, PortSpec, ServiceSpec
 from opstend.i18n import tr, trn
 from opstend.workloads import ingress, requirements
 from opstend.workloads.models import (
@@ -41,6 +42,7 @@ EGRESS_PROXY_IMAGE = "docker.io/ubuntu/squid:6.6-24.04_edge"
 OPSTEND = "/opt/opstend/current/bin/opstend"  # the agent runs host preparation through it
 # Low ports inside a container without NET_BIND_SERVICE (namespaced sysctl, no capability).
 UNPRIVILEGED_PORTS = "--sysctl=net.ipv4.ip_unprivileged_port_start=0"
+CHECK_SECONDS = 30  # a check command that takes longer fails
 
 
 # --- devices -----------------------------------------------------------------------------
@@ -571,6 +573,7 @@ def service_args(
         f"opstend.environment={w.environment}",
         "--network",
         f"{w.network_name}:alias={s.name}",
+        *_direct(w),
         "--cap-drop=ALL",
         # Enough for images that start as root and drop to their own user. Inside the
         # user namespace these never touch the host: root there is an unprivileged ID here.
@@ -585,6 +588,8 @@ def service_args(
         "--log-opt",
         "max-size=10m",
     ]
+    for hostname, address in w.hosts_entries():
+        args.append(f"--add-host={hostname}:{address}")
     if s.image_id:
         args.append("--pull=never")  # in no registry: it is on this host, or nothing runs
     if s.nested_containers:
@@ -622,13 +627,36 @@ def service_args(
             if p.exposure in (Exposure.LAN, Exposure.PUBLIC):
                 outside = w.host_port(p.container, p.protocol)
                 args += ["--publish", f"{bind}:{outside}:{p.container}/{p.protocol}"]
+    if (check := check_command(w, s.name)) is not None:
+        # A service without a port is checked with a command in its running container
+        # (`manager.command_check`). It is fixed here, with the container: OpsTend only
+        # asks Podman to run it (`podman healthcheck run`), never by itself on a timer.
+        args += [
+            "--health-cmd",
+            json.dumps(check),
+            "--health-interval=disable",
+            f"--health-timeout={CHECK_SECONDS}s",
+        ]
     args += _device_args([d for d in devices if d.only_for in (None, s.name)])
-    # Health is checked from outside (a probe container in the workload network), so it
+    # Ports are checked from outside (a probe container in the workload network), so it
     # does not depend on tools inside the image.
     args.append(image_of(w, s) or f"localhost/opstend-{w.id}-{s.name}:latest")
     if s.command:
         args += s.command
     return args
+
+
+def check_command(w: Workload, service: str) -> list[str] | None:
+    """The command that checks a service without a port, if it has one: the first such
+    check of the service (an adapter has at most one per service)."""
+    return next(
+        (
+            [str(a) for a in t["command"]]
+            for t in w.tests
+            if t.get("service") == service and t.get("command")
+        ),
+        None,
+    )
 
 
 def one_off_args(
@@ -660,7 +688,9 @@ def one_off_args(
             break
         if option in ("--detach", "--replace") or option.startswith(("--restart", "--userns")):
             continue
-        if option in ("--name", "--network", "--volume", "--log-opt"):
+        if option.startswith("--health-") and "=" in option:
+            continue  # a one-off command is not checked
+        if option in ("--name", "--network", "--volume", "--log-opt", "--health-cmd"):
             next(options)
             continue
         if option == "--label":
@@ -677,6 +707,7 @@ def one_off_args(
         name,
         "--network",
         w.network_name,
+        *_direct(w),
         f"--userns=container:{running}",
         "--volumes-from",
         running,
@@ -688,6 +719,11 @@ def one_off_args(
         image,
         *command[1:],
     ]
+
+
+def _direct(w: Workload) -> list[str]:
+    """The network of its ways past the proxy (LDAPS to the Directory), if it has any."""
+    return ["--network", w.direct_network] if w.direct_ways() else []
 
 
 def startup_order(services: list[ServiceSpec]) -> list[ServiceSpec]:
@@ -704,6 +740,44 @@ def startup_order(services: list[ServiceSpec]) -> list[ServiceSpec]:
 
 def address_request(action: str, address: str) -> str:
     return json.dumps({"action": action, "address": address})
+
+
+def forwarder_command(w: Workload, s: ServiceSpec, p: PortSpec, bind: str) -> list[str]:
+    """The command that starts the forwarder of one published port (see ingress); it
+    replaces one there is."""
+    port = p.container
+    return [
+        "podman",
+        "run",
+        "--detach",
+        "--replace",
+        "--name",
+        ingress.container_name(w.id, port),
+        "--label",
+        f"opstend.workload={w.id}",
+        "--network",
+        w.entry_network(),
+        "--network",
+        w.network_name,
+        "--cap-drop=ALL",
+        UNPRIVILEGED_PORTS,
+        "--security-opt=no-new-privileges",
+        "--read-only",
+        "--memory=32m",
+        "--restart=always",
+        "--publish",
+        f"{ingress.endpoint(bind, w.host_port(port))}:{port}/tcp",
+        "--secret",
+        f"{ingress.config_name(w.id, port)},type=mount,target={ingress.CONFIG_PATH},mode=0444",
+        "--health-cmd",
+        json.dumps(["busybox", "nc", "-z", "-w", "2", s.name, str(port)]),
+        f"--health-interval={ingress.HEALTH_EVERY}",
+        '--entrypoint=["haproxy"]',  # Foreground single process, no master CLI socket.
+        ingress.IMAGE,
+        "-db",
+        "-f",
+        ingress.CONFIG_PATH,
+    ]
 
 
 def container_names(w: Workload) -> list[str]:
@@ -741,14 +815,18 @@ def podman_plan(
     peers: dict[str, Workload] | None = None,
     start: bool = True,
     restart: str = "always",
+    dns: Sequence[str] = (),
 ) -> list[Command]:
     """Commands that create the workload. Each command lists how to undo it.
 
     With ``start=False`` containers are only created (to prepare a move), and the
     workload's fixed address is left where it is. ``restart="no"``: the containers do
-    not start with their machine (an application a person stopped).
+    not start with their machine (an application a person stopped). ``dns``: the servers
+    Podman's DNS of each new network forwards other names to, on a host that asks the
+    Directory first (`directory_resolver.container_dns`); empty: the host's.
     """
     peers = peers or {}
+    upstream = [x for s in dns for x in ("--dns", s)]
     plan: list[Command] = [
         Command(
             [OPSTEND, "prepare-containers"],
@@ -774,7 +852,7 @@ def podman_plan(
     net += ["--internal"] if internal else ["--opt", "isolate=true"]
     plan.append(
         Command(
-            [*net, w.network_name],
+            [*net, *upstream, w.network_name],
             tr("Create the isolated network"),
             undo=["podman", "network", "rm", "-f", w.network_name],
             check=False,
@@ -813,6 +891,8 @@ def podman_plan(
                     f"--ulimit=nofile={PROXY_FILES}:{PROXY_FILES}",
                     "--memory=128m",
                     "--restart=always",
+                    # The proxy looks up the names it is asked for: the Directory's, too.
+                    *(f"--add-host={h}:{a}" for h, a in w.hosts_entries()),
                     "--secret",
                     f"{cfg},type=mount,target=/etc/squid/squid.conf,mode=0444",
                     EGRESS_PROXY_IMAGE,
@@ -836,6 +916,7 @@ def podman_plan(
                     f"opstend.workload={w.id}",
                     "--opt",
                     "isolate=true",
+                    *upstream,
                     out_net,
                 ],
                 tr("Create the proxy's way out"),
@@ -850,6 +931,19 @@ def podman_plan(
                 check=False,
             )
         )
+    if w.direct_ways():
+        plan.append(
+            Command(
+                [
+                    "podman", "network", "create", "--label", f"opstend.workload={w.id}",
+                    "--label", "opstend.ways=yes", "--opt", "isolate=true", *upstream,
+                    w.direct_network,
+                ],
+                tr("Create the way to the Directory, closed to everything else"),
+                undo=["podman", "network", "rm", "-f", w.direct_network],
+                check=False,
+            )
+        )  # fmt: skip
     for s in w.services:
         for v in s.volumes:
             vol = f"opstend-{w.id}-{v.name}"
@@ -921,6 +1015,7 @@ def podman_plan(
                     "--label",
                     f"opstend.workload={w.id}",
                     *how,
+                    *upstream,
                     in_net,
                 ],
                 tr("Create the entry network"),
@@ -943,38 +1038,7 @@ def podman_plan(
         )
         plan.append(
             Command(
-                [
-                    "podman",
-                    "run",
-                    "--detach",
-                    "--replace",
-                    "--name",
-                    name,
-                    "--label",
-                    f"opstend.workload={w.id}",
-                    "--network",
-                    w.entry_network(),
-                    "--network",
-                    w.network_name,
-                    "--cap-drop=ALL",
-                    UNPRIVILEGED_PORTS,
-                    "--security-opt=no-new-privileges",
-                    "--read-only",
-                    "--memory=32m",
-                    "--restart=always",
-                    "--publish",
-                    f"{ingress.endpoint(bind, w.host_port(port))}:{port}/tcp",
-                    "--secret",
-                    f"{cfg},type=mount,target={ingress.CONFIG_PATH},mode=0444",
-                    "--health-cmd",
-                    json.dumps(["busybox", "nc", "-z", "-w", "2", s.name, str(port)]),
-                    "--health-interval=disable",
-                    '--entrypoint=["haproxy"]',  # Foreground single process, no master CLI socket.
-                    ingress.IMAGE,
-                    "-db",
-                    "-f",
-                    ingress.CONFIG_PATH,
-                ],
+                forwarder_command(w, s, p, bind),
                 tr("Open port {port} for {service}", port=port, service=s.name),
                 undo=["podman", "rm", "-f", "--time", "0", name],
             )
@@ -990,6 +1054,7 @@ def podman_plan(
                     "--internal",
                     "--label",
                     f"opstend.workload={w.id}",
+                    *upstream,
                     link,
                 ],
                 tr("Create the path to {target}", target=f"{c.to_workload}/{c.to_service}"),
@@ -1085,6 +1150,13 @@ def removal_plan(w: Workload, purge_data: bool = False) -> list[Command]:
         Command(
             ["podman", "network", "rm", "-f", f"{w.network_name}-out"],
             tr("Remove the proxy's way out"),
+            check=False,
+        )
+    )
+    plan.append(
+        Command(
+            ["podman", "network", "rm", "-f", w.direct_network],
+            tr("Remove the way to the Directory"),
             check=False,
         )
     )

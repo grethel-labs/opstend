@@ -91,7 +91,7 @@ GROUPS = [
     ("Cluster", ("/api/cluster", "/api/island")),
     ("Hosts, guests and services", ("/api/hosts", "/api/guests", "/api/services")),
     ("Proxmox", ("/api/proxmox",)),
-    ("Applications", ("/api/catalog", "/api/adapter-builds", "/api/app-updates", "/api/workloads", "/api/application-operations", "/api/deploy")),
+    ("Applications", ("/api/catalog", "/api/adapter-builds", "/api/images", "/api/app-updates", "/api/workloads", "/api/application-operations", "/api/deploy")),
     ("Network and VPN", ("/api/network", "/api/vpn")),
     ("Jobs, updates and policy", ("/api/jobs", "/api/rollouts", "/api/updates", "/api/policy")),
     ("Notifications", ("/api/notifications", "/api/push", "/api/approval-links")),
@@ -391,7 +391,7 @@ ADAPTER_DOCS = {
     "Adapter.homepage": "The software's website",
     "Adapter.status": "Set by OpsTend: `curated` (built in), `draft`, `tested` (passed its sandbox) or `approved`. Ignored when you import a file.",
     "Adapter.provides": "Slots this software fills for the whole system; then it counts as a **system service**. Only a person can set it; a model's value is dropped. `public-entry` cannot be claimed by an adapter of your own; see the [slot contract](interfaces.md#public-entry).",
-    "Adapter.uses": "Services of the fleet this software uses: `ai-model` (the AI model service) or `vulnerability-data` (the advisories service). OpsTend gives it each one's address and a key of its own as environment variables, and keeps them right; see [Services an application uses](interfaces.md#services-an-application-uses).",
+    "Adapter.uses": "Services of the fleet this software uses: `ai-model` (the AI model service), `vulnerability-data` (the advisories service), `ai-engine` (every AI engine) or `directory` (the Directory, an account of its own to read or to manage people and groups). OpsTend gives it each one's address and a key of its own as environment variables, and keeps them right; see [Services an application uses](interfaces.md#services-an-application-uses).",
     "Use.slot": "`ai-model`, `vulnerability-data` or `ai-engine`. Any other slot is refused.",
     "Use.many": "`ai-engine` only, where it is required: the application is given every AI engine of the fleet, numbered: `OPSTEND_AI_ENGINE_<n>_URL`, `_TOKEN`, `_CA_FILE`, `_NAME` and `_CONTROL_PORT`. An engine keeps its number while the application is connected to it. An engine adapter says `provides: [ai-engine]`, publishes its API port first and its control port, if any, second, and has the actions `connection`, `client-key-add` and `client-key-revoke`; its host lets only the hosts that use it, and OpsTend's controllers, open those ports.",
     "Use.required": "`true`: the application is not installed or started while the fleet has no such service. `false` (default): it starts without and is connected as soon as the service is there.",
@@ -406,6 +406,7 @@ ADAPTER_DOCS = {
     "Adapter.tests": "Checks that must pass in the sandbox, and then every 30 seconds while it runs. At least one.",
     "Adapter.actions": "Maintenance commands a person can run, at most 8",
     "Adapter.panel": "Pages the application brings into the web app: facts, tables, forms, buttons and a link to its own interface. See [panels](panels.md).",
+    "Adapter.forward_auth": "Only with `provides: [identity]`: how the public entry checks sign-in in front of a published name. `service` and `port` (offered with exposure `lan` or `public`, plain HTTP) answer; every request to a guarded name goes to `path` first, a 2xx answer lets it through with `copy_headers` added, any other answer goes back to the person; requests under `prefix` go to the identity service. The adapter also needs the actions `guard-add`, `guard-remove` and `guard-list`; see [Sign-in in front of publications](interfaces.md#sign-in-in-front-of-publications).",
     "Adapter.backup_paths": NOT_APPLIED + " What is backed up is decided by each volume's `backup`.",
     "Adapter.update": "How far updates are offered: `none`, `patch`, `minor` or `major`. Only rebuilt images and patch releases install themselves; major versions always ask.",
     "Adapter.architectures": "Processor architectures the images exist for; other hosts are not offered",
@@ -469,10 +470,11 @@ ADAPTER_DOCS = {
     "ConfigFile.content": "The text, at most 16 KB. `{setting_name}` is replaced by that setting's value.",
     "SmokeTest.name": "What the check proves, in plain words",
     "SmokeTest.service": "Which service is asked",
-    "SmokeTest.port": "On which container port",
+    "SmokeTest.port": "On which container port; a check has a `port` or a `command`",
     "SmokeTest.path": "An HTTP path such as `/health`, or `tcp` to only open the port",
     "SmokeTest.expect_status": "HTTP status codes that count as success: 2xx, 3xx, 401 or 403. Error pages are refused.",
-    "SmokeTest.expect_text": "Text the answer must contain",
+    "SmokeTest.expect_text": "Text the answer (or what the command prints) must contain",
+    "SmokeTest.command": "For a service without a port: a command run in its running container, one list entry per argument (at most 8, each one short line). It passes when it ends with exit code 0 within 30 seconds. At most one per service; without `path` and `expect_status`.",
     "ControlAction.id": "Short id of the command",
     "ControlAction.label": "Button text",
     "ControlAction.help": "What it does and when to use it",
@@ -558,7 +560,27 @@ installed keeps its requirements with it. While a node of an earlier version is 
 fleet, an adapter that says any of this is not stored; update that node first.
 """
 
-ADAPTER_RULES = """## What is refused
+ADAPTER_RULES = """## Checks
+
+Every adapter proves that its software works with at least one check, in the sandbox
+before anyone approves it, after installing, updating or moving it, and again and again
+while it runs. A check asks a port of a service (HTTP, or `path: tcp` to only open it).
+A service without any port, such as one that only waits for its actions, runs a cheap
+command in its running container instead; exit code 0 passes:
+
+```yaml
+tests:
+  - {name: Web interface answers, service: web, port: 8080, path: /, expect_status: [200]}
+  - {name: The worker is ready, service: worker, command: [worker, ready]}
+```
+
+The command becomes the Podman health check of the service's container, so a service
+has at most one; OpsTend asks Podman to run it, Podman never runs it by itself. What it
+prints is kept short (160 characters), without the application's secrets; the health
+shown for a running application keeps only how it ended. A service that people open
+still needs a check on its port.
+
+## What is refused
 
 The same rules apply whether a model or a person wrote the file:
 
@@ -567,7 +589,8 @@ The same rules apply whether a model or a person wrote the file:
   path that leaves the repository,
 - `exposure: public`, full internet access (`egress: internet`) or `lan: true`,
 - a secret with a value or a default,
-- a test that accepts an error page, or no test at all,
+- a test that accepts an error page, or no test at all, and a check command with a part
+  that is longer than one short line,
 - more than 6 services, 4 CPUs, 8 GB memory or 200 GB storage,
 - placeholder hosts such as `example.com` in `egress_hosts`,
 - YAML anchors and aliases, and files in system paths.
@@ -697,6 +720,10 @@ CONFIG_DOCS = {
     "ZorecConfig.local": "Data stays in your network (default true for ollama)",
     "AgentConfig.consoles": "Administrators may open root consoles on this host",
     "Config.updates": "Looking for new OpsTend releases",
+    "UpdatesConfig.announce_seconds": (
+        "Seconds a self-update announces its restart to everyone signed in. 300; set it "
+        "lower only on test machines"
+    ),
     "UpdatesConfig.check": "Ask GitHub every six hours for a newer release",
     "UpdatesConfig.channel": "stable, or preview to be offered pre-releases too",
 }

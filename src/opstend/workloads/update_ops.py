@@ -449,7 +449,7 @@ class UpdateOps(BackupOps):
             raise RuntimeError(not_for_real(reason)) from exc
         target.pins = {**target.pins, **await updates.pins(target, side.runner)}
         # The checks of the new definition, run: stored unrun they read as failed.
-        target.tests = await manager.smoke_tests(target, side.runner)
+        target.tests = await manager.smoke_tests(target, side.runner, vault=self.vault)
         target.state = WorkloadState.RUNNING
         target.message = done
         target.i18n.pop("message", None)
@@ -586,7 +586,7 @@ class UpdateOps(BackupOps):
             raise RuntimeError("; ".join(missing))
         peers = {x["id"]: Workload.model_validate(x) for x in self.store.list("workload")}
         await manager.remove(current, side.runner, purge=False)
-        plan = podman_plan(target, target.bind(host.address), devices, peers)
+        plan = podman_plan(target, target.bind(host.address), devices, peers, dns=side.dns)
         await manager.execute(plan, side.runner, self.vault)
         outcome = await trials.observe(target, side.runner, await self._hidden(target))
         if not outcome.ok:

@@ -4,6 +4,7 @@ import { api, offline, onLive, setCsrf, type Device, type Guest, type Host, type
 import { Icon } from "./components/Icon";
 import { pickLang } from "./languages";
 import { Zorec } from "./components/Zorec";
+import { RestartNotice } from "./components/RestartNotice";
 import type { FleetState } from "./components/mascot/status";
 import { useSession, applyTheme, go, href, IslandContext, LangContext, loadCatalog, OverviewContext, type Catalog, type Island, SessionContext, storedTheme, useData, useRoute, useT, type Lang, type Theme } from "./lib";
 import { IslandBanner, IslandPage } from "./pages/Island";
@@ -171,6 +172,7 @@ function Shell() {
           </button>
         </header>
         <main className="content" id="main">
+          <RestartNotice />
           {session.removed && <div className="banner warn">{t("This machine was removed from its cluster. What you see here no longer changes. Reinstall it to use it again.")}</div>}
           {island && <IslandBanner island={island} />}
           {!island && ov?.cluster?.quorum === false && (

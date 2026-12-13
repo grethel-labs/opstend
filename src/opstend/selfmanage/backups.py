@@ -47,11 +47,13 @@ def propose(
     name: Callable[[str], str],
     backup_targets: list[tuple[str, str, set[str]]] | None = None,
     legacy: tuple[str, str] | None = None,
+    data_changed: dict[str, datetime] | None = None,
 ) -> list[Proposal]:
     """`backup_targets`: the storage locations backups go to, each as (id, name, the nodes
     that may copy there and reach it). `legacy`: the id and description of the location
     the single storage of earlier versions became; its proposals keep their old keys, so
-    that a retry pause under way survives the update.
+    that a retry pause under way survives the update. `data_changed`: applications whose
+    newest data was made after their last backup need one at once (see `_due`).
     """
     out: list[Proposal] = []
     backups = [Backup.model_validate(d) for d in records]
@@ -70,7 +72,7 @@ def propose(
         )
         if any(b.state == "running" for b in mine):
             continue
-        out += _due(w, mine, now, timezone, name)
+        out += _due(w, mine, now, timezone, name, (data_changed or {}).get(w.id))
         out += _tests(w, mine, now, name)
         for where in backup_targets or []:
             if _asked(w, where[0]):
@@ -162,7 +164,10 @@ def _outside(
                 Category.BACKUP,
                 f"workload/{w.id}",
                 tr("The backup of {name} is not outside the fleet", name=name(w.id)),
-                str(last.get("error", ""))[:300],
+                tr(
+                    "Copying it outside the fleet failed. Details: {details}",
+                    details=str(last.get("error", ""))[:300] or "-",
+                ),
                 [],
                 key=f"offsite:{w.id}" if old else key,
             )
@@ -194,17 +199,20 @@ def _due(
     now: datetime,
     timezone: str,
     name: Callable[[str], str],
+    changed: datetime | None = None,
 ) -> list[Proposal]:
     if not w.backup.enabled:
         return []
     interval = timedelta(hours=w.backup.every_hours)
     good = next((b for b in mine if b.state == "complete"), None)
     # Half an hour of slack, or a daily backup would drift later every night.
-    if good and now - good.created_at < interval - timedelta(minutes=30):
+    # Data that is hard to make again (a certificate just obtained) is not left for the night.
+    stale = changed is not None and (good is None or good.created_at < changed)
+    if good and not stale and now - good.created_at < interval - timedelta(minutes=30):
         return []
     if mine and mine[0].state == "failed" and now - mine[0].created_at < RETRY:
         return []
-    overdue = good is not None and now - good.created_at > interval * 2
+    overdue = stale or (good is not None and now - good.created_at > interval * 2)
     if w.backup.every_hours >= 24 and not overdue and not _night(now, timezone):
         return []
     return [
@@ -221,6 +229,17 @@ def _due(
     ]
 
 
+def _why(test: RestoreTest) -> str:
+    """Why a restore test failed, in each reader's language. A message that is not one
+    of OpsTend's own texts (a raw error) is shown as details only."""
+    detail = test.stored_text("detail")
+    if not detail:
+        return tr("The restore test failed")
+    if isinstance(detail, i18n.I18nStr):
+        return detail
+    return tr("The restore test failed. Details: {details}", details=detail[:500])
+
+
 def _tests(
     w: Workload, mine: list[Backup], now: datetime, name: Callable[[str], str]
 ) -> list[Proposal]:
@@ -235,7 +254,7 @@ def _tests(
                 Category.BACKUP,
                 f"workload/{w.id}",
                 tr("The backup of {name} could not be restored", name=name(w.id)),
-                tested[0].detail or tr("The restore test failed"),
+                _why(tested[0]),
                 [],
                 urgent=True,
                 key=f"restore-test:{w.id}",

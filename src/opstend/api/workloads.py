@@ -14,7 +14,7 @@ import yaml
 from fastapi import Depends, FastAPI, HTTPException, Response
 from pydantic import BaseModel, ConfigDict, Field
 
-from opstend import vulndata
+from opstend import appaccess, vulndata
 from opstend.api.names import by_id_or_name
 from opstend.builder import discovery
 from opstend.builder import draft as draft_rules
@@ -446,8 +446,10 @@ def routes(
 
     @app.post("/api/catalog/import")
     async def import_adapter(body: ImportAdapter, s: Any = Depends(operator)) -> dict[str, Any]:
-        """Take an adapter you wrote. It is checked with the same rules as a model's draft and
-        then runs in sandboxes only, until its checks passed and an administrator approved it.
+        """Take an adapter you wrote. It is checked with every safety rule of a model's draft,
+        and with the limits of a published adapter (up to 20 actions, settings without a
+        default, the resources it names), and then runs in sandboxes only, until its checks
+        passed and an administrator approved it.
         """
         adapter_id = own_adapter_id(body.adapter_yaml)
         if adapter_id in rt.catalog:
@@ -470,6 +472,9 @@ def routes(
             adapter_id,
             f"written by {s.user}",
             by_person=True,
+            # The person sees what it asks for, as with a published adapter: the limits that
+            # keep a model's draft small do not apply; every safety rule does.
+            published=True,
         )
         if checked.problems or checked.adapter is None:
             return {"saved": None, "problems": [str(p) for p in checked.problems]}
@@ -599,6 +604,10 @@ def routes(
         existing = rt.store.get("workload", built.id)
         if existing and existing.get("state") != WorkloadState.REMOVED:
             raise HTTPException(409, tr("The name {id} is already used.", id=built.id))
+        # An access for an application outside OpsTend reads apps/<its name>/ (appaccess).
+        for taken in {req.id, built.id}:
+            if rt.store.get(appaccess.KIND, taken) is not None:
+                raise HTTPException(409, tr("The name {id} is already used.", id=taken))
         during_removal(built.id, existing)
         return built, found
 

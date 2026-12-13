@@ -15,9 +15,10 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+from opstend import i18n
 from opstend.adapters.runner import Runner
 from opstend.deploy.spec import Exposure
-from opstend.i18n import tr, trn
+from opstend.i18n import I18nStr, tr, trn
 from opstend.workloads import manager, uses
 from opstend.workloads.catalog import Adapter, SettingType, secret_values
 from opstend.workloads.models import Egress, Environment, NetworkPolicy, Workload
@@ -170,7 +171,7 @@ async def observe(
 ) -> Outcome:
     """Check running containers, wait, and check again. `hidden` values never leave in logs."""
     outcome = Outcome()
-    outcome.checks = await manager.smoke_tests(w, runner)
+    outcome.checks = await manager.smoke_tests(w, runner, hidden=hidden)
     passed = all(c["ok"] for c in outcome.checks)
     before = await _states(w, runner)
     if passed:
@@ -180,7 +181,7 @@ async def observe(
     outcome.containers = after
     failing = _unstable(before, after)
     if passed and not failing:
-        outcome.checks = await manager.smoke_tests(w, runner)
+        outcome.checks = await manager.smoke_tests(w, runner, hidden=hidden)
         passed = all(c["ok"] for c in outcome.checks)
     outcome.ok = passed and not failing
     outcome.failing = [n.removeprefix(f"{w.id}-") for n in failing]
@@ -201,7 +202,8 @@ async def observe(
 
 async def failed(w: Workload, runner: Runner, hidden: list[str], error: str) -> Outcome:
     """What there is to report when the sandbox did not even start."""
-    outcome = Outcome(error=error[:1500])
+    # Our own text keeps its template (see i18n.said); any other is cut short.
+    outcome = Outcome(error=error if isinstance(error, I18nStr) else error[:1500])
     outcome.containers = await _states(w, runner)
     outcome.failing = [
         c["service"]
@@ -261,7 +263,7 @@ async def run(
         try:
             await manager.execute(plan, runner, _Throwaway(secrets))  # type: ignore[arg-type]
         except Exception as exc:
-            return await failed(w, runner, hidden, str(exc))
+            return await failed(w, runner, hidden, i18n.said(exc))
         return await observe(w, runner, hidden, settle)
     finally:
         # Also when the build is cancelled: nothing of a trial stays behind.

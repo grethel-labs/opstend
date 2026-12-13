@@ -91,8 +91,39 @@ the agent as root):
 - A `/etc/resolv.conf` that another program links (NetworkManager, resolvconf,
   netconfig) is left alone, and the job says so.
 
+Containers keep the servers the node had before the Directory. Podman's DNS
+(aardvark-dns) forwards a name it does not know to the node's first server and passes on
+its answer, and the Directory refuses every name outside its zone; without this, no
+container on the node could resolve a public name. So, on a node without
+systemd-resolved, the job also:
+
+- gives every Podman network with DNS on the node the servers of `/etc/resolv.conf`
+  outside OpsTend's block, in order, at most three (`podman network update --dns-add`,
+  live, without restarting a container). Internal networks and an application's way to
+  the Directory get them too: a network's servers only tell aardvark-dns, which runs on
+  the host, where to forward. They open no way out of the network, and aardvark-dns
+  forwards nothing for a container that is only on internal networks. Loopback
+  addresses and IPv6 link-local addresses are not given to containers.
+- writes `/etc/containers/containers.conf.d/50-opstend-directory-dns.conf`
+  (`[containers]` `dns_servers = [...]`, mode 0644) for containers created later;
+- keeps those servers for the node, so that the networks OpsTend creates there later
+  get them too (`podman network create --dns`). The job's result shows them
+  (`containers`: the servers and how many networks it changed).
+
+What it added to which network is recorded in `/etc/opstend/directory-dns.json`; turning
+the Directory off (or a server the node no longer has) drops exactly that, and the
+drop-in goes. Running the job again changes nothing. Names of the Directory's zone are
+not resolved inside containers: applications that use the Directory get its address as
+a hosts entry (`--add-host`). A node whose `/etc/resolv.conf` has no server besides the
+Directory has nothing to give: the job says that its containers cannot resolve public
+names. With systemd-resolved nothing of this is needed, and nothing is written.
+
 After setting it, the node looks up the Directory's own name. When that fails, the node
-is put back as it was at once and the job waits for a person. A node elsewhere gets it
+is put back as it was at once and the job waits for a person. The node then also asks the
+Directory directly, and the job's error says which case it is: no answer reached the node
+(its route through the VPN hub, or a firewall on the way), the Directory refused it (the
+node's address is not among the Directory's clients), the Directory does not know the
+name, or the Directory answers but the node's own resolver did not ask it. A node elsewhere gets it
 only once the VPN lets it reach the Directory's DNS over UDP and TCP. Turning the
 Directory off takes the setting out of every node again.
 

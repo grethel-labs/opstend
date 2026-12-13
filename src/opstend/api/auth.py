@@ -1,9 +1,10 @@
 """Accounts, sessions and CSRF protection.
 
 * Passwords: scrypt with a per-user salt.
-* Sessions: random tokens in an HttpOnly, SameSite=Strict cookie; idle timeout.
+* Sessions: random tokens in an HttpOnly, SameSite=Strict cookie; idle timeout. A node
+  keeps only a hash of each token (see `Sessions`), so a restart signs nobody out.
 * CSRF: every state-changing request repeats the session's CSRF token in the
-  `X-CSRF-Token` header.
+  `X-CSRF-Token` header. It is derived from the session token (`csrf_for`).
 * Roles: viewer (read), operator (approve and run jobs), admin (settings,
   users, cluster membership).
 * Login attempts are rate limited per address.
@@ -14,11 +15,17 @@ from __future__ import annotations
 import base64
 import hashlib
 import hmac
+import json
+import os
 import secrets
+import sqlite3
+import threading
 import time
 from collections import defaultdict, deque
-from dataclasses import dataclass, field
+from collections.abc import Callable
+from dataclasses import dataclass
 from enum import StrEnum
+from pathlib import Path
 from typing import Any
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
@@ -85,11 +92,58 @@ class Session:
     application_access: bool = False
 
 
-@dataclass
+SESSIONS_FILE = "sessions.db"
+
+
+def _digest(token: str) -> str:
+    """What is kept of a session token: its SHA-256. The token has 256 random bits, so
+    the hash cannot be turned back into a cookie that works."""
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
+def csrf_for(token: str) -> str:
+    """The CSRF token of a session, derived from its token: nothing more to keep, and
+    only someone holding the session token can know it."""
+    mac = hmac.new(token.encode(), b"opstend-csrf", hashlib.sha256).digest()
+    return base64.urlsafe_b64encode(mac).decode().rstrip("=")[:32]
+
+
+# What of a session is kept on the node besides the hash: who, and how fresh the proof.
+_KEPT = ("user", "name", "role", "lang", "epoch", "signed_in_at", "source")
+
+
 class Sessions:
-    idle_seconds: int = 30 * 60
-    _items: dict[str, Session] = field(default_factory=dict)
-    _attempts: dict[str, deque[float]] = field(default_factory=lambda: defaultdict(deque))
+    """The sessions of the web app on this node.
+
+    With `path` they survive a restart of the service (a self-update): kept are a hash
+    of each token, the account, its epoch at sign-in, the language and when it expires,
+    in a file of this node only (mode 0600), never in the replicated store. Signing
+    out, ending the other sessions, an expired idle time and a newer account epoch end a
+    kept session just like one in memory.
+    """
+
+    def __init__(
+        self,
+        idle_seconds: int = 30 * 60,
+        *,
+        path: str | Path | None = None,
+        clock: Callable[[], float] = time.time,
+    ) -> None:
+        self.idle_seconds = idle_seconds
+        self._clock = clock
+        self._items: dict[str, Session] = {}
+        self._attempts: dict[str, deque[float]] = defaultdict(deque)
+        self._kept_until: dict[str, float] = {}  # token -> the expiry written to the file
+        self._lock = threading.Lock()
+        self._db: sqlite3.Connection | None = None
+        if path is not None:
+            self._db = _open(Path(path))
+            self._purge()
+
+    def close(self) -> None:
+        if self._db is not None:
+            self._db.close()
+            self._db = None
 
     def create(
         self,
@@ -100,38 +154,101 @@ class Sessions:
         epoch: int = 0,
         source: str = "local",
     ) -> Session:
+        token = secrets.token_urlsafe(32)
         s = Session(
-            secrets.token_urlsafe(32),
+            token,
             user,
             name,
             role,
-            secrets.token_urlsafe(24),
-            time.monotonic() + self.idle_seconds,
+            csrf_for(token),
+            self._clock() + self.idle_seconds,
             lang,
             epoch,
             signed_in_at=time.time(),
             source=source,
         )
         self._items[s.token] = s
+        self._purge()
+        self.save(s)
         return s
 
     def get(self, token: str | None) -> Session | None:
         if not token:
             return None
-        s = self._items.get(token)
-        if s is None or s.expires < time.monotonic():
-            self._items.pop(token or "", None)
+        now = self._clock()
+        s = self._items.get(token) or self._load(token)
+        if s is None or s.expires < now:
+            self.drop(token)
             return None
-        s.expires = time.monotonic() + self.idle_seconds
+        s.expires = now + self.idle_seconds
+        # Written again only now and then, not on every request.
+        if s.expires - self._kept_until.get(token, 0.0) > 60:
+            self.save(s)
         return s
+
+    def save(self, s: Session) -> None:
+        """Keep the session as it is now (after its epoch or language changed)."""
+        if self._db is None or not s.token:
+            return
+        data = json.dumps({k: getattr(s, k) for k in _KEPT})
+        with self._lock:
+            self._db.execute(
+                "INSERT OR REPLACE INTO sessions(digest, user, data, expires) VALUES(?,?,?,?)",
+                (_digest(s.token), s.user, data, s.expires),
+            )
+        self._kept_until[s.token] = s.expires
 
     def drop(self, token: str | None) -> None:
         self._items.pop(token or "", None)
+        self._kept_until.pop(token or "", None)
+        if self._db is not None and token:
+            with self._lock:
+                self._db.execute("DELETE FROM sessions WHERE digest = ?", (_digest(token),))
 
     def drop_others(self, user: str, keep: str) -> None:
         """End a person's other sessions, e.g. after the way of signing in changed."""
         for token in [t for t, s in self._items.items() if s.user == user and t != keep]:
             self._items.pop(token)
+            self._kept_until.pop(token, None)
+        if self._db is not None:
+            with self._lock:
+                self._db.execute(
+                    "DELETE FROM sessions WHERE user = ? AND digest != ?", (user, _digest(keep))
+                )
+
+    def _load(self, token: str) -> Session | None:
+        if self._db is None:
+            return None
+        with self._lock:
+            row = self._db.execute(
+                "SELECT data, expires FROM sessions WHERE digest = ?", (_digest(token),)
+            ).fetchone()
+        if row is None:
+            return None
+        try:
+            kept = json.loads(row[0])
+            s = Session(
+                token,
+                str(kept["user"]),
+                str(kept["name"]),
+                Role(kept["role"]),
+                csrf_for(token),
+                float(row[1]),
+                str(kept["lang"]),
+                int(kept["epoch"]),
+                signed_in_at=float(kept["signed_in_at"]),
+                source=str(kept["source"]),
+            )
+        except (ValueError, KeyError, TypeError):
+            return None  # an unreadable entry signs nobody in; `get` removes it
+        self._items[token] = s
+        self._kept_until[token] = s.expires
+        return s
+
+    def _purge(self) -> None:
+        if self._db is not None:
+            with self._lock:
+                self._db.execute("DELETE FROM sessions WHERE expires < ?", (self._clock(),))
 
     def allow_login(self, address: str, limit: int = 10, window: float = 300) -> bool:
         now = time.monotonic()
@@ -142,6 +259,22 @@ class Sessions:
             return False
         q.append(now)
         return True
+
+
+def _open(path: Path) -> sqlite3.Connection:
+    """The node's session file, readable only by the service's own user."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    os.close(os.open(path, os.O_CREAT | os.O_WRONLY, 0o600))
+    path.chmod(0o600)
+    db = sqlite3.connect(str(path), check_same_thread=False, isolation_level=None)
+    # No -wal or -shm files beside it, whose mode would follow the umask.
+    db.execute("PRAGMA journal_mode=DELETE")
+    db.execute(
+        """CREATE TABLE IF NOT EXISTS sessions (
+            digest TEXT PRIMARY KEY, user TEXT NOT NULL, data TEXT NOT NULL,
+            expires REAL NOT NULL)"""
+    )
+    return db
 
 
 # --- API tokens ----------------------------------------------------------------

@@ -1,5 +1,7 @@
 """Adapters people write themselves: same rules as a model's drafts, sandbox first."""
 
+from pathlib import Path
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -137,3 +139,27 @@ def test_a_reply_is_split_as_before():
     assert draft.split_reply(longest)[1] == "id: b\nname: b\n"
     assert draft.split_reply("Sure.\nid: c\nname: c")[1] == "id: c\nname: c"
     assert draft.split_reply("<think>never ends id: d") == ("<think>never ends id: d", "")
+
+
+VENDORED = Path(__file__).parent / "data" / "vendored"
+
+
+@pytest.mark.parametrize("name", ["identity-adapter.yaml"])
+def test_a_service_s_own_adapter_can_be_written_in(web, name):
+    """A person who writes an adapter sees what it asks for, as with a published one: the
+    limits that keep a model's draft small do not apply, every safety rule does."""
+    found = imported(web, (VENDORED / name).read_text()).json()
+    assert found["problems"] == [] and found["saved"], found
+    assert web.rt.store.get("adapter", found["saved"])["status"] == "draft"
+
+
+def test_written_in_adapters_keep_the_limits_of_published_ones(web):
+    base = TEMPLATE.read_text()
+    head, rest = base.split("\nactions:", 1)
+    line, rest = rest.split("\n", 1)
+    extra = "".join(
+        f'  - {{id: a{i}, label: A{i}, service: web, command: ["true"]}}\n' for i in range(21)
+    )
+    many = f"{head}\nactions:{line}\n{extra}{rest}"
+    found = imported(web, many).json()
+    assert found["saved"] is None and "20" in " ".join(found["problems"]), found

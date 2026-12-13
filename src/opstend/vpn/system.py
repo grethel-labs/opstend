@@ -229,18 +229,21 @@ def _restrictions(cfg: SystemConfig, chain: str) -> str:
     lines = [f"{peers} ct state established,related accept"]
     if chain == "input":  # to the hub itself
         lines += [f"{peers} icmp type echo-request accept", f"{peers} {ports} accept"]
-    else:  # through the hub: only to OpsTend nodes, and where a passage leads
-        if cfg.cluster_targets:
-            targets = ", ".join(cfg.cluster_targets)
-            lines.append(f"{peers} ip daddr {{ {targets} }} {ports} accept")
-        for p in sorted(set(cfg.passages), key=lambda p: (p.source, p.target, p.port, p.protocol)):
-            if p.source in cfg.restricted:
-                # The address the peer used, also when the port is forwarded to a
-                # container on this very host.
-                lines.append(
-                    f'iifname "{IFACE}" ip saddr {p.source} '
-                    f"ct original ip daddr {p.target} {p.protocol} dport {p.port} accept"
-                )
+    elif cfg.cluster_targets:  # through the hub: only to OpsTend nodes
+        targets = ", ".join(cfg.cluster_targets)
+        lines.append(f"{peers} ip daddr {{ {targets} }} {ports} accept")
+    # And where a passage leads. In both chains: a passage to an address of the hub itself
+    # (its web interface) arrives in `input`, one to anywhere else in `forward`; in the
+    # other chain the rule never matches. Which addresses the hub has may change after
+    # this was loaded (DHCP, a virtual address), so it is not decided here.
+    for p in sorted(set(cfg.passages), key=lambda p: (p.source, p.target, p.port, p.protocol)):
+        if p.source in cfg.restricted:
+            # The address the peer used, also when the port is forwarded to a container
+            # on this very host.
+            lines.append(
+                f'iifname "{IFACE}" ip saddr {p.source} '
+                f"ct original ip daddr {p.target} {p.protocol} dport {p.port} accept"
+            )
     lines.append(f"{peers} drop")
     return "".join(f"\n    {line}" for line in lines)
 
@@ -527,6 +530,14 @@ def _service(enable: bool) -> None:
             script.unlink()
 
 
+def dropped_routes(previous: SystemConfig, cfg: SystemConfig) -> list[str]:
+    """What the tunnel carried before and no longer does (a passage's single address
+    that went away): its route goes, so the address is reached as without the VPN."""
+    wanted = {net for p in cfg.peers for net in p.allowed_ips}
+    before = {net for p in previous.peers for net in p.allowed_ips}
+    return sorted(before - wanted)
+
+
 def apply(cfg: SystemConfig) -> list[str]:
     if os.geteuid() != 0:
         raise PermissionError("must run as root")
@@ -544,6 +555,8 @@ def apply(cfg: SystemConfig) -> list[str]:
         for r in previous.routes:
             if r not in cfg.routes:
                 _run(["ip", "route", "del", r.to, "via", r.via], check=False)
+        for net in dropped_routes(previous, cfg):
+            _run(["ip", "route", "del", net, "dev", IFACE], check=False)
         _unpin(previous, cfg)
         if cfg.role == Role.ROUTE or previous.role == Role.ROUTE:
             _run(["ip", "link", "del", IFACE], check=False)
@@ -672,11 +685,34 @@ def access_of(cfg: SystemConfig) -> dict[str, object]:
     return out
 
 
+def routed_here(routes_json: str) -> list[str]:
+    """What a host reaches without the tunnel, from `ip -j -4 route show`: the networks
+    of its interfaces (an internal bridge it is the gateway of) and its other routes,
+    without the default route, the tunnel's and the loopback's."""
+    try:
+        rows = json.loads(routes_json or "[]")
+    except ValueError:
+        return []
+    out = set()
+    for r in rows if isinstance(rows, list) else []:
+        dst, dev = str(r.get("dst") or ""), r.get("dev")
+        if not dst or dst == "default" or dev in (IFACE, "lo"):
+            continue
+        if r.get("type") not in (None, "unicast"):
+            continue
+        with contextlib.suppress(ValueError):
+            out.add(str(ipaddress.IPv4Network(dst, strict=False)))
+    return sorted(out)
+
+
 def status() -> dict[str, object]:
     cfg = read_config()
     out: dict[str, object] = {"role": cfg.role if cfg else "off", "peers": []}
     if cfg and cfg.role == Role.HUB:
         out["access"] = access_of(cfg)
+        res = _run(["ip", "-j", "-4", "route", "show"], check=False)
+        if res.returncode == 0:
+            out["routes"] = routed_here(res.stdout)
     if shutil.which("wg"):
         res = _run(["wg", "show", IFACE, "dump"], check=False)
         if res.returncode == 0:

@@ -101,23 +101,35 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `GET /api/secrets/access` | admin | What each node may read in OpenBao by itself (the secrets of the applications on its machine), what a person granted it, and whether OpenBao knows the nodes |
 | `POST /api/secrets/grants` | admin (web app only) | Let a node read (or read and change) one area of OpenBao beyond its applications: `apps/<id>/`, or an area of your own under `opstend/` |
 | `POST /api/secrets/grants/remove` | admin (web app only) | Take a grant away: the node can no longer read there |
+| `GET /api/secrets/apps` | admin | Whether OpsTend may manage the access of applications outside it in OpenBao (`rights.state`: ok, missing, unknown, none; `lines`: what your own OpenBao's policy for OpsTend needs), and every access: name, read prefixes, secret ID settings and expiry, whether OpenBao still has it |
+| `POST /api/secrets/apps` | admin (web app only) | Give an application outside OpsTend read access below `apps/<name>/`: policy and AppRole `opstend-app-<name>` in OpenBao, tokens for 15 minutes |
+| `POST /api/secrets/apps/{name}/secret-id` | admin (web app only) | A new secret ID for an access, shown once with its role ID |
+| `DELETE /api/secrets/apps/{name}` | admin (web app only) | End an access: its AppRole and policy go from OpenBao at once |
+| `GET /api/secrets/apps/{name}/values` | admin | The entries below `apps/<name>/`: path, and the fields OpsTend stored there (`known: false` for an entry made elsewhere) |
+| `POST /api/secrets/apps/{name}/values` | admin (web app only) | Store one field of an entry below `apps/<name>/`: the `value` given, or with `generate` a random one of `length` letters and digits, which the answer carries once |
+| `POST /api/secrets/apps/{name}/values/reveal` | admin (web app only) | One value, for a person in the web app; each time is recorded with access, path and field |
+| `POST /api/secrets/apps/{name}/values/remove` | admin (web app only) | Delete an entry below `apps/<name>/` with every version of it |
+| `POST /api/secrets/rights` | admin (web app only) | Once, for an OpenBao OpsTend runs that was set up before application accesses existed: the host agent where OpenBao runs makes a one-time root token over OpenBao's local socket with generate-root and the unseal key shares (kept ones in automatic mode, `shares` in manual mode), writes OpsTend's compiled policy and revokes the token at once, also on failure |
 | `GET /api/build-sources` | viewer | The forges images are built from, whether each has a token (never its value) |
 | `POST /api/build-sources` | admin (web app only) | Name a forge, and give a read-only token for its private repositories |
 | `DELETE /api/build-sources/{host}` | admin (web app only) | Forget a forge and delete its token |
 | `GET /api/public-entry` | viewer | What fills the slot "public access": nothing, Caddy run by OpsTend (on which hosts, with which certificate authority), or a reverse proxy of your own; and the hosts an entry can run on |
 | `POST /api/public-entry` | admin | Run the public entry (Caddy) on a host: one job with a preview |
-| `GET /api/public-entry/routes` | viewer | For a reverse proxy of your own: every host name to serve and the address and port to send its requests to (plain HTTP), who may open it (`access`: address ranges; empty means anyone) and the largest upload |
+| `GET /api/public-entry/routes` | viewer | For a reverse proxy of your own: every host name to serve and the address and port to send its requests to (`scheme`: plain HTTP, or HTTPS where the target answers so with a certificate of its own), who may open it (`access`: address ranges; empty means anyone) and the largest upload |
 | `PUT /api/public-entry/{workload_id}/image` | admin | Run an entry from an image of your own, another one, or (empty) the one OpsTend provides again: one job with a preview |
 | `DELETE /api/public-entry/{workload_id}` | admin | Remove an entry OpsTend runs: one job |
 | `PUT /api/public-entry/external` | admin | Say that a reverse proxy of your own is the public entry (or no longer) |
 | `POST /api/public-entry/apply` | operator | Check and load the entry's configuration again, and set the firewall rules that belong to it: a job |
 | `GET /api/publications` | viewer | Every public entry: host name, application, who may open it, where its certificate comes from, and what OpsTend last saw (DNS, certificate, requests) |
-| `POST /api/publications` | operator | Publish a port of an application under a host name: the previewed job, which a person approves |
+| `POST /api/publications` | operator | Publish a port of an application, a virtual machine or container, a host or a private address under a host name: the previewed job, which a person approves |
 | `GET /api/workloads/{workload_id}/publications` | viewer | The public entries of one application, the ports that can get one, and whether there is an entry at all |
 | `POST /api/publications/preflight` | operator | Check a host name before publishing: is it valid and free, does it point to the entry, do ports 80 and 443 answer |
+| `GET /api/publications/targets` | viewer | What can be published: applications with the ports they offer outside, virtual machines and containers of the hypervisors with the address OpsTend knows (empty: none known, such a guest cannot be published now), and hosts with their address |
 | `POST /api/publications/{pub_id}/withdraw` | operator | Stop serving a name without forgetting it: a job |
 | `POST /api/publications/{pub_id}/restore` | operator | Serve a withdrawn name again: the previewed job, which a person approves |
 | `DELETE /api/publications/{pub_id}` | operator | Remove a public entry for good: a job |
+| `PUT /api/publications/{pub_id}/sign-in` | operator | Ask people to sign in before a web publication, or no longer: a job |
+| `GET /api/publications/sign-in-groups` | viewer | The groups people can be limited to, as the sign-in service lists them |
 | `GET /api/model-service` | admin | The model service OpsTend runs for Zorec: the application, whether Zorec uses it, how far its first start is (`starting`: text and percent while the model downloads), the hosts that can run it and, if OpsTend cannot, why |
 | `POST /api/model-service` | admin | Let OpsTend run the model service: one job with a preview |
 | `DELETE /api/model-service` | admin | Stop running the model service: one job with a preview |
@@ -252,6 +264,8 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `DELETE /api/adapter-builds/{build_id}` | operator | Delete the history of a build |
 | `POST /api/adapter-builds/{build_id}/continue` | operator | Go on with a build that stopped: allow images it asked for (administrators), give the model a hint or more attempts |
 | `POST /api/adapter-builds/{build_id}/cancel` | operator | Stop a build and remove its sandbox |
+| `GET /api/images/{image_id}/licenses` | viewer | The license report of an image OpsTend built, if one was asked for: bound to the image ID, with its scope and whether the scan finished |
+| `POST /api/images/{image_id}/licenses` | operator | Ask for the license report of an image OpsTend built (opt-in) |
 | `GET /api/notifications` | admin | Where messages about things that need a person are sent |
 | `PUT /api/notifications` | admin | Set up notifications: `kind` is `ntfy` (with `url` and `topic`) or `webhook` |
 | `POST /api/notifications/test` | admin | Send a test message to the saved channel |
@@ -966,6 +980,148 @@ Body (`Revoke`):
 | `node` | string | **required** |  |
 | `area` | string | **required** |  |
 
+### `GET /api/secrets/apps`
+
+Whether OpsTend may manage the access of applications outside it in OpenBao
+(`rights.state`: ok, missing, unknown, none; `lines`: what your own OpenBao's
+policy for OpsTend needs), and every access: name, read prefixes, secret ID
+settings and expiry, whether OpenBao still has it. Never a role ID or secret ID.
+
+Role: **admin**.
+
+### `POST /api/secrets/apps`
+
+Give an application outside OpsTend read access below `apps/<name>/`: policy
+and AppRole `opstend-app-<name>` in OpenBao, tokens for 15 minutes. The answer
+carries the role ID and a secret ID once; OpsTend keeps neither.
+
+Role: **admin (web app only)**.
+
+Body (`AccessRequest`):
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `name` | string | **required** | `[a-z0-9-]`, starts with a letter or digit |
+| `prefixes` | list of string |  | what it may read, each below `apps/<name>/`; empty: `apps/<name>/` |
+| `secret_id_days` | integer | `365` | secret ID lifetime; 0: no expiry |
+| `secret_id_uses` | integer | `0` | sign-ins per secret ID; 0: unlimited |
+| `cidrs` | list of string |  | networks the application signs in from (CIDR); empty: any |
+
+### `POST /api/secrets/apps/{name}/secret-id`
+
+A new secret ID for an access, shown once with its role ID. The earlier ones
+stop working unless `keep_old` (to hand over without a gap).
+
+Role: **admin (web app only)**.
+
+| Parameter | In | Type | Required |
+| --- | --- | --- | --- |
+| `name` | path | string | yes |
+
+Body (`Renew`):
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `keep_old` | boolean | `false` | earlier secret IDs stay valid |
+
+### `DELETE /api/secrets/apps/{name}`
+
+End an access: its AppRole and policy go from OpenBao at once. Its values stay
+until they are removed one by one.
+
+Role: **admin (web app only)**.
+
+| Parameter | In | Type | Required |
+| --- | --- | --- | --- |
+| `name` | path | string | yes |
+
+### `GET /api/secrets/apps/{name}/values`
+
+The entries below `apps/<name>/`: path, and the fields OpsTend stored there
+(`known: false` for an entry made elsewhere). Never a value.
+
+Role: **admin**.
+
+| Parameter | In | Type | Required |
+| --- | --- | --- | --- |
+| `name` | path | string | yes |
+
+### `POST /api/secrets/apps/{name}/values`
+
+Store one field of an entry below `apps/<name>/`: the `value` given, or with
+`generate` a random one of `length` letters and digits, which the answer carries
+once. Other fields of the entry stay.
+
+Role: **admin (web app only)**.
+
+| Parameter | In | Type | Required |
+| --- | --- | --- | --- |
+| `name` | path | string | yes |
+
+Body (`NewValue`):
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `path` | string | **required** | below `apps/<name>/`, e.g. `ws-main/anna` |
+| `field` | string | `"password"` |  |
+| `value` | string |  | empty: generate |
+| `generate` | boolean | `false` |  |
+| `length` | integer | `32` |  |
+
+### `POST /api/secrets/apps/{name}/values/reveal`
+
+One value, for a person in the web app; each time is recorded with access,
+path and field.
+
+Role: **admin (web app only)**.
+
+| Parameter | In | Type | Required |
+| --- | --- | --- | --- |
+| `name` | path | string | yes |
+
+Body (`ValueRef`):
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `path` | string | **required** |  |
+| `field` | string | `"password"` |  |
+
+### `POST /api/secrets/apps/{name}/values/remove`
+
+Delete an entry below `apps/<name>/` with every version of it.
+
+Role: **admin (web app only)**.
+
+| Parameter | In | Type | Required |
+| --- | --- | --- | --- |
+| `name` | path | string | yes |
+
+Body (`EntryRef`):
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `path` | string | **required** |  |
+
+### `POST /api/secrets/rights`
+
+Once, for an OpenBao OpsTend runs that was set up before application accesses
+existed: the host agent where OpenBao runs makes a one-time root token over
+OpenBao's local socket with generate-root and the unseal key shares (kept ones in
+automatic mode, `shares` in manual mode), writes OpsTend's compiled policy and
+revokes the token at once, also on failure. The token never leaves the agent;
+nothing of the shares or the token is kept. 409 while OpenBao must be updated to
+the adapter with that socket first. Poll the task under
+`/api/onboarding/tasks/{id}`.
+
+Role: **admin (web app only)**.
+
+Body (`Rights`):
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `shares` | list of string |  |  |
+| `restart` | boolean | `false` | cancel a root generation under way |
+
 ### `GET /api/build-sources`
 
 The forges images are built from, whether each has a token (never its value).
@@ -1031,7 +1187,8 @@ Body (`Install`):
 ### `GET /api/public-entry/routes`
 
 For a reverse proxy of your own: every host name to serve and the address
-and port to send its requests to (plain HTTP), who may open it (`access`: address
+and port to send its requests to (`scheme`: plain HTTP, or HTTPS where the target
+answers so with a certificate of its own), who may open it (`access`: address
 ranges; empty means anyone) and the largest upload. The list is complete: a name
 that is not in it must not be served. Read it with an API token; `format` only
 changes when a field changes its meaning.
@@ -1102,9 +1259,12 @@ Role: **viewer**.
 
 ### `POST /api/publications`
 
-Publish a port of an application under a host name: the previewed job, which
-a person approves. Checks that block (see `/api/publications/preflight`) refuse
-it with what to do; warnings are part of the job's reason.
+Publish a port of an application, a virtual machine or container, a host or a
+private address under a host name: the previewed job, which a person approves.
+Checks that block (see `/api/publications/preflight`) refuse it with what to do;
+warnings are part of the job's reason. A TCP or UDP port needs address ranges or
+`open_to_everyone`; an administration port (SSH, Proxmox, ...) open to everyone
+without sign-in needs `admin_port_ok`. Only the fields of `kind` count.
 
 Role: **operator**.
 
@@ -1112,13 +1272,24 @@ Body (`NewPublication`):
 
 | Field | Type | Default | Meaning |
 | --- | --- | --- | --- |
-| `workload` | string | **required** |  |
-| `service` | string | **required** |  |
+| `kind` | `workload` \\| `guest` \\| `host` \\| `address` | `"workload"` |  |
+| `workload` | string |  |  |
+| `service` | string |  |  |
+| `guest` | string |  |  |
+| `host` | string |  |  |
+| `address` | string |  |  |
+| `via` | string |  |  |
 | `port` | integer | **required** |  |
 | `hostname` | string | **required** |  |
+| `protocol` | `http` \\| `tcp` \\| `udp` | `"http"` |  |
+| `public_port` | integer |  |  |
+| `upstream_https` | boolean | `false` |  |
 | `access` | list of string |  |  |
+| `open_to_everyone` | boolean | `false` |  |
+| `admin_port_ok` | boolean | `false` |  |
 | `certificate` | `acme` \\| `internal` | `"acme"` |  |
 | `max_upload_mb` | integer | `1024` |  |
+| `sign_in` | SignInChoice |  |  |
 
 ### `POST /api/publications/preflight`
 
@@ -1134,6 +1305,28 @@ Body (`Preflight`):
 | --- | --- | --- | --- |
 | `hostname` | string | **required** |  |
 | `certificate` | `acme` \\| `internal` | `"acme"` |  |
+| `protocol` | `http` \\| `tcp` \\| `udp` | `"http"` |  |
+| `kind` | `workload` \\| `guest` \\| `host` \\| `address` | `"workload"` |  |
+| `workload` | string |  |  |
+| `service` | string |  |  |
+| `guest` | string |  |  |
+| `host` | string |  |  |
+| `address` | string |  |  |
+| `via` | string |  |  |
+| `port` | integer |  |  |
+| `public_port` | integer |  |  |
+| `upstream_https` | boolean | `false` |  |
+| `access` | list of string |  |  |
+
+### `GET /api/publications/targets`
+
+What can be published: applications with the ports they offer outside,
+virtual machines and containers of the hypervisors with the address OpsTend
+knows (empty: none known, such a guest cannot be published now), and hosts with
+their address. A private address that a node reaches can be published as well
+(kind `address`); `nodes` are the nodes that can reach one.
+
+Role: **viewer**.
 
 ### `POST /api/publications/{pub_id}/withdraw`
 
@@ -1166,6 +1359,32 @@ Role: **operator**.
 | Parameter | In | Type | Required |
 | --- | --- | --- | --- |
 | `pub_id` | path | string | yes |
+
+### `PUT /api/publications/{pub_id}/sign-in`
+
+Ask people to sign in before a web publication, or no longer: a job. With
+`groups`, only their members pass. The identity slot's service is asked first;
+without one, it is refused with what to install.
+
+Role: **operator**.
+
+| Parameter | In | Type | Required |
+| --- | --- | --- | --- |
+| `pub_id` | path | string | yes |
+
+Body (`SignInChoice`):
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `mode` | `none` \\| `required` | **required** |  |
+| `groups` | list of string |  |  |
+
+### `GET /api/publications/sign-in-groups`
+
+The groups people can be limited to, as the sign-in service lists them.
+`listed` false: it cannot list them (or none runs); groups are typed by name.
+
+Role: **viewer**.
 
 ## Model service
 
@@ -2331,8 +2550,10 @@ Role: **viewer**.
 
 ### `POST /api/catalog/import`
 
-Take an adapter you wrote. It is checked with the same rules as a model's draft and
-then runs in sandboxes only, until its checks passed and an administrator approved it.
+Take an adapter you wrote. It is checked with every safety rule of a model's draft,
+and with the limits of a published adapter (up to 20 actions, settings without a
+default, the resources it names), and then runs in sandboxes only, until its checks
+passed and an administrator approved it.
 
 Role: **operator**.
 
@@ -2848,6 +3069,38 @@ Role: **operator**.
 | Parameter | In | Type | Required |
 | --- | --- | --- | --- |
 | `build_id` | path | string | yes |
+
+### `GET /api/images/{image_id}/licenses`
+
+The license report of an image OpsTend built, if one was asked for: bound to
+the image ID, with its scope and whether the scan finished.
+
+Role: **viewer**.
+
+| Parameter | In | Type | Required |
+| --- | --- | --- | --- |
+| `image_id` | path | string | yes |
+
+### `POST /api/images/{image_id}/licenses`
+
+Ask for the license report of an image OpsTend built (opt-in). It lists the
+licenses found in its packages, which package each comes from and what could not
+be classified; `extended` looks at loose files too. Nothing is blocked unless
+`deny` names license categories, and then only this report says what violates
+them. A scan that fails or is cut short is stored as incomplete.
+
+Role: **operator**.
+
+| Parameter | In | Type | Required |
+| --- | --- | --- | --- |
+| `image_id` | path | string | yes |
+
+Body (`LicenseReport`):
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `extended` | boolean | `false` |  |
+| `deny` | list of string |  |  |
 
 ## Network and VPN
 

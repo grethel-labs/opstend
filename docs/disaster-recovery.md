@@ -216,6 +216,24 @@ What to expect:
 - Backups made after the copy are not listed. The copy is at most ten minutes older
   than the last change, if saving worked.
 
+## What a recovery cannot bring back
+
+A copy is a picture of one moment. Recovering from it brings back that moment, not the
+fleet as it was when the site was lost. Tested live on 13 December 2026 (a whole site
+destroyed, recovery onto fresh machines from the storage outside only):
+
+| Lost by design | Why, and what to do |
+| --- | --- |
+| Everything decided after the newest copy: at most ten minutes of changes on the machines, and as much as the time since the newest copy that reached the storage outside | OpsTend sends each new copy of its state outside by itself, without waiting for the next backup of an application. Look at the age shown under **Settings → Off-site**. |
+| **Revocations after the copy**: an API token, account, second factor or machine that was revoked or removed since works or is listed again. Tokens and accounts made since are gone | After a restore, OpsTend says so on the start page for two weeks. Look at Accounts, API tokens and Cluster and roles and remove again what should stay gone. Replace the [data key](security.md#replacing-the-data-key) if a machine was removed because it could not be trusted. |
+| The data of applications made after their last backup (OpenBao's secrets among them) | Backups run daily. A public entry is backed up again as soon as a new name went live, so that its certificates are not lost. |
+| Your DNS records and router forwarding for the public entry | They are not in OpsTend. Point the names at the replacement entry host (or give it the old address). Until the name answers there, OpsTend refuses to serve it again and says which record is missing. |
+| Jobs that were scheduled or running | They are cancelled or marked failed: they may have run since. |
+
+Applications are never started with empty data. OpenBao, an application that held data
+and a public entry whose backup is missing stay stopped and say why; restore each from the
+copy outside (**Settings → Off-site**, then **Restore**).
+
 ## Why returning controllers cannot take over
 
 Controllers that were given up do not know it. Two of them together would still be a

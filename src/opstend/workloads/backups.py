@@ -33,6 +33,7 @@ from typing import Any
 
 from pydantic import Field
 
+from opstend import i18n
 from opstend.adapters.runner import Runner
 from opstend.builder import trial
 from opstend.core.models import Localized, Stored, utcnow
@@ -631,7 +632,7 @@ async def try_out(
         restored: list[dict[str, Any]] = []
         staging = Staging()
         try:
-            plan = podman_plan(copy, "127.0.0.1", [], start=False)
+            plan = podman_plan(copy, "127.0.0.1", [], start=False, dns=side.dns)
             await manager.execute(plan, side.runner, vault)
             if record is not None and storage is not None:
                 restored = await _fill(record, copy, side, storage, pull, key)
@@ -647,7 +648,7 @@ async def try_out(
             if seen_by is not None:
                 await first_start.follow(copy, side.runner, seen_by, say)
         except Exception as exc:
-            return await trial.failed(copy, side.runner, hidden, str(exc))
+            return await trial.failed(copy, side.runner, hidden, i18n.said(exc))
         outcome = await trial.observe(copy, side.runner, hidden, settle)
         outcome.restored, outcome.staged = restored, staging.copied
         return outcome

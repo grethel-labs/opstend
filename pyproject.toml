@@ -48,6 +48,7 @@ dev = [
     "pytest>=8.3",
     "pytest-asyncio>=0.24",
     "pytest-xdist>=3.8.0",
+    "sigstore>=3.6",  # the scanner proof (security/scanner_trust.py) is checked in tests
     # A real SNMP agent for the tests, answering from a recorded walk.
     "snmpsim>=1.2.2,<2",
     "pysmi>=2.0.0,<3",  # snmpsim imports it without declaring it
