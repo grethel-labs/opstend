@@ -6,13 +6,13 @@ import asyncio
 import json
 import re
 import secrets as pysecrets
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from typing import Any
 
 from pydantic import Field
 
 from opstend import i18n
-from opstend.adapters.runner import Runner
+from opstend.adapters.runner import CommandError, Runner
 from opstend.core.models import Host, HostDevice, Model
 from opstend.i18n import tr
 from opstend.secrets import Vault
@@ -29,6 +29,7 @@ from opstend.workloads.models import (
     sandbox_from,
 )
 from opstend.workloads.plan import (
+    CHECK_SECONDS,
     CPU_SHARE,
     MEMORY_SHARE,
     OPSTEND,
@@ -592,13 +593,90 @@ async def renew_forwarders(w: Workload, runner: Runner, bind: str, names: list[s
 
 
 PROBE_IMAGE = "docker.io/curlimages/curl:8.16.0"
+ATTEMPTS = 12  # a check that fails is tried again, PAUSE seconds apart
+PAUSE = 5
+DETAIL_CHARS = 160
+_ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
+
+
+async def hidden_values(w: Workload, vault: Vault) -> list[str]:
+    """The values of the application's secrets, to take out of what its commands print."""
+    out = []
+    for secret_id in sorted(set(w.secrets.values())):
+        try:
+            out.append(str(await asyncio.to_thread(vault.reveal, secret_id)))
+        except Exception:  # noqa: S112 - one that cannot be read cannot be printed either
+            continue
+    return [v for v in out if v]
+
+
+async def command_check(
+    w: Workload, runner: Runner, test: dict[str, Any], hidden: Sequence[str] | None
+) -> tuple[bool, str]:
+    """A check of a service without a port: its command, fixed in the service's running
+    container as its Podman health check (`plan.service_args`), ends with exit code 0
+    (and prints `expect_text`, if given). Podman runs it on request; nothing else can be
+    run in a container through the agent. What it printed comes back short and without
+    secrets; with `hidden` None (the secrets are not known) only how it ended."""
+    name = w.container(str(test["service"]))
+    try:
+        res = await runner.run(
+            ["podman", "healthcheck", "run", name], check=False, timeout=CHECK_SECONDS + 30
+        )
+    except CommandError:
+        return False, tr("The command took longer than {seconds} s", seconds=CHECK_SECONDS)
+    if res.code not in (0, 1):  # no such container, or none with this check yet
+        error = " ".join(res.stderr.split())[:120]
+        return False, tr("Podman could not run the check: {error}", error=error or str(res.code))
+    code, said = await _last_check(runner, name)
+    expected = test.get("expect_text")
+    ok = res.code == 0 and (not expected or expected in said)
+    if ok:
+        problem = ""
+    elif res.code == 0:
+        problem = tr("the expected text is missing")
+    elif code not in (None, 0):
+        problem = tr("Exit code {code}", code=code)
+    else:
+        problem = tr("The command took longer than {seconds} s", seconds=CHECK_SECONDS)
+    if hidden is None:
+        return ok, problem
+    said = _ANSI.sub("", said)
+    for value in hidden:
+        said = said.replace(value, "[secret]")
+    said = " ".join(said.split())
+    if not said:
+        return ok, problem
+    return ok, ": ".join(p for p in (problem, said) if p)[:DETAIL_CHARS]
+
+
+async def _last_check(runner: Runner, name: str) -> tuple[int | None, str]:
+    """Exit code and output of the newest run of a container's health check."""
+    found = await runner.run(
+        ["podman", "inspect", "--format", "{{json .State.Health}}", name], check=False, timeout=30
+    )
+    try:
+        log = (json.loads(found.stdout or "null") or {}).get("Log") or []
+        last = log[-1]
+        return int(last.get("ExitCode")), str(last.get("Output") or "")
+    except (ValueError, TypeError, AttributeError, IndexError):
+        return None, ""
 
 
 async def smoke_tests(
-    w: Workload, runner: Runner, image: str = PROBE_IMAGE
+    w: Workload,
+    runner: Runner,
+    image: str = PROBE_IMAGE,
+    *,
+    vault: Vault | None = None,
+    hidden: Sequence[str] | None = None,
 ) -> list[dict[str, Any]]:
-    """Run the adapter's checks from inside the workload's own network."""
+    """Run the adapter's checks: those on a port from inside the workload's own network,
+    command checks in the service's container (`command_check`). Their output is kept
+    only without the application's secrets: `hidden`, or those in `vault`."""
     results = []
+    if vault is not None and any(t.get("command") for t in w.tests):
+        hidden = [*(hidden or ()), *await hidden_values(w, vault)]
     checks = [t for t in w.tests if t.get("service") != "egress"]
     if w.through_proxy():
         # Without it the application has no way out, however healthy it looks.
@@ -610,6 +688,16 @@ async def smoke_tests(
             )
         )
     for test in checks:
+        if test.get("command"):
+            ok, detail = False, ""
+            for attempt in range(ATTEMPTS):
+                if attempt:
+                    await asyncio.sleep(PAUSE)
+                ok, detail = await command_check(w, runner, test, hidden)
+                if ok:
+                    break
+            results.append({**test, "ok": ok, "detail": detail})
+            continue
         if test.get("path") == "tcp":
             argv = [
                 "podman",
@@ -645,7 +733,7 @@ async def smoke_tests(
                 f"http://{test['service']}:{test['port']}{test.get('path', '/')}",
             ]
         ok, detail = False, ""
-        for _attempt in range(12):
+        for _attempt in range(ATTEMPTS):
             res = await runner.run(argv, check=False, timeout=60)
             body, _, code = res.stdout.rpartition("\n")
             if test.get("path") == "tcp":
@@ -663,7 +751,7 @@ async def smoke_tests(
                 detail = code.strip() or res.stderr.strip()[:120]
             if ok:
                 break
-            await asyncio.sleep(5)
+            await asyncio.sleep(PAUSE)
         # Keep the definition next to the result: the checks run again later.
         results.append({**test, "ok": ok, "detail": detail})
     return results

@@ -2548,7 +2548,7 @@ class LiveBackend:
                 plan = podman_plan(wl, bind, devices, peers)
                 await manager.execute(plan, runner, self.vault, host_name=host.name)
                 checked = wl.model_copy(update={"tests": []}) if later else wl
-                doc["tests"] = await manager.smoke_tests(checked, runner)
+                doc["tests"] = await manager.smoke_tests(checked, runner, vault=self.vault)
                 await manager.verify_ingress(wl, runner, bind, backend_ready=not later)
             except Exception as exc:
                 message = exc.args[0] if isinstance(exc, manager.IngressError) else str(exc)[:500]
@@ -2602,7 +2602,7 @@ class LiveBackend:
             doc["state"] = "stopped" if p["action"] == "stop" else "running"
             doc["keep_stopped"] = p["action"] == "stop"
         elif action == "workload.test":
-            doc["tests"] = await manager.smoke_tests(wl, runner)
+            doc["tests"] = await manager.smoke_tests(wl, runner, vault=self.vault)
         elif action == "workload.remove":
             await manager.remove(wl, runner, bool(p.get("purge")))
             doc["state"] = "removed"
@@ -2673,7 +2673,7 @@ class LiveBackend:
 
         try:
             seconds = await first_start.follow(wl, runner, seen_by, say)
-            doc["tests"] = await manager.smoke_tests(wl, runner)
+            doc["tests"] = await manager.smoke_tests(wl, runner, vault=self.vault)
             await manager.verify_ingress(wl, runner, bind)
         except Exception as exc:
             message = exc.args[0] if isinstance(exc, manager.IngressError) else str(exc)[:500]
@@ -2807,7 +2807,7 @@ class LiveBackend:
             if gone := await missing_data(wl, runner):
                 raise RuntimeError(data_is_gone(gone))
             await self._recreate(wl, runner)
-        failed = [t for t in await manager.smoke_tests(wl, runner) if not t["ok"]]
+        failed = [t for t in await manager.smoke_tests(wl, runner, vault=self.vault) if not t["ok"]]
         if failed:
             raise RuntimeError(manager.checks_failed(failed))
         return redeployed

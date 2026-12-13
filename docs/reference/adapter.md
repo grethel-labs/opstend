@@ -62,6 +62,26 @@ actions:                                         # commands a person can run
     command: [nginx, -t]
 ```
 
+## Checks
+
+Every adapter proves that its software works with at least one check, in the sandbox
+before anyone approves it, after installing, updating or moving it, and again and again
+while it runs. A check asks a port of a service (HTTP, or `path: tcp` to only open it).
+A service without any port, such as one that only waits for its actions, runs a cheap
+command in its running container instead; exit code 0 passes:
+
+```yaml
+tests:
+  - {name: Web interface answers, service: web, port: 8080, path: /, expect_status: [200]}
+  - {name: The worker is ready, service: worker, command: [worker, ready]}
+```
+
+The command becomes the Podman health check of the service's container, so a service
+has at most one; OpsTend asks Podman to run it, Podman never runs it by itself. What it
+prints is kept short (160 characters), without the application's secrets; the health
+shown for a running application keeps only how it ended. A service that people open
+still needs a check on its port.
+
 ## What is refused
 
 The same rules apply whether a model or a person wrote the file:
@@ -71,7 +91,8 @@ The same rules apply whether a model or a person wrote the file:
   path that leaves the repository,
 - `exposure: public`, full internet access (`egress: internet`) or `lan: true`,
 - a secret with a value or a default,
-- a test that accepts an error page, or no test at all,
+- a test that accepts an error page, or no test at all, and a check command with a part
+  that is longer than one short line,
 - more than 6 services, 4 CPUs, 8 GB memory or 200 GB storage,
 - placeholder hosts such as `example.com` in `egress_hosts`,
 - YAML anchors and aliases, and files in system paths.
@@ -407,10 +428,11 @@ fleet, an adapter that says any of this is not stored; update that node first.
 | --- | --- | --- | --- |
 | `name` | string | **required** | What the check proves, in plain words |
 | `service` | string | **required** | Which service is asked |
-| `port` | integer | **required** | On which container port |
+| `port` | integer |  | On which container port; a check has a `port` or a `command` |
 | `path` | string | `"/"` | An HTTP path such as `/health`, or `tcp` to only open the port |
 | `expect_status` | list of integer |  | HTTP status codes that count as success: 2xx, 3xx, 401 or 403. Error pages are refused. |
-| `expect_text` | string |  | Text the answer must contain |
+| `expect_text` | string |  | Text the answer (or what the command prints) must contain |
+| `command` | list of string |  | Instead of a port: run in the service's running container, as its Podman health check; passes when it ends with exit code 0 within 30 seconds (and prints `expect_text`, if set) |
 
 ### SourceBuild
 

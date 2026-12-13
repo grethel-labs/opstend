@@ -171,7 +171,7 @@ async def observe(
 ) -> Outcome:
     """Check running containers, wait, and check again. `hidden` values never leave in logs."""
     outcome = Outcome()
-    outcome.checks = await manager.smoke_tests(w, runner)
+    outcome.checks = await manager.smoke_tests(w, runner, hidden=hidden)
     passed = all(c["ok"] for c in outcome.checks)
     before = await _states(w, runner)
     if passed:
@@ -181,7 +181,7 @@ async def observe(
     outcome.containers = after
     failing = _unstable(before, after)
     if passed and not failing:
-        outcome.checks = await manager.smoke_tests(w, runner)
+        outcome.checks = await manager.smoke_tests(w, runner, hidden=hidden)
         passed = all(c["ok"] for c in outcome.checks)
     outcome.ok = passed and not failing
     outcome.failing = [n.removeprefix(f"{w.id}-") for n in failing]

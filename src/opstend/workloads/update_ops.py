@@ -449,7 +449,7 @@ class UpdateOps(BackupOps):
             raise RuntimeError(not_for_real(reason)) from exc
         target.pins = {**target.pins, **await updates.pins(target, side.runner)}
         # The checks of the new definition, run: stored unrun they read as failed.
-        target.tests = await manager.smoke_tests(target, side.runner)
+        target.tests = await manager.smoke_tests(target, side.runner, vault=self.vault)
         target.state = WorkloadState.RUNNING
         target.message = done
         target.i18n.pop("message", None)

@@ -2318,6 +2318,7 @@
   "adapter:Setting.service",
   "adapter:Setting.template",
   "adapter:Setting.type",
+  "adapter:SmokeTest.command",
   "adapter:SmokeTest.expect_status",
   "adapter:SmokeTest.expect_text",
   "adapter:SmokeTest.name",
