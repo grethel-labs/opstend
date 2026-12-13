@@ -176,6 +176,11 @@ MikroTik (they read; see *Built*), QDevice and ZFS replication, acceptance on re
   24.04 with ZFSBootMenu on physical hardware and add recovery for unsupported boot
   layouts. Recovery when the agent stays unreachable still needs console access.
   [Issue #215](https://github.com/grethel-labs/opstend/issues/215)
+- [ ] **Applications in Proxmox containers and VMs.** Every operation on an
+  application's containers goes through one runtime interface (`workloads/backends`),
+  with Podman as its first and only backend; nothing changed for users. Next: Proxmox
+  LXC from OCI images, libvirt and Proxmox QEMU as further backends.
+  [Issue #306](https://github.com/grethel-labs/opstend/issues/306)
 - [x] **Security updates on Arch Linux ARM.** No ARM-specific feed exists, so packages
   Arch Linux also builds (95 % of `core` and `extra` have the same version) are checked
   against the Arch Linux security tracker; the kernels, board packages and own
