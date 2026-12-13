@@ -754,14 +754,15 @@ class BackupOps:
         return {place: found} if place else {}
 
     @contextlib.asynccontextmanager
-    async def one_at_a_time(self, loc: Location) -> AsyncIterator[None]:
+    async def one_at_a_time(self, loc: Location, *, always: bool = False) -> AsyncIterator[None]:
         """Hold the fleet-wide lease of an exclusive location (Internxt rotates its token
         with every call) while the block runs: across controllers, and against jobs on
         the leader. Waits `lane_patience` seconds for the operation running there, then
-        raises `locations.Busy`. Other kinds, and a lease this task holds already, pass.
+        raises `locations.Busy`. Other kinds pass, unless `always` (an operation that may
+        create the repository); so does a lease this task holds already.
         """
         held = _HELD.get()
-        if not locations.exclusive(loc) or loc.id in held:
+        if not (always or locations.exclusive(loc)) or loc.id in held:
             yield
             return
         holder = uuid.uuid4().hex
@@ -975,7 +976,9 @@ class BackupOps:
         through `storage_call`.
         """
         loc = self.location(location_id)
-        async with self.one_at_a_time(loc):
+        # A check may create the repository: two at once (saving, and the job that tests
+        # the storage) would each create one in the same place. One after the other.
+        async with self.one_at_a_time(loc, always=True):
             return await self._check_location(loc, nodes)
 
     async def _check_location(self, loc: Location, nodes: dict[str, Any]) -> dict[str, Any]:

@@ -464,3 +464,34 @@ async def test_only_one_machine_creates_the_repository_and_before_the_others(tmp
     done = await ops.check_location("L1", {"a": None, "b": Empty("b"), "c": Empty("c")})
     assert repository["made"] == 1 and done["reachable_from"] == ["b", "c"]
     assert [e for e in events if e[0] == "start"] == [("start", "b", True), ("start", "c", False)]
+
+
+async def test_two_checks_of_one_location_at_once_make_one_repository(tmp_path):
+    """Found in the lab: saving a new WebDAV location checked it, and the job "Test the
+    storage" checked it at the same moment; both created a repository in the same place.
+    A check may create one, so checks of a location run one after the other, whatever
+    its kind."""
+    import asyncio
+
+    _store, ops = checking(tmp_path, "webdav", url="https://192.0.2.20/dav", path="x")
+    repository = {"made": 0, "config": False}
+
+    class Racy(Node):
+        """Storage that, like restic, looks for the config and creates it if missing."""
+
+        async def run(self, argv, input_data=None, **kw):
+            body = json.loads(input_data)
+            if body["op"] != "check":
+                return await super().run(argv, input_data, **kw)
+            missing = not repository["config"]
+            await asyncio.sleep(0.02)  # between `cat config` and `init`
+            if missing and body.get("create", True) is not False:
+                repository["made"] += 1
+                repository["config"] = True
+            out = {"created": missing, "copies": 0}
+            return type("R", (), {"code": 0, "stdout": json.dumps(out), "stderr": ""})()
+
+    await asyncio.gather(
+        ops.check_location("L1", {"a": Racy()}), ops.check_location("L1", {"a": Racy()})
+    )
+    assert repository["made"] == 1
