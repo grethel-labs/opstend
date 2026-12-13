@@ -203,6 +203,9 @@ async def check_images(
         imagechecks.remember(checks)
         for owner in owners:
             out.findings += imagechecks.secret_findings(checks, f"workload/{owner}", ref)
+            out.findings += imagechecks.config_findings(checks, f"workload/{owner}", ref)
+            if not checks.history:
+                out.findings.append(imagechecks.no_history(f"workload/{owner}", ref))
     return out
 
 
@@ -210,6 +213,7 @@ def _known(image_id: str) -> dict[str, Any] | None:
     found = imagechecks.remembered(image_id)
     return None if found is None else {
         "image_id": found.image_id, "secrets": found.secrets, "config": found.config,
+        "history": found.history,
     }  # fmt: skip
 
 

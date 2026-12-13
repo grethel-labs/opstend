@@ -101,6 +101,9 @@ def reduce(raw: dict[str, Any]) -> dict[str, Any]:
     config = list({d["id"]: d for d in config}.values())
     return {
         "image_id": str(meta.get("ImageID") or raw.get("ArtifactID") or "").removeprefix("sha256:"),
+        # Trivy rebuilds a Dockerfile from the image's history. An image without one
+        # (imported from an archive, squashed) has nothing to check: that is a gap.
+        "history": bool((meta.get("ImageConfig") or {}).get("history") or []),
         "secrets": sorted(secrets, key=lambda d: (d["rule"], d["location"])),
         "config": sorted(config, key=lambda d: d["id"]),
     }
@@ -116,6 +119,7 @@ class Checks:
     image_id: str
     secrets: list[dict[str, str]] = field(default_factory=list)
     config: list[dict[str, str]] = field(default_factory=list)
+    history: bool = True  # whether the image carries the history its settings are read from
 
 
 _reused: dict[str, tuple[float, Checks]] = {}
@@ -141,6 +145,7 @@ def from_report(report: dict[str, Any]) -> Checks:
         image_id=str(report.get("image_id") or ""),
         secrets=list(report.get("secrets") or []),
         config=list(report.get("config") or []),
+        history=bool(report.get("history", True)),
     )
 
 
@@ -190,5 +195,141 @@ def not_checked(target: str, ref: str, out: isolated.Outcome) -> Finding:
         advice=tr(
             "The next scan tries again. A clean result needs the scan to complete; until "
             "then nothing is known about secrets inside this image."
+        ),
+    )
+
+
+# --- the image's own settings, and what the deployment does about them --------------------
+
+# OpsTend runs every application with `--userns=auto` (root in the container is an
+# unprivileged ID on the host), `--cap-drop=ALL` with a short list added back and
+# `no-new-privileges`, and checks health from outside, with the adapter's own tests (see
+# workloads.plan.service_args). Some defaults of an image therefore do not apply as the
+# check assumes. Nothing here relaxes a runtime check: this only says what is true.
+OVERRIDDEN = "overridden"  # the setting is not used by the deployment
+LIMITED = "limited"  # the setting is as the image has it, but contained by the deployment
+UNCHANGED = "unchanged"  # the deployment does not change it
+DEPLOYMENT = {"DS-0026": OVERRIDDEN, "DS-0002": LIMITED}  # rule -> what the deployment does
+
+
+def deployment(rule: str) -> tuple[str, str] | None:
+    """How OpsTend's deployment treats the default an image rule is about, if it does:
+    the status and the reason, in the reader's language."""
+    status = DEPLOYMENT.get(rule)
+    if status is None:
+        return None
+    if status == OVERRIDDEN:  # DS-0026: no HEALTHCHECK defined
+        return status, tr(
+            "OpsTend does not use the image's HEALTHCHECK: it checks health from outside, "
+            "with the tests of the adapter."
+        )
+    return status, tr(  # DS-0002: the image's user is root
+        "OpsTend runs it in its own user namespace, so root in the container is an "
+        "unprivileged user of the host, with all capabilities dropped but a short list, "
+        "and no new privileges. The image still runs as root inside."
+    )
+
+
+def reduce_file(raw: dict[str, Any]) -> dict[str, Any]:
+    """The same allowlist for a Containerfile: the rule, the instruction and its line."""
+    found: list[dict[str, str]] = []
+    for result in raw.get("Results") or []:
+        for m in result.get("Misconfigurations") or []:
+            if m.get("Status") not in (None, "FAIL"):
+                continue
+            ident = str(m.get("ID") or "")
+            severity = str(m.get("Severity") or "LOW").upper()
+            cause = m.get("CauseMetadata") or {}
+            line = cause.get("StartLine")
+            found.append(
+                {
+                    "id": ident if RULE.fullmatch(ident) else "unknown",
+                    "title": str(m.get("Title") or "")[:120],
+                    "severity": severity if severity in SEVERITY else "LOW",
+                    "resolution": str(m.get("Resolution") or "")[:300],
+                    "instruction": _instruction(m),
+                    "line": str(line) if isinstance(line, int) else "",
+                }
+            )
+    return {"config": sorted(found, key=lambda d: (d["id"], d["line"]))}
+
+
+CONTAINERFILE = isolated.Mode(
+    "containerfile", fmt="json", misconfig="dockerfile", reduce=reduce_file
+)
+MAX_CONTAINERFILE = 256 * 1024
+
+
+def describe(item: dict[str, str]) -> dict[str, str]:
+    """A finding of the image's settings with what the deployment does about it."""
+    how = deployment(item["id"])
+    return {**item, "deployment": how[0] if how else ""}
+
+
+def config_findings(checks: Checks, target: str, ref: str) -> list[Finding]:
+    """The image's own settings that a check rule dislikes. Where OpsTend's deployment
+    does not use or contains the default, the finding says so and is only low."""
+    out = []
+    for item in checks.config:
+        how = deployment(item["id"])
+        status = how[0] if how else ""
+        where = (
+            tr(
+                "the {instruction} instruction of its configuration",
+                instruction=item["instruction"],
+            )
+            if item.get("instruction")
+            else tr("its configuration")
+        )
+        detail = tr(
+            "Rule {rule} applies to {where} (image {image}, ID {id}).",
+            rule=item["id"], where=where, image=ref, id=checks.image_id[:12],
+        )  # fmt: skip
+        if how:
+            detail = tr(
+                "Rule {rule} applies to {where} (image {image}, ID {id}). {status} {note}",
+                rule=item["id"], where=where, image=ref, id=checks.image_id[:12],
+                status=_status_text(status), note=how[1],
+            )  # fmt: skip
+        out.append(
+            Finding(
+                id=_id("cfg-", target, checks.image_id, item["id"]),
+                target=target,
+                kind=FindingKind.CONFIGURATION,
+                severity=Severity.LOW if status == OVERRIDDEN else SEVERITY[item["severity"]],
+                title=tr("Image setting: {title}", title=item["title"]),
+                detail=detail,
+                recommendation=tr(
+                    "In the Containerfile of the image (or its adapter), or by choosing "
+                    "another image: {resolution}",
+                    resolution=item["resolution"] or item["title"],
+                ),
+            )
+        )
+    return out
+
+
+def _status_text(status: str) -> str:
+    return (
+        tr("Overridden by the deployment.")
+        if status == OVERRIDDEN
+        else tr("Limited by the deployment.")
+        if status == LIMITED
+        else ""
+    )
+
+
+def no_history(target: str, ref: str) -> Finding:
+    return scanner.coverage_gap(
+        target,
+        tr(
+            "The configuration of image {image} could not be checked: it carries no build "
+            "history to read its settings from.",
+            image=ref,
+        ),
+        part=f"image-config:{ref}",
+        advice=tr(
+            "The files and the secrets of the image were checked. Build or pull an image "
+            "that keeps its history to have its settings checked, too."
         ),
     )

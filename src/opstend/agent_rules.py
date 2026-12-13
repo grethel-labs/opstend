@@ -358,7 +358,7 @@ PODMAN = {
     "image": {"inspect", "exists", "ls", "list", "rm", "prune", "save"},
     "images": set(),
     "network": {"create", "rm", "connect", "disconnect", "inspect", "ls", "exists", "reload"},
-    "volume": {"create", "rm", "exists", "inspect", "ls"},
+    "volume": {"create", "rm", "exists", "inspect", "ls", "import"},
     "secret": {"create", "rm", "exists", "inspect", "ls"},
     "container": {"clone", "exists", "inspect", "ls", "list", "rm", "start", "stop",
                   "restart"},
@@ -560,6 +560,7 @@ SCAN_FLAGS = {"--quiet", "--skip-version-check", "--offline-scan", "--skip-db-up
 SCAN_VALUES = {
     "--format": {"cyclonedx", "json"},
     "--scanners": {"secret", "license", "misconfig", "secret,misconfig", "misconfig,secret"},
+    "--misconfig-scanners": {"dockerfile"},
     "--image-config-scanners": {"secret", "misconfig", "secret,misconfig", "misconfig,secret"},
 }  # fmt: skip
 
@@ -596,6 +597,10 @@ def _scanner_run(args: list[str]) -> None:
             raise refuse("the scanner reads the mounted image only")
     elif tool[:1] == ["image"] and "--volume" in given:
         rest, target = tool[1:], []
+    elif tool[:1] == ["config"] and "--volume" in given:
+        rest, target = tool[1:-1], tool[-1:]
+        if target != ["/scan"]:
+            raise refuse("the scanner reads the files of its volume only")
     else:
         raise refuse("the scanner reads a mounted image or an archive of one")
     seen: set[str] = set()
@@ -617,7 +622,9 @@ def _scanner_run(args: list[str]) -> None:
         if name == "--input" and value and SCAN_ARCHIVE.fullmatch(value) and not target:
             continue
         raise refuse(f"the scanner is not run with {name[:40]}")
-    if ("--input" in seen) != (not target):
+    if tool[:1] == ["config"] and "--misconfig-scanners" not in seen:
+        raise refuse("the scanner is told what kind of file to check")
+    if ("--input" in seen) != (not target and tool[:1] == ["image"]):
         raise refuse("the scanner reads an archive only through --input")
 
 
@@ -764,6 +771,11 @@ def _podman(args: list[str]) -> None:
             sub = (rest or ["?"])[0][:40]
             raise refuse(f"podman {command} {sub} is not allowed through the agent")
         key, rest = f"{command} {rest[0]}", rest[1:]
+    if key == "volume import":
+        # Files for one scan, from standard input into the volume made for it.
+        if len(rest) != 2 or rest[1] != "-" or not SCAN_VOLUME.fullmatch(rest[0]):
+            raise refuse("podman volume import fills the volume of one scan from standard input")
+        return
     if key == "image save":
         _save(rest)
         return

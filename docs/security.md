@@ -261,6 +261,17 @@ matched value, a snippet or the raw report. A check that did not complete is its
 result of one image ID is reused for the same ID on other applications and machines for a
 day. Findings are for review; nothing is blocked yet.
 
+**Containerfiles and image settings.** The exact Containerfile of a source build is checked
+before the build (the scanner reads it from a volume made for that scan, without network), and the configuration of the
+finished or pulled image (user, health check, environment) after it, including what a
+mounted file system does not show. Each finding names the rule, where it applies (a line, an
+instruction, the image configuration) and the remedy for the person who writes the adapter or
+the image. Where OpsTend's own deployment does not use or contains an image's default, the
+finding says so and is only low: the image's HEALTHCHECK is *overridden* (OpsTend checks
+health from outside), and a root user is *limited* (own user namespace, dropped capabilities).
+These notes change no runtime rule: OpsTend's isolation stays as it is. An image without
+build history cannot have its settings checked and is shown as a gap.
+
 What cannot be checked is never shown as clean: an image that cannot be scanned, a host
 that does not answer, a distribution the service has no data for (Fedora and Arch Linux
 ARM have none anywhere; Arch Linux only in a service that mirrors its own security tracker) each show up as *Security scan incomplete* with the reason and what

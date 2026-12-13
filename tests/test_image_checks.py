@@ -147,7 +147,7 @@ def test_the_report_keeps_the_rule_and_the_place_and_nothing_it_quoted():
 async def test_the_scan_returns_only_the_reduced_report_and_never_the_raw_one():
     host = Host(trivy_report())
     done = await isolated.scan(host, images.TRIVY, images.built_ref(ID), imagechecks.CHECKS)
-    assert done.ok and set(done.report) == {"image_id", "secrets", "config"}
+    assert done.ok and set(done.report) == {"image_id", "history", "secrets", "config"}
     assert TOKEN not in json.dumps(done.report)
 
 
