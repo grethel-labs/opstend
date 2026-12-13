@@ -232,7 +232,7 @@ async def test_settings_are_tried_before_they_are_kept_and_secrets_sealed():
 
     async def write(command):
         writes.append(command)
-        store.apply(command)
+        return store.apply(command)  # like the cluster: whether it was applied
 
     class Runner:
         def __init__(self, created=True, code=0, stderr="denied", refused=""):
