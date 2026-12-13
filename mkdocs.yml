@@ -188,6 +188,7 @@ nav:
       - Secrets and OpenBao: secrets.md
       - Publishing an application: publishing.md
       - Vulnerability data: vulnerability-data.md
+      - Trivy checks in CI: ci-scanning.md
       - Application updates: app-updates.md
       - When a host fails: resilience.md
       - Notifications: notifications.md
