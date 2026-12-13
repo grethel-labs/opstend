@@ -263,6 +263,16 @@ def build_parser() -> argparse.ArgumentParser:
 
     check = sub.add_parser("check-config", help="validate the configuration file")
     check.add_argument("--config", default="/etc/opstend/opstend.yaml")
+
+    panel = sub.add_parser("panel", help="tools for service builders: the pages an adapter brings")
+    panel_sub = panel.add_subparsers(dest="panel_command", required=True)
+    panel_check = panel_sub.add_parser(
+        "check",
+        help="check the panel of an adapter file (exit 0 valid, 1 with one line per problem)",
+    )
+    panel_check.add_argument(
+        "adapter", help="the adapter file, e.g. integration/opstend/adapter.yaml"
+    )
     return parser
 
 
@@ -283,6 +293,15 @@ def main(argv: list[str] | None = None) -> int:
         return agent_main()
     if args.command == "check-config":
         return _check(args)
+    if args.command == "panel":
+        from opstend.workloads import panel
+
+        problems = panel.check_file(Path(args.adapter))
+        for problem in problems:
+            print(problem)
+        if not problems:
+            print("The panel is valid.")
+        return 1 if problems else 0
     if args.command == "setup-code":
         return _setup_code(args)
     if args.command == "web-certificate":

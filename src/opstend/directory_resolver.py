@@ -16,6 +16,7 @@ knows it and a Directory that is turned off is taken out of every node again.
 from __future__ import annotations
 
 import json
+from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
 from opstend import directory, directory_dns, directory_reach
@@ -33,6 +34,9 @@ FEATURE = "directory-resolver"
 APPLIED = "resolvers"  # directory/resolvers: node id -> what was set
 OPSTEND = "/opt/opstend/current/bin/opstend"
 OFF: dict[str, Any] = {"zone": "", "servers": [], "name": ""}
+# What an agent from before an update says to a command it does not know yet.
+AGENT_OLD = "opstend is not allowed through the agent"
+RETRY_AFTER = timedelta(seconds=60)
 
 
 def applied(rt: Runtime) -> dict[str, dict[str, Any]]:
@@ -93,6 +97,31 @@ def _last(rt: Runtime) -> Job | None:
     return max(done, key=lambda j: j.created_at, default=None)
 
 
+def old_agent(job: Job) -> bool:
+    """Whether a job failed only because the node's agent did not know the command yet:
+    a self-update restarts the service first and the agent a moment later."""
+    return any(AGENT_OLD in (s.error or "") for s in job.steps)
+
+
+def waits_for_person(rt: Runtime, target: str, last: Job | None) -> bool | None:
+    """After a failed job: True when it waits for a person, False when it is proposed
+    again by itself (it met an agent from before an update, once within an hour), None
+    when it is too early to try again."""
+    if last is None or last.state not in ("failed", "rolled_back"):
+        return False
+    if not old_agent(last):
+        return True
+    now = datetime.now(UTC)
+    if now - last.updated_at < RETRY_AFTER:
+        return None
+    earlier = [
+        j for j in rt.engine.list()
+        if j.target == target and j.id != last.id and old_agent(j)
+        and now - j.updated_at < timedelta(hours=1)
+    ]  # fmt: skip
+    return bool(earlier)
+
+
 def wanted(rt: Runtime) -> list[dict[str, Any]]:
     """A proposal when a node resolves the Directory's zone differently than it should.
     A failed job waits for a person; a declined one is not proposed again as it was."""
@@ -105,7 +134,9 @@ def wanted(rt: Runtime) -> list[dict[str, Any]]:
     params = [s.params for s in todo]
     if last is not None and last.state == "rejected" and [s.params for s in last.steps] == params:
         return []
-    failed = last is not None and last.state in ("failed", "rolled_back")
+    failed = waits_for_person(rt, TARGET, last)
+    if failed is None:
+        return []
     return [{
         "target": TARGET, "key": TARGET, "ask": failed,
         "title": tr("Let the nodes resolve the Directory's names"),
