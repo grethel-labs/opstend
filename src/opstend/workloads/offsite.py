@@ -98,7 +98,8 @@ _CERT_MAX = 8 * 1024
 class OffsiteError(RuntimeError):
     """`kind` names a refusal the caller explains in its own words: "password" (the
     repository password is wrong), "missing" (no repository there), "large" (the copy is
-    larger than the caller takes), "gone" (no such copy of the state), "code" (Internxt
+    larger than the caller takes), "gone" (no such copy of the state), "absent" (this machine has not fetched that copy
+    of the state yet), "code" (Internxt
     asks for a two-factor code to sign in), "signin" (the remote's token is lost or can
     no longer be refreshed: sign in again). `remote` is the rclone section when rclone
     changed it before the operation failed, so that a rotated token is not lost."""
@@ -599,7 +600,7 @@ def push_state(restic: Restic, request: dict[str, Any]) -> dict[str, Any]:
         raise OffsiteError("not a copy of OpsTend's state")
     path = Path(Config.load(CONFIG).data_dir) / "recovery" / name
     if not path.is_file():
-        raise OffsiteError("this copy is not on this machine")
+        raise OffsiteError("this copy is not on this machine", kind="absent")
     ready(restic, request)
     restic("unlock", check=False)
     done = restic(

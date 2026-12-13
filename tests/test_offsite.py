@@ -337,11 +337,12 @@ def test_opstends_own_copy_goes_outside_by_its_checked_name(tmp_path, monkeypatc
     for bad in ("../../etc/shadow", "opstend-state-x.opr", "notes.opr"):
         with pytest.raises(offsite.OffsiteError, match="not a copy"):
             offsite.handle({"op": "state", "target": S3, "secrets": SECRETS, "name": bad}, Restic())
-    with pytest.raises(offsite.OffsiteError, match="not on this machine"):
+    with pytest.raises(offsite.OffsiteError, match="not on this machine") as absent:
         offsite.handle(
             {"op": "state", "target": S3, "secrets": SECRETS, "name": name.replace("01", "02")},
             Restic(),
         )
+    assert absent.value.kind == "absent"
     # An append-only location refuses thinning out: the copy is there, nothing is forgotten.
     restic = Restic()
     asked = {"op": "state", "target": S3, "secrets": SECRETS, "name": name, "thin": False}
@@ -400,6 +401,24 @@ async def test_after_an_application_opstends_own_newest_copy_follows_once():
     again = Runner()
     await ops.state_outside(again, loc)
     assert again.sent == [], "the same copy goes outside once"
+    # Found in the lab: a new copy is made on one machine, and the others fetch it a little
+    # later. A machine that has not got it yet is no failure; the next copy brings it.
+    newer = "opstend-state-20261202T023221Z.opr"
+    store.apply({"op": "meta", "key": copies.LATEST, "value": json.dumps({"name": newer})})
+
+    class Absent(Runner):
+        async def run(self, argv, input_data=None, **kw):
+            self.sent.append(json.loads(input_data))
+            out = json.dumps({"refused": "absent", "error": "this copy is not on this machine"})
+            return type("R", (), {"code": 1, "stdout": out, "stderr": ""})()
+
+    absent = Absent()
+    await ops.state_outside(absent, loc)
+    assert absent.sent and json.loads(store.meta(copies.OUTSIDE))["l1"]["name"] == name
+    assert json.loads(store.meta(copies.OUTSIDE))["l1"]["state"] == "copied"
+    later = Runner()
+    await ops.state_outside(later, loc)
+    assert later.sent[0]["name"] == newer
 
 
 # WebDAV, rclone, Internxt and REST servers: rclone runs from OpsTend's pinned path and

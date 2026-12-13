@@ -1130,6 +1130,12 @@ class BackupOps:
                 runner, loc, "state", name=newest, thin=not loc.append_only, create=False
             )
             result = {"state": "copied", "name": newest, "snapshot": done["snapshot"]}
+        except outside.Refused as exc:
+            if exc.kind == "absent":
+                # Made on another machine, not fetched here yet: the next copy brings it.
+                return
+            log.warning("OpsTend's own copy did not go to %s: %s", loc.id, exc)
+            result = {"state": "failed", "name": newest, "error": _reason(exc)}
         except Exception as exc:  # reported; the application's copy stands
             log.warning("OpsTend's own copy did not go to %s: %s", loc.id, exc)
             result = {"state": "failed", "name": newest, "error": _reason(exc)}
