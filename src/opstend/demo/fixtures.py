@@ -1217,6 +1217,20 @@ def load(store: Store) -> None:
     )
     bao.host_id, bao.state, bao.created_by = "linux:nuc-c", WorkloadState.RUNNING, "opstend"
     _containers(store, bao)  # the slot's settings: see secretstore.DEMO
+    # An application outside OpsTend reads its passwords from OpenBao (opstend.appaccess);
+    # the demo keeps no values, only what OpsTend records about them.
+    made = (NOW - timedelta(days=20)).timestamp()
+    store.put("app_access", "workstation", {
+        "id": "workstation", "name": "workstation", "prefixes": ["apps/workstation/"],
+        "secret_id_days": 365, "secret_id_uses": 0, "cidrs": [], "token_ttl": "15m",
+        "token_max_ttl": "1h", "by": "admin", "at": made, "renewed_by": "admin",
+        "renewed_at": made, "expires_at": made + 365 * 86400,
+    })  # fmt: skip
+    for rel in ("ws-main/anna", "ws-tv/tv"):
+        store.put("app_value", f"workstation:{rel}", {
+            "id": f"workstation:{rel}", "access": "workstation", "path": rel,
+            "fields": ["password"], "by": "admin", "at": made,
+        })  # fmt: skip
     for wl in (kuma, mqtt, sandbox, push, entry, advisories, bao):
         wl.tests = [{**t, "ok": True, "detail": "200"} for t in wl.tests]
         store.put("workload", wl.id, wl.model_dump(mode="json"))

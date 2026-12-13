@@ -62,6 +62,7 @@ OPSTEND_COMMANDS = (
     "resolver-apply",
     "directory-vm",
     "realm-apply",
+    "openbao-rights",
 )
 
 

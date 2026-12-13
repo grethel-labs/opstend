@@ -267,6 +267,43 @@ test("OpenBao keeps the secrets, and OpsTend's own access data is named as such"
   await expect(page.getByRole("button", { name: /Stop using/ })).toHaveCount(0);
 });
 
+test("an application outside OpsTend gets read access to OpenBao and its values", async ({ page }) => {
+  await page.goto("/#/settings?tab=secrets");
+  const card = page.locator("section", { has: page.getByRole("heading", { name: "Access for applications outside OpsTend" }) });
+  await expect(card).toContainText("never write");
+  const row = card.locator("tr", { hasText: "workstation" });
+  await expect(row).toContainText("apps/workstation/");
+  // A new access: role ID and secret ID once, never again.
+  await card.locator('[name="access-name"]').fill("printer");
+  await card.getByRole("button", { name: "Create access" }).click();
+  const issued = card.getByTestId("app-access-issued");
+  await expect(issued).toContainText("They are shown once");
+  await expect(issued.locator('[name="issued-secret-id"]')).toHaveValue(/^demo-/);
+  await issued.getByRole("button", { name: "I have kept them" }).click();
+  await expect(card.getByTestId("app-access-issued")).toHaveCount(0);
+  await expect(card.locator("tr", { hasText: "printer" })).toContainText("apps/printer/");
+  // Values: listed by path and field, a generated one shown once, revealed on request.
+  await row.getByRole("button", { name: "Values" }).click();
+  const values = card.getByTestId("app-values");
+  await expect(values).toContainText("ws-main/anna");
+  await values.locator('[name="value-path"]').fill("ws-main/ben");
+  await values.getByRole("button", { name: "Store" }).click();
+  const shown = values.getByTestId("app-value-shown");
+  await expect(shown.locator('[name="shown-value"]')).toHaveValue(/^[A-Za-z0-9]{32}$/);
+  const generated = await shown.locator('[name="shown-value"]').inputValue();
+  await shown.getByRole("button", { name: "Hide" }).click();
+  await expect(values.locator("tr", { hasText: "ws-main/ben" })).toContainText("password");
+  await expect(values).not.toContainText(generated);
+  await values.getByRole("button", { name: "Reveal password of ws-main/ben" }).click();
+  await expect(values.getByTestId("app-value-shown").locator('[name="shown-value"]')).toHaveValue(generated);
+  // Paths outside the access are refused with the reason.
+  await values.locator('[name="value-path"]').fill("../other/x");
+  await values.getByRole("button", { name: "Store" }).click();
+  await expect(values).toContainText("Each part of a path");
+  await card.getByRole("button", { name: "Remove the access printer" }).click();
+  await expect(card.locator("tr", { hasText: "printer" })).toHaveCount(0);
+});
+
 test("storage outside the fleet is set up, with an honest warning until then", async ({ page }) => {
   await page.goto("/#/settings?tab=offsite");
   await expect(page.getByText("Backups only exist on your own machines.")).toBeVisible();

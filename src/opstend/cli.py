@@ -224,6 +224,11 @@ def build_parser() -> argparse.ArgumentParser:
         help="create OpsTend's role, user and API token on this Proxmox VE server and print them (root)",
     )
     sub.add_parser(
+        "openbao-rights",
+        help="give OpsTend's policy in the OpenBao on this host its rights, over OpenBao's "
+        "local socket (JSON on stdin, root)",
+    )
+    sub.add_parser(
         "resolver-apply",
         help="ask the Directory for the names of its zone on this host (JSON on stdin, root)",
     )
@@ -475,6 +480,10 @@ def main(argv: list[str] | None = None) -> int:
         from opstend import realm
 
         return realm.cli()
+    if args.command == "openbao-rights":
+        from opstend import openbao_rights
+
+        return openbao_rights.cli()
     if args.command == "resolver-apply":
         from opstend import resolver
 
