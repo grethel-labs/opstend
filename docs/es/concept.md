@@ -141,6 +141,7 @@ es la única fuente válida y solo cuenta lo que funciona en sistemas reales.
 - Un administrador decide, por aplicación y modelo, si una pasarela puede usar un proveedor de respaldo cuando falla el modelo local. El interruptor de toda la flota se probó en una pasarela en funcionamiento.
 - Una pasarela puede usar un motor de IA en otro host por TLS, con su propia clave y puertos de acceso restringido. Un modelo local respondió en esta configuración con dos nodos Linux.
 - Las flotas nuevas seleccionan Grethel Labs Directory para las identidades de Linux, el DNS y los certificados privados. Se puede activar una instalación preparada como servicio de sistema de OpsTend. Puedes elegir tu servidor FreeIPA o continuar sin él.
+- El catálogo de modelos (Ajustes, Inference) lista los modelos incluidos en la versión, los candidatos que los motores de IA encontraron en registros aprobados (origen, editor, licencia, última comprobación, tamaño y SHA-256 fijados por archivo) y los modelos alojados de la pasarela de IA con su estado de actualización. Una revisión descubierta solo se puede instalar cuando su motor verificó cada archivo en cuarentena, sin una nueva versión de OpsTend. Probado en una VM de laboratorio con los metadatos reales de Hugging Face y un motor real; la admisión de un conjunto de varios gigabytes no se ejecutó allí.
 
 **Todavía no**
 

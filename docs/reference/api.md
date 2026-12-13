@@ -116,6 +116,10 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `POST /api/model-service` | admin | Let OpsTend run the model service: one job with a preview |
 | `DELETE /api/model-service` | admin | Stop running the model service: one job with a preview |
 | `GET /api/model-service/choices` | admin | For one host: every adapter that provides an AI model, whether it meets the contract for a model service OpsTend runs (`missing`: what it lacks, in plain words), and the models of each one that does: whether each fits (memory the model needs, or the adapter reserves, against the memory free there; a GPU render node for a GPU image), why not, how long its first start may take, and which is chosen first |
+| `GET /api/model-service/catalog` | admin | The model catalog: the models shipped with this release (always), the candidates each AI engine discovered in the registries it watches, with origin, publisher, license, when it was last checked and how far admission is (`pending`, `checking`, `verified`, `blocked`; findings, scanner errors and incomplete coverage are separate states of each file), and the models the AI gateway lists for subscriptions and cloud connections (source, last refresh, access confirmed or not) |
+| `POST /api/model-service/catalog/refresh` | admin | Ask an engine to read its registries now (an engine of an older release says `unsupported`; it reads them every quarter of an hour anyway) |
+| `POST /api/model-service/catalog/admit` | admin | Have the engine verify the files of one immutable revision in quarantine (pins, GGUF layout, malware scan of the whole file) |
+| `POST /api/model-service/catalog/install` | admin | Add a discovered model to an engine; refused unless the engine verified every file of it for this revision |
 | `POST /api/model-service/setup` | admin | From a model to a working Zorec in one job with a preview: installs an engine for the model on the host (sized to it: never more than 85 % of the free memory where it runs, with the longest context that fits), waits for its download and its checks, installs the AI gateway beside it if there is none (or connects the one there is to the new engine), and lets Zorec use the model after one real answer |
 | `POST /api/model-service/connect` | admin | Connect the model service OpsTend runs to Zorec again, for example after its model source was removed in the AI settings: one job that fetches the connection data, asks the service a real question and adds it |
 | `GET /api/vulnerability-data` | viewer | Where the security scan gets its vulnerability data: the service OpsTend runs, your own, or none (`provider`); what the last scan used and how old that data was; while there is no usable data, since when and why (`unavailable`); and the job that sets the service up while it is open (`pending`) |
@@ -1007,7 +1011,7 @@ lists do not know it.
 
 Role: **admin**.
 
-Body (`Install`):
+Body (`opstend__api__entry_api__Install`):
 
 | Field | Type | Default | Meaning |
 | --- | --- | --- | --- |
@@ -1239,6 +1243,73 @@ Role: **admin**.
 | Parameter | In | Type | Required |
 | --- | --- | --- | --- |
 | `host` | query | string | yes |
+
+### `GET /api/model-service/catalog`
+
+The model catalog: the models shipped with this release (always), the candidates
+each AI engine discovered in the registries it watches, with origin, publisher,
+license, when it was last checked and how far admission is (`pending`, `checking`,
+`verified`, `blocked`; findings, scanner errors and incomplete coverage are
+separate states of each file), and the models the AI gateway lists for
+subscriptions and cloud connections (source, last refresh, access confirmed or
+not). `fallback` is true while a registry or an engine does not answer: the
+shipped models stay offered. Downloads nothing; changes nothing.
+
+Role: **admin**.
+
+### `POST /api/model-service/catalog/refresh`
+
+Ask an engine to read its registries now (an engine of an older release says
+`unsupported`; it reads them every quarter of an hour anyway). Hosted models are
+refreshed by the AI gateway itself, after sign-in and periodically.
+
+Role: **admin**.
+
+Body (`Refresh`):
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `engine` | string | **required** |  |
+
+### `POST /api/model-service/catalog/admit`
+
+Have the engine verify the files of one immutable revision in quarantine
+(pins, GGUF layout, malware scan of the whole file). Nothing becomes installable
+before every file passed.
+
+Role: **admin**.
+
+Body (`Admit`):
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `engine` | string | **required** | The AI engine that verifies the files |
+| `repository` | string | **required** | OWNER/NAME of an approved repository |
+| `revision` | string | **required** | The immutable commit of the candidate |
+| `files` | list of string | **required** | Every file the model needs: weights, shards, tables |
+
+### `POST /api/model-service/catalog/install`
+
+Add a discovered model to an engine; refused unless the engine verified every
+file of it for this revision. The engine pins and checks again as it downloads
+what it does not have; it never replaces a running model.
+
+Role: **admin**.
+
+Body (`opstend__api__model_service_api__Install`):
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `engine` | string | **required** |  |
+| `repository` | string | **required** |  |
+| `revision` | string | **required** | The commit that passed admission |
+| `file` | string | **required** | The main file of the model |
+| `template` | string | **required** | One of the engine's reviewed chat templates |
+| `id` | string |  |  |
+| `artifacts` | list of object |  |  |
+| `embedding_table` | object |  |  |
+| `context` | integer |  |  |
+| `context_max` | integer |  |  |
 
 ### `POST /api/model-service/setup`
 
