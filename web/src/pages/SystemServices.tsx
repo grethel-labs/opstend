@@ -238,9 +238,11 @@ export function SystemServices() {
           {t("Set up Grethel Labs Directory")}
         </button>}
       {setup.dialog}
-      <DirectoryVm directory={directory} start={(make) => setup.start(make)} />
-      <DirectoryAccount directory={directory} reload={() => { reloadDirectory(); reload(); }} />
-      <DirectoryConnection reload={() => { reloadDirectory(); reload(); }} />
+      <div className="stack">
+        <DirectoryVm directory={directory} start={(make) => setup.start(make)} />
+        <DirectoryAccount directory={directory} reload={() => { reloadDirectory(); reload(); }} />
+        <DirectoryConnection reload={() => { reloadDirectory(); reload(); }} />
+      </div>
     </Card>}
     </>
   );
