@@ -67,7 +67,9 @@ def _adapter(adapters: dict[str, Any], w: Workload) -> Adapter | None:
     return redefine.definition(w, found if found is not None else None)
 
 
-def provider(store: Store, adapters: dict[str, Any], *, running: bool = True) -> GuardProvider | None:
+def provider(
+    store: Store, adapters: dict[str, Any], *, running: bool = True
+) -> GuardProvider | None:
     """The application that fills the identity slot with forward-auth: the oldest one.
     With `running` (to run its actions) only one that runs now; without, also one that is
     stopped for the moment (the entry keeps asking it, and gets no answer: 503)."""

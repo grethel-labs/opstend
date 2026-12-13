@@ -595,9 +595,7 @@ async def test_a_guarded_name_asks_the_identity_service_before_the_application(l
         code, headers, body, _ = lab.curl("media.test.example", "/secret?x=1")
         assert code == 302 and headers["location"] == "/outpost.goauthentik.io/start", body
         # As Caddy's own forward_auth: the query stays, the address is in a header.
-        assert SignIn.asked == [
-            ("GET", "/outpost.goauthentik.io/auth/caddy?x=1", "/secret?x=1", 0)
-        ]
+        assert SignIn.asked == [("GET", "/outpost.goauthentik.io/auth/caddy?x=1", "/secret?x=1", 0)]
         # Its own paths reach it.
         assert lab.curl("media.test.example", "/outpost.goauthentik.io/start")[2] == (
             "the sign-in page"
