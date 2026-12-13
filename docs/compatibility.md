@@ -56,6 +56,15 @@ header ([RFC 9745](https://www.rfc-editor.org/rfc/rfc9745)), with `Sunset`
 See [network sources](network-sources.md#earlier-names) and
 [vulnerability data](vulnerability-data.md).
 
+## A change made for safety
+
+`DELETE /api/offsite` (stop copying backups to the first backup target) needs
+`your_password`, the password of the administrator who calls it, in its body. Since
+storage locations, it removes that whole location with its secrets, and every such change
+needs a confirmed identity, as `DELETE /api/storage/locations/{id}` does. A call without
+the field is answered with 422, one with a wrong password with 403. The contract test
+does not report this, because the field has a default in the API description.
+
 ## Security
 
 Report a vulnerability privately as described in
