@@ -2833,7 +2833,9 @@ class LiveBackend:
         if action == "workload.restore":
             return await ops.restore(p["backup"])
         if action == "workload.offsite_push":
-            return dict(await ops.push_outside(p["backup"], state_only=bool(p.get("state_only"))))
+            if p.get("state_only"):
+                return dict(await ops.push_outside(p["backup"], state_only=True))
+            return dict(await ops.push_outside(p["backup"]))
         if action == "workload.offsite_fetch":
             return dict(await ops.fetch_outside(p["workload"], p["snapshot"], p["node"]))
         await ops.delete(p["backup"])
