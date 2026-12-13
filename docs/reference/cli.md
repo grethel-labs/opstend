@@ -7,12 +7,12 @@ what the host agent runs; you rarely call them yourself.
 
 ```text
 usage: opstend [-h] [--version]
-               {serve,demo,agent,self-update,prepare-containers,vpn-apply,vpn-up,vpn-status,vpn-keygen,isolate,router-apply,entry-apply,uses-apply,reach-probe,ingress-probe,entry-requests,service-address,build-source,host-zfs-boot,proxmox-token,resolver-apply,proxmox-repositories,backup-delete,backup-store,offsite,volume-room,volume-export,volume-import,second-factor-off,emergency-reset,recovery,setup-code,island,web-certificate,plan,apply,fingerprint,check-config,panel} ...
+               {serve,demo,agent,self-update,prepare-containers,vpn-apply,vpn-up,vpn-status,vpn-keygen,isolate,router-apply,entry-apply,uses-apply,reach-probe,ingress-probe,entry-requests,service-address,build-source,host-zfs-boot,proxmox-token,resolver-apply,proxmox-repositories,realm-apply,backup-delete,backup-store,offsite,volume-room,volume-export,volume-import,second-factor-off,emergency-reset,recovery,setup-code,island,web-certificate,plan,apply,fingerprint,check-config,panel} ...
 
 OpsTend node
 
 positional arguments:
-  {serve,demo,agent,self-update,prepare-containers,vpn-apply,vpn-up,vpn-status,vpn-keygen,isolate,router-apply,entry-apply,uses-apply,reach-probe,ingress-probe,entry-requests,service-address,build-source,host-zfs-boot,proxmox-token,resolver-apply,proxmox-repositories,backup-delete,backup-store,offsite,volume-room,volume-export,volume-import,second-factor-off,emergency-reset,recovery,setup-code,island,web-certificate,plan,apply,fingerprint,check-config,panel}
+  {serve,demo,agent,self-update,prepare-containers,vpn-apply,vpn-up,vpn-status,vpn-keygen,isolate,router-apply,entry-apply,uses-apply,reach-probe,ingress-probe,entry-requests,service-address,build-source,host-zfs-boot,proxmox-token,resolver-apply,proxmox-repositories,realm-apply,backup-delete,backup-store,offsite,volume-room,volume-export,volume-import,second-factor-off,emergency-reset,recovery,setup-code,island,web-certificate,plan,apply,fingerprint,check-config,panel}
     serve               run this node (web app, API, automation)
     demo                try OpsTend with example data on http://127.0.0.1:8080
     agent               run the privileged host agent (root, Unix socket only)
@@ -46,6 +46,8 @@ positional arguments:
     proxmox-repositories
                         switch APT between Proxmox's enterprise and no-subscription
                         repositories (JSON on stdin, root)
+    realm-apply         enroll this host in the Directory's realm, or leave it (JSON on
+                        stdin, root)
     backup-delete       delete one backup from this host (JSON on stdin, root)
     backup-store        keep the backups on this host in restic repositories (JSON on
                         stdin, root)
@@ -295,6 +297,15 @@ options:
 
 ```text
 usage: opstend proxmox-repositories [-h]
+
+options:
+  -h, --help  show this help message and exit
+```
+
+## `opstend realm-apply`
+
+```text
+usage: opstend realm-apply [-h]
 
 options:
   -h, --help  show this help message and exit

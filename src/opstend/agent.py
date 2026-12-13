@@ -59,6 +59,7 @@ OPSTEND_COMMANDS = (
     "host-zfs-boot",
     "proxmox-token",
     "resolver-apply",
+    "realm-apply",
 )
 
 
