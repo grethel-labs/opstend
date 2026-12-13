@@ -104,6 +104,16 @@ Sobald der Rechner eingerichtet ist, gibt es ihn nicht mehr.
   - *Linux:* OpsTend installiert sich über SSH und nimmt den Knoten in den Cluster auf.
   - *Proxmox VE:* Gib einmal das root-Passwort ein. OpsTend legt die Rolle `OpsTend`, den
     Benutzer `opstend@pve` und ein API-Token an und behält nur das Token (verschlüsselt).
+    Die Rolle hat alle Rechte von Proxmox VE 9.2 (dieselben wie die eingebaute Rolle
+    `Administrator`), wie entschieden, damit OpsTend Proxmox als Ganzes verwalten kann.
+    Eine Rolle aus einer früheren Version hat weniger: Der Sicherheitsscan nennt, was
+    fehlt, und auf einem Proxmox-VE-Server, auf dem OpsTend läuft, bietet die
+    Selbstverwaltung einen Auftrag an, der der Rolle über denselben festen root-Befehl
+    alle Rechte gibt, ein Auftrag je Proxmox-System. Der Befehl legt OpsTend ein neues
+    Token an und behält das frühere; OpsTend speichert das neue, prüft damit die Rolle und
+    entfernt erst dann das frühere (`opstend proxmox-token --prune`). Dieser Auftrag wartet
+    immer auf einen Menschen, egal was die Automatisierung sagt, und seine Vorschau nennt
+    die Rechte, die er hinzufügt.
   - *Proxmox VE unter einem OpsTend-Knoten* (OpsTend auf dem Proxmox-Server selbst
     installiert) braucht kein Passwort: OpsTend erkennt dort Proxmox VE und schlägt vor, es
     als Proxmox-System zu nutzen, als Auftrag für Systemdienste (**Einstellungen →
@@ -268,6 +278,9 @@ legen:
 - **Proxmox:** Lege einen Benutzer `opstend@pve` und ein API-Token an; gib `PVEAuditor`
   für nur Lesen, dazu `PVEVMAdmin` für Ein- und Ausschalten, Snapshots und Klone,
   `PVEDatastoreUser` für Backups.
+  Mit `PVEAuditor` (`Sys.Audit` und `VM.Audit`) liest OpsTend auch die Proxmox-Firewall,
+  nur lesend, und prüft Proxmox selbst: Firewall, zweite Faktoren, API-Token und
+  Sicherungsaufträge ([Sicherheit](sicherheit.md#proxmox-ve)).
 - **Netzwerkquellen** (UniFi, SNMP, OPNsense, OpenWrt, MikroTik): unter
   `integrations.network`; was jede auf dem Gerät braucht, steht unter
   [Netzwerkquellen](../network-sources.md#what-each-kind-needs-on-the-device).

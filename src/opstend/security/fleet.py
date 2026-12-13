@@ -32,7 +32,10 @@ from opstend.core.models import Finding, FindingKind, Severity
 from opstend.core.store import Store
 from opstend.entry import service as entry_service
 from opstend.i18n import tr, trn
-from opstend.security import advisories, images, scanner, scanner_trust
+from opstend.network.sources.proxmox_firewall import problem_text
+from opstend.onboarding.proxmox import own_token
+from opstend.proxmox import on_node as pve_on_node
+from opstend.security import advisories, images, proxmox_checks, scanner, scanner_trust
 from opstend.security.run import scan_host
 from opstend.updates import host_security
 from opstend.workloads import upstream
@@ -230,6 +233,7 @@ async def collect(
                 done.unknown.add((host.host_id, kind))
     if only is not None:
         return done
+    await proxmox(rt, done)
     workloads = rt.store.list("workload")
     done.findings += await threatened(rt.store, advisory_findings(rt.store, workloads), service)
     targets = {f"workload/{w}" for owners in images.images(workloads).values() for w in owners}
@@ -293,6 +297,51 @@ async def collect(
     done.findings += found
     done.unknown |= {(f.target, VULNERABILITY) for f in found if f.id.startswith("gap-")}
     return done
+
+
+async def proxmox(rt: Runtime, done: Pass) -> None:
+    """The security of each Proxmox system itself (proxmox_checks). One that does not
+    answer keeps what was found before: its nodes and guests are unknown, not clean."""
+    for pve in rt.integrations.proxmox:
+        # OpsTend keeps its role only where it added the system with its own token in the
+        # web app (as `proxmox.on_node.own`); the configuration file's are the person's.
+        stored = any(entry[2] is pve for entry in rt.integrations.stored.values())
+        own_role = stored and own_token(pve.token_id)
+        try:
+            facts = await proxmox_checks.gather(pve, own_role=own_role)
+        except Exception as exc:
+            log.warning("proxmox %s was not checked: %s", pve.cluster, exc)
+            prefix = f"pve:{pve.cluster}:"
+            known = sorted(
+                d["id"]
+                for kind in ("host", "guest")
+                for d in rt.store.list(kind)
+                if str(d.get("id", "")).startswith(prefix)
+            )
+            nodes = [t for t in known if t.startswith(f"{prefix}node:")]
+            done.unknown |= {(t, k) for t in known for k in (HARDENING, CONFIGURATION)}
+            done.findings.append(
+                scanner.coverage_gap(
+                    nodes[0] if nodes else f"pve:{pve.cluster}",
+                    tr(
+                        "Proxmox cluster {cluster} could not be checked: {problem}.",
+                        cluster=pve.cluster,
+                        problem=problem_text(exc),
+                    ),
+                    part="proxmox",
+                    advice=tr("Check that Proxmox answers; the next scan tries again."),
+                )
+            )
+            continue
+        done.findings += proxmox_checks.findings(facts)
+        done.scanned |= proxmox_checks.targets(facts)
+        done.unknown |= proxmox_checks.unknown(facts)
+        # What OpsTend's role lacks, for every node: self-management proposes the update.
+        if (absent := proxmox_checks.lacking(facts)) is not None:
+            key = pve_on_node.role_key(pve.cluster)
+            value = json.dumps({"missing": absent})
+            if rt.store.meta(key) != value:
+                await rt.write({"op": "meta", "key": key, "value": value})
 
 
 async def trusted(rt: Runtime, done: Pass) -> scanner_trust.Status:

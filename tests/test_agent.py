@@ -4,7 +4,7 @@ import pwd
 
 import pytest
 
-from opstend.adapters.runner import Result
+from opstend.adapters.runner import ALLOWED, Result
 from opstend.agent import Agent, AgentRunner, check
 
 
@@ -63,9 +63,44 @@ def test_agent_only_accepts_the_fixed_proxmox_token_command():
         ["pveum", "user", "token", "add", "root@pam", "x", "--privsep", "0"],
         ["pveum", "passwd", "root@pam"],
         ["pvesh", "create", "/access/users"],
+        # Bringing the role up to date runs the same bare command: no caller can name
+        # privileges, and no Proxmox tool that changes users or roles is allowed.
+        [owned, "proxmox-token", "--privs", "Sys.Modify"],
+        ["pveum", "role", "modify", "OpsTend", "--privs", "Permissions.Modify"],
+        ["pvesh", "set", "/access/roles/OpsTend", "--privs", "Sys.Modify"],
     ):
         with pytest.raises(PermissionError):
             check(bad)
+    assert "pveum" not in ALLOWED
+
+
+def test_agent_lets_the_proxmox_token_command_remove_only_opstends_earlier_tokens():
+    # The second fixed call keeps one of OpsTend's own token names and removes its other
+    # ones; the name is the only input, and nothing else can be said.
+    owned = "/opt/opstend/current/bin/opstend"
+    check([owned, "proxmox-token", "--prune", "opstend"])
+    check([owned, "proxmox-token", "--prune", "opstend-20261214103005"])
+    for bad in (
+        [owned, "proxmox-token", "--prune"],
+        [owned, "proxmox-token", "--prune", "root"],
+        [owned, "proxmox-token", "--prune", "opstend-1"],
+        [owned, "proxmox-token", "--prune", "opstend-20261214103005\n"],
+        [owned, "proxmox-token", "--prune", "opstend;rm -rf /"],
+        [owned, "proxmox-token", "--prune", "../opstend"],
+        [owned, "proxmox-token", "--prune", "opstend", "--user", "root@pam"],
+        [owned, "proxmox-token", "--prune=opstend"],
+        [owned, "proxmox-token", "--keep", "opstend"],
+        ["/tmp/opstend", "proxmox-token", "--prune", "opstend"],
+        ["pveum", "user", "token", "remove", "opstend@pve", "opstend"],
+    ):
+        with pytest.raises(PermissionError):
+            check(bad)
+    assert "pveum" not in ALLOWED
+    # The agent's own copy of the names is the onboarding's.
+    from opstend.agent import PROXMOX_TOKEN_NAME
+    from opstend.onboarding.proxmox import TOKEN_NAMES
+
+    assert PROXMOX_TOKEN_NAME.pattern == TOKEN_NAMES.pattern
 
 
 class Fake:
