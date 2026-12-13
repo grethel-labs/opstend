@@ -419,7 +419,7 @@ def test_opstends_own_state_goes_outside_without_waiting_for_the_next_backup():
         "UTC",
         lambda x: "Notes",
         ("s3/a", {"own"}),
-        "opstend-state-2.opr",
+        state_to_outside="opstend-state-2.opr",
     )
     assert any(p.key.startswith("offsite-state:") for p in sent)
     assert len([p for p in sent if p.key.startswith("offsite-state:")]) == 1, "once per round"
