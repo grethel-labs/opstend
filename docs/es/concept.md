@@ -102,7 +102,7 @@ es la única fuente válida y solo cuenta lo que funciona en sistemas reales.
 
 **Todavía no**
 
-- Las imágenes compiladas desde el código fuente solo vienen de repositorios públicos de GitHub, GitLab.com y Codeberg.
+- Las imágenes compiladas desde el código fuente vienen de GitHub, GitLab.com, Codeberg y de forjas que usted nombra (Forgejo, Gitea, GitLab), también de repositorios privados con un token de solo lectura que solo lee el host que compila. Las actualizaciones de esa fuente aún no se buscan.
 
 <a id="isolation"></a>
 

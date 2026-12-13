@@ -30,6 +30,7 @@ import hashlib
 import json
 import logging
 import re
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
@@ -37,8 +38,9 @@ from urllib.parse import urlsplit
 
 from pydantic import Field
 
-from opstend.adapters.runner import Runner
+from opstend.adapters.runner import Result, Runner
 from opstend.agent_rules import BUILD_CAPS, BUILD_EMULATORS, BUILD_IDS, BUILD_ROOT
+from opstend.builder import forges
 from opstend.core.models import Localized, utcnow
 from opstend.forge import Repository
 from opstend.i18n import tr, trn
@@ -246,6 +248,9 @@ def proxy_log(text: str) -> tuple[list[str], list[str]]:
 # -- the commands ------------------------------------------------------------------------
 
 
+FetchSource = Callable[[Runner, str, str, forges.Source], Awaitable[Result]]
+
+
 @dataclass
 class Request:
     """One image to build."""
@@ -262,6 +267,9 @@ class Request:
     memory_mb: int = MEMORY_MB
     cpus: float = CPUS
     architecture: str = ""  # optional cross-build target, otherwise native
+    # The forge of this repository when it is one of your own or needs a token. The token
+    # itself is never part of a request: the host that fetches reads it itself.
+    forge: forges.Source | None = None
 
 
 def check_request(req: Request) -> None:
@@ -272,7 +280,7 @@ def check_request(req: Request) -> None:
     if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,40}", req.build_id):
         raise BuildError(tr("Invalid build id."))
     try:
-        Repository.parse(req.repository)
+        Repository.parse(req.repository, req.forge.kind if req.forge else "")
     except ValueError as exc:
         raise BuildError(
             tr("Use a public GitHub, GitLab.com, or Codeberg repository URL.")
@@ -368,12 +376,14 @@ def build_command(
 def source_request(action: str, req: Request) -> str:
     body: dict[str, Any] = {"action": action, "build": req.build_id}
     if action == "fetch":
-        source = Repository.parse(req.repository)
-        if source.host == "github.com":
+        source = Repository.parse(req.repository, req.forge.kind if req.forge else "")
+        if source.host == "github.com" and not (req.forge and req.forge.secret):
             owner, repo = source.path.split("/")
             body |= {"owner": owner, "repo": repo, "commit": req.commit}
         else:
-            body |= {"repository": source.url, "commit": req.commit}
+            body |= {"repository": source.url, "commit": req.commit, "kind": source.kind}
+            if req.forge and req.forge.ca_pem:
+                body["ca"] = req.forge.ca_pem
     return json.dumps(body)
 
 
@@ -545,20 +555,38 @@ async def scan(runner: Runner, record: BuiltImage, service: advisories.Client | 
         record.scan_error = gaps[0].detail
 
 
+async def _read_containerfile(runner: Runner, req: Request) -> str:
+    """The Containerfile of a source that only the building host may read (a private
+    repository): read from what that host fetched, so the token never needs to leave it."""
+    answer = await runner.run(
+        [OPSTEND, "build-source"],
+        input_data=json.dumps(
+            {"action": "read", "build": req.build_id, "path": req.containerfile}
+        ).encode(),
+        check=False,
+        timeout=120,
+    )
+    if answer.code != 0:
+        raise BuildError(tr("{path} is not in the repository.", path=req.containerfile[:80]))
+    return str(json.loads(answer.stdout or "{}").get("text", ""))
+
+
 async def build(
     runner: Runner,
     req: Request,
-    containerfile: str,
+    containerfile: str | None,
     host_id: str,
     *,
     service: advisories.Client | None = None,
+    fetch_source: FetchSource | None = None,
 ) -> Outcome:
     """Build one image on the host of `runner`. Never raises for what the build did;
-    everything it set up is removed again."""
+    everything it set up is removed again. `containerfile` is None when the repository is
+    private: it is then read on the host after that fetched the source."""
     outcome = Outcome()
     try:
         check_request(req)
-        bases = _base_references(containerfile, req.target)
+        bases = _base_references(containerfile, req.target) if containerfile is not None else {}
     except BuildError as exc:
         outcome.error = str(exc)
         return outcome
@@ -583,13 +611,20 @@ async def build(
         if not NETNS.fullmatch(netns):
             raise BuildError(tr("The build's network could not be opened."))
         proxy = await _proxy_address(runner, w) if req.hosts else None
-        fetched = await runner.run(
-            [OPSTEND, "build-source"],
-            input_data=source_request("fetch", req).encode(),
-            check=False,
-            timeout=900,
-        )
+        if req.forge is not None and req.forge.secret and fetch_source is None:
+            raise BuildError(tr("This host cannot read a private repository."))
+        if req.forge is not None and fetch_source is not None:
+            fetched = await fetch_source(runner, host_id, source_request("fetch", req), req.forge)
+        else:
+            fetched = await runner.run(
+                [OPSTEND, "build-source"],
+                input_data=source_request("fetch", req).encode(),
+                check=False,
+                timeout=900,
+            )
         if fetched.code != 0:
+            if req.forge is not None:
+                raise BuildError(forges.refusal(fetched.stderr, req.forge, req.forge.host))
             raise BuildError(
                 tr(
                     "The source could not be fetched: {error}",
@@ -597,6 +632,9 @@ async def build(
                 )
             )
         source = json.loads(fetched.stdout or "{}")
+        if containerfile is None:
+            containerfile = await _read_containerfile(runner, req)
+            bases = _base_references(containerfile, req.target)
         if req.architecture:
             digests, contexts = await _cross_bases(runner, bases, req.architecture)
         else:

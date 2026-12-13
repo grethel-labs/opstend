@@ -100,7 +100,7 @@ project's single source of truth, and it only counts what runs on real systems.
 
 **Not yet**
 
-- Images built from source come only from public repositories on GitHub, GitLab.com and Codeberg.
+- Images built from source come from GitHub, GitLab.com, Codeberg and forges you name (Forgejo, Gitea, GitLab), also from private repositories with a read-only token that only the building host reads. Updates of such a source are not looked up yet.
 
 <a id="isolation"></a>
 

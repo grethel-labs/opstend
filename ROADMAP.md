@@ -15,7 +15,7 @@ Every item serves one of the ideas in [What OpsTend is](docs/concept.md).
 | --- | --- | --- |
 | [One fleet, across sites](docs/concept.md#fleet) | ✅ works | OPNsense, OpenWrt, MikroTik and SNMP were tested on virtual machines, not on hardware switches, firewalls or access points; UniFi inventory via both APIs ran on a real console; UniFi write actions have not been verified on hardware. For now OpsTend manages Linux only. Windows and macOS machines are not managed; they are for operating OpsTend in the browser. Rights per site (who may operate which location). SNMP, OPNsense, OpenWrt and MikroTik only read; changes go through UniFi and Linux routers. |
 | [Servers and applications maintain themselves](docs/concept.md#self-maintenance) | 🟡 partly | Hosts without managed Proxmox, Snapper or the supported ZFSBootMenu layout have no way back. A ZFSBootMenu host whose agent stays unreachable needs recovery from its console. Physical hardware is still unverified. Arch Linux ARM has no source of vulnerability data: its security updates are not told apart. Advisories still require an exact version from the image or its verified GitHub revision. Publishing an application through an entry node has run on lab machines with a certificate authority of the lab's own, not with Let's Encrypt and public DNS. |
-| [Any software, through adapters built with AI](docs/concept.md#adapters) | 🟡 partly | Images built from source come only from public repositories on GitHub, GitLab.com and Codeberg. |
+| [Any software, through adapters built with AI](docs/concept.md#adapters) | 🟡 partly | Images built from source come from GitHub, GitLab.com, Codeberg and forges you name (Forgejo, Gitea, GitLab), also from private repositories with a read-only token that only the building host reads. Updates of such a source are not looked up yet. |
 | [Sealed environments – a break-in stays inside](docs/concept.md#isolation) | ✅ works | VMs and containers you create yourself in Proxmox or libvirt use your networks as you configured them. A kernel flaw that breaks out of a container also breaks this boundary; run software you do not trust at all in a VM. |
 | [You stay in control, with or without AI](docs/concept.md#control) | ✅ works | Rights per site - a role counts for the whole fleet. Passkeys. |
 
@@ -196,8 +196,12 @@ MikroTik (they read; see *Built*), QDevice and ZFS replication, acceptance on re
 
 **Any software, through adapters built with AI**
 
-- [ ] **Source builds from private repositories.** Fetch the pinned commit with a read-only
-  credential and keep that credential out of the sealed build. [Existing source builds](https://github.com/grethel-labs/opstend/pull/174)
+- [x] **Source builds from private repositories.** The pinned commit is fetched with a
+  read-only token held in OpenBao that only the building host reads, and it stays out of
+  the sealed build, the logs and the jobs. On lab VMs, a private Forgejo repository was
+  built, run and passed its health check; a wrong token ended the build with a clear
+  sentence. Private GitHub and GitLab.com repositories are covered by tests only (they
+  need an account of the owner). [#221](https://github.com/grethel-labs/opstend/issues/221)
 - [x] **Source builds for another CPU architecture.** A QEMU-enabled builder can
   supply a Linux amd64 or arm64 target when a native builder has no room.
   On `cn-0001`, built for arm64 on an amd64 VM, imported the same image ID into a

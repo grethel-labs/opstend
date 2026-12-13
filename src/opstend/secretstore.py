@@ -1072,6 +1072,10 @@ async def keep_nodes(rt: Runtime) -> None:
     """On the leader: sync the access of nodes and remember whether that works."""
     if rt.demo:
         return
+    for stale in rt.store.list(GRANT):
+        # A grant made for one fetch of a source that a crash left behind.
+        if stale.get("temporary") and time.time() - float(stale.get("at") or 0) > 3600:
+            await rt.write({"op": "delete", "kind": GRANT, "id": stale["id"]})
     settings = load(rt)
     if not settings.active:
         state = {"ready": False, "problem": ""}

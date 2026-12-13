@@ -102,7 +102,7 @@ die einzige verbindliche Quelle, und sie zählt nur, was auf echten Systemen lä
 
 **Noch nicht**
 
-- Aus Quellcode gebaute Images kommen nur aus öffentlichen Repositorys auf GitHub, GitLab.com und Codeberg.
+- Aus Quellcode gebaute Images kommen von GitHub, GitLab.com, Codeberg und von Forges, die du einträgst (Forgejo, Gitea, GitLab), auch aus privaten Repositorys mit einem schreibgeschützten Token, das nur der bauende Host liest. Updates einer solchen Quelle werden noch nicht gesucht.
 
 <a id="isolation"></a>
 

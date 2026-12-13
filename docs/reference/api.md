@@ -93,6 +93,9 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `GET /api/secrets/access` | admin | What each node may read in OpenBao by itself (the secrets of the applications on its machine), what a person granted it, and whether OpenBao knows the nodes |
 | `POST /api/secrets/grants` | admin (web app only) | Let a node read (or read and change) one area of OpenBao beyond its applications: `apps/<id>/`, or an area of your own under `opstend/` |
 | `POST /api/secrets/grants/remove` | admin (web app only) | Take a grant away: the node can no longer read there |
+| `GET /api/build-sources` | viewer | The forges images are built from, whether each has a token (never its value) |
+| `POST /api/build-sources` | admin (web app only) | Name a forge, and give a read-only token for its private repositories |
+| `DELETE /api/build-sources/{host}` | admin (web app only) | Forget a forge and delete its token |
 | `GET /api/public-entry` | viewer | What fills the slot "public access": nothing, Caddy run by OpsTend (on which hosts, with which certificate authority), or a reverse proxy of your own; and the hosts an entry can run on |
 | `POST /api/public-entry` | admin | Run the public entry (Caddy) on a host: one job with a preview |
 | `GET /api/public-entry/routes` | viewer | For a reverse proxy of your own: every host name to serve and the address and port to send its requests to (plain HTTP), who may open it (`access`: address ranges; empty means anyone) and the largest upload |
@@ -901,6 +904,37 @@ Body (`Revoke`):
 | --- | --- | --- | --- |
 | `node` | string | **required** |  |
 | `area` | string | **required** |  |
+
+### `GET /api/build-sources`
+
+The forges images are built from, whether each has a token (never its value).
+
+Role: **viewer**.
+
+### `POST /api/build-sources`
+
+Name a forge, and give a read-only token for its private repositories.
+
+Role: **admin (web app only)**.
+
+Body (`Registration`):
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `host` | string | **required** | forge.example.org or host:port |
+| `kind` | string | `"gitea"` | gitea (also Forgejo), gitlab or github |
+| `token` | string |  |  |
+| `ca_pem` | string |  |  |
+
+### `DELETE /api/build-sources/{host}`
+
+Forget a forge and delete its token. Images already built stay.
+
+Role: **admin (web app only)**.
+
+| Parameter | In | Type | Required |
+| --- | --- | --- | --- |
+| `host` | path | string | yes |
 
 ## Public entry
 

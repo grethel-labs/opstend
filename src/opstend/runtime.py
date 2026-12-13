@@ -42,8 +42,8 @@ from opstend import (
     vulndata,
     webpush,
 )
-from opstend.adapters.runner import Runner
-from opstend.builder import built, sources, webdocs
+from opstend.adapters.runner import Result, Runner
+from opstend.builder import built, forges, sources, webdocs
 from opstend.builder.catalog_trials import ACTION as CATALOG_TRIAL
 from opstend.builder.catalog_trials import CatalogTrials
 from opstend.builder.service import MIN_CONTEXT, Builder
@@ -168,6 +168,7 @@ FEATURES = [
     webdocs.FEATURE,
     built.FEATURE,
     built.FORGES_FEATURE,
+    built.PRIVATE_FEATURE,
     requirements.FEATURE,
     emergency.FEATURE,
     engines.FEATURE,
@@ -492,15 +493,34 @@ class Runtime:
 
     # -- adapters built with AI --------------------------------------------
 
+    def forge_of(self, repository: str) -> forges.Source | None:
+        """The registered forge of a repository (its token, certificate), or None for a
+        public one on GitHub, GitLab.com or Codeberg. A forge of your own that was not
+        registered raises RuntimeError with what to do."""
+        try:
+            return forges.resolve(self.store, repository)[1]
+        except ValueError as exc:
+            raise RuntimeError(str(exc)) from exc
+
     def _images(self) -> built.Images:
         """Images built from source, and carrying them to the hosts that need them."""
         from opstend.builder import image
 
         async def build(
-            runner: Runner, request: image.Request, containerfile: str, host_id: str
+            runner: Runner, request: image.Request, containerfile: str | None, host_id: str
         ) -> image.Outcome:
+            async def fetch_source(
+                on: Runner, host: str, body: str, source: forges.Source
+            ) -> Result:
+                return await forges.fetch(self, on, host, body, source)
+
             return await image.build(
-                runner, request, containerfile, host_id, service=vulndata.client(self)
+                runner,
+                request,
+                containerfile,
+                host_id,
+                service=vulndata.client(self),
+                fetch_source=fetch_source,
             )
 
         extra: dict[str, Any] = {"build": build}
@@ -526,6 +546,8 @@ class Runtime:
             pull=None if self.demo else self.pull_volume,
             readiness=lambda: built.readiness(self),
             forge_readiness=lambda: built.readiness(self, built.FORGES_FEATURE),
+            private_readiness=lambda: built.readiness(self, built.PRIVATE_FEATURE),
+            forge_of=self.forge_of,
             hosts=None if self.demo else (lambda: self.fleet().hosts()),
             **{"fetch_file": sources.fetch_file, **extra},
         )

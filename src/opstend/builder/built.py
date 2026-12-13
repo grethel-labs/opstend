@@ -25,6 +25,7 @@ from typing import TYPE_CHECKING, Any
 
 from opstend.adapters.runner import CommandError, Runner
 from opstend.agent_rules import BUILD_EMULATORS
+from opstend.builder import forges
 from opstend.builder import image as images
 from opstend.builder.image import KIND, BuiltImage, Outcome, Request
 from opstend.core.models import Host, NodeState, Platform
@@ -41,11 +42,12 @@ if TYPE_CHECKING:
 
 FEATURE = "source-image-build"
 FORGES_FEATURE = "source-image-build-public-forges"
+PRIVATE_FEATURE = forges.FEATURE
 
 log = logging.getLogger("opstend.builder.built")
 
 Pull = Callable[[str, str, str, dict[str, Any], dict[str, Any]], Awaitable[dict[str, Any]]]
-Build = Callable[[Runner, Request, str, str], Awaitable[Outcome]]
+Build = Callable[[Runner, Request, str | None, str], Awaitable[Outcome]]
 FetchFile = Callable[[str, str, str], Awaitable[str]]
 
 
@@ -72,9 +74,10 @@ def hold_back(rt: Runtime, command: dict[str, Any]) -> None:
     if data.get("build") and (reason := readiness(rt)):
         raise RuntimeError(reason)
     if isinstance(data.get("build"), dict) and (repository := data["build"].get("repository")):
-        if Repository.parse(repository).host != "github.com" and (
-            reason := readiness(rt, FORGES_FEATURE)
-        ):
+        found = Repository.parse(repository)
+        if found.host != "github.com" and (reason := readiness(rt, FORGES_FEATURE)):
+            raise RuntimeError(reason)
+        if not found.known and (reason := readiness(rt, PRIVATE_FEATURE)):
             raise RuntimeError(reason)
 
 
@@ -155,6 +158,8 @@ class Images:
         hosts: Callable[[], list[Host]] | None = None,
         readiness: Callable[[], str] = lambda: "",
         forge_readiness: Callable[[], str] = lambda: "",
+        private_readiness: Callable[[], str] = lambda: "",
+        forge_of: Callable[[str], forges.Source | None] = lambda repository: None,
     ) -> None:
         self.store = store
         self.write = write
@@ -166,6 +171,8 @@ class Images:
         self.hosts = hosts
         self.readiness = readiness
         self.forge_readiness = forge_readiness
+        self.private_readiness = private_readiness
+        self.forge_of = forge_of
 
     def get(self, image_id: str) -> BuiltImage | None:
         doc = self.store.get(KIND, image_id.removeprefix("sha256:"))
@@ -210,16 +217,18 @@ class Images:
         runner = self.runner(host_id)
         if runner is None:
             return Outcome(error=tr("No managed Linux host for this workload"))
-        try:
-            text = await self.fetch_file(req.repository, req.commit, req.containerfile)
-        except (OSError, ValueError) as exc:
-            return Outcome(
-                error=tr(
-                    "{path} could not be read from the repository: {error}",
-                    path=req.containerfile,
-                    error=str(exc)[:200],
+        text: str | None = None
+        if req.forge is None:  # a private or own forge is read on the host that builds
+            try:
+                text = await self.fetch_file(req.repository, req.commit, req.containerfile)
+            except (OSError, ValueError) as exc:
+                return Outcome(
+                    error=tr(
+                        "{path} could not be read from the repository: {error}",
+                        path=req.containerfile,
+                        error=str(exc)[:200],
+                    )
                 )
-            )
         outcome = await self._build(runner, req, text, host_id)
         if outcome.ok and outcome.image is not None:
             await self.save(outcome.image)
@@ -237,9 +246,11 @@ class Images:
             raise RuntimeError(reason)
         if adapter.build is None:
             raise RuntimeError(tr("This adapter names no source to build from."))
-        if Repository.parse(adapter.build.repository).host != "github.com" and (
-            reason := self.forge_readiness()
-        ):
+        found = Repository.parse(adapter.build.repository)
+        if found.host != "github.com" and (reason := self.forge_readiness()):
+            raise RuntimeError(reason)
+        forge = self.forge_of(adapter.build.repository)
+        if forge is not None and (reason := self.private_readiness()):
             raise RuntimeError(reason)
         target = host_id
         architecture = ""
@@ -288,6 +299,7 @@ class Images:
                 target=service.build_target,
                 hosts=list(adapter.build.egress_hosts),
                 architecture=architecture,
+                forge=forge,
             )
             outcome = await self.build(req, host_id)
             if not outcome.ok or outcome.image is None:

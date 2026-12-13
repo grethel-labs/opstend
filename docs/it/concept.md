@@ -101,7 +101,7 @@ elenco è l'unica fonte valida e conta solo ciò che gira su sistemi reali.
 
 **Non ancora**
 
-- Le immagini compilate dai sorgenti provengono solo da repository pubblici su GitHub, GitLab.com e Codeberg.
+- Le immagini compilate dai sorgenti provengono da GitHub, GitLab.com, Codeberg e da forge che indicate (Forgejo, Gitea, GitLab), anche da repository privati con un token in sola lettura che legge solo l'host che compila. Gli aggiornamenti di tale fonte non sono ancora cercati.
 
 <a id="isolation"></a>
 
