@@ -4638,5 +4638,6 @@
  "OpsTend's role in Proxmox lacks privileges": "Al ruolo di OpsTend in Proxmox mancano dei privilegi",
  "Missing: {privileges}. OpsTend cannot manage everything the owner allowed.": "Mancano: {privileges}. OpsTend non può gestire tutto ciò che il proprietario ha consentito.",
  "Approve the job that updates the role, or add the Proxmox system again with the root login.": "Approva l’operazione che aggiorna il ruolo, oppure aggiungi di nuovo il sistema Proxmox con l’accesso root.",
- "The privileges of OpsTend's role in Proxmox cluster {cluster} could not be read.": "Non è stato possibile leggere i privilegi del ruolo di OpsTend nel cluster Proxmox {cluster}."
+ "The privileges of OpsTend's role in Proxmox cluster {cluster} could not be read.": "Non è stato possibile leggere i privilegi del ruolo di OpsTend nel cluster Proxmox {cluster}.",
+ "It gives OpsTend more privileges, so it always waits for your approval, whatever the automation settings say": "Dà più privilegi a OpsTend, quindi attende sempre la tua approvazione, qualunque cosa dicano le impostazioni di automazione"
 }

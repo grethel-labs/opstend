@@ -344,7 +344,8 @@ async def test_on_node_proposes_update_for_outdated_role(tmp_path, monkeypatch):
     assert wanted["title"] == "Update OpsTend's privileges on cn-0001"
     assert wanted["key"] == ROLE_KEY and wanted["target"] == "proxmox/linux:cn-0001"
     assert "updates the role OpsTend to all privileges" in wanted["reason"]
-    assert wanted["steps"][0].params["role"] is True and not wanted["ask"]
+    assert wanted["steps"][0].params["role"] is True
+    assert wanted["ask"] is True, "more rights for OpsTend always wait for a person"
 
     asked = []
 
@@ -367,6 +368,24 @@ async def test_on_node_proposes_update_for_outdated_role(tmp_path, monkeypatch):
     assert "s3cret" not in json.dumps(done.model_dump(mode="json"))
     assert json.loads(rt.store.meta(on_node.role_key("cn-0001")))["missing"] == []
     assert on_node.wanted(rt) == [], "done once"
+    await rt.stop()
+
+
+async def test_a_wider_role_waits_for_a_person_even_under_full_automation(tmp_path, monkeypatch):
+    from opstend.core.policy import preset
+    from opstend.selfmanage import system_services
+
+    rt, _ = await leader(tmp_path, monkeypatch, Agent())
+    await rt.save_policy(preset("full", rt.policy))
+    await outdated(rt)
+    (proposal,) = system_services.propose(on_node.wanted(rt))
+    assert "always waits for your approval" in proposal.reason
+    (incident,) = await rt.reconciler.act([proposal])
+    job = rt.engine.get(incident.job_id)
+    assert job.idempotency_key == ROLE_KEY
+    assert job.state == JobState.AWAITING_APPROVAL, "never started by itself"
+    # The preview names the privileges OpsTend gains, by name.
+    assert "Pool.Allocate" in (job.steps[0].effect or "")
     await rt.stop()
 
 

@@ -103,7 +103,9 @@ existing once the machine is set up.
     decided, so OpsTend can manage Proxmox as a whole. A role made by an earlier version
     has fewer: the security scan says which are missing, and on a Proxmox VE server
     OpsTend runs on, self-management offers a job that gives the role all of them
-    through the same fixed root command (it also replaces OpsTend's token).
+    through the same fixed root command (it also replaces OpsTend's token). That job
+    always waits for a person, whatever the automation settings say, and its preview
+    names the privileges it adds.
   - *Proxmox VE under an OpsTend node* (OpsTend installed on the Proxmox server itself)
     needs no password: OpsTend notices Proxmox VE there and proposes to use it as a
     Proxmox system, as a system service job (**Settings → Automation → Set up and repair

@@ -168,7 +168,13 @@ def wanted(rt: Runtime) -> list[dict[str, Any]]:
                     ),
                     "steps": [step(host, role=True)],
                     "key": update_key(host["id"]),
-                    "ask": last is not None and last.state in FAILED,
+                    # More rights for OpsTend always wait for a person, whatever the
+                    # automation settings say; the preview names the privileges added.
+                    "ask": True,
+                    "rule": tr(
+                        "It gives OpsTend more privileges, so it always waits for your "
+                        "approval, whatever the automation settings say"
+                    ),
                 })  # fmt: skip
             continue
         last = _last(rt, host["id"])

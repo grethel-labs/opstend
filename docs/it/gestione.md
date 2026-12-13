@@ -110,7 +110,9 @@ nuovo. Smette di esistere una volta configurata la macchina.
     ruolo creato da una versione precedente ne ha meno: la scansione di sicurezza dice
     quali mancano e, su un server Proxmox VE su cui gira OpsTend, l’autogestione propone
     un’operazione che dà al ruolo tutti i privilegi con lo stesso comando root fisso
-    (sostituisce anche il token di OpsTend).
+    (sostituisce anche il token di OpsTend). Questa operazione attende sempre una
+    persona, qualunque cosa dicano le impostazioni di automazione, e la sua anteprima
+    nomina i privilegi che aggiunge.
   - *Proxmox VE sotto un nodo OpsTend* (OpsTend installato sul server Proxmox stesso) non
     richiede password: OpsTend vi riconosce Proxmox VE e propone di usarlo come sistema
     Proxmox, come lavoro di servizio di sistema (**Impostazioni → Automazione → Installare

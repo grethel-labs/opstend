@@ -109,7 +109,9 @@ Sobald der Rechner eingerichtet ist, gibt es ihn nicht mehr.
     Eine Rolle aus einer früheren Version hat weniger: Der Sicherheitsscan nennt, was
     fehlt, und auf einem Proxmox-VE-Server, auf dem OpsTend läuft, bietet die
     Selbstverwaltung einen Auftrag an, der der Rolle über denselben festen root-Befehl
-    alle Rechte gibt (er ersetzt dabei auch das Token von OpsTend).
+    alle Rechte gibt (er ersetzt dabei auch das Token von OpsTend). Dieser Auftrag wartet
+    immer auf einen Menschen, egal was die Automatisierung sagt, und seine Vorschau nennt
+    die Rechte, die er hinzufügt.
   - *Proxmox VE unter einem OpsTend-Knoten* (OpsTend auf dem Proxmox-Server selbst
     installiert) braucht kein Passwort: OpsTend erkennt dort Proxmox VE und schlägt vor, es
     als Proxmox-System zu nutzen, als Auftrag für Systemdienste (**Einstellungen →

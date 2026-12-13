@@ -109,7 +109,9 @@ nuevo. Deja de existir en cuanto la máquina está configurada.
     conjunto. Un rol creado por una versión anterior tiene menos: el análisis de
     seguridad dice cuáles faltan y, en un servidor Proxmox VE en el que se ejecuta
     OpsTend, la autogestión ofrece una tarea que da al rol todos los privilegios con el
-    mismo comando root fijo (también sustituye el token de OpsTend).
+    mismo comando root fijo (también sustituye el token de OpsTend). Esa tarea siempre
+    espera a una persona, digan lo que digan los ajustes de automatización, y su vista
+    previa nombra los privilegios que añade.
   - *Proxmox VE bajo un nodo OpsTend* (OpsTend instalado en el propio servidor Proxmox) no
     pide contraseña: OpsTend detecta allí Proxmox VE y propone usarlo como sistema
     Proxmox, como trabajo de servicio del sistema (**Ajustes → Automatización → Instalar y
