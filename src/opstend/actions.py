@@ -219,6 +219,7 @@ OWN_ENDPOINT = frozenset(
         "cluster.edit_node",
         "cluster.remove_node",
         "cluster.replace_node",
+        "directory.vm",
         "emergency.approve",
         "emergency.grant",
         "emergency.revoke",
@@ -305,9 +306,11 @@ INTERNAL = frozenset(
 FREEFORM = frozenset(
     {
         "directory.dns",
+        "directory.enroll",
         "directory.reach",
         "directory.resolver",
         "directory.setup",
+        "directory.unenroll",
         "entry.apply",
         "guest.backup",
         "guest.clone",
