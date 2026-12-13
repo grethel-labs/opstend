@@ -20,6 +20,28 @@ function recovery(status) {
     latest_restore_test_ok, latest_restore_from_offsite };
 }
 
+// Match configured routes only. Runtime GPU use requires independent request telemetry.
+function modelService(data, localModel) {
+  const { active, connected, gateway, engines } = data;
+  if (typeof active !== "boolean" || typeof connected !== "boolean" || gateway === undefined ||
+      !Array.isArray(engines) || engines.some(e => typeof e.connected !== "boolean" ||
+        typeof e.gpu !== "boolean" || typeof e.model !== "string")) {
+    return { gap: "Unknown model service configuration" };
+  }
+  const summary = {
+    active, connected, gatewayPresent: Boolean(gateway), gpuExecution: "unverified",
+    engines: engines.map(e => ({
+      connected: e.connected, configuredForGpu: e.gpu,
+      matchesSelectedLocalModel: active && localModel ? e.model === localModel : null,
+    })),
+  };
+  if (active && localModel && (!connected || !gateway ||
+      !summary.engines.some(e => e.connected && e.matchesSelectedLocalModel))) {
+    summary.gap = "No connected gateway engine matches the selected local model";
+  }
+  return summary;
+}
+
 async function inventory(api) {
   const session = await api.get("/api/session", requestOptions);
   const { user, demo, version } = await session.json();
@@ -28,7 +50,9 @@ async function inventory(api) {
     result.gap = "Sign-in required";
     return;
   }
-  for (const path of ["system-services", "disaster", "offsite", "disaster/inventory"]) {
+  // Match model IDs in memory. Keep host names, model names and settings out of reports.
+  let localModel;
+  for (const path of ["system-services", "zorec/status", "model-service", "disaster", "offsite", "disaster/inventory"]) {
     const response = await api.get("/api/" + path, requestOptions);
     const entry = { http: response.status() };
     result[path] = entry;
@@ -36,8 +60,23 @@ async function inventory(api) {
     try {
       const data = await response.json();
       if (path === "system-services") {
-        entry.slots = data.map(({ slot, provider, applications }) =>
-          ({ slot, provider, inUse: applications.filter(a => a.in_use).length }));
+        entry.slots = data.map(({ slot, provider, applications }) => ({
+          slot, provider, inUse: applications.filter(a => a.in_use).length,
+          panelPages: applications.every(a => Array.isArray(a.pages))
+            ? applications.reduce((sum, a) => sum + a.pages.length, 0) : null,
+        }));
+      } else if (path === "zorec/status") {
+        if (!["model", "rules"].includes(data.mode) || typeof data.enabled !== "boolean") {
+          entry.gap = "Unknown Zorec mode";
+        } else {
+          entry.mode = data.mode;
+          entry.enabled = data.enabled;
+          if (data.mode === "model" && data.model?.startsWith("local:")) {
+            localModel = data.model.slice("local:".length);
+          }
+        }
+      } else if (path === "model-service") {
+        Object.assign(entry, modelService(data, localModel));
       } else if (path === "disaster") {
         entry.ready = data.ready;
         entry.stale = data.stale;
@@ -66,8 +105,9 @@ async function inventory(api) {
   }
 }
 
-async function probe(page, target, name, selector) {
-  const row = { name, width: page.viewportSize().width, errors: 0, httpErrors: 0 };
+// Only check the supplied page. The reviewer discovers workflows in the current UI.
+async function probe(page, target) {
+  const row = { width: page.viewportSize().width, errors: 0, httpErrors: 0 };
   result.pages.push(row);
   page.on("pageerror", () => row.errors++);
   page.on("requestfailed", request => {
@@ -76,19 +116,10 @@ async function probe(page, target, name, selector) {
   page.on("response", r => { if (r.status() >= 400) row.httpErrors++; });
   try {
     row.http = (await page.goto(target, { timeout: 20000 }))?.status();
-    await page.locator(selector).first().waitFor({ timeout: 12000 });
-    if (name === "services") {
-      const slots = page.locator("main .slots .slot");
-      await slots.first().waitFor({ timeout: 12000 });
-      row.visibleSlots = await slots.count();
-      if (row.visibleSlots !== result["system-services"]?.slots?.length) result.gap = "Slot count mismatch";
-    }
-    if (name === "recovery") {
-      await page.locator("main .card .banner").first().waitFor({ timeout: 12000 });
-    }
+    await page.waitForFunction(() => Boolean(document.body?.innerText.trim()), undefined, { timeout: 12000 });
     await page.evaluate(() => document.fonts.ready);
     row.overflow = await page.evaluate(() => document.documentElement.scrollWidth > innerWidth);
-    row.rendered = await page.locator("body").evaluate(el => Boolean(el.innerText.trim()));
+    row.rendered = true;
   } catch {
     row.rendered = false;
   } finally {
@@ -138,16 +169,10 @@ async function review() {
     }
     try {
       if (ops) await inventory(api);
-      const routes = ops && result.session?.signedIn
-        ? [["home", "/"], ["services", "/#/apps?tab=system"], ["recovery", "/#/settings?tab=recovery"]]
-        : [["target", target.href]];
       for (const width of [1440, 390]) {
-        for (const [name, path] of routes) {
-          const page = await context.newPage();
-          await page.setViewportSize({ width, height: 900 });
-          const landmark = name === "target" ? process.env.OPSTEND_REVIEW_SELECTOR : "main h1, main [role=heading]";
-          await probe(page, path, name, landmark || "h1, [role=heading]");
-        }
+        const page = await context.newPage();
+        await page.setViewportSize({ width, height: 900 });
+        await probe(page, target.href);
       }
     } finally {
       if (username) {

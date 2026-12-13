@@ -16,19 +16,24 @@ Conventions, security rules and maintenance steps are written as skills for peop
 agents: [`.claude/skills`](.claude/skills). Pull request titles follow Conventional Commits;
 merging to `main` releases, signs and publishes automatically.
 
-
 ## Review the system across repositories
 
 Start Codex in this checkout, for example in the VS Code terminal. Invoke the
 [OpsTend review skill](.agents/skills/opstend-review/SKILL.md) with a request like this.
 
-> $opstend-review Check the design and service contracts across repositories. Include
-> recovery, open issues, PRs and branches. Test the demo and the supplied OpsTend URL.
+> $opstend-review Check shared adapters, core boundaries and service settings across
+> repositories. Test installing an external app through Zorec, check the web app
+> and trace Zorec through inference to the GPU where applicable. Review recovery,
+> GitHub work, documentation, diagrams and project focus.
 > Report strengths, gaps and the most useful improvements.
 
 The skill uses `uv run python scripts/system_review.py --github` with GitHub CLI access
 and accepts additional local providers via repeated `--checkout PATH`. Omit `--github`
-for a local inventory. For the optional browser check, supply `OPSTEND_REVIEW_URL` in
-the environment. The skill describes HTTPS login, certificate trust and anonymous checks
-for other apps. Keep credentials out of prompts and files. Reports stay local under
-`.opstend-review/`.
+for a local inventory. Every review explores the current web interface in a browser,
+following the navigation it finds. The [usability tests](.agents/skills/opstend-review/references/usability.md)
+measure how far a newcomer can get from a service idea to first use on desktop
+and phone, which choices need help and how to recover from mistakes.
+
+Supply `OPSTEND_REVIEW_URL` in the environment
+to include an additional instance. Keep credentials out of prompts and files.
+Reports stay local under `.opstend-review/`.
