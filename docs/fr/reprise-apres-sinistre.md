@@ -219,6 +219,25 @@ nouvelle installation (**Restaurer mon OpsTend**) ; un refus y apparaît dans vo
 - Les sauvegardes faites après la copie ne sont pas listées. La copie a au plus dix
   minutes de retard sur la dernière modification, si l'enregistrement a fonctionné.
 
+## Ce qu'une reprise ne peut pas ramener
+
+Une copie est une image d'un instant. Reprendre depuis elle ramène cet instant, pas le
+parc tel qu'il était quand le site a été perdu. Testé en réel le 13 décembre 2026 (un site
+entier détruit, reprise sur des machines neuves à partir du seul stockage extérieur) :
+
+| Perdu par conception | Pourquoi, et que faire |
+| --- | --- |
+| Tout ce qui a été décidé après la copie la plus récente : au plus dix minutes de changements sur les machines, et autant que le temps écoulé depuis la copie la plus récente arrivée au stockage extérieur | OpsTend envoie lui-même chaque nouvelle copie de son état à l'extérieur, sans attendre la prochaine sauvegarde d'une application. Regarde l'âge affiché sous **Paramètres → Hors site**. |
+| **Révocations après la copie** : un jeton d'API, un compte, un second facteur ou une machine révoqué ou retiré depuis fonctionne ou figure de nouveau dans la liste. Les jetons et comptes créés depuis ont disparu | Après une restauration, OpsTend le dit sur la page d'accueil pendant deux semaines. Regarde Comptes, Jetons d'API et Cluster et rôles, et retire de nouveau ce qui doit rester retiré. Remplace la [clé de données](securite.md#remplacer-la-cle-de-donnees) si une machine a été retirée parce qu'on ne pouvait pas lui faire confiance. |
+| Les données des applications créées après leur dernière sauvegarde (dont les secrets d'OpenBao) | Les sauvegardes ont lieu chaque jour. Une entrée publique est sauvegardée de nouveau dès qu'un nouveau nom est en ligne, pour que ses certificats ne soient pas perdus. |
+| Tes enregistrements DNS et la redirection de ports du routeur pour l'entrée publique | Ils ne sont pas dans OpsTend. Pointe les noms vers la machine d'entrée de remplacement (ou donne-lui l'ancienne adresse). Tant que le nom n'y répond pas, OpsTend refuse de le servir de nouveau et dit quel enregistrement manque. |
+| Les tâches planifiées ou en cours | Elles sont annulées ou marquées comme échouées : elles ont pu s'exécuter depuis. |
+
+Les applications ne démarrent jamais avec des données vides. OpenBao, une application qui
+détenait des données et une entrée publique dont la sauvegarde manque restent arrêtées et
+disent pourquoi ; restaure chacune depuis la copie extérieure (**Paramètres → Hors site**,
+puis **Restaurer**).
+
 ## Pourquoi des contrôleurs qui reviennent ne peuvent pas reprendre la main
 
 Les contrôleurs abandonnés ne le savent pas. Deux d'entre eux ensemble seraient encore

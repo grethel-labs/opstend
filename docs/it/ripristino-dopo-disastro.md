@@ -211,6 +211,25 @@ Cosa aspettarsi:
 - I backup fatti dopo la copia non sono elencati. La copia è al più dieci minuti più
   vecchia dell'ultima modifica, se il salvataggio ha funzionato.
 
+## Che cosa un ripristino non può riportare
+
+Una copia è un'immagine di un momento. Ripristinare da essa riporta quel momento, non la
+flotta com'era quando il sito è andato perso. Provato dal vivo il 13 dicembre 2026 (un
+intero sito distrutto, ripristino su macchine nuove solo dall'archivio esterno):
+
+| Perso per scelta | Perché, e che cosa fare |
+| --- | --- |
+| Tutto ciò che è stato deciso dopo la copia più recente: al massimo dieci minuti di modifiche sulle macchine, e tanto quanto il tempo dalla copia più recente arrivata all'archivio esterno | OpsTend invia da sé ogni nuova copia del proprio stato all'esterno, senza aspettare il prossimo backup di un'applicazione. Guarda l'età mostrata in **Impostazioni → Fuori sede**. |
+| **Revoche dopo la copia**: un token API, un account, un secondo fattore o una macchina revocati o rimossi da allora funzionano o compaiono di nuovo. I token e gli account creati da allora non ci sono più | Dopo un ripristino, OpsTend lo dice sulla pagina iniziale per due settimane. Controlla Account, Token API e Cluster e ruoli e rimuovi di nuovo ciò che deve restare fuori. Sostituisci la [chiave dei dati](sicurezza.md#sostituire-la-chiave-dei-dati) se una macchina è stata rimossa perché non ci si poteva fidare. |
+| I dati delle applicazioni create dopo il loro ultimo backup (tra cui i segreti di OpenBao) | I backup girano ogni giorno. Un ingresso pubblico viene salvato di nuovo appena un nome nuovo è andato online, perché i suoi certificati non vadano persi. |
+| I tuoi record DNS e l'inoltro delle porte sul router per l'ingresso pubblico | Non sono in OpsTend. Punta i nomi alla macchina d'ingresso sostitutiva (o dalle il vecchio indirizzo). Finché il nome non risponde lì, OpsTend rifiuta di servirlo di nuovo e dice quale record manca. |
+| I lavori pianificati o in corso | Vengono annullati o segnati come falliti: potrebbero essere stati eseguiti da allora. |
+
+Le applicazioni non vengono mai avviate con dati vuoti. OpenBao, un'applicazione che
+conteneva dati e un ingresso pubblico il cui backup manca restano ferme e dicono perché;
+ripristina ciascuna dalla copia esterna (**Impostazioni → Fuori sede**, poi
+**Ripristina**).
+
 ## Perché i controller che tornano non possono prendere il comando
 
 I controller dati per persi non lo sanno. Due di loro insieme sarebbero ancora una
