@@ -1293,17 +1293,6 @@ Body (`Preflight`):
 | `hostname` | string | **required** |  |
 | `certificate` | `acme` \\| `internal` | `"acme"` |  |
 | `protocol` | `http` \\| `tcp` \\| `udp` | `"http"` |  |
-| `kind` | `workload` \\| `guest` \\| `host` \\| `address` | `"workload"` |  |
-| `workload` | string |  |  |
-| `service` | string |  |  |
-| `guest` | string |  |  |
-| `host` | string |  |  |
-| `address` | string |  |  |
-| `via` | string |  |  |
-| `port` | integer |  |  |
-| `public_port` | integer |  |  |
-| `upstream_https` | boolean | `false` |  |
-| `access` | list of string |  |  |
 
 ### `GET /api/publications/targets`
 
@@ -2404,8 +2393,10 @@ Role: **viewer**.
 
 ### `POST /api/catalog/import`
 
-Take an adapter you wrote. It is checked with the same rules as a model's draft and
-then runs in sandboxes only, until its checks passed and an administrator approved it.
+Take an adapter you wrote. It is checked with every safety rule of a model's draft,
+and with the limits of a published adapter (up to 20 actions, settings without a
+default, the resources it names), and then runs in sandboxes only, until its checks
+passed and an administrator approved it.
 
 Role: **operator**.
 
