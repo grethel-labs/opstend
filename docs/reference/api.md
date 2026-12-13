@@ -1374,7 +1374,8 @@ Role: **admin (web app only)**.
 
 Sign in to an Internxt location again (after a password change or when it asked
 for a two-factor code). The new sign-in replaces the old one and the request to
-sign in disappears. A missing code answers 409 with `need: code`.
+sign in disappears. A missing code answers 409 with `need: code`; while another
+operation runs on the location for more than half a minute, 409 too.
 
 Role: **admin (web app only)**.
 

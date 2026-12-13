@@ -10,7 +10,7 @@ from __future__ import annotations
 import hashlib
 import json
 import secrets
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from typing import Any, Literal
 from urllib.parse import urlsplit
 
@@ -30,6 +30,14 @@ SIGN_IN = "storage_sign_in"
 # Operations that went to the single storage before locations: a job made then has no
 # `location` and means the first backup target.
 OLD_ACTIONS = ("workload.offsite_push", "workload.offsite_fetch")
+# One operation at a time on an exclusive location, across the fleet: a lease per
+# location, {"id", "holder", "until"}, taken and given back by compare-and-set
+# (`expect_version`) through the cluster's log, so that two controllers can never both
+# hold it. Jobs on the leader and requests of the web app on any controller take it the
+# same way (`BackupOps.one_at_a_time`); a holder renews it while its operation runs, and
+# one that is gone loses it after `LANE_TTL`.
+LANE = "storage_lane"
+LANE_TTL = timedelta(minutes=5)
 KINDS = ("s3", "sftp", "webdav", "rclone", "internxt", "rest")
 EXCLUSIVE_KINDS = {"internxt"}
 RCLONE_KINDS = {"webdav", "rclone", "internxt"}
@@ -117,6 +125,51 @@ def lane(store: Store, action: str, params: dict[str, Any]) -> str | None:
         location = None
     loc = chosen(store, location)
     return f"storage:{loc.id}" if loc is not None and exclusive(loc) else None
+
+
+class Busy(RuntimeError):
+    """Another operation runs on an exclusive location (answered as 409)."""
+
+
+def _until(doc: dict[str, Any]) -> datetime:
+    try:
+        return datetime.fromisoformat(str(doc.get("until")))
+    except ValueError:
+        return datetime.min.replace(tzinfo=UTC)
+
+
+def lane_taken(store: Store, location_id: str, now: datetime | None = None) -> bool:
+    """Whether an operation holds the lease of a location right now."""
+    doc = store.get(LANE, location_id) or {}
+    return bool(doc.get("holder")) and _until(doc) > (now or utcnow())
+
+
+async def take_lane(
+    store: Store, write: Any, location_id: str, holder: str, now: datetime | None = None
+) -> bool:
+    """Take the lease of a location for `holder`, or renew it; False while another holder
+    has it. The version is read first: if anything wrote the lease since, the write is
+    refused and nothing is taken."""
+    version = store.version(LANE, location_id)
+    doc = store.get(LANE, location_id) or {}
+    now = now or utcnow()
+    if doc.get("holder") not in (None, "", holder) and _until(doc) > now:
+        return False
+    data = {"id": location_id, "holder": holder, "until": (now + LANE_TTL).isoformat()}
+    command = {"op": "put", "kind": LANE, "id": location_id, "data": data}
+    return bool(await write(command | {"expect_version": version}))
+
+
+async def give_back_lane(store: Store, write: Any, location_id: str, holder: str) -> None:
+    """Give the lease back, unless it ran out and someone else has it now. The document
+    stays (empty), so that its version only grows."""
+    version = store.version(LANE, location_id)
+    if (store.get(LANE, location_id) or {}).get("holder") != holder:
+        return
+    data = {"id": location_id, "holder": "", "until": ""}
+    await write(
+        {"op": "put", "kind": LANE, "id": location_id, "data": data, "expect_version": version}
+    )
 
 
 def node_target(loc: Location) -> dict[str, Any]:
@@ -394,7 +447,18 @@ async def sign_in_internxt(runner: Any, target: dict[str, Any], login: str, code
     return remote
 
 
-async def save(
+async def save(**given: Any) -> dict[str, Any]:
+    """`_save`; on a stored exclusive location (Internxt) while holding its lease, since
+    the sign-in and the test there rotate its token (`BackupOps.one_at_a_time`)."""
+    location_id = given.get("location_id")
+    old = get(given["store"], location_id) if location_id else None
+    if old is None:
+        return await _save(**given)
+    async with given["ops"].one_at_a_time(old):
+        return await _save(**given)
+
+
+async def _save(
     *,
     store: Store,
     vault: Vault,

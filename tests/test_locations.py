@@ -239,11 +239,21 @@ async def test_a_node_that_does_not_answer_is_an_error_not_a_hang(tmp_path, monk
     monkeypatch.setattr(backup_ops, "CHECK_TIMEOUT", 0.05)
 
     class Silent:
-        async def run(self, *a, **kw):
-            await asyncio.sleep(5)
+        """A machine that does not answer: its runner gives up after the limit given."""
 
-    done = await ops.check_location("L1", {"a": Silent(), "b": Node()})
+        def __init__(self):
+            self.limits = []
+
+        async def run(self, *a, timeout=None, **kw):
+            self.limits.append(timeout)
+            await asyncio.sleep(min(timeout, 5))
+            raise TimeoutError
+
+    silent = Silent()
+
+    done = await ops.check_location("L1", {"a": silent, "b": Node()})
     assert done["reachable_from"] == ["b"] and "a" in done["errors"]
+    assert silent.limits == [0.05], "the machine's own limit, no cancel that loses its answer"
 
 
 async def test_a_rotated_remote_is_sealed_again_by_the_check(tmp_path):

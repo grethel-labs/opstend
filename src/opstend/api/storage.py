@@ -14,13 +14,16 @@ from opstend.api.confirm import confirm as confirm_identity
 from opstend.api.users import Confirmed
 from opstend.core.models import Model
 from opstend.i18n import tr
-from opstend.workloads import locations, outside
+from opstend.workloads import locations
 from opstend.workloads.backups import KIND, data_volumes
 from opstend.workloads.models import Environment, Workload
 
 if TYPE_CHECKING:
     from opstend.runtime import Runtime
 
+# How long a request of the web app waits for an operation on an exclusive location
+# (Internxt) to end before it answers 409; jobs wait longer (`BackupOps.lane_patience`).
+LANE_WAIT = 30.0
 SECRET_FIELDS = ("login", "access_key", "secret_key", "ssh_key", "remote", "password", "code")
 
 
@@ -55,6 +58,14 @@ class RulesBody(Confirmed):
     backup_targets: list[locations.BackupTarget] = Field(max_length=50)
 
 
+def operations(rt: Runtime) -> Any:
+    """The operations on backups for a request: they wait only `LANE_WAIT` for the lease
+    of an exclusive location."""
+    ops = cast(Any, rt.backend).backup_ops()
+    ops.lane_patience = LANE_WAIT
+    return ops
+
+
 def machinery(rt: Runtime) -> tuple[Any, dict[str, Any]]:
     """The operations on backups and the machines that may copy to storage outside."""
     backend = cast(Any, rt.backend)
@@ -65,7 +76,7 @@ def machinery(rt: Runtime) -> tuple[Any, dict[str, Any]]:
         nodes[rt.config.node.id] = rt.runner_for(rt.config.node.id)
     if not nodes:
         raise HTTPException(409, tr("None of your machines may copy to storage outside the fleet."))
-    return backend.backup_ops(), nodes
+    return operations(rt), nodes
 
 
 def lock(rt: Runtime) -> asyncio.Lock:
@@ -80,6 +91,7 @@ async def forget(rt: Runtime, loc: locations.Location) -> None:
     for sid in loc.secrets.values():
         await rt.write({"op": "delete", "kind": "secret", "id": sid})
     await rt.write({"op": "delete", "kind": locations.SIGN_IN, "id": loc.id})
+    await rt.write({"op": "delete", "kind": locations.LANE, "id": loc.id})
     await rt.write({"op": "delete", "kind": locations.KIND, "id": loc.id})
 
 
@@ -271,7 +283,8 @@ def routes(
     ) -> dict[str, Any]:
         """Sign in to an Internxt location again (after a password change or when it asked
         for a two-factor code). The new sign-in replaces the old one and the request to
-        sign in disappears. A missing code answers 409 with `need: code`.
+        sign in disappears. A missing code answers 409 with `need: code`; while another
+        operation runs on the location for more than half a minute, 409 too.
         """
         changing(s, body)
         loc = location_or_404(location_id)
@@ -282,21 +295,17 @@ def routes(
         if runner is None:
             raise HTTPException(409, tr("None of your machines can be reached right now."))
         try:
-            remote = await locations.sign_in_internxt(
-                runner, locations.node_target(loc), body.login, body.code
-            )
+            # Internxt rotates the token: no other operation runs there meanwhile.
+            async with ops.one_at_a_time(loc):
+                remote = await locations.sign_in_internxt(
+                    runner, locations.node_target(loc), body.login, body.code
+                )
+                await ops.signed_in(loc.id, body.login, remote)
         except locations.Conflict as exc:
-            raise HTTPException(409, {"need": exc.need, "detail": str(exc)}) from exc
+            detail: Any = {"need": exc.need, "detail": str(exc)} if exc.need else str(exc)
+            raise HTTPException(409, detail) from exc
         except (RuntimeError, OSError) as exc:
             raise HTTPException(409, str(exc)) from exc
-        for name, value in (("login", body.login), ("remote", remote)):
-            sid = locations.secret_id(loc.id, name)
-            doc = rt.vault.seal(sid, value, label=f"storage: {name}", owner=outside.META)
-            await rt.write({"op": "put", "kind": "secret", "id": sid, "data": doc})
-            loc.secrets[name] = sid
-        data = loc.model_dump(mode="json")
-        await rt.write({"op": "put", "kind": locations.KIND, "id": loc.id, "data": data})
-        await rt.write({"op": "delete", "kind": locations.SIGN_IN, "id": loc.id})
         try:  # the sign-in is done; a test that fails now does not undo it
             ok = bool((await ops.check_location(loc.id, nodes))["ok"])
         except (RuntimeError, OSError):

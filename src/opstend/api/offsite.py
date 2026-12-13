@@ -3,14 +3,14 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any
 
 from fastapi import Depends, FastAPI, HTTPException, Request
 from pydantic import Field
 
 from opstend.api.auth import Session, Sessions
 from opstend.api.confirm import confirm as confirm_identity
-from opstend.api.storage import forget, lock, machinery
+from opstend.api.storage import forget, lock, machinery, operations
 from opstend.api.users import Confirmed
 from opstend.core.jobs import Job, Step
 from opstend.core.models import Model, NodeState
@@ -193,7 +193,7 @@ def routes(
         try:
             runner = rt.runner_for(rt.config.node.id)
             if first is not None:
-                found = await cast(Any, rt.backend).backup_ops().storage_call(runner, first, "list")
+                found = await operations(rt).storage_call(runner, first, "list")
             elif stored is not None:
                 body = outside.request("list", stored["target"], outside.reveal(rt.vault, stored))
                 found = await outside.call(runner, body)

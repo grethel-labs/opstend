@@ -1250,6 +1250,105 @@ async def test_two_pushes_to_internxt_do_not_run_together(kind):
     assert {rt.engine.get(j).state for j in (one, two)} == {JobState.SUCCEEDED}
 
 
+async def test_a_job_waits_while_the_web_app_holds_the_lease_of_its_location():
+    """A test or sign-in of the web app, on any controller, holds the lease of an
+    Internxt location in the replicated store: the leader starts no job there meanwhile."""
+    from opstend.core.jobs import JobState
+    from opstend.workloads import locations
+
+    rt = _leader_with([("workload", app())])
+    loc = a_location("ix", "internxt")
+    rt.store.put(locations.KIND, loc.id, loc)
+
+    async def write(command):
+        return rt.store.apply(command)
+
+    assert await locations.take_lane(rt.store, write, "ix", "a-request-elsewhere")
+    ran = []
+
+    async def push(params, ctx):
+        ran.append(ctx.job.id)
+        return {}
+
+    _replace(rt, "workload.offsite_push", push)
+    job = await _job(rt, "workload.offsite_push", False, workload="notes", backup="b1",
+                     location="ix")  # fmt: skip
+    for _ in range(3):
+        await rt.dispatch()
+        await asyncio.sleep(0.01)
+    assert ran == [] and rt.engine.get(job).state != JobState.SUCCEEDED
+    await locations.give_back_lane(rt.store, write, "ix", "a-request-elsewhere")
+    await _until_done(rt, job)
+    assert ran == [job]
+
+
+async def test_operations_on_an_exclusive_location_take_turns_across_controllers(monkeypatch):
+    """Two controllers (two `BackupOps` on the same replicated store) never run an
+    operation on one Internxt location at the same time; the lease is given back after."""
+    from opstend.workloads import backup_ops, locations
+
+    loc = a_location("ix", "internxt")
+    store, _record, ops, _keeper = await storage_lab(loc)
+    other = backup_ops.BackupOps(store=store, write=ops.write, vault=ops.vault, pull=None,
+                                 side=None, restore_checks=None)  # fmt: skip
+    running, most, holders = 0, [], []
+
+    class Slow:
+        async def run(self, argv, input_data=None, **kw):
+            nonlocal running
+            running += 1
+            most.append(running)
+            holders.append(store.get(locations.LANE, "ix")["holder"])
+            await asyncio.sleep(0.02)
+            running -= 1
+            return Result(argv, 0, json.dumps({"copies": []}) + "\n", "")
+
+    monkeypatch.setattr(backup_ops, "LANE_POLL", 0.005)
+    await asyncio.gather(*(o.storage_call(Slow(), loc, "list") for o in (ops, other, ops, other)))
+    assert max(most) == 1 and len(set(holders)) == 4
+    assert not locations.lane_taken(store, "ix"), "given back"
+    # Another kind takes no lease.
+    s3 = a_location("s3", "s3")
+    store.put(locations.KIND, s3.id, s3)
+    await ops.storage_call(Slow(), s3, "list")
+    assert store.get(locations.LANE, "s3") is None
+    # Waiting has an end: a lease held elsewhere makes the operation say so.
+    assert await locations.take_lane(store, ops.write, "ix", "elsewhere")
+    ops.lane_patience = 0.0
+    with pytest.raises(locations.Busy, match="Another operation"):
+        await ops.storage_call(Slow(), loc, "list")
+    # A lease that ran out (its holder is gone) is taken over.
+    later = datetime.now(UTC) + locations.LANE_TTL * 2
+    assert await locations.take_lane(store, ops.write, "ix", "next", now=later)
+
+
+async def test_a_rotated_token_never_goes_back_over_a_newer_sign_in():
+    """A push that ends after a sign-in brings back the token it rotated from the older
+    sign-in: the newer sign-in stays sealed."""
+    from opstend.workloads import locations
+
+    loc = a_location("ix", "internxt")
+    _store, _record, ops, _keeper = await storage_lab(loc)
+    sid = locations.secret_id("ix", "remote")
+    signed_in = "[opstend]\ntype = internxt\ntoken = SIGNED-IN-MEANWHILE\n"
+
+    class SignInMeanwhile:
+        async def run(self, argv, input_data=None, **kw):
+            # A sign-in on another controller seals its remote while this call runs.
+            doc = ops.vault.seal(sid, signed_in, label="test", owner="offsite")
+            await ops.write({"op": "put", "kind": "secret", "id": sid, "data": doc})
+            said = {"copies": [], "remote": "[opstend]\ntype = internxt\ntoken = OLDER\n"}
+            return Result(argv, 0, json.dumps(said) + "\n", "")
+
+    await ops.storage_call(SignInMeanwhile(), loc, "list")
+    assert ops.vault.reveal(sid) == signed_in
+    # Without anything in between, the rotated one is kept as before.
+    await ops.storage_call(
+        Reaching([], {"list": [(0, {"copies": [], "remote": NEW_REMOTE})]}), loc, "list"
+    )
+    assert ops.vault.reveal(sid) == NEW_REMOTE
+
+
 def test_offsite_answers_as_before_after_migration():
     """An update from a fleet with the single storage: what was copied there before
     counts for the location it became, and `GET /api/offsite` keeps its answer."""

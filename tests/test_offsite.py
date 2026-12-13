@@ -439,10 +439,11 @@ class Rclone:
     remembers every command line and environment."""
 
     def __init__(self, restic=None, config=None):
-        self.argv, self.envs, self.inputs = [], [], []
+        self.argv, self.envs, self.inputs, self.timeouts = [], [], [], []
         self.restic, self.config = restic, config
 
     def __call__(self, argv, env=None, input=None, **kw):
+        self.timeouts.append(kw.get("timeout"))
         self.argv.append(list(argv))
         self.envs.append(dict(env or {}))
         self.inputs.append(input)
@@ -856,6 +857,38 @@ def test_a_rotated_token_survives_a_timeout_too(capsys, monkeypatch):
         offsite.perform(
             INTERNXT, secrets, {"op": "list"}, Rclone(restic=broken), ensure=lambda: RCLONE
         )
+
+
+def test_a_check_ends_on_the_node_before_the_controller_stops_waiting(monkeypatch):
+    """Regression: the controller gave up on a check after `CHECK_TIMEOUT` and with it
+    on a token rclone had rotated meanwhile. The node ends a check itself before that,
+    and a rotated token still comes back in the answer."""
+    from opstend.workloads import backup_ops
+
+    assert offsite.CHECK_DEADLINE < backup_ops.CHECK_TIMEOUT
+    secrets = {"password": "p" * 20, "remote": INTERNXT_REMOTE}
+    run = Rclone(restic=rotating(""))
+    offsite.perform(INTERNXT, secrets, {"op": "check"}, run, ensure=lambda: RCLONE)
+    waits = [t for argv, t in zip(run.argv, run.timeouts, strict=True) if argv[0] == "restic"]
+    assert waits and all(0 < t <= offsite.CHECK_DEADLINE for t in waits)
+    pushing = Rclone(restic=rotating(""))
+    offsite.perform(INTERNXT, secrets, {"op": "list"}, pushing, ensure=lambda: RCLONE)
+    assert offsite.TIMEOUT in pushing.timeouts, "other operations keep the long limit"
+
+    now = [0.0]
+    monkeypatch.setattr(offsite, "_clock", lambda: now[0])
+    rotate = rotating("in-time")
+
+    def late(argv, env):
+        answer = rotate(argv, env)
+        now[0] += offsite.CHECK_DEADLINE  # the first call took all the time there is
+        return answer
+
+    with pytest.raises(offsite.OffsiteError) as ended:
+        offsite.perform(
+            INTERNXT, secrets, {"op": "check"}, Rclone(restic=late), ensure=lambda: RCLONE
+        )
+    assert json.loads(rclone_remote.parse(ended.value.remote)["token"]) == {"t": "in-time"}
 
 
 def test_a_short_login_is_masked_only_where_it_is_a_login():

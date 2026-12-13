@@ -141,8 +141,9 @@ async def configure(
 ) -> dict[str, Any]:
     """The single storage of before locations, as the first backup target: it is tested
     from every machine and saved as that location (a new one when there is none or it is
-    of another kind), and the first target of the rules keeps as many copies as asked. A new repository gets a
-    password made here, returned once so that a person can keep it too.
+    of another kind), and the first target of the rules keeps as many copies as asked. A
+    new repository gets a password made here, returned once so that a person can keep it
+    too.
     """
     kind = wanted.target.kind
     # Another kind used to replace the single storage: now it is a new location, put in

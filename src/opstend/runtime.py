@@ -1547,6 +1547,13 @@ class Runtime:
             touched = self._touches(job)
             if touched & self._busy():
                 continue
+            # An operation of the web app (on any controller) holds the location's lease.
+            if any(
+                locations.lane_taken(self.store, lane.removeprefix("storage:"))
+                for lane in touched
+                if lane.startswith("storage:")
+            ):
+                continue
             if (
                 step
                 and (

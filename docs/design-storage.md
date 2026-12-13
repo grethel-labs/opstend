@@ -172,7 +172,14 @@ Internxt **rotates the token on every call** (rclone's source: "The refresh endp
 rotates the token on every successful call. Persist the rotated token"). Whether the old
 token stays valid is not documented. Therefore the kind is `exclusive`: the
 controller starts at most one operation per Internxt location at a time, fleet-wide, and
-each one starts from the newest sealed `remote` and writes it back (4.2). If the token
+each one starts from the newest sealed `remote` and writes it back (4.2). The lock is a
+lease per location in the replicated store (`storage_lane`), taken by compare-and-set:
+jobs on the leader and requests of the web app on any controller (test, sign-in, saving,
+the list of copies) take it alike, and the leader starts no job on a location whose lease
+someone else holds. A request waits half a minute for it, then answers 409. A rotated
+remote goes back only over the version it was read at, so a newer sign-in always wins;
+the sign-in writes only the secrets it owns. A test ends on the node after 100 seconds,
+before the controller stops waiting (120), so its rotated token is not lost. If the token
 is lost or cannot be refreshed (an interrupted operation, a restored state copy with an
 old token, an expired token), OpsTend **signs in again by itself** with the sealed email
 and password when the account has no 2FA (*my call*, convenient and safe: no new secret
@@ -277,6 +284,6 @@ backup targets, so terabytes do not cross the network first. Own design before b
 
 ## 6. Left to the builder
 
-File layout inside `workloads/`, the exact pin update process for rclone, how the
-exclusive lock is held (a per-location job lane in `Runtime.dispatch()` is the obvious
-place), and the wording of texts within the UX rules.
+File layout inside `workloads/`, the exact pin update process for rclone, and the
+wording of texts within the UX rules. The exclusive lock is built as described in 4.3: a
+job lane in `Runtime.dispatch()` and the lease beside it.

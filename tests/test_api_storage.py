@@ -505,3 +505,59 @@ def test_nothing_is_made_on_the_storage_before_the_location_is_kept(api, monkeyp
     assert [c["op"] for c in api.node.calls] == [], "no repository was made"
     assert locations.list_locations(api.rt.store) == []
     assert not api.rt.store.meta(locations.SHARED)
+
+
+def test_internxt_operations_of_the_web_app_wait_for_the_lease(api, monkeypatch):
+    """Internxt rotates its token with every call: a test, a sign-in, an edit and the
+    list of copies hold the location's lease like the jobs do, fleet-wide. While another
+    operation holds it, they answer 409 after a short wait, and reach no machine."""
+    import asyncio
+
+    from opstend.api import storage
+
+    ident = add(api, "Chest", "internxt", INTERNXT, {"login": "pw"}).json()["id"]
+    assert not locations.lane_taken(api.rt.store, ident), "given back after the add"
+    monkeypatch.setattr(storage, "LANE_WAIT", 0.0)
+
+    async def write(command):
+        return api.rt.store.apply(command)
+
+    assert asyncio.run(locations.take_lane(api.rt.store, write, ident, "a-job-on-the-leader"))
+    api.node.calls.clear()
+    edit = {"name": "Chest", "kind": "internxt", "target": INTERNXT, "your_password": PW}
+    for answer in (
+        api.post(f"/api/storage/locations/{ident}/check"),
+        api.post(
+            f"/api/storage/locations/{ident}/sign-in", json={"login": "pw", "your_password": PW}
+        ),
+        api.put(f"/api/storage/locations/{ident}", json=edit | {"secrets": {"login": "pw2"}}),
+        api.get(f"/api/offsite/copies?location={ident}"),
+    ):
+        assert answer.status_code == 409 and "Another operation on Chest" in answer.json()["detail"]
+    assert api.node.calls == [], "nothing reached Internxt"
+
+
+def test_a_sign_in_changes_only_what_it_owns(api, monkeypatch):
+    """The sign-in takes long: what was written to the location meanwhile (a test
+    result) stays; only the sealed password and remote change."""
+    ident = add(api, "Chest", "internxt", INTERNXT, {"login": "pw"}).json()["id"]
+    meanwhile = {"ok": True, "at": "2026-12-12T08:00:00+00:00", "reachable_from": ["node-a"]}
+    run = api.node.run
+
+    async def slow_sign_in(argv, input_data=b"", check=False, timeout=0):
+        if json.loads(input_data)["op"] == "sign-in":
+            doc = api.rt.store.get(locations.KIND, ident)
+            api.rt.store.put(locations.KIND, ident, doc | {"checked": meanwhile})
+        return await run(argv, input_data, check, timeout)
+
+    async def no_test(self, *a, **k):
+        raise RuntimeError("no machine")
+
+    monkeypatch.setattr(api.node, "run", slow_sign_in)
+    monkeypatch.setattr(BackupOps, "check_location", no_test)
+    r = api.post(f"/api/storage/locations/{ident}/sign-in", json={"login": "new", "your_password": PW})  # fmt: skip
+    assert r.status_code == 200, r.text
+    after = locations.get(api.rt.store, ident)
+    assert after.checked == meanwhile, "the test result written meanwhile stays"
+    assert api.rt.vault.reveal(after.secrets["login"]) == "new"
+    assert api.rt.vault.reveal(after.secrets["remote"]) == REMOTE

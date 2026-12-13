@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
+import contextvars
 import json
 import logging
 import re
 import uuid
-from collections.abc import Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
 from datetime import datetime
 from typing import Any
 
@@ -45,6 +47,15 @@ SURVEY_EVERY = 86400.0
 # of `survey` tries those again; until then no new backup of the same name goes there.
 PURGE = "backup-purge"
 CHECK_TIMEOUT = 120.0  # seconds a machine has to test a storage location
+# How long a job waits for an operation on an exclusive location to end (a person's test
+# or sign-in takes minutes); the web app waits much less (`api.storage.LANE_WAIT`).
+LANE_PATIENCE = 3600.0
+LANE_POLL = 2.0  # seconds between tries to take the lease of a location
+# The exclusive locations whose lease this task holds already: an operation inside
+# another (a test of every machine, a sign-in and its retry) does not take it twice.
+_HELD: contextvars.ContextVar[frozenset[str]] = contextvars.ContextVar(
+    "storage_lanes_held", default=frozenset()
+)
 
 Write = Callable[[dict[str, Any]], Awaitable[Any]]
 
@@ -136,6 +147,14 @@ def _stays(sandbox: str, exc: Exception) -> None:
         log.warning("the sandbox %s stays until its host can be reached: %s", sandbox, why)
 
 
+def _points_at(loc: Location, sids: dict[str, str]) -> bool:
+    """Point a location's secrets at these ids; False when they do already."""
+    if all(loc.secrets.get(name) == sid for name, sid in sids.items()):
+        return False
+    loc.secrets.update(sids)
+    return True
+
+
 class BackupOps:
     def __init__(
         self,
@@ -165,6 +184,7 @@ class BackupOps:
         # host may read the application's secrets while the sandbox is recorded, and no
         # longer afterwards (`secretstore.starting`).
         self.secret_access = secret_access
+        self.lane_patience = LANE_PATIENCE
 
     async def follow_secrets(self) -> None:
         if self.secret_access is not None:
@@ -698,62 +718,160 @@ class BackupOps:
         place = locations.by_description(self.store, found.get("to"))
         return {place: found} if place else {}
 
+    @contextlib.asynccontextmanager
+    async def one_at_a_time(self, loc: Location) -> AsyncIterator[None]:
+        """Hold the fleet-wide lease of an exclusive location (Internxt rotates its token
+        with every call) while the block runs: across controllers, and against jobs on
+        the leader. Waits `lane_patience` seconds for the operation running there, then
+        raises `locations.Busy`. Other kinds, and a lease this task holds already, pass.
+        """
+        held = _HELD.get()
+        if not locations.exclusive(loc) or loc.id in held:
+            yield
+            return
+        holder = uuid.uuid4().hex
+        loop = asyncio.get_running_loop()
+        until = loop.time() + self.lane_patience
+        while not await locations.take_lane(self.store, self.write, loc.id, holder):
+            if loop.time() >= until:
+                raise locations.Busy(
+                    tr(
+                        "Another operation on {name} is running. Try again when it is done.",
+                        name=loc.name,
+                    )
+                )
+            await asyncio.sleep(LANE_POLL)
+        token = _HELD.set(held | {loc.id})
+        renewing = asyncio.create_task(self._renew_lane(loc.id, holder))
+        try:
+            yield
+        finally:
+            renewing.cancel()
+            _HELD.reset(token)
+            try:
+                await locations.give_back_lane(self.store, self.write, loc.id, holder)
+            except Exception as exc:  # it runs out by itself
+                log.warning("the lease of %s runs out by itself: %s", loc.id, exc)
+
+    async def _renew_lane(self, location_id: str, holder: str) -> None:
+        while True:
+            await asyncio.sleep(locations.LANE_TTL.total_seconds() / 3)
+            try:
+                if not await locations.take_lane(self.store, self.write, location_id, holder):
+                    log.warning("the lease of %s ran out during an operation", location_id)
+                    return
+            except Exception as exc:  # tried again at the next turn
+                log.warning("the lease of %s was not renewed: %s", location_id, exc)
+
     async def storage_call(
-        self, runner: Any, loc: Location, op: str, **more: Any
+        self, runner: Any, loc: Location, op: str, *, timeout: float = outside.TIMEOUT, **more: Any
     ) -> dict[str, Any]:
         """One operation on a location, from the machine `runner` reaches; the only way
-        backup jobs reach storage. A remote that rclone changed (a rotated token) is
-        sealed again, also when the operation failed, and never returned. An Internxt
-        sign-in that is lost is renewed once with the sealed email and password; when
-        Internxt wants a two-factor code or the password does not work, a person is asked
-        (`locations.SIGN_IN`) and until then the location is not signed in to again.
+        backup jobs reach storage. `timeout` is how long the machine has. On an exclusive
+        location it holds the location's lease (`one_at_a_time`). A remote that rclone
+        changed (a rotated token) is sealed again, also when the operation failed, and
+        never returned. An Internxt sign-in that is lost is renewed once with the sealed
+        email and password; when Internxt wants a two-factor code or the password does
+        not work, a person is asked (`locations.SIGN_IN`) and until then the location is
+        not signed in to again.
         """
-        try:
-            answer = await self._storage_once(runner, loc, op, **more)
-        except outside.Refused as exc:
-            if exc.kind == "code":
-                raise await self._needs_sign_in(loc) from exc
-            if exc.kind != "signin" or loc.kind != "internxt":
-                raise
-            if self.store.get(locations.SIGN_IN, loc.id) is not None:
-                raise self._waits(loc) from exc
-            await self._sign_in(runner, loc)
+        async with self.one_at_a_time(loc):
             try:
-                answer = await self._storage_once(runner, loc, op, **more)
-            except outside.Refused as again:  # signed in, and still not usable
-                if again.kind in ("code", "signin"):
-                    raise await self._needs_sign_in(loc) from again
-                raise
-        if self.store.get(locations.SIGN_IN, loc.id) is not None:  # signed in since
-            await self.write({"op": "delete", "kind": locations.SIGN_IN, "id": loc.id})
-        return answer
+                answer = await self._storage_once(runner, loc, op, timeout, **more)
+            except outside.Refused as exc:
+                if exc.kind == "code":
+                    raise await self._needs_sign_in(loc) from exc
+                if exc.kind != "signin" or loc.kind != "internxt":
+                    raise
+                if self.store.get(locations.SIGN_IN, loc.id) is not None:
+                    raise self._waits(loc) from exc
+                await self._sign_in(runner, loc)
+                try:
+                    answer = await self._storage_once(runner, loc, op, timeout, **more)
+                except outside.Refused as again:  # signed in, and still not usable
+                    if again.kind in ("code", "signin"):
+                        raise await self._needs_sign_in(loc) from again
+                    raise
+            if self.store.get(locations.SIGN_IN, loc.id) is not None:  # signed in since
+                await self.write({"op": "delete", "kind": locations.SIGN_IN, "id": loc.id})
+            return answer
+
+    def _secrets_seen(self, loc: Location) -> tuple[dict[str, str], int | None]:
+        """The values for an operation, and the version of the remote they hold (None
+        without a remote): a rotated remote goes back only over that same version."""
+        sid = loc.secrets.get("remote")
+        for _ in range(3):
+            seen = self.store.version("secret", sid) if sid else None
+            values = locations.secrets_for(self.vault, self.store, loc)
+            if seen is None or self.store.version("secret", sid or "") == seen:
+                break
+        return values, seen
 
     async def _storage_once(
-        self, runner: Any, loc: Location, op: str, **more: Any
+        self, runner: Any, loc: Location, op: str, timeout: float, **more: Any
     ) -> dict[str, Any]:
         # Read every time: the operation before may have sealed a newer remote.
-        values = await asyncio.to_thread(locations.secrets_for, self.vault, self.store, loc)
+        values, seen = await asyncio.to_thread(self._secrets_seen, loc)
         body = outside.request(op, locations.node_target(loc), values, **more)
         try:
-            answer = await outside.call(runner, body)
+            answer = await outside.call(runner, body, timeout)
         except outside.Failed as exc:
             if exc.remote:
-                await self._keep_remote(loc, exc.remote)
+                await self._keep_remote(loc, exc.remote, seen)
             raise
         if remote := answer.pop("remote", None):
-            await self._keep_remote(loc, str(remote))
+            await self._keep_remote(loc, str(remote), seen)
         return answer
 
-    async def _keep_remote(self, loc: Location, remote: str) -> None:
+    async def _keep_remote(self, loc: Location, remote: str, seen: int | None = None) -> None:
+        """Seal a remote again over the location's old one. With `seen`, only over the
+        version the operation started from: a sign-in that sealed a newer remote
+        meanwhile wins, and the older rotated token is dropped."""
         sid = loc.secrets.get("remote") or locations.secret_id(loc.id, "remote")
+        newer = "a newer remote of %s is kept; the one this operation rotated is dropped"
+        if seen is not None and self.store.version("secret", sid) != seen:
+            log.info(newer, loc.id)
+            return
         doc = self.vault.seal(sid, remote, label=f"storage {loc.name}: remote", owner=outside.META)
-        await self.write({"op": "put", "kind": "secret", "id": sid, "data": doc})
+        command: dict[str, Any] = {"op": "put", "kind": "secret", "id": sid, "data": doc}
+        if seen is not None:
+            command["expect_version"] = seen
+        if await self.write(command) == 0:  # refused: written meanwhile
+            log.info(newer, loc.id)
+            return
         loc.secrets["remote"] = sid
-        current = locations.get(self.store, loc.id)
-        if current is not None and current.secrets.get("remote") != sid:
-            current.secrets["remote"] = sid
+        await self._update_location(loc.id, lambda current: _points_at(current, {"remote": sid}))
+
+    async def _update_location(self, location_id: str, change: Callable[[Location], bool]) -> None:
+        """Change the stored location as it is now: read it, `change` it (False: nothing
+        to write) and write it only over the version read, else read it again. What
+        others wrote meanwhile (a test result, a sign-in) stays."""
+        for _ in range(10):
+            version = self.store.version(locations.KIND, location_id)
+            current = locations.get(self.store, location_id)
+            if current is None or not change(current):
+                return
             data = current.model_dump(mode="json")
-            await self.write({"op": "put", "kind": locations.KIND, "id": loc.id, "data": data})
+            command = {"op": "put", "kind": locations.KIND, "id": location_id, "data": data}
+            if await self.write(command | {"expect_version": version}) != 0:
+                return
+        raise RuntimeError(tr("The storage location changed too often. Try again."))
+
+    async def signed_in(self, location_id: str, login: str, remote: str) -> None:
+        """Keep a new Internxt sign-in: the password and the remote are sealed over the
+        old ones, and the request to sign in again goes. Nothing else of the location
+        changes; it is read again, so a test result written meanwhile stays."""
+        current = locations.get(self.store, location_id)
+        if current is None:
+            raise locations.Conflict(tr("This storage location no longer exists."))
+        sids: dict[str, str] = {}
+        for name, value in (("login", login), ("remote", remote)):
+            sid = current.secrets.get(name) or locations.secret_id(location_id, name)
+            doc = self.vault.seal(sid, value, label=f"storage: {name}", owner=outside.META)
+            await self.write({"op": "put", "kind": "secret", "id": sid, "data": doc})
+            sids[name] = sid
+        await self._update_location(location_id, lambda loc: _points_at(loc, sids))
+        await self.write({"op": "delete", "kind": locations.SIGN_IN, "id": location_id})
 
     async def _sign_in(self, runner: Any, loc: Location) -> None:
         """Sign in to Internxt again without a person: only without two-factor sign-in."""
@@ -794,6 +912,10 @@ class BackupOps:
         there they go one after the other. Every call goes through `storage_call`.
         """
         loc = self.location(location_id)
+        async with self.one_at_a_time(loc):
+            return await self._check_location(loc, nodes)
+
+    async def _check_location(self, loc: Location, nodes: dict[str, Any]) -> dict[str, Any]:
         names = list(nodes)
 
         answers: dict[str, dict[str, Any]] = {}
@@ -804,8 +926,10 @@ class BackupOps:
             if runner is None:
                 return tr("This machine cannot be reached right now.")
             try:
-                answers[node_id] = await asyncio.wait_for(
-                    self.storage_call(runner, loc, "check"), CHECK_TIMEOUT
+                # The machine's own limit, not a cancel here: its answer may hold a
+                # rotated token, which must be sealed (the node ends a check earlier).
+                answers[node_id] = await self.storage_call(
+                    runner, loc, "check", timeout=CHECK_TIMEOUT
                 )
             except TimeoutError:
                 return tr("This machine did not answer in time.")
@@ -836,8 +960,8 @@ class BackupOps:
             checked["ok_at"] = loc.checked["ok_at"]
         if reached and loc.kind in locations.RCLONE_KINDS:
             try:
-                space = await asyncio.wait_for(
-                    self.storage_call(nodes[reached[0]], loc, "about"), CHECK_TIMEOUT
+                space = await self.storage_call(
+                    nodes[reached[0]], loc, "about", timeout=CHECK_TIMEOUT
                 )
                 checked |= {
                     "free_bytes": int(space["free_bytes"]),
@@ -845,12 +969,13 @@ class BackupOps:
                 }
             except Exception as exc:  # not every server can tell; that is no failure
                 log.info("%s does not tell its free space: %s", loc.id, exc)
-        # Read again: the calls above may have sealed a rotated remote into the location.
-        current = locations.get(self.store, loc.id)
-        if current is not None:
+
+        def record(current: Location) -> bool:
             current.checked = checked
-            data = current.model_dump(mode="json")
-            await self.write({"op": "put", "kind": locations.KIND, "id": loc.id, "data": data})
+            return True
+
+        # Read again: the calls above may have sealed a rotated remote into the location.
+        await self._update_location(loc.id, record)
         # What the first machine that reached it saw of the repository: not kept, only told.
         first = answers.get(reached[0], {}) if reached else {}
         return checked | {
@@ -948,9 +1073,8 @@ class BackupOps:
         # The copy becomes a backup of its own: the one it was made of, if still kept,
         # stays as it is, with its files where they are.
         new_id = uuid.uuid4().hex[:12]
-        found = await self.storage_call(
-            side.runner, loc, "fetch", snapshot=snapshot, **{"as": new_id}
-        )
+        named: dict[str, Any] = {"as": new_id}  # `as` is a word of Python
+        found = await self.storage_call(side.runner, loc, "fetch", snapshot=snapshot, **named)
         if found.get("workload") != workload_id:
             raise RuntimeError(tr("This copy belongs to another application."))
         original = str(found.get("backup"))

@@ -67,6 +67,10 @@ CA_FILE = "ca.pem"
 PACK_SIZE = "64"  # MiB: cloud drives are slow with many small files
 SIGN_IN_TIMEOUT = 120
 ABOUT_TIMEOUT = 100  # seconds; the controller waits 120 for the whole check
+# A check ends here before the controller stops waiting (`backup_ops.CHECK_TIMEOUT`), so
+# that a token rclone rotated meanwhile still reaches it in the answer.
+CHECK_DEADLINE = 100
+_clock = time.monotonic
 # rclone's words for a token that is lost or cannot be refreshed: every such message of
 # rclone 1.76.1 (Internxt, OAuth) asks to "run: rclone config reconnect".
 _SIGNIN_SIGNS = ("config reconnect", "failed to get token")
@@ -387,6 +391,7 @@ class Restic:
         options: list[str],
         run: Callable[..., Any] = subprocess.run,
         rclone: bool = False,
+        deadline: float | None = None,
     ) -> None:
         # Several copies can run at once, and thinning out locks the whole repository:
         # wait for it instead of failing.
@@ -400,6 +405,7 @@ class Restic:
         }
         self.run = run
         self.rclone = rclone  # through rclone: a lost token means signing in again
+        self.deadline = deadline  # `_clock()` by which every call has ended, if any
         # restic may echo the repository: its login never leaves the node in a message.
         secret = urlsplit(env.get("RESTIC_REPOSITORY", "").removeprefix("rest:")).password
         self.hidden = tuple(v for v in {secret or "", unquote(secret or "")} if v)
@@ -417,12 +423,17 @@ class Restic:
         return OffsiteError(self._tail(text))
 
     def __call__(self, *args: str, check: bool = True) -> Any:
+        timeout: float = TIMEOUT
+        if self.deadline is not None:
+            timeout = min(timeout, self.deadline - _clock())
+            if timeout <= 0:
+                raise subprocess.TimeoutExpired([*self.base[:1], *args[:1]], 0)
         done = self.run(
             [*self.base, *args],
             env=self.env,
             capture_output=True,
             text=True,
-            timeout=TIMEOUT,
+            timeout=timeout,
             check=False,
         )
         if check and done.returncode != 0:
@@ -883,6 +894,7 @@ def perform(
     operation = request.get("op")
     if operation not in OPERATIONS:
         raise OffsiteError("unknown operation")
+    deadline = _clock() + CHECK_DEADLINE if operation == "check" else None
     kind = target.get("kind")
     with tempfile.TemporaryDirectory(prefix="opstend-offsite-") as folder:
         private = Path(folder)
@@ -898,7 +910,7 @@ def perform(
         key = str(secrets.get("ssh_key", ""))
         try:
             with agent(private, key) if kind == "sftp" else contextlib.nullcontext():
-                restic = Restic(repo, env, options, run, rclone=through_rclone)
+                restic = Restic(repo, env, options, run, rclone=through_rclone, deadline=deadline)
                 if operation == "state-fetch":
                     answer = fetch_state(restic, request, private)
                 elif operation == "about":
