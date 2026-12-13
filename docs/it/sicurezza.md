@@ -290,6 +290,30 @@ continua a girare all'interno) e di **isolarla**: si riavvia una volta senza por
 pubblicate e mantiene i suoi dati. *Riapri* ripristina esattamente le porte che aveva.
 Sono tutte operazioni normali con anteprima e ritorno indietro.
 
+### Proxmox VE
+
+La scansione completa controlla anche ogni sistema Proxmox che OpsTend usa, tramite la sua
+API e con il token di OpsTend (in sola lettura):
+
+| Rilievo | Gravità | Quando |
+| --- | --- | --- |
+| Il firewall di Proxmox è disattivato | alta | il firewall del datacenter è disattivato: nessuna regola di un nodo o di un guest viene applicata |
+| Il firewall di un guest è disattivato | bassa | il firewall del datacenter è attivo, ma non quello del guest |
+| root può accedere senza secondo fattore | alta | `root@pam` non ha alcun fattore TOTP, WebAuthn, U2F o Yubico (le chiavi di recupero da sole non contano) |
+| Un utente può accedere senza secondo fattore | media | ogni altro utente attivo, tranne `opstend@pve` (che accede solo con il suo token) |
+| Un token API ha tutti i diritti di root | alta | un token di `root@pam` senza separazione dei privilegi |
+| Un token API ha tutti i diritti del suo utente | media | ogni altro token senza separazione dei privilegi, tranne quello di OpsTend |
+| Proxmox non esegue il backup di nulla | media | nessun job di backup è attivo |
+| Un guest non è in alcun job di backup | bassa | i job di backup girano, ma Proxmox indica il guest come non salvato |
+| Al ruolo di OpsTend in Proxmox mancano dei privilegi | media (configurazione) | il ruolo `OpsTend` ha meno privilegi di quelli che riceve ([gestione](gestione.md#aggiungere-host-nellapp-web)); solo dove OpsTend ha creato ruolo e token |
+
+I rilievi sull’intero cluster compaiono una volta, sul suo primo nodo. Proxmox risponde
+agli elenchi degli utenti e dei secondi fattori solo con l’utente dell’account quando a
+questo mancano `Sys.Audit` e `User.Modify` su `/access/groups`; OpsTend lo controlla prima,
+e senza questi diritti il controllo è «incompleto», non «a posto». Un sistema Proxmox che
+non risponde conserva i suoi rilievi. Le regole del firewall sono in **Rete → Sorgenti**
+([sorgenti di rete](../network-sources.md#the-firewall-of-a-proxmox-system)).
+
 ## L'ingresso pubblico
 
 L'ingresso è l'unico punto di una flotta pensato per essere aperto a internet; per questo

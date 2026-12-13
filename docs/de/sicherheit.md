@@ -315,14 +315,15 @@ Token von OpsTend (nur lesend):
 | Ein API-Token hat alle Rechte seines Benutzers | mittel | jedes andere Token ohne Rechtetrennung außer dem von OpsTend |
 | Proxmox sichert nichts | mittel | kein Sicherungsauftrag ist eingeschaltet |
 | Ein Gast ist in keinem Sicherungsauftrag | niedrig | Sicherungsaufträge laufen, aber Proxmox führt den Gast als nicht gesichert |
-| Der Rolle von OpsTend in Proxmox fehlen Rechte | mittel (Konfiguration) | die Rolle `OpsTend` hat weniger Rechte, als sie bekommt ([Betrieb](betrieb.md)); nur wo OpsTend Rolle und Token angelegt hat |
+| Der Rolle von OpsTend in Proxmox fehlen Rechte | mittel (Konfiguration) | die Rolle `OpsTend` hat weniger Rechte, als sie bekommt ([Betrieb](betrieb.md#hosts-in-der-web-app-hinzufugen)); nur wo OpsTend Rolle und Token angelegt hat |
 
 Befunde zum ganzen Cluster stehen einmal, an seinem ersten Knoten. Proxmox beantwortet die
 Listen der Benutzer und zweiten Faktoren nur mit dem eigenen Benutzer, wenn dem Konto
 `Sys.Audit` oder `User.Modify` auf `/access/groups` fehlt; OpsTend prüft das zuerst, und
 ohne diese Rechte ist die Prüfung „unvollständig“, nicht „in Ordnung“. Ein Proxmox-System,
 das nicht antwortet, behält seine Befunde. Die Regeln der Firewall stehen unter
-**Netzwerk → Quellen**.
+**Netzwerk → Quellen**
+([Netzquellen](../network-sources.md#the-firewall-of-a-proxmox-system)).
 
 ## Der öffentliche Eingang
 

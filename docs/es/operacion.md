@@ -104,6 +104,12 @@ nuevo. Deja de existir en cuanto la máquina está configurada.
   - *Linux:* OpsTend se instala por SSH y une el nodo al clúster.
   - *Proxmox VE:* introduce una vez la contraseña de root. OpsTend crea el rol `OpsTend`,
     el usuario `opstend@pve` y un token de API, y solo guarda el token (cifrado).
+    El rol tiene todos los privilegios de Proxmox VE 9.2 (los mismos que el rol integrado
+    `Administrator`), como se decidió, para que OpsTend pueda gestionar Proxmox en su
+    conjunto. Un rol creado por una versión anterior tiene menos: el análisis de
+    seguridad dice cuáles faltan y, en un servidor Proxmox VE en el que se ejecuta
+    OpsTend, la autogestión ofrece una tarea que da al rol todos los privilegios con el
+    mismo comando root fijo (también sustituye el token de OpsTend).
   - *Proxmox VE bajo un nodo OpsTend* (OpsTend instalado en el propio servidor Proxmox) no
     pide contraseña: OpsTend detecta allí Proxmox VE y propone usarlo como sistema
     Proxmox, como trabajo de servicio del sistema (**Ajustes → Automatización → Instalar y
@@ -262,6 +268,9 @@ configuración puedes, en su lugar, editar `/etc/opstend/opstend.yaml` (ver
 - **Proxmox:** crea un usuario `opstend@pve` y un token de API; concede `PVEAuditor` para
   solo lectura, añade `PVEVMAdmin` para las acciones de encendido, instantánea y clonado,
   y `PVEDatastoreUser` para las copias de seguridad.
+  Con `PVEAuditor` (`Sys.Audit` y `VM.Audit`) OpsTend también lee el cortafuegos de
+  Proxmox (solo lectura) y comprueba Proxmox en sí: cortafuegos, segundos factores,
+  tokens de API y tareas de copia de seguridad ([seguridad](seguridad.md#proxmox-ve)).
 - **Fuentes de red** (UniFi, SNMP, OPNsense, OpenWrt, MikroTik): bajo
   `integrations.network`; lo que cada una necesita en el dispositivo está en
   [fuentes de red](../network-sources.md#what-each-kind-needs-on-the-device).
