@@ -221,7 +221,7 @@ def test_hosts_with_a_runtime_profile_get_a_container_profile_that_lets_gosu_wor
     apparmor.mkdir()
     config = tmp_path / "containers.conf.d" / "50.conf"
     loaded: list[list[str]] = []
-    args = (apparmor, enabled, config, loaded.append)
+    args = (apparmor, enabled, config, loaded.append, lambda _label: True)
     # No AppArmor, or no runtime profile: nothing changes on the host.
     assert "unchanged" in hostprep.ensure_confinement(*args)
     enabled.write_text("Y\n")
@@ -257,7 +257,7 @@ def test_the_container_profile_names_its_abi_so_unix_sockets_work_on_new_kernels
     enabled.write_text("Y\n")
     (apparmor / "crun").write_text("profile crun flags=(unconfined) {}")
     config = tmp_path / "containers.conf.d" / "50.conf"
-    args = (apparmor, enabled, config, lambda _argv: None)
+    args = (apparmor, enabled, config, lambda _argv: None, lambda _label: True)
     # A parser older than 4.0 knows no such ABI and would refuse the profile: none named.
     hostprep.ensure_confinement(*args)
     old = (apparmor / "opstend-containers").read_text()
