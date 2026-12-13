@@ -169,6 +169,65 @@ def test_ensure_installs_pinned_binary(tmp_path: Path, monkeypatch: pytest.Monke
     )
 
 
+def test_ensure_falls_back_to_the_release_on_github(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """rclone's own server refused OpsTend's download in the lab (403): the same pinned
+    file from rclone's GitHub release is the second source, checked against the same sum."""
+    data = _zip("amd64", b"BINARY")
+    monkeypatch.setitem(rr.SHA256, "amd64", hashlib.sha256(data).hexdigest())
+    urls: list[str] = []
+
+    def fetch(url: str) -> bytes:
+        urls.append(url)
+        if "downloads.rclone.org" in url:
+            raise OSError("HTTP Error 403: Forbidden")
+        return data
+
+    path = rr.ensure(root=str(tmp_path), fetch=fetch, machine="x86_64")
+    assert Path(path).read_bytes() == b"BINARY"
+    assert urls == [
+        "https://downloads.rclone.org/v1.76.1/rclone-v1.76.1-linux-amd64.zip",
+        "https://github.com/rclone/rclone/releases/download/v1.76.1/rclone-v1.76.1-linux-amd64.zip",
+    ]
+
+
+def test_ensure_says_why_when_no_source_works(tmp_path: Path) -> None:
+    def fetch(url: str) -> bytes:
+        raise OSError("HTTP Error 403: Forbidden")
+
+    with pytest.raises(rr.RemoteError, match=r"could not be downloaded.*403"):
+        rr.ensure(root=str(tmp_path), fetch=fetch, machine="x86_64")
+    assert not any(tmp_path.rglob("rclone"))
+
+
+def test_the_download_names_opstend_and_stays_with_the_pinned_places(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    seen: dict[str, object] = {}
+
+    class Answer(io.BytesIO):
+        def __enter__(self) -> Answer:
+            return self
+
+        def __exit__(self, *exc: object) -> None:
+            return None
+
+    def urlopen(request: object, timeout: float) -> Answer:
+        seen["request"] = request
+        return Answer(b"zip")
+
+    monkeypatch.setattr(rr.urllib.request, "urlopen", urlopen)
+    assert (
+        rr._download("https://github.com/rclone/rclone/releases/download/v1.76.1/x.zip") == b"zip"
+    )
+    request = seen["request"]
+    assert isinstance(request, rr.urllib.request.Request)
+    assert request.get_header("User-agent", "").startswith("OpsTend/")
+    with pytest.raises(rr.RemoteError, match="another place"):
+        rr._download("https://example.com/rclone.zip")
+
+
 def test_ensure_refuses_wrong_member_and_architecture(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

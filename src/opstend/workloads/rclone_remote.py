@@ -22,6 +22,8 @@ import zipfile
 from collections.abc import Callable
 from pathlib import Path
 
+from opstend import __version__
+
 VERSION = "1.76.1"
 ROOT = "/usr/local/lib/opstend/rclone"
 PROGRAM = f"{ROOT}/{VERSION}/rclone"
@@ -30,7 +32,13 @@ SHA256 = {
     "arm64": "3eef4b7ed3f71f9d8c37ab63939caafb35f61441819bb91c53b4ce5c1181c698",
 }
 _ARCH = {"x86_64": "amd64", "amd64": "amd64", "aarch64": "arm64", "arm64": "arm64"}
-_URL = "https://downloads.rclone.org/v{v}/rclone-v{v}-linux-{arch}.zip"
+# The same pinned file from two places, checked against the same sum: rclone's own server
+# first, its GitHub release second (rclone's server has refused downloads it took for bots).
+_URLS = (
+    "https://downloads.rclone.org/v{v}/rclone-v{v}-linux-{arch}.zip",
+    "https://github.com/rclone/rclone/releases/download/v{v}/rclone-v{v}-linux-{arch}.zip",
+)
+_PLACES = ("https://downloads.rclone.org/", "https://github.com/rclone/rclone/releases/download/")
 _MAX_VALUES = 8192  # bytes of all values together
 _MAX_ZIP = 100 * 1024 * 1024
 _MAX_BINARY = 200 * 1024 * 1024
@@ -252,9 +260,13 @@ def obscure(
 
 
 def _download(url: str) -> bytes:
-    if not url.startswith("https://downloads.rclone.org/"):
+    if not url.startswith(_PLACES):
         raise RemoteError("refusing to download from another place")
-    with urllib.request.urlopen(url, timeout=120) as response:  # noqa: S310 - https, pinned host
+    request = urllib.request.Request(  # noqa: S310 - https, pinned places
+        url,
+        headers={"User-Agent": f"OpsTend/{__version__} (+https://github.com/grethel-labs/opstend)"},
+    )
+    with urllib.request.urlopen(request, timeout=120) as response:  # noqa: S310 - https, pinned
         data: bytes = response.read(_MAX_ZIP + 1)
     if len(data) > _MAX_ZIP:
         raise RemoteError("the rclone download is too large")
@@ -273,9 +285,18 @@ def ensure(
     arch = _ARCH.get(machine or platform.machine())
     if arch is None:
         raise RemoteError("rclone is not available for this machine's architecture")
-    data = fetch(_URL.format(v=VERSION, arch=arch))
-    if hashlib.sha256(data).hexdigest() != SHA256[arch]:
-        raise RemoteError("the rclone download does not match its checksum; nothing installed")
+    data, problem = b"", ""
+    for url in _URLS:
+        try:
+            data = fetch(url.format(v=VERSION, arch=arch))
+        except (OSError, RemoteError) as exc:
+            data, problem = b"", f"rclone could not be downloaded: {str(exc)[:200]}"
+            continue
+        if hashlib.sha256(data).hexdigest() == SHA256[arch]:
+            break
+        data, problem = b"", "the rclone download does not match its checksum; nothing installed"
+    if not data:
+        raise RemoteError(problem)
     member = f"rclone-v{VERSION}-linux-{arch}/rclone"
     try:
         with zipfile.ZipFile(io.BytesIO(data)) as archive:
