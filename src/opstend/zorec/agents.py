@@ -18,7 +18,6 @@ act in: proposed commands and guidance in the app are for people in the app.
 from __future__ import annotations
 
 import asyncio
-import hashlib
 import time
 from collections import defaultdict, deque
 from collections.abc import Callable
@@ -350,9 +349,7 @@ async def once(
 ) -> dict[str, Any]:
     """Answer `request_id` once: the stored answer on a repeat, the jobs found after an
     attempt that was cut off, and an error if the ID belongs to another question."""
-    key = hashlib.sha256(
-        f"{session.api_token_id or session.name}\0{request_id}".encode()
-    ).hexdigest()[:32]
+    key = f"{session.api_token_id or session.name}:{request_id}"
     origin = session.origin.rstrip("/")
     lock = _ask_locks.setdefault(key, asyncio.Lock())
     async with lock:

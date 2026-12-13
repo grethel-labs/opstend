@@ -5,6 +5,7 @@ Paperclip and OpsTend are replaced by small fakes; the live run is in the pull r
 
 import importlib.util
 import os
+import sys
 from pathlib import Path
 
 import pytest
@@ -13,6 +14,7 @@ SOURCE = Path(__file__).parent.parent / "integrations" / "paperclip" / "opstend_
 spec = importlib.util.spec_from_file_location("opstend_paperclip", SOURCE)
 assert spec and spec.loader
 pc = importlib.util.module_from_spec(spec)
+sys.modules[spec.name] = pc  # dataclasses look the module up here
 spec.loader.exec_module(pc)
 
 COMPANY, AGENT = "co-1", "ag-1"
