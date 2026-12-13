@@ -17,13 +17,37 @@ from fastapi.responses import JSONResponse
 from opstend.i18n import tr
 
 
+def _texts(value: Any) -> Iterable[str]:
+    """The texts inside what was given."""
+    if isinstance(value, str):
+        yield value
+    elif isinstance(value, dict):
+        for k, v in value.items():
+            yield from _texts(k)
+            yield from _texts(v)
+    elif isinstance(value, (list, tuple)):
+        for v in value:
+            yield from _texts(v)
+
+
+def _without(msg: str, given: Any) -> str:
+    """`msg` without what was given: a check of our own may quote the value it refused
+    ("... in 'x'"). Short values are taken out only where they are quoted."""
+    for text in sorted(set(_texts(given)), key=len, reverse=True):
+        if len(text) >= 4:
+            msg = msg.replace(text, "…")
+        elif text:
+            msg = msg.replace(f"'{text}'", "'…'").replace(f'"{text}"', '"…"')
+    return msg
+
+
 def errors(found: Iterable[dict[str, Any]]) -> list[dict[str, Any]]:
     """Where and why, without the input or the values it was compared with."""
     return [
         {
             "loc": list(e.get("loc", ())),
             "type": str(e.get("type", "")),
-            "msg": str(e.get("msg", "")),
+            "msg": _without(str(e.get("msg", "")), e.get("input")),
         }
         for e in found
     ]

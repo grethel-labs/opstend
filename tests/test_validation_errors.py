@@ -114,3 +114,27 @@ def test_no_other_module_registers_a_handler_for_refused_bodies():
         or "add_exception_handler(RequestValidationError" in p.read_text()
     ]
     assert found == ["api/validation.py"], found
+
+
+def test_a_check_that_quotes_the_refused_value_does_not_repeat_it():
+    from opstend.api.validation import errors
+
+    found = errors(
+        [
+            {
+                "loc": ("body", "address"),
+                "type": "value_error",
+                "input": MARKER,
+                "msg": f"Value error, Expected 4 octets in '{MARKER}'",
+            },
+            {
+                "loc": ("body", "port"),
+                "type": "value_error",
+                "input": {"a": ["xy"]},
+                "msg": "Value error, 'xy' is not a port",
+            },
+        ]
+    )
+    assert MARKER not in str(found) and "'xy'" not in str(found)
+    assert found[0]["msg"] == "Value error, Expected 4 octets in '…'"
+    assert set(found[0]) == {"loc", "type", "msg"}
