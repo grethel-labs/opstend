@@ -4,6 +4,8 @@ import importlib.util
 import json
 from pathlib import Path
 
+import yaml
+
 from opstend.workloads.catalog import load_builtin
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -71,11 +73,91 @@ def test_provider_contract_and_invalid_data(tmp_path):
     (directory / "bad.yaml").write_text("id: private-invalid-value")
     source = (ROOT / "src/opstend/catalog/advisories.yaml").read_text()
     (directory / "adapter.yaml").write_text(source)
-    (directory / "changed.yaml").write_text(source + '\nnotes: ["Changed upstream"]\n')
     data = review.checkout(tmp_path, load_builtin())
     adapters = data["adapters"]
     assert adapters["adapter.yaml"]["catalog"] == "equal"
-    assert adapters["changed.yaml"]["catalog"] == "different"
-    assert adapters["changed.yaml"]["changed_fields"] == ["notes"]
     assert adapters["bad.yaml"]["errors"]
     assert "private-invalid-value" not in json.dumps(data)
+    edited = yaml.safe_load(source)
+    edited["name"] = "Changed upstream"
+    (directory / "adapter.yaml").write_text(yaml.safe_dump(edited))
+    changed = review.checkout(tmp_path, load_builtin())["adapters"]["adapter.yaml"]
+    assert changed["catalog"] == "different"
+    assert changed["changed_fields"] == ["name"]
+
+
+def test_catalog_source_format_and_inline_documentation():
+    rows, models = review.inspect_adapters(ROOT, ROOT / "src/opstend/catalog")
+    assert set(models) == set(load_builtin())
+    assert len(rows) == len(models)
+    for name, row in rows.items():
+        assert "gap" not in row, (name, row.get("schema_errors"))
+        assert row["documentation"]["description_present"], name
+
+
+def test_provider_raw_yaml_and_duplicate_ids(tmp_path):
+    source = (ROOT / "src/opstend/catalog/whoami.yaml").read_text()
+    # Coercion into a boolean by the runtime would hide this wire-format error.
+    (tmp_path / "source.yml").write_text(source.replace("read_only: true", 'read_only: "true"'))
+    (tmp_path / "duplicate.yaml").write_text(source.replace("port: 80,", "port: 80, port: 81,"))
+    (tmp_path / "alias.yaml").write_text("private: &a value\nother: *a\n")
+    rows, _ = review.inspect_adapters(tmp_path, tmp_path)
+    assert rows["source.yml"]["schema_errors"] == [
+        {"field": ["services", 0, "read_only"], "rule": "type"}
+    ]
+    assert rows["duplicate.yaml"]["gap"] == "unreadable or ambiguous YAML"
+    assert rows["alias.yaml"]["gap"] == "YAML anchors or aliases"
+    (tmp_path / "second.yaml").write_text(source)
+    rows, models = review.inspect_adapters(tmp_path, tmp_path)
+    assert rows["source.yml"]["gap"] == rows["second.yaml"]["gap"] == "duplicate adapter id"
+    assert not models
+
+
+def test_provider_documentation_is_checked_independently(tmp_path):
+    (tmp_path / ".git").mkdir()
+    directory = tmp_path / "integration/opstend"
+    directory.mkdir(parents=True)
+    (directory / "adapter.yaml").write_text(
+        (ROOT / "src/opstend/catalog/advisories.yaml").read_text()
+    )
+    (directory / "adapter.schema.json").write_text("{}")
+    (tmp_path / "README.md").write_text("See release-adapter.yaml instead.")
+    provider = review.checkout(tmp_path, {})
+    assert provider["schema_copy"] == "different"
+    entry = provider["adapters"]["adapter.yaml"]
+    assert not entry["schema_errors"]
+    assert entry["manual_draft"]["usable"]
+    assert not entry["documentation"]["references"]
+    (directory / "README.md").write_text("Use adapter.yaml for vulnerability-data. Run refresh.")
+    row = review.checkout(tmp_path, {})["adapters"]["adapter.yaml"]
+    docs = row["documentation"]
+    assert docs["references"] == ["integration/opstend/README.md"]
+    assert not docs["unmentioned_slots"]
+    assert "api_key" in docs["unmentioned_settings"]
+    assert "refresh" not in docs["unmentioned_actions"]
+    assert "connection" in docs["unmentioned_actions"]
+    (directory / "adapter.yaml").write_text("id: invalid")
+    row = review.checkout(tmp_path, {})["adapters"]["adapter.yaml"]
+    assert row["gap"] == "incompatible adapter"
+    assert row["documentation"]["references"] == docs["references"]
+
+
+def test_valid_format_does_not_imply_a_usable_manual_draft(tmp_path):
+    source = yaml.safe_load((ROOT / "src/opstend/catalog/whoami.yaml").read_text())
+    source["settings"] = [{"name": "title", "label": "Site name", "required": True}]
+    (tmp_path / "example.yaml").write_text(yaml.safe_dump(source))
+    rows, _ = review.inspect_adapters(tmp_path, tmp_path, check_draft=True)
+    entry = rows["example.yaml"]
+    assert not entry["schema_errors"]
+    assert "gap" not in entry
+    assert not entry["manual_draft"]["usable"]
+    assert entry["manual_draft"]["problems"] >= 1
+    assert entry["documentation"]["settings_without_help"] == ["title"]
+    assert entry["published_draft"]["usable"]
+
+
+def test_release_assets_are_compared_independently(tmp_path):
+    source = (ROOT / "src/opstend/catalog/advisories.yaml").read_text()
+    (tmp_path / "opstend-adapter.yaml").write_text(source)
+    rows = review.compare_exports(tmp_path, tmp_path, load_builtin())
+    assert rows["opstend-adapter.yaml"]["catalog"] == "equal"

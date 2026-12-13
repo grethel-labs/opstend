@@ -33,6 +33,46 @@ list every component and say which combinations were actually exercised.
   the provider repository or its adapter. For a missing public capability, show how
   two independent providers could use it and how to migrate without losing features.
 
+## Check every adapter
+
+1. **Find the originals.** Include all Grethel Labs services, ordinary applications,
+   independent providers, Zorec drafts and manual exports. Reconcile repository
+   files, release assets, documented examples and vendored copies by ID and version.
+   Use one `--release-dir PATH` per release with its downloaded adapter files.
+   Check empty directories and errors in each release. Compare documentation at
+   the same tag. Keep prereleases and branch heads separate from stable assets.
+   Review the full family even when several files provide the same slot. The helper
+   scans top-level YAML files in the catalog and integration/opstend directories.
+   Look for other locations in build workflows and docs. Account for missing exports,
+   planned integrations, and non-adapter files separately. Do not treat service.yaml,
+   network contracts or a README alone as application adapters.
+2. **Check the format.** Use this checkout's published JSON Schema (Draft 2020-12,
+   docs/reference/adapter.schema.json) on the original YAML data, then the runtime
+   Adapter model. Keep duplicate keys, forbidden aliases, duplicate IDs, schema
+   errors and model errors distinct. Do not drop fields to make an export pass.
+   Compare provider schema copies with the declared target release. A difference
+   can be intentional. Check generated docs with scripts/docs_reference.py --check.
+   Validate embedded panels against the panel contract. File order and formatting
+   are immaterial. Verify changes in fields, defaults, image digests, slot semantics
+   and version bumps against the actual release.
+3. **Check installation separately.** For parsed provider files the helper also
+   compares the offline rules for manual drafts (`manual_draft`) and adapters
+   published by projects (`published_draft`). Follow src/opstend/builder/published.py
+   for source eligibility, image pins and attestations. Check name conflicts,
+   catalog-only permissions and host readiness separately.
+   Exercise the actual import path appropriate to the source. Keep model-generated
+   restrictions, trial, approval, installation and live use as separate results.
+4. **Read the instructions.** The helper looks for filenames or quoted adapter IDs
+   in Markdown in the root README, integration folder and docs tree. It lists empty
+   help and identifiers without a matching mention. Missing matches can reflect
+   different wording, and shared guides can give false matches. Follow actual links
+   and verify instructions even for rejected exports. Can a new operator identify
+   the purpose, supported versions and hardware, prerequisites, setup, settings and
+   secret sources, access, actions, panel, checks, persistent data, backup, update,
+   removal and recovery? Try the documented example in isolation. Record missing,
+   outdated and unverified information separately with file references. Never
+   require a specific README layout or a custom panel for an ordinary app.
+
 ## Prove that external software stays easy to install
 
 Test three independent paths. For each, follow the operator from first input to a

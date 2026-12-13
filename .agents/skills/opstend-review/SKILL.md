@@ -1,6 +1,6 @@
 ---
 name: opstend-review
-description: Review OpsTend across repositories for shared adapters, installation of external software with Zorec, core boundaries, service settings, adaptive inference, Zorec and GPU use, recovery, GitHub work, documentation and diagrams. Use for a system-wide review or Gesamtüberblick with browser tests, first-time service setup, usability (Bedienbarkeit) and an evidence-based report.
+description: Review OpsTend across repositories for shared adapter formats and documentation, installation of external software with Zorec, core boundaries, service settings, adaptive inference, Zorec and GPU use, recovery, GitHub work, documentation and diagrams. Use for a system-wide review or Gesamtüberblick with browser tests, first-time service setup, usability (Bedienbarkeit) and an evidence-based report.
 ---
 
 # OpsTend system review
@@ -27,16 +27,19 @@ uv run python scripts/system_review.py --github --repo excaliplant > "$out/snaps
 
 - The helper reads the local pillars, Slot enum and catalog, then uses authenticated
   `gh` to enumerate open issues, open PRs including drafts, and remote branches with
-  SHAs. It follows grethel-labs service issue links in OpsTend #259. Check `gaps` and
+  SHAs. It includes Grethel Labs repositories from catalog homepages and service
+  issue links in OpsTend #259. Check `gaps` and
   null sources. Without GitHub, omit `--github --repo excaliplant` and mark that scope unknown.
   Cross-check #259 against current architecture, provider manifests, actual slots and user scope.
   Add other Grethel Labs repos with repeated `--repo NAME`. Inspect other owners separately.
 - For each in-scope service locate a checkout. Respect its AGENTS.md and preserve local work.
   Prefer clean copies of the default revisions in a temporary directory for comparisons.
   Run the helper again with repeated `--checkout PATH` for these copies. It reads service.yaml
-  and validates whole integration/opstend/*.yaml adapters against OpsTend's Adapter model.
-  Check `checkout_gaps` and nested errors even after a successful exit. Inspect rejected
-  manifests for declarations and backup flags. Only `usable_by_apps` can appear in
+  and checks original YAML in the catalog and each provider's integration/opstend
+  directory. Apply the [adapter format and documentation tests](references/portability.md#check-every-adapter)
+  even to services developed by Grethel Labs. Check `catalog_gaps`, `checkout_gaps`,
+  `missing_adapter_references` and individual entries even after a successful exit.
+  Inspect rejected declarations and backup flags. Only `usable_by_apps` can appear in
   `uses`. A system slot alone does not imply support in the consumer model.
   Compare changed fields, versions and image pins. An absent catalog entry may be intentional.
   Check missing providers and consumers even when no adapter exists. A valid schema says
@@ -174,7 +177,9 @@ and observed result, recovery evidence and remaining uncertainty. Preserve the p
 pillar statuses verbatim. Identify contradictions without silently updating them.
 
 Include a per-service comparison of build source, adapter parity, core exceptions and
-embedded settings. Show the three external onboarding paths, manual steps and the
+embedded settings. Include one row per adapter with source, release, format,
+import checks, catalog differences, documentation evidence and open questions.
+Show the three external onboarding paths, manual steps and the
 last verified outcome for each. Assess documentation, visual accuracy and focus
 for each repository. Report browser results by target and width. Include the
 usability table with effort, help needed, obstacles and first useful outcomes.

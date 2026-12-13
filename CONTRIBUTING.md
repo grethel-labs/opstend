@@ -29,7 +29,13 @@ Start Codex in this checkout, for example in the VS Code terminal. Invoke the
 
 The skill uses `uv run python scripts/system_review.py --github` with GitHub CLI access
 and accepts additional local providers via repeated `--checkout PATH`. Omit `--github`
-for a local inventory. Every review explores the current web interface in a browser,
+for a local inventory. The [adapter checks](.agents/skills/opstend-review/references/portability.md#check-every-adapter)
+cover the original files in OpsTend and in each service checkout. Add a directory
+of downloaded adapter files per release with `--release-dir PATH`. The checks compare the
+published JSON Schema and runtime model, flag ambiguous YAML and collect documentation
+references for review. A Markdown mention alone cannot establish that the instructions work.
+
+Every review explores the current web interface in a browser,
 following the navigation it finds. The [usability tests](.agents/skills/opstend-review/references/usability.md)
 measure how far a newcomer can get from a service idea to first use on desktop
 and phone, which choices need help and how to recover from mistakes.
