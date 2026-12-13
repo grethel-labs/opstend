@@ -4174,7 +4174,7 @@
  "Overridden by the deployment.": "Durch den Betrieb außer Kraft gesetzt.",
  "Rule {rule} applies to {where} (image {image}, ID {id}).": "Regel {rule} betrifft {where} (Image {image}, ID {id}).",
  "Rule {rule} applies to {where} (image {image}, ID {id}). {status} {note}": "Regel {rule} betrifft {where} (Image {image}, ID {id}). {status} {note}",
- "The configuration of image {image} could not be checked: it carries no build history to read its settings from.": "Die Konfiguration des Images {image} konnte nicht geprüft werden: Es hat keinen Build-Verlauf, aus dem sich die Einstellungen lesen ließen.",
+ "The configuration of image {image} was checked only in part: it carries no build history, so the instructions that made it cannot be read.": "Die Konfiguration des Images {image} wurde nur teilweise geprüft: Es hat keinen Build-Verlauf, daher sind die Anweisungen, die es erzeugt haben, nicht lesbar.",
  "The files and the secrets of the image were checked. Build or pull an image that keeps its history to have its settings checked, too.": "Die Dateien und Geheimnisse des Images wurden geprüft. Bauen oder laden Sie ein Image mit Verlauf, damit auch seine Einstellungen geprüft werden.",
  "its configuration": "seine Konfiguration",
  "limited by deployment": "durch den Betrieb eingeschränkt",

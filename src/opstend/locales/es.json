@@ -4174,7 +4174,7 @@
  "Overridden by the deployment.": "Anulado por el despliegue.",
  "Rule {rule} applies to {where} (image {image}, ID {id}).": "La regla {rule} se aplica a {where} (imagen {image}, ID {id}).",
  "Rule {rule} applies to {where} (image {image}, ID {id}). {status} {note}": "La regla {rule} se aplica a {where} (imagen {image}, ID {id}). {status} {note}",
- "The configuration of image {image} could not be checked: it carries no build history to read its settings from.": "No se pudo comprobar la configuración de la imagen {image}: no tiene historial de compilación del que leer sus ajustes.",
+ "The configuration of image {image} was checked only in part: it carries no build history, so the instructions that made it cannot be read.": "La configuración de la imagen {image} solo se comprobó en parte: no tiene historial de compilación, así que no se pueden leer las instrucciones que la crearon.",
  "The files and the secrets of the image were checked. Build or pull an image that keeps its history to have its settings checked, too.": "Se comprobaron los archivos y los secretos de la imagen. Compile o descargue una imagen que conserve su historial para que también se compruebe su configuración.",
  "its configuration": "su configuración",
  "limited by deployment": "limitado por el despliegue",

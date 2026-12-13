@@ -323,8 +323,8 @@ def no_history(target: str, ref: str) -> Finding:
     return scanner.coverage_gap(
         target,
         tr(
-            "The configuration of image {image} could not be checked: it carries no build "
-            "history to read its settings from.",
+            "The configuration of image {image} was checked only in part: it carries no "
+            "build history, so the instructions that made it cannot be read.",
             image=ref,
         ),
         part=f"image-config:{ref}",

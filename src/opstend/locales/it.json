@@ -4174,7 +4174,7 @@
  "Overridden by the deployment.": "Sostituito dalla distribuzione.",
  "Rule {rule} applies to {where} (image {image}, ID {id}).": "La regola {rule} si applica a {where} (immagine {image}, ID {id}).",
  "Rule {rule} applies to {where} (image {image}, ID {id}). {status} {note}": "La regola {rule} si applica a {where} (immagine {image}, ID {id}). {status} {note}",
- "The configuration of image {image} could not be checked: it carries no build history to read its settings from.": "Non è stato possibile verificare la configurazione dell'immagine {image}: non ha una cronologia di build da cui leggere le impostazioni.",
+ "The configuration of image {image} was checked only in part: it carries no build history, so the instructions that made it cannot be read.": "La configurazione dell'immagine {image} è stata verificata solo in parte: non ha una cronologia di build, quindi le istruzioni che l'hanno creata non sono leggibili.",
  "The files and the secrets of the image were checked. Build or pull an image that keeps its history to have its settings checked, too.": "I file e i segreti dell'immagine sono stati verificati. Costruisca o scarichi un'immagine che conservi la cronologia per far verificare anche le sue impostazioni.",
  "its configuration": "la sua configurazione",
  "limited by deployment": "limitato dalla distribuzione",
