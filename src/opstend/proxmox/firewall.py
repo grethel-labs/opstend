@@ -7,6 +7,13 @@ datacenter firewall off (the default), no rule of any level is applied, so every
 shown as off. A missing `enable` means off for the datacenter and the guests, and on for
 a node (as `pve-firewall` does it); missing policies are DROP in and ACCEPT out.
 
+The datacenter's rules protect the nodes, not the guests: `pve-firewall` puts each node's
+own rules first and the datacenter's after them ("add host rules first, so that cluster
+wide rules can be overwritten"), and only on a node whose firewall is on. A guest's rules
+apply only through a network card with `firewall=1` (its configuration). Rules of the
+type `forward` decide traffic routed through a node, which OpsTend does not model here:
+they are named as a gap, not read as inbound rules.
+
 A part that cannot be read (the account may not, or a guest's node does not answer) is
 named in `gaps`; the rest is still read. Only the datacenter options are needed: without
 them nothing is known.
@@ -38,6 +45,8 @@ class Scope:
     policy_in: str
     policy_out: str
     rules: list[dict[str, Any]]
+    # A guest: whether at least one of its network cards uses the firewall.
+    nic: bool = True
 
 
 @dataclass
@@ -67,6 +76,16 @@ def _on(value: Any) -> bool:
         return int(value) == 1
     except (TypeError, ValueError):
         return False
+
+
+def nic_firewall(config: dict[str, Any]) -> bool:
+    """Whether a guest configuration has a network card with `firewall=1`."""
+    for key, value in config.items():
+        if key.startswith("net") and key[3:].isdigit():
+            options = dict(p.split("=", 1) for p in str(value).split(",") if "=" in p)
+            if _on(options.get("firewall")):
+                return True
+    return False
 
 
 def _list(value: Any) -> list[dict[str, Any]]:
@@ -120,12 +139,15 @@ async def read(pve: Proxmox) -> FirewallView:
     guests = [r for r in resources if r.get("type") in ("qemu", "lxc") and not r.get("template")]
     for r in sorted(guests, key=lambda r: int(r.get("vmid") or 0)):
         gid = guest_id(pve.cluster, r["vmid"])
-        path = f"/nodes/{r.get('node')}/{r['type']}/{r['vmid']}/firewall"
-        found = await _level(pve, path, online, str(r.get("node")))
-        if found is None:
+        base = f"/nodes/{r.get('node')}/{r['type']}/{r['vmid']}"
+        found = await _level(pve, f"{base}/firewall", online, str(r.get("node")))
+        config = await _config(pve, base) if found is not None else None
+        if found is None or config is None:
             gaps.append(f"guest {gid}")
         else:
-            scopes.append(scope("guest", gid, *found))
+            guest = scope("guest", gid, *found)
+            guest.nic = nic_firewall(config)
+            scopes.append(guest)
     return FirewallView(pve.cluster, scopes, groups, aliases, ipsets, gaps)
 
 
@@ -142,6 +164,14 @@ async def _level(
     except _SKIPPED:
         return None
     return dict(options or {}), list(rules or [])
+
+
+async def _config(pve: Proxmox, base: str) -> dict[str, Any] | None:
+    try:
+        found = await pve.get(f"{base}/config")
+    except _SKIPPED:
+        return None
+    return dict(found) if isinstance(found, dict) else None
 
 
 def target_of(view: FirewallView, s: Scope) -> str:
@@ -161,18 +191,23 @@ def _pos(rule: dict[str, Any]) -> int:
 
 
 def rules(view: FirewallView, source_id: str) -> tuple[list[FirewallRule], list[str]]:
-    """OpsTend's rules, in the order Proxmox applies them: the datacenter's, then each
-    node's, then each guest's; a security group's rules where the group is used. Also
-    the groups that are used but not known (gaps)."""
+    """OpsTend's rules, in the order Proxmox applies them: for each node its own rules,
+    then the datacenter's (on that node); then each guest's. A security group's rules
+    stand where the group is used. Also what could not be shown (gaps): groups that are
+    used but not known, and rules of the type `forward`."""
     out: list[FirewallRule] = []
     gaps: list[str] = []
-    cluster_on = bool(view.scopes) and view.scopes[0].kind == "cluster" and view.scopes[0].enabled
-    for s in view.scopes:
-        prefix = f"{source_id}:{s.kind}:{s.name}"
-        target = target_of(view, s)
+    cluster = view.scopes[0] if view.scopes and view.scopes[0].kind == "cluster" else None
+    cluster_on = cluster is not None and cluster.enabled
+
+    def emit(s: Scope, prefix: str, target: str, level_on: bool) -> None:
         for rule in sorted(s.rules, key=_pos):
             pos = _pos(rule)
-            on = cluster_on and s.enabled and _on(rule.get("enable"))
+            on = level_on and _on(rule.get("enable"))
+            if rule.get("type") == "forward":
+                if (gap := f"forward rules {target}") not in gaps:
+                    gaps.append(gap)
+                continue
             if rule.get("type") != "group":
                 out.append(_rule(rule, f"{prefix}:{pos}", str(pos), target, len(out), on))
                 continue
@@ -186,6 +221,19 @@ def rules(view: FirewallView, source_id: str) -> tuple[list[FirewallRule], list[
                 at = f"{pos}:{_pos(member)}"
                 enabled = on and _on(member.get("enable"))
                 out.append(_rule(member, f"{prefix}:{at}", at, target, len(out), enabled))
+
+    nodes = [s for s in view.scopes if s.kind == "node"]
+    for node in nodes:
+        target = target_of(view, node)
+        emit(node, f"{source_id}:node:{node.name}", target, cluster_on and node.enabled)
+        if cluster is not None:
+            emit(cluster, f"{source_id}:cluster:{node.name}", target, cluster_on and node.enabled)
+    if cluster is not None and not nodes:
+        # No node could be read: the datacenter's rules, for the cluster as a whole.
+        emit(cluster, f"{source_id}:cluster:", target_of(view, cluster), cluster_on)
+    for guest in (s for s in view.scopes if s.kind == "guest"):
+        on = cluster_on and guest.enabled and guest.nic
+        emit(guest, f"{source_id}:guest:{guest.name}", target_of(view, guest), on)
     return out, gaps
 
 

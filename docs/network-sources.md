@@ -157,12 +157,17 @@ token of the Proxmox system (`Sys.Audit` and `VM.Audit` are enough), and changes
 in the firewall.
 
 It reads the rules of the datacenter (**Datacenter → Firewall**), of each node and of
-each guest, in the order Proxmox applies them; a rule that uses a security group stands
-for the group's rules at that place. Aliases and IP sets stay as written (`+management`,
-`admin-pc`). A rule counts as on only when the rule, its level and the datacenter
-firewall are on: while the datacenter firewall is off, the Proxmox default, no rule
-protects anything, and every rule is shown as off. The security scan reports that as a
-finding ([security](security.md#proxmox-ve)).
+each guest, in the order Proxmox applies them: for each node its own rules first, then
+the datacenter's, which protect the nodes (not the guests); then each guest's. A rule
+that uses a security group stands for the group's rules at that place. Aliases and IP
+sets stay as written (`+management`, `admin-pc`). A rule counts as on only when the rule,
+its level and the datacenter firewall are on: while the datacenter firewall is off, the
+Proxmox default, no rule protects anything, and every rule is shown as off. The
+datacenter's rules count as on for a node only while that node's firewall is on, and a
+guest's rules only while one of its network cards has the firewall turned on. The
+security scan reports a firewall that is off as a finding
+([security](security.md#proxmox-ve)). Rules of the type `forward` (traffic routed
+through a node) are not shown; they make the firewall a gap.
 
 These rules protect the node or guest they belong to; they do not decide traffic between
 networks, so the path between two networks is still judged by the routers and firewalls

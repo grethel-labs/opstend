@@ -1,5 +1,5 @@
 {
- "_note": "WRITTEN BY HAND from the Proxmox VE 9.2 API documentation (api-viewer: /cluster/firewall/*, /nodes/{node}/firewall/*, /nodes/{node}/qemu/{vmid}/firewall/*, /cluster/resources). Not recorded from a server. Keys are API paths below /api2/json. The datacenter firewall is off (enable 0) while the node and the guest have rules; guest 101 uses the security group 'web'. The shapes were checked against the recording of Proxmox VE 9.2.2 (recorded/proxmox-firewall-9.2.2.json).",
+ "_note": "WRITTEN BY HAND from the Proxmox VE 9.2 API documentation (api-viewer: /cluster/firewall/*, /nodes/{node}/firewall/*, /nodes/{node}/qemu/{vmid}/firewall/*, /nodes/{node}/qemu/{vmid}/config, /cluster/resources). Not recorded from a server. Keys are API paths below /api2/json. The datacenter firewall is off (enable 0) while the node and the guest have rules; guest 101 uses the security group 'web'. The shapes were checked against the recording of Proxmox VE 9.2.2 (recorded/proxmox-firewall-9.2.2.json).",
  "/cluster/firewall/options": {"enable": 0, "policy_in": "DROP", "policy_out": "ACCEPT", "digest": "1b6453892473a467d07372d45eb05abc2031647a"},
  "/cluster/firewall/rules": [
   {"pos": 0, "type": "in", "action": "ACCEPT", "macro": "SSH", "source": "+management", "enable": 1, "comment": "SSH from the management network", "digest": "ac3478d69a3c81fa62e60f5c3696165a4e5e6ac4"}
@@ -29,6 +29,7 @@
  "/nodes/pve1/firewall/rules": [
   {"pos": 0, "type": "in", "action": "ACCEPT", "proto": "tcp", "dport": "8006", "source": "admin-pc", "enable": 1, "digest": "7b52009b64fd0a2a49e6d8a939753077792b0554"}
  ],
+ "/nodes/pve1/qemu/101/config": {"name": "web", "net0": "virtio=BC:24:11:00:01:01,bridge=vmbr0,firewall=1", "digest": "5f2c9d1e0b7a43c6a8e1f04d2b9c7e6a1d3f5b80"},
  "/nodes/pve1/qemu/101/firewall/options": {"enable": 1, "policy_in": "DROP", "policy_out": "ACCEPT", "digest": "bd307a3ec329e10a2cff8fb87480823da114f8f4"},
  "/nodes/pve1/qemu/101/firewall/rules": [
   {"pos": 0, "type": "group", "action": "web", "enable": 1, "digest": "fa35e192121eabf3dabf9f5ea6abdbcbc107ac3b"},

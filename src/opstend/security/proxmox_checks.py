@@ -190,11 +190,13 @@ def _firewall(facts: Facts, first: str) -> list[Finding]:
         _finding(
             "guest-firewall", s.name, Severity.LOW,
             tr("The firewall of {guest} is off", guest=facts.guests.get(s.name, s.name)),
-            tr("Its rules are not applied."),
+            tr("Its rules are not applied.") if not s.enabled
+            else tr("Its firewall is on, but none of its network cards uses it, so its rules "
+                    "are not applied."),
             tr("Turn on the firewall in the guest's firewall options and on its network card."),
         )
         for s in scopes
-        if s.kind == "guest" and not s.enabled
+        if s.kind == "guest" and not (s.enabled and s.nic)
     ]  # fmt: skip
 
 

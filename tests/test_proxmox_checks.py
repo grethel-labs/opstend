@@ -85,6 +85,16 @@ def test_guest_without_firewall_only_when_cluster_on():
     assert codes(proxmox_checks.findings(facts(firewall=both_off))) == ["pve-firewall"]
 
 
+def test_guest_firewall_on_but_no_network_card_uses_it():
+    view = fw(cluster_on=True)
+    view.scopes.append(Scope("guest", "pve:home:101", True, "DROP", "ACCEPT", [], nic=False))
+    (found,) = proxmox_checks.findings(facts(firewall=view))
+    assert found.id == fid("guest-firewall", "pve:home:101")
+    assert found.detail == (
+        "Its firewall is on, but none of its network cards uses it, so its rules are not applied."
+    )
+
+
 def test_root_without_second_factor():
     (found,) = proxmox_checks.findings(facts(tfa=[]))
     assert found.id == fid("root-tfa", f"{NODE}|root@pam") and found.severity == Severity.HIGH

@@ -298,7 +298,7 @@ API e con il token di OpsTend (in sola lettura):
 | Rilievo | Gravità | Quando |
 | --- | --- | --- |
 | Il firewall di Proxmox è disattivato | alta | il firewall del datacenter è disattivato: nessuna regola di un nodo o di un guest viene applicata |
-| Il firewall di un guest è disattivato | bassa | il firewall del datacenter è attivo, ma non quello del guest |
+| Il firewall di un guest è disattivato | bassa | il firewall del datacenter è attivo, ma non quello del guest, oppure nessuna delle sue schede di rete lo usa |
 | root può accedere senza secondo fattore | alta | `root@pam` non ha alcun fattore TOTP, WebAuthn, U2F o Yubico (le chiavi di recupero da sole non contano) |
 | Un utente può accedere senza secondo fattore | media | ogni altro utente attivo, tranne `opstend@pve` (che accede solo con il suo token) |
 | Un token API ha tutti i diritti di root | alta | un token di `root@pam` senza separazione dei privilegi |

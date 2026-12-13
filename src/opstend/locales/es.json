@@ -4640,5 +4640,6 @@
  "Approve the job that updates the role, or add the Proxmox system again with the root login.": "Aprueba la tarea que actualiza el rol, o vuelve a añadir el sistema Proxmox con el inicio de sesión de root.",
  "The privileges of OpsTend's role in Proxmox cluster {cluster} could not be read.": "No se pudieron leer los privilegios del rol de OpsTend en el clúster Proxmox {cluster}.",
  "Built from the Proxmox VE 9.2.2 API documentation and answers recorded on a lab system.": "Creado a partir de la documentación de la API de Proxmox VE 9.2.2 y de respuestas grabadas en un sistema de laboratorio.",
- "It gives OpsTend more privileges, so it always waits for your approval, whatever the automation settings say": "Da más privilegios a OpsTend, así que siempre espera tu aprobación, digan lo que digan los ajustes de automatización"
+ "It gives OpsTend more privileges, so it always waits for your approval, whatever the automation settings say": "Da más privilegios a OpsTend, así que siempre espera tu aprobación, digan lo que digan los ajustes de automatización",
+ "Its firewall is on, but none of its network cards uses it, so its rules are not applied.": "Su cortafuegos está activado, pero ninguna de sus tarjetas de red lo usa, así que sus reglas no se aplican."
 }

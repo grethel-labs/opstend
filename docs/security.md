@@ -327,7 +327,7 @@ OpsTend's token (reading only):
 | Finding | Severity | When |
 | --- | --- | --- |
 | The Proxmox firewall is off | high | the datacenter firewall is off: no rule of any node or guest is applied |
-| The firewall of a guest is off | low | the datacenter firewall is on, but not the guest's |
+| The firewall of a guest is off | low | the datacenter firewall is on, but not the guest's, or none of its network cards uses it |
 | root can sign in without a second factor | high | `root@pam` has no TOTP, WebAuthn, U2F or Yubico factor (recovery keys alone do not count) |
 | A user can sign in without a second factor | medium | any other enabled user, but `opstend@pve` (it signs in with its token only) |
 | An API token has all of root's rights | high | a token of `root@pam` without privilege separation |

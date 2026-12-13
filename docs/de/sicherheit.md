@@ -308,7 +308,7 @@ Token von OpsTend (nur lesend):
 | Befund | Schwere | Wann |
 | --- | --- | --- |
 | Die Proxmox-Firewall ist aus | hoch | die Firewall des Rechenzentrums ist aus: keine Regel eines Knotens oder Gasts wird angewendet |
-| Die Firewall eines Gasts ist aus | niedrig | die Firewall des Rechenzentrums ist an, die des Gasts nicht |
+| Die Firewall eines Gasts ist aus | niedrig | die Firewall des Rechenzentrums ist an, die des Gasts nicht, oder keine seiner Netzwerkkarten nutzt sie |
 | root kann sich ohne zweiten Faktor anmelden | hoch | `root@pam` hat keinen TOTP-, WebAuthn-, U2F- oder Yubico-Faktor (Wiederherstellungsschlüssel allein zählen nicht) |
 | Ein Benutzer kann sich ohne zweiten Faktor anmelden | mittel | jeder andere aktive Benutzer außer `opstend@pve` (der sich nur mit seinem Token anmeldet) |
 | Ein API-Token hat alle Rechte von root | hoch | ein Token von `root@pam` ohne Rechtetrennung |

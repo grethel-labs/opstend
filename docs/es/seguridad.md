@@ -300,7 +300,7 @@ su API y con el token de OpsTend (solo lectura):
 | Hallazgo | Gravedad | Cuándo |
 | --- | --- | --- |
 | El cortafuegos de Proxmox está desactivado | alta | el cortafuegos del centro de datos está desactivado: no se aplica ninguna regla de un nodo o invitado |
-| El cortafuegos de un invitado está desactivado | baja | el cortafuegos del centro de datos está activado, pero no el del invitado |
+| El cortafuegos de un invitado está desactivado | baja | el cortafuegos del centro de datos está activado, pero no el del invitado, o ninguna de sus tarjetas de red lo usa |
 | root puede iniciar sesión sin segundo factor | alta | `root@pam` no tiene ningún factor TOTP, WebAuthn, U2F o Yubico (las claves de recuperación solas no cuentan) |
 | Un usuario puede iniciar sesión sin segundo factor | media | cualquier otro usuario activo, salvo `opstend@pve` (que solo inicia sesión con su token) |
 | Un token de API tiene todos los derechos de root | alta | un token de `root@pam` sin separación de privilegios |

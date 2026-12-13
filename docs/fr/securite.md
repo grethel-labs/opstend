@@ -310,7 +310,7 @@ et avec le jeton d’OpsTend (en lecture seule) :
 | Constat | Gravité | Quand |
 | --- | --- | --- |
 | Le pare-feu Proxmox est désactivé | élevée | le pare-feu du centre de données est désactivé : aucune règle d’un nœud ou d’un invité n’est appliquée |
-| Le pare-feu d’un invité est désactivé | faible | le pare-feu du centre de données est activé, mais pas celui de l’invité |
+| Le pare-feu d’un invité est désactivé | faible | le pare-feu du centre de données est activé, mais pas celui de l’invité, ou aucune de ses cartes réseau ne l’utilise |
 | root peut se connecter sans second facteur | élevée | `root@pam` n’a aucun facteur TOTP, WebAuthn, U2F ou Yubico (les clés de récupération seules ne comptent pas) |
 | Un utilisateur peut se connecter sans second facteur | moyenne | tout autre utilisateur actif, sauf `opstend@pve` (qui ne se connecte qu’avec son jeton) |
 | Un jeton d’API a tous les droits de root | élevée | un jeton de `root@pam` sans séparation des privilèges |
