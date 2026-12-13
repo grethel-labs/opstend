@@ -2720,7 +2720,7 @@ class LiveBackend:
         containers lose the restart policy `always`, with which podman-restart.service
         would start them at boot (also after a stop by hand); a start gives it back.
         """
-        from opstend.workloads.move import start_all
+        from opstend.workloads.backends import backend_for
         from opstend.workloads.plan import container_names
 
         names = container_names(wl)
@@ -2732,7 +2732,7 @@ class LiveBackend:
         if what == "restart":
             await runner.run(["podman", "restart", *names], timeout=300)
         else:
-            await start_all(runner, names, wl.network_name)
+            await backend_for(wl).start_all(runner, names, wl.network_name)
 
     async def _restart_policy(self, wl: Any, runner: Any, names: list[str], policy: str) -> None:
         """Podman 5.1 and later change it in place. Before (Ubuntu 24.04, Debian 12), or
