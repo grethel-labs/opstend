@@ -1,0 +1,80 @@
+{
+ "_note": "RECORDED from Proxmox VE 9.2.2 (lab cn-0001) as root via pvesh: the firewall keys of the P0 recording, anonymised (guest names replaced, addresses are documentation values). cluster-fw-* are /cluster/firewall/*, node-fw-* /nodes/{node}/firewall/*, guest-fw-* the firewall of LXC guest 9506, vm-fw-options the options of a VM whose firewall was never touched. There is no security group in it.",
+ "_expect": {
+  "guest_9506_rules": 3,
+  "cluster_firewall_enabled": false
+ },
+ "cluster-fw-aliases": [],
+ "cluster-fw-groups": [],
+ "cluster-fw-ipset": [],
+ "cluster-fw-options": {
+  "digest": "da39a3ee5e6b4b0d3255bfef95601890afd80709"
+ },
+ "cluster-fw-rules": [],
+ "guest-fw-aliases": [
+  {
+   "cidr": "192.0.2.0/24",
+   "comment": "P0",
+   "digest": "8baf17016f285312400d44da6fc43b62155426b1",
+   "ipversion": 4,
+   "name": "guest"
+  }
+ ],
+ "guest-fw-ipset": [
+  {
+   "comment": "P0",
+   "digest": "6574bc1677c021b7a361dd497b8bf3b756732e55",
+   "name": "guest"
+  }
+ ],
+ "guest-fw-ipset-p0set": [
+  {
+   "cidr": "198.51.100.7",
+   "digest": "54fb806be036b0f72b5d1232d103e194cbf63d9a"
+  }
+ ],
+ "guest-fw-options": {
+  "digest": "0259cbbd852af73c063c4eb525b1e69c722f29fa",
+  "enable": 1,
+  "policy_in": "DROP",
+  "policy_out": "ACCEPT"
+ },
+ "guest-fw-rules": [
+  {
+   "action": "DROP",
+   "digest": "4f90b6ca981dbbfe26b4db08d6be0aa265b48cba",
+   "enable": 1,
+   "macro": "DNS",
+   "pos": 0,
+   "type": "out"
+  },
+  {
+   "action": "REJECT",
+   "comment": "disabled reject",
+   "digest": "4f90b6ca981dbbfe26b4db08d6be0aa265b48cba",
+   "enable": 0,
+   "pos": 1,
+   "source": "+p0set",
+   "type": "in"
+  },
+  {
+   "action": "ACCEPT",
+   "comment": "postgres from p0net",
+   "digest": "4f90b6ca981dbbfe26b4db08d6be0aa265b48cba",
+   "dport": "5432",
+   "enable": 1,
+   "ipversion": 4,
+   "pos": 2,
+   "proto": "tcp",
+   "source": "p0net",
+   "type": "in"
+  }
+ ],
+ "node-fw-options": {
+  "digest": "da39a3ee5e6b4b0d3255bfef95601890afd80709"
+ },
+ "node-fw-rules": [],
+ "vm-fw-options": {
+  "digest": "da39a3ee5e6b4b0d3255bfef95601890afd80709"
+ }
+}
