@@ -683,8 +683,11 @@ class Reconciler:
             )
         decision = self.governor.decide(p.category, budget, urgent=p.urgent, now=now)
         verdict = Verdict(decision.verdict)
-        if p.ask and verdict in (Verdict.RUN, Verdict.WAIT_WINDOW):
+        if p.ask and verdict in (Verdict.RUN, Verdict.WAIT_WINDOW, Verdict.BLOCKED):
+            # Cooldown and budget bound what runs by itself; a job that waits for a
+            # person spends nothing, so a spent budget does not hold the question back.
             verdict = Verdict.WAIT_APPROVAL
+            decision = Decision(verdict=verdict, reason=tr("Policy: needs approval."))
         if verdict in (Verdict.RUN, Verdict.WAIT_WINDOW) and self._asked(p):
             # It waits for a person already: the rules neither start it nor spend for it.
             verdict = Verdict.WAIT_APPROVAL

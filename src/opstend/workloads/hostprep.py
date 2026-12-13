@@ -43,6 +43,12 @@ DNS_PATHS = [
 ]
 
 
+# APT's line for a refused Proxmox enterprise repository (401 without a subscription).
+PROXMOX_REFUSED = re.compile(
+    rb"https://enterprise\.proxmox\.com/\S*\s+401\s+Unauthorized", re.IGNORECASE
+)
+
+
 class PackageFailure(IntEnum):
     """Exit statuses carried through the root agent for prepare-containers only."""
 
@@ -50,6 +56,8 @@ class PackageFailure(IntEnum):
     REPOSITORY_REFRESH = 21
     INSTALL = 22
     NO_MANAGER = 23
+    # Proxmox's enterprise repository refused: a Proxmox VE without a subscription.
+    PROXMOX_SUBSCRIPTION = 24
 
 
 class PackagePreparationError(RuntimeError):
@@ -89,7 +97,9 @@ def ensure_podman() -> str:
                         re.IGNORECASE,
                     )
                     reason = (
-                        PackageFailure.REPOSITORY_ACCESS
+                        PackageFailure.PROXMOX_SUBSCRIPTION
+                        if denied and PROXMOX_REFUSED.search(exc.stderr or b"")
+                        else PackageFailure.REPOSITORY_ACCESS
                         if denied
                         else PackageFailure.REPOSITORY_REFRESH
                     )

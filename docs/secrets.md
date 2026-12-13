@@ -52,7 +52,11 @@ starts it on another host from its backup by itself.
 
 Until it is ready, installing an application that needs a secret says that OpenBao is
 being set up. If no host can run it, **System services** and **Settings → Secrets** say
-why; OpsTend tries again every 15 minutes.
+why. When setting it up fails, OpsTend tries again by itself after 10 and then 30
+minutes. After the third failed try it stops: one incident under **Operations** names the
+step that failed and its last error, and one job waits for you; approving it tries
+again. A Proxmox VE without a subscription is recognised: OpsTend proposes switching it to
+Proxmox's no-subscription repository as a job with a preview, never silently.
 
 ## An updated fleet
 
