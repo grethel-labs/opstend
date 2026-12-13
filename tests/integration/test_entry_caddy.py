@@ -240,7 +240,11 @@ class Local(Runner):
             return Result(list(argv), 0, json.dumps(hostside.count(asked, str(lab.folder))), "")
         if argv[:3] == ["podman", "exec", "-i"]:
             real = [CADDY, *argv[5:]]
-        elif argv[:2] == ["podman", "run"] and argv[-1].startswith(("http://", "https://")):
+        elif (
+            argv[:2] == ["podman", "run"]
+            and "--connect-to" not in argv
+            and argv[-1].startswith(("http://", "https://"))
+        ):
             # The target asked directly, from the entry's network: here, from this host.
             real = [CURL, *argv[argv.index("--cap-drop=ALL") + 2 :]]
         elif argv[:2] == ["podman", "run"] and "--connect-to" not in argv:
