@@ -59,6 +59,10 @@ ARCH_ALIASES = {
     "loongarch64": "loong64",
 }
 
+# What a machine is reserved for, written when OpsTend made it for one purpose.
+ROLE_FILE = "/etc/opstend/role"
+ROLE = re.compile(r"^[a-z][a-z-]{0,31}$")
+
 
 def normalize_arch(machine: str) -> str:
     return ARCH_ALIASES.get(machine.strip().lower(), machine.strip().lower())
@@ -231,6 +235,16 @@ INSTALLED = {
 }
 APK_LINE = re.compile(r"^(\S+?)-(\d[^-\s]*-r\d+)\s+\S+\s+\{([^}]+)\}")
 
+# Arch Linux ARM builds most packages from the recipes of Arch Linux, with the same
+# versions: the Arch Linux security tracker speaks for those. What it does not speak for:
+# the repositories only Arch Linux ARM has, packages no repository has, and the kernels
+# and boot files of the boards, which sit in `core` with names Arch Linux does not know.
+ARM_ONLY_REPOS = ("alarm", "aur")
+ARM_ONLY_NAMES = re.compile(
+    r"linux-(?:aarch64|armv7|rpi|gru|oak|odroid|espressobin)(?:-.+)?|archlinuxarm-keyring"
+)
+SYNC_LINE = re.compile(r"^(\S+) (\S+) (\S+)( \[installed.*)?$")
+
 ECOSYSTEM = {"apt": "Debian", "dnf": "Red Hat", "zypper": "SUSE", "apk": "Alpine", "pacman": "Arch"}
 
 
@@ -322,6 +336,9 @@ class HostFacts:
     podman: bool = False
     podman_version: str = ""
     libvirt: bool = False
+    # The version of Proxmox VE (its package pve-manager); "" when it is none, None when
+    # it was not read (not a dpkg system, or an agent of an earlier version).
+    proxmox: str | None = None
 
     zfs_boot: bool = False
     snapper: bool = False  # a snapper configuration covers the btrfs root (openSUSE)
@@ -329,6 +346,8 @@ class HostFacts:
     # ("tools": fakeroot or checkupdates missing; "sandbox": its download sandbox
     # cannot work in this container).
     pacman_problem: str = ""
+    # What the machine is reserved for (`/etc/opstend/role`, e.g. "directory"); "" for none.
+    role: str = ""
 
     @property
     def security(self) -> str:
@@ -427,6 +446,16 @@ def parse_cpuinfo(text: str) -> list[str] | None:
     return sorted(name for name, spelled in CPU_FEATURES.items() if shared.intersection(spelled))
 
 
+# Whether pve-manager is installed, and its version (dpkg-query exits 1 when unknown).
+PVE_QUERY = ["dpkg-query", "-W", "-f", "${db:Status-Status} ${Version}", "pve-manager"]
+
+
+def parse_pve_manager(text: str) -> str:
+    """`installed 9.2.2` -> `9.2.2`; anything else (removed, unknown) -> ``."""
+    state, _, version = text.strip().partition(" ")
+    return version.strip() if state == "installed" else ""
+
+
 def parse_podman_version(text: str) -> str:
     found = re.search(r"version\s+(\d+(?:\.\d+)+)", text)
     return found.group(1) if found else ""
@@ -445,6 +474,34 @@ async def with_files(runner: Runner, devices: list[HostDevice]) -> list[HostDevi
         return devices
     files = set(listed.stdout.split())
     return [d for d in devices if d.path in files] if files else devices
+
+
+GPU_MEMORY_FILES = {
+    "vram_total_mb": "mem_info_vram_total",
+    "vram_used_mb": "mem_info_vram_used",
+    "gtt_total_mb": "mem_info_gtt_total",
+    "gtt_used_mb": "mem_info_gtt_used",
+}
+
+
+async def with_gpu_memory(runner: Runner, devices: list[HostDevice]) -> list[HostDevice]:
+    """The memory of each GPU as its driver says it (amdgpu, in bytes); a value it does
+    not say, or an agent of an earlier version refuses to read, stays unknown."""
+    for d in devices:
+        node = re.fullmatch(r"/dev/dri/(renderD[0-9]{1,4})", d.path or "")
+        if d.kind != "gpu" or node is None:
+            continue
+        for attribute, name in GPU_MEMORY_FILES.items():
+            try:
+                found = await runner.run(
+                    ["cat", f"/sys/class/drm/{node.group(1)}/device/{name}"], check=False
+                )
+            except (CommandError, OSError):
+                continue
+            text = found.stdout.strip()
+            if found.code == 0 and text.isdigit():
+                setattr(d, attribute, int(text) // 2**20)
+    return devices
 
 
 def parse_podman_ps(text: str, host_id: str) -> list[Guest]:
@@ -544,6 +601,10 @@ class Linux:
         f.podman = podman.code == 0
         f.podman_version = parse_podman_version(podman.stdout) if f.podman else ""
         f.libvirt = (await self.runner.run(["virsh", "--version"], check=False)).code == 0
+        if f.manager == "apt":
+            with contextlib.suppress(CommandError, PermissionError, OSError):
+                pve = await self.runner.run(PVE_QUERY, check=False)
+                f.proxmox = parse_pve_manager(pve.stdout) if pve.code in (0, 1) else None
         if f.os.get("ID") in SNAPPER_OS:
             configs = await self.runner.run(["snapper", "-q", "list-configs"], check=False)
             f.snapper = configs.code == 0 and parse_snapper_configs(configs.stdout)
@@ -552,6 +613,8 @@ class Linux:
                 f.zfs_boot = bool((await zfs_boot.remote(self.runner, "probe")).get("root"))
         if f.manager == "pacman":
             f.pacman_problem = await self._pacman_problem()
+        role = (await self.runner.run(["cat", ROLE_FILE], check=False)).stdout.strip()
+        f.role = role if ROLE.fullmatch(role) else ""
         self.facts = f
         return f
 
@@ -654,6 +717,7 @@ class Linux:
                     podman=f.podman_version if f.podman_version or not f.podman else None,
                     storage_free_gb=storage[0] - storage[1] if storage else None,
                     reach=reach,
+                    proxmox=f.proxmox,
                 ),
                 tags=[
                     f"arch={f.arch}",
@@ -662,6 +726,7 @@ class Linux:
                     *([f"security={f.security}"] if f.security else []),
                     *(["rollback=snapper"] if f.snapper else []),
                     *([f"rollback={zfs_boot.WAY}"] if f.zfs_boot else []),
+                    *([f"role={f.role}"] if f.role else []),
                 ],
             )
         )
@@ -669,7 +734,8 @@ class Linux:
         if udev.code == 0:
             from opstend.workloads.plan import parse_udev
 
-            inv.hosts[-1].devices = await with_files(self.runner, parse_udev(udev.stdout))
+            found_devices = await with_files(self.runner, parse_udev(udev.stdout))
+            inv.hosts[-1].devices = await with_gpu_memory(self.runner, found_devices)
         if f.podman:
             inv.hosts[-1].tags.append("podman")
         inv.bridges += await self._bridges()
@@ -913,6 +979,33 @@ class Linux:
             ECOSYSTEM[self.facts.manager],
             parse_installed(self.facts.manager, await self._out(argv)),
         )
+
+    async def uncovered(self) -> dict[str, str]:
+        """Arch Linux ARM: the installed packages the Arch Linux security tracker cannot
+        speak for, name -> why (a repository only Arch Linux ARM has, no repository at all,
+        or a kernel or boot package of the boards). Empty on every other system. Asked
+        from the package databases of the host: when they cannot be read, every package
+        counts as uncovered, never as clean."""
+        if self.facts.manager != "pacman" or self.facts.os.get("ID") != "archarm":
+            return {}
+        found: dict[str, str] = {}
+        for repo in ARM_ONLY_REPOS:
+            res = await self.runner.run(["pacman", "-Sl", repo], check=False)
+            for line in res.stdout.splitlines():
+                m = SYNC_LINE.match(line.strip())
+                if m and m.group(4) and m.group(1) == repo:
+                    found[m.group(2)] = f"repository {repo}"
+        res = await self.runner.run(["pacman", "-Qm"], check=False)
+        everything = parse_installed("pacman", await self._out(INSTALLED["pacman"]))
+        if res.code not in (0, 1):  # 1: a package that no repository has... or none such
+            return {name: "not known" for name, _ in everything}
+        for line in res.stdout.splitlines():
+            if line.split():
+                found.setdefault(line.split()[0], "no repository")
+        for name, _ in everything:
+            if ARM_ONLY_NAMES.fullmatch(name):
+                found.setdefault(name, "Arch Linux ARM only")
+        return found
 
     async def upgrade(
         self,

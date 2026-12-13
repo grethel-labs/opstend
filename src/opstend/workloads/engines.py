@@ -65,7 +65,8 @@ def listens(rt: Runtime, w: Workload) -> tuple[str, int, int | None]:
     is not known."""
     host = rt.store.get("host", w.host_id or "") or {}
     address = str(w.address or "").split("/")[0] or str(host.get("address") or "")
-    ports = [p.container for s in w.services for p in s.ports if p.exposure != "internal"]
+    ports = [w.host_port(p.container, p.protocol)
+             for s in w.services for p in s.ports if p.exposure != "internal"]  # fmt: skip
     try:
         address = str(ipaddress.IPv4Address(address))
     except ValueError:
@@ -147,6 +148,17 @@ async def refresh(rt: Runtime, read: dict[str, float]) -> None:
                 after[w.id] = {"host": w.host_id or "", "why": _kept(exc)}
     value = json.dumps(after, sort_keys=True)
     if value != json.dumps(before, sort_keys=True):
+        await rt.write({"op": "meta", "key": CONNECTION, "value": value})
+
+
+async def learn(rt: Runtime, w: Workload) -> None:
+    """Read the authority of one engine now, right after its first start, so that a
+    gateway installed in the same job is connected to it at once instead of after the
+    next round of `refresh`. A failure says why, in plain words."""
+    said = {"host": w.host_id or "", **await _read(rt, w)}
+    before = known(rt)
+    if before.get(w.id) != said:
+        value = json.dumps({**before, w.id: said}, sort_keys=True)
         await rt.write({"op": "meta", "key": CONNECTION, "value": value})
 
 

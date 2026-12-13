@@ -28,6 +28,7 @@ import subprocess
 import tempfile
 from enum import StrEnum
 from pathlib import Path
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -36,6 +37,9 @@ from opstend.workloads import hostprep
 IFACE = "opstend0"
 CONFIG = Path("/etc/opstend/vpn.json")
 KEYFILE = Path("/etc/opstend/vpn.key")
+# Where `wg` reads the configuration from. Ubuntu's AppArmor profile for `wg` allows
+# reading only below /etc/wireguard; a file anywhere else is denied, even to root.
+WG_DIR = Path("/etc/wireguard")
 TABLE = "opstend_vpn"
 CLUSTER_PORTS = (8443, 47471)  # web app (joining) and mutual-TLS cluster traffic
 UNIT = "opstend-vpn.service"
@@ -122,6 +126,8 @@ class Passage(BaseModel):
     source: str  # the peer's tunnel address
     target: str
     port: int = Field(ge=1, le=65535)
+    # A node of an earlier version knows only TCP passages; the field is sent only for UDP.
+    protocol: Literal["tcp", "udp"] = "tcp"
 
     @field_validator("source", "target")
     @classmethod
@@ -227,13 +233,13 @@ def _restrictions(cfg: SystemConfig, chain: str) -> str:
         if cfg.cluster_targets:
             targets = ", ".join(cfg.cluster_targets)
             lines.append(f"{peers} ip daddr {{ {targets} }} {ports} accept")
-        for p in sorted(set(cfg.passages), key=lambda p: (p.source, p.target, p.port)):
+        for p in sorted(set(cfg.passages), key=lambda p: (p.source, p.target, p.port, p.protocol)):
             if p.source in cfg.restricted:
                 # The address the peer used, also when the port is forwarded to a
                 # container on this very host.
                 lines.append(
                     f'iifname "{IFACE}" ip saddr {p.source} '
-                    f"ct original ip daddr {p.target} tcp dport {p.port} accept"
+                    f"ct original ip daddr {p.target} {p.protocol} dport {p.port} accept"
                 )
     lines.append(f"{peers} drop")
     return "".join(f"\n    {line}" for line in lines)
@@ -265,10 +271,47 @@ def nft_rules(cfg: SystemConfig) -> str:
 # --- applying ---------------------------------------------------------------------------
 
 
+# A WireGuard key (32 bytes, base64): never repeated in an error.
+_KEY_TEXT = re.compile(r"[A-Za-z0-9+/]{42}[AEIMQUYcgkosw048]=")
+
+
+class CommandFailed(subprocess.CalledProcessError):
+    """A command failed; its message says what the command printed, so the onboarding
+    task shows WireGuard's own words (e.g. "fopen: Permission denied") instead of only an
+    exit status. Keys in that output are hidden.
+    """
+
+    def __str__(self) -> str:
+        said = _KEY_TEXT.sub("(key hidden)", str(self.stderr or self.stdout or "").strip())
+        command = " ".join(str(a) for a in self.cmd)
+        return f"{command}: {said[-600:] or f'exit status {self.returncode}'}"
+
+
 def _run(
     argv: list[str], check: bool = True, stdin: str | None = None
 ) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(argv, input=stdin, capture_output=True, text=True, check=check)
+    res = subprocess.run(argv, input=stdin, capture_output=True, text=True, check=False)
+    if check and res.returncode != 0:
+        raise CommandFailed(res.returncode, argv, res.stdout, res.stderr)
+    return res
+
+
+def _set_wireguard(cfg: SystemConfig, private_key: str, sync: bool) -> None:
+    """Give `wg` the interface configuration through a root-only file that exists only
+    while `wg` reads it. It lies in /etc/wireguard, the one place AppArmor lets `wg` read
+    (Ubuntu); the name is hidden and random, so wg-quick never takes it for one of its
+    own configurations and none of those is touched.
+    """
+    WG_DIR.mkdir(mode=0o700, exist_ok=True)
+    # mkstemp: mode 0600, created new (O_EXCL), so it never follows a symlink.
+    fd, name = tempfile.mkstemp(prefix=f".{IFACE}-", suffix=".tmp", dir=WG_DIR)
+    try:
+        with os.fdopen(fd, "w") as fh:
+            fh.write(wg_setconf(cfg, private_key))
+        # syncconf keeps the sessions of unchanged peers; setconf would drop them.
+        _run(["wg", "syncconf" if sync else "setconf", IFACE, name])
+    finally:
+        os.unlink(name)
 
 
 def _lan_interface(address: str) -> str:
@@ -386,14 +429,7 @@ def up(cfg: SystemConfig) -> list[str]:
         exists = _run(["ip", "link", "show", IFACE], check=False).returncode == 0
         if not exists:
             _run(["ip", "link", "add", IFACE, "type", "wireguard"])
-        with tempfile.NamedTemporaryFile("w", dir="/run", delete=False) as fh:
-            os.chmod(fh.name, 0o600)
-            fh.write(wg_setconf(cfg, key))
-        try:
-            # syncconf keeps the sessions of unchanged peers; setconf would drop them.
-            _run(["wg", "syncconf" if exists else "setconf", IFACE, fh.name])
-        finally:
-            os.unlink(fh.name)
+        _set_wireguard(cfg, key, sync=exists)
         if cfg.address:
             _run(["ip", "addr", "replace", cfg.address, "dev", IFACE])
         _run(["ip", "link", "set", IFACE, "mtu", "1420", "up"])
@@ -629,7 +665,10 @@ def access_of(cfg: SystemConfig) -> dict[str, object]:
         "cluster_targets": cfg.cluster_targets,
     }
     if cfg.passages:
-        out["passages"] = sorted(f"{p.source}>{p.target}:{p.port}" for p in set(cfg.passages))
+        out["passages"] = sorted(
+            f"{p.source}>{p.target}:{p.port}{'/udp' if p.protocol == 'udp' else ''}"
+            for p in set(cfg.passages)
+        )
     return out
 
 

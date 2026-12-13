@@ -9,6 +9,7 @@ the same effects on the example data so every flow can be tried safely.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import logging
 import shlex
@@ -23,7 +24,14 @@ from opstend import hostpower, i18n
 from opstend.adapters.base import Compute, GuestAction
 from opstend.adapters.runner import Runner
 from opstend.builder.catalog_trials import ACTION as CATALOG_TRIAL
-from opstend.core.jobs import ActionRegistry, Context, FunctionAction, JobError
+from opstend.core.jobs import (
+    PERSON,
+    ActionRegistry,
+    Context,
+    FunctionAction,
+    JobError,
+    StepFailed,
+)
 from opstend.core.models import Guest, GuestKind, GuestState, Health, Node, NodeState, utcnow
 from opstend.core.policy import Category
 from opstend.core.store import Store
@@ -132,6 +140,8 @@ def control_action(store: Store, p: dict[str, Any]) -> dict[str, Any]:
     found = next((a for a in adapter.actions if a.id == p["command"]), None) if adapter else None
     if found is None:
         raise JobError(tr("This application has no such command."))
+    if found.in_panel:  # its input, role and one-time values are the panel's to keep
+        raise JobError(tr("This command belongs to the application's own pages; run it there."))
     return dict(found.model_dump())
 
 
@@ -217,6 +227,7 @@ OWN_ENDPOINT = frozenset(
         "model_service.forget",
         "model_service.start",
         "opstend.self_update",
+        "panel.action",
         "entry.image",
         "entry.release",
         "publication.publish",
@@ -250,7 +261,14 @@ ADMIN_ONLY = frozenset(
         "cluster.add_node",
         "cluster.edit_node",
         "cluster.remove_node",
+        "directory.dns",
+        "directory.enroll",
+        "directory.reach",
+        "directory.resolver",
+        "directory.unenroll",
         "directory.setup",
+        "directory.vm",
+        "proxmox.adopt_on_node",
         "emergency.approve",
         "emergency.grant",
         "model_service.connect",
@@ -264,6 +282,14 @@ ADMIN_ONLY = frozenset(
         "vulnerability_data.use",
     }
 )
+
+
+def admin_only(steps: Any) -> bool:
+    """Whether only administrators may approve a job of these steps: an action of
+    `ADMIN_ONLY`, or one of a panel whose adapter asks for an administrator."""
+    from opstend.workloads.panel_run import admin_only as panel_admin_only
+
+    return any(step.action in ADMIN_ONLY or panel_admin_only(step) for step in steps)
 
 
 async def follow_model_service(slot: Any, action: str, p: dict[str, Any]) -> None:
@@ -373,6 +399,23 @@ def _version(image: str) -> str:
 
     tag, digest = tag_and_digest(image_parts(image)[2])
     return f"{tag} ({digest[:19]})" if digest else tag
+
+
+def _untried(p: dict[str, Any]) -> bool:
+    """An update without its trial on a copy, when none is possible: only in a step that
+    waits for a person (`jobs.PERSON`), whom the engine and the API make sure of."""
+    return p.get("untried") is True and p.get(PERSON) is True
+
+
+def _untried_text(p: dict[str, Any], text: str) -> str:
+    """An update a person allowed without its trial says so in its preview."""
+    if not (p.get("untried") and p.get(PERSON)):
+        return text
+    return tr(
+        "{update}. If its downloads cannot be copied for that trial, it is updated without "
+        "trying it on a copy; the backup made right before stays the way back",
+        update=text,
+    )
 
 
 def _adapter_update_text(p: dict[str, Any], workload: str) -> str:
@@ -721,24 +764,31 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
         ),
         "workload.update": (
             Category.DEPLOY,
-            lambda p: (
-                _adapter_update_text(p, w(p))
-                if p.get("adapter")
-                else tr(
-                    "Update {workload}: build {versions} from source, sealed in on its host; then try it on a copy of its data",
-                    workload=w(p),
-                    versions=", ".join(
-                        f"{name} {_version(image)}" for name, image in sorted(p["images"].items())
-                    ),
-                )
-                if any(str(i).startswith("localhost/opstend-built/") for i in p["images"].values())
-                else tr(
-                    "Update {workload}: {versions}. First tried on a copy of its data",
-                    workload=w(p),
-                    versions=", ".join(
-                        f"{name} {_version(image)}" for name, image in sorted(p["images"].items())
-                    ),
-                )
+            lambda p: _untried_text(
+                p,
+                (
+                    _adapter_update_text(p, w(p))
+                    if p.get("adapter")
+                    else tr(
+                        "Update {workload}: build {versions} from source, sealed in on its host; then try it on a copy of its data",
+                        workload=w(p),
+                        versions=", ".join(
+                            f"{name} {_version(image)}"
+                            for name, image in sorted(p["images"].items())
+                        ),
+                    )
+                    if any(
+                        str(i).startswith("localhost/opstend-built/") for i in p["images"].values()
+                    )
+                    else tr(
+                        "Update {workload}: {versions}. First tried on a copy of its data",
+                        workload=w(p),
+                        versions=", ".join(
+                            f"{name} {_version(image)}"
+                            for name, image in sorted(p["images"].items())
+                        ),
+                    )
+                ),
             ),
         ),
         "workload.run_action": (
@@ -2419,7 +2469,12 @@ class LiveBackend:
                 doc.update(wiring["fields"])
                 wl = Workload.model_validate(doc)
                 manager.restore_checks(wl, self._adapters())
-            doc.update(state="deploying", host_id=host_id)
+            # Beside the public entry, its ports 80 and 443 get other ports on the host.
+            others = [
+                Workload.model_validate(x) for x in self.store.list("workload") if x["id"] != wl.id
+            ]
+            wl.host_ports = await manager.place_ports(wl, host, runner, others)
+            doc.update(state="deploying", host_id=host_id, host_ports=wl.host_ports)
             await self._save_workload(doc)
             # A first start that takes long (a model service downloads gigabytes first):
             # here only that it started and that its way out works; a later step of the
@@ -2436,8 +2491,25 @@ class LiveBackend:
                 await manager.verify_ingress(wl, runner, bind, backend_ready=not later)
             except Exception as exc:
                 message = exc.args[0] if isinstance(exc, manager.IngressError) else str(exc)[:500]
+                seen = await self._what_stopped(wl, runner)
+                if seen is not None:
+                    # "Cannot reach its service" says little when the service died.
+                    from opstend.workloads.backup_ops import explain
+
+                    message = tr(
+                        "{problem}. {cause}", problem=str(message).rstrip("."), cause=explain(seen)
+                    )
                 doc = i18n.with_text({**doc, "state": "failed"}, "message", message)
                 await self._save_workload(doc)
+                if seen is not None:
+                    from opstend.builder import trial as trials
+
+                    kept = trials.attachment(seen)
+                    if (kept.get("cause") or {}).get("kind") == "sockets_refused":
+                        # Restarts cannot help: without its socket it dies at every start.
+                        with contextlib.suppress(Exception):  # the cause is said anyway
+                            await self._power(wl, runner, "stop")
+                    raise StepFailed(message, {"trial": kept}) from exc
                 raise
             from opstend.workloads import updates
 
@@ -2751,10 +2823,13 @@ class LiveBackend:
         if action == "workload.update" and p.get("adapter"):
             found = adapter_of(self.store, p["workload"])
             return dict(
-                await ops.update_adapter(p["workload"], found, p["adapter"], p.get("images") or {})
-            )
+                await ops.update_adapter(
+                    p["workload"], found, p["adapter"], p.get("images") or {},
+                    untried=_untried(p),
+                )
+            )  # fmt: skip
         if action == "workload.update":
-            return dict(await ops.update(p["workload"], p["images"]))
+            return dict(await ops.update(p["workload"], p["images"], untried=_untried(p)))
         if action == "workload.recover":
             return dict(await ops.recover_elsewhere(p["workload"], p["backup"], p["host"]))
         if action == "workload.run_action":
@@ -2804,6 +2879,25 @@ class LiveBackend:
         await self.uses("done", made)
         return {**result, "connected": len(target.wiring)}
 
+    async def _what_stopped(self, wl: Any, runner: Any) -> Any:
+        """After a start that failed: the containers that stopped or restarted, with the
+        last lines of their logs (secrets hidden), or None when all of them run."""
+        from opstend.builder import trial as trials
+
+        try:
+            hidden = [
+                await asyncio.to_thread(self.vault.reveal, sid) for sid in set(wl.secrets.values())
+            ]
+            seen = await trials.failed(wl, runner, hidden, "")
+        except Exception:  # only an addition to the reason
+            return None
+        if not seen.failing:
+            return None
+        seen.error = tr(
+            "Not stable: {containers} stopped or restarted.", containers=", ".join(seen.failing)
+        )
+        return seen
+
     async def _move(self, wl: Any, doc: dict[str, Any], p: dict[str, Any]) -> dict[str, Any]:
         from opstend.workloads import move as moving
         from opstend.workloads.models import Workload
@@ -2825,9 +2919,9 @@ class LiveBackend:
         peers = {x["id"]: Workload.model_validate(x) for x in self.store.list("workload")}
         from opstend.workloads import manager
 
-        if refusal := await manager.port_refusal(
-            moved, target_host, target.runner, [x for x in peers.values() if x.id != wl.id]
-        ):
+        others = [x for x in peers.values() if x.id != wl.id]
+        moved.host_ports = await manager.place_ports(moved, target_host, target.runner, others)
+        if refusal := await manager.port_refusal(moved, target_host, target.runner, others):
             raise RuntimeError(refusal)  # nothing is copied yet
         await requirements.verify(moved, target_host, target.runner)  # nor is this
         before = doc["state"]

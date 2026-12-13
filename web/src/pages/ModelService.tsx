@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { api, type Job } from "../api";
 import { Card, Loading, useJobFlow } from "../components/ui";
 import { href, useData, useT, useTn } from "../lib";
+import { InferenceCards, SetupForm, type EngineCard, type GatewayCard } from "./Inference";
 
 type HostChoice = { id: string; name: string; address: string; gpu: "yes" | "unknown" | "no" };
 type State = {
@@ -14,6 +15,8 @@ type State = {
   not_installable: string;
   hosts: HostChoice[];
   release: string;
+  engines: EngineCard[];
+  gateway: GatewayCard | null;
 };
 type Choice = {
   adapter: string; model: string; name: string; purpose: string; gpu: boolean; size: number;
@@ -39,8 +42,29 @@ export function ModelService({ guided = false }: { guided?: boolean }) {
   if (error) return <div className="banner warn">{error}</div>;
   if (!data) return <Loading />;
   const app = data.application;
+  if (guided) return (
+    <Card title="Inference" sub={t("Choose a model that fits a host: OpsTend installs an engine for it and the AI gateway, connects them and lets Zorec use it, in one job.")}>
+      <div className="stack" data-testid="model-service">
+        <InferenceCards engines={data.engines ?? []} gateway={data.gateway ?? null} />
+        {app && <Status data={data} start={flow.start} />}
+        {data.not_installable ? <div className="banner warn small">{data.not_installable}</div> : (
+          <>
+            <h3 className="lbl">{data.engines?.length || app ? t("Add a model") : t("Choose a model")}</h3>
+            <SetupForm hosts={data.hosts} start={flow.start} />
+            {!app && (
+              <details className="small">
+                <summary>{t("Other ways: the AI gateway alone, or engine and gateway in one application")}</summary>
+                <RunForm hosts={data.hosts} start={flow.start} guided engines={data.engines ?? []} />
+              </details>
+            )}
+          </>
+        )}
+      </div>
+      {flow.dialog}
+    </Card>
+  );
   return (
-    <Card title={guided ? "Inference" : t("Model service run by OpsTend")} sub={t("OpsTend runs the service on your host. A gateway can also connect to providers you configure.")}>
+    <Card title={t("Model service run by OpsTend")} sub={t("OpsTend runs the service on your host. A gateway can also connect to providers you configure.")}>
       <div className="stack" data-testid="model-service">
         {app ? (
           <>
@@ -74,7 +98,7 @@ export function ModelService({ guided = false }: { guided?: boolean }) {
         ) : data.not_installable ? (
           <div className="banner warn small">{data.not_installable}</div>
         ) : (
-          <RunForm hosts={data.hosts} start={flow.start} guided={guided} />
+          <RunForm hosts={data.hosts} start={flow.start} guided={false} engines={data.engines ?? []} />
         )}
       </div>
       {flow.dialog}
@@ -82,7 +106,41 @@ export function ModelService({ guided = false }: { guided?: boolean }) {
   );
 }
 
-function RunForm({ hosts, start, guided }: { hosts: HostChoice[]; start: (create: () => Promise<Job>) => void; guided: boolean }) {
+/** The model service Zorec uses now: whether it answers, and the way back. */
+function Status({ data, start }: { data: State; start: (create: () => Promise<Job>) => void }) {
+  const t = useT();
+  const app = data.application;
+  if (!app) return null;
+  return (
+    <>
+      {data.starting && (
+        <div className="stack" data-testid="model-service-starting">
+          <span className="small">{data.starting.text}</span>
+          {data.starting.progress != null && <div className="meter" role="progressbar" aria-label={t("Download of the model")} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(data.starting.progress)}><span style={{ width: `${data.starting.progress}%` }} /></div>}
+          <span className="small muted">{t("Until the service answers, Zorec stays as it is.")}</span>
+        </div>
+      )}
+      {!data.starting && (
+        <p className="small">
+          {data.active
+            ? (data.enabled ? t("Zorec uses this model.") : t("Zorec would use this model; AI is off."))
+            : data.connected ? t("It is one of Zorec's model sources; Zorec uses another one now.")
+            : app.state === "running" ? t("Installed; Zorec does not use it.")
+            : t("Installed; it does not run yet.")}
+          {data.managed?.model && <span className="mono small"> {data.managed.model}</span>}
+        </p>
+      )}
+      <div className="row">
+        {!data.connected && app.state === "running" && (
+          <button className="btn primary" onClick={() => start(() => api.post<Job>("/api/model-service/connect", {}))}>{t("Connect to Zorec")}</button>
+        )}
+        <button className="btn" onClick={() => start(() => api.del<Job>("/api/model-service"))}>{t("Stop running the model service")}</button>
+      </div>
+    </>
+  );
+}
+
+function RunForm({ hosts, start, guided, engines }: { hosts: HostChoice[]; start: (create: () => Promise<Job>) => void; guided: boolean; engines: EngineCard[] }) {
   const t = useT();
   const tn = useTn();
   const [host, setHost] = useState(hosts[0]?.id ?? "");
@@ -219,6 +277,9 @@ function RunForm({ hosts, start, guided }: { hosts: HostChoice[]; start: (create
           )}
         </>
       )}
+      {source === "inference-gateway-remote" && (engines.length
+        ? <p className="small">{t("The gateway connects every engine of the fleet: {engines}.", { engines: engines.map((e) => `${e.name} (${e.model_name}, ${e.host_name ?? e.host})`).join(", ") })}</p>
+        : <div className="banner warn small" data-testid="gateway-without-engine">{t("No engine runs in the fleet yet. Without one the gateway can only answer through a subscription or cloud provider you add on its management page. To run a model on your own hardware, choose it above instead: the engine and the gateway are installed together.")}</div>)}
       {source !== "inference-gateway-remote" && <label className="chk"><input type="checkbox" name="model-service-use" checked={use} onChange={(e) => setUse(e.target.checked)} />{t("Zorec uses this model once it answers (AI is turned on; a model Zorec uses now stays as the fallback)")}</label>}
       {chosen && (chosen.size
         ? <p className="small muted">{t("The first start downloads {size} GB before the service answers. The job waits up to {wait} and shows how far the download is.", { size: gb(chosen.size), wait: chosen.wait })}</p>

@@ -35,6 +35,22 @@ def test_agent_only_accepts_the_fixed_host_zfs_boot_command():
             check(bad)
 
 
+def test_agent_only_accepts_the_fixed_proxmox_token_command():
+    # It creates OpsTend's own role, user and token and takes no input at all: nothing a
+    # caller says can choose another user, realm or privilege.
+    owned = "/opt/opstend/current/bin/opstend"
+    check([owned, "proxmox-token"])
+    for bad in (
+        [owned, "proxmox-token", "--user", "root@pam"],
+        ["/tmp/opstend", "proxmox-token"],
+        ["pveum", "user", "token", "add", "root@pam", "x", "--privsep", "0"],
+        ["pveum", "passwd", "root@pam"],
+        ["pvesh", "create", "/access/users"],
+    ):
+        with pytest.raises(PermissionError):
+            check(bad)
+
+
 class Fake:
     async def run(self, argv, **kw):
         return Result(argv, 0, "ok\n", "")

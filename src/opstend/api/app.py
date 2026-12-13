@@ -26,6 +26,8 @@ from opstend import (
     actions,
     directory,
     directory_setup,
+    directory_vm,
+    first_steps,
     i18n,
     openbao,
     secretstore,
@@ -40,21 +42,25 @@ from opstend.ai_tools import catalog as tools_catalog
 from opstend.ai_tools import http as mcp_http
 from opstend.ai_tools import server as mcp_server
 from opstend.api import account as account_api
-from opstend.api import builds as builds_api
 from opstend.api import (
+    build_sources_api,
+    catalog_sources_api,
     console_api,
     deprecation,
     emergency_api,
     entry_api,
+    guide_api,
     model_service_api,
     network_sources_api,
     onboarding_api,
+    panel_api,
     proxmox_api,
     secrets_api,
     setup_restore,
     vulnerability_api,
     zorec_api,
 )
+from opstend.api import builds as builds_api
 from opstend.api import disaster as disaster_api
 from opstend.api import identity as identity_api
 from opstend.api import island as island_api
@@ -82,7 +88,7 @@ from opstend.cluster.enrollment import EnrollmentError
 from opstend.cluster.node import web_routes
 from opstend.cluster.placement import ROLES
 from opstend.config import DirectoryMode
-from opstend.core.jobs import Job, JobError, JobState, Step
+from opstend.core.jobs import Job, JobError, JobState, NeedsAPerson, Step
 from opstend.core.models import GuestKind, Health, Host, NodeState, Platform
 from opstend.core.policy import Policy
 from opstend.core.store import StaleKey
@@ -96,6 +102,8 @@ from opstend.onboarding import host_changes
 from opstend.runtime import Runtime
 from opstend.secrets import NotReady
 from opstend.security import fleet as security_scan
+from opstend.selfmanage import backups as backup_plans
+from opstend.state import Fleet
 from opstend.updates import host_mode, host_way_back, releases
 from opstend.workloads import operations
 from opstend.workloads.holdback import HeldBack
@@ -331,6 +339,24 @@ async def fetch_repo(url: str) -> tuple[dict[str, str], str | None]:
         return await sources.fetch_public(url)
     except sources.SourceError as exc:
         raise HTTPException(422, str(exc)) from exc
+
+
+def _named_tunnels(f: Fleet) -> list[dict[str, Any]]:
+    """The tunnels with the names of both ends: a host or device OpsTend knows, or what the
+    VPN calls the other side."""
+    names = {h.id: h.name for h in f.hosts()} | {d.id: d.name for d in f.devices()}
+
+    def name(end: str) -> str:
+        if end in names:
+            return names[end]
+        for prefix in ("vpn-peer:", "unifi-vpn-peer:"):
+            end = end.removeprefix(prefix)
+        return end
+
+    out = dump(f.tunnels())
+    for t in out:
+        t["a_name"], t["b_name"] = name(t["a_host"]), name(t["b_host"])
+    return out
 
 
 def build_app(rt: Runtime) -> FastAPI:
@@ -843,11 +869,13 @@ def build_app(rt: Runtime) -> FastAPI:
     offsite_api.routes(app, rt, sessions, admin, operator, interactive)
     storage_api.routes(app, rt, sessions, admin, interactive)
     secrets_api.routes(app, rt, admin, interactive)
+    build_sources_api.routes(app, rt, viewer, interactive)
     entry_api.routes(app, rt, viewer, operator, admin)
     model_service_api.routes(app, rt, admin)
     vulnerability_api.routes(app, rt, viewer, operator, admin)
     identity_api.routes(app, rt, sessions, admin, interactive, set_cookie)
     island_api.routes(app, rt, viewer, operator)
+    guide_api.routes(app, rt, viewer, admin)
 
     @app.get("/api/web-certificate", tags=["API tokens"])
     async def web_certificate(request: Request, _: Session = Depends(viewer)) -> dict[str, Any]:
@@ -960,7 +988,7 @@ def build_app(rt: Runtime) -> FastAPI:
     @app.get("/api/overview")
     async def overview(_: Session = Depends(viewer)) -> dict[str, Any]:
         """What needs attention: incidents, unhealthy services, offline hosts, jobs waiting or
-        running, and totals.
+        running, insights without hurry (`app_insights`), and totals.
         """
         f = rt.fleet()
         hosts, guests, services = as_known(f.hosts(), f.nodes()), f.guests(), f.services()
@@ -1012,6 +1040,11 @@ def build_app(rt: Runtime) -> FastAPI:
             "capacity": cap,
             "sites": list(sites.values()),
             "insights": [insight(i) for i in f.insights[:4]],
+            # Applications to look at without hurry (not incidents): a restore test that
+            # restored the data but could not start the application.
+            "app_insights": i18n.localize(
+                backup_plans.insights(rt.store.list("workload"), rt.store.list("backup"))
+            ),
             "activity": rt.audit.entries(limit=8),
             "cluster": {
                 **rt.raft.status(),
@@ -1197,7 +1230,7 @@ def build_app(rt: Runtime) -> FastAPI:
             "clients": dump(f.clients()),
             "firewall": dump(f.firewall()),
             "forwards": sorted(rt.store.list("forward"), key=lambda x: str(x.get("id"))),
-            "tunnels": dump(f.tunnels()),
+            "tunnels": _named_tunnels(f),
             "publications": dump(f.publications()),
             "insights": [insight(i) for i in f.insights],
         }
@@ -1281,6 +1314,24 @@ def build_app(rt: Runtime) -> FastAPI:
             raise JobError(tr("Open System services on the controller to set up Directory."))
         return dump(await rt.engine.preview(directory_setup.job(rt, s.user)))
 
+    @app.get("/api/directory/vm", tags=["System services"])
+    async def directory_vm_state(_: Session = Depends(admin)) -> dict[str, Any]:
+        """The Directory VM OpsTend runs, if any, and the Proxmox VE servers it can make
+        one on, with their bridges."""
+        return directory_vm.overview(rt)
+
+    @app.post("/api/directory/vm", tags=["System services"], status_code=202)
+    async def directory_vm_preview(
+        body: directory_vm.Settings, s: Session = Depends(admin)
+    ) -> dict[str, Any]:
+        """Preview the job that makes the Directory's own VM on a Proxmox VE server and adds
+        it as a node without a vote. A person approves it before anything is created."""
+        try:
+            job = directory_vm.job(rt, body, s.user)
+        except ValueError as exc:
+            raise JobError(str(exc)) from exc
+        return dump(await rt.engine.preview(job))
+
     @app.put("/api/directory/external", tags=["System services"])
     async def directory_external(
         body: directory.ExternalConnection, s: Session = Depends(interactive)
@@ -1300,6 +1351,26 @@ def build_app(rt: Runtime) -> FastAPI:
             raise HTTPException(422, tr("The FreeIPA connection could not be verified.")) from exc
         rt.audit.record(s.user, "directory.external", "directory")
         return directory.overview(rt)
+
+    @app.post("/api/directory/account", tags=["System services"], status_code=202)
+    async def directory_account(
+        body: directory.AccountRequest, s: Session = Depends(interactive)
+    ) -> dict[str, Any]:
+        """Make OpsTend's own account in the selected Directory: role `OpsTend` (DNS,
+        hosts, host enrollment, people, groups) and user `opstend`. The administrator's
+        login is used once by this task and kept nowhere; poll the task under
+        `/api/onboarding/tasks/{id}`. Running it again gives the account a new password.
+        """
+        password = body.password.get_secret_value()
+
+        async def work(progress: Any) -> dict[str, Any]:
+            result = await directory.make_account(rt, body.username, password, progress)
+            rt.audit.record(s.user, "directory.account", "directory")
+            return result
+
+        return dump(
+            rt.tasks.start("directory-account", tr("Make OpsTend's Directory account"), work)
+        )
 
     @app.get("/api/system-services", tags=["System services"])
     async def list_system_services(_: Session = Depends(viewer)) -> list[dict[str, Any]]:
@@ -1632,9 +1703,13 @@ def build_app(rt: Runtime) -> FastAPI:
         return {"job": dump(j), "events": rt.audit.entries(job_id=job_id)}
 
     @app.post("/api/jobs/{job_id}/approve")
-    async def approve(job_id: str, body: Approve, s: Session = Depends(operator)) -> Any:
+    async def approve(
+        job_id: str, body: Approve, request: Request, s: Session = Depends(operator)
+    ) -> Any:
         """Approve a previewed job; it runs on the cluster leader. Send the `fingerprint` of the
-        preview you saw: if the facts changed since, approval is refused.
+        preview you saw: if the facts changed since, approval is refused. Some jobs only a
+        person signed in to the web app can approve (an update without a trial on a copy):
+        with an API token they are refused.
         """
         decided_by_a_person(s)
         if s.role != Role.ADMIN:
@@ -1642,10 +1717,15 @@ def build_app(rt: Runtime) -> FastAPI:
                 steps = rt.engine.get(job_id).steps
             except JobError as exc:
                 raise HTTPException(404, str(exc)) from exc
-            if any(step.action in actions.ADMIN_ONLY for step in steps):
+            if actions.admin_only(steps):
                 raise HTTPException(403, tr("Only administrators can approve this."))
         try:
-            j = await rt.engine.approve(job_id, s.user, body.fingerprint)
+            in_person = bearer_value(request) is None and bridge.SESSION not in request.scope
+            j = await rt.engine.approve(
+                job_id, s.user, body.fingerprint, in_person=in_person and not s.ai
+            )
+        except NeedsAPerson as exc:
+            raise HTTPException(403, str(exc)) from exc
         except JobError as exc:
             raise HTTPException(409, str(exc)) from exc
         await rt.dispatch()
@@ -1834,6 +1914,7 @@ def build_app(rt: Runtime) -> FastAPI:
     async def put_policy(body: Policy, s: Session = Depends(admin)) -> Any:
         """Replace the automation policy."""
         await rt.save_policy(body)
+        await first_steps.mark_reviewed(rt, "window", "automation")
         rt.audit.record(s.user, "policy.update", "policy", detail={"kill_switch": body.kill_switch})
         return dump(body)
 
@@ -1856,6 +1937,12 @@ def build_app(rt: Runtime) -> FastAPI:
             history=body.history,
             toolbox=Toolbox(app, s, rt.audit.record),
         )
+        from opstend import model_service
+
+        try:  # how fast the model wrote, for the Inference page; never the answer's problem
+            await model_service.remember_speed(rt)
+        except Exception as exc:
+            log.warning("could not keep how fast the model wrote: %s", exc)
         return dump(answer)
 
     @app.post("/api/zorec/prepare")
@@ -1908,8 +1995,11 @@ def build_app(rt: Runtime) -> FastAPI:
             return DEMO_REPOS[url.rstrip("/")], "demo"
         return await fetch_repo(url)
 
+    # Before the catalog's own routes: /api/catalog/{adapter_id} would take these paths.
+    catalog_sources_api.routes(app, rt, viewer, operator, admin, dump)
     workloads_api.routes(app, rt, viewer, operator, admin, dump, repo_files, interactive)
     emergency_api.routes(app, rt, viewer, operator, admin, dump)
+    panel_api.routes(app, rt, viewer, operator, admin, dump)
     builds_api.routes(
         app, rt, viewer, operator, dump, repo_files, demo_page if rt.demo else webdocs.fetch
     )

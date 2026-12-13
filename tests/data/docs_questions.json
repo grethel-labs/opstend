@@ -1,0 +1,17 @@
+{
+ "_about": "Questions whose answer is in the guide \"From install to a working fleet\", in every language. tests/test_docs_search.py checks that search_docs finds the guide in the language of the question.",
+ "add_an_ubuntu_server": {
+  "en": "How do I add an Ubuntu server?",
+  "de": "wie füge ich einen Ubuntu-Server hinzu",
+  "fr": "comment ajouter un serveur Ubuntu",
+  "it": "come aggiungo un server Ubuntu",
+  "es": "cómo añado un servidor Ubuntu"
+ },
+ "add_a_host": {
+  "en": "add a host",
+  "de": "Host hinzufügen",
+  "fr": "ajouter un hôte",
+  "it": "aggiungere un host",
+  "es": "añadir un host"
+ }
+}

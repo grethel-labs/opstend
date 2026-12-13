@@ -192,7 +192,7 @@ und antwortet mit einer Anfrage je Host oder Image. OpsTend sendet ihm:
 - für einen **Host**: die Liste der installierten Pakete mit ihren Versionen und den
   OSV-Namen der Distribution (zum Beispiel `Debian:12`);
 - für ein **Image**: die Liste seines Inhalts als **CycloneDX**-Dokument. Trivy schreibt
-  diese Liste (`trivy image --format cyclonedx`), ohne zu scannen und ohne eine
+  diese Liste (`trivy rootfs --format cyclonedx`), ohne zu scannen und ohne eine
   Schwachstellendatenbank herunterzuladen; es läuft als Container mit festem Digest dort,
   wo das Image läuft;
 - für die **Sicherheitsmeldungen einer Anwendung** (die Versionskarte, siehe
@@ -304,13 +304,17 @@ Installation:
 - direkt vor dem Installieren fragt OpsTend den Host, wie viel Platte unter `/var/lib`
   frei ist, wo Podman die Daten der Anwendungen ablegt. Mit weniger als den 8 GB, die der
   Adapter verlangt, oder wenn der Host es nicht sagen kann, wird nichts installiert, und
-  der Auftrag sagt, warum;
+  der Auftrag sagt, warum. Hat eine eingehängte Datenplatte (unter `/srv`, `/mnt`,
+  `/media`, `/data`, `/opt` oder `/home`) genug Platz, nennt der Auftrag sie. Ein
+  fehlgeschlagenes Einrichten wird nach 10 und 30 Minuten selbst wiederholt; nach dem
+  dritten Fehlschlag nennt eine Störung den Schritt und den letzten Fehler, und der
+  nächste Versuch wartet auf deine Freigabe;
 - ist ein Raspberry Pi oder Ähnliches der einzige Host, gib dem Dienst eine USB-Platte
   oder lass einen anderen Host ihn betreiben.
 
 ## Was keine Quelle abdeckt
 
-Für **Fedora** und **Arch Linux ARM** veröffentlicht niemand Daten, die sich Paket für Paket
+Für **Fedora** veröffentlicht niemand Daten, die sich Paket für Paket
 prüfen lassen: OSV hat keine solchen Daten. OpsTend installiert ihre Updates, kann aber
 nicht sagen, welche bekannten Schwachstellen ihre Pakete haben. Ein solcher Host zeigt
 *Sicherheitsscan unvollständig* mit diesem Grund, egal was diesen Platz füllt.
@@ -323,6 +327,8 @@ spiegelt, antwortet für Arch-Linux-Hosts wie für alle anderen; der mitgeliefer
 Dieselben Befunde sagen, welche wartenden Updates von Alpine, openSUSE Tumbleweed und
 Arch Linux eine Sicherheitslücke beheben (ihre Paketmanager sagen das nicht): siehe
 [Updates von Linux-Rechnern](betrieb.md#updates-von-linux-rechnern).
+
+Auf **Arch Linux ARM** erscheinen die Pakete, die nur es baut (die Kernel namens linux-aarch64 und ähnliche, die Boot-Dateien der Boards, seine eigenen Repositories alarm und aur und alles ohne Repository), als Hinweis auf der Seite Sicherheit: *Pakete, die keine Schwachstellendaten abdecken*. Ihre Updates gelten nie als Sicherheitsupdates; der Rest des Rechners wird wie bei Arch Linux eingestuft. Die übrigen Pakete werden wie bei Arch Linux mit dem Security Tracker verglichen, denn Arch Linux ARM baut von den meisten dieselbe Version.
 
 ## Releases einer Distribution
 

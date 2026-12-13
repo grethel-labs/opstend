@@ -81,6 +81,12 @@ class ServiceSpec(Model):
     # program bind ports below 1024 inside its own network: some images mark their
     # program as needing it and do not start without.
     capabilities: list[Literal["NET_BIND_SERVICE"]] = Field(default_factory=list)
+    # The part starts containers of its own inside its container (a CI runner, a
+    # sandbox for code it checks), with rootless Podman. That needs the paths under /proc
+    # that Podman masks, so its containers can mount their own /proc. Nothing else
+    # changes: the same user namespace, no capabilities beyond the floor, no devices.
+    # Only a person grants it; a model's draft is refused.
+    nested_containers: bool = False
     # What this part needs of a host beyond `cpus` and `memory_mb` (see `deploy.needs`).
     # In adapters only: an application keeps them in its `needs`.
     requires: Requires | None = None
@@ -94,6 +100,8 @@ class ServiceSpec(Model):
         for name in ("requires", "prefers"):
             if data.get(name) is None:
                 data.pop(name, None)
+        if not data.get("nested_containers"):
+            data.pop("nested_containers", None)
         return data
 
     @field_validator("name")

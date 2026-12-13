@@ -1,16 +1,18 @@
 import { useEffect, useMemo, useState } from "react";
 import { RunCatalogTrial } from "../components/RunCatalogTrial";
 import { SoftwareDiscovery } from "../components/SoftwareDiscovery";
+import { PublishedServices, type Published } from "../components/PublishedServices";
 import { api, type Guest, type Job, type Service } from "../api";
 import { Diagram } from "../components/Diagram";
 import { ConsolePanel } from "../components/ConsolePanel";
 import { Icon } from "../components/Icon";
-import { AppCommands, AppSettings, GeneratedSecrets, type ActionSpec } from "../components/AppControls";
+import { AppCommands, AppSettings, GeneratedSecrets, inPanel, type ActionSpec } from "../components/AppControls";
 import { AppVersions } from "../components/AppVersions";
 import { Backups } from "../components/Backups";
 import { EmergencyPath } from "../components/EmergencyPath";
 import { Recovery } from "../components/Recovery";
 import { MoveDialog } from "../components/MoveDialog";
+import { PanelView, type Panel } from "../components/Panel";
 import { ReadAgain } from "../components/ReadAgain";
 import { RoleLegend, RolePill, type Role } from "../components/ServiceRole";
 import { SourceBuildCard, type BuiltRecord, type SourceBuildSpec } from "../components/SourceBuild";
@@ -46,6 +48,7 @@ function devicesOf(a: Adapter): DeviceReq[] {
 type Test = { name: string; ok?: boolean; detail?: string };
 type Workload = {
   closed_off?: Record<string, unknown> | null;
+  host_ports?: Record<string, number>; // beside the public entry: "80/tcp" -> the port on the host
   id: string; name: string; adapter: string | null; environment: "production" | "sandbox"; state: string; host_id: string | null;
   services: Svc[]; settings: Record<string, unknown>; secrets: Record<string, string>; resources: { cpus: number; memory_mb: number; storage_gb: number };
   devices: DeviceReq[]; network: Network; connections: Connection[]; expires_at: string | null; sandbox_of: string | null;
@@ -117,6 +120,9 @@ export function Apps() {
   const { data: workloads } = useData<Workload[]>("/api/workloads");
   const { data: catalog, reload: reloadCatalog } = useData<Adapter[]>(tab === "catalog" ? "/api/catalog" : null, []);
   const isAdmin = useCan("admin");
+  const { data: published } = useData<Published>(tab === "catalog" ? "/api/catalog/published" : null, []);
+  // Built-in adapters of which a source offers a later version.
+  const newer = new Map((published?.found ?? []).filter((f) => f.newer).map((f) => [f.adapter, f.version]));
   const { data: services } = useData<Service[]>(tab === "installed" ? "/api/services" : null);
   if (!workloads) return <Loading />;
   const prod = workloads.filter((w) => w.environment === "production");
@@ -175,6 +181,7 @@ export function Apps() {
                   {a.network.egress === "none" ? <span className="pill ok plain">{t("No internet")}</span> : <span className="pill plain">{a.network.egress === "internet" ? t("Internet") : t("Selected hosts")}</span>}
                   {devicesOf(a).length > 0 && <span className="pill plain">{[...new Set(devicesOf(a).map((d) => d.kind.toUpperCase()))].join(", ")}</span>}
                   {a.installed && <span className="pill ok">{t("Installed")}</span>}
+                  {newer.has(a.id) && <span className="pill info plain">{t("Version {version} published", { version: newer.get(a.id) })}</span>}
                 </div>
                 {canAct && !a.provides?.includes("public-entry") && <a className="btn primary small" href={href(`/apps/install/${a.id}`)}>{a.status === "draft" || a.status === "tested" ? t("Try it in a sandbox") : t("Install")}</a>}
                 {a.provides?.includes("public-entry") && <a className="btn small" href={href("/settings?tab=entry")}>{t("Set up public access")}</a>}
@@ -184,6 +191,7 @@ export function Apps() {
           </div>
         )
       )}
+      {tab === "catalog" && <PublishedServices onTaken={reloadCatalog} />}
       {(tab === "installed" || tab === "sandboxes") && <RoleLegend />}
       {(tab === "installed" || tab === "sandboxes") && (
         <WorkloadTable rows={tab === "sandboxes" ? sandboxes : prod} lang={lang}
@@ -483,14 +491,19 @@ export function WorkloadDetail({ id }: { id: string }) {
   const [moving, setMoving] = useState(false);
   const [net, setNet] = useState<Network | null>(null);
   const [conns, setConns] = useState<Connection[]>([]);
+  const { params } = useRoute();
+  // The pages the application brings itself (panel): one tab each.
+  const { data: panel } = useData<Panel>(`/api/workloads/${encodeURIComponent(id)}/panel`, []);
   if (!data) return <Loading />;
   const w = data.workload;
+  const pages = panel?.pages ?? [];
+  const page = pages.find((p) => p.id === params.get("tab"));
   const consoleTarget = isAdmin && w.host_id && w.state === "running" && w.services[0]
     ? `container:${w.host_id}:${w.id}-${w.services[0].name}` : null;
   const act = (action: string, extra: Record<string, unknown> = {}) => flow.start(() => api.post<Job>(`/api/workloads/${w.id}/actions`, { action, ...extra }));
   const sandbox = w.environment === "sandbox";
   const allOk = w.tests.length > 0 && w.tests.every((x) => x.ok);
-  const lanPorts = w.services.flatMap((s) => s.ports.filter((p) => p.exposure !== "internal").map((p) => p.container));
+  const lanPorts = w.services.flatMap((s) => s.ports.filter((p) => p.exposure !== "internal").map((p) => w.host_ports?.[`${p.container}/${p.protocol}`] ?? p.container));
 
   return (
     <>
@@ -503,6 +516,13 @@ export function WorkloadDetail({ id }: { id: string }) {
         {w.host_down ? <Pill state="failed">{t("Host is down")}</Pill> : <Pill state={STATE[w.state] ?? w.state}>{t(w.state)}</Pill>}
       </div>
       {w.message && <div className={["failed", "rolled_back"].includes(data.jobs[0]?.state ?? "") || w.state === "failed" ? "banner warn" : "banner"}>{w.message}</div>}
+      {pages.length > 0 && (
+        <Tabs current={page ? `/apps/${w.id}?tab=${page.id}` : `/apps/${w.id}`} items={[
+          { path: `/apps/${w.id}`, label: t("Overview") },
+          ...pages.map((p) => ({ path: `/apps/${w.id}?tab=${p.id}`, label: p.title })),
+        ]} />
+      )}
+      {page && panel ? <><PanelView workload={w.id} panel={panel} page={page} start={flow.start} />{flow.dialog}</> : <>
       {w.closed_off && <div className="banner warn" data-testid="closed-off">{t("This application is closed off: none of its ports can be reached. It keeps running and keeps its data. Update it, then open it again.")}</div>}
       {sandbox && w.expires_at && (
         <div className="banner">{t("This sandbox has no internet access and is removed automatically at {time}.", { time: new Date(w.expires_at).toLocaleString(lang) })}
@@ -532,7 +552,7 @@ export function WorkloadDetail({ id }: { id: string }) {
       )}
       {!sandbox && isAdmin && data.adapter && <GeneratedSecrets workload={w.id} specs={data.adapter.settings} />}
       {!sandbox && canAct && w.state === "running" && data.adapter && <AppSettings key={JSON.stringify(w.settings)} workload={w.id} specs={data.adapter.settings} values={w.settings} onStart={flow.start} />}
-      {canAct && ["running", "testing"].includes(w.state) && data.adapter && <AppCommands actions={data.adapter.actions ?? []} onAction={act} />}
+      {canAct && ["running", "testing"].includes(w.state) && data.adapter && <AppCommands actions={(data.adapter.actions ?? []).filter((a) => !inPanel(a))} onAction={act} />}
       {!sandbox && <AppPublicEntries workload={w.id} canAct={canAct} start={flow.start} />}
       {!sandbox && <Recovery workload={w.id} canAct={canAct} onAction={act} />}
       {!sandbox && <EmergencyPath workload={w.id} canAct={canAct} isAdmin={isAdmin} onStart={flow.start} />}
@@ -588,6 +608,7 @@ export function WorkloadDetail({ id }: { id: string }) {
       {/* Only while open: a closed dialog would keep its "loading" text on the page. */}
       {moving && <MoveDialog workload={w.id} name={w.name} open onClose={() => setMoving(false)} onStart={flow.start} />}
       {flow.dialog}
+      </>}
     </>
   );
 }

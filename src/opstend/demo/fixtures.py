@@ -1157,6 +1157,8 @@ def load(store: Store) -> None:
         "linux:host-b",
         WorkloadState.TESTING,
     )
+    from opstend.demo import panel as demo_panel
+
     # A system service: it fills the notification slot, so it is shown as one.
     ntfy_adapter = Adapter.model_validate(
         {
@@ -1174,6 +1176,9 @@ def load(store: Store) -> None:
                     "ports": [{"container": 80, "exposure": "lan"}],
                 }
             ],
+            # Pages it brings into the web app (see opstend.demo.panel).
+            "actions": demo_panel.ACTIONS,
+            "panel": demo_panel.PANEL,
         }
     )
     store.put("adapter", ntfy_adapter.id, ntfy_adapter.model_dump(mode="json"))

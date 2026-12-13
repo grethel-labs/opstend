@@ -189,7 +189,7 @@ EPSS e risponde con una richiesta per host o immagine. OpsTend gli invia:
 - per un **host**: l'elenco dei pacchetti installati con le loro versioni e il nome OSV
   della distribuzione (ad esempio `Debian:12`);
 - per un'**immagine**: l'elenco del suo contenuto come documento **CycloneDX**. Trivy
-  scrive questo elenco (`trivy image --format cyclonedx`) senza scansionare e senza
+  scrive questo elenco (`trivy rootfs --format cyclonedx`) senza scansionare e senza
   scaricare un database delle vulnerabilità; gira come container con un digest fisso
   dove gira l'immagine;
 - per gli **avvisi di un'applicazione** (la scheda delle versioni, vedi
@@ -301,13 +301,17 @@ il servizio solo su un host con questo spazio. In una piccola installazione:
 - subito prima dell'installazione, OpsTend chiede all'host quanto disco è libero in
   `/var/lib`, dove Podman tiene i dati delle applicazioni. Con meno degli 8 GB che chiede
   l'adattatore, o se l'host non sa dirlo, non viene installato nulla e l'operazione dice
-  perché;
+  perché. Se un disco dati montato (sotto `/srv`, `/mnt`, `/media`, `/data`, `/opt` o
+  `/home`) ha spazio sufficiente, l'operazione lo nomina. Una configurazione non riuscita
+  viene ritentata da sola dopo 10 e 30 minuti; dopo il terzo fallimento un incidente
+  nomina il passaggio e l'ultimo errore, e il tentativo successivo attende la tua
+  approvazione;
 - se un Raspberry Pi o simile è l'unico host, dai al servizio un disco USB o lascia che
   lo esegua un altro host.
 
 ## Che cosa nessuna fonte copre
 
-Nessuno pubblica per **Fedora** e **Arch Linux ARM** dati verificabili pacchetto per
+Nessuno pubblica per **Fedora** dati verificabili pacchetto per
 pacchetto: OSV non ha dati del genere. OpsTend installa i loro aggiornamenti, ma non può
 dire quali falle note abbiano i loro pacchetti. Un host del genere mostra *Scansione di
 sicurezza incompleta* con questo motivo, qualunque cosa riempia questo slot.
@@ -321,6 +325,8 @@ incompleta*. OpsTend non scarica il tracker da sé.
 Gli stessi rilievi dicono quali aggiornamenti in attesa di Alpine, openSUSE Tumbleweed e
 Arch Linux correggono un problema di sicurezza (i loro gestori di pacchetti non lo
 dicono): vedi [Aggiornamenti delle macchine Linux](gestione.md#aggiornamenti-delle-macchine-linux).
+
+Su **Arch Linux ARM** i pacchetti che costruisce solo lui (i kernel chiamati linux-aarch64 e simili, i file di avvio delle schede, i suoi repository alarm e aur e tutto ciò che non ha un repository) compaiono in una nota della pagina Sicurezza: *Pacchetti che nessun dato sulle vulnerabilità copre*. I loro aggiornamenti non sono mai indicati come di sicurezza; il resto della macchina è classificato come su Arch Linux, perché Arch Linux ARM costruisce la stessa versione della maggior parte dei pacchetti.
 
 ## Release di una distribuzione
 

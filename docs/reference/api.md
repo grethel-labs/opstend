@@ -74,6 +74,7 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `GET /api/data-key` | admin | The key stored secrets are sealed with: when it was last replaced, and whether it is being replaced right now |
 | `POST /api/data-key/replace` | admin (web app only) | Replace the data key: all stored secrets are sealed with a new one |
 | `GET /api/disaster` | admin | Whether OpsTend's own state is saved, and which nodes hold a current copy |
+| `GET /api/disaster/inventory` | admin | For every system-service slot: the durable state of its provider, how it is backed up, where it goes, what is made again and who owns backup and restore; and for what is backed up, the newest backup, copy outside the fleet and restore test, each apart, with the steps that are overdue or failed |
 | `POST /api/disaster/kit` | admin (web app only) | Create a recovery kit |
 | `GET /api/disaster/copy` | admin (web app only) | The newest copy of the state, encrypted for the recovery code |
 | `POST /api/disaster/copy` | admin (web app only) | Save OpsTend's state now |
@@ -100,6 +101,9 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `GET /api/secrets/access` | admin | What each node may read in OpenBao by itself (the secrets of the applications on its machine), what a person granted it, and whether OpenBao knows the nodes |
 | `POST /api/secrets/grants` | admin (web app only) | Let a node read (or read and change) one area of OpenBao beyond its applications: `apps/<id>/`, or an area of your own under `opstend/` |
 | `POST /api/secrets/grants/remove` | admin (web app only) | Take a grant away: the node can no longer read there |
+| `GET /api/build-sources` | viewer | The forges images are built from, whether each has a token (never its value) |
+| `POST /api/build-sources` | admin (web app only) | Name a forge, and give a read-only token for its private repositories |
+| `DELETE /api/build-sources/{host}` | admin (web app only) | Forget a forge and delete its token |
 | `GET /api/public-entry` | viewer | What fills the slot "public access": nothing, Caddy run by OpsTend (on which hosts, with which certificate authority), or a reverse proxy of your own; and the hosts an entry can run on |
 | `POST /api/public-entry` | admin | Run the public entry (Caddy) on a host: one job with a preview |
 | `GET /api/public-entry/routes` | viewer | For a reverse proxy of your own: every host name to serve and the address and port to send its requests to (plain HTTP), who may open it (`access`: address ranges; empty means anyone) and the largest upload |
@@ -118,6 +122,7 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `POST /api/model-service` | admin | Let OpsTend run the model service: one job with a preview |
 | `DELETE /api/model-service` | admin | Stop running the model service: one job with a preview |
 | `GET /api/model-service/choices` | admin | For one host: every adapter that provides an AI model, whether it meets the contract for a model service OpsTend runs (`missing`: what it lacks, in plain words), and the models of each one that does: whether each fits (memory the model needs, or the adapter reserves, against the memory free there; a GPU render node for a GPU image), why not, how long its first start may take, and which is chosen first |
+| `POST /api/model-service/setup` | admin | From a model to a working Zorec in one job with a preview: installs an engine for the model on the host (sized to it: never more than 85 % of the free memory where it runs, with the longest context that fits), waits for its download and its checks, installs the AI gateway beside it if there is none (or connects the one there is to the new engine), and lets Zorec use the model after one real answer |
 | `POST /api/model-service/connect` | admin | Connect the model service OpsTend runs to Zorec again, for example after its model source was removed in the AI settings: one job that fetches the connection data, asks the service a real question and adds it |
 | `GET /api/vulnerability-data` | viewer | Where the security scan gets its vulnerability data: the service OpsTend runs, your own, or none (`provider`); what the last scan used and how old that data was; while there is no usable data, since when and why (`unavailable`); and the job that sets the service up while it is open (`pending`) |
 | `PUT /api/vulnerability-data` | admin | Deprecated: chose whether the scan asked osv.dev, KEV and EPSS directly while the service did not answer |
@@ -135,13 +140,16 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `GET /api/island` | viewer | Whether this node is cut off from the cluster (`active`, since when, how old its data is), what its automation rules let it do for its own machine meanwhile, its applications, and its journal (newest first) |
 | `POST /api/island/apps/{workload_id}/restart` | operator | While cut off: restart an application of this machine, or deploy it again from its stored definition if parts are missing, then check it |
 | `POST /api/island/apps/{workload_id}/backup` | operator | While cut off, if the automation rules allow backups while cut off: back up an application of this machine to this same machine now |
+| `GET /api/first-steps` | admin | What a new fleet still needs, step by step |
+| `PUT /api/first-steps` | admin | Hide (`dismissed: true`) or show the first-steps card for your own account |
+| `GET /api/docs/search` | viewer | Search OpsTend's own documentation, as installed with this version: the guide from installation to a working fleet, operations, backups, security and the rest |
 | `GET /api/web-certificate` | viewer | This node's web certificate (it is public), and whether a program using the address of this request will accept its names |
 | `GET /api/tokens` | admin | The API tokens, without their secrets |
 | `POST /api/tokens` | admin (web app only) | Create an API token |
 | `DELETE /api/tokens/{token_id}` | admin (web app only) | Revoke an API token at once, on every node |
 | `GET /api/i18n` |  | The available languages |
 | `GET /api/i18n/{lang}` |  | The translation catalog of one language, keyed by the English text |
-| `GET /api/overview` | viewer | What needs attention: incidents, unhealthy services, offline hosts, jobs waiting or running, and totals |
+| `GET /api/overview` | viewer | What needs attention: incidents, unhealthy services, offline hosts, jobs waiting or running, insights without hurry (`app_insights`), and totals |
 | `GET /api/hosts` | viewer | All hosts with their number of guests and pending updates |
 | `GET /api/hosts/{host_id}` | viewer | One host with its guests, bridges, updates, findings, OpsTend node and insights |
 | `PUT /api/hosts/{host_id}/update-mode` | admin | Which updates of this Linux machine OpsTend installs by itself in the maintenance window: `auto` (what suits its distribution), `security`, `all` or `manual` (only when a person starts them) |
@@ -157,7 +165,10 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `POST /api/network/blocks/remove` | operator | Prepare a job that allows traffic again that OpsTend blocked on a router |
 | `GET /api/directory` | viewer | Selected FreeIPA provider, last verified connection, and available inventory counts |
 | `POST /api/directory/setup` | admin (web app only) | Preview a private Grethel Labs Directory deployment staged on the controller |
+| `GET /api/directory/vm` | admin | The Directory VM OpsTend runs, if any, and the Proxmox VE servers it can make one on, with their bridges |
+| `POST /api/directory/vm` | admin | Preview the job that makes the Directory's own VM on a Proxmox VE server and adds it as a node without a vote |
 | `PUT /api/directory/external` | admin (web app only) | Switch the fleet to an existing FreeIPA endpoint after verifying the private address, certificate hostname and independently pinned CA |
+| `POST /api/directory/account` | admin (web app only) | Make OpsTend's own account in the selected Directory: role `OpsTend` (DNS, hosts, host enrollment, people, groups) and user `opstend` |
 | `GET /api/system-services` | viewer | Every slot the system needs and what fills it: built in, run by OpsTend, external, not set up, or not possible yet |
 | `GET /api/network/topology` | viewer | The network as PlantUML for excaliplant |
 | `POST /api/network/explain` | viewer | How `src` reaches `dst` (optionally on `port`): the path through VLANs and the firewall, and what blocks it |
@@ -189,6 +200,11 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `GET /api/cluster/ca` |  | The cluster's CA certificate |
 | `GET /api/cluster/web-proof` |  | The cluster's CA certificate and its signature over this node's web certificate |
 | `POST /api/cluster/join` |  | Used by a joining node: redeem a one-time connection code for a node certificate |
+| `GET /api/catalog/sources` | viewer | Where OpsTend looks for new services that projects publish for it: GitHub organisations by topic, container images by their labels, Docker Hub namespaces |
+| `PUT /api/catalog/sources` | admin | Replace the sources of new services |
+| `GET /api/catalog/published` | viewer | What the last look in the sources found: each adapter with its source, release, file and checksum, its images pinned by digest with the result of their signature check, problems that keep it out of the catalog, the version OpsTend ships under the same id (`newer`: a later one was found), and `in_catalog` once a person took it |
+| `POST /api/catalog/published/look` | operator | Look in every enabled source now, in the background (up to a few minutes) |
+| `POST /api/catalog/published/take` | operator | Add a found service to the catalog as a draft |
 | `GET /api/catalog` | viewer | The application catalog: curated and drafted adapters |
 | `GET /api/catalog/discovery` | viewer | Compare catalog choices, public GitHub repositories and reviewed vendor references |
 | `GET /api/catalog/discovery/repository` | operator | Resolve a public GitHub repository by its complete URL |
@@ -226,6 +242,10 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `POST /api/workloads/{workload_id}/emergency/remove` | operator | Take an application's emergency path away (one alias, or all) |
 | `POST /api/workloads/{workload_id}/emergency/approve` | admin | Open a grant that asks first for the outage identified by `since` |
 | `POST /api/emergency/switch` | operator | Switch every emergency path with a job approved by this request |
+| `GET /api/workloads/{workload_id}/panel` | viewer | The pages the application brings (`pages`, in the reader's language; English where the service has no translation) and the actions they use (`actions`: label, whether it only reads, the role that may run it, whether it has a preview, its input schema) |
+| `GET /api/workloads/{workload_id}/panel/data/{action}` | viewer | Run a read action of the application's panel and return what it printed as `data` |
+| `POST /api/workloads/{workload_id}/panel/actions/{action}` | operator | Prepare a changing action of the application's panel as a job `panel.action` |
+| `GET /api/jobs/{job_id}/panel-result` | operator | The values of a panel action's result that the adapter marks secret, such as a first password: once, for the person who prepared or approved the job (or an administrator) |
 | `GET /api/adapter-builds` | viewer | Adapters being written by a model, and which model would write the next one |
 | `POST /api/adapter-builds` | operator | Read the project and prepare a build |
 | `GET /api/adapter-builds/{build_id}` | viewer | One build with every draft, what was wrong with it and what its sandbox showed |
@@ -474,6 +494,46 @@ The translation catalog of one language, keyed by the English text.
 | --- | --- | --- | --- |
 | `lang` | path | string | yes |
 
+## Getting started
+
+### `GET /api/first-steps`
+
+What a new fleet still needs, step by step. Each step's `state` is `done`,
+`open` or `failing` and comes from what really happened (for example, off-site is
+`done` only after a copy reached the storage outside); `detail` says why a step
+fails, `link` is the page of the web app that does it. `dismissed`: this account
+hid the card.
+
+Role: **admin**.
+
+### `PUT /api/first-steps`
+
+Hide (`dismissed: true`) or show the first-steps card for your own account.
+
+Role: **admin**.
+
+Body (`Dismissed`):
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `dismissed` | boolean | **required** |  |
+
+### `GET /api/docs/search`
+
+Search OpsTend's own documentation, as installed with this version: the guide
+from installation to a working fleet, operations, backups, security and the rest.
+Pages in `lang` (default: the language of the session) come first, English ones
+too. Each result has the page's title, the section, an excerpt and the address of
+the page on the documentation site. Lexical: name the words that would appear.
+
+Role: **viewer**.
+
+| Parameter | In | Type | Required |
+| --- | --- | --- | --- |
+| `q` | query | string | yes |
+| `lang` | query | string |  |
+| `limit` | query | integer |  |
+
 ## API tokens
 
 ### `GET /api/web-certificate`
@@ -640,6 +700,33 @@ The target comes from the controller configuration and requires an approved job.
 
 Role: **admin (web app only)**.
 
+### `GET /api/directory/vm`
+
+The Directory VM OpsTend runs, if any, and the Proxmox VE servers it can make
+one on, with their bridges.
+
+Role: **admin**.
+
+### `POST /api/directory/vm`
+
+Preview the job that makes the Directory's own VM on a Proxmox VE server and adds
+it as a node without a vote. A person approves it before anything is created.
+
+Role: **admin**.
+
+Body (`opstend__directory_vm__Settings`):
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `server` | string | **required** |  |
+| `bridge` | string | **required** |  |
+| `address` | string | **required** |  |
+| `gateway` | string | **required** |  |
+| `nameservers` | list of string |  |  |
+| `fqdn` | string | `"ipa01.ipa.home.arpa"` |  |
+| `storage` | string |  |  |
+| `memory_mb` | integer | `6144` |  |
+
 ### `PUT /api/directory/external`
 
 Switch the fleet to an existing FreeIPA endpoint after verifying the private
@@ -655,6 +742,22 @@ Body (`ExternalConnection`):
 | `address` | string | **required** | Private IPv4 address |
 | `ca_pem` | string | **required** | FreeIPA CA certificate in PEM form |
 | `ca_sha256` | string | **required** | Independently verified CA SHA-256 |
+
+### `POST /api/directory/account`
+
+Make OpsTend's own account in the selected Directory: role `OpsTend` (DNS,
+hosts, host enrollment, people, groups) and user `opstend`. The administrator's
+login is used once by this task and kept nowhere; poll the task under
+`/api/onboarding/tasks/{id}`. Running it again gives the account a new password.
+
+Role: **admin (web app only)**.
+
+Body (`AccountRequest`):
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `username` | string | `"admin"` | A Directory administrator, used once to make OpsTend's account |
+| `password` | string | **required** | That administrator's password; kept nowhere |
 
 ### `GET /api/system-services`
 
@@ -689,6 +792,15 @@ Body (`Confirmed`):
 ### `GET /api/disaster`
 
 Whether OpsTend's own state is saved, and which nodes hold a current copy.
+
+Role: **admin**.
+
+### `GET /api/disaster/inventory`
+
+For every system-service slot: the durable state of its provider, how it is
+backed up, where it goes, what is made again and who owns backup and restore;
+and for what is backed up, the newest backup, copy outside the fleet and restore
+test, each apart, with the steps that are overdue or failed.
 
 Role: **admin**.
 
@@ -853,6 +965,37 @@ Body (`Revoke`):
 | --- | --- | --- | --- |
 | `node` | string | **required** |  |
 | `area` | string | **required** |  |
+
+### `GET /api/build-sources`
+
+The forges images are built from, whether each has a token (never its value).
+
+Role: **viewer**.
+
+### `POST /api/build-sources`
+
+Name a forge, and give a read-only token for its private repositories.
+
+Role: **admin (web app only)**.
+
+Body (`Registration`):
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `host` | string | **required** | forge.example.org or host:port |
+| `kind` | string | `"gitea"` | gitea (also Forgejo), gitlab or github |
+| `token` | string |  |  |
+| `ca_pem` | string |  |  |
+
+### `DELETE /api/build-sources/{host}`
+
+Forget a forge and delete its token. Images already built stay.
+
+Role: **admin (web app only)**.
+
+| Parameter | In | Type | Required |
+| --- | --- | --- | --- |
+| `host` | path | string | yes |
 
 ## Public entry
 
@@ -1045,7 +1188,7 @@ source. Until then Zorec stays as it is.
 
 Role: **admin**.
 
-Body (`Run`):
+Body (`opstend__api__model_service_api__Run`):
 
 | Field | Type | Default | Meaning |
 | --- | --- | --- | --- |
@@ -1081,6 +1224,26 @@ Role: **admin**.
 | Parameter | In | Type | Required |
 | --- | --- | --- | --- |
 | `host` | query | string | yes |
+
+### `POST /api/model-service/setup`
+
+From a model to a working Zorec in one job with a preview: installs an engine
+for the model on the host (sized to it: never more than 85 % of the free memory
+where it runs, with the longest context that fits), waits for its download and its
+checks, installs the AI gateway beside it if there is none (or connects the one
+there is to the new engine), and lets Zorec use the model after one real answer.
+
+Role: **admin**.
+
+Body (`Setup`):
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `host` | string | **required** | The host the engine runs on |
+| `model` | string | **required** | A model of the engines' model table |
+| `adapter` | string |  | `inference-engine` (CPU) or `inference-engine-vulkan` (GPU); empty: the one the model is offered with first on this host (see `choices`, `engines`) |
+| `names` | string |  | The address or name the gateway and the engine are reached by; it goes into their certificates. Empty: the host's address |
+| `use` | boolean | `true` | Zorec uses the model from then on (AI is turned on; a model it uses now stays as the fallback). False: the gateway only offers it |
 
 ### `POST /api/model-service/connect`
 
@@ -1241,7 +1404,7 @@ Body (`SetUp`):
 | Field | Type | Default | Meaning |
 | --- | --- | --- | --- |
 | `your_password` | string |  |  |
-| `settings` | Settings | **required** |  |
+| `settings` | opstend__workloads__outside__Settings | **required** |  |
 | `password` | string |  |  |
 | `access_key` | string |  |  |
 | `secret_key` | string |  |  |
@@ -1410,7 +1573,7 @@ Body (`RulesBody`):
 ### `GET /api/overview`
 
 What needs attention: incidents, unhealthy services, offline hosts, jobs waiting or
-running, and totals.
+running, insights without hurry (`app_insights`), and totals.
 
 Role: **viewer**.
 
@@ -1968,6 +2131,65 @@ Body (`Analyze`):
 | `name` | string |  |  |
 | `files` | map to string |  |  |
 
+### `GET /api/catalog/sources`
+
+Where OpsTend looks for new services that projects publish for it: GitHub
+organisations by topic, container images by their labels, Docker Hub namespaces.
+`hosts` lists what looking connects to besides the registries images name. Tokens
+are never returned, only `has_token`.
+
+Role: **viewer**.
+
+### `PUT /api/catalog/sources`
+
+Replace the sources of new services. A GitHub token in `tokens` (by source id)
+is stored as a secret and sent only to api.github.com; a source keeps its token
+until it is removed or named in `clear_tokens`. Administrators only.
+
+Role: **admin**.
+
+Body (`SourcesChange`):
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `sources` | list of object | **required** | every source: id, kind (github, registry, docker-hub), enabled, owner (organisation, user or namespace), topic (github), images (registry) |
+| `tokens` | map to string |  | source id -> a GitHub token for it; write-only, never sent back |
+| `clear_tokens` | list of string |  | source ids whose stored token is removed |
+
+### `GET /api/catalog/published`
+
+What the last look in the sources found: each adapter with its source, release,
+file and checksum, its images pinned by digest with the result of their signature
+check, problems that keep it out of the catalog, the version OpsTend ships under the
+same id (`newer`: a later one was found), and `in_catalog` once a person took it.
+`looking` is true while a look runs. Nothing here is installed.
+
+Role: **viewer**.
+
+### `POST /api/catalog/published/look`
+
+Look in every enabled source now, in the background (up to a few minutes). Read
+the result with `GET /api/catalog/published`. The leader also looks by itself once
+a day. Nothing is installed or added to the catalog.
+
+Role: **operator**.
+
+### `POST /api/catalog/published/take`
+
+Add a found service to the catalog as a draft. It is read again with the rules
+for every adapter, its images are pinned to the digests checked when it was found,
+and it runs in sandboxes only until its checks passed there and an administrator
+approved it. A built-in adapter with the same id stays; the found one gets its
+version added to its id.
+
+Role: **operator**.
+
+Body (`Take`):
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `key` | string | **required** | `key` of a service the last look found |
+
 ### `GET /api/catalog`
 
 The application catalog: curated and drafted adapters.
@@ -2413,6 +2635,7 @@ Body (`WorkloadAction`):
 | `command` | string |  |  |
 | `host` | string |  |  |
 | `address` | string |  |  |
+| `allow_without_trial` | boolean | `false` |  |
 
 ### `PUT /api/workloads/{workload_id}/network`
 
@@ -2499,6 +2722,57 @@ Body (`opstend__api__emergency_api__Approve`):
 | `app` | string | **required** |  |
 | `alias` | string |  |  |
 | `since` | string |  |  |
+
+### `GET /api/workloads/{workload_id}/panel`
+
+The pages the application brings (`pages`, in the reader's language; English
+where the service has no translation) and the actions they use (`actions`: label,
+whether it only reads, the role that may run it, whether it has a preview, its
+input schema). A `link` section carries `url`: the application's own interface
+through one of its publications, or null when it has none. An application without
+a panel has no pages.
+
+Role: **viewer**.
+
+| Parameter | In | Type | Required |
+| --- | --- | --- | --- |
+| `workload_id` | path | string | yes |
+
+### `GET /api/workloads/{workload_id}/panel/data/{action}`
+
+Run a read action of the application's panel and return what it printed as
+`data`. 502 when the service failed (its own words) or did not answer as agreed
+(not the envelope, more than 1 MiB, or not within 60 seconds); a changing action
+is refused here: it runs as a job.
+
+Role: **viewer**.
+
+| Parameter | In | Type | Required |
+| --- | --- | --- | --- |
+| `workload_id` | path | string | yes |
+| `action` | path | string | yes |
+
+### `POST /api/workloads/{workload_id}/panel/actions/{action}`
+
+Prepare a changing action of the application's panel as a job `panel.action`.
+The input is checked against the action's schema first; with `preview` in the
+adapter the service says in the preview what it will do. An action the adapter
+gives the role `admin` is prepared and approved by administrators only. After the
+job ran, its step output holds the result (`data`); keys listed in `secret` are
+fetched once with `GET /api/jobs/{job}/panel-result`.
+
+Role: **operator**.
+
+| Parameter | In | Type | Required |
+| --- | --- | --- | --- |
+| `workload_id` | path | string | yes |
+| `action` | path | string | yes |
+
+Body (`opstend__api__panel_api__Run`):
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `input` | object |  |  |
 
 ### `GET /api/adapter-builds`
 
@@ -2827,7 +3101,9 @@ Role: **viewer**.
 ### `POST /api/jobs/{job_id}/approve`
 
 Approve a previewed job; it runs on the cluster leader. Send the `fingerprint` of the
-preview you saw: if the facts changed since, approval is refused.
+preview you saw: if the facts changed since, approval is refused. Some jobs only a
+person signed in to the web app can approve (an update without a trial on a copy):
+with an API token they are refused.
 
 Role: **operator**.
 
@@ -2884,6 +3160,18 @@ Body (`Policy`):
 | `require_backup_before_disruptive` | boolean | `true` |  |
 | `island_backups` | boolean | `false` |  |
 | `security_updates` | SecurityUpdates |  | When security updates install: at once, known exploited at once and the rest in the maintenance window (default), or all in the window. |
+
+### `GET /api/jobs/{job_id}/panel-result`
+
+The values of a panel action's result that the adapter marks secret, such as a
+first password: once, for the person who prepared or approved the job (or an
+administrator). Afterwards OpsTend keeps no copy and answers 404.
+
+Role: **operator**.
+
+| Parameter | In | Type | Required |
+| --- | --- | --- | --- |
+| `job_id` | path | string | yes |
 
 ### `POST /api/policy/preset`
 

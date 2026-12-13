@@ -245,6 +245,10 @@ async def collect(
     }
     own = next(iter(sorted(rt.integrations.local)), "")
     runner = rt.machines[own].runner if own in rt.machines else None
+    # Secrets and the configuration of the images need no vulnerability data.
+    checked = await images.check_images(runner, workloads, where)
+    done.findings += checked.findings
+    done.unknown |= checked.unknown
     if service is None or (runner is None and not any(where.values())):
         # Nothing here can run the scanner: what was known about the images stays.
         done.unknown |= {(t, VULNERABILITY) for t in targets}

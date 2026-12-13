@@ -61,6 +61,7 @@ prima in una sandbox.
 | [OpenBao](https://openbao.org) | Archivio di segreti (il fork libero di Vault) che tiene i segreti delle tue applicazioni e dei tuoi servizi. OpsTend lo esegue come servizio di sistema. |
 | [Paperless-ngx](https://docs.paperless-ngx.com) | Scansiona, riconosce e archivia documenti. |
 | [Public entry (Caddy)](https://caddyserver.com) | L'unica porta dall'esterno. Serve le tue applicazioni con i loro nomi host via HTTPS e ne ottiene i certificati. |
+| [quality-guard](https://github.com/grethel-labs/quality-guard) | Controlla ogni repository secondo un unico standard della casa: linter, controllori di tipi, test e regole di struttura per ogni linguaggio, eseguiti isolati dopo ogni push, con i risultati come stati dei commit e controlli delle pull request su GitHub, GitLab o Forgejo. |
 | [Uptime Kuma](https://github.com/louislam/uptime-kuma) | Monitora siti web e servizi e ti avvisa quando si guastano. |
 | [Vaultwarden](https://github.com/dani-garcia/vaultwarden) | Gestore di password compatibile con le app Bitwarden. |
 | [Whoami test service](https://github.com/traefik/whoami) | Piccolo servizio web che mostra i dettagli delle richieste. Utile per provare reti e pubblicazione. |

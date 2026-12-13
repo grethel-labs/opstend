@@ -72,6 +72,9 @@ class Probe(Model):
     address: IPvAnyAddress
     port: int = Field(ge=1, le=65535)
     backend_ready: bool = True
+    # The port on the host when it is not `port` (beside the public entry). Left out
+    # otherwise, so that an agent of an earlier version reads the probe as before.
+    outside: int | None = Field(default=None, ge=1, le=65535)
 
 
 def _podman(*args: str) -> subprocess.CompletedProcess[str]:
@@ -95,15 +98,16 @@ def probe(wanted: Probe) -> str:
     if running != "true":
         return tr("Forwarder {name} stopped (exit code {code})", name=name, code=code or "?")
     published = _podman("port", name, f"{wanted.port}/tcp")
+    outside = wanted.outside or wanted.port
     addresses = []
     for line in published.stdout.splitlines():
         try:
             host, port = line.rsplit(":", 1)
-            if int(port) == wanted.port:
+            if int(port) == outside:
                 addresses.append(ipaddress.ip_address(host.strip("[]")))
         except ValueError:
             continue
-    shown = endpoint(str(wanted.address), wanted.port)
+    shown = endpoint(str(wanted.address), outside)
     if published.returncode or wanted.address not in addresses:
         return tr(
             "Forwarder {name} has no published TCP port at {endpoint}", name=name, endpoint=shown
@@ -113,7 +117,7 @@ def probe(wanted: Probe) -> str:
         address = ipaddress.ip_address("127.0.0.1" if address.version == 4 else "::1")
     try:
         # Podman's publication can fail even with a running forwarder.
-        with socket.create_connection((str(address), wanted.port), timeout=3):
+        with socket.create_connection((str(address), outside), timeout=3):
             pass
     except OSError:
         return tr("Published TCP port {endpoint} does not answer", endpoint=shown)

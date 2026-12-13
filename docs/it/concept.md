@@ -78,7 +78,7 @@ elenco è l'unica fonte valida e conta solo ciò che gira su sistemi reali.
 
 - Gli host senza Proxmox gestito, Snapper o la configurazione ZFSBootMenu supportata non hanno una via di ritorno. Se l’agente ZFSBootMenu resta irraggiungibile, serve la console. Resta da provare su hardware fisico.
 - I luoghi di archiviazione (più destinazioni di backup di tipo S3, SFTP, WebDAV, rclone, Internxt e server REST di restic, ciascuna con la sua via di recupero) sono costruiti e provati nel codice, ma non ancora verificati su macchine di laboratorio. Internxt non è ancora stato provato con un account reale e richiede un piano Internxt che consenta rclone.
-- Arch Linux ARM non ha una fonte di dati sulle vulnerabilità: i suoi aggiornamenti di sicurezza non vengono distinti.
+- Su Arch Linux ARM i pacchetti che costruisce solo lui (kernel, pacchetti delle schede e dei suoi repository) non hanno dati sulle vulnerabilità: sono indicati come non coperti e i loro aggiornamenti di sicurezza non vengono distinti.
 - Gli avvisi richiedono una versione esatta dall’immagine o dalla sua revisione GitHub verificata.
 - Pubblicare un'applicazione tramite un nodo d'ingresso ha girato sulle macchine del laboratorio, con un'autorità di certificazione propria del laboratorio, non con Let's Encrypt e un DNS pubblico.
 
@@ -102,7 +102,7 @@ elenco è l'unica fonte valida e conta solo ciò che gira su sistemi reali.
 
 **Non ancora**
 
-- Le immagini compilate dai sorgenti provengono solo da repository pubblici su GitHub, GitLab.com e Codeberg.
+- Le immagini compilate dai sorgenti provengono da GitHub, GitLab.com, Codeberg e da forge che indicate (Forgejo, Gitea, GitLab), anche da repository privati con un token in sola lettura che legge solo l'host che compila. Gli aggiornamenti di tale fonte non sono ancora cercati.
 
 <a id="isolation"></a>
 

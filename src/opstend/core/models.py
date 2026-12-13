@@ -184,6 +184,13 @@ class HostDevice(Stored):
     in_use_by: str | None = None
     # Set while a plan is made: the one part of the application that gets this device.
     only_for: str | None = None
+    # A GPU's memory in MiB, as its driver says it (amdgpu); None when it does not say.
+    # GTT is system memory the GPU uses; on a GPU without much VRAM of its own it is
+    # where a model goes, outside any container's memory limit.
+    vram_total_mb: int | None = None
+    vram_used_mb: int | None = None
+    gtt_total_mb: int | None = None
+    gtt_used_mb: int | None = None
 
 
 class Facts(Stored):
@@ -197,6 +204,8 @@ class Facts(Stored):
     labels: dict[str, str] | None = None  # of the OpsTend node that runs on it
     # Names on the internet and whether the host reached them (see `opstend.reach`).
     reach: dict[str, bool] | None = None
+    # The version of Proxmox VE on it; empty when it is not a Proxmox VE server.
+    proxmox: str | None = None
 
 
 class Host(Stored):
@@ -228,6 +237,9 @@ class Host(Stored):
     # this machine (the way back of its updates, updates.host_way_back).
     macs: list[str] = Field(default_factory=list)
     facts: Facts | None = None
+    # The machine's own name, when the host is shown under the name of the OpsTend node
+    # that runs on it (see `core.host_names`). Empty otherwise: then `name` is that name.
+    hostname: str = ""
 
 
 class GuestKind(StrEnum):
@@ -403,14 +415,21 @@ class PortForward(Stored):
 
 
 class Tunnel(Stored):
+    """A VPN connection between two places: from a host or gateway (`a_host`) to another
+    host, or to an address outside (`b_host`). `up` is None when nobody reports its state.
+    """
+
     id: str
     name: str
     kind: str = "wireguard"
     a_host: str
     b_host: str
     networks: list[str] = Field(default_factory=list)
-    up: bool = True
+    up: bool | None = True
     handshake_at: datetime | None = None
+    source: str = ""  # vpn (OpsTend's site VPN) or the type of a network source
+    source_id: str = ""
+    remote: str | None = None  # the other side's public address, where known
 
 
 class PublicationState(StrEnum):

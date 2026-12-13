@@ -225,6 +225,15 @@ TOOLS: tuple[Tool, ...] = (
     ),
     _read("list_updates", "Updates", "Waiting updates and the rollout plan.", "/api/updates"),
     _read(
+        "directory_overview",
+        "Directory",
+        "The fleet's Directory (FreeIPA): whether it answers and since when not, its host "
+        "name, OpsTend's own account there, counts of people, groups, DNS zones, hosts and "
+        "certificates, the names OpsTend keeps in its DNS zone and those taken by others, "
+        "the nodes that ask it for names, and the hosts enrolled in its realm.",
+        "/api/directory",
+    ),
+    _read(
         "list_jobs",
         "Jobs",
         "Jobs: what was done, what runs and what waits for approval.",
@@ -240,6 +249,26 @@ TOOLS: tuple[Tool, ...] = (
         "/api/events",
         items="",
         shown=30,
+    ),
+    _read(
+        "search_docs",
+        "Search OpsTend's guide",
+        "Search OpsTend's own documentation of this version: how to install, add hosts "
+        "(Debian, Ubuntu, RHEL family, Alpine, openSUSE, Arch, Proxmox, external over "
+        "WireGuard), set up Zorec and AI, backups, off-site copies, notifications, "
+        "maintenance window, automation, security, secrets, troubleshooting. Use it before "
+        "explaining how OpsTend works or how to do something in it, and cite the `url` of "
+        "the result. Lexical search: use the words the guide would use, in the person's "
+        "language or in English.",
+        "/api/docs/search",
+        params={
+            "q": _text("What to look for.", minLength=1, maxLength=300),
+            "lang": _text(
+                "Language of the pages that come first (default: the person's).",
+                enum=["en", "de", "fr", "it", "es"],
+            ),
+        },
+        required=("q",),
     ),
     _read(
         "cluster_status",

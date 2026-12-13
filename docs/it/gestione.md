@@ -105,6 +105,12 @@ nuovo. Smette di esistere una volta configurata la macchina.
   - *Linux:* OpsTend si installa via SSH e aggiunge il nodo al cluster.
   - *Proxmox VE:* inserisci una volta la password di root. OpsTend crea il ruolo
     `OpsTend`, l'utente `opstend@pve` e un token API, e conserva solo il token (cifrato).
+  - *Proxmox VE sotto un nodo OpsTend* (OpsTend installato sul server Proxmox stesso) non
+    richiede password: OpsTend vi riconosce Proxmox VE e propone di usarlo come sistema
+    Proxmox, come lavoro di servizio di sistema (**Impostazioni → Automazione → Installare
+    e riparare i servizi di sistema**). Il comando root fisso `opstend proxmox-token` crea
+    lo stesso ruolo, lo stesso utente e lo stesso token; il certificato fissato viene da
+    `/etc/pve`. I suoi pacchetti contano una volta sola, dove OpsTend li installa.
 - **Host esterno** (un VPS, un server in un'altra sede): OpsTend cerca prima il suo
   servizio VPN. Se non c'è, ne crea uno sul nodo meglio posizionato (cablato, collegamento
   veloce, capacità libera; i motivi vengono mostrati) e poi vi collega il nuovo host.
@@ -142,6 +148,17 @@ OpsTend** (l'app web, porta 8443, e la porta del cluster 47471 dei tuoi nodi). N
 nella tua rete, nemmeno altri servizi sul nodo VPN. Consenti **Tutta la mia rete** per host
 solo a host di cui ti fidi come dei tuoi, ad esempio una seconda sede. Puoi cambiarlo in
 **Rete → VPN** (un'operazione con anteprima).
+
+SSH, OpenBao e il servizio dei dati sulle vulnerabilità sui tuoi nodi restano quindi chiusi
+per un host del genere, di proposito. Un host *gestito* non ne ha mai bisogno: SSH va dalla
+tua rete all'host, mai al contrario; i dati sulle vulnerabilità li consulta il nodo che
+guida; e un segreto che l'host non può leggere da solo in OpenBao glielo passa il nodo che
+guida, per quel solo passo.
+
+Sull'host, OpsTend passa le impostazioni di WireGuard a `wg` tramite un file di breve durata
+che solo root può leggere, in `/etc/wireguard`. È la cartella che il profilo AppArmor di
+Ubuntu per `wg` consente, quindi il profilo resta applicato. Se WireGuard rifiuta le
+impostazioni, il passo mostra che cosa ha risposto `wg` (le chiavi non vengono mai ripetute).
 
 ### La tua VPN al suo posto
 
@@ -293,7 +310,7 @@ mancante viene segnalato allo stesso modo.
 | openSUSE Tumbleweed | sì | sì, dai dati sulle vulnerabilità di OpsTend | aggiornamenti di sicurezza; tutti gli aggiornamenti finché quei dati mancano |
 | Alpine | sì | sì, dai dati sulle vulnerabilità di OpsTend | aggiornamenti di sicurezza; tutti gli aggiornamenti finché quei dati mancano |
 | Arch (richiede `pacman-contrib` e `fakeroot`; li porta l'installer) | sì | sì, dal security tracker di Arch Linux | niente; avvia gli aggiornamenti in **Aggiornamenti** |
-| Arch Linux ARM | sì | no | niente; avvia gli aggiornamenti in **Aggiornamenti** |
+| Arch Linux ARM | sì | sì per i pacchetti che costruisce anche Arch Linux (dal security tracker di Arch Linux); no per i suoi pacchetti propri | niente; avvia gli aggiornamenti in **Aggiornamenti** |
 
 Ogni macchina si può impostare diversamente nella sua pagina (**Sistemi → la macchina →
 Aggiornamenti**): *automatico* (il predefinito sopra), *aggiornamenti di sicurezza*,
@@ -331,9 +348,11 @@ sicurezza porta comunque con sé tutti gli altri.
 Quali **falle note** hanno i pacchetti installati lo dice la scansione di sicurezza
 (vedi [dati sulle vulnerabilità](dati-di-vulnerabilita.md)): per Debian, Ubuntu, Alpine,
 AlmaLinux, Rocky Linux, Red Hat Enterprise Linux, SUSE, openSUSE e, tramite il suo
-tracker, Arch Linux. Per **Fedora** e **Arch Linux ARM** nessuno pubblica dati
+tracker, Arch Linux. Per **Fedora** nessuno pubblica dati
 verificabili pacchetto per pacchetto; queste macchine ricevono i loro aggiornamenti, e la
 pagina Sicurezza le mostra come non verificate.
+
+Su **Arch Linux ARM** i pacchetti che costruisce solo lui (i kernel chiamati linux-aarch64 e simili, i file di avvio delle schede, i suoi repository alarm e aur e tutto ciò che non ha un repository) compaiono in una nota della pagina Sicurezza: *Pacchetti che nessun dato sulle vulnerabilità copre*. I loro aggiornamenti non sono mai indicati come di sicurezza; il resto della macchina è classificato come su Arch Linux, perché Arch Linux ARM costruisce la stessa versione della maggior parte dei pacchetti.
 
 ### La via di ritorno di un aggiornamento
 

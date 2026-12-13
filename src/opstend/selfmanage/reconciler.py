@@ -25,6 +25,7 @@ from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+from opstend.builder.causes import Cause
 from opstend.core.jobs import Engine, Job, JobError, JobState, Step
 from opstend.core.models import (
     Finding,
@@ -41,6 +42,7 @@ from opstend.i18n import tr, trn
 from opstend.selfmanage import (
     app_updates,
     backups,
+    known_causes,
     recovery,
     security_timing,
     service_uses,
@@ -611,6 +613,24 @@ class Reconciler:
             return []
         return [job for job in self.engine.list(open_only=True) if job.idempotency_key == p.key]
 
+    def _known_cause(self, p: Proposal, now: datetime) -> tuple[Job, Cause] | None:
+        """The last job for the same thing, if it failed for a cause that has not changed
+        since (`known_causes`)."""
+        if not p.key:
+            return None
+        earlier = [job for job in self.engine.list() if job.idempotency_key == p.key]
+        if not earlier:
+            return None
+        last = max(earlier, key=lambda job: job.created_at)
+        if last.state not in (JobState.FAILED, JobState.ROLLED_BACK):
+            return None
+        cause = known_causes.last_cause(last)
+        if cause is None or not known_causes.unchanged(
+            cause, self.engine.store, last.updated_at, now
+        ):
+            return None
+        return last, cause
+
     def _asked(self, p: Proposal) -> bool:
         """Whether a job for the same thing already waits for a person's approval."""
         return any(job.state == JobState.AWAITING_APPROVAL for job in self._open(p))
@@ -660,10 +680,31 @@ class Reconciler:
                 state="handling",
                 job_id=under_way.id,
             )
+        if (known := self._known_cause(p, now)) is not None:
+            # The last attempt failed for a reason that still holds: another one would
+            # fail the same way. Name the reason and what helps, and wait for a change.
+            failed, cause = known
+            return Incident(
+                id=p.key or failed.id,
+                target=p.target,
+                title=p.title,
+                detail=tr(
+                    "The last attempt did not work, and its cause has not changed: {cause}. "
+                    "{next}.",
+                    cause=cause.text(),
+                    next=cause.next_step(),
+                ),
+                severity=Severity.HIGH,
+                state="needs_operator",
+                job_id=failed.id,
+            )
         decision = self.governor.decide(p.category, budget, urgent=p.urgent, now=now)
         verdict = Verdict(decision.verdict)
-        if p.ask and verdict in (Verdict.RUN, Verdict.WAIT_WINDOW):
+        if p.ask and verdict in (Verdict.RUN, Verdict.WAIT_WINDOW, Verdict.BLOCKED):
+            # Cooldown and budget bound what runs by itself; a job that waits for a
+            # person spends nothing, so a spent budget does not hold the question back.
             verdict = Verdict.WAIT_APPROVAL
+            decision = Decision(verdict=verdict, reason=tr("Policy: needs approval."))
         if verdict in (Verdict.RUN, Verdict.WAIT_WINDOW) and self._asked(p):
             # It waits for a person already: the rules neither start it nor spend for it.
             verdict = Verdict.WAIT_APPROVAL

@@ -19,6 +19,8 @@ export const PAGES = [
   "/apps/write",
   "/apps/mqtt-broker",
   "/apps/kuma",
+  "/apps/push?tab=topics",
+  "/apps/push?tab=settings",
   "/apps/install/whoami",
   "/network",
   "/network/topology",

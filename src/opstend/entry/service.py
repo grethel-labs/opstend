@@ -32,6 +32,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from opstend.adapters.runner import Runner
+from opstend.core.host_names import named
 from opstend.core.models import Host, Publication, PublicationState, PublicationStatus
 from opstend.core.store import Store
 from opstend.deploy.spec import Exposure
@@ -157,7 +158,9 @@ def public_addresses(entry: Workload) -> list[str]:
 
 
 def _hosts(store: Store) -> dict[str, Host]:
-    return {d["id"]: Host.model_validate(d) for d in store.list("host")}
+    """Hosts by id, a node's host under the node's name."""
+    found = named([Host.model_validate(d) for d in store.list("host")], store.list("node"))
+    return {h.id: h for h in found}
 
 
 def _port(w: Workload, service: str | None, port: int | None) -> Any:
@@ -185,8 +188,9 @@ def offered(w: Workload) -> list[dict[str, Any]]:
 
 
 def target_of(w: Workload, host: Host | None, port: int) -> str:
-    """Where a reverse proxy sends requests for this port."""
-    return f"{w.bind(host.address) if host else '?'}:{port}"
+    """Where a reverse proxy sends requests for this port: the port it is published on
+    at its host, which beside the public entry is not its own (`Workload.host_ports`)."""
+    return f"{w.bind(host.address) if host else '?'}:{w.host_port(port)}"
 
 
 def new_id(store: Store, hostname: str) -> str:
@@ -456,7 +460,17 @@ def _tunnel_sources(store: Store, entry_host: str, app_host: str) -> tuple[str |
         return None, []
     nodes = {n["id"]: n for n in store.list("node")}
     node = next((n for n in nodes.values() if n.get("host_id") == entry_host), None)
-    peer = next((p for p in vpn.get("peers", []) if node and p.get("node_id") == node["id"]), None)
+    if node is None:
+        return None, []
+    peers = vpn.get("peers", [])
+    peer = next((p for p in peers if p.get("node_id") == node["id"]), None)
+    if peer is None:
+        # A node outside is known by its tunnel address, also where its peer lost the
+        # node it belongs to (the VPN heals that, see `SiteVpn.link_nodes`).
+        peer = next(
+            (p for p in peers if not p.get("node_id") and p.get("address") == node.get("address")),
+            None,
+        )
     if peer is None:
         return None, []
     sources = [str(peer["address"])]
@@ -522,6 +536,7 @@ def desired(
             out.problems[p.id] = str(tr("The application is closed off."))
             continue
         bind = w.bind(host.address)
+        outside = w.host_port(int(p.port or 0))  # where it is published on its host
         sources: set[str] = set()
         for e in found:
             entry_host = hosts.get(e.host_id or "")
@@ -539,15 +554,15 @@ def desired(
                     )
                 )
             else:
-                upstream = f"{bind}:{p.port}"
+                upstream = f"{bind}:{outside}"
                 reach.setdefault(entry_host.id, set()).add(
-                    Reach(network=e.network_name, address=bind, port=int(p.port or 0))
+                    Reach(network=e.network_name, address=bind, port=outside)
                 )
                 sources.add(entry_host.address)
                 tunnel, arriving = _tunnel_sources(store, entry_host.id, host.id)
                 sources.update(arriving)
                 if tunnel and _restricted(store, tunnel):
-                    passages.add((tunnel, bind, int(p.port or 0)))
+                    passages.add((tunnel, bind, outside))
             routes[e.id].append(
                 caddy.Route(
                     hostname=p.hostname,
@@ -566,7 +581,7 @@ def desired(
                     valid.add(str(ipaddress.IPv4Address(s)))
                 except ValueError:
                     continue
-            guards.setdefault(host.id, {}).setdefault((bind, int(p.port or 0)), set()).update(valid)
+            guards.setdefault(host.id, {}).setdefault((bind, outside), set()).update(valid)
     for e in found:
         # Unique per (application, service): one path carries every port of it.
         seen: set[tuple[str, str]] = set()
@@ -920,6 +935,24 @@ class Probe:
     issuer: str = ""
     error: str = ""
 
+    @property
+    def reached(self) -> bool:
+        """Whether the entry got an answer from the application: Caddy answers 502 when
+        it cannot connect to it and 504 when it waits for it in vain."""
+        return self.serving and self.code not in UNREACHED
+
+
+UNREACHED = (502, 504)
+
+
+def _unreached(code: int) -> str:
+    return str(
+        tr(
+            "The entry does not reach the application behind it (HTTP {code}): the way from the entry's host to the application is closed, or the application does not answer on its port.",
+            code=code,
+        )
+    )
+
 
 def parse_probe(stdout: str, stderr: str, exit_code: int) -> Probe:
     """What curl saw (`-v`, with the status code as the last line of its output)."""
@@ -1052,15 +1085,22 @@ async def _serving(ctx: Ctx, hostname: str, want: bool, wait: float) -> tuple[bo
         return True, ""
     last = ""
     deadline = asyncio.get_running_loop().time() + (wait if ctx.live else 0)
+    unreached = False
     while True:
         results = [await probe(ctx, e, hostname) for e in found]
-        if all(r.serving == want for r in results):
+        if all(r.serving == want and (r.reached or not want) for r in results):
             return True, ""
-        last = next((r.error for r in results if r.error), "")
+        # Served with its certificate, but without the application behind it: the way
+        # from the entry to the application is what is missing.
+        unreached = want and all(r.serving for r in results)
+        if unreached:
+            last = _unreached(next(r.code for r in results if not r.reached))
+        else:
+            last = next((r.error for r in results if r.error), "")
         if asyncio.get_running_loop().time() >= deadline:
             break
         await asyncio.sleep(3)
-    if want:
+    if want and not unreached:
         last = await _why_no_certificate(ctx, found[0], hostname) or last
     return False, last
 
@@ -1333,6 +1373,8 @@ async def observe(ctx: Ctx, only: str | None = None, force: bool = False) -> int
                 # What the certificate authority said tells more than a failed connection.
                 why = await _why_no_certificate(ctx, entry, pub.hostname) or seen.error
                 status.error = why or str(tr("The entry does not answer for this name."))
+            elif not seen.reached:
+                status.error = _unreached(seen.code)
             status.requests = counted if ctx.live else pub.status.requests
         problem = desired(ctx.store, adapters).problems.get(pub.id)
         if problem:

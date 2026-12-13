@@ -10,11 +10,12 @@ anyone can use them in production.
 
 from __future__ import annotations
 
+import functools
 import re
 import secrets as pysecrets
 from enum import StrEnum
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import yaml
 from pydantic import (
@@ -38,6 +39,8 @@ from opstend.workloads.models import (
     Use,
     Workload,
 )
+from opstend.workloads.panel import Panel
+from opstend.workloads.panel import validate as panel_problems
 
 CATALOG_DIR = Path(__file__).resolve().parent.parent / "catalog"
 
@@ -130,6 +133,88 @@ class ControlAction(Model):
     help: str = Field(default="", max_length=300)
     service: str
     command: list[str] = Field(min_length=1, max_length=20)
+    # Panel v1 (see `opstend.workloads.panel` and docs/reference/panels.md).
+    read: bool = Field(
+        default=False,
+        description="Only reads: runs for viewers directly, without a job, and may be a "
+        "panel's `source`",
+    )
+    input: dict[str, Any] | None = Field(
+        default=None,
+        description="A JSON Schema (2020-12) of an object: the input, given as JSON on stdin. "
+        "OpsTend checks it before anything runs.",
+    )
+    role: Literal["operator", "admin"] = Field(
+        default="operator",
+        description="Who may run and approve a changing action: `operator` or `admin`. Read "
+        "actions are for viewers.",
+    )
+    preview: bool = Field(
+        default=False,
+        description="OpsTend first runs the command with `OPSTEND_PREVIEW=1`; the `effect` it "
+        "prints is shown in the job's preview",
+    )
+    secret: list[str] = Field(
+        default_factory=list,
+        max_length=20,
+        description="Keys of the result that are shown once, and never stored or logged",
+    )
+
+    @property
+    def in_panel(self) -> bool:
+        """Whether it is made for a panel: it reads, takes input, asks for an administrator,
+        previews or shows values once. Such an action runs only through the panel, which
+        keeps those promises (see `opstend.workloads.panel_run`)."""
+        return bool(
+            self.read
+            or self.input is not None
+            or self.role != "operator"
+            or self.preview
+            or self.secret
+        )
+
+    @field_validator("input")
+    @classmethod
+    def _input_is_a_schema(cls, value: dict[str, Any] | None) -> dict[str, Any] | None:
+        if value is None:
+            return None
+        import json
+
+        import jsonschema
+
+        try:
+            jsonschema.Draft202012Validator.check_schema(value)
+        except jsonschema.SchemaError:
+            value = {}
+        if value.get("type") != "object" or len(json.dumps(value)) > 16384:
+            raise ValueError("input must be a JSON Schema (2020-12) of an object, at most 16 KB")
+        return value
+
+    @model_validator(mode="after")
+    def _read_shows_nothing_once(self) -> ControlAction:
+        if self.read and self.secret:
+            raise ValueError(
+                f"action {self.id}: a read action shows nothing once; secret is for changing "
+                "actions"
+            )
+        return self
+
+    @model_serializer(mode="wrap")
+    def _as_before_unless_used(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        """Written as before panels existed unless it uses them: a node of an earlier
+        version reads stored adapters strictly."""
+        data: dict[str, Any] = handler(self)
+        unused: dict[str, Any] = {
+            "read": False,
+            "input": None,
+            "role": "operator",
+            "preview": False,
+            "secret": [],
+        }
+        for key, value in unused.items():
+            if key in data and data[key] == value:
+                del data[key]
+        return data
 
 
 class FirstStart(Model):
@@ -206,6 +291,8 @@ class Adapter(Model):
     # add to it (`services[].requires`). See `opstend.deploy.needs`.
     requires: Requires | None = None
     prefers: Prefers | None = None
+    # Pages the application brings into the web app (see `opstend.workloads.panel`).
+    panel: Panel | None = None
 
     @model_serializer(mode="wrap")
     def _leave_out_what_is_unused(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
@@ -215,10 +302,16 @@ class Adapter(Model):
         data: dict[str, Any] = handler(self)
         if not data.get("uses"):
             data.pop("uses", None)
-        for name in ("requires", "prefers"):  # the same for requirements
+        for name in ("requires", "prefers", "panel"):  # the same for requirements, panels
             if data.get(name) is None:
                 data.pop(name, None)
         return data
+
+    @model_validator(mode="after")
+    def _panel_is_sound(self) -> Adapter:
+        if problems := panel_problems(self):
+            raise ValueError("panel: " + "; ".join(problems))
+        return self
 
     @model_validator(mode="after")
     def _uses_are_sound(self) -> Adapter:
@@ -363,6 +456,12 @@ def load_builtin() -> dict[str, Adapter]:
     return out
 
 
+@functools.cache
+def builtin_names() -> dict[str, str]:
+    """The English name of each catalog adapter, by id (they ship with the release)."""
+    return {a.id: a.name for a in load_builtin().values()}
+
+
 def adapter_from_spec(spec: Any, origin: str | None) -> Adapter:
     """Draft an adapter from an analyzed repository (deploy.analyzer.WorkloadSpec). A
     service without a published image is built from the repository at the commit that
@@ -443,7 +542,7 @@ __all__ = [
 
 def texts(adapter: dict[str, Any]) -> list[str]:
     """Human-facing English texts of an adapter, for the language catalogs."""
-    out = [adapter.get("description") or ""]
+    out = [adapter.get("name") or "", adapter.get("description") or ""]
     for s in adapter.get("settings") or []:
         out += [s.get("label") or "", s.get("help") or ""]
     out += [d.get("reason") or "" for d in _devices(adapter)]
@@ -467,8 +566,9 @@ def localized(adapter: dict[str, Any]) -> dict[str, Any]:
     from opstend.i18n import translate as lookup
 
     data = dict(adapter)
-    if data.get("description"):
-        data["description"] = lookup(data["description"])
+    for key in ("name", "description"):
+        if data.get(key):
+            data[key] = lookup(data[key])
     data["settings"] = [
         {**s, **{k: lookup(s[k]) for k in ("label", "help") if s.get(k)}}
         for s in data.get("settings") or []

@@ -58,7 +58,12 @@ startet OpsTend es selbst aus seiner Sicherung auf einem anderen Host.
 
 Bis es bereit ist, sagt das Installieren einer Anwendung, die ein Geheimnis braucht, dass
 OpenBao gerade eingerichtet wird. Kann kein Host es betreiben, sagen **Systemdienste** und
-**Einstellungen → Geheimnisse**, warum; OpsTend versucht es alle 15 Minuten erneut.
+**Einstellungen → Geheimnisse**, warum. Schlägt das Einrichten fehl, versucht OpsTend es
+nach 10 und dann nach 30 Minuten selbst erneut. Nach dem dritten Fehlschlag hört es auf:
+Eine Störung unter **Betrieb** nennt den fehlgeschlagenen Schritt und den letzten Fehler,
+und ein Auftrag wartet auf dich; gibst du ihn frei, wird es erneut versucht. Ein Proxmox VE
+ohne Abonnement wird erkannt: OpsTend schlägt als Auftrag mit Vorschau vor, auf das
+No-Subscription-Repository von Proxmox umzustellen, nie stillschweigend.
 
 ## Eine aktualisierte Flotte
 

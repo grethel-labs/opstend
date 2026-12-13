@@ -13,6 +13,7 @@ from typing import Any, TypeVar
 from pydantic import BaseModel
 
 from opstend.adapters.base import Bridge
+from opstend.core.host_names import named
 from opstend.core.models import (
     Client,
     Device,
@@ -46,7 +47,8 @@ class Fleet:
         return self._all("node", Node)
 
     def hosts(self) -> list[Host]:
-        return self._all("host", Host)
+        """Every host, a node's host under the node's name (`core.host_names`)."""
+        return named(self._all("host", Host), self.store.list("node"))
 
     def guests(self) -> list[Guest]:
         return self._all("guest", Guest)
@@ -78,7 +80,12 @@ class Fleet:
     def updates(self) -> list[Update]:
         """Every pending update. Where the package manager does not mark security
         updates, OpsTend's vulnerability data does (see `updates.host_security`)."""
-        found = self._all("update", Update)
+        from opstend.proxmox.on_node import twins
+
+        # A Proxmox node that is a Linux host as well: its packages count once, where
+        # OpsTend installs them (the agent's list).
+        same = twins(self.store)
+        found = [u for u in self._all("update", Update) if u.target not in same]
         host_security.mark(self.store, found, self.store.list("host"), self.findings())
         return found + releases.offers(self.store.meta(releases.META), self.nodes())
 
@@ -125,7 +132,9 @@ class Fleet:
             ("service", self.services()),
         ):
             for item in items:
-                hay = " ".join(str(getattr(item, a, "") or "") for a in ("id", "name", "address"))
+                hay = " ".join(
+                    str(getattr(item, a, "") or "") for a in ("id", "name", "address", "hostname")
+                )
                 if needle in hay.lower():
                     out.append((kind, item.id, item.name))
         for c in self.clients():

@@ -29,7 +29,12 @@ from opstend import (
     actions,
     approval_links,
     directory,
+    directory_dns,
+    directory_hosts,
+    directory_reach,
+    directory_resolver,
     directory_setup,
+    directory_vm,
     i18n,
     model_service,
     notify,
@@ -39,8 +44,8 @@ from opstend import (
     vulndata,
     webpush,
 )
-from opstend.adapters.runner import Runner
-from opstend.builder import built, sources, webdocs
+from opstend.adapters.runner import Result, Runner
+from opstend.builder import built, forges, published, sources, webdocs
 from opstend.builder.catalog_trials import ACTION as CATALOG_TRIAL
 from opstend.builder.catalog_trials import CatalogTrials
 from opstend.builder.service import MIN_CONTEXT, Builder
@@ -101,6 +106,7 @@ from opstend.i18n import tr, trn
 from opstend.integrations import Integrations
 from opstend.network import modules as network_modules
 from opstend.onboarding.host_changes import HOST_OPERATIONS, HostChanges
+from opstend.proxmox import on_node as pve_on_node
 from opstend.secrets import DataKey, MissingKey, Vault
 from opstend.security import fleet as security_scan
 from opstend.security.catalog import CatalogAssessment, approved_images
@@ -110,9 +116,11 @@ from opstend.selfmanage.health import ProbeResult
 from opstend.selfmanage.reconciler import Incident, Observations, Reconciler
 from opstend.state import Fleet
 from opstend.updates import host_mode, host_way_back, releases, selfupdate
+from opstend.vpn import tunnels as vpn_tunnels
 from opstend.vpn.manager import DOC as VPN_DOC
 from opstend.vpn.manager import (
     PSK_FEATURE,
+    REACH_FEATURE,
     SiteVpn,
     Vpn,
     free_address,
@@ -131,6 +139,8 @@ from opstend.workloads import (
     locations,
     operations,
     outside,
+    panel_run,
+    proxmox_repos,
     redefine,
     requirements,
     upstream,
@@ -156,10 +166,13 @@ FEATURES = [
     views.FEATURE,
     datakey.FEATURE,
     PSK_FEATURE,
+    REACH_FEATURE,
+    directory_resolver.FEATURE,
     uses.FEATURE,
     webdocs.FEATURE,
     built.FEATURE,
     built.FORGES_FEATURE,
+    built.PRIVATE_FEATURE,
     requirements.FEATURE,
     emergency.FEATURE,
     engines.FEATURE,
@@ -339,6 +352,15 @@ class Runtime:
             )
         actions.register(self.registry, self.store, self.backend)
         self.registry.register(directory_setup.Setup(self))
+        self.registry.register(pve_on_node.AdoptOnNode(self))
+        self.registry.register(directory_reach.Reachable(self))
+        self.registry.register(directory_dns.Names(self))
+        self.registry.register(directory_resolver.Resolvers(self))
+        proxmox_repos.register(self)
+        self.registry.register(directory_vm.MakeVm(self))
+        self.registry.register(directory_hosts.Enroll(self))
+        self.registry.register(directory_hosts.Unenroll(self))
+        self.registry.register(panel_run.PanelAction(self))
         self.images = self._images()
         self.builds = self._builder()
         self.catalog_trials = CatalogTrials(
@@ -350,6 +372,9 @@ class Runtime:
             demo=self.demo,
         )
         self.catalog_trials.register(self.registry)
+        # Services projects publish for OpsTend, and the look running now (if any).
+        self.published = published.Finder()
+        self.published_look: asyncio.Task[Any] | None = None
         self.catalog_assessment = CatalogAssessment(self)
         self.backend.builds = self.builds
         self.backend.images = self.images
@@ -484,15 +509,34 @@ class Runtime:
 
     # -- adapters built with AI --------------------------------------------
 
+    def forge_of(self, repository: str) -> forges.Source | None:
+        """The registered forge of a repository (its token, certificate), or None for a
+        public one on GitHub, GitLab.com or Codeberg. A forge of your own that was not
+        registered raises RuntimeError with what to do."""
+        try:
+            return forges.resolve(self.store, repository)[1]
+        except ValueError as exc:
+            raise RuntimeError(str(exc)) from exc
+
     def _images(self) -> built.Images:
         """Images built from source, and carrying them to the hosts that need them."""
         from opstend.builder import image
 
         async def build(
-            runner: Runner, request: image.Request, containerfile: str, host_id: str
+            runner: Runner, request: image.Request, containerfile: str | None, host_id: str
         ) -> image.Outcome:
+            async def fetch_source(
+                on: Runner, host: str, body: str, source: forges.Source
+            ) -> Result:
+                return await forges.fetch(self, on, host, body, source)
+
             return await image.build(
-                runner, request, containerfile, host_id, service=vulndata.client(self)
+                runner,
+                request,
+                containerfile,
+                host_id,
+                service=vulndata.client(self),
+                fetch_source=fetch_source,
             )
 
         extra: dict[str, Any] = {"build": build}
@@ -518,6 +562,8 @@ class Runtime:
             pull=None if self.demo else self.pull_volume,
             readiness=lambda: built.readiness(self),
             forge_readiness=lambda: built.readiness(self, built.FORGES_FEATURE),
+            private_readiness=lambda: built.readiness(self, built.PRIVATE_FEATURE),
+            forge_of=self.forge_of,
             hosts=None if self.demo else (lambda: self.fleet().hosts()),
             **{"fetch_file": sources.fetch_file, **extra},
         )
@@ -835,6 +881,10 @@ class Runtime:
             self._tasks.append(asyncio.create_task(self._loop(self._send_views, 2.0)))
         self._tasks.append(asyncio.create_task(self._loop(self.builds.recover, 15.0)))
         self._tasks.append(asyncio.create_task(self._loop(self.catalog_trials.recover, 15.0)))
+        if not self.demo:
+            self._tasks.append(
+                asyncio.create_task(self._loop(lambda: published.look_when_due(self), 3600.0))
+            )
         if not self.demo:
             self._tasks.append(asyncio.create_task(self._loop(self._notify, 30.0)))
         self._tasks.append(asyncio.create_task(self._loop(self._recover_backups, 60.0)))
@@ -1390,6 +1440,9 @@ class Runtime:
         fixed = await self.vpn().enforce()
         if fixed:
             self.audit.record("opstend", "vpn.enforce", "vpn/site", detail={"nodes": fixed})
+        # Nodes elsewhere that missed the routes to a fleet service (they were down).
+        if peers := await self.vpn().check_reach():
+            self.audit.record("opstend", "vpn.reach", "vpn/site", detail={"peers": peers})
 
     def _post_quantum_between_nodes(self) -> bool:
         """Refuse classical key exchange between nodes only while every node can do the
@@ -1433,6 +1486,13 @@ class Runtime:
         """Preshared keys of the site VPN: new ones, daily ones, after a node left."""
         if self.load_vpn() is None:
             return
+        try:
+            linked = await self.vpn().link_nodes()
+        except Exception as exc:
+            log.warning("VPN peers and their nodes: %s", exc)
+            linked = []
+        if linked:
+            self.audit.record("opstend", "vpn.link", "vpn/site", detail={"nodes": linked})
         try:
             done = await self.vpn().keep_keys()
         except Exception as exc:  # tried again later with the same key
@@ -1880,7 +1940,7 @@ class Runtime:
     @staticmethod
     def linkable(job: Any) -> bool:
         """May this job be approved through a link? Never what needs an administrator."""
-        return not any(step.action in actions.ADMIN_ONLY for step in job.steps)
+        return not actions.admin_only(job.steps)
 
     async def _notify(self) -> None:
         """On the leader: tell people what newly waits for them - over the channel, and
@@ -1900,12 +1960,15 @@ class Runtime:
         delivered = True
         if ready and use_channel:
             approve = self._approver(key, channel.approve_as)
+            problem = ""
             try:
                 for message in notify.messages(ready, channel, approve):
                     await notify.deliver(channel, message, self.notification_token())
             except RuntimeError as exc:  # tried again next round
                 log.warning("notification not delivered: %s", exc)
-                delivered = False
+                delivered, problem = False, str(exc)
+            outcome = notify.delivery(delivered, channel, problem)
+            await self.write({"op": "meta", "key": notify.DELIVERY, "value": outcome})
         if ready and vapid:
             await self._push(ready, jobs, subscriptions, vapid, key, channel)
         if ready and delivered:
@@ -2331,7 +2394,14 @@ class Runtime:
                 if h.platform == Platform.LINUX
             },
             roles=json.loads(self.store.meta("placement") or "{}").get("assignments"),
-            system_services=vulndata.wanted(self) + directory_setup.wanted(self)
+            system_services=vulndata.wanted(self)
+            + directory_setup.wanted(self)
+            + pve_on_node.wanted(self)
+            + directory_reach.wanted(self)
+            + directory_dns.wanted(self)
+            + directory_resolver.wanted(self)
+            + proxmox_repos.wanted(self.engine.list(), {h.id: h.name for h in fleet.hosts()})
+            + directory_hosts.wanted(self)
             if configured
             else [],
             vulnerability_gap=str(vulndata.gap_sentence(self)),
@@ -2363,6 +2433,8 @@ class Runtime:
                     "needs_operator",
                 )
             )
+        if (stopped := secretstore.attempts_incident(self)) is not None:
+            found.append(stopped)
         if (down := await asyncio.to_thread(secretstore.trouble, self)) is not None:
             reason, who = down
             texts = {
@@ -2398,8 +2470,12 @@ class Runtime:
         found += self._storage_incidents()
         if not self.demo:
             found += await emergency.look(self)
-        if (unreachable := self.vulnerability_data_incident()) is not None:
+        setting_up = any(i.id == vulndata.INSTALL_KEY for i in found)
+        if not setting_up and (unreachable := self.vulnerability_data_incident()) is not None:
+            # One incident: while self-management sets the service up, its own says it.
             found.append(unreachable)
+        if (silent := directory.incident(self)) is not None:
+            found.append(silent)
         await self._publish_incidents(found)
         self.publish({"type": "incidents"})
 
@@ -2558,6 +2634,11 @@ class Runtime:
         notice = self.store.get("finding", security_scan.UNREACHABLE)
         if not since or notice is None:
             return None
+        # The scan wrote it; what is missing now can have changed since (first setup).
+        if vulndata.load(self).provider == "none" and (gap := vulndata.gap(self)):
+            notice = security_scan.unavailable_notice(
+                datetime.fromisoformat(since), gap["reason"], vulndata.pending_job(self) is not None
+            ).model_dump(mode="json")
         texts = notice.get("i18n") or {}
         # While the job that sets the service up runs, OpsTend is handling it.
         job = vulndata.pending_job(self)
@@ -2746,11 +2827,28 @@ class Runtime:
         elsewhere = {p for p, node in collectors.items() if node != self.config.node.id}
         snapshot = await self.integrations.collect(skip=elsewhere)
         await network_modules.collect(self, snapshot)
+        await self._add_vpn_tunnels(snapshot)
         keep = sorted({n["host_id"] for n in self.store.list("node") if n.get("host_id")})
         keep += sorted(p.rstrip(":") for p in elsewhere | self.integrations.missed)
         for kind, docs in snapshot.items():
             await self.write({"op": "replace", "kind": kind, "docs": docs, "keep": keep})
         self.publish({"type": "tick"})
+
+    async def _add_vpn_tunnels(self, snapshot: dict[str, dict[str, Any]]) -> None:
+        """Put the site VPN's tunnels next to those of the network sources; a hub that does
+        not answer leaves their state unknown."""
+        tunnels = snapshot.setdefault("tunnel", {})
+        vpn = self.load_vpn()
+        if vpn is None:
+            return
+        try:
+            status = await asyncio.wait_for(status_on(self.runner_for(vpn.hub_node)), 10)
+        except Exception as exc:
+            log.debug("VPN status for the tunnels: %s", exc)
+            status = None
+        now = int(datetime.now(UTC).timestamp())
+        for t in vpn_tunnels.derive(vpn, status, self.fleet().nodes(), now):
+            tunnels[t.id] = t.model_dump(mode="json")
 
     async def _collect_own(self) -> None:
         """Every node: report its own machine, replacing only that machine's documents;

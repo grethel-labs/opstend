@@ -104,6 +104,13 @@ Sobald der Rechner eingerichtet ist, gibt es ihn nicht mehr.
   - *Linux:* OpsTend installiert sich über SSH und nimmt den Knoten in den Cluster auf.
   - *Proxmox VE:* Gib einmal das root-Passwort ein. OpsTend legt die Rolle `OpsTend`, den
     Benutzer `opstend@pve` und ein API-Token an und behält nur das Token (verschlüsselt).
+  - *Proxmox VE unter einem OpsTend-Knoten* (OpsTend auf dem Proxmox-Server selbst
+    installiert) braucht kein Passwort: OpsTend erkennt dort Proxmox VE und schlägt vor, es
+    als Proxmox-System zu nutzen, als Auftrag für Systemdienste (**Einstellungen →
+    Automatisierung → Systemdienste einrichten und reparieren**). Der feste root-Befehl
+    `opstend proxmox-token` legt dieselbe Rolle, denselben Benutzer und dasselbe Token an;
+    das gepinnte Zertifikat kommt aus `/etc/pve`. Seine Pakete zählen einmal, dort, wo
+    OpsTend sie installiert.
 - **Externer Host** (ein VPS, ein Server an einem anderen Standort): OpsTend sucht zuerst
   seinen VPN-Dienst. Gibt es keinen, legt es einen auf dem bestgelegenen Knoten an
   (verkabelt, schnelle Leitung, freie Kapazität; die Gründe werden angezeigt) und verbindet
@@ -143,6 +150,17 @@ Port 8443, und den Cluster-Port 47471 deiner Knoten). Sonst nichts in deinem Net
 einmal andere Dienste auf dem VPN-Knoten. Erlaube **Mein ganzes Netz** je Host nur für
 Hosts, denen du wie deinen eigenen vertraust, etwa einem zweiten Standort. Ändern kannst
 du das unter **Netzwerk → VPN** (ein Auftrag mit Vorschau).
+
+SSH, OpenBao und der Dienst für Schwachstellendaten auf deinen Knoten bleiben für so einen
+Host also mit Absicht zu. Ein *verwalteter* Host braucht sie nie: SSH geht von deinem Netz
+zum Host, nie zurück; Schwachstellendaten fragt der führende Knoten ab; und ein Geheimnis,
+das der Host nicht selbst aus OpenBao lesen kann, reicht der führende Knoten für diesen
+einen Schritt weiter.
+
+Auf dem Host gibt OpsTend `wg` die WireGuard-Einstellungen über eine kurzlebige Datei, die
+nur root lesen kann, in `/etc/wireguard`. Diesen Ordner erlaubt Ubuntus AppArmor-Profil
+für `wg`, das Profil bleibt also durchgesetzt. Lehnt WireGuard die Einstellungen ab, zeigt
+der Schritt, was `wg` gemeldet hat (Schlüssel werden nie wiederholt).
 
 ### Stattdessen ein eigenes VPN
 
@@ -296,7 +314,7 @@ genauso gesagt.
 | openSUSE Tumbleweed | ja | ja, aus den Schwachstellendaten von OpsTend | Sicherheitsupdates; alle Updates, solange diese Daten fehlen |
 | Alpine | ja | ja, aus den Schwachstellendaten von OpsTend | Sicherheitsupdates; alle Updates, solange diese Daten fehlen |
 | Arch (braucht `pacman-contrib` und `fakeroot`; der Installer bringt sie mit) | ja | ja, aus dem Arch Linux Security Tracker | nichts; starte Updates unter **Updates** |
-| Arch Linux ARM | ja | nein | nichts; starte Updates unter **Updates** |
+| Arch Linux ARM | ja | ja für Pakete, die auch Arch Linux baut (aus dem Arch-Linux-Security-Tracker); nicht für seine eigenen Pakete | nichts; starte Updates unter **Updates** |
 
 Jeder Rechner lässt sich auf seiner Seite anders einstellen (**Systeme → der Rechner →
 Updates**): *automatisch* (der Standard oben), *Sicherheitsupdates*, *alle Updates* oder
@@ -331,9 +349,11 @@ starte*, weil ein Sicherheitsupdate dort weiterhin jedes andere Update mitbringt
 Welche **bekannten Schwachstellen** die installierten Pakete haben, beantwortet der
 Sicherheits-Scan (siehe [Schwachstellendaten](schwachstellendaten.md)): für Debian,
 Ubuntu, Alpine, AlmaLinux, Rocky Linux, Red Hat Enterprise Linux, SUSE, openSUSE und,
-über seinen eigenen Tracker, Arch Linux. Für **Fedora** und **Arch Linux ARM**
+über seinen eigenen Tracker, Arch Linux. Für **Fedora**
 veröffentlicht niemand Daten, die sich Paket für Paket prüfen lassen; diese Rechner
 bekommen ihre Updates, und die Seite Sicherheit zeigt sie als nicht geprüft.
+
+Auf **Arch Linux ARM** erscheinen die Pakete, die nur es baut (die Kernel namens linux-aarch64 und ähnliche, die Boot-Dateien der Boards, seine eigenen Repositories alarm und aur und alles ohne Repository), als Hinweis auf der Seite Sicherheit: *Pakete, die keine Schwachstellendaten abdecken*. Ihre Updates gelten nie als Sicherheitsupdates; der Rest des Rechners wird wie bei Arch Linux eingestuft. Die übrigen Pakete werden wie bei Arch Linux mit dem Security Tracker verglichen, denn Arch Linux ARM baut von den meisten dieselbe Version.
 
 ### Der Weg zurück eines Updates
 

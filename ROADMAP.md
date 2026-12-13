@@ -14,8 +14,8 @@ Every item serves one of the ideas in [What OpsTend is](docs/concept.md).
 | Idea | Today | What is missing |
 | --- | --- | --- |
 | [One fleet, across sites](docs/concept.md#fleet) | ✅ works | OPNsense, OpenWrt, MikroTik and SNMP were tested on virtual machines, not on hardware switches, firewalls or access points; UniFi inventory via both APIs ran on a real console; UniFi write actions have not been verified on hardware. For now OpsTend manages Linux only. Windows and macOS machines are not managed; they are for operating OpsTend in the browser. Rights per site (who may operate which location). SNMP, OPNsense, OpenWrt and MikroTik only read; changes go through UniFi and Linux routers. |
-| [Servers and applications maintain themselves](docs/concept.md#self-maintenance) | 🟡 partly | Hosts without managed Proxmox, Snapper or the supported ZFSBootMenu layout have no way back. A ZFSBootMenu host whose agent stays unreachable needs recovery from its console. Physical hardware is still unverified. Storage locations (several backup targets of the kinds S3, SFTP, WebDAV, rclone, Internxt and restic REST server, each with a way to recover from it) are built and tested in code, but not yet checked on lab machines. Internxt has not been tried with a real account yet and needs an Internxt plan that allows rclone. Arch Linux ARM has no source of vulnerability data: its security updates are not told apart. Advisories still require an exact version from the image or its verified GitHub revision. Publishing an application through an entry node has run on lab machines with a certificate authority of the lab's own, not with Let's Encrypt and public DNS. |
-| [Any software, through adapters built with AI](docs/concept.md#adapters) | 🟡 partly | Images built from source come only from public repositories on GitHub, GitLab.com and Codeberg. |
+| [Servers and applications maintain themselves](docs/concept.md#self-maintenance) | 🟡 partly | Hosts without managed Proxmox, Snapper or the supported ZFSBootMenu layout have no way back. A ZFSBootMenu host whose agent stays unreachable needs recovery from its console. Physical hardware is still unverified. Storage locations (several backup targets of the kinds S3, SFTP, WebDAV, rclone, Internxt and restic REST server, each with a way to recover from it) are built and tested in code, but not yet checked on lab machines. Internxt has not been tried with a real account yet and needs an Internxt plan that allows rclone. On Arch Linux ARM, packages that only it builds (its kernels, board and own-repository packages) have no vulnerability data: they are listed as not covered and their updates are not told apart. Advisories still require an exact version from the image or its verified GitHub revision. Publishing an application through an entry node has run on lab machines with a certificate authority of the lab's own, not with Let's Encrypt and public DNS. |
+| [Any software, through adapters built with AI](docs/concept.md#adapters) | 🟡 partly | Images built from source come from GitHub, GitLab.com, Codeberg and forges you name (Forgejo, Gitea, GitLab), also from private repositories with a read-only token that only the building host reads. Updates of such a source are not looked up yet. |
 | [Sealed environments – a break-in stays inside](docs/concept.md#isolation) | ✅ works | VMs and containers you create yourself in Proxmox or libvirt use your networks as you configured them. A kernel flaw that breaks out of a container also breaks this boundary; run software you do not trust at all in a VM. |
 | [You stay in control, with or without AI](docs/concept.md#control) | ✅ works | Rights per site - a role counts for the whole fleet. Passkeys. |
 
@@ -176,9 +176,12 @@ MikroTik (they read; see *Built*), QDevice and ZFS replication, acceptance on re
   24.04 with ZFSBootMenu on physical hardware and add recovery for unsupported boot
   layouts. Recovery when the agent stays unreachable still needs console access.
   [Issue #215](https://github.com/grethel-labs/opstend/issues/215)
-- [ ] **Security updates on Arch Linux ARM.** Find a vulnerability data source that
-  covers Arch Linux ARM packages and verify that OpsTend distinguishes security updates
-  on an Arch Linux ARM host. [Existing Arch Linux support](https://github.com/grethel-labs/opstend/pull/188)
+- [x] **Security updates on Arch Linux ARM.** No ARM-specific feed exists, so packages
+  Arch Linux also builds (95 % of `core` and `extra` have the same version) are checked
+  against the Arch Linux security tracker; the kernels, board packages and own
+  repositories of Arch Linux ARM are listed as not covered. Verified on an emulated
+  aarch64 lab machine with the vulnerability data service (advisories 1.1.0).
+  [#216](https://github.com/grethel-labs/opstend/issues/216)
 - [x] **Release notes from other forges and changelog files.** Versions include notes
   from GitLab.com, Codeberg and Markdown changelogs. Verified through the live update API
   on `cn-0001` with glab, Forgejo and Grafana. [#217](https://github.com/grethel-labs/opstend/issues/217)
@@ -196,8 +199,21 @@ MikroTik (they read; see *Built*), QDevice and ZFS replication, acceptance on re
 
 **Any software, through adapters built with AI**
 
-- [ ] **Source builds from private repositories.** Fetch the pinned commit with a read-only
-  credential and keep that credential out of the sealed build. [Existing source builds](https://github.com/grethel-labs/opstend/pull/174)
+- [x] **Source builds from private repositories.** The pinned commit is fetched with a
+  read-only token held in OpenBao that only the building host reads, and it stays out of
+  the sealed build, the logs and the jobs. On lab VMs, a private Forgejo repository was
+  built, run and passed its health check; a wrong token ended the build with a clear
+  sentence. Private GitHub and GitLab.com repositories are covered by tests only (they
+  need an account of the owner). [#221](https://github.com/grethel-labs/opstend/issues/221)
+- [ ] **New services from where their projects publish them.** Built: the catalog looks in
+  sources a person chooses (default: GitHub repositories of grethel-labs with the topic
+  `opstend-service`; also container images by their labels and Docker Hub namespaces),
+  reads the adapter of the latest release, pins its images by digest, verifies their
+  signed build records and offers them apart from the built-in ones; a person adds one as
+  a draft, which runs in sandboxes only until approved ([how](docs/adapters.md#services-their-projects-publish)).
+  Tried against the real GitHub, ghcr.io and Docker Hub from a workstation; open: a run on
+  the lab fleet, cosign signatures in the registry (today the GitHub build record), listing
+  the packages of a ghcr.io organisation, a release file with pinned images for advisories.
 - [x] **Source builds for another CPU architecture.** A QEMU-enabled builder can
   supply a Linux amd64 or arm64 target when a native builder has no room.
   On `cn-0001`, built for arm64 on an amd64 VM, imported the same image ID into a
@@ -234,9 +250,14 @@ an engine remain open in the [design](docs/design-requirements.md).
 Linux users and groups, host enrollment, the private DNS zones and a private CA.
 New fleets select it during first start and can choose their own FreeIPA server or skip
 the connection. Administrators can connect an existing FreeIPA endpoint under Applications → System services.
-The controller configuration also supports a read-only inventory account. OpsTend verifies the private address, hostname and pinned CA and links
-to the native administration interface. OpsTend's own access and cluster certificate
-authority stay independent.
+OpsTend verifies the private address, hostname and pinned CA and links to the native
+administration interface. With a Directory administrator's login, used once, OpsTend
+makes its own account there (role `OpsTend`: DNS, hosts, host enrollment, people and
+groups), keeps its password as access data and replaces it every 30 days; the page then
+shows the Directory's numbers. Nodes elsewhere reach the Directory through the VPN hub,
+on its own ports only, kept up to date by a system job. OpsTend's own access and cluster
+certificate authority stay independent. The design for the remaining parts is in
+[docs/design-directory.md](docs/design-directory.md).
 
 A joining node inherits the fleet's choice and uses the existing Directory server.
 Joining a node is independent of installing or moving a fleet-wide system service.
@@ -251,8 +272,15 @@ managed realm. See [the controller handoff](docs/managed-directory.md).
   Review the private subnet, upstream resolvers, client networks and backup target before provisioning.
   Bind the job to the fleet's provider slot and retain the same workload ID across retries
   and leader changes.
-- [ ] Integrate scoped user, DNS, host and certificate changes with approval, live readback and
-  recovery. Keep private keys where they are used. Connect authentik through restricted LDAPS.
+- [x] OpsTend's own scoped account, made once from an administrator's login, rotated by itself.
+- [x] Nodes elsewhere reach the Directory through the VPN hub, limited to its ports.
+- [ ] Names of nodes, hosts and applications in the Directory's DNS, kept by jobs.
+- [ ] Nodes resolve the realm's zone through the Directory (split DNS).
+- [ ] Enroll Linux hosts in the realm as jobs, and remove them with the host.
+- [ ] People and groups managed from OpsTend as jobs.
+- [ ] Nightly Directory backups with the fleet's, an incident when it does not answer, Zorec tools.
+- [ ] Integrate certificate changes with approval, live readback and recovery. Keep private
+  keys where they are used. Connect authentik through restricted LDAPS.
 - [ ] Qualify the managed profile through fresh install, CA continuity after restore, Linux
   enrollment across sites and a denied request from outside the approved networks.
 
@@ -289,6 +317,16 @@ that core stays OpsTend's own; around it, OpsTend builds on existing projects in
 writing its own. The owner let the decisions be taken by one rule: **what is convenient
 and what is safe are combined; where they cannot be, it is a setting, and the safe choice
 is the default.** Each item is done only when it runs in the lab.
+
+**Vulnerability coverage**
+
+- **Trivy's own scanner next to the Advisories service** (issue 235): measured on 13
+  December 2026 with the same image digests, see
+  [the evaluation](docs/design-trivy-vs-advisories.md). Trivy adds no confirmed
+  findings for Alpine, npm, PyPI, Go or Debian images; the service finds 132 more on
+  Debian. **Decided: production stays on Advisories.** Open for a later decision:
+  measure Java, .NET, Ruby, Rust and distributions OSV lacks, and add Debian's tracker
+  to the service if unfixed issues matter.
 
 **Ways in**
 
@@ -482,7 +520,6 @@ later as a managed system).
 | Zorec calls tools over the internal MCP server | done | unit tests incl. the wire formats of OpenAI-compatible servers, Ollama and Claude; **live** on 2026-11-30 with Qwen 3.6 35B: answers in 2-5 s after looking things up, a restart offered as a button. Found and fixed live: it called the backup schedule a backup, and a security question took 27 s on 171 findings (now 3 s). Found by tests: model errors left the MCP client wrapped and would have been server errors; questions matching a rule never reached the model. Ollama and Claude were not tried live |
 | Zorec as an agent for other agent systems (`ask_zorec` over MCP, A2A 1.0, a plugin and skill for Hermes Agent) | built | unit and API tests (rights per access, approval, audit, external permission, limits, A2A methods and errors); end-to-end against `opstend demo` over HTTPS with the official MCP SDK (both protocol generations) and an A2A client; Hermes Agent 0.23.3 against `opstend demo` on 2026-12-04: its MCP client connected with the certificate file and called `ask_zorec`, the plugin validated and its skill loaded, its A2A client got answers in one conversation. On lab machines on 2026-12-05, with Hermes Agent 0.23.3 and a 35B model: MCP connected and listed every tool; `ask_zorec` prepared a real job from an application's name, a person approved it and it ran; an unknown application and a plain question ended with "Nothing was prepared"; a look-only access was told so with the page link; Hermes' own A2A tool got a completed task; the audit log held the question, each tool Zorec called and the approval; switching agents off refused MCP and A2A; the 20th question in five minutes got 429 while another access kept working; a revoked access got 401 |
 | Backups outside the fleet (restic; S3 or SFTP) | done | unit tests, browser test; **live** on 2026-11-30 against Garage (S3) and an SSH server on a VM outside the fleet: all six applications with data copied by themselves; a wrong host key refused; no readable data on the server; a backup deleted locally was brought back from S3 and restored, the database as before. Found and fixed live: copies in parallel failed on the repository lock; the pause after one copy held up the next one; a change of storage did not copy again |
-| Storage locations: one list (S3, SFTP, WebDAV, rclone, Internxt, restic REST server), backups to several of them with their own retention, a choice per application, recovery from each kind | built | unit and API tests, browser test; the check on lab machines (every kind, a copy brought back and restored, `opstend recovery fetch` on a fresh machine) has not happened yet. **Internxt is built but not verified live:** it has not been tried with a real account, and it needs an Internxt plan that allows rclone |
 | Actions that nobody carries out | done | **Correction:** until 2026-11-30 an application action missing from the live code was reported as done although nothing happened; found live while building the off-site copies, now an error, and a test checks that every action is handled |
 | Trust chosen apart from location (managed or fully trusted); setups checked by tests | done | scenario tests; **live**: an external node added as fully trusted got a vote and the CA key 40 s after a local voter stopped, a change committed through the VPN; added again as managed it holds no CA key |
 | System services and applications in their own colours; online demo; write your own adapter | done | unit and browser tests; the published demo clicked through |
@@ -512,7 +549,7 @@ later as a managed system).
 | Vulnerability data as a slot (the advisories service run by OpsTend or elsewhere; until December 2026 also a built-in lookup) | done | unit + API tests; **live** on 2026-12-04 with OpsTend 0.42.3: advisories 0.2.0 run by OpsTend on a lab node, a full scan of five hosts and eleven application images through the service in 20 s, every target checked, data 2.8 hours old |
 | Vulnerability data only from the advisories service (set up by itself, switch job for fleets that used the built-in lookup, application advisories through the service, *unavailable since …* everywhere, category *system* in the policy) | built | unit + API + browser tests (desktop and phone width); **live** on 2026-12-06 with a development build on an eleven-node lab fleet that used the built-in lookup: the switch job mirrored only what the fleet runs (Debian, Alpine, openSUSE and the languages; first load 1 min 42 s, 442 MB downloaded, 0.7 GB of disk), a host without room was refused before installing, a stopped service showed *unavailable since …* and was scanned again a minute after OpsTend restarted it, and Arch updates were told apart as `arch-audit` does with a pre-release build of the service. Not live yet: moving the service to another host |
 | Public entries (Caddy on an entry node, ACME, withdrawing live) | done | unit tests, real Caddy against Pebble in CI; **live** on a build of the branch (see PR #138) and again on 2026-12-04 with OpsTend 0.42.3: entry set up on the node at another site, an application at home published, HTTPS answered, HTTP redirected with 308, security headers; withdrawn (no connection), restored, removed (no connection, nothing left). On 2026-12-10 a controlled finding triggered automatic withdrawal with real Caddy and Podman on a Debian VM on `cn-0001`. The app stayed up and the other route answered. Not live: Let's Encrypt with public DNS, a router forwarding 80/443 |
-| The model service run by OpsTend (grethel-labs/inference from its adapter, models from a fixed table, or the AI gateway) | done | unit + API + browser tests; **live** on development builds of PR #139: inference 0.1.0 with qwen3-0.6b installed in one job, Zorec answered with it, going back restored the previous models; on 2026-12-04 with OpsTend 0.42.3: the AI gateway 0.2.0 as the model service, Zorec connected through it |
+| The model service run by OpsTend (grethel-labs/inference from its adapter, models from a fixed table, or the AI gateway) | done | unit + API + browser tests; **live** on development builds of PR #139: inference 0.1.0 with qwen3-0.6b installed in one job, Zorec answered with it, going back restored the previous models; on 2026-12-04 with OpsTend 0.42.3: the AI gateway 0.2.0 as the model service, Zorec connected through it; on 2026-12-12 (#278) **one step** on a lab VM without a GPU: Inference 1.5.0 engine with qwen3-0.6b sized to 16384 tokens and the gateway installed and wired in one job, checks 2/2 each, Zorec answered through the gateway with the engine's context and a 4096-token reply budget. Sizing for GPUs (GTT/VRAM) is unit-tested only |
 
 ### Lab reference (verified on 2026-11-28)
 

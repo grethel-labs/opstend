@@ -124,6 +124,13 @@ test("network insights join UniFi and Proxmox facts", async ({ page }) => {
   await expect(page.getByText(/runs at 100 instead of 1000 Mbit\/s/)).toBeVisible();
 });
 
+test("the network overview names both ends of a VPN tunnel", async ({ page }) => {
+  await page.goto("/#/network");
+  const tunnel = page.getByTestId("vpn-tunnel").filter({ hasText: "wg-edge" });
+  await expect(tunnel.getByText("edge-01 ⇄ host-b")).toBeVisible();
+  await expect(tunnel.getByText("linux:edge-01")).toHaveCount(0);
+});
+
 test("path check explains why the guest network is blocked", async ({ page }) => {
   await page.goto("/#/network/path");
   await page.getByLabel(/^From/).selectOption({ label: "phone-tom (Client)" });
@@ -681,7 +688,7 @@ test("vulnerability data is a system service OpsTend runs: stopped, it says sinc
   await expect(slot).toContainText("Run by OpsTend");
   const card = page.getByTestId("vulnerability-data");
   await expect(card).toContainText("A vulnerability data service that OpsTend runs");
-  await expect(card).toContainText("Fedora, Arch Linux ARM");
+  await expect(card).toContainText("Fedora");
   await expect(card).not.toContainText("osv.dev");
   await expect(page.getByRole("checkbox")).toHaveCount(0);
   await card.getByRole("button", { name: "Test" }).click();
@@ -1493,6 +1500,46 @@ test("an identity service plan fills sign-in details while role settings need re
   await expect(page.getByTestId("oidc-settings").getByLabel("Client id")).not.toHaveValue("new-id");
 });
 
+test("Settings, Inference: one choice installs an engine and the gateway, and the tab shows both", async ({ page }) => {
+  await page.goto("/#/settings?tab=inference");
+  const card = page.getByTestId("model-service");
+  const form = card.getByTestId("inference-setup");
+  await form.getByRole("combobox", { name: "Host" }).selectOption({ label: "host-b" });
+  // Only what fits nuc-c is offered, each with its speed and context; the 4B model is chosen.
+  const chosen = form.getByRole("radio", { name: /Qwen3.5 4B, Q4_K_M · on the CPU/ });
+  await expect(chosen).toBeChecked();
+  await expect(form).toContainText(/about \d+ tokens\/s/);
+  await form.getByText(/Not possible on this host/).click();
+  await expect(form).toContainText(/It needs \d+ MB of memory on the GPU; 85 % of what is free there is \d+ MB\./);
+  await expect(form.getByTestId("inference-plan")).toContainText("installs the engine for Qwen3.5 4B, Q4_K_M and the AI gateway on host-b, connects them");
+  // The gateway alone stays possible, and says what it lacks without an engine.
+  await card.getByText("Other ways: the AI gateway alone, or engine and gateway in one application").click();
+  await card.getByRole("radio", { name: "Another host or an external provider" }).check();
+  await expect(card.getByTestId("gateway-without-engine")).toBeVisible();
+
+  await form.getByRole("button", { name: "Prepare" }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toContainText("Run Qwen3.5 4B, Q4_K_M for Zorec");
+  await expect(dialog).toContainText("Deploy Inference engine (CPU) on host-b");
+  await expect(dialog).toContainText("Deploy AI gateway (engines elsewhere) on host-b");
+  await expect(dialog).toContainText("then let Zorec use local:qwen3.5-4b");
+  await dialog.getByRole("button", { name: "Approve and run" }).click();
+  // The whole job, not the first of its steps: each finished step says "Done" too, while
+  // the gateway may still be starting and Zorec not yet connected to it.
+  await page.waitForURL(/#\/jobs\/[^/?]+$/);
+  const jobId = decodeURIComponent(new URL(page.url()).hash.split("/").pop() ?? "");
+  await expect.poll(async () => (await (await page.request.get(`/api/jobs/${jobId}`)).json()).job.state, { timeout: 60_000 }).toBe("succeeded");
+
+  await page.goto("/#/settings?tab=inference");
+  const engine = card.getByTestId("engine-card");
+  await expect(engine).toContainText("Qwen3.5 4B, Q4_K_M", { timeout: 15_000 });
+  await expect(engine).toContainText("host-b");
+  await expect(engine).toContainText(/Checks \d+\/\d+/);
+  await expect(card.getByTestId("gateway-card")).toContainText("AI gateway (engines elsewhere)");
+  await expect(card).toContainText("Zorec would use this model; AI is off.");
+  await expect(card.getByRole("heading", { name: "Add a model" })).toBeVisible();
+});
+
 test("the catalog groups Inference and opens its gateway setup", async ({ page }) => {
   await page.goto("/#/apps?tab=catalog");
   const cards = page.locator(".app-card");
@@ -1503,4 +1550,27 @@ test("the catalog groups Inference and opens its gateway setup", async ({ page }
   await page.getByRole("link", { name: "Set up Inference" }).click();
   await expect(page).toHaveURL(/tab=inference/);
   await expect(page.getByTestId("model-service")).toBeVisible();
+});
+
+test("a step whose copy did not work shows what stopped and the last lines of its log", async ({ page }) => {
+  const log = Array.from({ length: 200 }, (_, i) => `line ${i}`).join("\n") + "\nPermissionError: [Errno 13] Permission denied";
+  const job = {
+    id: "trialfailed", title: "Mirror Ubuntu in the vulnerability data service too", category: "system", target: "workload/advisories",
+    reason: "", requested_by: "system", state: "failed", fingerprint: "f", approved_by: "policy", term: 1, idempotency_key: "k",
+    created_at: "2026-12-12T09:14:58Z", updated_at: "2026-12-12T09:16:27Z", not_before: null, urgent: false, message: "", zorec_summary: null,
+    steps: [{
+      action: "workload.configure", params: { workload: "advisories" }, title: "", effect: "Change settings", state: "failed",
+      error: "With these settings it did not work on a copy of the data, so nothing was changed: Not stable: server stopped or restarted. Log of server: PermissionError: [Errno 13] Permission denied",
+      started_at: null, finished_at: null,
+      output: { trial: { containers: [{ service: "server", status: "exited", exit: 1, restarts: 1, oom: false, memory_mb: 1024, log }] } },
+    }],
+  };
+  await page.route("**/api/jobs/trialfailed", (route) => route.fulfill({ json: { job, events: [] } }));
+  await page.goto("/#/jobs/trialfailed");
+  const kept = page.getByTestId("trial-containers");
+  // The page waits for the session first, which a busy demo can answer slowly.
+  await expect(kept).toContainText("server", { timeout: 15_000 });
+  await expect(kept).toContainText("exit code 1");
+  await expect(kept.locator("pre")).toContainText("PermissionError: [Errno 13] Permission denied");
+  await expect(kept.locator("pre")).toContainText("line 0");
 });

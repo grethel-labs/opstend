@@ -53,7 +53,7 @@ export function HostDetail({ id }: { id: string }) {
         <div>
           <div className="eyebrow"><a href={href("/infra")}>{t("Hosts")}</a> · {h.site}</div>
           <h1>{h.name}</h1>
-          <p className="muted">{h.os} · {h.address}</p>
+          <p className="muted">{h.os} · {h.address}{h.hostname && h.hostname !== h.name && <> · <span data-testid="machine-name">{t("Machine name: {name}", { name: h.hostname })}</span></>}</p>
         </div>
         <div className="row">
           <HealthPill health={h.health} />

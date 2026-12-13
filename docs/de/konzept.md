@@ -79,7 +79,7 @@ die einzige verbindliche Quelle, und sie zählt nur, was auf echten Systemen lä
 
 - Hosts ohne verwaltetes Proxmox, Snapper oder das unterstützte ZFSBootMenu-Layout haben keinen Weg zurück. Bleibt der Agent auf einem ZFSBootMenu-Host unerreichbar, ist die Konsole nötig. Der Test auf physischer Hardware steht aus.
 - Speicherorte (mehrere Backup-Ziele der Arten S3, SFTP, WebDAV, rclone, Internxt und restic-REST-Server, jedes mit Weg zur Wiederherstellung) sind gebaut und im Code getestet, aber noch nicht auf Lab-Maschinen geprüft. Internxt ist noch nicht mit einem echten Konto ausprobiert und braucht einen Internxt-Tarif, der rclone erlaubt.
-- Für Arch Linux ARM gibt es keine Quelle für Schwachstellendaten: seine Sicherheitsupdates werden nicht unterschieden.
+- Für Arch Linux ARM gibt es zu Paketen, die nur dort gebaut werden (Kernel, Board- und eigene Repository-Pakete), keine Schwachstellendaten: Sie werden als nicht abgedeckt aufgeführt, ihre Sicherheitsupdates werden nicht unterschieden.
 - Sicherheitsmeldungen brauchen eine genaue Version aus dem Image oder seiner verifizierten GitHub-Revision.
 - Eine Anwendung über einen Eingangsknoten veröffentlichen ist auf Lab-Maschinen gelaufen, mit einer eigenen Zertifizierungsstelle des Labs, nicht mit Let's Encrypt und öffentlichem DNS.
 
@@ -103,7 +103,7 @@ die einzige verbindliche Quelle, und sie zählt nur, was auf echten Systemen lä
 
 **Noch nicht**
 
-- Aus Quellcode gebaute Images kommen nur aus öffentlichen Repositorys auf GitHub, GitLab.com und Codeberg.
+- Aus Quellcode gebaute Images kommen von GitHub, GitLab.com, Codeberg und von Forges, die du einträgst (Forgejo, Gitea, GitLab), auch aus privaten Repositorys mit einem schreibgeschützten Token, das nur der bauende Host liest. Updates einer solchen Quelle werden noch nicht gesucht.
 
 <a id="isolation"></a>
 

@@ -99,6 +99,12 @@ existing once the machine is set up.
   - *Linux:* OpsTend installs itself over SSH and joins the node to the cluster.
   - *Proxmox VE:* enter the root password once. OpsTend creates the role `OpsTend`, the
     user `opstend@pve` and an API token, and keeps only the token (encrypted).
+  - *Proxmox VE under an OpsTend node* (OpsTend installed on the Proxmox server itself)
+    needs no password: OpsTend notices Proxmox VE there and proposes to use it as a
+    Proxmox system, as a system service job (**Settings → Automation → Set up and repair
+    system services**). The fixed root command `opstend proxmox-token` creates the same
+    role, user and token; the pinned certificate comes from `/etc/pve`. Its packages
+    count once, where OpsTend installs them.
 - **External host** (a VPS, a server at another site): OpsTend first looks for its VPN
   service. If there is none, it creates one on the best-placed node (wired, fast link,
   free capacity; the reasons are shown) and then connects the new host to it.
@@ -132,6 +138,16 @@ forward. If both sides are behind NAT, use a VPS as the hub or one of the option
 and the cluster port 47471 of your nodes). Nothing else in your network, not even other
 services on the VPN node. Allow **My whole network** per host only for hosts you trust like
 your own, such as a second site. Change it under **Network → VPN** (a previewed job).
+
+So SSH, OpenBao and the vulnerability data service on your nodes stay closed to such a
+host, on purpose. A *managed* host never needs them: SSH goes from your network to the
+host, never back; vulnerability data is looked up by the leading node; and a secret the
+host cannot read from OpenBao itself is passed on by the leading node for that one step.
+
+On the host, OpsTend hands the WireGuard settings to `wg` through a short-lived file that
+only root can read, in `/etc/wireguard`. That is the folder Ubuntu's AppArmor profile for
+`wg` allows, so the profile stays enforced. If WireGuard refuses the settings, the step
+shows what `wg` said (keys are never repeated).
 
 ### Your own VPN instead
 
@@ -270,7 +286,7 @@ A missing `fakeroot` is said the same way.
 | openSUSE Tumbleweed | yes | yes, from OpsTend's vulnerability data | security updates; all updates while that data is missing |
 | Alpine | yes | yes, from OpsTend's vulnerability data | security updates; all updates while that data is missing |
 | Arch (needs `pacman-contrib` and `fakeroot`; the installer brings them) | yes | yes, from the Arch Linux security tracker | nothing; start updates under **Updates** |
-| Arch Linux ARM | yes | no | nothing; start updates under **Updates** |
+| Arch Linux ARM | yes | yes for packages Arch Linux also builds (from the Arch Linux security tracker); not for its own packages | nothing; start updates under **Updates** |
 
 Each machine can be set otherwise on its page (**Systems → the machine → Updates**):
 *automatic* (the default above), *security updates*, *all updates* or *only when I start
@@ -303,9 +319,13 @@ there still brings every other update.
 Which **known flaws** the installed packages have is answered by the security scan (see
 [Vulnerability data](vulnerability-data.md)): for Debian, Ubuntu, Alpine, AlmaLinux,
 Rocky Linux, Red Hat Enterprise Linux, SUSE, openSUSE and, through its own tracker,
-Arch Linux. For **Fedora** and **Arch Linux ARM** nobody publishes data that can be
-checked package by package; these machines get their updates, and the Security page
-shows them as not checked.
+Arch Linux and, package by package, Arch Linux ARM. For **Fedora** nobody publishes data
+that can be checked package by package; these machines get their updates, and the
+Security page shows them as not checked. On **Arch Linux ARM** the packages that only it
+builds (the kernels called linux-aarch64 and the like, the boot files of the boards, its
+own repositories alarm and aur, and anything no repository has) are listed in a note
+on the Security page, *Packages that no vulnerability data covers*; their updates are
+never called security updates, and the rest of the machine is classified as on Arch Linux.
 
 ### The way back of an update
 

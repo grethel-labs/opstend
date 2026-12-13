@@ -20,7 +20,7 @@ from opstend.builder import discovery
 from opstend.builder import draft as draft_rules
 from opstend.builder import image as image_build
 from opstend.builder.built import containerfile_path, needs_build
-from opstend.core.jobs import Job, JobState, Step
+from opstend.core.jobs import PERSON, Job, JobState, Step
 from opstend.core.models import Host, NodeState, Platform, Trust, trust_of, utcnow
 from opstend.deploy import analyzer
 from opstend.deploy.spec import WorkloadSpec, validate
@@ -47,6 +47,7 @@ from opstend.workloads.catalog import (
     AdapterStatus,
     SourceBuild,
     adapter_from_spec,
+    builtin_names,
     fill,
     localized,
     secret_values,
@@ -92,6 +93,9 @@ class WorkloadAction(BaseModel):
     command: str | None = Field(default=None, max_length=32)  # command: the action's id
     host: str | None = None  # move: the new host
     address: str | None = Field(default=None, max_length=18)  # move: fixed LAN address
+    # update: if its downloads cannot be copied for a trial on a copy, update without the
+    # trial. Only a person signed in to the web app can approve such a job.
+    allow_without_trial: bool = False
 
 
 class NewSettings(BaseModel):
@@ -161,6 +165,14 @@ class DeployFromSpec(BaseModel):
     secrets: dict[str, str] = Field(default_factory=dict)
 
 
+def untried(step: Step) -> Step:
+    """An update step a person allowed to run without its trial on a copy, when none is
+    possible. Its job waits for a person signed in to the web app (`jobs.PERSON`)."""
+    if step.action != "workload.update":
+        return step
+    return step.model_copy(update={"params": {**step.params, "untried": True, PERSON: True}})
+
+
 def routes(
     app: FastAPI,
     rt: Runtime,
@@ -179,6 +191,10 @@ def routes(
         The stored adapter definition is left out: `GET /api/workloads/{id}` gives it,
         translated, as `adapter`."""
         data.pop("definition", None)
+        # An application named as its catalog adapter is: that name, translated.
+        english = builtin_names().get(str(data.get("adapter") or ""))
+        if english and data.get("name") == english:
+            data["name"] = translate(english)
         data["tests"] = [
             {**c, "name": translate(c["name"])} if c.get("name") else c
             for c in data.get("tests", [])
@@ -663,6 +679,63 @@ def routes(
         the image of a service; the route that passes it has checked it. `host_settings`
         gives settings that depend on the host the application lands on.
         """
+        from_entry = any(step.action == "entry.apply" for step in then or [])
+        w, steps, reason = await stage(
+            req, s, deploy=deploy, images=images, host_settings=host_settings,
+            own_route=from_entry,
+        )  # fmt: skip
+        title = title or (
+            tr("Test {name} in a sandbox", name=w.name)
+            if w.environment == Environment.SANDBOX
+            else tr("Install {name}", name=w.name)
+        )
+        deploying, publishing = steps
+        return await job(
+            title, f"workload/{w.id}", [*deploying, *(then or []), *publishing], s.user,
+            reason=reason,
+        )  # fmt: skip
+
+    async def install_many(
+        parts: list[tuple[manager.InstallRequest, dict[str, Any], list[Step]]],
+        s: Any,
+        then: list[Step],
+        *,
+        title: str,
+    ) -> Any:
+        """Install several applications in one job, one after the other: each part is a
+        request, the parameters of its deployment step and the steps that follow it;
+        `then` comes last. Each is checked as if the ones before it were installed."""
+        steps: list[Step] = []
+        reasons: list[str] = []
+        staged: list[Workload] = []
+        try:
+            for req, deploy, after in parts:
+                w, (deploying, publishing), reason = await stage(req, s, deploy=deploy)
+                staged.append(w)
+                steps += [*deploying, *after, *publishing]
+                reasons.append(reason)
+        except HTTPException:
+            # What was staged before goes again: nothing stays half prepared.
+            for w in staged:
+                for secret_id in set(w.secrets.values()):
+                    await rt.write({"op": "delete", "kind": "secret", "id": secret_id})
+                await rt.write({"op": "delete", "kind": "workload", "id": w.id})
+            raise
+        first = staged[0].id if staged else ""
+        return await job(title, f"workload/{first}", [*steps, *then], s.user,
+                         reason=" ".join(r for r in reasons if r))  # fmt: skip
+
+    async def stage(
+        req: manager.InstallRequest,
+        s: Any,
+        *,
+        deploy: dict[str, Any] | None = None,
+        images: dict[str, str] | None = None,
+        host_settings: Callable[[dict[str, Any]], dict[str, Any]] | None = None,
+        own_route: bool = False,
+    ) -> tuple[Workload, tuple[list[Step], list[Step]], str]:
+        """Check one installation, seal its secrets and store the application to be
+        deployed: its deployment steps, the steps that publish it, and why it is safe."""
         found = rt.adapters().get(req.adapter)
         if found is None:
             raise HTTPException(404, tr("Adapter not found"))
@@ -676,8 +749,7 @@ def routes(
             raise HTTPException(422, str(exc)) from exc
         secret_ids = {name: manager.new_secret_id(req.id, name) for name in values}
         # Only the entry's own route ends with its configuration being loaded.
-        from_entry = any(step.action == "entry.apply" for step in then or [])
-        w, adapter_def = resolve(req, secret_ids, own_route=from_entry)
+        w, adapter_def = resolve(req, secret_ids, own_route=own_route)
         for service in w.services:
             if images and service.name in images:
                 service.image = images[service.name]
@@ -696,7 +768,7 @@ def routes(
             extra = host_settings(rt.store.get("host", info["host"]) or {})
             if extra:
                 req = req.model_copy(update={"settings": {**req.settings, **extra}})
-                w, adapter_def = resolve(req, secret_ids, own_route=from_entry)
+                w, adapter_def = resolve(req, secret_ids, own_route=own_route)
                 for service in w.services:
                     if images and service.name in images:
                         service.image = images[service.name]
@@ -719,11 +791,6 @@ def routes(
             "workload.create",
             f"workload/{w.id}",
             detail={"adapter": w.adapter, "environment": w.environment},
-        )
-        title = title or (
-            tr("Test {name} in a sandbox", name=w.name)
-            if w.environment == Environment.SANDBOX
-            else tr("Install {name}", name=w.name)
         )
         # Ports declared for the public with a host name are published in the same
         # job, if there is an entry and the name is ready; the reason says what happens.
@@ -749,40 +816,35 @@ def routes(
             if unbuilt
             else []
         )  # fmt: skip
-        return await job(
-            title,
-            f"workload/{w.id}",
+        deploying = [
+            *build_first,
+            Step(
+                action="workload.deploy",
+                params={**(deploy or {}), "workload": w.id, "host": w.host_id, "fresh": True},
+            ),
+            *([Step(action="workload.first_start", params=waiting(w.id, long))] if long else []),
+        ]
+        reason = " ".join(
             [
-                *build_first,
-                Step(
-                    action="workload.deploy",
-                    params={**(deploy or {}), "workload": w.id, "host": w.host_id, "fresh": True},
-                ),
+                sentences(x["text"] for x in info["isolation"][: 4 if w.listen_all else 3]),
+                *notes,
                 *(
-                    [Step(action="workload.first_start", params=waiting(w.id, long))]
-                    if long
+                    [tr("Install the exact images from assessment {id}.", id=req.assessment)]
+                    if req.assessment
                     else []
                 ),
-                *(then or []),
-                *(Step(action="publication.publish", params=p) for p in publish),
-            ],
-            s.user,
-            reason=" ".join(
-                [
-                    sentences(x["text"] for x in info["isolation"][: 4 if w.listen_all else 3]),
-                    *notes,
-                    *(
-                        [tr("Install the exact images from assessment {id}.", id=req.assessment)]
-                        if req.assessment
-                        else []
-                    ),
-                    *used,
-                    *uses.warnings(w),
-                ]
-            ),
+                *used,
+                *uses.warnings(w),
+            ]
+        )
+        return (
+            w,
+            (deploying, [Step(action="publication.publish", params=p) for p in publish]),
+            reason,
         )
 
     app.state.install_with = install_with
+    app.state.install_many = install_many
 
     def waiting(workload_id: str, long: first_start.Watch) -> dict[str, Any]:
         """The parameters of the step that waits for a long first start; the preview
@@ -1339,6 +1401,8 @@ def routes(
                 raise HTTPException(409, tr("Choose one of the offered versions."))
             if found.blocked:
                 raise HTTPException(409, found.blocked)
+            if body.allow_without_trial:
+                steps = [untried(step) for step in steps]
             return await job(
                 "",
                 target,
@@ -1358,10 +1422,11 @@ def routes(
             offered = {(i["service"], i["candidate"]) for i in versions_of(w)["items"]}
             if not body.images or any(pair not in offered for pair in body.images.items()):
                 raise HTTPException(409, tr("Choose one of the offered versions."))
+            step = Step(action="workload.update", params={"workload": w.id, "images": body.images})
             return await job(
                 "",
                 target,
-                [Step(action="workload.update", params={"workload": w.id, "images": body.images})],
+                [untried(step) if body.allow_without_trial else step],
                 s.user,
                 reason=tr(
                     "A backup first; the new version must pass on a copy of the data before anything changes. If it fails afterwards, data and version go back."

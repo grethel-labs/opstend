@@ -76,11 +76,12 @@ def fields_table(schema: dict[str, Any], docs: dict[str, str] | None = None, own
 
 GROUPS = [
     ("Sign-in and first start", ("/api/session", "/api/setup", "/api/account", "/api/i18n")),
+    ("Getting started", ("/api/first-steps", "/api/docs")),
     ("API tokens", ("/api/tokens", "/api/web-certificate", "/metrics",)),
     ("Accounts", ("/api/identity/oidc", "/api/users",)),
     ("System services", ("/api/system-services", "/api/directory")),
     ("Disaster recovery", ("/api/disaster", "/api/data-key")),
-    ("Secrets and OpenBao", ("/api/secrets",)),
+    ("Secrets and OpenBao", ("/api/secrets", "/api/build-sources")),
     ("Public entry", ("/api/public-entry", "/api/publications")),
     ("Model service", ("/api/model-service", "/api/emergency")),
     ("Vulnerability data", ("/api/vulnerability-data",)),
@@ -404,6 +405,7 @@ ADAPTER_DOCS = {
     "Adapter.network": "What the application may reach",
     "Adapter.tests": "Checks that must pass in the sandbox, and then every 30 seconds while it runs. At least one.",
     "Adapter.actions": "Maintenance commands a person can run, at most 8",
+    "Adapter.panel": "Pages the application brings into the web app: facts, tables, forms, buttons and a link to its own interface. See [panels](panels.md).",
     "Adapter.backup_paths": NOT_APPLIED + " What is backed up is decided by each volume's `backup`.",
     "Adapter.update": "How far updates are offered: `none`, `patch`, `minor` or `major`. Only rebuilt images and patch releases install themselves; major versions always ask.",
     "Adapter.architectures": "Processor architectures the images exist for; other hosts are not offered",
@@ -433,6 +435,7 @@ ADAPTER_DOCS = {
     "ServiceSpec.read_only": "The container's own files cannot be changed (volumes and `/tmp` can). Set `false` only if the software needs it.",
     "ServiceSpec.depends_on": "Services that must be started first",
     "ServiceSpec.capabilities": "Capabilities beyond the few every container gets. Only `NET_BIND_SERVICE` is accepted: for images whose program is marked as binding ports below 1024 and does not start without.",
+    "ServiceSpec.nested_containers": "The part starts containers of its own with rootless Podman inside its container, such as a CI runner or a code checker with sandboxes. OpsTend then unmasks the paths under `/proc` (`--security-opt=unmask=/proc/*`) so that those containers can mount their own `/proc`; on hosts with AppArmor it runs under the profile `opstend-nested` (that of every container, plus user namespaces and the mounts of a container inside them), started through the Podman module `opstend-nested.conf` that `opstend prepare-containers` writes, so Podman 4.7 or newer. The part keeps its user namespace, gets no capability and no device. The install preview says so, an update that turns it on asks a person, and a model's draft that asks for it is refused. Use a storage driver that needs no device, such as `vfs`.",
     "PortSpec.container": "Port inside the container",
     "PortSpec.protocol": "`tcp` or `udp`",
     "PortSpec.exposure": "`internal`: only this application's services. `lan`: also your networks. `public`: meant for the internet. With a public entry (see [Publishing an application](../publishing.md)) and a `hostname` it is published when the application is installed, and its port is then open to the entry only; without an entry it is reachable from your networks only. Refused in drafts.",
@@ -585,6 +588,13 @@ def adapter_schema() -> str:
         **Adapter.model_json_schema(),
     }
     return json.dumps(schema, indent=2)
+
+
+def panel_schema() -> str:
+    """JSON Schema (2020-12) of an adapter's `panel:` section, for service builders."""
+    from opstend.workloads import panel
+
+    return json.dumps(panel.schema(), indent=2)
 
 
 def adapter_page() -> str:
@@ -889,6 +899,7 @@ def main() -> int:
         "apply.md": apply_md,
         "apply.schema.json": apply_schema,
         "adapter.schema.json": adapter_schema(),
+        "panel.schema.json": panel_schema(),
         "config.md": config_page(),
         "cli.md": cli_page(),
     }

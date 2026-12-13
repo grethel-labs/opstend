@@ -311,6 +311,9 @@ body.console-expanded .zorec-fab { display: none; }
 .msg.note { background: transparent; border: 1px dashed var(--line); padding: 6px 10px; font-size: 0.8rem; color: var(--muted); }
 .msg.note summary { cursor: pointer; display: flex; gap: 6px; align-items: center; }
 .msg.note .cmdout { margin-top: 6px; }
+.trial { margin-top: 8px; display: grid; gap: 4px; }
+.trial summary { cursor: pointer; }
+.trial .cmdout { margin-top: 4px; }
 
 /* --- adding hosts ------------------------------------------------------------------- */
 .wizard-steps { display: flex; flex-wrap: wrap; gap: 6px; padding: 0; margin: 0; list-style: none; }

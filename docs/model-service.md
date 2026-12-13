@@ -17,15 +17,47 @@ with OpsTend. Any adapter that meets the
 [ai-model contract](reference/interfaces.md#ai-model-run-by-opstend) can take its place;
 see [your own model server](#your-own-model-server).
 
-## Set up the Inference gateway
+## Set up Inference in one step
 
-Open **Applications → Catalog → Inference → Set up Inference**. Choose a host
-and where the models will run. A local engine can use CPU or Vulkan GPU, subject
-to the host's available resources. For engines on other hosts, subscriptions or
-cloud APIs, install the gateway without a local engine. Add the source in the
-gateway before connecting it to Zorec. A gateway with a local engine can also
-use additional providers. Use **Install individual components** for standalone
-model servers and separate engines.
+Open **Settings → Inference** (or **Applications → Catalog → Inference → Set up
+Inference**). Choose a host: OpsTend lists the models that fit it, each on the GPU or
+the CPU, with about how fast it writes, the context it gets and what it reserves. One
+choice prepares one job with a preview that
+
+1. installs an **engine** for the model on that host (`inference-engine` on the CPU,
+   `inference-engine-vulkan` on a GPU), sized to the host (below), and waits for its
+   download and its checks;
+2. installs the **AI gateway** beside it, or connects the gateway there already is to
+   the new engine;
+3. asks the gateway for one real answer with the model (`local:<model>`) and lets
+   Zorec use it, with the context the engine serves and room to reply.
+
+The Inference tab then shows each engine (host, GPU, GPU memory in use, the memory it
+reserves, the model, its context, its checks and how fast the last answer was written)
+and the gateway with the engines it connects. **Add a model** runs the same step for
+another model or host: the new engine joins the same gateway.
+
+**How a model is sized.** OpsTend estimates what the model needs as the model service
+does: its files (with a draft model and an embedding table), the key and value cache
+for every token of the context, and buffers; never less than the model table says. On
+the GPU this must stay below **85 % of the GPU's free memory**: VRAM on a card of its
+own, GTT (shared system memory) on an APU. GTT is not counted against a container's
+memory limit, so an engine that took more would stop the whole host. On the CPU the
+same 85 % applies to the host's free memory as placement counts it. OpsTend reads the
+GPU's memory from its driver (amdgpu: `mem_info_vram_*`, `mem_info_gtt_*`); a GPU whose
+driver does not say is sized against the system memory. The context chosen is the
+longest that fits, up to 262144 tokens on a GPU and 32768 on a CPU (a CPU reads some 40
+tokens a second, so a longer window would take minutes to fill). The disk must hold the
+download plus 2 GB.
+
+**What Zorec is told.** `model_service.connect` takes the context the engine serves and
+caps it at the longest that fits the engine's host (as if the engine itself were not
+there, since it runs), and gives Zorec a reply budget of an eighth of it: at least
+4096 tokens, at most 16384.
+
+The gateway alone (**Other ways** on the same tab, "Another host or an external
+provider") stays possible for subscriptions and cloud APIs. It connects every engine of
+the fleet; when there is none yet, the form says so and points to the step above.
 
 Under **Applications → System services**, read who runs the service. Under
 **Settings → Zorec & AI**, review which model sources Zorec may use and the

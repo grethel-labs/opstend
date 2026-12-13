@@ -82,7 +82,7 @@ def test_alpine_versions_compare_like_apk(a, b, expected):
     [("apt", "debian", "marked"), ("dnf", "fedora", "marked"),
      ("zypper", "opensuse-leap", "marked"), ("zypper", "sles", "marked"),
      ("zypper", "opensuse-tumbleweed", "data"), ("apk", "alpine", "data"),
-     ("pacman", "arch", "data"), ("pacman", "archarm", ""), ("zypper", "opensuse-slowroll", "")],
+     ("pacman", "arch", "data"), ("pacman", "archarm", "data"), ("zypper", "opensuse-slowroll", "")],
 )  # fmt: skip
 def test_each_distribution_has_its_source(manager, os_id, source):
     assert host_security.source_for(manager, os_id) == source
@@ -281,9 +281,8 @@ def test_modes_arch_waits_unless_security_is_chosen():
     assert host_mode.effective(store, arch) == "security"
     assert "complete upgrades" in host_mode.describe(store, arch)["why"]
     arm = Host(id="linux:arm", name="arm", platform="linux", address="10.0.0.3",
-               tags=["pkg=pacman"])  # fmt: skip
-    store.put(host_mode.KIND, arm.id, {"id": arm.id, "updates": "security"})
-    assert host_mode.effective(store, arm) == "manual"  # Arch Linux ARM: no source
+               tags=["pkg=pacman", "security=data"])  # fmt: skip
+    assert host_mode.effective(store, arm) == "manual"  # like Arch: waits for the owner
 
 
 # --- installing only those ------------------------------------------------------------

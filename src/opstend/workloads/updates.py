@@ -63,6 +63,9 @@ class ImageUpdate(Stored):
 class Failure(Localized):
     reason: str
     at: datetime = Field(default_factory=utcnow)
+    # No trial on a copy was possible: the application's downloads could not be copied
+    # beside it. A person may then update without the trial (`jobs.PERSON`).
+    no_trial: bool = False
 
 
 class AppUpdates(Localized):

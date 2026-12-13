@@ -57,7 +57,12 @@ avvia da solo su un altro host dal suo backup.
 
 Finché non è pronto, installare un'applicazione che ha bisogno di un segreto dice che
 OpenBao è in fase di configurazione. Se nessun host può eseguirlo, **Servizi di sistema**
-e **Impostazioni → Segreti** dicono perché; OpsTend riprova ogni 15 minuti.
+e **Impostazioni → Segreti** dicono perché. Se la configurazione non riesce, OpsTend
+riprova da solo dopo 10 e poi dopo 30 minuti. Dopo il terzo fallimento si ferma: un
+incidente in **Gestione** nomina il passaggio non riuscito e l'ultimo errore, e
+un'operazione attende la tua approvazione; approvarla riprova. Un Proxmox VE senza
+abbonamento viene riconosciuto: OpsTend propone, come operazione con anteprima, di passare
+al repository senza abbonamento di Proxmox, mai in silenzio.
 
 ## Una flotta aggiornata
 

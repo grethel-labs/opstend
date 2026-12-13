@@ -65,6 +65,9 @@ async def test_official_inventory_and_actions(private_api: bool) -> None:
         assert snapshot.networks[0].vlan == 30
         assert snapshot.clients[0].name == "Printer"
         assert snapshot.firewall[0].src == "zone:Internal"
+        assert [(t.name, t.kind, t.a_host, t.up, t.source_id) for t in snapshot.tunnels] == [
+            ("Office Berlin", "ipsec", gateway.id, None, "home")
+        ]
         assert not snapshot.gaps
         await source.act(Action.DEVICE_RESTART, {"mac": switch.mac}, {})
         await source.act(Action.POE_CYCLE, {"mac": switch.mac}, {"port": 1})
@@ -207,3 +210,54 @@ def test_unifi_legacy_tls_keeps_certificate_verification() -> None:
     assert legacy.verify_mode == ssl.CERT_REQUIRED
     assert legacy.verify_flags == ordinary.verify_flags & ~ssl.VERIFY_X509_STRICT
     assert legacy.cert_store_stats()["x509"] == 1
+
+
+def test_the_private_api_details_a_tunnel_the_official_api_also_lists() -> None:
+    from opstend.core.models import Tunnel
+    from opstend.network.sources.unifi_api import join_tunnels
+
+    official = [
+        Tunnel(id="unifi-vpn:uuid-1", name="Office", kind="ipsec", a_host="g", b_host="x", up=None),
+        Tunnel(
+            id="unifi-vpn:uuid-2", name="Lab", kind="wireguard", a_host="g", b_host="y", up=None
+        ),
+    ]
+    private = [
+        Tunnel(id="unifi-vpn:abc", name="Office", kind="ipsec", a_host="g", b_host="198.51.100.4",
+               remote="198.51.100.4", up=None)
+    ]  # fmt: skip
+    assert [(t.id, t.remote) for t in join_tunnels(private, official)] == [
+        ("unifi-vpn:abc", "198.51.100.4"),
+        ("unifi-vpn:uuid-2", None),
+    ]
+
+
+async def test_a_controller_without_the_tunnel_list_reports_it_as_a_gap() -> None:
+    data = json.loads(FIXTURE.read_text())
+    del data["vpn/site-to-site-tunnels"]
+    prefix = "/proxy/network/integration/v1/"
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        path = request.url.path.removeprefix(prefix)
+        if path.startswith("sites/"):
+            _, _, path = path.split("/", 2)
+        if path not in data:
+            return httpx.Response(404)
+        found = data[path]
+        if isinstance(found, list):
+            offset = int(request.url.params["offset"])
+            return httpx.Response(
+                200,
+                json={"data": found[offset : offset + 1], "offset": offset,
+                      "totalCount": len(found)},
+            )  # fmt: skip
+        return httpx.Response(200, json=found)
+
+    source = UnifiApi("home", "Home", "https://192.0.2.1", "network-key",
+                      transport=httpx.MockTransport(handle))  # fmt: skip
+    try:
+        snapshot = await source.snapshot()
+        assert snapshot.tunnels == [] and snapshot.gaps == ["tunnels"]
+        assert snapshot.devices  # the rest is read as before
+    finally:
+        await source.close()
