@@ -4630,5 +4630,13 @@
  "OpsTend's API token may not read it": "das API-Token von OpsTend darf es nicht lesen",
  "its certificate is not the one OpsTend pinned": "sein Zertifikat ist nicht das, das OpsTend festgelegt hat",
  "Proxmox cluster {cluster} could not be checked: {problem}.": "Der Proxmox-Cluster {cluster} konnte nicht geprüft werden: {problem}.",
- "Check that Proxmox answers; the next scan tries again.": "Prüfe, ob Proxmox antwortet; der nächste Scan versucht es erneut."
+ "Check that Proxmox answers; the next scan tries again.": "Prüfe, ob Proxmox antwortet; der nächste Scan versucht es erneut.",
+ "Give the role OpsTend on {host} ({address}) every privilege, as decided (missing now: {privileges}): its agent runs the same root command as when it was added, which also replaces OpsTend's API token; OpsTend keeps only the new token, encrypted": "Der Rolle OpsTend auf {host} ({address}) alle Rechte geben, wie entschieden (fehlen jetzt: {privileges}): Ihr Agent führt denselben root-Befehl aus wie beim Hinzufügen, der dabei auch das API-Token von OpsTend ersetzt; OpsTend behält nur das neue Token, verschlüsselt",
+ "Update OpsTend's privileges on {host}": "Rechte von OpsTend auf {host} aktualisieren",
+ "OpsTend did not add the Proxmox system of this machine with its own token.": "OpsTend hat das Proxmox-System dieser Maschine nicht mit seinem eigenen Token hinzugefügt.",
+ "OpsTend's agent on {host} updates the role OpsTend to all privileges, as decided; no password is needed": "Der Agent von OpsTend auf {host} gibt der Rolle OpsTend alle Rechte, wie entschieden; ein Passwort ist nicht nötig",
+ "OpsTend's role in Proxmox lacks privileges": "Der Rolle von OpsTend in Proxmox fehlen Rechte",
+ "Missing: {privileges}. OpsTend cannot manage everything the owner allowed.": "Es fehlen: {privileges}. OpsTend kann nicht alles verwalten, was der Eigentümer erlaubt hat.",
+ "Approve the job that updates the role, or add the Proxmox system again with the root login.": "Gib den Auftrag frei, der die Rolle aktualisiert, oder füge das Proxmox-System erneut mit dem root-Login hinzu.",
+ "The privileges of OpsTend's role in Proxmox cluster {cluster} could not be read.": "Die Rechte der Rolle von OpsTend im Proxmox-Cluster {cluster} konnten nicht gelesen werden."
 }

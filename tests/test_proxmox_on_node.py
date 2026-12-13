@@ -314,3 +314,88 @@ def test_the_packages_of_one_machine_count_once():
                    available="2", security=True)  # fmt: skip
         store.put("update", u.id, u.model_dump(mode="json"))
     assert [u.target for u in Fleet(store).updates() if u.kind == "package"] == ["linux:cn-0001"]
+
+
+# --- the role stays up to date --------------------------------------------------------
+
+ROLE_KEY = "proxmox/linux:cn-0001/role"
+
+
+async def outdated(rt, token_id=f"{USER}!{TOKEN_NAME}", missing=("Pool.Allocate",)):
+    """cn-0001 is a Proxmox system OpsTend added, and the last scan found its role short."""
+    await rt.write({"op": "put", "kind": "host", "id": "linux:cn-0001", "data": linux_host()})
+    sealed = rt.vault.seal("pve-token-cn-0001", "old", label="Proxmox cn-0001",
+                           owner="integration/proxmox-cn-0001")  # fmt: skip
+    await rt.write({"op": "put", "kind": "secret", "id": "pve-token-cn-0001", "data": sealed})
+    await rt.write({"op": "put", "kind": "integration", "id": "proxmox-cn-0001", "data": {
+        "id": "proxmox-cn-0001", "type": "proxmox", "name": "cn-0001", "cluster": "cn-0001",
+        "corosync": None, "urls": ["https://10.10.1.3:8006"], "token_id": token_id,
+        "secret_id": "pve-token-cn-0001", "cert_pem": LEAF, "site": "default",
+    }})  # fmt: skip
+    await rt.write({"op": "meta", "key": on_node.role_key("cn-0001"),
+                    "value": json.dumps({"missing": list(missing)})})  # fmt: skip
+
+
+async def test_on_node_proposes_update_for_outdated_role(tmp_path, monkeypatch):
+    agent = Agent()
+    rt, seen = await leader(tmp_path, monkeypatch, agent)
+    await outdated(rt)
+    (wanted,) = on_node.wanted(rt)
+    assert wanted["title"] == "Update OpsTend's privileges on cn-0001"
+    assert wanted["key"] == ROLE_KEY and wanted["target"] == "proxmox/linux:cn-0001"
+    assert "updates the role OpsTend to all privileges" in wanted["reason"]
+    assert wanted["steps"][0].params["role"] is True and not wanted["ask"]
+
+    asked = []
+
+    async def get(self, path, **params):
+        asked.append(path)
+        assert path == f"/access/roles/{ROLE}"
+        return dict.fromkeys(PRIVILEGES.split(","), 1)
+
+    monkeypatch.setattr(pve_adapter.Proxmox, "get", get)
+    done = await run_job(rt, on_node.job(rt, "linux:cn-0001", "admin"))
+    assert done.state == JobState.SUCCEEDED, done.steps[0].error
+    assert agent.calls == [[OPSTEND, "proxmox-token"]], "the same fixed root command"
+    assert asked, "the role was read back with the new token"
+    # The same Proxmox system, now with the new token; no second one.
+    (integration,) = rt.store.list("integration")
+    assert integration["id"] == "proxmox-cn-0001" and integration["cert_pem"] == LEAF
+    assert rt.vault.reveal("pve-token-cn-0001") == "s3cret"
+    assert seen["token"] == "s3cret" and seen["pem"] == LEAF
+    assert "s3cret" not in json.dumps(integration)
+    assert "s3cret" not in json.dumps(done.model_dump(mode="json"))
+    assert json.loads(rt.store.meta(on_node.role_key("cn-0001")))["missing"] == []
+    assert on_node.wanted(rt) == [], "done once"
+    await rt.stop()
+
+
+async def test_declined_update_not_asked_again(tmp_path, monkeypatch):
+    rt, _ = await leader(tmp_path, monkeypatch, Agent())
+    await outdated(rt)
+    job = await rt.engine.preview(on_node.job(rt, "linux:cn-0001", "admin"))
+    assert job.idempotency_key == ROLE_KEY
+    await rt.engine.reject(job.id, "admin")
+    assert on_node.wanted(rt) == []
+    await rt.stop()
+
+
+async def test_a_declined_adoption_does_not_hide_the_update(tmp_path, monkeypatch):
+    rt, _ = await leader(tmp_path, monkeypatch, Agent())
+    await rt.write({"op": "put", "kind": "host", "id": "linux:cn-0001", "data": linux_host()})
+    job = await rt.engine.preview(on_node.job(rt, "linux:cn-0001", "admin"))
+    await rt.engine.reject(job.id, "admin")
+    await outdated(rt)
+    assert [w["key"] for w in on_node.wanted(rt)] == [ROLE_KEY]
+    await rt.stop()
+
+
+async def test_no_update_for_a_token_opstend_did_not_make(tmp_path, monkeypatch):
+    # A Proxmox system set up with a person's own token: the root command would replace
+    # OpsTend's token, not theirs, so nothing is proposed.
+    rt, _ = await leader(tmp_path, monkeypatch, Agent())
+    await outdated(rt, token_id="ops@pve!mine")
+    assert on_node.wanted(rt) == []
+    await outdated(rt, missing=())
+    assert on_node.wanted(rt) == []
+    await rt.stop()

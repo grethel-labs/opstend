@@ -334,6 +334,7 @@ OpsTend's token (reading only):
 | An API token has all of its user's rights | medium | any other token without privilege separation, but OpsTend's own |
 | Proxmox backs up nothing | medium | no backup job is turned on |
 | A guest is in no backup job | low | backup jobs run, but Proxmox lists the guest as not backed up |
+| OpsTend's role in Proxmox lacks privileges | medium (configuration) | the role `OpsTend` has fewer privileges than it is given ([operations](operations.md#add-hosts-in-the-web-app)); only where OpsTend made the role and token |
 
 Findings about the whole cluster are given once, on its first node. Proxmox answers the
 lists of users and second factors only with the account's own user when the account

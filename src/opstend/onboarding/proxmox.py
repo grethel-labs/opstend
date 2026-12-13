@@ -1,9 +1,9 @@
 """Add a Proxmox VE node or cluster with one root login.
 
 The root password is used once, for one session: OpsTend creates its own role,
-user ``opstend@pve`` and an API token with exactly the privileges its features
-need. Only the token is stored (encrypted in the cluster vault); the password is
-discarded. The server certificate the person confirmed is pinned; for clusters the
+user ``opstend@pve`` and an API token; the role has every privilege
+(`FULL_PRIVILEGES`), as the owner decided. Only the token is stored (encrypted in the
+cluster vault); the password is discarded. The server certificate the person confirmed is pinned; for clusters the
 cluster CA is pinned, so every member is trusted and nothing else.
 """
 
@@ -21,13 +21,24 @@ from opstend.adapters.base import pinned_context
 ROLE = "OpsTend"
 USER = "opstend@pve"
 TOKEN_NAME = "opstend"  # noqa: S105 - a name, not a secret
-PRIVILEGES = (
-    "Datastore.AllocateSpace,Datastore.Audit,Mapping.Audit,Mapping.Use,Pool.Audit,SDN.Use,"
-    "Sys.Audit,Sys.Console,Sys.Modify,Sys.Syslog,VM.Allocate,VM.Audit,VM.Backup,VM.Clone,"
-    "VM.Config.CDROM,VM.Config.CPU,VM.Config.Cloudinit,VM.Config.Disk,VM.Config.HWType,"
-    "VM.Config.Memory,VM.Config.Network,VM.Config.Options,VM.Console,VM.GuestAgent.Audit,"
-    "VM.Migrate,VM.PowerMgmt,VM.Replicate,VM.Snapshot,VM.Snapshot.Rollback"
-)
+# Every privilege of Proxmox VE 9.2 (the built-in role Administrator has the same), as the
+# owner decided for OpsTend's role (#306): OpsTend manages Proxmox as a whole - templates
+# from registries, pools, SDN, users of its own. `proxmox.role.missing` finds a role made
+# with fewer, and self-management brings it up to date (`proxmox.on_node`).
+FULL_PRIVILEGES = frozenset({
+    "Datastore.Allocate", "Datastore.AllocateSpace", "Datastore.AllocateTemplate",
+    "Datastore.Audit", "Group.Allocate", "Mapping.Audit", "Mapping.Modify", "Mapping.Use",
+    "Permissions.Modify", "Pool.Allocate", "Pool.Audit", "Realm.Allocate",
+    "Realm.AllocateUser", "SDN.Allocate", "SDN.Audit", "SDN.Use", "Sys.AccessNetwork",
+    "Sys.Audit", "Sys.Console", "Sys.Incoming", "Sys.Modify", "Sys.PowerMgmt", "Sys.Syslog",
+    "User.Modify", "VM.Allocate", "VM.Audit", "VM.Backup", "VM.Clone", "VM.Config.CDROM",
+    "VM.Config.CPU", "VM.Config.Cloudinit", "VM.Config.Disk", "VM.Config.HWType",
+    "VM.Config.Memory", "VM.Config.Network", "VM.Config.Options", "VM.Console",
+    "VM.GuestAgent.Audit", "VM.GuestAgent.FileRead", "VM.GuestAgent.FileSystemMgmt",
+    "VM.GuestAgent.FileWrite", "VM.GuestAgent.Unrestricted", "VM.Migrate", "VM.PowerMgmt",
+    "VM.Replicate", "VM.Snapshot", "VM.Snapshot.Rollback",
+})  # fmt: skip
+PRIVILEGES = ",".join(sorted(FULL_PRIVILEGES))
 
 
 class ProxmoxAdminError(RuntimeError):
@@ -143,7 +154,7 @@ class Admin:
     # -- adoption --------------------------------------------------------
 
     async def ensure_token(self, token_name: str = TOKEN_NAME) -> tuple[str, str]:
-        """Role, user, ACL and a fresh token with only the privileges OpsTend needs."""
+        """Role, user, ACL and a fresh token with the privileges of `FULL_PRIVILEGES`."""
         roles = {r["roleid"] for r in await self.get("/access/roles")}
         if ROLE in roles:
             await self.put(f"/access/roles/{ROLE}", privs=PRIVILEGES)

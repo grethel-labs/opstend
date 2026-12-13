@@ -15,6 +15,7 @@ from opstend.adapters.proxmox import Proxmox
 from opstend.cluster.consensus import Role
 from opstend.config import Config
 from opstend.core.models import FindingKind, Severity
+from opstend.onboarding.proxmox import FULL_PRIVILEGES
 from opstend.proxmox.firewall import FirewallView, Scope
 from opstend.runtime import Runtime
 from opstend.security import fleet, proxmox_checks, scanner
@@ -46,6 +47,7 @@ def facts(**kw: Any) -> Facts:
         "firewall": fw(cluster_on=True, guests={"pve:home:101": True}),
         "users": [user("root@pam")], "tfa": tfa_of("root@pam"),
         "backup_jobs": [{"id": "daily", "enabled": 1}], "not_backed_up": [],
+        "role": dict.fromkeys(FULL_PRIVILEGES, 1),
     }  # fmt: skip
     return Facts(**{**base, **kw})
 

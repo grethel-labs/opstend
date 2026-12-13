@@ -4,7 +4,7 @@ import pwd
 
 import pytest
 
-from opstend.adapters.runner import Result
+from opstend.adapters.runner import ALLOWED, Result
 from opstend.agent import Agent, AgentRunner, check
 
 
@@ -63,9 +63,15 @@ def test_agent_only_accepts_the_fixed_proxmox_token_command():
         ["pveum", "user", "token", "add", "root@pam", "x", "--privsep", "0"],
         ["pveum", "passwd", "root@pam"],
         ["pvesh", "create", "/access/users"],
+        # Bringing the role up to date runs the same bare command: no caller can name
+        # privileges, and no Proxmox tool that changes users or roles is allowed.
+        [owned, "proxmox-token", "--privs", "Sys.Modify"],
+        ["pveum", "role", "modify", "OpsTend", "--privs", "Permissions.Modify"],
+        ["pvesh", "set", "/access/roles/OpsTend", "--privs", "Sys.Modify"],
     ):
         with pytest.raises(PermissionError):
             check(bad)
+    assert "pveum" not in ALLOWED
 
 
 class Fake:

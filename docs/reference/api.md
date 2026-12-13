@@ -287,7 +287,7 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `POST /api/onboarding/bootstrap` | admin | Accept one-time SSH credentials for a scoped API or AI token |
 | `POST /api/onboarding/linux/name` | admin | Read the short hostname over SSH after pinning the verified key and suggest an available OpsTend node name |
 | `POST /api/onboarding/linux` | admin | Add a Linux host: install OpsTend over SSH with a one-time login and join it |
-| `POST /api/onboarding/proxmox` | admin | Add a Proxmox VE node or cluster with one root login; only a least-privilege API token is stored |
+| `POST /api/onboarding/proxmox` | admin | Add a Proxmox VE node or cluster with one root login; only OpsTend's own API token is stored (user `opstend@pve`, role `OpsTend` with every privilege) |
 | `POST /api/onboarding/command` | admin | A one-line install command with a one-time connection code, to run on a new Linux machine |
 | `GET /api/integrations` | viewer | Connected Proxmox systems (without tokens) |
 | `DELETE /api/integrations/{integration_id}` | admin | Disconnect a system added in the web app; its inventory disappears |
@@ -1820,8 +1820,9 @@ Body (`LinuxHost`):
 
 ### `POST /api/onboarding/proxmox`
 
-Add a Proxmox VE node or cluster with one root login; only a least-privilege API token
-is stored. `fingerprint` is the certificate you confirmed.
+Add a Proxmox VE node or cluster with one root login; only OpsTend's own API token
+is stored (user `opstend@pve`, role `OpsTend` with every privilege). `fingerprint`
+is the certificate you confirmed.
 
 Role: **admin**.
 

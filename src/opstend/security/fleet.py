@@ -32,6 +32,7 @@ from opstend.core.models import Finding, FindingKind, Severity
 from opstend.core.store import Store
 from opstend.entry import service as entry_service
 from opstend.i18n import tr, trn
+from opstend.proxmox import on_node as pve_on_node
 from opstend.security import advisories, images, proxmox_checks, scanner, scanner_trust
 from opstend.security.run import scan_host
 from opstend.updates import host_security
@@ -329,6 +330,12 @@ async def proxmox(rt: Runtime, done: Pass) -> None:
         done.findings += proxmox_checks.findings(facts)
         done.scanned |= proxmox_checks.targets(facts)
         done.unknown |= proxmox_checks.unknown(facts)
+        # What OpsTend's role lacks, for every node: self-management proposes the update.
+        if (absent := proxmox_checks.lacking(facts)) is not None:
+            key = pve_on_node.role_key(pve.cluster)
+            value = json.dumps({"missing": absent})
+            if rt.store.meta(key) != value:
+                await rt.write({"op": "meta", "key": key, "value": value})
 
 
 def _problem(exc: BaseException) -> str:

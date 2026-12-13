@@ -2,8 +2,8 @@
 role, user and API token, and print them with what the API presents.
 
 It takes no input: what it creates is fixed (`onboarding.proxmox`: the role `OpsTend`
-with exactly OpsTend's privileges, the user `opstend@pve`, the token `opstend` without
-privilege separation) - the same as an adoption with the root login. An earlier token of
+with every privilege, the user `opstend@pve`, the token `opstend` without privilege
+separation) - the same as an adoption with the root login. An earlier token of
 that name is replaced, so a second run leaves one working token. It prints one JSON object:
 the token's id and secret, the version, the node and, in a cluster, its name and members,
 and the certificate to pin - the cluster's CA in a cluster (every member is trusted, as

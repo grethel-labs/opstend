@@ -22,9 +22,10 @@ import httpx
 from opstend.adapters.proxmox import Proxmox, ProxmoxError, guest_id
 from opstend.core.models import Finding, FindingKind, Severity
 from opstend.i18n import tr
-from opstend.onboarding.proxmox import TOKEN_NAME, USER
+from opstend.onboarding.proxmox import ROLE, TOKEN_NAME, USER
 from opstend.proxmox import firewall
 from opstend.proxmox.firewall import FirewallView
+from opstend.proxmox.role import missing
 from opstend.security import scanner
 
 HARDENING = FindingKind.HARDENING.value
@@ -44,6 +45,10 @@ class Facts:
     tfa: list[dict[str, Any]] | None
     backup_jobs: list[dict[str, Any]] | None
     not_backed_up: list[dict[str, Any]] | None
+    role: dict[str, Any] | None = None  # GET /access/roles/OpsTend
+    # Whether the integration uses OpsTend's own token, so the role OpsTend is OpsTend's
+    # to keep. A token a person made for the configuration file has a role of their own.
+    own_role: bool = True
 
 
 async def gather(pve: Proxmox) -> Facts:
@@ -71,6 +76,8 @@ async def gather(pve: Proxmox) -> Facts:
     if any(privileges.get(p) for p in ("Sys.Audit", "User.Modify")):
         users = _rows(await optional("/access/users", full=1))
         tfa = _rows(await optional("/access/tfa"))
+    own = getattr(pve, "token_id", "") == f"{USER}!{TOKEN_NAME}"
+    role = await optional(f"/access/roles/{ROLE}") if own else None
     return Facts(
         cluster=pve.cluster,
         nodes=nodes,
@@ -80,6 +87,8 @@ async def gather(pve: Proxmox) -> Facts:
         tfa=tfa,
         backup_jobs=_rows(await optional("/cluster/backup")),
         not_backed_up=_rows(await optional("/cluster/backup-info/not-backed-up")),
+        role=role if isinstance(role, dict) else None,
+        own_role=own,
     )
 
 
@@ -133,8 +142,32 @@ def findings(facts: Facts) -> list[Finding]:
     out += _firewall(facts, first)
     out += _users(facts, first)
     out += _backups(facts, first)
+    out += _role(facts, first)
     out += _gaps(facts, first)
     return out
+
+
+def lacking(facts: Facts) -> list[str] | None:
+    """The privileges OpsTend's role lacks; None when that is not known or not OpsTend's
+    to keep."""
+    if not facts.own_role or facts.role is None:
+        return None
+    return sorted(missing(facts.role))
+
+
+def _role(facts: Facts, first: str) -> list[Finding]:
+    if not (absent := lacking(facts)):
+        return []
+    found = _finding(
+        "role", first, Severity.MEDIUM,
+        tr("OpsTend's role in Proxmox lacks privileges"),
+        tr("Missing: {privileges}. OpsTend cannot manage everything the owner allowed.",
+           privileges=", ".join(absent)),
+        tr("Approve the job that updates the role, or add the Proxmox system again with the "
+           "root login."),
+    )  # fmt: skip
+    found.kind = FindingKind.CONFIGURATION
+    return [found]
 
 
 def _firewall(facts: Facts, first: str) -> list[Finding]:
@@ -285,6 +318,13 @@ def _gaps(facts: Facts, first: str) -> list[Finding]:
                cluster=facts.cluster),
             part="proxmox-backup",
         ))  # fmt: skip
+    if facts.own_role and facts.role is None:
+        out.append(scanner.coverage_gap(
+            first,
+            tr("The privileges of OpsTend's role in Proxmox cluster {cluster} could not be "
+               "read.", cluster=facts.cluster),
+            part="proxmox-role",
+        ))  # fmt: skip
     if facts.firewall.gaps:
         out.append(scanner.coverage_gap(
             first,
@@ -303,6 +343,8 @@ def unknown(facts: Facts) -> set[tuple[str, str]]:
         out.add((first, HARDENING))
     if facts.backup_jobs is None or facts.not_backed_up is None:
         out |= {(t, HARDENING) for t in (first, *facts.guests)}
+    if facts.own_role and facts.role is None:
+        out.add((first, CONFIGURATION))
     for gap in facts.firewall.gaps:
         if gap.startswith("guest "):
             out.add((gap.removeprefix("guest "), HARDENING))
