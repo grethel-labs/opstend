@@ -44,6 +44,7 @@ from opstend.workloads.models import NetworkPolicy, Workload, WorkloadState
 from opstend.workloads.move import Pull, Side, _idmap, _running, start_all
 from opstend.workloads.plan import (
     OPSTEND,
+    Command,
     container_names,
     podman_plan,
     volume_owners,
@@ -594,6 +595,38 @@ def partly(outcome: trial.Outcome) -> str:
     )  # fmt: skip
 
 
+LOST_SECRETS = "no secret with name or id"
+
+
+def secrets_lost() -> str:
+    return tr(
+        "The trial copy's secrets were lost when another node took over the job. "
+        "Nothing was changed; try the whole job again."
+    )
+
+
+async def keep_secrets(plan: list[Command], runner: Runner, vault: Vault) -> None:
+    """Before the copy starts: every secret its plan stored is still on the host. Podman
+    reads them at each start, and a copy a new leader tidied away (after a change of
+    leader, see `Jobs.adopt`) has none. A missing one is stored again from the vault;
+    when that cannot be done the try fails with a sentence that says what happened.
+    """
+    gone = []
+    for cmd in plan:
+        if (
+            cmd.secret
+            and (await runner.run(["podman", "secret", "exists", cmd.secret], check=False)).code
+        ):
+            gone.append(cmd)
+    if not gone:
+        return
+    log.warning("the secrets of a trial copy were gone, stored again: %s", [c.secret for c in gone])
+    try:
+        await manager.execute(gone, runner, vault)
+    except Exception as exc:
+        raise RuntimeError(secrets_lost()) from exc
+
+
 async def try_out(
     copy: Workload,
     side: Side,
@@ -631,7 +664,16 @@ async def try_out(
         staging = Staging()
         try:
             plan = podman_plan(copy, "127.0.0.1", [], start=False)
-            await manager.execute(plan, side.runner, vault)
+            try:
+                await manager.execute(plan, side.runner, vault)
+            except RuntimeError as exc:
+                if LOST_SECRETS not in str(exc):
+                    raise
+                # A secret went between its creation and its use (a node that lost the
+                # lead tidying its copy). `execute` took back what it had made: once more.
+                log.warning("a secret of a trial copy was gone while it was made: %s", exc)
+                await manager.execute(plan, side.runner, vault)
+            await keep_secrets(plan, side.runner, vault)
             if record is not None and storage is not None:
                 restored = await _fill(record, copy, side, storage, pull, key)
             if production is not None:
@@ -642,11 +684,13 @@ async def try_out(
                 return trial.Outcome(
                     ok=True, restored=restored, staged=staging.copied, not_staged=staging.left
                 )
+            await keep_secrets(plan, side.runner, vault)  # the copy may have waited long
             await _start(side.runner, copy)
             if seen_by is not None:
                 await first_start.follow(copy, side.runner, seen_by, say)
         except Exception as exc:
-            return await trial.failed(copy, side.runner, hidden, i18n.said(exc))
+            said = secrets_lost() if LOST_SECRETS in str(exc) else i18n.said(exc)
+            return await trial.failed(copy, side.runner, hidden, said)
         outcome = await trial.observe(copy, side.runner, hidden, settle)
         outcome.restored, outcome.staged = restored, staging.copied
         return outcome

@@ -71,6 +71,11 @@ RESUMABLE = frozenset(
     }
 )
 
+# Steps that try a change on a sealed copy of the application first. The copy and its
+# secrets belong to the node that ran them; another node taking over has neither, and
+# these steps are not run again from the middle: a whole new job tries again.
+TRIALS = frozenset({"workload.update", "workload.configure"})
+
 TERMINAL = {
     JobState.SUCCEEDED,
     JobState.FAILED,
@@ -421,9 +426,15 @@ class Engine:
                 running = step.state == StepState.RUNNING
                 step.state = StepState.FAILED if running else StepState.SKIPPED
             job.state = JobState.FAILED
-            job.message = tr(
-                "The node that ran this job stopped before it finished. Check the target."
-            )
+            if any(s.action in TRIALS for s in open_steps):
+                job.message = tr(
+                    "The trial copy's secrets were lost when another node took over the job. "
+                    "Check the target, then try the whole job again."
+                )
+            else:
+                job.message = tr(
+                    "The node that ran this job stopped before it finished. Check the target."
+                )
         await self._save(job)
         self.audit.record("opstend", "job.adopt", job.target, job_id=job.id)
 

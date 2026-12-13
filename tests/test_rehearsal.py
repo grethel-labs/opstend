@@ -201,10 +201,11 @@ async def test_an_application_without_backed_up_data_is_tried_with_its_way_out(m
     log, copied, _said, _store, ops = updating(monkeypatch, w)
     await ops.update("notes", {"web": NEW})
     commands = sandbox_commands(log, "upd-notes")
-    assert "a: podman secret create opstend-upd-notes-egress-config -" in commands
-    assert [c[3]["into"] for c in copied] == ["opstend-upd-notes-cache"]
-    assert "a: podman rm -f upd-notes-egress" in log
-    assert "a: podman volume rm -f opstend-upd-notes-cache" in log
+    name = re.search(r"upd-notes-[0-9a-f]{6}", " ".join(commands)).group(0)  # type: ignore[union-attr]
+    assert f"a: podman secret create opstend-{name}-egress-config -" in commands
+    assert [c[3]["into"] for c in copied] == [f"opstend-{name}-cache"]
+    assert f"a: podman rm -f {name}-egress" in log
+    assert f"a: podman volume rm -f opstend-{name}-cache" in log
     assert _store.list(backups.SANDBOX) == [], "nothing left for a new leader to remove"
 
 
