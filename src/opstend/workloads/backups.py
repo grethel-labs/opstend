@@ -39,15 +39,11 @@ from opstend.builder import trial
 from opstend.core.models import Localized, Stored, utcnow
 from opstend.i18n import tr, trn
 from opstend.secrets import Vault
-from opstend.workloads import first_start, manager, transfer
+from opstend.workloads import first_start, transfer
+from opstend.workloads.backends import Unknown, backend_for
 from opstend.workloads.models import NetworkPolicy, Workload, WorkloadState
-from opstend.workloads.move import Pull, Side, _idmap, _running, start_all
-from opstend.workloads.plan import (
-    OPSTEND,
-    container_names,
-    podman_plan,
-    volume_owners,
-)
+from opstend.workloads.move import Pull, Side, _running
+from opstend.workloads.plan import OPSTEND, volume_owners
 
 log = logging.getLogger("opstend.backups")
 
@@ -222,8 +218,7 @@ async def missing_data(w: Workload, runner: Runner, volumes: list[str] | None = 
     named = {f"opstend-{w.id}-{v.name}": v.name for s in w.services for v in s.volumes}
     gone = []
     for full in volumes if volumes is not None else sorted(named):
-        found = await runner.run(["podman", "volume", "exists", full], check=False)
-        if found.code != 0:
+        if not await backend_for(w).volume_exists(runner, full):
             gone.append(named.get(full, full))
     return gone
 
@@ -242,17 +237,23 @@ def data_is_gone(names: list[str]) -> str:
 async def _stop(runner: Runner, names: list[str]) -> None:
     # Entry points first, so nothing new arrives while the services stop.
     for name in reversed(names):
-        await runner.run(["podman", "stop", "--time", "30", name], check=False, timeout=90)
+        await backend_for().stop(runner, [name], grace=30, timeout=90)
     if await _still_running(runner, names):
         raise RuntimeError(tr("The application did not stop."))
 
 
 async def _still_running(runner: Runner, names: list[str]) -> bool:
-    return len(await _running(runner, names)) < len(names)
+    """Whether any of them still runs. Unknown counts as running: copying volumes an
+    application still writes would give a broken backup."""
+    try:
+        return len(await _running(runner, names, strict=True)) < len(names)
+    except Unknown:
+        return True
 
 
 async def _start(runner: Runner, w: Workload, check: bool = True) -> None:
-    await start_all(runner, container_names(w), w.network_name, check)
+    backend = backend_for(w)
+    await backend.start_all(runner, backend.units(w), w.network_name, check)
 
 
 async def _begin(record: Backup, storage: Side, key: str) -> str:
@@ -294,9 +295,11 @@ async def create(
     volumes = data_volumes(w)
     if not volumes:
         raise RuntimeError(tr("This application has no data to back up."))
-    names = container_names(w)
+    names = backend_for(w).units(w)
     was_running = w.state != WorkloadState.STOPPED
-    maps = {v: await _idmap(source.runner, owner) for v, (_, owner) in volumes.items()}
+    maps = {
+        v: await backend_for(w).id_map(source.runner, owner) for v, (_, owner) in volumes.items()
+    }
     passes: dict[str, dict[str, Any]] = {}
     copies = {v: VolumeCopy(volume=v, name=name) for v, (name, _) in volumes.items()}
     base = await _begin(record, storage, key)
@@ -412,7 +415,10 @@ async def _fill(
                 record.reference(copy.volume),
                 storage.node_id,
                 {"idmap": []},
-                {"into": volume, "idmap": await _idmap(side.runner, owners[volume])},
+                {
+                    "into": volume,
+                    "idmap": await backend_for(target).id_map(side.runner, owners[volume]),
+                },
             )
             restored.append(
                 {
@@ -434,7 +440,7 @@ async def restore(
     key: str = "",
 ) -> None:
     """Put the backup's data back into a deployed application and start it."""
-    names = container_names(w)
+    names = backend_for(w).units(w)
     await _stop(side.runner, names)
     await _fill(record, w, side, storage, pull, key)
     await _start(side.runner, w)
@@ -513,15 +519,16 @@ async def copy_caches(copy: Workload, production: Workload, side: Side, pull: Pu
     whether the sandbox may start without it (it would download it again).
     """
     theirs, ours = volume_owners(production), volume_owners(copy)
+    backend = backend_for(copy)
     staging = Staging()
     for name in caches(copy):
         source, target = f"opstend-{production.id}-{name}", f"opstend-{copy.id}-{name}"
         if source not in theirs or target not in ours:
             continue
-        if (await side.runner.run(["podman", "volume", "exists", source], check=False)).code:
+        if not await backend.volume_exists(side.runner, source):
             continue
         try:
-            source_map = await _idmap(side.runner, theirs[source])
+            source_map = await backend.id_map(side.runner, theirs[source])
         except Exception as exc:  # its container is gone: then the sandbox downloads
             log.info("cache %s is not copied: %s", source, exc)
             continue
@@ -548,7 +555,7 @@ async def copy_caches(copy: Workload, production: Workload, side: Side, pull: Pu
                 source,
                 side.node_id,
                 {"idmap": source_map},
-                {"into": target, "idmap": await _idmap(side.runner, ours[target]),
+                {"into": target, "idmap": await backend.id_map(side.runner, ours[target]),
                  "keep_free": True},
             )  # fmt: skip
         except Exception as exc:
@@ -630,8 +637,9 @@ async def try_out(
         restored: list[dict[str, Any]] = []
         staging = Staging()
         try:
-            plan = podman_plan(copy, "127.0.0.1", [], start=False, dns=side.dns)
-            await manager.execute(plan, side.runner, vault)
+            backend = backend_for(copy)
+            plan = backend.create_plan(copy, "127.0.0.1", [], start=False, dns=side.dns)
+            await backend.execute(plan, side.runner, vault)
             if record is not None and storage is not None:
                 restored = await _fill(record, copy, side, storage, pull, key)
             if production is not None:

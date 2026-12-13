@@ -17,6 +17,8 @@ from opstend.core.models import Host, HostDevice, Model
 from opstend.i18n import tr
 from opstend.secrets import Vault
 from opstend.workloads import ingress, prep_diagnostics
+from opstend.workloads.backends import backend_for
+from opstend.workloads.backends import podman as podman_backend
 from opstend.workloads.catalog import Adapter, SettingType
 from opstend.workloads.models import (
     Connection,
@@ -43,10 +45,8 @@ from opstend.workloads.plan import (
     isolation_summary,
     match_devices,
     memory_committed,
-    podman_plan,
     port_clashes,
     port_conflicts,
-    removal_plan,
     reservations,
 )
 from opstend.workloads.ports import EVERY_ADDRESS, Listener, read_listeners
@@ -285,7 +285,11 @@ def preview(
     if host_doc:
         devices, _missing = match_devices(w.devices, host_doc.devices, w.id)
         w.host_ports = host_ports_on(w, host_doc, others, (listening or {}).get(host_doc.id))
-    plan = podman_plan(w, w.bind(host_doc.address if host_doc else "0.0.0.0"), devices)  # noqa: S104
+    plan = backend_for(w).create_plan(
+        w,
+        w.bind(host_doc.address if host_doc else "0.0.0.0"),  # noqa: S104
+        devices,
+    )
     return {
         "workload": w.model_dump(mode="json"),
         "candidates": [c.__dict__ for c in ranked],
@@ -341,9 +345,9 @@ async def _make_room(secret: str, runner: Runner) -> None:
     ID" when there is nothing to replace. Only a secret that is there is removed, so a first
     deployment is a plain create.
     """
-    found = await runner.run(["podman", "secret", "exists", secret], check=False)
-    if found.code == 0:
-        await runner.run(["podman", "secret", "rm", secret], check=False)
+    backend = backend_for()
+    if await backend.secret_exists(runner, secret):
+        await backend.discard_secret(runner, secret)
 
 
 async def execute(
@@ -395,7 +399,7 @@ async def execute(
                 cmd.argv == [OPSTEND, "isolate"] and prep_diagnostics.is_known(res.code)
             ):
                 raise RuntimeError(prep_diagnostics.message(res.code, host_name or tr("this host")))
-            if cmd.argv[:2] == ["podman", "pull"]:
+            if podman_backend.is_pull(cmd.argv):
                 raise RuntimeError(pull_failure(cmd.argv[-1], res.stderr))
             if (taken := bind_failure(res.stderr)) is not None:
                 raise RuntimeError(await port_failure(cmd.describe, taken, runner))
@@ -508,7 +512,7 @@ def pull_failure(image: str, stderr: str) -> str:
 
 
 async def remove(w: Workload, runner: Runner, purge: bool) -> None:
-    for cmd in removal_plan(w, purge):
+    for cmd in backend_for(w).removal_plan(w, purge):
         data = cmd.stdin_text.encode() if cmd.stdin_text is not None else None
         await runner.run(cmd.argv, check=False, input_data=data)
 
@@ -577,13 +581,7 @@ async def renew_forwarders(w: Workload, runner: Runner, bind: str, names: list[s
         name = ingress.container_name(w.id, port.container)
         if name not in names:
             continue
-        found = await runner.run(
-            ["podman", "container", "inspect", "--format",
-             "{{.Config.Healthcheck.Interval}}", name],
-            check=False,
-            timeout=30,
-        )  # fmt: skip
-        if found.code or found.stdout.strip() != "0s":
+        if await backend_for(w).check_interval(runner, name) != "0s":
             continue  # gone, or checked already
         await runner.run(forwarder_command(w, service, port, bind), timeout=120)
         made.append(name)
@@ -592,7 +590,7 @@ async def renew_forwarders(w: Workload, runner: Runner, bind: str, names: list[s
     return made
 
 
-PROBE_IMAGE = "docker.io/curlimages/curl:8.16.0"
+PROBE_IMAGE = podman_backend.PROBE_IMAGE  # where it was before the runtime interface
 ATTEMPTS = 12  # a check that fails is tried again, PAUSE seconds apart
 PAUSE = 5
 # Beyond ATTEMPTS, a check that got no answer at all is tried again while its service is
@@ -624,15 +622,13 @@ async def command_check(
     secrets; with `hidden` None (the secrets are not known) only how it ended."""
     name = w.container(str(test["service"]))
     try:
-        res = await runner.run(
-            ["podman", "healthcheck", "run", name], check=False, timeout=CHECK_SECONDS + 30
-        )
+        res = await backend_for(w).run_check(runner, name, timeout=CHECK_SECONDS + 30)
     except CommandError:
         return False, tr("The command took longer than {seconds} s", seconds=CHECK_SECONDS)
     if res.code not in (0, 1):  # no such container, or none with this check yet
         error = " ".join(res.stderr.split())[:120]
         return False, tr("Podman could not run the check: {error}", error=error or str(res.code))
-    code, said = await _last_check(runner, name)
+    code, said = await backend_for(w).last_check(runner, name)
     expected = test.get("expect_text")
     ok = res.code == 0 and (not expected or expected in said)
     if ok:
@@ -654,19 +650,6 @@ async def command_check(
     return ok, ": ".join(p for p in (problem, said) if p)[:DETAIL_CHARS]
 
 
-async def _last_check(runner: Runner, name: str) -> tuple[int | None, str]:
-    """Exit code and output of the newest run of a container's health check."""
-    found = await runner.run(
-        ["podman", "inspect", "--format", "{{json .State.Health}}", name], check=False, timeout=30
-    )
-    try:
-        log = (json.loads(found.stdout or "null") or {}).get("Log") or []
-        last = log[-1]
-        return int(last.get("ExitCode")), str(last.get("Output") or "")
-    except (ValueError, TypeError, AttributeError, IndexError):
-        return None, ""
-
-
 async def smoke_tests(
     w: Workload,
     runner: Runner,
@@ -681,6 +664,7 @@ async def smoke_tests(
     results = []
     if vault is not None and any(t.get("command") for t in w.tests):
         hidden = [*(hidden or ()), *await hidden_values(w, vault)]
+    backend = backend_for(w)
     checks = [t for t in w.tests if t.get("service") != "egress"]
     if w.through_proxy():
         # Without it the application has no way out, however healthy it looks.
@@ -702,44 +686,25 @@ async def smoke_tests(
                     break
             results.append({**test, "ok": ok, "detail": detail})
             continue
-        if test.get("path") == "tcp":
-            argv = [
-                "podman",
-                "run",
-                "--rm",
-                "--network",
-                w.network_name,
-                "--cap-drop=ALL",
-                image,
-                "-sS",
-                "--max-time",
-                "5",
-                "-o",
-                "/dev/null",
-                "-w",
-                "%{http_code}",
-                f"telnet://{test['service']}:{test['port']}",
-            ]
-        else:
-            argv = [
-                "podman",
-                "run",
-                "--rm",
-                "--network",
-                w.network_name,
-                "--cap-drop=ALL",
-                image,
-                "-sS",
-                "--max-time",
-                "10",
-                "-w",
-                "\n%{http_code}",
-                f"http://{test['service']}:{test['port']}{test.get('path', '/')}",
-            ]
         ok, detail = False, ""
         tries, waited, started = 0, 0, None
         while True:
-            res = await runner.run(argv, check=False, timeout=60)
+            if test.get("path") == "tcp":
+                res = await backend.probe_tcp(
+                    runner,
+                    w.network_name,
+                    str(test["service"]),
+                    test["port"],
+                    image=image,
+                    write_out="%{http_code}",
+                )
+            else:
+                res = await backend.probe_http(
+                    runner,
+                    w.network_name,
+                    f"http://{test['service']}:{test['port']}{test.get('path', '/')}",
+                    image=image,
+                )
             body, _, code = res.stdout.rpartition("\n")
             if test.get("path") == "tcp":
                 ok = res.code in (0, 28, 49)  # connected; telnet scheme ends with a timeout
@@ -775,21 +740,11 @@ async def smoke_tests(
 
 async def _state(w: Workload, runner: Runner, service: str) -> tuple[str, str] | None:
     """The status of a service's container and how often it restarted, or None."""
-    res = await runner.run(
-        [
-            "podman",
-            "inspect",
-            "--format",
-            "{{.State.Status}}|{{.RestartCount}}",
-            w.container(service),
-        ],
-        check=False,
-        timeout=30,
-    )
-    status, sep, restarts = res.stdout.strip().partition("|")
-    if res.code != 0 or not sep or not restarts.isdigit():
+    name = w.container(service)
+    found = (await backend_for(w).states(runner, [name])).get(name)
+    if found is None:
         return None
-    return status, restarts
+    return found.status, str(found.restarts)
 
 
 def checks_failed(failed: list[dict[str, Any]]) -> str:

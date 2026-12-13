@@ -29,12 +29,13 @@ from opstend.core.jobs import NOTE, StepFailed
 from opstend.i18n import tr
 from opstend.selfmanage import known_causes
 from opstend.workloads import backups, manager, redefine, requirements, updates
+from opstend.workloads.backends import backend_for
 from opstend.workloads.backup_ops import BackupOps, explain
 from opstend.workloads.backups import Backup, BackupKind, data_volumes
 from opstend.workloads.catalog import Adapter, SettingType, secret_values
 from opstend.workloads.models import NetworkPolicy, Workload, WorkloadState
 from opstend.workloads.move import Side
-from opstend.workloads.plan import match_devices, one_off_args, podman_plan
+from opstend.workloads.plan import match_devices
 from opstend.workloads.registry import Registry
 from opstend.workloads.updates import KIND, AppUpdates, Failure
 
@@ -494,12 +495,13 @@ class UpdateOps(BackupOps):
             raise RuntimeError(tr("The application has no service {service}.", service=service))
         side, _host = self.side(w.host_id or "")
         name = f"{w.id}-action-{uuid.uuid4().hex[:8]}"
-        argv = one_off_args(w, found, command, name)
+        backend = backend_for(w)
+        argv = backend.one_off_args(w, found, command, name)
         try:
             result = await side.runner.run(argv, check=False, timeout=900)
         finally:
             # A command that hung or was interrupted must not stay behind with the data.
-            await side.runner.run(["podman", "rm", "-f", "--ignore", name], check=False)
+            await backend.discard(side.runner, [name], force=True)
         output = _ANSI.sub("", f"{result.stdout}\n{_TMPFS_NOTE.sub('', result.stderr)}").strip()
         for value in await self._hidden(w):
             output = output.replace(value, "[secret]")
@@ -535,7 +537,8 @@ class UpdateOps(BackupOps):
             raise RuntimeError(tr("The application has no service {service}.", service=service))
         side, _host = self.side(w.host_id or "")
         name = f"{w.id}-panel-{uuid.uuid4().hex[:8]}"
-        argv = one_off_args(w, found, command, name, stdin=True, env=env, timeout=timeout)
+        backend = backend_for(w)
+        argv = backend.one_off_args(w, found, command, name, stdin=True, env=env, timeout=timeout)
         started = time.monotonic()
         try:
             result = await side.runner.run(
@@ -546,7 +549,7 @@ class UpdateOps(BackupOps):
                 raise TimeoutError(str(exc)) from None
             raise
         finally:
-            await side.runner.run(["podman", "rm", "-f", "--ignore", name], check=False)
+            await backend.discard(side.runner, [name], force=True)
         if time.monotonic() - started >= timeout:  # Podman stopped it (`--timeout`)
             raise TimeoutError("the command did not finish in time")
         return result.code, result.stdout
@@ -585,9 +588,10 @@ class UpdateOps(BackupOps):
         if missing:
             raise RuntimeError("; ".join(missing))
         peers = {x["id"]: Workload.model_validate(x) for x in self.store.list("workload")}
-        await manager.remove(current, side.runner, purge=False)
-        plan = podman_plan(target, target.bind(host.address), devices, peers, dns=side.dns)
-        await manager.execute(plan, side.runner, self.vault)
+        backend = backend_for(target)
+        await backend.remove(current, side.runner, purge=False)
+        plan = backend.create_plan(target, target.bind(host.address), devices, peers, dns=side.dns)
+        await backend.execute(plan, side.runner, self.vault)
         outcome = await trials.observe(target, side.runner, await self._hidden(target))
         if not outcome.ok:
             raise RuntimeError(explain(outcome))

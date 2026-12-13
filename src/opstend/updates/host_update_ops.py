@@ -117,8 +117,8 @@ class HostUpdates:
         """Stop the applications and remove their containers (their volumes stay), so
         that a reboot does not start them: whatever they write before going back would
         be lost. Safe to run again."""
+        from opstend.workloads.backends import backend_for
         from opstend.workloads.models import Workload
-        from opstend.workloads.plan import container_names
 
         host_id, job, wanted = p["host"], p["job"], list(p["workloads"])
         doc = wb.record(self.store, host_id)
@@ -148,16 +148,15 @@ class HostUpdates:
                 said = tr("Stopped while its machine is updated; it starts again after the check.")
                 wdoc = i18n.with_text({**wdoc, "state": "stopped"}, "message", said)
                 await self.b.write({"op": "put", "kind": "workload", "id": wid, "data": wdoc})
-            containers = container_names(Workload.model_validate(wdoc))
+            app = Workload.model_validate(wdoc)
+            backend = backend_for(app)
+            containers = backend.units(app)
             if not containers:
                 continue
-            await runner.run(["podman", "stop", *containers], check=False, timeout=300)
-            await runner.run(["podman", "rm", *containers], check=False, timeout=300)
+            await backend.stop(runner, containers, timeout=300)
+            await backend.discard(runner, containers, timeout=300)
             for name in containers:
-                there = await runner.run(
-                    ["podman", "container", "exists", name], check=False, timeout=60
-                )
-                if there.code == 0:
+                if await backend.exists(runner, name):
                     raise RuntimeError(
                         tr(
                             "{app} could not be stopped for the update ({name} is still there).",

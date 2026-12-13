@@ -13,7 +13,7 @@ from typing import Any
 
 from opstend.adapters.runner import Runner
 from opstend.core.store import Store
-from opstend.workloads import manager
+from opstend.workloads.backends import backend_for
 from opstend.workloads.models import Workload
 
 log = logging.getLogger("opstend.fence")
@@ -31,37 +31,13 @@ async def fence(store: Store, write: Write, host_id: str, runner: Runner) -> lis
             continue  # it lives here again: nothing here is old
         old = w.model_copy(deep=True)
         old.host_id = host_id
-        listed = await runner.run(
-            [
-                "podman",
-                "ps",
-                "--all",
-                "--format",
-                "{{.Names}}",
-                "--filter",
-                f"label=opstend.workload={w.id}",
-            ],
-            check=False,
-            timeout=60,
-        )
-        if listed.code != 0:
+        backend = backend_for(old)
+        if await backend.listed(runner, w.id) is None:
             continue  # try again; nothing is crossed off unseen
-        await manager.remove(old, runner, purge=False)
-        left = await runner.run(
-            [
-                "podman",
-                "ps",
-                "--all",
-                "--format",
-                "{{.Names}}",
-                "--filter",
-                f"label=opstend.workload={w.id}",
-            ],
-            check=False,
-            timeout=60,
-        )
-        if left.code != 0 or left.stdout.strip():
-            log.warning("the old copy of %s is still here: %s", w.id, left.stdout.strip())
+        await backend.remove(old, runner, purge=False)
+        left = await backend.listed(runner, w.id)
+        if left is None or left:
+            log.warning("the old copy of %s is still here: %s", w.id, "\n".join(left or []))
             continue
         current = dict(store.get("workload", w.id) or doc)
         current["abandoned_on"] = [h for h in current.get("abandoned_on", []) if h != host_id]

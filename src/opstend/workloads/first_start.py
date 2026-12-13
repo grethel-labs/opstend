@@ -40,6 +40,7 @@ from typing import Any
 
 from opstend.adapters.runner import Runner
 from opstend.i18n import tr, trn
+from opstend.workloads.backends import backend_for
 from opstend.workloads.catalog import Adapter
 from opstend.workloads.models import Workload
 
@@ -128,30 +129,18 @@ def watch(w: Workload, adapter: Adapter | None) -> Watch | None:
 
 async def container_log(runner: Runner, container: str) -> tuple[bool | None, str]:
     """(running, the last lines of its log); running is None when it does not exist."""
-    state = await runner.run(
-        ["podman", "inspect", "--format", "{{.State.Running}}", container],
-        check=False,
-        timeout=30,
-    )
-    if state.code != 0:
+    backend = backend_for()
+    state = (await backend.states(runner, [container])).get(container)
+    if state is None:
         return None, ""
-    logs = await runner.run(["podman", "logs", "--tail", "60", container], check=False, timeout=30)
-    return state.stdout.strip() == "true", f"{logs.stdout}\n{logs.stderr}"
+    return state.running, await backend.log_tail(runner, container, 60)
 
 
 async def port_open(w: Workload, runner: Runner, service: str, port: int) -> bool:
     """One attempt to open a port from inside the application's network, as its TCP
     checks do (curl's telnet scheme ends with a timeout once connected).
     """
-    from opstend.workloads import manager
-
-    found = await runner.run(
-        ["podman", "run", "--rm", "--network", w.network_name, "--cap-drop=ALL",
-         manager.PROBE_IMAGE, "-sS", "--max-time", "5", "-o", "/dev/null",
-         f"telnet://{service}:{port}"],
-        check=False,
-        timeout=60,
-    )  # fmt: skip
+    found = await backend_for(w).probe_tcp(runner, w.network_name, service, port)
     return bool(found.code in (0, 28, 49))
 
 
