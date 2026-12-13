@@ -166,14 +166,22 @@ def lane_taken(store: Store, location_id: str, now: datetime | None = None) -> b
 
 
 async def take_lane(
-    store: Store, write: Any, location_id: str, holder: str, now: datetime | None = None
+    store: Store,
+    write: Any,
+    location_id: str,
+    holder: str,
+    now: datetime | None = None,
+    renew: bool = False,
 ) -> bool:
-    """Take the lease of a location for `holder`, or renew it; False while another holder
-    has it. The version is read first: if anything wrote the lease since, the write is
-    refused and nothing is taken."""
+    """Take the lease of a location for `holder`, or with `renew` extend the one it holds;
+    False while another holder has it. The version is read first: if anything wrote the
+    lease since, the write is refused and nothing is taken. A renewal never writes a
+    lease that is gone (the location was removed, `api.storage.forget`)."""
     version = store.version(LANE, location_id)
     doc = store.get(LANE, location_id) or {}
     now = now or utcnow()
+    if renew and doc.get("holder") != holder:
+        return False
     if doc.get("holder") not in (None, "", holder) and _until(doc) > now:
         return False
     data = {"id": location_id, "holder": holder, "until": (now + LANE_TTL).isoformat()}
@@ -181,16 +189,22 @@ async def take_lane(
     return bool(await write(command | {"expect_version": version}))
 
 
-async def give_back_lane(store: Store, write: Any, location_id: str, holder: str) -> None:
-    """Give the lease back, unless it ran out and someone else has it now. The document
-    stays (empty), so that its version only grows."""
+def holds_lane(store: Store, location_id: str, holder: str) -> bool:
+    """Whether `holder` holds the lease of a location, as the store says now."""
+    return (store.get(LANE, location_id) or {}).get("holder") == holder
+
+
+async def give_back_lane(store: Store, write: Any, location_id: str, holder: str) -> bool:
+    """Give the lease back, unless it ran out and someone else has it now, or it is gone
+    with its location. The document stays (empty), so that its version only grows.
+    False when the write was refused while the lease was still this holder's (a renewal
+    that came in between): then try again."""
     version = store.version(LANE, location_id)
-    if (store.get(LANE, location_id) or {}).get("holder") != holder:
-        return
+    if not holds_lane(store, location_id, holder):
+        return True
     data = {"id": location_id, "holder": "", "until": ""}
-    await write(
-        {"op": "put", "kind": LANE, "id": location_id, "data": data, "expect_version": version}
-    )
+    command = {"op": "put", "kind": LANE, "id": location_id, "data": data}
+    return bool(await write(command | {"expect_version": version}))
 
 
 def node_target(loc: Location) -> dict[str, Any]:

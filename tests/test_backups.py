@@ -1620,3 +1620,138 @@ def test_unreachable_text_is_told_in_every_language(scenario):
         for lang in ("de", "es", "fr", "it"):
             assert i18n.render(meta["x"], lang) != english, (lang, english)
 
+
+async def _lane_lab(monkeypatch, write_hook):
+    """An Internxt location and `BackupOps` whose writes pass `write_hook(command,
+    apply)`; the lease is renewed every 10 ms."""
+    from opstend.workloads import backup_ops, locations
+
+    loc = a_location("ix", "internxt")
+    store, _record, ops, _keeper = await storage_lab(loc)
+    monkeypatch.setattr(locations, "LANE_TTL", timedelta(seconds=0.03))
+
+    async def write(command):
+        return await write_hook(command, store.apply)
+
+    lab = backup_ops.BackupOps(store=store, write=write, vault=ops.vault, pull=None,
+                               side=None, restore_checks=None)  # fmt: skip
+    return store, loc, lab
+
+
+def _renewal(command, holder=None):
+    from opstend.workloads import locations
+
+    data = command.get("data") or {}
+    return (
+        command.get("kind") == locations.LANE
+        and bool(data.get("holder"))
+        and (holder is None or data["holder"] == holder)
+    )
+
+
+async def test_a_lost_answer_does_not_end_the_renewal_of_the_lease(monkeypatch):
+    """N2: a renewal whose write went through but whose answer was lost (a retried
+    write refused by its own version) goes on renewing while the store names this
+    holder."""
+    from opstend.workloads import locations
+
+    renewals = []
+
+    async def hook(command, apply):
+        result = apply(command)
+        if _renewal(command):
+            renewals.append((command["data"]["holder"], result))
+            if len(renewals) == 2:  # the second write (the first renewal): answer lost
+                return 0
+        return result
+
+    store, loc, lab = await _lane_lab(monkeypatch, hook)
+    async with lab.one_at_a_time(loc):
+        for _ in range(500):
+            if len(renewals) >= 4:
+                break
+            await asyncio.sleep(0.01)
+        assert locations.lane_taken(store, "ix")
+    assert len(renewals) >= 4, "still renewed after the lost answer"
+    assert store.get(locations.LANE, "ix")["holder"] == ""
+
+
+async def test_an_operation_says_so_when_another_took_its_lease(monkeypatch, caplog):
+    """N2: when another holder has the lease, the renewal stops and the operation logs,
+    when it ends, that it ran on without it; the other's lease stays."""
+    from opstend.workloads import locations
+
+    async def hook(command, apply):
+        return apply(command)
+
+    store, loc, lab = await _lane_lab(monkeypatch, hook)
+    async with lab.one_at_a_time(loc):
+        doc = store.get(locations.LANE, "ix")
+        store.put(locations.LANE, "ix", {**doc, "holder": "someone-else"})
+        for _ in range(500):
+            if "took the lease of ix" in caplog.text:
+                break
+            await asyncio.sleep(0.01)
+    assert "took the lease of ix" in caplog.text and "ran on after another" in caplog.text
+    assert store.get(locations.LANE, "ix")["holder"] == "someone-else"
+
+
+async def test_a_late_renewal_does_not_keep_the_lease(monkeypatch):
+    """N3: a renewal already in the cluster's log when the operation ends is applied
+    after the give-back read the version, so the give-back's first write is refused;
+    the renewal is awaited and the give-back tried again, and the lease is free."""
+    from opstend.workloads import locations
+
+    log_order = asyncio.Lock()  # entries are applied in the order they were proposed
+    renewing = asyncio.Event()
+    renewals = 0
+
+    async def hook(command, apply):
+        nonlocal renewals
+        slow = _renewal(command) and renewals >= 1  # not the take, a renewal
+        if _renewal(command):
+            renewals += 1
+
+        async def commit():
+            async with log_order:
+                if slow:
+                    renewing.set()
+                    await asyncio.sleep(0.02)
+                return apply(command)
+
+        # The log applies the entry even when the one who proposed it stops waiting.
+        return await asyncio.shield(asyncio.ensure_future(commit()))
+
+    store, loc, lab = await _lane_lab(monkeypatch, hook)
+    async with lab.one_at_a_time(loc):
+        await renewing.wait()
+    await asyncio.sleep(0.03)
+    assert store.get(locations.LANE, "ix")["holder"] == "", "given back"
+
+
+async def test_a_renewal_after_the_location_was_removed_leaves_no_lease(monkeypatch):
+    """N4: a location removed while an operation on it runs: neither the renewal nor
+    the give-back writes its lease again."""
+    from opstend.workloads import locations
+
+    async def hook(command, apply):
+        return apply(command)
+
+    store, loc, lab = await _lane_lab(monkeypatch, hook)
+    tries, take = [], locations.take_lane
+
+    async def counted(*a, **k):
+        tries.append(k.get("renew"))
+        return await take(*a, **k)
+
+    monkeypatch.setattr(locations, "take_lane", counted)
+    async with lab.one_at_a_time(loc):
+        store.delete(locations.LANE, "ix")  # `api.storage.forget`
+        store.delete(locations.KIND, "ix")
+        tries.clear()
+        for _ in range(500):
+            if tries.count(True) >= 2:
+                break
+            await asyncio.sleep(0.01)
+    assert tries.count(True) >= 1, "a renewal was tried after the removal"
+    assert store.get(locations.LANE, "ix") is None

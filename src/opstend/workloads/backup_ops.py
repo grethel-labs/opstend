@@ -782,21 +782,47 @@ class BackupOps:
             yield
         finally:
             renewing.cancel()
-            _HELD.reset(token)
+            # The renewal ends before the lease is given back. Its cancellation is not
+            # raised here; one of this task is, once the lease is given back.
+            stopped: asyncio.CancelledError | None = None
             try:
-                await locations.give_back_lane(self.store, self.write, loc.id, holder)
+                await asyncio.wait({renewing})
+            except asyncio.CancelledError as exc:
+                stopped = exc
+            _HELD.reset(token)
+            lost = renewing.done() and not renewing.cancelled() and not renewing.exception()
+            if lost and renewing.result():
+                log.warning("an operation on %s ran on after another took its lease", loc.id)
+            try:
+                # A renewal written meanwhile refuses the first try; the second reads it.
+                for _ in range(2):
+                    if await locations.give_back_lane(self.store, self.write, loc.id, holder):
+                        break
             except Exception as exc:  # it runs out by itself
                 log.warning("the lease of %s runs out by itself: %s", loc.id, exc)
+            if stopped is not None:
+                raise stopped
 
-    async def _renew_lane(self, location_id: str, holder: str) -> None:
+    async def _renew_lane(self, location_id: str, holder: str) -> bool:
+        """Renew the lease while the operation runs. A refused write is no loss as long
+        as the store still names this holder (a write that went through, whose answer
+        was lost). True when another holder has it now: the operation runs on without
+        it, and says so when it ends (`one_at_a_time`)."""
         while True:
             await asyncio.sleep(locations.LANE_TTL.total_seconds() / 3)
             try:
-                if not await locations.take_lane(self.store, self.write, location_id, holder):
-                    log.warning("the lease of %s ran out during an operation", location_id)
-                    return
+                renewed = await locations.take_lane(
+                    self.store, self.write, location_id, holder, renew=True
+                )
             except Exception as exc:  # tried again at the next turn
                 log.warning("the lease of %s was not renewed: %s", location_id, exc)
+                continue
+            if renewed or locations.holds_lane(self.store, location_id, holder):
+                continue
+            if self.store.get(locations.LANE, location_id) is None:
+                return False  # the location was removed: nothing to hold any more
+            log.warning("another operation took the lease of %s while one ran", location_id)
+            return True
 
     async def storage_call(
         self, runner: Any, loc: Location, op: str, *, timeout: float = outside.TIMEOUT, **more: Any
