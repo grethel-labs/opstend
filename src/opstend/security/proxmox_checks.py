@@ -60,7 +60,7 @@ async def gather(pve: Proxmox) -> Facts:
         for r in resources
         if r.get("type") in ("qemu", "lxc") and r.get("vmid") is not None
     }
-    view = await firewall.read(pve)
+    view = await firewall.read(pve, resources)
 
     async def optional(url: str, **params: Any) -> Any:
         try:
@@ -348,6 +348,8 @@ def unknown(facts: Facts) -> set[tuple[str, str]]:
     if facts.own_role and facts.role is None:
         out.add((first, CONFIGURATION))
     for gap in facts.firewall.gaps:
+        if gap == "resources":  # which guests there are was not read: none was checked
+            out |= {(g, HARDENING) for g in facts.guests}
         if gap.startswith("guest "):
             out.add((gap.removeprefix("guest "), HARDENING))
     return out

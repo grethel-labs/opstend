@@ -141,6 +141,30 @@ async def test_filtered_lists_are_gaps():
     assert found.users == [user("root@pam")] and found.tfa == []
 
 
+async def test_the_firewall_uses_the_guests_gather_read():
+    # One read of /cluster/resources: a second one that fails would leave the guests'
+    # firewall unread while their findings were resolved.
+    asked = []
+
+    def count(request: httpx.Request) -> None:
+        if request.url.path.endswith("/cluster/resources"):
+            asked.append(request.url.path)
+            if len(asked) > 1:
+                raise httpx.ConnectError("down")
+
+    data = {GROUPS: {"/access/groups": {}}, "/cluster/backup": [], **written()}
+    found = await proxmox_checks.gather(pve(data, fail=count))
+    assert len(asked) == 1 and "resources" not in found.firewall.gaps
+    assert [s.name for s in found.firewall.scopes if s.kind == "guest"] == ["pve:home:101"]
+
+
+def test_firewall_without_its_guests_leaves_every_guest_unknown():
+    view = fw(cluster_on=True)
+    view.gaps = ["resources"]
+    unknown = proxmox_checks.unknown(facts(firewall=view))
+    assert ("pve:home:101", fleet.HARDENING) in unknown
+
+
 def test_token_without_privilege_separation():
     users = [
         user("root@pam", tokens=[{"tokenid": "ci", "privsep": 0}]),

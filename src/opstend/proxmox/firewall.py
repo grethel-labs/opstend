@@ -92,9 +92,10 @@ def _list(value: Any) -> list[dict[str, Any]]:
     return [dict(v) for v in value or [] if isinstance(v, dict)]
 
 
-async def read(pve: Proxmox) -> FirewallView:
+async def read(pve: Proxmox, resources: list[dict[str, Any]] | None = None) -> FirewallView:
     """Everything the firewall of this cluster holds. Raises only when the datacenter
-    options cannot be read."""
+    options cannot be read. `resources`: `/cluster/resources` as the caller read it, so
+    that the guests checked are the guests it knows."""
     gaps: list[str] = []
 
     async def part(gap: str, path: str) -> Any:
@@ -126,7 +127,8 @@ async def read(pve: Proxmox) -> FirewallView:
         if found is not None:
             ipsets[name] = [str(e.get("cidr")) for e in _list(found) if e.get("cidr")]
 
-    resources = _list(await part("resources", "/cluster/resources"))
+    if resources is None:
+        resources = _list(await part("resources", "/cluster/resources"))
     online = {
         str(r["node"]) for r in resources if r.get("type") == "node" and r.get("status") == "online"
     }
