@@ -76,7 +76,7 @@ project's single source of truth, and it only counts what runs on real systems.
 **Not yet**
 
 - Hosts without managed Proxmox, Snapper or the supported ZFSBootMenu layout have no way back. A ZFSBootMenu host whose agent stays unreachable needs recovery from its console. Physical hardware is still unverified.
-- Storage locations (several backup targets of the kinds S3, SFTP, WebDAV, rclone, Internxt and restic REST server, each with a way to recover from it) are built and tested in code; the check on lab machines is still to come. Internxt has not been tried with a real account yet and needs an Internxt plan that allows rclone.
+- Storage locations (several backup targets of the kinds S3, SFTP, WebDAV, rclone, Internxt and restic REST server, each with a way to recover from it) are built and tested in code, but not yet checked on lab machines. Internxt has not been tried with a real account yet and needs an Internxt plan that allows rclone.
 - Arch Linux ARM has no source of vulnerability data: its security updates are not told apart.
 - Advisories still require an exact version from the image or its verified GitHub revision.
 - Publishing an application through an entry node has run on lab machines with a certificate authority of the lab's own, not with Let's Encrypt and public DNS.

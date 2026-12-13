@@ -78,7 +78,7 @@ est la seule source qui fait foi, et elle ne compte que ce qui tourne sur de vra
 **Pas encore**
 
 - Les hôtes sans Proxmox géré, Snapper ou la configuration ZFSBootMenu prise en charge restent sans retour. Si l’agent ZFSBootMenu reste injoignable, il faut passer par la console. L’essai sur matériel physique reste à faire.
-- Les emplacements de stockage (plusieurs cibles de sauvegarde de type S3, SFTP, WebDAV, rclone, Internxt et serveur REST de restic, chacune avec sa voie de récupération) sont construits et testés dans le code ; la vérification sur des machines de laboratoire reste à faire. Internxt n’a pas encore été essayé avec un vrai compte et demande une offre Internxt qui autorise rclone.
+- Les emplacements de stockage (plusieurs cibles de sauvegarde de type S3, SFTP, WebDAV, rclone, Internxt et serveur REST de restic, chacune avec sa voie de récupération) sont construits et testés dans le code, mais pas encore vérifiés sur des machines de laboratoire. Internxt n’a pas encore été essayé avec un vrai compte et demande une offre Internxt qui autorise rclone.
 - Arch Linux ARM n'a pas de source de données de vulnérabilités : ses mises à jour de sécurité ne sont pas distinguées.
 - Les avis nécessitent une version exacte fournie par l’image ou sa révision GitHub vérifiée.
 - Publier une application par un nœud d'entrée a tourné sur les machines du labo, avec une autorité de certification propre au labo, pas avec Let's Encrypt ni un DNS public.

@@ -78,7 +78,7 @@ die einzige verbindliche Quelle, und sie zählt nur, was auf echten Systemen lä
 **Noch nicht**
 
 - Hosts ohne verwaltetes Proxmox, Snapper oder das unterstützte ZFSBootMenu-Layout haben keinen Weg zurück. Bleibt der Agent auf einem ZFSBootMenu-Host unerreichbar, ist die Konsole nötig. Der Test auf physischer Hardware steht aus.
-- Speicherorte (mehrere Backup-Ziele der Arten S3, SFTP, WebDAV, rclone, Internxt und restic-REST-Server, jedes mit Weg zur Wiederherstellung) sind gebaut und im Code getestet; die Prüfung auf Lab-Maschinen steht aus. Internxt ist noch nicht mit einem echten Konto ausprobiert und braucht einen Internxt-Tarif, der rclone erlaubt.
+- Speicherorte (mehrere Backup-Ziele der Arten S3, SFTP, WebDAV, rclone, Internxt und restic-REST-Server, jedes mit Weg zur Wiederherstellung) sind gebaut und im Code getestet, aber noch nicht auf Lab-Maschinen geprüft. Internxt ist noch nicht mit einem echten Konto ausprobiert und braucht einen Internxt-Tarif, der rclone erlaubt.
 - Für Arch Linux ARM gibt es keine Quelle für Schwachstellendaten: seine Sicherheitsupdates werden nicht unterschieden.
 - Sicherheitsmeldungen brauchen eine genaue Version aus dem Image oder seiner verifizierten GitHub-Revision.
 - Eine Anwendung über einen Eingangsknoten veröffentlichen ist auf Lab-Maschinen gelaufen, mit einer eigenen Zertifizierungsstelle des Labs, nicht mit Let's Encrypt und öffentlichem DNS.

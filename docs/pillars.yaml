@@ -118,7 +118,7 @@ pillars:
         - For a pinned image with a floating tag, OpsTend can match application advisories when its verified OCI revision identifies a single release version on GitHub.
       missing:
         - Hosts without managed Proxmox, Snapper or the supported ZFSBootMenu layout have no way back. A ZFSBootMenu host whose agent stays unreachable needs recovery from its console. Physical hardware is still unverified.
-        - "Storage locations (several backup targets of the kinds S3, SFTP, WebDAV, rclone, Internxt and restic REST server, each with a way to recover from it) are built and tested in code; the check on lab machines is still to come. Internxt has not been tried with a real account yet and needs an Internxt plan that allows rclone."
+        - "Storage locations (several backup targets of the kinds S3, SFTP, WebDAV, rclone, Internxt and restic REST server, each with a way to recover from it) are built and tested in code, but not yet checked on lab machines. Internxt has not been tried with a real account yet and needs an Internxt plan that allows rclone."
         - "Arch Linux ARM has no source of vulnerability data: its security updates are not told apart."
         - Advisories still require an exact version from the image or its verified GitHub revision.
         - Publishing an application through an entry node has run on lab machines with a certificate authority of the lab's own, not with Let's Encrypt and public DNS.
@@ -146,7 +146,7 @@ pillars:
         - Bei einem per Digest fixierten Image mit beweglichem Tag kann OpsTend Sicherheitsmeldungen zuordnen, wenn die verifizierte OCI-Revision eine eindeutige Release-Version auf GitHub ergibt.
       missing:
         - Hosts ohne verwaltetes Proxmox, Snapper oder das unterstützte ZFSBootMenu-Layout haben keinen Weg zurück. Bleibt der Agent auf einem ZFSBootMenu-Host unerreichbar, ist die Konsole nötig. Der Test auf physischer Hardware steht aus.
-        - "Speicherorte (mehrere Backup-Ziele der Arten S3, SFTP, WebDAV, rclone, Internxt und restic-REST-Server, jedes mit Weg zur Wiederherstellung) sind gebaut und im Code getestet; die Prüfung auf Lab-Maschinen steht aus. Internxt ist noch nicht mit einem echten Konto ausprobiert und braucht einen Internxt-Tarif, der rclone erlaubt."
+        - "Speicherorte (mehrere Backup-Ziele der Arten S3, SFTP, WebDAV, rclone, Internxt und restic-REST-Server, jedes mit Weg zur Wiederherstellung) sind gebaut und im Code getestet, aber noch nicht auf Lab-Maschinen geprüft. Internxt ist noch nicht mit einem echten Konto ausprobiert und braucht einen Internxt-Tarif, der rclone erlaubt."
         - "Für Arch Linux ARM gibt es keine Quelle für Schwachstellendaten: seine Sicherheitsupdates werden nicht unterschieden."
         - Sicherheitsmeldungen brauchen eine genaue Version aus dem Image oder seiner verifizierten GitHub-Revision.
         - Eine Anwendung über einen Eingangsknoten veröffentlichen ist auf Lab-Maschinen gelaufen, mit einer eigenen Zertifizierungsstelle des Labs, nicht mit Let's Encrypt und öffentlichem DNS.
@@ -174,7 +174,7 @@ pillars:
         - Pour une image épinglée par digest avec un tag flottant, OpsTend peut associer les avis de sécurité si la révision OCI vérifiée désigne une seule version sur GitHub.
       missing:
         - Les hôtes sans Proxmox géré, Snapper ou la configuration ZFSBootMenu prise en charge restent sans retour. Si l’agent ZFSBootMenu reste injoignable, il faut passer par la console. L’essai sur matériel physique reste à faire.
-        - "Les emplacements de stockage (plusieurs cibles de sauvegarde de type S3, SFTP, WebDAV, rclone, Internxt et serveur REST de restic, chacune avec sa voie de récupération) sont construits et testés dans le code ; la vérification sur des machines de laboratoire reste à faire. Internxt n’a pas encore été essayé avec un vrai compte et demande une offre Internxt qui autorise rclone."
+        - "Les emplacements de stockage (plusieurs cibles de sauvegarde de type S3, SFTP, WebDAV, rclone, Internxt et serveur REST de restic, chacune avec sa voie de récupération) sont construits et testés dans le code, mais pas encore vérifiés sur des machines de laboratoire. Internxt n’a pas encore été essayé avec un vrai compte et demande une offre Internxt qui autorise rclone."
         - "Arch Linux ARM n'a pas de source de données de vulnérabilités : ses mises à jour de sécurité ne sont pas distinguées."
         - "Les avis nécessitent une version exacte fournie par l’image ou sa révision GitHub vérifiée."
         - "Publier une application par un nœud d'entrée a tourné sur les machines du labo, avec une autorité de certification propre au labo, pas avec Let's Encrypt ni un DNS public."
@@ -202,7 +202,7 @@ pillars:
         - Per un’immagine fissata per digest con un tag mobile, OpsTend può associare gli avvisi se la revisione OCI verificata identifica una sola versione su GitHub.
       missing:
         - Gli host senza Proxmox gestito, Snapper o la configurazione ZFSBootMenu supportata non hanno una via di ritorno. Se l’agente ZFSBootMenu resta irraggiungibile, serve la console. Resta da provare su hardware fisico.
-        - "I luoghi di archiviazione (più destinazioni di backup di tipo S3, SFTP, WebDAV, rclone, Internxt e server REST di restic, ciascuna con la sua via di recupero) sono costruiti e provati nel codice; manca la verifica su macchine di laboratorio. Internxt non è ancora stato provato con un account reale e richiede un piano Internxt che consenta rclone."
+        - "I luoghi di archiviazione (più destinazioni di backup di tipo S3, SFTP, WebDAV, rclone, Internxt e server REST di restic, ciascuna con la sua via di recupero) sono costruiti e provati nel codice, ma non ancora verificati su macchine di laboratorio. Internxt non è ancora stato provato con un account reale e richiede un piano Internxt che consenta rclone."
         - "Arch Linux ARM non ha una fonte di dati sulle vulnerabilità: i suoi aggiornamenti di sicurezza non vengono distinti."
         - "Gli avvisi richiedono una versione esatta dall’immagine o dalla sua revisione GitHub verificata."
         - "Pubblicare un'applicazione tramite un nodo d'ingresso ha girato sulle macchine del laboratorio, con un'autorità di certificazione propria del laboratorio, non con Let's Encrypt e un DNS pubblico."
@@ -230,7 +230,7 @@ pillars:
         - Para una imagen fijada por digest con una etiqueta flotante, OpsTend puede asociar los avisos si la revisión OCI verificada identifica una única versión en GitHub.
       missing:
         - Los hosts sin Proxmox gestionado, Snapper o la configuración compatible de ZFSBootMenu siguen sin vía de vuelta. Si el agente sigue inaccesible, se necesita la consola. Falta la prueba en hardware físico.
-        - "Los lugares de almacenamiento (varios destinos de copia de seguridad de tipo S3, SFTP, WebDAV, rclone, Internxt y servidor REST de restic, cada uno con su vía de recuperación) están construidos y probados en el código; falta la comprobación en máquinas de laboratorio. Internxt aún no se ha probado con una cuenta real y necesita un plan de Internxt que permita rclone."
+        - "Los lugares de almacenamiento (varios destinos de copia de seguridad de tipo S3, SFTP, WebDAV, rclone, Internxt y servidor REST de restic, cada uno con su vía de recuperación) están construidos y probados en el código, pero aún no comprobados en máquinas de laboratorio. Internxt aún no se ha probado con una cuenta real y necesita un plan de Internxt que permita rclone."
         - "Arch Linux ARM no tiene fuente de datos de vulnerabilidades: sus actualizaciones de seguridad no se distinguen."
         - "Los avisos requieren una versión exacta de la imagen o de su revisión verificada de GitHub."
         - "Publicar una aplicación a través de un nodo de entrada se ha ejecutado en las máquinas del laboratorio, con una autoridad de certificación propia del laboratorio, no con Let's Encrypt ni DNS público."

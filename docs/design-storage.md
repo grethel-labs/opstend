@@ -1,8 +1,8 @@
 # Design: storage locations, and backups to several of them
 
-This is a **design**, not a description of what runs. Nothing in it is built or counts as
-done; status lives in the [roadmap](https://github.com/grethel-labs/opstend/blob/main/ROADMAP.md).
-The code references were read on `main`; names of new fields are proposals.
+This is a **design**, not a description of what runs. Part 1 is built; its status is in
+the [roadmap](https://github.com/grethel-labs/opstend/blob/main/ROADMAP.md). The code
+references were read on `main` before Part 1 was built.
 
 Two parts. **Part 1** is specified here: one list of storage locations, backups that go
 to several of them, and new kinds (WebDAV, rclone, Internxt, restic REST server). **Part 2**
@@ -63,8 +63,8 @@ Internxt backend exists since rclone 1.73; distributions ship older rclone versi
   them. Rejected: a bottleneck, data crosses the network twice (also between places), a
   single point of failure, and recovery would need the service.
 - **C. Everything inside the storage service (`grethel-labs/storage`).** Rejected for
-  now: that service is design only, and recovery must not depend on it. It is to use the
-  same list of storage locations later (part 2), so nothing is kept twice.
+  now: that service is design only, and recovery must not depend on it. The working
+  storage of part 2 uses the same list of storage locations, so nothing is kept twice.
 
 ## 4. Design (part 1)
 
@@ -183,8 +183,8 @@ then the other targets go on.
 The second way the owner asked to keep selectable: **WebDAV through the Internxt CLI**.
 The CLI runs as an application from the catalog (`internxt-webdav`), placed on one node
 and reachable only inside the fleet; a `webdav` location points at it. The data of every
-copy then passes that node: the form says so. It is built after the direct way and only
-if the CLI can serve beyond localhost (to be checked first).
+copy then passes that node: the form says so. The CLI serves beyond localhost
+(`webdav-config --host`); the direct way stays the recommended one.
 
 ### 4.4 Backup rules
 
@@ -216,7 +216,7 @@ A record with the old shape (`{"to": …}`) is read as belonging to the location
 On the first leader start of the new version: meta `offsite` → one location named after
 its server (`kind`, `target`, existing secret ids kept, `use: backup`) and rules with that
 one target and its `keep`. Meta `offsite` stays as it is (an older node during a rolling
-update still reads it); it is removed by a later release, not by this one. Old
+update still reads it); this release does not remove it. Old
 `Backup.outside` dicts are read as in 4.4.
 
 ### 4.6 Web app
