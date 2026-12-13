@@ -269,6 +269,10 @@
    "required": [],
    "body": []
   },
+  "GET /api/model-service/catalog": {
+   "required": [],
+   "body": []
+  },
   "GET /api/model-service/choices": {
    "required": [
     "query:host"
@@ -1093,6 +1097,49 @@
     "names",
     "url",
     "use"
+   ]
+  },
+  "POST /api/model-service/catalog/admit": {
+   "required": [
+    "body:engine",
+    "body:files",
+    "body:repository",
+    "body:revision"
+   ],
+   "body": [
+    "engine",
+    "files",
+    "repository",
+    "revision"
+   ]
+  },
+  "POST /api/model-service/catalog/install": {
+   "required": [
+    "body:engine",
+    "body:file",
+    "body:repository",
+    "body:revision",
+    "body:template"
+   ],
+   "body": [
+    "artifacts",
+    "context",
+    "context_max",
+    "embedding_table",
+    "engine",
+    "file",
+    "id",
+    "repository",
+    "revision",
+    "template"
+   ]
+  },
+  "POST /api/model-service/catalog/refresh": {
+   "required": [
+    "body:engine"
+   ],
+   "body": [
+    "engine"
    ]
   },
   "POST /api/model-service/connect": {

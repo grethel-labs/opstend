@@ -37,7 +37,7 @@ LISTS = (
     "/api/disaster", "/api/offsite", "/api/data-key", "/api/onboarding",
     "/api/onboarding/vpn-plan", "/api/proxmox", "/api/zorec/status", "/api/zorec/settings",
     "/api/zorec/selection", "/api/push", "/api/secrets", "/api/secrets/access",
-    "/api/model-service", "/api/vulnerability-data", "/api/network/sources",
+    "/api/model-service", "/api/model-service/catalog", "/api/vulnerability-data", "/api/network/sources",
     "/api/network/source-types",
     "/api/public-entry", "/api/publications", "/api/first-steps",
 )  # fmt: skip

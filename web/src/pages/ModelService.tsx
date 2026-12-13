@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { api, type Job } from "../api";
 import { Card, Loading, useJobFlow } from "../components/ui";
 import { href, useData, useT, useTn } from "../lib";
+import { ModelCatalog } from "./ModelCatalog";
 import { InferenceCards, SetupForm, type EngineCard, type GatewayCard } from "./Inference";
 
 type HostChoice = { id: string; name: string; address: string; gpu: "yes" | "unknown" | "no" };
@@ -47,6 +48,7 @@ export function ModelService({ guided = false }: { guided?: boolean }) {
       <div className="stack" data-testid="model-service">
         <InferenceCards engines={data.engines ?? []} gateway={data.gateway ?? null} />
         {app && <Status data={data} start={flow.start} />}
+        <ModelCatalog />
         {data.not_installable ? <div className="banner warn small">{data.not_installable}</div> : (
           <>
             <h3 className="lbl">{data.engines?.length || app ? t("Add a model") : t("Choose a model")}</h3>

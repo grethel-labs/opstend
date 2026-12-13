@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Any
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from pydantic import BaseModel, ConfigDict, Field
 
+from opstend import model_catalog
 from opstend import model_service as ms
 from opstend.core.jobs import Job, Step
 from opstend.i18n import tr, trn
@@ -103,6 +104,37 @@ class Connect(BaseModel):
     use: bool = True
 
 
+class Admit(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    engine: str = Field(max_length=100, description="The AI engine that verifies the files")
+    repository: str = Field(max_length=200, description="OWNER/NAME of an approved repository")
+    revision: str = Field(max_length=40, description="The immutable commit of the candidate")
+    files: list[str] = Field(
+        min_length=1,
+        max_length=16,
+        description="Every file the model needs: weights, shards, tables",
+    )
+
+
+class Install(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    engine: str = Field(max_length=100)
+    repository: str = Field(max_length=200)
+    revision: str = Field(max_length=40, description="The commit that passed admission")
+    file: str = Field(max_length=255, description="The main file of the model")
+    template: str = Field(max_length=60, description="One of the engine's reviewed chat templates")
+    id: str | None = Field(default=None, max_length=64)
+    artifacts: list[dict[str, Any]] = Field(default_factory=list, max_length=16)
+    embedding_table: dict[str, Any] | None = None
+    context: int | None = Field(default=None, ge=1024, le=1_048_576)
+    context_max: int | None = Field(default=None, ge=1024, le=4_194_304)
+
+
+class Refresh(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    engine: str = Field(max_length=100)
+
+
 def routes(app: FastAPI, rt: Runtime, admin: Callable[..., Any]) -> None:
     async def job(title: str, target: str, steps: list[Step], user: str) -> Any:
         from opstend.api.app import dump
@@ -142,6 +174,73 @@ def routes(app: FastAPI, rt: Runtime, admin: Callable[..., Any]) -> None:
             "engines": ms.engine_choices(rt, doc),
             "gateway": ms.gateway_overview(rt, ms.gateway_app(rt)),
         }
+
+    @app.get("/api/model-service/catalog", tags=TAG)
+    async def catalog(_: Any = Depends(admin)) -> dict[str, Any]:
+        """The model catalog: the models shipped with this release (always), the candidates
+        each AI engine discovered in the registries it watches, with origin, publisher,
+        license, when it was last checked and how far admission is (`pending`, `checking`,
+        `verified`, `blocked`; findings, scanner errors and incomplete coverage are
+        separate states of each file), and the models the AI gateway lists for
+        subscriptions and cloud connections (source, last refresh, access confirmed or
+        not). `fallback` is true while a registry or an engine does not answer: the
+        shipped models stay offered. Downloads nothing; changes nothing.
+        """
+        return await model_catalog.build(rt)
+
+    @app.post("/api/model-service/catalog/refresh", tags=TAG)
+    async def catalog_refresh(body: Refresh, s: Any = Depends(admin)) -> dict[str, Any]:
+        """Ask an engine to read its registries now (an engine of an older release says
+        `unsupported`; it reads them every quarter of an hour anyway). Hosted models are
+        refreshed by the AI gateway itself, after sign-in and periodically."""
+        try:
+            return await model_catalog.refresh(rt, body.engine)
+        except LookupError as exc:
+            raise HTTPException(404, str(exc)) from exc
+        except RuntimeError as exc:
+            raise HTTPException(502, str(exc)) from exc
+
+    @app.post("/api/model-service/catalog/admit", status_code=202, tags=TAG)
+    async def catalog_admit(body: Admit, s: Any = Depends(admin)) -> dict[str, Any]:
+        """Have the engine verify the files of one immutable revision in quarantine
+        (pins, GGUF layout, malware scan of the whole file). Nothing becomes installable
+        before every file passed."""
+        try:
+            done = await model_catalog.admit(
+                rt, body.engine, body.repository, body.revision, body.files
+            )
+        except LookupError as exc:
+            raise HTTPException(404, str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        except RuntimeError as exc:
+            raise HTTPException(409, str(exc)) from exc
+        rt.audit.record(
+            s.user, "model_catalog.admit", f"workload/{body.engine}",
+            detail={"repository": body.repository, "revision": body.revision, "files": body.files},
+        )  # fmt: skip
+        return done
+
+    @app.post("/api/model-service/catalog/install", status_code=202, tags=TAG)
+    async def catalog_install(body: Install, s: Any = Depends(admin)) -> dict[str, Any]:
+        """Add a discovered model to an engine; refused unless the engine verified every
+        file of it for this revision. The engine pins and checks again as it downloads
+        what it does not have; it never replaces a running model."""
+        try:
+            done = await model_catalog.install(rt, body.engine, body.model_dump(exclude_none=True))
+        except LookupError as exc:
+            raise HTTPException(404, str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        except PermissionError as exc:
+            raise HTTPException(409, str(exc)) from exc
+        except RuntimeError as exc:
+            raise HTTPException(502, str(exc)) from exc
+        rt.audit.record(
+            s.user, "model_catalog.install", f"workload/{body.engine}",
+            detail={"repository": body.repository, "revision": body.revision, "file": body.file},
+        )  # fmt: skip
+        return done
 
     @app.post("/api/model-service/setup", tags=TAG)
     async def setup(body: Setup, request: Request, s: Any = Depends(admin)) -> Any:

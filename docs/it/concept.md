@@ -139,6 +139,7 @@ elenco è l'unica fonte valida e conta solo ciò che gira su sistemi reali.
 - Ognuno ha il proprio account (osservatore, operatore o amministratore); le modifiche a un account valgono subito su ogni nodo.
 - Un amministratore decide, per ogni applicazione e modello, se un gateway può usare un fornitore di riserva quando il modello locale è indisponibile. L’interruttore dell’intera flotta è stato provato su un gateway in funzione.
 - Un gateway può usare un motore di IA su un altro host tramite TLS, con una chiave dedicata e porte ad accesso limitato. Un modello locale ha risposto con questa configurazione su due nodi Linux.
+- Il catalogo dei modelli (Impostazioni, Inference) elenca i modelli forniti con la versione, i candidati trovati dai motori IA in registri approvati (origine, editore, licenza, ultimo controllo, dimensione e SHA-256 fissati per file) e i modelli ospitati del gateway IA con il loro stato di aggiornamento. Una revisione scoperta è installabile solo dopo che il suo motore ha verificato ogni file in quarantena, senza una nuova versione di OpsTend. Provato su una VM di laboratorio con i veri metadati Hugging Face e un vero motore; l'ammissione di un insieme di vari gigabyte non è stata eseguita.
 - Le nuove flotte selezionano Grethel Labs Directory per identità Linux, DNS e certificati privati. Un’installazione preparata può essere attivata come servizio di sistema OpsTend. Puoi scegliere il tuo server FreeIPA o continuare senza.
 
 **Non ancora**

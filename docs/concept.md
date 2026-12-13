@@ -138,6 +138,7 @@ project's single source of truth, and it only counts what runs on real systems.
 - Everyone has an own account (viewer, operator or administrator); changes to an account count at once on every node.
 - An administrator controls whether a gateway may use a fallback provider during a local model outage, per application and model. The fleet-wide switch was tested on a live gateway.
 - A gateway can use an AI engine on another host over TLS with its own key and restricted engine ports. A local model answered through this setup on two Linux nodes.
+- The model catalog (Settings, Inference) lists the models shipped with the release, the candidates the AI engines found in approved registries (origin, publisher, license, last check, pinned size and SHA-256 per file) and the hosted models of the AI gateway with their refresh state. A discovered revision is installable only after its engine verified every file in quarantine, with no OpsTend release. Tested on a lab VM against the live Hugging Face metadata and a real engine; the admission of a multi-gigabyte set was not run there.
 - New fleets select Grethel Labs Directory for private Linux identities, DNS and certificates at setup. A prepared deployment can be activated as an OpsTend system service. You can choose your own FreeIPA server or skip it.
 
 **Not yet**
