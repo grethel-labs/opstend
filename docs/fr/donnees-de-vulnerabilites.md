@@ -211,6 +211,17 @@ clé qu'envoie OpsTend est gardée dans OpenBao avec les secrets des autres serv
 OpsTend la lit, et elle n'apparaît dans aucune tâche, aucun journal ni aucune réponse de
 l'API.
 
+## Le scanner
+
+Trivy se contente de lister le contenu d'une image ; il s'exécute comme un conteneur d'un digest fixe. Ce scanner est contrôlé comme tout logiciel dont OpsTend dépend, et non par Trivy :
+
+- **Approuvé par digest exact.** Les versions que OpsTend peut exécuter sont listées avec le digest de l'index multi-architecture et de chaque manifeste de plateforme (amd64, arm64, ppc64le, s390x). L'épinglage d'un hôte doit en faire partie ; tout autre digest est refusé.
+- **Signé par l'amont.** Chaque index approuvé porte la signature Sigstore de Trivy, de l'identité du workflow de publication de Trivy pour cette version précise (émetteur GitHub Actions). Les signatures sont livrées avec OpsTend : une flotte sans internet ou avec un miroir de registre vérifie de la même façon, car seul le digest compte, jamais le registre. `opstend verify-scanner` contrôle l'épinglage ; avec `--version 0.77.0 --index sha256:…` (et `--registry` pour un miroir) il contrôle un candidat sur un nœud de laboratoire et affiche l'entrée à approuver.
+- **Révocable immédiatement.** Un administrateur peut révoquer un digest sur un hôte sans attendre une version : `/etc/opstend/scanner-policy.json` avec `{"revoked": {"sha256:…": "why"}}`.
+- **Ce qui se passe.** Un scanner non approuvé, révoqué ou non vérifié ne s'exécute pas : les images restent comme elles étaient connues, avec un constat par application (non sain) et un constat sur le scanner sous **scanner/trivy**. Si seul le renouvellement de la preuve échoue (pas de route vers la racine de confiance de Sigstore), l'analyse continue 14 jours, avec un constat *La preuve n'a pas pu être renouvelée*. Les hôtes, les autres analyses et toutes les commandes restent inchangés.
+- **Inventaire sans Trivy.** L'index signé désigne par digest l'inventaire SPDX de l'image issu de la construction : ses paquets Alpine et les modules Go du binaire de Trivy. OpsTend interroge le service de données de vulnérabilités à ce sujet, comme pour toute image, et lit les avis de sécurité de `aquasecurity/trivy` (alertes de chaîne d'approvisionnement comprises). La page Sécurité montre ce que cela couvre (composants, types, âge des données).
+- **Identité observée.** Chaque exécution consigne le digest de l'image du scanner tel que les machines l'ont ; un nœud qui en a un autre est un constat.
+
 ## Sans données
 
 Quand il n'y a pas de données de vulnérabilités utilisables (aucun service, un service
