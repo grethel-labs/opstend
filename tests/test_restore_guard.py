@@ -377,3 +377,77 @@ def test_the_recovery_command_does_not_print_every_question_it_asks(monkeypatch,
     monkeypatch.setattr(recovery_cli, "_run", asks)
     assert recovery_cli.run(argparse.Namespace()) == 0
     assert not [r for r in caplog.records if r.name == "httpx"]
+
+
+# --- what a restore keeps and what it cannot --------------------------------------------
+
+
+def _restored_vault(tmp_path, payload):
+    """The vault of a machine restored from this copy, as the restarted node builds it."""
+    from opstend.secrets import DataKey, Vault
+
+    restore(tmp_path, Fake(), payload)
+    main = Identity(tmp_path).path("data.key")
+    return Vault(Store(tmp_path / "state.db"), DataKey.load_or_create(main), main)
+
+
+def _sealed_state(ca, key):
+    """A copy whose one stored secret is sealed with `key`."""
+    from opstend.secrets import DataKey, Vault
+
+    payload = a_payload(ca)
+    doc = Vault(Store(), DataKey(key)).inside("api-key", "correct horse", "lab", "workload/x")
+    payload["state"]["docs"]["secret"] = {"api-key": doc}
+    payload["data_key"] = __import__("base64").b64encode(key).decode()
+    return payload
+
+
+def test_a_copy_made_after_a_data_key_rotation_opens_what_was_sealed_before_and_after(tmp_path):
+    """Replacing the data key reseals every secret; a copy holds the key in use and the
+    older ones still in the ring, so a restore reads both."""
+    from opstend.secrets import DataKey, Vault
+
+    ca = ClusterCA.create("home")
+    old, new = b"o" * 32, b"n" * 32
+    payload = _sealed_state(ca, new)
+    # One secret still under the old key (a node was away while the key was replaced).
+    stale = Vault(Store(), DataKey(old)).inside("late", "from before", "lab", "workload/x")
+    payload["state"]["docs"]["secret"]["late"] = stale
+    payload["more_keys"] = [__import__("base64").b64encode(old).decode()]
+    vault = _restored_vault(tmp_path, payload)
+    assert vault.reveal("api-key") == "correct horse"
+    assert vault.reveal("late") == "from before"
+    assert vault.key.key == new
+
+
+def test_a_copy_from_before_the_rotation_stays_usable_with_its_own_key(tmp_path):
+    ca = ClusterCA.create("home")
+    vault = _restored_vault(tmp_path, _sealed_state(ca, b"o" * 32))
+    assert vault.reveal("api-key") == "correct horse"
+    assert vault.key.key == b"o" * 32, "the key of that time; replace it again if it matters"
+
+
+def test_a_copy_without_the_key_of_a_secret_says_so_instead_of_guessing(tmp_path):
+    from opstend.secrets import DataKey, MissingKey, Vault
+
+    ca = ClusterCA.create("home")
+    payload = a_payload(ca)  # its data key is b"k" * 32
+    doc = Vault(Store(), DataKey(b"z" * 32)).inside("lost", "x", "lab", "workload/x")
+    payload["state"]["docs"]["secret"] = {"lost": doc}
+    vault = _restored_vault(tmp_path, payload)
+    with pytest.raises(MissingKey):
+        vault.reveal("lost")
+
+
+def test_a_restore_says_what_the_copy_could_not_hold_for_two_weeks(tmp_path):
+    from opstend.disaster import copies
+
+    payload = a_payload(ClusterCA.create("home"))
+    restore(tmp_path, Fake(), payload)
+    store = Store(tmp_path / "state.db")
+    now = datetime.now(UTC)
+    shown = copies.restored_notice(store, now)
+    assert [n["id"] for n in shown] == ["restored-from-copy"]
+    assert "revoked" in str(shown[0]["detail"]) and shown[0]["severity"] == "medium"
+    assert copies.restored_notice(store, now + timedelta(days=15)) == []
+    assert copies.restored_notice(Store(), now) == [], "a fleet never restored says nothing"

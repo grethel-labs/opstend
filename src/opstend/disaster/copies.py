@@ -20,6 +20,8 @@ import httpx
 
 from opstend.cluster.consensus import Role
 from opstend.cluster.enrollment import ClusterCA
+from opstend.core.models import utcnow
+from opstend.core.store import Store
 from opstend.disaster import archive
 from opstend.i18n import tr
 
@@ -228,3 +230,37 @@ def overview(rt: Runtime) -> dict[str, Any]:
         "outside": _meta(rt, OUTSIDE) or None,
         "ready": bool(chosen) and bool(current),
     }
+
+
+RESTORED = "disaster.restored"  # meta: {"copy": when the copy was made, "at": restore time, "as"}
+NOTICE_DAYS = 14  # how long a restored OpsTend keeps saying what the copy could not hold
+
+
+def restored_notice(store: Store, now: datetime | None = None) -> list[dict[str, Any]]:
+    """For two weeks after a restore from a copy: what was decided after the copy is gone,
+    so what was revoked since may work again. An insight, not an incident: nothing is
+    broken, but a person has to look once."""
+    found = json.loads(store.meta(RESTORED) or "{}")
+    if not found.get("at"):
+        return []
+    at = datetime.fromisoformat(found["at"])
+    if (now or utcnow()) - at > timedelta(days=NOTICE_DAYS):
+        return []
+    made = datetime.fromisoformat(found["copy"]).strftime("%Y-%m-%d %H:%M UTC")
+    return [
+        {
+            "id": "restored-from-copy",
+            "target": "cluster",
+            "workload": None,
+            "severity": "medium",
+            "title": tr("OpsTend was restored from a copy of {made}", made=made),
+            "detail": tr(
+                "What was decided after that time is gone: an API token, account, "
+                "second factor or machine that was revoked or removed since may work or "
+                "be listed again, and tokens, accounts and settings made since are missing. "
+                "Look at Accounts, API tokens and Cluster and roles, and remove again what "
+                "should stay gone."
+            ),
+            "at": found["at"],
+        }
+    ]
