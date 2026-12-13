@@ -8,6 +8,7 @@ container, a host or a private address, over HTTPS or as a forwarded TCP or UDP 
 
 from __future__ import annotations
 
+import logging
 import re
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any, Literal
@@ -29,6 +30,8 @@ from opstend.workloads.models import Environment, Workload
 
 if TYPE_CHECKING:
     from opstend.runtime import Runtime
+
+log = logging.getLogger("opstend.entry")
 
 URL = r"^https://[A-Za-z0-9.\-]+(:\d{1,5})?(/[A-Za-z0-9._~/\-]*)?$"
 
@@ -691,9 +694,12 @@ def routes(
             return {"listed": False, "groups": [], "provider": found.workload.name if found else ""}
         try:
             data = await guard.ask(rt, guard.GROUPS, [])
-        except Exception as exc:  # the form still works with typed names
+        except Exception:  # the form still works with typed names
+            log.warning("the sign-in service did not list its groups", exc_info=True)
+            said = tr("{name} could not list its groups now; type their names.",
+                      name=found.workload.name)  # fmt: skip
             return {"listed": False, "groups": [], "provider": found.workload.name,
-                    "error": str(exc)[:300]}  # fmt: skip
+                    "error": str(said)}  # fmt: skip
         names_ = sorted(
             {
                 str(g.get("name") if isinstance(g, dict) else g)

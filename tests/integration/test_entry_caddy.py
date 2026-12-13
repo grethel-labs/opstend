@@ -619,6 +619,7 @@ async def test_a_guarded_name_asks_the_identity_service_before_the_application(l
         assert SignIn.asked[0][3] == 0, "the body never goes to the identity service"
         # A WebSocket passes once the identity service said yes.
         context = ssl.create_default_context(cafile=str(lab.trusted))
+        context.minimum_version = ssl.TLSVersion.TLSv1_2
         raw = socket.create_connection(("127.0.0.1", lab.https), timeout=10)
         tls = context.wrap_socket(raw, server_hostname="media.test.example")
         tls.sendall(WEBSOCKET_ASK.replace(b"\r\n\r\n", b"\r\nCookie: signed-in=anna\r\n\r\n"))

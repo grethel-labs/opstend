@@ -2783,6 +2783,7 @@
  "The application does not offer this port.": "La aplicación no ofrece este puerto.",
  "The application is closed off.": "La aplicación está aislada.",
  "The application or its port no longer exists.": "La aplicación o su puerto ya no existe.",
+ "{name} could not list its groups now; type their names.": "{name} no pudo listar sus grupos ahora; escriba sus nombres.",
  "An entry is open to everyone, limited to address ranges, or asks people to sign in first at the service Users and sign-in. Without that service, the application asks for sign-in itself.": "Una entrada está abierta a todos, limitada a rangos de direcciones o pide primero iniciar sesión en el servicio Usuarios e inicio de sesión. Sin ese servicio, la aplicación pide el inicio de sesión ella misma.",
  "Groups of the sign-in service: {groups}. Empty: everyone who can sign in.": "Grupos del servicio de inicio de sesión: {groups}. Vacío: cualquiera que pueda iniciar sesión.",
  "Names of groups in the sign-in service, separated by commas. Empty: everyone who can sign in.": "Nombres de grupos del servicio de inicio de sesión, separados por comas. Vacío: cualquiera que pueda iniciar sesión.",

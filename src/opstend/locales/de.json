@@ -2754,6 +2754,7 @@
  "The application does not offer this port.": "Die Anwendung bietet diesen Port nicht an.",
  "The application is closed off.": "Die Anwendung ist abgeschottet.",
  "The application or its port no longer exists.": "Die Anwendung oder ihr Port existiert nicht mehr.",
+ "{name} could not list its groups now; type their names.": "{name} konnte seine Gruppen gerade nicht auflisten; tippen Sie ihre Namen ein.",
  "An entry is open to everyone, limited to address ranges, or asks people to sign in first at the service Users and sign-in. Without that service, the application asks for sign-in itself.": "Ein Eingang ist für alle offen, auf Adressbereiche beschränkt oder verlangt zuerst eine Anmeldung beim Dienst Benutzer und Anmeldung. Ohne diesen Dienst verlangt die Anwendung die Anmeldung selbst.",
  "Groups of the sign-in service: {groups}. Empty: everyone who can sign in.": "Gruppen des Anmeldedienstes: {groups}. Leer: alle, die sich anmelden können.",
  "Names of groups in the sign-in service, separated by commas. Empty: everyone who can sign in.": "Namen von Gruppen im Anmeldedienst, durch Kommas getrennt. Leer: alle, die sich anmelden können.",
