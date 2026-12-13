@@ -111,6 +111,29 @@ def _check(args: argparse.Namespace) -> int:
     return 0
 
 
+def _verify_scanner(args: argparse.Namespace) -> int:
+    import asyncio
+    from dataclasses import asdict
+
+    from opstend.security import images, scanner_trust
+
+    if args.version or args.index:
+        try:
+            entry = asyncio.run(
+                scanner_trust.candidate(
+                    args.version or "", args.index or "", args.registry or scanner_trust.REGISTRY
+                )
+            )
+        except Exception as exc:
+            print(json.dumps({"verified": False, "reason": f"{type(exc).__name__}: {exc}"[:300]}))
+            return 1
+        print(json.dumps({"verified": True, "approve": entry}, indent=2))
+        return 0
+    status = scanner_trust.assess(images.TRIVY)
+    print(json.dumps(asdict(status), indent=2))
+    return 0 if status.state == "verified" else 1
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="opstend", description="OpsTend node")
     parser.add_argument("--version", action="version", version=f"opstend {__version__}")
@@ -270,6 +293,15 @@ def build_parser() -> argparse.ArgumentParser:
 
     add_commands(sub)
 
+    verify = sub.add_parser(
+        "verify-scanner",
+        help="check the pinned vulnerability scanner (Trivy) against upstream's signature, "
+        "or a candidate release before it is approved",
+    )
+    verify.add_argument("--version", help="candidate: the release, like 0.77.0")
+    verify.add_argument("--index", help="candidate: digest of its multi-architecture index")
+    verify.add_argument("--registry", help="read the evidence from this registry or mirror")
+
     check = sub.add_parser("check-config", help="validate the configuration file")
     check.add_argument("--config", default="/etc/opstend/opstend.yaml")
 
@@ -311,6 +343,8 @@ def main(argv: list[str] | None = None) -> int:
         if not problems:
             print("The panel is valid.")
         return 1 if problems else 0
+    if args.command == "verify-scanner":
+        return _verify_scanner(args)
     if args.command == "setup-code":
         return _setup_code(args)
     if args.command == "web-certificate":

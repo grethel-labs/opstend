@@ -1,0 +1,15 @@
+{
+  "approved": [
+    {
+      "version": "0.76.2",
+      "index": "sha256:8f6bb947dbc528902e11f2f5be52f7b519f6a39d5d148f41166f2040499768fb",
+      "platforms": {
+        "amd64": "sha256:6fa071ef8daa2e58b90cbf1710bedca91adbb3bf98693533226f442035b836a6",
+        "arm64": "sha256:6e878e5168fe4b209103047f6f4cc5805c3d500f12b417a28e25fa1fbdebd3ad",
+        "ppc64le": "sha256:3c9345075278bb2083ef09ab7ecf5406f626f6d2cd9d2d908dfeec35ee4a9205",
+        "s390x": "sha256:00745cb8cfc3261e67d1fd12b043c9ab70ba6764414f4817e2f5b31f9bfa8b95"
+      }
+    }
+  ],
+  "revoked": {}
+}

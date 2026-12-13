@@ -7,12 +7,12 @@ what the host agent runs; you rarely call them yourself.
 
 ```text
 usage: opstend [-h] [--version]
-               {serve,demo,agent,self-update,prepare-containers,vpn-apply,vpn-up,vpn-status,vpn-keygen,isolate,router-apply,entry-apply,uses-apply,reach-probe,ingress-probe,entry-requests,service-address,build-source,host-zfs-boot,proxmox-token,resolver-apply,proxmox-repositories,directory-vm,realm-apply,backup-delete,backup-store,offsite,volume-room,volume-export,volume-import,second-factor-off,emergency-reset,recovery,setup-code,island,web-certificate,plan,apply,fingerprint,check-config,panel} ...
+               {serve,demo,agent,self-update,prepare-containers,vpn-apply,vpn-up,vpn-status,vpn-keygen,isolate,router-apply,entry-apply,uses-apply,reach-probe,ingress-probe,entry-requests,service-address,build-source,host-zfs-boot,proxmox-token,resolver-apply,proxmox-repositories,directory-vm,realm-apply,backup-delete,backup-store,offsite,volume-room,volume-export,volume-import,second-factor-off,emergency-reset,recovery,setup-code,island,web-certificate,plan,apply,fingerprint,verify-scanner,check-config,panel} ...
 
 OpsTend node
 
 positional arguments:
-  {serve,demo,agent,self-update,prepare-containers,vpn-apply,vpn-up,vpn-status,vpn-keygen,isolate,router-apply,entry-apply,uses-apply,reach-probe,ingress-probe,entry-requests,service-address,build-source,host-zfs-boot,proxmox-token,resolver-apply,proxmox-repositories,directory-vm,realm-apply,backup-delete,backup-store,offsite,volume-room,volume-export,volume-import,second-factor-off,emergency-reset,recovery,setup-code,island,web-certificate,plan,apply,fingerprint,check-config,panel}
+  {serve,demo,agent,self-update,prepare-containers,vpn-apply,vpn-up,vpn-status,vpn-keygen,isolate,router-apply,entry-apply,uses-apply,reach-probe,ingress-probe,entry-requests,service-address,build-source,host-zfs-boot,proxmox-token,resolver-apply,proxmox-repositories,directory-vm,realm-apply,backup-delete,backup-store,offsite,volume-room,volume-export,volume-import,second-factor-off,emergency-reset,recovery,setup-code,island,web-certificate,plan,apply,fingerprint,verify-scanner,check-config,panel}
     serve               run this node (web app, API, automation)
     demo                try OpsTend with example data on http://127.0.0.1:8080
     agent               run the privileged host agent (root, Unix socket only)
@@ -72,6 +72,9 @@ positional arguments:
     plan                show what `apply` would change
     apply               set up or change an OpsTend as described in a YAML file
     fingerprint         show the identity of a host before adding it
+    verify-scanner      check the pinned vulnerability scanner (Trivy) against
+                        upstream's signature, or a candidate release before it is
+                        approved
     check-config        validate the configuration file
     panel               tools for service builders: the pages an adapter brings
 
@@ -516,6 +519,19 @@ positional arguments:
 options:
   -h, --help   show this help message and exit
   --port PORT  default: 22 (ssh), 8443 (https)
+```
+
+## `opstend verify-scanner`
+
+```text
+usage: opstend verify-scanner [-h] [--version VERSION] [--index INDEX]
+                              [--registry REGISTRY]
+
+options:
+  -h, --help           show this help message and exit
+  --version VERSION    candidate: the release, like 0.77.0
+  --index INDEX        candidate: digest of its multi-architecture index
+  --registry REGISTRY  read the evidence from this registry or mirror
 ```
 
 ## `opstend check-config`

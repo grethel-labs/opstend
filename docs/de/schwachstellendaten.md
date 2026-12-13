@@ -208,6 +208,17 @@ Schlüssel, den OpsTend sendet, liegt mit den Geheimnissen der anderen Dienste i
 nur OpsTend liest ihn, und er erscheint in keinem Auftrag, keinem Log und keiner Antwort
 der API.
 
+## Der Scanner
+
+Trivy listet nur auf, was ein Image enthält; es läuft als Container mit festem Digest. Dieser Scanner wird wie jede andere Software geprüft, von der OpsTend abhängt, und nicht von Trivy selbst:
+
+- **Freigabe per exaktem Digest.** Die Versionen, die OpsTend ausführen darf, stehen mit dem Digest des Multi-Architektur-Index und jedes Plattform-Manifests (amd64, arm64, ppc64le, s390x) in einer Liste. Der Pin eines Hosts muss dazugehören; jeder andere Digest wird abgelehnt.
+- **Von Upstream signiert.** Jeder freigegebene Index trägt Trivys Sigstore-Signatur der Identität von Trivys Release-Workflow für genau diese Version (Aussteller GitHub Actions). Die Signaturen liegen OpsTend bei: Eine Flotte ohne Internet oder mit einem Registry-Mirror prüft genauso, denn nur der Digest zählt, nie die Registry. `opstend verify-scanner` prüft den Pin; mit `--version 0.77.0 --index sha256:…` (und `--registry` für einen Mirror) prüft es einen Kandidaten auf einem Lab-Node und gibt den Eintrag zur Freigabe aus.
+- **Sofort widerrufbar.** Ein Administrator kann einen Digest auf einem Host widerrufen, ohne auf ein Release zu warten: `/etc/opstend/scanner-policy.json` mit `{"revoked": {"sha256:…": "why"}}`.
+- **Was passiert.** Ein Scanner, der nicht freigegeben, widerrufen oder ungeprüft ist, läuft nicht: Die Images bleiben, wie sie bekannt waren, mit einem Befund je Anwendung (nicht sauber) und einem Befund zum Scanner unter **scanner/trivy**. Scheitert nur die Erneuerung des Nachweises (kein Weg zur Sigstore-Vertrauensbasis), läuft der Scan 14 Tage weiter, mit einem Befund *Der Nachweis konnte nicht erneuert werden*. Hosts, die anderen Scans und alle Bedienelemente bleiben unverändert.
+- **Inventar ohne Trivy.** Der signierte Index nennt per Digest das SPDX-Inventar des Images aus dem Build: seine Alpine-Pakete und die Go-Module der Trivy-Binärdatei. OpsTend fragt den Schwachstellendaten-Dienst danach, wie bei jedem Image, und liest die Sicherheitshinweise von `aquasecurity/trivy` (Lieferketten-Meldungen eingeschlossen). Die Seite Sicherheit zeigt, was das abdeckte (Komponenten, Arten, Alter der Daten).
+- **Beobachtete Identität.** Jeder Lauf hält den Digest des Scanner-Images fest, wie ihn die ausführenden Maschinen haben; ein Node mit einem anderen ist ein Befund.
+
 ## Ohne Daten
 
 Gibt es keine nutzbaren Schwachstellendaten (kein Dienst, ein Dienst, der noch lädt, ein

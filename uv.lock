@@ -1158,6 +1158,7 @@ dev = [
     { name = "pytest-asyncio" },
     { name = "pytest-xdist" },
     { name = "ruff" },
+    { name = "sigstore" },
     { name = "snmpsim" },
     { name = "types-pyyaml" },
 ]
@@ -1193,6 +1194,7 @@ dev = [
     { name = "pytest-asyncio", specifier = ">=0.24" },
     { name = "pytest-xdist", specifier = ">=3.8.0" },
     { name = "ruff", specifier = ">=0.8" },
+    { name = "sigstore", specifier = ">=3.6" },
     { name = "snmpsim", specifier = ">=1.2.2,<2" },
     { name = "types-pyyaml", specifier = ">=6.0" },
 ]

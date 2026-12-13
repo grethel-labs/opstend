@@ -32,7 +32,7 @@ from opstend.core.models import Finding, FindingKind, Severity
 from opstend.core.store import Store
 from opstend.entry import service as entry_service
 from opstend.i18n import tr, trn
-from opstend.security import advisories, images, scanner
+from opstend.security import advisories, images, scanner, scanner_trust
 from opstend.security.run import scan_host
 from opstend.updates import host_security
 from opstend.workloads import upstream
@@ -172,6 +172,7 @@ class Pass:
     coverage: list[advisories.Coverage] = field(default_factory=list)
     hosts: int = 0
     images: int = 0
+    scanner: dict[str, Any] = field(default_factory=dict)  # see scanner_trust.record
 
 
 VULNERABILITY = FindingKind.VULNERABILITY.value
@@ -253,10 +254,26 @@ async def collect(
         # Nothing here can run the scanner: what was known about the images stays.
         done.unknown |= {(t, VULNERABILITY) for t in targets}
         return done
+    # The scanner is checked first (scanner_trust): one that is not an approved,
+    # verified release does not run; the images stay as they were known, not clean.
+    status = await trusted(rt, done)
+    if not status.usable:
+        done.unknown |= {(t, VULNERABILITY) for t in targets}
+        done.findings += [
+            scanner.coverage_gap(
+                t,
+                tr("The scanner is not trusted: {reason}", reason=status.reason or status.state),
+                part="scanner",
+                advice=tr("See the finding about the scanner; the next scan tries again."),
+            )
+            for t in sorted(targets)
+        ]
+        return done
     done.scanned |= targets
     try:
         found, coverage = await images.scan_with_service(runner, workloads, service, where)
         done.coverage += coverage
+        await observed(rt, done, status, set(hosts.values()) | {own}, service)
     except advisories.Unavailable:
         raise
     except Exception as exc:
@@ -266,6 +283,55 @@ async def collect(
     done.findings += found
     done.unknown |= {(f.target, VULNERABILITY) for f in found if f.id.startswith("gap-")}
     return done
+
+
+async def trusted(rt: Runtime, done: Pass) -> scanner_trust.Status:
+    """Whether the scanner of the image scan is an approved release with a valid proof.
+    The result, with its findings, goes into `done`."""
+    before = state(rt.store).get("scanner") or {}
+    status = await asyncio.to_thread(scanner_trust.assess, images.TRIVY, before=before)
+    done.findings += scanner_trust.findings_for(status, before.get("nodes"))
+    done.scanner = scanner_trust.record(status, before.get("nodes") or {}, before.get("inventory"))
+    return status
+
+
+async def observed(
+    rt: Runtime,
+    done: Pass,
+    status: scanner_trust.Status,
+    hosts: set[str],
+    service: advisories.Client,
+) -> None:
+    """Record the scanner identity as the machines that ran it have it, and check what it
+    contains, independently of Trivy, with the vulnerability data service."""
+    nodes: dict[str, str] = {}
+    for host in sorted(hosts):
+        if host in rt.machines:
+            digest = await scanner_trust.observe(rt.machines[host].runner, images.TRIVY)
+            if digest:
+                nodes[host] = digest
+    done.findings += scanner_trust.mismatches(status, nodes)
+    summary = (done.scanner or {}).get("inventory")
+    try:
+        found, summary = await scanner_trust.check_inventory(status, service)
+        done.findings += found
+        done.scanned.add(scanner_trust.TARGET)
+    except advisories.Unavailable:
+        raise
+    except Exception as exc:
+        log.warning("the contents of the scanner were not checked: %s", exc)
+        done.unknown.add((scanner_trust.TARGET, VULNERABILITY))
+        done.findings.append(
+            scanner.coverage_gap(
+                scanner_trust.TARGET,
+                tr(
+                    "What the scanner contains could not be checked: {error}",
+                    error=str(exc) or type(exc).__name__,
+                ),
+                part="inventory",
+            )
+        )
+    done.scanner = scanner_trust.record(status, nodes, summary)
 
 
 def advisory_findings(store: Store, workloads: list[dict[str, Any]]) -> list[Finding]:
@@ -537,6 +603,7 @@ async def run(rt: Runtime, only: set[str] | None = None) -> dict[str, Any]:
         "i18n": i18n.capture({"problem": problem}),
         "hosts": done.hosts,
         "images": done.images,
+        "scanner": done.scanner or state(rt.store).get("scanner") or {},
         "incomplete": len({t for t, _ in done.unknown}) if used == "service" else 0,
         host_security.CHECKED: checked,
     }
