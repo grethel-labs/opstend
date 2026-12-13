@@ -319,6 +319,29 @@ to **close it off**: it restarts once with no port published and keeps its data.
 again* restores exactly the ports it had. All of these are ordinary jobs with a preview
 and a rollback.
 
+### Proxmox VE
+
+The full scan also checks each Proxmox system OpsTend uses, over its API and with
+OpsTend's token (reading only):
+
+| Finding | Severity | When |
+| --- | --- | --- |
+| The Proxmox firewall is off | high | the datacenter firewall is off: no rule of any node or guest is applied |
+| The firewall of a guest is off | low | the datacenter firewall is on, but not the guest's |
+| root can sign in without a second factor | high | `root@pam` has no TOTP, WebAuthn, U2F or Yubico factor (recovery keys alone do not count) |
+| A user can sign in without a second factor | medium | any other enabled user, but `opstend@pve` (it signs in with its token only) |
+| An API token has all of root's rights | high | a token of `root@pam` without privilege separation |
+| An API token has all of its user's rights | medium | any other token without privilege separation, but OpsTend's own |
+| Proxmox backs up nothing | medium | no backup job is turned on |
+| A guest is in no backup job | low | backup jobs run, but Proxmox lists the guest as not backed up |
+
+Findings about the whole cluster are given once, on its first node. Proxmox answers the
+lists of users and second factors only with the account's own user when the account
+lacks `Sys.Audit` or `User.Modify` on `/access/groups`; OpsTend checks that first, and
+without it the check is "incomplete", not "fine". A Proxmox system that does not answer
+keeps its findings open. The rules of the firewall are shown under **Network → Sources**
+([network sources](network-sources.md#the-firewall-of-a-proxmox-system)).
+
 ## The public entry
 
 The entry is the one place of a fleet that is meant to be open to the internet, so it is

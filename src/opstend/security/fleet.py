@@ -32,7 +32,7 @@ from opstend.core.models import Finding, FindingKind, Severity
 from opstend.core.store import Store
 from opstend.entry import service as entry_service
 from opstend.i18n import tr, trn
-from opstend.security import advisories, images, scanner, scanner_trust
+from opstend.security import advisories, images, proxmox_checks, scanner, scanner_trust
 from opstend.security.run import scan_host
 from opstend.updates import host_security
 from opstend.workloads import upstream
@@ -230,6 +230,7 @@ async def collect(
                 done.unknown.add((host.host_id, kind))
     if only is not None:
         return done
+    await proxmox(rt, done)
     workloads = rt.store.list("workload")
     done.findings += await threatened(rt.store, advisory_findings(rt.store, workloads), service)
     targets = {f"workload/{w}" for owners in images.images(workloads).values() for w in owners}
@@ -293,6 +294,54 @@ async def collect(
     done.findings += found
     done.unknown |= {(f.target, VULNERABILITY) for f in found if f.id.startswith("gap-")}
     return done
+
+
+async def proxmox(rt: Runtime, done: Pass) -> None:
+    """The security of each Proxmox system itself (proxmox_checks). One that does not
+    answer keeps what was found before: its nodes and guests are unknown, not clean."""
+    for pve in rt.integrations.proxmox:
+        try:
+            facts = await proxmox_checks.gather(pve)
+        except Exception as exc:
+            log.warning("proxmox %s was not checked: %s", pve.cluster, exc)
+            prefix = f"pve:{pve.cluster}:"
+            known = sorted(
+                d["id"]
+                for kind in ("host", "guest")
+                for d in rt.store.list(kind)
+                if str(d.get("id", "")).startswith(prefix)
+            )
+            nodes = [t for t in known if t.startswith(f"{prefix}node:")]
+            done.unknown |= {(t, k) for t in known for k in (HARDENING, CONFIGURATION)}
+            done.findings.append(
+                scanner.coverage_gap(
+                    nodes[0] if nodes else f"pve:{pve.cluster}",
+                    tr(
+                        "Proxmox cluster {cluster} could not be checked: {problem}.",
+                        cluster=pve.cluster,
+                        problem=_problem(exc),
+                    ),
+                    part="proxmox",
+                    advice=tr("Check that Proxmox answers; the next scan tries again."),
+                )
+            )
+            continue
+        done.findings += proxmox_checks.findings(facts)
+        done.scanned |= proxmox_checks.targets(facts)
+        done.unknown |= proxmox_checks.unknown(facts)
+
+
+def _problem(exc: BaseException) -> str:
+    """Why a Proxmox system could not be read, in OpsTend's words (never its own)."""
+    from opstend.network.sources import Problem
+    from opstend.network.sources.proxmox_firewall import problem
+
+    return {
+        Problem.UNREACHABLE: tr("it does not answer"),
+        Problem.SIGN_IN: tr("it refused OpsTend's API token"),
+        Problem.PERMISSION: tr("OpsTend's API token may not read it"),
+        Problem.CERTIFICATE: tr("its certificate is not the one OpsTend pinned"),
+    }.get(problem(exc), tr("its answer was not understood"))
 
 
 async def trusted(rt: Runtime, done: Pass) -> scanner_trust.Status:
