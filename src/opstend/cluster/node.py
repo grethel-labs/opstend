@@ -56,6 +56,7 @@ from opstend.disaster import copies as state_copies
 from opstend.disaster import guard as restore_guard
 from opstend.disaster.copies import NAME
 from opstend.i18n import tr
+from opstend.logtext import one_line as _one_line
 from opstend.secrets import KEY_ID, DataKey, offer, open_sealed, seal_for
 from opstend.updates import selfupdate
 
@@ -273,11 +274,6 @@ class PeerGate:
                     await JSONResponse({"detail": reason}, status_code=403)(scope, receive, send)
                 return
         await self.app(scope, receive, send)
-
-
-def _one_line(value: object) -> str:
-    """What another machine sent, fit for the log: one line, so it cannot fake others."""
-    return str(value).replace("\r", " ").replace("\n", " ")[:300]
 
 
 class JoinRequest(BaseModel):

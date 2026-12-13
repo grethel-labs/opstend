@@ -333,8 +333,9 @@ async def _undo(done: list[Command], runner: Runner) -> None:
             await runner.run(prev.undo, check=False, input_data=data)
 
 
-async def _make_room(secret: str, runner: Runner) -> None:
-    """Remove a secret of this name that a former deployment left, so it can be created again.
+async def _make_room(name: str, runner: Runner) -> None:
+    """Remove a Podman secret called `name` that a former deployment left, so it can be
+    created again. Only the name goes into the commands, never the value.
 
     A secret a running container uses can be removed: that container keeps running and keeps
     what it was given. Podman rereads a secret given as an environment variable when the
@@ -346,8 +347,8 @@ async def _make_room(secret: str, runner: Runner) -> None:
     deployment is a plain create.
     """
     backend = backend_for()
-    if await backend.secret_exists(runner, secret):
-        await backend.discard_secret(runner, secret)
+    if await backend.secret_exists(runner, name):
+        await backend.discard_secret(runner, name)
 
 
 async def execute(
@@ -362,8 +363,8 @@ async def execute(
     done: list[Command] = []
     for cmd in plan:
         stdin: bytes | None = None
-        if cmd.secret:
-            await _make_room(cmd.secret, runner)
+        if cmd.creates:
+            await _make_room(cmd.creates, runner)
         store = getattr(vault, "store", None)  # a sandbox's throw-away vault has none
         held = store.get("secret", cmd.stdin_secret) if store and cmd.stdin_secret else None
         if held and node_reads(held, runner, vault):
