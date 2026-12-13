@@ -160,6 +160,44 @@ path "sys/policies/acl"               { capabilities = ["list"] }
 et de la méthode d'authentification par certificat activée sous `cert/`. Sans elles, les
 paramètres le disent, et le nœud qui mène transmet les secrets.
 
+## Applications hors d'OpsTend
+
+Un service qui tourne ailleurs - le service workstation sur un hôte Proxmox, par
+exemple - peut lire ses secrets dans l'OpenBao d'OpsTend avec son propre AppRole.
+**Paramètres → Secrets → Accès pour les applications hors d'OpsTend** :
+
+- **Créer l'accès** : un nom (`workstation`) et ce qu'il peut lire, toujours sous
+  `apps/<name>/`. OpsTend vérifie chaque chemin dans le code et écrit la politique et
+  l'AppRole `opstend-app-<name>` : lire et lister sous ces préfixes, rien d'autre, jamais
+  écrire. Les jetons durent 15 minutes, une heure au plus ; le secret ID 365 jours sauf
+  autre choix (0 : sans expiration), avec autant de connexions que vous le permettez et,
+  si vous le souhaitez, seulement depuis certains réseaux.
+- **Le role ID et le secret ID ne sont affichés qu'une fois.** OpsTend ne garde ni l'un
+  ni l'autre ; le journal d'audit ne nomme que l'accès et l'action. **Nouveau secret ID**
+  en crée un autre et met fin aux précédents (ou les garde pour une transition) ; la page
+  avertit 30 jours avant une expiration. **Supprimer** met fin à l'accès aussitôt ; ses
+  valeurs restent.
+- **Valeurs** : une entrée sous `apps/<name>/` avec un champ, par exemple
+  `ws-main/anna` avec le champ `password`. OpsTend crée une valeur forte (32 lettres et
+  chiffres, affichée une fois) ou vous la saisissez. Les valeurs sont listées par chemin
+  et champ, jamais par valeur ; **Révéler** en montre une dans l'application web et est
+  consigné.
+- Le nom d'une application qu'OpsTend exécute est refusé, et inversement : les deux
+  partageraient `apps/<name>/`.
+
+Un OpenBao configuré avant cette fonction a besoin **une fois de plus de droits pour
+OpsTend** : la page le dit. OpsTend crée un jeton root unique avec le generate-root
+d'OpenBao et les clés de déverrouillage (celles qu'il garde en mode automatique ; vous
+les saisissez en mode manuel), ajoute les droits à sa propre politique, les vérifie et
+révoque aussitôt le jeton - même si une étape échoue. Rien des clés ni du jeton n'est
+conservé. Pour votre propre OpenBao ou Vault, ajoutez à la politique d'OpsTend :
+
+```hcl
+path "sys/policies/acl/opstend-app-*"  { capabilities = ["create", "read", "update", "delete"] }
+path "auth/approle/role/opstend-app-*" { capabilities = ["create", "read", "update", "delete", "list"] }
+path "auth/approle/role"               { capabilities = ["list"] }
+```
+
 ## Votre propre OpenBao ou Vault
 
 Choisi sur l'écran de configuration, ou sous **Paramètres → Secrets** avant qu'OpenBao

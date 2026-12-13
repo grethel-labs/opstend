@@ -364,7 +364,7 @@ def routes(
 
     @app.post("/api/secrets/apps")
     async def make_app_access(
-        body: appaccess.Request, response: Response, s: Any = Depends(interactive)
+        body: appaccess.AccessRequest, response: Response, s: Any = Depends(interactive)
     ) -> dict[str, Any]:
         """Give an application outside OpsTend read access below `apps/<name>/`: policy
         and AppRole `opstend-app-<name>` in OpenBao, tokens for 15 minutes. The answer

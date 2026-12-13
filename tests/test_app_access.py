@@ -153,7 +153,7 @@ def bao(monkeypatch):
 
 async def test_an_access_reads_below_its_prefix_and_nothing_else(rt, bao):
     await in_use(rt, bao)
-    made = await appaccess.create(rt, appaccess.Request(name="workstation"), "ada")
+    made = await appaccess.create(rt, appaccess.AccessRequest(name="workstation"), "ada")
     assert made["role_id"] == "rid-workstation" and made["secret_id"].startswith("sid-")
     assert bao.policies["opstend-app-workstation"] == appaccess.rules(
         "workstation", ["apps/workstation/"]
@@ -178,7 +178,7 @@ async def test_the_record_keeps_neither_role_id_nor_secret_id(rt, bao):
     await in_use(rt, bao)
     made = await appaccess.create(
         rt,
-        appaccess.Request(name="workstation", secret_id_days=30, secret_id_uses=5,
+        appaccess.AccessRequest(name="workstation", secret_id_days=30, secret_id_uses=5,
                           cidrs=["10.20.10.0/24"]),
         "ada",
     )  # fmt: skip
@@ -197,15 +197,15 @@ async def test_an_access_is_refused_where_an_application_of_opstend_lives(rt, ba
     await in_use(rt, bao)
     rt.store.put("workload", "wiki", {"id": "wiki", "name": "Wiki", "host_id": "linux:a"})
     with pytest.raises(appaccess.Conflict):
-        await appaccess.create(rt, appaccess.Request(name="wiki"), "ada")
+        await appaccess.create(rt, appaccess.AccessRequest(name="wiki"), "ada")
     assert "opstend-app-wiki" not in bao.policies
 
 
 async def test_a_second_access_of_the_same_name_is_refused(rt, bao):
     await in_use(rt, bao)
-    await appaccess.create(rt, appaccess.Request(name="workstation"), "ada")
+    await appaccess.create(rt, appaccess.AccessRequest(name="workstation"), "ada")
     with pytest.raises(appaccess.Conflict):
-        await appaccess.create(rt, appaccess.Request(name="workstation"), "ada")
+        await appaccess.create(rt, appaccess.AccessRequest(name="workstation"), "ada")
 
 
 async def test_a_failed_create_leaves_nothing_behind(rt, bao, monkeypatch):
@@ -216,7 +216,7 @@ async def test_a_failed_create_leaves_nothing_behind(rt, bao, monkeypatch):
 
     monkeypatch.setattr(openbao.Client, "new_secret_id", broken)
     with pytest.raises(openbao.Unavailable):
-        await appaccess.create(rt, appaccess.Request(name="workstation"), "ada")
+        await appaccess.create(rt, appaccess.AccessRequest(name="workstation"), "ada")
     assert "workstation" not in bao.app_roles
     assert "opstend-app-workstation" not in bao.policies
     assert rt.store.get(appaccess.KIND, "workstation") is None
@@ -224,7 +224,7 @@ async def test_a_failed_create_leaves_nothing_behind(rt, bao, monkeypatch):
 
 async def test_renewing_gives_a_new_secret_id_and_ends_the_old_ones(rt, bao):
     await in_use(rt, bao)
-    first = await appaccess.create(rt, appaccess.Request(name="workstation"), "ada")
+    first = await appaccess.create(rt, appaccess.AccessRequest(name="workstation"), "ada")
     second = await appaccess.renew(rt, "workstation", keep_old=False, user="ada")
     assert second["secret_id"] != first["secret_id"]
     assert list(bao.secret_ids["workstation"].values()) == [second["secret_id"]]
@@ -235,7 +235,7 @@ async def test_renewing_gives_a_new_secret_id_and_ends_the_old_ones(rt, bao):
 
 async def test_removing_an_access_ends_its_role_and_policy(rt, bao):
     await in_use(rt, bao)
-    made = await appaccess.create(rt, appaccess.Request(name="workstation"), "ada")
+    made = await appaccess.create(rt, appaccess.AccessRequest(name="workstation"), "ada")
     await appaccess.remove(rt, "workstation", "ada")
     assert "workstation" not in bao.app_roles and "opstend-app-workstation" not in bao.policies
     assert rt.store.get(appaccess.KIND, "workstation") is None
@@ -245,8 +245,8 @@ async def test_removing_an_access_ends_its_role_and_policy(rt, bao):
 
 async def test_the_overview_says_whether_openbao_still_knows_each_access(rt, bao):
     await in_use(rt, bao)
-    await appaccess.create(rt, appaccess.Request(name="workstation"), "ada")
-    await appaccess.create(rt, appaccess.Request(name="printer"), "ada")
+    await appaccess.create(rt, appaccess.AccessRequest(name="workstation"), "ada")
+    await appaccess.create(rt, appaccess.AccessRequest(name="printer"), "ada")
     bao.app_roles.pop("printer")
     seen = await appaccess.overview(rt)
     assert seen["rights"]["state"] == "ok"
@@ -260,7 +260,7 @@ async def test_the_overview_says_whether_openbao_still_knows_each_access(rt, bao
 
 async def test_a_generated_value_is_stored_and_shown_once(rt, bao):
     await in_use(rt, bao)
-    await appaccess.create(rt, appaccess.Request(name="workstation"), "ada")
+    await appaccess.create(rt, appaccess.AccessRequest(name="workstation"), "ada")
     made = await appaccess.put_value(rt, "workstation", "ws-tv/tv", "password", None, 32, "ada")
     assert len(made["value"]) == 32
     assert bao.data["apps/workstation/ws-tv/tv"]["data"] == {"password": made["value"]}
@@ -271,7 +271,7 @@ async def test_a_generated_value_is_stored_and_shown_once(rt, bao):
 
 async def test_a_typed_value_is_not_given_back(rt, bao):
     await in_use(rt, bao)
-    await appaccess.create(rt, appaccess.Request(name="workstation"), "ada")
+    await appaccess.create(rt, appaccess.AccessRequest(name="workstation"), "ada")
     made = await appaccess.put_value(
         rt, "workstation", "ws-main/anna", "password", "typed-pw", 32, "ada"
     )
@@ -281,7 +281,7 @@ async def test_a_typed_value_is_not_given_back(rt, bao):
 
 async def test_a_second_field_keeps_the_first(rt, bao):
     await in_use(rt, bao)
-    await appaccess.create(rt, appaccess.Request(name="workstation"), "ada")
+    await appaccess.create(rt, appaccess.AccessRequest(name="workstation"), "ada")
     await appaccess.put_value(rt, "workstation", "ws-main/ben", "password", "a", 32, "ada")
     await appaccess.put_value(rt, "workstation", "ws-main/ben", "pin", "1234", 32, "ada")
     assert bao.data["apps/workstation/ws-main/ben"]["data"] == {"password": "a", "pin": "1234"}
@@ -290,7 +290,7 @@ async def test_a_second_field_keeps_the_first(rt, bao):
 
 async def test_values_are_listed_by_path_and_field_never_by_value(rt, bao):
     await in_use(rt, bao)
-    await appaccess.create(rt, appaccess.Request(name="workstation"), "ada")
+    await appaccess.create(rt, appaccess.AccessRequest(name="workstation"), "ada")
     await appaccess.put_value(rt, "workstation", "ws-main/anna", "password", "pw-1", 32, "ada")
     # One made in OpenBao by hand: its path shows, its fields are not known here.
     bao.data["apps/workstation/ws-tv/tv"] = {"data": {"password": "pw-2"}, "version": 1}
@@ -304,7 +304,7 @@ async def test_values_are_listed_by_path_and_field_never_by_value(rt, bao):
 
 async def test_a_value_is_revealed_and_that_is_recorded_without_it(rt, bao):
     await in_use(rt, bao)
-    await appaccess.create(rt, appaccess.Request(name="workstation"), "ada")
+    await appaccess.create(rt, appaccess.AccessRequest(name="workstation"), "ada")
     await appaccess.put_value(rt, "workstation", "ws-main/anna", "password", "pw-1", 32, "ada")
     assert await appaccess.reveal(rt, "workstation", "ws-main/anna", "password", "ada") == "pw-1"
     rows = [r for r in rt.audit.entries(limit=50) if r["action"] == "secrets.app_value.reveal"]
@@ -317,7 +317,7 @@ async def test_values_need_their_access_and_stay_below_it(rt, bao):
     await in_use(rt, bao)
     with pytest.raises(LookupError):
         await appaccess.put_value(rt, "workstation", "a/b", "password", "x", 32, "ada")
-    await appaccess.create(rt, appaccess.Request(name="workstation"), "ada")
+    await appaccess.create(rt, appaccess.AccessRequest(name="workstation"), "ada")
     with pytest.raises(ValueError):
         await appaccess.put_value(rt, "workstation", "../other/x", "password", "x", 32, "ada")
     with pytest.raises(ValueError):
@@ -326,7 +326,7 @@ async def test_values_need_their_access_and_stay_below_it(rt, bao):
 
 async def test_removing_a_value_deletes_it_everywhere(rt, bao):
     await in_use(rt, bao)
-    await appaccess.create(rt, appaccess.Request(name="workstation"), "ada")
+    await appaccess.create(rt, appaccess.AccessRequest(name="workstation"), "ada")
     await appaccess.put_value(rt, "workstation", "ws-main/anna", "password", "pw-1", 32, "ada")
     await appaccess.remove_value(rt, "workstation", "ws-main/anna", "ada")
     assert "apps/workstation/ws-main/anna" not in bao.data
@@ -356,14 +356,14 @@ async def test_an_installation_made_before_gets_the_rights_once_with_kept_shares
     await made_before(rt, bao)
     assert appaccess.rights(rt)["state"] == "missing"
     with pytest.raises(appaccess.Conflict, match="more rights"):
-        await appaccess.create(rt, appaccess.Request(name="workstation"), "ada")
+        await appaccess.create(rt, appaccess.AccessRequest(name="workstation"), "ada")
     step = progress()
     await appaccess.upgrade(rt, [], restart=False, progress=step)
     assert [s.state for s in step.task.steps] == ["done"] * 5
     assert bao.policies["opstend"] == openbao.OPSTEND_RULES
     assert not bao.root_tokens and bao.attempt is None  # the root token is gone at once
     assert appaccess.rights(rt)["state"] == "ok"
-    await appaccess.create(rt, appaccess.Request(name="workstation"), "ada")
+    await appaccess.create(rt, appaccess.AccessRequest(name="workstation"), "ada")
 
 
 async def test_in_manual_mode_the_person_gives_the_shares(rt, bao):

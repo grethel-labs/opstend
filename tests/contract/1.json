@@ -44,6 +44,12 @@
    ],
    "body": []
   },
+  "DELETE /api/secrets/apps/{name}": {
+   "required": [
+    "path:name"
+   ],
+   "body": []
+  },
   "DELETE /api/secrets/openbao": {
    "required": [],
    "body": []
@@ -365,6 +371,16 @@
   },
   "GET /api/secrets/access": {
    "required": [],
+   "body": []
+  },
+  "GET /api/secrets/apps": {
+   "required": [],
+   "body": []
+  },
+  "GET /api/secrets/apps/{name}/values": {
+   "required": [
+    "path:name"
+   ],
    "body": []
   },
   "GET /api/security": {
@@ -1445,6 +1461,58 @@
     "targets"
    ]
   },
+  "POST /api/secrets/apps": {
+   "required": [
+    "body:name"
+   ],
+   "body": [
+    "cidrs",
+    "name",
+    "prefixes",
+    "secret_id_days",
+    "secret_id_uses"
+   ]
+  },
+  "POST /api/secrets/apps/{name}/secret-id": {
+   "required": [
+    "path:name"
+   ],
+   "body": [
+    "keep_old"
+   ]
+  },
+  "POST /api/secrets/apps/{name}/values": {
+   "required": [
+    "path:name",
+    "body:path"
+   ],
+   "body": [
+    "field",
+    "generate",
+    "length",
+    "path",
+    "value"
+   ]
+  },
+  "POST /api/secrets/apps/{name}/values/remove": {
+   "required": [
+    "path:name",
+    "body:path"
+   ],
+   "body": [
+    "path"
+   ]
+  },
+  "POST /api/secrets/apps/{name}/values/reveal": {
+   "required": [
+    "path:name",
+    "body:path"
+   ],
+   "body": [
+    "field",
+    "path"
+   ]
+  },
   "POST /api/secrets/grants": {
    "required": [
     "body:area",
@@ -1484,6 +1552,13 @@
     "shares",
     "threshold",
     "unseal"
+   ]
+  },
+  "POST /api/secrets/rights": {
+   "required": [],
+   "body": [
+    "restart",
+    "shares"
    ]
   },
   "POST /api/secrets/shares": {

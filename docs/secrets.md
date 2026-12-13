@@ -150,6 +150,41 @@ path "sys/policies/acl"               { capabilities = ["list"] }
 and the certificate auth method enabled at `cert/`. Without them, Settings say so, and
 the leading node passes the secrets on.
 
+## Applications outside OpsTend
+
+A service that runs elsewhere - the workstation service on a Proxmox host, say - can read
+its secrets from OpsTend's OpenBao with an AppRole of its own. **Settings → Secrets →
+Access for applications outside OpsTend**:
+
+- **Create access**: a name (`workstation`) and what it may read, each below
+  `apps/<name>/`. OpsTend checks every path in code and writes policy and AppRole
+  `opstend-app-<name>`: read and list below those prefixes, nothing else, never write.
+  Tokens last 15 minutes, at most an hour; the secret ID 365 days unless you choose
+  otherwise (0: no expiry), with as many sign-ins as you allow and, if you like, only
+  from certain networks.
+- The **role ID and secret ID are shown once**. OpsTend keeps neither; the audit log
+  names only the access and what was done. **New secret ID** gives another one and ends
+  the earlier ones (or keeps them for a hand-over); the page warns 30 days before one
+  expires. **Remove** ends the access at once; its values stay.
+- **Values**: an entry below `apps/<name>/` with a field, for example
+  `ws-main/anna` with field `password`. OpsTend makes a strong value (32 letters and
+  digits, shown once) or you type one. Values are listed by path and field, never by
+  value; **Reveal** shows one in the web app and is recorded.
+- The name of an application OpsTend runs cannot be used, and the other way round: both
+  would share `apps/<name>/`.
+
+OpenBao set up before this existed needs **more rights for OpsTend once**: the page says
+so. OpsTend makes a one-time root token with OpenBao's generate-root and the unseal keys
+(those it keeps in automatic mode; you type them in manual mode), adds the rights to its
+own policy, checks them and revokes the token at once - also when a step fails. Nothing
+of the keys or the token is kept. For your own OpenBao or Vault, add to OpsTend's policy:
+
+```hcl
+path "sys/policies/acl/opstend-app-*"  { capabilities = ["create", "read", "update", "delete"] }
+path "auth/approle/role/opstend-app-*" { capabilities = ["create", "read", "update", "delete", "list"] }
+path "auth/approle/role"               { capabilities = ["list"] }
+```
+
 ## Your own OpenBao or Vault
 
 Chosen on the setup screen, or under **Settings → Secrets** before OpenBao is in use:

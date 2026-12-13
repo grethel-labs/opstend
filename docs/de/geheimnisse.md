@@ -163,6 +163,45 @@ path "sys/policies/acl"               { capabilities = ["list"] }
 und die Zertifikat-Anmeldung unter `cert/` eingeschaltet. Ohne sie sagen es die
 Einstellungen, und der führende Knoten reicht die Geheimnisse weiter.
 
+## Anwendungen außerhalb von OpsTend
+
+Ein Dienst, der anderswo läuft - etwa der Workstation-Dienst auf einem Proxmox-Host -,
+kann seine Geheimnisse mit einer eigenen AppRole aus dem OpenBao von OpsTend lesen.
+**Einstellungen → Geheimnisse → Zugang für Anwendungen außerhalb von OpsTend**:
+
+- **Zugang anlegen**: ein Name (`workstation`) und was er lesen darf, jeweils unterhalb
+  von `apps/<name>/`. OpsTend prüft jeden Pfad im Code und schreibt Policy und AppRole
+  `opstend-app-<name>`: lesen und auflisten unterhalb dieser Präfixe, sonst nichts, nie
+  schreiben. Tokens gelten 15 Minuten, höchstens eine Stunde; die Secret-ID 365 Tage,
+  wenn du nichts anderes wählst (0: unbegrenzt), mit so vielen Anmeldungen, wie du
+  erlaubst, und auf Wunsch nur aus bestimmten Netzen.
+- **Role-ID und Secret-ID werden einmal angezeigt.** OpsTend behält keine davon; das
+  Audit-Log nennt nur den Zugang und was getan wurde. **Neue Secret-ID** gibt eine
+  weitere aus und beendet die früheren (oder lässt sie für eine Übergabe gelten); die
+  Seite warnt 30 Tage, bevor eine abläuft. **Entfernen** beendet den Zugang sofort;
+  seine Werte bleiben.
+- **Werte**: ein Eintrag unterhalb von `apps/<name>/` mit einem Feld, zum Beispiel
+  `ws-main/anna` mit dem Feld `password`. OpsTend erzeugt einen starken Wert (32
+  Buchstaben und Ziffern, einmal angezeigt), oder du gibst einen ein. Werte stehen nach
+  Pfad und Feld in der Liste, nie mit Wert; **Aufdecken** zeigt einen in der Web-App
+  und wird festgehalten.
+- Der Name einer Anwendung, die OpsTend betreibt, ist nicht möglich, und umgekehrt:
+  beide würden `apps/<name>/` teilen.
+
+Ein OpenBao, das vor dieser Funktion eingerichtet wurde, braucht **einmal mehr Rechte
+für OpsTend**: Die Seite sagt es. OpsTend erzeugt mit generate-root von OpenBao und den
+Entsiegelungsschlüsseln ein einmaliges Root-Token (im automatischen Modus mit denen, die
+es aufbewahrt; im manuellen Modus gibst du sie ein), ergänzt die Rechte in seiner
+eigenen Policy, prüft sie und widerruft das Token sofort - auch wenn ein Schritt
+fehlschlägt. Von den Schlüsseln und dem Token wird nichts aufbewahrt. Für dein eigenes
+OpenBao oder Vault ergänze in der Policy von OpsTend:
+
+```hcl
+path "sys/policies/acl/opstend-app-*"  { capabilities = ["create", "read", "update", "delete"] }
+path "auth/approle/role/opstend-app-*" { capabilities = ["create", "read", "update", "delete", "list"] }
+path "auth/approle/role"               { capabilities = ["list"] }
+```
+
 ## Dein eigenes OpenBao oder Vault
 
 Gewählt auf dem Einrichtungsbildschirm oder unter **Einstellungen → Geheimnisse**, bevor

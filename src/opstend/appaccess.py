@@ -154,7 +154,7 @@ class Conflict(RuntimeError):
     """The request does not fit what exists; the text says why."""
 
 
-class Request(BaseModel):
+class AccessRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     name: str = Field(max_length=40, description="`[a-z0-9-]`, starts with a letter or digit")
     prefixes: list[str] = Field(
@@ -245,7 +245,7 @@ def record_of(rt: Runtime, name: str) -> dict[str, Any]:
     return doc
 
 
-async def create(rt: Runtime, req: Request, user: str) -> dict[str, Any]:
+async def create(rt: Runtime, req: AccessRequest, user: str) -> dict[str, Any]:
     """Make an access: its policy and AppRole in OpenBao, and the record here. Returns
     the record with the role ID and a secret ID, for the person to see once.
     """
@@ -403,7 +403,9 @@ async def reveal(rt: Runtime, name: str, rel: str, field: str, user: str) -> str
     rel = path.removeprefix(f"apps/{name}/")
     valid_field(field)
     if rt.demo:
-        data = _demo_values(rt).get(path, {})
+        # What the demo starts with has a record and no value: it shows a stand-in.
+        known = (rt.store.get(VALUE, _value_id(name, rel)) or {}).get("fields", [])
+        data = {f: "demo-value" for f in known} | _demo_values(rt).get(path, {})
     else:
         bao = _client(rt)
         try:
@@ -494,13 +496,14 @@ async def overview(rt: Runtime) -> dict[str, Any]:
     return {"rights": seen, "accesses": accesses}
 
 
-UPGRADE_STEPS = (
-    "Check OpenBao",
-    "Start a one-time root token",
-    "Give the unseal key shares",
-    "Give OpsTend the new rights",
-    "Give the root token up and check",
-)
+def upgrade_steps() -> list[str]:
+    return [
+        tr("Check OpenBao"),
+        tr("Start a one-time root token"),
+        tr("Give the unseal key shares"),
+        tr("Give OpsTend the new rights"),
+        tr("Give the root token up and check"),
+    ]
 
 
 async def upgrade(rt: Runtime, shares: list[str], restart: bool, progress: Any) -> dict[str, Any]:
@@ -530,7 +533,8 @@ async def upgrade(rt: Runtime, shares: list[str], restart: bool, progress: Any) 
             trn("Give {count} unseal key share.", "Give {count} unseal key shares.",
                 count=settings.threshold)
         )  # fmt: skip
-    progress.plan(*(tr(t) for t in UPGRADE_STEPS))
+    steps = upgrade_steps()
+    progress.plan(*steps)
     found: dict[str, Any] = {}
 
     async def check() -> str:
@@ -543,7 +547,7 @@ async def upgrade(rt: Runtime, shares: list[str], restart: bool, progress: Any) 
 
     await progress.step(0, check)
     if found.get("already"):
-        for index in range(1, len(UPGRADE_STEPS)):
+        for index in range(1, len(steps)):
             progress.skip(index, tr("OpsTend has these rights already."))
         return {"done": True}
 

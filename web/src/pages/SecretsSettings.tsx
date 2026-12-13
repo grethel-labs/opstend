@@ -1,7 +1,8 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { api, type Host, type Job } from "../api";
 import { Card, Loading, useJobFlow } from "../components/ui";
-import { useCan, useData, useT, useTn } from "../lib";
+import { useCan, useData, useLang, useT, useTn } from "../lib";
+import { TaskSteps, useTask, type Task } from "./AddHost";
 
 type Status = { initialized: boolean; sealed: boolean; progress: number; threshold: number; shares: number; version: string };
 type State = {
@@ -60,6 +61,7 @@ export function SecretsSettings() {
       {data.shares_to_show && <ShowShares onDone={reload} />}
       {data.provider === "managed" && data.active && <UnsealMode state={data} onDone={reload} />}
       {data.active && <NodeAccess />}
+      {data.active && <AppAccess />}
       {!data.active && !data.setting_up && <><RunOpenBao start={flow.start} updated={updated} /><ExternalOpenBao onDone={reload} /></>}
       <AccessData items={data.access_data} />
       {flow.dialog}
@@ -290,5 +292,237 @@ function NodeAccess() {
         <div><button className="btn" disabled={!form.area.trim()}>{t("Grant")}</button></div>
       </form>
     </Card>
+  );
+}
+
+type Rights = { state: "ok" | "missing" | "unknown" | "none"; provider: State["provider"]; unseal: State["unseal"]; threshold: number; lines: string; problem: string };
+type AccessDoc = { name: string; prefixes: string[]; secret_id_days: number; secret_id_uses: number; cidrs: string[]; by: string; renewed_at: number; expires_at: number | null; present: boolean | null; expiring: boolean };
+type Apps = { rights: Rights; accesses: AccessDoc[] };
+type Issued = { access: AccessDoc; role_id: string; secret_id: string };
+type ValueDoc = { path: string; fields: string[]; by: string | null; known: boolean };
+
+/** Applications outside OpsTend read their secrets from OpenBao with an AppRole of their own: read only, below apps/<name>/. */
+function AppAccess() {
+  const t = useT();
+  const { data, reload } = useData<Apps>("/api/secrets/apps", []);
+  const [issued, setIssued] = useState<Issued | null>(null);
+  const [open, setOpen] = useState<string | null>(null);
+  const [note, setNote] = useState("");
+  if (!data) return <Loading />;
+  const failed = (e: unknown) => setNote(String((e as Error).message));
+  async function renew(a: AccessDoc, keepOld: boolean) {
+    setNote("");
+    try {
+      setIssued(await api.post<Issued>(`/api/secrets/apps/${a.name}/secret-id`, { keep_old: keepOld }));
+      reload();
+    } catch (e) { failed(e); }
+  }
+  async function remove(a: AccessDoc) {
+    setNote("");
+    try {
+      await api.del(`/api/secrets/apps/${a.name}`);
+      setNote(t("Removed. Its values stay in OpenBao until you remove them."));
+      reload();
+    } catch (e) { failed(e); }
+  }
+  return (
+    <Card title={t("Access for applications outside OpsTend")} sub={t("An application that runs elsewhere - a service on a Proxmox host, say - reads its secrets from OpenBao with an AppRole of its own. It may only read below apps/<name>/, never write. OpenBao writes down every use.")}>
+      <div className="stack" data-testid="app-access">
+        {data.rights.state === "missing" && <MoreRights rights={data.rights} onDone={reload} />}
+        {data.rights.state === "unknown" && <div className="banner warn small">{t("OpsTend cannot tell whether it may manage these accesses: {reason}", { reason: data.rights.problem })}</div>}
+        {issued && <ShowIssued issued={issued} onDone={() => setIssued(null)} />}
+        {data.accesses.length > 0 && (
+          <div className="table-wrap" tabIndex={0}><table>
+            <thead><tr><th>{t("Name")}</th><th>{t("Reads")}</th><th>{t("Secret ID")}</th><th></th></tr></thead>
+            <tbody>{data.accesses.map((a) => (
+              <tr key={a.name}>
+                <td><b className="mono">{a.name}</b>{a.present === false && <span className="pill warn plain small"> {t("missing in OpenBao")}</span>}</td>
+                <td className="small mono">{a.prefixes.join(", ")}</td>
+                <td className="small"><Expiry access={a} /></td>
+                <td className="small"><div className="row">
+                  <button className="btn small" onClick={() => setOpen(open === a.name ? null : a.name)}>{t("Values")}</button>
+                  <button className="btn small" onClick={() => renew(a, false)} aria-label={t("New secret ID for {name}", { name: a.name })}>{t("New secret ID")}</button>
+                  <button className="btn small" onClick={() => remove(a)} aria-label={t("Remove the access {name}", { name: a.name })}>{t("Remove")}</button>
+                </div></td>
+              </tr>
+            ))}</tbody>
+          </table></div>
+        )}
+        {note && <div className="banner small">{note}</div>}
+        {open && <AppValues name={open} />}
+        {data.rights.state === "ok" && <NewAccess onIssued={(i) => { setIssued(i); reload(); }} />}
+      </div>
+    </Card>
+  );
+}
+
+function Expiry({ access }: { access: AccessDoc }) {
+  const t = useT();
+  const lang = useLang();
+  if (!access.expires_at) return <span className="muted">{t("does not expire")}</span>;
+  const date = new Date(access.expires_at * 1000).toLocaleDateString(lang, { dateStyle: "medium" });
+  return access.expiring
+    ? <span className="pill warn plain">{t("expires {date} - give a new one", { date })}</span>
+    : <span>{t("until {date}", { date })}</span>;
+}
+
+/** Role ID and secret ID, shown once: OpsTend keeps neither. */
+function ShowIssued({ issued, onDone }: { issued: Issued; onDone: () => void }) {
+  const t = useT();
+  return (
+    <div className="banner stack" data-testid="app-access-issued">
+      <b>{t("Give these to {name} now. They are shown once; OpsTend keeps neither.", { name: issued.access.name })}</b>
+      <label className="lbl">Role ID<input className="field mono" readOnly name="issued-role-id" value={issued.role_id} onFocus={(e) => e.currentTarget.select()} /></label>
+      <label className="lbl">Secret ID<input className="field mono" readOnly name="issued-secret-id" value={issued.secret_id} onFocus={(e) => e.currentTarget.select()} /></label>
+      <div><button className="btn" onClick={onDone}>{t("I have kept them")}</button></div>
+    </div>
+  );
+}
+
+function NewAccess({ onIssued }: { onIssued: (i: Issued) => void }) {
+  const t = useT();
+  const [form, setForm] = useState({ name: "", prefixes: "", days: 365, uses: 0, cidrs: "" });
+  const [problem, setProblem] = useState("");
+  const lines = (text: string) => text.split(/[\s,]+/).map((x) => x.trim()).filter(Boolean);
+  async function make() {
+    setProblem("");
+    try {
+      onIssued(await api.post<Issued>("/api/secrets/apps", { name: form.name.trim(), prefixes: lines(form.prefixes), secret_id_days: form.days, secret_id_uses: form.uses, cidrs: lines(form.cidrs) }));
+      setForm({ ...form, name: "", prefixes: "", cidrs: "" });
+    } catch (e) { setProblem(String((e as Error).message)); }
+  }
+  const name = form.name.trim() || "<name>";
+  return (
+    <form className="stack" onSubmit={(e) => { e.preventDefault(); make(); }}>
+      <div className="row">
+        <label className="lbl" style={{ flex: 1 }}>{t("Name of the application")}<input className="field mono" name="access-name" placeholder="workstation" maxLength={40} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></label>
+        <label className="lbl" style={{ flex: 2 }}>{t("May read (empty: all of apps/{name}/)", { name })}<input className="field mono" name="access-prefixes" placeholder={`apps/${name}/`} value={form.prefixes} onChange={(e) => setForm({ ...form, prefixes: e.target.value })} /></label>
+      </div>
+      <details>
+        <summary className="small">{t("Secret ID and networks")}</summary>
+        <div className="row">
+          <label className="lbl" style={{ flex: 1 }}>{t("Secret ID valid for days (0: no expiry)")}<input className="field" type="number" min={0} max={3650} name="access-days" value={form.days} onChange={(e) => setForm({ ...form, days: Number(e.target.value) })} /></label>
+          <label className="lbl" style={{ flex: 1 }}>{t("Sign-ins per secret ID (0: no limit)")}<input className="field" type="number" min={0} name="access-uses" value={form.uses} onChange={(e) => setForm({ ...form, uses: Number(e.target.value) })} /></label>
+        </div>
+        <label className="lbl">{t("Only from these networks (CIDR, empty: any)")}<input className="field mono" name="access-cidrs" placeholder="10.20.10.0/24" value={form.cidrs} onChange={(e) => setForm({ ...form, cidrs: e.target.value })} /></label>
+        <span className="help">{t("Tokens last 15 minutes, at most one hour. A secret ID that expires needs a new one in time; the page warns 30 days before.")}</span>
+      </details>
+      {problem && <div className="banner warn small">{problem}</div>}
+      <div><button className="btn primary" disabled={!form.name.trim()}>{t("Create access")}</button></div>
+    </form>
+  );
+}
+
+function AppValues({ name }: { name: string }) {
+  const t = useT();
+  const { data, reload } = useData<ValueDoc[]>(`/api/secrets/apps/${name}/values`, []);
+  const [form, setForm] = useState({ path: "", field: "password", value: "", generate: true });
+  const [shown, setShown] = useState<{ path: string; field: string; value: string } | null>(null);
+  const [problem, setProblem] = useState("");
+  async function store() {
+    setProblem("");
+    try {
+      const made = await api.post<{ path: string; field: string; value: string | null }>(`/api/secrets/apps/${name}/values`, form.generate ? { path: form.path.trim(), field: form.field.trim(), generate: true } : { path: form.path.trim(), field: form.field.trim(), value: form.value });
+      setShown(made.value ? { path: made.path, field: made.field, value: made.value } : null);
+      setForm({ ...form, path: "", value: "" });
+      reload();
+    } catch (e) { setProblem(String((e as Error).message)); }
+  }
+  async function reveal(path: string, field: string) {
+    setProblem("");
+    try {
+      setShown(await api.post<{ path: string; field: string; value: string }>(`/api/secrets/apps/${name}/values/reveal`, { path, field }));
+    } catch (e) { setProblem(String((e as Error).message)); }
+  }
+  async function remove(path: string) {
+    setProblem("");
+    try {
+      await api.post(`/api/secrets/apps/${name}/values/remove`, { path });
+      setShown(null);
+      reload();
+    } catch (e) { setProblem(String((e as Error).message)); }
+  }
+  return (
+    <div className="stack" data-testid="app-values">
+      <b>{t("Values of {name}", { name })}</b>
+      <p className="small muted">{t("Listed by path and field, never by value. Revealing one is recorded.")}</p>
+      {shown && (
+        <div className="banner small stack" data-testid="app-value-shown">
+          <span>{t("{path}, field {field}:", { path: `apps/${name}/${shown.path}`, field: shown.field })}</span>
+          <input className="field mono" readOnly name="shown-value" value={shown.value} onFocus={(e) => e.currentTarget.select()} />
+          <div><button className="btn small" onClick={() => setShown(null)}>{t("Hide")}</button></div>
+        </div>
+      )}
+      {data && data.length > 0 ? (
+        <div className="table-wrap" tabIndex={0}><table>
+          <thead><tr><th>{t("Path")}</th><th>{t("Fields")}</th><th></th></tr></thead>
+          <tbody>{data.map((v) => (
+            <tr key={v.path}>
+              <td className="mono small">{v.path}</td>
+              <td className="small">{v.fields.length ? v.fields.map((f) => (
+                <button key={f} className="btn small" onClick={() => reveal(v.path, f)} aria-label={t("Reveal {field} of {path}", { field: f, path: v.path })}>{t("Reveal {field}", { field: f })}</button>
+              )) : <span className="muted">{t("made elsewhere")}</span>}</td>
+              <td><button className="btn small" onClick={() => remove(v.path)} aria-label={t("Remove {path}", { path: v.path })}>{t("Remove")}</button></td>
+            </tr>
+          ))}</tbody>
+        </table></div>
+      ) : data ? <p className="small muted">{t("None yet.")}</p> : <Loading />}
+      <form className="stack" onSubmit={(e) => { e.preventDefault(); store(); }}>
+        <div className="row">
+          <label className="lbl" style={{ flex: 2 }}>{t("Path below apps/{name}/", { name })}<input className="field mono" name="value-path" placeholder="ws-main/anna" value={form.path} onChange={(e) => setForm({ ...form, path: e.target.value })} /></label>
+          <label className="lbl" style={{ flex: 1 }}>{t("Field")}<input className="field mono" name="value-field" value={form.field} onChange={(e) => setForm({ ...form, field: e.target.value })} /></label>
+        </div>
+        <fieldset className="stack" style={{ border: "none", padding: 0, margin: 0 }}>
+          <label className="chk"><input type="radio" name="value-kind" checked={form.generate} onChange={() => setForm({ ...form, generate: true })} />{t("OpsTend makes a strong value (shown once)")}</label>
+          <label className="chk"><input type="radio" name="value-kind" checked={!form.generate} onChange={() => setForm({ ...form, generate: false })} />{t("I type it")}</label>
+        </fieldset>
+        {!form.generate && <label className="lbl">{t("Value")}<input className="field mono" type="password" autoComplete="off" name="value-value" value={form.value} onChange={(e) => setForm({ ...form, value: e.target.value })} /></label>}
+        {problem && <div className="banner warn small">{problem}</div>}
+        <div><button className="btn" disabled={!form.path.trim() || !form.field.trim() || (!form.generate && !form.value)}>{t("Store")}</button></div>
+      </form>
+    </div>
+  );
+}
+
+/** Once: OpsTend's own policy in OpenBao gets the rights to manage these accesses. */
+function MoreRights({ rights, onDone }: { rights: Rights; onDone: () => void }) {
+  const t = useT();
+  const tn = useTn();
+  const [keys, setKeys] = useState("");
+  const [restart, setRestart] = useState(false);
+  const [taskId, setTaskId] = useState<string | null>(null);
+  const [problem, setProblem] = useState("");
+  const task = useTask(taskId);
+  const finished = task?.state === "done";
+  useEffect(() => { if (finished) onDone(); }, [finished, onDone]);
+  if (rights.provider !== "managed") {
+    return (
+      <div className="banner warn stack" data-testid="more-rights">
+        <b>{t("OpsTend needs more rights in your OpenBao or Vault")}</b>
+        <span className="small">{t("Add these lines to the policy of OpsTend's AppRole there; then this page lets you create accesses.")}</span>
+        <pre className="mono small">{rights.lines}</pre>
+      </div>
+    );
+  }
+  async function start() {
+    setProblem("");
+    try {
+      const started = await api.post<Task>("/api/secrets/rights", { shares: keys.split(/\s+/).filter(Boolean), restart });
+      setKeys("");
+      setTaskId(started.id);
+    } catch (e) { setProblem(String((e as Error).message)); }
+  }
+  return (
+    <form className="banner stack" data-testid="more-rights" onSubmit={(e) => { e.preventDefault(); start(); }}>
+      <b>{t("OpsTend needs more rights in OpenBao once")}</b>
+      <span className="small">{t("OpenBao was set up before OpsTend could manage these accesses. OpsTend makes a one-time root token with the unseal keys, adds the rights to its own policy, and gives the token up at once - also if a step fails. Nothing of the keys or the token is kept.")}</span>
+      {rights.unseal === "manual" && (
+        <label className="lbl">{tn("Give {count} unseal key", "Give {count} unseal keys", rights.threshold)}<textarea className="field mono" rows={2} name="rights-shares" autoComplete="off" value={keys} onChange={(e) => setKeys(e.target.value)} /></label>
+      )}
+      <label className="chk"><input type="checkbox" name="rights-restart" checked={restart} onChange={(e) => setRestart(e.target.checked)} />{t("Cancel a root token generation that is under way")}</label>
+      {problem && <div className="banner warn small">{problem}</div>}
+      {task && <TaskSteps task={task} />}
+      <div><button className="btn primary" disabled={task?.state === "running" || (rights.unseal === "manual" && !keys.trim())}>{t("Give OpsTend the rights")}</button></div>
+    </form>
   );
 }
