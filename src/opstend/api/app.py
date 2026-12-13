@@ -95,6 +95,7 @@ from opstend.core.policy import Policy
 from opstend.core.store import StaleKey
 from opstend.deploy import analyzer
 from opstend.deploy.spec import validate
+from opstend.disaster import copies as state_copies
 from opstend.i18n import tr, trn
 from opstend.network import graph as netgraph
 from opstend.network import modules as network_modules
@@ -1050,6 +1051,7 @@ def build_app(rt: Runtime, sessions: Sessions | None = None) -> FastAPI:
             # restored the data but could not start the application.
             "app_insights": i18n.localize(
                 backup_plans.insights(rt.store.list("workload"), rt.store.list("backup"))
+                + state_copies.restored_notice(rt.store)
             ),
             # The tool calls of one Zorec answer as one entry; the log keeps each.
             "activity": condensed(rt.audit.entries(limit=200), 8),
