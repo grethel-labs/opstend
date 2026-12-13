@@ -461,7 +461,7 @@ test("system services and applications are told apart", async ({ page }) => {
   // The demo's ntfy server offers the slot, but no channel points at it; the entry is used.
   await expect(page.locator('[data-zorec="slot-app-push"]')).toContainText("not in use");
   await expect(page.locator('[data-zorec="slot-app-entry"]')).not.toContainText("not in use");
-  await expect(page.locator('[data-zorec="slot-backups"]')).toContainText("No copy outside the fleet yet.");
+  await expect(page.locator('[data-zorec="slot-backups"]')).toContainText("A copy goes outside the fleet, encrypted, to");
 });
 
 test("an application says what happens when its host is gone", async ({ page }) => {

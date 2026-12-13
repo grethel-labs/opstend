@@ -67,6 +67,8 @@ settings:
     service: server
     help: Made up by OpsTend. The action "Show the connection data" prints it.
 resources: {cpus: 0.5, memory_mb: 512, storage_gb: 1}
+# The CLI talks to gateway.internxt.com and drive.internxt.com, and uploads go to storage
+# addresses the gateway hands out, which are not a fixed list: an allowlist would break uploads.
 network: {egress: internet}
 tests:
   - {name: The WebDAV port accepts connections, service: server, port: 3005, path: tcp}
@@ -75,13 +77,14 @@ actions:
     label: Show the connection data
     help: >-
       Port, user name and password to enter as a WebDAV location under Settings,
-      Storage. The address is that of this application inside the fleet.
+      Storage. The address is that of the host shown under "Runs on" for this
+      application.
     service: server
     command:
       - sh
       - -c
       - >-
-        printf 'url: http://<address of this application in the fleet>:%s\nuser: %s\npassword: %s\n'
+        printf 'port: %s\nuser: %s\npassword: %s\naddress: the address of the host shown under "Runs on" for this application in OpsTend\n'
         "$WEBDAV_PORT" "$WEBDAV_USERNAME" "$WEBDAV_PASSWORD"
 backup_paths: []
 architectures: [amd64, arm64]
