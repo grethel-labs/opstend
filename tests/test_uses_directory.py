@@ -332,8 +332,8 @@ async def test_an_older_freeipa_without_system_accounts_says_so(world, ipa):  # 
 
 
 async def test_manage_scope_makes_a_user_with_the_admin_role_and_is_shown_in_the_preview(
-    world,
-    ipa,  # noqa: F811
+    world,  # noqa: F811
+    ipa,
 ):
     fake, _ = ipa
     await connected(world, ipa)
