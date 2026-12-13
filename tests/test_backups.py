@@ -968,3 +968,32 @@ async def test_a_skipped_step_is_neither_read_back_nor_a_failure():
     assert job.message == "Skipped: the application was being updated."
     assert job.i18n["message"]["t"] == "Skipped: the application was being updated."
     assert read_back == []
+
+
+def test_a_public_entry_is_backed_up_at_once_after_it_got_a_certificate():
+    """A replacement host can only use the certificates (and the account at the authority)
+    that a backup holds; waiting for the night would lose a day of them."""
+    docs = [app().model_dump(mode="json")]
+    changed = NOON - timedelta(minutes=5)
+
+    def due(records, changes=None):
+        found = planner.propose(
+            docs,
+            [r.model_dump(mode="json") for r in records],
+            NOON,
+            "Europe/Berlin",
+            str,
+            data_changed=changes if changes is not None else {"notes": changed},
+        )
+        return [
+            p.steps[0].action for p in found if p.steps and p.steps[0].action == "workload.backup"
+        ]
+
+    assert due([]) == ["workload.backup"], "none yet: now, not at night"
+    older = made("scheduled", 0)
+    older.created_at = NOON - timedelta(hours=2)
+    assert due([older]) == ["workload.backup"]
+    newer = made("scheduled", 0)
+    newer.created_at = NOON - timedelta(minutes=1)
+    assert due([newer]) == [], "the backup holds the certificate already"
+    assert due([], {"other": changed}) == [], "other applications keep waiting for the night"

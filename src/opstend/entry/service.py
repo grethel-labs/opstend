@@ -138,6 +138,14 @@ def live_by_workload(store: Store) -> dict[str, list[str]]:
     return out
 
 
+def certificates_changed(store: Store) -> datetime | None:
+    """When the newest name went live: the entries' certificates (their data) changed then.
+    Their backup is due again at once, not at the next night, because a replacement host
+    can then use the certificates instead of asking the authority again."""
+    times = [p.created_at for p in publications(store) if p.state == PublicationState.LIVE]
+    return max(times) if times else None
+
+
 def options_of(entry: Workload) -> caddy.Options:
     s = entry.settings
     return caddy.Options(
