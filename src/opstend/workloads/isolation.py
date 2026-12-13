@@ -42,6 +42,7 @@ TABLE = "opstend_isolation"
 LABEL = "opstend.workload"
 LAN_LABEL = "opstend.lan"  # "yes": may reach the local network
 PUBLISHED_LABEL = "opstend.published"  # "yes": see `Network.published`
+WAYS_LABEL = "opstend.ways"  # "yes": see `Network.ways_only`
 INTERFACE = re.compile(r"[A-Za-z0-9_.-]{1,15}")
 PRIVATE_4 = (
     "0.0.0.0/8, 10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16, "
@@ -58,6 +59,9 @@ class Network:
     name: str = ""
     # Published ports only, and not isolated by Podman: this table closes it.
     published: bool = False
+    # Leads only to the single addresses and ports of its reach rules (LDAPS to the
+    # Directory): everything else from it is dropped, the internet too.
+    ways_only: bool = False
 
 
 def parse_networks(data: list[dict[str, Any]]) -> list[Network]:
@@ -73,7 +77,9 @@ def parse_networks(data: list[dict[str, Any]]) -> list[Network]:
             raise RuntimeError(f"network {net.get('name')} has no usable interface name")
         name = str(net.get("name") or "")
         published = labels.get(PUBLISHED_LABEL) == "yes"
-        out.append(Network(interface, labels.get(LAN_LABEL) == "yes", name, published))
+        ways_only = labels.get(WAYS_LABEL) == "yes"
+        lan = labels.get(LAN_LABEL) == "yes" and not ways_only
+        out.append(Network(interface, lan, name, published, ways_only))
     return sorted(out, key=lambda n: n.interface)
 
 
@@ -128,6 +134,8 @@ def rules(networks: list[Network], entry: hostside.HostRules | None = None) -> s
             through += hostside.reach_lines(
                 entry, {n.name: n.interface for n in networks if not n.lan and n.name}, True
             )
+            if only := [n.interface for n in networks if n.ways_only]:
+                through.append(f"iifname {_set(only)} drop")
             through += [
                 f"iifname {limited} ip daddr {{ {PRIVATE_4} }} drop",
                 f"iifname {limited} ip6 daddr {{ {PRIVATE_6} }} drop",

@@ -180,6 +180,7 @@ FEATURES = [
     REACH_FEATURE,
     directory_resolver.FEATURE,
     uses.FEATURE,
+    uses.DIRECTORY_FEATURE,
     webdocs.FEATURE,
     built.FEATURE,
     built.FORGES_FEATURE,

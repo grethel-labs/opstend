@@ -1512,7 +1512,8 @@
           "enum": [
             "ai-model",
             "vulnerability-data",
-            "ai-engine"
+            "ai-engine",
+            "directory"
           ],
           "title": "Slot",
           "type": "string"
@@ -1540,7 +1541,9 @@
               "enum": [
                 "local",
                 "subscription",
-                "cloud"
+                "cloud",
+                "read",
+                "manage"
               ],
               "type": "string"
             },

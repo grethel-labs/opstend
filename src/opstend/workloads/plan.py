@@ -571,6 +571,7 @@ def service_args(
         f"opstend.environment={w.environment}",
         "--network",
         f"{w.network_name}:alias={s.name}",
+        *_direct(w),
         "--cap-drop=ALL",
         # Enough for images that start as root and drop to their own user. Inside the
         # user namespace these never touch the host: root there is an unprivileged ID here.
@@ -585,6 +586,8 @@ def service_args(
         "--log-opt",
         "max-size=10m",
     ]
+    for hostname, address in w.hosts_entries():
+        args.append(f"--add-host={hostname}:{address}")
     if s.image_id:
         args.append("--pull=never")  # in no registry: it is on this host, or nothing runs
     if s.nested_containers:
@@ -677,6 +680,7 @@ def one_off_args(
         name,
         "--network",
         w.network_name,
+        *_direct(w),
         f"--userns=container:{running}",
         "--volumes-from",
         running,
@@ -688,6 +692,11 @@ def one_off_args(
         image,
         *command[1:],
     ]
+
+
+def _direct(w: Workload) -> list[str]:
+    """The network of its ways past the proxy (LDAPS to the Directory), if it has any."""
+    return ["--network", w.direct_network] if w.direct_ways() else []
 
 
 def startup_order(services: list[ServiceSpec]) -> list[ServiceSpec]:
@@ -851,6 +860,8 @@ def podman_plan(
                     f"--ulimit=nofile={PROXY_FILES}:{PROXY_FILES}",
                     "--memory=128m",
                     "--restart=always",
+                    # The proxy looks up the names it is asked for: the Directory's, too.
+                    *(f"--add-host={h}:{a}" for h, a in w.hosts_entries()),
                     "--secret",
                     f"{cfg},type=mount,target=/etc/squid/squid.conf,mode=0444",
                     EGRESS_PROXY_IMAGE,
@@ -888,6 +899,18 @@ def podman_plan(
                 check=False,
             )
         )
+    if w.direct_ways():
+        plan.append(
+            Command(
+                [
+                    "podman", "network", "create", "--label", f"opstend.workload={w.id}",
+                    "--label", "opstend.ways=yes", "--opt", "isolate=true", w.direct_network,
+                ],
+                tr("Create the way to the Directory, closed to everything else"),
+                undo=["podman", "network", "rm", "-f", w.direct_network],
+                check=False,
+            )
+        )  # fmt: skip
     for s in w.services:
         for v in s.volumes:
             vol = f"opstend-{w.id}-{v.name}"
@@ -1092,6 +1115,13 @@ def removal_plan(w: Workload, purge_data: bool = False) -> list[Command]:
         Command(
             ["podman", "network", "rm", "-f", f"{w.network_name}-out"],
             tr("Remove the proxy's way out"),
+            check=False,
+        )
+    )
+    plan.append(
+        Command(
+            ["podman", "network", "rm", "-f", w.direct_network],
+            tr("Remove the way to the Directory"),
             check=False,
         )
     )

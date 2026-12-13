@@ -19,6 +19,15 @@ what it needs, so that nobody types an address or a key:
   outbound proxy that every application with an allowlist has, which may open exactly the
   address and port of the service, and the host firewall gets the same single way.
 
+The Directory (`directory`) is not an application OpsTend runs but the FreeIPA of the
+integration `directory`. OpsTend makes the application's account itself, through its own
+account there: a system account that reads (`read`, over LDAPS) or a user in the group of
+applications that manage people and groups (`manage`, over its JSON-RPC API). The
+application is also told the account's DN and the base DN (`OPSTEND_DIRECTORY_BIND_DN`,
+`OPSTEND_DIRECTORY_BASE_DN`), reaches the Directory by its host name (an entry in its
+containers' /etc/hosts), and LDAPS, which no HTTP proxy carries, gets a network of its
+own that leads to that one address and port and nowhere else.
+
 What is wired is kept in the application's record (`wiring`), so that every rebuild, move
 and restore starts it the same way. The reconciler compares that with where the services
 are now and proposes the job `workload.rewire` when they differ (the service moved, was
@@ -48,6 +57,7 @@ from opstend.entry.hostside import Guard, HostRules, Reach
 from opstend.i18n import tr
 from opstend.system_services import Slot, titles
 from opstend.workloads.models import (
+    LEAST,
     SCOPES,
     USABLE_SLOTS,
     Egress,
@@ -65,6 +75,8 @@ if TYPE_CHECKING:
 log = logging.getLogger("opstend.uses")
 
 FEATURE = "service-uses"  # in a node's feature list: it keeps applications wired
+DIRECTORY_FEATURE = "directory-uses"  # ... and gives them the Directory (`direct_ways`)
+DIRECTORY = Slot.DIRECTORY.value
 ADD = "client-key-add"  # the provider's action: makes a key for the client named by its argument
 REVOKE = "client-key-revoke"  # the provider's action: switches that key off
 PENDING = "uses.revoke"  # store meta: keys that could not be switched off yet
@@ -92,6 +104,8 @@ class Names:
     ca_path: str  # where the authority is mounted in the container
     name: str  # of one service among several
     control: str  # the port of its control API
+    bind_dn: str = ""  # the Directory: the account's DN
+    base_dn: str = ""  # the Directory: where its entries are
 
 
 def names(slot: str, index: int | None = None) -> Names:
@@ -106,6 +120,8 @@ def names(slot: str, index: int | None = None) -> Names:
         file,
         f"{base}_NAME",
         f"{base}_CONTROL_PORT",
+        f"{base}_BIND_DN",
+        f"{base}_BASE_DN",
     )
 
 
@@ -113,7 +129,10 @@ def _given(name: str) -> bool:
     """Whether a variable is one OpsTend gives for a service."""
     slots = "|".join(slug(s) for s in USABLE_SLOTS)
     return bool(
-        re.fullmatch(rf"OPSTEND_({slots})(_[0-9]+)?_(URL|TOKEN|CA_FILE|NAME|CONTROL_PORT)", name)
+        re.fullmatch(
+            rf"OPSTEND_({slots})(_[0-9]+)?_(URL|TOKEN|CA_FILE|NAME|CONTROL_PORT|BIND_DN|BASE_DN)",
+            name,
+        )
     )
 
 
@@ -141,6 +160,9 @@ def apply(w: Workload, wired: list[Wired]) -> Workload:
         for service in receivers:
             service.env.append(EnvVar(name=n.url, value=x.url))
             service.env.append(EnvVar(name=n.token, secret=True, required=True))
+            if x.bind_dn:
+                service.env.append(EnvVar(name=n.bind_dn, value=x.bind_dn))
+                service.env.append(EnvVar(name=n.base_dn, value=x.base_dn))
             if x.index:
                 service.env.append(EnvVar(name=n.name, value=x.provider))
                 if x.control_port:
@@ -179,6 +201,7 @@ class Provided:
     address: str
     port: int
     control_port: int | None = None
+    hostname: str = ""  # reached by this name (the Directory), which leads to `address`
 
 
 def _title(slot: str) -> Any:
@@ -276,6 +299,46 @@ def _ai_model(rt: Runtime) -> Provided:
     return _endpoint(slot, managed.workload, config.url, config.ca_pem or "")
 
 
+def _directory(rt: Runtime, scope: str | None) -> Provided:
+    """The Directory, if OpsTend has an account there to make the application's own. LDAPS
+    for `read`, its JSON-RPC API for `manage`; both by its host name."""
+    from opstend import directory
+    from opstend.workloads import holdback
+
+    slot = DIRECTORY
+    if old := holdback.old_nodes(rt, DIRECTORY_FEATURE):
+        raise Unavailable(
+            tr(
+                "Update OpsTend on these nodes first: {names}. An older version could not "
+                "give an application the Directory.",
+                names=", ".join(old),
+            ),
+            "waiting",
+        )
+    connection = directory._connection(rt) if directory.selected(rt) != "disabled" else None
+    if connection is None:
+        raise _none(slot)
+    if directory.account(rt) is None:
+        raise Unavailable(
+            tr(
+                "OpsTend has no account in the Directory yet, so it cannot make one for an "
+                "application. Make it under System services, Directory."
+            ),
+            "unable",
+        )
+    manage = scope == "manage"
+    url = f"https://{connection.hostname}/ipa" if manage else f"ldaps://{connection.hostname}:636"
+    return Provided(
+        slot,
+        directory.APPS,
+        url,
+        connection.ca_pem,
+        str(ipaddress.IPv4Address(connection.address)),
+        443 if manage else 636,
+        hostname=connection.hostname.lower(),
+    )
+
+
 RESOLVERS = {Slot.VULNERABILITY_DATA.value: _vulnerability_data, Slot.AI_MODEL.value: _ai_model}
 
 
@@ -327,13 +390,13 @@ def offered(rt: Runtime, use: Use) -> list[tuple[str, Provided | Unavailable]]:
     if use.many:
         return _engines(rt)
     try:
-        found = provided(rt, use.slot)
+        found = provided(rt, use.slot, use.scope)
     except Unavailable as exc:
         return [("", exc)]
     return [(found.workload, found)]
 
 
-def provided(rt: Runtime, slot: str) -> Provided:
+def provided(rt: Runtime, slot: str, scope: str | None = None) -> Provided:
     """The service now, or `Unavailable` with the reason."""
     if old := old_nodes(rt):
         raise Unavailable(
@@ -344,6 +407,8 @@ def provided(rt: Runtime, slot: str) -> Provided:
             ),
             "waiting",
         )
+    if slot == DIRECTORY:
+        return _directory(rt, scope)
     return RESOLVERS[slot](rt)
 
 
@@ -373,7 +438,7 @@ def _actions(rt: Runtime, found: Provided) -> tuple[Any, Any]:
 def asks(scope: str | None) -> bool:
     """Whether a key of this scope reaches farther than the least, and so needs a person's
     approval when it is given."""
-    return scope is not None and scope != SCOPES[0]
+    return scope is not None and scope not in LEAST.values()
 
 
 async def _run(
@@ -446,6 +511,16 @@ async def revoke(rt: Runtime, provider: str, key_name: str) -> bool:
     """Switch the key off at the service. False when that could not be done now: the key
     is then kept in a list and tried again (`settle`). A service that is gone took its
     keys with it."""
+    if provider == _apps():
+        from opstend import directory
+
+        try:
+            await directory.app_account_remove(rt, key_name)
+        except Exception as exc:
+            log.warning("an account in the Directory could not be removed yet: %s",
+                        _said(str(exc)))  # fmt: skip
+            return False
+        return True
     doc = rt.store.get("workload", provider)
     if doc is None or doc.get("state") in (WorkloadState.REMOVED, WorkloadState.EXPIRED):
         return True
@@ -537,10 +612,20 @@ class Outcome:
         return {k: now[k] for k in ("services", "secrets", "files", "wiring")}
 
 
-def _key_name(workload: str) -> str:
+def _key_name(workload: str, slot: str = "") -> str:
     # A service uses a name once, also after the key is switched off: every key gets a new one,
     # also when an earlier try failed.
+    if slot == DIRECTORY:
+        from opstend import directory
+
+        return directory.app_account_name(workload)
     return f"{workload}-{pysecrets.token_hex(4)}"
+
+
+def _apps() -> str:
+    from opstend import directory
+
+    return directory.APPS
 
 
 def _same(old: Wired, found: Provided) -> bool:
@@ -629,8 +714,15 @@ async def _give(
         reuse = False  # another reach is another key, and the old one goes after it
     if before is not None and reuse and await accepted(rt, before) is False:
         reuse = False  # the service lost its keys (its data was made anew): a new one
+    bind_dn, base_dn, made_at = "", "", ""
     if before is not None and reuse:
         key_name, secret_id = before.key_name, before.secret_id
+        bind_dn, base_dn, made_at = before.bind_dn, before.base_dn, before.made_at
+    elif found.workload == _apps():
+        key_name = _key_name(w.id, use.slot)
+        key, bind_dn, base_dn = await _directory_account(rt, key_name, use.scope or "read")
+        secret_id = await _seal(rt, w, use.slot, key)
+        made_at = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
     else:
         key_name = _key_name(w.id)
         key = await issue(rt, found, key_name, use.scope)
@@ -648,6 +740,10 @@ async def _give(
         secret_id=secret_id,
         index=index,
         control_port=found.control_port,
+        hostname=found.hostname,
+        bind_dn=bind_dn,
+        base_dn=base_dn,
+        made_at=made_at,
     )
     out.wired.append(x)
     if not reuse:
@@ -666,6 +762,24 @@ async def _give(
             use.required,
         )
     )
+
+
+async def _directory_account(rt: Runtime, name: str, scope: str) -> tuple[str, str, str]:
+    """A new account of an application in the Directory: (password, DN, base DN). A try
+    that failed is removed again, like a key a service may have made before it failed."""
+    from opstend import directory
+
+    try:
+        return await directory.app_account(rt, name, scope)
+    except Exception as exc:
+        await _forget(rt, _apps(), name)
+        raise Unavailable(
+            tr(
+                "The Directory did not make an account for the application: {reason}",
+                reason=_said(str(exc)) or "–",
+            ),
+            "unable",
+        ) from None
 
 
 async def done(rt: Runtime, out: Outcome) -> None:
@@ -708,6 +822,10 @@ def reaches(rt: Runtime, extra: list[Workload] | None = None) -> dict[str, set[R
         network = w.network_name if egress == Egress.INTERNET else f"{w.network_name}-out"
         out.setdefault(w.host_id, set()).update(
             Reach(network=network, address=a, port=p) for a, p in w.ways()
+        )
+        # LDAPS goes past the proxy, on a network that leads only there.
+        out[w.host_id].update(
+            Reach(network=w.direct_network, address=a, port=p) for a, p in w.direct_ways()
         )
     return out
 
@@ -893,6 +1011,8 @@ async def check_keys(rt: Runtime, asked: dict[str, float]) -> set[str]:
 async def accepted(rt: Runtime, x: Wired) -> bool | None:
     """Whether the service accepts the key: True, False (401 or 403), or None when it did
     not answer."""
+    if x.slot == DIRECTORY:
+        return await _directory_accepted(rt, x)
     path = {
         Slot.VULNERABILITY_DATA.value: "/v1/status",
         Slot.AI_MODEL.value: "/models",
@@ -915,6 +1035,29 @@ async def accepted(rt: Runtime, x: Wired) -> bool | None:
     if answer.status_code in (401, 403):
         return False
     return True if answer.status_code < 400 else None
+
+
+async def _directory_accepted(rt: Runtime, x: Wired) -> bool | None:
+    """A `manage` account signs in to the Directory with its password, and gets a new one
+    well before FreeIPA lets the password run out. A system account (`read`) has no expiry
+    and is not asked: OpsTend speaks no LDAP."""
+    from datetime import UTC, datetime
+
+    from opstend import directory
+
+    if x.scope != "manage":
+        return None
+    try:
+        made = datetime.fromisoformat(x.made_at.replace("Z", "+00:00"))
+    except ValueError:
+        made = None
+    if made is not None and datetime.now(UTC) - made > directory.APP_RENEW:
+        return False
+    try:
+        key = await asyncio.to_thread(rt.vault.reveal, x.secret_id)
+    except Exception:
+        return None
+    return await directory.app_account_works(rt, x.key_name, key)
 
 
 # -- what the person sees -----------------------------------------------------------------------
@@ -979,7 +1122,8 @@ def preview(rt: Runtime, w: Workload) -> tuple[Any, list[Any]]:
             try:
                 if isinstance(found, Unavailable):
                     raise found
-                _actions(rt, found)  # a service that cannot make a key is not "connected"
+                if found.workload != _apps():
+                    _actions(rt, found)  # a service that cannot make a key is not "connected"
             except Unavailable as exc:
                 why = exc
                 continue
