@@ -570,7 +570,7 @@ class Reconciler:
             obs.name,
             obs.copy_to_outside,
             data_changed=obs.data_changed,
-            obs.state_to_outside,
+            state_to_outside=obs.state_to_outside,
         )
         out += system_services.propose(obs.system_services)
         if obs.vulnerability_gap:
