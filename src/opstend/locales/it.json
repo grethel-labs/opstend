@@ -4791,5 +4791,19 @@
  "Saved as version {version}, beside the approved one.": "Salvato come versione {version}, accanto a quella approvata.",
  "Applications keep the approved version until this one passed its sandbox, was approved, and they are updated.": "Le applicazioni mantengono la versione approvata finché questa non ha superato la sua sandbox, non è stata approvata e non vengono aggiornate.",
  "Builds {services} from source at commit {commit} of {repository}": "Compila {services} dal sorgente al commit {commit} di {repository}",
- "Update {workload} to version {version} of its adapter: {versions}. The image of {services} is built from source at commit {commit} of {repository}; the image that build made is carried to its host, or it is built there first. First tried on a copy of its data": "Aggiorna {workload} alla versione {version} del suo adattatore: {versions}. L'immagine di {services} è compilata dal sorgente al commit {commit} di {repository}; l'immagine prodotta da quella compilazione viene portata sul suo host, oppure vi viene prima compilata. Prima provato su una copia dei suoi dati"
+ "Update {workload} to version {version} of its adapter: {versions}. The image of {services} is built from source at commit {commit} of {repository}; the image that build made is carried to its host, or it is built there first. First tried on a copy of its data": "Aggiorna {workload} alla versione {version} del suo adattatore: {versions}. L'immagine di {services} è compilata dal sorgente al commit {commit} di {repository}; l'immagine prodotta da quella compilazione viene portata sul suo host, oppure vi viene prima compilata. Prima provato su una copia dei suoi dati",
+ "evidence does not match": "la prova non corrisponde",
+ "{count} component checked": "{count} componente verificato",
+ "image not scanned": "immagine non scansionata",
+ "{count} components checked": "{count} componenti verificati",
+ "image scanned": "immagine scansionata",
+ "The packages installed on this node differ from the release evidence of OpsTend {version}: {packages}": "I pacchetti installati su questo nodo differiscono dalla prova della versione di OpsTend {version}: {packages}",
+ "Coverage of the running OpsTend release and security services": "Copertura della versione di OpsTend in esecuzione e dei servizi di sicurezza",
+ "OpsTend": "OpsTend",
+ "Running on: {nodes}.": "In esecuzione su: {nodes}.",
+ "evidence verified": "prova verificata",
+ "No verified release evidence for OpsTend {version} on {nodes}: {reason}": "Nessuna prova verificata della versione di OpsTend {version} su {nodes}: {reason}",
+ "no evidence": "nessuna prova",
+ "OpsTend needs the signed SBOMs of this release (release assets on GitHub). Until then its known flaws cannot be told; it is not clean.": "OpsTend ha bisogno degli SBOM firmati di questa versione (file della versione su GitHub). Fino ad allora le sue falle note non si possono dire; non è pulita.",
+ "The signed SBOM does not describe what runs here. Reinstall this release or update the node.": "L'SBOM firmato non descrive ciò che gira qui. Reinstalli questa versione o aggiorni il nodo."
 }
