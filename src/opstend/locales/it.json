@@ -4682,5 +4682,7 @@
  "Approve version {version}": "Approva la versione {version}",
  "Version {version} waits for approval and runs only in a sandbox. Applications keep version {approved} until it is approved and they are updated.": "La versione {version} attende l'approvazione e gira solo in una sandbox. Le applicazioni mantengono la versione {approved} finché non viene approvata e non vengono aggiornate.",
  "Saved as version {version}, beside the approved one.": "Salvato come versione {version}, accanto a quella approvata.",
- "Applications keep the approved version until this one passed its sandbox, was approved, and they are updated.": "Le applicazioni mantengono la versione approvata finché questa non ha superato la sua sandbox, non è stata approvata e non vengono aggiornate."
+ "Applications keep the approved version until this one passed its sandbox, was approved, and they are updated.": "Le applicazioni mantengono la versione approvata finché questa non ha superato la sua sandbox, non è stata approvata e non vengono aggiornate.",
+ "Builds {services} from source at commit {commit} of {repository}": "Compila {services} dal sorgente al commit {commit} di {repository}",
+ "Update {workload} to version {version} of its adapter: {versions}. The image of {services} is built from source at commit {commit} of {repository}; the image that build made is carried to its host, or it is built there first. First tried on a copy of its data": "Aggiorna {workload} alla versione {version} del suo adattatore: {versions}. L'immagine di {services} è compilata dal sorgente al commit {commit} di {repository}; l'immagine prodotta da quella compilazione viene portata sul suo host, oppure vi viene prima compilata. Prima provato su una copia dei suoi dati"
 }

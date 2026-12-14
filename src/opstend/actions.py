@@ -495,6 +495,22 @@ def _untried_text(p: dict[str, Any], text: str) -> str:
 def _adapter_update_text(p: dict[str, Any], workload: str) -> str:
     """The step of an adapter update: the version and the exact images it runs."""
     images = p.get("images") or {}
+    source = p.get("source") or {}
+    if source:
+        return tr(
+            "Update {workload} to version {version} of its adapter: {versions}. The image of "
+            "{services} is built from source at commit {commit} of {repository}; the image "
+            "that build made is carried to its host, or it is built there first. First tried "
+            "on a copy of its data",
+            workload=workload,
+            version=p["adapter"],
+            versions=", ".join(
+                f"{name} {_version(image)}" for name, image in sorted(images.items())
+            ),
+            services=", ".join(source.get("services") or []),
+            commit=str(source.get("commit", ""))[:12],
+            repository=source.get("repository", "?"),
+        )
     if not images:
         return tr(
             "Update {workload} to version {version} of its adapter; its images stay. First "

@@ -162,6 +162,16 @@ sauvegarde, la nouvelle définition d'abord sur une copie des données, puis la 
 les vérifications, et en cas d'échec le retour à l'ancienne définition, à ses images et
 aux données de juste avant.
 
+**Images construites à partir des sources.** Un service que l'adaptateur construit à partir
+des sources n'a pas de digest dans un registre : l'offre nomme son image par l'ID que la
+construction a produit (`name:tag@sha256:…`, la construction dans le bac à sable de la
+nouvelle version) et dit à partir de quel commit de quel dépôt elle est construite. Avant
+l'essai sur la copie, exactement cette image est apportée sur l'hôte de l'application
+depuis un hôte qui l'a. Si plus aucun hôte ne l'a, ou si la version n'a jamais été
+construite, le commit de l'adaptateur est d'abord construit sur l'hôte de l'application
+(une construction de la même source déjà présente y est réutilisée). Une image d'un
+registre dans le même adaptateur a toujours besoin de son digest, comme avant.
+
 **Ce que la copie peut atteindre.** La copie de la nouvelle définition reçoit la voie de
 sortie que décrit **la nouvelle définition**, pas l'ancienne : un logiciel qui a besoin
 d'un hôte que seule la nouvelle version nomme (le service de modèles télécharge les

@@ -153,6 +153,15 @@ It runs [as every update does](#how-an-update-runs): a backup, the new definitio
 copy of the data first, then the switch, the checks, and going back to the old definition,
 its images and the data of right before on failure.
 
+**Images built from source.** A service the adapter builds from source has no registry
+digest: the offer names its image by the ID the build made (`name:tag@sha256:…`, the
+build in the sandbox of the new version), and says which commit of which repository it
+is built from. Before the copy is tried, that exact image is carried to the
+application's host from a host that has it. When no host has it any more, or the
+version was never built, the adapter's commit is built on the application's host first
+(a build of the same source already there is reused). An image from a registry in the
+same adapter still needs its digest, as before.
+
 **What the copy may reach.** The copy of the new definition gets the way out **the new
 definition** describes, not the old one: software that needs a host only the new version
 names (the model service downloads ClamAV signatures from `database.clamav.net` when its
