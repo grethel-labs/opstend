@@ -82,7 +82,7 @@ es la única fuente válida y solo cuenta lo que funciona en sistemas reales.
 - Los avisos requieren una versión exacta de la imagen o de su revisión verificada de GitHub.
 - Publicar una aplicación a través de un nodo de entrada se ha ejecutado en las máquinas del laboratorio, con una autoridad de certificación propia del laboratorio, no con Let's Encrypt ni DNS público.
 - Publicar una máquina virtual, un host o una dirección privada, y reenviar puertos TCP y UDP desde la entrada, solo se ha probado con sustitutos, aún no en hosts reales.
-- Las comprobaciones de Proxmox VE en sí (cortafuegos, segundos factores, tokens de API, copias de seguridad y el rol de OpsTend) y su cortafuegos como fuente de red de solo lectura están probadas con respuestas grabadas de Proxmox VE 9.2.2, aún no ejecutadas por OpsTend en un sistema Proxmox real.
+- Las comprobaciones de Proxmox VE en sí (cortafuegos, segundos factores, tokens de API, copias de seguridad y el rol de OpsTend) y su cortafuegos como fuente de red de solo lectura se ejecutaron en un Proxmox VE 9.2.2 de laboratorio (14 de diciembre de 2026) y están probadas con respuestas grabadas allí. El cortafuegos del laboratorio aún no tenía reglas, y la actualización del rol de OpsTend aún no se ha ejecutado tras una aprobación.
 
 <a id="adapters"></a>
 

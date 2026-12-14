@@ -236,6 +236,20 @@ def _second_factor(entries: list[dict[str, Any]]) -> bool:
     return any(e.get("type") != "recovery" and _on(e.get("enable")) for e in entries)
 
 
+# Realms whose passwords Proxmox itself keeps (`pve`) or the host's PAM checks.
+OWN_REALMS = ("pve", "pam")
+
+
+def _realm_type(user: dict[str, Any]) -> str:
+    """The type of the user's realm (`realm-type` of `/access/users?full=1`); the built-in
+    realms `pve` and `pam` by name when it is missing."""
+    found = user.get("realm-type")
+    if isinstance(found, str) and found:
+        return found
+    realm = str(user.get("userid") or "").rpartition("@")[2]
+    return realm if realm in OWN_REALMS else ""
+
+
 def _users(facts: Facts, first: str) -> list[Finding]:
     out: list[Finding] = []
     if facts.users is None:
@@ -258,6 +272,21 @@ def _users(facts: Facts, first: str) -> list[Finding]:
                     tr("Whoever has the root password controls every guest."),
                     tr("Add a second factor (TOTP or WebAuthn) for root@pam under Datacenter → "
                        "Permissions → Two Factor."),
+                    key=name,
+                ))  # fmt: skip
+            elif (kind := _realm_type(u)) == "openid":
+                continue  # no password in Proxmox; the identity provider asks for more
+            elif kind in OWN_REALMS:
+                # Proxmox does not show whether a user of its own realms has a password; a
+                # user that only holds API tokens has none and cannot sign in.
+                out.append(_finding(
+                    "user-tfa", first, Severity.LOW,
+                    tr("{user} has no second factor in Proxmox", user=name),
+                    tr("Proxmox does not show whether it has a password. If it has one, a "
+                       "guessed or leaked password is enough to sign in."),
+                    tr("Add a second factor for {user}. A user that only holds API tokens and "
+                       "has no password cannot sign in; then nothing needs to be done.",
+                       user=name),
                     key=name,
                 ))  # fmt: skip
             else:

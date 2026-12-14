@@ -4639,7 +4639,7 @@
  "Missing: {privileges}. OpsTend cannot manage everything the owner allowed.": "Manquants : {privileges}. OpsTend ne peut pas gérer tout ce que le propriétaire a autorisé.",
  "Approve the job that updates the role, or add the Proxmox system again with the root login.": "Approuvez la tâche qui met à jour le rôle, ou ajoutez à nouveau le système Proxmox avec la connexion root.",
  "The privileges of OpsTend's role in Proxmox cluster {cluster} could not be read.": "Les privilèges du rôle d’OpsTend dans le cluster Proxmox {cluster} n’ont pas pu être lus.",
- "Built from the Proxmox VE 9.2.2 API documentation and answers recorded on a lab system.": "Conçu à partir de la documentation de l'API de Proxmox VE 9.2.2 et de réponses enregistrées sur un système de laboratoire.",
+ "Tested on a lab Proxmox VE 9.2.2 and against answers recorded there.": "Testé sur un Proxmox VE 9.2.2 de laboratoire et contre des réponses enregistrées là.",
  "It gives OpsTend more privileges, so it always waits for your approval, whatever the automation settings say": "Cela donne plus de privilèges à OpsTend, donc cela attend toujours votre approbation, quels que soient les paramètres d'automatisation",
  "Its firewall is on, but none of its network cards uses it, so its rules are not applied.": "Son pare-feu est activé, mais aucune de ses cartes réseau ne l'utilise, donc ses règles ne sont pas appliquées.",
  "Add it to a backup job that is turned on.": "Ajoutez-le à une tâche de sauvegarde activée.",
@@ -4671,5 +4671,8 @@
  "No other node of the fleet can keep the Directory's backups.": "Aucun autre nœud de la flotte ne peut garder les sauvegardes du Directory.",
  "OpsTend runs no Directory VM to back up.": "OpsTend n'exécute aucune VM du Directory à sauvegarder.",
  "The Directory could not be backed up: {reason}": "Le Directory n'a pas pu être sauvegardé : {reason}",
- "The Directory's VM did not say where its backup is.": "La VM du Directory n'a pas indiqué où se trouve sa sauvegarde."
+ "The Directory's VM did not say where its backup is.": "La VM du Directory n'a pas indiqué où se trouve sa sauvegarde.",
+ "{user} has no second factor in Proxmox": "{user} n'a pas de second facteur dans Proxmox",
+ "Proxmox does not show whether it has a password. If it has one, a guessed or leaked password is enough to sign in.": "Proxmox n'indique pas s'il a un mot de passe. S'il en a un, un mot de passe deviné ou divulgué suffit pour se connecter.",
+ "Add a second factor for {user}. A user that only holds API tokens and has no password cannot sign in; then nothing needs to be done.": "Ajoutez un second facteur pour {user}. Un utilisateur qui n'a que des jetons d'API et aucun mot de passe ne peut pas se connecter ; dans ce cas, il n'y a rien à faire."
 }
