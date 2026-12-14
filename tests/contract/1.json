@@ -30,7 +30,9 @@
   },
   "DELETE /api/offsite": {
    "required": [],
-   "body": []
+   "body": [
+    "your_password"
+   ]
   },
   "DELETE /api/public-entry/{workload_id}": {
    "required": [
@@ -44,6 +46,12 @@
    ],
    "body": []
   },
+  "DELETE /api/secrets/apps/{name}": {
+   "required": [
+    "path:name"
+   ],
+   "body": []
+  },
   "DELETE /api/secrets/openbao": {
    "required": [],
    "body": []
@@ -51,6 +59,14 @@
   "DELETE /api/session": {
    "required": [],
    "body": []
+  },
+  "DELETE /api/storage/locations/{location_id}": {
+   "required": [
+    "path:location_id"
+   ],
+   "body": [
+    "your_password"
+   ]
   },
   "DELETE /api/tokens/{token_id}": {
    "required": [
@@ -351,6 +367,10 @@
    "required": [],
    "body": []
   },
+  "GET /api/publications/sign-in-groups": {
+   "required": [],
+   "body": []
+  },
   "GET /api/publications/targets": {
    "required": [],
    "body": []
@@ -367,6 +387,16 @@
    "required": [],
    "body": []
   },
+  "GET /api/secrets/apps": {
+   "required": [],
+   "body": []
+  },
+  "GET /api/secrets/apps/{name}/values": {
+   "required": [
+    "path:name"
+   ],
+   "body": []
+  },
   "GET /api/security": {
    "required": [],
    "body": []
@@ -376,6 +406,10 @@
    "body": []
   },
   "GET /api/session": {
+   "required": [],
+   "body": []
+  },
+  "GET /api/storage": {
    "required": [],
    "body": []
   },
@@ -956,6 +990,10 @@
     "username"
    ]
   },
+  "POST /api/directory/admin-password": {
+   "required": [],
+   "body": []
+  },
   "POST /api/directory/setup": {
    "required": [],
    "body": []
@@ -1183,6 +1221,7 @@
     "body:workload"
    ],
    "body": [
+    "location",
     "node",
     "snapshot",
     "workload"
@@ -1388,6 +1427,7 @@
     "protocol",
     "public_port",
     "service",
+    "sign_in",
     "upstream_https",
     "via",
     "workload"
@@ -1445,6 +1485,58 @@
     "targets"
    ]
   },
+  "POST /api/secrets/apps": {
+   "required": [
+    "body:name"
+   ],
+   "body": [
+    "cidrs",
+    "name",
+    "prefixes",
+    "secret_id_days",
+    "secret_id_uses"
+   ]
+  },
+  "POST /api/secrets/apps/{name}/secret-id": {
+   "required": [
+    "path:name"
+   ],
+   "body": [
+    "keep_old"
+   ]
+  },
+  "POST /api/secrets/apps/{name}/values": {
+   "required": [
+    "path:name",
+    "body:path"
+   ],
+   "body": [
+    "field",
+    "generate",
+    "length",
+    "path",
+    "value"
+   ]
+  },
+  "POST /api/secrets/apps/{name}/values/remove": {
+   "required": [
+    "path:name",
+    "body:path"
+   ],
+   "body": [
+    "path"
+   ]
+  },
+  "POST /api/secrets/apps/{name}/values/reveal": {
+   "required": [
+    "path:name",
+    "body:path"
+   ],
+   "body": [
+    "field",
+    "path"
+   ]
+  },
   "POST /api/secrets/grants": {
    "required": [
     "body:area",
@@ -1484,6 +1576,13 @@
     "shares",
     "threshold",
     "unseal"
+   ]
+  },
+  "POST /api/secrets/rights": {
+   "required": [],
+   "body": [
+    "restart",
+    "shares"
    ]
   },
   "POST /api/secrets/shares": {
@@ -1544,8 +1643,11 @@
    "body": [
     "access_key",
     "code",
+    "login",
+    "login_code",
     "password",
     "recovery_code",
+    "remote",
     "secret_key",
     "snapshot",
     "ssh_key",
@@ -1560,10 +1662,45 @@
    "body": [
     "access_key",
     "code",
+    "login",
+    "login_code",
     "password",
+    "remote",
     "secret_key",
     "ssh_key",
     "target"
+   ]
+  },
+  "POST /api/storage/locations": {
+   "required": [
+    "body:kind",
+    "body:name"
+   ],
+   "body": [
+    "append_only",
+    "backup_target",
+    "kind",
+    "name",
+    "secrets",
+    "target",
+    "your_password"
+   ]
+  },
+  "POST /api/storage/locations/{location_id}/check": {
+   "required": [
+    "path:location_id"
+   ],
+   "body": []
+  },
+  "POST /api/storage/locations/{location_id}/sign-in": {
+   "required": [
+    "path:location_id",
+    "body:login"
+   ],
+   "body": [
+    "code",
+    "login",
+    "your_password"
    ]
   },
   "POST /api/tokens": {
@@ -1658,6 +1795,7 @@
     "id",
     "name",
     "network",
+    "pending",
     "resources",
     "sandbox_hours",
     "secrets",
@@ -1681,6 +1819,7 @@
     "id",
     "name",
     "network",
+    "pending",
     "resources",
     "sandbox_hours",
     "secrets",
@@ -1993,6 +2132,16 @@
     "image"
    ]
   },
+  "PUT /api/publications/{pub_id}/sign-in": {
+   "required": [
+    "path:pub_id",
+    "body:mode"
+   ],
+   "body": [
+    "groups",
+    "mode"
+   ]
+  },
   "PUT /api/secrets/external": {
    "required": [
     "body:address",
@@ -2021,6 +2170,31 @@
    ],
    "body": [
     "lang"
+   ]
+  },
+  "PUT /api/storage/locations/{location_id}": {
+   "required": [
+    "path:location_id",
+    "body:kind",
+    "body:name"
+   ],
+   "body": [
+    "append_only",
+    "backup_target",
+    "kind",
+    "name",
+    "secrets",
+    "target",
+    "your_password"
+   ]
+  },
+  "PUT /api/storage/rules": {
+   "required": [
+    "body:backup_targets"
+   ],
+   "body": [
+    "backup_targets",
+    "your_password"
    ]
   },
   "PUT /api/users/{user_id}": {
@@ -2062,6 +2236,7 @@
     "enabled",
     "every_hours",
     "keep",
+    "outside",
     "test_every_days"
    ]
   },
@@ -2146,6 +2321,11 @@
   "adapter:Form.submit",
   "adapter:Form.title",
   "adapter:Form.type",
+  "adapter:ForwardAuth.copy_headers",
+  "adapter:ForwardAuth.path",
+  "adapter:ForwardAuth.port",
+  "adapter:ForwardAuth.prefix",
+  "adapter:ForwardAuth.service",
   "adapter:HealthSpec.kind",
   "adapter:HealthSpec.path",
   "adapter:HealthSpec.port",
@@ -2223,6 +2403,7 @@
   "adapter:Setting.service",
   "adapter:Setting.template",
   "adapter:Setting.type",
+  "adapter:SmokeTest.command",
   "adapter:SmokeTest.expect_status",
   "adapter:SmokeTest.expect_text",
   "adapter:SmokeTest.name",
@@ -2258,6 +2439,7 @@
   "adapter:devices",
   "adapter:files",
   "adapter:first_start",
+  "adapter:forward_auth",
   "adapter:homepage",
   "adapter:id",
   "adapter:name",

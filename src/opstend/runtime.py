@@ -29,9 +29,11 @@ from opstend import (
     actions,
     approval_links,
     directory,
+    directory_backup,
     directory_dns,
     directory_hosts,
     directory_reach,
+    directory_realm,
     directory_resolver,
     directory_setup,
     directory_vm,
@@ -111,6 +113,7 @@ from opstend.core.policy import stored as stored_policy
 from opstend.core.store import StaleKey, Store
 from opstend.disaster import copies as state_copies
 from opstend.entry import forward as entry_forward
+from opstend.entry import guard as entry_guard
 from opstend.entry import service as entry_service
 from opstend.i18n import tr, trn
 from opstend.integrations import Integrations
@@ -147,6 +150,7 @@ from opstend.workloads import (
     fence,
     holdback,
     ingress,
+    locations,
     operations,
     outside,
     panel_run,
@@ -178,7 +182,9 @@ FEATURES = [
     PSK_FEATURE,
     REACH_FEATURE,
     directory_resolver.FEATURE,
+    directory_resolver.CONTAINERS_FEATURE,
     uses.FEATURE,
+    uses.DIRECTORY_FEATURE,
     webdocs.FEATURE,
     built.FEATURE,
     built.FORGES_FEATURE,
@@ -189,6 +195,7 @@ FEATURES = [
     selfupdate.RUNTIME_FEATURE,
     secretstore.FEATURE,
     entry_forward.FEATURE,
+    entry_guard.FEATURE,
 ]
 if tlsgroups.hybrid_available():
     FEATURES.append(tlsgroups.FEATURE)
@@ -197,7 +204,12 @@ SOON_SECONDS = 2.0  # when a background task could not run yet
 VIEW_TIMEOUT = 5.0  # for a view to arrive, plus time for its size
 TICKET_SECONDS = 600  # how long a granted volume copy may take to start
 # Actions that only copy and check data: they run beside the other jobs.
-DATA_ACTIONS = ("workload.backup", "workload.verify_backup", "workload.offsite_push")
+DATA_ACTIONS = (
+    "workload.backup",
+    "workload.verify_backup",
+    "workload.offsite_push",
+    "storage.check",
+)
 MAX_COPIES = 2
 FIREWALL_RETRY = 10.0  # seconds between tries to rebuild the firewall after a start
 FIREWALL_TRIES = 60
@@ -372,6 +384,8 @@ class Runtime:
         self.registry.register(directory_resolver.Resolvers(self))
         proxmox_repos.register(self)
         self.registry.register(directory_vm.MakeVm(self))
+        self.registry.register(directory_realm.MakeRealm(self))
+        self.registry.register(directory_backup.BackUp(self))
         self.registry.register(directory_hosts.Enroll(self))
         self.registry.register(directory_hosts.Unenroll(self))
         self.registry.register(panel_run.PanelAction(self))
@@ -592,6 +606,7 @@ class Runtime:
                 host_id,
                 service=vulndata.client(self),
                 fetch_source=fetch_source,
+                dns=directory_resolver.container_dns(self.store, host_id),
             )
 
         extra: dict[str, Any] = {"build": build}
@@ -1653,6 +1668,9 @@ class Runtime:
                 doc = self.store.get("service", str(service)) or {}
                 if doc.get("workload_id"):  # repairing a service of an application
                     found.add(f"workload/{doc['workload_id']}")
+            # Internxt rotates its token with every call: one operation at a time there.
+            if lane := locations.lane(self.store, step.action, step.params):
+                found.add(lane)
         return frozenset(found)
 
     def _busy(self) -> set[str]:
@@ -1683,6 +1701,13 @@ class Runtime:
                     continue
             touched = self._touches(job)
             if touched & self._busy():
+                continue
+            # An operation of the web app (on any controller) holds the location's lease.
+            if any(
+                locations.lane_taken(self.store, lane.removeprefix("storage:"))
+                for lane in touched
+                if lane.startswith("storage:")
+            ):
                 continue
             if (
                 step
@@ -1874,7 +1899,13 @@ class Runtime:
         own = vulndata.adapter_update_steps(self, w.id)
         if own:
             return offered, own
-        params = {"workload": w.id, "adapter": offered.version, "images": offered.images}
+        params: dict[str, Any] = {
+            "workload": w.id,
+            "adapter": offered.version,
+            "images": offered.images,
+        }
+        if offered.source:  # for the preview: what is built, from where
+            params["source"] = offered.source
         return offered, [Step(action="workload.update", params=params)]
 
     def adapter_updates(self) -> list[dict[str, Any]]:
@@ -2274,6 +2305,7 @@ class Runtime:
             vpn=self.vpn if self.load_vpn() is not None else None,
             live=not self.demo,
             use_image=use_image,
+            ask=lambda action, args: entry_guard.ask(self, action, args),
         )
 
     async def entry_action(
@@ -2294,6 +2326,15 @@ class Runtime:
     async def _watch_entry(self) -> None:
         if self.store.list("publication"):
             await entry_service.observe(self.entry_ctx())
+
+    async def _watch_guards(self) -> None:
+        """What the sign-in service protects, for the reconciler (`entry.guard`)."""
+        if self.demo:
+            return
+        try:
+            await entry_service.look_at_guards(self.entry_ctx())
+        except Exception:
+            log.warning("the names the sign-in service protects could not be read", exc_info=True)
 
     async def _secrets_follow_job(self, job: Job) -> None:
         """A node that starts an application gets to read its secrets as the step begins,
@@ -2377,6 +2418,30 @@ class Runtime:
             for w, use, exc in uses.waiting(self)
         ]
 
+    def _storage_incidents(self) -> list[Incident]:
+        """Storage locations a person must sign in to again; the others go on."""
+        found = []
+        for doc in self.store.list(locations.SIGN_IN):
+            loc = locations.get(self.store, str(doc.get("id")))
+            if loc is None:
+                continue
+            found.append(
+                Incident(
+                    f"storage-sign-in:{loc.id}",
+                    f"storage/{loc.id}",
+                    tr("Sign in to Internxt again"),
+                    tr(
+                        "Internxt asks for a two-factor code, or the password was changed. "
+                        "Until someone signs in again, no copies go to {name}; the other "
+                        "storage locations go on.",
+                        name=loc.name,
+                    ),
+                    Severity.HIGH,
+                    "needs_operator",
+                )
+            )
+        return found
+
     async def _observe_directory(self) -> None:
         if not self.island.active:
             await directory.refresh(self)
@@ -2385,6 +2450,8 @@ class Runtime:
         _ = self.policy  # pick up policy changes committed by other nodes
         if self.island.active or self.joining():
             return
+        for op in locations.migration(self.store):  # the single storage becomes a location
+            await self.write(op)
         # A fresh host can still join a fleet whose provider is already running.
         configured = self.demo or not self.fresh()
         if configured:
@@ -2392,6 +2459,7 @@ class Runtime:
             await vulndata.learn(self)
         fleet = self.fleet()
         rewires = await self._service_uses()
+        await self._watch_guards()
         obs = Observations(
             services=fleet.services(),
             probes={
@@ -2399,12 +2467,19 @@ class Runtime:
                 **self.probes,
             },
             nodes=fleet.nodes(),
-            copy_to_outside=(
-                outside.describe(stored["target"]),
-                {n.id for n in fleet.nodes() if outside.may_copy(n)},
+            backup_targets=locations.push_targets(
+                self.store, {n.id for n in fleet.nodes() if outside.may_copy(n)}
             )
-            if (stored := outside.settings(self.store))
-            else None,
+            or None,
+            legacy_target=locations.legacy(self.store),
+            storage_locations=locations.list_locations(self.store),
+            copy_nodes={n.id for n in fleet.nodes() if outside.may_copy(n)},
+            data_changed={
+                d["id"]: changed
+                for d in self.store.list("workload")
+                if d.get("adapter") == entry_service.ADAPTER
+                and (changed := entry_service.certificates_changed(self.store))
+            },
             findings=fleet.findings(),
             updates=fleet.updates(),
             publications={p.service_id: p.id for p in fleet.publications()},
@@ -2436,6 +2511,8 @@ class Runtime:
             + directory_resolver.wanted(self)
             + proxmox_repos.wanted(self.engine.list(), {h.id: h.name for h in fleet.hosts()})
             + directory_hosts.wanted(self)
+            + entry_guard.proposal(self.store, dict(self.adapters()))
+            + directory_backup.wanted(self)
             if configured
             else [],
             vulnerability_gap=str(vulndata.gap_sentence(self)),
@@ -2501,6 +2578,7 @@ class Runtime:
                 )
             )
         found += self._uses_incidents()
+        found += self._storage_incidents()
         if not self.demo:
             found += await emergency.look(self)
         setting_up = any(i.id == vulndata.INSTALL_KEY for i in found)

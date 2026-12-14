@@ -50,3 +50,54 @@ def test_the_inventory_is_served_with_the_state_of_each_step():
     assert all(r["inventory"] for r in rows)
     secrets = next(r for r in rows if r["slot"] == "secrets")
     assert secrets["inventory"]["owner"] and secrets["inventory"]["state"]
+
+
+def test_copies_in_the_storage_locations_count_for_the_state_and_the_applications():
+    import json
+    from datetime import UTC, datetime
+
+    from opstend.disaster import copies
+    from opstend.workloads import locations
+    from opstend.workloads.models import Workload
+
+    rt = Runtime(Config(), demo=True, demo_delay=0.0)
+    places = [
+        locations.Location(id="a1", name="A", kind="sftp", target={"host": "198.51.100.7"}),
+        locations.Location(
+            id="b2", name="B", kind="webdav", target={"url": "https://dav.example.com"}
+        ),
+    ]
+
+    now = datetime.now(UTC).isoformat()
+    rt.store.set_meta(copies.KIT, json.dumps({"created": now}))
+    rt.store.set_meta(copies.LATEST, json.dumps({"name": "s2.opr", "created": now}))
+    assert "no storage outside the fleet is set up" in inventory._controller_status(rt, []).problems
+    sent = {"state": "copied", "name": "s2.opr", "at": now, "verified": {"at": now}}
+    rt.store.set_meta(copies.OUTSIDE, json.dumps({"b2": sent}))
+    assert inventory._controller_status(rt, places).problems == []
+    rt.store.set_meta(copies.OUTSIDE, json.dumps({"a1": {"state": "failed"}, "b2": sent}))
+    assert inventory._controller_status(rt, places).problems == [
+        "the newest copy outside the fleet failed"
+    ]
+
+    workload = Workload.model_validate(rt.store.list("workload")[0])
+    for d in rt.store.list("backup"):
+        rt.store.delete("backup", d["id"])
+    record = {
+        "id": "k1",
+        "workload_id": workload.id,
+        "name": workload.name,
+        "state": "complete",
+        "created_at": now,
+        "host_id": "linux:a",
+        "stored_on": "linux:b",
+        "node_id": "b",
+        "outside": {"b2": sent},
+    }
+    rt.store.put("backup", "k1", record)
+    found = inventory._workload_status(rt, workload, places)
+    assert found.latest_offsite_copy == now and found.latest_offsite_verified == now
+    assert not [p for p in found.problems if "outside" in p]
+    rt.store.put("backup", "k1", record | {"outside": {"a1": {"state": "failed"}, "b2": sent}})
+    found = inventory._workload_status(rt, workload, places)
+    assert "the newest copy outside the fleet failed" in found.problems

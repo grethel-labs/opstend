@@ -390,7 +390,7 @@ def builder(script, outcomes, runner=None):
     async def write(command):
         return store.apply(command)
 
-    async def run_trial(w, secrets, used):
+    async def run_trial(w, secrets, used, dns=()):
         tried.append(w)
         result = outcomes.pop(0)
         if result == "hang":
@@ -647,7 +647,7 @@ async def test_a_guessed_version_is_answered_with_the_existing_ones():
     async def tags(image):
         return ["2.0", "2.1", "latest"]
 
-    async def run_trial(w, secrets, runner):
+    async def run_trial(w, secrets, runner, dns=()):
         if len(script.messages) == 1:
             image = "ghcr.io/acme/notes:2.1"
             return trial.Outcome(error=f"Download {image}: reading manifest 2.1: manifest unknown")

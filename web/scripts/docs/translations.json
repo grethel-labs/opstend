@@ -833,24 +833,6 @@
   "it": "Backup fuori dalla flotta",
   "es": "Copias de seguridad fuera de la flota"
  },
- "An encrypted copy of every newest backup in S3 or on an SFTP server elsewhere. More: [backups](../../backups.md#outside-the-fleet).": {
-  "de": "Eine verschlüsselte Kopie jedes neuesten Backups in S3 oder auf einem SFTP-Server anderswo. Alles Weitere: [Backups](../../de/backups.md#auerhalb-der-flotte).",
-  "fr": "Une copie chiffrée de chaque sauvegarde la plus récente dans S3 ou sur un serveur SFTP ailleurs. Plus : [sauvegardes](../../fr/sauvegardes.md#hors-du-parc).",
-  "it": "Una copia cifrata di ogni backup più recente in S3 o su un server SFTP altrove. Altro: [backup](../../it/backup.md#fuori-dalla-flotta).",
-  "es": "Una copia cifrada de cada copia de seguridad más reciente en S3 o en un servidor SFTP en otro lugar. Más: [copias de seguridad](../../es/copias-de-seguridad.md#fuera-de-la-flota)."
- },
- "S3 storage, or a server of yours over SFTP.": {
-  "de": "S3-Speicher oder ein eigener Server per SFTP.",
-  "fr": "Un stockage S3, ou l'un de vos serveurs par SFTP.",
-  "it": "Uno storage S3, o un tuo server via SFTP.",
-  "es": "Almacenamiento S3, o un servidor tuyo por SFTP."
- },
- "How many daily, weekly and monthly copies stay.": {
-  "de": "Wie viele tägliche, wöchentliche und monatliche Kopien bleiben.",
-  "fr": "Combien de copies quotidiennes, hebdomadaires et mensuelles sont conservées.",
-  "it": "Quante copie giornaliere, settimanali e mensili restano.",
-  "es": "Cuántas copias diarias, semanales y mensuales se conservan."
- },
  "OpsTend tries the storage before it keeps it. A new repository gets a password that appears only once.": {
   "de": "OpsTend probiert den Speicher aus, bevor es ihn merkt. Ein neuer Speicher bekommt ein Passwort, das nur einmal erscheint.",
   "fr": "OpsTend essaie le stockage avant de le conserver. Un nouveau dépôt reçoit un mot de passe qui n'apparaît qu'une fois.",
@@ -1001,12 +983,6 @@
   "it": "Servono i dati dell'archivio, la password del repository e il codice di ripristino. Servono solo per questo ripristino.",
   "es": "Necesitas los datos del almacenamiento, la contraseña del repositorio y el código de recuperación. Solo se usan para esta restauración."
  },
- "S3 or SFTP, as in **Settings → Off-site**.": {
-  "de": "S3 oder SFTP, wie unter **Einstellungen → Außer Haus**.",
-  "fr": "S3 ou SFTP, comme dans **Paramètres → Hors site**.",
-  "it": "S3 o SFTP, come in **Impostazioni → Fuori sede**.",
-  "es": "S3 o SFTP, como en **Ajustes → Fuera de las instalaciones**."
- },
  "The repository password OpsTend showed when the storage was set up.": {
   "de": "Das Passwort des Speichers, das OpsTend beim Einrichten des Speichers gezeigt hat.",
   "fr": "Le mot de passe du dépôt qu'OpsTend a affiché lors de la configuration du stockage.",
@@ -1018,5 +994,29 @@
   "fr": "Liste les copies qui s'y trouvent, la plus récente en premier. Saisissez ensuite le code de récupération et restaurez.",
   "it": "Elenca le copie presenti, dalla più recente. Poi inserisci il codice di ripristino e ripristina.",
   "es": "Lista las copias que hay allí, la más reciente primero. Luego introduce el código de recuperación y restaura."
+ },
+ "An encrypted copy of every newest backup in S3, on an SFTP, WebDAV or REST server, in Internxt or in any rclone storage, elsewhere. More: [backups](../../backups.md#outside-the-fleet).": {
+  "de": "Eine verschlüsselte Kopie jedes neuesten Backups in S3, auf einem SFTP-, WebDAV- oder REST-Server, bei Internxt oder in einem beliebigen rclone-Speicher, anderswo. Alles Weitere: [Backups](../../de/backups.md#auerhalb-der-flotte).",
+  "fr": "Une copie chiffrée de chaque sauvegarde la plus récente dans S3, sur un serveur SFTP, WebDAV ou REST, chez Internxt ou dans n'importe quel stockage rclone, ailleurs. Plus : [sauvegardes](../../fr/sauvegardes.md#hors-du-parc).",
+  "it": "Una copia cifrata di ogni backup più recente in S3, su un server SFTP, WebDAV o REST, su Internxt o in qualsiasi storage rclone, altrove. Altro: [backup](../../it/backup.md#fuori-dalla-flotta).",
+  "es": "Una copia cifrada de cada copia de seguridad más reciente en S3, en un servidor SFTP, WebDAV o REST, en Internxt o en cualquier almacenamiento rclone, en otro lugar. Más: [copias de seguridad](../../es/copias-de-seguridad.md#fuera-de-la-flota)."
+ },
+ "S3, SFTP, WebDAV, Internxt, rclone or a REST server.": {
+  "de": "S3, SFTP, WebDAV, Internxt, rclone oder ein REST-Server.",
+  "fr": "S3, SFTP, WebDAV, Internxt, rclone ou un serveur REST.",
+  "it": "S3, SFTP, WebDAV, Internxt, rclone o un server REST.",
+  "es": "S3, SFTP, WebDAV, Internxt, rclone o un servidor REST."
+ },
+ "Tick it if the server refuses deleting: OpsTend then never thins out its copies there.": {
+  "de": "Setze den Haken, wenn der Server das Löschen verweigert: OpsTend dünnt seine Kopien dort dann nie aus.",
+  "fr": "Coche si le serveur refuse la suppression : OpsTend n'y éclaircit alors jamais ses copies.",
+  "it": "Spunta se il server rifiuta le cancellazioni: OpsTend non vi sfoltisce allora mai le sue copie.",
+  "es": "Marca la casilla si el servidor rechaza borrar: OpsTend nunca aclarará allí sus copias."
+ },
+ "S3, SFTP, WebDAV, Internxt, rclone or REST, as in **Settings → Storage**.": {
+  "de": "S3, SFTP, WebDAV, Internxt, rclone oder REST, wie unter **Einstellungen → Speicher**.",
+  "fr": "S3, SFTP, WebDAV, Internxt, rclone ou REST, comme dans **Paramètres → Stockage**.",
+  "it": "S3, SFTP, WebDAV, Internxt, rclone o REST, come in **Impostazioni → Storage**.",
+  "es": "S3, SFTP, WebDAV, Internxt, rclone o REST, como en **Ajustes → Almacenamiento**."
  }
 }

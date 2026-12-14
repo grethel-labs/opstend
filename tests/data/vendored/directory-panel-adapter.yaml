@@ -1,0 +1,341 @@
+# OpsTend adapter for the Directory panel. See README.md in this directory.
+# Source: https://github.com/grethel-labs/directory (integration/opstend/adapter.yaml)
+#
+# The Directory itself is a FreeIPA that OpsTend does not run (its integration
+# "directory"). This small application runs next to it and brings people, groups, DNS
+# records and enrolled hosts into the OpsTend web app through the panel standard: every
+# panel action below is one command in its container, JSON in on stdin, JSON out.
+id: directory-panel
+name: Directory panel
+version: "0.1.0"
+description: >-
+  Shows the people, groups, DNS records and enrolled hosts of the Directory (FreeIPA)
+  in OpsTend, adds, locks and unlocks people and changes group members.
+category: system
+homepage: https://github.com/grethel-labs/directory
+
+# The Directory with scope manage: OpsTend makes a FreeIPA user for this application
+# with a role holding User Administrators, Group Administrators and read access to DNS
+# and hosts, and gives it the JSON-RPC address (https://<directory>/ipa), the
+# Directory's CA, that user's DN and its password. A person approves the scope.
+uses:
+  - slot: directory
+    scope: manage
+    required: true
+
+services:
+  - name: panel
+    image: ghcr.io/grethel-labs/directory-panel:0.1.0
+    # No port: the panel actions run in this container; it only waits for them.
+    command: [directory-panel, idle]
+    cpus: 0.25
+    memory_mb: 128
+    user: "10001"
+    read_only: true
+
+resources: {cpus: 0.25, memory_mb: 128, storage_gb: 1}
+
+actions:
+  # Reading: run for viewers directly, no job.
+  - id: status
+    label: Show the state of the Directory
+    help: >-
+      Realm, FreeIPA version, numbers of people, groups, hosts and DNS records, the
+      expiry of the certificate authority and whether replication is in order.
+    service: panel
+    command: [directory-panel, status]
+    read: true
+  - id: people
+    label: List the people
+    help: User name, name, email, locked or not and direct groups; at most 2000 people.
+    service: panel
+    command: [directory-panel, people]
+    read: true
+  - id: groups
+    label: List the groups
+    help: Name, description and direct members of every group; at most 2000 groups.
+    service: panel
+    command: [directory-panel, groups]
+    read: true
+  - id: group-members
+    label: List the members of a group
+    help: Direct and indirect members of one group.
+    service: panel
+    command: [directory-panel, group-members]
+    read: true
+    input:
+      type: object
+      additionalProperties: false
+      required: [group]
+      properties:
+        group: {type: string, title: Group, pattern: "^[a-z0-9_.][a-z0-9_. -]{0,62}$"}
+  - id: dns-records
+    label: List the DNS records
+    help: >-
+      Every record of the Directory's DNS zones, at most 2000; records OpsTend made are
+      marked.
+    service: panel
+    command: [directory-panel, dns-records]
+    read: true
+  - id: hosts
+    label: List the enrolled hosts
+    help: Host name, whether it is enrolled (has a keytab) or still waits with a one-time password.
+    service: panel
+    command: [directory-panel, hosts]
+    read: true
+
+  # Changing: each one is a job with a preview, approved by the role it names.
+  - id: person-add
+    label: Add a person
+    help: >-
+      Makes a person with a one-time first password, shown once. The person chooses their
+      own password at the first sign-in.
+    service: panel
+    command: [directory-panel, person-add]
+    role: operator
+    preview: true
+    secret: [password]
+    input:
+      type: object
+      additionalProperties: false
+      required: [uid, first, last]
+      properties:
+        uid: {type: string, title: User name, pattern: "^[a-z_][a-z0-9_.-]{0,31}$"}
+        first: {type: string, title: First name, minLength: 1, maxLength: 64}
+        last: {type: string, title: Last name, minLength: 1, maxLength: 64}
+        email: {type: string, title: Email, pattern: "^[^@\\s]+@[^@\\s]+$", maxLength: 254}
+  - id: person-lock
+    label: Lock a person
+    help: >-
+      The person can no longer sign in; nothing else changes. The account of this panel
+      and admin cannot be locked here.
+    service: panel
+    command: [directory-panel, person-lock]
+    role: operator
+    preview: true
+    input:
+      type: object
+      additionalProperties: false
+      required: [uid]
+      properties:
+        uid: {type: string, title: User name, pattern: "^[a-z_][a-z0-9_.-]{0,31}$"}
+  - id: person-unlock
+    label: Unlock a person
+    help: The person can sign in again with their password.
+    service: panel
+    command: [directory-panel, person-unlock]
+    role: operator
+    preview: true
+    input:
+      type: object
+      additionalProperties: false
+      required: [uid]
+      properties:
+        uid: {type: string, title: User name, pattern: "^[a-z_][a-z0-9_.-]{0,31}$"}
+  - id: group-add-member
+    label: Add a person to a group
+    help: Makes the person a direct member of the group.
+    service: panel
+    command: [directory-panel, group-add-member]
+    role: operator
+    preview: true
+    input:
+      type: object
+      additionalProperties: false
+      required: [group, uid]
+      properties:
+        group: {type: string, title: Group, pattern: "^[a-z0-9_.][a-z0-9_. -]{0,62}$"}
+        uid: {type: string, title: User name, pattern: "^[a-z_][a-z0-9_.-]{0,31}$"}
+  - id: group-remove-member
+    label: Remove a person from a group
+    help: Ends the person's direct membership of the group.
+    service: panel
+    command: [directory-panel, group-remove-member]
+    role: operator
+    preview: true
+    input:
+      type: object
+      additionalProperties: false
+      required: [group, uid]
+      properties:
+        group: {type: string, title: Group, pattern: "^[a-z0-9_.][a-z0-9_. -]{0,62}$"}
+        uid: {type: string, title: User name, pattern: "^[a-z_][a-z0-9_.-]{0,31}$"}
+  - id: group-add
+    label: Add a group
+    help: Makes a new group of people, without members.
+    service: panel
+    command: [directory-panel, group-add]
+    role: admin
+    preview: true
+    input:
+      type: object
+      additionalProperties: false
+      required: [group]
+      properties:
+        group: {type: string, title: Group, pattern: "^[a-z0-9_.][a-z0-9_.-]{0,62}$"}
+        description: {type: string, title: Description, maxLength: 200}
+
+panel:
+  pages:
+    - id: overview
+      title: Overview
+      sections:
+        - type: facts
+          title: State
+          source: status
+          items:
+            - {key: realm, label: Realm}
+            - {key: server, label: Server}
+            - {key: address, label: Web interface}
+            - {key: version, label: FreeIPA version}
+            - {key: people, label: People, format: number}
+            - {key: groups, label: Groups, format: number}
+            - {key: hosts, label: Hosts, format: number}
+            - {key: dns_records, label: DNS records, format: number}
+            - {key: ca_expires, label: Certificate authority valid until, format: datetime}
+            - {key: replication_ok, label: Replication in order, format: bool}
+            - {key: account, label: Account of this panel}
+    - id: people
+      title: People
+      sections:
+        - type: facts
+          title: Shown
+          source: status
+          items:
+            - {key: people, label: People, format: number}
+            - {key: people_truncated, label: List cut at 2000, format: bool}
+        - type: table
+          title: People
+          source: people
+          key: uid
+          columns:
+            - {key: uid, label: User name}
+            - {key: name, label: Name}
+            - {key: email, label: Email}
+            - {key: locked, label: Locked, format: bool}
+            - {key: groups, label: Groups, format: list}
+          row_actions:
+            - {action: person-lock, label: Lock, args: {uid: uid}}
+            - {action: person-unlock, label: Unlock, args: {uid: uid}}
+        - type: actions
+          actions:
+            - {action: person-add, label: Add a person}
+    - id: groups
+      title: Groups
+      sections:
+        - type: facts
+          title: Shown
+          source: status
+          items:
+            - {key: groups, label: Groups, format: number}
+            - {key: groups_truncated, label: List cut at 2000, format: bool}
+        - type: table
+          title: Groups
+          source: groups
+          key: name
+          columns:
+            - {key: name, label: Group}
+            - {key: description, label: Description}
+            - {key: members, label: Direct members, format: number}
+            - {key: users, label: People, format: list}
+            - {key: subgroups, label: Groups in it, format: list}
+          row_actions:
+            - {action: group-add-member, label: Add a person, args: {group: name}}
+            - {action: group-remove-member, label: Remove a person, args: {group: name}}
+        - type: actions
+          actions:
+            - {action: group-add, label: Add a group}
+    - id: dns
+      title: DNS
+      sections:
+        - type: facts
+          title: Shown
+          source: status
+          items:
+            - {key: dns_records, label: DNS records, format: number}
+            - {key: dns_truncated, label: List cut at 2000, format: bool}
+        - type: table
+          title: DNS records
+          source: dns-records
+          key: id
+          columns:
+            - {key: zone, label: Zone}
+            - {key: name, label: Name}
+            - {key: type, label: Type}
+            - {key: value, label: Value}
+            - {key: opstend, label: Made by OpsTend, format: bool}
+    - id: hosts
+      title: Hosts
+      sections:
+        - type: facts
+          title: Shown
+          source: status
+          items:
+            - {key: hosts, label: Hosts, format: number}
+            - {key: hosts_truncated, label: List cut at 2000, format: bool}
+        - type: table
+          title: Hosts
+          source: hosts
+          key: fqdn
+          columns:
+            - {key: fqdn, label: Host name}
+            - {key: enrolled, label: Enrolled, format: bool}
+            - {key: waiting, label: Waits for enrollment, format: bool}
+            - {key: os, label: Operating system}
+            - {key: description, label: Description}
+  texts:
+    de:
+      "Overview": "Übersicht"
+      "State": "Zustand"
+      "Realm": "Realm"
+      "Server": "Server"
+      "Web interface": "Weboberfläche"
+      "FreeIPA version": "FreeIPA-Version"
+      "People": "Personen"
+      "Groups": "Gruppen"
+      "Hosts": "Hosts"
+      "DNS": "DNS"
+      "DNS records": "DNS-Einträge"
+      "Certificate authority valid until": "Zertifizierungsstelle gültig bis"
+      "Replication in order": "Replikation in Ordnung"
+      "Account of this panel": "Konto dieses Panels"
+      "Shown": "Angezeigt"
+      "List cut at 2000": "Liste bei 2000 abgeschnitten"
+      "User name": "Benutzername"
+      "Name": "Name"
+      "Email": "E-Mail"
+      "Locked": "Gesperrt"
+      "Lock": "Sperren"
+      "Unlock": "Entsperren"
+      "Add a person": "Person hinzufügen"
+      "Group": "Gruppe"
+      "Description": "Beschreibung"
+      "Direct members": "Direkte Mitglieder"
+      "Groups in it": "Enthaltene Gruppen"
+      "Remove a person": "Person entfernen"
+      "Add a group": "Gruppe hinzufügen"
+      "Zone": "Zone"
+      "Type": "Typ"
+      "Value": "Wert"
+      "Made by OpsTend": "Von OpsTend angelegt"
+      "Host name": "Hostname"
+      "Enrolled": "Eingebunden"
+      "Waits for enrollment": "Wartet auf Einbindung"
+      "Operating system": "Betriebssystem"
+      "First name": "Vorname"
+      "Last name": "Nachname"
+
+notes:
+  - >-
+    Needs the Directory with scope manage: OpsTend makes a FreeIPA user
+    opstend-<application> with a role of User Administrators, Group Administrators and
+    read access to DNS and hosts. Locking that account or admin is refused by the panel.
+  - >-
+    A new person's one-time first password is shown once, in the result of the job; it
+    is never stored or logged. FreeIPA asks the person for a new password at the first
+    sign-in.
+  - >-
+    Records OpsTend made in the Directory's DNS are marked when their name carries the
+    TXT record "made-by=opstend".
+update: minor
+architectures: [amd64, arm64]

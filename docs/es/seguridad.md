@@ -217,7 +217,7 @@ Cómo se comprueba:
 Lo que cambia para las personas que inician sesión así:
 
 - No tienen contraseña en OpsTend. Donde una acción necesita tu contraseña (cuentas,
-  código de recuperación, clave de datos, almacenamiento fuera de las instalaciones),
+  código de recuperación, clave de datos, almacenamiento fuera de la flota),
   cuenta en su lugar un inicio de sesión de los **últimos diez minutos**; si no, cierra la
   sesión y vuelve a iniciarla.
 - Su segundo factor es cosa del proveedor.
@@ -292,6 +292,30 @@ aplicación sigue funcionando dentro) y **aislarla**: se reinicia una vez sin ni
 puerto publicado y conserva sus datos. *Abrir de nuevo* restaura exactamente los puertos
 que tenía. Todas son tareas normales con vista previa y vuelta atrás.
 
+### Proxmox VE
+
+El análisis completo también comprueba cada sistema Proxmox que usa OpsTend, a través de
+su API y con el token de OpsTend (solo lectura):
+
+| Hallazgo | Gravedad | Cuándo |
+| --- | --- | --- |
+| El cortafuegos de Proxmox está desactivado | alta | el cortafuegos del centro de datos está desactivado: no se aplica ninguna regla de un nodo o invitado |
+| El cortafuegos de un invitado está desactivado | baja | el cortafuegos del centro de datos está activado, pero no el del invitado, o ninguna de sus tarjetas de red lo usa |
+| root puede iniciar sesión sin segundo factor | alta | `root@pam` no tiene ningún factor TOTP, WebAuthn, U2F o Yubico (las claves de recuperación solas no cuentan) |
+| Un usuario puede iniciar sesión sin segundo factor | media | cualquier otro usuario activo, salvo `opstend@pve` (que solo inicia sesión con su token) |
+| Un token de API tiene todos los derechos de root | alta | un token de `root@pam` sin separación de privilegios |
+| Un token de API tiene todos los derechos de su usuario | media | cualquier otro token sin separación de privilegios, salvo el de OpsTend |
+| Proxmox no hace copia de seguridad de nada | media | ninguna tarea de copia de seguridad está activada |
+| Un invitado no está en ninguna tarea de copia de seguridad | baja | hay tareas de copia de seguridad activadas, pero ninguna selecciona el invitado (una tarea desactivada no cuenta, aunque la lista propia de Proxmox la cuente) |
+| Al rol de OpsTend en Proxmox le faltan privilegios | media (configuración) | el rol `OpsTend` tiene menos privilegios de los que recibe ([operación](operacion.md#anadir-hosts-en-la-aplicacion-web)); solo para un sistema Proxmox añadido en la aplicación web con el token propio de OpsTend, nunca para uno del archivo de configuración |
+
+Los hallazgos sobre todo el clúster aparecen una vez, en su primer nodo. Proxmox responde a
+las listas de usuarios y segundos factores solo con el usuario de la cuenta cuando a esta le
+faltan `Sys.Audit` y `User.Modify` en `/access/groups`; OpsTend lo comprueba primero, y sin
+esos derechos la comprobación queda «incompleta», no «correcta». Un sistema Proxmox que no
+responde conserva sus hallazgos. Las reglas del cortafuegos están en **Red → Fuentes**
+([fuentes de red](../network-sources.md#the-firewall-of-a-proxmox-system)).
+
 ## La entrada pública
 
 La entrada es el único lugar de una flota pensado para estar abierto a internet, así que
@@ -346,7 +370,8 @@ lo que se ejecuta; OpsTend la analiza en busca de vulnerabilidades conocidas com
 cualquier imagen en marcha y no ofrece actualizaciones para ella. Con un proxy inverso
 tuyo, nada de esta sección se aplica: OpsTend no aísla nada allí.
 
-**Lo que no hay.** La entrada no pide a nadie que inicie sesión, no filtra peticiones
+**Lo que no hay.** La entrada pide iniciar sesión solo delante de los nombres que lo
+exigen, mediante el servicio del sistema Usuarios e inicio de sesión; no filtra peticiones
 (ningún cortafuegos de aplicaciones web) y no limita cuántas veces puede preguntar una
 dirección. Las métricas propias de Caddy están desactivadas: llevan contadores por cada
 forma de escribir el nombre pedido, que un extraño podría usar para llenar la memoria.

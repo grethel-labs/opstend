@@ -169,7 +169,7 @@ warum.
 | --- | --- | --- |
 | Weitere Hosts hinzufügen | **Systeme → Host hinzufügen** | die Flotte mehr als einen Host hat |
 | Backup von OpsTend selbst sichern | **Einstellungen → OpsTend-Backup** | ein Wiederherstellungs-Kit existiert und eine aktuelle Kopie auf einem Knoten liegt |
-| Backups außerhalb der Flotte kopieren | **Einstellungen → Außer Haus** | eine Kopie wirklich im Speicher außerhalb angekommen ist |
+| Backups außerhalb der Flotte kopieren | **Einstellungen → Speicher** | eine Kopie wirklich im Speicher außerhalb angekommen ist |
 | Benachrichtigt werden, wenn OpsTend dich braucht | **Einstellungen → Benachrichtigungen** | ein Kanal funktioniert oder ein Browser Benachrichtigungen empfängt |
 | Wartungsfenster prüfen | **Einstellungen → Automatisierung** | du die Automatik-Einstellungen einmal gespeichert hast |
 | Wählen, wie viel OpsTend selbst erledigt | **Einstellungen → Automatisierung** | du **Vorsichtig**, **Ausgewogen** oder **Volle Automatisierung** gewählt oder die Einstellungen gespeichert hast |

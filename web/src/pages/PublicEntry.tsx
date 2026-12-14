@@ -33,8 +33,11 @@ export type PublicEntryRow = {
   service: string | null; port: number | null; target: string; proxy_host: string; public: boolean;
   access: string[]; certificate: "acme" | "internal"; state: "live" | "withdrawn"; status: Seen;
   endpoint?: EndpointDoc; protocol?: Protocol; public_port?: number | null; target_name?: string;
+  sign_in?: SignInState;
 };
 type Check = { id: string; ok: boolean; text: string; todo: string; blocking: boolean };
+type SignInState = { mode: "none" | "required"; groups: string[] };
+type SignInGroups = { listed: boolean; groups: string[]; provider: string };
 type Offered = { service: string; port: number; exposure: string; hostname: string | null };
 type OfApp = { provider: EntryState["provider"]; is_entry: boolean; ports: Offered[]; publications: PublicEntryRow[] };
 type Start = (create: () => Promise<Job>) => void;
@@ -48,6 +51,8 @@ export function PublicEntryLine({ row, external, start }: { row: PublicEntryRow;
   const live = row.state === "live";
   const until = s.certificate_until ? new Date(s.certificate_until).toLocaleDateString(lang) : null;
   const layer4 = row.protocol === "tcp" || row.protocol === "udp";
+  const signedIn = !layer4 && row.sign_in?.mode === "required";
+  const [changing, setChanging] = useState(false);
   const where = row.endpoint?.kind === "guest" ? `/guests/${encodeURIComponent(row.endpoint.guest ?? "")}`
     : row.endpoint?.kind === "host" ? `/hosts/${encodeURIComponent(row.endpoint.host ?? "")}` : null;
   return (
@@ -58,6 +63,7 @@ export function PublicEntryLine({ row, external, start }: { row: PublicEntryRow;
             : live ? <a href={`https://${row.hostname}`} target="_blank" rel="noreferrer">{row.hostname}</a> : row.hostname}
         </b>
         {!live ? <Pill state="unknown">{t("withdrawn")}</Pill>
+          : row.public && signedIn ? <span className="pill ok plain">{t("sign-in")}</span>
           : row.public ? <span className="pill warn plain">{t("open to everyone")}</span>
             : <span className="pill ok plain">{t("limited")}</span>}
       </div>
@@ -66,6 +72,7 @@ export function PublicEntryLine({ row, external, start }: { row: PublicEntryRow;
           : where ? <a style={IN_TEXT} href={href(where)}>{row.target_name}</a> : row.target_name ?? row.workload_name}
         {" · "}<span className="mono">{row.target}</span>
         {!row.public && row.access.length > 0 && <> · {t("only for {ranges}", { ranges: row.access.join(", ") })}</>}
+        {signedIn && <> · {row.sign_in?.groups.length ? t("sign-in first, only for {groups}", { groups: row.sign_in.groups.join(", ") }) : t("sign-in first")}</>}
       </span>
       {live && external && <span>{t("Your reverse proxy must send {name} to {target}.", { name: row.hostname, target: row.target })}</span>}
       {live && !external && s.checked_at && (
@@ -86,11 +93,68 @@ export function PublicEntryLine({ row, external, start }: { row: PublicEntryRow;
           {live
             ? <button className="btn small" onClick={() => start(() => api.post<Job>(`/api/publications/${row.id}/withdraw`))} title={t("The name stops answering; the entry is kept and can be published again.")}>{t("Withdraw")}</button>
             : <button className="btn small" onClick={() => start(() => api.post<Job>(`/api/publications/${row.id}/restore`))}>{t("Publish again")}</button>}
+          {live && !layer4 && !external && <button className="btn small" onClick={() => setChanging(!changing)}>{t("Sign-in")}</button>}
           <button className="btn small danger" onClick={() => start(() => api.del<Job>(`/api/publications/${row.id}`))}>{t("Remove")}</button>
         </div>
       )}
+      {start && changing && <ChangeSignIn row={row} start={start} onDone={() => setChanging(false)} />}
     </div>
   );
+}
+
+/** Another sign-in in front of a live web entry: a job. */
+function ChangeSignIn({ row, start, onDone }: { row: PublicEntryRow; start: Start; onDone: () => void }) {
+  const t = useT();
+  const [choice, setChoice] = useState<SignInState>(row.sign_in ?? { mode: "none", groups: [] });
+  return (
+    <form className="stack" data-testid="change-sign-in" onSubmit={(e) => {
+      e.preventDefault();
+      onDone();
+      start(() => api.put<Job>(`/api/publications/${row.id}/sign-in`, choice));
+    }}>
+      <SignInChoice value={choice} onChange={setChoice} name={`sign-in-${row.id}`} />
+      <div className="row">
+        <button className="btn primary small">{t("Prepare")}</button>
+        <button type="button" className="btn small" onClick={onDone}>{t("Cancel")}</button>
+      </div>
+    </form>
+  );
+}
+
+/** Sign in first or not, and which groups may pass. Without a sign-in service, says what to install. */
+function SignInChoice({ value, onChange, name }: { value: SignInState; onChange: (v: SignInState) => void; name: string }) {
+  const t = useT();
+  const { data } = useData<SignInGroups>("/api/publications/sign-in-groups", []);
+  const [typed, setTyped] = useState(value.groups.join(", "));
+  if (!data) return <Loading />;
+  if (!data.provider && value.mode === "none") {
+    return <p className="help">{t("Nobody is asked to sign in in front of it: no sign-in service runs. Install Users and sign-in under System services to ask people to sign in here; otherwise the application does that itself.")}</p>;
+  }
+  const groups = (text: string) => text.split(/[\s,]+/).filter(Boolean).map((g) => g.toLowerCase());
+  return (
+    <fieldset className="stack" style={{ border: "none", padding: 0, margin: 0 }}>
+      <legend className="lbl">{t("Sign in first?")}</legend>
+      <label className="chk"><input type="radio" name={`${name}-mode`} checked={value.mode === "required"} onChange={() => onChange({ mode: "required", groups: groups(typed) })} />{t("Yes, people sign in at {provider} first", { provider: data.provider || t("the sign-in service") })}</label>
+      <label className="chk"><input type="radio" name={`${name}-mode`} checked={value.mode === "none"} onChange={() => onChange({ mode: "none", groups: [] })} />{t("No, the application asks for sign-in itself or needs none")}</label>
+      {value.mode === "required" && (
+        <label className="lbl">{t("Only these groups (optional)")}
+          <input className="field mono" name={`${name}-groups`} list={data.listed ? `${name}-known` : undefined} placeholder="family, ops" value={typed}
+            onChange={(e) => { setTyped(e.target.value); onChange({ mode: "required", groups: groups(e.target.value) }); }} />
+          {data.listed && <datalist id={`${name}-known`}>{data.groups.map((g) => <option key={g} value={g} />)}</datalist>}
+          <span className="help">{data.listed ? t("Groups of the sign-in service: {groups}. Empty: everyone who can sign in.", { groups: data.groups.join(", ") || "-" }) : t("Names of groups in the sign-in service, separated by commas. Empty: everyone who can sign in.")}</span>
+        </label>
+      )}
+    </fieldset>
+  );
+}
+
+/** The sign-in of a new web entry: unless chosen, OpsTend asks people to sign in first
+ * when the name is open to everyone and a sign-in service runs. */
+function SignInDefault({ limited, value, onChange, name }: { limited: boolean; value: SignInState | null; onChange: (v: SignInState) => void; name: string }) {
+  const { data } = useData<SignInGroups>("/api/publications/sign-in-groups", []);
+  if (!data) return null;
+  const shown = value ?? { mode: data.provider && !limited ? "required" : "none", groups: [] };
+  return <SignInChoice value={shown} onChange={onChange} name={name} />;
 }
 
 /** Every public entry of the fleet; shown on the network page and in the settings. */
@@ -144,7 +208,7 @@ export function PublicEntrySettings() {
       <Card title={t("Public access")} sub={t("How applications become reachable under a host name over HTTPS. The entry is the one place open to the outside; everything behind it stays sealed in.")}>
         <div className="stack">
           <b data-testid="entry-provider">{what}</b>
-          <p className="small muted">{t("An entry is either open to everyone or limited to address ranges. It does not ask people to sign in; the application does that itself.")}</p>
+          <p className="small muted">{t("An entry is open to everyone, limited to address ranges, or asks people to sign in first at the service Users and sign-in. Without that service, the application asks for sign-in itself.")}</p>
           {data.provider === "none" && <p className="small">{t("An application with a port for the public is reachable in the local network only, until an entry exists.")}</p>}
           {data.provider === "external" && <p className="small">{t("OpsTend lists for each public entry the host name and where to send its requests, and counts those applications as reached from the internet. Certificates and routes are yours.")}</p>}
           {data.entries.map((e) => (
@@ -304,6 +368,7 @@ function AddEntry({ workload, ports, start }: { workload: string; ports: Offered
   const [limited, setLimited] = useState(false);
   const [ranges, setRanges] = useState("");
   const [internal, setInternal] = useState(false);
+  const [signIn, setSignIn] = useState<SignInState | null>(null);
   const [checks, setChecks] = useState<Check[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   if (!open) return <div className="item"><div><button className="btn small" data-testid="add-entry" onClick={() => setOpen(true)}>{t("Add a public entry")}</button></div></div>;
@@ -321,7 +386,7 @@ function AddEntry({ workload, ports, start }: { workload: string; ports: Offered
   return (
     <form className="item stack" onSubmit={(e) => {
       e.preventDefault();
-      start(() => api.post<Job>("/api/publications", { workload, service: chosen.service, port: chosen.port, hostname: name, access: limited ? ranges.split(/[\s,]+/).filter(Boolean) : [], certificate }));
+      start(() => api.post<Job>("/api/publications", { workload, service: chosen.service, port: chosen.port, hostname: name, access: limited ? ranges.split(/[\s,]+/).filter(Boolean) : [], certificate, ...(signIn ? { sign_in: signIn } : {}) }));
     }}>
       {ports.length > 1 && (
         <label className="lbl">{t("Port")}
@@ -338,8 +403,8 @@ function AddEntry({ workload, ports, start }: { workload: string; ports: Offered
         <label className="chk"><input type="radio" name="entry-access" checked={!limited} onChange={() => setLimited(false)} />{t("Everyone who knows the name")}</label>
         <label className="chk"><input type="radio" name="entry-access" checked={limited} onChange={() => setLimited(true)} />{t("Only these address ranges")}</label>
         {limited && <input className="field mono" name="entry-ranges" placeholder="192.168.1.0/24, 10.213.0.0/24" value={ranges} onChange={(e) => setRanges(e.target.value)} required />}
-        <span className="help">{t("The entry does not ask people to sign in; the application does that itself.")}</span>
       </fieldset>
+      <SignInDefault limited={limited} value={signIn} onChange={setSignIn} name="entry-sign-in" />
       <fieldset className="stack" style={{ border: "none", padding: 0, margin: 0 }}>
         <legend className="lbl">{t("Certificate")}</legend>
         <label className="chk"><input type="radio" name="entry-certificate" checked={!internal} onChange={() => { setInternal(false); setChecks(null); }} />{t("From the entry's certificate authority")}</label>
@@ -397,6 +462,8 @@ export function PublishPort({ preset }: { preset: PublishPreset }) {
 export function PublishDialog({ preset, managed, onClose, start }: { preset?: PublishPreset; managed: boolean; onClose: () => void; start: Start }) {
   const t = useT();
   const { data: targets } = useData<Targets>("/api/publications/targets");
+  const { data: signInService } = useData<SignInGroups>("/api/publications/sign-in-groups", []);
+  const defaultSignIn = !!signInService?.provider;
   const [kind, setKind] = useState<Kind>(preset?.kind ?? "workload");
   const [target, setTarget] = useState(preset?.id ?? "");
   const [service, setService] = useState("");
@@ -412,16 +479,18 @@ export function PublishDialog({ preset, managed, onClose, start }: { preset?: Pu
   const [adminChoice, setAdminChoice] = useState(false);
   const [https, setHttps] = useState(false);
   const [internal, setInternal] = useState(false);
+  const [signIn, setSignIn] = useState<SignInState | null>(null);
   const [checks, setChecks] = useState<Check[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const layer4 = protocol !== "http";
+  const guarded = !layer4 && (signIn ? signIn.mode === "required" : !limited && defaultSignIn);
   const name = hostname.trim().toLowerCase();
   const number = Number(port);
   const app = targets?.workloads.find((w) => w.id === target);
   const offered = app?.ports.filter((p) => (layer4 ? p.protocol === protocol : p.protocol === "tcp")) ?? [];
   const chosenPort = kind === "workload" ? offered.find((p) => `${p.service}:${p.port}` === service) ?? offered[0] : null;
   const targetPort = kind === "workload" ? chosenPort?.port ?? 0 : number;
-  const admin = ADMIN_PORTS.includes(targetPort) && !limited;
+  const admin = ADMIN_PORTS.includes(targetPort) && !limited && !guarded;
   const body = () => ({
     kind, hostname: name, port: targetPort, protocol,
     ...(kind === "workload" ? { workload: target, service: chosenPort?.service } : {}),
@@ -431,11 +500,16 @@ export function PublishDialog({ preset, managed, onClose, start }: { preset?: Pu
     ...(layer4 ? { public_port: Number(publicPort) || targetPort, open_to_everyone: !limited && openChoice } : { certificate: internal ? "internal" : "acme", upstream_https: https }),
     access: limited ? ranges.split(/[\s,]+/).filter(Boolean) : [],
     admin_port_ok: admin && adminChoice,
+    ...(!layer4 && signIn ? { sign_in: signIn } : {}),
   });
   async function check() {
     setError(null);
     try {
-      setChecks((await api.post<{ checks: Check[] }>("/api/publications/preflight", { hostname: name, certificate: internal ? "internal" : "acme", protocol })).checks);
+      // With the target once it is chosen: whether the entry reaches it is checked too.
+      const { open_to_everyone: _open, admin_port_ok: _admin, ...chosen } = body() as Record<string, unknown>;
+      const named = targetPort > 0 && (kind === "address" ? address.trim() !== "" : target !== "");
+      const asked = named ? { ...chosen, certificate: internal ? "internal" : "acme" } : { hostname: name, certificate: internal ? "internal" : "acme", protocol };
+      setChecks((await api.post<{ checks: Check[] }>("/api/publications/preflight", asked)).checks);
     } catch (e) {
       setError(String((e as Error).message));
     }
@@ -514,6 +588,7 @@ export function PublishDialog({ preset, managed, onClose, start }: { preset?: Pu
             {layer4 && !limited && <label className="chk"><input type="checkbox" name="publish-open" checked={openChoice} onChange={(e) => setOpenChoice(e.target.checked)} required />{t("Yes, this port is open to everyone on the internet.")}</label>}
             {admin && <label className="chk"><input type="checkbox" name="publish-admin" checked={adminChoice} onChange={(e) => setAdminChoice(e.target.checked)} required />{t("Port {port} administers a machine. Yes, publish it to everyone without a sign-in in front.", { port: targetPort })}</label>}
           </fieldset>
+          {!layer4 && <SignInDefault limited={limited} value={signIn} onChange={setSignIn} name="publish-sign-in" />}
           {!layer4 && (
             <>
               <label className="chk"><input type="checkbox" name="publish-https" checked={https} onChange={(e) => setHttps(e.target.checked)} />{t("The target answers over HTTPS itself (such as Proxmox on port 8006)")}</label>

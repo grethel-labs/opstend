@@ -84,10 +84,15 @@ caminos.
 
 Con un [almacenamiento fuera de la flota](copias-de-seguridad.md#fuera-de-la-flota)
 configurado, la copia más reciente está allí. Necesitas lo que introdujiste en
-**Ajustes → Fuera de las instalaciones** (S3: dirección del servidor, bucket, carpeta,
-clave de acceso y clave secreta; SFTP: servidor, puerto, usuario, carpeta, clave del host
-y clave privada), la contraseña del repositorio que OpsTend mostró entonces y el código
-de recuperación.
+**Ajustes → Almacenamiento** para una de las ubicaciones: S3 (dirección del servidor,
+bucket, carpeta, clave de acceso y clave secreta), SFTP (servidor, puerto, usuario,
+carpeta, clave del host y clave privada), WebDAV (dirección, tipo de servidor, usuario,
+carpeta, contraseña), Internxt (dirección de correo de la cuenta, contraseña, carpeta),
+rclone (el remoto que pegaste) o un servidor REST (dirección, carpeta, usuario y
+contraseña, el certificado del servidor si no procede de una autoridad conocida). Y la
+contraseña del repositorio que OpsTend mostró entonces, y el código de recuperación.
+Internxt está construido y probado con pruebas unitarias, pero todavía no se ha probado
+con una cuenta real.
 
 1. Abre el enlace que imprimió el instalador. En la primera pantalla elige **Restaurar mi
    OpsTend**.
@@ -110,9 +115,13 @@ máquina.
 ### Desde el almacenamiento fuera de la flota, en la línea de comandos
 
 Sin navegador, `opstend recovery fetch` lista las copias que hay allí y guarda una (la
-más reciente, o la indicada con `--copy`). Usa el restic que instala OpsTend. La
-contraseña del repositorio viene de `--password-file` o `RESTIC_PASSWORD`, las claves S3
-de `AWS_ACCESS_KEY_ID` y `AWS_SECRET_ACCESS_KEY`; lo que falta, lo pregunta.
+más reciente, o la indicada con `--copy`). Usa el restic que instala OpsTend, y para los
+tipos basados en rclone el rclone fijado que instala OpsTend. La contraseña del
+repositorio viene de `--password-file` o `RESTIC_PASSWORD`, las claves S3 de
+`AWS_ACCESS_KEY_ID` y `AWS_SECRET_ACCESS_KEY`, la contraseña de un servidor WebDAV o REST
+de `--login-file` o `OPSTEND_STORAGE_LOGIN`, la contraseña de Internxt de
+`OPSTEND_STORAGE_LOGIN` y su código de dos pasos (solo si se pide) de
+`OPSTEND_STORAGE_CODE`; lo que falta, lo pregunta.
 
 ```sh
 # S3
@@ -121,6 +130,15 @@ sudo opstend recovery fetch --s3 https://s3.example.com/bucket/folder
 # SFTP
 sudo opstend recovery fetch --sftp backup@storage.example.com:/srv/opstend \
   --host-key "ssh-ed25519 AAAA…" --ssh-key-file /root/storage-key
+# WebDAV (--vendor nextcloud, owncloud … if it is one of those)
+sudo opstend recovery fetch --webdav https://cloud.example.com/remote.php/dav/files/me \
+  --user me --path opstend
+# rclone: a file with the remote, as `rclone config show` prints it
+sudo opstend recovery fetch --rclone-config /root/remote.conf --path opstend
+# Internxt
+sudo opstend recovery fetch --internxt me@example.com --path opstend
+# restic REST server (--cacert for a certificate that is not from a known authority)
+sudo opstend recovery fetch --rest https://nas.example.com:8000 --user me --path opstend
 ```
 
 Guarda `opstend-state-….opr` en la carpeta actual (`--to` indica otra, que se crea si
@@ -208,11 +226,31 @@ Qué esperar:
   seguridad en una máquina que haya sobrevivido (abre la aplicación, **Copias de
   seguridad**). Las de la máquina que la nueva sustituyó dicen que sus datos ya no están
   en su host: trae su copia más reciente de fuera de la flota
-  (**Ajustes → Fuera de las instalaciones**) si ninguna máquina conservó una, y luego
+  (**Ajustes → Almacenamiento**) si ninguna máquina conservó una, y luego
   restáurala. Probado el 2 de diciembre de 2026: una sede entera perdida, OpsTend y una
   aplicación restaurados en una máquina nueva desde las copias externas.
 - Las copias de seguridad hechas después de la copia no aparecen. La copia tiene como
   mucho diez minutos de retraso respecto al último cambio, si el guardado funcionó.
+
+## Lo que una recuperación no puede devolver
+
+Una copia es una imagen de un momento. Recuperar desde ella devuelve ese momento, no la
+flota tal como estaba cuando se perdió el sitio. Probado en vivo el 13 de diciembre de 2026
+(un sitio entero destruido, recuperación en máquinas nuevas solo desde el almacenamiento
+exterior):
+
+| Perdido a propósito | Por qué, y qué hacer |
+| --- | --- |
+| Todo lo decidido después de la copia más reciente: como máximo diez minutos de cambios en las máquinas, y tanto como el tiempo desde la copia más reciente que llegó al almacenamiento exterior | OpsTend envía cada nueva copia de su estado al exterior por sí mismo, sin esperar a la próxima copia de seguridad de una aplicación. Mira la antigüedad que se muestra en **Ajustes → Fuera de las instalaciones**. |
+| **Revocaciones después de la copia**: un token de API, cuenta, segundo factor o máquina que se revocó o quitó desde entonces funciona o aparece de nuevo. Los tokens y cuentas creados desde entonces desaparecen | Tras una restauración, OpsTend lo dice en la página de inicio durante dos semanas. Revisa Cuentas, Tokens de API y Clúster y roles, y quita de nuevo lo que debe seguir fuera. Sustituye la [clave de datos](seguridad.md#sustituir-la-clave-de-datos) si se quitó una máquina porque no era de fiar. |
+| Los datos de las aplicaciones creadas después de su última copia de seguridad (entre ellos los secretos de OpenBao) | Las copias de seguridad se hacen a diario. Una entrada pública se vuelve a copiar en cuanto un nombre nuevo pasó a estar activo, para que no se pierdan sus certificados. |
+| Tus registros DNS y el reenvío de puertos del router para la entrada pública | No están en OpsTend. Apunta los nombres a la máquina de entrada de reemplazo (o dale la dirección antigua). Hasta que el nombre responda allí, OpsTend se niega a servirlo de nuevo y dice qué registro falta. |
+| Las tareas programadas o en curso | Se cancelan o se marcan como fallidas: pueden haberse ejecutado desde entonces. |
+
+Las aplicaciones nunca se inician con datos vacíos. OpenBao, una aplicación que tenía
+datos y una entrada pública cuya copia falta permanecen detenidas y dicen por qué;
+restaura cada una desde la copia exterior (**Ajustes → Fuera de las instalaciones**, luego
+**Restaurar**).
 
 ## Por qué los controladores que vuelven no pueden tomar el mando
 

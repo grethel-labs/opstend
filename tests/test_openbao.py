@@ -550,7 +550,7 @@ class NodeMachine:
         if "IDMappings" in line:
             out = json.dumps({"UidMap": ["0:100000:65536"]})
         elif "State.Running" in line:
-            out = "".join(f"{n} true\n" for n in argv[4:])
+            out = "".join(f"{n}\ttrue\trunning\t0\t{{}}\t\n" for n in argv[4:])
         elif "ExitCode" in line:
             out = "running|0|0|false"
         return Result(argv, 0, out, "")

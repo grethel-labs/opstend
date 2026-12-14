@@ -22,6 +22,7 @@ from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
 from opstend.i18n import tr
+from opstend.logtext import one_line
 from opstend.workloads.models import WorkloadState
 
 if TYPE_CHECKING:
@@ -179,7 +180,9 @@ async def run(
                 workload_id, action.command, action.service, stdin, env, TIMEOUT
             )
         except TimeoutError:
-            log.info("a panel command of %s did not finish in %s s", doc.get("name"), TIMEOUT)
+            log.info(
+                "a panel command of %s did not finish in %s s", one_line(doc.get("name")), TIMEOUT
+            )
             raise Disagreed() from None
         except RuntimeError as exc:
             raise PanelError(

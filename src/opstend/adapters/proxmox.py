@@ -1,7 +1,8 @@
 """Proxmox VE through its native REST API.
 
-Authentication uses an API token with the least privileges the enabled
-features need. Proxmox stays the authority for its resources; every action is
+Authentication uses an API token: OpsTend's own (the role `OpsTend` with every
+privilege, as the owner decided; `onboarding.proxmox`) or one a person made for the
+configuration file with the privileges the features they use need. Proxmox stays the authority for its resources; every action is
 a native task that OpsTend follows until it finishes and then reads back.
 """
 
@@ -43,7 +44,9 @@ GB = 1024 * MB
 
 
 class ProxmoxError(RuntimeError):
-    pass
+    def __init__(self, message: str, status: int | None = None) -> None:
+        super().__init__(message)
+        self.status = status  # the HTTP status of the answer, when there was one
 
 
 def parse_net(value: str) -> dict[str, str]:
@@ -84,6 +87,7 @@ class Proxmox:
         # Other members of the same cluster, used when the current node stops answering.
         self.urls = [self.url, *(u.rstrip("/") for u in fallback_urls or [])]
         self.cluster = cluster
+        self.token_id = token_id  # user@realm!name, never the secret
         self.task_poll = task_poll
         self.task_timeout = task_timeout
         self._auth = f"PVEAPIToken={token_id}={token_secret}"
@@ -125,7 +129,8 @@ class Proxmox:
                 else resp.text[:200]
             )
             raise ProxmoxError(
-                f"{method} {path}: {resp.status_code} {reason or resp.reason_phrase}"
+                f"{method} {path}: {resp.status_code} {reason or resp.reason_phrase}",
+                status=resp.status_code,
             )
         return resp.json().get("data")
 

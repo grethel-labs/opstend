@@ -1,9 +1,9 @@
 import { asset } from "../mode";
 import { useEffect, useRef, useState } from "react";
-import { api, type Session } from "../api";
+import { api, type ApiError, type Session } from "../api";
 import { Icon } from "../components/Icon";
 import { size, useLang, useT } from "../lib";
-import { EMPTY, StorageFields, type StorageSecrets, type Target } from "./Offsite";
+import { EMPTY, NO_SECRETS, StorageFields, whereIs, type StorageSecrets, type Target } from "./Storage";
 
 type Path = "new" | "join" | "restore";
 type Found = { snapshot: string; time: string; name: string; bytes: number };
@@ -156,19 +156,32 @@ function JoinExisting({ code, codeField, needsCode, onBack, onStarted }: { code:
   );
 }
 
+/** Internxt asks for a two-factor code: the API answers 409 with `need: code`. */
+function wantsCode(e: unknown) {
+  const detail = (e as ApiError).body?.detail as { need?: string } | string | undefined;
+  return typeof detail === "object" && detail?.need === "code";
+}
+function said(e: unknown) {
+  const detail = (e as ApiError).body?.detail as { detail?: string } | string | undefined;
+  return typeof detail === "object" && detail?.detail ? detail.detail : String((e as Error).message);
+}
+
 /** From OpsTend's copy outside the fleet: look for copies, then restore one with the recovery code. */
 function RestoreFromOutside({ code, codeField, needsCode, onBack, onStarted }: { code: string; codeField: React.ReactNode; needsCode: boolean; onBack: () => void; onStarted: () => void }) {
   const t = useT();
   const lang = useLang();
   const [target, setTarget] = useState<Target>(EMPTY);
-  const [secret, setSecret] = useState<StorageSecrets>({ password: "", access_key: "", secret_key: "", ssh_key: "" });
+  const [secret, setSecret] = useState<StorageSecrets>(NO_SECRETS);
+  const [asksCode, setAsksCode] = useState(false);
   const [found, setFound] = useState<Found[] | null>(null);
   const [chosen, setChosen] = useState("");
   const [recovery, setRecovery] = useState("");
   const [takeOver, setTakeOver] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const storage = { code, target, ...secret };
+  // `code` of the page is the setup code; the two-factor code of Internxt travels as `login_code`.
+  const { code: loginCode, ...rest } = secret;
+  const storage = { code, target, ...rest, login_code: loginCode };
   async function look() {
     setBusy(true);
     setError(null);
@@ -177,7 +190,8 @@ function RestoreFromOutside({ code, codeField, needsCode, onBack, onStarted }: {
       setFound(copies);
       setChosen(copies[0]?.snapshot ?? "");
     } catch (e) {
-      setError(String((e as Error).message));
+      if (wantsCode(e)) setAsksCode(true);
+      setError(said(e));
     }
     setBusy(false);
   }
@@ -188,14 +202,15 @@ function RestoreFromOutside({ code, codeField, needsCode, onBack, onStarted }: {
       await api.post("/api/setup/outside", { ...storage, snapshot: chosen, recovery_code: recovery.trim(), take_over: takeOver.trim() });
       onStarted();
     } catch (e) {
-      setError(String((e as Error).message));
+      if (wantsCode(e)) setAsksCode(true);
+      setError(said(e));
       setBusy(false);
     }
   }
   if (found) {
     return (
       <form className="stack" data-testid="restore-copies" onSubmit={(e) => { e.preventDefault(); restore(); }}>
-        <p className="muted">{t("Copies of OpsTend in {where}. The newest is chosen.", { where: target.kind === "s3" ? `${target.endpoint}/${target.bucket}` : `${target.user}@${target.host}:${target.path}` })}</p>
+        <p className="muted">{t("Copies of OpsTend in {where}. The newest is chosen.", { where: whereIs(target) })}</p>
         <div className="stack" role="radiogroup" aria-label={t("Copies")}>
           {found.map((c, i) => (
             <label key={c.snapshot} className="row small">
@@ -221,10 +236,10 @@ function RestoreFromOutside({ code, codeField, needsCode, onBack, onStarted }: {
   }
   return (
     <form className="stack" onSubmit={(e) => { e.preventDefault(); look(); }}>
-      <p className="muted">{t("Enter the storage as it was in Settings → Off-site. It is used for this restore only; the settings come back with your OpsTend.")}</p>
+      <p className="muted">{t("Enter the storage as it was in Settings → Storage. It is used for this restore only; the settings come back with your OpsTend.")}</p>
       {codeField}
-      <StorageFields target={target} onTarget={setTarget} secret={secret} onSecret={setSecret} />
-      <label className="lbl">{t("Repository password")}<input className="field" type="password" autoComplete="off" name="offsite-password" value={secret.password} onChange={(e) => setSecret({ ...secret, password: e.target.value })} />
+      <StorageFields target={target} onTarget={setTarget} secret={secret} onSecret={setSecret} needCode={asksCode} />
+      <label className="lbl">{t("Repository password")}<input className="field" type="password" autoComplete="off" name="storage-password" value={secret.password} onChange={(e) => setSecret({ ...secret, password: e.target.value })} />
         <span className="help">{t("OpsTend showed it once when the storage was set up.")}</span></label>
       {error && <div className="banner warn">{error}</div>}
       <div className="row"><button type="button" className="btn ghost" onClick={onBack}>{t("Back")}</button>

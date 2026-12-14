@@ -18,6 +18,7 @@ import base64
 import json
 import shutil
 import time
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -26,7 +27,7 @@ from opstend.cluster.enrollment import ClusterCA, key_pem, make_csr, new_key
 from opstend.cluster.node import Identity
 from opstend.core.jobs import Job, JobState
 from opstend.core.store import Store
-from opstend.disaster import guard
+from opstend.disaster import copies, guard
 from opstend.i18n import tr
 from opstend.secrets import DataKey, MissingKey, Vault, sealed_here
 from opstend.setup import NODE_FILE, NODE_NAME
@@ -168,6 +169,11 @@ def restore(
     store.set_meta("peers", json.dumps(peers))
     # So that a second restore as this controller, from an older copy, sees this one.
     store.set_meta(guard.ARRIVALS, guard.arrival(store, me, "restored", address))
+    # What the restored fleet must tell its people: everything decided after this copy is gone.
+    store.set_meta(
+        copies.RESTORED,
+        json.dumps({"copy": payload["created"], "at": datetime.now(UTC).isoformat(), "as": me}),
+    )
     identity._save_membership([me], {}, founder=True)
 
     node = store.get("node", me) or {}

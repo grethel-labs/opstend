@@ -158,6 +158,16 @@ Es läuft [wie jedes Update](#wie-ein-update-ablauft): ein Backup, zuerst die ne
 Definition auf einer Kopie der Daten, dann das Umschalten, die Prüfungen und bei einem
 Fehler die Rückkehr zur alten Definition, ihren Images und den Daten von kurz davor.
 
+**Aus dem Quellcode gebaute Images.** Ein Dienst, den der Adapter aus dem Quellcode baut,
+hat keinen Digest in einer Registry: Das Angebot nennt sein Image mit der ID, die der Build
+erzeugt hat (`name:tag@sha256:…`, der Build in der Sandbox der neuen Version), und sagt,
+aus welchem Commit welches Repositorys es gebaut wird. Bevor die Kopie erprobt wird, wird
+genau dieses Image von einem Host, der es hat, auf den Host der Anwendung gebracht. Hat es
+kein Host mehr oder wurde die Version nie gebaut, wird der Commit des Adapters zuerst auf
+dem Host der Anwendung gebaut (ein Build derselben Quelle, der dort schon liegt, wird
+wiederverwendet). Ein Image aus einer Registry im selben Adapter braucht weiterhin seinen
+Digest, wie bisher.
+
 **Was die Kopie erreichen darf.** Die Kopie der neuen Definition bekommt den Weg nach
 außen, den **die neue Definition** beschreibt, nicht die alte: Software, die einen Host
 braucht, den nur die neue Version nennt (der Modelldienst lädt ClamAV-Signaturen von

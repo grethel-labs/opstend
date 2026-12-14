@@ -30,7 +30,7 @@ def test_the_forwarder_is_confined_and_joins_both_networks_at_start():
     assert f"--health-interval={ingress.HEALTH_EVERY}" in sidecar
     assert not any(arg == "--health-interval=disable" for arg in sidecar)
     cfg = ingress.config_name(w.id, 8200)
-    assert any(step.secret == cfg and "app:8200" in (step.stdin_text or "") for step in plan)
+    assert any(step.creates == cfg and "app:8200" in (step.stdin_text or "") for step in plan)
     assert any(step.argv == ["podman", "secret", "rm", cfg] for step in removal_plan(w))
     # Every command must also work through the actual Linux agent's allowlist.
     for step in plan:

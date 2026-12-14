@@ -17,6 +17,7 @@ from opstend.runtime import Runtime
 from opstend.secrets import DataKey, Vault
 from opstend.selfmanage import backups as planner
 from opstend.workloads import backups, transfer
+from opstend.workloads.backends.podman import STATES
 from opstend.workloads.backup_ops import BackupOps, storage_node
 from opstend.workloads.backups import Backup, BackupKind, RestoreTest, VolumeCopy, expired
 from opstend.workloads.models import BackupPolicy, Workload
@@ -115,6 +116,10 @@ class Machine:
                 return Result(argv, 0, json.dumps({"UidMap": ["0:1000:1024"]}), "")
             if "ExitCode" in form:
                 return Result(argv, 0, "running|0|0|false", "")
+            if form == STATES:
+                state = "true\trunning" if self.up else "false\texited"
+                lines = "".join(f"{n}\t{state}\t0\t{{}}\t\n" for n in argv[4:])
+                return Result(argv, 0, lines, "")
             state = "true" if self.up else "false"
             return Result(argv, 0, "".join(f"{n} {state}\n" for n in argv[4:]), "")
         if "--rm" in argv:
@@ -660,6 +665,18 @@ async def test_the_restore_test_is_not_held_back_by_the_backup_that_just_ran():
     assert [i.state for i in then] == ["handling"], then
 
 
+def a_location(lid, kind="s3", **changes):
+    from opstend.workloads.locations import Location
+
+    targets = {
+        "s3": {"kind": "s3", "endpoint": "https://198.51.100.7", "bucket": lid, "prefix": ""},
+        "sftp": {"kind": "sftp", "host": "198.51.100.8", "user": "u", "path": f"/{lid}"},
+        "rclone": {"type": "s3", "path": lid},
+        "internxt": {"email": "me@example.com", "path": lid},
+    }
+    return Location(id=lid, name=f"Place {lid}", kind=kind, target=targets[kind], **changes)
+
+
 def _night_scenarios():
     """Every backup proposal that can come up at night, with a fixed clock."""
     fresh = made("scheduled", 0)
@@ -672,7 +689,7 @@ def _night_scenarios():
     not_copied = made("scheduled", 0)
     not_copied.created_at = NIGHT - timedelta(hours=1)
     not_copied.restore_test = RestoreTest(ok=True, at=not_copied.created_at)
-    not_copied.outside = {"to": "far", "state": "failed", "at": NIGHT.isoformat(), "error": "boom"}
+    not_copied.outside = {"far": {"state": "failed", "at": NIGHT.isoformat(), "error": "boom"}}
     bad_test = made("scheduled", 0, tested=False)
     bad_test.restore_test.detail = ""
     bad_test.created_at = bad_test.restore_test.at = NIGHT - timedelta(hours=1)
@@ -680,8 +697,8 @@ def _night_scenarios():
         "no backup yet": ([], None),
         "last backup": ([due], None),
         "a restore test is due": ([fresh], None),
-        "copy outside": ([copied], ("far", {"node-b"})),
-        "the copy outside failed": ([not_copied], ("far", {"node-b"})),
+        "copy outside": ([copied], [("far", "Place far", {"node-b"})]),
+        "the copy outside failed": ([not_copied], [("far", "Place far", {"node-b"})]),
         "the restore test failed": ([bad_test], None),
     }
 
@@ -968,3 +985,848 @@ async def test_a_skipped_step_is_neither_read_back_nor_a_failure():
     assert job.message == "Skipped: the application was being updated."
     assert job.i18n["message"]["t"] == "Skipped: the application was being updated."
     assert read_back == []
+
+
+# --- copies to every storage location ---------------------------------------------------
+
+STATE = "opstend-state-20261212T020000Z.opr"
+NEW_REMOTE = "[opstend]\ntype = internxt\nemail = me@example.com\ntoken = NEW-TOKEN\n"
+
+
+class Reaching(Machine):
+    """The keeping host, which reaches the storage: answers `opstend offsite` as told.
+    `answers[op]` is a list of (exit code, last stdout line) used up in order; anything
+    else succeeds."""
+
+    def __init__(self, log, answers=None):
+        super().__init__(log, "b")
+        self.sent, self.answers = [], answers or {}
+
+    async def run(self, argv, *, check=True, input_data=None, timeout=None, env=None):
+        if argv[1:] != ["offsite"]:
+            return await super().run(argv, check=check, input_data=input_data, timeout=timeout)
+        asked = json.loads(input_data)
+        self.sent.append(asked)
+        if self.answers.get(asked["op"]):
+            code, out = self.answers[asked["op"]].pop(0)
+        else:
+            code, out = 0, {"snapshot": "ab12" * 16, "added_bytes": 5, "name": STATE}
+        return Result(argv, code, json.dumps(out) + "\n", "the storage refused" if code else "")
+
+
+async def storage_lab(*places, keep=None, **answers):
+    """A complete backup on node b, and storage locations with sealed secrets; the
+    first ones are the backup targets."""
+    from opstend.workloads import locations
+
+    log = []
+    store, record = lab()
+    keeper = Reaching(log, answers)
+    source = Side("linux:a", "node-a", "10.0.0.1", Machine(log, "a"))
+    ops = operations(log, store, source, Side("linux:b", "node-b", "10.0.0.2", keeper), puller(log))
+
+    async def seal(sid, value):
+        doc = ops.vault.seal(sid, value, label="test", owner="offsite")
+        await ops.write({"op": "put", "kind": "secret", "id": sid, "data": doc})
+
+    await seal("shared-password", "p" * 24)
+    store.set_meta(locations.SHARED, "shared-password")
+    for loc in places:
+        given = {
+            "s3": {"access_key": "AK", "secret_key": "SK"},
+            "sftp": {"ssh_key": "KEY"},
+            "rclone": {"remote": "[opstend]\ntype = s3\n"},
+            "internxt": {"login": "internxt-login", "remote": "[opstend]\ntype = internxt\n"},
+        }
+        for name, value in given[loc.kind].items():  # fmt: skip
+            sid = locations.secret_id(loc.id, name)
+            await seal(sid, value)
+            loc.secrets[name] = sid
+        store.put(locations.KIND, loc.id, loc)
+    rules = [{"location": loc.id, "keep": keep or {"daily": 3}} for loc in places]
+    store.set_meta(locations.RULES, json.dumps({"backup": {"targets": rules}}))
+    return store, record, ops, keeper
+
+
+async def test_push_records_per_location():
+    from opstend.workloads import locations
+
+    one, two = a_location("l1"), a_location("l2", "sftp")
+    store, record, ops, keeper = await storage_lab(one, two, push=[(0, {"snapshot": "s1" * 32})])
+    # Copied before there were locations: the old shape belongs to the location it names.
+    record.outside = {"state": "copied", "to": locations.describe(one), "snapshot": "old"}
+    store.put("backup", record.id, record)
+    done = await ops.push_outside(BID, "l2")
+    assert done == {"snapshot": "s1" * 32, "added_bytes": 0}
+    copied = store.get("backup", BID)["outside"]
+    assert set(copied) == {"l1", "l2"}
+    assert copied["l1"]["snapshot"] == "old", "the copy made before is kept"
+    assert copied["l2"]["state"] == "copied" and copied["l2"]["snapshot"] == "s1" * 32
+    pushed = keeper.sent[0]
+    assert pushed["op"] == "push" and pushed["target"]["kind"] == "sftp"
+    assert pushed["create"] is False, "only a check creates the repository, on one machine"
+    assert pushed["secrets"] == {"password": "p" * 24, "ssh_key": "KEY"}, "the shared password"
+    keeper.answers["push"] = [(1, {"refused": "missing"})]
+    with pytest.raises(RuntimeError):
+        await ops.push_outside(BID, "l1")
+    copied = store.get("backup", BID)["outside"]
+    assert copied["l1"]["state"] == "failed" and copied["l2"]["state"] == "copied"
+    with pytest.raises(RuntimeError, match="no longer exists"):
+        await ops.push_outside(BID, "gone")
+
+
+async def test_append_only_location_is_not_thinned():
+    kept, thinned = a_location("l1", append_only=True), a_location("l2")
+    _store, _record, ops, keeper = await storage_lab(kept, thinned, keep={"daily": 3, "weekly": 2})
+    await ops.push_outside(BID, "l1")
+    assert [s["op"] for s in keeper.sent if s["op"] != "state"] == ["push"]
+    keeper.sent.clear()
+    await ops.push_outside(BID, "l2")
+    forget = next(s for s in keeper.sent if s["op"] == "forget")
+    assert forget["keep"] == {"daily": 3, "weekly": 2, "monthly": 6}, "the target's own keep"
+
+
+async def test_the_state_copy_to_an_append_only_location_is_not_thinned():
+    """Regression: the state copy always ran `forget --prune`, which an append-only
+    REST server refuses, so the copy that had gone there was reported as failed."""
+    from opstend.disaster import copies
+
+    kept, thinned = a_location("l1", append_only=True), a_location("l2")
+    store, _record, ops, keeper = await storage_lab(kept, thinned)
+    store.set_meta(copies.LATEST, json.dumps({"name": STATE}))
+    await ops.push_outside(BID, "l1")
+    await ops.push_outside(BID, "l2")
+    sent = [s for s in keeper.sent if s["op"] == "state"]
+    assert [s["thin"] for s in sent] == [False, True]
+    assert {s["create"] for s in sent} == {False}, "only a check creates the repository"
+    told = json.loads(store.meta(copies.OUTSIDE))
+    assert told["l1"]["state"] == "copied" and told["l2"]["state"] == "copied"
+
+
+async def test_changed_remote_is_sealed_again_and_not_in_record(caplog):
+    from opstend import actions
+    from opstend.workloads import locations
+
+    loc = a_location("l1", "rclone")
+    rotated = NEW_REMOTE.replace("internxt", "s3")
+    later = rotated.replace("NEW-TOKEN", "LATER-TOKEN")
+    store, _record, ops, keeper = await storage_lab(
+        loc, push=[(0, {"snapshot": "s1" * 32, "remote": rotated})],
+        forget=[(1, {"refused": "", "remote": later})],
+    )  # fmt: skip
+    backend = actions.LiveBackend(store, {}, {}, {})
+    backend.backup_ops = lambda: ops
+    result = await backend.call(
+        "workload.offsite_push", {"workload": "notes", "backup": BID, "location": "l1"}
+    )
+    assert "remote" not in result and "TOKEN" not in json.dumps(result)
+    sid = locations.secret_id("l1", "remote")
+    # Also kept when the next operation failed: rclone rotated it all the same.
+    assert ops.vault.reveal(sid) == later
+    retry = next(s for s in keeper.sent if s["op"] == "forget")
+    assert retry["secrets"]["remote"] == rotated, "each operation starts from the newest"
+    assert "TOKEN" not in json.dumps(store.get("backup", BID))
+    assert "TOKEN" not in json.dumps(store.dump()), "sealed, never in the open"
+    assert "TOKEN" not in caplog.text
+
+
+async def test_internxt_signs_in_again_without_code():
+    from opstend.workloads import locations
+
+    loc = a_location("ix", "internxt")
+    store, _record, ops, keeper = await storage_lab(
+        loc, push=[(1, {"refused": "signin"})], **{"sign-in": [(0, {"remote": NEW_REMOTE})]}
+    )
+    await ops.push_outside(BID, "ix")
+    assert [s["op"] for s in keeper.sent][:3] == ["push", "sign-in", "push"]
+    signing = keeper.sent[1]
+    assert (
+        signing["target"]["email"] == "me@example.com" and signing["target"]["kind"] == "internxt"
+    )
+    assert signing["secrets"] == {"login": "internxt-login"}, "only the login, never a code"
+    assert keeper.sent[2]["secrets"]["remote"] == NEW_REMOTE
+    assert ops.vault.reveal(locations.secret_id("ix", "remote")) == NEW_REMOTE
+    assert store.get("backup", BID)["outside"]["ix"]["state"] == "copied"
+    assert not store.list(locations.SIGN_IN), "nobody needs to sign in"
+
+
+@pytest.mark.parametrize("why", [(1, {"refused": "code"}), (1, {"refused": ""})])
+async def test_internxt_code_needed_raises_decision(why):
+    """A two-factor code, or a password that was changed: a person signs in again."""
+    from opstend.workloads import locations
+
+    loc, other = a_location("ix", "internxt"), a_location("l2")
+    store, _record, ops, keeper = await storage_lab(
+        loc, other, push=[(1, {"refused": "signin"}), (1, {"refused": "signin"})],
+        **{"sign-in": [why]},
+    )  # fmt: skip
+    with pytest.raises(RuntimeError, match="signs in to Internxt again"):
+        await ops.push_outside(BID, "ix")
+    assert [d["id"] for d in store.list(locations.SIGN_IN)] == ["ix"]
+    keeper.sent.clear()
+    with pytest.raises(RuntimeError, match="signs in to Internxt again"):
+        await ops.push_outside(BID, "ix")
+    assert [s["op"] for s in keeper.sent] == ["push"], "not signed in again and again"
+    await ops.push_outside(BID, "l2")  # the other targets go on
+    assert store.get("backup", BID)["outside"]["l2"]["state"] == "copied"
+    rt = _leader_with()
+    for kind in (locations.KIND, locations.SIGN_IN):
+        for doc in store.list(kind):
+            rt.store.put(kind, doc["id"], doc)
+    found = rt._storage_incidents()
+    assert [(i.id, i.title, i.state) for i in found] == [
+        ("storage-sign-in:ix", "Sign in to Internxt again", "needs_operator")
+    ]
+    assert "Place ix" in found[0].detail
+    # Signed in again (by a person): the next operation works and the decision goes.
+    await ops.push_outside(BID, "ix")
+    assert store.get("backup", BID)["outside"]["ix"]["state"] == "copied"
+    assert not store.list(locations.SIGN_IN)
+
+
+async def test_old_job_without_location_uses_first_target():
+    from opstend import actions
+    from opstend.workloads.locations import secret_id
+
+    store, record, ops, keeper = await storage_lab(a_location("l1"), a_location("l2"))
+    backend = actions.LiveBackend(store, {}, {}, {})
+    backend.backup_ops = lambda: ops
+    await backend.call("workload.offsite_push", {"workload": "notes", "backup": BID})
+    assert set(store.get("backup", BID)["outside"]) == {"l1"}
+    assert keeper.sent[0]["target"]["bucket"] == "l1"
+    keeper.sent.clear()
+    keeper.answers["fetch"] = [
+        (0, {"snapshot": "ab12" * 16, "workload": "notes", "backup": BID, "stored_as": into,
+             "record": record.model_dump(mode="json")})
+        for into in ("x" * 12, "y" * 12)
+    ]  # fmt: skip
+    store.delete("backup", BID)
+    fetch = {"workload": "notes", "snapshot": "ab12ab12", "node": "node-b"}
+    await backend.call("workload.offsite_fetch", fetch)
+    assert keeper.sent[0]["target"]["bucket"] == "l1"
+    assert set(store.get("backup", "x" * 12)["outside"]) == {"l1"}
+    await backend.call("workload.offsite_fetch", {**fetch, "location": "l2"})
+    assert keeper.sent[-1]["target"]["bucket"] == "l2"
+    # What the preview says, and what makes it stale.
+    store.put("backup", record.id, record)
+    describe = actions.descriptions(store)["workload.offsite_push"][1]
+    when = record.created_at.strftime("%Y-%m-%d %H:%M")
+    assert describe({"workload": "notes", "backup": BID}) == (
+        f"Copy the backup of Notes from {when} to Place l1"
+    )
+    assert describe({"workload": "notes", "backup": BID, "location": "l2"}).endswith("Place l2")
+    facts = actions.FACTS["workload.offsite_push"]
+    old = {"workload": "notes", "backup": BID}
+    assert facts(old, store) == actions._backup_facts(old, store), "old jobs stay approved"
+    assert facts({**old, "location": "l1"}, store) != facts({**old, "location": "l2"}, store)
+    assert secret_id("l1", "x") == "storage:l1:x"
+
+
+@pytest.mark.parametrize("kind", ["internxt", "s3"])
+async def test_two_pushes_to_internxt_do_not_run_together(kind):
+    """Internxt rotates its token with every call: one operation per location at a
+    time, fleet-wide. Other locations take two copies side by side."""
+    from opstend.core.jobs import JobState
+    from opstend.workloads import locations
+
+    rt = _leader_with([("workload", app()), ("workload", app(id="wiki", name="Wiki"))])
+    loc = a_location("ix", kind)
+    rt.store.put(locations.KIND, loc.id, loc)
+    rules = {"backup": {"targets": [{"location": "ix"}]}}
+    rt.store.set_meta(locations.RULES, json.dumps(rules))
+    release, running, most = asyncio.Event(), set(), []
+
+    async def push(params, ctx):
+        running.add(ctx.job.id)
+        most.append(len(running))
+        await release.wait()
+        running.discard(ctx.job.id)
+        return {}
+
+    _replace(rt, "workload.offsite_push", push)
+    one = await _job(rt, "workload.offsite_push", False, workload="notes", backup="b1",
+                     location="ix")  # fmt: skip
+    # An old job without a location goes to the first target, in the same lane.
+    two = await _job(rt, "workload.offsite_push", False, workload="wiki", backup="b2")
+    for _ in range(3):
+        await rt.dispatch()
+        await asyncio.sleep(0.01)
+    assert max(most) == (1 if kind == "internxt" else 2)
+    release.set()
+    await _until_done(rt, one, two)
+    assert {rt.engine.get(j).state for j in (one, two)} == {JobState.SUCCEEDED}
+
+
+async def test_a_job_waits_while_the_web_app_holds_the_lease_of_its_location():
+    """A test or sign-in of the web app, on any controller, holds the lease of an
+    Internxt location in the replicated store: the leader starts no job there meanwhile."""
+    from opstend.core.jobs import JobState
+    from opstend.workloads import locations
+
+    rt = _leader_with([("workload", app())])
+    loc = a_location("ix", "internxt")
+    rt.store.put(locations.KIND, loc.id, loc)
+
+    async def write(command):
+        return rt.store.apply(command)
+
+    assert await locations.take_lane(rt.store, write, "ix", "a-request-elsewhere")
+    ran = []
+
+    async def push(params, ctx):
+        ran.append(ctx.job.id)
+        return {}
+
+    _replace(rt, "workload.offsite_push", push)
+    job = await _job(rt, "workload.offsite_push", False, workload="notes", backup="b1",
+                     location="ix")  # fmt: skip
+    for _ in range(3):
+        await rt.dispatch()
+        await asyncio.sleep(0.01)
+    assert ran == [] and rt.engine.get(job).state != JobState.SUCCEEDED
+    await locations.give_back_lane(rt.store, write, "ix", "a-request-elsewhere")
+    await _until_done(rt, job)
+    assert ran == [job]
+
+
+async def test_operations_on_an_exclusive_location_take_turns_across_controllers(monkeypatch):
+    """Two controllers (two `BackupOps` on the same replicated store) never run an
+    operation on one Internxt location at the same time; the lease is given back after."""
+    from opstend.workloads import backup_ops, locations
+
+    loc = a_location("ix", "internxt")
+    store, _record, ops, _keeper = await storage_lab(loc)
+    other = backup_ops.BackupOps(store=store, write=ops.write, vault=ops.vault, pull=None,
+                                 side=None, restore_checks=None)  # fmt: skip
+    running, most, holders = 0, [], []
+
+    class Slow:
+        async def run(self, argv, input_data=None, **kw):
+            nonlocal running
+            running += 1
+            most.append(running)
+            holders.append(store.get(locations.LANE, "ix")["holder"])
+            await asyncio.sleep(0.02)
+            running -= 1
+            return Result(argv, 0, json.dumps({"copies": []}) + "\n", "")
+
+    monkeypatch.setattr(backup_ops, "LANE_POLL", 0.005)
+    await asyncio.gather(*(o.storage_call(Slow(), loc, "list") for o in (ops, other, ops, other)))
+    assert max(most) == 1 and len(set(holders)) == 4
+    assert not locations.lane_taken(store, "ix"), "given back"
+    # Another kind takes no lease.
+    s3 = a_location("s3", "s3")
+    store.put(locations.KIND, s3.id, s3)
+    await ops.storage_call(Slow(), s3, "list")
+    assert store.get(locations.LANE, "s3") is None
+    # Waiting has an end: a lease held elsewhere makes the operation say so.
+    assert await locations.take_lane(store, ops.write, "ix", "elsewhere")
+    ops.lane_patience = 0.0
+    with pytest.raises(locations.Busy, match="Another operation"):
+        await ops.storage_call(Slow(), loc, "list")
+    # A lease that ran out (its holder is gone) is taken over.
+    later = datetime.now(UTC) + locations.LANE_TTL * 2
+    assert await locations.take_lane(store, ops.write, "ix", "next", now=later)
+
+
+async def test_a_rotated_token_never_goes_back_over_a_newer_sign_in():
+    """A push that ends after a sign-in brings back the token it rotated from the older
+    sign-in: the newer sign-in stays sealed."""
+    from opstend.workloads import locations
+
+    loc = a_location("ix", "internxt")
+    _store, _record, ops, _keeper = await storage_lab(loc)
+    sid = locations.secret_id("ix", "remote")
+    signed_in = "[opstend]\ntype = internxt\ntoken = SIGNED-IN-MEANWHILE\n"
+
+    class SignInMeanwhile:
+        async def run(self, argv, input_data=None, **kw):
+            # A sign-in on another controller seals its remote while this call runs.
+            doc = ops.vault.seal(sid, signed_in, label="test", owner="offsite")
+            await ops.write({"op": "put", "kind": "secret", "id": sid, "data": doc})
+            said = {"copies": [], "remote": "[opstend]\ntype = internxt\ntoken = OLDER\n"}
+            return Result(argv, 0, json.dumps(said) + "\n", "")
+
+    await ops.storage_call(SignInMeanwhile(), loc, "list")
+    assert ops.vault.reveal(sid) == signed_in
+    # Without anything in between, the rotated one is kept as before.
+    await ops.storage_call(
+        Reaching([], {"list": [(0, {"copies": [], "remote": NEW_REMOTE})]}), loc, "list"
+    )
+    assert ops.vault.reveal(sid) == NEW_REMOTE
+
+
+def test_offsite_answers_as_before_after_migration():
+    """An update from a fleet with the single storage: what was copied there before
+    counts for the location it became, and `GET /api/offsite` keeps its answer."""
+    from opstend.workloads import locations
+
+    rt = Runtime(Config(), demo=True, demo_delay=0.0)
+    rt.store.replace_kind(locations.KIND, {})  # the demo's own locations are not the fleet tested
+    rt.store.set_meta(locations.RULES, "")
+    target = {"kind": "s3", "endpoint": "https://198.51.100.7", "bucket": "copies"}
+    old = {"target": target, "secrets": {}, "keep": {"daily": 2}, "set_at": "2026-12-01"}
+    rt.store.set_meta("offsite", json.dumps(old))
+    for op in locations.migration(rt.store):
+        rt.store.apply(op)
+    [(loc, _keep)] = locations.targets(rt.store)
+    for name, copied in (
+        ("notes", {"state": "copied", "to": locations.describe(loc), "at": "2026-12-01"}),
+        ("wiki", {loc.id: {"state": "copied", "at": "2026-12-12"}}),
+        ("chat", {loc.id: {"state": "failed", "at": "2026-12-12", "error": "no route"}}),
+    ):
+        w = app(id=name, name=name.title())
+        rt.store.put("workload", w.id, w)
+        record = new_record(w).model_copy(update={"id": f"{name:0<12}", "state": "complete"})
+        record.outside = copied
+        rt.store.put("backup", record.id, record)
+    with TestClient(build_app(rt)) as client:
+        client.get("/api/session")
+        answer = client.get("/api/offsite").json()
+    assert answer["configured"]["where"] == "https://198.51.100.7/copies"
+    rows = {r["workload"]: r for r in answer["applications"]}
+    assert [rows[n]["outside"] for n in ("notes", "wiki", "chat")] == ["copied", "copied", "failed"]
+    assert rows["chat"]["error"] == "no route"
+
+
+async def test_a_remote_in_a_failed_answer_never_reaches_an_error():
+    from opstend.workloads import outside
+
+    class Quiet:
+        def __init__(self, kind):
+            self.kind = kind
+
+        async def run(self, argv, **kw):
+            said = {"refused": self.kind, "remote": "[opstend]\ntype = s3\ntoken = T\n"}
+            return Result(argv, 1, json.dumps(said) + "\n", "")
+
+    for kind in ("", "signin"):
+        with pytest.raises(outside.Failed) as failed:
+            await outside.call(Quiet(kind), b"{}\n")
+        assert failed.value.remote.endswith("token = T\n"), "kept for sealing"
+        assert "token" not in str(failed.value) and "opstend" not in str(failed.value)
+
+
+async def test_a_pushed_copy_is_not_proposed_again():
+    """Regression (review): the planner read only the shape from before locations, so a
+    copy made per location looked missing and was uploaded again every round."""
+    from opstend.workloads import locations
+
+    loc = a_location("l1")
+    store, _record, ops, keeper = await storage_lab(loc)
+    await ops.push_outside(BID, "l1")
+    w = store.get("workload", "notes")
+    first = locations.chosen(store, None)
+    legacy = (first.id, locations.describe(first))
+
+    def copies(now):
+        found = planner.propose(
+            [w], store.list("backup"), now, "UTC", str, [(first.id, first.name, {"node-b"})], legacy
+        )
+        return [p for p in found if p.key.startswith("offsite:")]
+
+    now = datetime.now(UTC)
+    assert copies(now) == [], "copied: nothing to do"
+    keeper.answers["push"] = [(1, {"refused": "missing"})]
+    with pytest.raises(RuntimeError):
+        await ops.push_outside(BID, "l1")
+    waiting = copies(now)
+    assert [p.steps for p in waiting] == [[]], "failed a moment ago: not tried again yet"
+    [again] = copies(now + planner.RETRY + timedelta(minutes=1))
+    assert again.steps[0].action == "workload.offsite_push"
+
+
+async def test_a_failed_automatic_sign_in_keeps_the_rotated_remote():
+    from opstend.workloads import locations
+
+    rotated = NEW_REMOTE.replace("NEW-TOKEN", "ROTATED")
+    store, _record, ops, _keeper = await storage_lab(
+        a_location("ix", "internxt"), push=[(1, {"refused": "signin"})],
+        **{"sign-in": [(1, {"refused": "code", "remote": rotated})]},
+    )  # fmt: skip
+    with pytest.raises(RuntimeError, match="signs in to Internxt again"):
+        await ops.push_outside(BID, "ix")
+    assert ops.vault.reveal(locations.secret_id("ix", "remote")) == rotated
+    assert [d["id"] for d in store.list(locations.SIGN_IN)] == ["ix"]
+
+
+@pytest.mark.parametrize("kind", ["signin", "code"])
+async def test_signed_in_but_still_refused_asks_a_person(kind):
+    from opstend.workloads import locations
+
+    store, _record, ops, keeper = await storage_lab(
+        a_location("ix", "internxt"), push=[(1, {"refused": "signin"}), (1, {"refused": kind})],
+        **{"sign-in": [(0, {"remote": NEW_REMOTE})]},
+    )  # fmt: skip
+    with pytest.raises(RuntimeError, match="signs in to Internxt again"):
+        await ops.push_outside(BID, "ix")
+    assert [s["op"] for s in keeper.sent] == ["push", "sign-in", "push"], "signed in once"
+    assert [d["id"] for d in store.list(locations.SIGN_IN)] == ["ix"]
+
+
+def test_a_location_that_is_not_text_never_breaks_dispatch():
+    from opstend.workloads import locations
+
+    store = Store()
+    loc = a_location("ix", "internxt")
+    store.put(locations.KIND, loc.id, loc)
+    store.set_meta(locations.RULES, json.dumps({"backup": {"targets": [{"location": "ix"}]}}))
+    assert locations.lane(store, "storage.check", {"location": "ix"}) == "storage:ix"
+    for odd in (5, ["ix"], {"id": "ix"}, None, ""):
+        assert locations.lane(store, "storage.check", {"location": odd}) is None
+        assert locations.lane(store, "workload.offsite_push", {"location": odd}) == "storage:ix"
+    assert locations.lane(store, "workload.backup", {"workload": "notes"}) is None
+
+
+# --- one proposal per application and storage location --------------------------------------
+
+
+def copy_planning(places, records, now=NIGHT, **changes):
+    """Proposals for copies only; `places` are (id, nodes that may copy and reach it)."""
+    found = planner.propose(
+        [app(**changes).model_dump(mode="json")],
+        [r.model_dump(mode="json") for r in records],
+        now,
+        "UTC",
+        str,
+        [(lid, f"Place {lid}", nodes) for lid, nodes in places],
+    )
+    return [p for p in found if p.key.startswith(("copy:", "offsite:"))]
+
+
+def stored(**outside):
+    record = made("scheduled", 0)
+    record.created_at = NIGHT - timedelta(hours=1)
+    record.restore_test = RestoreTest(ok=True, at=record.created_at)
+    record.outside = outside
+    return record
+
+
+def test_one_proposal_per_target():
+    found = copy_planning([("l1", {"node-b"}), ("l2", {"node-b"})], [stored()])
+    assert [p.key for p in found] == ["copy:notes:l1", "copy:notes:l2"]
+    assert [p.steps[0].params["location"] for p in found] == ["l1", "l2"]
+    assert all(p.steps[0].params["workload"] == "notes" for p in found)
+    assert len({p.budget for p in found}) == 2, "each has its own budget"
+
+
+def test_failed_target_retries_alone():
+    hour_ago = (NIGHT - timedelta(hours=1)).isoformat()
+    record = stored(l1={"state": "failed", "at": hour_ago, "error": "NAS is off"})
+    found = copy_planning([("l1", {"node-b"}), ("l2", {"node-b"})], [record])
+    [waiting, going] = found
+    assert (waiting.key, waiting.steps) == ("copy:notes:l1", [])
+    assert waiting.reason == "Copying it outside the fleet failed. Details: NAS is off"
+    assert (going.key, going.steps[0].params["location"]) == ("copy:notes:l2", "l2")
+    later = copy_planning([("l1", {"node-b"}), ("l2", {"node-b"})], [record], NIGHT + planner.RETRY)
+    assert [p.steps[0].params["location"] for p in later] == ["l1", "l2"]
+
+
+def test_policy_none_and_subset():
+    places = [("l1", {"node-b"}), ("l2", {"node-b"}), ("l3", {"node-b"})]
+    records = [stored()]
+    none = BackupPolicy(outside="none").model_dump()
+    assert copy_planning(places, records, backup=none) == []
+    some = BackupPolicy(outside=["l3", "l1"]).model_dump()
+    found = copy_planning(places, records, backup=some)
+    assert [p.steps[0].params["location"] for p in found] == ["l1", "l3"]
+    assert BackupPolicy().outside == "all"
+    assert BackupPolicy.model_validate({"enabled": True}).outside == "all", "old workloads"
+    for bad in (["../x"], [""], [5], "some", ["a b"], ["x" * 65]):
+        with pytest.raises(ValueError):
+            BackupPolicy(outside=bad)
+
+
+def test_migrated_copy_is_not_proposed_again():
+    from opstend.workloads import locations
+
+    loc = a_location("l1")
+    old = {"state": "copied", "to": locations.describe(loc), "at": NIGHT.isoformat()}
+    record = stored()
+    record.outside = old
+    found = planner.propose(
+        [app().model_dump(mode="json")], [record.model_dump(mode="json")], NIGHT, "UTC", str,
+        [("l1", "Place l1", {"node-b"}), ("l2", "Place l2", {"node-b"})],
+        (loc.id, locations.describe(loc)),
+    )  # fmt: skip
+    assert [p.key for p in found if p.key.startswith("copy:")] == ["copy:notes:l2"]
+
+
+def test_the_migrated_location_keeps_its_key_across_the_update():
+    from opstend.workloads import locations
+
+    loc = a_location("l1")
+    record = stored()
+    hour_ago = (NIGHT - timedelta(hours=1)).isoformat()
+    legacy = (loc.id, locations.describe(loc))
+
+    def keys(outside):
+        record.outside = outside
+        found = planner.propose(
+            [app().model_dump(mode="json")], [record.model_dump(mode="json")], NIGHT, "UTC", str,
+            [("l1", "Place l1", {"node-b"}), ("l2", "Place l2", {"node-b"})], legacy,
+        )  # fmt: skip
+        return [p.key for p in found if p.key.startswith(("copy:", "offsite:"))]
+
+    pending = keys({})
+    assert pending[0].startswith(f"offsite:{record.id}:") and pending[1] == "copy:notes:l2"
+    failed = keys({"l1": {"state": "failed", "at": hour_ago, "error": "x"}})
+    assert failed == ["offsite:notes", "copy:notes:l2"]
+
+
+def test_placement_prefers_node_reaching_all_targets():
+    from opstend.workloads import locations
+
+    store = cluster(("a", "home", NodeState.HEALTHY, False), ("b", "home", NodeState.HEALTHY, False),
+                    ("c", "home", NodeState.HEALTHY, False), ("d", "home", NodeState.HEALTHY, False))  # fmt: skip
+    w = app()
+    store.put("workload", w.id, w)
+    for lid, seen in (("l1", ["node-b", "node-c"]), ("l2", ["node-c"])):
+        place = a_location(lid, checked={"reachable_from": seen})
+        store.put(locations.KIND, lid, place)
+    store.set_meta(
+        locations.RULES,
+        json.dumps({"backup": {"targets": [{"location": "l1"}, {"location": "l2"}]}}),
+    )
+    assert storage_node(store, w).name == "c", "only c reaches both"
+    only_l1 = app(backup=BackupPolicy(outside=["l1"]).model_dump())
+    assert storage_node(store, only_l1).name == "b", "the rule decides which must be reached"
+    none = app(backup=BackupPolicy(outside="none").model_dump())
+    assert storage_node(store, none).name == "b", "nothing to reach: the usual order"
+
+
+def test_unreached_means_unknown_until_a_check_says_so():
+    from opstend.workloads import locations
+
+    assert locations.reaches(a_location("l1"), "node-x"), "not checked yet: every node counts"
+    assert not locations.reaches(a_location("l1", checked={"reachable_from": []}), "node-x")
+
+
+def test_unreachable_target_is_reported():
+    found = copy_planning([("l1", {"node-b"}), ("l2", set())], [stored()])
+    by_key = {p.key: p for p in found}
+    assert by_key["copy:notes:l1"].steps
+    insight = by_key["copy:notes:l2"]
+    assert insight.steps == [] and "Place l2" in insight.title + insight.reason
+    assert (
+        copy_planning([("l2", set())], [stored()], backup=BackupPolicy(outside="none").model_dump())
+        == []
+    )
+    assert copy_planning([("l2", set())], [stored(l2={"state": "copied", "at": "x"})]) == []
+
+
+@pytest.mark.parametrize("scenario", ["unreachable"])
+def test_unreachable_text_is_told_in_every_language(scenario):
+    from opstend import i18n
+
+    [p] = copy_planning([("l2", set())], [stored()])
+    for field in (p.title, p.reason):
+        meta = i18n.capture({"x": field})
+        english = i18n.render(meta["x"], "en")
+        for lang in ("de", "es", "fr", "it"):
+            assert i18n.render(meta["x"], lang) != english, (lang, english)
+
+
+async def _lane_lab(monkeypatch, write_hook):
+    """An Internxt location and `BackupOps` whose writes pass `write_hook(command,
+    apply)`; the lease is renewed every 10 ms."""
+    from opstend.workloads import backup_ops, locations
+
+    loc = a_location("ix", "internxt")
+    store, _record, ops, _keeper = await storage_lab(loc)
+    monkeypatch.setattr(locations, "LANE_TTL", timedelta(seconds=0.03))
+
+    async def write(command):
+        return await write_hook(command, store.apply)
+
+    lab = backup_ops.BackupOps(store=store, write=write, vault=ops.vault, pull=None,
+                               side=None, restore_checks=None)  # fmt: skip
+    return store, loc, lab
+
+
+def _renewal(command, holder=None):
+    from opstend.workloads import locations
+
+    data = command.get("data") or {}
+    return (
+        command.get("kind") == locations.LANE
+        and bool(data.get("holder"))
+        and (holder is None or data["holder"] == holder)
+    )
+
+
+async def test_a_lost_answer_does_not_end_the_renewal_of_the_lease(monkeypatch):
+    """N2: a renewal whose write went through but whose answer was lost (a retried
+    write refused by its own version) goes on renewing while the store names this
+    holder."""
+    from opstend.workloads import locations
+
+    renewals = []
+
+    async def hook(command, apply):
+        result = apply(command)
+        if _renewal(command):
+            renewals.append((command["data"]["holder"], result))
+            if len(renewals) == 2:  # the second write (the first renewal): answer lost
+                return 0
+        return result
+
+    store, loc, lab = await _lane_lab(monkeypatch, hook)
+    async with lab.one_at_a_time(loc):
+        for _ in range(500):
+            if len(renewals) >= 4:
+                break
+            await asyncio.sleep(0.01)
+        assert locations.lane_taken(store, "ix")
+    assert len(renewals) >= 4, "still renewed after the lost answer"
+    assert store.get(locations.LANE, "ix")["holder"] == ""
+
+
+async def test_an_operation_says_so_when_another_took_its_lease(monkeypatch, caplog):
+    """N2: when another holder has the lease, the renewal stops and the operation logs,
+    when it ends, that it ran on without it; the other's lease stays."""
+    from opstend.workloads import locations
+
+    async def hook(command, apply):
+        return apply(command)
+
+    store, loc, lab = await _lane_lab(monkeypatch, hook)
+    async with lab.one_at_a_time(loc):
+        doc = store.get(locations.LANE, "ix")
+        store.put(locations.LANE, "ix", {**doc, "holder": "someone-else"})
+        for _ in range(500):
+            if "took the lease of ix" in caplog.text:
+                break
+            await asyncio.sleep(0.01)
+    assert "took the lease of ix" in caplog.text and "ran on after another" in caplog.text
+    assert store.get(locations.LANE, "ix")["holder"] == "someone-else"
+
+
+async def test_a_late_renewal_does_not_keep_the_lease(monkeypatch):
+    """N3: a renewal already in the cluster's log when the operation ends is applied
+    after the give-back read the version, so the give-back's first write is refused;
+    the renewal is awaited and the give-back tried again, and the lease is free."""
+    from opstend.workloads import locations
+
+    log_order = asyncio.Lock()  # entries are applied in the order they were proposed
+    renewing = asyncio.Event()
+    renewals = 0
+
+    async def hook(command, apply):
+        nonlocal renewals
+        slow = _renewal(command) and renewals >= 1  # not the take, a renewal
+        if _renewal(command):
+            renewals += 1
+
+        async def commit():
+            async with log_order:
+                if slow:
+                    renewing.set()
+                    await asyncio.sleep(0.02)
+                return apply(command)
+
+        # The log applies the entry even when the one who proposed it stops waiting.
+        return await asyncio.shield(asyncio.ensure_future(commit()))
+
+    store, loc, lab = await _lane_lab(monkeypatch, hook)
+    async with lab.one_at_a_time(loc):
+        await renewing.wait()
+    await asyncio.sleep(0.03)
+    assert store.get(locations.LANE, "ix")["holder"] == "", "given back"
+
+
+async def test_a_renewal_after_the_location_was_removed_leaves_no_lease(monkeypatch):
+    """N4: a location removed while an operation on it runs: neither the renewal nor
+    the give-back writes its lease again."""
+    from opstend.workloads import locations
+
+    async def hook(command, apply):
+        return apply(command)
+
+    store, loc, lab = await _lane_lab(monkeypatch, hook)
+    tries, take = [], locations.take_lane
+
+    async def counted(*a, **k):
+        tries.append(k.get("renew"))
+        return await take(*a, **k)
+
+    monkeypatch.setattr(locations, "take_lane", counted)
+    async with lab.one_at_a_time(loc):
+        store.delete(locations.LANE, "ix")  # `api.storage.forget`
+        store.delete(locations.KIND, "ix")
+        tries.clear()
+        for _ in range(500):
+            if tries.count(True) >= 2:
+                break
+            await asyncio.sleep(0.01)
+    assert tries.count(True) >= 1, "a renewal was tried after the removal"
+    assert store.get(locations.LANE, "ix") is None
+
+
+def test_a_public_entry_is_backed_up_at_once_after_it_got_a_certificate():
+    """A replacement host can only use the certificates (and the account at the authority)
+    that a backup holds; waiting for the night would lose a day of them."""
+    docs = [app().model_dump(mode="json")]
+    changed = NOON - timedelta(minutes=5)
+
+    def due(records, changes=None):
+        found = planner.propose(
+            docs,
+            [r.model_dump(mode="json") for r in records],
+            NOON,
+            "Europe/Berlin",
+            str,
+            data_changed=changes if changes is not None else {"notes": changed},
+        )
+        return [
+            p.steps[0].action for p in found if p.steps and p.steps[0].action == "workload.backup"
+        ]
+
+    assert due([]) == ["workload.backup"], "none yet: now, not at night"
+    older = made("scheduled", 0)
+    older.created_at = NOON - timedelta(hours=2)
+    assert due([older]) == ["workload.backup"]
+    newer = made("scheduled", 0)
+    newer.created_at = NOON - timedelta(minutes=1)
+    assert due([newer]) == [], "the backup holds the certificate already"
+    assert due([], {"other": changed}) == [], "other applications keep waiting for the night"
+
+
+async def test_stop_order_kept(monkeypatch):
+    """Entry points first, one at a time through the backend, the proxy last."""
+    from opstend.workloads.backends.podman import PodmanBackend
+
+    stopped = []
+    original = PodmanBackend.stop
+
+    async def stop(self, runner, names, **kw):
+        stopped.append((list(names), kw.get("grace")))
+        await original(self, runner, names, **kw)
+
+    monkeypatch.setattr(PodmanBackend, "stop", stop)
+    log: list[str] = []
+    machine = Machine(log, "a")
+    await backups._stop(machine, ["x-egress", "x-db", "x-web"])
+    assert stopped == [(["x-web"], 30), (["x-db"], 30), (["x-egress"], 30)]
+    assert log[:3] == [
+        "a: podman stop --time 30 x-web",
+        "a: podman stop --time 30 x-db",
+        "a: podman stop --time 30 x-egress",
+    ]
+
+
+async def test_an_unknown_state_is_not_stopped():
+    """When Podman cannot say (the agent's timeout, 124), the application is not taken
+    for stopped: a backup would copy volumes that are still being written."""
+
+    class Busy(Machine):
+        async def run(self, argv, *, check=True, input_data=None, timeout=None, env=None):
+            if argv[:2] == ["podman", "inspect"]:
+                self.log.append(f"{self.name}: inspect timeout={timeout}")
+                return Result(argv, 124, "", "timed out")
+            return await super().run(argv, check=check, input_data=input_data, timeout=timeout)
+
+    log: list[str] = []
+    with pytest.raises(RuntimeError):
+        await backups._stop(Busy(log, "a"), ["x-egress", "x-web"])
+    assert "a: inspect timeout=120" in log, "as long as before the runtime interface"

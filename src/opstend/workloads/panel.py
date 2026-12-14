@@ -50,7 +50,7 @@ class RowAction(Model):
     """A button on each row of a table."""
 
     action: str = Field(pattern=ID, description="A changing action of the adapter")
-    label: str = Field(min_length=1, max_length=40, description="The button, in English")
+    label: str = Field(min_length=1, max_length=80, description="The button, in English")
     args: dict[str, str] = Field(
         default_factory=dict,
         max_length=20,
@@ -62,7 +62,7 @@ class Button(Model):
     """A button of an `actions` section."""
 
     action: str = Field(pattern=ID, description="A changing action of the adapter")
-    label: str = Field(min_length=1, max_length=40, description="The button, in English")
+    label: str = Field(min_length=1, max_length=80, description="The button, in English")
 
 
 class Facts(Model):

@@ -84,10 +84,15 @@ l'une de ces voies.
 ### Depuis le stockage hors du parc, dans l'application
 
 Avec un [stockage hors du parc](sauvegardes.md#hors-du-parc) configuré, la copie la plus
-récente s'y trouve. Il vous faut ce que vous avez saisi dans **Paramètres → Hors site**
-(S3 : adresse du serveur, bucket, dossier, clé d'accès et clé secrète ; SFTP : serveur,
-port, utilisateur, dossier, clé d'hôte et clé privée), le mot de passe du dépôt
-qu'OpsTend a affiché alors, et le code de récupération.
+récente s'y trouve. Il vous faut ce que vous avez saisi sous **Paramètres → Stockage**
+pour l'un des emplacements : S3 (adresse du serveur, bucket, dossier, clé d'accès et clé
+secrète), SFTP (serveur, port, utilisateur, dossier, clé d'hôte et clé privée), WebDAV
+(adresse, type de serveur, utilisateur, dossier, mot de passe), Internxt (adresse e-mail
+du compte, mot de passe, dossier), rclone (le remote que vous avez collé) ou un serveur
+REST (adresse, dossier, utilisateur et mot de passe, le certificat du serveur s'il ne
+vient pas d'une autorité connue). Il faut aussi le mot de passe du dépôt qu'OpsTend a
+affiché alors, et le code de récupération. Internxt est construit et testé par des tests
+unitaires, mais n'a pas encore été essayé avec un vrai compte.
 
 1. Ouvrez le lien affiché par l'installateur. Sur le premier écran, choisissez
    **Restaurer mon OpsTend**.
@@ -111,9 +116,12 @@ machine avant cela.
 
 Sans navigateur, `opstend recovery fetch` liste les copies qui s'y trouvent et en
 enregistre une (la plus récente, ou celle nommée avec `--copy`). Il utilise le restic
-qu'OpsTend installe. Le mot de passe du dépôt vient de `--password-file` ou de
-`RESTIC_PASSWORD`, les clés S3 de `AWS_ACCESS_KEY_ID` et `AWS_SECRET_ACCESS_KEY` ; ce
-qui manque, il le demande.
+qu'OpsTend installe, et pour les types fondés sur rclone le rclone épinglé qu'OpsTend
+installe. Le mot de passe du dépôt vient de `--password-file` ou de `RESTIC_PASSWORD`, les
+clés S3 de `AWS_ACCESS_KEY_ID` et `AWS_SECRET_ACCESS_KEY`, le mot de passe d'un serveur
+WebDAV ou REST de `--login-file` ou `OPSTEND_STORAGE_LOGIN`, le mot de passe d'Internxt de
+`OPSTEND_STORAGE_LOGIN` et son code à deux étapes (seulement s'il est demandé) de
+`OPSTEND_STORAGE_CODE` ; ce qui manque, il le demande.
 
 ```sh
 # S3
@@ -122,6 +130,15 @@ sudo opstend recovery fetch --s3 https://s3.example.com/bucket/folder
 # SFTP
 sudo opstend recovery fetch --sftp backup@storage.example.com:/srv/opstend \
   --host-key "ssh-ed25519 AAAA…" --ssh-key-file /root/storage-key
+# WebDAV (--vendor nextcloud, owncloud … if it is one of those)
+sudo opstend recovery fetch --webdav https://cloud.example.com/remote.php/dav/files/me \
+  --user me --path opstend
+# rclone: a file with the remote, as `rclone config show` prints it
+sudo opstend recovery fetch --rclone-config /root/remote.conf --path opstend
+# Internxt
+sudo opstend recovery fetch --internxt me@example.com --path opstend
+# restic REST server (--cacert for a certificate that is not from a known authority)
+sudo opstend recovery fetch --rest https://nas.example.com:8000 --user me --path opstend
 ```
 
 Il enregistre `opstend-state-….opr` dans le dossier courant (`--to` en indique un autre,
@@ -213,11 +230,30 @@ nouvelle installation (**Restaurer mon OpsTend**) ; un refus y apparaît dans vo
   d'une sauvegarde sur une machine qui a survécu (ouvrez l'application, **Sauvegardes**).
   Celles de la machine que la nouvelle a remplacée disent que leurs données ne sont plus
   sur leur hôte : ramenez leur copie la plus récente depuis l'extérieur du parc
-  (**Paramètres → Hors site**) si aucune machine n'en a gardé une, puis restaurez-la.
+  (**Paramètres → Stockage**) si aucune machine n'en a gardé une, puis restaurez-la.
   Testé le 2 décembre 2026 : un site entier perdu, OpsTend et une application restaurés
   sur une machine neuve à partir des copies extérieures.
 - Les sauvegardes faites après la copie ne sont pas listées. La copie a au plus dix
   minutes de retard sur la dernière modification, si l'enregistrement a fonctionné.
+
+## Ce qu'une reprise ne peut pas ramener
+
+Une copie est une image d'un instant. Reprendre depuis elle ramène cet instant, pas le
+parc tel qu'il était quand le site a été perdu. Testé en réel le 13 décembre 2026 (un site
+entier détruit, reprise sur des machines neuves à partir du seul stockage extérieur) :
+
+| Perdu par conception | Pourquoi, et que faire |
+| --- | --- |
+| Tout ce qui a été décidé après la copie la plus récente : au plus dix minutes de changements sur les machines, et autant que le temps écoulé depuis la copie la plus récente arrivée au stockage extérieur | OpsTend envoie lui-même chaque nouvelle copie de son état à l'extérieur, sans attendre la prochaine sauvegarde d'une application. Regarde l'âge affiché sous **Paramètres → Hors site**. |
+| **Révocations après la copie** : un jeton d'API, un compte, un second facteur ou une machine révoqué ou retiré depuis fonctionne ou figure de nouveau dans la liste. Les jetons et comptes créés depuis ont disparu | Après une restauration, OpsTend le dit sur la page d'accueil pendant deux semaines. Regarde Comptes, Jetons d'API et Cluster et rôles, et retire de nouveau ce qui doit rester retiré. Remplace la [clé de données](securite.md#remplacer-la-cle-de-donnees) si une machine a été retirée parce qu'on ne pouvait pas lui faire confiance. |
+| Les données des applications créées après leur dernière sauvegarde (dont les secrets d'OpenBao) | Les sauvegardes ont lieu chaque jour. Une entrée publique est sauvegardée de nouveau dès qu'un nouveau nom est en ligne, pour que ses certificats ne soient pas perdus. |
+| Tes enregistrements DNS et la redirection de ports du routeur pour l'entrée publique | Ils ne sont pas dans OpsTend. Pointe les noms vers la machine d'entrée de remplacement (ou donne-lui l'ancienne adresse). Tant que le nom n'y répond pas, OpsTend refuse de le servir de nouveau et dit quel enregistrement manque. |
+| Les tâches planifiées ou en cours | Elles sont annulées ou marquées comme échouées : elles ont pu s'exécuter depuis. |
+
+Les applications ne démarrent jamais avec des données vides. OpenBao, une application qui
+détenait des données et une entrée publique dont la sauvegarde manque restent arrêtées et
+disent pourquoi ; restaure chacune depuis la copie extérieure (**Paramètres → Hors site**,
+puis **Restaurer**).
 
 ## Pourquoi des contrôleurs qui reviennent ne peuvent pas reprendre la main
 
