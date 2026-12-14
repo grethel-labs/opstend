@@ -2378,7 +2378,6 @@
  "{hosts} hosts, {guests} VMs and containers": "{hosts} hôtes, {guests} VM et conteneurs",
  "{id} is a built-in adapter. Choose another id.": "{id} est un adaptateur intégré. Choisissez un autre identifiant.",
  "{id} is already in operation.": "{id} est déjà en exploitation.",
- "{id} is approved and in use. Changing it needs a new id, so that nothing changes unnoticed.": "{id} est approuvé et utilisé. Le modifier nécessite un nouvel identifiant, pour que rien ne change à votre insu.",
  "{ip} is used by {len_ids} systems": "{ip} est utilisée par {len_ids} systèmes",
  "{label} is outside your network, and sending data out is not allowed.": "{label} est hors de votre réseau, et l'envoi de données vers l'extérieur n'est pas autorisé.",
  "{label} with {model}": "{label} avec {model}",
@@ -4671,5 +4670,14 @@
  "No other node of the fleet can keep the Directory's backups.": "Aucun autre nœud de la flotte ne peut garder les sauvegardes du Directory.",
  "OpsTend runs no Directory VM to back up.": "OpsTend n'exécute aucune VM du Directory à sauvegarder.",
  "The Directory could not be backed up: {reason}": "Le Directory n'a pas pu être sauvegardé : {reason}",
- "The Directory's VM did not say where its backup is.": "La VM du Directory n'a pas indiqué où se trouve sa sauvegarde."
+ "The Directory's VM did not say where its backup is.": "La VM du Directory n'a pas indiqué où se trouve sa sauvegarde.",
+ "{id} {version} is approved and in use. A changed adapter needs a higher version than {version}, so that nothing changes unnoticed.": "{id} {version} est approuvé et utilisé. Un adaptateur modifié nécessite une version supérieure à {version}, pour que rien ne change à votre insu.",
+ "No new version of this adapter waits for approval.": "Aucune nouvelle version de cet adaptateur n'attend d'approbation.",
+ "Version {version} tested, waits for approval": "Version {version} testée, en attente d'approbation",
+ "Version {version} waits for its sandbox": "La version {version} attend son bac à sable",
+ "Try version {version} in a sandbox": "Essayer la version {version} dans un bac à sable",
+ "Approve version {version}": "Approuver la version {version}",
+ "Version {version} waits for approval and runs only in a sandbox. Applications keep version {approved} until it is approved and they are updated.": "La version {version} attend l'approbation et ne s'exécute que dans un bac à sable. Les applications gardent la version {approved} jusqu'à ce qu'elle soit approuvée et qu'elles soient mises à jour.",
+ "Saved as version {version}, beside the approved one.": "Enregistré comme version {version}, à côté de la version approuvée.",
+ "Applications keep the approved version until this one passed its sandbox, was approved, and they are updated.": "Les applications gardent la version approuvée jusqu'à ce que celle-ci ait réussi son bac à sable, soit approuvée et qu'elles soient mises à jour."
 }

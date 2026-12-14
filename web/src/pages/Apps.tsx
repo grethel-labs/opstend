@@ -37,6 +37,9 @@ type Adapter = {
   tests?: unknown[];
   build?: SourceBuildSpec | null; built?: BuiltRecord[];
   requires?: { devices?: DeviceReq[] };
+  // A new version of an approved adapter that waits for its sandbox and approval: its
+  // version and state in the catalog list, the whole adapter in the catalog entry.
+  pending?: (Partial<Adapter> & { version: string; status: string }) | null;
 };
 
 /** Every device an adapter names: its own, and what it or one of its parts requires. */
@@ -182,10 +185,13 @@ export function Apps() {
                   {devicesOf(a).length > 0 && <span className="pill plain">{[...new Set(devicesOf(a).map((d) => d.kind.toUpperCase()))].join(", ")}</span>}
                   {a.installed && <span className="pill ok">{t("Installed")}</span>}
                   {newer.has(a.id) && <span className="pill info plain">{t("Version {version} published", { version: newer.get(a.id) })}</span>}
+                  {a.pending && <span className={`pill ${a.pending.status === "tested" ? "info" : "warn"} plain`}>{a.pending.status === "tested" ? t("Version {version} tested, waits for approval", { version: a.pending.version }) : t("Version {version} waits for its sandbox", { version: a.pending.version })}</span>}
                 </div>
                 {canAct && !a.provides?.includes("public-entry") && <a className="btn primary small" href={href(`/apps/install/${a.id}`)}>{a.status === "draft" || a.status === "tested" ? t("Try it in a sandbox") : t("Install")}</a>}
                 {a.provides?.includes("public-entry") && <a className="btn small" href={href("/settings?tab=entry")}>{t("Set up public access")}</a>}
                 {isAdmin && a.status === "tested" && <button className="btn small" onClick={() => api.post(`/api/catalog/${a.id}/approve`, {}).then(reloadCatalog)}><Icon name="check" size={14} />{t("Approve the adapter")}</button>}
+                {canAct && a.pending && <a className="btn small" href={href(`/apps/install/${a.id}?pending=1`)}>{t("Try version {version} in a sandbox", { version: a.pending.version })}</a>}
+                {isAdmin && a.pending?.status === "tested" && <button className="btn small" onClick={() => api.post(`/api/catalog/${a.id}/approve`, {}).then(reloadCatalog)}><Icon name="check" size={14} />{t("Approve version {version}", { version: a.pending.version })}</button>}
               </div>
             ))}
           </div>
@@ -239,7 +245,10 @@ export function InstallWizard({ adapterId }: { adapterId: string }) {
   const { params } = useRoute();
   const assessment = params.get("assessment");
   const assessedHost = assessment ? params.get("host") : null;
-  const { data: adapter, reload: reloadAdapter } = useData<Adapter>(`/api/catalog/${encodeURIComponent(adapterId)}`, []);
+  // `?pending=1`: the new version that waits beside the approved one, in a sandbox.
+  const wantsPending = params.get("pending") === "1";
+  const { data: entry, reload: reloadAdapter } = useData<Adapter>(`/api/catalog/${encodeURIComponent(adapterId)}`, []);
+  const adapter = (wantsPending ? entry?.pending : entry) as Adapter | null | undefined;
   const { data: existing } = useData<Workload[]>("/api/workloads", []);
   const [step, setStep] = useState(0);
   const [id, setId] = useState(adapterId);
@@ -267,8 +276,8 @@ export function InstallWizard({ adapterId }: { adapterId: string }) {
     if (!["curated", "approved"].includes(adapter.status)) setEnvironment("sandbox");
   }, [adapter]);
 
-  const request = useMemo(() => ({ adapter: adapterId, id, name, settings, secrets, resources, devices, network, connections, environment, host, assessment }),
-    [adapterId, id, name, settings, secrets, resources, devices, network, connections, environment, host, assessment]);
+  const request = useMemo(() => ({ adapter: adapterId, id, name, settings, secrets, resources, devices, network, connections, environment, host, assessment, pending: wantsPending }),
+    [adapterId, id, name, settings, secrets, resources, devices, network, connections, environment, host, assessment, wantsPending]);
 
   useEffect(() => {
     if (step < 3) return;
@@ -278,6 +287,7 @@ export function InstallWizard({ adapterId }: { adapterId: string }) {
     return () => window.clearTimeout(timer);
   }, [request, step, read]);
 
+  if (entry && wantsPending && !entry.pending) return <Card><Empty>{t("No new version of this adapter waits for approval.")}</Empty></Card>;
   if (!adapter) return <Loading />;
   const ready = ["curated", "approved"].includes(adapter.status);
   const steps = [t("Settings"), t("Resources and devices"), t("Network"), t("Where and how"), t("Check")];
@@ -298,6 +308,7 @@ export function InstallWizard({ adapterId }: { adapterId: string }) {
       <div className="steps-bar" role="list">
         {steps.map((s, i) => <span key={s} role="listitem" aria-current={i === step ? "step" : undefined} className={i < step ? "done" : ""}>{i + 1}. {s}</span>)}
       </div>
+      {wantsPending && entry && <div className="banner">{t("Version {version} waits for approval and runs only in a sandbox. Applications keep version {approved} until it is approved and they are updated.", { version: adapter.version, approved: entry.version })}</div>}
       {adapter.notes.map((n) => <div key={n} className="banner">{n}</div>)}
       {assessment && <div className="banner"><a href={href(`/jobs/${encodeURIComponent(assessment)}`)}>{t("Install the exact images from assessment {id}.", { id: assessment })}</a></div>}
 

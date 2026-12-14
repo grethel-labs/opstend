@@ -1968,7 +1968,6 @@
  "It runs in sandboxes only until its checks passed and it was approved.": "Er läuft nur in Sandboxen, bis seine Prüfungen bestanden sind und er freigegeben wurde.",
  "Write the adapter yourself": "Adapter selbst schreiben",
  "{id} is a built-in adapter. Choose another id.": "{id} ist ein eingebauter Adapter. Wähle eine andere id.",
- "{id} is approved and in use. Changing it needs a new id, so that nothing changes unnoticed.": "{id} ist freigegeben und in Benutzung. Eine Änderung braucht eine neue id, damit sich nichts unbemerkt ändert.",
  "Say what should be different.": "Sag, was anders sein soll.",
  "This adapter is approved. Start a new build to change it.": "Dieser Adapter ist freigegeben. Starte einen neuen Bau, um ihn zu ändern.",
  "Something not right?": "Stimmt etwas nicht?",
@@ -4671,5 +4670,14 @@
  "No other node of the fleet can keep the Directory's backups.": "Kein anderer Node der Flotte kann die Backups des Directory aufbewahren.",
  "OpsTend runs no Directory VM to back up.": "OpsTend betreibt keine Directory-VM, die gesichert werden könnte.",
  "The Directory could not be backed up: {reason}": "Das Directory konnte nicht gesichert werden: {reason}",
- "The Directory's VM did not say where its backup is.": "Die VM des Directory hat nicht gesagt, wo ihr Backup liegt."
+ "The Directory's VM did not say where its backup is.": "Die VM des Directory hat nicht gesagt, wo ihr Backup liegt.",
+ "{id} {version} is approved and in use. A changed adapter needs a higher version than {version}, so that nothing changes unnoticed.": "{id} {version} ist freigegeben und in Benutzung. Ein geänderter Adapter braucht eine höhere Version als {version}, damit sich nichts unbemerkt ändert.",
+ "No new version of this adapter waits for approval.": "Keine neue Version dieses Adapters wartet auf Freigabe.",
+ "Version {version} tested, waits for approval": "Version {version} getestet, wartet auf Freigabe",
+ "Version {version} waits for its sandbox": "Version {version} wartet auf ihre Sandbox",
+ "Try version {version} in a sandbox": "Version {version} in einer Sandbox testen",
+ "Approve version {version}": "Version {version} freigeben",
+ "Version {version} waits for approval and runs only in a sandbox. Applications keep version {approved} until it is approved and they are updated.": "Version {version} wartet auf Freigabe und läuft nur in einer Sandbox. Anwendungen behalten Version {approved}, bis sie freigegeben ist und sie aktualisiert werden.",
+ "Saved as version {version}, beside the approved one.": "Als Version {version} neben der freigegebenen gespeichert.",
+ "Applications keep the approved version until this one passed its sandbox, was approved, and they are updated.": "Anwendungen behalten die freigegebene Version, bis diese ihre Sandbox bestanden hat, freigegeben ist und sie aktualisiert werden."
 }

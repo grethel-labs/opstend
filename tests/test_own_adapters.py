@@ -31,7 +31,7 @@ def test_the_template_is_valid_and_becomes_a_sandbox_only_draft(web):
     template = web.get("/api/catalog-template").json()["adapter_yaml"]
     assert template == TEMPLATE.read_text()
     answer = imported(web, template)
-    assert answer.json() == {"saved": "my-notes", "problems": []}, answer.text
+    assert answer.json() == {"saved": "my-notes", "problems": [], "pending": None}, answer.text
     stored = web.rt.store.get("adapter", "my-notes")
     assert stored["status"] == "draft" and stored["origin"] == "written by demo"
     production = {
@@ -82,7 +82,7 @@ def test_every_adapter_can_be_exported_and_read_back(web):
         assert "status:" not in text.split("\n")[0]
     own = web.get("/api/catalog/whoami/yaml").json()["adapter_yaml"]
     copy = own.replace("id: whoami", "id: whoami-copy")
-    assert imported(web, copy).json() == {"saved": "whoami-copy", "problems": []}
+    assert imported(web, copy).json() == {"saved": "whoami-copy", "problems": [], "pending": None}
 
 
 def test_only_a_person_can_call_software_a_system_service():

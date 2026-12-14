@@ -2378,7 +2378,6 @@
  "{hosts} hosts, {guests} VMs and containers": "{hosts} hosts, {guests} VM y contenedores",
  "{id} is a built-in adapter. Choose another id.": "{id} es un adaptador integrado. Elige otro id.",
  "{id} is already in operation.": "{id} ya está en producción.",
- "{id} is approved and in use. Changing it needs a new id, so that nothing changes unnoticed.": "{id} está aprobado y en uso. Cambiarlo requiere un id nuevo, para que nada cambie sin que se note.",
  "{ip} is used by {len_ids} systems": "{ip} la usan {len_ids} sistemas",
  "{label} is outside your network, and sending data out is not allowed.": "{label} está fuera de tu red y no se permite enviar datos fuera.",
  "{label} with {model}": "{label} con {model}",
@@ -4671,5 +4670,14 @@
  "No other node of the fleet can keep the Directory's backups.": "Ningún otro nodo de la flota puede guardar las copias de seguridad del Directory.",
  "OpsTend runs no Directory VM to back up.": "OpsTend no ejecuta ninguna VM del Directory que copiar.",
  "The Directory could not be backed up: {reason}": "No se pudo hacer copia de seguridad del Directory: {reason}",
- "The Directory's VM did not say where its backup is.": "La VM del Directory no dijo dónde está su copia de seguridad."
+ "The Directory's VM did not say where its backup is.": "La VM del Directory no dijo dónde está su copia de seguridad.",
+ "{id} {version} is approved and in use. A changed adapter needs a higher version than {version}, so that nothing changes unnoticed.": "{id} {version} está aprobado y en uso. Un adaptador modificado necesita una versión superior a {version}, para que nada cambie sin que se note.",
+ "No new version of this adapter waits for approval.": "Ninguna versión nueva de este adaptador espera aprobación.",
+ "Version {version} tested, waits for approval": "Versión {version} probada, espera aprobación",
+ "Version {version} waits for its sandbox": "La versión {version} espera su sandbox",
+ "Try version {version} in a sandbox": "Probar la versión {version} en un sandbox",
+ "Approve version {version}": "Aprobar la versión {version}",
+ "Version {version} waits for approval and runs only in a sandbox. Applications keep version {approved} until it is approved and they are updated.": "La versión {version} espera aprobación y solo se ejecuta en un sandbox. Las aplicaciones mantienen la versión {approved} hasta que se apruebe y se actualicen.",
+ "Saved as version {version}, beside the approved one.": "Guardado como versión {version}, junto a la aprobada.",
+ "Applications keep the approved version until this one passed its sandbox, was approved, and they are updated.": "Las aplicaciones mantienen la versión aprobada hasta que esta haya superado su sandbox, se haya aprobado y se actualicen."
 }

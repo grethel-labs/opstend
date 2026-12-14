@@ -34,6 +34,7 @@ from opstend.workloads import (
     first_start,
     holdback,
     manager,
+    pending,
     redefine,
     requirements,
     upstream,
@@ -274,10 +275,16 @@ def routes(
 
     @app.get("/api/catalog")
     async def catalog(_: Any = Depends(viewer)) -> list[dict[str, Any]]:
-        """The application catalog: curated and drafted adapters."""
+        """The application catalog: curated and drafted adapters. `pending` is the new
+        version of an approved adapter that waits for its sandbox and approval, with its
+        state (`draft` or `tested`), or null."""
         installed = {w.adapter for w in workloads() if w.state != WorkloadState.REMOVED}
         return [
-            {**localized(a.model_dump(mode="json")), "installed": a.id in installed}
+            {
+                **localized(a.model_dump(mode="json")),
+                "installed": a.id in installed,
+                "pending": pending.summary(rt.store, a.id),
+            }
             for a in sorted(rt.adapters().values(), key=lambda a: (a.status != "curated", a.name))
         ]
 
@@ -352,11 +359,14 @@ def routes(
 
     @app.get("/api/catalog/{adapter_id}")
     async def adapter(adapter_id: str, _: Any = Depends(viewer)) -> dict[str, Any]:
-        """One catalog entry with its services, settings, devices and network needs."""
+        """One catalog entry with its services, settings, devices and network needs.
+        `pending` is the new version that waits for approval, in full, or null."""
         found = rt.adapters().get(adapter_id)
         if found is None:
             raise HTTPException(404, tr("Adapter not found"))
         data: dict[str, Any] = localized(found.model_dump(mode="json"))
+        waits = pending.waiting(rt.store, adapter_id)
+        data["pending"] = localized(waits.model_dump(mode="json")) if waits else None
         data["built"] = [
             dump(record)
             for s in found.services
@@ -388,13 +398,15 @@ def routes(
 
     @app.put("/api/catalog/{adapter_id}/build-hosts")
     async def build_hosts(
-        adapter_id: str, body: BuildHosts, s: Any = Depends(admin)
+        adapter_id: str, body: BuildHosts, pending_version: bool = False, s: Any = Depends(admin)
     ) -> dict[str, Any]:
         """Set the hosts the build of an adapter's images from source may reach through its
         outbound proxy (package mirrors, registries). A build that was refused a host it
-        needs says which; allow it here and build again. Administrators only.
+        needs says which; allow it here and build again. With `pending_version`, for the new
+        version that waits for approval. Administrators only.
         """
-        doc = rt.store.get("adapter", adapter_id)
+        kind = pending.KIND if pending_version else "adapter"
+        doc = rt.store.get(kind, adapter_id)
         if doc is None or not doc.get("build"):
             raise HTTPException(404, tr("This adapter builds nothing from source."))
         try:
@@ -404,9 +416,12 @@ def routes(
         except ValueError as exc:
             raise HTTPException(422, str(exc)[:300]) from exc
         doc["build"]["egress_hosts"] = hosts
-        await rt.write({"op": "put", "kind": "adapter", "id": adapter_id, "data": doc})
+        await rt.write({"op": "put", "kind": kind, "id": adapter_id, "data": doc})
         rt.audit.record(
-            s.user, "adapter.build_hosts", f"adapter/{adapter_id}", detail={"hosts": hosts}
+            s.user,
+            "adapter.build_hosts",
+            f"adapter/{adapter_id}",
+            detail={"hosts": hosts, "pending": pending_version},
         )
         return dict(doc["build"])
 
@@ -449,21 +464,15 @@ def routes(
         """Take an adapter you wrote. It is checked with every safety rule of a model's draft,
         and with the limits of a published adapter (up to 20 actions, settings without a
         default, the resources it names), and then runs in sandboxes only, until its checks
-        passed and an administrator approved it.
+        passed and an administrator approved it. Once approved, a new version of it needs a
+        higher version number; it does not replace the approved one but waits beside it
+        (`pending` in the answer and in the catalog), goes the same way (a sandbox with
+        `pending`, then approval), and may be replaced by another import until it is approved.
         """
         adapter_id = own_adapter_id(body.adapter_yaml)
         if adapter_id in rt.catalog:
             raise HTTPException(
                 409, tr("{id} is a built-in adapter. Choose another id.", id=adapter_id)
-            )
-        known = rt.store.get("adapter", adapter_id)
-        if known is not None and known["status"] == AdapterStatus.APPROVED:
-            raise HTTPException(
-                409,
-                tr(
-                    "{id} is approved and in use. Changing it needs a new id, so that nothing changes unnoticed.",
-                    id=adapter_id,
-                ),
             )
         checked = draft_rules.check(
             body.adapter_yaml,
@@ -477,26 +486,57 @@ def routes(
             published=True,
         )
         if checked.problems or checked.adapter is None:
-            return {"saved": None, "problems": [str(p) for p in checked.problems]}
+            return {"saved": None, "problems": [str(p) for p in checked.problems], "pending": None}
+        try:
+            # Once approved, a new version waits beside the approved one (`pending`).
+            kind = pending.place(rt.store, checked.adapter)
+        except ValueError as exc:
+            raise HTTPException(409, str(exc)) from exc
         if checked.adapter.build and (reason := rt.images.readiness()):
             raise HTTPException(409, reason)
         await rt.write(
             {
                 "op": "put",
-                "kind": "adapter",
+                "kind": kind,
                 "id": adapter_id,
                 "data": checked.adapter.model_dump(mode="json"),
             }
         )
-        rt.audit.record(s.user, "adapter.import", f"adapter/{adapter_id}")
-        return {"saved": adapter_id, "problems": []}
+        waits = checked.adapter.version if kind == pending.KIND else None
+        rt.audit.record(
+            s.user,
+            "adapter.import",
+            f"adapter/{adapter_id}",
+            detail={"version": checked.adapter.version, "pending": waits is not None},
+        )
+        return {"saved": adapter_id, "problems": [], "pending": waits}
 
     @app.post("/api/catalog/{adapter_id}/approve")
     async def approve_adapter(adapter_id: str, s: Any = Depends(admin)) -> dict[str, Any]:
-        """Approve a drafted adapter that passed its sandbox, so it can run in production."""
+        """Approve a drafted adapter that passed its sandbox, so it can run in production.
+        For an approved adapter with a new version waiting that passed its sandbox: that
+        version becomes the catalog's, and applications that run the older one are offered
+        the update (`/api/workloads/{id}/updates`); they keep running it until updated.
+        """
         doc = rt.store.get("adapter", adapter_id)
         if doc is None:
             raise HTTPException(404, tr("Only drafted adapters need approval"))
+        if (waits := pending.waiting(rt.store, adapter_id)) is not None:
+            if waits.status != AdapterStatus.TESTED:
+                raise HTTPException(409, tr("Test the adapter in a sandbox first."))
+            new = {
+                **(rt.store.get(pending.KIND, adapter_id) or {}),
+                "status": AdapterStatus.APPROVED,
+            }
+            await rt.write({"op": "put", "kind": "adapter", "id": adapter_id, "data": new})
+            await rt.write({"op": "delete", "kind": pending.KIND, "id": adapter_id})
+            rt.audit.record(
+                s.user,
+                "adapter.approve",
+                f"adapter/{adapter_id}",
+                detail={"version": waits.version, "before": doc.get("version")},
+            )
+            return new
         if doc["status"] != AdapterStatus.TESTED:
             raise HTTPException(409, tr("Test the adapter in a sandbox first."))
         doc["status"] = AdapterStatus.APPROVED
@@ -574,12 +614,28 @@ def routes(
                 409, tr("The removal of {id} is still in progress. Try again when it has finished.", id=workload_id)
             )  # fmt: skip
 
+    def chosen(req: manager.InstallRequest) -> Adapter:
+        """The adapter an installation is made from: the catalog's, or with `pending` the
+        new version that waits for approval, which runs only in a sandbox."""
+        if not req.pending:
+            found = rt.adapters().get(req.adapter)
+            if found is None:
+                raise HTTPException(404, tr("Adapter not found"))
+            return found
+        if req.environment != Environment.SANDBOX:
+            raise HTTPException(
+                409,
+                tr("A drafted adapter runs only in a sandbox until it passes and is approved."),
+            )
+        waits = pending.waiting(rt.store, req.adapter)
+        if waits is None:
+            raise HTTPException(404, tr("No new version of this adapter waits for approval."))
+        return waits
+
     def resolve(
         req: manager.InstallRequest, secret_ids: dict[str, str], own_route: bool = False
     ) -> tuple[Workload, Any]:
-        found = rt.adapters().get(req.adapter)
-        if found is None:
-            raise HTTPException(404, tr("Adapter not found"))
+        found = chosen(req)
         if req.environment != Environment.SANDBOX and found.status not in PRODUCTION_READY:
             raise HTTPException(
                 409,
@@ -629,9 +685,7 @@ def routes(
         `host` is null
         and `problems` says why and what to do, and installing is refused the same way.
         """
-        found = rt.adapters().get(req.adapter)
-        if found is None:
-            raise HTTPException(404, tr("Adapter not found"))
+        found = chosen(req)
         req, images = assessed_request(req, found)
         w, adapter_def = resolve(req, manager.secret_placeholders(found))
         for service in w.services:
@@ -745,9 +799,7 @@ def routes(
     ) -> tuple[Workload, tuple[list[Step], list[Step]], str]:
         """Check one installation, seal its secrets and store the application to be
         deployed: its deployment steps, the steps that publish it, and why it is safe."""
-        found = rt.adapters().get(req.adapter)
-        if found is None:
-            raise HTTPException(404, tr("Adapter not found"))
+        found = chosen(req)
         req, assessed = assessed_request(req, found)
         if req.assessment:
             images = assessed
@@ -819,7 +871,7 @@ def routes(
                 Step(
                     action="adapter.image",
                     params={"adapter": adapter_def.id, "host": w.host_id, "workload": w.id,
-                            "services": unbuilt},
+                            "services": unbuilt, **({"pending": True} if req.pending else {})},
                 )
             ]
             if unbuilt
