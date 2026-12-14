@@ -33,7 +33,7 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
 
-from opstend.core.jobs import TERMINAL, Context, Job, JobError, Step
+from opstend.core.jobs import Context, Job, JobError, Step
 from opstend.core.store import Store
 from opstend.i18n import tr
 from opstend.onboarding.proxmox import ROLE, TOKEN_NAME, own_token
@@ -44,7 +44,9 @@ if TYPE_CHECKING:
 ACTION = "proxmox.adopt_on_node"
 PORT = 8006
 COMMAND = "proxmox-token"
-DECLINED = ("rejected", "cancelled")
+# Only a person says no. A cancelled job was withdrawn by OpsTend (its reason was gone,
+# or the target changed after the preview): nobody said no, so it may be asked again.
+DECLINED = ("rejected",)
 FAILED = ("failed", "rolled_back")
 
 
@@ -156,15 +158,17 @@ def _last_update(rt: Runtime, cluster: str) -> Job | None:
     return max(found, key=lambda j: j.created_at, default=None)
 
 
-def _waits(last: Job | None) -> bool:
-    """A person declined it, or it is under way."""
-    return last is not None and (last.state in DECLINED or last.state not in TERMINAL)
+def _declined(last: Job | None) -> bool:
+    """A person said no. A job that waits or runs is still proposed: the reconciler keeps
+    it, and withdraws a system job that a round no longer proposes."""
+    return last is not None and last.state in DECLINED
 
 
 def wanted(rt: Runtime) -> list[dict[str, Any]]:
     """One proposal per Proxmox VE server that OpsTend runs on but does not use as such,
     and one per Proxmox system whose role OpsTend lacks privileges in. A person who
-    declined is not asked again; a job that failed waits for a person."""
+    declined is not asked again; a job that failed waits for a person. A job that waits or
+    runs is proposed again each round, or the reconciler would withdraw it."""
     if rt.demo:
         return []
     out = []
@@ -177,7 +181,7 @@ def wanted(rt: Runtime) -> list[dict[str, Any]]:
             if doc is None or cluster in systems:
                 continue  # one proposal per Proxmox system, from its first node
             systems.add(cluster)
-            if not _waits(_last_update(rt, cluster)):
+            if not _declined(_last_update(rt, cluster)):
                 system = str(doc.get("name") or cluster)
                 out.append({
                     "target": target(host["id"]),
@@ -199,7 +203,7 @@ def wanted(rt: Runtime) -> list[dict[str, Any]]:
                 })  # fmt: skip
             continue
         last = _last(rt, host["id"])
-        if _waits(last):
+        if _declined(last):
             continue
         out.append({
             "target": target(host["id"]),

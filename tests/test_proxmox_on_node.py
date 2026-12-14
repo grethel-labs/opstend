@@ -489,9 +489,51 @@ async def test_one_proposal_per_proxmox_cluster(tmp_path, monkeypatch):
                 "address": f"10.10.1.{i}"}  # fmt: skip
         await rt.write({"op": "put", "kind": "host", "id": host["id"], "data": host})
     assert [w["key"] for w in on_node.wanted(rt)] == [ROLE_KEY]
-    # Under way from one node, the others propose nothing either.
+    # Under way from one node: still the one proposal (the reconciler keeps that job),
+    # none from the other nodes.
     await rt.engine.preview(on_node.job(rt, "linux:cn-0002", "admin"))
-    assert on_node.wanted(rt) == []
+    assert [w["key"] for w in on_node.wanted(rt)] == [ROLE_KEY]
+    await rt.stop()
+
+
+async def rounds(rt, n=2):
+    """What the leader does each round: proposals from `wanted`, then the reconciler."""
+    from opstend.selfmanage import system_services
+
+    for _ in range(n):
+        await rt.reconciler.act(system_services.propose(on_node.wanted(rt)))
+
+
+async def test_a_waiting_update_is_not_withdrawn_by_the_next_round(tmp_path, monkeypatch):
+    # Seen live on cn-0001: the next round did not propose the waiting job again, so the
+    # reconciler withdrew it ("No longer needed."), and the withdrawal then counted as
+    # declined, so OpsTend never asked again.
+    rt, _ = await leader(tmp_path, monkeypatch, Agent())
+    await outdated(rt)
+    await rounds(rt, 3)
+    (job,) = [j for j in rt.engine.list() if j.idempotency_key == ROLE_KEY]
+    assert job.state == JobState.AWAITING_APPROVAL, job.message
+    await rt.stop()
+
+
+async def test_an_update_opstend_withdrew_is_proposed_again(tmp_path, monkeypatch):
+    rt, _ = await leader(tmp_path, monkeypatch, Agent())
+    await outdated(rt)
+    job = await rt.engine.preview(on_node.job(rt, "linux:cn-0001", "admin"))
+    await rt.engine.withdraw(job.id, "No longer needed.")
+    assert [w["key"] for w in on_node.wanted(rt)] == [ROLE_KEY], "nobody said no"
+    await rt.stop()
+
+
+async def test_a_waiting_adoption_is_not_withdrawn_by_the_next_round(tmp_path, monkeypatch):
+    from opstend.core.policy import preset
+
+    rt, _ = await leader(tmp_path, monkeypatch, Agent())
+    await rt.save_policy(preset("careful", rt.policy))
+    await rt.write({"op": "put", "kind": "host", "id": "linux:cn-0001", "data": linux_host()})
+    await rounds(rt, 3)
+    jobs = [j for j in rt.engine.list() if j.idempotency_key == "proxmox/linux:cn-0001"]
+    assert [j.state for j in jobs] == [JobState.AWAITING_APPROVAL], [j.message for j in jobs]
     await rt.stop()
 
 
