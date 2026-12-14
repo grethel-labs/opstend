@@ -532,3 +532,117 @@ tmpfs             201000     900    200100   1% /run
     assert parse_df(busybox) == (29, 3)
     assert parse_df("Filesystem 1K-blocks Used Available Use% Mounted on\n") is None
     assert parse_df("") is None
+
+
+def _vm_handler(config, agent=None, status="running"):
+    """One running VM 201 on nuc-a with `config`; `agent` is the guest agent's answer to
+    network-get-interfaces (None: the agent does not answer)."""
+
+    def handler(request: httpx.Request):
+        path = request.url.path.removeprefix("/api2/json")
+        data = {
+            "/cluster/resources": [
+                {"type": "node", "node": "nuc-a", "status": "online"},
+                {"type": "qemu", "node": "nuc-a", "vmid": 201, "name": "ws", "status": status},
+            ],
+            "/nodes/nuc-a/network": [],
+            "/nodes/nuc-a/apt/update": [],
+            "/nodes/nuc-a/qemu/201/config": config,
+            "/nodes/nuc-a/qemu/201/snapshot": [],
+        }
+        if path == "/nodes/nuc-a/qemu/201/agent/network-get-interfaces":
+            if agent is None:
+                return httpx.Response(500, json={"errors": "QEMU guest agent is not running"})
+            return httpx.Response(200, json={"data": {"result": agent}})
+        if path in data:
+            return httpx.Response(200, json={"data": data[path]})
+        return httpx.Response(500, json={"errors": {"path": "unknown"}})
+
+    return handler
+
+
+async def _vm_nics(config, agent=None, status="running"):
+    pve = Proxmox(
+        "https://x:8006",
+        "u@pve!t",
+        "s",
+        transport=httpx.MockTransport(_vm_handler(config, agent, status)),
+    )
+    inv = await pve.inventory()
+    return inv.guests[0].nics
+
+
+async def test_vm_addresses_come_from_the_guest_agent():
+    nics = await _vm_nics(
+        {
+            "agent": "enabled=1",
+            "net0": "virtio=BC:24:11:57:F4:6F,bridge=vmbr9400",
+            "net1": "virtio=BC:24:11:28:0E:3B,bridge=vmbr0",
+        },
+        agent=[
+            {
+                "name": "lo",
+                "hardware-address": "00:00:00:00:00:00",
+                "ip-addresses": [
+                    {"ip-address": "127.0.0.1", "ip-address-type": "ipv4", "prefix": 8}
+                ],
+            },
+            {
+                "name": "enp6s18",
+                "hardware-address": "bc:24:11:57:f4:6f",
+                "ip-addresses": [
+                    {"ip-address": "10.94.0.85", "ip-address-type": "ipv4", "prefix": 24},
+                    {"ip-address": "fe80::1", "ip-address-type": "ipv6", "prefix": 64},
+                ],
+            },
+            {
+                "name": "enp6s19",
+                "hardware-address": "bc:24:11:28:0e:3b",
+                "ip-addresses": [
+                    {"ip-address": "10.10.193.169", "ip-address-type": "ipv4", "prefix": 16}
+                ],
+            },
+        ],
+    )
+    assert [n.ips for n in nics] == [["10.94.0.85/24"], ["10.10.193.169/16"]]
+
+
+async def test_vm_addresses_fall_back_to_cloud_init_when_the_agent_is_silent():
+    nics = await _vm_nics(
+        {
+            "agent": "1",
+            "net0": "virtio=BC:24:11:57:F4:6F,bridge=vmbr9400",
+            "ipconfig0": "ip=10.94.0.85/24,gw=10.94.0.1",
+            "net1": "virtio=BC:24:11:28:0E:3B,bridge=vmbr0",
+            "ipconfig1": "ip=dhcp",
+        },
+        agent=None,
+    )
+    assert [n.ips for n in nics] == [["10.94.0.85/24"], []]
+
+
+async def test_vm_without_agent_is_not_asked():
+    asked = []
+    base = _vm_handler({"net0": "virtio=BC:24:11:57:F4:6F,bridge=vmbr9400"}, agent=[])
+
+    def handler(request):
+        asked.append(request.url.path)
+        return base(request)
+
+    pve = Proxmox("https://x:8006", "u@pve!t", "s", transport=httpx.MockTransport(handler))
+    inv = await pve.inventory()
+    assert inv.guests[0].nics[0].ips == []
+    assert not any("/agent/" in p for p in asked)
+
+
+async def test_stopped_vm_keeps_no_address():
+    nics = await _vm_nics(
+        {
+            "agent": "1",
+            "net0": "virtio=BC:24:11:57:F4:6F,bridge=vmbr9400",
+            "ipconfig0": "ip=10.94.0.85/24,gw=10.94.0.1",
+        },
+        agent=None,
+        status="stopped",
+    )
+    assert nics[0].ips == []
