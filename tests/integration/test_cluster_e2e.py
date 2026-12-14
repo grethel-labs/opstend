@@ -274,8 +274,19 @@ def test_two_nodes_the_older_works_alone_the_newer_waits_for_a_person(tmp_path):
         a.login()
         until(lambda: a.cluster()["raft"]["role"] == "leader", 20)
         answer = a.client.post("/api/cluster/tokens").json()
+
         # The account speaks German (see Node.login).
-        assert any("halben Stimme" in w for w in answer["warnings"]), answer["warnings"]
+        def german(text, **params):
+            return i18n.render({"t": text, "p": params}, "de")
+
+        assert answer["warnings"] == [
+            german(
+                "The new node becomes the second controller, with half a vote. If it fails, "
+                "{name} keeps working. If {name} fails, the cluster stops until it is back, or "
+                "until you confirm that the new node may continue without it.",
+                name="a",
+            )
+        ]
         b = Node(tmp_path, "b", answer["token"])
         nodes.append(b)
         b.wait()
@@ -283,8 +294,14 @@ def test_two_nodes_the_older_works_alone_the_newer_waits_for_a_person(tmp_path):
         assert sorted(raft["voters"]) == ["node-a", "node-b"]
         assert raft["votes"] == {"node-a": 1.0, "node-b": 0.5}
         texts = {o["node"]: o["text"] for o in a.cluster()["if_fails"]}
-        assert texts["node-b"] == "Fällt b aus, arbeitet a weiter."
-        assert "bis du bestätigst, dass b ohne ihn weitermachen darf" in texts["node-a"]
+        assert texts["node-b"] == german("If {name} fails, {others} keeps working.", name="b",
+                                         others="a")  # fmt: skip
+        assert texts["node-a"] == german(
+            "If {name} fails, the cluster stops until it is back, or until you confirm that "
+            "{others} may continue without it.",
+            name="a",
+            others="b",
+        )
         # A second connection code changes nothing about a tie: no warning.
         assert a.client.post("/api/cluster/tokens").json()["warnings"] == []
 

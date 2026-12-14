@@ -149,6 +149,9 @@ def test_removal_counts_half_votes_and_says_who_decides_afterwards():
     assert "too few voting nodes" in " ".join(
         retire.plan(fleet(a=NodeState.DOWN), "a", ["a", "b"], "b", weak="b")["blockers"]
     )
+    # The leader of two is not taken over by the other: a person confirms that first.
+    (blocker,) = retire.plan(fleet(), "a", ["a", "b"], "a", weak="b")["blockers"][:1]
+    assert "the others cannot decide without it" in blocker and "on b " in blocker
     # Without half votes (an older version) two voters must both agree, as before.
     assert retire.plan(fleet(), "c", ["a", "b", "c"], "a")["warnings"] == [
         "After c is removed:",

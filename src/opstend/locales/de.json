@@ -4828,5 +4828,6 @@
  "{name} has half a vote, so there is never a tie": "{name} hat eine halbe Stimme, deshalb gibt es nie ein Unentschieden",
  "Half vote": "Halbe Stimme",
  "If a node fails": "Wenn ein Knoten ausfällt",
- "To confirm that a node may continue without the others, stop OpsTend on it and run sudo opstend recovery quorum there. Do this only when the others are gone for good.": "Um zu bestätigen, dass ein Knoten ohne die anderen weitermachen darf, stoppe OpsTend auf ihm und führe dort sudo opstend recovery quorum aus. Tu das nur, wenn die anderen endgültig weg sind."
+ "To confirm that a node may continue without the others, stop OpsTend on it and run sudo opstend recovery quorum there. Do this only when the others are gone for good.": "Um zu bestätigen, dass ein Knoten ohne die anderen weitermachen darf, stoppe OpsTend auf ihm und führe dort sudo opstend recovery quorum aus. Tu das nur, wenn die anderen endgültig weg sind.",
+ "{name} leads the cluster, and the others cannot decide without it. If it is gone for good, stop OpsTend on {others} and run sudo opstend recovery quorum there; then remove it.": "{name} leitet den Cluster, und die anderen können ohne ihn nicht entscheiden. Ist er endgültig weg, stoppe OpsTend auf {others} und führe dort sudo opstend recovery quorum aus; entferne ihn danach."
 }

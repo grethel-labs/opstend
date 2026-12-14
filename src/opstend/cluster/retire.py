@@ -54,14 +54,25 @@ def plan(
     effects: list[str] = [tr("{name} can no longer connect to the cluster.", name=name)]
     if len(nodes) < 2:
         blockers.append(tr("It is the only node."))
-    if node_id == leader:
+    votes = quorum.Votes.of(voters, weak)
+    others = [v for v in votes.voters if v != node_id]
+    if node_id == leader and others and not votes.decides(others):
+        # Nobody takes over by themselves: with two nodes, the older one decides alone.
+        blockers.append(
+            tr(
+                "{name} leads the cluster, and the others cannot decide without it. If it is gone for good, stop OpsTend on {others} and run sudo opstend recovery quorum there; then remove it.",
+                name=name,
+                others=", ".join(str(nodes.get(v, {}).get("name") or v) for v in others),
+            )
+        )
+    elif node_id == leader:
         blockers.append(
             tr(
                 "{name} leads the cluster right now. Stop OpsTend on it; another node takes over within a minute. Then remove it.",
                 name=name,
             )
         )
-    stopping, warnings = vote_notes.removing(store, node_id, quorum.Votes.of(voters, weak))
+    stopping, warnings = vote_notes.removing(store, node_id, votes)
     blockers += stopping
     vpn = store.get("vpn", VPN_DOC)
     if vpn and vpn.get("hub_node") == node_id:
