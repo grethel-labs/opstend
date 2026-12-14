@@ -42,7 +42,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from opstend.cluster import lent_votes
-from opstend.core.jobs import Step
+from opstend.core.jobs import PERSON, Step
 from opstend.i18n import tr
 from opstend.updates import zfs_boot
 
@@ -182,14 +182,19 @@ def find(store: Any, host_id: str, now: datetime | None = None) -> Way:
     return Way(reason="; ".join(reasons))
 
 
-def steps(host_id: str, security_only: bool, way: Way) -> list[Step]:
+def steps(
+    host_id: str, security_only: bool, way: Way, removes: list[str] | None = None
+) -> list[Step]:
     """The steps of a host update: way back, update, check, keep. With a Proxmox
     snapshot, the controller on the machine lends its vote first and gets it back last,
-    and the applications stop before the snapshot and start again after the check."""
-    patch = Step(
-        action="host.patch",
-        params={"host": host_id, "security_only": security_only, "way_back": way.way},
-    )
+    and the applications stop before the snapshot and start again after the check.
+
+    `removes`: the packages the update would remove (apt). Only a person may approve
+    that, and the update removes no other package."""
+    params: dict[str, Any] = {"host": host_id, "security_only": security_only, "way_back": way.way}
+    if removes:
+        params |= {"removes": sorted(removes), PERSON: True}
+    patch = Step(action="host.patch", params=params)
     if not way.way:
         return [patch]
     take: dict[str, Any] = {"host": host_id, "way": way.way, "security_only": security_only}

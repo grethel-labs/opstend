@@ -117,6 +117,8 @@ export type Host = {
   os: string; version: string; health: Health; capacity: Resources; usage: Usage; observed: Observed;
   tags: string[]; guests?: number; running?: number; updates?: number; stale?: boolean;
   update_problem?: "" | "tools" | "refresh" | "list" | "sandbox" | "fetching";
+  // apt: what installing all waiting updates would remove; such an update needs a person
+  update_removes?: string[];
   hostname?: string; // the machine's own name when it is shown under its node's name
 };
 

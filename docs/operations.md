@@ -300,6 +300,15 @@ A missing `fakeroot` is said the same way.
 | Arch (needs `pacman-contrib` and `fakeroot`; the installer brings them) | yes | yes, from the Arch Linux security tracker | nothing; start updates under **Updates** |
 | Arch Linux ARM | yes | yes for packages Arch Linux also builds (from the Arch Linux security tracker); not for its own packages | nothing; start updates under **Updates** |
 
+**Debian, Ubuntu and Proxmox VE** install with `apt-get full-upgrade`, as Proxmox VE
+requires. A plain `apt-get upgrade` holds back every update that needs a new package (a
+new kernel, a new dependency of `pve-manager`) and leaves the machine partly updated;
+those updates are listed and installed too, and new packages they bring show as *new*.
+Such an update may also remove packages: **Updates** names them, the job's preview lists
+them, and only a person signed in to OpsTend can approve it, never the automation rules.
+The update stops before it changes anything if apt would remove a package that was not
+approved; without approved removals, apt itself is told to remove nothing.
+
 Each machine can be set otherwise on its page (**Systems → the machine → Updates**):
 *automatic* (the default above), *security updates*, *all updates* or *only when I start
 them*. Whatever a machine installs by itself runs in the maintenance window and follows
@@ -444,7 +453,8 @@ next round of self-management.
 
 ### Rebooting a machine
 
-When an installed update takes effect only after a reboot (apt, dnf, zypper say so),
+When an installed update takes effect only after a reboot (apt on Ubuntu and Proxmox VE,
+dnf, zypper say so; on Debian, a kernel installed since the machine started),
 OpsTend proposes rebooting the machine; by default a person approves it. A reboot can
 also be started on the machine's page. It is done when the machine reports a new boot
 and its OpsTend node has reported again since. OpsTend refuses, already in the preview,

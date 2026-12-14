@@ -326,7 +326,11 @@ class HostUpdates:
         pick = None
         if p.get("security_only") and machine.facts.security == host_security.DATA:
             pick = host_security.picker(self.store, self.store.get("host", host_id) or {})
-        installed = await machine.upgrade(security_only=bool(p.get("security_only")), pick=pick)
+        installed = await machine.upgrade(
+            security_only=bool(p.get("security_only")),
+            pick=pick,
+            removes=[str(name) for name in p.get("removes") or []],
+        )
         result: dict[str, Any] = {"reboot": await machine.reboot_required(), "job": p.get("job")}
         if pick is not None:
             result["installed"] = installed

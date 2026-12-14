@@ -329,6 +329,17 @@ genauso gesagt.
 | Arch (braucht `pacman-contrib` und `fakeroot`; der Installer bringt sie mit) | ja | ja, aus dem Arch Linux Security Tracker | nichts; starte Updates unter **Updates** |
 | Arch Linux ARM | ja | ja für Pakete, die auch Arch Linux baut (aus dem Arch-Linux-Security-Tracker); nicht für seine eigenen Pakete | nichts; starte Updates unter **Updates** |
 
+**Debian, Ubuntu und Proxmox VE** installieren mit `apt-get full-upgrade`, wie Proxmox VE
+es verlangt. Ein einfaches `apt-get upgrade` hält jedes Update zurück, das ein neues Paket
+braucht (einen neuen Kernel, eine neue Abhängigkeit von `pve-manager`), und lässt den
+Rechner halb aktualisiert zurück; diese Updates werden ebenfalls aufgeführt und
+installiert, neue Pakete, die sie mitbringen, erscheinen als *neu*. Ein solches Update
+kann auch Pakete entfernen: **Updates** nennt sie, die Vorschau des Auftrags führt sie auf,
+und nur eine bei OpsTend angemeldete Person kann ihn freigeben, nie die Regeln der
+Automatisierung. Würde apt ein Paket entfernen, das nicht freigegeben wurde, hält das
+Update an, bevor es etwas ändert; ohne freigegebene Entfernungen darf apt selbst nichts
+entfernen.
+
 Jeder Rechner lässt sich auf seiner Seite anders einstellen (**Systeme → der Rechner →
 Updates**): *automatisch* (der Standard oben), *Sicherheitsupdates*, *alle Updates* oder
 *nur wenn ich sie starte*. Was ein Rechner von selbst installiert, läuft im
@@ -484,7 +495,8 @@ Einstellung bei der nächsten Runde der Selbstverwaltung.
 
 ### Einen Rechner neu starten
 
-Wirkt ein installiertes Update erst nach einem Neustart (apt, dnf, zypper sagen das),
+Wirkt ein installiertes Update erst nach einem Neustart (apt auf Ubuntu und Proxmox VE,
+dnf, zypper sagen das; auf Debian ein Kernel, der seit dem Start installiert wurde),
 schlägt OpsTend vor, den Rechner neu zu starten; standardmäßig gibt eine Person das frei.
 Ein Neustart lässt sich auch auf der Seite des Rechners starten. Er ist fertig, wenn der
 Rechner einen neuen Start meldet und sein OpsTend-Knoten sich seitdem wieder gemeldet hat.

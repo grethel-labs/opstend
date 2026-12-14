@@ -57,7 +57,7 @@ class Machine:
     async def detect(self):
         return self.facts
 
-    async def upgrade(self, security_only=False, pick=None):
+    async def upgrade(self, security_only=False, pick=None, removes=()):
         if self.fail:
             raise CommandError(["zypper", "update"], 8, "file conflicts")
         self.upgraded = True
