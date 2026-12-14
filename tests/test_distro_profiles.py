@@ -66,6 +66,7 @@ def test_who_may_read_the_user_database_on_ubuntu_2604(apparmor):
     assert local.startswith("# Added by OpsTend")
     assert load.calls == [["apparmor_parser", "--replace", str(apparmor["root"] / "who")]]
     assert said == ["AppArmor profile who completed"]
+    assert (apparmor["root"] / "local" / "who").stat().st_mode & 0o777 == 0o600
     # The profile itself is the distribution's and stays as it was.
     assert (apparmor["root"] / "who").read_text() == UBUNTU_2604_WHO
 
@@ -82,9 +83,11 @@ def test_nothing_happens_the_second_time(apparmor):
 def test_the_administrators_own_additions_stay(apparmor):
     own = "# mine\n/srv/wtmp r,\n"
     (apparmor["root"] / "local" / "who").write_text(own)
+    (apparmor["root"] / "local" / "who").chmod(0o640)
     run(apparmor, Loader())
     local = (apparmor["root"] / "local" / "who").read_text()
     assert local.startswith(own)
+    assert (apparmor["root"] / "local" / "who").stat().st_mode & 0o777 == 0o640
     assert "include <abstractions/nameservice-strict>" in local
 
 
