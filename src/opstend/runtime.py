@@ -150,6 +150,7 @@ from opstend.workloads import (
     fence,
     holdback,
     ingress,
+    locations,
     operations,
     outside,
     panel_run,
@@ -203,7 +204,12 @@ SOON_SECONDS = 2.0  # when a background task could not run yet
 VIEW_TIMEOUT = 5.0  # for a view to arrive, plus time for its size
 TICKET_SECONDS = 600  # how long a granted volume copy may take to start
 # Actions that only copy and check data: they run beside the other jobs.
-DATA_ACTIONS = ("workload.backup", "workload.verify_backup", "workload.offsite_push")
+DATA_ACTIONS = (
+    "workload.backup",
+    "workload.verify_backup",
+    "workload.offsite_push",
+    "storage.check",
+)
 MAX_COPIES = 2
 FIREWALL_RETRY = 10.0  # seconds between tries to rebuild the firewall after a start
 FIREWALL_TRIES = 60
@@ -1662,6 +1668,9 @@ class Runtime:
                 doc = self.store.get("service", str(service)) or {}
                 if doc.get("workload_id"):  # repairing a service of an application
                     found.add(f"workload/{doc['workload_id']}")
+            # Internxt rotates its token with every call: one operation at a time there.
+            if lane := locations.lane(self.store, step.action, step.params):
+                found.add(lane)
         return frozenset(found)
 
     def _busy(self) -> set[str]:
@@ -1692,6 +1701,13 @@ class Runtime:
                     continue
             touched = self._touches(job)
             if touched & self._busy():
+                continue
+            # An operation of the web app (on any controller) holds the location's lease.
+            if any(
+                locations.lane_taken(self.store, lane.removeprefix("storage:"))
+                for lane in touched
+                if lane.startswith("storage:")
+            ):
                 continue
             if (
                 step
@@ -2402,6 +2418,30 @@ class Runtime:
             for w, use, exc in uses.waiting(self)
         ]
 
+    def _storage_incidents(self) -> list[Incident]:
+        """Storage locations a person must sign in to again; the others go on."""
+        found = []
+        for doc in self.store.list(locations.SIGN_IN):
+            loc = locations.get(self.store, str(doc.get("id")))
+            if loc is None:
+                continue
+            found.append(
+                Incident(
+                    f"storage-sign-in:{loc.id}",
+                    f"storage/{loc.id}",
+                    tr("Sign in to Internxt again"),
+                    tr(
+                        "Internxt asks for a two-factor code, or the password was changed. "
+                        "Until someone signs in again, no copies go to {name}; the other "
+                        "storage locations go on.",
+                        name=loc.name,
+                    ),
+                    Severity.HIGH,
+                    "needs_operator",
+                )
+            )
+        return found
+
     async def _observe_directory(self) -> None:
         if not self.island.active:
             await directory.refresh(self)
@@ -2410,6 +2450,8 @@ class Runtime:
         _ = self.policy  # pick up policy changes committed by other nodes
         if self.island.active or self.joining():
             return
+        for op in locations.migration(self.store):  # the single storage becomes a location
+            await self.write(op)
         # A fresh host can still join a fleet whose provider is already running.
         configured = self.demo or not self.fresh()
         if configured:
@@ -2425,12 +2467,13 @@ class Runtime:
                 **self.probes,
             },
             nodes=fleet.nodes(),
-            copy_to_outside=(
-                outside.describe(stored["target"]),
-                {n.id for n in fleet.nodes() if outside.may_copy(n)},
+            backup_targets=locations.push_targets(
+                self.store, {n.id for n in fleet.nodes() if outside.may_copy(n)}
             )
-            if (stored := outside.settings(self.store))
-            else None,
+            or None,
+            legacy_target=locations.legacy(self.store),
+            storage_locations=locations.list_locations(self.store),
+            copy_nodes={n.id for n in fleet.nodes() if outside.may_copy(n)},
             data_changed={
                 d["id"]: changed
                 for d in self.store.list("workload")
@@ -2535,6 +2578,7 @@ class Runtime:
                 )
             )
         found += self._uses_incidents()
+        found += self._storage_incidents()
         if not self.demo:
             found += await emergency.look(self)
         setting_up = any(i.id == vulndata.INSTALL_KEY for i in found)

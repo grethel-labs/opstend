@@ -202,7 +202,7 @@ How it is checked:
 What changes for people who sign in this way:
 
 - They have no password in OpsTend. Where an action needs your password (accounts,
-  recovery code, data key, off-site storage), a sign-in of the **last ten minutes** counts
+  recovery code, data key, storage outside the fleet), a sign-in of the **last ten minutes** counts
   instead; otherwise sign out and in again.
 - Their second factor is the provider's business.
 - **Local accounts keep working**, and the last local administrator cannot be removed or

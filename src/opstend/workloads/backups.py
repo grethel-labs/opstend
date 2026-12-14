@@ -122,7 +122,9 @@ class Backup(Localized):
     error: str = ""
     restore_test: RestoreTest | None = None
     sandbox: dict[str, Any] | None = None  # a restore test running on a host right now
-    # The copy outside the fleet: {"state": "copied"|"failed", "snapshot", "at", "error"}
+    # The copies outside the fleet by storage location: {location id: {"state": "copied" |
+    # "failed", "at", "snapshot", "added_bytes"?, "error"?}}. A record from before storage
+    # locations has one flat dict with "to" (`locations.copy_state` reads both).
     outside: dict[str, Any] | None = None
     format: Format = Format.TREE
     repo_snapshot: str = ""  # its snapshot in the repository on the keeping host

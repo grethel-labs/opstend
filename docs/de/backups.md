@@ -142,41 +142,99 @@ mit `opstend-state`.
 ## Außerhalb der Flotte
 
 Backups auf deinen eigenen Rechnern helfen nicht, wenn alle verloren gehen, abbrennen oder
-gestohlen werden. Unter **Einstellungen → Außer Haus** kopiert OpsTend das neueste Backup
-jeder Anwendung in Speicher anderswo, mit [restic](https://restic.net):
+gestohlen werden. Unter **Einstellungen → Speicher** führst du eine Liste von
+**Speicherorten**, und das neueste Backup jeder Anwendung wird in jeden der Orte kopiert,
+die du als **Backup-Ziele** wählst, mit [restic](https://restic.net):
 
-- **Verschlüsselt, bevor es geht.** Ein neues Repository bekommt ein Passwort, das OpsTend
-  erzeugt und einmal anzeigt; bewahre es bei deinem
-  [Wiederherstellungscode](wiederherstellung.md) auf. Damit liest restic die Kopien auch
-  ohne OpsTend. OpsTend behält es bei seinen eigenen Zugangsdaten, damit es auch OpenBao von dort wiederherstellen kann.
+- **Verschlüsselt, bevor es geht.** Der erste Speicherort bekommt ein Passwort für das
+  Repository, das OpsTend erzeugt und einmal anzeigt; bewahre es bei deinem
+  [Wiederherstellungscode](wiederherstellung.md) auf. Alle Speicherorte teilen dieses
+  Passwort, ein Passwort neben dem Wiederherstellungscode genügt also. Damit liest restic
+  die Kopien auch ohne OpsTend. OpsTend behält es bei seinen eigenen Zugangsdaten, damit
+  es auch OpenBao von dort wiederherstellen kann. Ein Ort, an dem schon ein Repository
+  liegt, fragt stattdessen nach dem Passwort dieses Repositorys.
 - **Nur Neues wird gesendet**, und gleiche Daten werden einmal gespeichert.
-- **S3** (AWS und kompatible Dienste wie Garage; gib eine Region nur an, wenn dein Anbieter
-  eine verlangt) oder **SFTP**. Für SFTP gibst du den Host-Schlüssel des Servers ein
-  (`/etc/ssh/ssh_host_ed25519_key.pub` auf dem Server): OpsTend verbindet sich nur mit einem
-  Server, der genau diesen Schlüssel hat.
-- **Wie lange:** je Anwendung eine Zahl täglicher, wöchentlicher und monatlicher Kopien
+- **Sechs Arten von Speicherorten:**
+  - **S3**: AWS und kompatible Dienste wie Garage; gib eine Region nur an, wenn dein
+    Anbieter eine verlangt.
+  - **SFTP**: du gibst den Host-Schlüssel des Servers ein
+    (`/etc/ssh/ssh_host_ed25519_key.pub` auf dem Server); OpsTend verbindet sich nur mit
+    einem Server, der genau diesen Schlüssel hat.
+  - **WebDAV**: ein Server wie Nextcloud oder ownCloud; nimm ein App-Passwort, wenn der
+    Server eines anbietet. Ohne https warnt das Formular, dass das Passwort lesbar
+    unterwegs ist.
+  - **rclone**: füge ein Remote so ein, wie `rclone config show` es ausgibt, für jeden
+    Cloud-Speicher, den rclone erreicht. Optionen, die Programme starten oder Dateien der
+    Maschine lesen, und Typen, die an die eigene Platte der Maschine führen (`local`,
+    `alias`, `union` und ähnliche), werden abgelehnt; die Meldung nennt den Schlüssel
+    oder Typ.
+  - **Internxt**: E-Mail-Adresse des Kontos, Passwort und ein Ordner. Nutzt das Konto
+    Zwei-Faktor-Anmeldung, fragt OpsTend einmal nach einem Code. Es braucht einen
+    Internxt-Tarif, der rclone erlaubt. **Internxt ist gebaut und mit Unit-Tests geprüft,
+    aber noch nicht mit einem echten Konto ausprobiert.** Internxt gibt bei jedem Aufruf
+    einen neuen Token aus; OpsTend führt deshalb auf so einem Ort immer nur eine Aktion
+    zugleich aus und behält den neuesten Token. Geht er verloren, meldet es sich von
+    selbst neu an oder fragt unter **Neu anmelden** nach dem Zwei-Faktor-Code, während die
+    anderen Ziele weiterlaufen.
+    Ein anderer Weg ist der eigene WebDAV-Server von Internxt, eine Anwendung im Katalog
+    („Internxt WebDAV“): hinzufügen, dann als **WebDAV**-Ort eintragen, mit Port und
+    Adresse aus seiner Aktion „Verbindungsdaten anzeigen“ und Benutzername und Passwort von
+    seiner Seite unter „Erzeugte Geheimnisse“ (Schaltfläche „Anzeigen“; das Anzeigen wird im
+    Audit-Log festgehalten). Alle Kopien laufen dann über den Rechner, auf dem er läuft, und
+    das Image legt das Internxt-Passwort in seinem eigenen Container auf eine Kommandozeile.
+    Der direkte Weg oben bleibt der empfohlene.
+  - **REST-Server**: ein restic-REST-Server (`rest-server`) über https, mit Benutzer und
+    Passwort und dem Zertifikat des Servers, wenn es nicht von einer bekannten Stelle
+    stammt. Am sichersten mit `--append-only` auf dem Server: Dann kann niemand, der einen
+    Rechner übernimmt, ältere Kopien löschen.
+- **Getestet, bevor er gespeichert wird.** Beim Hinzufügen oder Ändern wird der Ort von
+  jedem deiner Rechner aus getestet, die kopieren dürfen, und gespeichert, wenn ihn
+  mindestens einer erreicht. Die Liste zeigt je Ort, ob er erreicht wurde, wie viele
+  Rechner ihn erreichen, wann er zuletzt probiert wurde und, wo der Speicher es sagen
+  kann, wie viel Platz frei ist. **Jetzt testen** wiederholt den Test; jeder Ort wird
+  außerdem einmal am Tag getestet. Ein Backup wird auf einem Rechner aufbewahrt, der alle
+  Ziele der Anwendung erreicht, wo es einen gibt.
+- **Backup-Ziele, jedes mit eigener Aufbewahrung.** Die Backup-Ziele sind eine geordnete
+  Liste; jedes behält seine eigene Zahl täglicher, wöchentlicher und monatlicher Kopien
   (standardmäßig 7, 4, 6), unabhängig davon, was auf deinen Rechnern bleibt; die zwei
-  neuesten bleiben immer.
+  neuesten bleiben immer. Ein Ziel, das ausfällt, hält die anderen nicht auf und wird
+  nach sechs Stunden wiederholt. Ein Ort, der das Löschen verweigert (**Dieser Speicher
+  verweigert das Löschen**, für einen Append-only-Server oder einen Schlüssel, der nicht
+  löschen darf), wird von OpsTend nie ausgedünnt; der Server bestimmt, wie lange Kopien
+  bleiben. Ein Ort, der Backup-Ziel ist, lässt sich erst entfernen, wenn du ihn aus den
+  Regeln nimmst.
+- **Je Anwendung:** Auf der Seite der Anwendung steht unter **Backups** bei **Kopien
+  außerhalb der Flotte**: *zu allen Backup-Zielen*, *keine* oder *nur zu gewähltem
+  Speicher*.
 - **Welche Rechner:** Nur deine eigenen kopieren Backups nach außen. Ein [verwalteter
   Rechner](sicherheit.md#was-ein-verwalteter-rechner-bei-sich-hat) bekommt nie die
   Zugangsdaten des Speichers; Backups werden deshalb auf deinen eigenen Rechnern
   aufbewahrt, solange Speicher außerhalb eingerichtet ist.
+- **Warnungen:** Die Seite sagt es, wenn Kopien zu einem Ziel einen Tag lang nicht
+  geklappt haben und wenn weniger als ein Zehntel eines Ortes frei ist.
+- **Vor dieser Seite:** Eine Flotte mit einem S3- oder SFTP-Ziel behält es von selbst als
+  ersten Speicherort und erstes Backup-Ziel; nichts wird neu kopiert. `/api/offsite`
+  antwortet für dieses Ziel wie bisher.
 
 Jede Kopie ist ein Auftrag wie jeder andere, läuft von selbst unter der Regel *backup*,
-und eine fehlgeschlagene wird nach sechs Stunden wiederholt und unter **Betrieb**
-angezeigt.
+und eine fehlgeschlagene wird unter **Betrieb** angezeigt. OpsTends eigener Zustand geht
+ebenfalls in jedes Backup-Ziel.
 
-**Daten zurückholen:** **Einstellungen → Außer Haus → Was dort liegt → Nachsehen** listet
-jede Kopie auf, auch die, die OpsTend nicht mehr aufführt. **Zurückholen** legt eine auf
-einen deiner Rechner; dann **Wiederherstellen** auf der Seite der Anwendung. Ist eine
-Anwendung weg, installiere sie zuerst wieder. Eine zurückgeholte Kopie ist ein eigenes
-Backup (*Von außer Haus zurückgeholt*), neben dem Backup, aus dem sie entstand, falls es
-noch aufbewahrt wird; dieses bleibt, wie es ist.
+**Daten zurückholen:** **Einstellungen → Speicher → Was dort liegt**: wähle den Ort,
+dann listet **Nachsehen** jede Kopie auf, auch die, die OpsTend nicht mehr aufführt.
+**Zurückholen** legt eine auf einen deiner Rechner; dann **Wiederherstellen** auf der
+Seite der Anwendung. Ist eine Anwendung weg, installiere sie zuerst wieder. Eine
+zurückgeholte Kopie ist ein eigenes Backup (*Von außer Haus zurückgeholt*), neben dem
+Backup, aus dem sie entstand, falls es noch aufbewahrt wird; dieses bleibt, wie es ist.
+Auf einer frischen Maschine ohne OpsTend liest die [Wiederherstellung](wiederherstellung.md)
+jede Art von Speicherort.
 
 **Sicherster Aufbau:** Gib OpsTend einen Schlüssel, der schreiben, aber nicht löschen
-darf, und schalte Object Lock für den Bucket ein. Dann kann selbst jemand, der einen
-deiner Rechner übernimmt, ältere Kopien nicht zerstören. Das Ausdünnen schlägt dann fehl
-(und sagt das im Log); lass stattdessen den Speicher alte Objekte ablaufen.
+darf, und schalte Object Lock für den Bucket ein (oder lass den REST-Server im
+Append-only-Modus laufen). Dann kann selbst jemand, der einen deiner Rechner übernimmt,
+ältere Kopien nicht zerstören. Das Ausdünnen schlägt dann fehl (und sagt das im Log),
+sofern du den Ort nicht als löschverweigernd markierst; lass stattdessen den Speicher
+alte Objekte ablaufen.
 
 ## Wo die Dateien liegen
 

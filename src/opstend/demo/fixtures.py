@@ -1295,6 +1295,7 @@ def load(store: Store) -> None:
             ok=True, at=night.created_at + timedelta(minutes=2), host_id=night.host_id
         )
         store.put("backup", night.id, night.model_dump(mode="json"))
+    _storage(store, [kuma, mqtt])
     from opstend.workloads.updates import AppUpdates, ImageUpdate, UpdateKind
 
     store.replace_kind("app_update", {})
@@ -1484,3 +1485,49 @@ def _ai(store: Store) -> None:
             ]
         ),
     )
+
+
+def _storage(store: Store, apps: list[Workload]) -> None:
+    """Two storage locations that are backup targets, and where the newest backups went:
+    most are copied, one failed. No secrets: the demo never calls a node."""
+    from opstend.core.models import utcnow
+    from opstend.workloads import locations
+
+    now = utcnow()
+    nodes = [str(n["id"]) for n in store.list("node")]
+    place = {"ok": True, "at": now.isoformat(), "reachable_from": nodes, "errors": {}}
+    made = [
+        locations.Location(
+            id="nas",
+            name="NAS",
+            kind="webdav",
+            target={
+                "url": "https://nas.example.com/remote.php/dav/files/backup",
+                "vendor": "nextcloud",
+                "user": "backup",
+                "path": "opstend",
+            },
+            checked={**place, "free_bytes": 3_200_000_000_000, "total_bytes": 8_000_000_000_000},
+        ),
+        locations.Location(
+            id="internxt",
+            name="Internxt",
+            kind="internxt",
+            target={"email": "backup@example.com", "path": "opstend"},
+            checked={**place, "free_bytes": 5_000_000_000_000, "total_bytes": 5_000_000_000_000},
+        ),
+    ]
+    store.replace_kind(locations.KIND, {})
+    for loc in made:
+        store.put(locations.KIND, loc.id, loc.model_dump(mode="json"))
+    rules = [locations.BackupTarget(location=loc.id) for loc in made]
+    store.set_meta(
+        locations.RULES,
+        json.dumps({"backup": {"targets": [t.model_dump() for t in rules]}}),
+    )
+    for doc in store.list("backup"):
+        copied = {"state": "copied", "at": doc["created_at"], "snapshot": "0" * 64}
+        failed = {"state": "failed", "at": now.isoformat(), "error": "The server did not answer."}
+        later = doc["workload_id"] == apps[-1].id
+        doc["outside"] = {"nas": copied, "internxt": failed if later else copied}
+        store.put("backup", doc["id"], doc)

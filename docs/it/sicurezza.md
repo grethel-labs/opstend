@@ -217,7 +217,7 @@ Come viene controllato:
 Cosa cambia per chi accede in questo modo:
 
 - Non ha una password in OpsTend. Dove un'azione richiede la tua password (account,
-  codice di ripristino, chiave dei dati, storage fuori sede), conta invece un accesso
+  codice di ripristino, chiave dei dati, storage fuori dalla flotta), conta invece un accesso
   degli **ultimi dieci minuti**; altrimenti esci e accedi di nuovo.
 - Il suo secondo fattore è compito del provider.
 - **Gli account locali continuano a funzionare**, e l'ultimo amministratore locale non

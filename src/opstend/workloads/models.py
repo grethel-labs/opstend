@@ -17,11 +17,12 @@ import ipaddress
 import re
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import (
     Field,
     SerializerFunctionWrapHandler,
+    StringConstraints,
     field_validator,
     model_serializer,
     model_validator,
@@ -256,6 +257,9 @@ class UpdatePolicy(StrEnum):
     OFF = "off"
 
 
+_LOCATION_ID = r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$"
+
+
 class BackupPolicy(Stored):
     """When OpsTend backs an application up on its own, and how long it keeps that."""
 
@@ -263,6 +267,10 @@ class BackupPolicy(Stored):
     every_hours: int = Field(default=24, ge=1, le=24 * 31)
     keep: int = Field(default=3, ge=1, le=60)  # scheduled backups kept
     test_every_days: int = Field(default=7, ge=0, le=365)  # 0: no restore tests
+    # Which backup targets (storage locations) get a copy: all, none, or these ids.
+    outside: (
+        Literal["all", "none"] | list[Annotated[str, StringConstraints(pattern=_LOCATION_ID)]]
+    ) = "all"
 
 
 class Emergency(Stored):

@@ -30,7 +30,9 @@
   },
   "DELETE /api/offsite": {
    "required": [],
-   "body": []
+   "body": [
+    "your_password"
+   ]
   },
   "DELETE /api/public-entry/{workload_id}": {
    "required": [
@@ -57,6 +59,14 @@
   "DELETE /api/session": {
    "required": [],
    "body": []
+  },
+  "DELETE /api/storage/locations/{location_id}": {
+   "required": [
+    "path:location_id"
+   ],
+   "body": [
+    "your_password"
+   ]
   },
   "DELETE /api/tokens/{token_id}": {
    "required": [
@@ -396,6 +406,10 @@
    "body": []
   },
   "GET /api/session": {
+   "required": [],
+   "body": []
+  },
+  "GET /api/storage": {
    "required": [],
    "body": []
   },
@@ -1207,6 +1221,7 @@
     "body:workload"
    ],
    "body": [
+    "location",
     "node",
     "snapshot",
     "workload"
@@ -1628,8 +1643,11 @@
    "body": [
     "access_key",
     "code",
+    "login",
+    "login_code",
     "password",
     "recovery_code",
+    "remote",
     "secret_key",
     "snapshot",
     "ssh_key",
@@ -1644,10 +1662,45 @@
    "body": [
     "access_key",
     "code",
+    "login",
+    "login_code",
     "password",
+    "remote",
     "secret_key",
     "ssh_key",
     "target"
+   ]
+  },
+  "POST /api/storage/locations": {
+   "required": [
+    "body:kind",
+    "body:name"
+   ],
+   "body": [
+    "append_only",
+    "backup_target",
+    "kind",
+    "name",
+    "secrets",
+    "target",
+    "your_password"
+   ]
+  },
+  "POST /api/storage/locations/{location_id}/check": {
+   "required": [
+    "path:location_id"
+   ],
+   "body": []
+  },
+  "POST /api/storage/locations/{location_id}/sign-in": {
+   "required": [
+    "path:location_id",
+    "body:login"
+   ],
+   "body": [
+    "code",
+    "login",
+    "your_password"
    ]
   },
   "POST /api/tokens": {
@@ -2119,6 +2172,31 @@
     "lang"
    ]
   },
+  "PUT /api/storage/locations/{location_id}": {
+   "required": [
+    "path:location_id",
+    "body:kind",
+    "body:name"
+   ],
+   "body": [
+    "append_only",
+    "backup_target",
+    "kind",
+    "name",
+    "secrets",
+    "target",
+    "your_password"
+   ]
+  },
+  "PUT /api/storage/rules": {
+   "required": [
+    "body:backup_targets"
+   ],
+   "body": [
+    "backup_targets",
+    "your_password"
+   ]
+  },
   "PUT /api/users/{user_id}": {
    "required": [
     "path:user_id"
@@ -2158,6 +2236,7 @@
     "enabled",
     "every_hours",
     "keep",
+    "outside",
     "test_every_days"
    ]
   },

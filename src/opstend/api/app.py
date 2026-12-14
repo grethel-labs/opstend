@@ -67,6 +67,7 @@ from opstend.api import identity as identity_api
 from opstend.api import island as island_api
 from opstend.api import notifications as notifications_api
 from opstend.api import offsite as offsite_api
+from opstend.api import storage as storage_api
 from opstend.api import users as users_api
 from opstend.api import workloads as workloads_api
 from opstend.api.auth import (
@@ -876,6 +877,7 @@ def build_app(rt: Runtime, sessions: Sessions | None = None) -> FastAPI:
     users_api.routes(app, rt, sessions, interactive, person)
     disaster_api.routes(app, rt, sessions, admin, interactive)
     offsite_api.routes(app, rt, sessions, admin, operator, interactive)
+    storage_api.routes(app, rt, sessions, admin, interactive)
     secrets_api.routes(app, rt, admin, interactive)
     build_sources_api.routes(app, rt, viewer, interactive)
     entry_api.routes(app, rt, viewer, operator, admin)

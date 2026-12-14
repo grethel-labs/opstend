@@ -304,16 +304,195 @@ test("an application outside OpsTend gets read access to OpenBao and its values"
   await expect(card.locator("tr", { hasText: "printer" })).toHaveCount(0);
 });
 
-test("storage outside the fleet is set up, with an honest warning until then", async ({ page }) => {
-  await page.goto("/#/settings?tab=offsite");
-  await expect(page.getByText("Backups only exist on your own machines.")).toBeVisible();
-  await page.getByRole("button", { name: "Set up storage" }).click();
-  await page.getByRole("button", { name: "SFTP" }).click();
-  await expect(page.locator('[name="offsite-host_key"]')).toBeVisible();
-  await page.locator('[name="offsite-host"]').fill("backup.example.com");
-  await page.locator('[name="account-password"]').fill("the demo asks for none");
-  await page.getByRole("button", { name: "Check and save" }).click();
-  await expect(page.getByText("The demo does not connect to any storage.")).toBeVisible();
+test("the demo shows two storage locations with the state of the copies", async ({ page }) => {
+  await page.goto("/#/settings?tab=storage");
+  await expect(page.getByTestId("location-nas")).toContainText("Backup target 1");
+  await expect(page.getByTestId("location-internxt")).toContainText("Backup target 2");
+  await expect(page.getByTestId("location-nas")).toContainText("https://nas.example.com/remote.php/dav/files/backup");
+  await expect(page.getByText("Internxt · failed").first()).toBeVisible();
+  await expect(page.getByText("NAS · Outside").first()).toBeVisible();
+});
+
+const LOCATIONS = {
+  locations: [
+    { id: "aa11", name: "NAS at the first site", kind: "webdav", target: { url: "https://nas.example.com/dav", user: "me" }, where: "https://nas.example.com/dav/opstend", use: "backup", append_only: false, own_repository_key: false, needs_sign_in: false,
+      checked: { ok: true, at: new Date().toISOString(), reachable_from: ["a"], free_bytes: 50e9, total_bytes: 1e12 }, created_at: "2026-12-01T00:00:00+00:00" },
+    { id: "bb22", name: "Internxt", kind: "internxt", target: { email: "me@example.com", path: "opstend" }, where: "internxt:me@example.com:opstend", use: "backup", append_only: false, own_repository_key: false, needs_sign_in: false,
+      checked: { ok: false, at: "2026-12-01T00:00:00+00:00", errors: { a: "Sign-in failed." } }, created_at: "2026-12-01T00:00:00+00:00" },
+  ],
+  rules: { backup_targets: [{ location: "aa11", keep: { daily: 7, weekly: 4, monthly: 6 } }, { location: "bb22", keep: { daily: 3, weekly: 2, monthly: 1 } }] },
+  applications: [
+    { workload: "w1", name: "Wiki", backup: new Date().toISOString(), copies: { aa11: { state: "copied", at: new Date().toISOString(), error: "" }, bb22: { state: "failed", at: "2026-12-01T00:00:00+00:00", error: "Sign-in failed." } } },
+  ],
+};
+
+// The service worker would answer these requests itself and hide the mocks.
+test.describe("storage locations", () => {
+  test.use({ serviceWorkers: "block" });
+
+  test("storage outside the fleet is set up, with an honest warning until then", async ({ page }) => {
+    await page.route("**/api/storage", (route) => route.fulfill({ json: { locations: [], rules: { backup_targets: [] }, applications: [] } }));
+    await page.goto("/#/settings?tab=offsite"); // the old link opens the storage tab
+    await expect(page.getByRole("tab", { name: "Storage" })).toHaveAttribute("aria-selected", "true");
+    await expect(page.getByText("Backups only exist on your own machines.")).toBeVisible();
+    await page.getByRole("button", { name: "Add storage" }).click();
+    for (const kind of ["S3", "SFTP", "WebDAV", "Internxt", "rclone", "REST server"]) await expect(page.getByRole("button", { name: kind, exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "SFTP" }).click();
+    await expect(page.locator('[name="storage-host_key"]')).toBeVisible();
+    await page.locator('[name="storage-name"]').fill("Office server");
+    await page.locator('[name="storage-host"]').fill("backup.example.com");
+    await page.locator('[name="account-password"]').fill("the demo asks for none");
+    await page.getByRole("button", { name: "Check and save" }).click();
+    await expect(page.getByText("The demo does not connect to any storage.")).toBeVisible();
+  });
+
+  test("a WebDAV location is added, listed with its backup targets and warnings", async ({ page }) => {
+    let sent: Record<string, unknown> | undefined;
+    let added = false;
+    await page.route("**/api/storage", (route) => route.fulfill({ json: added ? LOCATIONS : { locations: [], rules: { backup_targets: [] }, applications: [] } }));
+    await page.route("**/api/storage/locations", (route) => {
+      sent = route.request().postDataJSON();
+      added = true;
+      return route.fulfill({ json: { id: "aa11", created: true, copies: 0, password: "once-shown-password" } });
+    });
+    await page.goto("/#/settings?tab=storage");
+    await page.getByRole("button", { name: "Add storage" }).click();
+    await page.getByRole("button", { name: "WebDAV", exact: true }).click();
+    await page.locator('[name="storage-url"]').fill("http://nas.example.com/dav");
+    await expect(page.getByText("Without https the password travels readable.")).toBeVisible();
+    await page.locator('[name="storage-url"]').fill("https://nas.example.com/dav");
+    await expect(page.getByText("Without https the password travels readable.")).toHaveCount(0);
+    await page.locator('[name="storage-vendor"]').selectOption("owncloud");
+    await page.locator('[name="storage-user"]').fill("me");
+    await page.locator('[name="storage-login"]').fill("app-password");
+    await page.locator('[name="storage-name"]').fill("NAS at the first site");
+    await page.locator('[name="account-password"]').fill("mine");
+    await page.getByRole("button", { name: "Check and save" }).click();
+    await expect(page.getByTestId("new-repository-password").getByTestId("copy-value")).toHaveText("once-shown-password");
+    expect(sent).toMatchObject({
+      your_password: "mine", name: "NAS at the first site", kind: "webdav", backup_target: true, append_only: false,
+      target: { url: "https://nas.example.com/dav", vendor: "owncloud", user: "me" }, secrets: { login: "app-password" },
+    });
+    expect(Object.keys(sent!.target as object)).not.toContain("bucket");
+    await page.getByRole("button", { name: "I have saved it" }).click();
+    const row = page.getByTestId("location-aa11");
+    await expect(row).toContainText("Backup target 1");
+    await expect(row).toContainText("https://nas.example.com/dav/opstend");
+    await expect(page.getByTestId("location-bb22")).toContainText("Not reached");
+    await expect(page.getByTestId("target-bb22")).toContainText("2. Internxt");
+    const wiki = page.getByTestId("app-w1");
+    await expect(wiki).toContainText("NAS at the first site · Outside");
+    await expect(wiki).toContainText("Internxt · failed");
+    await expect(page.getByText("Copies to Internxt have not worked for a day")).toBeVisible();
+    await expect(page.getByText("Less than a tenth of NAS at the first site is free.")).toBeVisible();
+  });
+
+  test("the password of an existing repository is asked for only when the API says so", async ({ page }) => {
+    await page.route("**/api/storage", (route) => route.fulfill({ json: { locations: [], rules: { backup_targets: [] }, applications: [] } }));
+    await page.route("**/api/storage/locations", (route) => {
+      const body = route.request().postDataJSON();
+      if (!body.secrets.password) return route.fulfill({ status: 409, json: { detail: { need: "password", detail: "A repository is there." } } });
+      return route.fulfill({ json: { id: "dd44", created: false, copies: 3, password: null } });
+    });
+    await page.goto("/#/settings?tab=storage");
+    await page.getByRole("button", { name: "Add storage" }).click();
+    await expect(page.locator('[name="storage-password"]')).toHaveCount(0);
+    await page.locator('[name="storage-name"]').fill("Old");
+    await page.locator('[name="storage-endpoint"]').fill("https://s3.example.com");
+    await page.locator('[name="storage-bucket"]').fill("copies");
+    await page.locator('[name="storage-access_key"]').fill("A");
+    await page.locator('[name="storage-secret_key"]').fill("S");
+    await page.locator('[name="account-password"]').fill("mine");
+    await page.getByRole("button", { name: "Check and save" }).click();
+    await expect(page.getByText("A repository is there.")).toBeVisible();
+    await page.locator('[name="storage-password"]').fill("own");
+    await page.getByRole("button", { name: "Check and save" }).click();
+    await expect(page.locator('[name="storage-password"]')).toHaveCount(0);
+  });
+
+  test("Internxt asks for the two-factor code only when the server needs one", async ({ page }) => {
+    const sent: Record<string, any>[] = [];
+    await page.route("**/api/storage", (route) => route.fulfill({ json: { locations: [], rules: { backup_targets: [] }, applications: [] } }));
+    await page.route("**/api/storage/locations", (route) => {
+      const body = route.request().postDataJSON();
+      sent.push(body);
+      if (!body.secrets.code) return route.fulfill({ status: 409, json: { detail: { need: "code", detail: "Internxt asks for a two-factor code." } } });
+      return route.fulfill({ json: { id: "cc33", created: true, copies: 0, password: null } });
+    });
+    await page.goto("/#/settings?tab=storage");
+    await page.getByRole("button", { name: "Add storage" }).click();
+    await page.getByRole("button", { name: "Internxt", exact: true }).click();
+    await expect(page.getByText("Needs an Internxt plan that allows rclone.")).toBeVisible();
+    await expect(page.getByText("This direct way stays the recommended one.")).toBeVisible();
+    await expect(page.locator('[name="storage-code"]')).toHaveCount(0);
+    await page.locator('[name="storage-name"]').fill("Internxt");
+    await page.locator('[name="storage-email"]').fill("me@example.com");
+    await page.locator('[name="storage-path"]').fill("opstend");
+    await page.locator('[name="storage-login"]').fill("secret");
+    await page.locator('[name="account-password"]').fill("mine");
+    await page.getByRole("button", { name: "Check and save" }).click();
+    await expect(page.getByText("Internxt asks for a two-factor code.")).toBeVisible();
+    await page.locator('[name="storage-code"]').fill("123456");
+    await page.getByRole("button", { name: "Check and save" }).click();
+    await expect(page.locator('[name="storage-code"]')).toHaveCount(0);
+    expect(sent).toHaveLength(2);
+    expect(sent[1]).toMatchObject({ kind: "internxt", target: { email: "me@example.com", path: "opstend" }, secrets: { login: "secret", code: "123456" } });
+  });
+
+  test("a pasted rclone remote that reads files of the machine is refused with the reason", async ({ page }) => {
+    await page.route("**/api/storage", (route) => route.fulfill({ json: { locations: [], rules: { backup_targets: [] }, applications: [] } }));
+    await page.route("**/api/storage/locations", (route) => route.fulfill({ status: 422, json: { detail: "The remote type local is refused: it reads the files of this machine." } }));
+    await page.goto("/#/settings?tab=storage");
+    await page.getByRole("button", { name: "Add storage" }).click();
+    await page.getByRole("button", { name: "rclone", exact: true }).click();
+    await expect(page.getByText("Paste one remote as `rclone config show` prints it.")).toBeVisible();
+    await page.locator('[name="storage-name"]').fill("Mine");
+    await page.locator('[name="storage-path"]').fill("data");
+    await page.locator('[name="storage-remote"]').fill("[mine]\ntype = local");
+    await page.locator('[name="account-password"]').fill("mine");
+    await page.getByRole("button", { name: "Check and save" }).click();
+    await expect(page.getByRole("alert")).toContainText("The remote type local is refused");
+  });
+
+  test("what is there and bringing back ask which backup target", async ({ page }) => {
+    const looked: string[] = [];
+    const fetched: Record<string, unknown>[] = [];
+    await page.route("**/api/storage", (route) => route.fulfill({ json: LOCATIONS }));
+    await page.route("**/api/offsite/copies?*", (route) => {
+      looked.push(new URL(route.request().url()).searchParams.get("location") ?? "");
+      return route.fulfill({ json: [{ snapshot: "ab".repeat(8), time: "2026-12-01T02:00:00+00:00", workload: "w1", backup: "b1", name: "Wiki", listed: true }] });
+    });
+    await page.route("**/api/offsite/fetch", (route) => {
+      fetched.push(route.request().postDataJSON());
+      return route.fulfill({ status: 409, json: { detail: "stop here" } });
+    });
+    await page.goto("/#/settings?tab=storage");
+    const where = page.locator('[name="storage-copies-location"]');
+    await where.selectOption("bb22");
+    await page.getByRole("button", { name: "Look", exact: true }).click();
+    await expect.poll(() => looked).toEqual(["bb22"]);
+    await page.getByRole("button", { name: "Bring back" }).click();
+    await expect.poll(() => fetched.length).toBe(1);
+    expect(fetched[0]).toMatchObject({ workload: "w1", location: "bb22" });
+  });
+
+  test("the backup rules of an application go to all targets, none or chosen ones", async ({ page }) => {
+    const sent: Record<string, any>[] = [];
+    await page.route("**/api/storage", (route) => route.fulfill({ json: LOCATIONS }));
+    await page.goto("/#/apps/kuma");
+    const outside = page.locator('[name="backup-outside"]');
+    await expect(outside).toBeVisible();
+    await page.route("**/backup-policy", (route) => {
+      sent.push(route.request().postDataJSON());
+      return route.fulfill({ json: sent.at(-1) });
+    });
+    await outside.selectOption("chosen");
+    await expect.poll(() => sent.length).toBe(1);
+    expect(sent[0]).toMatchObject({ enabled: true, outside: ["aa11"] });
+    await outside.selectOption("none");
+    await expect.poll(() => sent.length).toBe(2);
+    expect(sent[1].outside).toBe("none");
+  });
 });
 
 test("system services and applications are told apart", async ({ page }) => {
@@ -326,7 +505,7 @@ test("system services and applications are told apart", async ({ page }) => {
   // The demo's ntfy server offers the slot, but no channel points at it; the entry is used.
   await expect(page.locator('[data-zorec="slot-app-push"]')).toContainText("not in use");
   await expect(page.locator('[data-zorec="slot-app-entry"]')).not.toContainText("not in use");
-  await expect(page.locator('[data-zorec="slot-backups"]')).toContainText("No copy outside the fleet yet.");
+  await expect(page.locator('[data-zorec="slot-backups"]')).toContainText("A copy goes outside the fleet, encrypted, to");
 });
 
 test("an application says what happens when its host is gone", async ({ page }) => {
@@ -1051,16 +1230,16 @@ test.describe("first start", () => {
     });
     await page.goto("/#/setup?code=ABCD-EFGH-JKMN");
     await page.getByRole("button", { name: /Restore my OpsTend/ }).click();
-    await page.locator('input[name="offsite-endpoint"]').fill("https://s3.example.com");
-    await page.locator('input[name="offsite-bucket"]').fill("copies");
-    await page.locator('input[name="offsite-access_key"]').fill("AKEY");
-    await page.locator('input[name="offsite-secret_key"]').fill("SKEY");
+    await page.locator('input[name="storage-endpoint"]').fill("https://s3.example.com");
+    await page.locator('input[name="storage-bucket"]').fill("copies");
+    await page.locator('input[name="storage-access_key"]').fill("AKEY");
+    await page.locator('input[name="storage-secret_key"]').fill("SKEY");
     const look = page.getByRole("button", { name: "Look for copies" });
     await expect(look).toBeDisabled();
-    await page.locator('input[name="offsite-password"]').fill("wrong");
+    await page.locator('input[name="storage-password"]').fill("wrong");
     await look.click();
     await expect(page.getByText("The repository password is wrong")).toBeVisible();
-    await page.locator('input[name="offsite-password"]').fill("repo-pass");
+    await page.locator('input[name="storage-password"]').fill("repo-pass");
     await look.click();
     const copies = page.getByTestId("restore-copies");
     await expect(copies.getByRole("radio")).toHaveCount(2);

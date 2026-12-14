@@ -457,7 +457,7 @@ positional arguments:
     restore             build a controller on this fresh machine from a copy of the
                         state
     fetch               fetch a copy of the state from the storage outside the fleet
-                        (restic, S3 or SFTP)
+                        (restic)
     quorum              carry on with this voter alone; the others are gone for good
 
 options:

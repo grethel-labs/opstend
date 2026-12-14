@@ -32,13 +32,13 @@ from opstend.core.jobs import (
     JobError,
     StepFailed,
 )
-from opstend.core.models import Guest, GuestKind, GuestState, Health
+from opstend.core.models import Guest, GuestKind, GuestState, Health, Node, NodeState, utcnow
 from opstend.core.policy import Category
 from opstend.core.store import Store
 from opstend.i18n import tr, trn
 from opstend.network.sources import Action
 from opstend.security.catalog import ACTION as CATALOG_ASSESSMENT
-from opstend.workloads import closeoff, requirements
+from opstend.workloads import closeoff, locations, outside, requirements
 from opstend.workloads.backends import backend_for
 from opstend.workloads.operations import ACTION as SCOPED_OPERATION
 
@@ -264,6 +264,7 @@ OWN_ENDPOINT = frozenset(
         "workload.run_action",
         "workload.update",
         "workload.verify_backup",
+        "storage.check",
     }
 )
 # Only administrators may approve these, whoever prepared them.
@@ -931,9 +932,17 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
         "workload.offsite_push": (
             Category.BACKUP,
             lambda p: tr(
-                "Copy the backup of {workload} from {when:%Y-%m-%d %H:%M} to the storage outside",
+                "Copy the backup of {workload} from {when:%Y-%m-%d %H:%M} to {location}",
                 workload=w(p),
                 when=_backup_time(store, p),
+                location=_location(store, p).name,
+            ),
+        ),
+        "storage.check": (
+            Category.BACKUP,
+            lambda p: tr(
+                "Test the storage {name} from every machine that may copy",
+                name=_location(store, p).name,
             ),
         ),
         "workload.offsite_fetch": (
@@ -1435,6 +1444,26 @@ def _adapter_facts(p: dict[str, Any], s: Store) -> Any:
     ]
 
 
+def _location(store: Store, p: dict[str, Any]) -> locations.Location:
+    """The storage location of a copy; a job from before locations has none and means
+    the first backup target."""
+    found = locations.chosen(store, p.get("location"))
+    if found is None:
+        raise JobError(
+            tr("This storage location no longer exists.")
+            if p.get("location")
+            else tr("No storage outside the fleet is set up.")
+        )
+    return found
+
+
+def _offsite_facts(p: dict[str, Any], s: Store) -> Any:
+    """As `_backup_facts`, and the location named; a job from before locations keeps
+    the facts it was approved with."""
+    facts = _backup_facts(p, s)
+    return [facts, p["location"]] if p.get("location") else facts
+
+
 def _backup_facts(p: dict[str, Any], s: Store) -> Any:
     """A restore replaces data: it must still mean the backup and application it showed."""
     record = s.get("backup", str(p.get("backup"))) or {}
@@ -1545,8 +1574,14 @@ FACTS: dict[str, Callable[[dict[str, Any], Store], Any]] = {
     # Zorec's model sources as they were previewed: what the step changes.
     "model_service.connect": lambda p, s: _ai_facts(s),
     "model_service.forget": lambda p, s: _ai_facts(s),
-    "workload.offsite_push": _backup_facts,
-    "workload.offsite_fetch": lambda p, s: [p.get("snapshot"), s.get("node", p["node"]) and True],
+    "workload.offsite_push": _offsite_facts,
+    # The place as it was previewed: another address or kind makes it stale.
+    "storage.check": lambda p, s: (s.get(locations.KIND, str(p["location"])) or {}).get("target"),
+    "workload.offsite_fetch": lambda p, s: [
+        p.get("snapshot"),
+        s.get("node", p["node"]) and True,
+        *([p["location"]] if p.get("location") else []),
+    ],
     # Where the service goes, and that the name is still free.
     "vulnerability_data.install": lambda p, s: [
         (s.get("host", p["host"]) or {}).get("address"),
@@ -1879,6 +1914,8 @@ class DemoBackend:
                 if u["target"] == p["device"]:
                     s.delete("update", u["id"])
             return {}
+        if action == "storage.check":
+            return await self._check_storage(p)
         if action in BACKUP_ACTIONS:
             return await self._backup(action, p)
         if action.startswith("workload."):
@@ -1899,6 +1936,18 @@ class DemoBackend:
                     s.delete("update", u["id"])
             return {}
         return {}
+
+    async def _check_storage(self, p: dict[str, Any]) -> dict[str, Any]:
+        """The demo reaches every location from every machine that may copy."""
+        loc = _location(self.store, p)
+        await self._wait(2)
+        nodes = [
+            n["id"] for n in self.store.list("node") if outside.may_copy(Node.model_validate(n))
+        ]
+        checked = {"ok": True, "at": utcnow().isoformat(), "reachable_from": nodes, "errors": {}}
+        data = {**loc.model_dump(mode="json"), "checked": checked}
+        self.store.put(locations.KIND, loc.id, data)
+        return {"ok": True, "reachable_from": len(nodes)}
 
     async def _backup(self, action: str, p: dict[str, Any]) -> dict[str, Any]:
         from opstend.demo.backups import carry_out
@@ -2269,6 +2318,8 @@ class LiveBackend:
             guest, adapter = self._guest(p["guest"])
             await adapter.migrate(guest, p["host"].rsplit(":", 1)[-1])
             return {"before": guest.host_id}
+        if action == "storage.check":
+            return await self._check_storage(p)
         if action in BACKUP_ACTIONS:
             return await self._backup(action, p)
         if action.startswith("workload."):
@@ -2879,6 +2930,27 @@ class LiveBackend:
         ops.built = self.images
         return ops
 
+    def storage_nodes(self) -> dict[str, Any]:
+        """Every machine of yours that may copy to storage outside the fleet (node id ->
+        its runner, or None when it cannot be reached right now)."""
+        nodes: dict[str, Any] = {}
+        for doc in self.store.list("node"):
+            if not outside.may_copy(Node.model_validate(doc)):
+                continue
+            host = str(doc.get("host_id") or "")
+            healthy = doc.get("state") == NodeState.HEALTHY
+            nodes[doc["id"]] = self.linux[host].runner if healthy and host in self.linux else None
+        return nodes
+
+    async def _check_storage(self, p: dict[str, Any]) -> dict[str, Any]:
+        """Test a storage location from every machine that may copy to it."""
+        loc = _location(self.store, p)
+        nodes = self.storage_nodes()
+        if not nodes:
+            raise RuntimeError(tr("None of your machines may copy to storage outside the fleet."))
+        found = await self.backup_ops(p.get("job")).check_location(loc.id, nodes)
+        return {"ok": found["ok"], "reachable_from": len(found["reachable_from"])}
+
     async def _backup(self, action: str, p: dict[str, Any]) -> dict[str, Any]:
         from opstend.workloads import configure
 
@@ -2921,9 +2993,10 @@ class LiveBackend:
         if action == "workload.restore":
             return await ops.restore(p["backup"])
         if action == "workload.offsite_push":
-            return dict(await ops.push_outside(p["backup"]))
+            return dict(await ops.push_outside(p["backup"], _location(self.store, p).id))
         if action == "workload.offsite_fetch":
-            return dict(await ops.fetch_outside(p["workload"], p["snapshot"], p["node"]))
+            where = _location(self.store, p).id
+            return dict(await ops.fetch_outside(p["workload"], p["snapshot"], p["node"], where))
         await ops.delete(p["backup"])
         return {}
 

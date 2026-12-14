@@ -41,7 +41,7 @@ its English page.
 | Catalog | Katalog | Catalogue | Catalogo | Catálogo |
 | Backup | Backup / Sicherung | Sauvegarde | Backup | Copia de seguridad |
 | Restore | Wiederherstellen | Restaurer | Ripristinare | Restaurar |
-| Off-site (storage outside the fleet) | Außer Haus | Hors site | Fuori sede | Fuera de las instalaciones |
+| Storage location (outside the fleet) | Speicherort | Emplacement de stockage | Posizione di storage | Ubicación de almacenamiento |
 | Recovery code | Wiederherstellungscode | Code de récupération | Codice di ripristino | Código de recuperación |
 | Maintenance window | Wartungsfenster | Fenêtre de maintenance | Finestra di manutenzione | Ventana de mantenimiento |
 | Kill switch | Notschalter | Arrêt d'urgence | Interruttore di emergenza | Interruptor de emergencia |

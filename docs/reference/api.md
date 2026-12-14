@@ -79,10 +79,17 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `GET /api/disaster/copy` | admin (web app only) | The newest copy of the state, encrypted for the recovery code |
 | `POST /api/disaster/copy` | admin (web app only) | Save OpsTend's state now |
 | `GET /api/offsite` | admin | Where backups are copied to, and whether each application's newest one is there |
-| `PUT /api/offsite` | admin (web app only) | Try the storage and remember it |
-| `DELETE /api/offsite` | admin (web app only) | Stop copying backups outside |
-| `GET /api/offsite/copies` | admin | Every copy in the storage outside, newest first, asked there right now |
+| `PUT /api/offsite` | admin (web app only) | Try the storage and remember it as the first backup target |
+| `DELETE /api/offsite` | admin (web app only) | Stop copying backups to the first backup target |
+| `GET /api/offsite/copies` | admin | Every copy in a storage location, newest first, asked there right now |
 | `POST /api/offsite/fetch` | operator | Bring a copy back to one of your machines, so it can be restored |
+| `GET /api/storage` | admin | Every storage location (never its secrets), the rules saying which of them backups go to, and for each application where its newest backup has been copied |
+| `POST /api/storage/locations` | admin (web app only) | Test a new location from every machine of yours and keep it if one reaches it |
+| `PUT /api/storage/locations/{location_id}` | admin (web app only) | Change a location and test it again |
+| `DELETE /api/storage/locations/{location_id}` | admin (web app only) | Remove a location and its secrets |
+| `POST /api/storage/locations/{location_id}/check` | admin (web app only) | Test a location now from every machine of yours; the answer is what each machine saw and, where the storage can tell, how much room is left |
+| `POST /api/storage/locations/{location_id}/sign-in` | admin (web app only) | Sign in to an Internxt location again (after a password change or when it asked for a two-factor code) |
+| `PUT /api/storage/rules` | admin (web app only) | Say which locations every backup is copied to (in this order) and how many copies each keeps |
 | `GET /api/secrets` | admin | Where the secrets of applications live, and how OpenBao is (never a value) |
 | `POST /api/secrets/openbao` | admin (web app only) | Run OpenBao as a system service and move every secret that belongs there into it: one job with a preview |
 | `DELETE /api/secrets/openbao` | admin (web app only) | Refused since OpenBao holds the secrets of applications and services: there is no built-in store for them to go back to |
@@ -357,11 +364,14 @@ Body (`Storage`):
 | Field | Type | Default | Meaning |
 | --- | --- | --- | --- |
 | `code` | string |  | The setup code of this installation |
-| `target` | Target | **required** | Where the copies are, as in the off-site settings |
+| `target` | Place | **required** | Where the copies are, as in the storage locations |
 | `password` | string |  | The repository password |
 | `access_key` | string |  | S3 only |
 | `secret_key` | string |  | S3 only |
 | `ssh_key` | string |  | SFTP only: the private key |
+| `login` | string |  | WebDAV, REST or Internxt: the server's password |
+| `remote` | string |  | rclone only: the one remote section |
+| `login_code` | string |  | Internxt only: the two-factor code, when asked for |
 
 ### `POST /api/setup/outside`
 
@@ -376,11 +386,14 @@ Body (`FromOutside`):
 | Field | Type | Default | Meaning |
 | --- | --- | --- | --- |
 | `code` | string |  | The setup code of this installation |
-| `target` | Target | **required** | Where the copies are, as in the off-site settings |
+| `target` | Place | **required** | Where the copies are, as in the storage locations |
 | `password` | string |  | The repository password |
 | `access_key` | string |  | S3 only |
 | `secret_key` | string |  | S3 only |
 | `ssh_key` | string |  | SFTP only: the private key |
+| `login` | string |  | WebDAV, REST or Internxt: the server's password |
+| `remote` | string |  | rclone only: the one remote section |
+| `login_code` | string |  | Internxt only: the two-factor code, when asked for |
 | `snapshot` | string | **required** | The copy, from the list |
 | `recovery_code` | string | **required** | The recovery code of the copy |
 | `take_over` | string |  | The lost controller this machine replaces |
@@ -1606,7 +1619,9 @@ Role: **admin**.
 
 ### `PUT /api/offsite`
 
-Try the storage and remember it. For a new repository the answer holds the
+Try the storage and remember it as the first backup target. A storage of
+another kind than that target becomes a new location in front of it; the old one
+stays until someone removes it. For a new repository the answer holds the
 password OpsTend made, **once**: keep it with the recovery code.
 
 Role: **admin (web app only)**.
@@ -1624,20 +1639,35 @@ Body (`SetUp`):
 
 ### `DELETE /api/offsite`
 
-Stop copying backups outside. What is there stays there.
+Stop copying backups to the first backup target. That location is removed
+with its secrets, except those another location still uses; what is stored there
+stays there. Needs `your_password`, as `DELETE /api/storage/locations/{id}` does.
 
 Role: **admin (web app only)**.
 
+Body (`Confirmed`):
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `your_password` | string |  |  |
+
 ### `GET /api/offsite/copies`
 
-Every copy in the storage outside, newest first, asked there right now.
+Every copy in a storage location, newest first, asked there right now. With
+`location` (an id from `/api/storage`) that location; without, the first backup
+target. An unknown location answers 404.
 
 Role: **admin**.
+
+| Parameter | In | Type | Required |
+| --- | --- | --- | --- |
+| `location` | query | string |  |
 
 ### `POST /api/offsite/fetch`
 
 Bring a copy back to one of your machines, so it can be restored. Returns the
-job to approve.
+job to approve. `location` names the storage location it is brought from (the
+first backup target without it); an unknown one answers 404.
 
 Role: **operator**.
 
@@ -1648,6 +1678,122 @@ Body (`Fetch`):
 | `workload` | string | **required** |  |
 | `snapshot` | string | **required** |  |
 | `node` | string |  |  |
+| `location` | string |  |  |
+
+### `GET /api/storage`
+
+Every storage location (never its secrets), the rules saying which of them
+backups go to, and for each application where its newest backup has been copied.
+
+Role: **admin**.
+
+### `POST /api/storage/locations`
+
+Test a new location from every machine of yours and keep it if one reaches it.
+The first location also makes the repository password all locations share; the
+answer holds it **once**: keep it with the recovery code. For Internxt, the
+sign-in (`login`, and `code` when asked) happens first; a missing two-factor
+code answers 409 with `need: code` and nothing is kept.
+
+Role: **admin (web app only)**.
+
+Body (`LocationBody`):
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `your_password` | string |  |  |
+| `name` | string | **required** |  |
+| `kind` | string | **required** |  |
+| `target` | object |  |  |
+| `append_only` | boolean | `false` |  |
+| `backup_target` | boolean | `true` |  |
+| `secrets` | Secrets |  |  |
+
+### `PUT /api/storage/locations/{location_id}`
+
+Change a location and test it again. A secret left empty stays as it is; the
+old location stays when the test fails.
+
+Role: **admin (web app only)**.
+
+| Parameter | In | Type | Required |
+| --- | --- | --- | --- |
+| `location_id` | path | string | yes |
+
+Body (`LocationBody`):
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `your_password` | string |  |  |
+| `name` | string | **required** |  |
+| `kind` | string | **required** |  |
+| `target` | object |  |  |
+| `append_only` | boolean | `false` |  |
+| `backup_target` | boolean | `true` |  |
+| `secrets` | Secrets |  |  |
+
+### `DELETE /api/storage/locations/{location_id}`
+
+Remove a location and its secrets. What is stored there stays there. Refused
+while backups still go there: take it out of the rules first.
+
+Role: **admin (web app only)**.
+
+| Parameter | In | Type | Required |
+| --- | --- | --- | --- |
+| `location_id` | path | string | yes |
+
+Body (`Confirmed`):
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `your_password` | string |  |  |
+
+### `POST /api/storage/locations/{location_id}/check`
+
+Test a location now from every machine of yours; the answer is what each
+machine saw and, where the storage can tell, how much room is left.
+
+Role: **admin (web app only)**.
+
+| Parameter | In | Type | Required |
+| --- | --- | --- | --- |
+| `location_id` | path | string | yes |
+
+### `POST /api/storage/locations/{location_id}/sign-in`
+
+Sign in to an Internxt location again (after a password change or when it asked
+for a two-factor code). The new sign-in replaces the old one and the request to
+sign in disappears. A missing code answers 409 with `need: code`; while another
+operation runs on the location for more than half a minute, 409 too.
+
+Role: **admin (web app only)**.
+
+| Parameter | In | Type | Required |
+| --- | --- | --- | --- |
+| `location_id` | path | string | yes |
+
+Body (`InternxtSignIn`):
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `your_password` | string |  |  |
+| `login` | string | **required** |  |
+| `code` | string |  |  |
+
+### `PUT /api/storage/rules`
+
+Say which locations every backup is copied to (in this order) and how many
+copies each keeps. An unknown location is refused.
+
+Role: **admin (web app only)**.
+
+Body (`RulesBody`):
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `your_password` | string |  |  |
+| `backup_targets` | list of BackupTarget | **required** |  |
 
 ## Overview and events
 
@@ -2703,6 +2849,7 @@ Body (`NewBackupPolicy`):
 | `every_hours` | integer | `24` |  |
 | `keep` | integer | `3` |  |
 | `test_every_days` | integer | `7` |  |
+| `outside` | `all` \\| `none` \\| list of string | `"all"` |  |
 
 ### `POST /api/workloads/{workload_id}/actions`
 

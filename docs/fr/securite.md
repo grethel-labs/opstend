@@ -227,7 +227,7 @@ Comment c'est vérifié :
 Ce qui change pour les personnes qui se connectent ainsi :
 
 - Elles n'ont pas de mot de passe dans OpsTend. Là où une action demande votre mot de
-  passe (comptes, code de récupération, clé de données, stockage hors site), une
+  passe (comptes, code de récupération, clé de données, stockage hors du parc), une
   connexion des **dix dernières minutes** compte à la place ; sinon, déconnectez-vous et
   reconnectez-vous.
 - Leur second facteur est l'affaire du fournisseur.

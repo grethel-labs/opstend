@@ -80,10 +80,15 @@ al solito e **non configurarlo** come un nuovo OpsTend. Poi scegli una di queste
 ### Dall'archivio fuori dalla flotta, nell'app
 
 Con un [archivio fuori dalla flotta](backup.md#fuori-dalla-flotta) configurato, la copia
-più recente è lì. Serve ciò che hai inserito in **Impostazioni → Fuori sede** (S3:
-indirizzo del server, bucket, cartella, chiave di accesso e chiave segreta; SFTP: server,
-porta, utente, cartella, chiave dell'host e chiave privata), la password del repository
-che OpsTend ha mostrato allora e il codice di ripristino.
+più recente è lì. Serve ciò che hai inserito in **Impostazioni → Storage** per una delle
+posizioni: S3 (indirizzo del server, bucket, cartella, chiave di accesso e chiave
+segreta), SFTP (server, porta, utente, cartella, chiave dell'host e chiave privata),
+WebDAV (indirizzo, tipo di server, utente, cartella, password), Internxt (indirizzo
+e-mail dell'account, password, cartella), rclone (il remote che hai incollato) o un server
+REST (indirizzo, cartella, utente e password, il certificato del server se non proviene da
+un'autorità nota). Serve anche la password del repository che OpsTend ha mostrato allora e
+il codice di ripristino. Internxt è costruito e provato con test unitari, ma non è ancora
+stato provato con un account reale.
 
 1. Apri il link stampato dall'installatore. Nella prima schermata scegli **Ripristina il
    mio OpsTend**.
@@ -104,9 +109,12 @@ nulla.
 ### Dall'archivio fuori dalla flotta, dalla riga di comando
 
 Senza browser, `opstend recovery fetch` elenca le copie presenti e ne salva una (la più
-recente, o quella indicata con `--copy`). Usa il restic che OpsTend installa. La password
-del repository viene da `--password-file` o `RESTIC_PASSWORD`, le chiavi S3 da
-`AWS_ACCESS_KEY_ID` e `AWS_SECRET_ACCESS_KEY`; ciò che manca, lo chiede.
+recente, o quella indicata con `--copy`). Usa il restic che OpsTend installa, e per i
+tipi basati su rclone il rclone fissato che OpsTend installa. La password del repository
+viene da `--password-file` o `RESTIC_PASSWORD`, le chiavi S3 da `AWS_ACCESS_KEY_ID` e
+`AWS_SECRET_ACCESS_KEY`, la password di un server WebDAV o REST da `--login-file` o
+`OPSTEND_STORAGE_LOGIN`, la password di Internxt da `OPSTEND_STORAGE_LOGIN` e il suo codice
+a due fattori (solo se richiesto) da `OPSTEND_STORAGE_CODE`; ciò che manca, lo chiede.
 
 ```sh
 # S3
@@ -115,6 +123,15 @@ sudo opstend recovery fetch --s3 https://s3.example.com/bucket/folder
 # SFTP
 sudo opstend recovery fetch --sftp backup@storage.example.com:/srv/opstend \
   --host-key "ssh-ed25519 AAAA…" --ssh-key-file /root/storage-key
+# WebDAV (--vendor nextcloud, owncloud … if it is one of those)
+sudo opstend recovery fetch --webdav https://cloud.example.com/remote.php/dav/files/me \
+  --user me --path opstend
+# rclone: a file with the remote, as `rclone config show` prints it
+sudo opstend recovery fetch --rclone-config /root/remote.conf --path opstend
+# Internxt
+sudo opstend recovery fetch --internxt me@example.com --path opstend
+# restic REST server (--cacert for a certificate that is not from a known authority)
+sudo opstend recovery fetch --rest https://nas.example.com:8000 --user me --path opstend
 ```
 
 Salva `opstend-state-….opr` nella cartella corrente (`--to` ne indica un'altra, creata
@@ -204,7 +221,7 @@ Cosa aspettarsi:
   non le avvia con dati vuoti.** Ripristina ciascuna da un backup su una macchina
   sopravvissuta (apri l'applicazione, **Backup**). Quelle sulla macchina che la nuova ha
   sostituito dicono che i loro dati non sono più sul loro host: riporta indietro la loro
-  copia più recente da fuori della flotta (**Impostazioni → Fuori sede**) se nessuna
+  copia più recente da fuori della flotta (**Impostazioni → Storage**) se nessuna
   macchina ne ha conservata una, poi ripristinala. Provato il 2 dicembre 2026: un'intera
   sede persa, OpsTend e un'applicazione ripristinati su una macchina nuova dalle copie
   esterne.

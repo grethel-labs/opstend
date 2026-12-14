@@ -572,8 +572,14 @@ class Keeping(Keeper):
         return await super().run(argv, check=check, input_data=input_data, timeout=timeout)
 
 
+def first(store):
+    from opstend.workloads import locations
+
+    return locations.targets(store)[0][0].id
+
+
 async def keeping_lab(log, **keeping):
-    from opstend.workloads import outside
+    from opstend.workloads import locations, outside
 
     store, record = lab()
     record.format, record.repo_snapshot = Format.RESTIC, "e" * 64
@@ -586,6 +592,8 @@ async def keeping_lab(log, **keeping):
     keeper.key = await ops.key("notes", create=True)
     target = {"kind": "sftp", "host": "backup.example", "user": "u", "path": "/b"}
     store.set_meta(outside.META, json.dumps({"target": target, "secrets": {}, "keep": {}}))
+    for op in locations.migration(store):  # the single storage became the first location
+        store.apply(op)
     return store, record, ops, keeper
 
 
@@ -593,7 +601,7 @@ async def test_a_copy_brought_back_is_a_backup_of_its_own_beside_the_original():
     log = []
     store, record, ops, keeper = await keeping_lab(log)
     before = store.get("backup", record.id)
-    done = await ops.fetch_outside("notes", "ab12ab12", "node-b")
+    done = await ops.fetch_outside("notes", "ab12ab12", "node-b", first(store))
     assert done["backup"] != record.id
     assert store.get("backup", record.id) == before, "the original keeps its record"
     fetched = store.get("backup", done["backup"])
@@ -608,7 +616,7 @@ async def test_a_copy_of_a_backup_that_is_gone_is_brought_back_from_what_travell
     log = []
     store, record, ops, _keeper = await keeping_lab(log)
     store.delete("backup", record.id)  # thinned out since
-    done = await ops.fetch_outside("notes", "ab12ab12", "node-b")
+    done = await ops.fetch_outside("notes", "ab12ab12", "node-b", first(store))
     fetched = store.get("backup", done["backup"])
     assert fetched["kind"] == "fetched" and fetched["fetched_from"] == record.id
     assert fetched["workload"]["services"][1]["image"] == "ghcr.io/acme/notes:2.0"
@@ -620,7 +628,7 @@ async def test_an_older_machine_never_takes_over_a_record_when_bringing_a_copy_b
     store, record, ops, _keeper = await keeping_lab(log, stored_as=False)
     before = store.get("backup", record.id)
     with pytest.raises(RuntimeError, match="still kept in the fleet"):
-        await ops.fetch_outside("notes", "ab12ab12", "node-b")
+        await ops.fetch_outside("notes", "ab12ab12", "node-b", first(store))
     assert store.get("backup", record.id) == before
     assert len(store.list("backup")) == 1
 
