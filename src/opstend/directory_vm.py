@@ -31,7 +31,7 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
-from opstend import directory, directory_realm
+from opstend import directory, directory_backup, directory_realm
 from opstend.core.jobs import Context, Job, JobError, Step
 from opstend.core.store import Store
 from opstend.i18n import tr
@@ -104,6 +104,7 @@ def overview(rt: Runtime) -> dict[str, Any]:
         "vm": current(rt),
         "servers": servers(rt),
         "admin_password": directory_realm.has_secret(rt, directory_realm.ADMIN_SECRET),
+        "backups": directory_backup.records(rt),
     }
 
 

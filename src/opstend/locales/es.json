@@ -4662,5 +4662,14 @@
  "Show the administrator password": "Mostrar la contraseña del administrador",
  "The Directory in the VM did not answer over HTTPS: {reason}": "El Directory de la VM no respondió por HTTPS: {reason}",
  "The Directory's VM did not return the Directory's CA certificate.": "La VM del Directory no devolvió el certificado de CA del Directory.",
- "The Directory's VM is not there yet.": "La VM del Directory aún no existe."
+ "The Directory's VM is not there yet.": "La VM del Directory aún no existe.",
+ "An application is named {name}, which the Directory's backups use.": "Una aplicación se llama {name}, el nombre que usan las copias de seguridad del Directory.",
+ "Back up the Directory": "Hacer copia de seguridad del Directory",
+ "Back up the Directory while it runs and keep the newest {keep} backups on another node.": "Hacer copia de seguridad del Directory mientras funciona y guardar las {keep} copias más recientes en otro nodo.",
+ "Backed up every night while it runs; no backup yet.": "Se copia cada noche mientras funciona; aún no hay copia.",
+ "Backed up every night while it runs. Backups kept: {count}, the newest from {at}.": "Se copia cada noche mientras funciona. Copias guardadas: {count}, la más reciente del {at}.",
+ "No other node of the fleet can keep the Directory's backups.": "Ningún otro nodo de la flota puede guardar las copias de seguridad del Directory.",
+ "OpsTend runs no Directory VM to back up.": "OpsTend no ejecuta ninguna VM del Directory que copiar.",
+ "The Directory could not be backed up: {reason}": "No se pudo hacer copia de seguridad del Directory: {reason}",
+ "The Directory's VM did not say where its backup is.": "La VM del Directory no dijo dónde está su copia de seguridad."
 }
