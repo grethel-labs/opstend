@@ -38,6 +38,11 @@ VENDORED = Path(__file__).parent / "data" / "vendored"
 HOSTNAME = "ipa01.example.org"
 ADDRESS = "10.20.30.10"  # private, as the Directory must be
 BASE = "dc=example,dc=org"
+# Some options FreeIPA's user_add knows; it refuses any other (OptionError).
+USER_ADD_OPTIONS = frozenset({
+    "givenname", "sn", "cn", "displayname", "gecos", "mail", "title", "ou",
+    "userpassword", "random", "loginshell", "homedirectory", "noprivate",
+})  # fmt: skip
 
 
 class Directory:
@@ -87,6 +92,9 @@ class Directory:
                                                                    "domain": "example.org"}}})  # fmt: skip
         if method.startswith("sysaccount_") and self.old:
             return error("CommandError")
+        if method == "user_add" and set(options) - USER_ADD_OPTIONS:
+            # Like FreeIPA: user_add knows no description, for example.
+            return error("OptionError")
         if method in ("sysaccount_add", "user_add"):
             password = f"Random{len(self.accounts)}Password"
             self.accounts[name] = {
