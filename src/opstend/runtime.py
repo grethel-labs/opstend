@@ -1883,7 +1883,13 @@ class Runtime:
         own = vulndata.adapter_update_steps(self, w.id)
         if own:
             return offered, own
-        params = {"workload": w.id, "adapter": offered.version, "images": offered.images}
+        params: dict[str, Any] = {
+            "workload": w.id,
+            "adapter": offered.version,
+            "images": offered.images,
+        }
+        if offered.source:  # for the preview: what is built, from where
+            params["source"] = offered.source
         return offered, [Step(action="workload.update", params=params)]
 
     def adapter_updates(self) -> list[dict[str, Any]]:

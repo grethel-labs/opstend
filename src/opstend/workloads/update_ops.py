@@ -241,6 +241,12 @@ class UpdateOps(BackupOps):
         target, _notes = redefine.rebuilt(
             current, found, base, digests=digests, values=values, secret_ids=made
         )
+        try:
+            target, built = await self._built_here(current, target, found)
+        except Exception:
+            for secret_id in made.values():
+                await self.write({"op": "delete", "kind": "secret", "id": secret_id})
+            raise
 
         async def failed(reason: str, no_trial: bool) -> None:
             await self._failed(
@@ -270,7 +276,47 @@ class UpdateOps(BackupOps):
                 await self.write({"op": "delete", "kind": "secret", "id": secret_id})
             raise
         await self._installed(current.id, offered.images, adapter=found.version)
-        return {**result, "adapter": found.version}
+        return {**result, "adapter": found.version, **({"built": built} if built else {})}
+
+    async def _built_here(
+        self, current: Workload, target: Workload, found: Adapter
+    ) -> tuple[Workload, dict[str, str]]:
+        """Before a new version of the adapter is tried: the images it builds from source
+        are on the application's host. The image the offer named (by the ID its build
+        made) is carried there from a host that has it; when no host has it any more, or
+        it was never built, the adapter's commit is built there (a build of the same
+        source already on that host is reused). Returns the application with those images
+        and the image IDs it built here."""
+        source = redefine.built_from(current, target, found)
+        if source is None:
+            return target, {}
+        if self.built is None:
+            raise RuntimeError(
+                tr("This needs hosts that run OpsTend themselves (add them as hosts).")
+            )
+        host = current.host_id or ""
+        wanted = {s.name: s for s in target.services if s.name in source["services"]}
+        missing = []
+        for name, service in wanted.items():
+            if service.image_id:
+                try:
+                    await self.built.ensure(service.image_id, host)
+                    continue
+                except (RuntimeError, OSError, CommandError) as exc:
+                    log.info("%s is built again on %s: %s", service.image_id, host, exc)
+            missing.append(name)
+        if not missing:
+            return target, {}
+        made = await self.built.build_adapter(found, host)
+        for service in target.services:
+            if service.name in missing and service.name in made:
+                service.image = made[service.name].image
+                service.image_id = made[service.name].image_id
+        for service in (target.definition or {}).get("services") or []:
+            if service.get("name") in missing and service["name"] in made:
+                service["image"] = made[service["name"]].image
+                service["image_id"] = made[service["name"]].image_id
+        return target, {n: made[n].image_id for n in missing if n in made}
 
     async def _new_secrets(
         self, current: Workload, found: Adapter, base: Adapter | None, values: dict[str, Any]

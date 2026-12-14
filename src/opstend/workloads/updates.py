@@ -293,11 +293,13 @@ async def moved(images: dict[str, str], registry: Registry) -> list[str]:
     the preview showed other bytes than the tag means now. One the registry cannot be
     asked about is not counted: the digest still names exactly what was approved.
     """
+    from opstend.builder.image import BUILT
+
     out = []
     for service, image in sorted(images.items()):
         tag, digest = tag_and_digest(image_parts(image)[2])
-        if not tag or not digest:
-            continue
+        if not tag or not digest or image.startswith(BUILT):
+            continue  # a built image is named by its image ID, which no registry knows
         try:
             now = await registry.digest(image)
         except RegistryError as exc:
