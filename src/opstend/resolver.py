@@ -55,6 +55,7 @@ import re
 import secrets
 import shutil
 import socket
+import stat
 import struct
 import subprocess
 import sys
@@ -111,11 +112,14 @@ def _like(*paths: Path) -> Path:
     return next((p for p in (*paths, *LIKE) if p.is_file()), LIKE[-1])
 
 
-def _write(path: Path, text: str, like: Path | None = None) -> None:
+def _write(path: Path, text: str, like: Path | None = None, *, shared: bool = False) -> str | None:
     """Replace a file atomically, with the permissions of `like` (the file it replaces,
     or the configuration it adds to: every user resolves names), else for root only
-    (0600). A symlink in its place, or as its directory or the one above, is refused."""
+    (0600). A symlink in its place, or as its directory or the one above, is refused.
+    `shared`: its directory is read by others (systemd-resolved runs as its own user),
+    see `_shared_dir`; the directory it widened is returned."""
     _refuse_links(path)
+    widened = _shared_dir(path.parent) if shared else None
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(prefix=f".{path.name}-", dir=path.parent)
     try:
@@ -129,6 +133,31 @@ def _write(path: Path, text: str, like: Path | None = None) -> None:
     except BaseException:
         Path(tmp).unlink(missing_ok=True)
         raise
+    return widened
+
+
+def _shared_dir(folder: Path) -> str | None:
+    """Make `folder` a directory others may read as far as the one above it allows: one
+    that is missing is made with the permissions of the directory above (the agent's
+    umask 0077 would close it to systemd-resolved), one that exists gets the read and
+    search rights for group and others that the directory above has. Returns `folder`
+    when it existed and was widened (an earlier version made it closed)."""
+    missing = []
+    at = folder
+    while not at.exists():
+        missing.append(at)
+        at = at.parent
+    for made in reversed(missing):
+        made.mkdir()
+        shutil.copymode(made.parent, made)
+    if missing:
+        return None
+    have = stat.S_IMODE(folder.stat().st_mode)
+    want = have | (stat.S_IMODE(folder.parent.stat().st_mode) & 0o055)
+    if want == have:
+        return None
+    os.chmod(folder, want)
+    return str(folder)
 
 
 def _linked(path: Path) -> Path | None:
@@ -305,16 +334,21 @@ def sync_networks(
     return {"changed": changed, "failed": failed, "record": record}
 
 
-def containers(servers: list[str]) -> dict[str, object]:
+def containers(servers: list[str], repaired: list[str] | None = None) -> dict[str, object]:
     """Containers ask `servers` (none: what this gave them is taken back). Without a
     record, the servers of a drop-in that was there already (a person put the same fix in
-    place) count as added by this where a network has them."""
+    place) count as added by this where a network has them. A directory of the drop-in
+    that had to be opened is added to `repaired`."""
     before = _added_before()
     adopted = set(_conf_servers()) if before is None else set()
     if servers:
         text = containers_conf(servers)
         if not CONTAINERS_DNS.is_file() or CONTAINERS_DNS.read_text() != text:
-            _write(CONTAINERS_DNS, text, like=_like(CONTAINERS_DNS, *CONTAINERS_CONF))
+            widened = _write(
+                CONTAINERS_DNS, text, like=_like(CONTAINERS_DNS, *CONTAINERS_CONF), shared=True
+            )
+            if widened and repaired is not None:
+                repaired.append(widened)
     synced = sync_networks(servers, before or {}, adopted)
     if not servers and _linked(CONTAINERS_DNS) is None:
         CONTAINERS_DNS.unlink(missing_ok=True)
@@ -332,9 +366,11 @@ def containers(servers: list[str]) -> dict[str, object]:
 def apply(req: Request) -> dict[str, object]:
     backend = "resolved" if _resolved() else "resolv.conf"
     kept: dict[str, object] | None = None
+    repaired: list[str] = []
     if backend == "resolved":
         if req.zone:
-            _write(DROPIN, dropin(req), like=_like(DROPIN))
+            widened = _write(DROPIN, dropin(req), like=_like(DROPIN), shared=True)
+            repaired += [widened] if widened else []
         else:
             DROPIN.unlink(missing_ok=True)
         subprocess.run(["systemctl", "restart", "systemd-resolved"], check=True)  # noqa: S607
@@ -352,8 +388,10 @@ def apply(req: Request) -> dict[str, object]:
         wanted = with_block(current, req) if req.zone else without_block(current)
         if wanted != current:
             _write(RESOLV, wanted, like=_like(RESOLV))
-        kept = containers(servers)
+        kept = containers(servers, repaired)
     out: dict[str, object] = {"backend": backend, "zone": req.zone, "resolved": []}
+    if repaired:
+        out["repaired"] = repaired
     if kept is not None:
         out["containers"] = kept
     if req.zone and req.name:

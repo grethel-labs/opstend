@@ -4590,7 +4590,7 @@
  "Podman could not run the check: {error}": "Podman non è riuscito a eseguire la verifica: {error}",
  "Containers on {node} cannot resolve public names: the node has no DNS server besides the Directory.": "I container su {node} non possono risolvere i nomi pubblici: il nodo non ha alcun server DNS oltre al Directory.",
  "These Podman networks on {node} did not take the DNS servers: {networks}.": "Queste reti Podman su {node} non hanno accettato i server DNS: {networks}.",
- "systemd-resolved says: {said} (its protocols: {protocols}).": "systemd-resolved dice: {said} (i suoi protocolli: {protocols}).",
+ "systemd-resolved says: {said} (its protocols: {protocols}; global servers: {servers}; global domains: {domains}).": "systemd-resolved dice: {said} (i suoi protocolli: {protocols}; server globali: {servers}; domini globali: {domains}).",
  "Proxmox firewall": "Firewall di Proxmox",
  "Proxmox VE API, /cluster/firewall and the firewall of each node and guest": "API di Proxmox VE, /cluster/firewall e il firewall di ogni nodo e guest",
  "Tested in the lab on Proxmox VE 9.2.2.": "Testato in laboratorio su Proxmox VE 9.2.2.",

@@ -290,10 +290,18 @@ def said(view: object) -> str:
     )
     if not query and protocols == "–":
         return ""
+
+    def glob(key: str) -> str:
+        prefix = f"Global: {key}: "
+        return next((x.removeprefix(prefix) for x in lines if x.startswith(prefix)), "") or "–"
+
     return " " + tr(
-        "systemd-resolved says: {said} (its protocols: {protocols}).",
+        "systemd-resolved says: {said} (its protocols: {protocols}; global servers: "
+        "{servers}; global domains: {domains}).",
         said=query or "–",
         protocols=protocols,
+        servers=glob("DNS Servers"),
+        domains=glob("DNS Domain"),
     )
 
 

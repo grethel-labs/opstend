@@ -112,6 +112,10 @@ the agent as root):
 
 - With systemd-resolved, a drop-in `/etc/systemd/resolved.conf.d/opstend-directory.conf`
   sets the Directory as server for the zone only (`Domains=~ipa.home.arpa`).
+  systemd-resolved reads it as its own user: a directory the agent makes for it gets the
+  permissions of the one above (not the agent's umask 0077), and a `resolved.conf.d` that
+  only root can read (left by earlier versions) is opened the same way; the job's
+  output lists it under `repaired`. The containers' drop-in directory is handled alike.
 - Otherwise the Directory goes first in `/etc/resolv.conf`, inside a block marked
   `# OpsTend Directory`, with a one-second timeout; the servers the node had stay behind
   it, so other names still resolve when the Directory is down.
