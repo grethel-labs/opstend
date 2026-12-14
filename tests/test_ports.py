@@ -632,7 +632,7 @@ async def test_a_service_that_may_not_open_sockets_is_stopped_and_named_once():
     assert failed.value.output["trial"]["cause"]["kind"] == "sockets_refused"
     # Its containers are stopped and lose `always`, so that nothing restarts in a loop.
     stops = [c for c in machine.calls if c[:2] == ["podman", "stop"]]
-    assert stops and "git-server" in stops[0]
+    assert any("git-server" in c for c in stops)
     assert any(c[:3] == ["podman", "update", "--restart=no"] for c in machine.calls)
     doc = store.get("workload", "git")
     assert doc["state"] == "failed" and "may not open network sockets" in doc["message"]

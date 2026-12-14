@@ -2822,7 +2822,11 @@ class LiveBackend:
         backend = backend_for(wl)
         names = backend.units(wl)
         if what == "stop":
-            await backend.stop(runner, list(reversed(names)), timeout=300, check=True)
+            # One by one in reverse start order (several names in one `podman stop` stop
+            # at once: the application after its database), each with the grace time a
+            # backup gives.
+            for name in reversed(names):
+                await backend.stop(runner, [name], grace=30, timeout=90, check=True)
             await self._restart_policy(wl, runner, names, "no")
             return
         await self._restart_policy(wl, runner, names, "always")
