@@ -4647,5 +4647,20 @@
  "OpsTend could not remove its earlier API tokens on this machine: {reason}": "OpsTend non ha potuto rimuovere i suoi token API precedenti su questa macchina: {reason}",
  "OpsTend's Proxmox token was replaced, but the job did not finish: {reason}. Run the job again.": "Il token Proxmox di OpsTend è stato sostituito, ma l'operazione non è terminata: {reason}. Esegui di nuovo l'operazione.",
  "The Proxmox system was added, but {reason}. Remove the tokens of opstend@pve other than {token} under Datacenter → Permissions → API Tokens.": "Il sistema Proxmox è stato aggiunto, ma {reason}. Rimuovi i token di opstend@pve diversi da {token} in Datacenter → Permessi → Token API.",
- "The root command answered for another Proxmox system than {name}; OpsTend stored nothing and keeps its earlier token.": "Il comando root ha risposto per un sistema Proxmox diverso da {name}; OpsTend non ha salvato nulla e mantiene il suo token precedente."
+ "The root command answered for another Proxmox system than {name}; OpsTend stored nothing and keeps its earlier token.": "Il comando root ha risposto per un sistema Proxmox diverso da {name}; OpsTend non ha salvato nulla e mantiene il suo token precedente.",
+ "Address with prefix": "Indirizzo con prefisso",
+ "Bridge": "Bridge",
+ "FreeIPA could not be installed in the Directory's VM: {reason}": "Non è stato possibile installare FreeIPA nella VM del Directory: {reason}",
+ "Gateway": "Gateway",
+ "Install FreeIPA in the VM as {name} (realm {realm}), select it as the fleet's Directory and make OpsTend's account there. OpsTend keeps the administrator password sealed; System services shows it on request.": "Installare FreeIPA nella VM come {name} (realm {realm}), selezionarlo come Directory della flotta e crearvi l'account di OpsTend. OpsTend conserva sigillata la password dell'amministratore; Servizi di sistema la mostra su richiesta.",
+ "Name servers (empty: those of the server)": "Name server (vuoto: quelli del server)",
+ "No Proxmox VE server of the fleet can take the Directory's VM yet.": "Nessun server Proxmox VE della flotta può ancora ospitare la VM del Directory.",
+ "OpsTend keeps no administrator password of a Directory.": "OpsTend non conserva alcuna password di amministratore di un Directory.",
+ "OpsTend makes a Rocky Linux VM on the server, adds it as a node that runs nothing else, installs FreeIPA in it and makes its own account there. It keeps the administrator password sealed and shows it here on request.": "OpsTend crea una VM Rocky Linux sul server, la aggiunge come nodo che non esegue altro, vi installa FreeIPA e vi crea il proprio account. Conserva sigillata la password dell'amministratore e la mostra qui su richiesta.",
+ "OpsTend runs the Directory {name} in VM {vmid} on {server}.": "OpsTend esegue il Directory {name} nella VM {vmid} su {server}.",
+ "Proxmox VE server": "Server Proxmox VE",
+ "Show the administrator password": "Mostra la password dell'amministratore",
+ "The Directory in the VM did not answer over HTTPS: {reason}": "Il Directory nella VM non ha risposto via HTTPS: {reason}",
+ "The Directory's VM did not return the Directory's CA certificate.": "La VM del Directory non ha restituito il certificato CA del Directory.",
+ "The Directory's VM is not there yet.": "La VM del Directory non esiste ancora."
 }

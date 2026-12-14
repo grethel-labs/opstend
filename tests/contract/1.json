@@ -976,6 +976,10 @@
     "username"
    ]
   },
+  "POST /api/directory/admin-password": {
+   "required": [],
+   "body": []
+  },
   "POST /api/directory/setup": {
    "required": [],
    "body": []

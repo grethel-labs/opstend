@@ -248,6 +248,10 @@ def build_parser() -> argparse.ArgumentParser:
         "(JSON on stdin, root)",
     )
     sub.add_parser(
+        "directory-serve",
+        help="install or check FreeIPA in the Directory's own VM (JSON on stdin, root)",
+    )
+    sub.add_parser(
         "realm-apply",
         help="enroll this host in the Directory's realm, or leave it (JSON on stdin, root)",
     )
@@ -497,6 +501,10 @@ def main(argv: list[str] | None = None) -> int:
         from opstend.proxmox import directory_vm
 
         return directory_vm.cli()
+    if args.command == "directory-serve":
+        from opstend import directory_serve
+
+        return directory_serve.cli()
     if args.command == "build-source":
         from opstend.builder import hostside as build_host
 

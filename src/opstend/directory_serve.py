@@ -1,0 +1,335 @@
+"""FreeIPA in the Directory's own VM (run as root there: `opstend directory-serve`).
+
+Part 8b of docs/design-directory-vm.md. Input is JSON on stdin, `action` one of:
+
+- `install`: prepare Podman, run the Directory project's pinned FreeIPA image as the
+  systemd container `directory-ipa` in the VM's own network (the VM serves nothing
+  else), install the realm on its first start, then switch to the steady unit and drop
+  the install options. Prints the CA certificate. Run again, it only checks and starts
+  what is there: an installed realm is never installed again.
+- `status`: whether the container runs and is healthy, and the CA certificate.
+
+The administrator and Directory Manager passwords arrive on stdin and go into a Podman
+secret mounted where the image's installer reads its options; that secret is removed
+once the realm is installed. Neither password is written anywhere else, nor printed:
+text this command returns is scrubbed of both.
+
+Only the Directory's ports are open, and only to the networks given (`clients`); a
+container in a user namespace needs `ip_unprivileged_port_start` at 53 to bind them in
+the VM's network.
+"""
+
+from __future__ import annotations
+
+import ipaddress
+import json
+import re
+import subprocess
+import sys
+import time
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any, Literal
+
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, ValidationError, field_validator
+
+# The multi-architecture image the Directory project runs (`ipa01` on cn-0001).
+IMAGE = (
+    "quay.io/freeipa/freeipa-server:almalinux-9"
+    "@sha256:b39fc80cdf39156bf248edc62460bffd87af1420b1276e2b9261248499d84314"
+)
+NAME = "directory-ipa"
+UNIT = f"{NAME}.service"
+VOLUME = f"{NAME}-data"
+SECRET = f"{NAME}-bootstrap"
+QUADLET = Path(f"/etc/containers/systemd/{NAME}.container")
+FIREWALL = Path(f"/etc/opstend/{NAME}.nft")
+SYSCTL = Path("/etc/sysctl.d/90-opstend-directory.conf")
+INSTALLED = Path(f"/etc/opstend/{NAME}.installed")
+TCP = "53, 80, 88, 389, 443, 464, 636"
+UDP = "53, 88, 464"
+HEALTHY_WITHIN_S = 1800
+LABEL = r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?"
+FQDN = re.compile(rf"^{LABEL}(?:\.{LABEL})+$")
+PASSWORD = re.compile(r"^[a-zA-Z0-9_+-]{24,128}$")
+
+Run = Callable[..., subprocess.CompletedProcess[str]]
+
+
+class Request(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    action: Literal["install", "status"]
+    fqdn: str = Field(default="", max_length=253)
+    address: str = ""
+    forwarders: list[str] = Field(default_factory=list, max_length=3)
+    clients: list[str] = Field(default_factory=list, max_length=64)
+    admin_password: SecretStr = SecretStr("")
+    manager_password: SecretStr = SecretStr("")
+
+    @field_validator("fqdn")
+    @classmethod
+    def _fqdn(cls, v: str) -> str:
+        v = v.lower().rstrip(".")
+        if v and (not FQDN.fullmatch(v) or v.count(".") < 2):
+            raise ValueError("not a host name inside a domain")
+        return v
+
+    @field_validator("address")
+    @classmethod
+    def _address(cls, v: str) -> str:
+        if v and not ipaddress.IPv4Address(v).is_private:
+            raise ValueError("not a private address")
+        return str(ipaddress.IPv4Address(v)) if v else v
+
+    @field_validator("forwarders")
+    @classmethod
+    def _forwarders(cls, v: list[str]) -> list[str]:
+        return [str(ipaddress.IPv4Address(s)) for s in v]
+
+    @field_validator("clients")
+    @classmethod
+    def _clients(cls, v: list[str]) -> list[str]:
+        out = []
+        for s in v:
+            net = ipaddress.IPv4Network(s, strict=False)
+            if not net.is_private or net.prefixlen < 8:
+                raise ValueError("clients are private networks")
+            out.append(str(net))
+        return sorted(set(out))
+
+    def checked(self) -> Request:
+        if self.action == "install":
+            if not (self.fqdn and self.address and self.forwarders and self.clients):
+                raise ValueError("install needs fqdn, address, forwarders and clients")
+            admin = self.admin_password.get_secret_value()
+            manager = self.manager_password.get_secret_value()
+            if INSTALLED.exists() and not (admin or manager):
+                return self  # an installed realm needs no passwords
+            if admin == manager or not (PASSWORD.fullmatch(admin) and PASSWORD.fullmatch(manager)):
+                raise ValueError("two different passwords of 24-128 letters, digits, _+-")
+        return self
+
+    @property
+    def domain(self) -> str:
+        return self.fqdn.split(".", 1)[1]
+
+    @property
+    def realm(self) -> str:
+        return self.domain.upper()
+
+    def scrub(self, text: str) -> str:
+        for secret in (self.admin_password, self.manager_password):
+            if value := secret.get_secret_value():
+                text = text.replace(value, "***")
+        return text
+
+
+def reverse_zone(address: str) -> str:
+    """The /24 around the address, as FreeIPA names it."""
+    octets = address.split(".")[:3]
+    return ".".join(reversed(octets)) + ".in-addr.arpa."
+
+
+def install_options(req: Request) -> str:
+    """What the image's installer reads from /data/ipa-server-install-options, one per line
+    (the Directory project's options)."""
+    options = [
+        "--unattended",
+        "--no-ntp",
+        "--setup-dns",
+        f"--realm={req.realm}",
+        f"--domain={req.domain}",
+        f"--ip-address={req.address}",
+        f"--reverse-zone={reverse_zone(req.address)}",
+        "--forward-policy=only",
+        *[f"--forwarder={ip}" for ip in req.forwarders],
+        f"--admin-password={req.admin_password.get_secret_value()}",
+        f"--ds-password={req.manager_password.get_secret_value()}",
+    ]
+    return "\n".join(options) + "\n"
+
+
+def quadlet(req: Request, bootstrap: bool) -> str:
+    lines = [
+        "[Unit]",
+        "Description=The Directory (FreeIPA), run by OpsTend",
+        "Wants=network-online.target",
+        "After=network-online.target",
+        "",
+        "[Container]",
+        f"Image={IMAGE}",
+        f"ContainerName={NAME}",
+        f"HostName={req.fqdn}",
+        "Network=host",
+        # The name must resolve to this address only: by itself it would also resolve to
+        # the link-local IPv6 address, which ipa-server-install refuses.
+        f"AddHost={req.fqdn}:{req.address}",
+        "ReadOnly=true",
+        f"Volume={VOLUME}:/data:Z",
+        "Environment=IPA_SERVER_IP=no-update",
+        "PodmanArgs=--systemd=always --userns=auto:size=65536 --pids-limit=2048",
+        "HealthCmd=ipactl status",
+        "HealthInterval=30s",
+        "HealthTimeout=15s",
+        "HealthStartPeriod=10m",
+    ]
+    if bootstrap:
+        lines.append(f"Secret={SECRET},target=/data/ipa-server-install-options,mode=0400")
+    pre = [f"ExecStartPre=/usr/sbin/nft -f {FIREWALL}"]
+    if not bootstrap:
+        pre.append(f"ExecStartPre=/usr/bin/podman volume exists {VOLUME}")
+    lines += [
+        "",
+        "[Service]",
+        *pre,
+        "TimeoutStartSec=1800",
+        f"Restart={'no' if bootstrap else 'on-failure'}",
+        "RestartSec=10",
+        "",
+        "[Install]",
+        "WantedBy=multi-user.target",
+    ]
+    return "\n".join(lines) + "\n"
+
+
+def firewall(req: Request) -> str:
+    """Only the Directory's ports, and only from the fleet's networks."""
+    clients = ", ".join(req.clients)
+    return f"""destroy table inet opstend_directory
+
+table inet opstend_directory {{
+  chain input {{
+    type filter hook input priority -10; policy accept;
+    ip saddr {{ {clients} }} tcp dport {{ {TCP} }} accept
+    ip saddr {{ {clients} }} udp dport {{ {UDP} }} accept
+    iifname "lo" accept
+    tcp dport {{ {TCP} }} drop
+    udp dport {{ {UDP} }} drop
+  }}
+}}
+"""
+
+
+def _run(argv: list[str], **kw: Any) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        argv, capture_output=True, text=True, timeout=kw.pop("timeout", 600), **kw
+    )
+
+
+def _write(path: Path, text: str) -> bool:
+    """Write when it differs; True when it changed."""
+    if path.is_file() and path.read_text() == text:
+        return False
+    path.parent.mkdir(parents=True, exist_ok=True)
+    part = path.with_name(f".{path.name}.part")
+    part.write_text(text)
+    part.chmod(0o600)  # only root reads them: systemd, sysctl, nft
+    part.replace(path)
+    return True
+
+
+def healthy(run: Run) -> bool:
+    return run(["podman", "healthcheck", "run", NAME]).returncode == 0
+
+
+def _state(run: Run) -> str:
+    return run(["systemctl", "is-active", UNIT]).stdout.strip()
+
+
+def wait_healthy(run: Run, sleep: Callable[[float], None], within: float) -> None:
+    deadline = time.monotonic() + within
+    while time.monotonic() < deadline:
+        if healthy(run):
+            return
+        if _state(run) in ("failed", "inactive"):
+            break
+        sleep(15)
+    tail = run(["journalctl", "-u", UNIT, "-n", "8", "--no-pager", "-o", "cat"]).stdout
+    raise RuntimeError(f"the Directory did not become healthy: {' '.join(tail.split())[-400:]}")
+
+
+def ca_pem(run: Run) -> str:
+    out = run(["podman", "exec", NAME, "cat", "/etc/ipa/ca.crt"])
+    if out.returncode != 0 or "BEGIN CERTIFICATE" not in out.stdout:
+        raise RuntimeError("the Directory's CA certificate could not be read")
+    return out.stdout
+
+
+def _prepare(req: Request, run: Run) -> None:
+    from opstend.workloads import hostprep
+
+    hostprep.prepare()
+    if _write(SYSCTL, "net.ipv4.ip_unprivileged_port_start=53\n"):
+        run(["sysctl", "-q", "-p", str(SYSCTL)], check=True)
+    _write(FIREWALL, firewall(req))
+    run(["nft", "-c", "-f", str(FIREWALL)], check=True)
+
+
+def install(req: Request, run: Run, sleep: Callable[[float], None]) -> dict[str, Any]:
+    _prepare(req, run)
+    if INSTALLED.exists():
+        if _write(QUADLET, quadlet(req, bootstrap=False)):
+            run(["systemctl", "daemon-reload"], check=True)
+            run(["systemctl", "restart", UNIT], check=True)
+        elif _state(run) != "active":
+            run(["systemctl", "start", UNIT], check=True)
+        wait_healthy(run, sleep, HEALTHY_WITHIN_S)
+        return {"state": "healthy", "installed": False, "ca_pem": ca_pem(run)}
+    if run(["podman", "volume", "exists", VOLUME]).returncode == 0:
+        # A half-finished first start: begin again from an empty volume.
+        run(["systemctl", "stop", UNIT])
+        run(["podman", "rm", "-f", NAME])
+        run(["podman", "volume", "rm", VOLUME], check=True)
+    run(["podman", "secret", "rm", SECRET])
+    run(["podman", "secret", "create", SECRET, "-"], input=install_options(req), check=True)
+    try:
+        _write(QUADLET, quadlet(req, bootstrap=True))
+        run(["systemctl", "daemon-reload"], check=True)
+        run(["systemctl", "reset-failed", UNIT])
+        run(["systemctl", "start", "--no-block", UNIT], check=True)
+        wait_healthy(run, sleep, HEALTHY_WITHIN_S)
+        INSTALLED.write_text(json.dumps({"fqdn": req.fqdn, "at": time.time()}) + "\n")
+        # From now on: the realm in the volume, no install options anywhere.
+        _write(QUADLET, quadlet(req, bootstrap=False))
+        run(["systemctl", "daemon-reload"], check=True)
+        run(["systemctl", "restart", UNIT], check=True)
+    finally:
+        run(["podman", "secret", "rm", SECRET])
+    wait_healthy(run, sleep, HEALTHY_WITHIN_S)
+    return {"state": "healthy", "installed": True, "ca_pem": ca_pem(run)}
+
+
+def status(run: Run) -> dict[str, Any]:
+    out: dict[str, Any] = {"state": _state(run), "installed": INSTALLED.exists()}
+    if out["state"] == "active":
+        out["healthy"] = healthy(run)
+        if out["healthy"]:
+            out["ca_pem"] = ca_pem(run)
+    return out
+
+
+def handle(
+    req: Request, run: Run = _run, sleep: Callable[[float], None] = time.sleep
+) -> dict[str, Any]:
+    req = req.checked()
+    return install(req, run, sleep) if req.action == "install" else status(run)
+
+
+def cli() -> int:
+    try:
+        req = Request.model_validate_json(sys.stdin.read())
+    except ValidationError as exc:
+        fields = sorted({".".join(map(str, e["loc"])) for e in exc.errors()})
+        print("invalid request: " + ", ".join(fields), file=sys.stderr)
+        return 2
+    try:
+        out = handle(req)
+    except subprocess.CalledProcessError as exc:
+        print(req.scrub(str(exc.stderr or exc)).strip()[-400:], file=sys.stderr)
+        return 1
+    except (OSError, ValueError, RuntimeError) as exc:
+        print(req.scrub(str(exc)).strip()[-400:], file=sys.stderr)
+        return 1
+    print(req.scrub(json.dumps(out)))
+    return 0

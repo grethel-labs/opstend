@@ -32,6 +32,33 @@ controller. Review the endpoint, realm and node and approve the job. OpsTend sta
 fixed unit, verifies the private HTTPS connection and reports Directory under
 **Run by OpsTend**. The first bootstrap and CA handoff are host preparation steps.
 
+## The Directory in its own VM
+
+OpsTend can also run the Directory itself, in a VM on a Proxmox VE server that is a node of
+the fleet. Open **Applications → System services → Linux directory, DNS and certificates
+→ Run the Directory in its own VM**, choose the server, its bridge, the VM's address with
+prefix, the gateway and, if wanted, name servers (empty: the server's own). The default
+name is `ipa01.ipa.home.arpa`. Review the preview and approve the job. It has two steps:
+
+1. **The VM** (`directory.vm`): the server's agent makes a Rocky Linux 9 VM with the next
+   free id from 9300 (`opstend directory-vm`). OpsTend adds it as a node without a vote
+   and marked `role=directory`, so no application is ever placed there.
+2. **FreeIPA** (`directory.realm`): OpsTend makes the administrator and Directory Manager
+   passwords and seals them at once (`directory-admin`, `directory-manager`). The VM's
+   agent runs `opstend directory-serve`: it installs the realm in the FreeIPA container
+   the Directory project pins, with the host network, a read-only root and a data
+   volume. The install options travel on stdin into a Podman secret that is removed once
+   the realm runs. The VM's firewall opens HTTPS, LDAP(S), Kerberos, kpasswd and DNS only
+   to the VM's own network, the VPN, the local networks it reaches and the fleet's nodes.
+   OpsTend pins the CA certificate the VM returns over the node's own channel, selects
+   the Directory and makes its own account `opstend` there.
+
+When the second step fails, the job takes the VM and both passwords away again, so a
+new try starts clean. The page then shows the VM, and **Show the administrator password**
+shows the password of `admin` for the FreeIPA web interface. Only an administrator can do
+that, in the web app and not with an API token, and every time is recorded in the audit
+log.
+
 ## OpsTend's own account
 
 OpsTend reads and changes the Directory with an account of its own. Under
