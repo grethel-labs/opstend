@@ -506,6 +506,14 @@ Unter Ubuntu und Debian sagt OpsTend `needrestart`, es nicht mitten in einem Upd
 (`/etc/needrestart/conf.d/opstend.conf`); aktualisierte Systembibliotheken erreichen
 OpsTend bei seinem nächsten Neustart.
 
+Ubuntu 26.04 sperrt `who` mit einem AppArmor-Profil ein, das ihm das Lesen der
+Benutzerdatenbank verbietet. Ubuntus Anmeldemeldung und `needrestart` rufen `who` auf,
+also hinterließ jede SSH-Anmeldung und jede Paketinstallation Verweigerungen im
+Kernel-Log. Der Agent von OpsTend ergänzt die eine fehlende Leseregel
+(`include <abstractions/nameservice-strict>`) in `/etc/apparmor.d/local/who`, dem Ort, den
+AppArmor für Ergänzungen vorsieht, und lädt das Profil neu. Das Profil bleibt in Kraft;
+ein Profil, das es schon erlaubt, bleibt unberührt.
+
 Am 30. November 2026 auf virtuellen Maschinen im Lab mit Debian 13, Ubuntu 24.04,
 AlmaLinux 10.3, Fedora 43, openSUSE Tumbleweed, Alpine 3.22 und Arch erprobt: Die Zahlen
 stimmten mit jedem Paketmanager überein, und alle wartenden Updates wurden über die App

@@ -466,6 +466,13 @@ not to restart it in the middle of an update
 (`/etc/needrestart/conf.d/opstend.conf`); updated system libraries reach OpsTend at its
 next restart.
 
+Ubuntu 26.04 confines `who` with an AppArmor profile that does not let it read the user
+database. Ubuntu's login message and `needrestart` run `who`, so every SSH login and every
+package installation left denials in the kernel log. OpsTend's agent adds the one missing
+read rule (`include <abstractions/nameservice-strict>`) to `/etc/apparmor.d/local/who`,
+the place AppArmor provides for additions, and loads the profile again. The profile stays
+in force; a profile that already allows it is left alone.
+
 Tested on 30 November 2026 on virtual machines of the lab with Debian 13, Ubuntu 24.04,
 AlmaLinux 10.3, Fedora 43, openSUSE Tumbleweed, Alpine 3.22 and Arch: the numbers
 matched each package manager, and all waiting updates were installed through the app.

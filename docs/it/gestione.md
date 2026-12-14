@@ -506,6 +506,14 @@ Su Ubuntu e Debian OpsTend dice a `needrestart` di non riavviarlo nel mezzo di u
 (`/etc/needrestart/conf.d/opstend.conf`); le librerie di sistema aggiornate raggiungono
 OpsTend al suo prossimo riavvio.
 
+Ubuntu 26.04 confina `who` con un profilo AppArmor che non gli permette di leggere il
+database degli utenti. Il messaggio di accesso di Ubuntu e `needrestart` eseguono `who`,
+quindi ogni accesso SSH e ogni installazione di pacchetti lasciavano rifiuti nel registro
+del kernel. L'agente di OpsTend aggiunge l'unica regola di lettura che manca
+(`include <abstractions/nameservice-strict>`) in `/etc/apparmor.d/local/who`, il posto che
+AppArmor prevede per le aggiunte, e ricarica il profilo. Il profilo resta in vigore; un
+profilo che lo permette già non viene toccato.
+
 Provato il 30 novembre 2026 su macchine virtuali del lab con Debian 13, Ubuntu 24.04,
 AlmaLinux 10.3, Fedora 43, openSUSE Tumbleweed, Alpine 3.22 e Arch: i numeri
 corrispondevano a ogni gestore di pacchetti, e tutti gli aggiornamenti in attesa sono
