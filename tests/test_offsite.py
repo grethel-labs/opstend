@@ -448,9 +448,8 @@ def done(code=0, out="", err=""):
 
 
 def obscured(secret):
-    import hashlib
-
-    return "obs" + hashlib.sha256(secret.encode()).hexdigest()[:20]
+    # Stands in for rclone's reversible obscuring: a value that is not the secret itself.
+    return "obs" + secret[::-1].encode().hex()
 
 
 class Rclone:

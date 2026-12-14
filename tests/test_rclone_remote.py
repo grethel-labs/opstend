@@ -7,6 +7,7 @@ import io
 import subprocess
 import zipfile
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import pytest
 
@@ -180,7 +181,7 @@ def test_ensure_falls_back_to_the_release_on_github(
 
     def fetch(url: str) -> bytes:
         urls.append(url)
-        if "downloads.rclone.org" in url:
+        if urlsplit(url).hostname == "downloads.rclone.org":
             raise OSError("HTTP Error 403: Forbidden")
         return data
 
