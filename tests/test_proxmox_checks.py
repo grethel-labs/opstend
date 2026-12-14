@@ -106,11 +106,30 @@ def test_root_without_second_factor():
 
 
 def test_user_without_second_factor():
+    # Proxmox does not tell whether a user of its own realms has a password (seen live on
+    # cn-0001: users that only hold API tokens have none), so the finding says so.
     users = [user("root@pam"), user("alice@pve"), user("opstend@pve"), user("old@pve", 0)]
     (found,) = proxmox_checks.findings(facts(users=users))
-    assert found.id == fid("user-tfa", f"{NODE}|alice@pve") and found.severity == Severity.MEDIUM
-    assert found.title == "alice@pve can sign in to Proxmox without a second factor"
-    assert found.recommendation == "Add a second factor for alice@pve."
+    assert found.id == fid("user-tfa", f"{NODE}|alice@pve") and found.severity == Severity.LOW
+    assert found.title == "alice@pve has no second factor in Proxmox"
+    assert "does not show whether it has a password" in found.detail
+    assert found.recommendation == (
+        "Add a second factor for alice@pve. A user that only holds API tokens and has no "
+        "password cannot sign in; then nothing needs to be done."
+    )
+
+
+def test_a_directory_user_without_second_factor_signs_in_with_its_password():
+    users = [user("root@pam"), {**user("carol@corp"), "realm-type": "ldap"}]
+    (found,) = proxmox_checks.findings(facts(users=users))
+    assert found.id == fid("user-tfa", f"{NODE}|carol@corp") and found.severity == Severity.MEDIUM
+    assert found.title == "carol@corp can sign in to Proxmox without a second factor"
+    assert found.detail == "A guessed or leaked password is enough."
+
+
+def test_an_openid_user_gets_its_second_factor_from_the_identity_provider():
+    users = [user("root@pam"), {**user("dave@sso"), "realm-type": "openid"}]
+    assert proxmox_checks.findings(facts(users=users)) == []
 
 
 def test_tfa_unreadable_is_gap():

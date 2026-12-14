@@ -82,7 +82,7 @@ die einzige verbindliche Quelle, und sie zählt nur, was auf echten Systemen lä
 - Sicherheitsmeldungen brauchen eine genaue Version aus dem Image oder seiner verifizierten GitHub-Revision.
 - Eine Anwendung über einen Eingangsknoten veröffentlichen ist auf Lab-Maschinen gelaufen, mit einer eigenen Zertifizierungsstelle des Labs, nicht mit Let's Encrypt und öffentlichem DNS.
 - Eine virtuelle Maschine, einen Host oder eine private Adresse veröffentlichen und TCP- und UDP-Ports vom Eingang weiterleiten ist nur mit Stellvertretern erprobt, noch nicht auf echten Hosts.
-- Die Prüfungen von Proxmox VE selbst (Firewall, zweite Faktoren, API-Token, Sicherungen und die Rolle von OpsTend) und seine Firewall als nur lesende Netzquelle sind gegen Antworten getestet, die von Proxmox VE 9.2.2 aufgezeichnet wurden; OpsTend hat sie noch nicht auf einem echten Proxmox-System ausgeführt.
+- Die Prüfungen von Proxmox VE selbst (Firewall, zweite Faktoren, API-Token, Sicherungen und die Rolle von OpsTend) und seine Firewall als nur lesende Netzquelle liefen auf einem Labor-Proxmox VE 9.2.2 (14. Dezember 2026) und sind gegen dort aufgezeichnete Antworten getestet. Die Firewall im Labor hatte noch keine Regeln, und die Aktualisierung der Rolle von OpsTend ist noch nicht freigegeben gelaufen.
 
 <a id="adapters"></a>
 

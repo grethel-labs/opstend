@@ -81,7 +81,7 @@ elenco è l'unica fonte valida e conta solo ciò che gira su sistemi reali.
 - Gli avvisi richiedono una versione esatta dall’immagine o dalla sua revisione GitHub verificata.
 - Pubblicare un'applicazione tramite un nodo d'ingresso ha girato sulle macchine del laboratorio, con un'autorità di certificazione propria del laboratorio, non con Let's Encrypt e un DNS pubblico.
 - Pubblicare una macchina virtuale, un host o un indirizzo privato e inoltrare porte TCP e UDP dall'ingresso è provato solo con sostituti, non ancora su host reali.
-- I controlli di Proxmox VE stesso (firewall, secondi fattori, token API, backup e ruolo di OpsTend) e il suo firewall come sorgente di rete in sola lettura sono provati con risposte registrate da Proxmox VE 9.2.2, non ancora eseguiti da OpsTend su un vero sistema Proxmox.
+- I controlli di Proxmox VE stesso (firewall, secondi fattori, token API, backup e ruolo di OpsTend) e il suo firewall come sorgente di rete in sola lettura sono stati eseguiti su un Proxmox VE 9.2.2 di laboratorio (14 dicembre 2026) e sono provati con risposte registrate lì. Il firewall del laboratorio non aveva ancora regole, e l’aggiornamento del ruolo di OpsTend non è ancora stato eseguito dopo un’approvazione.
 
 <a id="adapters"></a>
 
