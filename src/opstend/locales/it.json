@@ -4805,5 +4805,15 @@
  "No verified release evidence for OpsTend {version} on {nodes}: {reason}": "Nessuna prova verificata della versione di OpsTend {version} su {nodes}: {reason}",
  "no evidence": "nessuna prova",
  "OpsTend needs the signed SBOMs of this release (release assets on GitHub). Until then its known flaws cannot be told; it is not clean.": "OpsTend ha bisogno degli SBOM firmati di questa versione (file della versione su GitHub). Fino ad allora le sue falle note non si possono dire; non è pulita.",
- "The signed SBOM does not describe what runs here. Reinstall this release or update the node.": "L'SBOM firmato non descrive ciò che gira qui. Reinstalli questa versione o aggiorni il nodo."
+ "The signed SBOM does not describe what runs here. Reinstall this release or update the node.": "L'SBOM firmato non descrive ciò che gira qui. Reinstalli questa versione o aggiorni il nodo.",
+ "An earlier attempt of this request was cut off. Zorec was not asked again; these are the jobs it had prepared.": "Un tentativo precedente di questa richiesta è stato interrotto. Zorec non è stato interrogato di nuovo; queste sono le operazioni che aveva preparato.",
+ "Create an agent in Paperclip with the process adapter, command python3 /opt/opstend-paperclip/opstend_paperclip.py, and these settings as its environment:": "Crea in Paperclip un agente con l'adattatore process, comando python3 /opt/opstend-paperclip/opstend_paperclip.py, e queste impostazioni come ambiente:",
+ "This request ID already belongs to a different question.": "Questo ID di richiesta appartiene già a un'altra domanda.",
+ "Agent systems: Hermes Agent, Paperclip and others": "Sistemi di agenti: Hermes Agent, Paperclip e altri",
+ "Install the connector:": "Installa il connettore:",
+ "Check the connection and see what Zorec can do with this access:": "Verifica la connessione e guarda cosa può fare Zorec con questo accesso:",
+ "You approve every change in OpsTend. Paperclip only receives the findings and the links.": "Approvi ogni modifica in OpsTend. Paperclip riceve solo i risultati e i collegamenti.",
+ "Connect Paperclip": "Collega Paperclip",
+ "On the machine that runs Paperclip, put the token into a file only the Paperclip user can read:": "Sulla macchina che esegue Paperclip, metti il token in un file che solo l'utente di Paperclip può leggere:",
+ "Save OpsTend's certificate as /etc/opstend-paperclip/opstend.crt:": "Salva il certificato di OpsTend come /etc/opstend-paperclip/opstend.crt:"
 }

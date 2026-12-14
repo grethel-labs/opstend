@@ -75,6 +75,10 @@ jobs:
           sed -i "s/\"version\": \"[^\"]*\"/\"version\": \"${VERSION}\"/" integrations/hermes/opstend/plugin.json
           tar --sort=name --owner=0 --group=0 --numeric-owner --mtime=@0 \
             -C integrations/hermes -czf release/opstend-hermes-plugin.tar.gz opstend
+          # The connector that lets Paperclip assign work to Zorec: docs/agents.md.
+          sed -i "s/^VERSION = .*/VERSION = \"${VERSION}\"/" integrations/paperclip/opstend_paperclip.py
+          tar --sort=name --owner=0 --group=0 --numeric-owner --mtime=@0 \
+            -C integrations/paperclip -czf release/opstend-paperclip-connector.tar.gz opstend_paperclip.py
           # What is inside, as CycloneDX software bills of materials (signed with the rest).
           uv export --format cyclonedx1.5 --no-dev --no-emit-project -q -o "release/opstend-${VERSION}-python.cdx.json"
           (cd web && npx --yes @cyclonedx/cyclonedx-npm@7.0.1 --omit dev --output-format JSON --output-file "../release/opstend-${VERSION}-web.cdx.json")
@@ -151,19 +155,20 @@ jobs:
       - name: Unpack what is inside
         run: |
           u="$RUNNER_TEMP/unpacked"
-          mkdir -p "$u/wheel" "$u/sdist" "$u/hermes" "$u/installer"
+          mkdir -p "$u/wheel" "$u/sdist" "$u/hermes" "$u/paperclip" "$u/installer"
           unzip -q artifacts/release/*.whl -d "$u/wheel"
           tar -xzf artifacts/release/opstend-[0-9]*.tar.gz -C "$u/sdist"
           tar -xzf artifacts/release/opstend-hermes-plugin.tar.gz -C "$u/hermes"
+          tar -xzf artifacts/release/opstend-paperclip-connector.tar.gz -C "$u/paperclip"
           cp artifacts/release/install.sh "$u/installer/"
       - name: Scan
         env:
           TRIVY_DISABLE_TELEMETRY: "true"
         run: |
           t="$RUNNER_TEMP/trivy-bin/trivy"; u="$RUNNER_TEMP/unpacked"; r="$RUNNER_TEMP/reports"; mkdir -p "$r"
-          # Wheel (with the bundled web app), source distribution, Hermes plugin, installer:
+          # Wheel, source distribution, Hermes plugin, Paperclip connector, installer:
           # secrets and configuration. The distributed SBOMs: known vulnerabilities of what they list.
-          for d in wheel sdist hermes installer; do
+          for d in wheel sdist hermes paperclip installer; do
             "$t" fs --scanners secret,misconfig --format json --output "$r/$d.json" --exit-code 0 --quiet "$u/$d" || true
           done
           for f in artifacts/release/*.cdx.json; do
@@ -173,7 +178,7 @@ jobs:
         run: |
           set --
           for f in "$RUNNER_TEMP"/reports/*.json; do set -- "$@" --check "$(basename "$f" .json)" "$f"; done
-          for d in wheel sdist hermes installer; do
+          for d in wheel sdist hermes paperclip installer; do
             [ -f "$RUNNER_TEMP/reports/$d.json" ] || set -- "$@" --check "$d" "$RUNNER_TEMP/reports/$d.json"
           done
           python3 scripts/ci/trivy_report.py --trivy-version 0.76.2 "$@" \
