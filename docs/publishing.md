@@ -232,9 +232,11 @@ outside its network could check it.
 
 **Targets change.** A virtual machine that gets another address, or moves to another
 node, makes the entry out of date; OpsTend proposes the job that brings it up to date,
-with the new address and passage. A virtual machine that is stopped, or whose address is
-not known (no guest agent), leads nowhere: its old address may belong to another machine
-by now. A target that was removed marks its public entry as broken, with what to do.
+with the new address and passage. OpsTend knows a running virtual machine's address from
+its guest agent (the *QEMU Guest Agent* option on, and the agent running in the VM), or,
+without an answer, from the fixed address cloud-init gave it. A virtual machine that is
+stopped, or whose address is not known that way, leads nowhere: its old address may
+belong to another machine by now. A target that was removed marks its public entry as broken, with what to do.
 
 **Administration ports** - SSH (22), remote desktop (3389), VNC (5900), Proxmox (8006),
 OpsTend (8443), Cockpit (9090) - open to everyone and without a sign-in in front need an
