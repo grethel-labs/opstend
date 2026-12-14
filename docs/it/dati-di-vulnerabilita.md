@@ -368,6 +368,7 @@ un'altra release quindi non dice nulla dei pacchetti di un host.
 - **Risolti negli ultimi 30 giorni**: rilievi che una scansione successiva non ha più
   trovato, con il giorno in cui sono stati visti per la prima volta. Un host viene
   riesaminato appena un'operazione ha installato i suoi aggiornamenti.
+- **Copertura della versione in esecuzione**: per ogni versione di OpsTend che i nodi eseguono (versioni miste durante un rollout o dopo un rollback incluse), se gli SBOM firmati della versione sono stati trovati e verificati (*prova verificata*), differiscono da ciò che è installato su questo nodo (*la prova non corrisponde*) o mancano (*nessuna prova*: una lacuna, mai pulito), con i nodi interessati; e i servizi di sicurezza (OpenBao, il servizio dei dati di vulnerabilità) con il digest esatto dell'immagine che ciascuno esegue e se la sua immagine è stata scansionata. Gli SBOM vanno al servizio a ogni scansione; un nuovo avviso per una versione invariata viene quindi trovato alla scansione successiva; se il servizio non è raggiungibile, i rilievi precedenti restano.
 
 Zorec risponde a «Da dove vengono i dati sulle vulnerabilità?» e a «Quanto sono vecchi i
 dati sulle vulnerabilità?» dagli stessi fatti, in ogni lingua dell'app e senza un modello
