@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING, Any
 
 from opstend.disaster import copies
 from opstend.system_services import Provider, Slot
-from opstend.workloads import outside
+from opstend.workloads import locations
 from opstend.workloads.backups import Backup, BackupKind
 from opstend.workloads.models import Workload, WorkloadState
 
@@ -347,7 +347,7 @@ def _newest(*times: Any) -> str | None:
     return max(found).isoformat() if found else None
 
 
-def _workload_status(rt: Runtime, workload: Workload, target: dict[str, Any] | None) -> Status:
+def _workload_status(rt: Runtime, workload: Workload, places: list[locations.Location]) -> Status:
     out = Status()
     now = datetime.now(UTC)
     records = [
@@ -375,10 +375,13 @@ def _workload_status(rt: Runtime, workload: Workload, target: dict[str, Any] | N
         out.latest_restore_test_ok = newest.ok
         if not newest.ok:
             out.problems.append("the newest restore test failed")
-    if target is None:
+    if not places:
         out.problems.append("no storage outside the fleet is set up")
         return out
-    copies_out = [(b, outside.copy_of(b.model_dump(mode="json"), target)) for b in own]
+    # Each backup's copy in each location the backups go to.
+    copies_out = [
+        (b, locations.copy_state(b.model_dump(mode="json"), loc)) for loc in places for b in own
+    ]
     sent = [(b, c) for b, c in copies_out if c.get("state") == "copied"]
     if sent:
         out.latest_offsite_copy = _newest(*(c.get("at") for _, c in sent))
@@ -386,10 +389,13 @@ def _workload_status(rt: Runtime, workload: Workload, target: dict[str, Any] | N
         out.latest_offsite_verified = checked
     elif own:
         out.problems.append("no copy outside the fleet yet")
-    if any(c.get("state") == "failed" for _, c in copies_out):
-        newest_failed = max(b.created_at for b, c in copies_out if c.get("state") == "failed")
-        if not sent or newest_failed > max(b.created_at for b, _ in sent):
+    for loc in places:
+        mine = [(b, locations.copy_state(b.model_dump(mode="json"), loc)) for b in own]
+        failed_at = [b.created_at for b, c in mine if c.get("state") == "failed"]
+        copied_at = [b.created_at for b, c in mine if c.get("state") == "copied"]
+        if failed_at and (not copied_at or max(failed_at) > max(copied_at)):
             out.problems.append("the newest copy outside the fleet failed")
+            break
     brought = [t.at for t, b in tested if b.kind == BackupKind.FETCHED and t.ok]
     if brought:
         out.latest_restore_from_offsite = max(brought).isoformat()
@@ -398,7 +404,7 @@ def _workload_status(rt: Runtime, workload: Workload, target: dict[str, Any] | N
     return out
 
 
-def _controller_status(rt: Runtime, target: dict[str, Any] | None) -> Status:
+def _controller_status(rt: Runtime, places: list[locations.Location]) -> Status:
     out = Status()
     kit, last = copies.kit(rt), copies.latest(rt)
     if not kit:
@@ -411,22 +417,22 @@ def _controller_status(rt: Runtime, target: dict[str, Any] | None) -> Status:
     age = datetime.now(UTC) - (_when(last["created"]) or datetime.now(UTC))
     if age > DAY + timedelta(hours=2):
         out.problems.append("the newest copy of the state is overdue")
-    if target is None:
+    if not places:
         out.problems.append("no storage outside the fleet is set up")
         return out
-    sent = json.loads(rt.store.meta(copies.OUTSIDE) or "{}")
-    if sent.get("to") != outside.describe(target):
-        sent = {}
-    if sent.get("state") == "copied":
-        out.latest_offsite_copy = sent.get("at")
-        out.latest_offsite_verified = (sent.get("verified") or {}).get("at")
-        if sent.get("name") != last.get("name"):
+    found = copies.outside_copies(rt.store)
+    each = [found.get(loc.id) or {} for loc in places]
+    sent = [c for c in each if c.get("state") == "copied"]
+    if sent:
+        out.latest_offsite_copy = _newest(*(c.get("at") for c in sent))
+        out.latest_offsite_verified = _newest(*((c.get("verified") or {}).get("at") for c in sent))
+        if not any(c.get("name") == last.get("name") for c in sent):
             out.problems.append("the newest copy of the state is not outside the fleet yet")
         if not out.latest_offsite_verified:
             out.problems.append("the copy outside the fleet was never verified")
-    elif sent.get("state") == "failed":
+    if any(c.get("state") == "failed" for c in each):
         out.problems.append("the newest copy outside the fleet failed")
-    else:
+    elif not sent:
         out.problems.append("no copy of the state outside the fleet yet")
     drill = json.loads(rt.store.meta(DRILL) or "{}")
     if drill:
@@ -452,7 +458,7 @@ def overview(rt: Runtime) -> list[dict[str, Any]]:
     status of each application behind it."""
     from opstend import system_services
 
-    target = (outside.settings(rt.store) or {}).get("target")
+    places = [loc for loc, _ in locations.targets(rt.store)]
     workloads = {
         w.id: w
         for w in (Workload.model_validate(d) for d in rt.store.list("workload"))
@@ -491,14 +497,14 @@ def overview(rt: Runtime) -> list[dict[str, Any]]:
             used = [w for w in apps if w.id in in_use]
             if spec.volumes and used:
                 for w in used:
-                    status = _workload_status(rt, w, target)
+                    status = _workload_status(rt, w, places)
                     status.problems += gaps(w, spec)
                     entry["providers"].append(
                         {"application": w.id, "name": w.name, "status": status.as_dict()}
                     )
                     entry["problems"] += [f"{w.name}: {p}" for p in status.problems]
             elif not spec.volumes:
-                status = _controller_status(rt, target)
+                status = _controller_status(rt, places)
                 entry["status"] = status.as_dict()
                 entry["problems"] += status.problems
             else:

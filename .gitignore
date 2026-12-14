@@ -23,3 +23,6 @@ src/opstend/api/static/
 docs/guide/
 site/
 dist-online-demo/
+
+# Local system review evidence
+/.opstend-review/

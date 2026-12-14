@@ -104,6 +104,16 @@ Sobald der Rechner eingerichtet ist, gibt es ihn nicht mehr.
   - *Linux:* OpsTend installiert sich über SSH und nimmt den Knoten in den Cluster auf.
   - *Proxmox VE:* Gib einmal das root-Passwort ein. OpsTend legt die Rolle `OpsTend`, den
     Benutzer `opstend@pve` und ein API-Token an und behält nur das Token (verschlüsselt).
+    Die Rolle hat alle Rechte von Proxmox VE 9.2 (dieselben wie die eingebaute Rolle
+    `Administrator`), wie entschieden, damit OpsTend Proxmox als Ganzes verwalten kann.
+    Eine Rolle aus einer früheren Version hat weniger: Der Sicherheitsscan nennt, was
+    fehlt, und auf einem Proxmox-VE-Server, auf dem OpsTend läuft, bietet die
+    Selbstverwaltung einen Auftrag an, der der Rolle über denselben festen root-Befehl
+    alle Rechte gibt, ein Auftrag je Proxmox-System. Der Befehl legt OpsTend ein neues
+    Token an und behält das frühere; OpsTend speichert das neue, prüft damit die Rolle und
+    entfernt erst dann das frühere (`opstend proxmox-token --prune`). Dieser Auftrag wartet
+    immer auf einen Menschen, egal was die Automatisierung sagt, und seine Vorschau nennt
+    die Rechte, die er hinzufügt.
   - *Proxmox VE unter einem OpsTend-Knoten* (OpsTend auf dem Proxmox-Server selbst
     installiert) braucht kein Passwort: OpsTend erkennt dort Proxmox VE und schlägt vor, es
     als Proxmox-System zu nutzen, als Auftrag für Systemdienste (**Einstellungen →
@@ -268,6 +278,9 @@ legen:
 - **Proxmox:** Lege einen Benutzer `opstend@pve` und ein API-Token an; gib `PVEAuditor`
   für nur Lesen, dazu `PVEVMAdmin` für Ein- und Ausschalten, Snapshots und Klone,
   `PVEDatastoreUser` für Backups.
+  Mit `PVEAuditor` (`Sys.Audit` und `VM.Audit`) liest OpsTend auch die Proxmox-Firewall,
+  nur lesend, und prüft Proxmox selbst: Firewall, zweite Faktoren, API-Token und
+  Sicherungsaufträge ([Sicherheit](sicherheit.md#proxmox-ve)).
 - **Netzwerkquellen** (UniFi, SNMP, OPNsense, OpenWrt, MikroTik): unter
   `integrations.network`; was jede auf dem Gerät braucht, steht unter
   [Netzwerkquellen](../network-sources.md#what-each-kind-needs-on-the-device).
@@ -315,6 +328,17 @@ genauso gesagt.
 | Alpine | ja | ja, aus den Schwachstellendaten von OpsTend | Sicherheitsupdates; alle Updates, solange diese Daten fehlen |
 | Arch (braucht `pacman-contrib` und `fakeroot`; der Installer bringt sie mit) | ja | ja, aus dem Arch Linux Security Tracker | nichts; starte Updates unter **Updates** |
 | Arch Linux ARM | ja | ja für Pakete, die auch Arch Linux baut (aus dem Arch-Linux-Security-Tracker); nicht für seine eigenen Pakete | nichts; starte Updates unter **Updates** |
+
+**Debian, Ubuntu und Proxmox VE** installieren mit `apt-get full-upgrade`, wie Proxmox VE
+es verlangt. Ein einfaches `apt-get upgrade` hält jedes Update zurück, das ein neues Paket
+braucht (einen neuen Kernel, eine neue Abhängigkeit von `pve-manager`), und lässt den
+Rechner halb aktualisiert zurück; diese Updates werden ebenfalls aufgeführt und
+installiert, neue Pakete, die sie mitbringen, erscheinen als *neu*. Ein solches Update
+kann auch Pakete entfernen: **Updates** nennt sie, die Vorschau des Auftrags führt sie auf,
+und nur eine bei OpsTend angemeldete Person kann ihn freigeben, nie die Regeln der
+Automatisierung. Würde apt ein Paket entfernen, das nicht freigegeben wurde, hält das
+Update an, bevor es etwas ändert; ohne freigegebene Entfernungen darf apt selbst nichts
+entfernen.
 
 Jeder Rechner lässt sich auf seiner Seite anders einstellen (**Systeme → der Rechner →
 Updates**): *automatisch* (der Standard oben), *Sicherheitsupdates*, *alle Updates* oder
@@ -471,7 +495,8 @@ Einstellung bei der nächsten Runde der Selbstverwaltung.
 
 ### Einen Rechner neu starten
 
-Wirkt ein installiertes Update erst nach einem Neustart (apt, dnf, zypper sagen das),
+Wirkt ein installiertes Update erst nach einem Neustart (apt auf Ubuntu und Proxmox VE,
+dnf, zypper sagen das; auf Debian ein Kernel, der seit dem Start installiert wurde),
 schlägt OpsTend vor, den Rechner neu zu starten; standardmäßig gibt eine Person das frei.
 Ein Neustart lässt sich auch auf der Seite des Rechners starten. Er ist fertig, wenn der
 Rechner einen neuen Start meldet und sein OpsTend-Knoten sich seitdem wieder gemeldet hat.

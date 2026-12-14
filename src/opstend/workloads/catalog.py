@@ -115,12 +115,37 @@ class ConfigFile(Model):
 
 
 class SmokeTest(Model):
+    """A check that the software works: its answer on a port (HTTP, or `path: tcp` for an
+    open port), or, for a service without a port, a command run in its running container
+    that ends with exit code 0 (see `opstend.workloads.manager.smoke_tests`).
+    """
+
     name: str
     service: str
-    port: int
+    port: int | None = Field(default=None, exclude_if=lambda value: value is None)
     path: str = "/"
     expect_status: list[int] = Field(default_factory=lambda: [200])
     expect_text: str | None = None
+    command: list[str] | None = Field(
+        default=None,
+        min_length=1,
+        max_length=8,
+        exclude_if=lambda value: value is None,
+        description="Instead of a port: run in the service's running container, as its "
+        "Podman health check; passes when it ends with exit code 0 within 30 seconds (and "
+        "prints `expect_text`, if set)",
+    )
+
+    @model_validator(mode="after")
+    def _port_or_command(self) -> SmokeTest:
+        if (self.port is None) == (self.command is None):
+            raise ValueError(f"check {self.name}: give either a port or a command")
+        if self.command is not None and (self.path != "/" or self.expect_status != [200]):
+            raise ValueError(
+                f"check {self.name}: a command check has no path or expect_status; its "
+                "exit code counts"
+            )
+        return self
 
 
 class ControlAction(Model):
@@ -251,6 +276,38 @@ class SourceBuild(Model):
         return NetworkPolicy(egress=Egress.ALLOWLIST, egress_hosts=value).egress_hosts
 
 
+class ForwardAuth(Model):
+    """How the public entry asks an identity service whether a request may pass (only an
+    adapter that provides the slot `identity` says this; see `opstend.entry.guard`). The
+    entry sends every request to a guarded name first to `path` of `service:port`; a 2xx
+    answer lets it through with `copy_headers` added, any other answer goes back to the
+    person (the sign-in page). Requests under `prefix` go to the identity service itself.
+    """
+
+    service: str = Field(min_length=1, max_length=60, description="The service that answers")
+    port: int = Field(ge=1, le=65535, description="Its container port, plain HTTP")
+    path: str = Field(
+        pattern=r"^/[A-Za-z0-9._~/-]{0,200}$", description="The check: 2xx means allowed"
+    )
+    prefix: str = Field(
+        pattern=r"^/[A-Za-z0-9._~/-]{0,200}/$",
+        description="Paths on a guarded name that belong to the identity service",
+    )
+    copy_headers: list[str] = Field(
+        default_factory=list,
+        max_length=20,
+        description="Headers of an allowing answer given to the application",
+    )
+
+    @field_validator("copy_headers")
+    @classmethod
+    def _headers(cls, value: list[str]) -> list[str]:
+        for name in value:
+            if not re.fullmatch(r"X-[A-Za-z0-9-]{1,60}", name):
+                raise ValueError(f"{name!r} is not a header an identity service may set (X-...)")
+        return value
+
+
 class AdapterStatus(StrEnum):
     CURATED = "curated"  # shipped with OpsTend
     DRAFT = "draft"  # drafted by Zorec or a person, not tested
@@ -293,6 +350,8 @@ class Adapter(Model):
     prefers: Prefers | None = None
     # Pages the application brings into the web app (see `opstend.workloads.panel`).
     panel: Panel | None = None
+    # `identity` only: how the public entry checks sign-in in front of a published name.
+    forward_auth: ForwardAuth | None = None
 
     @model_serializer(mode="wrap")
     def _leave_out_what_is_unused(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
@@ -302,7 +361,7 @@ class Adapter(Model):
         data: dict[str, Any] = handler(self)
         if not data.get("uses"):
             data.pop("uses", None)
-        for name in ("requires", "prefers", "panel"):  # the same for requirements, panels
+        for name in ("requires", "prefers", "panel", "forward_auth"):  # the same for these
             if data.get(name) is None:
                 data.pop(name, None)
         return data
@@ -311,6 +370,32 @@ class Adapter(Model):
     def _panel_is_sound(self) -> Adapter:
         if problems := panel_problems(self):
             raise ValueError("panel: " + "; ".join(problems))
+        return self
+
+    @model_validator(mode="after")
+    def _forward_auth_is_sound(self) -> Adapter:
+        found = self.forward_auth
+        if found is None:
+            return self
+        if Slot.IDENTITY not in self.provides:
+            raise ValueError("forward_auth: only an adapter that provides identity checks sign-in")
+        service = next((s for s in self.services if s.name == found.service), None)
+        if service is None:
+            raise ValueError(f"forward_auth: the adapter has no service {found.service}")
+        port = next((p for p in service.ports if p.container == found.port), None)
+        if port is None or port.exposure == Exposure.INTERNAL:
+            raise ValueError(
+                f"forward_auth: the service {found.service} must offer port {found.port} "
+                "beyond its own network (exposure lan or public)"
+            )
+        return self
+
+    @model_validator(mode="after")
+    def _one_check_command_per_service(self) -> Adapter:
+        # It becomes the Podman health check of the service's container (plan.service_args).
+        checked = [t.service for t in self.tests if t.command is not None]
+        if len(set(checked)) != len(checked):
+            raise ValueError("tests: a service has at most one check with a command")
         return self
 
     @model_validator(mode="after")
@@ -526,6 +611,7 @@ __all__ = [
     "ControlAction",
     "Exposure",
     "FirstStart",
+    "ForwardAuth",
     "HealthSpec",
     "PortSpec",
     "Setting",

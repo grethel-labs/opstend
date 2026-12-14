@@ -54,6 +54,16 @@ Un'operazione destinata a sparire è segnalata nelle risposte dell'API con l'int
 | nomi di azioni `unifi.*` (per esempio `unifi.device_restart`) | 4 dicembre 2026 | `network.*`; i vecchi nomi eseguono le nuove azioni | nessuno |
 | `PUT /api/vulnerability-data` e il campo `fallback` di `PUT /api/vulnerability-data/external` | 6 dicembre 2026 | niente: OpsTend non interroga più da sé osv.dev, KEV ed EPSS, quindi non c'è nulla su cui ripiegare. Entrambi vengono accettati e non cambiano nulla; `fallback` nelle risposte è sempre `false` | nessuno |
 
+## Una modifica fatta per la sicurezza
+
+`DELETE /api/offsite` (smettere di copiare i backup verso la prima destinazione di
+backup) richiede nel corpo `your_password`, la password dell'amministratore che la
+chiama. Da quando esistono i luoghi di archiviazione, la chiamata rimuove quel luogo
+intero con i suoi segreti, e ogni modifica di questo tipo richiede un'identità
+confermata, come `DELETE /api/storage/locations/{id}`. Una chiamata senza il campo riceve
+422, una con la password sbagliata 403. Il test di contratto non lo segnala, perché il
+campo ha un valore predefinito nella descrizione dell'API.
+
 ## Sicurezza
 
 Segnala una vulnerabilità in privato come descritto in

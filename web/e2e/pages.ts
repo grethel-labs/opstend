@@ -34,7 +34,7 @@ export const PAGES = [
   "/updates",
   "/jobs",
   "/cluster",
-  ...["automation", "ai", "connections", "api", "notifications", "secrets", "entry", "users", "signin", "recovery", "offsite", "general"].map(
+  ...["automation", "ai", "connections", "api", "notifications", "secrets", "entry", "users", "signin", "recovery", "storage", "general"].map(
     (tab) => `/settings?tab=${tab}`,
   ),
 ];

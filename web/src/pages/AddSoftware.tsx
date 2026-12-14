@@ -4,6 +4,7 @@ import { Icon } from "../components/Icon";
 import { Card, Empty, Loading, Pill, useJobFlow } from "../components/ui";
 import { go, href, useCan, useData, useLang, useRoute, useT, when, useTn } from "../lib";
 import { sourceLine, type SourceBuildSpec } from "../components/SourceBuild";
+import { checkTarget, type CheckSpec } from "../components/AppControls";
 
 type BuildState = "proposed" | "running" | "needs-input" | "passed" | "failed" | "cancelled" | "interrupted";
 type WriterModel = { available: boolean; label: string; local: boolean; reason: string };
@@ -19,7 +20,7 @@ type Draft = {
   settings: { name: string; label: string; type: string; required: boolean; generate: boolean; template: string | null }[];
   devices: { kind: string; reason: string }[]; network: { egress: string; egress_hosts: string[] };
   build?: SourceBuildSpec | null;
-  resources: { cpus: number; memory_mb: number; storage_gb: number }; tests: { name: string }[];
+  resources: { cpus: number; memory_mb: number; storage_gb: number }; tests: CheckSpec[];
   actions?: { label: string; service: string; command: string[] }[];
 };
 type Page = { url: string; found_in: string; title: string; error: string; chars: number; shortened: boolean };
@@ -191,7 +192,7 @@ function AdapterFacts({ adapter }: { adapter: Draft }) {
     [t("You will be asked for"), asked.map((s) => s.label).join(", ") || t("No password or key")],
     [t("Made up, never shown"), unseen.length ? t("{names}. If you need one of them to sign in, do not approve.", { names: unseen.map((s) => s.label).join(", ") }) : t("None")],
     [t("Resources"), `${adapter.resources.cpus} CPU · ${adapter.resources.memory_mb} MB · ${adapter.resources.storage_gb} GB`],
-    [t("Checks"), adapter.tests.map((x) => x.name).join(", ")],
+    [t("Checks"), adapter.tests.map((x) => `${x.name} (${checkTarget(t, x)})`).join(", ")],
     [t("Commands you can run later"), (adapter.actions ?? []).map((a) => `${a.label} (${a.service}: ${a.command.join(" ")})`).join(", ") || t("None")],
   ];
   return (

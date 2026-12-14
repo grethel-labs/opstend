@@ -83,10 +83,15 @@ einen dieser Wege.
 ### Aus dem Speicher außerhalb der Flotte, in der App
 
 Ist [Speicher außerhalb der Flotte](backups.md#auerhalb-der-flotte) eingerichtet, liegt
-die neueste Kopie dort. Du brauchst, was du unter **Einstellungen → Außer Haus**
-eingegeben hast (S3: Serveradresse, Bucket, Ordner, Zugangs- und geheimer Schlüssel;
-SFTP: Server, Port, Benutzer, Ordner, Host-Schlüssel und privater Schlüssel), das
-Passwort des Repositorys, das OpsTend damals gezeigt hat, und den Wiederherstellungscode.
+die neueste Kopie dort. Du brauchst, was du unter **Einstellungen → Speicher** für einen
+der Orte eingegeben hast: S3 (Serveradresse, Bucket, Ordner, Zugangs- und geheimer
+Schlüssel), SFTP (Server, Port, Benutzer, Ordner, Host-Schlüssel und privater Schlüssel),
+WebDAV (Adresse, Art des Servers, Benutzer, Ordner, Passwort), Internxt (E-Mail-Adresse
+des Kontos, Passwort, Ordner), rclone (das eingefügte Remote) oder einen REST-Server
+(Adresse, Ordner, Benutzer und Passwort, das Zertifikat des Servers, wenn es keine
+bekannte Stelle ausgestellt hat). Dazu das Passwort des Repositorys, das OpsTend damals
+gezeigt hat, und den Wiederherstellungscode. Internxt ist hier gebaut und mit Unit-Tests
+geprüft, aber noch nicht mit einem echten Konto ausprobiert.
 
 1. Öffne den Link, den das Installationsprogramm ausgegeben hat. Wähle auf dem ersten
    Bildschirm **Mein OpsTend wiederherstellen**.
@@ -109,9 +114,13 @@ begrenzt, und sie muss sich mit dem Wiederherstellungscode öffnen lassen. Bis d
 ### Aus dem Speicher außerhalb der Flotte, auf der Befehlszeile
 
 Ohne Browser zeigt `opstend recovery fetch` die Kopien dort und speichert eine (die
-neueste oder die mit `--copy` genannte). Es nutzt das restic, das OpsTend installiert.
-Das Passwort des Repositorys kommt aus `--password-file` oder `RESTIC_PASSWORD`, die
-S3-Schlüssel aus `AWS_ACCESS_KEY_ID` und `AWS_SECRET_ACCESS_KEY`; was fehlt, fragt es ab.
+neueste oder die mit `--copy` genannte). Es nutzt das restic, das OpsTend installiert,
+und für Arten auf rclone-Basis das festgelegte rclone, das OpsTend installiert. Das
+Passwort des Repositorys kommt aus `--password-file` oder `RESTIC_PASSWORD`, die
+S3-Schlüssel aus `AWS_ACCESS_KEY_ID` und `AWS_SECRET_ACCESS_KEY`, das Passwort eines
+WebDAV- oder REST-Servers aus `--login-file` oder `OPSTEND_STORAGE_LOGIN`, das Passwort
+von Internxt aus `OPSTEND_STORAGE_LOGIN` und sein Zwei-Faktor-Code (nur wenn verlangt)
+aus `OPSTEND_STORAGE_CODE`; was fehlt, fragt es ab.
 
 ```sh
 # S3
@@ -120,6 +129,15 @@ sudo opstend recovery fetch --s3 https://s3.example.com/bucket/folder
 # SFTP
 sudo opstend recovery fetch --sftp backup@storage.example.com:/srv/opstend \
   --host-key "ssh-ed25519 AAAA…" --ssh-key-file /root/storage-key
+# WebDAV (--vendor nextcloud, owncloud … if it is one of those)
+sudo opstend recovery fetch --webdav https://cloud.example.com/remote.php/dav/files/me \
+  --user me --path opstend
+# rclone: a file with the remote, as `rclone config show` prints it
+sudo opstend recovery fetch --rclone-config /root/remote.conf --path opstend
+# Internxt
+sudo opstend recovery fetch --internxt me@example.com --path opstend
+# restic REST server (--cacert for a certificate that is not from a known authority)
+sudo opstend recovery fetch --rest https://nas.example.com:8000 --user me --path opstend
 ```
 
 Es speichert `opstend-state-….opr` im aktuellen Ordner (`--to` nennt einen anderen, der
@@ -210,11 +228,31 @@ Was dich erwartet:
   überlebenden Rechner wieder her (Anwendung öffnen, **Sicherungen**). Die auf der
   Maschine, die die neue ersetzt hat, sagen, dass ihre Daten nicht mehr auf ihrem Host
   liegen: Hole ihre neueste Kopie von außerhalb der Flotte zurück
-  (**Einstellungen → Außer Haus**), wenn kein Rechner eine behalten hat, und stelle sie
+  (**Einstellungen → Speicher**), wenn kein Rechner eine behalten hat, und stelle sie
   dann wieder her. Erprobt am 2. Dezember 2026: ein ganzer Standort verloren, OpsTend und
   eine Anwendung auf einer frischen Maschine aus den Kopien außerhalb wiederhergestellt.
 - Backups, die nach der Kopie entstanden sind, werden nicht aufgeführt. Die Kopie ist
   höchstens zehn Minuten älter als die letzte Änderung, wenn das Sichern funktioniert hat.
+
+## Was eine Wiederherstellung nicht zurückbringt
+
+Eine Kopie ist ein Bild eines Augenblicks. Eine Wiederherstellung daraus bringt diesen
+Augenblick zurück, nicht die Flotte, wie sie beim Verlust des Standorts war. Am 13. Dezember
+2026 live erprobt (ein ganzer Standort zerstört, Wiederherstellung auf frischen Maschinen
+allein aus dem Speicher außerhalb):
+
+| Absichtlich verloren | Warum, und was zu tun ist |
+| --- | --- |
+| Alles, was nach der neuesten Kopie entschieden wurde: höchstens zehn Minuten Änderungen auf den Maschinen und so viel, wie seit der neuesten Kopie vergangen ist, die den Speicher außerhalb erreicht hat | OpsTend schickt jede neue Kopie seines Zustands von selbst nach außen, ohne auf das nächste Backup einer Anwendung zu warten. Sieh dir das Alter unter **Einstellungen → Außer Haus** an. |
+| **Widerrufe nach der Kopie**: Ein API-Token, Konto, zweiter Faktor oder eine Maschine, die seitdem widerrufen oder entfernt wurde, funktioniert oder steht wieder in der Liste. Seitdem erstellte Tokens und Konten sind weg | Nach einer Wiederherstellung sagt OpsTend das zwei Wochen lang auf der Startseite. Sieh dir Konten, API-Tokens und Cluster und Rollen an und entferne erneut, was weg bleiben soll. Ersetze den [Datenschlüssel](sicherheit.md#den-datenschlussel-ersetzen), wenn eine Maschine entfernt wurde, weil man ihr nicht trauen konnte. |
+| Die Daten von Anwendungen, die nach ihrem letzten Backup entstanden sind (darunter die Geheimnisse von OpenBao) | Backups laufen täglich. Ein öffentlicher Zugang wird erneut gesichert, sobald ein neuer Name live ging, damit seine Zertifikate nicht verloren gehen. |
+| Deine DNS-Einträge und die Weiterleitung am Router für den öffentlichen Zugang | Sie liegen nicht in OpsTend. Richte die Namen auf den Ersatz-Zugangsrechner (oder gib ihm die alte Adresse). Bis der Name dort antwortet, liefert OpsTend ihn nicht wieder aus und sagt, welcher Eintrag fehlt. |
+| Aufträge, die geplant waren oder liefen | Sie werden abgebrochen oder als fehlgeschlagen markiert: Sie können seitdem gelaufen sein. |
+
+Anwendungen werden nie mit leeren Daten gestartet. OpenBao, eine Anwendung, die Daten
+hielt, und ein öffentlicher Zugang, dessen Backup fehlt, bleiben gestoppt und sagen
+warum; stelle jede aus der Kopie außerhalb wieder her (**Einstellungen → Außer Haus**,
+dann **Wiederherstellen**).
 
 ## Warum zurückkehrende Controller nichts übernehmen können
 

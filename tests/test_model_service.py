@@ -344,7 +344,8 @@ class Logs:
         if argv[:2] == ["podman", "inspect"]:
             if self.running is None:
                 return Result(argv, 125, "", "no such container")
-            return Result(argv, 0, "true\n" if self.running else "false\n", "")
+            state = "true\trunning" if self.running else "false\texited"
+            return Result(argv, 0, f"{argv[4]}\t{state}\t0\t{{}}\t\n", "")
         if argv[:2] == ["podman", "logs"]:
             log = self.logs.pop(0) if len(self.logs) > 1 else self.logs[0]
             return Result(argv, 0, "", log)

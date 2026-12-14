@@ -177,7 +177,7 @@ class Host(Runner):
         if "IDMappings" in line:
             out = json.dumps({"UidMap": ["0:2147483647:1884"]})
         elif "State.Running" in line:
-            out = "".join(f"{n} true\n" for n in argv[4:])
+            out = "".join(f"{n}\ttrue\trunning\t0\t{{}}\t\n" for n in argv[4:])
         return Result(argv, 0, out, "")
 
 

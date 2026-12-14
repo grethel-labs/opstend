@@ -33,6 +33,7 @@ READABLE = {
     "/proc/sys/kernel/random/boot_id",
     "/var/run/reboot-required",
     "/run/reboot-required",
+    "/proc/stat",  # when the machine started: a kernel installed since waits for a reboot
     "/var/lib/misc/dnsmasq.leases",  # the clients of a router (network.router)
     "/run/systemd/container",  # which container this machine is, if any
     "/etc/pacman.conf",  # whether pacman's download sandbox is turned off (Arch Linux)
@@ -184,7 +185,12 @@ def _ss(args: list[str]) -> None:
 
 # --- package managers -------------------------------------------------------------------
 
-APT_SETTINGS = {"APT::Update::Error-Mode=any", "Dpkg::Options::=--force-confold"}
+# The last one only forbids: apt removes nothing for an update nobody approved removals of.
+APT_SETTINGS = {
+    "APT::Update::Error-Mode=any",
+    "Dpkg::Options::=--force-confold",
+    "APT::Get::Remove=false",
+}
 APT_VERBS = {"update", "upgrade", "install", "dist-upgrade", "full-upgrade", "check"}
 
 
@@ -200,6 +206,18 @@ def _apt(args: list[str]) -> None:
         "-o": True,
     }  # fmt: skip
     _verb("apt-get", _parse(args, "apt-get", options, _apt_setting), APT_VERBS)
+
+
+DPKG_QUERY_OPTIONS = {**FLAGS(["-W", "--show", "-l", "--list", "-s", "--status"], False),
+                      **FLAGS(["-f", "--showformat"], True)}  # fmt: skip
+# The only patterns: the kernels installed (adapters.linux.KERNEL_QUERY).
+KERNEL_PATTERNS = {"linux-image-*", "proxmox-kernel-*", "pve-kernel-*"}
+
+
+def _dpkg_query(args: list[str]) -> None:
+    for a in _parse(args, "dpkg-query", DPKG_QUERY_OPTIONS, names=False):
+        if a not in KERNEL_PATTERNS and not NAME.fullmatch(a):
+            raise refuse("dpkg-query may only ask for packages by name")
 
 
 def _rpm_value(name: str, value: str) -> None:
@@ -387,7 +405,7 @@ RUN_OPTIONS = {
 # The one masked-path change: see `_nested_stays_sealed` and `plan.NESTED_CONTAINERS`.
 NESTED_UNMASK = "unmask=/proc/*"
 NESTED_MODULE = "opstend-nested.conf"  # `hostprep.NESTED_MODULE`
-SAFE_CAPS = {"CHOWN", "SETUID", "SETGID", "FOWNER", "DAC_OVERRIDE", "NET_BIND_SERVICE"}
+SAFE_CAPS = {"CHOWN", "SETUID", "SETGID", "FOWNER", "DAC_OVERRIDE", "KILL", "NET_BIND_SERVICE"}
 VOLUME_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*")
 DISKS = re.compile(
     r"/dev/(sd|vd|hd|xvd|nvme|mmcblk|dm-|md|loop|nbd|rbd|zd|sg|mapper/|disk/|mem$|kmem$|port$|"
@@ -889,9 +907,7 @@ RULES: dict[str, Rule] = {
     "cat": _cat,
     "apt-get": _apt,
     "apt": _apt,
-    "dpkg-query": _rule("dpkg-query", {**FLAGS(["-W", "--show", "-l", "--list", "-s",
-                                                "--status"], False),
-                                       **FLAGS(["-f", "--showformat"], True)}),
+    "dpkg-query": _dpkg_query,
     "dnf": _rule("dnf", DNF_OPTIONS, DNF_VERBS),
     "yum": _rule("yum", DNF_OPTIONS, DNF_VERBS),
     "needs-restarting": _rule("needs-restarting", FLAGS(["-r"], False)),

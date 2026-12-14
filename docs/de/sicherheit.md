@@ -226,7 +226,7 @@ Wie geprüft wird:
 Was sich für Personen ändert, die sich so anmelden:
 
 - Sie haben kein Passwort in OpsTend. Wo eine Aktion dein Passwort braucht (Konten,
-  Wiederherstellungscode, Datenschlüssel, Speicher außer Haus), zählt stattdessen eine
+  Wiederherstellungscode, Datenschlüssel, Speicher außerhalb der Flotte), zählt stattdessen eine
   Anmeldung in den **letzten zehn Minuten**; sonst melde dich ab und wieder an.
 - Ihr zweiter Faktor ist Sache des Anbieters.
 - **Lokale Konten funktionieren weiter**, und den letzten lokalen Administrator kann
@@ -300,6 +300,31 @@ startet einmal neu, ohne veröffentlichten Port, und behält ihre Daten. *Wieder
 stellt genau die Ports wieder her, die sie hatte. Das alles sind gewöhnliche Aufträge mit
 Vorschau und Zurücksetzen.
 
+### Proxmox VE
+
+Der volle Scan prüft auch jedes Proxmox-System, das OpsTend nutzt, über seine API mit dem
+Token von OpsTend (nur lesend):
+
+| Befund | Schwere | Wann |
+| --- | --- | --- |
+| Die Proxmox-Firewall ist aus | hoch | die Firewall des Rechenzentrums ist aus: keine Regel eines Knotens oder Gasts wird angewendet |
+| Die Firewall eines Gasts ist aus | niedrig | die Firewall des Rechenzentrums ist an, die des Gasts nicht, oder keine seiner Netzwerkkarten nutzt sie |
+| root kann sich ohne zweiten Faktor anmelden | hoch | `root@pam` hat keinen TOTP-, WebAuthn-, U2F- oder Yubico-Faktor (Wiederherstellungsschlüssel allein zählen nicht) |
+| Ein Benutzer kann sich ohne zweiten Faktor anmelden | mittel | jeder andere aktive Benutzer außer `opstend@pve` (der sich nur mit seinem Token anmeldet) |
+| Ein API-Token hat alle Rechte von root | hoch | ein Token von `root@pam` ohne Rechtetrennung |
+| Ein API-Token hat alle Rechte seines Benutzers | mittel | jedes andere Token ohne Rechtetrennung außer dem von OpsTend |
+| Proxmox sichert nichts | mittel | kein Sicherungsauftrag ist eingeschaltet |
+| Ein Gast ist in keinem Sicherungsauftrag | niedrig | Sicherungsaufträge sind eingeschaltet, aber keiner wählt den Gast aus (ein ausgeschalteter Auftrag zählt nicht, auch wenn die eigene Liste von Proxmox ihn mitzählt) |
+| Der Rolle von OpsTend in Proxmox fehlen Rechte | mittel (Konfiguration) | die Rolle `OpsTend` hat weniger Rechte, als sie bekommt ([Betrieb](betrieb.md#hosts-in-der-web-app-hinzufugen)); nur für ein Proxmox-System, das in der Web-App mit dem eigenen Token von OpsTend hinzugefügt wurde, nie für eines aus der Konfigurationsdatei |
+
+Befunde zum ganzen Cluster stehen einmal, an seinem ersten Knoten. Proxmox beantwortet die
+Listen der Benutzer und zweiten Faktoren nur mit dem eigenen Benutzer, wenn dem Konto
+`Sys.Audit` oder `User.Modify` auf `/access/groups` fehlt; OpsTend prüft das zuerst, und
+ohne diese Rechte ist die Prüfung „unvollständig“, nicht „in Ordnung“. Ein Proxmox-System,
+das nicht antwortet, behält seine Befunde. Die Regeln der Firewall stehen unter
+**Netzwerk → Quellen**
+([Netzquellen](../network-sources.md#the-firewall-of-a-proxmox-system)).
+
 ## Der öffentliche Eingang
 
 Der Eingang ist die eine Stelle einer Flotte, die zum Internet offen sein soll; deshalb
@@ -353,7 +378,8 @@ hast oder dem du vertraust. Sein Digest legt fest, was läuft; OpsTend scannt es
 laufende Image auf bekannte Schwachstellen und bietet keine Updates dafür an. Mit einem
 eigenen Reverse-Proxy gilt nichts aus diesem Abschnitt: OpsTend kapselt dort nichts ab.
 
-**Was es nicht gibt.** Der Eingang verlangt von niemandem eine Anmeldung, filtert keine
+**Was es nicht gibt.** Der Eingang verlangt eine Anmeldung nur vor Namen, die sie
+fordern, über den Systemdienst Benutzer und Anmeldung; er filtert keine
 Anfragen (keine Web Application Firewall) und begrenzt nicht, wie oft eine Adresse fragen
 darf. Die eigenen Metriken von Caddy sind aus: Sie führen Zähler je Schreibweise des
 angefragten Namens, mit denen ein Fremder den Speicher füllen könnte. OpsTend zählt

@@ -142,43 +142,98 @@ allí, etiquetada `opstend-state`.
 ## Fuera de la flota
 
 Las copias en tus propias máquinas no sirven cuando se pierden todas, se queman o las
-roban. En **Ajustes → Fuera de las instalaciones**, OpsTend copia la copia de seguridad
-más reciente de cada aplicación a un almacenamiento en otro lugar, con
+roban. En **Ajustes → Almacenamiento** llevas una lista de **ubicaciones de
+almacenamiento**, y la copia de seguridad más reciente de cada aplicación se copia a cada
+una de las ubicaciones que elijas como **destinos de copia**, con
 [restic](https://restic.net):
 
-- **Cifrada antes de salir.** Un repositorio nuevo recibe una contraseña creada por
-  OpsTend y mostrada una vez; guárdala con tu [código de
-  recuperación](recuperacion-ante-desastres.md). Con ella, restic lee las copias incluso
-  sin OpsTend. OpsTend la guarda con sus propios datos de acceso, para poder restaurar también OpenBao desde allí.
+- **Cifrada antes de salir.** La primera ubicación recibe una contraseña de repositorio
+  creada por OpsTend y mostrada una vez; guárdala con tu [código de
+  recuperación](recuperacion-ante-desastres.md). Todas las ubicaciones comparten esta
+  contraseña, así que basta una junto al código de recuperación. Con ella, restic lee las
+  copias incluso sin OpsTend. OpsTend la guarda con sus propios datos de acceso, para
+  poder restaurar también OpenBao desde allí. Una ubicación que ya contiene un repositorio
+  pide en su lugar la contraseña de ese repositorio.
 - **Solo se envía lo nuevo**, y los datos idénticos se guardan una sola vez.
-- **S3** (AWS y servicios compatibles como Garage; indica una región solo si tu proveedor
-  la pide) o **SFTP**. Para SFTP introduces la clave de host del servidor
-  (`/etc/ssh/ssh_host_ed25519_key.pub` en el servidor): OpsTend solo se conecta a un
-  servidor con exactamente esa clave.
-- **Cuánto tiempo:** por aplicación, un número de copias diarias, semanales y mensuales
-  (7, 4, 6 por defecto), independiente de lo que se queda en tus máquinas; las dos más
-  recientes se quedan siempre.
+- **Seis tipos de ubicación:**
+  - **S3**: AWS y servicios compatibles como Garage; indica una región solo si tu
+    proveedor la pide.
+  - **SFTP**: introduces la clave de host del servidor
+    (`/etc/ssh/ssh_host_ed25519_key.pub` en el servidor); OpsTend solo se conecta a un
+    servidor con exactamente esa clave.
+  - **WebDAV**: un servidor como Nextcloud u ownCloud; usa una contraseña de aplicación si
+    el servidor la ofrece. Sin https, el formulario avisa de que la contraseña viaja
+    legible.
+  - **rclone**: pega un remoto tal como lo imprime `rclone config show`, para cualquier
+    nube a la que llegue rclone. Se rechazan las opciones que inician programas o leen
+    archivos de la máquina, y los tipos que llevan al disco de la máquina (`local`,
+    `alias`, `union` y similares); el mensaje nombra la clave o el tipo.
+  - **Internxt**: la dirección de correo de la cuenta, su contraseña y una carpeta. Si la
+    cuenta usa inicio de sesión en dos pasos, OpsTend pide un código una vez. Hace falta un
+    plan de Internxt que permita rclone. **Internxt está construido y probado con pruebas
+    unitarias, pero todavía no se ha probado con una cuenta real.** Internxt entrega un
+    token nuevo en cada llamada; por eso OpsTend ejecuta una sola operación a la vez en
+    una ubicación así y conserva el token más reciente. Si se pierde, inicia sesión de
+    nuevo por sí solo, o pide el código de dos pasos en **Iniciar sesión de nuevo**
+    mientras los demás destinos siguen.
+    Otra vía es el servidor WebDAV propio de Internxt, una aplicación del catálogo
+    («Internxt WebDAV»): añádela y después introdúcela como ubicación **WebDAV** con el
+    puerto y la dirección que da su acción «Mostrar los datos de conexión», y el nombre de
+    usuario y la contraseña de su página en «Secretos generados» (botón «Mostrar»; mostrarlos
+    queda en el registro de auditoría). Todas las copias pasan entonces por la máquina que la
+    ejecuta, y la imagen pone la contraseña de Internxt en una línea de comandos dentro de
+    su propio contenedor. La vía directa de arriba sigue siendo la recomendada.
+  - **Servidor REST**: un servidor REST de restic (`rest-server`) al que se llega por
+    https, con usuario y contraseña, y el certificado del servidor si no procede de una
+    autoridad conocida. Lo más seguro es `--append-only` en el servidor: así nadie que se
+    apodere de una máquina puede borrar las copias más antiguas.
+- **Probada antes de guardarla.** Al añadir o cambiar una ubicación, se prueba desde cada
+  una de tus máquinas que pueden copiar, y se guarda si al menos una llega a ella. La
+  lista muestra por ubicación si se alcanzó, cuántas máquinas llegan a ella, cuándo se
+  probó por última vez y, donde el almacenamiento puede decirlo, el espacio libre.
+  **Probar ahora** repite la prueba; además, cada ubicación se prueba una vez al día. Una
+  copia se guarda en una máquina que llegue a todos los destinos de la aplicación, donde
+  la haya.
+- **Destinos de copia, cada uno con su propia conservación.** Los destinos de copia son
+  una lista ordenada; cada uno conserva su propio número de copias diarias, semanales y
+  mensuales (7, 4, 6 por defecto), independiente de lo que se queda en tus máquinas; las
+  dos más recientes se quedan siempre. Un destino caído no retiene a los demás y se
+  reintenta a las seis horas. Una ubicación que rechaza el borrado (**Este almacenamiento
+  rechaza el borrado**, para un servidor de solo añadir o una clave que no puede borrar)
+  nunca es aclarada por OpsTend; el servidor decide cuánto tiempo se quedan las copias.
+  Una ubicación que es un destino de copia solo se puede quitar después de sacarla de las
+  reglas.
+- **Por aplicación:** en la página de la aplicación, bajo **Copias de seguridad**,
+  **Copias fuera de la flota** es *a todos los destinos de copia*, *ninguna* o *solo al
+  almacenamiento elegido*.
 - **Qué máquinas:** solo las tuyas copian las copias de seguridad hacia fuera. Una
   [máquina gestionada](seguridad.md#lo-que-guarda-una-maquina-gestionada) nunca recibe
   las credenciales del almacenamiento, así que las copias se guardan en tus propias
   máquinas mientras haya un almacenamiento externo configurado.
+- **Avisos:** la página lo dice cuando las copias a un destino no han funcionado durante
+  un día, y cuando queda libre menos de una décima parte de una ubicación.
+- **Antes de esta página:** una flota que tenía un destino S3 o SFTP lo conserva por sí
+  sola como primera ubicación y primer destino de copia; no se vuelve a copiar nada.
+  `/api/offsite` responde como antes para ese destino.
 
 Cada copia es una tarea como cualquier otra, se ejecuta por sí sola según la regla
-*backup*, y una copia fallida se reintenta a las seis horas y se muestra en
-**Operación**.
+*backup*, y una copia fallida se muestra en **Operación**. El estado propio de OpsTend
+va también a cada destino de copia.
 
-**Recuperar datos:** **Ajustes → Fuera de las instalaciones → Qué hay → Consultar** lista
-cada copia, también las que OpsTend ya no lista. **Recuperar** pone una en una de tus
-máquinas; después, **Restaurar** en la página de la aplicación. Si una aplicación ya no
-está, instálala primero de nuevo. Una copia traída de vuelta es una copia de seguridad
-propia (*Traída de vuelta desde fuera*), junto a la copia de la que se hizo si esta todavía
-se conserva, que queda como está.
+**Recuperar datos:** **Ajustes → Almacenamiento → Qué hay**: elige la ubicación, y
+**Consultar** lista cada copia, también las que OpsTend ya no lista. **Recuperar** pone
+una en una de tus máquinas; después, **Restaurar** en la página de la aplicación. Si una
+aplicación ya no está, instálala primero de nuevo. Una copia traída de vuelta es una copia
+de seguridad propia (*Traída de vuelta desde fuera*), junto a la copia de la que se hizo
+si esta todavía se conserva, que queda como está. En una máquina nueva sin OpsTend, la
+[recuperación ante desastres](recuperacion-ante-desastres.md) lee cada tipo de ubicación.
 
 **La configuración más segura:** da a OpsTend una clave que pueda escribir pero no
-borrar, y activa el bloqueo de objetos (object lock) del bucket. Así ni siquiera alguien
-que se apodere de una de tus máquinas puede destruir las copias más antiguas. El
-aclareo de copias falla entonces (y lo dice en el registro); deja en su lugar que el
-almacenamiento haga caducar los objetos antiguos.
+borrar, y activa el bloqueo de objetos (object lock) del bucket (o ejecuta el servidor
+REST en modo de solo añadir). Así ni siquiera alguien que se apodere de una de tus
+máquinas puede destruir las copias más antiguas. El aclareo de copias falla entonces (y lo
+dice en el registro) salvo que marques la ubicación como que rechaza el borrado; deja en
+su lugar que el almacenamiento haga caducar los objetos antiguos.
 
 ## Dónde están los archivos
 

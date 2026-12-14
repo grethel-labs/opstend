@@ -104,6 +104,16 @@ nuevo. Deja de existir en cuanto la máquina está configurada.
   - *Linux:* OpsTend se instala por SSH y une el nodo al clúster.
   - *Proxmox VE:* introduce una vez la contraseña de root. OpsTend crea el rol `OpsTend`,
     el usuario `opstend@pve` y un token de API, y solo guarda el token (cifrado).
+    El rol tiene todos los privilegios de Proxmox VE 9.2 (los mismos que el rol integrado
+    `Administrator`), como se decidió, para que OpsTend pueda gestionar Proxmox en su
+    conjunto. Un rol creado por una versión anterior tiene menos: el análisis de
+    seguridad dice cuáles faltan y, en un servidor Proxmox VE en el que se ejecuta
+    OpsTend, la autogestión ofrece una tarea que da al rol todos los privilegios con el
+    mismo comando root fijo, una tarea por sistema Proxmox. El comando crea un nuevo token
+    para OpsTend y conserva el anterior; OpsTend guarda el nuevo, comprueba el rol con él
+    y solo entonces elimina el anterior (`opstend proxmox-token --prune`). Esa tarea siempre
+    espera a una persona, digan lo que digan los ajustes de automatización, y su vista
+    previa nombra los privilegios que añade.
   - *Proxmox VE bajo un nodo OpsTend* (OpsTend instalado en el propio servidor Proxmox) no
     pide contraseña: OpsTend detecta allí Proxmox VE y propone usarlo como sistema
     Proxmox, como trabajo de servicio del sistema (**Ajustes → Automatización → Instalar y
@@ -262,6 +272,9 @@ configuración puedes, en su lugar, editar `/etc/opstend/opstend.yaml` (ver
 - **Proxmox:** crea un usuario `opstend@pve` y un token de API; concede `PVEAuditor` para
   solo lectura, añade `PVEVMAdmin` para las acciones de encendido, instantánea y clonado,
   y `PVEDatastoreUser` para las copias de seguridad.
+  Con `PVEAuditor` (`Sys.Audit` y `VM.Audit`) OpsTend también lee el cortafuegos de
+  Proxmox (solo lectura) y comprueba Proxmox en sí: cortafuegos, segundos factores,
+  tokens de API y tareas de copia de seguridad ([seguridad](seguridad.md#proxmox-ve)).
 - **Fuentes de red** (UniFi, SNMP, OPNsense, OpenWrt, MikroTik): bajo
   `integrations.network`; lo que cada una necesita en el dispositivo está en
   [fuentes de red](../network-sources.md#what-each-kind-needs-on-the-device).
@@ -310,6 +323,16 @@ la máquina pide añadir la línea `DisableSandbox` a `/etc/pacman.conf`. Si fal
 | Alpine | sí | sí, a partir de los datos de vulnerabilidades de OpsTend | actualizaciones de seguridad; todas las actualizaciones mientras falten esos datos |
 | Arch (necesita `pacman-contrib` y `fakeroot`; el instalador los trae) | sí | sí, a partir del rastreador de seguridad de Arch Linux | nada; inicia las actualizaciones en **Actualizaciones** |
 | Arch Linux ARM | sí | sí para los paquetes que Arch Linux también construye (según el rastreador de seguridad de Arch Linux); no para sus paquetes propios | nada; inicia las actualizaciones en **Actualizaciones** |
+
+**Debian, Ubuntu y Proxmox VE** instalan con `apt-get full-upgrade`, como exige Proxmox
+VE. Un simple `apt-get upgrade` retiene toda actualización que necesita un paquete nuevo
+(un kernel nuevo, una dependencia nueva de `pve-manager`) y deja la máquina actualizada a
+medias; esas actualizaciones también se listan e instalan, y los paquetes nuevos que
+traen aparecen como *nuevo*. Una actualización así también puede eliminar paquetes:
+**Actualizaciones** los nombra, la vista previa del trabajo los enumera, y solo una
+persona con sesión en OpsTend puede aprobarla, nunca las reglas de la automatización. Si
+apt eliminara un paquete no aprobado, la actualización se detiene antes de cambiar nada;
+sin eliminaciones aprobadas, a apt mismo se le prohíbe eliminar nada.
 
 Cada máquina se puede configurar de otro modo en su página (**Sistemas → la máquina →
 Actualizaciones**): *automático* (lo indicado arriba), *actualizaciones de seguridad*,
@@ -468,8 +491,8 @@ siguiente ronda de la autogestión.
 
 ### Reiniciar una máquina
 
-Cuando una actualización instalada solo surte efecto tras un reinicio (apt, dnf, zypper
-lo indican), OpsTend propone reiniciar la máquina; por defecto lo aprueba una persona.
+Cuando una actualización instalada solo surte efecto tras un reinicio (apt en Ubuntu y
+Proxmox VE, dnf, zypper lo indican; en Debian, un kernel instalado desde el arranque), OpsTend propone reiniciar la máquina; por defecto lo aprueba una persona.
 Un reinicio también se puede iniciar en la página de la máquina. Termina cuando la
 máquina informa de un nuevo arranque y su nodo OpsTend ha vuelto a informar desde
 entonces. OpsTend rechaza, ya en la vista previa, un reinicio que dejaría demasiado pocos

@@ -65,6 +65,22 @@ replicated, expiring marker keeps the VPN's own repair loop out of a running mov
 Application data travels directly between the two nodes (`/cluster/volume/*`), as a tar
 stream with container user IDs, translated into the target's user namespace.
 
+## Runtime backends
+
+Everything the controller does with an application's units goes through one interface,
+`Backend` in `workloads/backends`: create and remove them from a plan, start (its
+outbound proxy first), stop, restart and change their restart policy, read their state
+and logs, check ports and run health checks from inside the application's network, run
+one-off commands, open consoles, and look at secrets, volumes, user ID mappings and image
+digests. `backend_for(workload, host)` picks the backend. Podman (`backends/podman.py`)
+is the only one so far: it owns every Podman argument list for applications, and
+`plan.py` builds its create and remove plans. A test (`tests/test_backend_boundary.py`)
+keeps new Podman argument lists out of the other modules.
+
+Planned backends are Proxmox LXC containers made from OCI images, libvirt and Proxmox
+QEMU virtual machines (`Kind.VM`). Root-side preparation on a host (`hostprep`,
+`isolation`, `ingress`, `transfer` of volumes) is still Podman's alone.
+
 ## Integrations
 
 | Adapter | Reads | Acts |

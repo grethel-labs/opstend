@@ -10,7 +10,7 @@ from opstend.api.app import build_app
 from opstend.config import Config
 from opstend.disaster import copies
 from opstend.runtime import Runtime
-from opstend.workloads import outside
+from opstend.workloads import locations, outside
 
 TARGET = {"kind": "sftp", "host": "backup.example.net", "user": "opstend", "path": "/srv/copies"}
 
@@ -36,10 +36,15 @@ def step(client, name):
 
 
 def set_up_offsite(rt) -> None:
+    # Set up the way an earlier version did, then turned into a storage location (instead
+    # of the demo's locations).
+    rt.store.set_meta(locations.RULES, "")
     rt.store.set_meta(
         outside.META,
-        json.dumps({"target": TARGET, "keep": 7, "set_at": "2026-12-01T00:00:00+00:00"}),
+        json.dumps({"target": TARGET, "keep": {"daily": 7}, "set_at": "2026-12-01T00:00:00+00:00"}),
     )
+    for command in locations.migration(rt.store):
+        rt.store.apply(command)
 
 
 def a_backup(rt, ident, **more):
@@ -99,6 +104,34 @@ def test_a_copy_to_an_earlier_storage_does_not_count(client):
         copies.OUTSIDE, json.dumps({"state": "copied", "to": outside.describe(TARGET)})
     )
     assert states(client)["offsite"] == "done"
+
+
+def test_a_copy_in_any_storage_location_counts(client):
+    rt = client.rt
+    for d in rt.store.list("backup"):
+        rt.store.delete("backup", d["id"])
+    rt.store.set_meta(copies.OUTSIDE, "")
+    set_up_offsite(rt)
+    second = locations.Location(
+        id="dav1",
+        name="WebDAV",
+        kind="webdav",
+        target={"kind": "webdav", "url": "https://dav.example.com"},
+    )
+    rt.store.put(locations.KIND, second.id, second.model_dump(mode="json"))
+    first = locations.targets(rt.store)[0]
+    rules = {
+        "backup": {
+            "targets": [
+                {"location": first[0].id, "keep": first[1].model_dump()},
+                {"location": second.id, "keep": first[1].model_dump()},
+            ]
+        }
+    }
+    rt.store.set_meta(locations.RULES, json.dumps(rules))
+    a_backup(rt, "b1", outside={"dav1": {"state": "copied", "at": "2026-12-01T04:00:00+00:00"}})
+    assert states(client)["offsite"] == "done"
+    assert step(client, "offsite")["link"] == "/settings?tab=storage"
 
 
 def test_restore_test_follows_the_newest_test(client):

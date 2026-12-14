@@ -105,6 +105,16 @@ nuovo. Smette di esistere una volta configurata la macchina.
   - *Linux:* OpsTend si installa via SSH e aggiunge il nodo al cluster.
   - *Proxmox VE:* inserisci una volta la password di root. OpsTend crea il ruolo
     `OpsTend`, l'utente `opstend@pve` e un token API, e conserva solo il token (cifrato).
+    Il ruolo ha tutti i privilegi di Proxmox VE 9.2 (gli stessi del ruolo integrato
+    `Administrator`), come deciso, così OpsTend può gestire Proxmox nel suo insieme. Un
+    ruolo creato da una versione precedente ne ha meno: la scansione di sicurezza dice
+    quali mancano e, su un server Proxmox VE su cui gira OpsTend, l’autogestione propone
+    un’operazione che dà al ruolo tutti i privilegi con lo stesso comando root fisso
+    (un’operazione per sistema Proxmox). Il comando crea un nuovo token per OpsTend e
+    mantiene quello precedente; OpsTend salva il nuovo, verifica il ruolo con esso e solo
+    dopo rimuove il precedente (`opstend proxmox-token --prune`). Questa operazione attende sempre una
+    persona, qualunque cosa dicano le impostazioni di automazione, e la sua anteprima
+    nomina i privilegi che aggiunge.
   - *Proxmox VE sotto un nodo OpsTend* (OpsTend installato sul server Proxmox stesso) non
     richiede password: OpsTend vi riconosce Proxmox VE e propone di usarlo come sistema
     Proxmox, come lavoro di servizio di sistema (**Impostazioni → Automazione → Installare
@@ -264,6 +274,9 @@ configurazione puoi invece modificare `/etc/opstend/opstend.yaml` (vedi
 - **Proxmox:** crea un utente `opstend@pve` e un token API; concedi `PVEAuditor` per la
   sola lettura, aggiungi `PVEVMAdmin` per le azioni di accensione, snapshot e clonazione,
   `PVEDatastoreUser` per i backup.
+  Con `PVEAuditor` (`Sys.Audit` e `VM.Audit`) OpsTend legge anche il firewall di Proxmox
+  (in sola lettura) e controlla Proxmox stesso: firewall, secondi fattori, token API e
+  job di backup ([sicurezza](sicurezza.md#proxmox-ve)).
 - **Sorgenti di rete** (UniFi, SNMP, OPNsense, OpenWrt, MikroTik): sotto
   `integrations.network`; ciò che ciascuna richiede sul dispositivo è in
   [sorgenti di rete](../network-sources.md#what-each-kind-needs-on-the-device).
@@ -311,6 +324,16 @@ mancante viene segnalato allo stesso modo.
 | Alpine | sì | sì, dai dati sulle vulnerabilità di OpsTend | aggiornamenti di sicurezza; tutti gli aggiornamenti finché quei dati mancano |
 | Arch (richiede `pacman-contrib` e `fakeroot`; li porta l'installer) | sì | sì, dal security tracker di Arch Linux | niente; avvia gli aggiornamenti in **Aggiornamenti** |
 | Arch Linux ARM | sì | sì per i pacchetti che costruisce anche Arch Linux (dal security tracker di Arch Linux); no per i suoi pacchetti propri | niente; avvia gli aggiornamenti in **Aggiornamenti** |
+
+**Debian, Ubuntu e Proxmox VE** installano con `apt-get full-upgrade`, come richiede
+Proxmox VE. Un semplice `apt-get upgrade` trattiene ogni aggiornamento che richiede un
+nuovo pacchetto (un nuovo kernel, una nuova dipendenza di `pve-manager`) e lascia la
+macchina aggiornata a metà; questi aggiornamenti vengono elencati e installati anch'essi,
+e i nuovi pacchetti che portano appaiono come *nuovo*. Un aggiornamento del genere può
+anche rimuovere pacchetti: **Aggiornamenti** li nomina, l'anteprima del lavoro li elenca, e
+solo una persona collegata a OpsTend può approvarlo, mai le regole dell'automazione. Se apt
+rimuovesse un pacchetto non approvato, l'aggiornamento si ferma prima di cambiare
+qualcosa; senza rimozioni approvate, ad apt stesso è vietato rimuovere qualcosa.
 
 Ogni macchina si può impostare diversamente nella sua pagina (**Sistemi → la macchina →
 Aggiornamenti**): *automatico* (il predefinito sopra), *aggiornamenti di sicurezza*,
@@ -470,8 +493,8 @@ attende già segue un'impostazione cambiata al giro successivo dell'autogestione
 
 ### Riavviare una macchina
 
-Quando un aggiornamento installato ha effetto solo dopo un riavvio (apt, dnf, zypper lo
-dicono), OpsTend propone di riavviare la macchina; per impostazione predefinita una
+Quando un aggiornamento installato ha effetto solo dopo un riavvio (apt su Ubuntu e
+Proxmox VE, dnf, zypper lo dicono; su Debian, un kernel installato dall'avvio), OpsTend propone di riavviare la macchina; per impostazione predefinita una
 persona lo approva. Un riavvio si può anche avviare dalla pagina della macchina. È
 concluso quando la macchina segnala un nuovo avvio e il suo nodo OpsTend si è fatto
 sentire di nuovo da allora. OpsTend rifiuta, già nell'anteprima, un riavvio che

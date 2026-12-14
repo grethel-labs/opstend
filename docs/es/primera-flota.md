@@ -163,7 +163,7 @@ uno está hecho; **Ocultar** la quita para tu cuenta. Un paso que falla dice por
 | --- | --- | --- |
 | Añadir tus otros hosts | **Sistemas → Añadir un host** | la flota tiene más de un host |
 | Guardar la copia de seguridad del propio OpsTend | **Ajustes → Copia de seguridad de OpsTend** | existe un kit de recuperación y hay una copia actual en un nodo |
-| Copiar las copias de seguridad fuera de la flota | **Ajustes → Fuera de las instalaciones** | una copia llegó de verdad al almacenamiento externo |
+| Copiar las copias de seguridad fuera de la flota | **Ajustes → Almacenamiento** | una copia llegó de verdad al almacenamiento externo |
 | Recibir avisos cuando OpsTend te necesite | **Ajustes → Notificaciones** | un canal funciona, o un navegador recibe notificaciones |
 | Revisar la ventana de mantenimiento | **Ajustes → Automatización** | guardaste una vez los ajustes de automatización |
 | Elegir cuánto hace OpsTend por su cuenta | **Ajustes → Automatización** | elegiste **Cuidado**, **Equilibrado** o **Automatización completa**, o guardaste los ajustes |

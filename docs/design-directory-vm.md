@@ -92,7 +92,10 @@ Root command `opstend directory-serve` on the Directory VM, with `action` set to
 - It writes a Quadlet `directory-ipa.container`:
   - the pinned image `quay.io/freeipa/freeipa-server:almalinux-9@sha256:…`, the same
     one the Directory project pins;
-  - host network, `--systemd=always`, a read-only root and a data volume.
+  - host network, `--systemd=always`, a read-only root and a data volume;
+  - `AddHost` pins the host name to the VM's address: by itself the name would also
+    resolve to the link-local IPv6 address, which `ipa-server-install` refuses (found
+    in the lab).
 - The administrator and Directory Manager passwords come over stdin and go into Podman
   secrets. They never appear in arguments or logs.
 - First start: `ipa-server-install --unattended --setup-dns`, with forwarders set to
@@ -110,6 +113,12 @@ administrator password** on System services reveals the first one once per reque
 is audited.
 
 ### 8c: nightly backup
+
+Built as: `directory-serve backup` moves the result of `ipa-backup --data --online` into
+the volume `opstend-directory-realm-backup` (newest only, always `ipa-data/`), and the job
+copies that volume with the applications' backup machinery (`backup-store` begin/commit,
+`pull_volume`) as the backups of `directory-realm`. A full offline backup and a restore
+job are not built yet; restoring is documented in docs/managed-directory.md.
 
 Job `directory.backup`, proposed nightly by self-management. The VM's agent runs
 `opstend directory-backup`. It runs `ipa-backup --data --online` inside the container,

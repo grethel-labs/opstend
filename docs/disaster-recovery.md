@@ -77,14 +77,20 @@ You need a copy and the recovery code. Install OpsTend on a fresh machine as usu
 ### From the storage outside the fleet, in the app
 
 With [storage outside the fleet](backups.md#outside-the-fleet) set up, the newest copy is
-there. You need what you entered in **Settings → Off-site** (S3: server address, bucket,
-folder, access and secret key; SFTP: server, port, user, folder, host key and private
-key), the repository password OpsTend showed then, and the recovery code.
+there. You need what you entered in **Settings → Storage** for one of the locations: S3
+(server address, bucket, folder, access and secret key), SFTP (server, port, user,
+folder, host key and private key), WebDAV (address, kind of server, user, folder,
+password), Internxt (account e-mail address, password, folder), rclone (the remote you
+pasted) or a REST server (address, folder, user and password, the server's certificate if
+it has no known one). Also the repository password OpsTend showed then, and the recovery
+code. Internxt is built and unit-tested here, but it has not been checked with a real
+account yet.
 
 1. Open the link the installer printed. On the first screen choose **Restore my
    OpsTend**.
-2. Enter the storage and the repository password, then **Look for copies**. OpsTend
-   lists the copies there with time and size; the newest is chosen.
+2. Choose the kind of storage, enter it and the repository password, then **Look for
+   copies**. For Internxt, OpsTend asks for the two-factor code only if Internxt wants
+   one. OpsTend lists the copies there with time and size; the newest is chosen.
 3. Enter the recovery code. To take the place of a certain lost controller, open **Take
    the place of another lost controller** and enter its name; empty means the first
    controller in the copy. Choose **Restore**.
@@ -99,9 +105,12 @@ changes until it does.
 ### From the storage outside the fleet, on the command line
 
 Without a browser, `opstend recovery fetch` lists the copies there and saves one (the
-newest, or the one named with `--copy`). It uses the restic OpsTend installs. The
-repository password comes from `--password-file` or `RESTIC_PASSWORD`, S3 keys from
-`AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`; what is missing, it asks for.
+newest, or the one named with `--copy`). It uses the restic OpsTend installs, and for
+rclone-based kinds the pinned rclone OpsTend installs. The repository password comes
+from `--password-file` or `RESTIC_PASSWORD`, S3 keys from `AWS_ACCESS_KEY_ID` and
+`AWS_SECRET_ACCESS_KEY`, a WebDAV or REST server's password from `--login-file` or
+`OPSTEND_STORAGE_LOGIN`, Internxt's password from `OPSTEND_STORAGE_LOGIN` and its
+two-factor code (only if asked) from `OPSTEND_STORAGE_CODE`; what is missing, it asks for.
 
 ```sh
 # S3
@@ -110,6 +119,15 @@ sudo opstend recovery fetch --s3 https://s3.example.com/bucket/folder
 # SFTP
 sudo opstend recovery fetch --sftp backup@storage.example.com:/srv/opstend \
   --host-key "ssh-ed25519 AAAA…" --ssh-key-file /root/storage-key
+# WebDAV (--vendor nextcloud, owncloud … if it is one of those)
+sudo opstend recovery fetch --webdav https://cloud.example.com/remote.php/dav/files/me \
+  --user me --path opstend
+# rclone: a file with the remote, as `rclone config show` prints it
+sudo opstend recovery fetch --rclone-config /root/remote.conf --path opstend
+# Internxt
+sudo opstend recovery fetch --internxt me@example.com --path opstend
+# restic REST server (--cacert for a certificate that is not from a known authority)
+sudo opstend recovery fetch --rest https://nas.example.com:8000 --user me --path opstend
 ```
 
 It saves `opstend-state-….opr` into the current folder (`--to` names another one, made
@@ -192,11 +210,29 @@ What to expect:
   start them with empty data.** Restore each from a backup on a machine that survived
   (open the application, **Backups**). Those on the machine the new one replaced say
   that their data is not on their host any more: bring their newest copy back from
-  outside the fleet (**Settings → Off-site**) if no machine kept one, then restore it.
+  outside the fleet (**Settings → Storage**) if no machine kept one, then restore it.
   Tested on 2 December 2026: a whole site lost, OpsTend and an application restored on
   a fresh machine from the copies outside.
 - Backups made after the copy are not listed. The copy is at most ten minutes older
   than the last change, if saving worked.
+
+## What a recovery cannot bring back
+
+A copy is a picture of one moment. Recovering from it brings back that moment, not the
+fleet as it was when the site was lost. Tested live on 13 December 2026 (a whole site
+destroyed, recovery onto fresh machines from the storage outside only):
+
+| Lost by design | Why, and what to do |
+| --- | --- |
+| Everything decided after the newest copy: at most ten minutes of changes on the machines, and as much as the time since the newest copy that reached the storage outside | OpsTend sends each new copy of its state outside by itself, without waiting for the next backup of an application. Look at the age shown under **Settings → Off-site**. |
+| **Revocations after the copy**: an API token, account, second factor or machine that was revoked or removed since works or is listed again. Tokens and accounts made since are gone | After a restore, OpsTend says so on the start page for two weeks. Look at Accounts, API tokens and Cluster and roles and remove again what should stay gone. Replace the [data key](security.md#replacing-the-data-key) if a machine was removed because it could not be trusted. |
+| The data of applications made after their last backup (OpenBao's secrets among them) | Backups run daily. A public entry is backed up again as soon as a new name went live, so that its certificates are not lost. |
+| Your DNS records and router forwarding for the public entry | They are not in OpsTend. Point the names at the replacement entry host (or give it the old address). Until the name answers there, OpsTend refuses to serve it again and says which record is missing. |
+| Jobs that were scheduled or running | They are cancelled or marked failed: they may have run since. |
+
+Applications are never started with empty data. OpenBao, an application that held data
+and a public entry whose backup is missing stay stopped and say why; restore each from the
+copy outside (**Settings → Off-site**, then **Restore**).
 
 ## Why returning controllers cannot take over
 

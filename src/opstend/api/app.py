@@ -25,6 +25,7 @@ from opstend import (
     accounts,
     actions,
     directory,
+    directory_realm,
     directory_setup,
     directory_vm,
     first_steps,
@@ -66,6 +67,7 @@ from opstend.api import identity as identity_api
 from opstend.api import island as island_api
 from opstend.api import notifications as notifications_api
 from opstend.api import offsite as offsite_api
+from opstend.api import storage as storage_api
 from opstend.api import users as users_api
 from opstend.api import workloads as workloads_api
 from opstend.api.auth import (
@@ -95,6 +97,7 @@ from opstend.core.policy import Policy
 from opstend.core.store import StaleKey
 from opstend.deploy import analyzer
 from opstend.deploy.spec import validate
+from opstend.disaster import copies as state_copies
 from opstend.i18n import tr, trn
 from opstend.network import graph as netgraph
 from opstend.network import modules as network_modules
@@ -874,6 +877,7 @@ def build_app(rt: Runtime, sessions: Sessions | None = None) -> FastAPI:
     users_api.routes(app, rt, sessions, interactive, person)
     disaster_api.routes(app, rt, sessions, admin, interactive)
     offsite_api.routes(app, rt, sessions, admin, operator, interactive)
+    storage_api.routes(app, rt, sessions, admin, interactive)
     secrets_api.routes(app, rt, admin, interactive)
     build_sources_api.routes(app, rt, viewer, interactive)
     entry_api.routes(app, rt, viewer, operator, admin)
@@ -1050,6 +1054,7 @@ def build_app(rt: Runtime, sessions: Sessions | None = None) -> FastAPI:
             # restored the data but could not start the application.
             "app_insights": i18n.localize(
                 backup_plans.insights(rt.store.list("workload"), rt.store.list("backup"))
+                + state_copies.restored_notice(rt.store)
             ),
             # The tool calls of one Zorec answer as one entry; the log keeps each.
             "activity": condensed(rt.audit.entries(limit=200), 8),
@@ -1339,6 +1344,19 @@ def build_app(rt: Runtime, sessions: Sessions | None = None) -> FastAPI:
             raise JobError(str(exc)) from exc
         return dump(await rt.engine.preview(job))
 
+    @app.post("/api/directory/admin-password", tags=["System services"])
+    async def directory_admin_password(
+        response: Response, s: Session = Depends(interactive)
+    ) -> dict[str, str]:
+        """The password of the administrator `admin` of the Directory OpsTend runs in its own
+        VM. Only in the web app, by an administrator; each time is recorded."""
+        if not directory_realm.has_secret(rt, directory_realm.ADMIN_SECRET):
+            raise HTTPException(404, tr("OpsTend keeps no administrator password of a Directory."))
+        value = await asyncio.to_thread(rt.vault.reveal, directory_realm.ADMIN_SECRET)
+        rt.audit.record(s.user, "directory.admin_password.reveal", "system/directory")
+        response.headers["Cache-Control"] = "no-store"
+        return {"username": "admin", "password": value}
+
     @app.put("/api/directory/external", tags=["System services"])
     async def directory_external(
         body: directory.ExternalConnection, s: Session = Depends(interactive)
@@ -1612,7 +1630,10 @@ def build_app(rt: Runtime, sessions: Sessions | None = None) -> FastAPI:
                 action = actions_for[tid]
                 after: list[Step] = []
                 if action == "host.patch":
-                    found = host_way_back.steps(tid, False, host_way_back.find(rt.store, tid))
+                    removes = (rt.store.get("host", tid) or {}).get("update_removes") or []
+                    found = host_way_back.steps(
+                        tid, False, host_way_back.find(rt.store, tid), removes
+                    )
                     at = next(i for i, x in enumerate(found) if x.action == "host.patch")
                     steps += found[:at]
                     step, after = found[at], found[at + 1 :]

@@ -9,7 +9,8 @@ settings and secrets, data to keep, resources, network access and the checks tha
 prove it works. OpsTend's catalog ships a few. For everything else a language model
 writes one – or you write it yourself (**Add any software → Write the adapter
 yourself**). Your own file follows the same rules, runs in sandboxes until its checks
-passed and an administrator approved it, and cannot replace a built-in or approved one.
+passed and an administrator approved it, and cannot replace a built-in one. A changed
+version of one that is approved waits beside it ([below](#a-new-version-of-your-own-adapter)).
 
 ## Using the services of the fleet
 
@@ -80,6 +81,27 @@ preview and a person's approval, by the role the adapter names. Values the servi
 for one look, such as a first password, are shown once and kept nowhere. The standard for
 service builders, with the JSON envelope the commands print and `opstend panel check`, is
 [Panels](reference/panels.md).
+
+## A new version of your own adapter
+
+An approved adapter is in use, so a changed file never replaces it unnoticed. Import the
+new version with the same `id` and a **higher `version`** (for a service that ships its own
+adapter: the version of its new release). It is checked like the first one and then
+**waits beside the approved version**:
+
+1. The catalog shows *Version 1.1.0 waits for its sandbox*. New installations and running
+   applications keep the approved version.
+2. **Try version 1.1.0 in a sandbox** (`POST /api/workloads` with `pending: true`). When its
+   checks pass, it is *tested*. Only a sandbox of exactly this file counts.
+3. An administrator chooses **Approve version 1.1.0**. It becomes the catalog's adapter, and
+   the applications that run the older version are offered the
+   [adapter update](app-updates.md#adapter-updates). Each keeps running its version until
+   it is updated.
+
+An equal or lower version is refused, also with other content. Until it is approved, a
+waiting version can be replaced by another import, which starts again as a draft. A newer
+release of a [found service](#services-their-projects-publish) that was approved waits the
+same way.
 
 ## Newer versions of an adapter
 

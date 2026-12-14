@@ -56,6 +56,16 @@ nutzbar:
 | Aktionsnamen `unifi.*` (etwa `unifi.device_restart`) | 4. Dezember 2026 | `network.*`; die alten Namen führen die neuen Aktionen aus | keiner gesetzt |
 | `PUT /api/vulnerability-data` und das Feld `fallback` von `PUT /api/vulnerability-data/external` | 6. Dezember 2026 | nichts: OpsTend fragt osv.dev, KEV und EPSS nicht mehr selbst, es gibt also nichts, worauf es ausweichen könnte. Beides wird angenommen und ändert nichts; `fallback` ist in Antworten immer `false` | keiner gesetzt |
 
+## Eine Änderung für die Sicherheit
+
+`DELETE /api/offsite` (Backups nicht mehr zum ersten Backup-Ziel kopieren) braucht im
+Body `your_password`, das eigene Passwort des Administrators, der es aufruft. Seit es
+Speicherorte gibt, entfernt der Aufruf diesen ganzen Ort mit
+seinen Geheimnissen, und jede solche Änderung braucht eine bestätigte Identität, wie bei
+`DELETE /api/storage/locations/{id}`. Ein Aufruf ohne das Feld wird mit 422 beantwortet,
+einer mit falschem Passwort mit 403. Der Vertragstest meldet das nicht, weil das Feld in
+der Beschreibung der API einen Standardwert hat.
+
 ## Sicherheit
 
 Eine Schwachstelle meldest du vertraulich, wie in

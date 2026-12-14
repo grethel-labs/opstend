@@ -25,6 +25,7 @@ goes back to the current key and the same new key is tried again later.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import hashlib
 import ipaddress
 import json
@@ -126,6 +127,10 @@ class Vpn(Stored):
     peers: list[Peer] = Field(default_factory=list)
     passages: list[Passage] = Field(default_factory=list)
     reach: list[Reach] = Field(default_factory=list)
+    # What the hub reaches itself besides the tunnel (the networks of its interfaces, such
+    # as an internal bridge it is the gateway of, and its other routes), as it last said.
+    # None: not known (a hub of an earlier version).
+    hub_routes: list[str] | None = None
     created_at: str = Field(default_factory=lambda: datetime.now(UTC).isoformat())
     moved_at: str | None = None
     # Set while a move is running (replicated, so every leader sees it); the drift
@@ -252,14 +257,19 @@ def reach_passages(vpn: Vpn, udp: bool = True) -> list[system.Passage]:
 
 def routed(vpn: Vpn, peer: Peer) -> list[str]:
     """What an external node sends into the tunnel: the VPN, the local networks it may
-    reach, and, for a node, the fleet services in `vpn.reach` not already among them.
+    reach, and, for a node, the fleet services in `vpn.reach` not already among them. A
+    peer limited to OpsTend also sends the single addresses its passages lead to outside
+    those networks (a guest on a bridge of the hub): each alone, never its network. The
+    hub lets it through only to the passage's port.
     """
     out = [vpn.subnet, *vpn.networks]
-    if peer.node_id:
-        nets = [ipaddress.IPv4Network(n) for n in out]
-        for r in vpn.reach:
-            if not any(ipaddress.IPv4Address(r.target) in n for n in nets):
-                out.append(f"{r.target}/32")
+    nets = [ipaddress.IPv4Network(n) for n in out]
+    targets = [r.target for r in vpn.reach] if peer.node_id else []
+    if peer.access == Access.CLUSTER:
+        targets += [p.target for p in vpn.passages if p.peer == peer.address]
+    for target in targets:
+        if not any(ipaddress.IPv4Address(target) in n for n in nets):
+            out.append(f"{target}/32")
     return list(dict.fromkeys(out))
 
 
@@ -578,9 +588,24 @@ class SiteVpn:
         wanted = sorted(passages, key=lambda p: (p.peer, p.target, p.port, p.protocol))
         if vpn is None or vpn.passages == wanted:
             return False
+        before = {p.address: routed(vpn, p) for p in vpn.peers}
         vpn.passages = wanted
         await apply_on(self.runner_for(vpn.hub_node), self.hub(vpn, self.private_key()))
         await self.save(vpn)
+        # A passage to an address outside the VPN's networks is routed by its peer alone.
+        healthy = {n.id for n in self.nodes() if NodeState(n.state) == NodeState.HEALTHY}
+        for peer in vpn.peers:
+            if not peer.node_id or routed(vpn, peer) == before.get(peer.address):
+                continue
+            try:
+                if peer.node_id not in healthy:
+                    raise ConnectionError(peer.node_id)
+                await self._apply_retrying(
+                    self.runner_for(peer.node_id), self.peer_config(vpn, peer)
+                )
+            except Exception as exc:
+                # `check_reach` gives it the routes once it is back.
+                log.warning("VPN routes for %s not set: %s; trying again later", peer.name, exc)
         return True
 
     async def set_reach(self, reach: list[Reach]) -> list[str]:
@@ -643,7 +668,7 @@ class SiteVpn:
     async def check_reach(self) -> list[str]:
         """Read what each healthy node elsewhere routes into the tunnel, and repair it."""
         vpn = self.load()
-        if vpn is None or not vpn.reach:
+        if vpn is None or not (vpn.reach or vpn.passages):
             return []
         healthy = {n.id for n in self.nodes() if NodeState(n.state) == NodeState.HEALTHY}
         routes: dict[str, str] = {}
@@ -848,6 +873,7 @@ class SiteVpn:
                 "hub_node": target,
                 "moved_at": datetime.now(UTC).isoformat(),
                 "moving_until": 0,
+                "hub_routes": None,  # the new hub says what it reaches
             }
         )
         try:
@@ -898,6 +924,8 @@ class SiteVpn:
             want = system.Role.HUB if n.id == vpn.hub_node else system.Role.ROUTE
             try:
                 state = await status_on(self.runner_for(n.id))
+                if want == system.Role.HUB and state.get("role") == want:
+                    await self._note_hub_routes(state)
                 cfg = (
                     self.hub(vpn, self.private_key())
                     if want == system.Role.HUB
@@ -918,6 +946,21 @@ class SiteVpn:
             except Exception as exc:
                 log.debug("VPN enforce on %s: %s", n.id, exc)
         return fixed
+
+    async def _note_hub_routes(self, state: dict[str, Any]) -> None:
+        """Keep what the hub says it reaches itself (`Vpn.hub_routes`); planning leads
+        peers limited to OpsTend there through single passages."""
+        said = state.get("routes")
+        if not isinstance(said, list):
+            return  # a hub of an earlier version: unknown
+        nets = set()
+        for n in said:
+            with contextlib.suppress(ValueError, TypeError):
+                nets.add(str(ipaddress.IPv4Network(str(n), strict=False)))
+        vpn = self.load()
+        if vpn is not None and vpn.hub_routes != sorted(nets):
+            vpn.hub_routes = sorted(nets)
+            await self.save(vpn)
 
     def _require(self) -> Vpn:
         vpn = self.load()

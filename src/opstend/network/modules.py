@@ -6,7 +6,8 @@ The contract is in `opstend.network.sources`. Sources come from three places:
   deprecated `integrations.unifi`);
 - the web app (kind `network_source` in the replicated store; secrets sealed);
 - Linux machines OpsTend manages that a person marked as routers (kind
-  `network_module`, so every node knows).
+  `network_module`, so every node knows);
+- every Proxmox system OpsTend uses: its firewall, read only (`proxmox-firewall`).
 
 The leader reads every source at once, merges what they report (`sources.merge`) and
 replaces the devices, networks, clients, firewall rules and port forwards in the store.
@@ -28,6 +29,8 @@ from opstend.network.router import SOURCE, LinuxRouter
 from opstend.network.sources import NetworkSource, SourceSnapshot, problem_of
 from opstend.network.sources import registry as source_types
 from opstend.network.sources.merge import Report, merge
+from opstend.network.sources.proxmox_firewall import SOURCE as PROXMOX
+from opstend.network.sources.proxmox_firewall import ProxmoxFirewall
 
 if TYPE_CHECKING:
     from opstend.runtime import Runtime
@@ -69,12 +72,24 @@ def sources(rt: Runtime) -> list[NetworkSource]:
             found.append(router_for(rt, doc["host_id"]))
         except RuntimeError as exc:
             log.warning("router %s: %s", doc["host_id"], exc)
+    found += [ProxmoxFirewall(pve, _site_of(rt, pve.cluster)) for pve in rt.integrations.proxmox]
     return sorted(found, key=lambda s: (source_types.RANK.get(s.type, 9), s.id))
+
+
+def _site_of(rt: Runtime, cluster: str) -> str:
+    """The site of a Proxmox system, as it was added."""
+    for doc in rt.store.list("integration"):
+        if doc.get("type") == "proxmox" and doc.get("cluster") == cluster:
+            return str(doc.get("site") or "default")
+    known = rt.integrations.configured.get(f"pve:{cluster}:") or {}
+    return str(known.get("site") or "default")
 
 
 def origin_of(rt: Runtime, source: NetworkSource) -> str:
     if source.type == SOURCE:
         return "router"
+    if source.type == PROXMOX:
+        return "proxmox"
     return "app" if source.id in rt.integrations.stored_network else "file"
 
 
@@ -126,6 +141,8 @@ async def collect(rt: Runtime, snapshot: dict[str, dict[str, Any]]) -> None:
         }  # fmt: skip
         if source.type == SOURCE:
             entry["host_id"] = getattr(source, "host_id", None)
+        if isinstance(source, ProxmoxFirewall):
+            entry["cluster"] = source.pve.cluster
         if source.type == "unifi":
             entry["official"] = getattr(source, "official", False)
         old = before.get(source.id) or {}
@@ -146,6 +163,18 @@ def _router_type() -> dict[str, Any]:
         "fields": [], "official": True,
         "tested": tr("Tested in the lab on a Debian 13 machine routing between two VLANs."),
         "https": False,
+    }  # fmt: skip
+
+
+def _proxmox_type() -> dict[str, Any]:
+    return {
+        "type": PROXMOX, "label": tr("Proxmox firewall"),
+        "standard": tr("Proxmox VE API, /cluster/firewall and the firewall of each node and guest"),
+        "reads": sorted(ProxmoxFirewall.reads), "actions": [], "fields": [], "official": True,
+        "tested": tr(
+            "Tested on a lab Proxmox VE 9.2.2 and against answers recorded there."
+        ),
+        "https": True,
     }  # fmt: skip
 
 
@@ -175,9 +204,19 @@ def overview(rt: Runtime) -> list[dict[str, Any]]:
     """Every network source: what it is, what it reads and can change, how it went."""
     kinds = {k: v.as_dict() for k, v in source_types.types().items()}
     kinds[SOURCE] = _router_type()
+    kinds[PROXMOX] = _proxmox_type()
     status: dict[str, dict[str, Any]] = json.loads(rt.store.meta(STATUS) or "{}")
     stored = {d["id"]: d for d in rt.store.list(STORED)}
     hosts = {h["id"]: h.get("name", h["id"]) for h in rt.store.list("host")}
+    # Proxmox systems: those of this node, those added in the app, and those another
+    # node reads (from its configuration file), known by their machines.
+    clusters = {p.cluster for p in rt.integrations.proxmox}
+    clusters |= {
+        str(d.get("cluster")) for d in rt.store.list("integration") if d.get("type") == "proxmox"
+    }
+    clusters |= {
+        str(h.get("cluster")) for h in rt.store.list("host") if h.get("platform") == "proxmox"
+    }
     out: dict[str, dict[str, Any]] = {}
     for sid, entry in status.items():
         if entry.get("origin") == "app" and sid not in stored:
@@ -186,6 +225,8 @@ def overview(rt: Runtime) -> list[dict[str, Any]]:
             d["host_id"] == entry.get("host_id") for d in routers(rt)
         ):
             continue
+        if entry.get("origin") == "proxmox" and entry.get("cluster") not in clusters:
+            continue  # the Proxmox system was removed since
         out[sid] = dict(entry)
     for sid, doc in stored.items():
         out.setdefault(sid, {
@@ -214,5 +255,5 @@ def overview(rt: Runtime) -> list[dict[str, Any]]:
         entry["about"]["actions"] = entry["capabilities"]
         if "official" in entry:
             entry["about"]["official"] = entry["official"]
-    order = {t: i for i, t in enumerate((*source_types.TYPES, SOURCE))}
+    order = {t: i for i, t in enumerate((*source_types.TYPES, SOURCE, PROXMOX))}
     return sorted(out.values(), key=lambda e: (order.get(e["type"], 9), str(e.get("name"))))

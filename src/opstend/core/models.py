@@ -234,6 +234,11 @@ class Host(Stored):
     # can be trusted.
     update_problem: str = ""
     needs_reboot: bool = False  # an installed update takes effect only after a reboot
+    # apt: the packages installing all waiting updates, or only the security updates,
+    # would remove. Such an update waits for a person to approve, and the preview names
+    # them.
+    update_removes: list[str] = Field(default_factory=list)
+    security_update_removes: list[str] = Field(default_factory=list)
     # The MAC addresses of its network cards: a VM or container that has one of them is
     # this machine (the way back of its updates, updates.host_way_back).
     macs: list[str] = Field(default_factory=list)

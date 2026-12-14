@@ -168,7 +168,7 @@ perché.
 | --- | --- | --- |
 | Aggiungere gli altri host | **Sistemi → Aggiungi un host** | la flotta ha più di un host |
 | Salvare il backup di OpsTend stesso | **Impostazioni → Backup di OpsTend** | esiste un kit di ripristino e una copia aggiornata è su un nodo |
-| Copiare i backup fuori dalla flotta | **Impostazioni → Fuori sede** | una copia è davvero arrivata nello spazio esterno |
+| Copiare i backup fuori dalla flotta | **Impostazioni → Storage** | una copia è davvero arrivata nello spazio esterno |
 | Ricevere un avviso quando OpsTend ha bisogno di te | **Impostazioni → Notifiche** | un canale funziona, o un browser riceve le notifiche |
 | Controllare la finestra di manutenzione | **Impostazioni → Automazione** | hai salvato una volta le impostazioni di automazione |
 | Scegliere quanto OpsTend fa da solo | **Impostazioni → Automazione** | hai scelto **Attenzione**, **Bilanciato** o **Automazione completa**, o salvato le impostazioni |

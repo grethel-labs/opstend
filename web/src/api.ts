@@ -75,7 +75,7 @@ export const api = {
   get: <T,>(path: string) => request<T>("GET", path),
   post: <T,>(path: string, body: unknown = {}) => request<T>("POST", path, body),
   put: <T,>(path: string, body: unknown) => request<T>("PUT", path, body),
-  del: <T,>(path: string) => request<T>("DELETE", path),
+  del: <T,>(path: string, body?: unknown) => request<T>("DELETE", path, body),
 };
 
 type Listener = (event: { type: string; [key: string]: unknown }) => void;
@@ -117,6 +117,8 @@ export type Host = {
   os: string; version: string; health: Health; capacity: Resources; usage: Usage; observed: Observed;
   tags: string[]; guests?: number; running?: number; updates?: number; stale?: boolean;
   update_problem?: "" | "tools" | "refresh" | "list" | "sandbox" | "fetching";
+  // apt: what installing all waiting updates would remove; such an update needs a person
+  update_removes?: string[];
   hostname?: string; // the machine's own name when it is shown under its node's name
 };
 
