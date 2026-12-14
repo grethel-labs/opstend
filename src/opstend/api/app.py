@@ -1583,8 +1583,11 @@ def build_app(rt: Runtime, sessions: Sessions | None = None) -> FastAPI:
     def constraints() -> rollout.Constraints:
         voters = len(rt.raft.voters)
         weak = rt.raft.weak
-        half = {weak} if weak else set()
-        half |= {n.host_id for n in rt.fleet().nodes() if n.id == weak and n.host_id}
+        # The voter with half a vote, as an OpsTend target and as its machine.
+        half: set[str] = set()
+        if weak:
+            host = (rt.store.get("node", weak) or {}).get("host_id")
+            half = {weak, host} if isinstance(host, str) and host else {weak}
         return rollout.Constraints(
             voters_total=voters if voters > 1 else 3, half=half, last=rt.raft.leader_id
         )
