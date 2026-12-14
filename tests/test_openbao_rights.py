@@ -289,8 +289,11 @@ def test_the_catalog_opens_generate_root_only_on_the_local_socket():
     tcp, _, unix = config.partition('listener "unix"')
     assert 'listener "tcp"' in tcp and "disable_unauthed" not in tcp
     assert f'address      = "/openbao/data/{openbao_rights.SOCKET}"' in unix
-    # OpenBao applies the mode only with user and group (tried with 2.7.3).
-    for line in ('socket_mode  = "600"', 'socket_user  = "0"', 'socket_group = "0"'):
+    # OpenBao applies the mode only with user and group (tried with 2.7.3). The socket
+    # belongs to OpenBao's user, like the data folder: the host agent refuses a socket
+    # whose owner differs from the folder's, and under rootful Podman with userns=auto
+    # container root and openbao map to different host users.
+    for line in ('socket_mode  = "600"', 'socket_user  = "openbao"', 'socket_group = "openbao"'):
         assert line in unix
     assert "disable_unauthed_generate_root_endpoints = false" in unix
     assert any(v.path == "/openbao/data" for s in found.services for v in s.volumes)
