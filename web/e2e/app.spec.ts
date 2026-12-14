@@ -536,6 +536,13 @@ test("which nodes may decide is chosen with what it means", async ({ page }) => 
   await expect(row.getByRole("button", { name: "May nuc-c be a controller?" })).toHaveText("No");
 });
 
+test("the cluster page says what happens if each node fails", async ({ page }) => {
+  await page.goto("/#/cluster");
+  const lines = page.getByTestId("if-fails");
+  await expect(lines.first()).toBeVisible();
+  await expect(lines.filter({ hasText: /^If nuc-c fails, / })).toHaveCount(1);
+});
+
 test("removing a node shows what it means before anything happens", async ({ page }) => {
   await page.goto("/#/cluster");
   await page.getByRole("row", { name: /nuc-c|edge-01|pve-01/ }).first().getByRole("button", { name: "Remove" }).click();

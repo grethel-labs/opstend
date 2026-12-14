@@ -50,6 +50,12 @@ ripristino e contengono ciò che era salvato allora.
 Con tre controller OpsTend continua a funzionare quando se ne perde uno. Quando due non ci
 sono più, l'ultimo non può decidere da solo: non si può modificare nulla, e l'app lo dice.
 
+Con due nodi entrambi sono controller, ma quello entrato per ultimo ha **mezzo voto**. Se
+si perde, il più vecchio continua da solo. Se si perde il più vecchio, il nuovo non prende
+il comando da sé: aspetta che il vecchio torni, o che tu confermi con il comando qui sotto
+che può continuare da solo. **Cluster e ruoli** mostra per ogni nodo che cosa succede se
+si guasta.
+
 Se gli altri tornano, aspettali; non c'è niente da fare. Se sono **persi per sempre**,
 esegui questo sul controller che gira ancora:
 

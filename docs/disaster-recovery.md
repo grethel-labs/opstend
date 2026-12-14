@@ -47,6 +47,12 @@ still open with the same recovery code and contain what was stored then.
 With three controllers, OpsTend keeps working when one is lost. When two are gone, the
 last one cannot decide alone: nothing can be changed, and the app says so.
 
+With two nodes, both are controllers, but the one that joined later has **half a vote**.
+If it is lost, the older one keeps working alone. If the older one is lost, the newer one
+does not take over by itself: it waits until the older one is back, or until you confirm
+with the command below that it may carry on alone. **Cluster and roles** says for each
+node what happens if it fails.
+
 If the others come back, wait for them; nothing needs to be done. If they are **gone for
 good**, run this on the controller that still runs:
 

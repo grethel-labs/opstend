@@ -27,6 +27,19 @@ def test_a_reboot_that_leaves_too_few_controllers_is_refused():
     hostpower.check_quorum(store, "linux:a", ["a"])  # a single controller just pauses
 
 
+def test_with_two_controllers_the_half_vote_decides_nothing_alone():
+    store = Store()
+    nodes(store, ("old", "linux:old", "healthy"), ("new", "linux:new", "healthy"))
+    doc = store.get("node", "new")
+    store.put("node", "new", {**doc, "voter": True, "half_vote": True})
+    voters = ["old", "new"]
+    hostpower.check_quorum(store, "linux:new", voters)  # the older one decides alone
+    hostpower.check_quorum(store, "linux:old", voters)  # nobody decides without it: a pause
+    store.put("node", "old", {**store.get("node", "old"), "state": "down"})
+    with pytest.raises(hostpower.RebootRefused, match="0 of 1"):
+        hostpower.check_quorum(store, "linux:new", voters)
+
+
 def test_it_reboots_once_even_when_the_job_is_carried_on_by_another_leader():
     store = Store()
     sent = []

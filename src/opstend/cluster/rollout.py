@@ -5,7 +5,8 @@ and applications in waves that keep the fleet working:
 
 * a canary first, then leaves before the systems they depend on
   (access points before switches before the gateway),
-* never more voters offline than the quorum tolerates,
+* never more voters offline than the quorum tolerates (counting half votes, see
+  cluster.quorum),
 * at most one network core device per wave and never a device together with
   something that reaches the fleet through it,
 * guests are drained or migrated before their host goes down,
@@ -22,6 +23,7 @@ from typing import Protocol
 
 from pydantic import Field
 
+from opstend.cluster.quorum import FULL, HALF
 from opstend.core.models import Model, utcnow
 from opstend.i18n import tr, trn
 
@@ -100,6 +102,8 @@ class PlanError(ValueError):
 @dataclass
 class Constraints:
     voters_total: int = 1
+    # Targets whose voter has half a vote (see cluster.quorum); every other voter a full.
+    half: set[str] = field(default_factory=set)
     max_parallel: int = 3
     canary: bool = True
     last: str | None = None  # updated alone at the end: the leading node's OpsTend
@@ -147,13 +151,26 @@ def plan(targets: list[Target], constraints: Constraints) -> list[Wave]:
     for tid, ups in upstream.items():
         for up in ups:
             downstream[up].add(tid)
+    half = {t.id for t in targets if t.voter and t.id in constraints.half}
+    # One voter at most has half a vote, whether or not it is updated now.
+    total = FULL * constraints.voters_total - (FULL - HALF if constraints.half else 0)
+
+    def weight(t: Target) -> int:
+        return HALF if t.id in half else FULL
+
+    def alone(t: Target) -> bool:
+        """A voter that decides alone: nobody decides while it is away anyway, so it may
+        go on its own, and the cluster waits for it (as with a single controller)."""
+        return 2 * weight(t) > total
+
     quorum = constraints.voters_total // 2 + 1
-    voter_slack = max(0, constraints.voters_total - quorum)
-    if (
-        voter_slack == 0
-        and any(t.voter and t.reboot and t.kind != TargetKind.OPSTEND for t in targets)
-        and constraints.voters_total > 1
-    ):
+    # How much voting weight may be away while the others still hold more than half.
+    voter_slack = max(0, total - (total // 2 + 1))
+    if any(
+        t.voter and t.reboot and t.kind != TargetKind.OPSTEND
+        and weight(t) > voter_slack and not alone(t)
+        for t in targets
+    ):  # fmt: skip
         raise PlanError(
             tr("The controllers cannot be updated without losing the majority they need.")
         )
@@ -182,7 +199,7 @@ def plan(targets: list[Target], constraints: Constraints) -> list[Wave]:
 
     while remaining:
         wave: list[str] = []
-        voters_out = 0
+        away = 0  # voting weight away in this wave
         core_in_wave = False
         for tid in sorted((t for t in remaining if ready(t)), key=order_key):
             t = by_id[tid]
@@ -191,8 +208,8 @@ def plan(targets: list[Target], constraints: Constraints) -> list[Wave]:
             if t.voter and _stops(t):
                 # OpsTend restarts in seconds: one voter at a time is safe even when
                 # the others are only just enough.
-                brief = t.kind == TargetKind.OPSTEND or constraints.voters_total == 1
-                if voters_out >= max(voter_slack, 1 if brief else 0):
+                brief = t.kind == TargetKind.OPSTEND or alone(t)
+                if away + weight(t) > voter_slack and not (brief and away == 0):
                     continue
             kind = TargetKind(t.kind)
             is_core = kind in (TargetKind.NETWORK_SWITCH, TargetKind.NETWORK_GATEWAY)
@@ -203,13 +220,18 @@ def plan(targets: list[Target], constraints: Constraints) -> list[Wave]:
             if any(tid in upstream[o] or o in upstream[tid] for o in wave):
                 continue
             wave.append(tid)
-            voters_out += int(t.voter and _stops(t))
+            away += weight(t) if t.voter and _stops(t) else 0
             core_in_wave = core_in_wave or is_core
         if not wave:
             raise PlanError(tr("No target can be updated safely. Check the dependencies."))
         names = ", ".join(by_id[t].name for t in wave)
         if core_in_wave:
             reason = tr("network core alone: {names}", names=names)
+        elif any(by_id[t].voter for t in wave) and half:
+            reason = tr(
+                "keeps more than half of the votes up (one controller has half a vote): {names}",
+                names=names,
+            )
         elif any(by_id[t].voter for t in wave):
             reason = trn(
                 "keeps quorum ({quorum} of {total} voter up): {names}",

@@ -52,6 +52,12 @@ Avec trois contrôleurs, OpsTend continue de fonctionner quand l'un est perdu. Q
 ont disparu, le dernier ne peut pas décider seul : rien ne peut être modifié, et
 l'application le dit.
 
+Avec deux nœuds, les deux sont contrôleurs, mais celui qui a rejoint le cluster en dernier
+a une **demi-voix**. S'il est perdu, l'ancien continue seul. Si l'ancien est perdu, le
+nouveau ne prend pas la main de lui-même : il attend le retour de l'ancien, ou que vous
+confirmiez avec la commande ci-dessous qu'il peut continuer seul. **Cluster et rôles**
+indique pour chaque nœud ce qui se passe s'il tombe en panne.
+
 Si les autres reviennent, attendez-les ; il n'y a rien à faire. S'ils ont **disparu pour
 de bon**, exécutez ceci sur le contrôleur qui tourne encore :
 
