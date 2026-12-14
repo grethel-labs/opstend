@@ -103,10 +103,15 @@ class Directory:
                 "expired": method == "user_add", "groups": [],
             }  # fmt: skip
             return httpx.Response(200, json={"result": {"result": {"randompassword": password}}})
+        if method in ("sysaccount_show", "user_show"):
+            if self.accounts.get(name, {}).get("kind") != method.split("_")[0]:
+                return error("NotFound")
         if method in ("sysaccount_del", "user_del"):
             kind = method.split("_")[0]
             if self.accounts.get(name, {}).get("kind") != kind:
-                return error("NotFound")
+                # Like FreeIPA 4.13: deleting a system account that is not there is
+                # refused for lack of access, not as not found.
+                return error("ACIError" if kind == "sysaccount" else "NotFound")
             del self.accounts[name]
         if method == "group_add_member":
             for user in options["user"]:
@@ -308,6 +313,22 @@ async def test_the_bind_account_goes_with_the_application(world, ipa):  # noqa: 
     fake.down = False
     await uses.settle(world.rt)
     assert uses._pending(world.rt) == [] and y.key_name not in fake.accounts
+
+
+async def test_the_name_of_an_account_that_was_never_made_leaves_the_list(world, ipa):  # noqa: F811
+    """A failed try leaves the name in the list; FreeIPA refuses to delete a system
+    account that is not there for lack of access, which must not keep it there."""
+    fake, _ = ipa
+    await connected(world, ipa)
+    for name in ("opstend-people-0000aaaa", "opstend-people-0000bbbb"):
+        await uses._forget(world.rt, directory.APPS, name)
+    assert uses._pending(world.rt) == []
+    # A user account of an application (scope manage) goes as well.
+    consumer(world, scope="manage")
+    await wire(world)
+    (x,) = stored(world).wiring
+    await uses.action(world.rt, "unwire", {"workload": "people"})
+    assert x.key_name not in fake.accounts and uses._pending(world.rt) == []
 
 
 async def test_without_a_directory_a_required_use_blocks_the_start_and_says_why(world, ipa):  # noqa: F811
