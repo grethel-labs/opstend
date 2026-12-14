@@ -325,6 +325,16 @@ mancante viene segnalato allo stesso modo.
 | Arch (richiede `pacman-contrib` e `fakeroot`; li porta l'installer) | sì | sì, dal security tracker di Arch Linux | niente; avvia gli aggiornamenti in **Aggiornamenti** |
 | Arch Linux ARM | sì | sì per i pacchetti che costruisce anche Arch Linux (dal security tracker di Arch Linux); no per i suoi pacchetti propri | niente; avvia gli aggiornamenti in **Aggiornamenti** |
 
+**Debian, Ubuntu e Proxmox VE** installano con `apt-get full-upgrade`, come richiede
+Proxmox VE. Un semplice `apt-get upgrade` trattiene ogni aggiornamento che richiede un
+nuovo pacchetto (un nuovo kernel, una nuova dipendenza di `pve-manager`) e lascia la
+macchina aggiornata a metà; questi aggiornamenti vengono elencati e installati anch'essi,
+e i nuovi pacchetti che portano appaiono come *nuovo*. Un aggiornamento del genere può
+anche rimuovere pacchetti: **Aggiornamenti** li nomina, l'anteprima del lavoro li elenca, e
+solo una persona collegata a OpsTend può approvarlo, mai le regole dell'automazione. Se apt
+rimuovesse un pacchetto non approvato, l'aggiornamento si ferma prima di cambiare
+qualcosa; senza rimozioni approvate, ad apt stesso è vietato rimuovere qualcosa.
+
 Ogni macchina si può impostare diversamente nella sua pagina (**Sistemi → la macchina →
 Aggiornamenti**): *automatico* (il predefinito sopra), *aggiornamenti di sicurezza*,
 *tutti gli aggiornamenti* o *solo quando li avvio io*. Ciò che una macchina installa da
@@ -483,8 +493,8 @@ attende già segue un'impostazione cambiata al giro successivo dell'autogestione
 
 ### Riavviare una macchina
 
-Quando un aggiornamento installato ha effetto solo dopo un riavvio (apt, dnf, zypper lo
-dicono), OpsTend propone di riavviare la macchina; per impostazione predefinita una
+Quando un aggiornamento installato ha effetto solo dopo un riavvio (apt su Ubuntu e
+Proxmox VE, dnf, zypper lo dicono; su Debian, un kernel installato dall'avvio), OpsTend propone di riavviare la macchina; per impostazione predefinita una
 persona lo approva. Un riavvio si può anche avviare dalla pagina della macchina. È
 concluso quando la macchina segnala un nuovo avvio e il suo nodo OpsTend si è fatto
 sentire di nuovo da allora. OpsTend rifiuta, già nell'anteprima, un riavvio che

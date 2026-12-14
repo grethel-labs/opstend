@@ -126,6 +126,19 @@ def both(what: str, then: str) -> str:
     return tr("{what}. {then}", what=what, then=then)
 
 
+def _removing(reason: str, removes: list[str]) -> str:
+    """The reason of an update that would remove packages: which, and who decides."""
+    if not removes:
+        return reason
+    return both(
+        reason,
+        tr(
+            "The update would remove {packages}: a person has to approve that",
+            packages=", ".join(removes),
+        ),
+    )
+
+
 def _ours(text: str) -> str:
     """A text of OpsTend's own, in each reader's language; a raw message (an error from
     elsewhere) becomes the details of one."""
@@ -449,7 +462,9 @@ class Reconciler:
                 all_by_target[u.target].append(u)
             elif mode == "security" and u.security:
                 security_by_target[u.target].append(u)
+        hosts = {h.id: h for h in obs.hosts}
         for target, ups in all_by_target.items():
+            removes = hosts[target].update_removes if target in hosts else []
             out.append(
                 Proposal(
                     Category.PATCH,
@@ -460,15 +475,17 @@ class Reconciler:
                         count=len(ups),
                         name=obs.name(target),
                     ),
-                    tr("This machine installs all updates by itself"),
-                    update_steps(target, False, obs.way_backs.get(target, Way())),
+                    _removing(tr("This machine installs all updates by itself"), removes),
+                    update_steps(target, False, obs.way_backs.get(target, Way()), removes),
                     key=f"patch:{target}",
+                    ask=bool(removes),
                     security=any(u.security for u in ups) or bool(_fixes(obs, target)),
                     fixes=_fixes(obs, target),
                     note=self._reboot_note(obs.way_backs.get(target, Way())),
                 )
             )
         for target, ups in security_by_target.items():
+            removes = hosts[target].security_update_removes if target in hosts else []
             out.append(
                 Proposal(
                     Category.PATCH,
@@ -480,9 +497,10 @@ class Reconciler:
                         obs_name_target=obs.name(target),
                         by="len_ups",
                     ),
-                    tr("Security updates are available"),
-                    update_steps(target, True, obs.way_backs.get(target, Way())),
+                    _removing(tr("Security updates are available"), removes),
+                    update_steps(target, True, obs.way_backs.get(target, Way()), removes),
                     key=f"patch:{target}",
+                    ask=bool(removes),
                     security=True,
                     fixes=_fixes(obs, target),
                     note=self._reboot_note(obs.way_backs.get(target, Way())),

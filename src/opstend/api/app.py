@@ -1630,7 +1630,10 @@ def build_app(rt: Runtime, sessions: Sessions | None = None) -> FastAPI:
                 action = actions_for[tid]
                 after: list[Step] = []
                 if action == "host.patch":
-                    found = host_way_back.steps(tid, False, host_way_back.find(rt.store, tid))
+                    removes = (rt.store.get("host", tid) or {}).get("update_removes") or []
+                    found = host_way_back.steps(
+                        tid, False, host_way_back.find(rt.store, tid), removes
+                    )
                     at = next(i for i, x in enumerate(found) if x.action == "host.patch")
                     steps += found[:at]
                     step, after = found[at], found[at + 1 :]

@@ -561,6 +561,12 @@ def _patch_effect(store: Store, p: dict[str, Any], host: str) -> str:
         )
     else:
         text = tr("Install security updates on {host}", host=host)
+    if p.get("removes"):
+        text = tr(
+            "{text}. This removes {packages}",
+            text=text,
+            packages=", ".join(str(name) for name in p["removes"]),
+        )
     if p.get("way_back") == "zfsbootmenu":
         return tr(
             "{text}. If the update fails and its agent answers, OpsTend boots the saved "
@@ -1618,13 +1624,21 @@ FACTS: dict[str, Callable[[dict[str, Any], Store], Any]] = {
     "publication.sign_in": lambda p, s: _publication_facts(p, s),
     # Another identity service, or another answer of it since the preview: ask again.
     "entry.guards": lambda p, s: _guards_facts(s),
-    "host.patch": lambda p, s: sorted(
-        u["id"] for u in s.list("update") if u["target"] == p["host"]
-    ),
+    # Other updates, or other packages they would remove (apt), since the preview.
+    "host.patch": lambda p, s: [
+        *sorted(u["id"] for u in s.list("update") if u["target"] == p["host"]),
+        *(f"remove:{name}" for name in _update_removes(p, s)),
+    ],
     # Another way back since the preview (a guest moved, snapper went away, another node
     # or other applications on the machine): ask again.
     "host.update_snapshot": lambda p, s: _way_facts(p, s),
 }
+
+
+def _update_removes(p: dict[str, Any], s: Store) -> list[str]:
+    """What the update of a host would remove, as last listed (apt)."""
+    key = "security_update_removes" if p.get("security_only") else "update_removes"
+    return [str(name) for name in (s.get("host", p["host"]) or {}).get(key) or []]
 
 
 def _way_facts(p: dict[str, Any], s: Store) -> Any:

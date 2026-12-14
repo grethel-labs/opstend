@@ -324,6 +324,16 @@ la máquina pide añadir la línea `DisableSandbox` a `/etc/pacman.conf`. Si fal
 | Arch (necesita `pacman-contrib` y `fakeroot`; el instalador los trae) | sí | sí, a partir del rastreador de seguridad de Arch Linux | nada; inicia las actualizaciones en **Actualizaciones** |
 | Arch Linux ARM | sí | sí para los paquetes que Arch Linux también construye (según el rastreador de seguridad de Arch Linux); no para sus paquetes propios | nada; inicia las actualizaciones en **Actualizaciones** |
 
+**Debian, Ubuntu y Proxmox VE** instalan con `apt-get full-upgrade`, como exige Proxmox
+VE. Un simple `apt-get upgrade` retiene toda actualización que necesita un paquete nuevo
+(un kernel nuevo, una dependencia nueva de `pve-manager`) y deja la máquina actualizada a
+medias; esas actualizaciones también se listan e instalan, y los paquetes nuevos que
+traen aparecen como *nuevo*. Una actualización así también puede eliminar paquetes:
+**Actualizaciones** los nombra, la vista previa del trabajo los enumera, y solo una
+persona con sesión en OpsTend puede aprobarla, nunca las reglas de la automatización. Si
+apt eliminara un paquete no aprobado, la actualización se detiene antes de cambiar nada;
+sin eliminaciones aprobadas, a apt mismo se le prohíbe eliminar nada.
+
 Cada máquina se puede configurar de otro modo en su página (**Sistemas → la máquina →
 Actualizaciones**): *automático* (lo indicado arriba), *actualizaciones de seguridad*,
 *todas las actualizaciones* o *solo cuando yo las inicie*. Lo que una máquina instala
@@ -481,8 +491,8 @@ siguiente ronda de la autogestión.
 
 ### Reiniciar una máquina
 
-Cuando una actualización instalada solo surte efecto tras un reinicio (apt, dnf, zypper
-lo indican), OpsTend propone reiniciar la máquina; por defecto lo aprueba una persona.
+Cuando una actualización instalada solo surte efecto tras un reinicio (apt en Ubuntu y
+Proxmox VE, dnf, zypper lo indican; en Debian, un kernel instalado desde el arranque), OpsTend propone reiniciar la máquina; por defecto lo aprueba una persona.
 Un reinicio también se puede iniciar en la página de la máquina. Termina cuando la
 máquina informa de un nuevo arranque y su nodo OpsTend ha vuelto a informar desde
 entonces. OpsTend rechaza, ya en la vista previa, un reinicio que dejaría demasiado pocos
