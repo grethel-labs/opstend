@@ -387,7 +387,7 @@ RUN_OPTIONS = {
 # The one masked-path change: see `_nested_stays_sealed` and `plan.NESTED_CONTAINERS`.
 NESTED_UNMASK = "unmask=/proc/*"
 NESTED_MODULE = "opstend-nested.conf"  # `hostprep.NESTED_MODULE`
-SAFE_CAPS = {"CHOWN", "SETUID", "SETGID", "FOWNER", "DAC_OVERRIDE", "NET_BIND_SERVICE"}
+SAFE_CAPS = {"CHOWN", "SETUID", "SETGID", "FOWNER", "DAC_OVERRIDE", "KILL", "NET_BIND_SERVICE"}
 VOLUME_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*")
 DISKS = re.compile(
     r"/dev/(sd|vd|hd|xvd|nvme|mmcblk|dm-|md|loop|nbd|rbd|zd|sg|mapper/|disk/|mem$|kmem$|port$|"

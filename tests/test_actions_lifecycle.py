@@ -34,9 +34,30 @@ async def test_lifecycle_stop_order(seen):
     names = list(podman.containers)
     assert names[0].endswith("-egress")
     await power(backend, "stop")
-    assert seen[0] == ("stop", list(reversed(names))), "entries first, the proxy last"
-    assert seen[1:] == [("policy", n, "no") for n in names]
-    assert podman.calls[0] == ["podman", "stop", *reversed(names)]
+    # One by one, entries first and the proxy last: `podman stop` with several names
+    # stops them all at once, so an application stopped after its database (seen live).
+    # Each gets as long as a backup gives it before it is killed.
+    stops = [("stop", [n]) for n in reversed(names)]
+    assert seen[: len(names)] == stops, "entries first, the proxy last"
+    assert seen[len(names) :] == [("policy", n, "no") for n in names]
+    assert podman.calls[: len(names)] == [
+        ["podman", "stop", "--time", "30", n] for n in reversed(names)
+    ]
+
+
+def test_an_init_that_stays_root_can_stop_its_services():
+    """Images whose init runs as root and its services as their own user (s6-overlay,
+    supervisord: Paperless-ngx, seen live) need KILL to pass on the stop signal; without
+    it every stop ends in a kill after the grace time. KILL reaches only processes in the
+    container's own user and PID namespaces."""
+    from opstend.agent_rules import SAFE_CAPS
+    from opstend.workloads.plan import service_args
+
+    w = app()
+    args = service_args(w, w.services[0], "127.0.0.1", [], False)
+    added = next(a for a in args if a.startswith("--cap-add="))
+    assert "KILL" in added.removeprefix("--cap-add=").split(",")
+    assert "KILL" in SAFE_CAPS
 
 
 async def test_restart_policy_fallback(monkeypatch):

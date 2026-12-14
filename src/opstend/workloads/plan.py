@@ -541,7 +541,10 @@ def image_of(w: Workload, s: ServiceSpec) -> str | None:
     return w.pins.get(s.name) or s.image
 
 
-BASE_CAPABILITIES = ("CHOWN", "SETUID", "SETGID", "FOWNER", "DAC_OVERRIDE")
+# KILL: an init that stays root and runs its services as their own user (s6-overlay,
+# supervisord) passes the stop signal on; without it every stop ends in a kill. It reaches
+# only processes in the container's own user and PID namespaces.
+BASE_CAPABILITIES = ("CHOWN", "SETUID", "SETGID", "FOWNER", "DAC_OVERRIDE", "KILL")
 # A part that starts containers of its own (`ServiceSpec.nested_containers`): their
 # /proc is mounted inside the part's own user and PID namespaces, which needs the paths
 # Podman masks. The agent allows exactly this value (`agent_rules`).
@@ -576,8 +579,9 @@ def service_args(
         f"{w.network_name}:alias={s.name}",
         *_direct(w),
         "--cap-drop=ALL",
-        # Enough for images that start as root and drop to their own user. Inside the
-        # user namespace these never touch the host: root there is an unprivileged ID here.
+        # Enough for images that start as root and drop to their own user, or keep an init
+        # as root (KILL). Inside the user namespace these never touch the host: root there
+        # is an unprivileged ID here.
         "--cap-add=" + ",".join([*BASE_CAPABILITIES, *sorted(set(s.capabilities))]),
         UNPRIVILEGED_PORTS,
         "--security-opt=no-new-privileges",

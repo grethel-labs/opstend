@@ -139,7 +139,7 @@ OWN = [
         "--network",
         "kuma:alias=app",
         "--cap-drop=ALL",
-        "--cap-add=CHOWN,SETUID,SETGID,FOWNER,DAC_OVERRIDE",
+        "--cap-add=CHOWN,SETUID,SETGID,FOWNER,DAC_OVERRIDE,KILL",
         "--sysctl=net.ipv4.ip_unprivileged_port_start=0",
         "--security-opt=no-new-privileges",
         "--userns=auto",
