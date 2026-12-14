@@ -1299,9 +1299,17 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
     }
 
 
+def _built_kind(p: dict[str, Any]) -> str:
+    """Where the adapter whose images are built is kept: the catalog, or beside it the new
+    version that waits for approval (`workloads.pending`)."""
+    from opstend.workloads import pending
+
+    return pending.KIND if p.get("pending") else "adapter"
+
+
 def _image_build_effect(store: Store, p: dict[str, Any]) -> str:
     """What building an adapter's images from source does, with what it may reach."""
-    doc = store.get("adapter", p["adapter"]) or {}
+    doc = store.get(_built_kind(p), p["adapter"]) or {}
     build = doc.get("build") or {}
     hosts = ", ".join(build.get("egress_hosts") or []) or tr("Nothing")
     return tr(
@@ -1317,7 +1325,7 @@ def _image_build_effect(store: Store, p: dict[str, Any]) -> str:
 
 def _image_facts(p: dict[str, Any], s: Store) -> Any:
     """A changed source or allowlist makes the preview stale."""
-    doc = s.get("adapter", p["adapter"]) or {}
+    doc = s.get(_built_kind(p), p["adapter"]) or {}
     return [doc.get("build"), doc.get("status")]
 
 
@@ -1337,7 +1345,8 @@ async def build_images(
     application goes to, and name them in the adapter and in that application."""
     from opstend.workloads.catalog import Adapter
 
-    doc = store.get("adapter", p["adapter"])
+    kind = _built_kind(p)
+    doc = store.get(kind, p["adapter"])
     if doc is None:
         raise RuntimeError(tr("Adapter not found"))
     adapter = Adapter.model_validate(doc)
@@ -1359,7 +1368,7 @@ async def build_images(
         else:
             await write({"op": "put", "kind": kind, "id": oid, "data": data})
 
-    await save("adapter", adapter.id, doc)
+    await save(kind, adapter.id, doc)
     if p.get("workload") and (wdoc := store.get("workload", p["workload"])) is not None:
         for service in wdoc["services"]:
             if service["name"] in made:
@@ -1372,8 +1381,14 @@ async def build_images(
 async def mark_tested(
     store: Store, workload_id: str, write: Callable[[dict[str, Any]], Any]
 ) -> None:
-    """A drafted adapter whose sandbox passes its checks may now be approved."""
+    """A drafted adapter whose sandbox passes its checks may now be approved; so may the
+    new version of an approved one, when the sandbox ran exactly that version."""
+    from opstend.workloads import pending
+
     doc = store.get("workload", workload_id) or {}
+    if (tested := pending.passed(store, doc)) is not None:
+        await write({"op": "put", "kind": pending.KIND, "id": tested["id"], "data": tested})
+        return
     adapter = store.get("adapter", str(doc.get("adapter"))) if doc.get("adapter") else None
     tests = doc.get("tests") or []
     if (

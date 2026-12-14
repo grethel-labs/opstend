@@ -2378,7 +2378,6 @@
  "{hosts} hosts, {guests} VMs and containers": "{hosts} hosts, {guests} VM y contenedores",
  "{id} is a built-in adapter. Choose another id.": "{id} es un adaptador integrado. Elige otro id.",
  "{id} is already in operation.": "{id} ya está en producción.",
- "{id} is approved and in use. Changing it needs a new id, so that nothing changes unnoticed.": "{id} está aprobado y en uso. Cambiarlo requiere un id nuevo, para que nada cambie sin que se note.",
  "{ip} is used by {len_ids} systems": "{ip} la usan {len_ids} sistemas",
  "{label} is outside your network, and sending data out is not allowed.": "{label} está fuera de tu red y no se permite enviar datos fuera.",
  "{label} with {model}": "{label} con {model}",
@@ -4674,5 +4673,14 @@
  "The Directory's VM did not say where its backup is.": "La VM del Directory no dijo dónde está su copia de seguridad.",
  "{user} has no second factor in Proxmox": "{user} no tiene segundo factor en Proxmox",
  "Proxmox does not show whether it has a password. If it has one, a guessed or leaked password is enough to sign in.": "Proxmox no muestra si tiene contraseña. Si la tiene, basta con una contraseña adivinada o filtrada para iniciar sesión.",
- "Add a second factor for {user}. A user that only holds API tokens and has no password cannot sign in; then nothing needs to be done.": "Añade un segundo factor para {user}. Un usuario que solo tiene tokens de API y ninguna contraseña no puede iniciar sesión; en ese caso no hay que hacer nada."
+ "Add a second factor for {user}. A user that only holds API tokens and has no password cannot sign in; then nothing needs to be done.": "Añade un segundo factor para {user}. Un usuario que solo tiene tokens de API y ninguna contraseña no puede iniciar sesión; en ese caso no hay que hacer nada.",
+ "{id} {version} is approved and in use. A changed adapter needs a higher version than {version}, so that nothing changes unnoticed.": "{id} {version} está aprobado y en uso. Un adaptador modificado necesita una versión superior a {version}, para que nada cambie sin que se note.",
+ "No new version of this adapter waits for approval.": "Ninguna versión nueva de este adaptador espera aprobación.",
+ "Version {version} tested, waits for approval": "Versión {version} probada, espera aprobación",
+ "Version {version} waits for its sandbox": "La versión {version} espera su sandbox",
+ "Try version {version} in a sandbox": "Probar la versión {version} en un sandbox",
+ "Approve version {version}": "Aprobar la versión {version}",
+ "Version {version} waits for approval and runs only in a sandbox. Applications keep version {approved} until it is approved and they are updated.": "La versión {version} espera aprobación y solo se ejecuta en un sandbox. Las aplicaciones mantienen la versión {approved} hasta que se apruebe y se actualicen.",
+ "Saved as version {version}, beside the approved one.": "Guardado como versión {version}, junto a la aprobada.",
+ "Applications keep the approved version until this one passed its sandbox, was approved, and they are updated.": "Las aplicaciones mantienen la versión aprobada hasta que esta haya superado su sandbox, se haya aprobado y se actualicen."
 }

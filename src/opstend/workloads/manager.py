@@ -67,6 +67,8 @@ class InstallRequest(Model):
     host: str | None = None
     address: str | None = None
     assessment: str | None = Field(default=None, pattern=r"^[a-f0-9]{12}$")
+    # The new version of an approved adapter that waits for approval (sandbox only).
+    pending: bool = False
 
 
 def as_declared(asked: list[DeviceRequest], declared: list[DeviceRequest]) -> list[DeviceRequest]:

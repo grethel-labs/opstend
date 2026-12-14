@@ -1968,7 +1968,6 @@
  "It runs in sandboxes only until its checks passed and it was approved.": "Er läuft nur in Sandboxen, bis seine Prüfungen bestanden sind und er freigegeben wurde.",
  "Write the adapter yourself": "Adapter selbst schreiben",
  "{id} is a built-in adapter. Choose another id.": "{id} ist ein eingebauter Adapter. Wähle eine andere id.",
- "{id} is approved and in use. Changing it needs a new id, so that nothing changes unnoticed.": "{id} ist freigegeben und in Benutzung. Eine Änderung braucht eine neue id, damit sich nichts unbemerkt ändert.",
  "Say what should be different.": "Sag, was anders sein soll.",
  "This adapter is approved. Start a new build to change it.": "Dieser Adapter ist freigegeben. Starte einen neuen Bau, um ihn zu ändern.",
  "Something not right?": "Stimmt etwas nicht?",
@@ -4674,5 +4673,14 @@
  "The Directory's VM did not say where its backup is.": "Die VM des Directory hat nicht gesagt, wo ihr Backup liegt.",
  "{user} has no second factor in Proxmox": "{user} hat keinen zweiten Faktor in Proxmox",
  "Proxmox does not show whether it has a password. If it has one, a guessed or leaked password is enough to sign in.": "Proxmox zeigt nicht, ob es ein Passwort hat. Falls ja, genügt ein erratenes oder abgeflossenes Passwort zum Anmelden.",
- "Add a second factor for {user}. A user that only holds API tokens and has no password cannot sign in; then nothing needs to be done.": "Richte einen zweiten Faktor für {user} ein. Ein Benutzer, der nur API-Tokens hat und kein Passwort, kann sich nicht anmelden; dann ist nichts zu tun."
+ "Add a second factor for {user}. A user that only holds API tokens and has no password cannot sign in; then nothing needs to be done.": "Richte einen zweiten Faktor für {user} ein. Ein Benutzer, der nur API-Tokens hat und kein Passwort, kann sich nicht anmelden; dann ist nichts zu tun.",
+ "{id} {version} is approved and in use. A changed adapter needs a higher version than {version}, so that nothing changes unnoticed.": "{id} {version} ist freigegeben und in Benutzung. Ein geänderter Adapter braucht eine höhere Version als {version}, damit sich nichts unbemerkt ändert.",
+ "No new version of this adapter waits for approval.": "Keine neue Version dieses Adapters wartet auf Freigabe.",
+ "Version {version} tested, waits for approval": "Version {version} getestet, wartet auf Freigabe",
+ "Version {version} waits for its sandbox": "Version {version} wartet auf ihre Sandbox",
+ "Try version {version} in a sandbox": "Version {version} in einer Sandbox testen",
+ "Approve version {version}": "Version {version} freigeben",
+ "Version {version} waits for approval and runs only in a sandbox. Applications keep version {approved} until it is approved and they are updated.": "Version {version} wartet auf Freigabe und läuft nur in einer Sandbox. Anwendungen behalten Version {approved}, bis sie freigegeben ist und sie aktualisiert werden.",
+ "Saved as version {version}, beside the approved one.": "Als Version {version} neben der freigegebenen gespeichert.",
+ "Applications keep the approved version until this one passed its sandbox, was approved, and they are updated.": "Anwendungen behalten die freigegebene Version, bis diese ihre Sandbox bestanden hat, freigegeben ist und sie aktualisiert werden."
 }

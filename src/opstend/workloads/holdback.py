@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, Any
 
 from opstend.core.models import NodeState
 from opstend.i18n import tr
-from opstend.workloads import engines, requirements, uses
+from opstend.workloads import engines, pending, requirements, uses
 
 if TYPE_CHECKING:
     from opstend.runtime import Runtime
@@ -108,7 +108,13 @@ def old_nodes(rt: Runtime, feature: str) -> list[str]:
 def hold_back(rt: Runtime, command: dict[str, Any]) -> None:
     """Refuse to store an adapter that a node of the fleet could not keep (`Runtime.write`)."""
     data = command.get("data")
-    if command.get("kind") != "adapter" or command.get("op") != "put" or not isinstance(data, dict):
+    # A new version that waits beside an approved adapter is held back the same way.
+    kind = command.get("kind")
+    if (
+        kind not in ("adapter", pending.KIND)
+        or command.get("op") != "put"
+        or not isinstance(data, dict)
+    ):
         return
     for says, feature, why in _kept():
         if says(data) and (old := old_nodes(rt, feature)):

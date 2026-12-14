@@ -2378,7 +2378,6 @@
  "{hosts} hosts, {guests} VMs and containers": "{hosts} hôtes, {guests} VM et conteneurs",
  "{id} is a built-in adapter. Choose another id.": "{id} est un adaptateur intégré. Choisissez un autre identifiant.",
  "{id} is already in operation.": "{id} est déjà en exploitation.",
- "{id} is approved and in use. Changing it needs a new id, so that nothing changes unnoticed.": "{id} est approuvé et utilisé. Le modifier nécessite un nouvel identifiant, pour que rien ne change à votre insu.",
  "{ip} is used by {len_ids} systems": "{ip} est utilisée par {len_ids} systèmes",
  "{label} is outside your network, and sending data out is not allowed.": "{label} est hors de votre réseau, et l'envoi de données vers l'extérieur n'est pas autorisé.",
  "{label} with {model}": "{label} avec {model}",
@@ -4674,5 +4673,14 @@
  "The Directory's VM did not say where its backup is.": "La VM du Directory n'a pas indiqué où se trouve sa sauvegarde.",
  "{user} has no second factor in Proxmox": "{user} n'a pas de second facteur dans Proxmox",
  "Proxmox does not show whether it has a password. If it has one, a guessed or leaked password is enough to sign in.": "Proxmox n'indique pas s'il a un mot de passe. S'il en a un, un mot de passe deviné ou divulgué suffit pour se connecter.",
- "Add a second factor for {user}. A user that only holds API tokens and has no password cannot sign in; then nothing needs to be done.": "Ajoutez un second facteur pour {user}. Un utilisateur qui n'a que des jetons d'API et aucun mot de passe ne peut pas se connecter ; dans ce cas, il n'y a rien à faire."
+ "Add a second factor for {user}. A user that only holds API tokens and has no password cannot sign in; then nothing needs to be done.": "Ajoutez un second facteur pour {user}. Un utilisateur qui n'a que des jetons d'API et aucun mot de passe ne peut pas se connecter ; dans ce cas, il n'y a rien à faire.",
+ "{id} {version} is approved and in use. A changed adapter needs a higher version than {version}, so that nothing changes unnoticed.": "{id} {version} est approuvé et utilisé. Un adaptateur modifié nécessite une version supérieure à {version}, pour que rien ne change à votre insu.",
+ "No new version of this adapter waits for approval.": "Aucune nouvelle version de cet adaptateur n'attend d'approbation.",
+ "Version {version} tested, waits for approval": "Version {version} testée, en attente d'approbation",
+ "Version {version} waits for its sandbox": "La version {version} attend son bac à sable",
+ "Try version {version} in a sandbox": "Essayer la version {version} dans un bac à sable",
+ "Approve version {version}": "Approuver la version {version}",
+ "Version {version} waits for approval and runs only in a sandbox. Applications keep version {approved} until it is approved and they are updated.": "La version {version} attend l'approbation et ne s'exécute que dans un bac à sable. Les applications gardent la version {approved} jusqu'à ce qu'elle soit approuvée et qu'elles soient mises à jour.",
+ "Saved as version {version}, beside the approved one.": "Enregistré comme version {version}, à côté de la version approuvée.",
+ "Applications keep the approved version until this one passed its sandbox, was approved, and they are updated.": "Les applications gardent la version approuvée jusqu'à ce que celle-ci ait réussi son bac à sable, soit approuvée et qu'elles soient mises à jour."
 }

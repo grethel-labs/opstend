@@ -2262,7 +2262,8 @@ Add a found service to the catalog as a draft. It is read again with the rules
 for every adapter, its images are pinned to the digests checked when it was found,
 and it runs in sandboxes only until its checks passed there and an administrator
 approved it. A built-in adapter with the same id stays; the found one gets its
-version added to its id.
+version added to its id. A newer release of a service already approved waits beside
+it as `pending`, as a new version of an adapter you wrote does (`/api/catalog/import`).
 
 Role: **operator**.
 
@@ -2274,7 +2275,9 @@ Body (`Take`):
 
 ### `GET /api/catalog`
 
-The application catalog: curated and drafted adapters.
+The application catalog: curated and drafted adapters. `pending` is the new
+version of an approved adapter that waits for its sandbox and approval, with its
+state (`draft` or `tested`), or null.
 
 Role: **viewer**.
 
@@ -2319,6 +2322,7 @@ Role: **operator**.
 ### `GET /api/catalog/{adapter_id}`
 
 One catalog entry with its services, settings, devices and network needs.
+`pending` is the new version that waits for approval, in full, or null.
 
 Role: **viewer**.
 
@@ -2367,13 +2371,15 @@ Body (`CatalogHost`):
 
 Set the hosts the build of an adapter's images from source may reach through its
 outbound proxy (package mirrors, registries). A build that was refused a host it
-needs says which; allow it here and build again. Administrators only.
+needs says which; allow it here and build again. With `pending_version`, for the new
+version that waits for approval. Administrators only.
 
 Role: **admin**.
 
 | Parameter | In | Type | Required |
 | --- | --- | --- | --- |
 | `adapter_id` | path | string | yes |
+| `pending_version` | query | boolean |  |
 
 Body (`BuildHosts`):
 
@@ -2416,7 +2422,10 @@ Role: **viewer**.
 Take an adapter you wrote. It is checked with every safety rule of a model's draft,
 and with the limits of a published adapter (up to 20 actions, settings without a
 default, the resources it names), and then runs in sandboxes only, until its checks
-passed and an administrator approved it.
+passed and an administrator approved it. Once approved, a new version of it needs a
+higher version number; it does not replace the approved one but waits beside it
+(`pending` in the answer and in the catalog), goes the same way (a sandbox with
+`pending`, then approval), and may be replaced by another import until it is approved.
 
 Role: **operator**.
 
@@ -2429,6 +2438,9 @@ Body (`ImportAdapter`):
 ### `POST /api/catalog/{adapter_id}/approve`
 
 Approve a drafted adapter that passed its sandbox, so it can run in production.
+For an approved adapter with a new version waiting that passed its sandbox: that
+version becomes the catalog's, and applications that run the older one are offered
+the update (`/api/workloads/{id}/updates`); they keep running it until updated.
 
 Role: **admin**.
 
@@ -2468,6 +2480,7 @@ Body (`InstallRequest`):
 | `host` | string |  |  |
 | `address` | string |  |  |
 | `assessment` | string |  |  |
+| `pending` | boolean | `false` |  |
 
 ### `GET /api/workloads/{workload_id}`
 
@@ -2509,6 +2522,7 @@ Body (`InstallRequest`):
 | `host` | string |  |  |
 | `address` | string |  |  |
 | `assessment` | string |  |  |
+| `pending` | boolean | `false` |  |
 
 ### `POST /api/deploy`
 
