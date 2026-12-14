@@ -112,7 +112,9 @@ gives every node, host and application with a port in the local network a name i
 Directory's zone, the domain of its host name: with `ipa01.ipa.home.arpa` that is
 `cn-0001.ipa.home.arpa` or `jellyfin.ipa.home.arpa`. Only private addresses
 (10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 100.64.0.0/10) get a name; a name is the
-thing's name in lowercase, other characters as dashes. The job reads every record back.
+thing's name in lowercase, letters with marks spelled in ASCII (`Öffentlicher Eingang`:
+`oeffentlicher-eingang`, `Café`: `cafe`), other characters as dashes. The job reads every
+record back.
 
 OpsTend changes only the records it made itself and keeps a list of them in its store.
 A name that already has records OpsTend did not make (the Directory's own names, a record

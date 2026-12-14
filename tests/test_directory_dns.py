@@ -124,6 +124,15 @@ def test_labels():
     assert directory_dns.label("x" * 80) == "x" * 63
 
 
+def test_labels_keep_the_letters_of_other_languages():
+    # Written as escapes: code stays ASCII (test_languages).
+    assert directory_dns.label("\u00d6ffentlicher Eingang") == "oeffentlicher-eingang"
+    assert directory_dns.label("Gr\u00fc\u00dfe aus K\u00f6ln") == "gruesse-aus-koeln"
+    assert directory_dns.label("Caf\u00e9 Soci\u00e9t\u00e9") == "cafe-societe"
+    assert directory_dns.label("\u00c6r\u00f8 \u00c5l") == "aeroe-al"
+    assert directory_dns.label("\u65e5\u672c") is None
+
+
 async def test_the_fleet_gets_names_and_keeps_the_names_of_others(fleet):
     rt, ipa = fleet
     await rt.write(
