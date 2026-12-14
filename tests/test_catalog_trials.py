@@ -37,7 +37,7 @@ def catalog(tmp_path):
 
 
 async def test_trial_pins_images_records_cleanup_and_reports_checks(catalog, monkeypatch):
-    async def run(w, secrets, _):
+    async def run(w, secrets, _, dns=()):
         assert catalog.store.get(catalog_trials.KIND, w.id)
         assert w.environment == Environment.SANDBOX
         assert w.network.egress == Egress.NONE and not w.network.lan
@@ -70,3 +70,43 @@ async def test_preview_refuses_unapproved_catalog_adapters(catalog):
     catalog.adapters = lambda: {wanted.id: wanted}
     with pytest.raises(JobError, match="curated or approved"):
         catalog.describe(catalog.step(wanted.id, "linux:lab").params)
+
+
+async def test_a_trial_on_a_host_behind_the_directory_names_its_dns_servers(catalog, monkeypatch):
+    from opstend import directory, directory_resolver
+
+    catalog.store.put("node", "node-lab", {"id": "node-lab", "host_id": "linux:lab"})
+    catalog.store.put(
+        directory.KIND,
+        directory_resolver.APPLIED,
+        {directory_resolver.CONTAINERS: {"node-lab": ["192.0.2.53"]}},
+    )
+    seen = {}
+
+    async def run(w, secrets, _runner, dns=()):
+        seen["dns"] = list(dns)
+        return trial.Outcome(ok=True, checks=[{"name": c["name"], "ok": True} for c in w.tests])
+
+    monkeypatch.setattr(catalog.registry, "digest", AsyncMock(return_value="sha256:" + "a" * 64))
+    monkeypatch.setattr(trial, "run", run)
+    job = Job(title="Trial", category="deploy", target="adapter/whoami")
+    params = catalog.step("whoami", "linux:lab").params
+    await catalog.run(params, Context(job, catalog.store, lambda _: None))
+    assert seen["dns"] == ["192.0.2.53"]
+
+
+async def test_the_trial_s_networks_carry_the_dns_servers(monkeypatch):
+    plans = []
+
+    async def execute(plan, runner, vault):
+        plans.append(plan)
+        raise RuntimeError("stop after the plan")
+
+    monkeypatch.setattr(trial.manager, "execute", execute)
+    monkeypatch.setattr(trial, "discard", AsyncMock())
+    monkeypatch.setattr(trial, "failed", AsyncMock(return_value=trial.Outcome(ok=False)))
+    adapter = load_builtin()["whoami"]
+    w, secrets = trial.trial_workload(adapter, "trial-x")
+    await trial.run(w, secrets, SimpleNamespace(), dns=["192.0.2.53"])
+    created = [c.argv for c in plans[0] if c.argv[:3] == ["podman", "network", "create"]]
+    assert created and all("--dns" in argv for argv in created)

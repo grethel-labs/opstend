@@ -179,6 +179,7 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `POST /api/directory/setup` | admin (web app only) | Preview a private Grethel Labs Directory deployment staged on the controller |
 | `GET /api/directory/vm` | admin | The Directory VM OpsTend runs, if any, and the Proxmox VE servers it can make one on, with their bridges |
 | `POST /api/directory/vm` | admin | Preview the job that makes the Directory's own VM on a Proxmox VE server and adds it as a node without a vote |
+| `POST /api/directory/admin-password` | admin (web app only) | The password of the administrator `admin` of the Directory OpsTend runs in its own VM |
 | `PUT /api/directory/external` | admin (web app only) | Switch the fleet to an existing FreeIPA endpoint after verifying the private address, certificate hostname and independently pinned CA |
 | `POST /api/directory/account` | admin (web app only) | Make OpsTend's own account in the selected Directory: role `OpsTend` (DNS, hosts, host enrollment, people, groups) and user `opstend` |
 | `GET /api/system-services` | viewer | Every slot the system needs and what fills it: built in, run by OpsTend, external, not set up, or not possible yet |
@@ -294,14 +295,14 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `POST /api/onboarding/bootstrap` | admin | Accept one-time SSH credentials for a scoped API or AI token |
 | `POST /api/onboarding/linux/name` | admin | Read the short hostname over SSH after pinning the verified key and suggest an available OpsTend node name |
 | `POST /api/onboarding/linux` | admin | Add a Linux host: install OpsTend over SSH with a one-time login and join it |
-| `POST /api/onboarding/proxmox` | admin | Add a Proxmox VE node or cluster with one root login; only a least-privilege API token is stored |
+| `POST /api/onboarding/proxmox` | admin | Add a Proxmox VE node or cluster with one root login; only OpsTend's own API token is stored (user `opstend@pve`, role `OpsTend` with every privilege) |
 | `POST /api/onboarding/command` | admin | A one-line install command with a one-time connection code, to run on a new Linux machine |
 | `GET /api/integrations` | viewer | Connected Proxmox systems (without tokens) |
 | `DELETE /api/integrations/{integration_id}` | admin | Disconnect a system added in the web app; its inventory disappears |
 | `GET /api/vpn` | viewer | The site VPN: hub, virtual address, peers and their live handshakes |
 | `POST /api/vpn/access` | admin | Preview changing what an external host may reach through the VPN: only OpsTend (`cluster`, the default) or your local networks (`network`) |
 | `POST /api/vpn/move` | admin | Preview moving the VPN service to another node |
-| `GET /api/network/sources` | viewer | Every network source (UniFi, SNMP, OPNsense, OpenWrt, MikroTik, Linux routers): where it comes from (`origin`: `app`, `file` or `router`), what it reads and can change, and how its last read went (`ok`, `problem`, `gaps`, `counts`, `since`) |
+| `GET /api/network/sources` | viewer | Every network source (UniFi, SNMP, OPNsense, OpenWrt, MikroTik, Linux routers, the firewall of each Proxmox system): where it comes from (`origin`: `app`, `file`, `router` or `proxmox`), what it reads and can change, and how its last read went (`ok`, `problem`, `gaps`, `counts`, `since`) |
 | `POST /api/network/sources` | admin | Add a network source |
 | `GET /api/network/source-types` | viewer | The kinds of network source that can be added, with the standard each uses, what it reads and changes, how it was tested and the fields to fill in |
 | `POST /api/network/sources/certificate` | admin | The SHA-256 fingerprint of the certificate at an `https://` address, for the person to compare with the one the device shows before anything is sent to it |
@@ -740,6 +741,13 @@ Body (`opstend__directory_vm__Settings`):
 | `fqdn` | string | `"ipa01.ipa.home.arpa"` |  |
 | `storage` | string |  |  |
 | `memory_mb` | integer | `6144` |  |
+
+### `POST /api/directory/admin-password`
+
+The password of the administrator `admin` of the Directory OpsTend runs in its own
+VM. Only in the web app, by an administrator; each time is recorded.
+
+Role: **admin (web app only)**.
 
 ### `PUT /api/directory/external`
 
@@ -1966,8 +1974,9 @@ Body (`LinuxHost`):
 
 ### `POST /api/onboarding/proxmox`
 
-Add a Proxmox VE node or cluster with one root login; only a least-privilege API token
-is stored. `fingerprint` is the certificate you confirmed.
+Add a Proxmox VE node or cluster with one root login; only OpsTend's own API token
+is stored (user `opstend@pve`, role `OpsTend` with every privilege). `fingerprint`
+is the certificate you confirmed.
 
 Role: **admin**.
 
@@ -2399,7 +2408,8 @@ Add a found service to the catalog as a draft. It is read again with the rules
 for every adapter, its images are pinned to the digests checked when it was found,
 and it runs in sandboxes only until its checks passed there and an administrator
 approved it. A built-in adapter with the same id stays; the found one gets its
-version added to its id.
+version added to its id. A newer release of a service already approved waits beside
+it as `pending`, as a new version of an adapter you wrote does (`/api/catalog/import`).
 
 Role: **operator**.
 
@@ -2411,7 +2421,9 @@ Body (`Take`):
 
 ### `GET /api/catalog`
 
-The application catalog: curated and drafted adapters.
+The application catalog: curated and drafted adapters. `pending` is the new
+version of an approved adapter that waits for its sandbox and approval, with its
+state (`draft` or `tested`), or null.
 
 Role: **viewer**.
 
@@ -2456,6 +2468,7 @@ Role: **operator**.
 ### `GET /api/catalog/{adapter_id}`
 
 One catalog entry with its services, settings, devices and network needs.
+`pending` is the new version that waits for approval, in full, or null.
 
 Role: **viewer**.
 
@@ -2504,13 +2517,15 @@ Body (`CatalogHost`):
 
 Set the hosts the build of an adapter's images from source may reach through its
 outbound proxy (package mirrors, registries). A build that was refused a host it
-needs says which; allow it here and build again. Administrators only.
+needs says which; allow it here and build again. With `pending_version`, for the new
+version that waits for approval. Administrators only.
 
 Role: **admin**.
 
 | Parameter | In | Type | Required |
 | --- | --- | --- | --- |
 | `adapter_id` | path | string | yes |
+| `pending_version` | query | boolean |  |
 
 Body (`BuildHosts`):
 
@@ -2553,7 +2568,10 @@ Role: **viewer**.
 Take an adapter you wrote. It is checked with every safety rule of a model's draft,
 and with the limits of a published adapter (up to 20 actions, settings without a
 default, the resources it names), and then runs in sandboxes only, until its checks
-passed and an administrator approved it.
+passed and an administrator approved it. Once approved, a new version of it needs a
+higher version number; it does not replace the approved one but waits beside it
+(`pending` in the answer and in the catalog), goes the same way (a sandbox with
+`pending`, then approval), and may be replaced by another import until it is approved.
 
 Role: **operator**.
 
@@ -2566,6 +2584,9 @@ Body (`ImportAdapter`):
 ### `POST /api/catalog/{adapter_id}/approve`
 
 Approve a drafted adapter that passed its sandbox, so it can run in production.
+For an approved adapter with a new version waiting that passed its sandbox: that
+version becomes the catalog's, and applications that run the older one are offered
+the update (`/api/workloads/{id}/updates`); they keep running it until updated.
 
 Role: **admin**.
 
@@ -2605,6 +2626,7 @@ Body (`InstallRequest`):
 | `host` | string |  |  |
 | `address` | string |  |  |
 | `assessment` | string |  |  |
+| `pending` | boolean | `false` |  |
 
 ### `GET /api/workloads/{workload_id}`
 
@@ -2646,6 +2668,7 @@ Body (`InstallRequest`):
 | `host` | string |  |  |
 | `address` | string |  |  |
 | `assessment` | string |  |  |
+| `pending` | boolean | `false` |  |
 
 ### `POST /api/deploy`
 
@@ -3230,8 +3253,9 @@ Body (`VpnMove`):
 
 ### `GET /api/network/sources`
 
-Every network source (UniFi, SNMP, OPNsense, OpenWrt, MikroTik, Linux routers):
-where it comes from (`origin`: `app`, `file` or `router`), what it reads and can
+Every network source (UniFi, SNMP, OPNsense, OpenWrt, MikroTik, Linux routers, the
+firewall of each Proxmox system): where it comes from (`origin`: `app`, `file`,
+`router` or `proxmox`), what it reads and can
 change, and how its last read went (`ok`, `problem`, `gaps`, `counts`, `since`).
 Secrets are never part of the answer.
 

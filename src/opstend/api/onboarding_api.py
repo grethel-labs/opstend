@@ -412,8 +412,9 @@ def routes(
 
     @app.post("/api/onboarding/proxmox", status_code=202)
     async def add_proxmox(body: ProxmoxHost, s: Any = Depends(admin)) -> Any:
-        """Add a Proxmox VE node or cluster with one root login; only a least-privilege API token
-        is stored. `fingerprint` is the certificate you confirmed.
+        """Add a Proxmox VE node or cluster with one root login; only OpsTend's own API token
+        is stored (user `opstend@pve`, role `OpsTend` with every privilege). `fingerprint`
+        is the certificate you confirmed.
         """
         password = body.password.get_secret_value()
 

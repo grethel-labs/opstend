@@ -140,7 +140,7 @@ class Podman(Runner):
             log = [{"ExitCode": 0, "Output": "old"}, {"ExitCode": self.code, "Output": self.output}]
             return Result(argv, 0, json.dumps({"Status": "x", "Log": log}), "")
         if argv[:2] == ["podman", "inspect"]:  # the ongoing health check's look at containers
-            return Result(argv, 0, f"{name}\ttrue\t0\t{{}}", "")
+            return Result(argv, 0, f"{name}\ttrue\trunning\t0\t{{}}\t", "")
         raise AssertionError(argv)
 
 

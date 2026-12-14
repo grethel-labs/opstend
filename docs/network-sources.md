@@ -17,6 +17,7 @@ whichever sources you have, and several sources at once are joined into one pict
 | **OpenWrt** | ubus over HTTP (rpcd JSON-RPC, as LuCI uses it) | the router with its ports and bridge VLANs, networks, DHCP leases, known hosts, wireless clients with their signal | nothing | in a virtual machine on OpenWrt 25.12.6; against recorded answers |
 | **MikroTik** (RouterOS v7) | the RouterOS REST API | the device with ports, bridge VLANs and native VLANs, LLDP/CDP/MNDP neighbours, networks, clients (bridge hosts, ARP, wireless), DHCP leases, forward-chain filter rules, port forwards | nothing | in a virtual machine on RouterOS 7.24.7 (CHR); against recorded answers |
 | **Linux router** | iproute2 JSON, the dnsmasq lease file, nftables | interfaces with addresses and VLAN ids, DHCP clients, OpsTend's own rules | block traffic from one network to another, allow it again | in the lab on a Debian 13 machine routing between two VLANs |
+| **Proxmox firewall** (every Proxmox system OpsTend uses) | the Proxmox VE API with the integration's API token | the firewall rules of the datacenter, of each node and of each guest, with security groups, aliases and IP sets | nothing | on a lab Proxmox VE 9.2.2 (with no firewall rules yet), against answers written from the Proxmox VE 9.2 API documentation and against answers recorded there |
 
 A change appears only where a source of that device declares it: the buttons for
 restarting a device, installing firmware or blocking a client are shown only for
@@ -147,6 +148,31 @@ still pass. The rules are kept in `/etc/opstend/router.json` and come back at bo
 Changes go through the fixed root command `opstend router-apply`, which takes only
 interface names; the agent allows nothing else on the router (see the
 [threat model](threat-model.md)).
+
+## The firewall of a Proxmox system
+
+Every Proxmox system OpsTend uses is also a network source, `proxmox-firewall:<cluster>`:
+nobody adds it, and it goes when the Proxmox system goes. It reads only, with the API
+token of the Proxmox system (`Sys.Audit` and `VM.Audit` are enough), and changes nothing
+in the firewall.
+
+It reads the rules of the datacenter (**Datacenter → Firewall**), of each node and of
+each guest, in the order Proxmox applies them: for each node its own rules first, then
+the datacenter's, which protect the nodes (not the guests); then each guest's. A rule
+that uses a security group stands for the group's rules at that place. Aliases and IP
+sets stay as written (`+management`, `admin-pc`). A rule counts as on only when the rule,
+its level and the datacenter firewall are on: while the datacenter firewall is off, the
+Proxmox default, no rule protects anything, and every rule is shown as off. The
+datacenter's rules count as on for a node only while that node's firewall is on, and a
+guest's rules only while one of its network cards has the firewall turned on. The
+security scan reports a firewall that is off as a finding
+([security](security.md#proxmox-ve)). Rules of the type `forward` (traffic routed
+through a node) are not shown; they make the firewall a gap.
+
+These rules protect the node or guest they belong to; they do not decide traffic between
+networks, so the path between two networks is still judged by the routers and firewalls
+between them. A part that cannot be read (a guest on a node that is offline, an IP set
+the token may not read) makes the firewall a gap on the **Sources** tab.
 
 ## Earlier names
 

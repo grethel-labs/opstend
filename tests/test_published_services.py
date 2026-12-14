@@ -416,7 +416,7 @@ def test_a_found_service_becomes_a_sandbox_only_draft_with_pinned_images(web):
     assert item["in_catalog"] is None and item["images"][0]["signature"] == "verified"
     taken = web.post("/api/catalog/published/take", json={"key": item["key"]})
     assert taken.status_code == 200, taken.text
-    assert taken.json() == {"saved": "notes"}
+    assert taken.json() == {"saved": "notes", "pending": None}
     stored = web.rt.store.get("adapter", "notes")
     assert stored["status"] == "draft" and stored["origin"] == "https://github.com/acme/notes"
     assert stored["services"][0]["image"] == f"ghcr.io/acme/notes:2.0.0@{world.image_digest}"
@@ -425,10 +425,18 @@ def test_a_found_service_becomes_a_sandbox_only_draft_with_pinned_images(web):
     assert web.post("/api/workloads", json=production).status_code == 409
     assert web.post("/api/catalog/notes/approve", json={}).status_code == 409
     again = web.get("/api/catalog/published").json()["found"][0]
-    assert again["in_catalog"] == {"id": "notes", "status": "draft"}
+    assert again["in_catalog"] == {"id": "notes", "status": "draft", "pending": False}
     approved = {**stored, "status": "approved"}
     web.rt.store.put("adapter", "notes", approved)
     assert web.post("/api/catalog/published/take", json={"key": item["key"]}).status_code == 409
+    # A newer release of the approved service waits beside it, as a new version does.
+    older = {**approved, "version": "1.0.0"}
+    web.rt.store.put("adapter", "notes", older)
+    newer = web.post("/api/catalog/published/take", json={"key": item["key"]})
+    assert newer.json() == {"saved": "notes", "pending": "2.0.0"}, newer.text
+    assert web.rt.store.get("adapter", "notes") == older
+    again = web.get("/api/catalog/published").json()["found"][0]
+    assert again["in_catalog"] == {"id": "notes", "status": "draft", "pending": True}
 
 
 def test_a_built_in_adapter_stays_and_the_found_one_gets_its_version_in_its_id(web):
@@ -437,7 +445,7 @@ def test_a_built_in_adapter_stays_and_the_found_one_gets_its_version_in_its_id(w
     (item,) = look(web, world)["found"]
     assert item["builtin_version"] == web.rt.catalog["whoami"].version
     taken = web.post("/api/catalog/published/take", json={"key": item["key"]}).json()
-    assert taken == {"saved": "whoami-2-0-0"}
+    assert taken == {"saved": "whoami-2-0-0", "pending": None}
     assert web.rt.adapters()["whoami"].status == "curated"
 
 

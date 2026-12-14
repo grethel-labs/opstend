@@ -14,7 +14,6 @@ again, as before.
 from __future__ import annotations
 
 import asyncio
-import json
 import logging
 import time
 from collections.abc import Awaitable, Callable
@@ -26,15 +25,9 @@ from opstend.core.models import HostDevice
 from opstend.i18n import tr
 from opstend.secrets import Vault
 from opstend.workloads import manager
+from opstend.workloads.backends import backend_for
 from opstend.workloads.models import Workload
-from opstend.workloads.plan import (
-    OPSTEND,
-    address_request,
-    container_names,
-    podman_plan,
-    volume_owners,
-)
-from opstend.workloads.transfer import parse_idmap
+from opstend.workloads.plan import OPSTEND, address_request, volume_owners
 
 log = logging.getLogger("opstend.move")
 
@@ -52,16 +45,6 @@ class Side:
     dns: tuple[str, ...] = ()
 
 
-async def _idmap(runner: Runner, container: str) -> list[str]:
-    result = await runner.run(
-        ["podman", "inspect", "--format", "{{json .HostConfig.IDMappings}}", container]
-    )
-    data = json.loads(result.stdout or "null") or {}
-    entries = [str(x) for x in data.get("UidMap") or []]
-    parse_idmap(entries)  # validate
-    return entries
-
-
 async def _address(runner: Runner, action: str, address: str, check: bool = True) -> None:
     await runner.run(
         [OPSTEND, "service-address"],
@@ -71,43 +54,11 @@ async def _address(runner: Runner, action: str, address: str, check: bool = True
     )
 
 
-async def _running(runner: Runner, names: list[str]) -> list[str]:
-    """Containers that are not running (a few seconds after the start)."""
-    result = await runner.run(
-        ["podman", "inspect", "--format", "{{.Name}} {{.State.Running}}", *names], check=False
-    )
-    up = {line.split()[0] for line in result.stdout.splitlines() if line.endswith(" true")}
-    return [n for n in names if n not in up]
-
-
-PROXY_PATIENCE = 60  # looks, a second apart, until a started outbound proxy answers
-
-
-async def start_all(
-    runner: Runner, names: list[str], network: str = "", check: bool = True
-) -> None:
-    """Start an application's containers in order. Its outbound proxy comes first, and the
-    others only once it answers (or after `PROXY_PATIENCE` looks): software that downloads
-    at its start would otherwise find no way out yet and stop.
-    """
-    proxy = [n for n in names if n.endswith("-egress")]
-    for name in proxy:
-        await runner.run(["podman", "start", name], check=check, timeout=300)
-    if proxy and network:
-        for _ in range(PROXY_PATIENCE):
-            found = await runner.run(
-                ["podman", "run", "--rm", "--network", network, "--cap-drop=ALL",
-                 manager.PROBE_IMAGE, "-sS", "--max-time", "5", "-o", "/dev/null",
-                 "telnet://egress:3128"],
-                check=False,
-                timeout=60,
-            )  # fmt: skip
-            if found.code in (0, 28, 49):  # connected; the telnet scheme ends with a timeout
-                break
-            await asyncio.sleep(1)
-    for name in names:
-        if name not in proxy:
-            await runner.run(["podman", "start", name], check=check, timeout=300)
+async def _running(runner: Runner, names: list[str], *, strict: bool = False) -> list[str]:
+    """Containers that are not running (a few seconds after the start). With `strict`,
+    `backends.Unknown` when the host could not say. The runner's own timeout, as before."""
+    found = await backend_for().states(runner, names, timeout=120, strict=strict)
+    return [n for n in names if not (n in found and found[n].running)]
 
 
 async def move(
@@ -122,7 +73,9 @@ async def move(
     settle: float = 3.0,
 ) -> dict[str, Any]:
     """Move `current` (on source) to `moved` (on target). Returns what happened."""
-    names = container_names(current)
+    backend = backend_for(current)  # the source side
+    there = backend_for(moved)  # the target side
+    names = backend.units(current)
     volumes = volume_owners(current)
     was_running = current.state != "stopped"
     stats: dict[str, Any] = {"volumes": len(volumes), "bytes": 0, "final_bytes": 0}
@@ -131,12 +84,12 @@ async def move(
         await _address(target.runner, "check", moved.address)
 
     async def clean_target() -> None:
-        await manager.remove(moved, target.runner, purge=True)
+        await there.remove(moved, target.runner, purge=True)
 
     try:
         # A stopped application stays stopped there, also when that host restarts.
         policy = "always" if was_running else "no"
-        plan = podman_plan(
+        plan = there.create_plan(
             moved,
             moved.bind(target.address),
             devices,
@@ -145,13 +98,11 @@ async def move(
             restart=policy,
             dns=target.dns,
         )
-        await manager.execute(plan, target.runner, vault)
+        await there.execute(plan, target.runner, vault)
         # Load the check image now, not while the service is stopped.
-        await target.runner.run(
-            ["podman", "pull", "--quiet", manager.PROBE_IMAGE], check=False, timeout=600
-        )
-        source_maps = {v: await _idmap(source.runner, c) for v, c in volumes.items()}
-        target_maps = {v: await _idmap(target.runner, c) for v, c in volumes.items()}
+        await there.fetch_probe(target.runner)
+        source_maps = {v: await backend.id_map(source.runner, c) for v, c in volumes.items()}
+        target_maps = {v: await there.id_map(target.runner, c) for v, c in volumes.items()}
         passes: dict[str, dict[str, Any]] = {}
         for volume in volumes:
             result = await pull(
@@ -172,7 +123,7 @@ async def move(
         if was_running:
             # Entry points first, so nothing new arrives while the services stop.
             for name in reversed(names):
-                await source.runner.run(["podman", "stop", "--time", "30", name], timeout=90)
+                await backend.stop(source.runner, [name], grace=30, timeout=90, check=True)
         # A service that is slow to stop usually keeps answering until it does.
         halted_at = time.monotonic()
         stats["stop_s"] = round(halted_at - stopped_at, 1)
@@ -190,7 +141,7 @@ async def move(
         if moved.address:
             await _address(target.runner, "add", moved.address)
         if was_running:
-            await start_all(target.runner, names, moved.network_name)
+            await there.start_all(target.runner, names, moved.network_name)
             await asyncio.sleep(settle)
             down = await _running(target.runner, names)
             if down:
@@ -209,7 +160,7 @@ async def move(
         if current.address:
             await _address(source.runner, "add", current.address, check=False)
         if was_running:
-            await start_all(source.runner, names, current.network_name, check=False)
+            await backend.start_all(source.runner, names, current.network_name, check=False)
         raise RuntimeError(
             tr(
                 "The move failed and the service runs on the old host again: {error}",
@@ -218,5 +169,5 @@ async def move(
         ) from exc
 
     # The old containers go; the data stays there until somebody deletes it.
-    await manager.remove(current, source.runner, purge=False)
+    await backend.remove(current, source.runner, purge=False)
     return stats

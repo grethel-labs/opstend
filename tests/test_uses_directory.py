@@ -38,6 +38,11 @@ VENDORED = Path(__file__).parent / "data" / "vendored"
 HOSTNAME = "ipa01.example.org"
 ADDRESS = "10.20.30.10"  # private, as the Directory must be
 BASE = "dc=example,dc=org"
+# Some options FreeIPA's user_add knows; it refuses any other (OptionError).
+USER_ADD_OPTIONS = frozenset({
+    "givenname", "sn", "cn", "displayname", "gecos", "mail", "title", "ou",
+    "userpassword", "random", "loginshell", "homedirectory", "noprivate",
+})  # fmt: skip
 
 
 class Directory:
@@ -87,6 +92,9 @@ class Directory:
                                                                    "domain": "example.org"}}})  # fmt: skip
         if method.startswith("sysaccount_") and self.old:
             return error("CommandError")
+        if method == "user_add" and set(options) - USER_ADD_OPTIONS:
+            # Like FreeIPA: user_add knows no description, for example.
+            return error("OptionError")
         if method in ("sysaccount_add", "user_add"):
             password = f"Random{len(self.accounts)}Password"
             self.accounts[name] = {
@@ -95,10 +103,15 @@ class Directory:
                 "expired": method == "user_add", "groups": [],
             }  # fmt: skip
             return httpx.Response(200, json={"result": {"result": {"randompassword": password}}})
+        if method in ("sysaccount_show", "user_show"):
+            if self.accounts.get(name, {}).get("kind") != method.split("_")[0]:
+                return error("NotFound")
         if method in ("sysaccount_del", "user_del"):
             kind = method.split("_")[0]
             if self.accounts.get(name, {}).get("kind") != kind:
-                return error("NotFound")
+                # Like FreeIPA 4.13: deleting a system account that is not there is
+                # refused for lack of access, not as not found.
+                return error("ACIError" if kind == "sysaccount" else "NotFound")
             del self.accounts[name]
         if method == "group_add_member":
             for user in options["user"]:
@@ -300,6 +313,22 @@ async def test_the_bind_account_goes_with_the_application(world, ipa):  # noqa: 
     fake.down = False
     await uses.settle(world.rt)
     assert uses._pending(world.rt) == [] and y.key_name not in fake.accounts
+
+
+async def test_the_name_of_an_account_that_was_never_made_leaves_the_list(world, ipa):  # noqa: F811
+    """A failed try leaves the name in the list; FreeIPA refuses to delete a system
+    account that is not there for lack of access, which must not keep it there."""
+    fake, _ = ipa
+    await connected(world, ipa)
+    for name in ("opstend-people-0000aaaa", "opstend-people-0000bbbb"):
+        await uses._forget(world.rt, directory.APPS, name)
+    assert uses._pending(world.rt) == []
+    # A user account of an application (scope manage) goes as well.
+    consumer(world, scope="manage")
+    await wire(world)
+    (x,) = stored(world).wiring
+    await uses.action(world.rt, "unwire", {"workload": "people"})
+    assert x.key_name not in fake.accounts and uses._pending(world.rt) == []
 
 
 async def test_without_a_directory_a_required_use_blocks_the_start_and_says_why(world, ipa):  # noqa: F811

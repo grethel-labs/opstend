@@ -42,6 +42,8 @@ alone and reported.
 Afterwards the Directory's own name (`name`) is looked up and the answer printed. When
 that finds nothing, each server is also asked directly (one DNS question over UDP), so
 the answer tells a Directory the node cannot reach from a resolver that does not ask it.
+With systemd-resolved, its own answer (`resolvectl query`, cache bypassed) and the lines
+of `resolvectl status` that say where names go are added (`resolvectl`).
 """
 
 from __future__ import annotations
@@ -53,6 +55,7 @@ import re
 import secrets
 import shutil
 import socket
+import stat
 import struct
 import subprocess
 import sys
@@ -70,6 +73,9 @@ RESOLV = Path("/etc/resolv.conf")
 BEGIN = "# OpsTend Directory: begin"
 END = "# OpsTend Directory: end"
 CONTAINERS_DNS = Path("/etc/containers/containers.conf.d/50-opstend-directory-dns.conf")
+# The configuration that drop-in adds to: every user's Podman reads it.
+CONTAINERS_CONF = (Path("/etc/containers/containers.conf"),
+                   Path("/usr/share/containers/containers.conf"))  # fmt: skip
 CONTAINERS_STATE = Path("/etc/opstend/directory-dns.json")  # network -> servers added
 CONTAINER_SERVERS = 3  # what Podman writes into a container's resolv.conf at most
 NAME = re.compile(r"^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,62}$")
@@ -106,24 +112,52 @@ def _like(*paths: Path) -> Path:
     return next((p for p in (*paths, *LIKE) if p.is_file()), LIKE[-1])
 
 
-def _write(path: Path, text: str, like: Path | None = None, mode: int = 0o644) -> None:
+def _write(path: Path, text: str, like: Path | None = None, *, shared: bool = False) -> str | None:
     """Replace a file atomically, with the permissions of `like` (the file it replaces,
-    or the configuration it adds to: every user resolves names), else `mode`. A symlink
-    in its place, or as its directory or the one above, is refused."""
+    or the configuration it adds to: every user resolves names), else for root only
+    (0600). A symlink in its place, or as its directory or the one above, is refused.
+    `shared`: its directory is read by others (systemd-resolved runs as its own user),
+    see `_shared_dir`; the directory it widened is returned."""
     _refuse_links(path)
+    widened = _shared_dir(path.parent) if shared else None
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(prefix=f".{path.name}-", dir=path.parent)
     try:
         with os.fdopen(fd, "w") as fh:
             fh.write(text)
         if like is None:
-            os.chmod(tmp, mode)
+            os.chmod(tmp, 0o600)
         else:
             shutil.copymode(like, tmp)
         os.replace(tmp, path)
     except BaseException:
         Path(tmp).unlink(missing_ok=True)
         raise
+    return widened
+
+
+def _shared_dir(folder: Path) -> str | None:
+    """Make `folder` a directory others may read as far as the one above it allows: one
+    that is missing is made with the permissions of the directory above (the agent's
+    umask 0077 would close it to systemd-resolved), one that exists gets the read and
+    search rights for group and others that the directory above has. Returns `folder`
+    when it existed and was widened (an earlier version made it closed)."""
+    missing = []
+    at = folder
+    while not at.exists():
+        missing.append(at)
+        at = at.parent
+    for made in reversed(missing):
+        made.mkdir()
+        shutil.copymode(made.parent, made)
+    if missing:
+        return None
+    have = stat.S_IMODE(folder.stat().st_mode)
+    want = have | (stat.S_IMODE(folder.parent.stat().st_mode) & 0o055)
+    if want == have:
+        return None
+    os.chmod(folder, want)
+    return str(folder)
 
 
 def _linked(path: Path) -> Path | None:
@@ -300,22 +334,27 @@ def sync_networks(
     return {"changed": changed, "failed": failed, "record": record}
 
 
-def containers(servers: list[str]) -> dict[str, object]:
+def containers(servers: list[str], repaired: list[str] | None = None) -> dict[str, object]:
     """Containers ask `servers` (none: what this gave them is taken back). Without a
     record, the servers of a drop-in that was there already (a person put the same fix in
-    place) count as added by this where a network has them."""
+    place) count as added by this where a network has them. A directory of the drop-in
+    that had to be opened is added to `repaired`."""
     before = _added_before()
     adopted = set(_conf_servers()) if before is None else set()
     if servers:
         text = containers_conf(servers)
         if not CONTAINERS_DNS.is_file() or CONTAINERS_DNS.read_text() != text:
-            _write(CONTAINERS_DNS, text, mode=0o644)
+            widened = _write(
+                CONTAINERS_DNS, text, like=_like(CONTAINERS_DNS, *CONTAINERS_CONF), shared=True
+            )
+            if widened and repaired is not None:
+                repaired.append(widened)
     synced = sync_networks(servers, before or {}, adopted)
     if not servers and _linked(CONTAINERS_DNS) is None:
         CONTAINERS_DNS.unlink(missing_ok=True)
     record = synced["record"]
     if record:
-        _write(CONTAINERS_STATE, json.dumps({"networks": record}, sort_keys=True), mode=0o600)
+        _write(CONTAINERS_STATE, json.dumps({"networks": record}, sort_keys=True))
     elif _linked(CONTAINERS_STATE) is None:
         CONTAINERS_STATE.unlink(missing_ok=True)
     out: dict[str, object] = {"servers": servers, "networks": synced["changed"]}
@@ -327,9 +366,11 @@ def containers(servers: list[str]) -> dict[str, object]:
 def apply(req: Request) -> dict[str, object]:
     backend = "resolved" if _resolved() else "resolv.conf"
     kept: dict[str, object] | None = None
+    repaired: list[str] = []
     if backend == "resolved":
         if req.zone:
-            _write(DROPIN, dropin(req), like=_like(DROPIN))
+            widened = _write(DROPIN, dropin(req), like=_like(DROPIN), shared=True)
+            repaired += [widened] if widened else []
         else:
             DROPIN.unlink(missing_ok=True)
         subprocess.run(["systemctl", "restart", "systemd-resolved"], check=True)  # noqa: S607
@@ -347,8 +388,10 @@ def apply(req: Request) -> dict[str, object]:
         wanted = with_block(current, req) if req.zone else without_block(current)
         if wanted != current:
             _write(RESOLV, wanted, like=_like(RESOLV))
-        kept = containers(servers)
+        kept = containers(servers, repaired)
     out: dict[str, object] = {"backend": backend, "zone": req.zone, "resolved": []}
+    if repaired:
+        out["repaired"] = repaired
     if kept is not None:
         out["containers"] = kept
     if req.zone and req.name:
@@ -356,7 +399,53 @@ def apply(req: Request) -> dict[str, object]:
         out["resolved"] = found
         if not found:
             out["probes"] = [probe(s, req.name) for s in req.servers]
+            if backend == "resolved":
+                out["resolvectl"] = resolved_view(req.name)
     return out
+
+
+# What `resolvectl status` lines tell about why a name was not asked where expected.
+VIEW_KEYS = ("Protocols", "resolv.conf mode", "Current DNS Server", "DNS Servers",
+             "DNS Domain", "Default Route")  # fmt: skip
+VIEW_LINES = 40
+
+
+def _resolvectl(*args: str) -> tuple[int, str]:
+    try:
+        res = subprocess.run(
+            ["resolvectl", *args],  # noqa: S607
+            capture_output=True,
+            text=True,
+            timeout=20,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return -1, ""
+    return res.returncode, (res.stdout or "") + (res.stderr or "")
+
+
+def status_lines(text: str) -> list[str]:
+    """The lines of `resolvectl status` that say where names go, each with its section
+    (Global, Link 2 (eth0) …); search domains and the rest are left out."""
+    out: list[str] = []
+    section = ""
+    for line in text.splitlines():
+        if line and not line[0].isspace():
+            section = line.strip()
+            continue
+        key, sep, value = line.strip().partition(":")
+        if sep and key in VIEW_KEYS:
+            out.append(f"{section}: {key}: {value.strip()}"[:200])
+    return out[:VIEW_LINES]
+
+
+def resolved_view(name: str) -> dict[str, object]:
+    """What systemd-resolved says itself: its answer for `name` (bypassing its cache) and
+    where it sends names (global settings and every link's servers and domains)."""
+    _code, said = _resolvectl("query", "--cache=no", "--legend=no", "-4", name)
+    _code, status = _resolvectl("status", "--no-pager")
+    lines = [line.strip() for line in said.splitlines() if line.strip()]
+    return {"query": (lines[-1] if lines else "")[:300], "status": status_lines(status)}
 
 
 def lookup(name: str, tries: int = 2) -> list[str]:

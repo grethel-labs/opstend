@@ -61,9 +61,14 @@ OPSTEND_COMMANDS = (
     "proxmox-token",
     "resolver-apply",
     "directory-vm",
+    "directory-serve",
     "realm-apply",
     "openbao-rights",
 )
+
+# OpsTend's Proxmox API token names (onboarding.proxmox.TOKEN_NAMES; the agent stays free
+# of the onboarding code).
+PROXMOX_TOKEN_NAME = re.compile(r"opstend(-[0-9]{14})?")
 
 
 async def _discard(reader: asyncio.StreamReader, seconds: float) -> None:
@@ -100,6 +105,11 @@ def check(argv: list[str]) -> None:
         return
     if prog == "opstend" and len(argv) == 2 and argv[1] in OPSTEND_COMMANDS:
         return
+    if prog == "opstend" and argv[1:3] == ["proxmox-token", "--prune"]:
+        # The one input: which of OpsTend's own token names to keep (`proxmox.hostside`).
+        if len(argv) == 4 and PROXMOX_TOKEN_NAME.fullmatch(argv[3]):
+            return
+        raise PermissionError("proxmox-token accepts only --prune <one of OpsTend's token names>")
     if prog not in ALLOWED or prog == "opstend":
         raise PermissionError(f"{prog} is not allowed through the agent")
     agent_rules.check(prog, argv[1:])

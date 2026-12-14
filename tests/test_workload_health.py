@@ -32,8 +32,10 @@ class Podman(Runner):
         self.calls.append(argv)
         if argv[:2] == ["podman", "inspect"]:
             lines = [
-                f"{n}\t{str(self.running).lower()}\t{self.restarts}\t"
+                f"{n}\t{str(self.running).lower()}\t{'running' if self.running else 'exited'}"
+                + f"\t{self.restarts}\t"
                 + json.dumps({self.w.network_name: {"IPAddress": "10.89.0.2"}})
+                + "\t"
                 for n in container_names(self.w)
                 if n not in self.missing
             ]
@@ -251,7 +253,7 @@ class OldPodman(Podman):
             return Result(argv, 0, f"podman version {self.version}\n", "")
         if argv[:2] == ["podman", "inspect"]:
             lines = [
-                f"{n}\ttrue\t0\t"
+                f"{n}\ttrue\trunning\t0\t"
                 + json.dumps({self.w.network_name: {"IPAddress": "10.89.0.2"}})
                 + f"\t{self.interval if n in forwarders else ''}"
                 for n in container_names(self.w)

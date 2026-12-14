@@ -78,11 +78,12 @@ est la seule source qui fait foi, et elle ne compte que ce qui tourne sur de vra
 **Pas encore**
 
 - Les hôtes sans Proxmox géré, Snapper ou la configuration ZFSBootMenu prise en charge restent sans retour. Si l’agent ZFSBootMenu reste injoignable, il faut passer par la console. L’essai sur matériel physique reste à faire.
-- Les emplacements de stockage (plusieurs cibles de sauvegarde de type S3, SFTP, WebDAV, rclone, Internxt et serveur REST de restic, chacune avec sa voie de récupération) sont construits et testés dans le code, mais pas encore vérifiés sur des machines de laboratoire. Internxt n’a pas encore été essayé avec un vrai compte et demande une offre Internxt qui autorise rclone.
+- Les emplacements de stockage (plusieurs cibles de sauvegarde de type S3, SFTP, WebDAV, rclone, Internxt et serveur REST de restic, chacune avec sa voie de récupération) ont fonctionné le 13 décembre 2026 sur des machines de laboratoire avec SFTP, WebDAV, un remote rclone et un serveur REST de restic, y compris la récupération sur une nouvelle machine. Internxt n’a pas encore été essayé avec un vrai compte et demande une offre Internxt qui autorise rclone.
 - Sur Arch Linux ARM, les paquets que lui seul construit (noyaux, paquets de cartes et de ses propres dépôts) n'ont pas de données de vulnérabilités : ils sont signalés comme non couverts et leurs mises à jour de sécurité ne sont pas distinguées.
 - Les avis nécessitent une version exacte fournie par l’image ou sa révision GitHub vérifiée.
 - Publier une application par un nœud d'entrée a tourné sur les machines du labo, avec une autorité de certification propre au labo, pas avec Let's Encrypt ni un DNS public.
 - Publier une machine virtuelle, un hôte ou une adresse privée, et rediriger des ports TCP et UDP depuis l'entrée, n'est testé qu'avec des substituts, pas encore sur de vrais hôtes.
+- Les vérifications de Proxmox VE lui-même (pare-feu, seconds facteurs, jetons d’API, sauvegardes et rôle d’OpsTend) et son pare-feu comme source réseau en lecture seule ont tourné sur un Proxmox VE 9.2.2 de laboratoire (14 décembre 2026) et sont testés contre des réponses enregistrées là. Le pare-feu du laboratoire n’avait pas encore de règles, et la mise à jour du rôle d’OpsTend n’a pas encore tourné après approbation.
 
 <a id="adapters"></a>
 

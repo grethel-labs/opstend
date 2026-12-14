@@ -219,9 +219,14 @@ def build_parser() -> argparse.ArgumentParser:
         help="fetch the source of one commit for an image build, or remove it (JSON on stdin, root)",
     )
     sub.add_parser("host-zfs-boot", help="manage update boot environments (JSON on stdin, root)")
-    sub.add_parser(
+    pve_token = sub.add_parser(
         "proxmox-token",
         help="create OpsTend's role, user and API token on this Proxmox VE server and print them (root)",
+    )
+    pve_token.add_argument(
+        "--prune",
+        metavar="NAME",
+        help="remove OpsTend's other API tokens and keep this one (after it was stored)",
     )
     sub.add_parser(
         "openbao-rights",
@@ -241,6 +246,10 @@ def build_parser() -> argparse.ArgumentParser:
         "directory-vm",
         help="create, finish or remove the Directory's own VM on this Proxmox VE server "
         "(JSON on stdin, root)",
+    )
+    sub.add_parser(
+        "directory-serve",
+        help="install or check FreeIPA in the Directory's own VM (JSON on stdin, root)",
     )
     sub.add_parser(
         "realm-apply",
@@ -475,7 +484,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "proxmox-token":
         from opstend.proxmox import hostside as pve_host
 
-        return pve_host.cli()
+        return pve_host.cli(prune_keep=args.prune)
     if args.command == "realm-apply":
         from opstend import realm
 
@@ -492,6 +501,10 @@ def main(argv: list[str] | None = None) -> int:
         from opstend.proxmox import directory_vm
 
         return directory_vm.cli()
+    if args.command == "directory-serve":
+        from opstend import directory_serve
+
+        return directory_serve.cli()
     if args.command == "build-source":
         from opstend.builder import hostside as build_host
 

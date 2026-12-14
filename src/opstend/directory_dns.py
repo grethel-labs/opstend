@@ -17,6 +17,7 @@ from __future__ import annotations
 import asyncio
 import ipaddress
 import re
+import unicodedata
 from typing import TYPE_CHECKING, Any
 
 import httpx
@@ -43,9 +44,30 @@ LABEL = re.compile(r"^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$")
 NAMELESS = {WorkloadState.DRAFT, WorkloadState.EXPIRED, WorkloadState.REMOVED}
 
 
+# Letters spelled out as people write them without the letter itself (German umlauts and
+# sharp s, Nordic and other letters that are no base letter with a mark); every other
+# letter with a mark keeps its base letter (e with acute: e).
+SPELLED = str.maketrans({
+    "\N{LATIN SMALL LETTER A WITH DIAERESIS}": "ae",
+    "\N{LATIN SMALL LETTER O WITH DIAERESIS}": "oe",
+    "\N{LATIN SMALL LETTER U WITH DIAERESIS}": "ue",
+    "\N{LATIN SMALL LETTER SHARP S}": "ss",
+    "\N{LATIN SMALL LETTER AE}": "ae",
+    "\N{LATIN SMALL LETTER O WITH STROKE}": "oe",
+    "\N{LATIN SMALL LIGATURE OE}": "oe",
+    "\N{LATIN SMALL LETTER THORN}": "th",
+    "\N{LATIN SMALL LETTER ETH}": "d",
+    "\N{LATIN SMALL LETTER D WITH STROKE}": "d",
+    "\N{LATIN SMALL LETTER L WITH STROKE}": "l",
+})  # fmt: skip
+
+
 def label(name: str) -> str | None:
-    """A name as a DNS label: lowercase, other characters as dashes; None if empty."""
-    text = re.sub(r"[^a-z0-9-]+", "-", name.strip().lower()).strip("-")[:63].strip("-")
+    """A name as a DNS label: lowercase, letters with marks spelled in ASCII (O with
+    diaeresis: oe, e with acute: e), other characters as dashes; None if empty."""
+    plain = unicodedata.normalize("NFKD", name.strip().lower().translate(SPELLED))
+    plain = "".join(c for c in plain if not unicodedata.combining(c))
+    text = re.sub(r"[^a-z0-9-]+", "-", plain).strip("-")[:63].strip("-")
     return text if LABEL.fullmatch(text) else None
 
 

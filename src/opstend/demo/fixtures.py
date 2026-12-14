@@ -1054,8 +1054,39 @@ SOURCES: list[dict[str, Any]] = [
 ]  # fmt: skip
 
 
+def proxmox_firewall() -> Any:
+    """The firewall of the demo's Proxmox system, as `proxmox.firewall` reads it: on, the
+    web interface and SSH only from the management network, the media VM a web server."""
+    from opstend.proxmox.firewall import FirewallView, scope
+
+    def rule(pos: int, kind: str, action: str, **kw: Any) -> dict[str, Any]:
+        return {"pos": pos, "type": kind, "action": action, "enable": 1, **kw}
+
+    return FirewallView(
+        cluster="home",
+        scopes=[
+            scope("cluster", "", {"enable": 1}, [
+                rule(0, "in", "ACCEPT", macro="SSH", source="+management",
+                     comment="SSH from the management network"),
+                rule(1, "in", "ACCEPT", proto="tcp", dport="8006", source="+management",
+                     comment="Web interface from the management network"),
+            ]),
+            scope("node", "nuc-a", {"enable": 1}),
+            scope("guest", "pve:home:101", {"enable": 1}, [
+                rule(0, "group", "web"),
+                rule(1, "out", "DROP", macro="SMTP", comment="No mail from the media server"),
+            ]),
+            scope("guest", "pve:home:102", {"enable": 0}),
+        ],
+        groups={"web": [rule(0, "in", "ACCEPT", proto="tcp", dport="80,443", comment="Web")]},
+        aliases={},
+        ipsets={"management": ["10.20.10.0/24"]},
+        gaps=[],
+    )  # fmt: skip
+
+
 def network() -> tuple[Any, dict[str, dict[str, Any]]]:
-    """What the two sources report, merged as on real systems, and how each read went."""
+    """What the sources report, merged as on real systems, and how each read went."""
     from pathlib import Path
 
     from opstend.network.sources import SourceSnapshot
@@ -1068,17 +1099,23 @@ def network() -> tuple[Any, dict[str, dict[str, Any]]]:
         tree = next(t for t in _snmp_trees() if oid == t or oid.startswith(t + "."))
         walks.rows.setdefault(tree, []).append((oid, value))
     basement = parse(walks, "snmp-basement", "10.20.10.5", "Workshop")
+    from opstend.proxmox.firewall import rules
+
     unifi = SourceSnapshot(devices=DEVICES, networks=NETWORKS, clients=CLIENTS, firewall=FIREWALL)
+    pve = SourceSnapshot(firewall=rules(proxmox_firewall(), "proxmox-firewall:home")[0])
     reports = [
         Report("unifi-workshop", "unifi", "Workshop", unifi),
         Report("snmp-basement", "snmp", "Workshop", basement),
+        Report("proxmox-firewall:home", "proxmox-firewall", "Workshop", pve),
     ]
+    names = {x["id"]: x["name"] for x in SOURCES} | {"proxmox-firewall:home": "home"}
     since = (datetime.now(UTC) - timedelta(days=3)).isoformat()
     status = {
         r.source_id: {
             "id": r.source_id, "type": r.source_type,
-            "name": next(x["name"] for x in SOURCES if x["id"] == r.source_id),
-            "site": r.site, "origin": "app", "ok": True, "problem": None, "gaps": [],
+            "name": names[r.source_id], "site": r.site,
+            "origin": "proxmox" if r.source_type == "proxmox-firewall" else "app",
+            "ok": True, "problem": None, "gaps": [],
             "counts": {"devices": len(r.snapshot.devices), "networks": len(r.snapshot.networks),
                        "clients": len(r.snapshot.clients), "leases": 0,
                        "firewall": len(r.snapshot.firewall), "forwards": 0},
@@ -1086,6 +1123,7 @@ def network() -> tuple[Any, dict[str, dict[str, Any]]]:
         }
         for r in reports
     }  # fmt: skip
+    status["proxmox-firewall:home"]["cluster"] = "home"
     return merge(reports), status
 
 

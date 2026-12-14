@@ -1,5 +1,7 @@
 import io
 import json
+import os
+import stat
 import subprocess
 
 import pytest
@@ -64,6 +66,10 @@ def host(tmp_path, monkeypatch, podman):
     conf_d = tmp_path / "containers" / "containers.conf.d"
     monkeypatch.setattr(resolver, "CONTAINERS_DNS", conf_d / "50-opstend-directory-dns.conf")
     monkeypatch.setattr(resolver, "CONTAINERS_STATE", tmp_path / "opstend" / "directory-dns.json")
+    containers_conf = tmp_path / "containers.conf"  # as /usr/share/containers has it
+    containers_conf.write_text("[containers]\n")
+    containers_conf.chmod(0o644)
+    monkeypatch.setattr(resolver, "CONTAINERS_CONF", (containers_conf,))
     monkeypatch.setattr(
         resolver.socket, "getaddrinfo", lambda *a, **k: [(2, 1, 6, "", ("10.96.0.10", 0))]
     )
@@ -307,6 +313,17 @@ def test_a_host_with_no_other_server_writes_nothing_for_containers_and_says_so(h
     assert podman.updates() == []
 
 
+def test_the_containers_drop_in_is_as_readable_as_the_configuration_it_adds_to(host, podman):
+    """Podman reads the drop-in for every user, so it takes the permissions of
+    containers.conf; what only root reads (the record of added servers) stays 0600."""
+    resolver.CONTAINERS_CONF[0].chmod(0o640)
+    host.write_text("nameserver 192.0.2.1\n")
+    podman.networks = {"opstend-wl-app": network("opstend-wl-app")}
+    resolver.apply(WANT)
+    assert resolver.CONTAINERS_DNS.stat().st_mode & 0o777 == 0o640
+    assert resolver.CONTAINERS_STATE.stat().st_mode & 0o777 == 0o600
+
+
 def test_every_network_gets_only_the_servers_it_lacks(host, podman):
     """A network's servers only tell aardvark-dns where to forward: internal networks and
     the way to the Directory get them too (a proxy asks its internal network first)."""
@@ -469,3 +486,129 @@ def test_with_systemd_resolved_containers_are_left_alone(host, podman, monkeypat
     assert ran == [["systemctl", "restart", "systemd-resolved"]]
     assert not resolver.CONTAINERS_DNS.exists() and not resolver.CONTAINERS_STATE.exists()
     assert "containers" not in out
+
+
+STATUS = """Global
+           Protocols: -LLMNR -mDNS +DNSOverTLS DNSSEC=no/unsupported
+    resolv.conf mode: stub
+  Current DNS Server: 10.96.0.10
+         DNS Servers: 10.96.0.10
+          DNS Domain: ~ipa.home.arpa
+
+Link 2 (eth0)
+    Current Scopes: DNS
+         Protocols: +DefaultRoute -LLMNR -mDNS +DNSOverTLS DNSSEC=no/unsupported
+       DNS Servers: 9.9.9.9
+        DNS Domain: ~.
+      Search Domains: example.org
+"""
+
+
+def test_systemd_resolved_says_why_it_found_nothing(tmp_path, monkeypatch, host):
+    monkeypatch.setattr(resolver, "_resolved", lambda: True)
+    monkeypatch.setattr(resolver.socket, "getaddrinfo", _no_name)
+    monkeypatch.setattr(resolver.time, "sleep", lambda s: None)
+    monkeypatch.setattr(resolver, "_exchange", lambda *a: _reply(int.from_bytes(a[1][:2], "big"),
+                                                                 addresses=("10.96.0.10",)))  # fmt: skip
+    ran = []
+
+    def run(argv, **kw):
+        ran.append(argv)
+        if argv[:2] == ["resolvectl", "query"]:
+            return subprocess.CompletedProcess(argv, 1, "", "ipa01.ipa.home.arpa: resolve call "
+                                               "failed: All attempts to contact name servers "
+                                               "or networks failed\n")  # fmt: skip
+        if argv[:2] == ["resolvectl", "status"]:
+            return subprocess.CompletedProcess(argv, 0, STATUS, "")
+        return subprocess.CompletedProcess(argv, 0, "", "")
+
+    monkeypatch.setattr(resolver.subprocess, "run", run)
+    out = resolver.apply(WANT)
+    assert ["resolvectl", "query", "--cache=no", "--legend=no", "-4", "ipa01.ipa.home.arpa"] in ran
+    view = out["resolvectl"]
+    assert view["query"] == (
+        "ipa01.ipa.home.arpa: resolve call failed: All attempts to contact name servers "
+        "or networks failed"
+    )
+    assert view["status"][:2] == [
+        "Global: Protocols: -LLMNR -mDNS +DNSOverTLS DNSSEC=no/unsupported",
+        "Global: resolv.conf mode: stub",
+    ]
+    assert "Link 2 (eth0): DNS Domain: ~." in view["status"]
+    assert not any("Search Domains" in line for line in view["status"])
+
+
+def test_without_resolvectl_the_view_is_empty(tmp_path, monkeypatch, host):
+    monkeypatch.setattr(resolver, "_resolved", lambda: True)
+    monkeypatch.setattr(resolver.socket, "getaddrinfo", _no_name)
+    monkeypatch.setattr(resolver.time, "sleep", lambda s: None)
+    monkeypatch.setattr(resolver, "_exchange", lambda *a: (_ for _ in ()).throw(TimeoutError()))
+
+    def run(argv, **kw):
+        if argv[0] == "resolvectl":
+            raise FileNotFoundError("resolvectl")
+        return subprocess.CompletedProcess(argv, 0, "", "")
+
+    monkeypatch.setattr(resolver.subprocess, "run", run)
+    assert resolver.apply(WANT)["resolvectl"] == {"query": "", "status": []}
+
+
+def test_a_host_without_systemd_resolved_gives_no_view(host, monkeypatch):
+    monkeypatch.setattr(resolver.socket, "getaddrinfo", _no_name)
+    monkeypatch.setattr(resolver.time, "sleep", lambda s: None)
+    monkeypatch.setattr(resolver, "_exchange", lambda *a: (_ for _ in ()).throw(TimeoutError()))
+    assert "resolvectl" not in resolver.apply(WANT)
+
+
+def test_the_drop_in_directory_is_readable_whatever_the_umask(tmp_path, monkeypatch, host):
+    """The agent runs with UMask=0077; systemd-resolved reads its drop-ins as its own user."""
+    monkeypatch.setattr(resolver, "_resolved", lambda: True)
+    monkeypatch.setattr(resolver.subprocess, "run", lambda argv, **kw: None)
+    conf = tmp_path / "systemd"
+    conf.mkdir()
+    conf.chmod(0o755)
+    monkeypatch.setattr(resolver, "DROPIN", conf / "resolved.conf.d" / "opstend-directory.conf")
+    old = os.umask(0o077)
+    try:
+        out = resolver.apply(WANT)
+    finally:
+        os.umask(old)
+    assert stat.S_IMODE(resolver.DROPIN.parent.stat().st_mode) == 0o755
+    assert "repaired" not in out
+
+
+def test_a_drop_in_directory_others_cannot_read_is_repaired(tmp_path, monkeypatch, host):
+    monkeypatch.setattr(resolver, "_resolved", lambda: True)
+    monkeypatch.setattr(resolver.subprocess, "run", lambda argv, **kw: None)
+    conf = tmp_path / "systemd"
+    (conf / "resolved.conf.d").mkdir(parents=True)
+    conf.chmod(0o755)
+    (conf / "resolved.conf.d").chmod(0o700)  # what an earlier version left
+    monkeypatch.setattr(resolver, "DROPIN", conf / "resolved.conf.d" / "opstend-directory.conf")
+    out = resolver.apply(WANT)
+    assert stat.S_IMODE(resolver.DROPIN.parent.stat().st_mode) == 0o755
+    assert out["repaired"] == [str(conf / "resolved.conf.d")]
+
+
+def test_a_private_directory_above_is_not_widened(tmp_path, monkeypatch, host):
+    monkeypatch.setattr(resolver, "_resolved", lambda: True)
+    monkeypatch.setattr(resolver.subprocess, "run", lambda argv, **kw: None)
+    conf = tmp_path / "private"
+    (conf / "resolved.conf.d").mkdir(parents=True)
+    conf.chmod(0o700)
+    (conf / "resolved.conf.d").chmod(0o700)
+    monkeypatch.setattr(resolver, "DROPIN", conf / "resolved.conf.d" / "opstend-directory.conf")
+    assert "repaired" not in resolver.apply(WANT)
+    assert stat.S_IMODE(resolver.DROPIN.parent.stat().st_mode) == 0o700
+
+
+def test_the_containers_drop_in_directory_is_readable_whatever_the_umask(tmp_path, host):
+    conf = tmp_path / "containers"
+    conf.mkdir()
+    conf.chmod(0o755)
+    old = os.umask(0o077)
+    try:
+        resolver.apply(WANT)
+    finally:
+        os.umask(old)
+    assert stat.S_IMODE(resolver.CONTAINERS_DNS.parent.stat().st_mode) == 0o755

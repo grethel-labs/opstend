@@ -32,6 +32,7 @@ from opstend.core.models import Host, NodeState, Platform
 from opstend.core.store import Store
 from opstend.forge import Repository
 from opstend.i18n import tr
+from opstend.workloads import pending
 from opstend.workloads.catalog import Adapter
 from opstend.workloads.models import Resources as WorkloadResources
 from opstend.workloads.models import Workload
@@ -69,7 +70,12 @@ def readiness(rt: Runtime, feature: str = FEATURE) -> str:
 
 def hold_back(rt: Runtime, command: dict[str, Any]) -> None:
     data = command.get("data")
-    if command.get("op") != "put" or command.get("kind") != "adapter" or not isinstance(data, dict):
+    kind = command.get("kind")
+    if (
+        command.get("op") != "put"
+        or kind not in ("adapter", pending.KIND)
+        or not isinstance(data, dict)
+    ):
         return
     if data.get("build") and (reason := readiness(rt)):
         raise RuntimeError(reason)

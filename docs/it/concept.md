@@ -77,11 +77,12 @@ elenco è l'unica fonte valida e conta solo ciò che gira su sistemi reali.
 **Non ancora**
 
 - Gli host senza Proxmox gestito, Snapper o la configurazione ZFSBootMenu supportata non hanno una via di ritorno. Se l’agente ZFSBootMenu resta irraggiungibile, serve la console. Resta da provare su hardware fisico.
-- I luoghi di archiviazione (più destinazioni di backup di tipo S3, SFTP, WebDAV, rclone, Internxt e server REST di restic, ciascuna con la sua via di recupero) sono costruiti e provati nel codice, ma non ancora verificati su macchine di laboratorio. Internxt non è ancora stato provato con un account reale e richiede un piano Internxt che consenta rclone.
+- I luoghi di archiviazione (più destinazioni di backup di tipo S3, SFTP, WebDAV, rclone, Internxt e server REST di restic, ciascuna con la sua via di recupero) hanno funzionato il 13 dicembre 2026 su macchine di laboratorio con SFTP, WebDAV, un remote rclone e un server REST di restic, compreso il recupero su una nuova macchina. Internxt non è ancora stato provato con un account reale e richiede un piano Internxt che consenta rclone.
 - Su Arch Linux ARM i pacchetti che costruisce solo lui (kernel, pacchetti delle schede e dei suoi repository) non hanno dati sulle vulnerabilità: sono indicati come non coperti e i loro aggiornamenti di sicurezza non vengono distinti.
 - Gli avvisi richiedono una versione esatta dall’immagine o dalla sua revisione GitHub verificata.
 - Pubblicare un'applicazione tramite un nodo d'ingresso ha girato sulle macchine del laboratorio, con un'autorità di certificazione propria del laboratorio, non con Let's Encrypt e un DNS pubblico.
 - Pubblicare una macchina virtuale, un host o un indirizzo privato e inoltrare porte TCP e UDP dall'ingresso è provato solo con sostituti, non ancora su host reali.
+- I controlli di Proxmox VE stesso (firewall, secondi fattori, token API, backup e ruolo di OpsTend) e il suo firewall come sorgente di rete in sola lettura sono stati eseguiti su un Proxmox VE 9.2.2 di laboratorio (14 dicembre 2026) e sono provati con risposte registrate lì. Il firewall del laboratorio non aveva ancora regole, e l’aggiornamento del ruolo di OpsTend non è ancora stato eseguito dopo un’approvazione.
 
 <a id="adapters"></a>
 

@@ -32,12 +32,13 @@ from opstend.workloads import (
     updates,
     upstream,
 )
+from opstend.workloads.backends import backend_for
 from opstend.workloads.backups import KIND, Backup, BackupKind, Format, RestoreTest
 from opstend.workloads.catalog import Adapter, load_builtin
 from opstend.workloads.locations import Keep, Location
 from opstend.workloads.models import NetworkPolicy, Workload, WorkloadState
 from opstend.workloads.move import Pull, Side
-from opstend.workloads.plan import container_names, match_devices, podman_plan
+from opstend.workloads.plan import match_devices
 
 log = logging.getLogger("opstend.backups")
 # How often every machine is asked what it holds of each application besides its
@@ -1220,7 +1221,7 @@ class BackupOps:
             if safety is None:
                 # Nothing was there before. Half-filled volumes must not stay: they
                 # would pass for the application's data (see backups.data_is_gone).
-                await manager.remove(target, side.runner, purge=True)
+                await backend_for(target).remove(target, side.runner, purge=True)
                 message = tr("Restoring failed: {error}", error=str(exc)[:300])
                 await self._state(current.id, WorkloadState.FAILED, message)
                 raise RuntimeError(message) from exc
@@ -1264,7 +1265,7 @@ class BackupOps:
             try:
                 sandbox = Workload.model_validate(doc["sandbox"])
                 runner = self.side(sandbox.host_id or "")[0].runner
-                await manager.remove(sandbox, runner, purge=True)
+                await backend_for(sandbox).remove(sandbox, runner, purge=True)
             except Exception as exc:
                 _stays(str(doc.get("id")), exc)
                 continue
@@ -1276,7 +1277,7 @@ class BackupOps:
                 sandbox = Workload.model_validate(record.sandbox)
                 try:
                     runner = self.side(sandbox.host_id or "")[0].runner
-                    await manager.remove(sandbox, runner, purge=True)
+                    await backend_for(sandbox).remove(sandbox, runner, purge=True)
                 except Exception as exc:
                     _stays(f"of backup {record.id}", exc)
                     continue
@@ -1302,8 +1303,9 @@ class BackupOps:
                 # The copy may have left it stopped.
                 w = self.workload(doc["id"])
                 runner = self.side(w.host_id or "")[0].runner
-                for name in container_names(w):
-                    await runner.run(["podman", "start", name], check=False, timeout=300)
+                backend = backend_for(w)
+                for name in backend.units(w):
+                    await backend.start_all(runner, [name], check=False)
                 await self._state(w.id, WorkloadState.RUNNING)
             elif doc.get("state") == WorkloadState.RESTORING:
                 await self._state(
@@ -1350,7 +1352,8 @@ class BackupOps:
 
                 # Refused if anything still answers there: then the old copy is alive.
                 await _address(side.runner, "check", target.address)
-            plan = podman_plan(
+            backend = backend_for(target)
+            plan = backend.create_plan(
                 target,
                 target.bind(host.address),
                 devices,
@@ -1358,7 +1361,7 @@ class BackupOps:
                 start=record is None,
                 dns=side.dns,
             )
-            await manager.execute(plan, side.runner, self.vault)
+            await backend.execute(plan, side.runner, self.vault)
             if record is not None and storage is not None:
                 if target.address:
                     await _address(side.runner, "add", target.address)
@@ -1369,7 +1372,7 @@ class BackupOps:
                 if not outcome.ok:
                     raise RuntimeError(explain(outcome))
         except Exception as exc:
-            await manager.remove(target, side.runner, purge=True)
+            await backend_for(target).remove(target, side.runner, purge=True)
             # Its old host is gone: it is not running, whatever it said before.
             message = tr(
                 "Its host is gone, and starting it on {host} did not work: {error}",
@@ -1424,11 +1427,12 @@ class BackupOps:
         peers = {x["id"]: Workload.model_validate(x) for x in self.store.list("workload")}
         if self.built is not None:  # images built from source come along first
             await self.built.ensure_workload(target, side.host_id)
-        await manager.remove(current, side.runner, purge=False)
-        plan = podman_plan(
+        await backend_for(current).remove(current, side.runner, purge=False)
+        backend = backend_for(target)
+        plan = backend.create_plan(
             target, target.bind(host.address), devices, peers, start=False, dns=side.dns
         )
-        await manager.execute(plan, side.runner, self.vault)
+        await backend.execute(plan, side.runner, self.vault)
         if target.address:
             from opstend.workloads.move import _address
 

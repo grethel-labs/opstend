@@ -39,6 +39,7 @@ from opstend.i18n import tr, trn
 from opstend.network.sources import Action
 from opstend.security.catalog import ACTION as CATALOG_ASSESSMENT
 from opstend.workloads import closeoff, locations, outside, requirements
+from opstend.workloads.backends import backend_for
 from opstend.workloads.operations import ACTION as SCOPED_OPERATION
 
 log = logging.getLogger("opstend.actions")
@@ -279,6 +280,7 @@ ADMIN_ONLY = frozenset(
         "directory.unenroll",
         "directory.setup",
         "directory.vm",
+        "directory.realm",
         "proxmox.adopt_on_node",
         "emergency.approve",
         "emergency.grant",
@@ -1306,9 +1308,17 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
     }
 
 
+def _built_kind(p: dict[str, Any]) -> str:
+    """Where the adapter whose images are built is kept: the catalog, or beside it the new
+    version that waits for approval (`workloads.pending`)."""
+    from opstend.workloads import pending
+
+    return pending.KIND if p.get("pending") else "adapter"
+
+
 def _image_build_effect(store: Store, p: dict[str, Any]) -> str:
     """What building an adapter's images from source does, with what it may reach."""
-    doc = store.get("adapter", p["adapter"]) or {}
+    doc = store.get(_built_kind(p), p["adapter"]) or {}
     build = doc.get("build") or {}
     hosts = ", ".join(build.get("egress_hosts") or []) or tr("Nothing")
     return tr(
@@ -1324,7 +1334,7 @@ def _image_build_effect(store: Store, p: dict[str, Any]) -> str:
 
 def _image_facts(p: dict[str, Any], s: Store) -> Any:
     """A changed source or allowlist makes the preview stale."""
-    doc = s.get("adapter", p["adapter"]) or {}
+    doc = s.get(_built_kind(p), p["adapter"]) or {}
     return [doc.get("build"), doc.get("status")]
 
 
@@ -1344,7 +1354,8 @@ async def build_images(
     application goes to, and name them in the adapter and in that application."""
     from opstend.workloads.catalog import Adapter
 
-    doc = store.get("adapter", p["adapter"])
+    kind = _built_kind(p)
+    doc = store.get(kind, p["adapter"])
     if doc is None:
         raise RuntimeError(tr("Adapter not found"))
     adapter = Adapter.model_validate(doc)
@@ -1366,7 +1377,7 @@ async def build_images(
         else:
             await write({"op": "put", "kind": kind, "id": oid, "data": data})
 
-    await save("adapter", adapter.id, doc)
+    await save(kind, adapter.id, doc)
     if p.get("workload") and (wdoc := store.get("workload", p["workload"])) is not None:
         for service in wdoc["services"]:
             if service["name"] in made:
@@ -1379,8 +1390,14 @@ async def build_images(
 async def mark_tested(
     store: Store, workload_id: str, write: Callable[[dict[str, Any]], Any]
 ) -> None:
-    """A drafted adapter whose sandbox passes its checks may now be approved."""
+    """A drafted adapter whose sandbox passes its checks may now be approved; so may the
+    new version of an approved one, when the sandbox ran exactly that version."""
+    from opstend.workloads import pending
+
     doc = store.get("workload", workload_id) or {}
+    if (tested := pending.passed(store, doc)) is not None:
+        await write({"op": "put", "kind": pending.KIND, "id": tested["id"], "data": tested})
+        return
     adapter = store.get("adapter", str(doc.get("adapter"))) if doc.get("adapter") else None
     tests = doc.get("tests") or []
     if (
@@ -2496,7 +2513,7 @@ class LiveBackend:
         from opstend.workloads import manager
         from opstend.workloads.backups import data_is_gone, missing_data
         from opstend.workloads.models import Workload
-        from opstend.workloads.plan import match_devices, podman_plan
+        from opstend.workloads.plan import match_devices
 
         if action not in WORKLOAD_ACTIONS:
             raise RuntimeError(f"nothing on this system carries out {action}")
@@ -2534,7 +2551,7 @@ class LiveBackend:
             if action == "workload.reopen":
                 closeoff.reopen(doc)
             await self._save_workload(doc)
-            await manager.remove(wl, runner, False)
+            await backend_for(wl).remove(wl, runner, False)
             await self._workload("workload.deploy", {"workload": wl.id, "host": host_id})
             return {"previous": before}
         if action == "workload.first_start":
@@ -2597,8 +2614,9 @@ class LiveBackend:
                     await self.images.ensure_workload(wl, host_id)
                 bind = wl.bind(host.address)
                 dns = directory_resolver.container_dns(self.store, host_id)
-                plan = podman_plan(wl, bind, devices, peers, dns=dns)
-                await manager.execute(plan, runner, self.vault, host_name=host.name)
+                backend = backend_for(wl, host)
+                plan = backend.create_plan(wl, bind, devices, peers, dns=dns)
+                await backend.execute(plan, runner, self.vault, host_name=host.name)
                 checked = wl.model_copy(update={"tests": []}) if later else wl
                 doc["tests"] = await manager.smoke_tests(checked, runner, vault=self.vault)
                 await manager.verify_ingress(wl, runner, bind, backend_ready=not later)
@@ -2656,7 +2674,7 @@ class LiveBackend:
         elif action == "workload.test":
             doc["tests"] = await manager.smoke_tests(wl, runner, vault=self.vault)
         elif action == "workload.remove":
-            await manager.remove(wl, runner, bool(p.get("purge")))
+            await backend_for(wl).remove(wl, runner, bool(p.get("purge")))
             doc["state"] = "removed"
             if wl.wiring and self.uses is not None:
                 # Its keys are switched off at the services and their secrets deleted,
@@ -2674,7 +2692,6 @@ class LiveBackend:
         self, workload: Any, runner: Runner, params: dict[str, Any]
     ) -> dict[str, Any]:
         """Release the sandbox's ports for production and put it back if starting fails."""
-        from opstend.workloads import manager
         from opstend.workloads.models import Environment, Workload, WorkloadState
 
         sandbox_id = str(params["from_sandbox"])
@@ -2697,7 +2714,7 @@ class LiveBackend:
         except Exception:
             # A failed check can leave the production containers running. Keep any
             # volumes and remove its containers before putting the sandbox back.
-            await manager.remove(workload, runner, False)
+            await backend_for(workload).remove(workload, runner, False)
             await self._power(sandbox, runner, "start")
             raise
 
@@ -2771,31 +2788,29 @@ class LiveBackend:
         containers lose the restart policy `always`, with which podman-restart.service
         would start them at boot (also after a stop by hand); a start gives it back.
         """
-        from opstend.workloads.move import start_all
-        from opstend.workloads.plan import container_names
 
-        names = container_names(wl)
+        backend = backend_for(wl)
+        names = backend.units(wl)
         if what == "stop":
-            await runner.run(["podman", "stop", *reversed(names)], timeout=300)
+            await backend.stop(runner, list(reversed(names)), timeout=300, check=True)
             await self._restart_policy(wl, runner, names, "no")
             return
         await self._restart_policy(wl, runner, names, "always")
         if what == "restart":
-            await runner.run(["podman", "restart", *names], timeout=300)
+            await backend.restart(runner, names)
         else:
-            await start_all(runner, names, wl.network_name)
+            await backend.start_all(runner, names, wl.network_name)
 
     async def _restart_policy(self, wl: Any, runner: Any, names: list[str], policy: str) -> None:
         """Podman 5.1 and later change it in place. Before (Ubuntu 24.04, Debian 12), or
         where the host's agent is older and refuses `podman update`, the containers are
         created again from the application's definition, with the same volumes: stopped
         ones only created, with `always` started."""
+
+        backend = backend_for(wl)
         for name in names:
             try:
-                changed = await runner.run(
-                    ["podman", "update", f"--restart={policy}", name], check=False, timeout=60
-                )
-                done = changed.code == 0
+                done = await backend.set_restart_policy(runner, name, policy) == 0
             except PermissionError:
                 done = False
             if not done:
@@ -2819,9 +2834,8 @@ class LiveBackend:
         which may be down meanwhile.
         """
         from opstend.core.models import Host
-        from opstend.workloads import manager
         from opstend.workloads.models import Workload
-        from opstend.workloads.plan import match_devices, podman_plan
+        from opstend.workloads.plan import match_devices
 
         host = Host.model_validate(self.store.get("host", wl.host_id))
         devices, missing = match_devices(wl.devices, host.devices, wl.id)
@@ -2829,32 +2843,29 @@ class LiveBackend:
             raise RuntimeError("; ".join(missing))
         peers = {x["id"]: Workload.model_validate(x) for x in self.store.list("workload")}
         dns = directory_resolver.container_dns(self.store, wl.host_id or "")
-        plan = podman_plan(wl, wl.bind(host.address), devices, peers, start, restart, dns)
+        backend = backend_for(wl, host)
+        plan = backend.create_plan(wl, wl.bind(host.address), devices, peers, start, restart, dns)
         if keep_secrets:
             kept = []
             for cmd in plan:
-                if cmd.stdin_secret and cmd.secret:
-                    there = await runner.run(
-                        ["podman", "secret", "exists", cmd.secret], check=False
-                    )
-                    if there.code == 0:
+                if cmd.stdin_secret and cmd.creates:
+                    if await backend.secret_exists(runner, cmd.creates):
                         continue
                 kept.append(cmd)
             plan = kept
-        await manager.execute(plan, runner, self.vault, host_name=host.name)
+        await backend.execute(plan, runner, self.vault, host_name=host.name)
 
     async def _start_app(self, wl: Any) -> bool:
         """Start an application again, or deploy it again where its containers are gone
         (its volumes stay). Then check it. Says whether it was deployed again."""
         from opstend.workloads import manager
         from opstend.workloads.backups import data_is_gone, missing_data
-        from opstend.workloads.plan import container_names
 
         if not wl.host_id or wl.host_id not in self.linux:
             raise RuntimeError(tr("No managed Linux host for this workload"))
         runner = self.linux[wl.host_id].runner
-        names = container_names(wl)
-        result = await runner.run(["podman", "restart", *names], check=False, timeout=300)
+        backend = backend_for(wl)
+        result = await backend.restart(runner, backend.units(wl), check=False)
         redeployed = result.code != 0
         if redeployed:
             if gone := await missing_data(wl, runner):
@@ -3233,7 +3244,6 @@ class LiveBackend:
             await self._router_rules(p["host"])
             return
         if action == "workload.close" and "previous" in result:
-            from opstend.workloads import manager
             from opstend.workloads.models import Workload
 
             await self._secrets_first(p["workload"])
@@ -3242,7 +3252,7 @@ class LiveBackend:
             await self._save_workload(doc)
             wl = Workload.model_validate(doc)
             if wl.host_id in self.linux:
-                await manager.remove(wl, self.linux[wl.host_id].runner, False)
+                await backend_for(wl).remove(wl, self.linux[wl.host_id].runner, False)
             await self._workload("workload.deploy", {"workload": wl.id, "host": wl.host_id})
             return
         if action == "adapter.build":

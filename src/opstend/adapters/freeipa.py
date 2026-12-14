@@ -318,10 +318,9 @@ async def app_account_add(call: Call, name: str, scope: str, base: str) -> tuple
     `manage`: a user in the group of applications; FreeIPA marks its password as expired,
     so the caller replaces it before the application uses it (`change_password`)."""
     if scope == "manage":
-        made = await call("user_add", [name], {
-            "givenname": "OpsTend", "sn": name, "random": True,
-            "description": "An application that OpsTend runs",
-        })  # fmt: skip
+        # user_add knows no description; the name "OpsTend <name>" and the group of
+        # applications say what it is.
+        made = await call("user_add", [name], {"givenname": "OpsTend", "sn": name, "random": True})
         dn = f"uid={name},cn=users,cn=accounts,{base}"
     else:
         made = await call("sysaccount_add", [name], {
@@ -338,15 +337,22 @@ async def app_account_add(call: Call, name: str, scope: str, base: str) -> tuple
 
 async def app_account_remove(call: Call, name: str) -> None:
     """Remove an application's account, whichever kind it is; one that is not there is
-    fine (names are never used twice)."""
-    for method in ("sysaccount_del", "user_del"):
+    fine (names are never used twice). Each kind is looked up first: FreeIPA refuses to
+    delete a system account that is not there for lack of access, not as not found."""
+    for kind in ("sysaccount", "user"):
         try:
-            await call(method, [name], {})
-            return
+            await call(f"{kind}_show", [name], {})
         except Unavailable as exc:
             # A FreeIPA before 4.13 does not know system accounts: none was made there.
-            if not not_found(exc) and ": CommandError:" not in str(exc):
+            if not_found(exc) or ": CommandError:" in str(exc):
+                continue
+            raise
+        try:
+            await call(f"{kind}_del", [name], {})
+        except Unavailable as exc:
+            if not not_found(exc):  # gone meanwhile is fine
                 raise
+        return
 
 
 async def host_password(call: Call, fqdn: str) -> str:

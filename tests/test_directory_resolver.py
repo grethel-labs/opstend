@@ -8,7 +8,7 @@ import pytest
 from opstend import directory, directory_resolver
 from opstend.adapters.runner import Result
 from opstend.config import Config
-from opstend.core.jobs import Job, JobState
+from opstend.core.jobs import Job, JobError, JobState
 from opstend.runtime import Runtime
 from opstend.vpn import manager
 
@@ -18,12 +18,14 @@ ON = {"zone": "ipa.home.arpa", "servers": ["10.96.0.10"], "name": "ipa01.ipa.hom
 
 
 class Agent:
-    def __init__(self, resolved=("10.96.0.10",), code=0, probes=None, containers=None):
+    def __init__(self, resolved=("10.96.0.10",), code=0, probes=None, containers=None,
+                 view=None):  # fmt: skip
         self.calls: list[dict] = []
         self.resolved = list(resolved)
         self.code = code
         self.probes = probes
         self.containers = containers  # what a node of this version says; None: older
+        self.view = view  # what systemd-resolved says on the node
 
     async def run(self, argv, **kw):
         assert argv == [directory_resolver.OPSTEND, "resolver-apply"]
@@ -35,6 +37,9 @@ class Agent:
                "resolved": self.resolved if asked["zone"] else []}  # fmt: skip
         if asked["zone"] and not self.resolved and self.probes is not None:
             out["probes"] = self.probes
+        if self.view is not None:
+            out["backend"] = "resolved"
+            out["resolvectl"] = self.view
         if self.containers is not None:
             out["containers"] = self.containers if asked["zone"] else {"servers": [], "networks": 1}
         return Result(argv, 0, json.dumps(out), "")
@@ -148,6 +153,27 @@ async def test_the_failure_says_why_the_node_found_nothing(rt, monkeypatch, prob
         assert error.endswith("as it was.")
     else:
         assert reason in error
+
+
+async def test_the_failure_quotes_what_systemd_resolved_says(rt, monkeypatch):
+    view = {"query": "ipa01.ipa.home.arpa: resolve call failed: All attempts to contact name "
+                     "servers or networks failed",
+            "status": ["Global: Protocols: -LLMNR -mDNS +DNSOverTLS DNSSEC=no/unsupported",
+                       "Global: DNS Servers: 10.96.0.10",
+                       "Link 2 (eth0): DNS Domain: ~."]}  # fmt: skip
+    probes = [{"server": "10.96.0.10", "answer": "addresses", "addresses": ["10.96.0.10"]}]
+    agent = Agent(resolved=(), probes=probes, view=view)
+    monkeypatch.setattr(rt, "runner_for", lambda _node: agent)
+    await node(rt, "node-b")
+    await rt.write({"op": "put", "kind": directory.KIND, "id": directory.SETTINGS,
+                    "data": SETTINGS})  # fmt: skip
+    steps = [s for s in directory_resolver.wanted(rt)[0]["steps"] if s.params["node"] == "node-b"]
+    error = (await run(rt, steps)).steps[0].error or ""
+    assert "own resolver (resolved) did not ask it" in error
+    assert "All attempts to contact name servers or networks failed" in error
+    assert "+DNSOverTLS" in error
+    assert "global servers: 10.96.0.10" in error
+    assert "Link 2 (eth0): DNS Domain: ~." not in error  # the whole view stays in the output
 
 
 async def test_a_refusal_on_the_node_is_shown(rt, monkeypatch):
@@ -310,3 +336,22 @@ async def test_a_node_set_before_this_version_is_set_once_more_for_its_container
     assert (await run(rt, directory_resolver.wanted(rt)[0]["steps"])).state == JobState.SUCCEEDED
     assert directory_resolver.container_dns(rt.store, "host-new") == []
     assert directory_resolver.wanted(rt) == []  # asked once, not again
+
+
+async def test_a_stale_preview_after_a_failure_still_waits_for_a_person(rt, monkeypatch):
+    monkeypatch.setattr(rt, "runner_for", lambda _node: Agent(resolved=()))
+    await node(rt, "node-b")
+    await rt.write({"op": "put", "kind": directory.KIND, "id": directory.SETTINGS,
+                    "data": SETTINGS})  # fmt: skip
+    steps = [s for s in directory_resolver.wanted(rt)[0]["steps"] if s.params["node"] == "node-b"]
+    assert (await run(rt, steps)).state == JobState.FAILED
+    proposal = directory_resolver.wanted(rt)[0]
+    assert proposal["ask"] is True
+    job = await rt.engine.preview(Job(title="t", category="system", target=proposal["target"],
+                                      steps=proposal["steps"]))  # fmt: skip
+    monkeypatch.setattr(rt.engine, "preview_matches", lambda _job: False)
+    with pytest.raises(JobError):
+        await rt.engine.approve(job.id, "alice", job.fingerprint)
+    assert rt.engine.get(job.id).state == JobState.CANCELLED
+    again = directory_resolver.wanted(rt)
+    assert again and again[0]["ask"] is True  # proposed again, still for a person

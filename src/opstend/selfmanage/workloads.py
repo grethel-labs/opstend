@@ -11,7 +11,6 @@ automation policy's budget and cooldown.
 from __future__ import annotations
 
 import asyncio
-import json
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from typing import Any
@@ -23,15 +22,12 @@ from opstend.core.models import Health, Service
 from opstend.i18n import tr
 from opstend.selfmanage.health import ProbeResult
 from opstend.workloads import ingress, manager
+from opstend.workloads.backends import UnitState, backend_for
 from opstend.workloads.models import Workload, WorkloadState
 from opstend.workloads.plan import container_names
 
 WINDOW = 5  # results kept; the reconciler looks at the last three
 WATCHED = (WorkloadState.RUNNING, WorkloadState.TESTING)
-INSPECT = (
-    "{{.Name}}\t{{.State.Running}}\t{{.RestartCount}}\t{{json .NetworkSettings.Networks}}"
-    "\t{{if .Config.Healthcheck}}{{.Config.Healthcheck.Interval}}{{end}}"
-)
 
 
 @dataclass
@@ -50,30 +46,17 @@ class Check:
     unchecked: list[str] = field(default_factory=list)
 
 
-def parse_inspect(text: str) -> dict[str, Container]:
-    out = {}
-    for line in text.splitlines():
-        parts = line.split("\t")
-        if len(parts) not in (4, 5):
-            continue
-        try:
-            networks = json.loads(parts[3]) or {}
-        except ValueError:
-            networks = {}
-        out[parts[0]] = Container(
-            parts[1] == "true",
-            int(parts[2] or 0),
-            {name: str(n.get("IPAddress") or "") for name, n in networks.items()},
-            parts[4].strip() if len(parts) == 5 else "",
-        )
-    return out
+def parse_inspect(states: dict[str, UnitState]) -> dict[str, Container]:
+    """The units the backend found, as this check reads them."""
+    return {
+        name: Container(u.running, u.restarts, dict(u.addresses), u.health_every)
+        for name, u in states.items()
+    }
 
 
 async def containers(w: Workload, runner: Runner) -> dict[str, Container]:
-    result = await runner.run(
-        ["podman", "inspect", "--format", INSPECT, *container_names(w)], check=False, timeout=30
-    )
-    return parse_inspect(result.stdout)
+    backend = backend_for(w)
+    return parse_inspect(await backend.states(runner, backend.units(w)))
 
 
 Answers = Callable[[str, int, dict[str, Any]], Awaitable[str]]

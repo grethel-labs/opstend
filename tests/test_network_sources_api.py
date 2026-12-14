@@ -36,7 +36,10 @@ def test_the_demo_lists_its_sources_and_every_kind() -> None:
     with TestClient(build_app(rt)) as client:
         client.headers["x-csrf-token"] = client.get("/api/session").json()["csrf"]
         sources = client.get("/api/network/sources").json()
-        assert {s["type"] for s in sources} == {"unifi", "snmp"}
+        assert {s["type"] for s in sources} == {"unifi", "snmp", "proxmox-firewall"}
+        pve = next(s for s in sources if s["type"] == "proxmox-firewall")
+        assert pve["origin"] == "proxmox" and pve["capabilities"] == []
+        assert pve["counts"]["firewall"] == 4 and pve["about"]["official"] is True
         unifi = next(s for s in sources if s["type"] == "unifi")
         assert (
             unifi["ok"] and unifi["origin"] == "app" and "device_restart" in unifi["capabilities"]

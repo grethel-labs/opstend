@@ -633,7 +633,12 @@ test.describe("release notes from an answer", () => {
       "> <iframe src=https://example.org></iframe>",
     ];
     await page.route(/\/api\/workloads\/[^/]+\/updates$/, async (route) => {
-      const data = await (await route.fetch()).json();
+      let data;
+      try {
+        data = await (await route.fetch()).json();
+      } catch {
+        return; // The page dropped this request meanwhile (WebKit disposes its answer); a later one is changed.
+      }
       const notes = data.items.find((i: { notes?: unknown }) => i.notes)?.notes;
       if (!notes) return route.fulfill({ json: data });
       notes.releases[0].lines = hostile.map((text) => ({ text, marks: [] }));

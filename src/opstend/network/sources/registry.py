@@ -14,7 +14,8 @@ from opstend.network.sources import Action, NetworkSource, Read
 
 # Who wins when two sources describe the same device: controllers know most, then
 # routers and firewalls, then plain SNMP.
-RANK = {"unifi": 0, "opnsense": 1, "openwrt": 1, "mikrotik": 1, "linux-router": 1, "snmp": 2}
+RANK = {"unifi": 0, "opnsense": 1, "openwrt": 1, "mikrotik": 1, "linux-router": 1,
+        "proxmox-firewall": 1, "snmp": 2}  # fmt: skip
 TYPES = ("unifi", "snmp", "opnsense", "openwrt", "mikrotik")
 AUTH = ("sha256", "sha512", "sha384", "sha224", "sha", "md5")
 PRIV = ("aes128", "aes256", "aes192", "des", "none")

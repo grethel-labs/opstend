@@ -481,10 +481,11 @@ class Command:
     undo: list[str] | None = None
     undo_stdin: str | None = None
     check: bool = True
-    # Name of a Podman secret this command creates. `execute` makes room for it first: a
-    # secret that is there is replaced. (`secret create --replace` fails on Podman 4.9.3,
-    # the one of Ubuntu 24.04, when nothing is there yet.)
-    secret: str | None = None
+    # Name of a Podman secret this command creates (its name only, never its value).
+    # `execute` makes room for it first: a secret that is there is replaced.
+    # (`secret create --replace` fails on Podman 4.9.3, the one of Ubuntu 24.04, when
+    # nothing is there yet.)
+    creates: str | None = None
 
 
 def _squid_config(hosts: list[str], ways: list[tuple[str, int]] | None = None) -> str:
@@ -868,7 +869,7 @@ def podman_plan(
                 stdin_text=_squid_config(w.network.egress_hosts, w.ways()),
                 undo=["podman", "secret", "rm", cfg],
                 check=True,
-                secret=cfg,
+                creates=cfg,
             )
         )
         plan.append(
@@ -969,7 +970,7 @@ def podman_plan(
                 tr("Store secret {name}", name=env),
                 stdin_secret=secret_id,
                 undo=["podman", "secret", "rm", name],
-                secret=name,
+                creates=name,
             )
         )
     for s in w.services:
@@ -981,7 +982,7 @@ def podman_plan(
                     tr("Write {path}", path=f["path"]),
                     stdin_text=f["content"],
                     undo=["podman", "secret", "rm", name],
-                    secret=name,
+                    creates=name,
                 )
             )
     for s in startup_order(w.services):
@@ -1033,7 +1034,7 @@ def podman_plan(
                 tr("Configure the TCP forwarder for {service}", service=s.name),
                 stdin_text=ingress.config(s.name, port),
                 undo=["podman", "secret", "rm", cfg],
-                secret=cfg,
+                creates=cfg,
             )
         )
         plan.append(

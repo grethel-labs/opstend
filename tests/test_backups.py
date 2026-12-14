@@ -17,6 +17,7 @@ from opstend.runtime import Runtime
 from opstend.secrets import DataKey, Vault
 from opstend.selfmanage import backups as planner
 from opstend.workloads import backups, transfer
+from opstend.workloads.backends.podman import STATES
 from opstend.workloads.backup_ops import BackupOps, storage_node
 from opstend.workloads.backups import Backup, BackupKind, RestoreTest, VolumeCopy, expired
 from opstend.workloads.models import BackupPolicy, Workload
@@ -115,6 +116,10 @@ class Machine:
                 return Result(argv, 0, json.dumps({"UidMap": ["0:1000:1024"]}), "")
             if "ExitCode" in form:
                 return Result(argv, 0, "running|0|0|false", "")
+            if form == STATES:
+                state = "true\trunning" if self.up else "false\texited"
+                lines = "".join(f"{n}\t{state}\t0\t{{}}\t\n" for n in argv[4:])
+                return Result(argv, 0, lines, "")
             state = "true" if self.up else "false"
             return Result(argv, 0, "".join(f"{n} {state}\n" for n in argv[4:]), "")
         if "--rm" in argv:
@@ -1785,3 +1790,43 @@ def test_a_public_entry_is_backed_up_at_once_after_it_got_a_certificate():
     newer.created_at = NOON - timedelta(minutes=1)
     assert due([newer]) == [], "the backup holds the certificate already"
     assert due([], {"other": changed}) == [], "other applications keep waiting for the night"
+
+
+async def test_stop_order_kept(monkeypatch):
+    """Entry points first, one at a time through the backend, the proxy last."""
+    from opstend.workloads.backends.podman import PodmanBackend
+
+    stopped = []
+    original = PodmanBackend.stop
+
+    async def stop(self, runner, names, **kw):
+        stopped.append((list(names), kw.get("grace")))
+        await original(self, runner, names, **kw)
+
+    monkeypatch.setattr(PodmanBackend, "stop", stop)
+    log: list[str] = []
+    machine = Machine(log, "a")
+    await backups._stop(machine, ["x-egress", "x-db", "x-web"])
+    assert stopped == [(["x-web"], 30), (["x-db"], 30), (["x-egress"], 30)]
+    assert log[:3] == [
+        "a: podman stop --time 30 x-web",
+        "a: podman stop --time 30 x-db",
+        "a: podman stop --time 30 x-egress",
+    ]
+
+
+async def test_an_unknown_state_is_not_stopped():
+    """When Podman cannot say (the agent's timeout, 124), the application is not taken
+    for stopped: a backup would copy volumes that are still being written."""
+
+    class Busy(Machine):
+        async def run(self, argv, *, check=True, input_data=None, timeout=None, env=None):
+            if argv[:2] == ["podman", "inspect"]:
+                self.log.append(f"{self.name}: inspect timeout={timeout}")
+                return Result(argv, 124, "", "timed out")
+            return await super().run(argv, check=check, input_data=input_data, timeout=timeout)
+
+    log: list[str] = []
+    with pytest.raises(RuntimeError):
+        await backups._stop(Busy(log, "a"), ["x-egress", "x-web"])
+    assert "a: inspect timeout=120" in log, "as long as before the runtime interface"

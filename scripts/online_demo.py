@@ -33,7 +33,7 @@ LISTS = (
     "/api/catalog/sources", "/api/catalog/published",
     "/api/policy", "/api/integrations", "/api/notifications", "/api/users", "/api/identity/oidc",
     "/api/tokens", "/api/web-certificate", "/api/account/security", "/api/system-services",
-    "/api/directory",
+    "/api/directory", "/api/directory/vm",
     "/api/disaster", "/api/offsite", "/api/storage", "/api/data-key", "/api/onboarding",
     "/api/onboarding/vpn-plan", "/api/proxmox", "/api/zorec/status", "/api/zorec/settings",
     "/api/zorec/selection", "/api/push", "/api/secrets", "/api/secrets/access", "/api/secrets/apps",

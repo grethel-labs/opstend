@@ -990,6 +990,10 @@
     "username"
    ]
   },
+  "POST /api/directory/admin-password": {
+   "required": [],
+   "body": []
+  },
   "POST /api/directory/setup": {
    "required": [],
    "body": []
@@ -1791,6 +1795,7 @@
     "id",
     "name",
     "network",
+    "pending",
     "resources",
     "sandbox_hours",
     "secrets",
@@ -1814,6 +1819,7 @@
     "id",
     "name",
     "network",
+    "pending",
     "resources",
     "sandbox_hours",
     "secrets",
