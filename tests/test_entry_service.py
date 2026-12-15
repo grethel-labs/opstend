@@ -271,6 +271,17 @@ def with_vpn(world: World, access="cluster"):
     })  # fmt: skip
 
 
+def test_opstend_believes_forwarded_addresses_only_from_entry_tunnels():
+    world = World(
+        entry(), app("media", HOME),
+        hosts=((EDGE, "203.0.113.7"), (HOME, "192.168.1.21"), ("linux:hub", "192.168.1.11")),
+    )  # fmt: skip
+    assert service.tunnel_addresses(world.store) == frozenset()  # no VPN: nobody
+    with_vpn(world)
+    # The entry's tunnel address only; never the hub's own address.
+    assert service.tunnel_addresses(world.store) == frozenset({"10.213.0.2"})
+
+
 async def test_an_entry_outside_reaches_the_application_at_home_through_the_vpn():
     world = World(
         entry(), app("media", HOME),

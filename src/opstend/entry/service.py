@@ -610,6 +610,18 @@ def _tunnel_sources(store: Store, entry_host: str, app_host: str) -> tuple[str |
     return str(peer["address"]), sources
 
 
+def tunnel_addresses(store: Store) -> frozenset[str]:
+    """The tunnel addresses requests of the public entries arrive from, at OpsTend
+    itself: the people's own addresses are in X-Forwarded-For only on those.
+    """
+    found = set()
+    for e in store_entries(store):
+        tunnel, _ = _tunnel_sources(store, e.host_id or "", "")
+        if tunnel:
+            found.add(tunnel)
+    return frozenset(found)
+
+
 def _restricted(store: Store, tunnel: str) -> bool:
     vpn = store.get("vpn", "site") or {}
     peer = next((p for p in vpn.get("peers", []) if p.get("address") == tunnel), None)

@@ -398,6 +398,17 @@ Caddy's own metrics are off: they keep counters per spelling of the requested na
 which a stranger could use to fill the memory. OpsTend counts requests from the access
 log instead.
 
+**OpsTend itself under a public name.** OpsTend's web app can be published like any
+host port (target: the controller, port 8443, the target speaks HTTPS). Port 8443 counts
+as an administration port, so sign-in in front of it is the default. With OpsTend's own
+sign-in set to the same identity service (*Signing in with your identity provider*,
+registering the public name's callback address), the sign-in at the entry carries over:
+the button signs in without asking again. Local accounts still work behind the entry and
+on the controller's own address. OpsTend sees the public name in `Host`, also when the
+target speaks HTTPS, and takes the person's address from `X-Forwarded-For` only on
+requests from an entry's tunnel address, so rate limits and the audit name the person,
+not the entry.
+
 ## Secrets
 
 OpenBao holds the secrets of applications and services; OpsTend keeps only its own

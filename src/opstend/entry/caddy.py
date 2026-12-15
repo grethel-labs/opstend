@@ -15,6 +15,9 @@ What it sets, and why:
   answers ACME's HTTP-01 challenge; Caddy creates that server itself.
 * **A route per host name** to exactly one address and port. Limited publications
   refuse every address outside their ranges with 403 before anything is forwarded.
+  The application sees the name the person asked for in `Host`, also over HTTPS
+  (where Caddy would put the target's address there by itself), so that addresses it
+  builds, such as a sign-in callback, are its public ones.
 * **Sign-in in front of a name** (`Route.guard`): every request first goes to the
   identity service's check (Caddy's `forward_auth`: the request's method and address in
   headers, no body); a 2xx answer lets it through to the application with the headers
@@ -145,13 +148,16 @@ def _host_route(route: Route) -> dict[str, Any]:
         "dial_timeout": DIAL_TIMEOUT,
         "response_header_timeout": RESPONSE_HEADER_TIMEOUT,
     }
-    if route.upstream_tls:
-        transport["tls"] = {"insecure_skip_verify": True}
-    application = {
+    application: dict[str, Any] = {
         "handler": "reverse_proxy",
         "upstreams": [{"dial": route.upstream}],
         "transport": transport,
     }
+    if route.upstream_tls:
+        transport["tls"] = {"insecure_skip_verify": True}
+        # Over HTTPS Caddy sends the target's address as Host; the application must see
+        # the public name, as it does over plain HTTP.
+        application["headers"] = {"request": {"set": {"Host": ["{http.request.host}"]}}}
     if route.guard is None:
         steps.append({"handle": [*handlers, application]})
     else:

@@ -377,6 +377,18 @@ dirección. Las métricas propias de Caddy están desactivadas: llevan contadore
 forma de escribir el nombre pedido, que un extraño podría usar para llenar la memoria.
 OpsTend cuenta las peticiones a partir del registro de accesos en su lugar.
 
+**El propio OpsTend bajo un nombre público.** La aplicación web de OpsTend se publica
+como cualquier puerto de un host (destino: el controlador, puerto 8443, el destino habla
+HTTPS). El puerto 8443 cuenta como puerto de administración, así que el inicio de sesión
+delante de él viene por defecto. Si el inicio de sesión de OpsTend usa el mismo servicio
+de identidad (*Iniciar sesión con tu proveedor de identidad*, con la dirección de vuelta
+del nombre público), el inicio de sesión en la entrada sigue valiendo: el botón entra
+sin volver a preguntar. Las cuentas locales siguen funcionando detrás de la entrada y en
+la dirección propia del controlador. OpsTend ve el nombre público en `Host`, también
+cuando el destino habla HTTPS, y toma la dirección de la persona de `X-Forwarded-For`
+solo en peticiones desde la dirección de túnel de una entrada, para que los límites de
+intentos y el registro nombren a la persona y no a la entrada.
+
 ## Secretos
 
 OpenBao guarda los secretos de aplicaciones y servicios; OpsTend guarda integrados solo
