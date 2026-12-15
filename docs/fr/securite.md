@@ -389,6 +389,18 @@ adresse peut demander. Les métriques propres de Caddy sont désactivées : elle
 des compteurs par graphie du nom demandé, qu'un inconnu pourrait utiliser pour remplir la
 mémoire. OpsTend compte les requêtes à partir du journal d'accès à la place.
 
+**OpsTend lui-même sous un nom public.** L'application web d'OpsTend se publie comme
+n'importe quel port d'un hôte (cible : le contrôleur, port 8443, la cible parle HTTPS).
+Le port 8443 compte comme port d'administration, la connexion devant lui est donc le
+réglage par défaut. Si la connexion d'OpsTend utilise le même service d'identité
+(*Se connecter avec votre fournisseur d'identité*, avec l'adresse de retour du nom
+public), la connexion à l'entrée est reprise : le bouton connecte sans redemander. Les
+comptes locaux restent utilisables derrière l'entrée et à l'adresse propre du
+contrôleur. OpsTend voit le nom public dans `Host`, même quand la cible parle HTTPS, et
+ne prend l'adresse de la personne dans `X-Forwarded-For` que pour les requêtes venant
+de l'adresse de tunnel d'une entrée : les limites de tentatives et le journal nomment
+ainsi la personne, et non l'entrée.
+
 ## Secrets
 
 OpenBao garde les secrets des applications et des services ; OpsTend ne garde intégrées

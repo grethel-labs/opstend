@@ -385,6 +385,18 @@ darf. Die eigenen Metriken von Caddy sind aus: Sie führen Zähler je Schreibwei
 angefragten Namens, mit denen ein Fremder den Speicher füllen könnte. OpsTend zählt
 Anfragen stattdessen aus dem Zugriffslog.
 
+**OpsTend selbst unter einem öffentlichen Namen.** Die Web-App von OpsTend lässt sich
+wie jeder Port eines Hosts veröffentlichen (Ziel: der Controller, Port 8443, das Ziel
+spricht HTTPS). Port 8443 gilt als Verwaltungsport, die Anmeldung davor ist deshalb
+voreingestellt. Ist die Anmeldung von OpsTend auf denselben Anmeldedienst eingestellt
+(*Anmelden mit deinem Identitätsanbieter*, mit der Rücksprungadresse des öffentlichen
+Namens), trägt die Anmeldung am Eingang weiter: Die Schaltfläche meldet an, ohne noch
+einmal zu fragen. Lokale Konten funktionieren hinter dem Eingang und unter der eigenen
+Adresse des Controllers weiter. OpsTend sieht in `Host` den öffentlichen Namen, auch wenn
+das Ziel HTTPS spricht, und übernimmt die Adresse der Person aus `X-Forwarded-For` nur bei
+Anfragen von der Tunneladresse eines Eingangs, damit Sperren nach Fehlversuchen und das
+Protokoll die Person nennen und nicht den Eingang.
+
 ## Geheimnisse
 
 OpenBao hält die Geheimnisse von Anwendungen und Diensten; OpsTend behält nur seine

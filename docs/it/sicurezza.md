@@ -375,6 +375,18 @@ chiedere. Le metriche proprie di Caddy sono disattivate: tengono contatori per o
 grafia del nome richiesto, che un estraneo potrebbe usare per riempire la memoria.
 OpsTend conta invece le richieste dal log degli accessi.
 
+**OpsTend stesso sotto un nome pubblico.** L'app web di OpsTend si pubblica come
+qualsiasi porta di un host (destinazione: il controller, porta 8443, la destinazione
+parla HTTPS). La porta 8443 conta come porta di amministrazione, quindi l'accesso
+davanti a essa è predefinito. Se l'accesso di OpsTend usa lo stesso servizio di identità
+(*Accedere con il tuo provider di identità*, con l'indirizzo di ritorno del nome
+pubblico), l'accesso all'ingresso viene ripreso: il pulsante accede senza chiedere di
+nuovo. Gli account locali continuano a funzionare dietro l'ingresso e all'indirizzo
+proprio del controller. OpsTend vede il nome pubblico in `Host`, anche quando la
+destinazione parla HTTPS, e prende l'indirizzo della persona da `X-Forwarded-For` solo
+nelle richieste dall'indirizzo di tunnel di un ingresso, così i limiti dei tentativi e
+il registro nominano la persona e non l'ingresso.
+
 ## Segreti
 
 OpenBao tiene i segreti di applicazioni e servizi; OpsTend tiene integrati solo i propri

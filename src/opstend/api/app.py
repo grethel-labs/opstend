@@ -82,6 +82,7 @@ from opstend.api.auth import (
     new_api_token,
     parse_api_token,
 )
+from opstend.api.forwarded import ForwardedFor
 from opstend.api.names import by_id_or_name
 from opstend.builder import sources, webdocs
 from opstend.cluster import placement, rollout
@@ -98,6 +99,7 @@ from opstend.core.store import StaleKey
 from opstend.deploy import analyzer
 from opstend.deploy.spec import validate
 from opstend.disaster import copies as state_copies
+from opstend.entry import service as entry_service
 from opstend.i18n import tr, trn
 from opstend.network import graph as netgraph
 from opstend.network import modules as network_modules
@@ -2114,4 +2116,6 @@ def build_app(rt: Runtime, sessions: Sessions | None = None) -> FastAPI:
         return JSONResponse({"detail": "web app not built; run npm run build in web/"}, 404)
 
     deprecation.flag_in_openapi(app)
+    # Outermost: behind a public entry, the person's own address for everything below.
+    app.add_middleware(ForwardedFor, entries=lambda: entry_service.tunnel_addresses(rt.store))
     return app
