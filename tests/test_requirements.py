@@ -756,3 +756,21 @@ def test_a_held_back_adapter_is_refused_in_words_not_as_a_fault(monkeypatch):
         r = c.post("/api/catalog/import", json={"adapter_yaml": text})
     assert r.status_code == 409, r.text
     assert "alt" in r.json()["detail"]
+
+
+def test_a_sandbox_keeps_the_address_a_person_gave_it():
+    """The way past a port that the installed application already holds on the host: the
+    refusal asks for a fixed address, so the sandbox must run on it."""
+    ask = {"adapter": "engine", "id": "engine-new", "name": "Engine", "host": "linux:a"}
+    built = manager.build(
+        manager.InstallRequest(**ask, environment="sandbox", address="10.10.1.240/16"),
+        adapter(),
+        {},
+    )
+    assert built.environment == "sandbox"
+    assert built.address == "10.10.1.240/16"
+    # Without one it has none, and a copy of an application never takes its address.
+    assert manager.build(manager.InstallRequest(**ask), adapter(), {}).address is None
+    running = engine()
+    running.address = "10.10.1.50/16"
+    assert sandbox_from(running).address is None

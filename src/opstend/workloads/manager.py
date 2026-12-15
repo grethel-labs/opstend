@@ -98,10 +98,12 @@ def build(req: InstallRequest, adapter: Adapter, secret_ids: dict[str, str]) -> 
     if req.network:
         w.network = req.network
     w.connections = req.connections
-    if req.address:
-        w.address = Workload.model_validate({**w.model_dump(), "address": req.address}).address
     if req.environment == Environment.SANDBOX:
         w = sandbox_from(w, req.sandbox_hours)
+    # After the sandbox copy, which drops an application's own address: the address a
+    # person gives here is the sandbox's, the way past ports the host already uses.
+    if req.address:
+        w.address = Workload.model_validate({**w.model_dump(), "address": req.address}).address
     w.host_id = req.host
     return w
 
