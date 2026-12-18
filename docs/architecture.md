@@ -41,7 +41,12 @@ pinned host key (Linux); network devices are read through network sources.
 
 - **Raft** (`cluster/consensus.py`): leader election, log replication, snapshots,
   single-member voter changes, non-voting learners.
-- **Placement** (`cluster/placement.py`): 1, 3 or 5 voters spread across sites;
+- **Votes** (`cluster/quorum.py`): in an even voter set the voter that got its vote
+  last has half a vote, so a split never ties; a group decides with more than half of
+  the weight. Every change of voters, or of who has the half vote, is checked so that
+  the groups that decide before and after it always share a voter.
+- **Placement** (`cluster/placement.py`): 1, 2 (the newer with half a vote), 3 or 5
+  voters spread across sites;
   web (2), collector and discovery (one per site), scanner, backup and Zorec
   (prefers GPU) on the nodes with room. Existing placements stay where possible.
 - **Membership** (`runtime.py`): heartbeats; nodes silent for 30 s are suspect,

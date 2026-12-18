@@ -144,6 +144,9 @@ class Node(Stored):
     version: str = ""
     state: NodeState = NodeState.JOINING
     voter: bool = False
+    # In a voter set of even size, the voter that got its vote last counts half (see
+    # cluster.quorum): the others decide without it, it never decides alone.
+    half_vote: bool = False
     capacity: Resources = Field(default_factory=Resources)
     usage: Usage = Field(default_factory=Usage)
     labels: dict[str, str] = Field(default_factory=dict)

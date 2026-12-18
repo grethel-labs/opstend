@@ -50,6 +50,12 @@ recuperación y contienen lo que estaba guardado entonces.
 Con tres controladores, OpsTend sigue funcionando cuando se pierde uno. Cuando faltan
 dos, el último no puede decidir solo: no se puede cambiar nada, y la aplicación lo dice.
 
+Con dos nodos, ambos son controladores, pero el que se unió más tarde tiene **medio
+voto**. Si se pierde, el más antiguo sigue solo. Si se pierde el más antiguo, el nuevo no
+toma el mando por sí mismo: espera a que vuelva el antiguo, o a que confirmes con el
+comando de abajo que puede continuar solo. **Clúster y roles** muestra para cada nodo qué
+pasa si falla.
+
 Si los otros vuelven, espéralos; no hay que hacer nada. Si han desaparecido **para
 siempre**, ejecuta esto en el controlador que sigue en marcha:
 

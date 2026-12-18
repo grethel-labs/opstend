@@ -262,6 +262,94 @@ def test_three_nodes_join_and_survive_leader_loss(tmp_path):
             n.stop()
 
 
+def test_two_nodes_the_older_works_alone_the_newer_waits_for_a_person(tmp_path):
+    """Two nodes: the newer one votes with half a vote. Without it the older one keeps
+    working; without the older one the newer one decides nothing until a person
+    confirms (`opstend recovery quorum`) that it may carry on alone.
+    """
+    a = Node(tmp_path, "a")
+    nodes = [a]
+    try:
+        a.wait()
+        a.login()
+        until(lambda: a.cluster()["raft"]["role"] == "leader", 20)
+        answer = a.client.post("/api/cluster/tokens").json()
+
+        # The account speaks German (see Node.login).
+        def german(text, **params):
+            return i18n.render({"t": text, "p": params}, "de")
+
+        assert answer["warnings"] == [
+            german(
+                "The new node becomes the second controller, with half a vote. If it fails, "
+                "{name} keeps working. If {name} fails, the cluster stops until it is back, or "
+                "until you confirm that the new node may continue without it.",
+                name="a",
+            )
+        ]
+        b = Node(tmp_path, "b", answer["token"])
+        nodes.append(b)
+        b.wait()
+        raft = until(lambda: (r := a.cluster()["raft"])["weak"] == "node-b" and r, 120)
+        assert sorted(raft["voters"]) == ["node-a", "node-b"]
+        assert raft["votes"] == {"node-a": 1.0, "node-b": 0.5}
+        texts = {o["node"]: o["text"] for o in a.cluster()["if_fails"]}
+        assert texts["node-b"] == german("If {name} fails, {others} keeps working.", name="b",
+                                         others="a")  # fmt: skip
+        assert texts["node-a"] == german(
+            "If {name} fails, the cluster stops until it is back, or until you confirm that "
+            "{others} may continue without it.",
+            name="a",
+            others="b",
+        )
+        # A second connection code changes nothing about a tie: no warning.
+        assert a.client.post("/api/cluster/tokens").json()["warnings"] == []
+
+        # The newer one goes away: the older one keeps deciding.
+        b.stop()
+        policy = a.client.get("/api/policy").json()
+        policy["kill_switch"] = True
+        assert a.client.put("/api/policy", json=policy).status_code == 200
+        time.sleep(15)  # longer than a voter may be silent (RaftConfig.silent_after)
+        assert a.cluster()["raft"]["quorum"] is True
+        policy["kill_switch"] = False
+        assert a.client.put("/api/policy", json=policy).status_code == 200
+        b.start()
+        b.wait()
+        b.login()
+        until(lambda: b.client.get("/api/policy").json()["kill_switch"] is False, 60)
+
+        # The older one goes away: the newer one decides nothing alone ...
+        a.stop()
+        nodes.remove(a)
+        until(lambda: b.cluster()["raft"]["quorum"] is False, 60)
+        time.sleep(10)  # well past any election timeout
+        assert b.cluster()["raft"]["role"] != "leader"
+        policy["kill_switch"] = True
+        # A write waits up to ten seconds for a leader, then is refused.
+        assert b.client.put("/api/policy", json=policy, timeout=30).status_code == 503
+        # ... until a person confirms that it may carry on alone.
+        b.stop()
+        done = subprocess.run(
+            [sys.executable, "-m", "opstend", "recovery", "quorum",
+             "--config", str(b.dir / "opstend.yaml"), "--yes"],
+            capture_output=True, text=True, timeout=60,
+        )  # fmt: skip
+        assert done.returncode == 0, done.stdout + done.stderr
+        assert "Given up for now: node-a" in done.stdout
+        b.start()
+        b.client.cookies.clear()
+        b.client.headers.pop("x-csrf-token", None)
+        b.wait()
+        b.login()
+        raft = until(lambda: (r := b.cluster()["raft"])["role"] == "leader" and r, 60)
+        assert raft["voters"] == ["node-b"] and raft["quorum"] is True
+        until(lambda: b.client.put("/api/policy", json=policy).status_code == 200, 30)
+    finally:
+        for n in nodes:
+            n.stop()
+
+
 def test_fresh_nodes_connect_from_their_own_web_app_and_from_the_cluster(tmp_path):
     """The two ways without a terminal, plus the API token and `opstend apply` paths."""
     a = Node(tmp_path, "a")

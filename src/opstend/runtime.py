@@ -57,6 +57,7 @@ from opstend.cluster import (
     discovery,
     lent_votes,
     placement,
+    quorum,
     retire,
     views,
     wire,
@@ -196,6 +197,7 @@ FEATURES = [
     secretstore.FEATURE,
     entry_forward.FEATURE,
     entry_guard.FEATURE,
+    quorum.FEATURE,
 ]
 if tlsgroups.hybrid_available():
     FEATURES.append(tlsgroups.FEATURE)
@@ -1021,6 +1023,8 @@ class Runtime:
             if token_file.exists():
                 data = await self.identity.join(token_file.read_text().strip(), cfg.node.id, info)
                 self.raft.voters = list(data["voters"])
+                weak = data.get("weak")
+                self.raft.weak = weak if weak in self.raft.voters else None
                 self.vault.reset(_data_key(self.data_dir), self.identity.path("data.key"))
                 self.store.set_meta("peers", json.dumps(data["peers"]))
                 with contextlib.suppress(OSError):  # /etc is read-only for the service
@@ -1940,7 +1944,9 @@ class Runtime:
             return
 
     def removal_plan(self, node_id: str) -> dict[str, list[str]]:
-        return retire.plan(self.store, node_id, self.raft.voters, self.raft.leader_id)
+        return retire.plan(
+            self.store, node_id, self.raft.voters, self.raft.leader_id, self.raft.weak
+        )
 
     async def remove_node(self, node_id: str) -> dict[str, Any]:
         """Revoke first, so that nothing the node says counts from now on."""
@@ -1948,8 +1954,20 @@ class Runtime:
         if found["blockers"]:
             raise RuntimeError(" ".join(found["blockers"]))
         await retire.revoke(self.store, self.write, node_id)
-        if node_id in self.raft.voters and not self.demo:
-            await self.raft.change_voters([v for v in self.raft.voters if v != node_id])
+        if not self.demo:
+            # At most two steps: a half vote becomes a full one before a full voter
+            # leaves an even set (see cluster.quorum).
+            for _ in range(3):
+                if node_id not in self.raft.voters:
+                    break
+                for _ in range(50):  # the last change of voters may still be under way
+                    if self.raft.may_change_voters:
+                        break
+                    await asyncio.sleep(0.2)
+                step = self._voter_step([v for v in self.raft.voters if v != node_id])
+                if step is None:
+                    break
+                await self.raft.change_voters(list(step.voters), step.weak)
         vpn = self.load_vpn()
         if vpn is not None and not self.demo:
             for peer in [p for p in vpn.peers if p.node_id == node_id]:
@@ -2711,30 +2729,37 @@ class Runtime:
         for node_id in lent_votes.ended(self.store, list(self.raft.voters)):
             await self.write({"op": "delete", "kind": lent_votes.KIND, "id": node_id})
 
+    def _voter_step(self, desired: list[str]) -> quorum.Votes | None:
+        """The next safe step toward these voters (see cluster.quorum), or None."""
+        return quorum.next_step(
+            self.raft.votes,
+            desired,
+            may_add=set(json.loads(self.store.meta("peers") or "{}")),
+            keep_last=self.config.node.id,
+            newest=quorum.newest_by_arrival(self.store),
+            weighted=quorum.understood_by(self.store),
+        )
+
     async def _adjust_voters(self, desired: list[str]) -> None:
-        """Move the Raft voter set toward the planned controllers, one member per step."""
+        """Move the Raft voter set toward the planned controllers: one member, or who has
+        the half vote, per step, each one agreed on before the next (see cluster.quorum).
+        """
         if self.demo or not desired:
             return
-        voters = set(self.raft.voters)
-        want = set(desired)
-        peers = json.loads(self.store.meta("peers") or "{}")
-        add = sorted(n for n in want - voters if n in peers)
-        # Others first; the leader gives up its own vote last, and only once someone
-        # else who is meant to have one does.
-        remove = sorted(voters - want, key=lambda n: (n == self.config.node.id, n))
-        if add:
-            await self.raft.change_voters(sorted(voters | {add[0]}))
-        elif remove and len(voters) > 1:
-            if remove[0] == self.config.node.id and not (voters & want):
-                return
-            await self.raft.change_voters(sorted(voters - {remove[0]}))
-        else:
-            return
-        log.info("voters are now %s", ", ".join(self.raft.voters))
+        step = self._voter_step(desired) if self.raft.may_change_voters else None
+        if step is not None:
+            await self.raft.change_voters(list(step.voters), step.weak)
+            log.info("voters are now %s%s", ", ".join(self.raft.voters),
+                     f" ({self.raft.weak} with half a vote)" if self.raft.weak else "")  # fmt: skip
+        await self._mark_voters()
+
+    async def _mark_voters(self) -> None:
+        """Keep the voter flags on the nodes in line with the Raft voters."""
+        votes = self.raft.votes
         for doc in self.store.list("node"):
-            flag = doc["id"] in self.raft.voters
-            if doc.get("voter") != flag:
-                doc["voter"] = flag
+            flag, half = doc["id"] in votes.voters, doc["id"] == votes.weak
+            if doc.get("voter") != flag or bool(doc.get("half_vote")) != half:
+                doc["voter"], doc["half_vote"] = flag, half
                 await self.write({"op": "put", "kind": "node", "id": doc["id"], "data": doc})
 
     def vulnerability_data_incident(self) -> Incident | None:

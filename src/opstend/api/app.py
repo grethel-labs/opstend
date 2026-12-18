@@ -85,7 +85,7 @@ from opstend.api.auth import (
 from opstend.api.forwarded import ForwardedFor
 from opstend.api.names import by_id_or_name
 from opstend.builder import sources, webdocs
-from opstend.cluster import placement, rollout
+from opstend.cluster import placement, quorum, rollout, vote_notes
 from opstend.cluster.consensus import NotLeader
 from opstend.cluster.enrollment import EnrollmentError
 from opstend.cluster.node import web_routes
@@ -1582,7 +1582,15 @@ def build_app(rt: Runtime, sessions: Sessions | None = None) -> FastAPI:
 
     def constraints() -> rollout.Constraints:
         voters = len(rt.raft.voters)
-        return rollout.Constraints(voters_total=voters if voters > 1 else 3, last=rt.raft.leader_id)
+        weak = rt.raft.weak
+        # The voter with half a vote, as an OpsTend target and as its machine.
+        half: set[str] = set()
+        if weak:
+            host = (rt.store.get("node", weak) or {}).get("host_id")
+            half = {weak, host} if isinstance(host, str) and host else {weak}
+        return rollout.Constraints(
+            voters_total=voters if voters > 1 else 3, half=half, last=rt.raft.leader_id
+        )
 
     @app.post("/api/updates/check")
     async def check_updates(_: Session = Depends(operator)) -> dict[str, Any]:
@@ -1804,12 +1812,16 @@ def build_app(rt: Runtime, sessions: Sessions | None = None) -> FastAPI:
 
     @app.get("/api/cluster")
     async def cluster(_: Session = Depends(viewer)) -> dict[str, Any]:
-        """Cluster state: Raft, nodes, which node runs which role and why, and discovered systems."""
+        """Cluster state: Raft (with each voter's vote), nodes, what happens if each node
+        fails, which node runs which role and why, and discovered systems."""
         f = rt.fleet()
         placement = json.loads(rt.store.meta("placement") or "{}")
+        nodes = f.nodes()
+        names = {n.id: n.name for n in nodes}
         return {
             "raft": rt.raft.status(),
-            "nodes": dump(f.nodes()),
+            "nodes": dump(nodes),
+            "if_fails": vote_notes.outcomes(rt.raft.votes, names, [n.id for n in nodes]),
             "placement": placement,
             "roles": [{"name": r.name, "description": r.description} for r in ROLES],
             "candidates": rt.store.list("candidate"),
@@ -1820,9 +1832,19 @@ def build_app(rt: Runtime, sessions: Sessions | None = None) -> FastAPI:
             raise HTTPException(404, tr("Unknown node"))
         blockers = rt.controller_choice(node_id, may)
         others = [n for n in rt.fleet().nodes() if n.id != node_id and placement.may_vote(n)]
-        possible = len(others) + (1 if may and not blockers else 0)
+        chosen = [n.id for n in others] + ([node_id] if may and not blockers else [])
+        possible = len(chosen)
         warnings = []
-        if possible < 3:
+        if possible == 2 and quorum.understood_by(rt.store)(chosen):
+            warnings.append(
+                tr(
+                    "With two possible controllers, the one that joined later has half a "
+                    "vote: the other decides alone. If the other fails, nothing can be "
+                    "changed until it is back, or until you confirm that the later one may "
+                    "continue without it."
+                )
+            )
+        elif possible < 3:
             warnings.append(
                 tr(
                     "With fewer than three possible controllers, only one decides: if it "
@@ -1899,8 +1921,8 @@ def build_app(rt: Runtime, sessions: Sessions | None = None) -> FastAPI:
                 category="power",
                 target=f"node/{node_id}",
                 requested_by=s.user,
-                reason=tr(
-                    "{first} {second}", first=found["effects"][0], second=found["effects"][-1]
+                reason=i18n.joined(
+                    [found["effects"][0], *found.get("warnings", []), found["effects"][-1]], " "
                 ),
                 steps=[Step(action="cluster.remove_node", params={"node": node_id})],
             )
@@ -1928,6 +1950,8 @@ def build_app(rt: Runtime, sessions: Sessions | None = None) -> FastAPI:
             "token": token,
             "valid_minutes": 30,
             "command": f"curl -fsSL {url} | sudo sh -s -- --join {token}",
+            # What a second node changes about who decides.
+            "warnings": vote_notes.joining(rt.store, list(rt.raft.voters)),
         }
 
     @app.get("/api/policy")

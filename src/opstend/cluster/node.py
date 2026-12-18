@@ -425,6 +425,7 @@ def web_routes(app: FastAPI, rt: Runtime) -> None:
             "cert": cert.decode(),
             "peers": peers,
             "voters": list(rt.raft.voters),
+            "weak": rt.raft.weak,
             "node_id": node_id,
         }
         if views.lives_from_views(joining, list(rt.raft.voters)):

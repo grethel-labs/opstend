@@ -13,6 +13,7 @@ import json
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
+from opstend.cluster import quorum
 from opstend.core.models import Node, NodeState, Trust, trust_of
 
 
@@ -63,6 +64,7 @@ def inputs(
     facts = [
         [n.id, str(n.state), n.site, sorted(n.labels.items()), n.capacity.cpu_cores,
          n.capacity.memory_mb, n.capacity.gpu]
+        + ([True] if quorum.FEATURE in n.features else [])
         for n in sorted(nodes, key=lambda n: n.id)
     ]  # fmt: skip
     votes = [sorted(lent or ()), sorted(away or ())]
@@ -80,12 +82,18 @@ def may_vote(node: Node) -> bool:
     )
 
 
-def voter_count(nodes: int) -> int:
-    """Odd voter count: 1, 3 or 5. More voters only slow down commits."""
+def voter_count(nodes: int, half_votes: bool = False) -> int:
+    """1, 3 or 5 voters; more only slow down commits. Two nodes both vote when they can
+    count half votes: the newer one has half a vote (see cluster.quorum), so the older
+    one decides alone, and the newer one holds what it needs to carry on once a person
+    confirms that the older one is gone.
+    """
     if nodes >= 5:
         return 5
     if nodes >= 3:
         return 3
+    if nodes == 2 and half_votes:
+        return 2
     return 1
 
 
@@ -204,7 +212,7 @@ class Planner:
                 # the voter set during a failure would lower fault tolerance exactly
                 # when it is needed. A failed voter is replaced only by a healthy node.
                 members = [n for n in nodes if NodeState(n.state) != NodeState.LEFT and may_vote(n)]
-                want = voter_count(len(members))
+                want = voter_count(len(members), all(quorum.FEATURE in n.features for n in members))
                 pool = [n for n in eligible if may_vote(n)]
                 # A vote is small, and a plan is not made again when load drops: a busy
                 # moment must not leave the cluster without failover. Among equals the

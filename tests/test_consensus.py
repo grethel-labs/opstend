@@ -735,3 +735,158 @@ async def test_why_a_follower_gets_nothing_is_logged_once_per_cause(caplog):
     said = [r.getMessage() for r in caplog.records]
     assert said.count(f"a message to {broken} did not arrive: TypeError: cannot send this") == 1
     assert said.count(f"{broken} answers again") == 1
+
+
+# -- half votes (see cluster.quorum) --------------------------------------------------
+
+
+async def two_with_a_half_vote():
+    """Two voters: n0 joined first and has a full vote, n1 joined later and has half."""
+    clock, net, stores = cluster(1)
+    leader = net.nodes["n0"]
+    await run(clock, net, 1)
+    stores["n1"] = Store()
+    net.nodes["n1"] = RaftNode(
+        "n1", ["n0"], net.for_node("n1"), stores["n1"], clock=clock, rng=random.Random(9)
+    )
+    await leader.change_voters(["n0", "n1"], weak="n1")
+    await run(clock, net, 1)
+    assert net.nodes["n1"].votes.weak == "n1"
+    return clock, net, stores
+
+
+async def test_two_voters_the_older_keeps_working_when_the_newer_is_gone():
+    clock, net, stores = await two_with_a_half_vote()
+    net.down.add("n1")
+    await run(clock, net, 15)
+    older = net.nodes["n0"]
+    assert older.role == Role.LEADER and older.has_quorum
+    await older.propose({"op": "put", "kind": "k", "id": "alone", "data": {}})
+    net.down.clear()
+    await run(clock, net, 6)
+    assert stores["n1"].get("k", "alone") == {}
+    assert leaders(net) == [older]  # the newer one cannot win: its log is behind
+
+
+async def test_two_voters_the_newer_never_decides_alone():
+    clock, net, _ = await two_with_a_half_vote()
+    net.down.add("n0")
+    await run(clock, net, 20)
+    newer = net.nodes["n1"]
+    assert newer.role != Role.LEADER and not newer.has_quorum
+    with pytest.raises(NotLeader):
+        await newer.propose({"op": "put", "kind": "k", "id": "x", "data": {}})
+
+
+async def test_a_newer_voter_that_leads_stops_deciding_when_the_older_is_cut_off():
+    clock, net, stores = await two_with_a_half_vote()
+    older, newer = net.nodes["n0"], net.nodes["n1"]
+    # The newer one may lead, with the older one's vote.
+    older.role, older.leader_id = Role.FOLLOWER, None
+    await newer._elect()
+    assert newer.role == Role.LEADER
+    net.cut.add(frozenset(("n0", "n1")))
+    with pytest.raises((TimeoutError, NotLeader)):
+        await newer.propose({"op": "put", "kind": "k", "id": "lost", "data": {}}, timeout=0.05)
+    await run(clock, net, 15)
+    # The older one decides alone in a later term; the newer one decides nothing alone.
+    assert older.role == Role.LEADER and older.term > newer.term
+    await older.propose({"op": "put", "kind": "k", "id": "kept", "data": {}})
+    net.cut.clear()
+    await run(clock, net, 3)
+    assert leaders(net) == [older]
+    for store in stores.values():
+        assert store.get("k", "kept") == {} and store.get("k", "lost") is None
+
+
+async def test_an_unsafe_change_of_the_half_vote_is_refused():
+    _, net, _ = await two_with_a_half_vote()
+    leader = net.nodes["n0"]
+    with pytest.raises(ValueError, match="two groups"):
+        await leader.change_voters(["n1"])  # the full voter would leave a half vote alone
+    with pytest.raises(ValueError, match="two groups"):
+        await leader.change_voters(["n0", "n1"], weak="n0")  # the half vote moves directly
+
+
+async def test_a_half_vote_survives_a_restart_and_a_snapshot(tmp_path):
+    from opstend.cluster.consensus import RaftStorage
+
+    _, net, _ = await two_with_a_half_vote()
+    leader = net.nodes["n0"]
+    for i in range(3):
+        await leader.propose({"op": "put", "kind": "k", "id": str(i), "data": {}})
+    leader._compact()
+    again = RaftNode("n0", ["n0"], net.for_node("n0"), Store(), storage=leader.storage)
+    assert again.votes == leader.votes
+    disk = RaftStorage(tmp_path / "raft.db")
+    fresh = RaftNode("n2", [], net.for_node("n2"), Store(), storage=disk)
+    from opstend.cluster.consensus import SnapshotRequest
+
+    await fresh.handle_snapshot(
+        SnapshotRequest(
+            leader.term,
+            "n0",
+            leader.last_applied,
+            leader.term,
+            ["n0", "n1"],
+            leader.machine.dump(),
+            0,
+            "n1",
+        )
+    )
+    assert fresh.votes.weak == "n1"
+    assert RaftNode("n2", [], net.for_node("n2"), Store(), storage=disk).votes.weak == "n1"
+
+
+async def test_no_two_leaders_and_no_lost_decision_while_voters_and_half_votes_change():
+    """A random walk of failures, cut links, writes and changes of voters (with half
+    votes) never elects two leaders for one term and never changes a decided entry."""
+    from opstend.cluster.quorum import Votes, next_step
+
+    for seed in range(6):
+        rng = random.Random(seed)
+        clock, net, stores = cluster(1)
+        await run(clock, net, 1)
+        for i in range(1, 5):
+            node_id = f"n{i}"
+            stores[node_id] = Store()
+            net.nodes[node_id] = RaftNode(
+                node_id, ["n0"], net.for_node(node_id), stores[node_id], clock=clock,
+                rng=random.Random(seed * 10 + i),
+            )  # fmt: skip
+        ids = sorted(net.nodes)
+        led: dict[int, str] = {}
+        decided: dict[int, tuple[int, dict]] = {}
+        tasks = []
+        want = ["n0"]
+        for step in range(400):
+            roll = rng.random()
+            if roll < 0.04:
+                net.down = set(rng.sample(ids, rng.randint(0, 2)))
+            elif roll < 0.08:
+                net.cut = {frozenset(rng.sample(ids, 2)) for _ in range(rng.randint(0, 3))}
+            elif roll < 0.10:
+                want = sorted(rng.sample(ids, rng.randint(1, 4)))
+            for leader in leaders(net):
+                if rng.random() < 0.3:
+                    command = {"op": "put", "kind": "k", "id": str(step), "data": {}}
+                    tasks.append(asyncio.ensure_future(leader.propose(command, timeout=0.2)))
+                if leader.may_change_voters:
+                    nxt = next_step(leader.votes, want, may_add=ids, keep_last=leader.id,
+                                    newest=max, weighted=lambda vs: True)  # fmt: skip
+                    if nxt is not None:
+                        change = leader.change_voters(list(nxt.voters), nxt.weak)
+                        tasks.append(asyncio.ensure_future(change))
+            await run(clock, net, 0.2, step=0.1)
+            await asyncio.sleep(0)
+            for node in net.nodes.values():
+                if node.role == Role.LEADER:
+                    assert led.setdefault(node.term, node.id) == node.id, (seed, node.term)
+                for index in range(node.snap_index + 1, node.commit_index + 1):
+                    entry = node.log[index - node.snap_index - 1]
+                    seen = (entry.term, entry.command)
+                    assert decided.setdefault(index, seen) == seen, (seed, index)
+                assert isinstance(node.votes, Votes)
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)

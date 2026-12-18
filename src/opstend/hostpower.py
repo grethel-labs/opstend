@@ -14,6 +14,7 @@ import time
 from collections.abc import Awaitable, Callable
 from typing import Any
 
+from opstend.cluster import quorum
 from opstend.i18n import tr, trn
 
 KIND = "host_reboot"  # store: host id -> {"job", "before", "at"}
@@ -36,34 +37,32 @@ class RebootRefused(RuntimeError):
     pass
 
 
-def controllers_left(store: Any, host_id: str, voters: list[str]) -> tuple[int, int]:
-    """(healthy voters that are not on this machine, how many are needed)."""
-    nodes = {n["id"]: n for n in store.list("node")}
-    healthy = [
-        v
-        for v in voters
-        if (n := nodes.get(v)) and n.get("state") == "healthy" and n.get("host_id") != host_id
-    ]
-    return len(healthy), len(voters) // 2 + 1
+def controllers_left(store: Any, host_id: str, voters: list[str]) -> tuple[int, int] | None:
+    """(healthy voters that are not on this machine, how many are needed) when rebooting
+    it would leave too few to decide; None when it would not (see cluster.quorum)."""
+    nodes = store.list("node")
+    votes = quorum.from_nodes(nodes, voters)
+    away = {n["id"] for n in nodes if n.get("host_id") == host_id}
+    healthy = {n["id"] for n in nodes if n.get("state") == "healthy"}
+    return quorum.short_without(votes, away, healthy)
 
 
 def check_quorum(store: Any, host_id: str, voters: list[str]) -> None:
-    on_it = any(n.get("host_id") == host_id and n["id"] in voters for n in store.list("node"))
-    if not on_it or len(voters) < 2:
-        return  # nobody needs it to decide, or a single controller just pauses
-    left, needed = controllers_left(store, host_id, voters)
-    if left < needed:
-        raise RebootRefused(
-            trn(
-                "Rebooting it now would leave {left} of {needed} needed controller. Wait until "
-                "the others are healthy.",
-                "Rebooting it now would leave {left} of {needed} needed controllers. Wait "
-                "until the others are healthy.",
-                left=left,
-                needed=needed,
-                by="needed",
-            )
+    short = controllers_left(store, host_id, voters)
+    if short is None:
+        return  # enough are left, nobody needs it to decide, or a single controller pauses
+    left, needed = short
+    raise RebootRefused(
+        trn(
+            "Rebooting it now would leave {left} of {needed} needed controller. Wait until "
+            "the others are healthy.",
+            "Rebooting it now would leave {left} of {needed} needed controllers. Wait "
+            "until the others are healthy.",
+            left=left,
+            needed=needed,
+            by="needed",
         )
+    )
 
 
 async def boot_id(runner: Any) -> str:

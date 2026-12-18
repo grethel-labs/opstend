@@ -18,6 +18,17 @@ def test_voter_counts_are_odd():
     assert [voter_count(n) for n in (1, 2, 3, 4, 5, 9)] == [1, 1, 3, 3, 5, 5]
 
 
+def test_two_nodes_both_vote_when_they_count_half_votes():
+    assert [voter_count(n, True) for n in (1, 2, 3, 4, 5)] == [1, 2, 3, 3, 5]
+    old, new = node(1), node(2)
+    plan = Planner().plan([old, new], {}, "n1")
+    assert plan.assignments["controller"] == ["n1"]  # an older version: only one decides
+    for n in (old, new):
+        n.features = ["half-vote"]
+    plan = Planner().plan([old, new], {}, "n1")
+    assert sorted(plan.assignments["controller"]) == ["n1", "n2"]
+
+
 def test_roles_are_spread_not_everywhere():
     nodes = [node(i) for i in range(5)]
     p = Planner().plan(nodes)

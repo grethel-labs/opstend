@@ -50,6 +50,12 @@ Mit drei Controllern arbeitet OpsTend weiter, wenn einer verloren geht. Sind zwe
 kann der letzte nicht allein entscheiden: Es lässt sich nichts ändern, und die App sagt
 das.
 
+Mit zwei Knoten sind beide Controller, aber der später hinzugekommene hat eine **halbe
+Stimme**. Geht er verloren, arbeitet der ältere allein weiter. Geht der ältere verloren,
+übernimmt der neuere nicht von selbst: Er wartet, bis der ältere zurück ist oder bis du
+mit dem Befehl unten bestätigst, dass er allein weitermachen darf. **Cluster und Rollen**
+zeigt für jeden Knoten, was passiert, wenn er ausfällt.
+
 Kommen die anderen zurück, warte auf sie; es ist nichts zu tun. Sind sie **endgültig
 weg**, führe auf dem Controller, der noch läuft, aus:
 
