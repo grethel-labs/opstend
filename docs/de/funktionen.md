@@ -63,7 +63,7 @@ zuerst in einer Sandbox aus.
 | [Public entry (Caddy)](https://caddyserver.com) | Die eine Tür von außen. Bedient deine Anwendungen unter ihren Hostnamen über HTTPS und holt ihre Zertifikate. |
 | [quality-guard](https://github.com/grethel-labs/quality-guard) | Prüft jedes Repository nach einem gemeinsamen Hausstandard: Linter, Typprüfer, Tests und Strukturregeln für jede Sprache, abgeschottet nach jedem Push ausgeführt, mit den Ergebnissen als Commit-Status und Pull-Request-Prüfungen auf GitHub, GitLab oder Forgejo. |
 | [Uptime Kuma](https://github.com/louislam/uptime-kuma) | Überwacht Websites und Dienste und meldet, wenn sie ausfallen. |
-| [Vaultwarden](https://github.com/dani-garcia/vaultwarden) | Password manager compatible with Bitwarden apps, with sign-in through the Directory account (OpenID Connect). |
+| [Vaultwarden](https://github.com/dani-garcia/vaultwarden) | Passwortmanager, kompatibel mit Bitwarden-Apps, mit Anmeldung über das Directory-Konto (OpenID Connect). |
 | [Whoami test service](https://github.com/traefik/whoami) | Kleiner Webdienst, der Anfragedetails zeigt. Praktisch zum Testen von Netzen und Freigaben. |
 
 <!-- /generated:catalog -->
