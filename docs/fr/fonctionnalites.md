@@ -64,7 +64,7 @@ d'abord dans un bac à sable.
 | [Public entry (Caddy)](https://caddyserver.com) | La seule porte depuis l'extérieur. Sert vos applications sous leurs noms d'hôte en HTTPS et obtient leurs certificats. |
 | [quality-guard](https://github.com/grethel-labs/quality-guard) | Vérifie chaque dépôt selon une même norme maison : linters, vérificateurs de types, tests et règles de structure pour chaque langage, exécutés isolés après chaque push, avec les résultats en statuts de commit et en vérifications de pull request sur GitHub, GitLab ou Forgejo. |
 | [Uptime Kuma](https://github.com/louislam/uptime-kuma) | Surveille les sites web et les services et vous prévient en cas de panne. |
-| [Vaultwarden](https://github.com/dani-garcia/vaultwarden) | Gestionnaire de mots de passe compatible avec les applications Bitwarden. |
+| [Vaultwarden](https://github.com/dani-garcia/vaultwarden) | Gestionnaire de mots de passe compatible avec les applications Bitwarden, avec connexion par le compte du Directory (OpenID Connect). |
 | [Whoami test service](https://github.com/traefik/whoami) | Petit service web qui affiche les détails des requêtes. Pratique pour tester les réseaux et la publication. |
 
 <!-- /generated:catalog -->

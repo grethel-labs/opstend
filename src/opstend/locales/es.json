@@ -4829,5 +4829,17 @@
  "Half vote": "Medio voto",
  "If a node fails": "Si un nodo falla",
  "To confirm that a node may continue without the others, stop OpsTend on it and run sudo opstend recovery quorum there. Do this only when the others are gone for good.": "Para confirmar que un nodo puede continuar sin los demás, detén OpsTend en él y ejecuta allí sudo opstend recovery quorum. Hazlo solo cuando los demás hayan desaparecido para siempre.",
- "{name} leads the cluster, and the others cannot decide without it. If it is gone for good, stop OpsTend on {others} and run sudo opstend recovery quorum there; then remove it.": "{name} dirige el clúster y los demás no pueden decidir sin él. Si ha desaparecido para siempre, detén OpsTend en {others} y ejecuta allí sudo opstend recovery quorum; después elimínalo."
+ "{name} leads the cluster, and the others cannot decide without it. If it is gone for good, stop OpsTend on {others} and run sudo opstend recovery quorum there; then remove it.": "{name} dirige el clúster y los demás no pueden decidir sin él. Si ha desaparecido para siempre, detén OpsTend en {others} y ejecuta allí sudo opstend recovery quorum; después elimínalo.",
+ "Address of the sign-in service (issuer)": "Dirección del servicio de inicio de sesión (issuer)",
+ "Client ID": "ID de cliente",
+ "Client secret": "Secreto del cliente",
+ "Needed for attachments, WebAuthn and the sign-in redirect. With SSO it is required.": "Necesaria para los adjuntos, WebAuthn y la redirección del inicio de sesión. Con SSO es obligatoria.",
+ "Needs the three settings below and the public address. The client is made by the sign-in service (action client-key-add of the identity service) for the redirect address <public address>/identity/connect/oidc-signin.": "Necesita los tres ajustes siguientes y la dirección pública. El cliente lo crea el servicio de inicio de sesión (acción client-key-add del servicio de identidad) para la dirección de redirección <dirección pública>/identity/connect/oidc-signin.",
+ "Only sign-in through the sign-in service": "Solo inicio de sesión mediante el servicio de inicio de sesión",
+ "Open sign-up with an e-mail address and a password. Leave off: people join through the sign-in service.": "Registro abierto con correo y contraseña. Déjalo desactivado: las personas se incorporan mediante el servicio de inicio de sesión.",
+ "Password manager compatible with Bitwarden apps, with sign-in through the Directory account (OpenID Connect).": "Gestor de contraseñas compatible con las aplicaciones de Bitwarden, con inicio de sesión mediante la cuenta del Directory (OpenID Connect).",
+ "Sign in through the sign-in service (OpenID Connect)": "Iniciar sesión mediante el servicio de inicio de sesión (OpenID Connect)",
+ "Switches off the login with e-mail address and master password at the server (it applies only when SSO is on). The master password stays: it still encrypts the vault.": "Desactiva en el servidor el inicio de sesión con correo y contraseña maestra (solo si SSO está activado). La contraseña maestra permanece: sigue cifrando la bóveda.",
+ "The issuer exactly as client-key-add printed it (authentik ends it with a slash), for example https://auth.example.org/application/o/opstend-client-vault/. The container may reach it only when its host is in the allowed hosts.": "El issuer exactamente como lo imprimió client-key-add (authentik lo termina con una barra), por ejemplo https://auth.example.org/application/o/opstend-client-vault/. El contenedor solo lo alcanza si su host está entre los hosts permitidos.",
+ "The secret client-key-add printed once.": "El secreto que client-key-add imprimió una sola vez."
 }

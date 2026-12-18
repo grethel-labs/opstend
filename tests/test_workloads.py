@@ -58,6 +58,30 @@ def test_catalog_adapters_instantiate():
     assert "allow_anonymous false" in mq.files[0]["content"]
 
 
+def test_vaultwarden_signs_in_through_the_identity_service_only_when_asked():
+    plain = CATALOG["vaultwarden"].instantiate("vault", "Safe", {}, {"admin_token": "s1"})
+    env = {e.name: e for e in plain.services[0].env}
+    assert env["SSO_ENABLED"].value == "false" and env["SIGNUPS_ALLOWED"].value == "false"
+    w = CATALOG["vaultwarden"].instantiate(
+        "vault",
+        "Safe",
+        {
+            "domain": "https://vault.example.org",
+            "sso": True,
+            "sso_authority": "https://auth.example.org/application/o/opstend-client-vault",
+            "sso_client_id": "abc",
+        },
+        {"admin_token": "s1", "sso_client_secret": "s3"},
+    )
+    env = {e.name: e for e in w.services[0].env}
+    assert env["SSO_ENABLED"].value == "true" and env["SSO_ONLY"].value == "true"
+    assert env["SSO_SIGNUPS_ALLOWED"].value == "true" and env["SIGNUPS_ALLOWED"].value == "false"
+    assert env["SSO_AUTH_ONLY_NOT_SESSION"].value == "true"
+    assert env["SSO_CLIENT_SECRET"].secret and "s3" not in str(env["SSO_CLIENT_ID"])
+    assert w.secrets["SSO_CLIENT_SECRET"] == "s3"
+    assert "@sha256:" in w.services[0].image  # pinned by digest
+
+
 def test_internal_workload_gets_internal_network_and_ingress_forwarder():
     w = CATALOG["vaultwarden"].instantiate("vault", "Safe", {}, {"admin_token": "s1"})
     plan = podman_plan(w, "10.0.0.5", [])

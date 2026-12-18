@@ -62,7 +62,7 @@ Each runs sealed in, with the devices and network access you allow – try it in
 | [Public entry (Caddy)](https://caddyserver.com) | The one door from outside. Serves your applications under their host names over HTTPS and gets their certificates. |
 | [quality-guard](https://github.com/grethel-labs/quality-guard) | Checks every repository against one house standard: linters, type checkers, tests and structure rules for each language, run sealed in after each push, with the results as commit statuses and pull request checks on GitHub, GitLab or Forgejo. |
 | [Uptime Kuma](https://github.com/louislam/uptime-kuma) | Monitors websites and services and notifies you when they fail. |
-| [Vaultwarden](https://github.com/dani-garcia/vaultwarden) | Password manager compatible with Bitwarden apps. |
+| [Vaultwarden](https://github.com/dani-garcia/vaultwarden) | Password manager compatible with Bitwarden apps, with sign-in through the Directory account (OpenID Connect). |
 | [Whoami test service](https://github.com/traefik/whoami) | Tiny web service that shows request details. Useful to test networks and publishing. |
 
 <!-- /generated:catalog -->
