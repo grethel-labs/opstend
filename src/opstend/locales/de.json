@@ -4829,5 +4829,17 @@
  "Half vote": "Halbe Stimme",
  "If a node fails": "Wenn ein Knoten ausfällt",
  "To confirm that a node may continue without the others, stop OpsTend on it and run sudo opstend recovery quorum there. Do this only when the others are gone for good.": "Um zu bestätigen, dass ein Knoten ohne die anderen weitermachen darf, stoppe OpsTend auf ihm und führe dort sudo opstend recovery quorum aus. Tu das nur, wenn die anderen endgültig weg sind.",
- "{name} leads the cluster, and the others cannot decide without it. If it is gone for good, stop OpsTend on {others} and run sudo opstend recovery quorum there; then remove it.": "{name} leitet den Cluster, und die anderen können ohne ihn nicht entscheiden. Ist er endgültig weg, stoppe OpsTend auf {others} und führe dort sudo opstend recovery quorum aus; entferne ihn danach."
+ "{name} leads the cluster, and the others cannot decide without it. If it is gone for good, stop OpsTend on {others} and run sudo opstend recovery quorum there; then remove it.": "{name} leitet den Cluster, und die anderen können ohne ihn nicht entscheiden. Ist er endgültig weg, stoppe OpsTend auf {others} und führe dort sudo opstend recovery quorum aus; entferne ihn danach.",
+ "Address of the sign-in service (issuer)": "Adresse des Anmeldedienstes (Issuer)",
+ "Client ID": "Client-ID",
+ "Client secret": "Client-Secret",
+ "Needed for attachments, WebAuthn and the sign-in redirect. With SSO it is required.": "Nötig für Anhänge, WebAuthn und die Anmelde-Weiterleitung. Mit SSO ist sie Pflicht.",
+ "Needs the three settings below and the public address. The client is made by the sign-in service (action client-key-add of the identity service) for the redirect address <public address>/identity/connect/oidc-signin.": "Braucht die drei Einstellungen darunter und die öffentliche Adresse. Den Client legt der Anmeldedienst an (Aktion client-key-add des Identitätsdienstes) für die Weiterleitungsadresse <öffentliche Adresse>/identity/connect/oidc-signin.",
+ "Only sign-in through the sign-in service": "Nur Anmeldung über den Anmeldedienst",
+ "Open sign-up with an e-mail address and a password. Leave off: people join through the sign-in service.": "Offene Registrierung mit E-Mail-Adresse und Passwort. Ausgeschaltet lassen: Personen kommen über den Anmeldedienst hinzu.",
+ "Password manager compatible with Bitwarden apps, with sign-in through the Directory account (OpenID Connect).": "Passwortmanager, kompatibel mit Bitwarden-Apps, mit Anmeldung über das Directory-Konto (OpenID Connect).",
+ "Sign in through the sign-in service (OpenID Connect)": "Über den Anmeldedienst anmelden (OpenID Connect)",
+ "Switches off the login with e-mail address and master password at the server (it applies only when SSO is on). The master password stays: it still encrypts the vault.": "Schaltet die Anmeldung mit E-Mail-Adresse und Master-Passwort am Server ab (gilt nur, wenn SSO an ist). Das Master-Passwort bleibt: Es verschlüsselt weiterhin den Tresor.",
+ "The issuer exactly as client-key-add printed it (authentik ends it with a slash), for example https://auth.example.org/application/o/opstend-client-vault/. The container may reach it only when its host is in the allowed hosts.": "Der Issuer genau so, wie client-key-add ihn ausgegeben hat (authentik beendet ihn mit einem Schrägstrich), zum Beispiel https://auth.example.org/application/o/opstend-client-vault/. Der Container erreicht ihn nur, wenn sein Host in den erlaubten Hosts steht.",
+ "The secret client-key-add printed once.": "Das Secret, das client-key-add einmal ausgegeben hat."
 }
