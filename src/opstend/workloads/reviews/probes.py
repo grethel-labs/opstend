@@ -81,11 +81,7 @@ def validate(raw: list[Any], w: Workload) -> list[ProbeSpec]:
                 continue
         elif (spec.service, spec.port or 0) not in ports:
             continue
-        if (
-            spec.kind != "command"
-            and not _PATH.match(spec.path or "/")
-            or spec.path.startswith("//")
-        ):
+        if spec.kind != "command" and (not _PATH.match(spec.path) or spec.path.startswith("//")):
             continue
         out.append(spec)
         if len(out) == MOST:
