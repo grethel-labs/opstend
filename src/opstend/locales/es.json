@@ -4069,6 +4069,8 @@
  "A trial on this host is still running or being cleaned up.": "Hay una prueba en curso o en limpieza en este host.",
  "Could not resolve a trial image by digest.": "No se pudo determinar el digest de una imagen de prueba.",
  "The application trial exceeded its time limit.": "La prueba de la aplicación superó el tiempo límite.",
+ "The trial copy's secrets were lost when another node took over the job. Nothing was changed; try the whole job again.": "Los secretos de la copia de prueba se perdieron cuando otro nodo asumió el trabajo. No se cambió nada; vuelva a intentar el trabajo completo.",
+ "The trial copy's secrets were lost when another node took over the job. Check the target, then try the whole job again.": "Los secretos de la copia de prueba se perdieron cuando otro nodo asumió el trabajo. Compruebe el destino y vuelva a intentar el trabajo completo.",
  "Trial cleanup is pending. OpsTend will retry it.": "La limpieza de la prueba está pendiente. OpsTend volverá a intentarlo.",
  "Application checks passed.": "La aplicación superó las comprobaciones.",
  "Application checks did not pass.": "La aplicación no superó las comprobaciones.",

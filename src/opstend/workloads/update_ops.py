@@ -606,7 +606,10 @@ class UpdateOps(BackupOps):
         """Try `target` in an empty sandbox, with the way out (or `way_out`) and the
         caches of `current`."""
         sandbox = target.model_copy(deep=True)
-        sandbox.id = f"upd-{target.id}"[:40].rstrip("-")
+        # A name of its own for each try: a node that was deposed in the middle of an
+        # earlier try (job.adopt) goes on removing "its" copy, and must not remove the
+        # containers and secrets of the try a new leader runs under the same name.
+        sandbox.id = f"upd-{target.id}"[:30].rstrip("-") + f"-{uuid.uuid4().hex[:6]}"
         sandbox = trials.seal(sandbox, way_out or current.network)
         sandbox.host_id = side.host_id
         await self.write(

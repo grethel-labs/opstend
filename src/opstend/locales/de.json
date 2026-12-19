@@ -4035,6 +4035,8 @@
  "A trial on this host is still running or being cleaned up.": "Auf diesem Host läuft noch ein Probelauf oder seine Bereinigung.",
  "Could not resolve a trial image by digest.": "Der Digest eines Test-Images konnte nicht ermittelt werden.",
  "The application trial exceeded its time limit.": "Der Probelauf hat sein Zeitlimit überschritten.",
+ "The trial copy's secrets were lost when another node took over the job. Nothing was changed; try the whole job again.": "Die Geheimnisse der Probekopie gingen verloren, als ein anderer Node den Auftrag übernahm. Es wurde nichts geändert; versuchen Sie den ganzen Auftrag noch einmal.",
+ "The trial copy's secrets were lost when another node took over the job. Check the target, then try the whole job again.": "Die Geheimnisse der Probekopie gingen verloren, als ein anderer Node den Auftrag übernahm. Prüfen Sie das Ziel und versuchen Sie dann den ganzen Auftrag noch einmal.",
  "Trial cleanup is pending. OpsTend will retry it.": "Die Bereinigung des Probelaufs steht aus. OpsTend versucht sie erneut.",
  "Application checks passed.": "Die Prüfungen der Anwendung sind bestanden.",
  "Application checks did not pass.": "Die Prüfungen der Anwendung sind fehlgeschlagen.",
