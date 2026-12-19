@@ -296,3 +296,33 @@ def test_a_followed_version_that_waits_is_the_programs_waiting(demo, monkeypatch
         "status": "waits",
         "reasons": [{"text": "New hosts to reach"}],
     }
+
+
+def test_a_newer_release_of_a_built_in_adapter_waits_on_its_tile(demo):
+    from opstend.builder import published
+
+    shipped = demo.rt.catalog["advisories"]
+    report = published.kept(demo.rt.store)
+    newer = published.Found(
+        key="grethel-labs:advisories",
+        source="grethel-labs",
+        kind=published.SourceKind.GITHUB,
+        adapter="advisories",
+        name="Advisories",
+        version="99.0.0",
+        repository="https://github.com/grethel-labs/advisories",
+        file="opstend-adapter.yaml",
+        file_url="https://github.com/grethel-labs/advisories/releases/tag/v99.0.0",
+        sha256="8" * 64,
+        builtin_version=shipped.version,
+        newer=True,
+    )
+    report.found.append(newer)
+    report.gaps.append(published.Gap(source="grethel-labs", subject="x/y", text="No release."))
+    demo.rt.store.set_meta(published.REPORT, report.model_dump_json())
+    data = demo.get("/api/apps/overview").json()
+    listed = data["programs"]
+    assert not [p for p in listed if p["id"].startswith("advisories-")]
+    advisories = next(p for p in listed if p["id"] == "advisories")
+    assert advisories["waiting"] == {"version": "99.0.0", "status": "found", "reasons": []}
+    assert {"text": "x/y: No release."} in data["problems"]

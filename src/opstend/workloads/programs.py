@@ -471,6 +471,7 @@ def _localized(adapters: dict[str, Adapter], builtin: set[str]) -> dict[str, Ada
 def build(rt: Runtime) -> list[dict[str, Any]]:
     """Every program with its variants, instances and update states."""
     from opstend.builder import published
+    from opstend.workloads import pending
 
     builtin = set(rt.catalog)
     adapters = _localized(rt.adapters(), builtin)
@@ -522,9 +523,21 @@ def build(rt: Runtime) -> list[dict[str, Any]]:
     report = published.kept(rt.store)
     taken = set(adapters)
     ids = {p["id"] for p in out}
+    by_id = {p["id"]: p for p in out}
     for item in report.found if report else []:
         wanted = published.taken_id(item, rt.catalog)
-        if wanted in taken:
+        # A newer release of what the catalog has already (built in, or taken before):
+        # it waits on that program's tile, it is no program of its own.
+        known = item.adapter if item.builtin_version else wanted
+        if known in taken:
+            tile = by_id.get(by_adapter.get(known, ""))
+            if tile is not None and tile["waiting"] is None:
+                if pending.higher(item.version, adapters[known].version):
+                    tile["waiting"] = {
+                        "version": item.version,
+                        "status": "found",
+                        "reasons": texts(item.problems),
+                    }
             continue
         key = wanted if wanted not in ids else f"{wanted}@{item.source}"
         ids.add(key)
@@ -564,7 +577,12 @@ def overview(rt: Runtime) -> dict[str, Any]:
         "looking": look is not None and not look.done(),
         "interval_hours": settings.get("interval_hours"),
         "sources": sum(1 for s in published.load(rt.store).sources if s.enabled),
-        "problems": texts(report.gaps if report else []),
+        "problems": [
+            {"text": f"{gap['subject']}: {gap['text']}" if gap.get("subject") else gap["text"]}
+            for gap in (
+                i18n.localize(g.model_dump(mode="json")) for g in (report.gaps if report else [])
+            )
+        ],
         "update_default": update_default(rt),
         "programs": build(rt),
     }
