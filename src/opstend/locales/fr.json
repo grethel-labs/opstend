@@ -5105,5 +5105,8 @@
  "The start time cannot be read.": "L'heure de démarrage est illisible.",
  "The start time is in the past.": "L'heure de démarrage est dans le passé.",
  "Choose now, the next maintenance window or a time.": "Choisissez maintenant, la prochaine fenêtre de maintenance ou une heure.",
- "This job is not waiting any more.": "Cette tâche n'est plus en attente."
+ "This job is not waiting any more.": "Cette tâche n'est plus en attente.",
+ "Copy OpsTend's own state outside the fleet": "Copier l'état propre d'OpsTend hors de la flotte",
+ "so that a recovery after losing every machine finds what was decided last": "pour qu'une reprise après la perte de toutes les machines retrouve les dernières décisions",
+ "Copy OpsTend's own state to the storage outside": "Copier l'état propre d'OpsTend vers le stockage externe"
 }

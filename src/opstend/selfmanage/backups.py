@@ -48,15 +48,19 @@ def propose(
     backup_targets: list[tuple[str, str, set[str]]] | None = None,
     legacy: tuple[str, str] | None = None,
     data_changed: dict[str, datetime] | None = None,
+    state_to_outside: dict[str, str] | None = None,
 ) -> list[Proposal]:
     """`backup_targets`: the storage locations backups go to, each as (id, name, the nodes
     that may copy there and reach it). `legacy`: the id and description of the location
     the single storage of earlier versions became; its proposals keep their old keys, so
     that a retry pause under way survives the update. `data_changed`: applications whose
     newest data was made after their last backup need one at once (see `_due`).
+    `state_to_outside`: the newest unsent state copy by storage location.
     """
     out: list[Proposal] = []
     backups = [Backup.model_validate(d) for d in records]
+    pending = state_to_outside or {}
+    state_sent: set[str] = set()
     for doc in workloads:
         w = Workload.model_validate(doc)
         if (
@@ -75,8 +79,15 @@ def propose(
         out += _due(w, mine, now, timezone, name, (data_changed or {}).get(w.id))
         out += _tests(w, mine, now, name)
         for where in backup_targets or []:
-            if _asked(w, where[0]):
-                out += _outside(w, mine, now, name, where, legacy)
+            location_id = where[0]
+            if not _asked(w, location_id):
+                continue
+            found = _outside(w, mine, now, name, where, legacy)
+            if not found and location_id not in state_sent and (state := pending.get(location_id)):
+                found = _state_outside(w, mine, where, state, legacy)
+                if found:
+                    state_sent.add(location_id)
+            out += found
     return out
 
 
@@ -121,6 +132,53 @@ def insights(
             }
         )
     return out
+
+
+def _state_outside(
+    w: Workload,
+    mine: list[Backup],
+    where: tuple[str, str, set[str]],
+    state: str,
+    legacy: tuple[str, str] | None = None,
+) -> list[Proposal]:
+    """OpsTend's own newest state copy belongs outside the fleet as well, within minutes
+    of being made. It travels with the push of one backup that is outside already
+    (`state_only`: that backup is not sent again), from a node that may copy there.
+    """
+    location_id, _, nodes = where
+    newest = next((b for b in mine if b.state == "complete" and b.node_id in nodes), None)
+    if newest is None:
+        return []
+    legacy_description = legacy[1] if legacy and legacy[0] == location_id else None
+    if (
+        locations.copy_state_of(
+            newest.model_dump(mode="json"), location_id, legacy_description
+        ).get("state")
+        != "copied"
+    ):
+        return []
+    key = f"offsite-state:{state}:{location_id}"
+    return [
+        Proposal(
+            Category.BACKUP,
+            f"workload/{w.id}",
+            tr("Copy OpsTend's own state outside the fleet"),
+            tr("so that a recovery after losing every machine finds what was decided last"),
+            [
+                Step(
+                    action="workload.offsite_push",
+                    params={
+                        "workload": w.id,
+                        "backup": newest.id,
+                        "location": location_id,
+                        "state_only": True,
+                    },
+                )
+            ],
+            key=key,
+            budget=key,
+        )
+    ]
 
 
 def _outside(

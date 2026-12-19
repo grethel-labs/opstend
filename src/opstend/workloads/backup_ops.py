@@ -1060,7 +1060,9 @@ class BackupOps:
             "copies": int(first.get("copies", 0)),
         }
 
-    async def push_outside(self, backup_id: str, location_id: str) -> dict[str, Any]:
+    async def push_outside(
+        self, backup_id: str, location_id: str, *, state_only: bool = False
+    ) -> dict[str, Any]:
         """Copy a backup to one storage location, from the node keeping it."""
         record = self.record(backup_id)
         if record.state != "complete":
@@ -1076,6 +1078,9 @@ class BackupOps:
             )
         runner = self.storage(record).runner
         copies_now = self._copies(record)
+        if state_only:
+            await self.state_outside(runner, loc)
+            return {"snapshot": copies_now.get(loc.id, {}).get("snapshot", ""), "added_bytes": 0}
         try:
             # A backup in the repository that is not the newest is unpacked meanwhile.
             async with backups.opened(

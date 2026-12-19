@@ -2498,6 +2498,9 @@ class Runtime:
         fleet = self.fleet()
         rewires = await self._service_uses()
         await self._watch_guards()
+        backup_targets = locations.push_targets(
+            self.store, {n.id for n in fleet.nodes() if outside.may_copy(n)}
+        )
         obs = Observations(
             services=fleet.services(),
             probes={
@@ -2505,10 +2508,7 @@ class Runtime:
                 **self.probes,
             },
             nodes=fleet.nodes(),
-            backup_targets=locations.push_targets(
-                self.store, {n.id for n in fleet.nodes() if outside.may_copy(n)}
-            )
-            or None,
+            backup_targets=backup_targets or None,
             legacy_target=locations.legacy(self.store),
             storage_locations=locations.list_locations(self.store),
             copy_nodes={n.id for n in fleet.nodes() if outside.may_copy(n)},
@@ -2517,6 +2517,11 @@ class Runtime:
                 for d in self.store.list("workload")
                 if d.get("adapter") == entry_service.ADAPTER
                 and (changed := entry_service.certificates_changed(self.store))
+            },
+            state_to_outside={
+                location_id: state
+                for location_id, _, _ in backup_targets
+                if (state := state_copies.unsent_outside(self.store, location_id))
             },
             findings=fleet.findings(),
             updates=fleet.updates(),
