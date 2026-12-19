@@ -156,7 +156,7 @@ export function useJobFlow(after: (job: Job) => string = (job) => `/jobs/${job.i
           <p className="muted small">{t("This happens when you approve. OpsTend checks the result afterwards.")}</p>
           <ol className="steps">
             {job.steps.map((s, i) => (
-              <li key={i}><span className="dot">{i + 1}</span><div>{s.title || s.effect}</div></li>
+              <li key={i}><span className="dot">{i + 1}</span><div style={{ whiteSpace: "pre-line" }}>{s.title || s.effect}</div></li>
             ))}
           </ol>
           {job.reason && <p className="small muted">{t("Reason")}: {job.reason}</p>}
