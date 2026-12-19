@@ -367,7 +367,11 @@ async def test_the_model_services_copy_follows_its_download_and_its_failure(monk
                 return Result(argv, 0, "", text)
             return await super().run(argv, **kw)
 
+    # Older adapters have no trial mode and still need to copy and watch their downloads.
     inference = load_builtin()["inference"]
+    service = inference.services[0]
+    service.env = [env for env in service.env if env.name != "INFERENCE_TRIAL"]
+    next(volume for volume in service.volumes if volume.name == "models").trial = None
     w = inference.instantiate(
         "inference", "Inference", {"model": "qwen3-0.6b", "names": "192.0.2.5"},
         {"api_key": "inference-api-key"},
