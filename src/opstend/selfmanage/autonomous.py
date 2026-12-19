@@ -1,0 +1,148 @@
+"""Self-management of the update rule `autonomous` (docs/design-autonomous-updates.md).
+
+An offered version is reviewed first (job `app.update.review`); the review runs on a copy
+and changes nothing, so it does not wait for the maintenance window. A review that passed
+is taken over by the update job of today, under the true category of the update (fixes,
+newer versions): the policy approves it by its rule for reviewed jobs, and the kill switch,
+the budgets and the window of that category apply. A review that waits or failed is shown
+to a person. Nothing is reviewed or taken over twice."""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from typing import Any
+
+from opstend.core.jobs import Step
+from opstend.core.models import Finding
+from opstend.core.policy import Category
+from opstend.i18n import tr
+from opstend.selfmanage.proposal import Proposal
+from opstend.workloads.models import Workload
+from opstend.workloads.redefine import AdapterUpdate, failed_key
+from opstend.workloads.reviews.model import ReviewState, UpdateReview, review_id
+from opstend.workloads.updates import FIXES, AppUpdates, ImageUpdate, UpdateKind, reference
+
+ORDER = [UpdateKind.REBUILD, UpdateKind.PATCH, UpdateKind.MINOR, UpdateKind.MAJOR]
+
+
+def _items(w: Workload, news: AppUpdates) -> list[ImageUpdate]:
+    """What the rule reviews of the image offers: what is due, and new major versions
+    with their switch; nothing built from source and nothing that did not work."""
+    current = {s.name: s.image for s in w.services}
+    items = [
+        i
+        for i in news.items
+        if current.get(i.service) == i.current
+        and i.commit is None
+        and (i.kind != UpdateKind.MAJOR or w.update_options.majors)
+    ]
+    # One candidate per service: the newest kind offered.
+    chosen: dict[str, ImageUpdate] = {}
+    for i in items:
+        if i.service not in chosen or ORDER.index(i.kind) > ORDER.index(chosen[i.service].kind):
+            chosen[i.service] = i
+    return list(chosen.values())
+
+
+def _versions(images: dict[str, str]) -> str:
+    return ", ".join(reference(i)[1] for _, i in sorted(images.items()))
+
+
+def propose(
+    w: Workload,
+    news: AppUpdates | None,
+    redefined: dict[str, Any] | None,
+    reviews: list[dict[str, Any]],
+    name: Callable[[str], str],
+    security: Callable[[list[ImageUpdate]], tuple[list[str], list[Finding]]] | None = None,
+) -> list[Proposal]:
+    """`security`: the advisories offered images fix, and their findings."""
+    offer: AdapterUpdate | None = redefined["offer"] if redefined else None
+    if offer is not None and (offer.blocked or not redefined or not redefined["steps"]):
+        offer = None
+    failed = news.failed if news else {}
+    if offer is not None:
+        images, adapter, kind = dict(offer.images), offer.version, "adapter"
+        fixed, fixes = [], []
+        category = Category.PATCH if offer.fixes_only else Category.UPGRADE
+        before = offer.current or ""
+        after = offer.version
+        takeover = [s.model_copy(deep=True) for s in redefined["steps"]]  # type: ignore[index]
+        was_failed = failed.get(failed_key(offer.version))
+    else:
+        items = _items(w, news) if news else []
+        if not items:
+            return []
+        images = {i.service: i.candidate for i in items}
+        adapter = ""
+        kind = str(max((i.kind for i in items), key=ORDER.index))
+        category = Category.PATCH if all(i.kind in FIXES for i in items) else Category.UPGRADE
+        before = _versions({i.service: i.current for i in items})
+        after = _versions(images)
+        takeover = [Step(action="workload.update", params={"workload": w.id, "images": images})]
+        fixed, fixes = security(items) if security else ([], [])
+        was_failed = next(
+            (failed[k] for i in items if (k := f"{i.service} {i.candidate}") in failed), None
+        )
+    rid = review_id(w.id, images, adapter)
+    doc = next((r for r in reviews if r.get("id") == rid), None)
+    review = UpdateReview.model_validate(doc) if doc else None
+    target = f"workload/{w.id}"
+    if review is None:
+        if was_failed is not None:
+            return [
+                Proposal(Category.UPGRADE, target, tr("The update of {name} did not work", name=name(w.id)),
+                         was_failed.reason, [], key=f"app-update-failed:{w.id}")
+            ]  # fmt: skip
+        params = {"workload": w.id, "review": rid, "kind": kind, "images": images,
+                  "adapter": adapter, "from": before, "to": after}  # fmt: skip
+        return [
+            Proposal(
+                category,
+                target,
+                tr("Review the update of {name} to {version}", name=name(w.id), version=after),
+                tr("On a copy of its data, without changing the application: function, "
+                   "security, and what its release notes say."),
+                [Step(action="app.update.review", params=params)],
+                key=f"app-update-review-start:{rid}",
+                budget=f"app-review:{w.id}",
+                urgent=True,
+                reviewed=True,
+            )
+        ]  # fmt: skip
+    if review.state == ReviewState.PASSED:
+        for step in takeover:
+            if step.action == "workload.update":
+                step.params = {**step.params, "review": rid}
+        return [
+            Proposal(
+                category,
+                target,
+                tr("Take over the reviewed update of {name} to {version}", name=name(w.id), version=after),
+                tr("The review passed: {versions}. Fixes the security advisories {advisories}.",
+                   versions=_versions(images), advisories=", ".join(fixed))
+                if fixed
+                else tr("The review passed: {versions}.", versions=_versions(images)),
+                takeover,
+                key=f"app-update-review:{rid}",
+                budget=f"app-update:{w.id}",
+                reviewed=True,
+                security=bool(fixed),
+                fixes=fixes,
+            )
+        ]  # fmt: skip
+    if review.state in (ReviewState.WAITS, ReviewState.FAILED, ReviewState.TAKEN_BACK):
+        reasons = "; ".join(r.text for r in review.reasons) or tr("See the review.")
+        title = {
+            ReviewState.WAITS: tr(
+                "The update of {name} to {version} waits for you", name=name(w.id), version=after
+            ),
+            ReviewState.FAILED: tr("The review of the update of {name} failed", name=name(w.id)),
+            ReviewState.TAKEN_BACK: tr("The update of {name} did not work", name=name(w.id)),
+        }[review.state]
+        return [
+            Proposal(
+                Category.UPGRADE, target, title, reasons, [], key=f"app-update-review-needs:{rid}"
+            )
+        ]
+    return []

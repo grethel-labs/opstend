@@ -2537,6 +2537,8 @@ class Runtime:
             workloads=self.store.list("workload"),
             backups=self.store.list("backup"),
             app_updates=self.store.list("app_update"),
+            update_reviews=self.store.list(reviews.KIND),
+            reviews_ok=not reviews.old_nodes(self),
             app_notes=self.store.list(upstream.KIND),
             adapter_updates=self.adapter_updates(),
             hosts=fleet.hosts(),
