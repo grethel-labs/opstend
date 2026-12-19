@@ -1,6 +1,6 @@
 # Design: a live model table and a clean model replacement
 
-Status: draft for the owner's approval, 2026-12-19. Nothing here is built yet.
+Status: approved by the owner on 2026-12-19. Not built yet.
 
 ## Why
 
@@ -199,6 +199,26 @@ n-gram table is inside it, Q5_0), draft `mtp-Qwen4-35B-A3B-Uncensored-Q4_K_M.ggu
 table on the CPU (mmap, lazy), options as the current Qwen4 entry, `reasoning off`.
 Replace `qwen4-35b-a3b` on cn-0001 with profile fast, through the job, and run it
 once more as Zorec to prove the Zorec path.
+
+## Interfaces (contract between the two builders)
+
+Engine control API (`INFERENCE_CONTROL_PORT`, the application's key):
+
+- `POST /control/v1/models` with a full table entry `{"entry": {...}}` (schema of
+  `models/table.json`, incl. `draft`, `artifacts`, `embedding_table`, `options`, plus
+  `profiles`) → `202 {"id", "state": "downloading", "pinned"}`; the engine re-reads every
+  pin from the Hub's API and refuses a mismatch (`409`). Refused before any download:
+  not enough disk (`507`), does not fit the memory budget in any profile (`422`).
+  Adding does **not** restart or unload anything.
+- `GET /control/v1/models`: as today, plus `active {"id", "profile"}` and per model
+  `profiles` and `fits` per profile.
+- `POST /control/v1/active {"id", "profile"}` → `200 {"id", "profile", "loaded_s"}` once
+  the model answers, or `4xx/5xx {"error", "stage"}`; the previous model is unloaded
+  before the new one loads; kept in `state/active.json`.
+- `DELETE /control/v1/models/{id}` as today; refused (`409`) for the active model.
+
+OpsTend calls these through the engine application's control port with the key it
+already holds (`api_key`).
 
 ## Decided by the owner
 
