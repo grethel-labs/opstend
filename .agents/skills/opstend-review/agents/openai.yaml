@@ -1,0 +1,4 @@
+interface:
+  display_name: "OpsTend System Review"
+  short_description: "Review service setup, usability, adapters and recovery"
+  default_prompt: "Use $opstend-review to test OpsTend across repositories, assess how easily a newcomer can set up services and report strengths, gaps and next steps."

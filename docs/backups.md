@@ -131,36 +131,87 @@ encrypted for the recovery code - goes there too, tagged `opstend-state`.
 ## Outside the fleet
 
 Backups on your own machines do not help when all of them are lost, burn or are stolen.
-Under **Settings → Off-site** OpsTend copies every application's newest backup to storage
-somewhere else, with [restic](https://restic.net):
+Under **Settings → Storage** you keep one list of **storage locations**, and every
+application's newest backup is copied to each of the locations you choose as **backup
+targets**, with [restic](https://restic.net):
 
-- **Encrypted before it leaves.** A new repository gets a password made by OpsTend and
-  shown once; keep it with your [recovery code](disaster-recovery.md). With it, restic
-  reads the copies even without OpsTend. OpsTend keeps it with its own access data, so it can restore OpenBao from there too.
+- **Encrypted before it leaves.** The first location gets a repository password made by
+  OpsTend and shown once; keep it with your [recovery code](disaster-recovery.md). All
+  locations share this password, so one password next to the recovery code is enough.
+  With it, restic reads the copies even without OpsTend. OpsTend keeps it with its own
+  access data, so it can restore OpenBao from there too. A location that holds a
+  repository already asks for that repository's password instead.
 - **Only what is new is sent**, and identical data is stored once.
-- **S3** (AWS and compatible services such as Garage; give a region only if your provider
-  asks for one) or **SFTP**. For SFTP you enter the server's host key
-  (`/etc/ssh/ssh_host_ed25519_key.pub` on the server): OpsTend connects only to a server
-  with exactly that key.
-- **How long:** per application a number of daily, weekly and monthly copies (7, 4, 6 by
-  default), independent of what stays on your machines; the two newest always stay.
+- **Six kinds of location:**
+  - **S3**: AWS and compatible services such as Garage; give a region only if your
+    provider asks for one.
+  - **SFTP**: you enter the server's host key (`/etc/ssh/ssh_host_ed25519_key.pub` on the
+    server); OpsTend connects only to a server with exactly that key.
+  - **WebDAV**: a server such as Nextcloud or ownCloud; use an app password where the
+    server offers one. Without https the form warns that the password travels readable.
+  - **rclone**: paste one remote as `rclone config show` prints it, for any cloud drive
+    rclone reaches. Options that start programs or read files of the machine, and types
+    that reach the machine's own disk (`local`, `alias`, `union` and the like), are
+    refused, and the message names the key or type.
+  - **Internxt**: the account's e-mail address, its password and a folder. If the account
+    uses two-factor sign-in, OpsTend asks for a code once. It needs an Internxt plan that
+    allows rclone. **Internxt is built and unit-tested, but it has not been checked with
+    a real account yet.** Internxt hands out a new token on every call, so OpsTend runs
+    one operation at a time on such a location and keeps the newest token; if the token
+    is lost, it signs in again by itself, or asks for the two-factor code under **Sign in
+    again** while the other targets carry on.
+    Another way is Internxt's own WebDAV server, an application in the catalog ("Internxt
+    WebDAV"): add it, then enter it as a **WebDAV** location with the port and address its
+    action "Show the connection data" names, and the user name and password from its page
+    under "Generated secrets" (button "Show"; showing one is recorded in the audit log).
+    All copies then pass the machine that runs it, and the image puts the Internxt
+    password on a command line inside its own container. The direct way above stays the
+    recommended one.
+  - **REST server**: a restic REST server (`rest-server`) reached over https, with a user
+    and password, and the server's certificate if it is not from a known authority.
+    Safest with `--append-only` on the server: then nobody who takes over a machine can
+    delete older copies.
+- **Tested before it is kept.** Adding or changing a location tests it from every one of
+  your machines that may copy, and keeps it if at least one reaches it. The list shows
+  per location whether it was reached, how many machines reach it, when it was last
+  tried, and the free room where the storage can tell. **Test now** repeats the test;
+  every location is also tested once a day. A backup is kept on a machine that reaches
+  all of the application's targets, where there is one.
+- **Backup targets, each with its own retention.** The backup targets are an ordered
+  list; each keeps its own number of daily, weekly and monthly copies (7, 4, 6 by
+  default), independent of what stays on your machines; the two newest always stay. A
+  target that is down does not hold up the others, and is retried after six hours. A
+  location that refuses deleting (**This storage refuses deleting**, set for an
+  append-only server or a key that may not delete) is never thinned out by OpsTend; the
+  server decides how long copies stay. A location that is a backup target cannot be
+  removed until you take it out of the rules.
+- **Per application:** on the application's page, under **Backups**, **Copies outside the
+  fleet** is *to all backup targets*, *none*, or *to chosen storage only*.
 - **Which machines:** only your own copy backups out. A [managed
   machine](security.md#what-a-managed-machine-holds) never gets the storage's
   credentials, so backups are kept on your own machines while storage outside is set up.
+- **Warnings:** the page says when copies to a target have not worked for a day, and when
+  less than a tenth of a location is free.
+- **Before this page existed:** a fleet that had one S3 or SFTP target keeps it as the
+  first location and first backup target by itself; nothing is copied again.
+  `/api/offsite` answers as before for that target.
 
 Each copy is a job like any other, runs by itself under the *backup* rule, and a failed
-one is retried after six hours and shown under **Operations**.
+one is shown under **Operations**. OpsTend's own state goes to every backup target too.
 
-**Bring data back:** **Settings → Off-site → What is there → Look** lists every copy,
-also those OpsTend no longer lists. **Bring back** puts one on one of your machines;
-then **Restore** it on the application's page. If an application is gone, install it
-again first. A copy brought back is a backup of its own (*Brought back from outside*),
-beside the backup it was made of if that is still kept, which stays as it is.
+**Bring data back:** **Settings → Storage → What is there**: choose the location, then
+**Look** lists every copy, also those OpsTend no longer lists. **Bring back** puts one on
+one of your machines; then **Restore** it on the application's page. If an application
+is gone, install it again first. A copy brought back is a backup of its own (*Brought
+back from outside*), beside the backup it was made of if that is still kept, which stays
+as it is. On a fresh machine without OpsTend, [recovery](disaster-recovery.md) reads
+every kind of location.
 
 **Safest setup:** give OpsTend a key that may write but not delete, and turn on object
-lock for the bucket. Then even somebody who takes over one of your machines cannot
-destroy older copies. Thinning out then fails (and says so in the log); let the storage
-expire old objects instead.
+lock for the bucket (or run the REST server append-only). Then even somebody who takes
+over one of your machines cannot destroy older copies. Thinning out then fails (and says
+so in the log) unless you mark the location as refusing deletion; let the storage expire
+old objects instead.
 
 ## Where the files are
 

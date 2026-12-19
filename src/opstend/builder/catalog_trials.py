@@ -9,6 +9,7 @@ from collections.abc import Awaitable, Callable
 from datetime import datetime, timedelta
 from typing import Any
 
+from opstend import directory_resolver
 from opstend.adapters.runner import Runner
 from opstend.builder import trial
 from opstend.core.jobs import ActionRegistry, Context, FunctionAction, JobError, Step
@@ -144,7 +145,8 @@ class CatalogTrials:
             )
             try:
                 async with asyncio.timeout(RUN_SECONDS):
-                    result = await trial.run(workload, secrets, runner)
+                    dns = directory_resolver.container_dns(self.store, host.id)
+                    result = await trial.run(workload, secrets, runner, dns=dns)
             except TimeoutError as exc:
                 # A remote operation may still be ending. Retain the cleanup record.
                 raise JobError(tr("The application trial exceeded its time limit.")) from exc

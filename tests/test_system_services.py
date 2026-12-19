@@ -168,25 +168,32 @@ def test_identity_provider_that_opstend_runs_is_managed_and_listed(rt):
 
 
 def test_backups_without_a_copy_outside_the_fleet_say_so(rt):
+    from opstend.workloads import locations as loc
+
+    rt.store.set_meta(loc.RULES, json.dumps({"backup": {"targets": []}}))
     found = slot(rt, "backups")
     assert found["provider"] == "builtin" and "another host" in found["detail"]
     assert "No copy outside the fleet" in found["detail"]
-    assert found["link"] == "/settings?tab=offsite"
+    assert found["link"] == "/settings?tab=storage"
 
 
-@pytest.mark.parametrize(
-    ("target", "shown"),
-    [
-        ({"kind": "s3", "endpoint": "https://s3.example:3900", "bucket": "b"}, "s3.example"),
-        ({"kind": "sftp", "host": "backup.example", "user": "u", "path": "/srv"}, "backup.example"),
-    ],
-)
-def test_backups_name_the_copy_outside_the_fleet(rt, target, shown):
-    rt.store.set_meta("offsite", json.dumps({"target": target, "secrets": {}}))
+def test_backups_slot_lists_every_target(rt):
+    from opstend.workloads import locations as loc
+
+    made = [
+        ("a", "Cellar NAS", "webdav", {"url": "https://nas.example.com/dav", "path": "/b"}),
+        ("b", "Offsite box", "sftp", {"host": "192.0.2.7", "user": "u", "path": "/srv"}),
+    ]
+    for ident, name, kind, target in made:
+        found = loc.Location(id=ident, name=name, kind=kind, target=target)
+        rt.store.put(loc.KIND, ident, found.model_dump(mode="json"))
+    wanted = [{"location": ident, "keep": {}} for ident, *_ in made]
+    rt.store.set_meta(loc.RULES, json.dumps({"backup": {"targets": wanted}}))
     found = slot(rt, "backups")
-    assert "outside the fleet" in found["detail"] and shown in found["detail"]
+    assert "A copy goes outside the fleet, encrypted, to Cellar NAS (webdav)." in found["detail"]
+    assert "A copy goes outside the fleet, encrypted, to Offsite box (sftp)." in found["detail"]
     assert "No copy outside" not in found["detail"]
-    assert target["kind"].upper() in found["detail"]
+    assert found["link"] == "/settings?tab=storage"
 
 
 def test_backups_with_a_single_host_stay_on_it(rt):

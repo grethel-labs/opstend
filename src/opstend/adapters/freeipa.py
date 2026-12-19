@@ -32,6 +32,20 @@ PRIVILEGES = (
     "Group Administrators",
     "User Administrators",
 )
+# FreeIPA 4.13 and later: OpsTend makes the system accounts that applications read the
+# Directory with (`uses: directory`). An older FreeIPA has no such privilege.
+SYSTEM_ACCOUNTS = "System Accounts Administrators"
+# Applications that manage people and groups (`uses: directory`, scope `manage`) get a
+# user of their own in this group; its role is made once with the administrator's login,
+# because OpsTend's account may not make roles (that would let it raise its own rights).
+APPS_GROUP = "opstend-applications"
+APPS_ROLE = "OpsTend applications"
+APPS_PRIVILEGE = "OpsTend applications: read DNS"
+APPS_PRIVILEGES = ("User Administrators", "Group Administrators", APPS_PRIVILEGE)
+READ_DNS = "System: Read DNS Entries"  # hosts are readable by every account anyway
+# People who may use the fleet's AI models with API keys of their own (see opstend.ai_keys).
+AI_GROUP = "ai"
+AI_GROUP_DESCRIPTION = "People who may use the fleet's AI models with API keys of their own"
 
 
 class Unavailable(RuntimeError):
@@ -185,12 +199,42 @@ class FreeIPA:
                         "givenname": "OpsTend", "sn": "Service", "userpassword": first,
                     })  # fmt: skip
                 await self._call(client, "role_add_member", [ROLE], {"user": [ACCOUNT]})
+                await ensure_group(
+                    lambda m, a, o: self._call(client, m, a, o), AI_GROUP, AI_GROUP_DESCRIPTION
+                )
+                await self._applications(client)
             finally:
                 with suppress(httpx.HTTPError):
                     await self._rpc(client, "session_logout", {})
         password = new_password()
         await self.change_password(ACCOUNT, first, password)
         return password
+
+    async def _applications(self, client: httpx.AsyncClient) -> None:
+        """What OpsTend needs to give applications accounts of their own: the right to
+        make system accounts, and the group and role of applications that manage people."""
+        with suppress(Unavailable):  # FreeIPA before 4.13: no system accounts
+            await self._call(client, "role_add_privilege", [ROLE], {"privilege": [SYSTEM_ACCOUNTS]})
+        if not await self._exists(client, "privilege_show", APPS_PRIVILEGE):
+            await self._call(client, "privilege_add", [APPS_PRIVILEGE], {
+                "description": "OpsTend: applications read names in DNS",
+            })  # fmt: skip
+        await self._call(
+            client, "privilege_add_permission", [APPS_PRIVILEGE], {"permission": [READ_DNS]}
+        )
+        if not await self._exists(client, "role_show", APPS_ROLE):
+            await self._call(client, "role_add", [APPS_ROLE], {
+                "description": "OpsTend: applications that manage people and groups",
+            })  # fmt: skip
+        await self._call(
+            client, "role_add_privilege", [APPS_ROLE], {"privilege": list(APPS_PRIVILEGES)}
+        )
+        if not await self._exists(client, "group_show", APPS_GROUP):
+            await self._call(client, "group_add", [APPS_GROUP], {
+                "description": "Applications that OpsTend lets manage people and groups",
+                "nonposix": True,
+            })  # fmt: skip
+        await self._call(client, "role_add_member", [APPS_ROLE], {"group": [APPS_GROUP]})
 
     async def change_password(self, user: str, old: str, new: str) -> None:
         """Replace a user's password with the old one; also ends the expiry FreeIPA puts on
@@ -261,6 +305,73 @@ class FreeIPA:
             return None
         count = result.get("count")
         return count if type(count) is int and 0 <= count <= 1000 else None
+
+
+async def base_dn(call: Call) -> str:
+    """The Directory's base DN, such as dc=example,dc=org."""
+    env = ((await call("env", ["basedn", "domain"], {})) or {}).get("result") or {}
+    found = str(env.get("basedn") or "")
+    if not found and env.get("domain"):
+        found = ",".join(f"dc={part}" for part in str(env["domain"]).split("."))
+    if not found:
+        raise Unavailable("the Directory did not say its base DN")
+    return found
+
+
+async def ensure_group(call: Call, name: str, description: str) -> bool:
+    """Make the group when it is missing; True when it was made now. A group that is
+    there is left as it is, whoever made it."""
+    try:
+        await call("group_show", [name], {})
+        return False
+    except Unavailable as exc:
+        if not not_found(exc):
+            raise
+    await call("group_add", [name], {"description": description})
+    return True
+
+
+async def app_account_add(call: Call, name: str, scope: str, base: str) -> tuple[str, str]:
+    """An account of an application: (its DN, the password it was given). `read`: a system
+    account, which can read what every signed-in account reads and has no expiry.
+    `manage`: a user in the group of applications; FreeIPA marks its password as expired,
+    so the caller replaces it before the application uses it (`change_password`)."""
+    if scope == "manage":
+        # user_add knows no description; the name "OpsTend <name>" and the group of
+        # applications say what it is.
+        made = await call("user_add", [name], {"givenname": "OpsTend", "sn": name, "random": True})
+        dn = f"uid={name},cn=users,cn=accounts,{base}"
+    else:
+        made = await call("sysaccount_add", [name], {
+            "random": True, "description": "An application that OpsTend runs",
+        })  # fmt: skip
+        dn = f"uid={name},cn=sysaccounts,cn=etc,{base}"
+    password = ((made or {}).get("result") or {}).get("randompassword")
+    if not isinstance(password, str) or not password:
+        raise Unavailable("the Directory gave no password")
+    if scope == "manage":
+        await call("group_add_member", [APPS_GROUP], {"user": [name]})
+    return dn, password
+
+
+async def app_account_remove(call: Call, name: str) -> None:
+    """Remove an application's account, whichever kind it is; one that is not there is
+    fine (names are never used twice). Each kind is looked up first: FreeIPA refuses to
+    delete a system account that is not there for lack of access, not as not found."""
+    for kind in ("sysaccount", "user"):
+        try:
+            await call(f"{kind}_show", [name], {})
+        except Unavailable as exc:
+            # A FreeIPA before 4.13 does not know system accounts: none was made there.
+            if not_found(exc) or ": CommandError:" in str(exc):
+                continue
+            raise
+        try:
+            await call(f"{kind}_del", [name], {})
+        except Unavailable as exc:
+            if not not_found(exc):  # gone meanwhile is fine
+                raise
+        return
 
 
 async def host_password(call: Call, fqdn: str) -> str:

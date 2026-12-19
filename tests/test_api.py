@@ -234,10 +234,10 @@ def test_a_chosen_host_without_room_or_devices_is_refused_like_an_automatic_one(
     big = {**request, "devices": [], "resources": {"cpus": 1, "memory_mb": 10_000_000}}
     preview = client.post("/api/workloads/preview", json=big).json()
     assert preview["host"] is None and "memory free" in preview["problems"][0]
+    # nuc-a is a Proxmox server that OpsTend runs on: one machine, whichever id names it.
     proxmox = {**request, "devices": [], "host": "pve:home:node:nuc-a"}
     preview = client.post("/api/workloads/preview", json=proxmox).json()
-    assert preview["host"] is None and "containers run on Linux hosts" in preview["problems"][0]
-    assert client.post("/api/workloads", json=proxmox).status_code == 409
+    assert preview["host"] == "linux:nuc-a", preview
 
 
 def test_moving_beside_the_public_entry_is_not_refused_for_port_80(client):

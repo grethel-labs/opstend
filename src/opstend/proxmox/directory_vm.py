@@ -332,7 +332,7 @@ def create(
             if vmid in _ours(run):
                 _destroy(run, vmid)
         raise
-    return {"vmid": vmid, "storage": disks}
+    return {"vmid": vmid, "storage": disks, "nameservers": nameservers}
 
 
 def _ours(run: Run) -> set[int]:

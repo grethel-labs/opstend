@@ -1,0 +1,21 @@
+{
+ "fact": "Der Schlüssel für das Archiv heißt Amsel-4711.",
+ "fact_word": "Amsel-4711",
+ "line": "Zeile {n}: In Ort {n} war das Wetter am Montag mild und am Dienstag kühl.",
+ "question_system": "Du bist ein knapper Assistent.",
+ "question": "Wie viele Tage hat eine Woche? Antworte nur mit der Zahl.",
+ "answer": "7",
+ "tool_system": "You are an operations assistant. Use the tool to look the machine up.",
+ "tool": "Zeig mir die Details des Systems cn-0001.",
+ "json_system": "Antworte ausschließlich mit einem JSON-Objekt, ohne weiteren Text.",
+ "json": "Gib ein JSON-Objekt mit den Schlüsseln \"stadt\" (Berlin) und \"einwohner\" (eine Zahl) zurück.",
+ "json_keys": [
+  "stadt",
+  "einwohner"
+ ],
+ "long_system": "Du beantwortest Fragen zu einem Text.",
+ "long_question": "Wie heißt der Schlüssel für das Archiv? Antworte nur mit dem Namen.",
+ "story_system": "Du bist ein Erzähler.",
+ "story": "Erzähle eine Geschichte über einen Leuchtturm, etwa 200 Wörter.",
+ "first_token": "Sag Hallo."
+}

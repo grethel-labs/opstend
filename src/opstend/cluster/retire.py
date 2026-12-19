@@ -15,7 +15,7 @@ from datetime import datetime
 from typing import Any
 
 from opstend import i18n
-from opstend.cluster import views
+from opstend.cluster import quorum, views, vote_notes
 from opstend.cluster.peers import REVOKED, now, revocations
 from opstend.core.models import NodeState
 from opstend.core.store import Store
@@ -41,8 +41,11 @@ def _apps(store: Store, node: dict[str, Any]) -> list[dict[str, Any]]:
     ]
 
 
-def plan(store: Store, node_id: str, voters: list[str], leader: str | None) -> dict[str, list[str]]:
-    """What stands in the way of removing a node, and what removing it will do."""
+def plan(
+    store: Store, node_id: str, voters: list[str], leader: str | None, weak: str | None = None
+) -> dict[str, list[str]]:
+    """What stands in the way of removing a node, what removing it will do, and what to
+    know about the votes afterwards."""
     node = _node(store, node_id)
     name = node["name"]
     down = node["state"] == NodeState.DOWN
@@ -51,20 +54,26 @@ def plan(store: Store, node_id: str, voters: list[str], leader: str | None) -> d
     effects: list[str] = [tr("{name} can no longer connect to the cluster.", name=name)]
     if len(nodes) < 2:
         blockers.append(tr("It is the only node."))
-    if node_id == leader:
+    votes = quorum.Votes.of(voters, weak)
+    others = [v for v in votes.voters if v != node_id]
+    if node_id == leader and others and not votes.decides(others):
+        # Nobody takes over by themselves: with two nodes, the older one decides alone.
+        blockers.append(
+            tr(
+                "{name} leads the cluster, and the others cannot decide without it. If it is gone for good, stop OpsTend on {others} and run sudo opstend recovery quorum there; then remove it.",
+                name=name,
+                others=", ".join(str(nodes.get(v, {}).get("name") or v) for v in others),
+            )
+        )
+    elif node_id == leader:
         blockers.append(
             tr(
                 "{name} leads the cluster right now. Stop OpsTend on it; another node takes over within a minute. Then remove it.",
                 name=name,
             )
         )
-    remaining = [v for v in voters if v != node_id]
-    if node_id in voters:
-        healthy = [v for v in remaining if nodes.get(v, {}).get("state") == NodeState.HEALTHY]
-        if not remaining or len(healthy) < len(remaining) // 2 + 1:
-            blockers.append(
-                tr("Without it too few voting nodes would be healthy to decide anything.")
-            )
+    stopping, warnings = vote_notes.removing(store, node_id, votes)
+    blockers += stopping
     vpn = store.get("vpn", VPN_DOC)
     if vpn and vpn.get("hub_node") == node_id:
         blockers.append(tr("It runs the VPN service. Move the VPN to another node first."))
@@ -112,7 +121,7 @@ def plan(store: Store, node_id: str, voters: list[str], leader: str | None) -> d
                 "It had a copy of the cluster's data and the key to its secrets. If it was stolen or broken into, replace the data key (Settings, OpsTend backup) and change the passwords and keys stored in OpsTend."
             )
         )
-    return {"blockers": blockers, "effects": effects}
+    return {"blockers": blockers, "effects": effects, "warnings": warnings}
 
 
 async def revoke(store: Store, write: Write, node_id: str, at: datetime | None = None) -> None:

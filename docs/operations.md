@@ -98,7 +98,16 @@ existing once the machine is set up.
   the fingerprint it shows (compare it with the host's console), enter a login once.
   - *Linux:* OpsTend installs itself over SSH and joins the node to the cluster.
   - *Proxmox VE:* enter the root password once. OpsTend creates the role `OpsTend`, the
-    user `opstend@pve` and an API token, and keeps only the token (encrypted).
+    user `opstend@pve` and an API token, and keeps only the token (encrypted). The role
+    has every privilege of Proxmox VE 9.2 (the same as the built-in `Administrator`), as
+    decided, so OpsTend can manage Proxmox as a whole. A role made by an earlier version
+    has fewer: the security scan says which are missing, and on a Proxmox VE server
+    OpsTend runs on, self-management offers a job that gives the role all of them
+    through the same fixed root command, one job per Proxmox system. The command makes
+    OpsTend a new token and keeps the earlier one; OpsTend stores the new one, checks the
+    role with it, and only then removes the earlier one (`opstend proxmox-token --prune`).
+    That job always waits for a person, whatever the automation settings say, and its
+    preview names the privileges it adds.
   - *Proxmox VE under an OpsTend node* (OpsTend installed on the Proxmox server itself)
     needs no password: OpsTend notices Proxmox VE there and proposes to use it as a
     Proxmox system, as a system service job (**Settings → Automation → Set up and repair
@@ -224,6 +233,49 @@ card that says what is missing before you can turn it on:
 - **3 votes** (three nodes, or two plus a QDevice – set up the QDevice with `pvecm qdevice`),
 - its disks on **shared storage** or on **ZFS with replication**.
 
+## Replacing the local AI model
+
+The models an engine can load are a table of the running installation, kept in the
+replicated store rather than in a release. **Settings, Inference, Models** shows it: the
+origin (suggested by the release or added), the size, which model the engine runs with
+which profile, and what is downloaded. After an OpsTend update, the models of the new
+release are added as suggestions. Nothing is removed.
+
+**Add from Hugging Face**: enter a repository, and **Look up** shows the commit, the
+license, each GGUF file with size, SHA-256 and quantization, the MTP heads, and the memory
+each profile would need on the host. For a finetune, choose its base model under **Same
+architecture as**. Its options and reviewed chat template are taken; the template in the
+file never is. **Prepare** creates a job: the engine pins the files to the Hub, downloads
+them into quarantine and checks them while the running model keeps answering. Only then
+is the model in the table.
+
+**Replace the model** is a job with fixed steps. A person approves it, and no AI decides
+anything in it:
+
+1. **Prepare**: download and check. The old model keeps answering.
+2. **Switch**: the old model is unloaded, then the new one is loaded. The AI pauses for
+   about one to two minutes. Two models are never in memory at once.
+3. **Standard battery** with fixed thresholds: the model is offered, a German question
+   gets its known answer, a tool call is well formed, the JSON reply parses, and a fact
+   in the middle of a prompt of about 32,000 tokens is found. Writing speed reaches at
+   least 80 % of the old model's (at least 20 tokens/s when none is remembered), the
+   first token comes within 3 s, and the host keeps more than 12 GiB of memory free.
+4. **Keep or go back**: if everything passed, Zorec uses the new model and the old
+   model's files are deleted. If a check fails, the old model is loaded again with its
+   previous profile. Zorec stays on it, and the new files stay for inspection.
+
+**Switch to fast/long** changes only the profile: **fast** (MTP head, 262,144 tokens of
+context, the default) or **long** (no MTP, up to the model's maximum, 1,048,576 tokens
+for Qwen4). Nothing is downloaded and nothing is deleted.
+
+An engine's setting `model` applies only to the first installation. After that,
+**Change settings** refuses another value: the model changes only through this job.
+
+Zorec can propose the same job. If details are missing, it asks at most three questions
+in one message: what the model is for, whether speed or context matters more, and any
+wishes on size or quantization. A person always approves the job (an administrator),
+never Zorec itself.
+
 ## Configuration as a file
 
 `opstend apply -f cluster.yaml` describes nodes, hosts, Proxmox, HA clusters and
@@ -236,6 +288,14 @@ Secrets come from environment variables or files, never from the YAML itself. Se
 Create tokens under **Settings → API access** and send them as
 `Authorization: Bearer <token>`. See [reference/api.md](reference/api.md).
 
+## People's own AI API keys
+
+People in the Directory group `ai` (or an administrators' group) make their own keys for
+the fleet's local AI models on the page **My API keys**; a key stops working within
+minutes after its owner leaves the group. An administrator publishes the gateway's port
+for these keys as `ai.example.org`, without a sign-in page. See
+[People's own AI API keys](ai-keys.md).
+
 ## Connect systems by file
 
 The web app is enough for most setups. For configuration management you can instead edit `/etc/opstend/opstend.yaml` (see `packaging/opstend.example.yaml`) and put each
@@ -244,6 +304,9 @@ secret in its own file under `/etc/opstend/secrets/` with mode 0600:
 - **Proxmox:** create a user `opstend@pve` and an API token; grant `PVEAuditor` for
   read-only, add `PVEVMAdmin` for power, snapshot and clone actions, `PVEDatastoreUser`
   for backups.
+  With `PVEAuditor` (`Sys.Audit` and `VM.Audit`) OpsTend also reads the Proxmox firewall
+  (read only) and checks Proxmox itself: firewall, second factors, API
+  tokens and backup jobs ([security](security.md#proxmox-ve)).
 - **Network sources** (UniFi, SNMP, OPNsense, OpenWrt, MikroTik): under
   `integrations.network`; what each needs on the device is in
   [network sources](network-sources.md#what-each-kind-needs-on-the-device).
@@ -287,6 +350,15 @@ A missing `fakeroot` is said the same way.
 | Alpine | yes | yes, from OpsTend's vulnerability data | security updates; all updates while that data is missing |
 | Arch (needs `pacman-contrib` and `fakeroot`; the installer brings them) | yes | yes, from the Arch Linux security tracker | nothing; start updates under **Updates** |
 | Arch Linux ARM | yes | yes for packages Arch Linux also builds (from the Arch Linux security tracker); not for its own packages | nothing; start updates under **Updates** |
+
+**Debian, Ubuntu and Proxmox VE** install with `apt-get full-upgrade`, as Proxmox VE
+requires. A plain `apt-get upgrade` holds back every update that needs a new package (a
+new kernel, a new dependency of `pve-manager`) and leaves the machine partly updated;
+those updates are listed and installed too, and new packages they bring show as *new*.
+Such an update may also remove packages: **Updates** names them, the job's preview lists
+them, and only a person signed in to OpsTend can approve it, never the automation rules.
+The update stops before it changes anything if apt would remove a package that was not
+approved; without approved removals, apt itself is told to remove nothing.
 
 Each machine can be set otherwise on its page (**Systems → the machine → Updates**):
 *automatic* (the default above), *security updates*, *all updates* or *only when I start
@@ -432,7 +504,8 @@ next round of self-management.
 
 ### Rebooting a machine
 
-When an installed update takes effect only after a reboot (apt, dnf, zypper say so),
+When an installed update takes effect only after a reboot (apt on Ubuntu and Proxmox VE,
+dnf, zypper say so; on Debian, a kernel installed since the machine started),
 OpsTend proposes rebooting the machine; by default a person approves it. A reboot can
 also be started on the machine's page. It is done when the machine reports a new boot
 and its OpsTend node has reported again since. OpsTend refuses, already in the preview,

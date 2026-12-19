@@ -5,7 +5,7 @@ import { Copy } from "./Copy";
 import { Icon } from "./Icon";
 import { Dialog } from "./ui";
 
-type Token = { token: string; command: string; valid_minutes: number };
+type Token = { token: string; command: string; valid_minutes: number; warnings?: string[] };
 
 /** The ways to add another OpsTend node, with a fresh one-time code. */
 export function ConnectNode() {
@@ -32,6 +32,7 @@ export function ConnectNode() {
         {error && <div className="banner warn">{error}</div>}
         {token && (
           <div className="stack" data-testid="connect-node">
+            {token.warnings?.map((w) => <div key={w} className="banner warn small">{w}</div>)}
             <p className="small muted">{tn("Each code works once, for {n} minute.", "Each code works once, for {n} minutes.", token.valid_minutes, { n: token.valid_minutes })}</p>
             <h3>{t("OpsTend is already installed there")}</h3>
             <p className="small">{t("Open its web page, choose “Connect to my existing OpsTend” and paste this connection code:")}</p>

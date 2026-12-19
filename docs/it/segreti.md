@@ -157,6 +157,58 @@ path "sys/policies/acl"               { capabilities = ["list"] }
 e del metodo di autenticazione a certificato attivato in `cert/`. Senza di essi le
 impostazioni lo dicono, e il nodo che guida passa i segreti.
 
+## Applicazioni esterne a OpsTend
+
+Un servizio che gira altrove - per esempio il servizio workstation su un host Proxmox -
+può leggere i suoi segreti dall'OpenBao di OpsTend con un proprio AppRole.
+**Impostazioni → Segreti → Accesso per applicazioni esterne a OpsTend**:
+
+- **Crea accesso**: un nome (`workstation`) e cosa può leggere, sempre sotto
+  `apps/<name>/`. OpsTend controlla ogni percorso nel codice e scrive policy e AppRole
+  `opstend-app-<name>`: leggere ed elencare sotto quei prefissi, nient'altro, mai
+  scrivere. I token durano 15 minuti, al massimo un'ora; il secret ID 365 giorni se non
+  scegli altro (0: senza scadenza), con quanti accessi consenti e, se vuoi, solo da
+  certe reti.
+- **Role ID e secret ID vengono mostrati una volta sola.** OpsTend non ne conserva
+  nessuno; il registro di audit nomina solo l'accesso e l'azione. **Nuovo secret ID** ne
+  crea un altro e termina i precedenti (o li mantiene per un passaggio); la pagina avvisa
+  30 giorni prima di una scadenza. **Rimuovi** termina subito l'accesso; i suoi valori
+  restano.
+- **Valori**: una voce sotto `apps/<name>/` con un campo, per esempio `ws-main/anna`
+  con il campo `password`. OpsTend crea un valore robusto (32 lettere e cifre, mostrato
+  una volta) oppure lo inserisci tu. I valori sono elencati per percorso e campo, mai per
+  valore; **Rivela** ne mostra uno nell'app web e viene registrato.
+- Il nome di un'applicazione gestita da OpsTend non è ammesso, e viceversa: entrambe
+  condividerebbero `apps/<name>/`.
+
+Un OpenBao configurato prima di questa funzione ha bisogno **una volta di più diritti
+per OpsTend**: la pagina lo dice. OpenBao 2.5.3 e successivi creano un token root senza
+accesso (generate-root) solo dove è permesso esplicitamente; per questo la versione 1.1.0
+dell'adattatore di OpenBao aggiunge un **socket locale** nel volume dei dati di OpenBao:
+appartiene all'utente proprio di OpenBao (modo 0600), solo root sull'host di OpenBao lo
+raggiunge, e solo lì generate-root è permesso. Il listener di rete continua a rifiutarlo.
+
+1. **Aggiorna OpenBao** a quella versione dell'adattatore nella sua pagina (Versioni, un
+   normale aggiornamento dell'adattatore con backup e prova su una copia). OpenBao si
+   riavvia una volta e dopo è sigillato: in modalità automatica OpsTend lo dissigilla; in
+   modalità manuale lo dissigilli tu in Impostazioni → Segreti. Una nuova installazione
+   ha il socket fin dall'inizio.
+2. **Dai i diritti a OpsTend**: l'agente host di OpsTend sull'host di OpenBao
+   (`opstend openbao-rights`, root) crea tramite il socket un token root monouso con le
+   chiavi di sblocco (quelle che OpsTend conserva in modalità automatica; in modalità
+   manuale le inserisci tu), scrive la policy di OpsTend così come è compilata in questa
+   versione - nient'altro, e la richiesta non può indicare un altro testo -, la rilegge e
+   revoca subito il token, anche se un passo non riesce. Il token non lascia mai
+   l'agente; nulla delle chiavi o del token viene conservato.
+
+Per il tuo OpenBao o Vault, aggiungi alla policy di OpsTend:
+
+```hcl
+path "sys/policies/acl/opstend-app-*"  { capabilities = ["create", "read", "update", "delete"] }
+path "auth/approle/role/opstend-app-*" { capabilities = ["create", "read", "update", "delete", "list"] }
+path "auth/approle/role"               { capabilities = ["list"] }
+```
+
 ## Il tuo OpenBao o Vault
 
 Scelto nella schermata di configurazione, oppure in **Impostazioni → Segreti** prima che

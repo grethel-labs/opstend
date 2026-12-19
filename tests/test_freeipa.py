@@ -258,10 +258,12 @@ async def test_opstend_makes_its_own_account_with_the_named_privileges(trust):
     connection = freeipa.FreeIPA(config, transport=httpx.MockTransport(ipa))
     password = await connection.ensure_account("admin", "test-only-admin-password")
     methods = [c[0] for c in ipa.calls]
-    assert methods[:7] == [
+    assert methods[:6] == [
         "role_show", "role_add", "role_add_privilege", "user_show", "user_add",
-        "role_add_member", "session_logout",
+        "role_add_member",
     ]  # fmt: skip
+    # Then what applications' accounts need (see test_uses_directory), and goodbye.
+    assert methods[methods.index("session_logout") - 1] == "role_add_member"
     privileges = next(c for c in ipa.calls if c[0] == "role_add_privilege")[2]["privilege"]
     assert sorted(privileges) == sorted(freeipa.PRIVILEGES)
     assert next(c for c in ipa.calls if c[0] == "role_add_member")[2]["user"] == ["opstend"]

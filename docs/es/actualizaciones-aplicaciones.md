@@ -160,6 +160,16 @@ seguridad, primero la definición nueva sobre una copia de los datos, luego el c
 comprobaciones y, si falla, la vuelta a la definición antigua, a sus imágenes y a los
 datos de justo antes.
 
+**Imágenes construidas desde el código fuente.** Un servicio que el adaptador construye
+desde el código fuente no tiene digest en un registro: la oferta nombra su imagen por el
+ID que produjo la construcción (`name:tag@sha256:…`, la construcción en el sandbox de la
+versión nueva) y dice desde qué commit de qué repositorio se construye. Antes de probar
+la copia, exactamente esa imagen se lleva al host de la aplicación desde un host que la
+tiene. Si ya ningún host la tiene, o la versión nunca se construyó, el commit del
+adaptador se construye primero en el host de la aplicación (se reutiliza una construcción
+de la misma fuente que ya esté allí). Una imagen de un registro en el mismo adaptador
+sigue necesitando su digest, como antes.
+
 **Lo que puede alcanzar la copia.** La copia de la definición nueva recibe la salida que
 describe **la definición nueva**, no la antigua: un software que necesita un host que
 solo nombra la versión nueva (el servicio de modelos descarga las firmas de ClamAV de

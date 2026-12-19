@@ -1,33 +1,38 @@
 """API of the public entry: the slot itself and the publications (see opstend.entry).
 
 Everything that changes what the internet reaches is a job with a preview that a person
-approves. An entry is either open to everyone or limited to address ranges; it never
-asks people to sign in yet. A publication leads to an application, a virtual machine or
+approves. An entry is open to everyone, limited to address ranges, or asks people to
+sign in first through the identity slot (see opstend.entry.guard). A publication leads to an application, a virtual machine or
 container, a host or a private address, over HTTPS or as a forwarded TCP or UDP port.
 """
 
 from __future__ import annotations
 
+import logging
+import re
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any, Literal
 
 from fastapi import Depends, FastAPI, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field
 
+from opstend import ai_keys
 from opstend.core.host_names import node_names
 from opstend.core.jobs import Job, Step
 from opstend.core.models import Publication, PublicationState
-from opstend.entry import caddy, preflight
+from opstend.entry import caddy, guard, preflight
 from opstend.entry import endpoint as endpoint_mod
 from opstend.entry import image as own_image
 from opstend.entry import service as entry
-from opstend.entry.endpoint import Endpoint
+from opstend.entry.endpoint import GROUP, Endpoint, SignIn
 from opstend.i18n import tr
 from opstend.workloads import manager
 from opstend.workloads.models import Environment, Workload
 
 if TYPE_CHECKING:
     from opstend.runtime import Runtime
+
+log = logging.getLogger("opstend.entry")
 
 URL = r"^https://[A-Za-z0-9.\-]+(:\d{1,5})?(/[A-Za-z0-9._~/\-]*)?$"
 
@@ -61,6 +66,15 @@ class External(BaseModel):
 # Ports of administration interfaces: published to everyone without a sign-in in front,
 # they need an explicit choice (SSH, remote desktop, VNC, Proxmox, OpsTend, Cockpit).
 ADMIN_PORTS = frozenset({22, 3389, 5900, 8006, 8443, 9090})
+
+
+class SignInChoice(BaseModel):
+    """Whether people sign in through the identity slot before the entry lets them
+    through, and which groups may pass. Empty `groups`: anyone who can sign in."""
+
+    model_config = ConfigDict(extra="forbid")
+    mode: Literal["none", "required"]
+    groups: list[str] = Field(default_factory=list, max_length=32)
 
 
 class NewPublication(BaseModel):
@@ -99,13 +113,45 @@ class NewPublication(BaseModel):
     # authority, for names that are not public.
     certificate: Literal["acme", "internal"] = "acme"
     max_upload_mb: int = Field(default=1024, ge=1, le=102400)
+    # Sign-in in front of a web publication. Unset: required for a name open to everyone
+    # when a sign-in service runs (and the name does not lead to it), else none.
+    sign_in: SignInChoice | None = None
 
 
 class Preflight(BaseModel):
+    """A host name to check, and optionally what it would lead to (the fields of
+    `NewPublication`): then whether the entries can reach that target is checked too."""
+
     model_config = ConfigDict(extra="forbid")
     hostname: str = Field(min_length=1, max_length=253)
     certificate: Literal["acme", "internal"] = "acme"
     protocol: Literal["http", "tcp", "udp"] = "http"
+    kind: Literal["workload", "guest", "host", "address"] = "workload"
+    workload: str | None = Field(default=None, max_length=100)
+    service: str | None = Field(default=None, max_length=60)
+    guest: str | None = Field(default=None, max_length=200)
+    host: str | None = Field(default=None, max_length=200)
+    address: str | None = Field(default=None, max_length=15)
+    via: str | None = Field(default=None, max_length=100)
+    port: int | None = Field(default=None, ge=1, le=65535)
+    public_port: int | None = Field(default=None, ge=1, le=65535)
+    upstream_https: bool = False
+    access: list[str] = Field(default_factory=list, max_length=32)
+
+
+_KIND_FIELDS = {
+    "workload": ("workload", "service"),
+    "guest": ("guest",),
+    "host": ("host",),
+    "address": ("address", "via"),
+}
+
+
+def _endpoint(body: NewPublication | Preflight, port: int) -> Endpoint:
+    """What a request leads to; ValueError when the fields of its kind are missing."""
+    return Endpoint(
+        kind=body.kind, port=port, **{k: getattr(body, k) for k in _KIND_FIELDS[body.kind]}
+    )
 
 
 def routes(
@@ -375,6 +421,30 @@ def routes(
             "publications": [p for p in listed() if p["workload_id"] == workload_id],
         }
 
+    def reach_check(body: Preflight, name: str) -> preflight.Check:
+        """Whether the entries can reach what the publication would lead to."""
+        try:
+            document = entry.document(
+                rt.store,
+                _endpoint(body, int(body.port or 0)),
+                hostname=name,
+                access=body.access,
+                certificate=body.certificate,
+                max_upload_mb=1024,
+                user="",
+                upstream_https=body.upstream_https,
+                protocol=body.protocol,
+                public_port=body.public_port,
+            )
+            why = entry.plan_problem(rt.store, adapters(), Publication.model_validate(document))
+        except ValueError as exc:
+            why = str(exc)
+        return preflight.Check(
+            "target",
+            why is None,
+            why or str(tr("The entry reaches the target.")),
+        )
+
     @app.post("/api/publications/preflight")
     async def check(body: Preflight, _: Any = Depends(operator)) -> dict[str, Any]:
         """Check a host name before publishing: is it valid and free, does it point to
@@ -385,6 +455,8 @@ def routes(
 
         name = body.hostname.strip().lower()
         found = await entry.checks(rt.entry_ctx(), name, body.certificate, protocol=body.protocol)
+        if body.port is not None:
+            found.append(reach_check(body, name))
         return {
             "hostname": name,
             "ok": not preflight.blocking(found),
@@ -487,19 +559,7 @@ def routes(
             if doc is None or doc.get("state") in entry.GONE:
                 raise HTTPException(404, tr("Application not found"))
         try:
-            endpoint = Endpoint(
-                kind=body.kind,
-                port=body.port,
-                **{
-                    k: getattr(body, k)
-                    for k in {
-                        "workload": ("workload", "service"),
-                        "guest": ("guest",),
-                        "host": ("host",),
-                        "address": ("address", "via"),
-                    }[body.kind]
-                },
-            )
+            endpoint = _endpoint(body, body.port)
         except ValueError as exc:
             raise HTTPException(
                 422, tr("Say what to publish: the fields of its kind are missing or wrong.")
@@ -512,16 +572,7 @@ def routes(
                     "ranges, or choose explicitly to open it to everyone."
                 ),
             )
-        if body.port in ADMIN_PORTS and not body.access and not body.admin_port_ok:
-            raise HTTPException(
-                422,
-                tr(
-                    "Port {port} is the way to administer a machine. Open to everyone and "
-                    "without a sign-in in front, anyone may try to log in. Limit it to "
-                    "address ranges, or choose explicitly to publish it like this.",
-                    port=body.port,
-                ),
-            )
+        asked = chosen(body.sign_in) if body.sign_in is not None else None
         name = body.hostname.strip().lower()
         found = await entry.checks(rt.entry_ctx(), name, body.certificate, protocol=body.protocol)
         failed = preflight.blocking(found)
@@ -539,10 +590,58 @@ def routes(
                 upstream_https=body.upstream_https,
                 protocol=body.protocol,
                 public_port=body.public_port,
+                sign_in=asked,
             )
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from exc
         pub = Publication.model_validate(document)
+        keys_port = ai_keys.public_port(rt, body.workload) if body.kind == "workload" else None
+        if keys_port is not None and not layer4:
+            if (body.service, body.port) == keys_port[1:]:
+                if asked is not None and asked.mode != "none":
+                    raise HTTPException(
+                        422,
+                        tr(
+                            "The port for API keys is used by programs, which cannot sign in "
+                            "on a web page; the gateway checks each key itself. Publish it "
+                            "without sign-in."
+                        ),
+                    )
+                # The gateway checks every key itself; a sign-in page would stop clients.
+                pub, document["sign_in"] = (
+                    pub.model_copy(update={"sign_in": SignIn(mode="none")}),
+                    {"mode": "none", "groups": []},
+                )
+                asked = pub.sign_in
+            elif (asked is not None and asked.mode == "none") and not body.access:
+                raise HTTPException(
+                    422,
+                    tr(
+                        "Of the AI gateway only the port for API keys may be open to everyone "
+                        "without sign-in; its other ports lead to its management."
+                    ),
+                )
+        if asked is None and not layer4 and not body.access:
+            # Open to everyone: people sign in first wherever a sign-in service can ask.
+            required = pub.model_copy(update={"sign_in": SignIn(mode="required")})
+            if entry.sign_in_problem(rt.store, adapters(), required) is None:
+                pub, document["sign_in"] = required, {"mode": "required", "groups": []}
+        if problem := entry.sign_in_problem(rt.store, adapters(), pub):
+            raise HTTPException(422, problem)
+        if why := entry.plan_problem(rt.store, adapters(), pub):
+            # Refused now, with the reason planning knows, before a job exists.
+            raise HTTPException(422, why)
+        guarded = guard.guarded(pub)
+        if body.port in ADMIN_PORTS and not body.access and not guarded and not body.admin_port_ok:
+            raise HTTPException(
+                422,
+                tr(
+                    "Port {port} is the way to administer a machine. Open to everyone and "
+                    "without a sign-in in front, anyone may try to log in. Limit it to "
+                    "address ranges, or choose explicitly to publish it like this.",
+                    port=body.port,
+                ),
+            )
         warnings = [f"{c.text} {c.todo}".strip() for c in found if not c.ok]
         if layer4:
             title = tr(
@@ -566,6 +665,13 @@ def routes(
             reason = " ".join(warnings) or str(
                 tr("The name points to the entry, and its ports answer.")
             )
+            if guarded:
+                reason += " " + str(
+                    tr(
+                        "Before the name opens, {provider} is asked to check sign-in for it.",
+                        provider=_provider_name(rt),
+                    )
+                )
         return await job(
             title,
             entry.job_target(pub),
@@ -627,6 +733,78 @@ def routes(
             [Step(action="publication.remove", params={"publication": pub.id})],
             s.user,
         )
+
+    @app.put("/api/publications/{pub_id}/sign-in")
+    async def change_sign_in(pub_id: str, body: SignInChoice, s: Any = Depends(operator)) -> Any:
+        """Ask people to sign in before a web publication, or no longer: a job. With
+        `groups`, only their members pass. The identity slot's service is asked first;
+        without one, it is refused with what to install."""
+        pub = get(pub_id)
+        wanted = chosen(body)
+        if pub.sign_in == wanted:
+            raise HTTPException(409, tr("This entry asks for sign-in like this already."))
+        changed = pub.model_copy(update={"sign_in": wanted})
+        if problem := entry.sign_in_problem(rt.store, adapters(), changed):
+            raise HTTPException(422, problem)
+        return await job(
+            "",
+            entry.job_target(pub),
+            [
+                Step(
+                    action="publication.sign_in",
+                    params={"publication": pub.id, "sign_in": wanted.model_dump(mode="json")},
+                )
+            ],
+            s.user,
+        )
+
+    @app.get("/api/publications/sign-in-groups")
+    async def sign_in_groups(_: Any = Depends(viewer)) -> dict[str, Any]:
+        """The groups people can be limited to, as the sign-in service lists them.
+        `listed` false: it cannot list them (or none runs); groups are typed by name."""
+        found = guard.provider(rt.store, adapters())
+        if found is None or not any(a.id == guard.GROUPS for a in found.adapter.actions):
+            return {"listed": False, "groups": [], "provider": found.workload.name if found else ""}
+        try:
+            data = await guard.ask(rt, guard.GROUPS, [])
+        except Exception:  # the form still works with typed names
+            log.warning("the sign-in service did not list its groups", exc_info=True)
+            said = tr("{name} could not list its groups now; type their names.",
+                      name=found.workload.name)  # fmt: skip
+            return {"listed": False, "groups": [], "provider": found.workload.name,
+                    "error": str(said)}  # fmt: skip
+        names_ = sorted(
+            {
+                str(g.get("name") if isinstance(g, dict) else g)
+                for g in (data if isinstance(data, list) else [])
+            }
+        )
+        return {
+            "listed": True,
+            "groups": [g for g in names_ if re.fullmatch(GROUP, g)],
+            "provider": found.workload.name,
+        }
+
+
+def chosen(choice: SignInChoice) -> SignIn:
+    """The sign-in a person chose, or 422 with how a group is written."""
+    bad = [g for g in choice.groups if not re.fullmatch(GROUP, g)]
+    if bad:
+        raise HTTPException(
+            422,
+            tr(
+                "{group} is not a group name: it is written in lowercase letters, digits, "
+                "dots, dashes and underscores, such as family or ops-team.",
+                group=bad[0][:64],
+            ),
+        )
+    groups = sorted(set(choice.groups)) if choice.mode == "required" else []
+    return SignIn(mode=choice.mode, groups=groups)
+
+
+def _provider_name(rt: Runtime) -> str:
+    found = guard.provider(rt.store, dict(rt.adapters()), running=False)
+    return found.workload.name if found else ""
 
 
 def _address_problem(value: str) -> str | None:

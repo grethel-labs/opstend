@@ -17,6 +17,7 @@ act in: proposed commands and guidance in the app are for people in the app.
 
 from __future__ import annotations
 
+import asyncio
 import time
 from collections import defaultdict, deque
 from collections.abc import Callable
@@ -32,6 +33,7 @@ from opstend.ai_tools import bridge
 from opstend.ai_tools.catalog import BY_NAME, Tool
 from opstend.api.auth import RANK, Role, Session
 from opstend.api.names import by_id_or_name
+from opstend.core.models import utcnow
 from opstend.i18n import tr
 from opstend.workloads.models import Workload
 from opstend.zorec.assistant import Answer, Mode, ProposedAction
@@ -318,3 +320,87 @@ async def delegate(
         },
     )
     return dump(result)
+
+
+# What an AI access asked with a `request_id`, and what came of it: a program that lost
+# the answer (or was stopped after Zorec had prepared a job) asks again with the same ID
+# and gets the same answer, never a second job.
+ASKS = "zorec_ask"
+ASK_KEPT_SECONDS = 7 * 86400
+_ask_locks: dict[str, asyncio.Lock] = {}
+
+
+def _asked_since(rt: Runtime, session: Session, started: str, origin: str) -> list[dict[str, Any]]:
+    """The jobs this access has requested since `started` (an earlier attempt's work)."""
+    return [
+        _job(job.model_dump(mode="json"), origin)
+        for job in rt.engine.list()
+        if job.requested_by == session.user and job.created_at.isoformat() >= started
+    ]
+
+
+async def once(
+    rt: Runtime,
+    session: Session,
+    request_id: str,
+    question: str,
+    prepare: bool,
+    run: Callable[[], Any],
+) -> dict[str, Any]:
+    """Answer `request_id` once: the stored answer on a repeat, the jobs found after an
+    attempt that was cut off, and an error if the ID belongs to another question."""
+    key = f"{session.api_token_id or session.name}:{request_id}"
+    origin = session.origin.rstrip("/")
+    lock = _ask_locks.setdefault(key, asyncio.Lock())
+    async with lock:
+        kept = rt.store.get(ASKS, key)
+        if kept is not None:
+            if kept["question"] != question or kept["prepare"] != prepare:
+                raise HTTPException(
+                    409, tr("This request ID already belongs to a different question.")
+                )
+            if kept.get("result") is not None:
+                return {**kept["result"], "replayed": True}
+            jobs = _asked_since(rt, session, kept["started"], origin)
+            result = {
+                "text": tr(
+                    "An earlier attempt of this request was cut off. Zorec was not asked "
+                    "again; these are the jobs it had prepared."
+                ),
+                "source": "request",
+                "model": None,
+                "used": [],
+                "mode": "prepare" if prepare else "read",
+                "jobs": jobs,
+                "proposals": [],
+                "links": [],
+                "replayed": True,
+                "interrupted": True,
+            }
+            rt.store.put(ASKS, key, {**kept, "result": result})
+            return result
+        started = utcnow().isoformat()
+        stale = utcnow().timestamp() - ASK_KEPT_SECONDS
+        for old in rt.store.list(ASKS):
+            if old.get("at", 0) < stale:
+                rt.store.delete(ASKS, old["key"])
+        record = {
+            "key": key,
+            "at": utcnow().timestamp(),
+            "question": question,
+            "prepare": prepare,
+            "started": started,
+            "access": session.name,
+            "result": None,
+        }
+        rt.store.put(ASKS, key, record)
+        try:
+            result = await run()
+        except BaseException:
+            # Nothing was prepared: the same ID may ask again. Otherwise it stays, so a
+            # repeat reports the jobs instead of preparing them a second time.
+            if not _asked_since(rt, session, started, origin):
+                rt.store.delete(ASKS, key)
+            raise
+        rt.store.put(ASKS, key, {**record, "result": result})
+        return result

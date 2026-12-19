@@ -16,7 +16,7 @@ import logging
 import platform as pyplatform
 import re
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -38,6 +38,7 @@ from opstend.core.models import (
     Update,
     Usage,
 )
+from opstend.i18n import tr
 from opstend.updates import zfs_boot
 from opstend.updates.host_way_back import SNAPPER_OS, parse_snapper_configs
 
@@ -103,8 +104,27 @@ class UpdatesUnknown(RuntimeError):
 # --- update parsers ---------------------------------------------------------
 
 
+# The packages of a kernel itself and the ones that pull in each new kernel (Debian,
+# Ubuntu, Proxmox VE): installing one takes effect only after a reboot. Not the helper
+# scripts, nor debug symbols.
+KERNEL_PACKAGE = re.compile(
+    r"(?:linux-image|proxmox-kernel|pve-kernel)-(?!helper$)\S+?(?<!-dbg)(?<!-dbgsym)"
+)
+# The kernels themselves, as `dpkg-query` lists them: `linux-image-6.12.48+deb13-amd64`,
+# `proxmox-kernel-7.0.14-33-pve-signed`; never a package that only depends on one.
+KERNEL_IMAGE = re.compile(
+    r"linux-image-(?:unsigned-)?\d\S*?(?<!-dbg)(?<!-dbgsym)|(?:proxmox|pve)-kernel-\d\S*-pve(?:-signed)?"
+)
+# Exactly the patterns the agent lets `dpkg-query` look for (agent_rules.KERNEL_PATTERNS).
+KERNEL_QUERY = [
+    "dpkg-query", "-W", "-f", "${Package}\t${db:Status-Abbrev}\t${db-fsys:Last-Modified}\n",
+    "linux-image-*", "proxmox-kernel-*", "pve-kernel-*",
+]  # fmt: skip
+
+
 def parse_apt_simulate(text: str) -> list[dict[str, Any]]:
-    """`apt-get -s upgrade`: `Inst pkg [old] (new Origin:release [arch])`."""
+    """`apt-get -s full-upgrade`: `Inst pkg [old] (new Origin:release [arch])`. A package
+    without `[old]` is new: a dependency an update needs, such as a new kernel."""
     out = []
     for m in re.finditer(r"^Inst (\S+) (?:\[(\S+)\] )?\((\S+) ([^\[)]*)", text, re.M):
         name, old, new, origin = m.groups()
@@ -114,9 +134,47 @@ def parse_apt_simulate(text: str) -> list[dict[str, Any]]:
                 "current": old or "",
                 "available": new,
                 "security": "security" in origin.lower(),
+                "reboot": bool(KERNEL_PACKAGE.fullmatch(name)),
             }
         )
     return out
+
+
+def parse_apt_removals(text: str) -> list[str]:
+    """`apt-get -s …`: the packages it would remove (`Remv pkg [version]`), sorted."""
+    return sorted({m.group(1) for m in re.finditer(r"^Remv (\S+)", text, re.M)})
+
+
+def kernel_installed_since(text: str, boot: int) -> bool:
+    """`KERNEL_QUERY`: whether a kernel was installed or changed after the machine
+    started (`boot`, seconds since 1970). After the reboot it no longer counts, even when
+    the machine starts an older kernel on purpose."""
+    for line in text.splitlines():
+        parts = line.split("\t")
+        if len(parts) != 3 or not KERNEL_IMAGE.fullmatch(parts[0]):
+            continue
+        if parts[1].strip() == "ii" and parts[2].strip().isdigit() and int(parts[2]) > boot:
+            return True
+    return False
+
+
+def parse_boot_time(text: str) -> int | None:
+    """`/proc/stat`: when the machine started (`btime`), in seconds since 1970."""
+    m = re.search(r"^btime (\d+)$", text, re.M)
+    return int(m.group(1)) if m else None
+
+
+def _apt_security_names(found: list[dict[str, Any]]) -> list[str]:
+    """The installed packages whose new version comes from a security archive. A new
+    package (a new kernel) comes along with the one that needs it."""
+    names = sorted({u["name"] for u in found if u["security"] and u["current"]})
+    if not all(APT_PACKAGE.fullmatch(n) for n in names):
+        raise CommandError(["apt-get"], 1, "unexpected package name")
+    return names
+
+
+def _apt_install(names: list[str], *options: str) -> list[str]:
+    return ["apt-get", *options, "-q", "install", "--only-upgrade", *names]
 
 
 def parse_dnf_check_update(text: str, security: set[str]) -> list[dict[str, Any]]:
@@ -300,11 +358,15 @@ RETRY_BUSY = 60.0  # another program held the package manager's lock
 STALE_AFTER = 24 * 3600.0  # a failure is only worth telling when the lists are this old
 ZYPPER_LOCKED = 7  # somebody else is using the package manager right now
 
+# apt: `full-upgrade`, as Proxmox VE requires. A plain `upgrade` holds back every update
+# that needs a new package (a new kernel, a new dependency of pve-manager) and never says
+# so. It may remove packages, though: those were shown and approved (`APT_NO_REMOVAL`).
+APT_SIMULATE = ["apt-get", "-s", "-q", "full-upgrade"]
+APT_FULL_UPGRADE = ["apt-get", "-y", "-q", "-o", "Dpkg::Options::=--force-confold", "full-upgrade"]
+# apt then refuses to remove anything itself, whatever it found meanwhile.
+APT_NO_REMOVAL = ["-o", "APT::Get::Remove=false"]
 UPGRADE = {
-    "apt": [
-        ["apt-get", "update", "-q"],
-        ["apt-get", "-y", "-q", "-o", "Dpkg::Options::=--force-confold", "upgrade"],
-    ],
+    "apt": [["apt-get", "update", "-q"], APT_FULL_UPGRADE],
     "dnf": [["dnf", "-y", "-q", "upgrade"]],
     "zypper": [["zypper", "-n", "-q", "update"]],
     "apk": [["apk", "update", "-q"], ["apk", "upgrade", "-q"]],
@@ -571,6 +633,8 @@ class Linux:
         self._refreshing: asyncio.Task[None] | None = None
         self._needs_reboot = False
         self._known_updates: list[dict[str, Any]] = []
+        # apt: what installing all updates, or only the security updates, would remove
+        self._removes: tuple[list[str], list[str]] = ([], [])
         self._listed: list[dict[str, Any]] = []
         self._macs: list[str] = []
         # Names an application requires this machine to reach (set by the runtime), and
@@ -761,6 +825,8 @@ class Linux:
             inv.hosts[-1].update_problem = self._lists_problem()
         with contextlib.suppress(CommandError, OSError):
             inv.hosts[-1].needs_reboot = await self.reboot_required()
+        inv.hosts[-1].update_removes = self.update_removes()
+        inv.hosts[-1].security_update_removes = self.update_removes(security_only=True)
         for upd in found:
             inv.updates.append(
                 Update(
@@ -770,6 +836,7 @@ class Linux:
                     current=upd["current"],
                     available=upd["available"],
                     security=upd["security"],
+                    reboot=upd.get("reboot", False),
                     source=upd.get("source", ""),
                 )
             )
@@ -920,7 +987,15 @@ class Linux:
     async def _list_updates(self) -> list[dict[str, Any]]:
         m = self.facts.manager
         if m == "apt":
-            return parse_apt_simulate(await self._out(["apt-get", "-s", "-q", "upgrade"]))
+            text = await self._out(APT_SIMULATE)
+            found = parse_apt_simulate(text)
+            removes = parse_apt_removals(text)
+            only_security: list[str] = []
+            if removes and (names := _apt_security_names(found)):
+                # Only the security updates may well remove less, or nothing.
+                only_security = parse_apt_removals(await self._out(_apt_install(names, "-s")))
+            self._removes = (removes, only_security)
+            return found
         if m == "dnf":
             sec = parse_dnf_security(
                 await self._out(["dnf", "-q", "updateinfo", "list", "--security"], check=False)
@@ -1007,15 +1082,24 @@ class Linux:
                 found.setdefault(name, "Arch Linux ARM only")
         return found
 
+    def update_removes(self, security_only: bool = False) -> list[str]:
+        """apt: the packages installing the waiting updates (or only the security
+        updates) would remove, as last listed."""
+        return list(self._removes[1 if security_only else 0])
+
     async def upgrade(
         self,
         security_only: bool = False,
         pick: Callable[[list[dict[str, Any]]], list[str]] | None = None,
+        removes: Collection[str] = (),
     ) -> list[str]:
         """Install the updates, or only those that fix security issues. Where the package
         manager does not mark them (Alpine, openSUSE Tumbleweed, Arch Linux), `pick`
         names them from a fresh list (see `updates.host_security.picker`). Returns what
         was installed for security, when only that was asked for.
+
+        apt may remove packages for an update; only those in `removes` (shown in the
+        preview and approved), never others: then nothing is installed.
         """
         m = self.facts.manager
         data = security_only and self.facts.security == "data"
@@ -1031,8 +1115,8 @@ class Linux:
         if self._refreshing is not None and not self._refreshing.done():
             await asyncio.shield(self._refreshing)  # one package manager call at a time
         chosen: list[str] = []
-        if security_only and m == "apt":
-            steps = await self._apt_security_steps()
+        if m == "apt":
+            steps = await self._apt_steps(security_only, set(removes))
         elif data and pick is not None:
             chosen, steps = await self._picked_steps(pick)
         for argv in steps or []:
@@ -1067,36 +1151,41 @@ class Linux:
             return names, [["zypper", "-n", "-q", "update", *names]]
         return names, [["pacman", "-Syu", "--noconfirm"]]
 
-    async def _apt_security_steps(self) -> list[list[str]]:
-        """apt has no "security only" switch: upgrade exactly the packages whose new
-        version comes from a security archive. What they need comes along.
+    async def _apt_steps(self, security_only: bool, removes: set[str]) -> list[list[str]]:
+        """Fetch the lists, then upgrade everything (`full-upgrade`) or exactly the
+        packages whose new version comes from a security archive: apt has no "security
+        only" switch; what they need comes along. First apt shows what it would remove:
+        a package that was not approved stops the update before it changes anything.
         """
         await self.runner.run(["apt-get", "update", "-q"], timeout=900)
-        found = parse_apt_simulate(await self._out(["apt-get", "-s", "-q", "upgrade"]))
-        names = sorted({u["name"] for u in found if u["security"]})
-        if not names:
-            return []
-        if not all(APT_PACKAGE.fullmatch(n) for n in names):
-            raise CommandError(["apt-get"], 1, "unexpected package name")
-        return [
-            [
-                "apt-get",
-                "-y",
-                "-q",
-                "-o",
-                "Dpkg::Options::=--force-confold",
-                "install",
-                "--only-upgrade",
-                *names,
-            ]
-        ]
+        text = await self._out(APT_SIMULATE)
+        if security_only:
+            names = _apt_security_names(parse_apt_simulate(text))
+            if not names:
+                return []
+            text = await self._out(_apt_install(names, "-s"))
+            argv = _apt_install(names, "-y", "-o", "Dpkg::Options::=--force-confold")
+        else:
+            argv = list(APT_FULL_UPGRADE)
+        unapproved = sorted(set(parse_apt_removals(text)) - removes)
+        if unapproved:
+            raise RuntimeError(
+                tr(
+                    "Nothing was installed: the update would also remove {packages}, which "
+                    "was not approved. Prepare the update again to see and approve it.",
+                    packages=", ".join(unapproved),
+                )
+            )
+        if not removes:
+            argv[1:1] = APT_NO_REMOVAL
+        return [argv]
 
     async def reboot_required(self) -> bool:
         m = self.facts.manager
         if m == "apt":
-            return (
-                await self.runner.run(["cat", "/var/run/reboot-required"], check=False)
-            ).code == 0
+            if (await self.runner.run(["cat", "/var/run/reboot-required"], check=False)).code == 0:
+                return True  # Ubuntu, Proxmox VE
+            return await self._new_kernel()
         if m in ("dnf",):
             return (await self.runner.run(["needs-restarting", "-r"], check=False)).code == 1
         if m == "zypper":
@@ -1108,6 +1197,19 @@ class Linux:
                     self._needs_reboot = res.code == 102
             return self._needs_reboot
         return False
+
+    async def _new_kernel(self) -> bool:
+        """Debian says nothing when it installs a kernel: one installed after the machine
+        started waits for a reboot. Never in a container: it runs the kernel of the
+        machine underneath, whatever packages it has."""
+        container = await self.runner.run(["cat", "/run/systemd/container"], check=False)
+        if container.code == 0 and container.stdout.strip():
+            return False
+        boot = parse_boot_time(await self._out(["cat", "/proc/stat"], check=False))
+        if boot is None:
+            return False
+        res = await self.runner.run(KERNEL_QUERY, check=False)
+        return kernel_installed_since(res.stdout, boot)
 
     # -- guests ----------------------------------------------------------
 

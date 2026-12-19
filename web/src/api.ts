@@ -6,7 +6,7 @@ import { ONLINE_DEMO } from "./mode";
 export type Session = {
   user: string | null;
   name?: string;
-  role?: "viewer" | "operator" | "admin";
+  role?: "ai" | "viewer" | "operator" | "admin";
   csrf?: string;
   lang?: Lang;
   demo: boolean;
@@ -75,7 +75,7 @@ export const api = {
   get: <T,>(path: string) => request<T>("GET", path),
   post: <T,>(path: string, body: unknown = {}) => request<T>("POST", path, body),
   put: <T,>(path: string, body: unknown) => request<T>("PUT", path, body),
-  del: <T,>(path: string) => request<T>("DELETE", path),
+  del: <T,>(path: string, body?: unknown) => request<T>("DELETE", path, body),
 };
 
 type Listener = (event: { type: string; [key: string]: unknown }) => void;
@@ -117,8 +117,24 @@ export type Host = {
   os: string; version: string; health: Health; capacity: Resources; usage: Usage; observed: Observed;
   tags: string[]; guests?: number; running?: number; updates?: number; stale?: boolean;
   update_problem?: "" | "tools" | "refresh" | "list" | "sandbox" | "fetching";
+  // apt: what installing all waiting updates would remove; such an update needs a person
+  update_removes?: string[];
   hostname?: string; // the machine's own name when it is shown under its node's name
+  // A Proxmox server OpsTend runs on is one machine: platform "linux", plus what Proxmox says.
+  aliases?: string[];
+  proxmox?: { id: string; cluster: string | null; version: string; health: Health; capacity: Resources; usage: Usage } | null;
+  facts?: { proxmox?: string | null } | null;
 };
+
+/** Whether a host is a Proxmox VE server (alone, or one that OpsTend also runs on). */
+export const isProxmox = (h: Pick<Host, "platform" | "proxmox">) => h.platform === "proxmox" || !!h.proxmox;
+
+/** "Proxmox VE 9.3.1" or "Linux": what kind of machine this is. */
+export function platformLabel(h: Host): string {
+  if (!isProxmox(h)) return "Linux";
+  const v = h.platform === "proxmox" ? h.version : h.proxmox?.version || h.facts?.proxmox || "";
+  return v ? `Proxmox VE ${v}` : "Proxmox VE";
+}
 
 export type Nic = { name: string; mac: string | null; bridge: string | null; vlan: number | null; ips: string[]; firewall: boolean };
 
@@ -128,6 +144,7 @@ export type Guest = {
   snapshots: { name: string; created_at: string | null; description: string }[]; template: boolean;
   tags: string[]; image: string | null; uptime_s: number | null; observed: Observed;
   host_name?: string; platform?: string; capabilities?: string[];
+  hypervisor?: string | null; // the Proxmox node it runs on, where that node is also a Linux host
 };
 
 export type Step = { action: string; params: Record<string, unknown>; title: string; state: string; effect: string; error: string | null; output?: Record<string, unknown>; started_at: string | null; finished_at: string | null };

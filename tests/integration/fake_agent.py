@@ -25,7 +25,7 @@ def answer(argv: list[str]) -> tuple[int, str, str]:
     if argv[:2] == ["podman", "inspect"] and "--format" in argv:
         networks = json.dumps({"opstend-wl-shop": {"IPAddress": "127.0.0.1"}})
         names = [a for a in argv[4:] if not a.startswith("-")]
-        lines = [f"{n}\ttrue\t0\t{networks}" for n in names if n == CONTAINER]
+        lines = [f"{n}\ttrue\trunning\t0\t{networks}\t" for n in names if n == CONTAINER]
         return (0 if lines else 125), "\n".join(lines) + "\n", ""
     if argv[:2] == ["podman", "restart"]:
         with (FOLDER / "restarts").open("a") as log:

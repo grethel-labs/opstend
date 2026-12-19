@@ -8,8 +8,9 @@ same lifecycle:
 
 A preview records a fingerprint of the state it was computed from. Approving
 a stale preview is refused, so nobody approves a change against facts that no
-longer hold. Each job carries the leader term that admitted it; a deposed
-leader cannot execute steps (fencing).
+longer hold; the job is withdrawn (cancelled, not rejected: nobody said no).
+Each job carries the leader term that admitted it; a deposed leader cannot
+execute steps (fencing).
 """
 
 from __future__ import annotations
@@ -335,7 +336,9 @@ class Engine:
         if fingerprint is not None and fingerprint != job.fingerprint:
             raise JobError("approval refers to a different preview")
         if not self.preview_matches(job):
-            job.state = JobState.REJECTED
+            # Withdrawn, not declined: nobody said no, so the same change may be proposed
+            # again from a fresh preview.
+            job.state = JobState.CANCELLED
             job.message = tr("The target changed after the preview. Create a new preview.")
             await self._save(job)
             self.audit.record(actor, "job.stale", job.target, "refused", job.id)

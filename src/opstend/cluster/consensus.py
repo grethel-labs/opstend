@@ -31,6 +31,7 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Any, Protocol
 
+from opstend.cluster.quorum import Votes, overlaps
 from opstend.cluster.wire import plain
 
 log = logging.getLogger(__name__)
@@ -92,6 +93,7 @@ class SnapshotRequest:
     voters: list[str]
     data: dict[str, Any]
     history: int = 0
+    weak: str | None = None  # the voter with half a vote (see quorum); older nodes send none
 
 
 @dataclass
@@ -104,6 +106,7 @@ class ViewRequest:
     voters: list[str]
     data: dict[str, Any]
     history: int = 0
+    weak: str | None = None
 
 
 class Transport(Protocol):
@@ -116,6 +119,13 @@ class StateMachine(Protocol):
     def apply(self, command: dict[str, Any]) -> Any: ...
     def dump(self) -> dict[str, Any]: ...
     def restore(self, data: dict[str, Any]) -> None: ...
+
+
+class NotSettled(RuntimeError):
+    """The voters cannot change yet: the last change, or this leader's first entry, is
+    not agreed on. One change at a time, each from a leader that knows everything agreed,
+    keeps two groups from deciding at once (Raft's single-server change).
+    """
 
 
 class NotLeader(RuntimeError):
@@ -244,6 +254,9 @@ class RaftNode:
     rng: random.Random = field(default_factory=random.Random)
     on_role_change: Callable[[Role, int], Awaitable[None] | None] | None = None
     learners: list[str] = field(default_factory=list)
+    # The voter with half a vote, if any (see quorum). It changes only together with
+    # the voters, through the log.
+    weak: str | None = None
 
     def __post_init__(self) -> None:
         self.term, self.voted_for, entries, snap = self.storage.load()
@@ -252,6 +265,7 @@ class RaftNode:
         self.snap_term = int(snap.get("term", 0))
         if snap.get("voters"):
             self.voters = list(snap["voters"])
+            self.weak = snap.get("weak")
         if snap.get("data") is not None:
             self.machine.restore(snap["data"])
         self.log: list[Entry] = [e for _, e in entries]
@@ -280,7 +294,17 @@ class RaftNode:
         self._failing: dict[str, str] = {}  # peer -> why the last message did not arrive
         for entry in self.log:
             if entry.command.get("op") == "voters":
-                self.voters = list(entry.command["voters"])
+                self._take_voters(entry.command)
+
+    def _take_voters(self, command: dict[str, Any]) -> None:
+        """A change of voters counts from the moment it is in the log (as in Raft)."""
+        self.voters = list(command["voters"])
+        weak = command.get("weak")
+        self.weak = weak if isinstance(weak, str) and weak in self.voters else None
+
+    @property
+    def votes(self) -> Votes:
+        return Votes.of(self.voters, self.weak)
 
     # -- log helpers -----------------------------------------------------
 
@@ -309,8 +333,7 @@ class RaftNode:
         of date.
         """
         if self.role == Role.LEADER:
-            mine = 1 if self.id in self.voters else 0
-            return mine + sum(1 for p in self.peers if self._lately(p)) >= self.quorum
+            return self.votes.decides([self.id, *(p for p in self.peers if self._lately(p))])
         return self.clock() - self._led_at <= self.config.silent_after
 
     def heard_voters(self) -> list[str]:
@@ -327,12 +350,17 @@ class RaftNode:
         """
         if self.role != Role.LEADER:
             return self._led_at
-        mine = 1 if self.id in self.voters else 0
-        need = self.quorum - mine
-        if need <= 0:
+        votes = self.votes
+        group = [self.id]
+        if votes.decides(group):
             return self.clock()
-        heard = sorted((self._heard.get(p, float("-inf")) for p in self.peers), reverse=True)
-        last = heard[need - 1] if len(heard) >= need else float("-inf")
+        last = float("-inf")
+        for peer in sorted(self.peers, key=lambda p: self._heard.get(p, float("-inf")),
+                           reverse=True):  # fmt: skip
+            group.append(peer)
+            if votes.decides(group):
+                last = self._heard.get(peer, float("-inf"))
+                break
         return max(last, self._led_at)
 
     @property
@@ -368,6 +396,7 @@ class RaftNode:
 
     @property
     def quorum(self) -> int:
+        """How many voters decide when every vote is full; with a half vote, see `votes`."""
         return len(self.voters) // 2 + 1
 
     def _new_deadline(self) -> float:
@@ -454,7 +483,7 @@ class RaftNode:
             req = VoteRequest(
                 term, self.id, self.last_index, self.term_at(self.last_index), self.history
             )
-        votes = 1
+        granted = [self.id]
         asked = list(self.peers)
         results = await asyncio.gather(
             *(self._call(self.transport.vote(p, req), peer=p) for p in asked)
@@ -473,8 +502,8 @@ class RaftNode:
                 await self._step_down(resp.term)
                 return
             if resp.granted and resp.term == term:
-                votes += 1
-        if self.role == Role.CANDIDATE and self.term == term and votes >= self.quorum:
+                granted.append(peer)
+        if self.role == Role.CANDIDATE and self.term == term and self.votes.decides(granted):
             await self._become_leader()
 
     async def _become_leader(self) -> None:
@@ -528,7 +557,7 @@ class RaftNode:
             # so it hears at once that it no longer votes and calls no election.
             gone = [v for v in self.voters if v not in command["voters"] and v != self.id]
             self.learners = [*self.learners, *(v for v in gone if v not in self.learners)]
-            self.voters = list(command["voters"])
+            self._take_voters(command)
             for p in self.peers:
                 self.next_index.setdefault(p, self.last_index)
                 self.match_index.setdefault(p, 0)
@@ -608,8 +637,9 @@ class RaftNode:
                      peer, nxt, self.snap_index)  # fmt: skip
             state = self.machine.dump()
             whole = SnapshotRequest(
-                term, self.id, upto, self.term_at(upto), list(self.voters), state, self.history
-            )
+                term, self.id, upto, self.term_at(upto), list(self.voters), state, self.history,
+                self.weak,
+            )  # fmt: skip
             await self._deliver_by_size(peer, _size(state), self._send_snapshot(peer, whole))
             return
         entries, size = self._batch(nxt)
@@ -727,13 +757,12 @@ class RaftNode:
         return True
 
     def _advance_commit(self) -> None:
+        votes = self.votes
         for n in range(self.last_index, self.commit_index, -1):
             if self.term_at(n) != self.term:
                 break
-            replicas = 1 + sum(1 for p in self.peers if self.match_index.get(p, 0) >= n)
-            if self.id not in self.voters:
-                replicas -= 1
-            if replicas >= self.quorum:
+            stored = [self.id, *(p for p in self.peers if self.match_index.get(p, 0) >= n)]
+            if votes.decides(stored):  # the leader counts only if it votes
                 self.commit_index = n
                 break
 
@@ -765,7 +794,13 @@ class RaftNode:
     def _compact(self) -> None:
         upto = self.last_applied
         term = self.term_at(upto)
-        snapshot = {"index": upto, "term": term, "voters": self.voters, "data": self.machine.dump()}
+        snapshot = {
+            "index": upto,
+            "term": term,
+            "voters": self.voters,
+            "weak": self.weak,
+            "data": self.machine.dump(),
+        }
         self.storage.compact(upto, snapshot)
         self.log = self.log[upto - self.snap_index :]
         self.snap_index, self.snap_term = upto, term
@@ -802,7 +837,7 @@ class RaftNode:
                 self.storage.append(index, req.entries[n:])
                 for e in req.entries[n:]:
                     if e.command.get("op") == "voters":
-                        self.voters = list(e.command["voters"])
+                        self._take_voters(e.command)
                 index = req.prev_index + len(req.entries)
                 break
             match = req.prev_index + len(req.entries)
@@ -836,14 +871,15 @@ class RaftNode:
             if not takes_over and req.index <= self.commit_index:
                 return AppendResponse(self.term, True, self.commit_index, self.history)
             self.machine.restore(req.data)
-            self.voters = list(req.voters)
+            self._take_voters({"voters": req.voters, "weak": req.weak})
             self.log = []
             self.snap_index, self.snap_term = req.index, req.last_term
             self.commit_index = self.last_applied = req.index
             self.storage.compact(
                 req.index,
-                {"index": req.index, "term": req.last_term, "voters": req.voters, "data": req.data},
-            )
+                {"index": req.index, "term": req.last_term, "voters": req.voters,
+                 "weak": self.weak, "data": req.data},
+            )  # fmt: skip
             self.storage.append(req.index + 1, [])
             return AppendResponse(self.term, True, req.index, self.history)
 
@@ -876,8 +912,12 @@ class RaftNode:
             await self._set_role(Role.FOLLOWER)
             self.leader_id = req.leader
             self._led()
-            changed = req.data != self.machine.dump() or list(req.voters) != self.voters
-            self.voters = list(req.voters)
+            changed = (
+                req.data != self.machine.dump()
+                or list(req.voters) != self.voters
+                or req.weak != self.weak
+            )
+            self._take_voters({"voters": req.voters, "weak": req.weak})
             self.log = []
             self.snap_index, self.snap_term = req.index, req.term
             self.commit_index = self.last_applied = req.index
@@ -886,21 +926,45 @@ class RaftNode:
                 self.storage.clear_log()
                 self.storage.compact(
                     req.index,
-                    {"index": req.index, "term": req.term, "voters": req.voters, "data": req.data},
-                )
+                    {"index": req.index, "term": req.term, "voters": req.voters,
+                     "weak": self.weak, "data": req.data},
+                )  # fmt: skip
             return AppendResponse(self.term, True, req.index, self.history)
 
     # -- membership ------------------------------------------------------
 
-    async def change_voters(self, voters: list[str]) -> None:
-        """Change the voter set by at most one member per step (Raft single-server change)."""
-        current = set(self.voters)
-        target = set(voters)
-        if len(current ^ target) > 1:
+    @property
+    def may_change_voters(self) -> bool:
+        """Whether this leader may propose a change of voters now: the last change is
+        agreed on, and so is an entry of its own term (then it knows everything agreed
+        before it led; without that, a change could overlap with one it does not know).
+        """
+        return (
+            self.role == Role.LEADER
+            and self._voters_agreed()
+            and self.term_at(self.commit_index) == self.term
+        )
+
+    async def change_voters(self, voters: list[str], weak: str | None = None) -> None:
+        """Change the voters by one member, or who has the half vote, per step. A step is
+        refused unless every group that decides before it shares a voter with every group
+        that decides after it (see quorum.overlaps).
+        """
+        before, after = self.votes, Votes.of(sorted(set(voters)), weak)
+        if len(set(before.voters) ^ set(after.voters)) > 1:
             raise ValueError("change voters one at a time")
-        if current == target:
+        if before.same_set(after) and before.weak == after.weak:
             return
-        await self.propose({"op": "voters", "voters": sorted(target)})
+        if not overlaps(before, after):
+            raise ValueError("this change of voters could let two groups decide at once")
+        if self.role != Role.LEADER:
+            raise NotLeader(self.leader_id)
+        if not self.may_change_voters:
+            raise NotSettled("the last change of voters is not agreed on yet")
+        command: dict[str, Any] = {"op": "voters", "voters": list(after.voters)}
+        if after.weak is not None:
+            command["weak"] = after.weak
+        await self.propose(command)
 
     # -- utilities -------------------------------------------------------
 
@@ -933,6 +997,8 @@ class RaftNode:
             "term": self.term,
             "leader": self.leader_id,
             "voters": self.voters,
+            "weak": self.weak,
+            "votes": self.votes.as_dict(),
             "quorum": self.has_quorum,
             "commit_index": self.commit_index,
             "last_index": self.last_index,

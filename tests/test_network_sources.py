@@ -485,7 +485,11 @@ def test_the_demo_shows_two_sources_joined() -> None:
     from opstend.demo import fixtures
 
     merged, status = fixtures.network()
-    assert {s["type"] for s in status.values()} == {"unifi", "snmp"}
+    assert {s["type"] for s in status.values()} == {"unifi", "snmp", "proxmox-firewall"}
+    # The Proxmox firewall protects the guests: its rules never decide between networks.
+    pve = [r for r in merged.firewall if r.source == "proxmox-firewall"]
+    assert pve and all("any" not in (r.src, r.dst) or r.src != r.dst for r in pve)
+    assert all(r.dst.startswith("pve:home") or r.src.startswith("pve:home") for r in pve)
     basement = next(d for d in merged.devices if d.name == "sw-basement")
     assert basement.sources == ["snmp-basement"]
     printer = next(c for c in merged.clients if c.name == "printer-basement")

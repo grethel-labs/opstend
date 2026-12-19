@@ -367,6 +367,7 @@ versión no dice, por tanto, nada de los paquetes de un host.
 - **Corregidos en los últimos 30 días**: hallazgos que un análisis posterior ya no
   encontró, con el día en que se vieron por primera vez. Un host se vuelve a examinar en
   cuanto una tarea ha instalado sus actualizaciones.
+- **Cobertura de la versión en ejecución**: para cada versión de OpsTend que ejecutan los nodos (versiones mezcladas durante un despliegue o tras una reversión incluidas), si los SBOM firmados de la versión se encontraron y verificaron (*prueba verificada*), difieren de lo instalado en este nodo (*la prueba no coincide*) o faltan (*sin prueba*: una laguna, nunca limpio), con los nodos afectados; y los servicios de seguridad (OpenBao, el servicio de datos de vulnerabilidades) con el digest exacto de la imagen que ejecuta cada uno y si su imagen se analizó. Los SBOM van al servicio en cada análisis; un aviso nuevo para una versión sin cambios se encuentra en el análisis siguiente; si el servicio no está disponible, los hallazgos anteriores permanecen.
 
 Zorec responde «¿De dónde vienen los datos de vulnerabilidades?» y «¿Qué antigüedad
 tienen los datos de vulnerabilidades?» a partir de los mismos hechos, en cada idioma de

@@ -10,7 +10,9 @@ from typing import TYPE_CHECKING, Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from opstend import i18n
 from opstend.api.auth import Role, Session
+from opstend.cluster import vote_notes
 from opstend.core.jobs import Context, FunctionAction, Job, Step
 from opstend.core.policy import PRESETS, Category, Verdict
 from opstend.core.store import Store
@@ -162,6 +164,7 @@ class HostChanges:
             raise PermissionError
         async with self.lock:
             params: dict[str, Any] = {"node": target}
+            notes: list[str] = []
             if request.credential:
                 for existing in self.rt.engine.list(open_only=True):
                     if existing.idempotency_key == f"host-add:{request.credential}":
@@ -183,6 +186,8 @@ class HostChanges:
                 params = {"address": target, "credential": request.credential}
                 title = self.describe(params)
                 action = ADD
+                # What a second node changes about who decides.
+                notes = vote_notes.joining(self.rt.store, list(self.rt.raft.voters))
             elif operation == "edit":
                 if request.credential is not None or (
                     request.name is None and request.controller is None
@@ -201,6 +206,7 @@ class HostChanges:
                 plan = self.rt.removal_plan(target)
                 if plan["blockers"]:
                     raise RuntimeError(" ".join(plan["blockers"]))
+                notes = plan.get("warnings", [])
                 title = tr(
                     "Remove {name} from the cluster and refuse its certificate",
                     name=(self.rt.store.get("node", target) or {}).get("name", target),
@@ -231,6 +237,7 @@ class HostChanges:
                     category=Category.POWER,
                     target=f"address/{target}" if action == ADD else f"node/{target}",
                     requested_by=session.user,
+                    reason=i18n.joined(notes, " ") if notes else "",
                     idempotency_key=f"host-add:{request.credential}" if action == ADD else None,
                     steps=[Step(action=action, params=params)],
                     not_before=start,

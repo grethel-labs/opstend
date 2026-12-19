@@ -217,7 +217,7 @@ Come viene controllato:
 Cosa cambia per chi accede in questo modo:
 
 - Non ha una password in OpsTend. Dove un'azione richiede la tua password (account,
-  codice di ripristino, chiave dei dati, storage fuori sede), conta invece un accesso
+  codice di ripristino, chiave dei dati, storage fuori dalla flotta), conta invece un accesso
   degli **ultimi dieci minuti**; altrimenti esci e accedi di nuovo.
 - Il suo secondo fattore è compito del provider.
 - **Gli account locali continuano a funzionare**, e l'ultimo amministratore locale non
@@ -290,6 +290,30 @@ continua a girare all'interno) e di **isolarla**: si riavvia una volta senza por
 pubblicate e mantiene i suoi dati. *Riapri* ripristina esattamente le porte che aveva.
 Sono tutte operazioni normali con anteprima e ritorno indietro.
 
+### Proxmox VE
+
+La scansione completa controlla anche ogni sistema Proxmox che OpsTend usa, tramite la sua
+API e con il token di OpsTend (in sola lettura):
+
+| Rilievo | Gravità | Quando |
+| --- | --- | --- |
+| Il firewall di Proxmox è disattivato | alta | il firewall del datacenter è disattivato: nessuna regola di un nodo o di un guest viene applicata |
+| Il firewall di un guest è disattivato | bassa | il firewall del datacenter è attivo, ma non quello del guest, oppure nessuna delle sue schede di rete lo usa |
+| root può accedere senza secondo fattore | alta | `root@pam` non ha alcun fattore TOTP, WebAuthn, U2F o Yubico (le chiavi di recupero da sole non contano) |
+| Un utente può accedere senza secondo fattore | media | ogni altro utente attivo, tranne `opstend@pve` (che accede solo con il suo token) |
+| Un token API ha tutti i diritti di root | alta | un token di `root@pam` senza separazione dei privilegi |
+| Un token API ha tutti i diritti del suo utente | media | ogni altro token senza separazione dei privilegi, tranne quello di OpsTend |
+| Proxmox non esegue il backup di nulla | media | nessun job di backup è attivo |
+| Un guest non è in alcun job di backup | bassa | ci sono job di backup attivi, ma nessuno seleziona il guest (un job disattivato non conta, anche se l’elenco di Proxmox lo conta) |
+| Al ruolo di OpsTend in Proxmox mancano dei privilegi | media (configurazione) | il ruolo `OpsTend` ha meno privilegi di quelli che riceve ([gestione](gestione.md#aggiungere-host-nellapp-web)); solo per un sistema Proxmox aggiunto nell’app web con il token di OpsTend, mai per uno del file di configurazione |
+
+I rilievi sull’intero cluster compaiono una volta, sul suo primo nodo. Proxmox risponde
+agli elenchi degli utenti e dei secondi fattori solo con l’utente dell’account quando a
+questo mancano `Sys.Audit` e `User.Modify` su `/access/groups`; OpsTend lo controlla prima,
+e senza questi diritti il controllo è «incompleto», non «a posto». Un sistema Proxmox che
+non risponde conserva i suoi rilievi. Le regole del firewall sono in **Rete → Sorgenti**
+([sorgenti di rete](../network-sources.md#the-firewall-of-a-proxmox-system)).
+
 ## L'ingresso pubblico
 
 L'ingresso è l'unico punto di una flotta pensato per essere aperto a internet; per questo
@@ -344,11 +368,24 @@ fissa ciò che gira; OpsTend la analizza per vulnerabilità note come ogni immag
 esecuzione e non offre aggiornamenti per essa. Con un tuo reverse proxy non vale nulla di
 questa sezione: OpsTend lì non isola niente.
 
-**Che cosa non c'è.** L'ingresso non chiede a nessuno di accedere, non filtra le
+**Che cosa non c'è.** L'ingresso chiede l'accesso solo davanti ai nomi che lo
+richiedono, tramite il servizio di sistema Utenti e accesso; non filtra le
 richieste (nessun web application firewall) e non limita quanto spesso un indirizzo può
 chiedere. Le metriche proprie di Caddy sono disattivate: tengono contatori per ogni
 grafia del nome richiesto, che un estraneo potrebbe usare per riempire la memoria.
 OpsTend conta invece le richieste dal log degli accessi.
+
+**OpsTend stesso sotto un nome pubblico.** L'app web di OpsTend si pubblica come
+qualsiasi porta di un host (destinazione: il controller, porta 8443, la destinazione
+parla HTTPS). La porta 8443 conta come porta di amministrazione, quindi l'accesso
+davanti a essa è predefinito. Se l'accesso di OpsTend usa lo stesso servizio di identità
+(*Accedere con il tuo provider di identità*, con l'indirizzo di ritorno del nome
+pubblico), l'accesso all'ingresso viene ripreso: il pulsante accede senza chiedere di
+nuovo. Gli account locali continuano a funzionare dietro l'ingresso e all'indirizzo
+proprio del controller. OpsTend vede il nome pubblico in `Host`, anche quando la
+destinazione parla HTTPS, e prende l'indirizzo della persona da `X-Forwarded-For` solo
+nelle richieste dall'indirizzo di tunnel di un ingresso, così i limiti dei tentativi e
+il registro nominano la persona e non l'ingresso.
 
 ## Segreti
 

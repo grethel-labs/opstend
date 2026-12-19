@@ -1,0 +1,20 @@
+{
+  "name": "Zorec",
+  "role": "devops",
+  "title": "Infrastructure Manager",
+  "capabilities": "Fleet diagnosis and operations through OpsTend",
+  "adapterType": "process",
+  "adapterConfig": {
+    "command": "python3",
+    "args": ["/opt/opstend-paperclip/opstend_paperclip.py", "run"],
+    "timeoutSec": 600,
+    "env": {
+      "OPSTEND_URL": "https://opstend.example:8443",
+      "OPSTEND_TOKEN_FILE": "/etc/opstend-paperclip/token",
+      "OPSTEND_CA_FILE": "/etc/opstend-paperclip/opstend.crt",
+      "OPSTEND_PREPARE": "1",
+      "OPSTEND_STATE": "/var/lib/paperclip/opstend-paperclip.json"
+    }
+  },
+  "runtimeConfig": { "heartbeat": { "enabled": true, "intervalSec": 60, "wakeOnDemand": true } }
+}

@@ -1237,7 +1237,7 @@ def test_the_least_is_the_default_and_only_the_ai_service_has_a_scope():
     for bad in ("admin", "everything", "Cloud", ""):
         with pytest.raises(ValidationError):
             Use.model_validate({"slot": AI, "scope": bad})
-    with pytest.raises(ValidationError, match="scope is for ai-model only"):
+    with pytest.raises(ValidationError, match="scope is for ai-model and directory only"):
         Adapter.model_validate(adapter_with({"slot": VULN, "scope": "local"}))
     found = Adapter.model_validate(adapter_with({"slot": AI, "scope": "cloud"}, {"slot": VULN}))
     assert [u.scope for u in found.uses] == ["cloud", None]

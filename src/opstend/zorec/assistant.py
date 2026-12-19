@@ -112,7 +112,9 @@ Rules:
 - Answer in {language}. Be brief and concrete; name objects as they appear in the data.
 - Never claim you changed something. Changes run as jobs that a person approves.
 - Words: "opstend_nodes" are the machines running OpsTend; "hosts" are the machines it manages
-  (Proxmox nodes have platform proxmox, everything else is a Linux host); "guests" in the data
+  (Proxmox nodes have platform proxmox, everything else is a Linux host; a Proxmox server that
+  OpsTend runs on is one machine: platform linux, with a "proxmox" entry holding its cluster
+  and version, and its VMs, LXC and containers all listed under it); "guests" in the data
   are the VMs and containers on them: call them VMs and containers, never guests.
 {edit_rules}
 {ui_rules}
@@ -385,6 +387,9 @@ class Zorec:
                         "id": h.id,
                         "name": h.name,
                         "platform": h.platform,
+                        "proxmox": {"cluster": h.proxmox.cluster, "version": h.proxmox.version}
+                        if h.proxmox
+                        else None,
                         "os": h.os,
                         "site": h.site,
                         "address": h.address,

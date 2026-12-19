@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
+import contextvars
 import json
 import logging
 import re
 import uuid
-from collections.abc import Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
 from datetime import datetime
 from typing import Any
 
@@ -22,6 +24,7 @@ from opstend.secrets import Vault
 from opstend.workloads import (
     backups,
     first_start,
+    locations,
     manager,
     outside,
     requirements,
@@ -29,11 +32,13 @@ from opstend.workloads import (
     updates,
     upstream,
 )
+from opstend.workloads.backends import backend_for
 from opstend.workloads.backups import KIND, Backup, BackupKind, Format, RestoreTest
 from opstend.workloads.catalog import Adapter, load_builtin
+from opstend.workloads.locations import Keep, Location
 from opstend.workloads.models import NetworkPolicy, Workload, WorkloadState
 from opstend.workloads.move import Pull, Side
-from opstend.workloads.plan import container_names, match_devices, podman_plan
+from opstend.workloads.plan import match_devices
 
 log = logging.getLogger("opstend.backups")
 # How often every machine is asked what it holds of each application besides its
@@ -43,6 +48,16 @@ SURVEY_EVERY = 86400.0
 # they were away: {"id": workload, "volumes": [...], "pending": [node ids]}. Each round
 # of `survey` tries those again; until then no new backup of the same name goes there.
 PURGE = "backup-purge"
+CHECK_TIMEOUT = 120.0  # seconds a machine has to test a storage location
+# How long a job waits for an operation on an exclusive location to end (a person's test
+# or sign-in takes minutes); the web app waits much less (`api.storage.LANE_WAIT`).
+LANE_PATIENCE = 3600.0
+LANE_POLL = 2.0  # seconds between tries to take the lease of a location
+# The exclusive locations whose lease this task holds already: an operation inside
+# another (a test of every machine, a sign-in and its retry) does not take it twice.
+_HELD: contextvars.ContextVar[frozenset[str]] = contextvars.ContextVar(
+    "storage_lanes_held", default=frozenset()
+)
 
 Write = Callable[[dict[str, Any]], Awaitable[Any]]
 
@@ -77,11 +92,14 @@ def storage_node(store: Store, w: Workload) -> Node | None:
     )
     last = earlier[0]["node_id"] if earlier else None
     site = own.site if own else "default"
-    copying = outside.settings(store) is not None
+    # The locations this application's backups must reach: nodes that reach all come first.
+    asked = locations.wanted(locations.ready_targets(store), w.backup.outside)
+    copying = bool(asked)
     return sorted(
         others,
         key=lambda n: (
             copying and not outside.may_copy(n),
+            not all(locations.reaches(loc, n.id) for loc in asked),
             n.id != last,
             n.labels.get("external") == "yes",
             n.site != site,
@@ -138,6 +156,14 @@ def _stays(sandbox: str, exc: Exception) -> None:
         log.warning("the sandbox %s stays until its host can be reached: %s", sandbox, why)
 
 
+def _points_at(loc: Location, sids: dict[str, str]) -> bool:
+    """Point a location's secrets at these ids; False when they do already."""
+    if all(loc.secrets.get(name) == sid for name, sid in sids.items()):
+        return False
+    loc.secrets.update(sids)
+    return True
+
+
 class BackupOps:
     def __init__(
         self,
@@ -167,6 +193,7 @@ class BackupOps:
         # host may read the application's secrets while the sandbox is recorded, and no
         # longer afterwards (`secretstore.starting`).
         self.secret_access = secret_access
+        self.lane_patience = LANE_PATIENCE
 
     async def follow_secrets(self) -> None:
         if self.secret_access is not None:
@@ -706,18 +733,339 @@ class BackupOps:
 
     # -- outside the fleet --------------------------------------------------
 
-    def _outside(self) -> tuple[dict[str, Any], dict[str, str]]:
-        stored = outside.settings(self.store)
-        if stored is None:
-            raise RuntimeError(tr("No storage outside the fleet is set up."))
-        return stored, outside.reveal(self.vault, stored)
+    def location(self, location_id: str) -> Location:
+        loc = locations.get(self.store, location_id)
+        if loc is None:
+            raise RuntimeError(tr("This storage location no longer exists."))
+        return loc
 
-    async def push_outside(self, backup_id: str) -> dict[str, Any]:
-        """Copy a backup to the storage outside the fleet, from the node keeping it."""
+    def _keep(self, loc: Location) -> Keep:
+        """How many copies the location keeps, as its backup target says."""
+        return next(
+            (keep for found, keep in locations.targets(self.store) if found.id == loc.id), Keep()
+        )
+
+    def _copies(self, record: Backup) -> dict[str, Any]:
+        """The copies of a backup by location. The shape before locations (`{"to": …}`)
+        belongs to the location it describes."""
+        found = dict(record.outside or {})
+        if "to" not in found and "state" not in found:
+            return found
+        place = locations.by_description(self.store, found.get("to"))
+        return {place: found} if place else {}
+
+    @contextlib.asynccontextmanager
+    async def one_at_a_time(self, loc: Location, *, always: bool = False) -> AsyncIterator[None]:
+        """Hold the fleet-wide lease of an exclusive location (Internxt rotates its token
+        with every call) while the block runs: across controllers, and against jobs on
+        the leader. Waits `lane_patience` seconds for the operation running there, then
+        raises `locations.Busy`. Other kinds pass, unless `always` (an operation that may
+        create the repository); so does a lease this task holds already.
+        """
+        held = _HELD.get()
+        if not (always or locations.exclusive(loc)) or loc.id in held:
+            yield
+            return
+        holder = uuid.uuid4().hex
+        loop = asyncio.get_running_loop()
+        until = loop.time() + self.lane_patience
+        while not await locations.take_lane(self.store, self.write, loc.id, holder):
+            if loop.time() >= until:
+                raise locations.Busy(
+                    tr(
+                        "Another operation on {name} is running. Try again when it is done.",
+                        name=loc.name,
+                    )
+                )
+            await asyncio.sleep(LANE_POLL)
+        token = _HELD.set(held | {loc.id})
+        renewing = asyncio.create_task(self._renew_lane(loc.id, holder))
+        try:
+            yield
+        finally:
+            renewing.cancel()
+            # The renewal ends before the lease is given back. Its cancellation is not
+            # raised here; one of this task is, once the lease is given back.
+            stopped: asyncio.CancelledError | None = None
+            try:
+                await asyncio.wait({renewing})
+            except asyncio.CancelledError as exc:
+                stopped = exc
+            _HELD.reset(token)
+            lost = renewing.done() and not renewing.cancelled() and not renewing.exception()
+            if lost and renewing.result():
+                log.warning("an operation on %s ran on after another took its lease", loc.id)
+            try:
+                # A renewal written meanwhile refuses the first try; the second reads it.
+                for _ in range(2):
+                    if await locations.give_back_lane(self.store, self.write, loc.id, holder):
+                        break
+            except Exception as exc:  # it runs out by itself
+                log.warning("the lease of %s runs out by itself: %s", loc.id, exc)
+            if stopped is not None:
+                raise stopped
+
+    async def _renew_lane(self, location_id: str, holder: str) -> bool:
+        """Renew the lease while the operation runs. A refused write is no loss as long
+        as the store still names this holder (a write that went through, whose answer
+        was lost). True when another holder has it now: the operation runs on without
+        it, and says so when it ends (`one_at_a_time`)."""
+        while True:
+            await asyncio.sleep(locations.LANE_TTL.total_seconds() / 3)
+            try:
+                renewed = await locations.take_lane(
+                    self.store, self.write, location_id, holder, renew=True
+                )
+            except Exception as exc:  # tried again at the next turn
+                log.warning("the lease of %s was not renewed: %s", location_id, exc)
+                continue
+            if renewed or locations.holds_lane(self.store, location_id, holder):
+                continue
+            if self.store.get(locations.LANE, location_id) is None:
+                return False  # the location was removed: nothing to hold any more
+            log.warning("another operation took the lease of %s while one ran", location_id)
+            return True
+
+    async def storage_call(
+        self, runner: Any, loc: Location, op: str, *, timeout: float = outside.TIMEOUT, **more: Any
+    ) -> dict[str, Any]:
+        """One operation on a location, from the machine `runner` reaches; the only way
+        backup jobs reach storage. `timeout` is how long the machine has. On an exclusive
+        location it holds the location's lease (`one_at_a_time`). A remote that rclone
+        changed (a rotated token) is sealed again, also when the operation failed, and
+        never returned. An Internxt sign-in that is lost is renewed once with the sealed
+        email and password; when Internxt wants a two-factor code or the password does
+        not work, a person is asked (`locations.SIGN_IN`) and until then the location is
+        not signed in to again.
+        """
+        async with self.one_at_a_time(loc):
+            try:
+                answer = await self._storage_once(runner, loc, op, timeout, **more)
+            except outside.Refused as exc:
+                if exc.kind == "code":
+                    raise await self._needs_sign_in(loc) from exc
+                if exc.kind != "signin" or loc.kind != "internxt":
+                    raise
+                if self.store.get(locations.SIGN_IN, loc.id) is not None:
+                    raise self._waits(loc) from exc
+                await self._sign_in(runner, loc)
+                try:
+                    answer = await self._storage_once(runner, loc, op, timeout, **more)
+                except outside.Refused as again:  # signed in, and still not usable
+                    if again.kind in ("code", "signin"):
+                        raise await self._needs_sign_in(loc) from again
+                    raise
+            if self.store.get(locations.SIGN_IN, loc.id) is not None:  # signed in since
+                await self.write({"op": "delete", "kind": locations.SIGN_IN, "id": loc.id})
+            return answer
+
+    def _secrets_seen(self, loc: Location) -> tuple[dict[str, str], int | None]:
+        """The values for an operation, and the version of the remote they hold (None
+        without a remote): a rotated remote goes back only over that same version."""
+        sid = loc.secrets.get("remote")
+        for _ in range(3):
+            seen = self.store.version("secret", sid) if sid else None
+            values = locations.secrets_for(self.vault, self.store, loc)
+            if seen is None or self.store.version("secret", sid or "") == seen:
+                break
+        return values, seen
+
+    async def _storage_once(
+        self, runner: Any, loc: Location, op: str, timeout: float, **more: Any
+    ) -> dict[str, Any]:
+        # Read every time: the operation before may have sealed a newer remote.
+        values, seen = await asyncio.to_thread(self._secrets_seen, loc)
+        body = outside.request(op, locations.node_target(loc), values, **more)
+        try:
+            answer = await outside.call(runner, body, timeout)
+        except outside.Failed as exc:
+            if exc.remote:
+                await self._keep_remote(loc, exc.remote, seen)
+            raise
+        if remote := answer.pop("remote", None):
+            await self._keep_remote(loc, str(remote), seen)
+        return answer
+
+    async def _keep_remote(self, loc: Location, remote: str, seen: int | None = None) -> None:
+        """Seal a remote again over the location's old one. With `seen`, only over the
+        version the operation started from: a sign-in that sealed a newer remote
+        meanwhile wins, and the older rotated token is dropped."""
+        sid = loc.secrets.get("remote") or locations.secret_id(loc.id, "remote")
+        newer = "a newer remote of %s is kept; the one this operation rotated is dropped"
+        if seen is not None and self.store.version("secret", sid) != seen:
+            log.info(newer, loc.id)
+            return
+        doc = self.vault.seal(sid, remote, label=f"storage {loc.name}: remote", owner=outside.META)
+        command: dict[str, Any] = {"op": "put", "kind": "secret", "id": sid, "data": doc}
+        if seen is not None:
+            command["expect_version"] = seen
+        if await self.write(command) == 0:  # refused: written meanwhile
+            log.info(newer, loc.id)
+            return
+        loc.secrets["remote"] = sid
+        await self._update_location(loc.id, lambda current: _points_at(current, {"remote": sid}))
+
+    async def _update_location(self, location_id: str, change: Callable[[Location], bool]) -> None:
+        """Change the stored location as it is now: read it, `change` it (False: nothing
+        to write) and write it only over the version read, else read it again. What
+        others wrote meanwhile (a test result, a sign-in) stays."""
+        for _ in range(10):
+            version = self.store.version(locations.KIND, location_id)
+            current = locations.get(self.store, location_id)
+            if current is None or not change(current):
+                return
+            data = current.model_dump(mode="json")
+            command = {"op": "put", "kind": locations.KIND, "id": location_id, "data": data}
+            if await self.write(command | {"expect_version": version}) != 0:
+                return
+        raise RuntimeError(tr("The storage location changed too often. Try again."))
+
+    async def signed_in(self, location_id: str, login: str, remote: str) -> None:
+        """Keep a new Internxt sign-in: the password and the remote are sealed over the
+        old ones, and the request to sign in again goes. Nothing else of the location
+        changes; it is read again, so a test result written meanwhile stays."""
+        current = locations.get(self.store, location_id)
+        if current is None:
+            raise locations.Conflict(tr("This storage location no longer exists."))
+        sids: dict[str, str] = {}
+        for name, value in (("login", login), ("remote", remote)):
+            sid = current.secrets.get(name) or locations.secret_id(location_id, name)
+            doc = self.vault.seal(sid, value, label=f"storage: {name}", owner=outside.META)
+            await self.write({"op": "put", "kind": "secret", "id": sid, "data": doc})
+            sids[name] = sid
+        await self._update_location(location_id, lambda loc: _points_at(loc, sids))
+        await self.write({"op": "delete", "kind": locations.SIGN_IN, "id": location_id})
+
+    async def _sign_in(self, runner: Any, loc: Location) -> None:
+        """Sign in to Internxt again without a person: only without two-factor sign-in."""
+        values = await asyncio.to_thread(locations.secrets_for, self.vault, self.store, loc)
+        try:
+            if not values.get("login"):
+                raise RuntimeError("no Internxt password is kept")
+            body = outside.request(
+                "sign-in", locations.node_target(loc), {"login": values["login"]}
+            )
+            remote = str((await outside.call(runner, body)).get("remote") or "")
+            if not remote:
+                raise RuntimeError("rclone kept no sign-in")
+        except RuntimeError as exc:  # a code is needed, or the password does not work
+            if isinstance(exc, outside.Failed) and exc.remote:
+                await self._keep_remote(loc, exc.remote)
+            raise await self._needs_sign_in(loc) from exc
+        await self._keep_remote(loc, remote)
+
+    async def _needs_sign_in(self, loc: Location) -> RuntimeError:
+        """Ask a person to sign in again (shown as an incident, `Runtime._storage_incidents`)."""
+        log.warning("a person must sign in to the Internxt location %s again", loc.id)
+        data = {"id": loc.id, "at": utcnow().isoformat()}
+        await self.write({"op": "put", "kind": locations.SIGN_IN, "id": loc.id, "data": data})
+        return self._waits(loc)
+
+    def _waits(self, loc: Location) -> RuntimeError:
+        return RuntimeError(
+            tr("Copies to {name} wait until someone signs in to Internxt again.", name=loc.name)
+        )
+
+    async def check_location(self, location_id: str, nodes: dict[str, Any]) -> dict[str, Any]:
+        """Test a location from every machine in `nodes` (node id -> its runner, or None
+        when the machine cannot be reached at all), and keep what each saw in the
+        location's `checked`: the machines that reach it, what the others said, and for
+        storage reached through rclone how much room is left. Only the first machine that
+        reaches the storage may create the repository; the others are asked after it and
+        only open it, side by side, except for an exclusive location (Internxt rotates
+        its token with every call), where they go one after the other. Every call goes
+        through `storage_call`.
+        """
+        loc = self.location(location_id)
+        # A check may create the repository: two at once (saving, and the job that tests
+        # the storage) would each create one in the same place. One after the other.
+        async with self.one_at_a_time(loc, always=True):
+            return await self._check_location(loc, nodes)
+
+    async def _check_location(self, loc: Location, nodes: dict[str, Any]) -> dict[str, Any]:
+        names = list(nodes)
+
+        answers: dict[str, dict[str, Any]] = {}
+        refused: dict[str, str] = {}  # node id -> why the storage said no (`Refused.kind`)
+
+        async def one(node_id: str, create: bool) -> str:
+            runner = nodes[node_id]
+            if runner is None:
+                return tr("This machine cannot be reached right now.")
+            try:
+                # The machine's own limit, not a cancel here: its answer may hold a
+                # rotated token, which must be sealed (the node ends a check earlier).
+                answers[node_id] = await self.storage_call(
+                    runner, loc, "check", timeout=CHECK_TIMEOUT, create=create
+                )
+            except TimeoutError:
+                return tr("This machine did not answer in time.")
+            except Exception as exc:  # this machine does not reach it; the others may
+                if isinstance(exc, outside.Refused) and exc.kind:
+                    refused[node_id] = exc.kind
+                return _reason(exc)
+            return ""
+
+        # Exactly one machine may create the repository, and the others come after it
+        # and only open it: two that create one in the same place at once leave keys of
+        # two master keys behind, which no machine can open afterwards. Machines are
+        # asked one after the other until one has reached the storage.
+        said: list[str] = []
+        for node_id in names:
+            said.append(await one(node_id, create=True))
+            if not said[-1]:
+                break
+        rest = names[len(said) :]
+        if locations.exclusive(loc):  # Internxt rotates its token: one after the other
+            said += [await one(n, create=False) for n in rest]
+        else:
+            said += await asyncio.gather(*(one(n, create=False) for n in rest))
+        errors = {n: text for n, text in zip(names, said, strict=True) if text}
+        reached = [n for n, text in zip(names, said, strict=True) if not text]
+        checked: dict[str, Any] = {
+            "ok": bool(reached),
+            "at": utcnow().isoformat(),
+            "reachable_from": reached,
+            "errors": errors,
+            "refused": refused,
+        }
+        at = str(checked["at"])
+        checked["first_at"] = loc.checked.get("first_at") or at
+        if reached:
+            checked["ok_at"] = at
+        elif loc.checked.get("ok_at"):
+            checked["ok_at"] = loc.checked["ok_at"]
+        if reached and loc.kind in locations.RCLONE_KINDS:
+            try:
+                space = await self.storage_call(
+                    nodes[reached[0]], loc, "about", timeout=CHECK_TIMEOUT
+                )
+                checked |= {
+                    "free_bytes": int(space["free_bytes"]),
+                    "total_bytes": int(space["total_bytes"]),
+                }
+            except Exception as exc:  # not every server can tell; that is no failure
+                log.info("%s does not tell its free space: %s", loc.id, exc)
+
+        def record(current: Location) -> bool:
+            current.checked = checked
+            return True
+
+        # Read again: the calls above may have sealed a rotated remote into the location.
+        await self._update_location(loc.id, record)
+        # What the first machine that reached it saw of the repository: not kept, only told.
+        first = answers.get(reached[0], {}) if reached else {}
+        return checked | {
+            "created": bool(first.get("created")),
+            "copies": int(first.get("copies", 0)),
+        }
+
+    async def push_outside(self, backup_id: str, location_id: str) -> dict[str, Any]:
+        """Copy a backup to one storage location, from the node keeping it."""
         record = self.record(backup_id)
         if record.state != "complete":
             raise RuntimeError(tr("This backup is not complete."))
-        stored, values = self._outside()
+        loc = self.location(location_id)
         node = self.store.get("node", record.node_id)
         if not outside.may_copy(Node.model_validate(node) if node else None):
             raise RuntimeError(
@@ -727,72 +1075,80 @@ class BackupOps:
                 )
             )
         runner = self.storage(record).runner
-        body = outside.request(
-            "push",
-            stored["target"],
-            values,
-            workload=record.workload_id,
-            backup=record.id,
-            record=record.model_dump(mode="json", exclude={"sandbox", "outside"}),
-        )
+        copies_now = self._copies(record)
         try:
             # A backup in the repository that is not the newest is unpacked meanwhile.
             async with backups.opened(
                 record, self.storage(record), await self.key(record.workload_id)
             ):
-                done = await outside.call(runner, body)
+                done = await self.storage_call(
+                    runner,
+                    loc,
+                    "push",
+                    create=False,  # only a check creates a repository (`check_location`)
+                    workload=record.workload_id,
+                    backup=record.id,
+                    record=record.model_dump(mode="json", exclude={"sandbox", "outside"}),
+                )
         except Exception as exc:
-            record.outside = {
-                "state": "failed",
-                "at": utcnow().isoformat(),
-                "to": outside.describe(stored["target"]),
-                "error": _reason(exc),
-            }
+            failed = {"state": "failed", "at": utcnow().isoformat(), "error": _reason(exc)}
+            record.outside = {**copies_now, loc.id: failed}
             await self.save(record)
             raise
-        record.outside = {
+        copied = {
             "state": "copied",
             "at": utcnow().isoformat(),
-            "to": outside.describe(stored["target"]),
             "snapshot": done["snapshot"],
             "added_bytes": done.get("added_bytes", 0),
         }
+        record.outside = {**copies_now, loc.id: copied}
         await self.save(record)
-        tidy = outside.request(
-            "forget", stored["target"], values, workload=record.workload_id, keep=stored["keep"]
-        )
-        try:
-            await outside.call(runner, tidy)
-        except RuntimeError as exc:  # the copy is there; thinning out can wait
-            log.warning("old copies of %s stay for now: %s", record.workload_id, exc)
-        await self.state_outside(runner, stored, values)
+        if not loc.append_only:  # the server of an append-only location keeps what it wants
+            keep = self._keep(loc).model_dump()
+            try:
+                await self.storage_call(
+                    runner, loc, "forget", workload=record.workload_id, keep=keep
+                )
+            except RuntimeError as exc:  # the copy is there; thinning out can wait
+                log.warning("old copies of %s stay for now: %s", record.workload_id, exc)
+        await self.state_outside(runner, loc)
         return {"snapshot": done["snapshot"], "added_bytes": done.get("added_bytes", 0)}
 
-    async def state_outside(
-        self, runner: Any, stored: dict[str, Any], values: dict[str, str]
-    ) -> None:
-        """OpsTend's own newest copy goes along, from the same machine (every node keeps
-        it): when the whole site is lost, OpsTend can be restored from outside too. It is
-        encrypted for the recovery code already. Never fails the application's copy."""
+    async def state_outside(self, runner: Any, loc: Location) -> None:
+        """OpsTend's own newest copy goes along to the location, from the same machine
+        (every node keeps it): when the whole site is lost, OpsTend can be restored from
+        outside too. It is encrypted for the recovery code already. Never fails the
+        application's copy. The secrets are read for the operation itself, so that a
+        remote sealed again by the copy before is the one used."""
         newest = json.loads(self.store.meta(copies.LATEST) or "{}").get("name")
         if not newest:
             return
-        done_before = json.loads(self.store.meta(copies.OUTSIDE) or "{}")
-        if done_before.get("name") == newest and done_before.get("state") == "copied":
+        before = copies.outside_copies(self.store).get(loc.id) or {}
+        if before.get("name") == newest and before.get("state") == "copied":
             return
-        body = outside.request("state", stored["target"], values, name=newest)
         try:
-            done = await outside.call(runner, body)
+            done = await self.storage_call(
+                runner, loc, "state", name=newest, thin=not loc.append_only, create=False
+            )
             result = {"state": "copied", "name": newest, "snapshot": done["snapshot"]}
-        except Exception as exc:  # reported; the application's copy stands
-            log.warning("OpsTend's own copy did not go outside: %s", exc)
+        except outside.Refused as exc:
+            if exc.kind == "absent":
+                # Made on another machine, not fetched here yet: the next copy brings it.
+                return
+            log.warning("OpsTend's own copy did not go to %s: %s", loc.id, exc)
             result = {"state": "failed", "name": newest, "error": _reason(exc)}
-        result |= {"at": utcnow().isoformat(), "to": outside.describe(stored["target"])}
-        await self.write({"op": "meta", "key": copies.OUTSIDE, "value": json.dumps(result)})
+        except Exception as exc:  # reported; the application's copy stands
+            log.warning("OpsTend's own copy did not go to %s: %s", loc.id, exc)
+            result = {"state": "failed", "name": newest, "error": _reason(exc)}
+        result |= {"at": utcnow().isoformat(), "to": locations.describe(loc)}
+        value = {**copies.outside_copies(self.store), loc.id: result}
+        await self.write({"op": "meta", "key": copies.OUTSIDE, "value": json.dumps(value)})
 
-    async def fetch_outside(self, workload_id: str, snapshot: str, node_id: str) -> dict[str, Any]:
-        """Bring a copy from outside back to a node, so that it can be restored."""
-        stored, values = self._outside()
+    async def fetch_outside(
+        self, workload_id: str, snapshot: str, node_id: str, location_id: str
+    ) -> dict[str, Any]:
+        """Bring a copy from a storage location back to a node, so that it can be restored."""
+        loc = self.location(location_id)
         doc = self.store.get("node", node_id)
         node = Node.model_validate(doc) if doc else None
         if node is None or not node.host_id or not outside.may_copy(node):
@@ -801,10 +1157,8 @@ class BackupOps:
         # The copy becomes a backup of its own: the one it was made of, if still kept,
         # stays as it is, with its files where they are.
         new_id = uuid.uuid4().hex[:12]
-        found = await outside.call(
-            side.runner,
-            outside.request("fetch", stored["target"], values, snapshot=snapshot, **{"as": new_id}),
-        )
+        named: dict[str, Any] = {"as": new_id}  # `as` is a word of Python
+        found = await self.storage_call(side.runner, loc, "fetch", snapshot=snapshot, **named)
         if found.get("workload") != workload_id:
             raise RuntimeError(tr("This copy belongs to another application."))
         original = str(found.get("backup"))
@@ -837,10 +1191,7 @@ class BackupOps:
         )
         record.i18n.pop("error", None)
         record.outside = {
-            "state": "copied",
-            "at": utcnow().isoformat(),
-            "to": outside.describe(stored["target"]),
-            "snapshot": found["snapshot"],
+            loc.id: {"state": "copied", "at": utcnow().isoformat(), "snapshot": found["snapshot"]}
         }
         await self.save(record)
         return {"backup": record.id}
@@ -870,7 +1221,7 @@ class BackupOps:
             if safety is None:
                 # Nothing was there before. Half-filled volumes must not stay: they
                 # would pass for the application's data (see backups.data_is_gone).
-                await manager.remove(target, side.runner, purge=True)
+                await backend_for(target).remove(target, side.runner, purge=True)
                 message = tr("Restoring failed: {error}", error=str(exc)[:300])
                 await self._state(current.id, WorkloadState.FAILED, message)
                 raise RuntimeError(message) from exc
@@ -914,7 +1265,7 @@ class BackupOps:
             try:
                 sandbox = Workload.model_validate(doc["sandbox"])
                 runner = self.side(sandbox.host_id or "")[0].runner
-                await manager.remove(sandbox, runner, purge=True)
+                await backend_for(sandbox).remove(sandbox, runner, purge=True)
             except Exception as exc:
                 _stays(str(doc.get("id")), exc)
                 continue
@@ -926,7 +1277,7 @@ class BackupOps:
                 sandbox = Workload.model_validate(record.sandbox)
                 try:
                     runner = self.side(sandbox.host_id or "")[0].runner
-                    await manager.remove(sandbox, runner, purge=True)
+                    await backend_for(sandbox).remove(sandbox, runner, purge=True)
                 except Exception as exc:
                     _stays(f"of backup {record.id}", exc)
                     continue
@@ -952,8 +1303,9 @@ class BackupOps:
                 # The copy may have left it stopped.
                 w = self.workload(doc["id"])
                 runner = self.side(w.host_id or "")[0].runner
-                for name in container_names(w):
-                    await runner.run(["podman", "start", name], check=False, timeout=300)
+                backend = backend_for(w)
+                for name in backend.units(w):
+                    await backend.start_all(runner, [name], check=False)
                 await self._state(w.id, WorkloadState.RUNNING)
             elif doc.get("state") == WorkloadState.RESTORING:
                 await self._state(
@@ -1000,10 +1352,16 @@ class BackupOps:
 
                 # Refused if anything still answers there: then the old copy is alive.
                 await _address(side.runner, "check", target.address)
-            plan = podman_plan(
-                target, target.bind(host.address), devices, peers, start=record is None
+            backend = backend_for(target)
+            plan = backend.create_plan(
+                target,
+                target.bind(host.address),
+                devices,
+                peers,
+                start=record is None,
+                dns=side.dns,
             )
-            await manager.execute(plan, side.runner, self.vault)
+            await backend.execute(plan, side.runner, self.vault)
             if record is not None and storage is not None:
                 if target.address:
                     await _address(side.runner, "add", target.address)
@@ -1014,7 +1372,7 @@ class BackupOps:
                 if not outcome.ok:
                     raise RuntimeError(explain(outcome))
         except Exception as exc:
-            await manager.remove(target, side.runner, purge=True)
+            await backend_for(target).remove(target, side.runner, purge=True)
             # Its old host is gone: it is not running, whatever it said before.
             message = tr(
                 "Its host is gone, and starting it on {host} did not work: {error}",
@@ -1069,9 +1427,12 @@ class BackupOps:
         peers = {x["id"]: Workload.model_validate(x) for x in self.store.list("workload")}
         if self.built is not None:  # images built from source come along first
             await self.built.ensure_workload(target, side.host_id)
-        await manager.remove(current, side.runner, purge=False)
-        plan = podman_plan(target, target.bind(host.address), devices, peers, start=False)
-        await manager.execute(plan, side.runner, self.vault)
+        await backend_for(current).remove(current, side.runner, purge=False)
+        backend = backend_for(target)
+        plan = backend.create_plan(
+            target, target.bind(host.address), devices, peers, start=False, dns=side.dns
+        )
+        await backend.execute(plan, side.runner, self.vault)
         if target.address:
             from opstend.workloads.move import _address
 

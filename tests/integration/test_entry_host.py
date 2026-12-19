@@ -301,7 +301,8 @@ async def test_caddy_runs_sealed_from_the_pinned_image_and_holds_ports_80_and_44
     seen = machine.inspect("entry-server")
     assert seen["State"]["Running"] and seen["HostConfig"]["ReadonlyRootfs"]
     held = {c.removeprefix("CAP_") for c in seen["EffectiveCaps"] or []}
-    assert held == {"CHOWN", "SETUID", "SETGID", "FOWNER", "DAC_OVERRIDE", "NET_BIND_SERVICE"}
+    sealed = {"CHOWN", "SETUID", "SETGID", "FOWNER", "DAC_OVERRIDE", "KILL", "NET_BIND_SERVICE"}
+    assert held == sealed
     assert not seen["HostConfig"]["Privileged"]
     assert "no-new-privileges" in str(seen["HostConfig"]["SecurityOpt"])
     assert seen["ImageName"].endswith("caddy:2.11.9-alpine")

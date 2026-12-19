@@ -17,11 +17,12 @@ import ipaddress
 import re
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import (
     Field,
     SerializerFunctionWrapHandler,
+    StringConstraints,
     field_validator,
     model_serializer,
     model_validator,
@@ -38,15 +39,24 @@ ID = re.compile(r"[a-z0-9][a-z0-9-]{0,40}")
 
 # The slots an application can use (`uses` in an adapter). The names of the others are
 # system slots too, but nothing an application could be given from them exists yet.
-USABLE_SLOTS = ("ai-model", "vulnerability-data", "ai-engine")
-UsableSlot = Literal["ai-model", "vulnerability-data", "ai-engine"]
+USABLE_SLOTS = ("ai-model", "vulnerability-data", "ai-engine", "directory")
+UsableSlot = Literal["ai-model", "vulnerability-data", "ai-engine", "directory"]
 # Slots an application is given every service of, not one.
 MANY_SLOTS = ("ai-engine",)
 
 # How far the key of an application for the AI model service reaches, least first: the
 # models of this machine, also the signed-in subscriptions, also cloud models and their credit.
 SCOPES = ("local", "subscription", "cloud")
-Scope = Literal["local", "subscription", "cloud"]
+# What an application may do in the Directory, least first: read people and groups over
+# LDAPS with a system account, or manage people and groups (and read DNS and hosts) over
+# its JSON-RPC API with a user of its own.
+DIRECTORY_SCOPES = ("read", "manage")
+Scope = Literal["local", "subscription", "cloud", "read", "manage"]
+# A distinguished name as OpsTend makes them (uid=…,cn=…,dc=…): nothing a shell or an
+# argument list could take for more.
+DN = r"^([A-Za-z0-9=,._-]+)?$"
+# The least scope of each slot that has scopes: it needs no person's approval.
+LEAST = {"ai-model": SCOPES[0], "directory": DIRECTORY_SCOPES[0]}
 
 
 def scope_text(scope: str | None) -> Any:
@@ -59,6 +69,10 @@ def scope_text(scope: str | None) -> Any:
     if scope == "cloud":
         return tr(
             "This application may use your AI subscriptions and cloud models, and the credit behind them, as well as the models of this machine."
+        )
+    if scope == "manage":
+        return tr(
+            "This application may add, change and remove people and groups in the Directory, and read its names and hosts."
         )
     return ""
 
@@ -74,8 +88,9 @@ class Use(Model):
     required: bool = False
     # Which service of the application receives the address and key; all when empty.
     service: str | None = None
-    # `ai-model` only: how far its key reaches (`SCOPES`). Without it the least: the models
-    # of this machine. Any more is shown to the person and needs their approval.
+    # `ai-model`: how far its key reaches (`SCOPES`); without it the least, the models of
+    # this machine. `directory`: `read` (the default) or `manage` (`DIRECTORY_SCOPES`).
+    # Any more than the least is shown to the person and needs their approval.
     scope: Scope | None = None
     # Every service of the slot, numbered (`ai-engine` only, where it must be said).
     many: bool = False
@@ -99,12 +114,17 @@ class Use(Model):
     def _scope(cls, data: Any) -> Any:
         if not isinstance(data, dict):
             return data
-        if data.get("slot") == "ai-model" and data.get("scope") is None:
-            return {**data, "scope": "local"}
-        if data.get("slot") != "ai-model" and data.get("scope") is not None:
+        slot, scope = data.get("slot"), data.get("scope")
+        if slot in LEAST and scope is None:
+            return {**data, "scope": LEAST[str(slot)]}
+        if slot not in LEAST and scope is not None:
             raise ValueError(
-                "scope is for ai-model only: the key for a vulnerability-data service can only read"
+                "scope is for ai-model and directory only: the key for a vulnerability-data "
+                "service can only read"
             )
+        allowed = DIRECTORY_SCOPES if slot == "directory" else SCOPES
+        if slot in LEAST and scope not in allowed:
+            raise ValueError(f"a scope of {slot} is one of: {', '.join(allowed)}")
         return data
 
     @field_validator("slot", mode="before")
@@ -130,13 +150,19 @@ class Wired(Stored):
     provider: str  # the application that runs the service
     address: str  # where the way out leads: host (or address) and port
     port: int
-    scope: str | None = None  # how far the key reaches (`ai-model`); see `Use.scope`
+    scope: str | None = None  # how far the key reaches; see `Use.scope`
     key_name: str  # the key's name at the service, for revoking it
     secret_id: str  # the stored secret that holds the key
     # For a slot with several services: the number in the variables' names, which stays
     # until the application is connected anew, and a second port (the control API).
     index: int | None = None
     control_port: int | None = None
+    # The Directory: the host name the application reaches it by (an entry in its
+    # containers' /etc/hosts leads it to `address`), its account's DN and the base DN.
+    hostname: str = Field(default="", max_length=253, pattern=r"^([a-z0-9.-]+)?$")
+    bind_dn: str = Field(default="", max_length=500, pattern=DN)
+    base_dn: str = Field(default="", max_length=300, pattern=DN)
+    made_at: str = ""  # when its account was made (the Directory: renewed in time)
 
     @field_validator("address")
     @classmethod
@@ -231,6 +257,9 @@ class UpdatePolicy(StrEnum):
     OFF = "off"
 
 
+_LOCATION_ID = r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$"
+
+
 class BackupPolicy(Stored):
     """When OpsTend backs an application up on its own, and how long it keeps that."""
 
@@ -238,6 +267,10 @@ class BackupPolicy(Stored):
     every_hours: int = Field(default=24, ge=1, le=24 * 31)
     keep: int = Field(default=3, ge=1, le=60)  # scheduled backups kept
     test_every_days: int = Field(default=7, ge=0, le=365)  # 0: no restore tests
+    # Which backup targets (storage locations) get a copy: all, none, or these ids.
+    outside: (
+        Literal["all", "none"] | list[Annotated[str, StringConstraints(pattern=_LOCATION_ID)]]
+    ) = "all"
 
 
 class Emergency(Stored):
@@ -263,6 +296,10 @@ class Workload(Localized):
     environment: Environment = Environment.PRODUCTION
     state: WorkloadState = WorkloadState.DRAFT
     host_id: str | None = None
+    # What runs its units: "" is the host's default (Podman); otherwise one of
+    # `backends.RUNTIMES` ("podman", "proxmox-lxc", ...). Left out while empty, so a node
+    # of an earlier version reads it.
+    runtime: str = Field(default="", exclude_if=lambda value: not value)
     # A fixed LAN address ("192.168.1.50/24") that moves with the workload.
     address: str | None = None
     services: list[ServiceSpec] = Field(default_factory=list)
@@ -335,6 +372,23 @@ class Workload(Localized):
         found = {(x.address, x.port) for x in self.wiring}
         found |= {(x.address, x.control_port) for x in self.wiring if x.control_port}
         return sorted(found)
+
+    def hosts_entries(self) -> list[tuple[str, str]]:
+        """(host name, address) of the services it reaches by name without the fleet's
+        DNS (the Directory): an entry in the /etc/hosts of each of its containers."""
+        return sorted({(x.hostname, x.address) for x in self.wiring if x.hostname})
+
+    def direct_ways(self) -> list[tuple[str, int]]:
+        """Ways out that cannot go through the outbound proxy (LDAPS to the Directory): a
+        network of its own leads there, closed to everything else (`direct_network`).
+        Empty with internet access: its own network has the way then."""
+        if Egress(self.network.egress) == Egress.INTERNET:
+            return []
+        return sorted({(x.address, x.port) for x in self.wiring if x.url.startswith("ldaps:")})
+
+    @property
+    def direct_network(self) -> str:
+        return f"{self.network_name}-dir"
 
     def hands_out_keys(self) -> bool:
         """Whether it is a service that other applications are given a key of."""

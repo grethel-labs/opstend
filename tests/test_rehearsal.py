@@ -308,8 +308,6 @@ class Slow(Updating):
         self.probes = 0
 
     async def run(self, argv, **kw):
-        if argv[:2] == ["podman", "inspect"] and argv[3] == "{{.State.Running}}":
-            return Result(argv, 0, "true\n", "")
         if argv[:2] == ["podman", "logs"]:
             return Result(argv, 0, "", "loading\n")
         if any(a.startswith("telnet://web:8080") for a in argv):
@@ -358,8 +356,6 @@ async def test_the_model_services_copy_follows_its_download_and_its_failure(monk
             self.logs = list(logs)
 
         async def run(self, argv, **kw):
-            if argv[:2] == ["podman", "inspect"] and argv[3] == "{{.State.Running}}":
-                return Result(argv, 0, "true\n", "")
             if (
                 argv[:2] == ["podman", "logs"]
                 and "--tail" in argv
@@ -540,7 +536,7 @@ def test_the_schema_offers_the_first_start():
 async def test_the_application_starts_only_once_its_proxy_answers(monkeypatch):
     """Found in CI on a real host: squid prepares itself before it listens, and software
     that downloads at its start stopped, which a copy counts as not stable."""
-    from opstend.workloads import move
+    from opstend.workloads.backends import backend_for
 
     sleep = asyncio.sleep
     monkeypatch.setattr(asyncio, "sleep", lambda _s: sleep(0))
@@ -556,8 +552,8 @@ async def test_the_application_starts_only_once_its_proxy_answers(monkeypatch):
                 return Result(argv, next(answers), "", "")
             return Result(argv, 0, "", "")
 
-    await move.start_all(Host(), ["x-egress", "x-db", "x-web"], "opstend-wl-x")
+    await backend_for().start_all(Host(), ["x-egress", "x-db", "x-web"], "opstend-wl-x")
     assert asked == ["start x-egress", *["probe opstend-wl-x"] * 3, "start x-db", "start x-web"]
     asked.clear()
-    await move.start_all(Host(), ["x-db", "x-web"], "opstend-wl-x")
+    await backend_for().start_all(Host(), ["x-db", "x-web"], "opstend-wl-x")
     assert asked == ["start x-db", "start x-web"], "no proxy, nothing to wait for"

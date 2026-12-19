@@ -17,7 +17,7 @@ from opstend.builder import draft as draft_rules
 from opstend.builder import published
 from opstend.i18n import tr
 from opstend.secrets import MissingKey
-from opstend.workloads.catalog import AdapterStatus
+from opstend.workloads import pending
 
 if TYPE_CHECKING:
     from opstend.runtime import Runtime
@@ -76,14 +76,16 @@ def routes(
     def in_catalog(item: published.Found) -> dict[str, Any] | None:
         """The catalog entry this found service became, if a person took it already."""
         wanted = published.taken_id(item, rt.catalog)
-        doc = rt.store.get("adapter", wanted)
+        waits = pending.waiting(rt.store, wanted)
+        doc = waits.model_dump(mode="json") if waits else rt.store.get("adapter", wanted)
         if (
             doc is None
             or doc.get("version") != item.version
             or doc.get("origin") != item.repository
         ):
             return None
-        return {"id": wanted, "status": doc.get("status")}
+        # `pending`: a newer version beside the approved one, tried with `pending` too.
+        return {"id": wanted, "status": doc.get("status"), "pending": waits is not None}
 
     @app.get("/api/catalog/sources")
     async def catalog_sources(_: Any = Depends(viewer)) -> dict[str, Any]:
@@ -213,7 +215,8 @@ def routes(
         for every adapter, its images are pinned to the digests checked when it was found,
         and it runs in sandboxes only until its checks passed there and an administrator
         approved it. A built-in adapter with the same id stays; the found one gets its
-        version added to its id.
+        version added to its id. A newer release of a service already approved waits beside
+        it as `pending`, as a new version of an adapter you wrote does (`/api/catalog/import`).
         """
         report = published.kept(rt.store)
         item = next((x for x in report.found if x.key == body.key), None) if report else None
@@ -232,15 +235,6 @@ def routes(
                 409, tr("This service cannot be added: {problem}", problem=item.problems[0].text)
             )
         adapter_id = published.taken_id(item, rt.catalog)
-        known = rt.store.get("adapter", adapter_id)
-        if known is not None and known["status"] == AdapterStatus.APPROVED:
-            raise HTTPException(
-                409,
-                tr(
-                    "{id} is approved and in use. Changing it needs a new id, so that nothing changes unnoticed.",
-                    id=adapter_id,
-                ),
-            )
         checked = draft_rules.check(
             text, text, set(), adapter_id, item.repository, by_person=True, published=True
         )
@@ -253,6 +247,11 @@ def routes(
                 ),
             )
         adapter = checked.adapter
+        try:
+            # A newer release of an approved service waits beside it (`workloads.pending`).
+            kind = pending.place(rt.store, adapter)
+        except ValueError as exc:
+            raise HTTPException(409, str(exc)) from exc
         pins = {c.service: c.pinned for c in item.images}
         for service in adapter.services:
             pinned = pins.get(service.name)
@@ -279,7 +278,7 @@ def routes(
         await rt.write(
             {
                 "op": "put",
-                "kind": "adapter",
+                "kind": kind,
                 "id": adapter_id,
                 "data": adapter.model_dump(mode="json"),
             }
@@ -296,6 +295,7 @@ def routes(
                 "sha256": item.sha256,
                 "images": {c.service: c.pinned for c in item.images},
                 "signatures": {c.service: c.signature for c in item.images},
+                "pending": kind == pending.KIND,
             },
         )
-        return {"saved": adapter_id}
+        return {"saved": adapter_id, "pending": adapter.version if kind == pending.KIND else None}

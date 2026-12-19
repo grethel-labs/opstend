@@ -370,6 +370,7 @@ einem anderen Release sagt deshalb nichts über die Pakete eines Hosts.
 - **In den letzten 30 Tagen behoben**: Befunde, die ein späterer Scan nicht mehr gefunden
   hat, mit dem Tag, an dem sie zuerst gesehen wurden. Ein Host wird erneut angesehen,
   sobald ein Auftrag seine Updates installiert hat.
+- **Abdeckung der laufenden Version**: Für jede OpsTend-Version, die die Nodes ausführen (auch gemischte Versionen während eines Rollouts oder nach einem Rollback), ob die signierten SBOMs des Releases gefunden und geprüft wurden (*Nachweis geprüft*), von dem abweichen, was auf diesem Node installiert ist (*Nachweis passt nicht*), oder fehlen (*kein Nachweis*: eine Lücke, nie sauber), mit den Nodes darauf; dazu die Sicherheitsdienste (OpenBao, der Schwachstellendaten-Dienst) mit dem genauen Image-Digest, den jeder ausführt, und ob sein Image gescannt wurde. Die SBOMs gehen bei jedem Scan an den Dienst; ein neuer Hinweis zu einem unveränderten Release wird beim nächsten Scan gefunden; ist der Dienst nicht erreichbar, bleiben die früheren Befunde.
 
 Zorec beantwortet „Woher kommen die Schwachstellendaten?“ und „Wie alt sind die
 Schwachstellendaten?“ aus denselben Fakten, in jeder Sprache der App und ohne
