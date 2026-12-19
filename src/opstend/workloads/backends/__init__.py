@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING, Any, Protocol
 if TYPE_CHECKING:
     from opstend.adapters.runner import Result, Runner
     from opstend.core.models import Host, HostDevice
+    from opstend.core.store import Store
     from opstend.deploy.spec import ServiceSpec
     from opstend.secrets import Vault
     from opstend.workloads.models import Workload
@@ -52,6 +53,11 @@ class Backend(Protocol):
 
     name: str
     kind: Kind
+
+    def unavailable(self, w: Workload, host: Host | dict[str, Any], store: Store) -> str:
+        """Why this backend cannot run `w` on `host` ("" when it can): a sealing rule it
+        cannot meet, a setting the host lacks. The words are shown to a person."""
+        ...
 
     def create_plan(
         self,
@@ -163,8 +169,38 @@ class Backend(Protocol):
     async def local_digests(self, runner: Runner, image: str) -> list[str]: ...
 
 
-def backend_for(w: Workload | None = None, host: Host | dict[str, Any] | None = None) -> Backend:
-    """The backend that runs `w` on `host`: Podman, the only one so far."""
-    from opstend.workloads.backends.podman import PODMAN
+# Every runtime a unit of an application can run in: name -> "module:ATTR", imported only
+# when asked for (a host without Proxmox never loads the Proxmox backend). "" in
+# `Workload.runtime` means the host's default, Podman.
+RUNTIMES: dict[str, str] = {
+    "podman": "opstend.workloads.backends.podman:PODMAN",
+    "proxmox-lxc": "opstend.workloads.backends.proxmox_lxc:PROXMOX_LXC",
+}
+DEFAULT_RUNTIME = "podman"
 
-    return PODMAN
+
+def runtime_of(w: Workload | None) -> str:
+    return (w.runtime if w is not None else "") or DEFAULT_RUNTIME
+
+
+def load(runtime: str) -> Backend:
+    """The backend of a runtime by name."""
+    import importlib
+
+    target = RUNTIMES.get(runtime)
+    if target is None:
+        raise ValueError(f"unknown runtime {runtime!r}; known: {', '.join(sorted(RUNTIMES))}")
+    module, _, attr = target.partition(":")
+    found: Backend = getattr(importlib.import_module(module), attr)
+    return found
+
+
+def backend_for(w: Workload | None = None, host: Host | dict[str, Any] | None = None) -> Backend:
+    """The backend that runs `w`: the one of its runtime, Podman when it has none."""
+    return load(runtime_of(w))
+
+
+def offered(w: Workload, host: Host | dict[str, Any], store: Store) -> dict[str, str]:
+    """Every runtime, with "" when it can run `w` on `host` and else the reason why not
+    (what a person reads in the install flow)."""
+    return {name: load(name).unavailable(w, host, store) for name in RUNTIMES}
