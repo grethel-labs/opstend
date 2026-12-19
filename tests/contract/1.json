@@ -295,6 +295,10 @@
    "required": [],
    "body": []
   },
+  "GET /api/jobs/waiting": {
+   "required": [],
+   "body": []
+  },
   "GET /api/jobs/{job_id}": {
    "required": [
     "path:job_id"
@@ -383,6 +387,12 @@
   },
   "GET /api/proxmox": {
    "required": [],
+   "body": []
+  },
+  "GET /api/proxmox/firewall/{cluster_id}": {
+   "required": [
+    "path:cluster_id"
+   ],
    "body": []
   },
   "GET /api/proxmox/guests/{guest_id}/ha": {
@@ -618,6 +628,14 @@
     "id"
    ]
   },
+  "MCP get_proxmox_firewall": {
+   "required": [
+    "body:cluster"
+   ],
+   "body": [
+    "cluster"
+   ]
+  },
   "MCP get_system": {
    "required": [
     "body:id"
@@ -802,6 +820,24 @@
    ],
    "body": [
     "id"
+   ]
+  },
+  "MCP prepare_proxmox_firewall_change": {
+   "required": [
+    "body:cluster",
+    "body:scope"
+   ],
+   "body": [
+    "add_rules",
+    "aliases",
+    "cluster",
+    "deadline",
+    "ipsets",
+    "management",
+    "name",
+    "options",
+    "rules",
+    "scope"
    ]
   },
   "MCP prepare_update_rollout": {
@@ -1202,6 +1238,16 @@
     "title"
    ]
   },
+  "POST /api/jobs/start": {
+   "required": [
+    "body:jobs"
+   ],
+   "body": [
+    "at",
+    "jobs",
+    "when"
+   ]
+  },
   "POST /api/jobs/{job_id}/approve": {
    "required": [
     "path:job_id"
@@ -1216,6 +1262,16 @@
    ],
    "body": [
     "reason"
+   ]
+  },
+  "POST /api/jobs/{job_id}/start": {
+   "required": [
+    "path:job_id"
+   ],
+   "body": [
+    "at",
+    "fingerprint",
+    "when"
    ]
   },
   "POST /api/model-service": {
@@ -1490,6 +1546,24 @@
     "members",
     "name",
     "passwords"
+   ]
+  },
+  "POST /api/proxmox/firewall/{cluster_id}/jobs": {
+   "required": [
+    "path:cluster_id",
+    "body:scope"
+   ],
+   "body": [
+    "add_rules",
+    "aliases",
+    "deadline",
+    "groups",
+    "ipsets",
+    "management",
+    "name",
+    "options",
+    "rules",
+    "scope"
    ]
   },
   "POST /api/proxmox/guests/{guest_id}/ha": {

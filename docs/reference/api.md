@@ -204,6 +204,9 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `GET /api/jobs` | viewer | Jobs, newest first |
 | `POST /api/jobs` | operator | Preview a job from registered actions |
 | `POST /api/application-operations` | operator | Request a scoped start, stop, restart, backup or configuration job by exact application ID |
+| `GET /api/jobs/waiting` | viewer | Jobs a person can start in one go: those awaiting approval and those approved but waiting for the maintenance window, each with what it does, its `fingerprint` and whether this session may start it (`why_not` says why not) |
+| `POST /api/jobs/start` | operator | Start the jobs the person saw in `GET /api/jobs/waiting`, all at the chosen time |
+| `POST /api/jobs/{job_id}/start` | operator | A person chooses when a job starts: `now`, `window` (the next maintenance window) or `at` a time |
 | `GET /api/jobs/{job_id}` | viewer | One job with its steps and audit events |
 | `POST /api/jobs/{job_id}/approve` | operator | Approve a previewed job; it runs on the cluster leader |
 | `POST /api/jobs/{job_id}/reject` | operator | Reject a job that waits for approval |
@@ -323,6 +326,8 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `POST /api/proxmox/cluster` | admin | Join standalone Proxmox nodes into one cluster |
 | `GET /api/proxmox/guests/{guest_id}/ha` | viewer | Whether a guest can fail over, and what is missing if not |
 | `POST /api/proxmox/guests/{guest_id}/ha` | operator | Preview turning high availability of a guest on or off |
+| `GET /api/proxmox/firewall/{cluster_id}` | viewer | The Proxmox firewall of one system: every level with what it holds, as read now |
+| `POST /api/proxmox/firewall/{cluster_id}/jobs` | operator | Prepare a change of the Proxmox firewall at one level (the datacenter, a node, a guest - also one OpsTend did not create) |
 | `GET /api/hosts/{host_id}/containers` | viewer | What a Proxmox host last said about containers for applications |
 | `PUT /api/hosts/{host_id}/containers` | admin | Which bridge, addresses, storage and guest numbers OpsTend may use on this host |
 | `POST /api/hosts/{host_id}/containers/check` | operator | Ask a Proxmox host again what it offers for containers (programs, firewall, storage) |
@@ -705,7 +710,7 @@ Change how people sign in with an identity provider. Needs your password.
 
 Role: **admin (web app only)**.
 
-Body (`Change`):
+Body (`opstend__api__identity__Change`):
 
 | Field | Type | Default | Meaning |
 | --- | --- | --- | --- |
@@ -2518,6 +2523,45 @@ Body (`HaChange`):
 | --- | --- | --- | --- |
 | `enable` | boolean | **required** |  |
 
+### `GET /api/proxmox/firewall/{cluster_id}`
+
+The Proxmox firewall of one system: every level with what it holds, as read now.
+
+Role: **viewer**.
+
+| Parameter | In | Type | Required |
+| --- | --- | --- | --- |
+| `cluster_id` | path | string | yes |
+
+### `POST /api/proxmox/firewall/{cluster_id}/jobs`
+
+Prepare a change of the Proxmox firewall at one level (the datacenter, a node, a
+guest - also one OpsTend did not create). It does NOT run: the preview shows what
+changes rule by rule, and a person approves it. Turning a firewall on for the first
+time keeps the web interface and OpsTend reachable and is taken back by the host
+itself unless OpsTend confirms it.
+
+Role: **operator**.
+
+| Parameter | In | Type | Required |
+| --- | --- | --- | --- |
+| `cluster_id` | path | string | yes |
+
+Body (`opstend__proxmox__firewall_write__Change`):
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `scope` | `cluster` \\| `node` \\| `guest` | **required** |  |
+| `name` | string |  |  |
+| `options` | map to string \\| integer \\| boolean |  |  |
+| `rules` | list of object |  |  |
+| `add_rules` | list of object |  |  |
+| `aliases` | map to string |  |  |
+| `ipsets` | map to list of string |  |  |
+| `groups` | map to list of object |  |  |
+| `deadline` | integer |  |  |
+| `management` | list of string |  |  |
+
 ## Applications
 
 ### `GET /api/workloads/{workload_id}/publications`
@@ -3571,6 +3615,54 @@ Body (`JobIn`):
 | `target` | string | **required** |  |
 | `reason` | string |  |  |
 | `steps` | list of StepIn | **required** |  |
+
+### `GET /api/jobs/waiting`
+
+Jobs a person can start in one go: those awaiting approval and those approved but
+waiting for the maintenance window, each with what it does, its `fingerprint` and
+whether this session may start it (`why_not` says why not). `next_window` is when
+"in the next maintenance window" is.
+
+Role: **viewer**.
+
+### `POST /api/jobs/start`
+
+Start the jobs the person saw in `GET /api/jobs/waiting`, all at the chosen time.
+Send each job's `id` and `fingerprint`: a job that changed since, that a person may
+not approve with this access, or that is no longer waiting is skipped with the
+reason, and nothing else is started. Jobs run in their usual order, one after another
+where they touch the same target.
+
+Role: **operator**.
+
+Body (`StartMany`):
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `when` | `now` \\| `window` \\| `at` | `"now"` |  |
+| `at` | string |  |  |
+| `jobs` | list of StartJob | **required** |  |
+
+### `POST /api/jobs/{job_id}/start`
+
+A person chooses when a job starts: `now`, `window` (the next maintenance window)
+or `at` a time. Approves a job that awaits approval; moves one that is approved and
+waits (also one that waits for the window). The choice is the person's: the rules do
+not put the job back in the window.
+
+Role: **operator**.
+
+| Parameter | In | Type | Required |
+| --- | --- | --- | --- |
+| `job_id` | path | string | yes |
+
+Body (`StartIn`):
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `when` | `now` \\| `window` \\| `at` | `"now"` |  |
+| `at` | string |  |  |
+| `fingerprint` | string |  |  |
 
 ### `GET /api/jobs/{job_id}`
 
