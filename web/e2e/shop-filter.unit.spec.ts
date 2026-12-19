@@ -35,7 +35,7 @@ test("search matches name, description, publisher and category, ignoring case an
   expect(filterPrograms(all, { q: "PASSWORD", seg: "all", cat: "all" }).map((p) => p.id)).toEqual(["vaultwarden"]);
   expect(filterPrograms(all, { q: "grethel", seg: "all", cat: "all" }).map((p) => p.id)).toEqual(["whoami"]);
   expect(filterPrograms(all, { q: "  media ", seg: "all", cat: "all" }).map((p) => p.id)).toEqual(["jellyfin"]);
-  expect(filterPrograms([prog("x", { name: "Café" })], { q: "cafe", seg: "all", cat: "all" })).toHaveLength(1);
+  expect(filterPrograms([prog("x", { name: "Caf\u00e9" })], { q: "cafe", seg: "all", cat: "all" })).toHaveLength(1);
   expect(filterPrograms(all, { q: "nothing at all", seg: "all", cat: "all" })).toEqual([]);
 });
 

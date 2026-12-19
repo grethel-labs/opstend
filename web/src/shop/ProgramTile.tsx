@@ -1,6 +1,6 @@
 import { RolePill } from "../components/ServiceRole";
 import { Pill } from "../components/ui";
-import { href, useLang, useT } from "../lib";
+import { href, useLang, useT, useTn } from "../lib";
 import { UpdateBand } from "./UpdateBand";
 import type { Instance, Program } from "./types";
 
@@ -13,6 +13,7 @@ export const mainInstance = (p: Program): Instance | undefined =>
 /** One tile per program. Never more than one state, one mark and two buttons. */
 export function ProgramTile({ program: p, canAct, onPromote }: { program: Program; canAct: boolean; onPromote?: (workload: string) => void }) {
   const t = useT();
+  const tn = useTn();
   const lang = useLang();
   const inst = mainInstance(p);
   const programHref = href(`/apps/program/${encodeURIComponent(p.id)}`);
@@ -39,7 +40,7 @@ export function ProgramTile({ program: p, canAct, onPromote }: { program: Progra
       <p>{p.description}</p>
       {inst ? (
         <>
-          <div className="small muted">v{inst.version}{inst.host_name ? ` · ${inst.host_name}` : ""}{more > 0 ? ` · ${t("+{count} more", { count: more })}` : ""}</div>
+          <div className="small muted">v{inst.version}{inst.host_name ? ` · ${inst.host_name}` : ""}{more > 0 ? ` · ${tn("{count} more instance", "{count} more instances", more)}` : ""}</div>
           {update && update.u && <UpdateBand instance={update.i} update={update.u} program={p.id} />}
           <div className="row">
             <a className="btn small" href={href(more > 0 ? `/apps/program/${encodeURIComponent(p.id)}` : `/apps/${encodeURIComponent(inst.workload)}`)}>{t("Open")}</a>
