@@ -115,6 +115,12 @@ Three gaps in the service releases also show up:
   same adapter id and:
   - for a stored approved entry, its `origin` equals `item.repository`;
   - for a built-in entry, its `homepage` names that GitHub repository.
+- **Rules the version in use breaks already.** A found item that is a version of an
+  entry, with every image's signature verified, is not stopped by a problem of the rules
+  for found adapters that the version in use has in the same words (the same service,
+  port and reach; for example inference's gateway publishes a port to the internet).
+  `widens(old, new)` decides then; anything new or wider stays a problem or waits for an
+  administrator. New services keep every rule. (Coordinator's decision, 2026-12-19.)
 - **Rights.** `workloads/redefine.py` gets `widens(old, new) -> list[str]`, the
   adapter-to-adapter form of the "grows" rules, with the same words. `describe` keeps its
   behaviour.

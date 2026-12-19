@@ -34,6 +34,8 @@ import logging
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
+import yaml
+
 from opstend.builder import draft
 from opstend.builder.published import (
     REPORT,
@@ -151,6 +153,29 @@ def unsafe(item: Found, old: Adapter, new: Adapter, follows: bool) -> list[str]:
     return reasons
 
 
+def known_problems(entry: Adapter | None, repository: str | None) -> set[str]:
+    """What the rules for found adapters say about the version in use itself, in their
+    words. A newer version that breaks only these rules in the same words is judged like
+    any other by what it may reach more (`widens`): a built-in service may do what found
+    ones may not (inference's gateway publishes a port to the internet)."""
+    if entry is None:
+        return set()
+    text = yaml.safe_dump(entry.model_dump(mode="json", exclude={"notes"}), sort_keys=False)
+    checked = draft.check(text, text, set(), entry.id, repository, by_person=True, published=True)
+    return {str(p) for p in checked.problems}
+
+
+def forgiven(item: Found, entry: Adapter) -> set[str] | None:
+    """The problems of the found service that the version in use has already, when these
+    are all its problems and every image's signature verified; None otherwise."""
+    if not item.problems:
+        return set()
+    if not item.images or any(c.signature != "verified" for c in item.images):
+        return None
+    known = known_problems(entry, item.repository)
+    return known if all(p.text in known for p in item.problems) else None
+
+
 def judge(
     item: Found,
     text: str | None,
@@ -161,14 +186,15 @@ def judge(
     """How the found service relates to the catalog (`Found.follow`), and the adapter that
     replaces the entry by itself when that is safe."""
     entry = entry_of(item, adapters, taken)
-    if entry is None or item.problems:
+    known = forgiven(item, entry) if entry is not None else None
+    if entry is None or known is None:
         return None, None
     if item.version == entry.version:
         return Follow(state="current", adapter=entry.id, current=entry.version), None
     if not newer(item.version, entry.version) or text is None:
         return None, None
     try:
-        made = adapter_from(item, text, entry.id)
+        made = adapter_from(item, text, entry.id, known)
     except ValueError as exc:
         return Follow(
             state="waits", adapter=entry.id, current=entry.version, reasons=[Note(text=str(exc))]
@@ -402,6 +428,19 @@ async def follow_all(rt: Runtime, report: Report, sources: Sources) -> None:
             taken_from(rt.store),
         )
         item.follow = state
+        if state is not None and item.problems:
+            # Forgiven (`forgiven`): the version in use has them already. Shown as notes,
+            # so that the page does not call the service unusable.
+            item.notes += [
+                Note(
+                    text=tr(
+                        "{problem} – already so in the version in use.",
+                        problem=p.stored_text("text"),
+                    )
+                )
+                for p in item.problems
+            ]
+            item.problems = []
         if made is None or state is None or state.adapter in done:
             continue
         done.add(state.adapter)
@@ -462,7 +501,7 @@ async def approve(rt: Runtime, item: Found, text: str, user: str) -> str:
     entry = entry_of(item, adapters, taken) or _unnoted(item, adapters, taken)
     if entry is None or entry.id != item.follow.adapter or not newer(item.version, entry.version):
         raise ValueError(tr("The catalog changed since the look. Look for new services again."))
-    made = adapter_from(item, text, entry.id)
+    made = adapter_from(item, text, entry.id, known_problems(entry, item.repository))
     await replace(rt, entry.id, stored(item, made))
     rt.audit.record(
         user,
@@ -485,9 +524,11 @@ __all__ = [
     "approve",
     "entry_of",
     "follow_all",
+    "forgiven",
     "in_use",
     "is_followed_builtin",
     "judge",
+    "known_problems",
     "look_state",
     "newer",
     "remember",
