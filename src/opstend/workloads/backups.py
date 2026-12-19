@@ -619,18 +619,16 @@ async def keep_secrets(plan: list[Command], runner: Runner, vault: Vault) -> Non
     leader, see `Jobs.adopt`) has none. A missing one is stored again from the vault;
     when that cannot be done the try fails with a sentence that says what happened.
     """
+    backend = backend_for()
     gone = []
     for cmd in plan:
-        if (
-            cmd.creates
-            and (await runner.run(["podman", "secret", "exists", cmd.creates], check=False)).code
-        ):
+        if cmd.creates and not await backend.secret_exists(runner, cmd.creates):
             gone.append(cmd)
     if not gone:
         return
     log.warning("secrets of a trial copy were gone; storing them again")
     try:
-        await backend_for().execute(gone, runner, vault)
+        await backend.execute(gone, runner, vault)
     except Exception as exc:
         raise RuntimeError(secrets_lost()) from exc
 
