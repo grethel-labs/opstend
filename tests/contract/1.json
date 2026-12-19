@@ -1739,7 +1739,8 @@
     "name",
     "prefixes",
     "secret_id_days",
-    "secret_id_uses"
+    "secret_id_uses",
+    "writer"
    ]
   },
   "POST /api/secrets/apps/{name}/secret-id": {
@@ -1780,6 +1781,15 @@
    "body": [
     "field",
     "path"
+   ]
+  },
+  "POST /api/secrets/apps/{name}/writer": {
+   "required": [
+    "path:name",
+    "body:enabled"
+   ],
+   "body": [
+    "enabled"
    ]
   },
   "POST /api/secrets/grants": {
