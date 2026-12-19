@@ -349,6 +349,12 @@
    "required": [],
    "body": []
   },
+  "GET /api/proxmox/firewall/{cluster_id}": {
+   "required": [
+    "path:cluster_id"
+   ],
+   "body": []
+  },
   "GET /api/proxmox/guests/{guest_id}/ha": {
    "required": [
     "path:guest_id"
@@ -526,7 +532,8 @@
    ],
    "body": [
     "prepare",
-    "question"
+    "question",
+    "request_id"
    ]
   },
   "MCP cluster_status": {
@@ -575,6 +582,14 @@
    ],
    "body": [
     "id"
+   ]
+  },
+  "MCP get_proxmox_firewall": {
+   "required": [
+    "body:cluster"
+   ],
+   "body": [
+    "cluster"
    ]
   },
   "MCP get_system": {
@@ -716,6 +731,24 @@
    ],
    "body": [
     "id"
+   ]
+  },
+  "MCP prepare_proxmox_firewall_change": {
+   "required": [
+    "body:cluster",
+    "body:scope"
+   ],
+   "body": [
+    "add_rules",
+    "aliases",
+    "cluster",
+    "deadline",
+    "ipsets",
+    "management",
+    "name",
+    "options",
+    "rules",
+    "scope"
    ]
   },
   "MCP prepare_update_rollout": {
@@ -1365,6 +1398,24 @@
     "passwords"
    ]
   },
+  "POST /api/proxmox/firewall/{cluster_id}/jobs": {
+   "required": [
+    "path:cluster_id",
+    "body:scope"
+   ],
+   "body": [
+    "add_rules",
+    "aliases",
+    "deadline",
+    "groups",
+    "ipsets",
+    "management",
+    "name",
+    "options",
+    "rules",
+    "scope"
+   ]
+  },
   "POST /api/proxmox/guests/{guest_id}/ha": {
    "required": [
     "path:guest_id",
@@ -1438,9 +1489,20 @@
     "body:hostname"
    ],
    "body": [
+    "access",
+    "address",
     "certificate",
+    "guest",
+    "host",
     "hostname",
-    "protocol"
+    "kind",
+    "port",
+    "protocol",
+    "public_port",
+    "service",
+    "upstream_https",
+    "via",
+    "workload"
    ]
   },
   "POST /api/publications/{pub_id}/restore": {
@@ -1935,7 +1997,8 @@
    "body": [
     "history",
     "prepare",
-    "question"
+    "question",
+    "request_id"
    ]
   },
   "POST /api/zorec/console": {

@@ -312,6 +312,8 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `POST /api/proxmox/cluster` | admin | Join standalone Proxmox nodes into one cluster |
 | `GET /api/proxmox/guests/{guest_id}/ha` | viewer | Whether a guest can fail over, and what is missing if not |
 | `POST /api/proxmox/guests/{guest_id}/ha` | operator | Preview turning high availability of a guest on or off |
+| `GET /api/proxmox/firewall/{cluster_id}` | viewer | The Proxmox firewall of one system: every level with what it holds, as read now |
+| `POST /api/proxmox/firewall/{cluster_id}/jobs` | operator | Prepare a change of the Proxmox firewall at one level (the datacenter, a node, a guest - also one OpsTend did not create) |
 | `POST /api/guests/{guest_id}/screen` | admin (web app only) | Open a one-time screen session for a Proxmox VM (administrators, in the web app) |
 | `GET /metrics` | viewer | The state of the fleet in the Prometheus text format |
 
@@ -672,7 +674,7 @@ Change how people sign in with an identity provider. Needs your password.
 
 Role: **admin (web app only)**.
 
-Body (`Change`):
+Body (`opstend__api__identity__Change`):
 
 | Field | Type | Default | Meaning |
 | --- | --- | --- | --- |
@@ -2313,6 +2315,45 @@ Body (`HaChange`):
 | Field | Type | Default | Meaning |
 | --- | --- | --- | --- |
 | `enable` | boolean | **required** |  |
+
+### `GET /api/proxmox/firewall/{cluster_id}`
+
+The Proxmox firewall of one system: every level with what it holds, as read now.
+
+Role: **viewer**.
+
+| Parameter | In | Type | Required |
+| --- | --- | --- | --- |
+| `cluster_id` | path | string | yes |
+
+### `POST /api/proxmox/firewall/{cluster_id}/jobs`
+
+Prepare a change of the Proxmox firewall at one level (the datacenter, a node, a
+guest - also one OpsTend did not create). It does NOT run: the preview shows what
+changes rule by rule, and a person approves it. Turning a firewall on for the first
+time keeps the web interface and OpsTend reachable and is taken back by the host
+itself unless OpsTend confirms it.
+
+Role: **operator**.
+
+| Parameter | In | Type | Required |
+| --- | --- | --- | --- |
+| `cluster_id` | path | string | yes |
+
+Body (`opstend__proxmox__firewall_write__Change`):
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `scope` | `cluster` \\| `node` \\| `guest` | **required** |  |
+| `name` | string |  |  |
+| `options` | map to string \\| integer \\| boolean |  |  |
+| `rules` | list of object |  |  |
+| `add_rules` | list of object |  |  |
+| `aliases` | map to string |  |  |
+| `ipsets` | map to list of string |  |  |
+| `groups` | map to list of object |  |  |
+| `deadline` | integer |  |  |
+| `management` | list of string |  |  |
 
 ## Applications
 

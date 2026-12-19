@@ -59,6 +59,7 @@ OPSTEND_COMMANDS = (
     "build-source",
     "host-zfs-boot",
     "proxmox-token",
+    "proxmox-firewall",
     "resolver-apply",
     "directory-vm",
     "directory-serve",

@@ -115,6 +115,7 @@ def test_no_tool_leads_to_an_approval_or_a_secret():
                 "/api/rollouts",
                 "/api/network/insights/{id}/fix",
                 "/api/cluster/host-changes",
+                "/api/proxmox/firewall/{cluster}/jobs",
             ), "a new route that changes something needs a look at what it can do"
 
 

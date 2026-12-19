@@ -1,0 +1,268 @@
+"""`opstend proxmox-firewall` (root, on a Proxmox VE server): the way back for the first
+enabling of the firewall, kept on the host itself.
+
+OpsTend turns the firewall on and then checks that it still reaches the Proxmox API and
+its nodes. If the firewall cut OpsTend off, OpsTend cannot take it back - and it must
+not be the one to do it. So before enabling, OpsTend's agent on the host runs this
+command to arm a timer on the host. It works like "commit confirmed" on a router:
+
+* `arm`: writes what to restore and starts a systemd timer. When the timer fires, the
+  host puts the options back by itself (`pvesh set …/options`, with root's own access to
+  the cluster file system; no API token and no network). If that does not work on a
+  datacenter or node (no quorum, say), it stops `pve-firewall`, which removes every rule:
+  an open host is better than a host nobody can reach.
+* `confirm`: OpsTend did reach everything. The timer is stopped and the state removed.
+* `restore`: OpsTend saw it did not, and takes the firewall back at once.
+* `status`: `armed`, `confirmed`, `rolled_back` or `unknown`.
+
+The request is JSON on standard input, nothing else is read; what it may name is fixed
+here: an id, a level (the datacenter, a node, a guest), and for each option the earlier
+value (or none). It can restore only options of the firewall that `firewall_write` may
+set, and only to values it would accept. The rollback itself is started by the timer, not
+by the agent (the agent does not accept `--rollback`).
+"""
+
+from __future__ import annotations
+
+import contextlib
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any, Literal
+
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
+
+from opstend.proxmox.firewall import Place
+from opstend.proxmox.firewall_write import OPTIONS, ChangeError, clean_options
+
+STATE = Path("/var/lib/opstend/firewall-guard")
+OWN = "/opt/opstend/current/bin/opstend"
+UNIT = "opstend-firewall-guard-{id}"
+MAX_REQUEST = 16384
+MIN_SECONDS, MAX_SECONDS = 20, 3600
+
+Run = Callable[[list[str]], str]
+
+
+class Where(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    kind: Literal["cluster", "node", "guest"]
+    node: str = Field(default="", pattern=r"^[A-Za-z0-9][A-Za-z0-9-]{0,62}$|^$")
+    vmid: int = Field(default=0, ge=0, le=999999999)
+    guest_type: Literal["", "qemu", "lxc"] = ""
+
+    @model_validator(mode="after")
+    def _complete(self) -> Where:
+        if self.kind == "node" and not self.node:
+            raise ValueError("a node needs its name")
+        if self.kind == "guest" and not (self.node and self.vmid and self.guest_type):
+            raise ValueError("a guest needs its node, number and type")
+        return self
+
+    def place(self) -> Place:
+        return Place(self.kind, self.node, self.vmid, self.guest_type)
+
+
+class Request(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    op: Literal["arm", "confirm", "restore", "status"]
+    id: str = Field(pattern=r"^[0-9a-f]{12}$")
+    seconds: int = Field(default=300, ge=MIN_SECONDS, le=MAX_SECONDS)
+    where: Where | None = None
+    # Option -> the value it had; null: it was not set (take it away again).
+    restore: dict[str, str | None] = Field(default_factory=dict, max_length=20)
+
+    @model_validator(mode="after")
+    def _arm(self) -> Request:
+        if self.op == "arm":
+            if self.where is None or not self.restore:
+                raise ValueError("arm needs a level and what to restore")
+            try:
+                clean_options(self.where.kind, dict(self.restore))
+            except ChangeError as exc:
+                raise ValueError("an option that cannot be restored") from exc
+        return self
+
+
+def _run(argv: list[str]) -> str:
+    return subprocess.run(argv, check=True, capture_output=True, text=True, timeout=60).stdout
+
+
+def own_command() -> str:
+    """The command the timer starts: the installed one; a copy run from elsewhere (a
+    test, a checkout) names itself."""
+    found = os.path.abspath(sys.argv[0]) if sys.argv and sys.argv[0] else OWN
+    return found if os.path.basename(found) == "opstend" and os.path.isfile(found) else OWN
+
+
+class Guard:
+    def __init__(
+        self,
+        run: Run = _run,
+        state: Path = STATE,
+        command: Callable[[], str] = own_command,
+        now: Callable[[], float] = time.time,
+    ) -> None:
+        self.run = run
+        self.state = state
+        self.command = command
+        self.now = now
+
+    def _file(self, id_: str, name: str = "armed") -> Path:
+        return self.state / f"{id_}.{name}"
+
+    def _write(self, path: Path, data: dict[str, Any]) -> None:
+        self.state.mkdir(parents=True, exist_ok=True, mode=0o700)
+        os.chmod(self.state, 0o700)
+        temp = path.with_suffix(".tmp")
+        fd = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w") as handle:
+            json.dump(data, handle)
+        temp.replace(path)
+
+    def _take(self, id_: str, to: str) -> dict[str, Any] | None:
+        """Claim the armed state: only one of the timer, `confirm` and `restore` gets it."""
+        try:
+            self._file(id_).rename(self._file(id_, to))
+        except FileNotFoundError:
+            return None
+        loaded = json.loads(self._file(id_, to).read_text())
+        return loaded if isinstance(loaded, dict) else None
+
+    # -- the operations ------------------------------------------------------------
+
+    def handle(self, req: Request) -> dict[str, Any]:
+        if req.op == "arm":
+            return self.arm(req)
+        if req.op == "confirm":
+            return {"state": self.confirm(req.id)}
+        if req.op == "restore":
+            return {"state": self.rollback(req.id, "restored")}
+        return {"state": self.status(req.id)}
+
+    def arm(self, req: Request) -> dict[str, Any]:
+        if req.where is None:
+            raise ValueError("arm needs a level")
+        unit = UNIT.format(id=req.id)
+        self._write(
+            self._file(req.id),
+            {
+                "id": req.id,
+                "where": req.where.model_dump(),
+                "restore": req.restore,
+                "until": self.now() + req.seconds,
+            },
+        )
+        try:
+            self.run(
+                [
+                    "systemd-run",
+                    f"--unit={unit}",
+                    f"--on-active={req.seconds}s",
+                    "--timer-property=AccuracySec=1s",
+                    "--collect",
+                    "--quiet",
+                    self.command(),
+                    "proxmox-firewall",
+                    "--rollback",
+                    req.id,
+                ]
+            )
+        except (subprocess.CalledProcessError, OSError):
+            self._file(req.id).unlink(missing_ok=True)
+            raise
+        return {"state": "armed", "seconds": req.seconds}
+
+    def confirm(self, id_: str) -> str:
+        if self._take(id_, "confirmed") is None:
+            return self.status(id_)
+        self._stop(id_)
+        return "confirmed"
+
+    def _stop(self, id_: str) -> None:
+        # If it cannot be stopped, the timer fires, finds nothing armed and does nothing.
+        with contextlib.suppress(subprocess.CalledProcessError, OSError):
+            self.run(["systemctl", "stop", f"{UNIT.format(id=id_)}.timer"])
+
+    def status(self, id_: str) -> str:
+        for name, state in (
+            ("armed", "armed"),
+            ("confirmed", "confirmed"),
+            ("rolled", "rolled_back"),
+            ("restored", "restored"),
+        ):
+            if self._file(id_, name).exists():
+                return state
+        return "unknown"
+
+    def rollback(self, id_: str, to: str = "rolled") -> str:
+        """Put the options back (the timer, or `restore`). Does nothing when `confirm`
+        or another rollback got there first."""
+        found = self._take(id_, to)
+        if found is None:
+            return self.status(id_)
+        self._stop(id_)
+        where = Where.model_validate(found["where"])
+        restore = {str(k): v for k, v in dict(found["restore"]).items()}
+        try:
+            self._set(where, restore)
+        except (subprocess.CalledProcessError, OSError):
+            if where.kind == "guest":
+                raise
+            # Not even root's own access to the cluster file system works: an open host
+            # is better than one nobody can reach.
+            self.run(["systemctl", "stop", "pve-firewall"])
+            return "stopped"
+        return "rolled_back" if to == "rolled" else "restored"
+
+    def _set(self, where: Where, restore: dict[str, str | None]) -> None:
+        values = {k: v for k, v in restore.items() if v is not None}
+        gone = sorted(k for k, v in restore.items() if v is None)
+        # Revalidated here, not trusted from the state file.
+        clean_options(where.kind, dict(restore))
+        for key in restore:
+            if key not in OPTIONS[where.kind] or not re.fullmatch(r"[a-z_]+", key):
+                raise ValueError(key)
+        argv = ["pvesh", "set", f"{where.place().base}/options"]
+        for key, value in sorted(values.items()):
+            argv += [f"--{key}", str(value)]
+        if gone:
+            argv += ["--delete", ",".join(gone)]
+        self.run(argv)
+
+
+def cli(
+    rollback: str | None = None,
+    is_pve: Callable[[], bool] = lambda: Path("/etc/pve").is_dir(),
+    guard: Guard | None = None,
+    read: Callable[[int], str] | None = None,
+) -> int:
+    if not is_pve():
+        print("this machine is not a Proxmox VE server (no /etc/pve)", file=sys.stderr)
+        return 2
+    guard = guard or Guard()
+    try:
+        if rollback is not None:
+            if not re.fullmatch(r"[0-9a-f]{12}", rollback):
+                print("not an id", file=sys.stderr)
+                return 2
+            print(json.dumps({"state": guard.rollback(rollback)}))
+            return 0
+        text = (read or sys.stdin.read)(MAX_REQUEST)
+        answer = guard.handle(Request.model_validate_json(text))
+    except ValidationError:
+        print("the request is not one this command accepts", file=sys.stderr)
+        return 2
+    except (subprocess.CalledProcessError, OSError, ValueError) as exc:
+        reason = getattr(exc, "stderr", "") or str(exc)
+        print(str(reason).strip()[-300:], file=sys.stderr)
+        return 1
+    print(json.dumps(answer))
+    return 0

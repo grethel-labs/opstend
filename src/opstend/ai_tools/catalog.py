@@ -386,6 +386,63 @@ TOOLS: tuple[Tool, ...] = (
         role=Role.OPERATOR,
         changes=True,
     ),
+    _read(
+        "get_proxmox_firewall",
+        "Proxmox firewall",
+        "The firewall of one Proxmox system, level by level (datacenter, nodes, guests): "
+        "whether it is on, its policies and rules, aliases and IP sets. A level that is "
+        "off applies none of its rules; with the datacenter off, no rule of any level "
+        "applies.",
+        "/api/proxmox/firewall/{cluster}",
+        params={"cluster": _id("Proxmox system (its cluster name)")},
+        required=("cluster",),
+    ),
+    Tool(
+        "prepare_proxmox_firewall_change",
+        "Prepare a Proxmox firewall change",
+        "Prepare a job that sets options, rules, aliases or IP sets on one level of the "
+        "Proxmox firewall: the datacenter, a node or a guest, also one OpsTend did not "
+        "create. It does NOT run: the preview shows the difference rule by rule, and a "
+        "person approves it. Turning a firewall on for the first time keeps the web "
+        "interface and OpsTend reachable, and the host takes it back by itself unless "
+        "OpsTend confirms within `deadline` seconds. `rules` replaces all rules of the "
+        "level (in order); `add_rules` only adds. A rule: type in/out, action "
+        "ACCEPT/DROP/REJECT, optional source, dest, proto, dport, comment.",
+        "POST",
+        "/api/proxmox/firewall/{cluster}/jobs",
+        params={
+            "cluster": _id("Proxmox system (its cluster name)"),
+            "scope": _text("The level.", enum=["cluster", "node", "guest"]),
+            "name": _text(
+                "A node: its name. A guest: its id from list_vms_and_containers. The "
+                "datacenter: leave empty.",
+                maxLength=120,
+            ),
+            "options": {
+                "type": "object",
+                "description": 'Option -> value, such as {"enable": 1, "policy_in": "DROP"}; '
+                "null removes it.",
+            },
+            "rules": {"type": "array", "items": {"type": "object"}, "maxItems": 300},
+            "add_rules": {"type": "array", "items": {"type": "object"}, "maxItems": 100},
+            "aliases": {"type": "object", "description": "Name -> address or network."},
+            "ipsets": {"type": "object", "description": "Name -> list of addresses."},
+            "deadline": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 3600,
+                "description": "Seconds to confirm the first enabling (default 300).",
+            },
+            "management": {
+                "type": "array",
+                "items": {"type": "string"},
+                "description": "More addresses or networks that must keep reaching the hosts.",
+            },
+        },
+        required=("cluster", "scope"),
+        role=Role.OPERATOR,
+        changes=True,
+    ),
     Tool(
         "prepare_update_rollout",
         "Prepare updates",

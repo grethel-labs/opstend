@@ -228,6 +228,12 @@ def build_parser() -> argparse.ArgumentParser:
         metavar="NAME",
         help="remove OpsTend's other API tokens and keep this one (after it was stored)",
     )
+    pve_firewall = sub.add_parser(
+        "proxmox-firewall",
+        help="arm, confirm or take back the way back of a firewall change on this Proxmox VE "
+        "server (JSON on stdin, root)",
+    )
+    pve_firewall.add_argument("--rollback", metavar="ID", help=argparse.SUPPRESS)
     sub.add_parser(
         "openbao-rights",
         help="give OpsTend's policy in the OpenBao on this host its rights, over OpenBao's "
@@ -485,6 +491,10 @@ def main(argv: list[str] | None = None) -> int:
         from opstend.proxmox import hostside as pve_host
 
         return pve_host.cli(prune_keep=args.prune)
+    if args.command == "proxmox-firewall":
+        from opstend.proxmox import firewall_guard
+
+        return firewall_guard.cli(rollback=args.rollback)
     if args.command == "realm-apply":
         from opstend import realm
 
