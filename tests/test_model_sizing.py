@@ -149,8 +149,8 @@ def test_the_reply_budget_is_at_least_4096_tokens():
 def test_every_model_of_the_table_has_a_known_architecture():
     """An unknown model would be sized with a guess: a new model in the table needs its
     cache size here first."""
-    for model_id in _table():
-        assert model_id in sizing.ARCH, model_id
+    for model_id, model in _table().items():
+        assert sizing.arch_of(model) is not sizing.UNKNOWN, model_id
     assert ms.table("inference-engine") == ms.table("inference-engine-vulkan")
     assert {"inference-engine", "inference-engine-vulkan"} <= set(load_builtin())
 

@@ -188,6 +188,11 @@ def check_entry(raw: dict[str, Any]) -> dict[str, Any]:
         )
     _file(entry, tr("The model"))
     if entry.get("draft") is not None:
+        # A draft head of the same repository and commit may leave them out (the tables
+        # of the model service do).
+        if isinstance(entry["draft"], dict):
+            for key in ("repository", "revision"):
+                entry["draft"].setdefault(key, entry.get(key))
         _file(entry["draft"], tr("The draft head"))
     for artifact in entry.get("artifacts") or []:
         _file(artifact, tr("A file the model needs"))

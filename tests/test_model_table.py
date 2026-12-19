@@ -120,17 +120,14 @@ def test_quantization_from_the_file_name():
 def test_the_model_setting_offers_the_live_table():
     rt = _rt()
     asyncio.run(mt.import_suggested(rt))
-    mine = mt.added(mt.check_entry(UNCENSORED), "owner")
+    mine = mt.added(mt.check_entry({**UNCENSORED, "id": "qwen4-35b-a3b-mine"}), "owner")
     asyncio.run(rt.write({"op": "put", "kind": mt.KIND, "id": mine["id"], "data": mine}))
     for adapter_id in ("inference-engine-vulkan", "inference-vulkan"):
         setting = ms.model_setting(rt.adapters()[adapter_id])
-        assert "qwen4-35b-a3b-uncensored" in setting.options
+        assert "qwen4-35b-a3b-mine" in setting.options
         assert setting.options[0] == "qwen3.6-35b-a3b", "the release's own come first"
-    assert (
-        ms.entry("qwen4-35b-a3b-uncensored", "inference-engine-vulkan")["origin"]["kind"] == "added"
-    )
+    assert ms.entry("qwen4-35b-a3b-mine", "inference-engine-vulkan")["origin"]["kind"] == "added"
     assert rt.catalog["inference-engine-vulkan"] is not rt.adapters()["inference-engine-vulkan"]
     assert (
-        "qwen4-35b-a3b-uncensored"
-        not in ms.model_setting(rt.catalog["inference-engine-vulkan"]).options
+        "qwen4-35b-a3b-mine" not in ms.model_setting(rt.catalog["inference-engine-vulkan"]).options
     )
