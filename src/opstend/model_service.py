@@ -1682,6 +1682,11 @@ async def _restore(rt: Runtime, result: dict[str, Any], key_from: str = "") -> N
 
 async def action(rt: Runtime, name: str, p: dict[str, Any]) -> Any:
     """The jobs of the model service and their checks (called by the action backends)."""
+    from opstend import model_replace
+
+    base = name.split(":", 1)[-1]
+    if base in model_replace.STEPS:
+        return await model_replace.action(rt, name, p)
     if name == "model_service.start":
         return await wait_for_start(rt, p)
     if name == "model_service.connect":
