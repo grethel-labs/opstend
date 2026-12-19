@@ -45,6 +45,15 @@ export type Instance = {
   update: Update | null;
 };
 
+// A service a source offers that is not taken over yet (mark "new"): no variants.
+export type Found = {
+  key: string;
+  release: string;
+  file_url: string;
+  signature: "verified" | "unsigned" | "failed" | "not_checked";
+  problems: { text: string }[];
+};
+
 export type Program = {
   // `<program>@<adapter>` for an adapter that names a program of another place; always
   // put it through encodeURIComponent in an address.
@@ -62,6 +71,7 @@ export type Program = {
   variants: Variant[];
   instances: Instance[];
   waiting: null | { version: string; status: string; reasons: { text: string }[] };
+  found: Found | null;
   // Why a program stands alone, for example an adapter that names a program of another place.
   problems: { text: string }[];
 };

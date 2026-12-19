@@ -9,7 +9,7 @@ const inst = (over: Partial<Instance> = {}): Instance => ({
 });
 const prog = (id: string, over: Partial<Program> = {}): Program => ({
   id, name: id, description: `${id} description`, category: "Media", publisher: null, origin: "builtin", repository: null,
-  version: "1.0.0", status: "approved", mark: null, system: false, variants: [], instances: [], waiting: null, problems: [], ...over,
+  version: "1.0.0", status: "approved", mark: null, system: false, variants: [], instances: [], waiting: null, problems: [], found: null, ...over,
 });
 const update = { state: "available", version: "2", kind: "minor", text: "", step: null, steps: null, scheduled_for: null, job: null, review: null } as const;
 
