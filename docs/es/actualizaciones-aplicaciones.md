@@ -2,9 +2,13 @@
 
 [English](../app-updates.md) · [Deutsch](../de/anwendungs-updates.md) · [Français](../fr/mises-a-jour-applications.md) · [Italiano](../it/aggiornamenti-applicazioni.md) · **Español**
 
-OpsTend busca dos veces al día versiones más recientes de las imágenes que ejecuta cada
-aplicación (o cuando pulsas **Buscar versiones nuevas** en su página) y las instala de
-forma segura.
+OpsTend busca versiones más recientes de las imágenes que ejecuta cada aplicación cada
+6 horas por defecto (cada 1 a 24 horas, o solo cuando se pide:
+`GET`/`PUT /api/catalog/look`), y cuando pulsas **Buscar versiones nuevas** en su página;
+una búsqueda en el catálogo (`POST /api/catalog/published/look`) comprueba después
+también todas las aplicaciones en marcha. Las instala de forma segura, y con la regla
+*autónoma* las revisa primero en una copia
+([actualizaciones autónomas](#actualizaciones-autonomas)).
 
 ## Qué cuenta como actualización
 
@@ -76,7 +80,8 @@ Cada solicitud se limita a 15 segundos y 4 MB.
 
 **Solo texto plano.** Las notas de la versión son textos escritos por otros. OpsTend las
 guarda como texto plano (el HTML del feed se convierte en texto), 3.000 caracteres como
-máximo por publicación con un enlace al resto, y nunca se las da a un modelo. La app nunca
+máximo por publicación con un enlace al resto, y solo se las da a un modelo con la regla *autónoma*, recortadas y cercadas como datos
+([lo que puede hacer Zorec](#lo-que-puede-hacer-zorec)). La app nunca
 las muestra como HTML: muestra una pequeña parte de su Markdown con elementos propios
 (títulos, listas, citas y avisos de GitHub con una etiqueta simple, código, y enlaces solo a
 direcciones https, que muestran adónde llevan), y todo lo demás como texto.
@@ -301,14 +306,92 @@ en la sandbox, la copia de seguridad y el cambio tardaron 80 segundos. Postgres 
 la misma aplicación se detuvo en la sandbox, porque no sabe leer los datos escritos por
 Postgres 17; los contenedores en marcha nunca se tocaron.
 
+## Actualizaciones autónomas
+
+Con **Instalar actualizaciones** en *autónoma*, cada versión ofrecida se **revisa primero
+en una copia de los datos**, y una versión que pasa se adopta sola en la ventana de
+mantenimiento, con un informe. La elección es por aplicación; **Ajustes, Aplicaciones**
+tiene el valor por defecto para las nuevas (`GET`/`PUT /api/apps/update-default`). Dos
+interruptores la amplían, ambos apagados al principio: *también versiones principales
+nuevas* y *también cuando puede hacer más* (este solo lo enciende un administrador, nunca
+una IA). Mientras un nodo ejecute aún un OpsTend más antiguo, *autónoma* funciona como
+*automática* y los endpoints de las revisiones responden `409`.
+
+**Los seis pasos.** Cada revisión es un documento propio (`GET /api/workloads/{id}/reviews`),
+en la pestaña **Versiones** de la aplicación:
+
+| # | Paso | Sin modelo | Con el modelo de Zorec |
+| --- | --- | --- | --- |
+| 1 | Encontrado | las imágenes exactas, por digest | lo mismo |
+| 2 | Notas | líneas marcadas por las reglas de palabras clave; en una versión más reciente una línea marcada te espera | las notas se leen en un formulario: rupturas, pasos a mano, ajustes nuevos, migraciones, cada uno citando su línea |
+| 3 | Función | copia de seguridad, la versión nueva en una copia, las comprobaciones del adaptador, sondas contra la versión en marcha y la copia | además sondas que elige Zorec y un juicio de los registros de la copia |
+| 4 | Seguridad | derechos comparados con la versión en marcha, análisis de imágenes, hallazgos nuevos | lo mismo; deciden las reglas |
+| 5 | Adaptador | se omite | si el paso 3 falló: hasta tres versiones nuevas del adaptador (`<versión>+zorec.<n>`), los pasos 3 y 4 otra vez con cada una |
+| 6 | Plan | el veredicto según reglas fijas | lo mismo |
+
+**El veredicto** sigue reglas fijas, nunca un modelo solo. *Pasada*: prueba,
+comprobaciones y sondas pasadas, sin derechos más amplios, sin hallazgo nuevo desde *alto*
+(o explotado conocido), sin paso a mano ni ajuste obligatorio nuevo nombrado. *Espera*:
+algo necesita a una persona (derechos más amplios o una versión principal sin su
+interruptor, un paso a mano, un ajuste nuevo, un hallazgo nuevo, un modelo que encontró
+errores en los registros, ninguna prueba posible). *Fallida*: la prueba, una comprobación o
+una sonda falló y ningún adaptador adaptado lo arregló.
+
+**Las sondas** son de tipos fijos: `http` (un GET con estado y texto esperados), `tcp`,
+`command` (una de las comprobaciones propias del adaptador, nunca un comando libre), `page`
+(la página de inicio y hasta diez enlaces que nombra dentro de la aplicación, cada uno por
+debajo de 500) y `same` (mismo estado y misma forma en la versión en marcha y en la copia).
+Veinte como máximo; cada una sale de la red propia de la aplicación, contra la copia y, solo
+leyendo, contra la aplicación en marcha. Las redirecciones no se siguen.
+
+**La adopción.** Una revisión pasada programa el trabajo de actualización de hoy para la
+próxima ventana de mantenimiento. Mantiene su categoría (correcciones o versiones más
+recientes); la política lo aprueba gracias a la revisión, mientras la parada de emergencia,
+los presupuestos, las esperas y la ventana siguen valiendo. Donde esa categoría solo
+informa, no se adopta nada. A su hora el trabajo corre como toda actualización: copia de
+seguridad, la versión nueva **otra vez** en una copia, cambio, comprobaciones, vuelta atrás
+si falla. Una versión revertida no se adopta otra vez por sí sola. En la revisión puedes
+**adoptar ahora**, **moverla** a más tarde o **retenerla** (`POST …/reviews/{review}/plan`,
+operador); un administrador **aprueba** una revisión que espera (`POST …/approve`).
+*Actualizar sin prueba* sigue siendo decisión de una persona con sesión en OpsTend.
+
+**Un adaptador adaptado** mantiene su id y su origen, usa exactamente las imágenes
+revisadas y no puede nombrar otras. La política lo aprueba (auditoría `adapter.approve`,
+actor `zorec`) para la actualización de esta aplicación solo cuando la revisión pasó con
+él. Un adaptador escrito en tu clúster recibe entonces esa versión; uno incorporado en
+OpsTend queda como está, la aplicación usa la definición adaptada y la próxima versión de
+la fuente vuelve a prevalecer.
+
+### Lo que puede hacer Zorec
+
+- **Leer como datos:** notas de la versión, registros de la copia, respuestas de las sondas,
+  recortados a una longitud fija y cercados como texto no fiable. Durante una revisión Zorec
+  no tiene herramientas.
+- **Responder en formularios:** el formulario de notas, una lista de sondas, un juicio de
+  los registros, un borrador de adaptador. Un elemento solo cuenta si cita una línea real;
+  una sonda solo si encaja con su tipo y con la aplicación. Una respuesta que no encaja dos
+  veces no cuenta, y el paso sigue como sin modelo.
+- **Nunca:** un shell en un host, una petición fuera de la aplicación, un cambio en la
+  aplicación en marcha, la aprobación de *actualizar sin prueba*, un cambio de su propia
+  regla.
+- **Qué modelo:** como para redactar adaptadores (**Ajustes, IA**): un modelo fuera de tu
+  red solo con el permiso de enviar fuera datos de la flota. Una revisión con modelo a la
+  vez; el informe nombra el modelo.
+
+**Las notificaciones** avisan cuando una actualización te espera, se adoptó o se revirtió
+(nombrando lo que una versión puede hacer de más) y, si lo activas, cuando una está
+programada ([notificaciones](../notifications.md)). Los programas de IA pueden listar y leer
+revisiones y preparar una (`list_update_reviews`, `get_update_review`,
+`prepare_update_review`); una persona la inicia.
+
 ## Límites hoy
 
 - La aplicación no está disponible entre el paso 3 y el final del paso 4.
-- Deciden las comprobaciones. Una versión nueva que responde pero se comporta mal no se
-  detecta.
+- Deciden las comprobaciones y las sondas. Una versión nueva que responde pero se comporta
+  mal donde ninguna sonda mira no se detecta.
 - OpsTend no hace los pasos que un fabricante quiere que se hagan a mano entre versiones:
   lee las notas de la versión en **Versiones** antes de las versiones más recientes y las
-  principales.
+  principales. Con *autónoma*, una revisión que encuentra un paso así te espera.
 - Las notas de la versión cubren repositorios públicos de GitHub, GitLab.com y Codeberg.
   Los changelogs necesitan encabezados de versión en Markdown. Los avisos requieren
   conocer la versión exacta en marcha.
