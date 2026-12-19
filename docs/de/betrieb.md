@@ -270,32 +270,34 @@ Lege Tokens unter **Einstellungen → API-Zugang** an und sende sie als
 
 ## KI-API-Keys für Personen
 
-Die KI-Modelle der Flotte lassen sich von außen nutzen (Apps, Coding-Tools, Home
-Assistant), mit API-Keys, die jede Person selbst erstellt. Ausführlich:
+Personen in der Directory-Gruppe `ai` (oder einer Gruppe der Administratoren) erstellen
+auf der Seite **Meine API-Keys** eigene Keys für die lokalen KI-Modelle der Flotte; ein
+Key funktioniert wenige Minuten, nachdem seine Besitzerin oder sein Besitzer die Gruppe
+verlassen hat, nicht mehr. Ein Administrator veröffentlicht den Port des Gateways für
+diese Keys als `ai.example.org`, ohne Anmeldeseite. Siehe
 [People's own AI API keys](../ai-keys.md).
 
-- **Wer:** Mitglieder der Directory-Gruppe `ai` oder einer Gruppe der
-  OpsTend-Administratoren (z. B. `opstend-admins`, `admins`), auch über verschachtelte
-  Gruppen. Nur Personen, die sich über den Identitätsanbieter mit ihrem Directory-Konto
-  anmelden; lokale OpsTend-Konten bekommen keine Keys.
-- **Gruppe `ai`:** legt OpsTend beim Einrichten seines Directory-Kontos an; auf älteren
+- **Wer:** Mitglieder der Gruppe, auch über verschachtelte Gruppen, die sich über den
+  Identitätsanbieter mit ihrem Directory-Konto anmelden. Lokale OpsTend-Konten bekommen
+  keine Keys; die Seite sagt das.
+- **Die Gruppe** legt OpsTend beim Einrichten seines Directory-Kontos an, auf älteren
   Installationen einmal per Systemauftrag „Gruppe ai im Directory anlegen“.
-- **Rolle `ai`:** unter **Einstellungen → Konten → Mit deinem
-  Identitätsanbieter anmelden** bei „Gruppen, die nur KI-Keys erstellen“ eintragen. Wer nur diese
-  Rolle hat, sieht nur **Meine API-Keys** und **Konto**; API, Live-Stream, MCP und
-  Konsolen antworten sonst mit 403.
-- **Seite „Meine API-Keys“:** Key erstellen (wird einmal angezeigt, OpsTend speichert
-  ihn nie), Liste mit erstellt, zuletzt benutzt, Anfragen heute, Widerrufen.
-  Administratoren sehen und widerrufen die Keys aller Personen.
+- **Die Rolle** ordnest du unter Einstellungen → Konten → Mit deinem Identitätsanbieter
+  anmelden bei „Gruppen, die nur KI-Keys erstellen“ zu. Wer nur diese Rolle hat, sieht
+  nur Meine API-Keys und Konto; API, Live-Stream, MCP und Konsolen verweigern alles
+  andere, Tokens dieser Personen öffnen nichts.
+- **Die Seite** zeigt einen neuen Key genau einmal (OpsTend speichert ihn nie), dazu
+  erstellt, zuletzt benutzt, Anfragen heute und Widerrufen. Administratoren sehen und
+  widerrufen die Keys aller Personen.
 - **Widerruf:** Der Leader prüft alle Key-Besitzer mindestens alle vier Minuten im
-  Directory; wer nicht mehr berechtigt, gesperrt oder gelöscht ist, verliert sofort alle
-  Keys (Audit `ai_key.revoke_person`). Änderungen über das Directory-Panel und das
-  Entfernen eines OpsTend-Kontos lösen die Prüfung sofort aus. Ist das Directory länger
-  als 15 Minuten nicht prüfbar, meldet eine Störung das; die Keys bleiben bis dahin gültig.
-- **Von außen:** Unten auf der Seite veröffentlicht ein Administrator nur den Port des
-  Gateways für Personen-Keys (9447) als z. B. `ai.example.org`, ohne Anmeldeseite (TLS
-  durch den Eingang, das Gateway prüft jeden Key). Dieser Port nimmt nur Personen-Keys an
-  und bedient nur lokale Modelle, mit Grenzen pro Key. Andere Ports des Gateways lassen
+  Directory. Wer nicht mehr berechtigt, gesperrt oder gelöscht ist, verliert sofort alle
+  Keys, mit einer Zeile im Audit-Log. Änderungen über das Directory-Panel und das
+  Entfernen eines OpsTend-Kontos lösen die Prüfung sofort aus. Kann das Directory länger
+  als 15 Minuten nicht gefragt werden, meldet eine Störung das; die Keys bleiben so lange
+  gültig.
+- **Von außen** ist nur der Port des Gateways für Personen-Keys erreichbar. Er nimmt nur
+  diese Keys an, bedient nur lokale Modelle (keine Abo- oder Cloud-Modelle) und begrenzt
+  Anfragen pro Minute und Tokens pro Tag je Key. Die anderen Ports des Gateways lassen
   sich nicht ohne Anmeldung für alle veröffentlichen.
 
 ## Systeme per Datei anbinden

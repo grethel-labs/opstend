@@ -262,6 +262,14 @@ Los secretos vienen de variables de entorno o de archivos, nunca del propio YAML
 Crea tokens en **Ajustes → Acceso a la API** y envíalos como
 `Authorization: Bearer <token>`. Ver [reference/api.md](../reference/api.md).
 
+## Claves de API de IA personales
+
+Las personas del grupo `ai` del Directory (o de un grupo de administradores) crean sus
+propias claves para los modelos de IA locales de la flota en la página **Mis claves de
+API**; una clave deja de funcionar a los pocos minutos de que su dueño salga del grupo.
+Un administrador publica el puerto del gateway para estas claves como `ai.example.org`,
+sin página de inicio de sesión. Ver [People's own AI API keys](../ai-keys.md).
+
 ## Conectar sistemas mediante un archivo
 
 La aplicación web basta para la mayoría de las instalaciones. Para la gestión de la
