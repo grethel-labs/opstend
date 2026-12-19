@@ -128,10 +128,12 @@ async def test_the_way_back_copies_the_data_back_and_starts_the_old_copy():
     assert (
         position(log, "b: podman stop")
         < position(log, "copy")
+        < position(log, "b: podman rm")
         < position(log, "a: podman update --restart=always")
         < position(log, "a: podman start mqtt-broker")
-        < position(log, "b: podman rm")
     )
+    # The forwarder has the name of the one the new place made: it is made again.
+    assert position(log, "b: podman rm") < position(log, "a: podman run")
 
 
 async def _nothing():

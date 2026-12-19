@@ -33,7 +33,7 @@ from opstend.adapters.runner import Runner
 from opstend.core.models import HostDevice, Model
 from opstend.i18n import tr
 from opstend.secrets import Vault
-from opstend.workloads import manager
+from opstend.workloads import ingress, manager, plan
 from opstend.workloads.backends import Backend, Kind
 from opstend.workloads.models import Workload
 from opstend.workloads.move import Pull, Side, _address
@@ -140,6 +140,9 @@ class Target:
     # Make the old address and ports keep working and give the name: runs after the new side
     # runs and passed its checks; `undo` is what to call when a later step fails.
     reach: Callable[[], Awaitable[Callable[[], Awaitable[None]] | None]] | None = None
+    # What takes the forwarders and the name away again, made from the stored record when
+    # the way back is asked for (the closure `reach` returns is gone by then).
+    unreach: Callable[[], Awaitable[None]] | None = None
     devices: list[HostDevice] = field(default_factory=list)
     peers: dict[str, Workload] = field(default_factory=dict)
 
@@ -277,7 +280,7 @@ async def relocate(
     pull: Pull,
     *,
     hold_days: int = DEFAULT_HOLD_DAYS,
-    from_runtime: str = "",
+    restore_old: Callable[[], Awaitable[None]] | None = None,
     say: Note | None = None,
     sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
     settle: float = 3.0,
@@ -417,6 +420,7 @@ async def relocate(
         await clean_target()
         if current.address and old_address_removed:
             await _address(source.runner, "add", current.address, check=False)
+        await restore_forwarders(backend, current, source, vault, restore_old)
         if was_running:
             await backend.start_all(source.runner, names, current.network_name, check=False)
         raise RuntimeError(
@@ -466,6 +470,41 @@ async def clean_up_old(old: Workload, backend: Backend, side: Side, *, purge: bo
     await backend.remove(old, side.runner, purge=purge)
 
 
+async def restore_forwarders(
+    backend: Backend,
+    w: Workload,
+    side: Side,
+    vault: Vault,
+    restore: Callable[[], Awaitable[None]] | None,
+) -> None:
+    """The new place's forwarders have the names of the old ones and replaced them; make the
+    old ones again before the old copy starts. Podman makes its own from the definition."""
+    if restore is not None:
+        await restore()
+        return
+    if backend.name != "podman" or not ingress.ports(w):
+        return
+    steps: list[Any] = []
+    for service, port in ingress.ports(w):
+        cfg = ingress.config_name(w.id, port.container)
+        steps.append(plan.Command(["podman", "secret", "rm", cfg], "", check=False))
+        steps.append(
+            plan.Command(
+                ["podman", "secret", "create", cfg, "-"],
+                "",
+                stdin_text=ingress.config(service.name, port.container),
+            )
+        )
+        steps.append(
+            plan.Command(
+                plan.forwarder_command(w, service, port, w.bind(side.address)),
+                "",
+                check=False,
+            )
+        )
+    await backend.execute(steps, side.runner, vault)
+
+
 async def go_back(
     record: Relocation,
     now_workload: Workload,
@@ -474,6 +513,7 @@ async def go_back(
     vault: Vault,
     pull: Pull,
     *,
+    restore_old: Callable[[], Awaitable[None]] | None = None,
     say: Note | None = None,
     sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
 ) -> Workload:
@@ -510,6 +550,12 @@ async def go_back(
         await _address(new.side.runner, "remove", now_workload.address, check=False)
     if before.address:
         await _address(old_side.runner, "add", before.address)
+    if new.unreach is not None:
+        await new.unreach()
+    await new_backend.remove(now_workload, new.side.runner, purge=True)
+    if new.discard is not None:
+        await new.discard(True)
+    await restore_forwarders(old_backend, before, old_side, vault, restore_old)
     for name in old_names:
         await old_backend.set_restart_policy(
             old_side.runner, name, "always" if was_running else "no"
@@ -526,8 +572,5 @@ async def go_back(
         failed = [t for t in before.tests if not t["ok"]]
         if failed:
             raise RuntimeError(manager.checks_failed(failed))
-    await new_backend.remove(now_workload, new.side.runner, purge=True)
-    if new.discard is not None:
-        await new.discard(True)
     record.state = State.BACK
     return before
