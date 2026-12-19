@@ -761,6 +761,8 @@ def test_zorec_knows_of_an_announced_restart(zorec_parts):
     restart = {"version": "9.9.9", "at": "2026-12-12T10:05:00+00:00", "jobs": 1}
     told = Zorec(fleet, engine, restart=restart).context()
     assert "## opstend_restart" in told and "9.9.9" in told and "after the restart" in told
+
+
 def _openai(url: str) -> dict:
     return {"id": "gw", "label": "Gateway", "kind": "openai", "url": url, "model": "m"}
 
