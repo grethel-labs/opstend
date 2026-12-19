@@ -392,7 +392,7 @@ def test_copies_and_bringing_back_ask_a_location(api, monkeypatch):
 
     async def storage_call(self, runner, loc, op, **more):
         asked.append(loc.id)
-        return {"copies": [{"workload": "w1", "backup": "b1", "snapshot": "ab" * 8, "time": "2026-12-01T00:00:00+00:00"}]}  # fmt: skip
+        return {"copies": [{"workload": "w1", "backup": "b1", "snapshot": "ab" * 32, "time": "2026-12-01T00:00:00+00:00"}]}  # fmt: skip
 
     monkeypatch.setattr(BackupOps, "storage_call", storage_call)
     assert len(api.get("/api/offsite/copies").json()) == 1
@@ -400,7 +400,7 @@ def test_copies_and_bringing_back_ask_a_location(api, monkeypatch):
     assert asked == [first, second], "no location means the first backup target"
     missing = api.get("/api/offsite/copies?location=nope")
     assert missing.status_code == 404 and "no longer exists" in missing.json()["detail"]
-    unknown = api.post("/api/offsite/fetch", json={"workload": "w1", "snapshot": "ab" * 8, "location": "nope"})  # fmt: skip
+    unknown = api.post("/api/offsite/fetch", json={"workload": "w1", "snapshot": "ab" * 32, "location": "nope"})  # fmt: skip
     assert unknown.status_code == 404 and "no longer exists" in unknown.json()["detail"]
     workload = api.rt.store.list("workload")[0]["id"]
     sent = []
@@ -411,7 +411,7 @@ def test_copies_and_bringing_back_ask_a_location(api, monkeypatch):
         return await original(job)
 
     monkeypatch.setattr(api.rt.engine, "preview", preview)
-    body = {"workload": workload, "snapshot": "ab" * 8}
+    body = {"workload": workload, "snapshot": "ab" * 32}
     assert api.post("/api/offsite/fetch", json={**body, "location": second}).status_code == 200
     assert api.post("/api/offsite/fetch", json=body).status_code == 200
     assert sent[0]["location"] == second

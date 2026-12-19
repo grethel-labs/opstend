@@ -198,9 +198,10 @@ def test_the_newest_backup_on_your_own_machines_is_copied_once():
         "backup": f"{1:012d}",
         "location": "la",
     }
-    mine[1].outside = {"state": "copied", "to": describe(a)}  # before storage locations
+    copied = {"state": "copied", "verified": {"at": now.isoformat()}}
+    mine[1].outside = {**copied, "to": describe(a)}  # before storage locations
     assert propose() == []
-    mine[1].outside = {"la": {"state": "copied"}}
+    mine[1].outside = {"la": copied}
     assert propose() == [], "copied in the shape per location"
     moved = propose(where=b)
     assert moved[0].key != found[0].key, "a new storage gets its own copy"

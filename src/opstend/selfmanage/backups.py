@@ -85,9 +85,10 @@ def propose(
             if not _asked(w, location_id):
                 continue
             found = _outside(w, mine, now, name, where, legacy)
-            if not found and location_id not in state_sent and (state := pending.get(location_id)):
-                found = _state_outside(w, mine, where, state, legacy)
-                if found:
+            if location_id not in state_sent and (state := pending.get(location_id)):
+                send = _state_outside(w, mine, where, state, legacy)
+                if send:
+                    out += send
                     state_sent.add(location_id)
             if not found and location_id not in state_sent:
                 verified = (state_to_verify or {}).get(location_id)
