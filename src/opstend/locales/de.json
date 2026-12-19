@@ -5002,5 +5002,7 @@
  "The model runs as {model}. It changes through the job Replace the model, which keeps the old model answering until the new one passed its checks.": "Das Modell ist {model}. Es wechselt über den Auftrag „Modell ersetzen“, bei dem das alte Modell weiter antwortet, bis das neue seine Prüfungen bestanden hat.",
  "its control API did not answer": "seine Steuer-API antwortete nicht",
  "its control API answered {status}": "seine Steuer-API antwortete mit {status}",
- "OpsTend could not ask it": "OpsTend konnte sie nicht fragen"
+ "OpsTend could not ask it": "OpsTend konnte sie nicht fragen",
+ "Only a volume without backups can stay empty in a trial.": "Nur ein Volume ohne Sicherung kann bei einem Test leer bleiben.",
+ "A secret has no value of its own in a trial.": "Ein Geheimnis hat bei einem Test keinen eigenen Wert."
 }

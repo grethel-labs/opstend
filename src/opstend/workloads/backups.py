@@ -523,7 +523,11 @@ async def copy_caches(copy: Workload, production: Workload, side: Side, pull: Pu
     theirs, ours = volume_owners(production), volume_owners(copy)
     backend = backend_for(copy)
     staging = Staging()
+    # A cache the software's trial mode does not need stays empty (`VolumeSpec.trial`).
+    empty = {v.name for s in copy.services for v in s.volumes if v.trial == "empty"}
     for name in caches(copy):
+        if name in empty:
+            continue
         source, target = f"opstend-{production.id}-{name}", f"opstend-{copy.id}-{name}"
         if source not in theirs or target not in ours:
             continue
