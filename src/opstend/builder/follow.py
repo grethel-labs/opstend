@@ -46,6 +46,8 @@ from opstend.builder.published import (
     adapter_from,
     github_path,
     kept,
+    look_settings,
+    next_check,
 )
 from opstend.builder.service import KIND as BUILDS
 from opstend.i18n import tr
@@ -438,6 +440,20 @@ def waiting(store: Any, adapter_id: str) -> dict[str, Any] | None:
     }
 
 
+def look_state(rt: Runtime) -> dict[str, Any]:
+    """When OpsTend looked in the sources, when it looks next by itself, and how often
+    (`published.LOOK`), as the applications page shows it."""
+    report = kept(rt.store)
+    checked_at = report.checked_at if report else None
+    hours = look_settings(rt.store).interval_hours
+    upcoming = next_check(checked_at, hours)
+    return {
+        "checked_at": checked_at.isoformat() if checked_at else None,
+        "next_check_at": upcoming.isoformat() if upcoming else None,
+        "interval_hours": hours,
+    }
+
+
 async def approve(rt: Runtime, item: Found, text: str, user: str) -> str:
     """An administrator lets a newer version that waits replace the one in use."""
     if item.follow is None or item.follow.state != "waits":
@@ -472,6 +488,7 @@ __all__ = [
     "in_use",
     "is_followed_builtin",
     "judge",
+    "look_state",
     "newer",
     "remember",
     "replace",

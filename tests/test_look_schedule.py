@@ -126,3 +126,16 @@ async def test_looking_now_also_looks_at_every_application(monkeypatch):
     await rt.check_all_app_updates()
     mine = [w for w in seen if w in {"a", "b", "c", "d", "e"}]
     assert mine == ["a", "e"], "one failure does not stop the others"
+
+
+def test_the_look_state_is_read_for_the_applications_page(web):
+    from opstend.builder import follow
+
+    assert follow.look_state(web.rt)["interval_hours"] == 6
+    at = utcnow() - timedelta(hours=2)
+    web.rt.store.set_meta(published.REPORT, published.Report(checked_at=at).model_dump_json())
+    assert follow.look_state(web.rt) == {
+        "checked_at": at.isoformat(),
+        "next_check_at": (at + timedelta(hours=6)).isoformat(),
+        "interval_hours": 6,
+    }

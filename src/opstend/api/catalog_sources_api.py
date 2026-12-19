@@ -190,13 +190,8 @@ def routes(
         found = []
         for item in report.found if report else []:
             found.append({**dump(item), "in_catalog": in_catalog(item)})
-        checked_at = report.checked_at if report else None
-        hours = published.look_settings(rt.store).interval_hours
-        upcoming = published.next_check(checked_at, hours)
         return {
-            "checked_at": checked_at.isoformat() if checked_at else None,
-            "next_check_at": upcoming.isoformat() if upcoming else None,
-            "interval_hours": hours,
+            **follow.look_state(rt),
             "found": found,
             "gaps": dump(report.gaps) if report else [],
             "looking": looking(),
