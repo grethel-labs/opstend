@@ -1,0 +1,277 @@
+"""The applications page as a shop: adapters joined into programs, installed applications
+with the state of their update (docs/design-app-shop.md, "Interfaces")."""
+
+from datetime import UTC, datetime, timedelta
+
+import pytest
+import yaml
+from fastapi.testclient import TestClient
+
+from opstend.api.app import build_app
+from opstend.config import Config
+from opstend.core.jobs import Job, JobState, Step, StepState
+from opstend.runtime import Runtime
+from opstend.workloads import programs
+from opstend.workloads.catalog import Adapter
+from opstend.workloads.models import Environment, WorkloadState
+
+
+@pytest.fixture
+def demo():
+    rt = Runtime(Config(), demo=True, demo_delay=0.0)
+    with TestClient(build_app(rt)) as client:
+        client.headers["x-csrf-token"] = client.get("/api/session").json()["csrf"]
+        client.rt = rt  # type: ignore[attr-defined]
+        yield client
+
+
+BASE = """
+name: Engine
+version: "1.0.0"
+description: Runs local models.
+services:
+  - name: web
+    image: docker.io/traefik/whoami:v1.11
+network: {egress: none}
+tests:
+  - {name: Answers, service: web, port: 80}
+"""
+
+
+def adapter(adapter_id, program=None, origin=None, status="curated", **more):
+    data = yaml.safe_load(BASE)
+    data.update(id=adapter_id, status=status, origin=origin, **more)
+    if program is not None:
+        data["program"] = program
+    return Adapter.model_validate(data)
+
+
+GPU = {"id": "inference", "variant": "GPU", "order": 10, "name": "AI gateway"}
+CPU = {"id": "inference", "variant": "CPU", "order": 20, "name": "Other name"}
+PART = {"id": "inference", "variant": "Engine only", "order": 5, "part": True}
+REPO = "https://github.com/grethel-labs/inference"
+
+
+def groups(*adapters, builtin=()):
+    return {g.id: g for g in programs.group(adapters, set(builtin))}
+
+
+def test_variants_of_the_same_place_are_one_program():
+    found = groups(
+        adapter("inference-cpu", CPU),
+        adapter("inference-gpu", GPU),
+        builtin=("inference-cpu", "inference-gpu"),
+    )
+    assert list(found) == ["inference"]
+    one = found["inference"]
+    assert [a.id for a in one.variants] == ["inference-gpu", "inference-cpu"]
+    assert one.origin == "builtin" and one.repository is None
+    assert one.problems == []
+
+
+def test_an_adapter_without_a_block_is_a_program_of_its_own():
+    found = groups(adapter("whoami"), adapter("gitea"))
+    assert set(found) == {"whoami", "gitea"}
+    assert found["whoami"].origin == "own"
+
+
+def test_adapters_of_one_repository_are_one_program():
+    found = groups(
+        adapter("inf-a", GPU, origin=REPO, status="approved"),
+        adapter("inf-b", CPU, origin=REPO + "/", status="approved"),
+    )
+    assert list(found) == ["inference"]
+    assert found["inference"].origin == "source"
+    assert found["inference"].repository == REPO
+
+
+def test_an_adapter_of_another_place_does_not_join():
+    found = groups(
+        adapter("inference-gpu", GPU),
+        adapter("sneaky", CPU, origin="https://github.com/someone/else", status="approved"),
+        builtin=("inference-gpu",),
+    )
+    assert set(found) == {"inference", "inference@sneaky"}
+    alone = found["inference@sneaky"]
+    assert [a.id for a in alone.variants] == ["sneaky"]
+    assert alone.problems and "inference" in alone.problems[0]
+    assert found["inference"].problems == []
+
+
+def test_an_own_adapter_does_not_join_a_built_in_program():
+    found = groups(
+        adapter("inference-gpu", GPU),
+        adapter("mine", CPU, origin="written by anna", status="approved"),
+        builtin=("inference-gpu",),
+    )
+    assert set(found) == {"inference", "inference@mine"}
+
+
+def test_the_program_is_named_by_its_first_variant():
+    one = groups(adapter("b", CPU), adapter("a", GPU), builtin=("a", "b"))["inference"]
+    shown = programs.program_head(one)
+    assert shown["name"] == "AI gateway"
+    assert shown["description"] == "Runs local models."
+
+
+def test_the_recommended_variant_fits_and_is_no_part():
+    one = groups(adapter("e", PART), adapter("g", GPU), adapter("c", CPU), builtin=("e", "g", "c"))[
+        "inference"
+    ]
+    assert programs.recommended(one, {"e": ["h1"], "g": [], "c": ["h1"]}) == "c"
+    assert programs.recommended(one, {"e": ["h1"], "g": [], "c": []}) is None
+
+
+# -- the state of an update --------------------------------------------------------------
+
+NOW = datetime(2026, 12, 19, 12, tzinfo=UTC)
+
+
+def workload(**changes):
+    w = adapter("whoami").instantiate("who", "Who", {}, {})
+    w.state, w.host_id = WorkloadState.RUNNING, "linux:a"
+    for key, value in changes.items():
+        setattr(w, key, value)
+    return w
+
+
+def job(state, minutes=1, done=0, steps=3, **params):
+    return Job(
+        title="Update",
+        category="workload",
+        target="workload/who",
+        state=state,
+        created_at=NOW - timedelta(minutes=minutes),
+        steps=[
+            Step(
+                action="workload.update",
+                params={"workload": "who", **params},
+                state=StepState.DONE if i < done else StepState.PENDING,
+            )
+            for i in range(steps)
+        ],
+    )
+
+
+OFFER = {"version": "1.12", "kind": "minor"}
+
+
+def test_nothing_newer_is_no_update():
+    assert programs.update_of(workload(), None, [], None) is None
+
+
+def test_an_offer_is_available():
+    found = programs.update_of(workload(), OFFER, [], None)
+    assert found["state"] == "available"
+    assert found["version"] == "1.12" and found["kind"] == "minor"
+    assert found["job"] is None and found["review"] is None
+    assert found["step"] is None and found["steps"] is None
+    assert found["text"]
+
+
+def test_a_running_update_says_its_step():
+    found = programs.update_of(
+        workload(), OFFER, [job(JobState.RUNNING, done=1, images={"web": "x:1.12"})], None
+    )
+    assert found["state"] == "running"
+    assert (found["step"], found["steps"]) == (2, 3)
+    assert found["job"]
+
+
+def test_states_of_open_jobs():
+    waits = programs.update_of(workload(), OFFER, [job(JobState.AWAITING_APPROVAL)], None)
+    assert waits["state"] == "waits"
+    later = NOW + timedelta(hours=3)
+    planned = job(JobState.SCHEDULED)
+    planned.not_before = later
+    scheduled = programs.update_of(workload(), OFFER, [planned], None)
+    assert scheduled["state"] == "scheduled"
+    assert scheduled["scheduled_for"] == later.isoformat()
+
+
+def test_the_last_update_failed_or_was_taken_back():
+    failed = programs.update_of(workload(), OFFER, [job(JobState.FAILED)], None)
+    assert failed["state"] == "failed"
+    back = programs.update_of(workload(), OFFER, [job(JobState.ROLLED_BACK)], None)
+    assert back["state"] == "taken_back"
+    # A later update that worked: nothing of the old one is shown.
+    newer = [job(JobState.SUCCEEDED, minutes=1), job(JobState.FAILED, minutes=5)]
+    assert programs.update_of(workload(), OFFER, newer, None)["state"] == "available"
+    # Nothing offered any more: the failure is history.
+    assert programs.update_of(workload(), None, [job(JobState.FAILED)], None) is None
+
+
+def test_the_most_urgent_state_wins():
+    jobs = [job(JobState.AWAITING_APPROVAL, minutes=1), job(JobState.RUNNING, minutes=2)]
+    assert programs.update_of(workload(), OFFER, jobs, None)["state"] == "running"
+
+
+def test_a_review_comes_first_and_is_put_in_the_contracts_form():
+    review = {
+        "review": "r1",
+        "state": "reviewing",
+        "steps": [{"n": 1, "state": "done"}, {"n": 2, "state": "running"}, {"n": 3}],
+    }
+    found = programs.update_of(workload(), OFFER, [job(JobState.AWAITING_APPROVAL)], review)
+    assert found["state"] == "reviewing" and found["review"] == "r1"
+    assert (found["step"], found["steps"]) == (2, 3)
+    assert found["version"] == "1.12" and found["kind"] == "minor" and found["text"]
+
+
+def test_an_instance_in_the_contracts_form():
+    w = workload(environment=Environment.SANDBOX, expires_at=NOW)
+    w.tests = [{"name": "Answers", "ok": True}]
+    found = programs.instance(w, {"whoami": adapter("whoami")}, {"linux:a": "host-a"}, None)
+    assert set(found) == {
+        "workload", "name", "variant", "version", "host_name", "environment", "state",
+        "role", "expires_at", "checks_passed", "policy", "update",
+    }  # fmt: skip
+    assert found["variant"] == "whoami" and found["host_name"] == "host-a"
+    assert found["environment"] == "sandbox" and found["checks_passed"] is True
+    assert found["expires_at"] == NOW.isoformat() and found["role"] == "app"
+    gone = programs.instance(workload(adapter="vanished"), {}, {}, None)
+    assert gone["variant"] is None and gone["host_name"] is None
+
+
+def test_the_overview_joins_everything(demo):
+    data = demo.get("/api/apps/overview").json()
+    assert set(data) == {
+        "checked_at", "next_check_at", "looking", "interval_hours", "sources", "problems",
+        "update_default", "programs",
+    }  # fmt: skip
+    assert data["update_default"] in ("autonomous", "automatic", "ask", "off")
+    by_id = {p["id"]: p for p in data["programs"]}
+    for p in data["programs"]:
+        assert set(p) == {
+            "id", "name", "description", "category", "publisher", "origin", "repository",
+            "version", "status", "mark", "system", "variants", "instances", "waiting",
+            "problems", "found",
+        }  # fmt: skip
+    # Removed applications are not there; every installed one is, once.
+    shown = [i["workload"] for p in data["programs"] for i in p["instances"]]
+    assert len(shown) == len(set(shown))
+    stored = {w["id"] for w in demo.rt.store.list("workload") if w["state"] != "removed"}
+    assert set(shown) == stored
+    assert by_id["openbao"]["system"] is True
+    # The demo shows one program in several variants and the states of updates.
+    assert any(len(p["variants"]) > 1 for p in data["programs"])
+    states = {i["update"]["state"] for p in data["programs"] for i in p["instances"] if i["update"]}
+    assert {"available", "failed", "waits", "scheduled"} <= states
+
+
+def test_one_program_and_its_fit(demo):
+    listed = demo.get("/api/apps/overview").json()["programs"]
+    many = next(p for p in listed if len(p["variants"]) > 1)
+    one = demo.get(f"/api/apps/programs/{many['id']}").json()
+    assert one["id"] == many["id"]
+    assert all(v["definition"]["id"] == v["adapter"] for v in one["variants"])
+    assert demo.get("/api/apps/programs/nothing-here").status_code == 404
+    fit = demo.get(f"/api/apps/programs/{many['id']}/fit").json()
+    assert {v["adapter"] for v in fit["variants"]} == {v["adapter"] for v in many["variants"]}
+    for v in fit["variants"]:
+        assert isinstance(v["fits"], list)
+        assert all(set(r) == {"host", "text"} for r in v["reasons"])
+    assert fit["recommended"] is None or fit["recommended"] in {
+        v["adapter"] for v in many["variants"] if not v["part"]
+    }
+    assert demo.get("/api/apps/programs/nothing-here/fit").status_code == 404

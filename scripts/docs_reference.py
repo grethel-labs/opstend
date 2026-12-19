@@ -92,7 +92,7 @@ GROUPS = [
     ("Cluster", ("/api/cluster", "/api/island")),
     ("Hosts, guests and services", ("/api/hosts", "/api/guests", "/api/services")),
     ("Proxmox", ("/api/proxmox",)),
-    ("Applications", ("/api/catalog", "/api/adapter-builds", "/api/images", "/api/app-updates", "/api/apps/update-default", "/api/workloads", "/api/application-operations", "/api/deploy")),
+    ("Applications", ("/api/apps/", "/api/catalog", "/api/adapter-builds", "/api/images", "/api/app-updates", "/api/workloads", "/api/application-operations", "/api/deploy")),
     ("Network and VPN", ("/api/network", "/api/vpn")),
     ("Jobs, updates and policy", ("/api/jobs", "/api/rollouts", "/api/updates", "/api/policy")),
     ("Notifications", ("/api/notifications", "/api/push", "/api/approval-links")),

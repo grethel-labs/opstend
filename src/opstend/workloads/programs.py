@@ -1,0 +1,551 @@
+"""The applications page as a shop (docs/design-app-shop.md, "Interfaces").
+
+Adapters that name the same program and come from the same place are one program; its
+adapters are its variants. Installed applications are its instances, each with the state
+of its update. The page renders one answer, `overview`, and holds no rule of its own.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterable
+from dataclasses import dataclass, field
+from datetime import datetime
+from typing import TYPE_CHECKING, Any
+
+from opstend.core.jobs import Job, JobState, StepState
+from opstend.i18n import tr
+from opstend.system_services import role_of
+from opstend.workloads.catalog import Adapter, AdapterStatus, localized
+from opstend.workloads.models import Environment, Workload, WorkloadState
+
+if TYPE_CHECKING:
+    from opstend.runtime import Runtime
+
+UPDATE_ACTION = "workload.update"
+# The most urgent first: with several open updates of one application, it is shown.
+URGENCY = ("running", "failed", "taken_back", "waits", "reviewing", "scheduled", "available")
+KINDS = ("rebuild", "patch", "minor", "major", "adapter")
+SIGNATURES = ("failed", "unsigned", "not_checked", "verified")  # the worst first
+
+
+# -- programs and their variants ---------------------------------------------------------
+
+
+@dataclass
+class Group:
+    """One program: its id in the API, its variants (by `order`) and where it comes from."""
+
+    id: str
+    variants: list[Adapter]
+    origin: str  # builtin | source | own
+    repository: str | None = None
+    problems: list[str] = field(default_factory=list)
+
+
+def _repository(origin: str | None) -> str | None:
+    if origin and origin.startswith("https://"):
+        return origin.strip().rstrip("/").removesuffix(".git")
+    return None
+
+
+def place(adapter: Adapter, builtin: set[str]) -> tuple[str, str | None]:
+    """(origin, repository): built in, from a source repository, or the fleet's own."""
+    if adapter.id in builtin and adapter.status == AdapterStatus.CURATED:
+        return "builtin", None
+    repository = _repository(adapter.origin)
+    return ("source", repository) if repository else ("own", None)
+
+
+def _order(adapter: Adapter) -> tuple[int, str]:
+    return (adapter.program.order if adapter.program else 100), adapter.id
+
+
+def group(adapters: Iterable[Adapter], builtin: set[str]) -> list[Group]:
+    """Programs of the catalog. Adapters join only when they come from the same place; one
+    that names a program of another place stands alone as `<program>@<adapter>`."""
+    by_place: dict[tuple[str, str, str | None], list[Adapter]] = {}
+    for adapter in adapters:
+        origin, repository = place(adapter, builtin)
+        by_place.setdefault((adapter.program_id, origin, repository), []).append(adapter)
+    out: list[Group] = []
+    for program_id in sorted({key[0] for key in by_place}):
+        places = [key for key in by_place if key[0] == program_id]
+
+        # The place the program belongs to: built in, else the one with an adapter of
+        # the program's own id, else the first.
+        def rank(key: tuple[str, str, str | None], program_id: str = program_id) -> tuple:
+            own_id = any(a.id == program_id for a in by_place[key])
+            return (key[1] != "builtin", not own_id, key[1], key[2] or "")
+
+        places.sort(key=rank)
+        first, *others = places
+        out.append(Group(program_id, sorted(by_place[first], key=_order), first[1], first[2]))
+        for key in others:
+            for adapter in sorted(by_place[key], key=_order):
+                out.append(
+                    Group(
+                        f"{program_id}@{adapter.id}",
+                        [adapter],
+                        key[1],
+                        key[2],
+                        [
+                            tr(
+                                "This adapter names the program {program}, which comes "
+                                "from another place. It is shown on its own.",
+                                program=program_id,
+                            )
+                        ],
+                    )
+                )
+    return out
+
+
+def program_head(g: Group) -> dict[str, Any]:
+    """Name and description of a program: those of its first variant."""
+    first = g.variants[0]
+    info = first.program
+    return {
+        "name": (info.name if info and info.name else None) or first.name,
+        "description": (info.description if info and info.description else None)
+        or first.description,
+    }
+
+
+def variant(adapter: Adapter) -> dict[str, Any]:
+    info = adapter.program
+    devices = sorted({str(d.kind) for d in adapter.devices})
+    return {
+        "adapter": adapter.id,
+        "label": info.variant if info else adapter.name,
+        "summary": info.summary if info else "",
+        "order": info.order if info else 100,
+        "part": bool(info and info.part),
+        "version": adapter.version,
+        "status": str(adapter.status),
+        "devices": devices,
+        "egress": str(adapter.network.egress),
+        "resources": {
+            "cpus": adapter.resources.cpus,
+            "memory_mb": adapter.resources.memory_mb,
+            "storage_gb": adapter.resources.storage_gb,
+        },
+    }
+
+
+def recommended(g: Group, fits: dict[str, list[str]]) -> str | None:
+    """The first variant, by `order`, that fits a host and is no part."""
+    for adapter in g.variants:
+        if not (adapter.program and adapter.program.part) and fits.get(adapter.id):
+            return adapter.id
+    return None
+
+
+# -- the state of an update --------------------------------------------------------------
+
+
+def _updates(w: Workload, jobs: Iterable[Job]) -> list[Job]:
+    """Jobs that update this application, newest first."""
+    found = [
+        j
+        for j in jobs
+        if any(s.action == UPDATE_ACTION and s.params.get("workload") == w.id for s in j.steps)
+    ]
+    return sorted(found, key=lambda j: j.created_at, reverse=True)
+
+
+def _version_of(job: Job) -> str | None:
+    for step in job.steps:
+        if step.action != UPDATE_ACTION:
+            continue
+        if step.params.get("adapter"):
+            return str(step.params["adapter"])
+        for image in (step.params.get("images") or {}).values():
+            from opstend.workloads.updates import reference
+
+            try:
+                return reference(str(image))[1] or None
+            except ValueError:
+                return None
+    return None
+
+
+def _text(state: str, version: str, step: int | None, steps: int | None) -> str:
+    texts = {
+        "available": tr("Version {version} is available.", version=version),
+        "reviewing": tr("Version {version} is being reviewed.", version=version),
+        "scheduled": tr("The update to {version} is scheduled.", version=version),
+        "waits": tr("The update to {version} waits for approval.", version=version),
+        "failed": tr("The update to {version} failed.", version=version),
+        "taken_back": tr("The update to {version} was taken back.", version=version),
+    }
+    if state == "running":
+        if step and steps:
+            return tr(
+                "Updating to {version}: step {step} of {steps}.",
+                version=version,
+                step=step,
+                steps=steps,
+            )
+        return tr("Updating to {version}.", version=version)
+    return texts[state]
+
+
+def _update(
+    state: str,
+    version: str,
+    kind: str,
+    *,
+    job: Job | None = None,
+    step: int | None = None,
+    steps: int | None = None,
+    scheduled_for: datetime | str | None = None,
+    review: str | None = None,
+) -> dict[str, Any]:
+    when = scheduled_for.isoformat() if isinstance(scheduled_for, datetime) else scheduled_for
+    return {
+        "state": state,
+        "version": version,
+        "kind": kind if kind in KINDS else "minor",
+        "text": _text(state, version, step, steps),
+        "step": step,
+        "steps": steps,
+        "scheduled_for": when,
+        "job": job.id if job else None,
+        "review": review,
+    }
+
+
+def _from_review(review: dict[str, Any], version: str, kind: str) -> dict[str, Any] | None:
+    """A review's state in the contract's form (step and steps as numbers)."""
+    state = review.get("state")
+    if state not in URGENCY:
+        return None
+    step, steps = review.get("step"), review.get("steps")
+    if isinstance(steps, list):
+        running = [s for s in steps if isinstance(s, dict) and s.get("state") == "running"]
+        step = int(running[0].get("n") or 0) or None if running else None
+        steps = len(steps)
+    return {
+        **_update(
+            state,
+            str(review.get("version") or version),
+            str(review.get("kind") or kind),
+            step=step if isinstance(step, int) else None,
+            steps=steps if isinstance(steps, int) else None,
+            scheduled_for=review.get("scheduled_for"),
+            review=review.get("review"),
+        ),
+        "job": review.get("job"),
+    }
+
+
+def update_of(
+    w: Workload,
+    offer: dict[str, str] | None,
+    jobs: Iterable[Job],
+    review: dict[str, Any] | None,
+) -> dict[str, Any] | None:
+    """The state of one application's update, or None when it runs the newest version
+    it may get. `offer` is {version, kind} of what is offered; `review` the state an
+    update review gives (docs/design-autonomous-updates.md), which comes first."""
+    version = offer["version"] if offer else ""
+    kind = offer["kind"] if offer else "minor"
+    found: list[dict[str, Any]] = []
+    if review:
+        shown = _from_review(review, version, kind)
+        if shown is not None:
+            return shown
+    updating = _updates(w, jobs)
+    for job in updating:
+        said = _version_of(job) or version
+        if job.state in (JobState.RUNNING, JobState.VERIFYING):
+            done = sum(1 for s in job.steps if s.state in (StepState.DONE, StepState.SKIPPED))
+            total = len(job.steps)
+            found.append(
+                _update("running", said, kind, job=job, step=min(done + 1, total), steps=total)
+            )
+        elif job.state == JobState.AWAITING_APPROVAL:
+            found.append(_update("waits", said, kind, job=job))
+        elif job.state == JobState.SCHEDULED:
+            found.append(_update("scheduled", said, kind, job=job, scheduled_for=job.not_before))
+    last = next((j for j in updating if j.state not in (JobState.PREVIEWED,)), None)
+    if offer and last is not None and last.state in (JobState.FAILED, JobState.ROLLED_BACK):
+        state = "failed" if last.state == JobState.FAILED else "taken_back"
+        found.append(_update(state, _version_of(last) or version, kind, job=last))
+    if offer:
+        found.append(_update("available", version, kind))
+    if not found:
+        return None
+    return min(found, key=lambda u: URGENCY.index(u["state"]))
+
+
+def instance(
+    w: Workload,
+    adapters: dict[str, Adapter],
+    host_names: dict[str, str],
+    update: dict[str, Any] | None,
+) -> dict[str, Any]:
+    tests = w.tests or []
+    return {
+        "workload": w.id,
+        "name": w.name,
+        "variant": w.adapter if w.adapter in adapters else None,
+        "version": w.adapter_version or "",
+        "host_name": host_names.get(w.host_id or ""),
+        "environment": str(w.environment),
+        "state": str(w.state),
+        "role": role_of(adapters, w),
+        "expires_at": w.expires_at.isoformat() if w.expires_at else None,
+        "checks_passed": all(t.get("ok") for t in tests) if tests else None,
+        "policy": str(w.updates),
+        "update": update,
+    }
+
+
+# -- the answer ---------------------------------------------------------------------------
+
+
+def offer_of(rt: Runtime, w: Workload) -> dict[str, str] | None:
+    """What is offered to an application in operation: a newer adapter, else the most
+    far-reaching newer image (as `GET /api/workloads/{id}/updates` shows them)."""
+    if w.environment != Environment.PRODUCTION or w.state == WorkloadState.REMOVED:
+        return None
+    from opstend.workloads.updates import AppUpdates, reference
+
+    offered = rt.adapter_update(w)[0]
+    if offered is not None:
+        return {"version": offered.version, "kind": "adapter"}
+    doc = rt.store.get("app_update", w.id)
+    if not doc:
+        return None
+    news = AppUpdates.model_validate(doc)
+    current = {s.name: s.image for s in w.services}
+    items = [
+        i
+        for i in news.items
+        if current.get(i.service) == i.current and f"{i.service} {i.candidate}" not in news.failed
+    ]
+    if not items:
+        return None
+    best = max(items, key=lambda i: KINDS.index(str(i.kind)))
+    try:
+        tag = reference(best.candidate)[1]
+    except ValueError:
+        tag = ""
+    return {"version": best.version or tag or best.candidate[-12:], "kind": str(best.kind)}
+
+
+def review_of(rt: Runtime, workload_id: str) -> dict[str, Any] | None:
+    """The state of an update review, once reviews exist in this version."""
+    try:
+        from opstend.workloads.reviews import store as reviews
+    except ImportError:
+        return None
+    read = getattr(reviews, "update_state", None)
+    found = read(rt.store, workload_id) if read else None
+    return found if isinstance(found, dict) else None
+
+
+def update_default(rt: Runtime) -> str:
+    """The fleet-wide default of the update rule, once there is one; else what a new
+    application gets today."""
+    from opstend.workloads.models import UpdatePolicy
+
+    try:
+        from opstend.workloads.reviews import store as reviews
+    except ImportError:
+        said = None
+    else:
+        read = getattr(reviews, "fleet_default", None)
+        said = read(rt.store) if read else None
+    return str(said) if said else str(UpdatePolicy.AUTOMATIC)
+
+
+def _publisher(g: Group) -> str | None:
+    if g.origin == "builtin":
+        return "OpsTend"
+    if g.repository:
+        from opstend.builder.published import github_path
+
+        path = github_path(g.repository)
+        return path.split("/")[0] if path else g.repository
+    return None
+
+
+def _found(item: Any) -> dict[str, Any]:
+    marks = [i.signature for i in item.images] or ["not_checked"]
+    worst = min(marks, key=lambda s: SIGNATURES.index(s) if s in SIGNATURES else 0)
+    return {
+        "key": item.key,
+        "release": item.release,
+        "file_url": item.file_url,
+        "signature": worst,
+        "problems": [{"text": p.text} for p in item.problems],
+    }
+
+
+def _program(
+    rt: Runtime,
+    g: Group,
+    instances: list[dict[str, Any]],
+    waiting: dict[str, Any] | None,
+) -> dict[str, Any]:
+    from opstend.workloads import pending
+
+    first = g.variants[0]
+    head = program_head(g)
+    if waiting is None:
+        for adapter in g.variants:
+            if summary := pending.summary(rt.store, adapter.id):
+                waiting = {**summary, "reasons": []}
+                break
+    status = str(first.status)
+    mark = None
+    if not instances and status in (AdapterStatus.DRAFT, AdapterStatus.TESTED):
+        mark = status
+    return {
+        "id": g.id,
+        "name": head["name"],
+        "description": head["description"],
+        "category": first.category,
+        "publisher": _publisher(g),
+        "origin": g.origin,
+        "repository": g.repository,
+        "version": first.version,
+        "status": status,
+        "mark": mark,
+        "system": any(a.provides for a in g.variants),
+        "variants": [variant(a) for a in g.variants],
+        "instances": instances,
+        "waiting": waiting,
+        "problems": [{"text": t} for t in g.problems],
+        "found": None,
+    }
+
+
+def _localized(adapters: dict[str, Adapter], builtin: set[str]) -> dict[str, Adapter]:
+    """Catalog adapters with their texts in the reader's language."""
+    out = {}
+    for key, adapter in adapters.items():
+        if key in builtin and adapter.status == AdapterStatus.CURATED:
+            data = localized(adapter.model_dump(mode="json"))
+            out[key] = Adapter.model_validate(data)
+        else:
+            out[key] = adapter
+    return out
+
+
+def build(rt: Runtime) -> list[dict[str, Any]]:
+    """Every program with its variants, instances and update states."""
+    from opstend.builder import published
+
+    builtin = set(rt.catalog)
+    adapters = _localized(rt.adapters(), builtin)
+    groups = group(adapters.values(), builtin)
+    by_adapter = {a.id: g.id for g in groups for a in g.variants}
+    host_names = {h.id: h.name for h in rt.fleet().hosts()}
+    jobs = rt.engine.list()
+    instances: dict[str, list[dict[str, Any]]] = {}
+    orphans: dict[str, list[tuple[Workload, dict[str, Any]]]] = {}
+    for doc in rt.store.list("workload"):
+        w = Workload.model_validate(doc)
+        if w.state == WorkloadState.REMOVED:
+            continue
+        update = update_of(w, offer_of(rt, w), jobs, review_of(rt, w.id))
+        if update and update["state"] == "scheduled" and not update["scheduled_for"]:
+            # Approved, and waiting for the maintenance window.
+            update["scheduled_for"] = rt.policy.window.next_open()[0].isoformat()
+        shown = instance(w, adapters, host_names, update)
+        if w.adapter in by_adapter:
+            instances.setdefault(by_adapter[w.adapter or ""], []).append(shown)
+        else:
+            orphans.setdefault(w.adapter or w.id, []).append((w, shown))
+    out = [_program(rt, g, instances.get(g.id, []), None) for g in groups]
+    # Applications whose adapter is no longer in the catalog: a program of their own.
+    for key, kept in sorted(orphans.items(), key=lambda item: item[0]):
+        w = kept[0][0]
+        definition = w.definition or {}
+        out.append(
+            {
+                "id": key if key not in by_adapter else f"{key}@{w.id}",
+                "name": str(definition.get("name") or w.name),
+                "description": str(definition.get("description") or ""),
+                "category": str(definition.get("category") or "other"),
+                "publisher": None,
+                "origin": "own",
+                "repository": _repository(definition.get("origin")),
+                "version": w.adapter_version or "",
+                "status": str(definition.get("status") or AdapterStatus.APPROVED),
+                "mark": None,
+                "system": role_of(adapters, w) == "system",
+                "variants": [],
+                "instances": [shown for _, shown in kept],
+                "waiting": None,
+                "problems": [{"text": tr("Its adapter is no longer in the catalog.")}],
+                "found": None,
+            }
+        )
+    # What the sources offer and nobody took yet.
+    report = published.kept(rt.store)
+    taken = set(adapters)
+    ids = {p["id"] for p in out}
+    for item in report.found if report else []:
+        wanted = published.taken_id(item, rt.catalog)
+        if wanted in taken:
+            continue
+        key = wanted if wanted not in ids else f"{wanted}@{item.source}"
+        ids.add(key)
+        path = published.github_path(item.repository)
+        out.append(
+            {
+                "id": key,
+                "name": item.name,
+                "description": item.description,
+                "category": item.category,
+                "publisher": path.split("/")[0] if path else None,
+                "origin": "source",
+                "repository": item.repository,
+                "version": item.version,
+                "status": str(AdapterStatus.DRAFT),
+                "mark": "new",
+                "system": bool(item.provides),
+                "variants": [],
+                "instances": [],
+                "waiting": None,
+                "problems": [],
+                "found": _found(item),
+            }
+        )
+    return out
+
+
+def overview(rt: Runtime) -> dict[str, Any]:
+    from opstend.builder import published
+
+    report = published.kept(rt.store)
+    look = rt.published_look
+    settings = _look_settings(rt)
+    return {
+        "checked_at": report.checked_at.isoformat() if report and report.checked_at else None,
+        "next_check_at": settings.get("next_check_at"),
+        "looking": look is not None and not look.done(),
+        "interval_hours": settings.get("interval_hours"),
+        "sources": sum(1 for s in published.load(rt.store).sources if s.enabled),
+        "problems": [{"text": g.text} for g in (report.gaps if report else [])],
+        "update_default": update_default(rt),
+        "programs": build(rt),
+    }
+
+
+def _look_settings(rt: Runtime) -> dict[str, Any]:
+    """When the sources are looked at by themselves, once that is a setting
+    (`GET /api/catalog/look`)."""
+    import importlib
+
+    try:
+        follow = importlib.import_module("opstend.builder.follow")
+    except ImportError:
+        return {}
+    read = getattr(follow, "look_state", None)
+    said = read(rt) if read else None
+    return said if isinstance(said, dict) else {}

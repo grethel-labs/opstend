@@ -245,6 +245,9 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `POST /api/catalog/published/look` | operator | Look in every enabled source now, in the background (up to a few minutes) |
 | `POST /api/catalog/published/take` | operator | Add a found service to the catalog as a draft |
 | `POST /api/catalog/published/approve` | admin | Let a newer version of an approved or built-in service replace the version in use, when it did not follow by itself (`follow.state` is `waits`; `follow.reasons` says why: following is off for its source, an image is not signed by its own repository, or it may reach more) |
+| `GET /api/apps/overview` | viewer | Everything the applications page shows, in one answer: each program (adapters of one program from one place) with its variants, its installed applications and sandboxes and the state of each one's update, services the sources offer that nobody took yet (`mark: new`, `found`), when the sources were looked at, and the fleet's default update rule |
+| `GET /api/apps/programs/{program_id}` | viewer | One program as in the overview, with each variant's whole adapter (as `GET /api/catalog/{id}` gives it) under `variants[].definition` |
+| `GET /api/apps/programs/{program_id}/fit` | operator | Which hosts each variant of a program fits on, with its defaults, and why not on the others; `recommended` is the first variant by `order` that fits a host and is no part, or null |
 | `GET /api/catalog` | viewer | The application catalog: curated and drafted adapters |
 | `GET /api/catalog/discovery` | viewer | Compare catalog choices, public GitHub repositories and reviewed vendor references |
 | `GET /api/catalog/discovery/repository` | operator | Resolve a public GitHub repository by its complete URL |
@@ -2864,6 +2867,39 @@ Body (`Take`):
 | Field | Type | Default | Meaning |
 | --- | --- | --- | --- |
 | `key` | string | **required** | `key` of a service the last look found |
+
+### `GET /api/apps/overview`
+
+Everything the applications page shows, in one answer: each program (adapters
+of one program from one place) with its variants, its installed applications and
+sandboxes and the state of each one's update, services the sources offer that
+nobody took yet (`mark: new`, `found`), when the sources were looked at, and the
+fleet's default update rule. Texts are in the reader's language.
+
+Role: **viewer**.
+
+### `GET /api/apps/programs/{program_id}`
+
+One program as in the overview, with each variant's whole adapter (as
+`GET /api/catalog/{id}` gives it) under `variants[].definition`.
+
+Role: **viewer**.
+
+| Parameter | In | Type | Required |
+| --- | --- | --- | --- |
+| `program_id` | path | string | yes |
+
+### `GET /api/apps/programs/{program_id}/fit`
+
+Which hosts each variant of a program fits on, with its defaults, and why not on
+the others; `recommended` is the first variant by `order` that fits a host and is
+no part, or null.
+
+Role: **operator**.
+
+| Parameter | In | Type | Required |
+| --- | --- | --- | --- |
+| `program_id` | path | string | yes |
 
 ### `GET /api/catalog`
 
