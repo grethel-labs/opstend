@@ -170,6 +170,8 @@ from opstend.workloads import updates as app_versions
 from opstend.workloads.catalog import Adapter, AdapterStatus, load_builtin
 from opstend.workloads.models import Workload, WorkloadState
 from opstend.workloads.registry import Registry
+from opstend.workloads.reviews import demo as review_demo
+from opstend.workloads.reviews import runner as review_runner
 from opstend.zorec import selection
 from opstend.zorec.assistant import Zorec
 from opstend.zorec.providers import Kind, Provider, ProviderConfig, ProviderError
@@ -417,6 +419,10 @@ class Runtime:
         self.published_look: asyncio.Task[Any] | None = None
         self.catalog_assessment = CatalogAssessment(self)
         self.backend.builds = self.builds
+        self.reviews = review_runner.Reviews(
+            self, tools_for=review_demo.tools if self.demo else None
+        )
+        self.backend.reviews = self.reviews
         self.backend.images = self.images
         self.backend.remove_node = self.remove_node
         self.backend.secrets = self.secrets_action
@@ -971,6 +977,7 @@ class Runtime:
             self._tasks.append(asyncio.create_task(self._loop(self._send_views, 2.0)))
         self._tasks.append(asyncio.create_task(self._loop(self._watch_model_table, 600.0)))
         self._tasks.append(asyncio.create_task(self._loop(self.builds.recover, 15.0)))
+        self._tasks.append(asyncio.create_task(self._loop(self.reviews.recover, 15.0)))
         self._tasks.append(asyncio.create_task(self._loop(self.catalog_trials.recover, 15.0)))
         if not self.demo:
             self._tasks.append(

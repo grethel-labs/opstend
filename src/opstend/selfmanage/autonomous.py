@@ -63,7 +63,8 @@ def propose(
     failed = news.failed if news else {}
     if offer is not None:
         images, adapter, kind = dict(offer.images), offer.version, "adapter"
-        fixed, fixes = [], []
+        fixed: list[str] = []
+        fixes: list[Finding] = []
         category = Category.PATCH if offer.fixes_only else Category.UPGRADE
         before = offer.current or ""
         after = offer.version

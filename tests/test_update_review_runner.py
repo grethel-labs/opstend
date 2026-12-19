@@ -1,0 +1,153 @@
+"""Running reviews as background work of the leader, resuming them, and following the
+takeover job (docs/design-autonomous-updates.md, "The review", "The plan and the takeover")."""
+
+import asyncio
+
+import pytest
+from fastapi.testclient import TestClient
+
+from opstend.api.app import build_app
+from opstend.builder.trial import Outcome
+from opstend.config import Config
+from opstend.runtime import Runtime
+from opstend.workloads.reviews import runner as review_runner
+from opstend.workloads.reviews import store
+from opstend.workloads.reviews.model import ReviewState, StepState
+from opstend.workloads.reviews.steps import TrialResult
+from test_update_review_steps import Tools
+
+NEW = "ghcr.io/acme/kuma:2.1@sha256:" + "c" * 64
+
+
+@pytest.fixture
+def rt():
+    runtime = Runtime(Config(), demo=True, demo_delay=0.0)
+    with TestClient(build_app(runtime)):
+        doc = runtime.store.get("workload", "kuma")
+        runtime.store.put("workload", "kuma", {**doc, "updates": "autonomous"})
+        yield runtime
+
+
+def params(**more):
+    return {"workload": "kuma", "review": "", "kind": "patch", "images": {"app": NEW},
+            "adapter": "", "from": "2.0.1", "to": "2.1", **more}  # fmt: skip
+
+
+def reviews_of(rt, tools):
+    return review_runner.Reviews(rt, tools_for=lambda review, w: tools)
+
+
+async def finished(reviews, rid):
+    await asyncio.wait_for(reviews.tasks[rid], 5)
+    return store.get(reviews.rt.store, rid)
+
+
+async def test_a_review_job_stores_the_review_and_runs_it(rt):
+    reviews = reviews_of(rt, Tools())
+    rid = await reviews.begin(params(), "policy")
+    r = await finished(reviews, rid)
+    assert r.state == ReviewState.PASSED and r.workload == "kuma" and r.images == {"app": NEW}
+    assert r.from_version == "2.0.1" and r.to_version == "2.1"
+    actions = [e["action"] for e in rt.audit.entries(limit=50)]
+    assert "update.review.start" in actions and "update.review.verdict" in actions
+
+
+async def test_the_same_version_is_not_reviewed_twice(rt):
+    reviews = reviews_of(rt, Tools())
+    rid = await reviews.begin(params(), "policy")
+    await finished(reviews, rid)
+    with pytest.raises(review_runner.Busy):
+        await reviews.begin(params(), "policy")
+
+
+async def test_a_review_that_was_under_way_starts_its_step_again(rt):
+    tools = Tools()
+    reviews = reviews_of(rt, tools)
+    rid = await reviews.begin(params(), "policy", run=False)
+    r = store.get(rt.store, rid)
+    r.step, r.at("found").state, r.at("notes").state = 3, StepState.OK, StepState.OK
+    r.at("function").state = StepState.RUNNING
+    await store.save(rt, r)
+    await reviews.recover()  # a new leader
+    r = await finished(reviews, rid)
+    assert r.state == ReviewState.PASSED
+    assert len(tools.tried) == 1  # the copy was tried once, from step 3
+
+
+async def test_recover_leaves_a_review_with_its_task_alone(rt):
+    tools = Tools()
+    reviews = reviews_of(rt, tools)
+    rid = await reviews.begin(params(), "policy")
+    await reviews.recover()
+    await finished(reviews, rid)
+    assert len(tools.tried) == 1
+
+
+async def test_a_crash_in_a_step_fails_the_review_with_the_reason(rt):
+    class Broken(Tools):
+        async def try_copy(self, specs):
+            raise RuntimeError("the host is gone")
+
+    reviews = reviews_of(rt, Broken())
+    rid = await reviews.begin(params(), "policy")
+    r = await finished(reviews, rid)
+    assert r.state == ReviewState.FAILED and "the host is gone" in r.reasons[0].text
+
+
+def _job(rt, state, key, not_before=None):
+    rt.store.put("job", "j1", {"id": "j1", "state": state, "idempotency_key": key,
+                               "not_before": not_before, "title": "t", "category": "upgrade",
+                               "target": "workload/kuma", "reason": "", "steps": []})  # fmt: skip
+
+
+async def _passed(rt):
+    reviews = reviews_of(rt, Tools())
+    rid = await reviews.begin(params(), "policy")
+    await finished(reviews, rid)
+    return reviews, rid
+
+
+async def test_the_takeover_job_is_found_and_its_time_kept(rt):
+    reviews, rid = await _passed(rt)
+    _job(rt, "scheduled", f"app-update-review:{rid}", "2026-12-20T02:00:00+00:00")
+    await reviews.follow()
+    r = store.get(rt.store, rid)
+    assert r.job == "j1" and r.scheduled_for.startswith("2026-12-20T02:00")
+    assert any(e["action"] == "update.plan" for e in rt.audit.entries(limit=50))
+
+
+@pytest.mark.parametrize(
+    ("job_state", "review_state"),
+    [("succeeded", "taken_over"), ("failed", "taken_back"), ("rolled_back", "taken_back")],
+)
+async def test_the_outcome_of_the_takeover_is_kept(rt, job_state, review_state):
+    reviews, rid = await _passed(rt)
+    _job(rt, job_state, f"app-update-review:{rid}")
+    await reviews.follow()
+    assert store.get(rt.store, rid).state == review_state
+
+
+async def test_a_category_that_only_reports_takes_nothing_over(rt):
+    from opstend.core.policy import Autonomy, Category
+
+    reviews, rid = await _passed(rt)
+    rt.governor.policy.autonomy[Category.PATCH] = Autonomy.OBSERVE
+    await reviews.follow()
+    r = store.get(rt.store, rid)
+    assert r.state == ReviewState.WAITS and [x.kind for x in r.reasons] == ["observe"]
+
+
+async def test_switching_the_rule_away_cancels_the_open_review_and_its_job(rt):
+    reviews, rid = await _passed(rt)
+    _job(rt, "scheduled", f"app-update-review:{rid}", "2026-12-20T02:00:00+00:00")
+    await reviews.follow()
+    doc = rt.store.get("workload", "kuma")
+    rt.store.put("workload", "kuma", {**doc, "updates": "ask"})
+    await reviews.follow()
+    assert store.get(rt.store, rid).state == ReviewState.CANCELLED
+    assert rt.store.get("job", "j1")["state"] == "cancelled"
+
+
+def test_tools_try_result_shape():
+    # The real tools give the steps what the fakes give them.
+    assert TrialResult(Outcome(ok=True)).copy == []
