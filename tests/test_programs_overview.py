@@ -256,7 +256,8 @@ def test_the_overview_joins_everything(demo):
     # The demo shows one program in several variants and the states of updates.
     assert any(len(p["variants"]) > 1 for p in data["programs"])
     states = {i["update"]["state"] for p in data["programs"] for i in p["instances"] if i["update"]}
-    assert {"available", "failed", "waits", "scheduled"} <= states
+    assert {"available", "failed", "taken_back"} <= states
+    assert any(p["mark"] == "new" and p["found"]["key"] for p in data["programs"])
 
 
 def test_one_program_and_its_fit(demo):
@@ -275,3 +276,23 @@ def test_one_program_and_its_fit(demo):
         v["adapter"] for v in many["variants"] if not v["part"]
     }
     assert demo.get("/api/apps/programs/nothing-here/fit").status_code == 404
+
+
+def test_a_followed_version_that_waits_is_the_programs_waiting(demo, monkeypatch):
+    import sys
+    from types import ModuleType
+
+    follow = ModuleType("opstend.builder.follow")
+    follow.waiting = lambda store, adapter_id: (  # type: ignore[attr-defined]
+        {"version": "1.3.0", "status": "waits", "reasons": [{"text": "New hosts to reach"}]}
+        if adapter_id == "speech-cpu"
+        else None
+    )
+    monkeypatch.setitem(sys.modules, "opstend.builder.follow", follow)
+    listed = demo.get("/api/apps/overview").json()["programs"]
+    speech = next(p for p in listed if p["id"] == "speech")
+    assert speech["waiting"] == {
+        "version": "1.3.0",
+        "status": "waits",
+        "reasons": [{"text": "New hosts to reach"}],
+    }

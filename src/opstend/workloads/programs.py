@@ -12,6 +12,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
+from opstend import i18n
 from opstend.core.jobs import Job, JobState, StepState
 from opstend.i18n import tr
 from opstend.system_services import role_of
@@ -372,6 +373,35 @@ def _publisher(g: Group) -> str | None:
     return None
 
 
+def texts(notes: Iterable[Any]) -> list[dict[str, str]]:
+    """Stored notes (`text`, kept as `tr` made it) in the reader's language."""
+    out = []
+    for note in notes:
+        data = note.model_dump(mode="json") if hasattr(note, "model_dump") else dict(note)
+        out.append({"text": str(i18n.localize(data).get("text", ""))})
+    return out
+
+
+def follow_waiting(rt: Runtime, adapter_id: str) -> dict[str, Any] | None:
+    """A higher version a followed entry waits with (`opstend.builder.follow`), once
+    following exists in this version."""
+    import importlib
+
+    try:
+        follow = importlib.import_module("opstend.builder.follow")
+    except ImportError:
+        return None
+    read = getattr(follow, "waiting", None)
+    found = read(rt.store, adapter_id) if read else None
+    if not isinstance(found, dict) or not found.get("version"):
+        return None
+    return {
+        "version": str(found["version"]),
+        "status": str(found.get("status") or "waits"),
+        "reasons": texts(found.get("reasons") or []),
+    }
+
+
 def _found(item: Any) -> dict[str, Any]:
     marks = [i.signature for i in item.images] or ["not_checked"]
     worst = min(marks, key=lambda s: SIGNATURES.index(s) if s in SIGNATURES else 0)
@@ -380,7 +410,7 @@ def _found(item: Any) -> dict[str, Any]:
         "release": item.release,
         "file_url": item.file_url,
         "signature": worst,
-        "problems": [{"text": p.text} for p in item.problems],
+        "problems": texts(item.problems),
     }
 
 
@@ -398,6 +428,9 @@ def _program(
         for adapter in g.variants:
             if summary := pending.summary(rt.store, adapter.id):
                 waiting = {**summary, "reasons": []}
+                break
+            if followed := follow_waiting(rt, adapter.id):
+                waiting = followed
                 break
     status = str(first.status)
     mark = None
@@ -531,7 +564,7 @@ def overview(rt: Runtime) -> dict[str, Any]:
         "looking": look is not None and not look.done(),
         "interval_hours": settings.get("interval_hours"),
         "sources": sum(1 for s in published.load(rt.store).sources if s.enabled),
-        "problems": [{"text": g.text} for g in (report.gaps if report else [])],
+        "problems": texts(report.gaps if report else []),
         "update_default": update_default(rt),
         "programs": build(rt),
     }
