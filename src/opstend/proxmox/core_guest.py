@@ -803,7 +803,7 @@ def apply_forward(ctx: Ctx, st: dict[str, Any], lay: Layout) -> None:
         "ExecStop=-/usr/sbin/nft delete table ip opstend_core\n\n"
         "[Install]\nWantedBy=multi-user.target\n"
     )
-    _write(Path(f"/etc/systemd/system/{FORWARD_UNIT}.service"), unit, 0o644)
+    _write(Path(f"/etc/systemd/system/{FORWARD_UNIT}.service"), unit, 0o600)
     ctx.run(["systemctl", "daemon-reload"])
     ctx.run(["systemctl", "enable", f"{FORWARD_UNIT}.service"])
 
@@ -828,8 +828,8 @@ def ensure_sweeper(ctx: Ctx) -> None:
         "[Timer]\nOnBootSec=2min\nOnUnitActiveSec=1min\nAccuracySec=10s\n\n"
         "[Install]\nWantedBy=timers.target\n"
     )
-    _write(Path(f"/etc/systemd/system/{SWEEP_UNIT}.service"), service, 0o644)
-    _write(Path(f"/etc/systemd/system/{SWEEP_UNIT}.timer"), timer, 0o644)
+    _write(Path(f"/etc/systemd/system/{SWEEP_UNIT}.service"), service, 0o600)
+    _write(Path(f"/etc/systemd/system/{SWEEP_UNIT}.timer"), timer, 0o600)
     ctx.run(["systemctl", "daemon-reload"])
     ctx.run(["systemctl", "enable", "--now", f"{SWEEP_UNIT}.timer"])
 
@@ -1068,16 +1068,19 @@ def _move(ctx: Ctx, st: dict[str, Any]) -> None:
             ("opstend.yaml", new_config(old_cfg, st)),
             *((("vpn.json", vpn_text),) if vpn_text else ()),
         ):
-            _write(etc / name, text, 0o640 if name == "opstend.yaml" else 0o600)
-            os.lchown(etc / name, BASE_ID, BASE_ID + (pair_new[1] if name == "opstend.yaml" else 0))
+            _write(etc / name, text, 0o600)
+            if name == "opstend.yaml":
+                os.lchown(etc / name, BASE_ID + pair_new[0], BASE_ID + pair_new[1])
+            else:
+                os.lchown(etc / name, BASE_ID, BASE_ID)
         marker = {
             "id": st["id"], "role": "guest", "state": "cutover", "key": st["key"],
             "confirm": st["confirm"], "until": st["until"], "host_name": st["host_name"],
             "old_name": str((old_cfg.get("node") or {}).get("name") or ""),
             "hold_days": st["hold_days"], "address": st["address"],
         }  # fmt: skip
-        _write(data / MARKER, json.dumps(marker), 0o640)
-        os.lchown(data / MARKER, BASE_ID, BASE_ID + pair_new[1])
+        _write(data / MARKER, json.dumps(marker), 0o600)
+        os.lchown(data / MARKER, BASE_ID + pair_new[0], BASE_ID + pair_new[1])
     finally:
         ctx.run(["pct", "unmount", str(vmid)], check=False)
     # 3. the container starts the controller; its web certificate names every address
@@ -1183,7 +1186,7 @@ def _demote(ctx: Ctx, st: dict[str, Any]) -> None:
     (lay.etc / "opstend.yaml").write_text(managed_config(old_cfg, st, token))
     clear(lay.etc / "secrets")
     token.write_text((ctx.state / f"{st['id']}.token").read_text())
-    os.chmod(token, 0o640)
+    os.chmod(token, 0o600)
     os.chown(token, cfg_stat.st_uid, cfg_stat.st_gid)
     (lay.etc / "directory-ca.pem").unlink(missing_ok=True)
     old_run(ctx, ["systemctl", "start", lay.service])
@@ -1272,7 +1275,7 @@ def _leave_note(ctx: Ctx, st: dict[str, Any], reason: str) -> None:
         json.dumps({"id": st["id"], "role": "host", "state": "rolled_back", "reason": reason})
     )
     os.chown(path, stat.st_uid, stat.st_gid)
-    os.chmod(path, 0o640)
+    os.chmod(path, 0o600)
 
 
 # -- the rest of the actions ----------------------------------------------------------------
