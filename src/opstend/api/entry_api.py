@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Any, Literal
 from fastapi import Depends, FastAPI, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field
 
+from opstend import ai_keys
 from opstend.core.host_names import node_names
 from opstend.core.jobs import Job, Step
 from opstend.core.models import Publication, PublicationState
@@ -594,6 +595,32 @@ def routes(
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from exc
         pub = Publication.model_validate(document)
+        keys_port = ai_keys.public_port(rt, body.workload) if body.kind == "workload" else None
+        if keys_port is not None and not layer4:
+            if (body.service, body.port) == keys_port[1:]:
+                if asked is not None and asked.mode != "none":
+                    raise HTTPException(
+                        422,
+                        tr(
+                            "The port for API keys is used by programs, which cannot sign in "
+                            "on a web page; the gateway checks each key itself. Publish it "
+                            "without sign-in."
+                        ),
+                    )
+                # The gateway checks every key itself; a sign-in page would stop clients.
+                pub, document["sign_in"] = (
+                    pub.model_copy(update={"sign_in": SignIn(mode="none")}),
+                    {"mode": "none", "groups": []},
+                )
+                asked = pub.sign_in
+            elif (asked is not None and asked.mode == "none") and not body.access:
+                raise HTTPException(
+                    422,
+                    tr(
+                        "Of the AI gateway only the port for API keys may be open to everyone "
+                        "without sign-in; its other ports lead to its management."
+                    ),
+                )
         if asked is None and not layer4 and not body.access:
             # Open to everyone: people sign in first wherever a sign-in service can ask.
             required = pub.model_copy(update={"sign_in": SignIn(mode="required")})

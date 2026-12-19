@@ -233,6 +233,49 @@ card that says what is missing before you can turn it on:
 - **3 votes** (three nodes, or two plus a QDevice – set up the QDevice with `pvecm qdevice`),
 - its disks on **shared storage** or on **ZFS with replication**.
 
+## Replacing the local AI model
+
+The models an engine can load are a table of the running installation, kept in the
+replicated store rather than in a release. **Settings, Inference, Models** shows it: the
+origin (suggested by the release or added), the size, which model the engine runs with
+which profile, and what is downloaded. After an OpsTend update, the models of the new
+release are added as suggestions. Nothing is removed.
+
+**Add from Hugging Face**: enter a repository, and **Look up** shows the commit, the
+license, each GGUF file with size, SHA-256 and quantization, the MTP heads, and the memory
+each profile would need on the host. For a finetune, choose its base model under **Same
+architecture as**. Its options and reviewed chat template are taken; the template in the
+file never is. **Prepare** creates a job: the engine pins the files to the Hub, downloads
+them into quarantine and checks them while the running model keeps answering. Only then
+is the model in the table.
+
+**Replace the model** is a job with fixed steps. A person approves it, and no AI decides
+anything in it:
+
+1. **Prepare**: download and check. The old model keeps answering.
+2. **Switch**: the old model is unloaded, then the new one is loaded. The AI pauses for
+   about one to two minutes. Two models are never in memory at once.
+3. **Standard battery** with fixed thresholds: the model is offered, a German question
+   gets its known answer, a tool call is well formed, the JSON reply parses, and a fact
+   in the middle of a prompt of about 32,000 tokens is found. Writing speed reaches at
+   least 80 % of the old model's (at least 20 tokens/s when none is remembered), the
+   first token comes within 3 s, and the host keeps more than 12 GiB of memory free.
+4. **Keep or go back**: if everything passed, Zorec uses the new model and the old
+   model's files are deleted. If a check fails, the old model is loaded again with its
+   previous profile. Zorec stays on it, and the new files stay for inspection.
+
+**Switch to fast/long** changes only the profile: **fast** (MTP head, 262,144 tokens of
+context, the default) or **long** (no MTP, up to the model's maximum, 1,048,576 tokens
+for Qwen4). Nothing is downloaded and nothing is deleted.
+
+An engine's setting `model` applies only to the first installation. After that,
+**Change settings** refuses another value: the model changes only through this job.
+
+Zorec can propose the same job. If details are missing, it asks at most three questions
+in one message: what the model is for, whether speed or context matters more, and any
+wishes on size or quantization. A person always approves the job (an administrator),
+never Zorec itself.
+
 ## Configuration as a file
 
 `opstend apply -f cluster.yaml` describes nodes, hosts, Proxmox, HA clusters and
@@ -244,6 +287,14 @@ Secrets come from environment variables or files, never from the YAML itself. Se
 
 Create tokens under **Settings → API access** and send them as
 `Authorization: Bearer <token>`. See [reference/api.md](reference/api.md).
+
+## People's own AI API keys
+
+People in the Directory group `ai` (or an administrators' group) make their own keys for
+the fleet's local AI models on the page **My API keys**; a key stops working within
+minutes after its owner leaves the group. An administrator publishes the gateway's port
+for these keys as `ai.example.org`, without a sign-in page. See
+[People's own AI API keys](ai-keys.md).
 
 ## Connect systems by file
 

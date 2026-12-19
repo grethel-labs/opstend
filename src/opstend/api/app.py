@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import re
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
@@ -44,9 +45,11 @@ from opstend.ai_tools import http as mcp_http
 from opstend.ai_tools import server as mcp_server
 from opstend.api import account as account_api
 from opstend.api import (
+    ai_keys_api,
     build_sources_api,
     catalog_sources_api,
     console_api,
+    containers_api,
     deprecation,
     emergency_api,
     entry_api,
@@ -121,6 +124,14 @@ log = logging.getLogger("opstend.api")
 
 STATIC = Path(__file__).parent / "static"
 COOKIE = "opstend_session"
+# All a person with only the role `ai` reaches: their session and language, their account
+# and their own API keys of the AI gateway (regular expressions over the path).
+AI_PATHS = (
+    r"/api/session(/lang)?",
+    r"/api/account/.*",
+    r"/api/ai-keys(/.*)?",
+    r"/api/i18n(/.*)?",
+)
 
 
 # -- request models -------------------------------------------------------------
@@ -480,6 +491,23 @@ def build_app(rt: Runtime, sessions: Sessions | None = None) -> FastAPI:
             i18n.pick(request.headers.get("accept-language"), session.lang if session else None)
         )
         try:
+            if (
+                session is not None
+                and session.role == Role.AI
+                and (
+                    request.url.path.startswith(("/api/", "/cluster/"))
+                    or request.url.path in ("/mcp", "/metrics")
+                )
+                and not any(re.fullmatch(p, request.url.path) for p in AI_PATHS)
+            ):
+                return JSONResponse(
+                    {
+                        "detail": i18n.localize(
+                            tr("Your role does not allow this. Ask an administrator.")
+                        )
+                    },
+                    403,
+                )
             if rt.restricted and not open_on_restricted(request):
                 where = ", ".join(rt.controller_urls())
                 text = tr(
@@ -551,6 +579,8 @@ def build_app(rt: Runtime, sessions: Sessions | None = None) -> FastAPI:
                 if kind == "api"
                 else tr("MCP needs an AI access, not an API token. Create one under API."),
             )
+        if found is not None and found.role == Role.AI:
+            found = None  # their own keys are made in the web app; a token opens nothing
         if found is None:
             address = request.client.host if request.client else "?"
             if not sessions.allow_login(f"token:{address}", limit=30):
@@ -613,6 +643,7 @@ def build_app(rt: Runtime, sessions: Sessions | None = None) -> FastAPI:
         return check
 
     viewer, operator, admin = role(Role.VIEWER), role(Role.OPERATOR), role(Role.ADMIN)
+    anyone = role(Role.AI)  # every signed-in person, also one who only makes AI keys
 
     def insight(i: Any) -> dict[str, Any]:
         """An insight; a fix that real systems cannot carry out says so, and why."""
@@ -841,7 +872,7 @@ def build_app(rt: Runtime, sessions: Sessions | None = None) -> FastAPI:
         return {"ok": True}
 
     @app.put("/api/session/lang")
-    async def set_lang(body: Lang, s: Session = Depends(viewer)) -> dict[str, Any]:
+    async def set_lang(body: Lang, s: Session = Depends(anyone)) -> dict[str, Any]:
         """Change the language of this session and of the account (`de` or `en`): the next
         sign-in, every node and the notifications to this person use it too."""
         if body.lang not in i18n.languages():
@@ -876,6 +907,7 @@ def build_app(rt: Runtime, sessions: Sessions | None = None) -> FastAPI:
     person.required_role = "signed-in person (web app only)"  # type: ignore[attr-defined]
 
     account_api.routes(app, rt, sessions, person)
+    ai_keys_api.routes(app, rt, person)
     users_api.routes(app, rt, sessions, interactive, person)
     disaster_api.routes(app, rt, sessions, admin, interactive)
     offsite_api.routes(app, rt, sessions, admin, operator, interactive)
@@ -883,7 +915,7 @@ def build_app(rt: Runtime, sessions: Sessions | None = None) -> FastAPI:
     secrets_api.routes(app, rt, admin, interactive)
     build_sources_api.routes(app, rt, viewer, interactive)
     entry_api.routes(app, rt, viewer, operator, admin)
-    model_service_api.routes(app, rt, admin)
+    model_service_api.routes(app, rt, admin, operator, viewer)
     vulnerability_api.routes(app, rt, viewer, operator, admin)
     identity_api.routes(app, rt, sessions, admin, interactive, set_cookie)
     island_api.routes(app, rt, viewer, operator)
@@ -1097,11 +1129,19 @@ def build_app(rt: Runtime, sessions: Sessions | None = None) -> FastAPI:
     async def host(host_id: str, _: Session = Depends(viewer)) -> dict[str, Any]:
         """One host with its guests, bridges, updates, findings, OpsTend node and insights."""
         f = rt.fleet()
-        h = by_id_or_name(as_known(f.hosts(), f.nodes()), host_id, tr("Host not found"))
+        h = by_id_or_name(as_known(f.hosts(), f.nodes()), f.host_id(host_id), tr("Host not found"))
         host_id = h.id
         return {
             "host": dump(h),
-            "guests": dump([g for g in f.guests() if g.host_id == host_id]),
+            "guests": [
+                {
+                    **dump(g),
+                    "host_name": h.name,
+                    "platform": Platform.PROXMOX if g.hypervisor else h.platform,
+                }
+                for g in f.guests()
+                if g.host_id == host_id
+            ],
             "bridges": [b.__dict__ for b in f.bridges() if b.host_id == host_id],
             "updates": dump([u for u in f.updates() if u.target == host_id]),
             "findings": dump([x for x in f.findings() if x.target == host_id]),
@@ -1120,6 +1160,7 @@ def build_app(rt: Runtime, sessions: Sessions | None = None) -> FastAPI:
         maintenance window: `auto` (what suits its distribution), `security`, `all` or
         `manual` (only when a person starts them).
         """
+        host_id = rt.fleet().host_id(host_id)
         h = next((x for x in rt.fleet().hosts() if x.id == host_id), None)
         if h is None or h.platform != Platform.LINUX:
             raise HTTPException(404, tr("Only Linux machines have this setting."))
@@ -1141,6 +1182,7 @@ def build_app(rt: Runtime, sessions: Sessions | None = None) -> FastAPI:
         it reaches) now instead of at the next round. The node that reads the machine does
         it within a few seconds; nothing on the machine is changed.
         """
+        host_id = rt.fleet().host_id(host_id)
         h = next((x for x in rt.fleet().hosts() if x.id == host_id), None)
         if h is None or h.platform != Platform.LINUX:
             raise HTTPException(404, tr("Only Linux machines are read like this."))
@@ -1157,8 +1199,9 @@ def build_app(rt: Runtime, sessions: Sessions | None = None) -> FastAPI:
         for g in f.guests():
             d = dump(g)
             d["host_name"] = names.get(g.host_id, g.host_id)
-            d["platform"] = platforms.get(g.host_id)
-            d["capabilities"] = caps(g.kind, platforms.get(g.host_id, ""))
+            platform = Platform.PROXMOX if g.hypervisor else platforms.get(g.host_id, "")
+            d["platform"] = platform or None
+            d["capabilities"] = caps(g.kind, platform)
             out.append(d)
         return out
 
@@ -1172,7 +1215,9 @@ def build_app(rt: Runtime, sessions: Sessions | None = None) -> FastAPI:
         return {
             "guest": dump(g),
             "host": dump(h),
-            "capabilities": caps(g.kind, h.platform if h else ""),
+            "capabilities": caps(
+                g.kind, Platform.PROXMOX if g.hypervisor else (h.platform if h else "")
+            ),
             "service": dump(next((s for s in f.services() if s.guest_id == guest_id), None)),
             "jobs": dump([j for j in rt.engine.list() if j.target == guest_id][:10]),
             "insights": [insight(i) for i in f.insights if guest_id in i.objects],
@@ -2064,6 +2109,7 @@ def build_app(rt: Runtime, sessions: Sessions | None = None) -> FastAPI:
     onboarding_api.routes(app, rt, viewer, admin, dump)
     network_sources_api.routes(app, rt, viewer, admin)
     proxmox_api.routes(app, rt, viewer, operator, admin, dump)
+    containers_api.routes(app, rt, viewer, operator, admin)
     console_api.routes(app, rt, lambda ws: live_session(ws.cookies.get(COOKIE)))
     console_api.screen_routes(
         app, rt, lambda conn: live_session(conn.cookies.get(COOKIE)), interactive

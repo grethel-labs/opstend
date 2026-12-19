@@ -298,6 +298,7 @@ class PanelAction:
             said = await run(self.rt, params["workload"], found, params.get("input"))
         except PanelError as exc:
             raise JobError(exc.message) from None
+        await _people_may_have_changed(self.rt, params["workload"])
         data = said.data
         hidden = [k for k in found.secret if isinstance(data, dict) and k in data]
         out: dict[str, Any] = {"secret": hidden}
@@ -332,6 +333,19 @@ class PanelAction:
 
     async def rollback(self, params: dict[str, Any], ctx: Any, result: dict[str, Any]) -> None:
         return None
+
+
+async def _people_may_have_changed(rt: Runtime, workload_id: str) -> None:
+    """An application that manages people in the Directory changed something: the owners
+    of AI keys are checked at once, not only at the next regular check."""
+    from opstend import ai_keys
+
+    doc = rt.store.get("workload", workload_id) or {}
+    if any(u.get("slot") == "directory" for u in doc.get("uses") or []):
+        try:
+            await ai_keys.request_check(rt)
+        except Exception:  # the regular check follows within minutes
+            log.warning("could not ask for a check of AI key owners", exc_info=True)
 
 
 async def forget_unseen(rt: Runtime, now: datetime | None = None) -> None:

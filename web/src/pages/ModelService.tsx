@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { api, type Job } from "../api";
 import { Card, Loading, useJobFlow } from "../components/ui";
 import { href, useData, useT, useTn } from "../lib";
-import { InferenceCards, SetupForm, type EngineCard, type GatewayCard } from "./Inference";
+import { InferenceCards, ModelTable, SetupForm, type EngineCard, type GatewayCard } from "./Inference";
 
 type HostChoice = { id: string; name: string; address: string; gpu: "yes" | "unknown" | "no" };
 type State = {
@@ -46,6 +46,7 @@ export function ModelService({ guided = false }: { guided?: boolean }) {
     <Card title="Inference" sub={t("Choose a model that fits a host: OpsTend installs an engine for it and the AI gateway, connects them and lets Zorec use it, in one job.")}>
       <div className="stack" data-testid="model-service">
         <InferenceCards engines={data.engines ?? []} gateway={data.gateway ?? null} />
+        {(data.engines?.length ?? 0) > 0 && <ModelTable start={flow.start} />}
         {app && <Status data={data} start={flow.start} />}
         {data.not_installable ? <div className="banner warn small">{data.not_installable}</div> : (
           <>

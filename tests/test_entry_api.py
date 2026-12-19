@@ -889,3 +889,24 @@ def test_changing_sign_in_is_a_job(client):
     client.rt.store.put("workload", "sign-in", doc)
     groups = client.get("/api/publications/sign-in-groups").json()
     assert groups["listed"] and groups["groups"] == ["family", "friends", "ops"]
+
+
+def test_the_gateway_port_for_api_keys_opens_without_sign_in_and_nothing_else_does(
+    client, monkeypatch
+):
+    from opstend import ai_keys
+
+    rt = client.rt
+    doc = rt.store.get("workload", "kuma")
+    doc["services"][0]["ports"].append({"container": 9447, "exposure": "public"})
+    rt.store.put("workload", "kuma", doc)
+    monkeypatch.setattr(ai_keys, "gateway", lambda _rt: "kuma")
+    api = {**KUMA, "port": 9447, "hostname": "ai.workshop.example", "upstream_https": True}
+    r = client.post("/api/publications", json=api)
+    assert r.status_code == 200, r.text
+    assert r.json()["steps"][0]["params"]["document"]["sign_in"]["mode"] == "none"
+    refused = client.post("/api/publications", json={**api, "sign_in": {"mode": "required"}})
+    assert refused.status_code == 422 and "cannot sign in" in refused.json()["detail"]
+    management = {**KUMA, "hostname": "gw.workshop.example", "sign_in": {"mode": "none"}}
+    refused = client.post("/api/publications", json=management)
+    assert refused.status_code == 422 and "only the port for API keys" in refused.json()["detail"]

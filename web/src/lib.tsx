@@ -77,7 +77,7 @@ export function useSession() {
 
 export function useCan(role: "viewer" | "operator" | "admin") {
   const { session } = useSession();
-  const rank = { viewer: 0, operator: 1, admin: 2 };
+  const rank = { ai: -1, viewer: 0, operator: 1, admin: 2 };
   return rank[session.role ?? "viewer"] >= rank[role];
 }
 

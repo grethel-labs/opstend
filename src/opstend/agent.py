@@ -62,6 +62,7 @@ OPSTEND_COMMANDS = (
     "proxmox-firewall",
     "resolver-apply",
     "directory-vm",
+    "lxc-guest",
     "directory-serve",
     "realm-apply",
     "openbao-rights",

@@ -17,7 +17,7 @@ from opstend.core.models import Host, HostDevice, Model
 from opstend.i18n import tr
 from opstend.secrets import Vault
 from opstend.workloads import ingress, prep_diagnostics
-from opstend.workloads.backends import backend_for
+from opstend.workloads.backends import backend_for, publishes_on_host
 from opstend.workloads.backends import podman as podman_backend
 from opstend.workloads.catalog import Adapter, SettingType
 from opstend.workloads.models import (
@@ -69,6 +69,9 @@ class InstallRequest(Model):
     assessment: str | None = Field(default=None, pattern=r"^[a-f0-9]{12}$")
     # The new version of an approved adapter that waits for approval (sandbox only).
     pending: bool = False
+    # What runs its units: a name of `backends.RUNTIMES`. Empty: the one offered first on the
+    # host (Proxmox containers on a Proxmox host that offers them, else Podman).
+    runtime: str | None = Field(default=None, max_length=32)
 
 
 def as_declared(asked: list[DeviceRequest], declared: list[DeviceRequest]) -> list[DeviceRequest]:
@@ -268,6 +271,10 @@ def preview(
     host OpsTend picks gets: if it does not fit, there is no host and the problem says why.
     """
     others = [x for x in workloads if x.id != w.id]
+    # A Proxmox node id that is a Linux host as well (`core.machines`) names that machine.
+    now = next((h.id for h in hosts if w.host_id in h.aliases), None)
+    if now:
+        w = w.model_copy(update={"host_id": now})
     ranked = candidates(
         w, hosts, [], reservations(others), adapter.architectures, others, listening
     )
@@ -465,7 +472,7 @@ async def place_ports(
 ) -> dict[str, int]:
     """`plan.host_ports_on` for a deployment on `host`: when a port must be chosen there,
     with what the host reports as listening."""
-    if not host_ports_on(w, host, others):
+    if not publishes_on_host(w) or not host_ports_on(w, host, others):
         return {}
     return host_ports_on(w, host, others, await read_listeners(runner))
 
@@ -476,6 +483,8 @@ async def port_refusal(
     """When a deployment starts: the refusal the preview would give, if a port the
     application publishes is held on `host` now. None when it is free or the host cannot
     be asked."""
+    if not publishes_on_host(w):
+        return None  # its units have addresses of their own: no port of the host is taken
     found = await read_listeners(runner)
     if found is None:
         return None
@@ -529,6 +538,8 @@ class IngressError(RuntimeError):
 async def verify_ingress(
     w: Workload, runner: Runner, bind: str, *, backend_ready: bool = True
 ) -> None:
+    if not publishes_on_host(w):
+        return  # no forwarder on the host; its ports are those of its units' own addresses
     for service, port in ingress.ports(w):
         outside = w.host_port(port.container)
         wanted = ingress.Probe.model_validate(
@@ -602,6 +613,7 @@ PAUSE = 5
 # still starting (running, never restarted since): software that prepares its database on
 # the first start takes minutes. About ten minutes at most.
 STARTING_ATTEMPTS = 120
+NOT_READY = ("", "000", "502", "503", "504")  # no answer, or "come back later"
 DETAIL_CHARS = 160
 _ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
 
@@ -728,8 +740,9 @@ async def smoke_tests(
                 break
             tries += 1
             if tries >= ATTEMPTS:
-                # A wrong answer is an answer: only silence is waited for.
-                silent = test.get("path") == "tcp" or code.strip() in ("", "000")
+                # A wrong answer is an answer: only silence, and the "not ready yet" of a
+                # gateway or of the service itself (502/503/504), is waited for.
+                silent = test.get("path") == "tcp" or code.strip() in NOT_READY
                 if not silent or waited >= STARTING_ATTEMPTS:
                     break
                 state = await _state(w, runner, test["service"])

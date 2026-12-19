@@ -34,19 +34,17 @@ from __future__ import annotations
 
 import asyncio
 import dataclasses
-import functools
 import json
 import math
 import re
 import time
 from dataclasses import dataclass
-from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import httpx
 from pydantic import BaseModel
 
-from opstend import i18n
+from opstend import i18n, model_table
 from opstend import model_sizing as sizing
 from opstend.i18n import tr, trn
 from opstend.workloads import first_start
@@ -211,6 +209,21 @@ def key_setting(found: Adapter) -> tuple[Setting | None, str]:
     )
 
 
+PUBLIC_PORT_ENV = "GATEWAY_PUBLIC_PORT"
+
+
+def person_keys_port(found: Adapter) -> int | None:
+    """The one public port of an AI gateway, when the gateway names it as its port for
+    people's own keys (`GATEWAY_PUBLIC_PORT`, see opstend.ai_keys): it takes those keys
+    only, and only for local models. Any other public port breaks the contract."""
+    public = [(s, p) for s in found.services for p in s.ports if p.exposure == "public"]
+    if len(public) != 1:
+        return None
+    service, port = public[0]
+    named = {e.name: e.value for e in service.env}.get(PUBLIC_PORT_ENV)
+    return port.container if port.protocol == "tcp" and named == str(port.container) else None
+
+
 def contract(found: Adapter) -> Fit:
     """Check an adapter against the contract (docs/reference/interfaces.md)."""
     missing: list[str] = []
@@ -221,7 +234,7 @@ def contract(found: Adapter) -> Fit:
             tr("A drafted adapter runs only in a sandbox until it passes and is approved.")
         )
     published = [(s.name, p) for s in found.services for p in s.ports if p.exposure != "internal"]
-    if any(p.exposure == "public" for _, p in published):
+    if any(p.exposure == "public" for _, p in published) and not person_keys_port(found):
         missing.append(
             tr("It publishes a port to the internet; Zorec's model stays in your network.")
         )
@@ -335,19 +348,34 @@ def not_installable(rt: Runtime) -> str:
 # -- the model table --------------------------------------------------------------------
 
 
-@functools.cache
-def _table(path: str) -> tuple[dict[str, Any], ...]:
-    return tuple(json.loads(Path(path).read_text())["models"])
-
-
 def table(adapter_id: str = DEFAULT_ADAPTER) -> tuple[dict[str, Any], ...]:
-    """The models an adapter's release knows, if a table of them ships with OpsTend."""
-    path = TABLES.get(adapter_id)
-    return _table(str(path)) if path else ()
+    """The models an adapter of the model service can load: the live table
+    (`opstend.model_table`), for the adapters whose table OpsTend knows."""
+    return tuple(model_table.entries()) if adapter_id in TABLES else ()
 
 
 def entry(model_id: str, adapter_id: str = DEFAULT_ADAPTER) -> dict[str, Any] | None:
     return next((m for m in table(adapter_id) if m["id"] == model_id), None)
+
+
+def live_options(adapters: dict[str, Adapter]) -> dict[str, Adapter]:
+    """The adapters with their setting that chooses the model offering the live table's
+    ids (after the release's own options, which stay for a fresh installation)."""
+    live = model_table.entries()
+    for adapter_id in TABLES:
+        found = adapters.get(adapter_id)
+        setting = model_setting(found) if found is not None else None
+        if found is None or setting is None or not setting.options:
+            continue
+        cpu = runs_on(found) == "cpu"  # a model that needs a GPU is not offered there
+        more = [m["id"] for m in live if m["id"] not in setting.options
+                and not (cpu and (m.get("needs") or {}).get("gpu"))]  # fmt: skip
+        if not more:
+            continue
+        wider = setting.model_copy(update={"options": [*setting.options, *more]})
+        settings = [wider if s.name == setting.name else s for s in found.settings]
+        adapters[adapter_id] = found.model_copy(update={"settings": settings})
+    return adapters
 
 
 def model_setting(found: Adapter) -> Setting | None:
@@ -1654,6 +1682,11 @@ async def _restore(rt: Runtime, result: dict[str, Any], key_from: str = "") -> N
 
 async def action(rt: Runtime, name: str, p: dict[str, Any]) -> Any:
     """The jobs of the model service and their checks (called by the action backends)."""
+    from opstend import model_replace
+
+    base = name.split(":", 1)[-1]
+    if base in model_replace.STEPS:
+        return await model_replace.action(rt, name, p)
     if name == "model_service.start":
         return await wait_for_start(rt, p)
     if name == "model_service.connect":

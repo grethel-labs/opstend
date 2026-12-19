@@ -254,6 +254,11 @@ def build_parser() -> argparse.ArgumentParser:
         "(JSON on stdin, root)",
     )
     sub.add_parser(
+        "lxc-guest",
+        help="containers of applications on this Proxmox VE server: make, start, stop, "
+        "check and remove them (JSON on stdin, root)",
+    )
+    sub.add_parser(
         "directory-serve",
         help="install or check FreeIPA in the Directory's own VM (JSON on stdin, root)",
     )
@@ -511,6 +516,10 @@ def main(argv: list[str] | None = None) -> int:
         from opstend.proxmox import directory_vm
 
         return directory_vm.cli()
+    if args.command == "lxc-guest":
+        from opstend.proxmox import lxc_guest
+
+        return lxc_guest.cli()
     if args.command == "directory-serve":
         from opstend import directory_serve
 

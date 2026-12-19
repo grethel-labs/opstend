@@ -256,6 +256,54 @@ Ausweichwege. Die Seite jeder VM und jedes Containers hat eine Karte
   `pvecm qdevice` ein),
 - ihre Festplatten auf **gemeinsamem Speicher** oder auf **ZFS mit Replikation**.
 
+## Lokales KI-Modell ersetzen
+
+Welche Modelle eine Engine laden kann, steht in der Modelltabelle der laufenden
+Installation (im replizierten Speicher, nicht im Release). **Einstellungen, Inference,
+Modelle** zeigt sie: Herkunft (vom Release vorgeschlagen oder hinzugefügt), Größe, welches
+Modell die Engine mit welchem Profil betreibt, und was heruntergeladen ist. Nach einem
+OpsTend-Update kommen die Modelle des neuen Release als Vorschläge dazu. Entfernt wird
+dabei nichts.
+
+**Von Hugging Face hinzufügen**: Repository eingeben, **Nachsehen** zeigt Commit, Lizenz,
+jede GGUF-Datei mit Größe, SHA-256 und Quantisierung, die MTP-Köpfe und den Speicher, den
+jedes Profil auf dem Host bräuchte. Bei einem Finetune wählst du unter **Gleiche
+Architektur wie** das Grundmodell. Dessen Optionen und geprüfte Chat-Vorlage werden
+übernommen, die Vorlage in der Datei nie. **Vorbereiten** legt einen Auftrag an: Die
+Engine legt die Dateien auf den Hub-Stand fest, lädt sie in die Quarantäne und prüft sie,
+während das laufende Modell weiter antwortet. Erst danach steht das Modell in der Tabelle.
+
+**Modell ersetzen** ist ein Auftrag mit festen Schritten, den ein Mensch freigibt und in
+dem keine KI entscheidet:
+
+1. **Vorbereiten**: Herunterladen und prüfen. Das alte Modell antwortet weiter.
+2. **Umschalten**: Das alte Modell wird entladen, dann wird das neue geladen. Die KI
+   pausiert etwa ein bis zwei Minuten. Zwei Modelle liegen nie gleichzeitig im
+   Speicher.
+3. **Standardprüfung** mit festen Schwellen: Das Modell wird angeboten, eine deutsche
+   Frage hat eine bekannte Antwort, ein Tool-Aufruf ist korrekt, die JSON-Antwort ist
+   gültig, und in einem Prompt von etwa 32.000 Token wird eine Tatsache aus der Mitte
+   gefunden. Die Schreibgeschwindigkeit erreicht mindestens 80 % des alten Modells
+   (ohne gemerkten Wert mindestens 20 Token/s), das erste Token kommt unter 3 s, und der
+   Host behält mehr als 12 GiB freien Speicher.
+4. **Behalten oder zurück**: Ist alles bestanden, nutzt Zorec das neue Modell, und die
+   Dateien des alten werden gelöscht. Scheitert eine Prüfung, wird das alte Modell mit
+   seinem vorigen Profil wieder geladen. Zorec bleibt dabei, die neuen Dateien bleiben
+   zur Ansicht liegen.
+
+**Auf fast/long umschalten** wechselt nur das Profil: **fast** (MTP-Kopf, 262.144 Token
+Kontext, Standard) oder **long** (ohne MTP, bis zum Maximum des Modells, bei Qwen4
+1.048.576 Token). Dabei wird nichts heruntergeladen und nichts gelöscht.
+
+Die Einstellung `model` einer Engine gilt nur für die Erstinstallation. Danach lehnt
+**Einstellungen ändern** einen anderen Wert ab: Das Modell wechselt nur über diesen
+Auftrag.
+
+Zorec kann denselben Auftrag vorschlagen. Fehlen Angaben, stellt er in einer Nachricht
+höchstens drei Rückfragen: wofür das Modell gedacht ist, ob Tempo oder Kontext wichtiger
+ist, und ob es Wünsche zu Größe oder Quantisierung gibt. Den Auftrag gibt immer ein
+Mensch frei (ein Administrator), nie Zorec selbst.
+
 ## Konfiguration als Datei
 
 `opstend apply -f cluster.yaml` beschreibt Knoten, Hosts, Proxmox, HA-Cluster und
@@ -267,6 +315,38 @@ Siehe [reference/apply.md](../reference/apply.md).
 
 Lege Tokens unter **Einstellungen → API-Zugang** an und sende sie als
 `Authorization: Bearer <token>`. Siehe [reference/api.md](../reference/api.md).
+
+## KI-API-Keys für Personen
+
+Personen in der Directory-Gruppe `ai` (oder einer Gruppe der Administratoren) erstellen
+auf der Seite **Meine API-Keys** eigene Keys für die lokalen KI-Modelle der Flotte; ein
+Key funktioniert wenige Minuten, nachdem seine Besitzerin oder sein Besitzer die Gruppe
+verlassen hat, nicht mehr. Ein Administrator veröffentlicht den Port des Gateways für
+diese Keys als `ai.example.org`, ohne Anmeldeseite. Siehe
+[People's own AI API keys](../ai-keys.md).
+
+- **Wer:** Mitglieder der Gruppe, auch über verschachtelte Gruppen, die sich über den
+  Identitätsanbieter mit ihrem Directory-Konto anmelden. Lokale OpsTend-Konten bekommen
+  keine Keys; die Seite sagt das.
+- **Die Gruppe** legt OpsTend beim Einrichten seines Directory-Kontos an, auf älteren
+  Installationen einmal per Systemauftrag „Gruppe ai im Directory anlegen“.
+- **Die Rolle** ordnest du unter Einstellungen → Konten → Mit deinem Identitätsanbieter
+  anmelden bei „Gruppen, die nur KI-Keys erstellen“ zu. Wer nur diese Rolle hat, sieht
+  nur Meine API-Keys und Konto; API, Live-Stream, MCP und Konsolen verweigern alles
+  andere, Tokens dieser Personen öffnen nichts.
+- **Die Seite** zeigt einen neuen Key genau einmal (OpsTend speichert ihn nie), dazu
+  erstellt, zuletzt benutzt, Anfragen heute und Widerrufen. Administratoren sehen und
+  widerrufen die Keys aller Personen.
+- **Widerruf:** Der Leader prüft alle Key-Besitzer mindestens alle vier Minuten im
+  Directory. Wer nicht mehr berechtigt, gesperrt oder gelöscht ist, verliert sofort alle
+  Keys, mit einer Zeile im Audit-Log. Änderungen über das Directory-Panel und das
+  Entfernen eines OpsTend-Kontos lösen die Prüfung sofort aus. Kann das Directory länger
+  als 15 Minuten nicht gefragt werden, meldet eine Störung das; die Keys bleiben so lange
+  gültig.
+- **Von außen** ist nur der Port des Gateways für Personen-Keys erreichbar. Er nimmt nur
+  diese Keys an, bedient nur lokale Modelle (keine Abo- oder Cloud-Modelle) und begrenzt
+  Anfragen pro Minute und Tokens pro Tag je Key. Die anderen Ports des Gateways lassen
+  sich nicht ohne Anmeldung für alle veröffentlichen.
 
 ## Systeme per Datei anbinden
 
