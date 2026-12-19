@@ -49,7 +49,7 @@ import json
 import logging
 import os
 import re
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Mapping
 from datetime import datetime
 from enum import StrEnum
 from pathlib import Path
@@ -312,6 +312,17 @@ class Found(Localized):
     follow: Follow | None = None  # a version of an approved or built-in catalog entry
 
 
+class Earlier(BaseModel):
+    """The adapter file a found service had at an older release: the one of an approved
+    catalog entry, to recognise it as the project's own adapter (`builder.follow`)."""
+
+    version: str
+    release: str
+    file: str
+    sha256: str
+    text: str
+
+
 class Gap(Localized):
     """Something a source could not be asked about, or a repository that offers nothing."""
 
@@ -534,15 +545,23 @@ class Finder:
         self.registry = registry or Registry(transport)
         self.verify = verify or verify_bundle
         self.texts: dict[str, str] = {}  # key -> the adapter file as found
+        self.earlier: dict[str, Earlier] = {}  # key -> the same file at the entry's version
         self.lock = asyncio.Lock()
 
     async def look(
-        self, sources: Sources, tokens: dict[str, str], shipped: dict[str, Adapter]
+        self,
+        sources: Sources,
+        tokens: dict[str, str],
+        shipped: dict[str, Adapter],
+        earlier: Mapping[str, str] | None = None,
     ) -> Report:
-        """Ask every enabled source. A source that cannot be asked is a gap, not silence."""
+        """Ask every enabled source. A source that cannot be asked is a gap, not silence.
+        `earlier` (adapter id -> version) names approved catalog entries whose own release
+        is fetched too, so that `builder.follow` can recognise them (`Finder.earlier`)."""
         async with self.lock:
             report = Report(checked_at=utcnow())
             texts: dict[str, str] = {}
+            olds: dict[str, Earlier] = {}
             images: dict[str, ImageCheck] = {}
             for source in sources.sources:
                 if not source.enabled:
@@ -566,6 +585,8 @@ class Finder:
                             await self._hub(web, source, found, gaps)
                         for item, text in found:
                             await self._check(web, item, text, shipped, images)
+                        if earlier and source.kind == SourceKind.GITHUB:
+                            await self._earlier(web, source, found, earlier, olds)
                 except TimeoutError:
                     gaps.append(Gap(source=source.id, text=tr("Looking took too long.")))
                 except Unavailable as exc:
@@ -585,7 +606,48 @@ class Finder:
                         report.found.append(item)
                 report.gaps += gaps
             self.texts = texts
+            self.earlier = olds
             return report
+
+    async def _earlier(
+        self,
+        web: Web,
+        source: CatalogSource,
+        found: list[tuple[Found, str]],
+        earlier: Mapping[str, str],
+        olds: dict[str, Earlier],
+    ) -> None:
+        """For each found service whose id names an entry in `earlier` at another version,
+        the same file of that repository's release `v<version>`."""
+        for item, _ in found:
+            version = earlier.get(item.adapter)
+            path = github_path(item.repository)
+            if version is None or version == item.version or path is None:
+                continue
+            try:
+                release = await web.json(
+                    f"{API}/repos/{path}/releases/tags/{quote('v' + version, safe='')}"
+                )
+                if (
+                    not isinstance(release, dict)
+                    or release.get("draft")
+                    or release.get("tag_name") != f"v{version}"
+                ):
+                    continue
+                at: list[tuple[Found, str]] = []
+                await self._read(web, source, path, release, at, [])
+            except Unavailable:
+                continue
+            for old, text in at:
+                if old.file == item.file and old.adapter == item.adapter:
+                    olds[item.key] = Earlier(
+                        version=version,
+                        release=str(old.release),
+                        file=old.file,
+                        sha256=old.sha256,
+                        text=text,
+                    )
+                    break
 
     def text(self, key: str) -> str | None:
         return self.texts.get(key)
@@ -635,6 +697,18 @@ class Finder:
         if release is None:
             gaps.append(Gap(source=source.id, subject=path, text=tr("It has no release yet.")))
             return
+        await self._read(web, source, path, release, found, gaps)
+
+    async def _read(
+        self,
+        web: Web,
+        source: CatalogSource,
+        path: str,
+        release: dict[str, Any],
+        found: list[tuple[Found, str]],
+        gaps: list[Gap],
+    ) -> None:
+        """The adapters of one release: its assets, or the files at the tag's commit."""
         tag = str(release["tag_name"])
         commit_doc = await web.json(f"{API}/repos/{path}/commits/{quote(tag, safe='')}")
         commit = commit_doc.get("sha") if isinstance(commit_doc, dict) else None
@@ -1067,10 +1141,11 @@ async def look_and_keep(rt: Runtime) -> Report:
     """Look in every enabled source now and keep the result in the replicated store."""
     sources = load(rt.store)
     secrets, gaps = await tokens(sources, rt.vault.reveal)
-    report = await rt.published.look(sources, secrets, rt.catalog)
-    report.gaps = gaps + report.gaps
     from opstend.builder import follow  # it reads this module's models
 
+    earlier = follow.unrecognised(rt.store, rt.adapters())
+    report = await rt.published.look(sources, secrets, rt.catalog, earlier)
+    report.gaps = gaps + report.gaps
     await follow.follow_all(rt, report, sources)
     await rt.write({"op": "meta", "key": REPORT, "value": report.model_dump_json()})
     return report
@@ -1094,6 +1169,7 @@ __all__ = [
     "META",
     "REPORT",
     "CatalogSource",
+    "Earlier",
     "Finder",
     "Follow",
     "Found",

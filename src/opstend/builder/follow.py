@@ -34,8 +34,10 @@ import logging
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
+from opstend.builder import draft
 from opstend.builder.published import (
     REPORT,
+    Earlier,
     Follow,
     Found,
     Note,
@@ -45,6 +47,7 @@ from opstend.builder.published import (
     github_path,
     kept,
 )
+from opstend.builder.service import KIND as BUILDS
 from opstend.i18n import tr
 from opstend.workloads import pending
 from opstend.workloads.catalog import Adapter, AdapterStatus
@@ -264,6 +267,99 @@ async def superseded(rt: Runtime) -> None:
         )
 
 
+def unrecognised(store: Any, adapters: Mapping[str, Adapter]) -> dict[str, str]:
+    """Approved entries that name a GitHub repository as their origin but were never noted
+    as its own adapter (taken before OpsTend noted it): id -> version in use."""
+    taken = taken_from(store)
+    return {
+        a.id: a.version
+        for a in adapters.values()
+        if a.status == AdapterStatus.APPROVED
+        and a.id not in taken
+        and github_path(a.origin) is not None
+    }
+
+
+_LEFT_OUT = ("notes", "status", "origin", "architectures")
+
+
+def _plain(adapter: Adapter) -> dict[str, Any]:
+    out = {k: v for k, v in adapter.model_dump(mode="json").items() if k not in _LEFT_OUT}
+    out["services"] = [{k: v for k, v in x.items() if k != "image"} for x in out["services"]]
+    return out
+
+
+def _digests(adapter: Adapter) -> dict[str, str | None]:
+    return {x.name: (x.image or "").partition("@")[2] or None for x in adapter.services}
+
+
+def differs(entry: Adapter, repository: str | None, text: str) -> str | None:
+    """Why an approved entry is not the published adapter `text` of its repository at its
+    own version; None when it is: the same definition, read with the rules for every
+    adapter, and the same image digests."""
+    checked = draft.check(text, text, set(), entry.id, repository, by_person=True, published=True)
+    if checked.problems or checked.adapter is None:
+        return tr("its published file does not pass the rules for adapters")
+    published_digests = _digests(checked.adapter)
+    if None in published_digests.values() or published_digests != _digests(entry):
+        return tr("its images are not the ones the release names")
+    if _plain(checked.adapter) != _plain(entry):
+        return tr("it differs from the file the release publishes")
+    return None
+
+
+async def recognise(
+    rt: Runtime, item: Found, entry: Adapter, earlier: Earlier | None, text: str | None
+) -> str | None:
+    """Note an approved entry without a note of its repository (`KIND`) as that
+    repository's own adapter, when it is exactly the file its release `v<version>`
+    published. Returns why not; None when it is noted now (audit `adapter.source`)."""
+    if any(b.get("adapter_id") == entry.id for b in rt.store.list(BUILDS)):
+        return tr("a model drafted an adapter with this id")
+    if item.version == entry.version and text is not None:
+        earlier = Earlier(
+            version=item.version,
+            release=str(item.release),
+            file=item.file,
+            sha256=item.sha256,
+            text=text,
+        )
+    if earlier is None or earlier.version != entry.version:
+        return tr("its release v{version} has no such file", version=entry.version)
+    if (why := differs(entry, item.repository, earlier.text)) is not None:
+        return why
+    await remember(rt, entry.id, item.repository)
+    rt.audit.record(
+        "opstend",
+        "adapter.source",
+        f"adapter/{entry.id}",
+        detail={
+            "repository": item.repository,
+            "release": earlier.release,
+            "file": earlier.file,
+            "sha256": earlier.sha256,
+        },
+    )
+    return None
+
+
+def _unnoted(
+    item: Found, adapters: Mapping[str, Adapter], taken: Mapping[str, str]
+) -> Adapter | None:
+    """An approved entry with the found service's id and origin that is not noted yet."""
+    entry = adapters.get(item.adapter)
+    mine = github_path(item.repository)
+    if (
+        entry is None
+        or mine is None
+        or entry.status != AdapterStatus.APPROVED
+        or entry.id in taken
+        or github_path(entry.origin) != mine
+    ):
+        return None
+    return entry
+
+
 async def follow_all(rt: Runtime, report: Report, sources: Sources) -> None:
     """Judge every found service against the catalog, store the versions that follow by
     themselves, and note on each found service what happened (`Found.follow`)."""
@@ -271,6 +367,31 @@ async def follow_all(rt: Runtime, report: Report, sources: Sources) -> None:
     follows = {s.id: s.follow for s in sources.sources}
     done: set[str] = set()
     for item in report.found:
+        entry = _unnoted(item, rt.adapters(), taken_from(rt.store))
+        if entry is not None and not item.problems:
+            why = await recognise(
+                rt,
+                item,
+                entry,
+                rt.published.earlier.get(item.key),
+                rt.published.text(item.key),
+            )
+            if why is not None:
+                item.follow = Follow(
+                    state="waits",
+                    adapter=entry.id,
+                    current=entry.version,
+                    reasons=[
+                        Note(
+                            text=tr(
+                                "{version} in use cannot be recognised as this repository's own adapter: {why}. An administrator approves this version, or take it again.",
+                                version=entry.version,
+                                why=why,
+                            )
+                        )
+                    ],
+                )
+                continue
         state, made = judge(
             item,
             rt.published.text(item.key),
@@ -296,7 +417,8 @@ async def approve(rt: Runtime, item: Found, text: str, user: str) -> str:
     """An administrator lets a newer version that waits replace the one in use."""
     if item.follow is None or item.follow.state != "waits":
         raise ValueError(tr("This version does not wait for approval."))
-    entry = entry_of(item, rt.adapters(), taken_from(rt.store))
+    adapters, taken = rt.adapters(), taken_from(rt.store)
+    entry = entry_of(item, adapters, taken) or _unnoted(item, adapters, taken)
     if entry is None or entry.id != item.follow.adapter or not newer(item.version, entry.version):
         raise ValueError(tr("The catalog changed since the look. Look for new services again."))
     made = adapter_from(item, text, entry.id)

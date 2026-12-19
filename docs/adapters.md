@@ -217,6 +217,11 @@ names as its homepage, such as the services of grethel-labs) is handled like thi
   use until then, and the audit log records `adapter.follow.approve`. An operator cannot
   approve it, but may add it as a version waiting beside the approved one to try it in a
   sandbox first, as for an adapter you wrote.
+- An entry taken from a source before OpsTend noted where it came from is recognised by
+  itself when it is exactly the file its repository's release `v<version>` published (same
+  definition, same image digests) and no model drafted an adapter with its id; the audit
+  log records `adapter.source`. Otherwise its new versions wait for an administrator, and
+  the reason is shown.
 - Only a strictly higher version follows, never a lower one or a pre-release, and only for
   adapters a person took from a source and approved, or that OpsTend ships. An adapter a
   model drafted from the same repository does not follow.
