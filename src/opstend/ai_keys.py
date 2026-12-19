@@ -158,8 +158,11 @@ PUBLIC_ENV = "GATEWAY_PUBLIC_PORT"  # the gateway's port for person keys (the co
 
 def public_port(rt: Runtime, workload_id: str | None = None) -> tuple[str, str, int] | None:
     """(workload, service, port) of the gateway's port for person keys: the one port it
-    declares for the public. None for a gateway without one (an older version)."""
-    wid = workload_id or gateway(rt)
+    declares for the public. None for a gateway without one (an older version), and for
+    any other application (`workload_id`)."""
+    wid = gateway(rt)
+    if wid is None or workload_id not in (None, wid):
+        return None
     doc = rt.store.get("workload", wid or "") or {}
     for service in doc.get("services") or []:
         for port in service.get("ports") or []:

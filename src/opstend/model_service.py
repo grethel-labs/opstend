@@ -211,6 +211,21 @@ def key_setting(found: Adapter) -> tuple[Setting | None, str]:
     )
 
 
+PUBLIC_PORT_ENV = "GATEWAY_PUBLIC_PORT"
+
+
+def person_keys_port(found: Adapter) -> int | None:
+    """The one public port of an AI gateway, when the gateway names it as its port for
+    people's own keys (`GATEWAY_PUBLIC_PORT`, see opstend.ai_keys): it takes those keys
+    only, and only for local models. Any other public port breaks the contract."""
+    public = [(s, p) for s in found.services for p in s.ports if p.exposure == "public"]
+    if len(public) != 1:
+        return None
+    service, port = public[0]
+    named = {e.name: e.value for e in service.env}.get(PUBLIC_PORT_ENV)
+    return port.container if port.protocol == "tcp" and named == str(port.container) else None
+
+
 def contract(found: Adapter) -> Fit:
     """Check an adapter against the contract (docs/reference/interfaces.md)."""
     missing: list[str] = []
@@ -221,7 +236,7 @@ def contract(found: Adapter) -> Fit:
             tr("A drafted adapter runs only in a sandbox until it passes and is approved.")
         )
     published = [(s.name, p) for s in found.services for p in s.ports if p.exposure != "internal"]
-    if any(p.exposure == "public" for _, p in published):
+    if any(p.exposure == "public" for _, p in published) and not person_keys_port(found):
         missing.append(
             tr("It publishes a port to the internet; Zorec's model stays in your network.")
         )

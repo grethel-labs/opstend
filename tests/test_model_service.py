@@ -952,3 +952,18 @@ def test_through_the_gateway_zorec_gets_the_context_the_engine_serves():
     assert ms.context_for(rt, doc, "local:qwen3-0.6b", 4096) == 16384
     # Without a wired engine what the gateway says counts.
     assert ms.context_for(rt, {**doc, "wiring": []}, "local:qwen3-0.6b", 4096) == 4096
+
+
+def test_a_gateway_may_have_one_port_for_person_keys_that_it_names():
+    image = "r.example/a@sha256:" + "1" * 64
+    ports = [{"container": 8080, "exposure": "lan"}, {"container": 9447, "exposure": "public"}]
+    named = {"services": [{"name": "server", "image": image, "ports": ports,
+                           "env": [{"name": "GATEWAY_PUBLIC_PORT", "value": "9447"}]}]}  # fmt: skip
+    fit = ms.contract(_own(**named))
+    assert fit.ok, fit.missing
+    assert (fit.service, fit.port) == ("server", 8080)
+    other = {"services": [{"name": "server", "image": image, "ports": ports,
+                           "env": [{"name": "GATEWAY_PUBLIC_PORT", "value": "9448"}]}]}  # fmt: skip
+    assert not ms.contract(_own(**other)).ok
+    unnamed = {"services": [{"name": "server", "image": image, "ports": ports}]}
+    assert not ms.contract(_own(**unnamed)).ok
