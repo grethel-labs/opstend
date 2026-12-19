@@ -171,3 +171,146 @@ def test_a_model_never_acts_as_an_administrator_and_never_decides(accounts):
     ]
     assert not passed, passed
     assert rt.store.dump()["docs"].keys() == before
+
+
+# -- which actions a free-form job may hold -------------------------------------------
+
+
+@pytest.mark.parametrize("demo", [True, False])
+def test_every_action_is_classified_exactly_once(tmp_path, demo):
+    """A new action must be placed on purpose: prepared on its own page, added by
+    OpsTend itself, or free for `POST /api/jobs`. Nothing slips through by default."""
+    from itertools import combinations
+
+    from opstend import actions
+
+    rt = Runtime(Config(data_dir=str(tmp_path)), demo=demo, demo_delay=0.0)
+    names = set(rt.registry.names())
+    groups = {
+        "own endpoint": actions.OWN_ENDPOINT,
+        "internal": actions.INTERNAL,
+        "free-form": actions.FREEFORM,
+    }
+    classified = set().union(*groups.values())
+    assert names - classified == set(), "classify these actions in opstend.actions"
+    assert classified - names == set(), "these classified actions are not registered"
+    for (a, first), (b, second) in combinations(groups.items(), 2):
+        assert not first & second, f"{a} and {b} share {sorted(first & second)}"
+    assert names >= actions.ADMIN_ONLY
+
+
+def test_the_secrets_store_is_changed_only_on_its_own_pages_and_by_administrators():
+    from opstend import actions
+
+    for action in ("secrets.initialize", "secrets.move"):
+        assert action in actions.OWN_ENDPOINT and action in actions.ADMIN_ONLY
+    assert "secrets.follow" in actions.INTERNAL
+
+
+@pytest.mark.parametrize("role", ["operator", "admin"])
+def test_the_generic_job_endpoint_refuses_what_it_must_not_prepare(accounts, role):
+    from opstend import actions
+
+    app, rt = accounts
+    boss = signed_in(app, "boss", ADMIN_PW)
+    if role == "admin":
+        person = boss
+    else:
+        add(boss, "someone", role)
+        person = signed_in(app, "someone", PW, "10.1.0.4")
+    before = len(rt.engine.list())
+    passed = []
+    for action in sorted(actions.OWN_ENDPOINT | actions.INTERNAL):
+        step = {"action": action, "params": {}}
+        r = person.post("/api/jobs", json={"title": "x", "target": "x", "steps": [step]})
+        if r.status_code != 422:
+            passed.append((action, r.status_code))
+    assert not passed, passed
+    assert len(rt.engine.list()) == before
+
+
+def test_the_generic_job_endpoint_refuses_an_action_nobody_classified(accounts):
+    from opstend.core.jobs import FunctionAction
+
+    app, rt = accounts
+    boss = signed_in(app, "boss", ADMIN_PW)
+
+    async def done(params, ctx):
+        return {}
+
+    rt.registry.register(FunctionAction("x.new", "x", describe=lambda p: "x", execute=done))
+    step = {"action": "x.new", "params": {}}
+    r = boss.post("/api/jobs", json={"title": "x", "target": "x", "steps": [step]})
+    assert r.status_code == 422, r.text
+
+
+# -- changes of trust, secrets and automation ------------------------------------------
+
+# Only a person signed in to the web app makes these: they change who belongs to the
+# cluster, where secrets are kept, which tokens exist, or what runs without a person.
+WEB_APP_ONLY = {
+    ("POST", "/api/cluster/tokens"),
+    ("PUT", "/api/policy"),
+    ("POST", "/api/policy/preset"),
+    ("POST", "/api/secrets/move"),
+    ("POST", "/api/secrets/openbao"),
+    ("PUT", "/api/secrets/external"),
+    ("POST", "/api/tokens"),
+    ("DELETE", "/api/tokens/{token_id}"),
+    ("PUT", "/api/tokens/settings"),
+}
+# Of these, an administrator may allow API tokens to make connection codes and change the
+# automation (Settings, API): scripts that add nodes or switch automation keep working.
+TOKENS_MAY_BE_ALLOWED = {
+    ("POST", "/api/cluster/tokens"),
+    ("PUT", "/api/policy"),
+    ("POST", "/api/policy/preset"),
+}
+
+
+def test_changes_of_trust_secrets_and_automation_are_web_app_only(accounts):
+    app, _ = accounts
+    declared = {(m, p): roles for m, p, roles in routes(app)}
+    assert declared.keys() >= WEB_APP_ONLY
+    assert not [k for k in WEB_APP_ONLY if not web_app_only(declared[k])]
+    secrets = [
+        (m, p)
+        for (m, p), roles in declared.items()
+        if p.startswith("/api/secrets") and m != "GET" and not web_app_only(roles)
+    ]
+    assert not secrets, secrets
+
+
+def test_an_administrator_may_allow_tokens_connection_codes_and_automation(accounts):
+    app, _ = accounts
+    boss = signed_in(app, "boss", ADMIN_PW)
+    made = boss.post("/api/tokens", json={"name": "script", "role": "admin", "days": 1})
+    script = TestClient(app, client=("10.1.0.5", 4000))
+    script.headers["authorization"] = f"Bearer {made.json()['token']}"
+    policy = boss.get("/api/policy").json()
+
+    def calls() -> dict[tuple[str, str], int]:
+        return {
+            ("POST", "/api/cluster/tokens"): script.post("/api/cluster/tokens").status_code,
+            ("PUT", "/api/policy"): script.put("/api/policy", json=policy).status_code,
+            ("POST", "/api/policy/preset"): script.post(
+                "/api/policy/preset", json={"preset": "careful"}
+            ).status_code,
+        }
+
+    assert set(calls().values()) == {403}
+    assert boss.get("/api/tokens/settings").json() == {"connection_codes_and_automation": False}
+    allow = {"connection_codes_and_automation": True}
+    assert script.put("/api/tokens/settings", json=allow).status_code == 403
+    assert boss.put("/api/tokens/settings", json=allow).status_code == 200
+    answers = calls()
+    assert answers.keys() == TOKENS_MAY_BE_ALLOWED
+    assert 403 not in answers.values(), answers
+    assert script.post("/api/secrets/move", json={"to": "openbao"}).status_code == 403
+    viewer = boss.post("/api/tokens", json={"name": "look", "role": "viewer", "days": 1})
+    looking = TestClient(app, client=("10.1.0.7", 4000))
+    looking.headers["authorization"] = f"Bearer {viewer.json()['token']}"
+    assert looking.put("/api/policy", json=policy).status_code == 403
+    off = {"connection_codes_and_automation": False}
+    assert boss.put("/api/tokens/settings", json=off).status_code == 200
+    assert set(calls().values()) == {403}

@@ -471,6 +471,10 @@
    "required": [],
    "body": []
   },
+  "GET /api/tokens/settings": {
+   "required": [],
+   "body": []
+  },
   "GET /api/updates": {
    "required": [],
    "body": []
@@ -2430,6 +2434,12 @@
    "body": [
     "backup_targets",
     "your_password"
+   ]
+  },
+  "PUT /api/tokens/settings": {
+   "required": [],
+   "body": [
+    "connection_codes_and_automation"
    ]
   },
   "PUT /api/users/{user_id}": {

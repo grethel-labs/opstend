@@ -230,7 +230,7 @@ def routes(
         raise no_way_back()
 
     @app.post("/api/secrets/move")
-    async def move(body: Move, s: Any = Depends(admin)) -> Any:
+    async def move(body: Move, s: Any = Depends(interactive)) -> Any:
         """Move what is still in the built-in store (an updated fleet) into OpenBao, as a
         job with a preview, a check and a way back. `to: builtin` is refused.
         """

@@ -15,8 +15,6 @@ from urllib.parse import urlsplit
 
 import httpx
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
-from fastapi.exception_handlers import request_validation_exception_handler
-from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
 from starlette.routing import Route
@@ -61,6 +59,8 @@ from opstend.api import (
     proxmox_api,
     secrets_api,
     setup_restore,
+    token_settings,
+    validation,
     vulnerability_api,
     zorec_api,
 )
@@ -420,23 +420,7 @@ def build_app(rt: Runtime, sessions: Sessions | None = None) -> FastAPI:
         openapi_url="/api/openapi.json",
     )
 
-    @app.exception_handler(RequestValidationError)
-    async def invalid_input(request: Request, exc: RequestValidationError) -> Response:
-        if request.url.path not in {
-            "/api/onboarding/bootstrap",
-            "/api/onboarding/linux",
-            "/api/onboarding/linux/name",
-        }:
-            return await request_validation_exception_handler(request, exc)
-        return JSONResponse(
-            {
-                "detail": [
-                    {"loc": error["loc"], "type": error["type"], "msg": error["msg"]}
-                    for error in exc.errors()
-                ]
-            },
-            status_code=422,
-        )
+    validation.install(app, setup_restore.PATHS)
 
     @app.exception_handler(JobError)
     async def job_refused(_request: Request, exc: JobError) -> JSONResponse:
@@ -928,6 +912,7 @@ def build_app(rt: Runtime, sessions: Sessions | None = None) -> FastAPI:
 
     person.required_role = "signed-in person (web app only)"  # type: ignore[attr-defined]
 
+    tokens_allowed = token_settings.routes(app, rt, admin, interactive)
     account_api.routes(app, rt, sessions, person)
     ai_keys_api.routes(app, rt, person)
     users_api.routes(app, rt, sessions, interactive, person)
@@ -1761,7 +1746,16 @@ def build_app(rt: Runtime, sessions: Sessions | None = None) -> FastAPI:
         unknown = [st.action for st in body.steps if st.action not in rt.registry.names()]
         if unknown:
             raise HTTPException(422, f"unknown action {unknown[0]}")
-        own = [st.action for st in body.steps if st.action in actions.OWN_ENDPOINT]
+        inner = [st.action for st in body.steps if st.action in actions.INTERNAL]
+        if inner:
+            raise HTTPException(
+                422,
+                tr(
+                    "{action} is a step OpsTend adds by itself, never a job of its own.",
+                    action=inner[0],
+                ),
+            )
+        own = [st.action for st in body.steps if st.action not in actions.FREEFORM]
         if own:
             raise HTTPException(
                 422,
@@ -2110,8 +2104,9 @@ def build_app(rt: Runtime, sessions: Sessions | None = None) -> FastAPI:
         return dump(created)
 
     @app.post("/api/cluster/tokens")
-    async def join_token(s: Session = Depends(admin)) -> dict[str, Any]:
-        """A one-time connection code for a new node, valid for 30 minutes."""
+    async def join_token(s: Session = Depends(tokens_allowed)) -> dict[str, Any]:
+        """A one-time connection code for a new node, valid for 30 minutes. With an API
+        token only when an administrator allowed it (`PUT /api/tokens/settings`)."""
         try:
             token = await rt.join_token()
         except RuntimeError as exc:
@@ -2143,8 +2138,9 @@ def build_app(rt: Runtime, sessions: Sessions | None = None) -> FastAPI:
         return dump(rt.policy)
 
     @app.put("/api/policy")
-    async def put_policy(body: Policy, s: Session = Depends(admin)) -> Any:
-        """Replace the automation policy."""
+    async def put_policy(body: Policy, s: Session = Depends(tokens_allowed)) -> Any:
+        """Replace the automation policy. With an API token only when an administrator
+        allowed it (`PUT /api/tokens/settings`)."""
         await rt.save_policy(body)
         await first_steps.mark_reviewed(rt, "window", "automation")
         rt.audit.record(s.user, "policy.update", "policy", detail={"kill_switch": body.kill_switch})
@@ -2239,7 +2235,7 @@ def build_app(rt: Runtime, sessions: Sessions | None = None) -> FastAPI:
     notifications_api.routes(
         app, rt, admin, person, lambda key: sessions.allow_login(key, limit=30)
     )
-    zorec_api.routes(app, rt, viewer, admin, dump)
+    zorec_api.routes(app, rt, viewer, admin, dump, tokens_allowed)
     onboarding_api.routes(app, rt, viewer, admin, dump)
     network_sources_api.routes(app, rt, viewer, admin)
     proxmox_api.routes(app, rt, viewer, operator, admin, dump)
