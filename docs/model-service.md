@@ -65,15 +65,23 @@ permissions for sending fleet data to external providers.
 
 ## What ships with OpsTend
 
-Release **1.3.0** of the service, vendored unchanged into `src/opstend/catalog/`:
+The four engine adapters in `src/opstend/catalog/` come from Inference **1.8.1**:
 
 - `inference.yaml`: the CPU image, amd64 and arm64.
 - `inference-vulkan.yaml`: the Vulkan image, for a GPU passed in as a render node (AMD or
   Intel through Mesa).
-- `inference-models.json`: the model table of the same release - which models exist,
-  their size, SHA-256 and the memory they need.
+- `inference-engine.yaml` and `inference-engine-vulkan.yaml`: CPU and Vulkan engines
+  for use with a separate gateway.
 
-The same release supplies these AI gateway adapters:
+`inference-models.json` holds the bundled model table, with each model's size, SHA-256
+and estimated memory needs.
+
+When updating an existing engine, choose the **adapter version** update to take its new
+trial settings along with the image. The test copy starts without loading or downloading
+a model and leaves the model cache empty. The running engine keeps its model and cache
+until the copy has passed and OpsTend switches the application.
+
+The catalog also includes these AI gateway adapters:
 
 - `inference-gateway.yaml`: the gateway with an engine on the CPU.
 - `inference-gateway-vulkan.yaml`: the gateway with an engine on a GPU through Vulkan.

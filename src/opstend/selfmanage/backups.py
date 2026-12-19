@@ -33,6 +33,7 @@ from opstend.workloads.models import Environment, Workload, WorkloadState
 
 NIGHT = range(1, 5)  # local hours
 RETRY = timedelta(hours=6)  # after a backup that did not work
+CHECK_EVERY = timedelta(days=7)  # a copy outside is read back and checked this often
 
 
 def _night(now: datetime, timezone: str) -> bool:
@@ -48,15 +49,20 @@ def propose(
     backup_targets: list[tuple[str, str, set[str]]] | None = None,
     legacy: tuple[str, str] | None = None,
     data_changed: dict[str, datetime] | None = None,
+    state_to_outside: dict[str, str] | None = None,
+    state_to_verify: dict[str, dict[str, Any]] | None = None,
 ) -> list[Proposal]:
     """`backup_targets`: the storage locations backups go to, each as (id, name, the nodes
     that may copy there and reach it). `legacy`: the id and description of the location
     the single storage of earlier versions became; its proposals keep their old keys, so
     that a retry pause under way survives the update. `data_changed`: applications whose
     newest data was made after their last backup need one at once (see `_due`).
+    `state_to_outside`: the newest unsent state copy by storage location.
     """
     out: list[Proposal] = []
     backups = [Backup.model_validate(d) for d in records]
+    pending = state_to_outside or {}
+    state_sent: set[str] = set()
     for doc in workloads:
         w = Workload.model_validate(doc)
         if (
@@ -75,8 +81,24 @@ def propose(
         out += _due(w, mine, now, timezone, name, (data_changed or {}).get(w.id))
         out += _tests(w, mine, now, name)
         for where in backup_targets or []:
-            if _asked(w, where[0]):
-                out += _outside(w, mine, now, name, where, legacy)
+            location_id = where[0]
+            if not _asked(w, location_id):
+                continue
+            found = _outside(w, mine, now, name, where, legacy)
+            if location_id not in state_sent and (state := pending.get(location_id)):
+                send = _state_outside(w, mine, where, state, legacy)
+                if send:
+                    out += send
+                    state_sent.add(location_id)
+            if not found and location_id not in state_sent:
+                verified = (state_to_verify or {}).get(location_id)
+                if verified:
+                    found = _state_outside(
+                        w, mine, where, verified["name"], legacy, verify=(now, verified)
+                    )
+                    if found:
+                        state_sent.add(location_id)
+            out += found
     return out
 
 
@@ -123,6 +145,58 @@ def insights(
     return out
 
 
+def _state_outside(
+    w: Workload,
+    mine: list[Backup],
+    where: tuple[str, str, set[str]],
+    state: str,
+    legacy: tuple[str, str] | None = None,
+    *,
+    verify: tuple[datetime, dict[str, Any]] | None = None,
+) -> list[Proposal]:
+    """OpsTend's own newest state copy belongs outside the fleet as well, within minutes
+    of being made. It travels with the push of one backup that is outside already
+    (`state_only`: that backup is not sent again), from a node that may copy there.
+    """
+    location_id, _, nodes = where
+    newest = next((b for b in mine if b.state == "complete" and b.node_id in nodes), None)
+    if newest is None:
+        return []
+    legacy_description = legacy[1] if legacy and legacy[0] == location_id else None
+    if (
+        locations.copy_state_of(
+            newest.model_dump(mode="json"), location_id, legacy_description
+        ).get("state")
+        != "copied"
+    ):
+        return []
+    if verify is not None:
+        now, status = verify
+        return _checked(w, newest, status, now, lambda _id: w.name, location_id, state_only=True)
+    key = f"offsite-state:{state}:{location_id}"
+    return [
+        Proposal(
+            Category.BACKUP,
+            f"workload/{w.id}",
+            tr("Copy OpsTend's own state outside the fleet"),
+            tr("so that a recovery after losing every machine finds what was decided last"),
+            [
+                Step(
+                    action="workload.offsite_push",
+                    params={
+                        "workload": w.id,
+                        "backup": newest.id,
+                        "location": location_id,
+                        "state_only": True,
+                    },
+                )
+            ],
+            key=key,
+            budget=key,
+        )
+    ]
+
+
 def _outside(
     w: Workload,
     mine: list[Backup],
@@ -144,7 +218,7 @@ def _outside(
         newest.model_dump(mode="json"), location_id, legacy[1] if legacy and old else None
     )
     if last.get("state") == "copied":
-        return []
+        return _checked(w, newest, last, now, name, location_id) if nodes else []
     if not nodes:
         # Nothing can be done until a machine of yours reaches it: a person should know.
         return [
@@ -188,6 +262,65 @@ def _outside(
             ],
             key=key,
             # Its own budget: the pause after another copy must not hold up this one.
+            budget=key,
+        )
+    ]
+
+
+def _checked(
+    w: Workload,
+    newest: Backup,
+    last: dict[str, Any],
+    now: datetime,
+    name: Callable[[str], str],
+    location_id: str,
+    *,
+    state_only: bool = False,
+) -> list[Proposal]:
+    """A copy outside counts once it was read back and checked, and is checked again every
+    so often: copies rot, and the storage may lose or change an object."""
+    if last.get("state") != "copied":
+        return []
+    scope = f"state:{last.get('name')}" if state_only else newest.id
+    failed = (last.get("verify_failed") or {}).get("at")
+    passed = (last.get("verified") or {}).get("at")
+    open_failure = bool(failed) and (not passed or str(failed) > passed)
+    if open_failure and now - datetime.fromisoformat(str(failed)) < RETRY:
+        return [
+            Proposal(
+                Category.BACKUP,
+                f"workload/{w.id}",
+                tr("The copy of {name} outside the fleet did not pass its check", name=name(w.id)),
+                str(last["verify_failed"].get("error", ""))[:300],
+                [],
+                urgent=True,
+                key=f"offsite-check:{scope}:{location_id}",
+            )
+        ]
+    if not open_failure and passed and now - datetime.fromisoformat(passed) < CHECK_EVERY:
+        return []
+    key = f"offsite-check:{scope}:{location_id}:{(failed or passed or 'never')[:13]}"
+    return [
+        Proposal(
+            Category.BACKUP,
+            f"workload/{w.id}",
+            tr(
+                "Check the copy of {name} outside the fleet",
+                name="OpsTend" if state_only else name(w.id),
+            ),
+            tr("A copy only counts once it was read back and checked"),
+            [
+                Step(
+                    action="workload.offsite_verify",
+                    params={
+                        "workload": w.id,
+                        "backup": newest.id,
+                        "location": location_id,
+                        "state_only": state_only,
+                    },
+                )
+            ],
+            key=key,
             budget=key,
         )
     ]

@@ -69,6 +69,13 @@ class Mode(BaseModel):
     shares: list[str] = Field(default_factory=list, max_length=10)
 
 
+class Writer(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    enabled: bool = Field(
+        description="true: switch the writer on (or get a new secret ID); false: off"
+    )
+
+
 class Renew(BaseModel):
     model_config = ConfigDict(extra="forbid")
     keep_old: bool = Field(default=False, description="earlier secret IDs stay valid")
@@ -223,7 +230,7 @@ def routes(
         raise no_way_back()
 
     @app.post("/api/secrets/move")
-    async def move(body: Move, s: Any = Depends(admin)) -> Any:
+    async def move(body: Move, s: Any = Depends(interactive)) -> Any:
         """Move what is still in the built-in store (an updated fleet) into OpenBao, as a
         job with a preview, a check and a way back. `to: builtin` is refused.
         """
@@ -386,6 +393,22 @@ def routes(
         response.headers["Cache-Control"] = "no-store"
         try:
             return await appaccess.renew(rt, name, body.keep_old, s.user)
+        except FAILS as exc:
+            raise refused(exc) from exc
+
+    @app.post("/api/secrets/apps/{name}/writer")
+    async def set_app_writer(
+        name: str, body: Writer, response: Response, s: Any = Depends(interactive)
+    ) -> dict[str, Any]:
+        """Switch the optional writer of an access on or off (off by default). The writer
+        is a second AppRole `opstend-app-<name>.writer` that can only create and update
+        below the access's prefixes: it cannot read, list or delete. Switching on again
+        issues a new secret ID and ends the old ones; the answer carries the writer's
+        role ID and secret ID once.
+        """
+        response.headers["Cache-Control"] = "no-store"
+        try:
+            return await appaccess.set_writer(rt, name, body.enabled, s.user)
         except FAILS as exc:
             raise refused(exc) from exc
 

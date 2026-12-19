@@ -76,7 +76,7 @@ def test_the_vendored_release_is_pinned_and_its_table_fits_the_adapters():
         found = adapters[name]
         assert ms.contract(found).ok and ms.contract(found).model_kind == "table"
         assert ms.pinned(found), "a system service runs only from an image named by digest"
-        assert ":1.7.0" in found.services[0].image, "the tag stays beside the digest"
+        assert ":1.8.1" in found.services[0].image, "the tag stays beside the digest"
         assert "ai-model" in found.provides
         assert any(a.id == ms.CONNECTION for a in found.actions)
         options = ms.model_setting(found).options
@@ -91,6 +91,16 @@ def test_the_vendored_release_is_pinned_and_its_table_fits_the_adapters():
         "qwen4-35b-a3b-q8-ple",
         "qwen4-35b-a3b-uncensored",
     }
+
+
+def test_vendored_inference_engines_start_their_trial_without_models():
+    adapters = load_builtin()
+    for name in ("inference", "inference-vulkan", "inference-engine", "inference-engine-vulkan"):
+        service = adapters[name].services[0]
+        models = next(volume for volume in service.volumes if volume.name == "models")
+        mode = next(env for env in service.env if env.name == "INFERENCE_TRIAL")
+        assert not models.backup and models.trial == "empty", name
+        assert (mode.value, mode.trial) == ("0", "1"), name
 
 
 def test_a_first_start_may_take_as_long_as_the_download_needs():
@@ -246,7 +256,7 @@ def test_one_job_runs_the_service_and_zorec_uses_it_and_one_job_goes_back():
         web.headers["x-csrf-token"] = web.get("/api/session").json()["csrf"]
         state = web.get("/api/model-service").json()
         assert state["application"] is None and not state["connected"]
-        assert state["not_installable"] == "" and state["release"] == "1.7.0"
+        assert state["not_installable"] == "" and state["release"] == "1.8.1"
         assert {h["id"] for h in state["hosts"]} >= {"linux:host-b", "linux:nuc-c"}
 
         offered = web.get("/api/model-service/choices", params={"host": "linux:nuc-c"}).json()

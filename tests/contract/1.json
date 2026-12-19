@@ -219,6 +219,10 @@
    "required": [],
    "body": []
   },
+  "GET /api/disaster/drills": {
+   "required": [],
+   "body": []
+  },
   "GET /api/disaster/inventory": {
    "required": [],
    "body": []
@@ -292,6 +296,10 @@
    "body": []
   },
   "GET /api/jobs": {
+   "required": [],
+   "body": []
+  },
+  "GET /api/jobs/waiting": {
    "required": [],
    "body": []
   },
@@ -385,6 +393,12 @@
    "required": [],
    "body": []
   },
+  "GET /api/proxmox/firewall/{cluster_id}": {
+   "required": [
+    "path:cluster_id"
+   ],
+   "body": []
+  },
   "GET /api/proxmox/guests/{guest_id}/ha": {
    "required": [
     "path:guest_id"
@@ -458,6 +472,10 @@
    "body": []
   },
   "GET /api/tokens": {
+   "required": [],
+   "body": []
+  },
+  "GET /api/tokens/settings": {
    "required": [],
    "body": []
   },
@@ -612,6 +630,14 @@
    ],
    "body": [
     "id"
+   ]
+  },
+  "MCP get_proxmox_firewall": {
+   "required": [
+    "body:cluster"
+   ],
+   "body": [
+    "cluster"
    ]
   },
   "MCP get_system": {
@@ -798,6 +824,24 @@
    ],
    "body": [
     "id"
+   ]
+  },
+  "MCP prepare_proxmox_firewall_change": {
+   "required": [
+    "body:cluster",
+    "body:scope"
+   ],
+   "body": [
+    "add_rules",
+    "aliases",
+    "cluster",
+    "deadline",
+    "ipsets",
+    "management",
+    "name",
+    "options",
+    "rules",
+    "scope"
    ]
   },
   "MCP prepare_update_rollout": {
@@ -1110,6 +1154,28 @@
    "required": [],
    "body": []
   },
+  "POST /api/disaster/drills": {
+   "required": [
+    "body:failure_at",
+    "body:from_offsite",
+    "body:ok",
+    "body:recovered_at",
+    "body:recovery_point",
+    "body:scope",
+    "body:what"
+   ],
+   "body": [
+    "failure_at",
+    "from_offsite",
+    "note",
+    "ok",
+    "recovered_at",
+    "recovery_point",
+    "scope",
+    "snapshot",
+    "what"
+   ]
+  },
   "POST /api/disaster/kit": {
    "required": [],
    "body": [
@@ -1198,6 +1264,16 @@
     "title"
    ]
   },
+  "POST /api/jobs/start": {
+   "required": [
+    "body:jobs"
+   ],
+   "body": [
+    "at",
+    "jobs",
+    "when"
+   ]
+  },
   "POST /api/jobs/{job_id}/approve": {
    "required": [
     "path:job_id"
@@ -1212,6 +1288,16 @@
    ],
    "body": [
     "reason"
+   ]
+  },
+  "POST /api/jobs/{job_id}/start": {
+   "required": [
+    "path:job_id"
+   ],
+   "body": [
+    "at",
+    "fingerprint",
+    "when"
    ]
   },
   "POST /api/model-service": {
@@ -1347,6 +1433,17 @@
     "location",
     "node",
     "snapshot",
+    "workload"
+   ]
+  },
+  "POST /api/offsite/verify": {
+   "required": [
+    "body:workload"
+   ],
+   "body": [
+    "location",
+    "snapshot",
+    "thorough",
     "workload"
    ]
   },
@@ -1486,6 +1583,24 @@
     "members",
     "name",
     "passwords"
+   ]
+  },
+  "POST /api/proxmox/firewall/{cluster_id}/jobs": {
+   "required": [
+    "path:cluster_id",
+    "body:scope"
+   ],
+   "body": [
+    "add_rules",
+    "aliases",
+    "deadline",
+    "groups",
+    "ipsets",
+    "management",
+    "name",
+    "options",
+    "rules",
+    "scope"
    ]
   },
   "POST /api/proxmox/guests/{guest_id}/ha": {
@@ -1628,7 +1743,8 @@
     "name",
     "prefixes",
     "secret_id_days",
-    "secret_id_uses"
+    "secret_id_uses",
+    "writer"
    ]
   },
   "POST /api/secrets/apps/{name}/secret-id": {
@@ -1669,6 +1785,15 @@
    "body": [
     "field",
     "path"
+   ]
+  },
+  "POST /api/secrets/apps/{name}/writer": {
+   "required": [
+    "path:name",
+    "body:enabled"
+   ],
+   "body": [
+    "enabled"
    ]
   },
   "POST /api/secrets/grants": {
@@ -2348,6 +2473,12 @@
     "your_password"
    ]
   },
+  "PUT /api/tokens/settings": {
+   "required": [],
+   "body": [
+    "connection_codes_and_automation"
+   ]
+  },
   "PUT /api/users/{user_id}": {
    "required": [
     "path:user_id"
@@ -2462,6 +2593,7 @@
   "adapter:EnvVar.name",
   "adapter:EnvVar.required",
   "adapter:EnvVar.secret",
+  "adapter:EnvVar.trial",
   "adapter:EnvVar.value",
   "adapter:Facts.items",
   "adapter:Facts.source",
@@ -2581,6 +2713,7 @@
   "adapter:VolumeSpec.backup",
   "adapter:VolumeSpec.name",
   "adapter:VolumeSpec.path",
+  "adapter:VolumeSpec.trial",
   "adapter:actions",
   "adapter:architectures",
   "adapter:backup_paths",

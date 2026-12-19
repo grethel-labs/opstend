@@ -92,6 +92,11 @@ def seal(w: Workload, way_out: NetworkPolicy | None = None) -> Workload:
         for port in service.ports:
             port.exposure = Exposure.INTERNAL
             port.hostname = None
+        for env in service.env:
+            # The software's own trial mode, as its adapter says (an AI engine loads
+            # no model then: never a second large model beside the one in operation).
+            if env.trial is not None:
+                env.value = env.trial
     return Workload.model_validate(w.model_dump())
 
 

@@ -80,6 +80,7 @@ BACKUP_ACTIONS = (
     "workload.run_action",
     "workload.recover",
     "workload.offsite_push",
+    "workload.offsite_verify",
     "workload.offsite_fetch",
 )
 # The other actions on an application that real systems carry out. Anything else is an
@@ -232,6 +233,7 @@ OWN_ENDPOINT = frozenset(
         "cluster.edit_node",
         "cluster.remove_node",
         "cluster.replace_node",
+        "directory.vm",
         "emergency.approve",
         "emergency.grant",
         "emergency.revoke",
@@ -246,11 +248,14 @@ OWN_ENDPOINT = frozenset(
         "model_service.switch",
         "opstend.self_update",
         "panel.action",
+        "proxmox.firewall",
         "entry.image",
         "entry.guards",
         "entry.release",
         "publication.publish",
         "publication.sign_in",
+        "secrets.initialize",
+        "secrets.move",
         "vpn.access",
         "vpn.move",
         "vulnerability_data.connect",
@@ -266,6 +271,7 @@ OWN_ENDPOINT = frozenset(
         "workload.move",
         "workload.offsite_fetch",
         "workload.offsite_push",
+        "workload.offsite_verify",
         "workload.recover",
         "workload.rewire",
         "workload.restore",
@@ -290,6 +296,7 @@ ADMIN_ONLY = frozenset(
         "directory.vm",
         "directory.realm",
         "proxmox.adopt_on_node",
+        "proxmox.firewall",
         "emergency.approve",
         "emergency.grant",
         "model_service.add",
@@ -299,6 +306,8 @@ ADMIN_ONLY = frozenset(
         "model_service.prepare",
         "model_service.prove",
         "model_service.switch",
+        "secrets.initialize",
+        "secrets.move",
         "vpn.access",
         "vpn.move",
         "vulnerability_data.connect",
@@ -306,6 +315,76 @@ ADMIN_ONLY = frozenset(
         "vulnerability_data.install",
         "vulnerability_data.load",
         "vulnerability_data.use",
+    }
+)
+# Steps OpsTend adds by itself around another one: the way back of a host update, and
+# reading the secrets' address again after an application moved. Never a job of their own.
+INTERNAL = frozenset(
+    {
+        "directory.backup",
+        "directory.groups",
+        "directory.realm",
+        "workload.forwarders",
+        "host.update_apps_start",
+        "host.update_apps_stop",
+        "host.update_check",
+        "host.update_keep",
+        "host.update_snapshot",
+        "host.update_vote",
+        "host.update_vote_back",
+        "secrets.follow",
+    }
+)
+# What `POST /api/jobs` prepares from the steps it is given. Every registered action is
+# in exactly one of OWN_ENDPOINT, INTERNAL and FREEFORM (tests/test_access_matrix.py), so
+# a new action is refused there until it is placed on purpose.
+FREEFORM = frozenset(
+    {
+        "directory.dns",
+        "directory.enroll",
+        "directory.reach",
+        "directory.resolver",
+        "directory.setup",
+        "directory.unenroll",
+        "entry.apply",
+        "guest.backup",
+        "guest.clone",
+        "guest.migrate",
+        "guest.power",
+        "guest.snapshot",
+        "guest.snapshot_delete",
+        "guest.snapshot_rollback",
+        "host.bridge_vlan_aware",
+        "host.patch",
+        "host.proxmox_no_subscription",
+        "host.reboot",
+        "network.client_block",
+        "network.device_restart",
+        "network.device_upgrade",
+        "network.firewall_block",
+        "network.poe_cycle",
+        "network.port_profile",
+        "network.port_vlans",
+        "proxmox.adopt_on_node",
+        "publication.remove",
+        "publication.withdraw",
+        "pve.ha_disable",
+        "pve.ha_enable",
+        "router.block",
+        "router.unblock",
+        "service.restart",
+        "unifi.client_block",
+        "unifi.device_restart",
+        "unifi.device_upgrade",
+        "unifi.firewall_block",
+        "unifi.poe_cycle",
+        "unifi.port_profile",
+        "unifi.port_vlans",
+        "workload.close",
+        "workload.power",
+        "workload.remove",
+        "workload.reopen",
+        "workload.test",
     }
 )
 
@@ -950,11 +1029,15 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
         ),
         "workload.offsite_push": (
             Category.BACKUP,
-            lambda p: tr(
-                "Copy the backup of {workload} from {when:%Y-%m-%d %H:%M} to {location}",
-                workload=w(p),
-                when=_backup_time(store, p),
-                location=_location(store, p).name,
+            lambda p: (
+                tr("Copy OpsTend's own state to the storage outside")
+                if p.get("state_only")
+                else tr(
+                    "Copy the backup of {workload} from {when:%Y-%m-%d %H:%M} to {location}",
+                    workload=w(p),
+                    when=_backup_time(store, p),
+                    location=_location(store, p).name,
+                )
             ),
         ),
         "storage.check": (
@@ -962,6 +1045,14 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
             lambda p: tr(
                 "Test the storage {name} from every machine that may copy",
                 name=_location(store, p).name,
+            ),
+        ),
+        "workload.offsite_verify": (
+            Category.BACKUP,
+            lambda p: tr(
+                "Check the copy of {workload} from {when:%Y-%m-%d %H:%M} in the storage outside",
+                workload=w(p),
+                when=_backup_time(store, p),
             ),
         ),
         "workload.offsite_fetch": (
@@ -1671,6 +1762,7 @@ FACTS: dict[str, Callable[[dict[str, Any], Store], Any]] = {
         s.get("node", p["node"]) and True,
         *([p["location"]] if p.get("location") else []),
     ],
+    "workload.offsite_verify": _offsite_facts,
     # Where the service goes, and that the name is still free.
     "vulnerability_data.install": lambda p, s: [
         (s.get("host", p["host"]) or {}).get("address"),
@@ -3115,7 +3207,17 @@ class LiveBackend:
         if action == "workload.restore":
             return await ops.restore(p["backup"])
         if action == "workload.offsite_push":
-            return dict(await ops.push_outside(p["backup"], _location(self.store, p).id))
+            location_id = _location(self.store, p).id
+            if p.get("state_only"):
+                return dict(await ops.push_outside(p["backup"], location_id, state_only=True))
+            return dict(await ops.push_outside(p["backup"], location_id))
+        if action == "workload.offsite_verify":
+            return await ops.verify_outside(
+                p["backup"],
+                _location(self.store, p).id,
+                thorough=bool(p.get("thorough")),
+                state_only=bool(p.get("state_only")),
+            )
         if action == "workload.offsite_fetch":
             where = _location(self.store, p).id
             return dict(await ops.fetch_outside(p["workload"], p["snapshot"], p["node"], where))

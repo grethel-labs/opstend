@@ -16,7 +16,7 @@ dependencies = [
     "mcp>=2.3,<3",
     # 1.46.0 breaks FastAPI's built-in telemetry (every request fails). Earlier versions
     # install their updates without the tested versions, so the package itself says it.
-    "opentelemetry-api<1.46",
+    "opentelemetry-api<1.47",
     "pydantic>=2.12",
     "pyjwt[crypto]>=2.10",
     # SNMP v2c and v3 for network sources (opstend.network.sources.snmp); pure Python.

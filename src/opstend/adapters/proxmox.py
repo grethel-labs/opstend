@@ -106,6 +106,9 @@ class Proxmox:
         self.task_poll = task_poll
         self.task_timeout = task_timeout
         self._auth = f"PVEAPIToken={token_id}={token_secret}"
+        self._secret = token_secret
+        self._cert_pem = cert_pem
+        self._transport = transport
         self._tls = pinned_context(cert_pem)
         self._client = httpx.AsyncClient(
             base_url=f"{self.url}/api2/json",
@@ -117,6 +120,21 @@ class Proxmox:
 
     async def close(self) -> None:
         await self._client.aclose()
+
+    def fresh(self, url: str | None = None) -> Proxmox:
+        """A new client for the same system, with the same token and its own connections:
+        a way to see whether new connections still get through (an open one would carry
+        on through a firewall that drops new ones). Close it when done."""
+        return Proxmox(
+            url or self.url,
+            self.token_id,
+            self._secret,
+            cluster=self.cluster,
+            cert_pem=self._cert_pem,
+            transport=self._transport,
+            task_poll=self.task_poll,
+            task_timeout=self.task_timeout,
+        )
 
     async def _send(self, method: str, path: str, **kw: Any) -> httpx.Response:
         # Requests that never reached a node are safe to repeat on another member. Reads
@@ -155,8 +173,11 @@ class Proxmox:
     async def post(self, path: str, **data: Any) -> Any:
         return await self._req("POST", path, data=data)
 
-    async def delete(self, path: str) -> Any:
-        return await self._req("DELETE", path)
+    async def put(self, path: str, **data: Any) -> Any:
+        return await self._req("PUT", path, data=data)
+
+    async def delete(self, path: str, **params: Any) -> Any:
+        return await self._req("DELETE", path, params=params or None)
 
     async def wait_task(self, node: str, upid: str) -> None:
         loop = asyncio.get_running_loop()

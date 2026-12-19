@@ -21,7 +21,7 @@ them nothing is known.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Literal
 
 import httpx
@@ -264,3 +264,131 @@ def _rule(
         source=SOURCE,
         source_id=pos,
     )
+
+
+# -- reading one level for writing (`firewall_write`) -----------------------------------
+#
+# The writing code compares what a person wants with what Proxmox holds. What Proxmox
+# holds is read here, next to the code that reads it for the network model, so that both
+# understand the answers the same way.
+
+# What a rule may say. `pos`, `digest`, `ipversion` and `ipv6` are Proxmox's own notes.
+RULE_KEYS = (
+    "type", "action", "enable", "source", "dest", "proto", "dport", "sport", "macro",
+    "iface", "log", "comment", "icmp-type",
+)  # fmt: skip
+RULE_TYPES = ("in", "out", "group", "forward")
+
+
+@dataclass(frozen=True)
+class Place:
+    """One level of the firewall: the datacenter, a node or a guest."""
+
+    kind: Kind
+    node: str = ""
+    vmid: int = 0
+    guest_type: str = ""  # "qemu" or "lxc"
+
+    @property
+    def base(self) -> str:
+        if self.kind == "cluster":
+            return "/cluster/firewall"
+        if self.kind == "node":
+            return f"/nodes/{self.node}/firewall"
+        return f"/nodes/{self.node}/{self.guest_type}/{self.vmid}/firewall"
+
+    @property
+    def has_sets(self) -> bool:
+        """Aliases and IP sets exist for the datacenter and for guests, not for nodes."""
+        return self.kind != "node"
+
+
+@dataclass
+class Level:
+    """What one level holds, normalised: options as text, rules in order."""
+
+    options: dict[str, str]
+    rules: list[dict[str, Any]]
+    aliases: dict[str, dict[str, str]] = field(default_factory=dict)
+    ipsets: dict[str, list[dict[str, Any]]] = field(default_factory=dict)
+    groups: dict[str, list[dict[str, Any]]] = field(default_factory=dict)
+
+
+def text(value: Any) -> str:
+    """A value the way it is compared and sent: 1/True as "1", 0/False as "0"."""
+    if isinstance(value, bool):
+        return "1" if value else "0"
+    return str(value).strip()
+
+
+def normal_options(options: dict[str, Any]) -> dict[str, str]:
+    return {str(k): text(v) for k, v in options.items() if k != "digest" and v is not None}
+
+
+def normal_rule(rule: dict[str, Any]) -> dict[str, Any]:
+    """A rule reduced to what it says, so that a rule read and a rule asked for compare
+    equal: no notes of Proxmox, no empty values, `enable` always there (default on), no
+    `log` when it is `nolog`."""
+    out: dict[str, Any] = {}
+    for key in RULE_KEYS:
+        value = rule.get(key)
+        if value is None or value == "":
+            continue
+        out[key] = text(value) if key != "enable" else (1 if _on(value) else 0)
+    out.setdefault("enable", 1 if _on(rule.get("enable", 1)) else 0)
+    if out.get("log") == "nolog":
+        del out["log"]
+    if "type" in out:
+        out["type"] = out["type"].lower()
+    return out
+
+
+def place_of(resources: list[dict[str, Any]], name: str, cluster: str) -> Place | None:
+    """The place of a guest (its id in OpsTend) or of a node (its name), from
+    `/cluster/resources`; None when it is not there."""
+    for r in resources:
+        if r.get("type") in ("qemu", "lxc") and guest_id(cluster, r.get("vmid", 0)) == name:
+            return Place("guest", str(r["node"]), int(r["vmid"]), str(r["type"]))
+        if r.get("type") == "node" and name in (
+            r.get("node"),
+            f"pve:{cluster}:node:{r.get('node')}",
+        ):
+            return Place("node", str(r["node"]))
+    return None
+
+
+async def read_level(pve: Proxmox, place: Place) -> Level:
+    """Everything one level holds. Raises when the options or rules cannot be read: a
+    change is never planned on a guess."""
+    base = place.base
+    options = normal_options(dict(await pve.get(f"{base}/options") or {}))
+    rules = [normal_rule(r) for r in sorted(_list(await pve.get(f"{base}/rules")), key=_pos)]
+    level = Level(options, rules)
+    if not place.has_sets:
+        return level
+    for a in _list(await pve.get(f"{base}/aliases")):
+        if a.get("name"):
+            level.aliases[str(a["name"])] = {
+                "cidr": str(a.get("cidr") or ""),
+                "comment": str(a.get("comment") or ""),
+            }
+    for s in _list(await pve.get(f"{base}/ipset")):
+        name = str(s.get("name") or "")
+        if name:
+            members = _list(await pve.get(f"{base}/ipset/{name}"))
+            level.ipsets[name] = [
+                {
+                    "cidr": str(m.get("cidr")),
+                    "nomatch": _on(m.get("nomatch")),
+                    "comment": str(m.get("comment") or ""),
+                }
+                for m in members
+                if m.get("cidr")
+            ]
+    if place.kind == "cluster":
+        for g in _list(await pve.get(f"{base}/groups")):
+            name = str(g.get("group") or "")
+            if name:
+                found = _list(await pve.get(f"{base}/groups/{name}"))
+                level.groups[name] = [normal_rule(r) for r in sorted(found, key=_pos)]
+    return level
