@@ -295,6 +295,10 @@
    "required": [],
    "body": []
   },
+  "GET /api/jobs/waiting": {
+   "required": [],
+   "body": []
+  },
   "GET /api/jobs/{job_id}": {
    "required": [
     "path:job_id"
@@ -1230,6 +1234,16 @@
     "title"
    ]
   },
+  "POST /api/jobs/start": {
+   "required": [
+    "body:jobs"
+   ],
+   "body": [
+    "at",
+    "jobs",
+    "when"
+   ]
+  },
   "POST /api/jobs/{job_id}/approve": {
    "required": [
     "path:job_id"
@@ -1244,6 +1258,16 @@
    ],
    "body": [
     "reason"
+   ]
+  },
+  "POST /api/jobs/{job_id}/start": {
+   "required": [
+    "path:job_id"
+   ],
+   "body": [
+    "at",
+    "fingerprint",
+    "when"
    ]
   },
   "POST /api/model-service": {
