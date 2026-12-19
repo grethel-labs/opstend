@@ -162,6 +162,7 @@ from opstend.workloads import (
     proxmox_repos,
     redefine,
     requirements,
+    reviews,
     upstream,
     uses,
 )
@@ -199,6 +200,7 @@ FEATURES = [
     engines.FEATURE,
     selfupdate.RUNTIME_FEATURE,
     secretstore.FEATURE,
+    reviews.FEATURE,
     entry_forward.FEATURE,
     entry_guard.FEATURE,
     quorum.FEATURE,

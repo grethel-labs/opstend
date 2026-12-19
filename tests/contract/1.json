@@ -126,6 +126,10 @@
    ],
    "body": []
   },
+  "GET /api/apps/update-default": {
+   "required": [],
+   "body": []
+  },
   "GET /api/build-sources": {
    "required": [],
    "body": []
@@ -2255,6 +2259,15 @@
     "new"
    ]
   },
+  "PUT /api/apps/update-default": {
+   "required": [
+    "body:policy"
+   ],
+   "body": [
+    "options",
+    "policy"
+   ]
+  },
   "PUT /api/catalog/sources": {
    "required": [
     "body:sources"
@@ -2547,6 +2560,7 @@
     "body:updates"
    ],
    "body": [
+    "options",
     "updates"
    ]
   },

@@ -140,6 +140,8 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `DELETE /api/publications/{pub_id}` | operator | Remove a public entry for good: a job |
 | `PUT /api/publications/{pub_id}/sign-in` | operator | Ask people to sign in before a web publication, or no longer: a job |
 | `GET /api/publications/sign-in-groups` | viewer | The groups people can be limited to, as the sign-in service lists them |
+| `GET /api/apps/update-default` | viewer | The update rule a new installation starts with, and its options |
+| `PUT /api/apps/update-default` | admin | Change the rule for new installations; applications keep their own |
 | `GET /api/model-table` | viewer | The live model table: every model engines can load, suggested by a release or added, with size, profiles and origin; per engine which are downloaded, which is active with which profile, and what fits (asked of each engine; an engine that does not answer is listed with `error`) |
 | `POST /api/model-table` | operator | Add a model of Hugging Face to the live table: one job a person approves |
 | `GET /api/model-table/inspect` | operator | What a Hugging Face repository holds: the commit, the license, each GGUF file with size, SHA-256 and quantization, which are MTP draft heads, and for each model file the memory every profile would need on the engine's host (with the draft head of the same quantization for fast) |
@@ -264,7 +266,7 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `GET /api/workloads/{workload_id}/updates` | viewer | Newer versions of one application, and when OpsTend last looked |
 | `POST /api/workloads/{workload_id}/check-updates` | operator | Look for newer versions now |
 | `POST /api/workloads/{workload_id}/rewire` | operator | Connect an application to the services it uses as they are now (the address, the certificate authority, a service installed since), or with `rotate` also give it new keys and switch the old ones off |
-| `PUT /api/workloads/{workload_id}/update-policy` | operator | `automatic` (fixes install themselves, newer versions ask), `ask` or `off` |
+| `PUT /api/workloads/{workload_id}/update-policy` | operator | `autonomous` (every offered version is reviewed and a passed one taken over in the maintenance window), `automatic` (fixes install themselves, newer versions ask), `ask` or `off` |
 | `PUT /api/workloads/{workload_id}/backup-policy` | operator | How often the application is backed up, how many are kept and how often one is test-restored |
 | `POST /api/workloads/{workload_id}/actions` | operator | Preview `start`, `stop`, `restart`, `close` (no port reachable any more), `test`, `remove`, `promote` (sandbox to production), `sandbox`, `move` (with `host` and optional fixed `address`), `backup`, or with a `backup` id: `restore`, `verify_backup` and `delete_backup`, or `update` with `images` (service to new image, as offered by `/updates`), or `command` with the id of one of the adapter's actions, or `recover` with `backup` and `host` when the application's host is gone |
 | `PUT /api/workloads/{workload_id}/network` | operator | Change an application's network rules and paths; returns the job that applies them |
@@ -2646,6 +2648,25 @@ Role: **viewer**.
 | --- | --- | --- | --- |
 | `workload_id` | path | string | yes |
 
+### `GET /api/apps/update-default`
+
+The update rule a new installation starts with, and its options.
+
+Role: **viewer**.
+
+### `PUT /api/apps/update-default`
+
+Change the rule for new installations; applications keep their own.
+
+Role: **admin**.
+
+Body (`UpdateDefault`):
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `policy` | UpdatePolicy | **required** |  |
+| `options` | UpdateOptions |  |  |
+
 ### `POST /api/application-operations`
 
 Request a scoped start, stop, restart, backup or configuration job by exact application ID.
@@ -3138,7 +3159,10 @@ Role: **operator**.
 
 ### `PUT /api/workloads/{workload_id}/update-policy`
 
-`automatic` (fixes install themselves, newer versions ask), `ask` or `off`.
+`autonomous` (every offered version is reviewed and a passed one taken over in
+the maintenance window), `automatic` (fixes install themselves, newer versions
+ask), `ask` or `off`. `options` belong to `autonomous`; taking over versions that
+may do more (`wider_rights`) is an administrator's decision.
 
 Role: **operator**.
 
@@ -3151,6 +3175,7 @@ Body (`UpdateRule`):
 | Field | Type | Default | Meaning |
 | --- | --- | --- | --- |
 | `updates` | UpdatePolicy | **required** |  |
+| `options` | UpdateOptions |  |  |
 
 ### `PUT /api/workloads/{workload_id}/backup-policy`
 
