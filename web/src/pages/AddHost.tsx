@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { api, onLive } from "../api";
+import { AdoptGuests } from "../components/AdoptGuests";
 import { Icon } from "../components/Icon";
 import { Card, Loading } from "../components/ui";
 import { go, href, useCan, useData, useRoute, useT } from "../lib";
@@ -122,6 +123,7 @@ export function AddHost() {
         </div>
       )}
 
+      {!where && !taskId && <AdoptGuests onStart={setTaskId} />}
       {where === "command" && <CommandCard onBack={() => setWhere(null)} />}
       {where === "lan" && !target && <Search initialAddress={address} onPick={(c) => setTarget({ ...c, name: c.name || hostname || null })} onBack={() => setWhere(null)} />}
       {where === "external" && !target && <External initialAddress={address} onPick={(c) => setTarget({ ...c, name: c.name || hostname || null })} onBack={() => setWhere(null)} />}

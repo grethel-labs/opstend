@@ -193,3 +193,20 @@ async def test_wait_running_looks_again_until_a_unit_runs():
     assert await relocate.wait_running(B(), None, ["x"], sleep=no_sleep) == []
     answers[:] = [{}] * 3
     assert await relocate.wait_running(B(), None, ["x"], attempts=3, sleep=no_sleep) == ["x"]
+
+
+def test_an_old_copy_that_is_due_is_proposed_for_deletion_and_needs_a_person():
+    from opstend.core.audit import AuditLog
+    from opstend.core.jobs import ActionRegistry, Engine
+    from opstend.core.policy import Governor, Policy
+    from opstend.core.store import Store
+    from opstend.selfmanage.reconciler import Observations, Reconciler
+
+    reconciler = Reconciler(Governor(Policy()), Engine(Store(), AuditLog(), ActionRegistry()))
+    obs = Observations(
+        relocations_due=[{"workload": "mqtt", "from_runtime": "podman"}],
+        names={"mqtt": "MQTT"},
+    )
+    found = [p for p in reconciler.propose(obs) if p.key == "relocate-clean:mqtt"]
+    assert len(found) == 1 and found[0].ask
+    assert found[0].steps[0].action == "workload.relocate_clean"

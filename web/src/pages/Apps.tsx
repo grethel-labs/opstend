@@ -12,6 +12,8 @@ import { Backups } from "../components/Backups";
 import { EmergencyPath } from "../components/EmergencyPath";
 import { Recovery } from "../components/Recovery";
 import { MoveDialog } from "../components/MoveDialog";
+import { RelocateDialog } from "../components/RelocateDialog";
+import { RelocationOffers } from "../components/RelocationOffers";
 import { PanelView, type Panel } from "../components/Panel";
 import { ReadAgain } from "../components/ReadAgain";
 import { RoleLegend, RolePill, type Role } from "../components/ServiceRole";
@@ -157,6 +159,7 @@ export function Apps() {
         { path: "/apps?tab=sandboxes", label: t("Sandboxes"), count: sandboxes.length },
         { path: "/apps?tab=system", label: t("System services") },
       ]} />
+      {tab === "installed" && <RelocationOffers />}
       {tab === "discovery" && <SoftwareDiscovery />}
       {tab === "system" && <SystemServices />}
       {tab === "system" && <VulnerabilityData />}
@@ -514,6 +517,7 @@ export function WorkloadDetail({ id }: { id: string }) {
   const { data } = useData<Detail>(`/api/workloads/${encodeURIComponent(id)}`);
   const [editNet, setEditNet] = useState(false);
   const [moving, setMoving] = useState(false);
+  const [relocating, setRelocating] = useState(false);
   const [net, setNet] = useState<Network | null>(null);
   const [conns, setConns] = useState<Connection[]>([]);
   const { params } = useRoute();
@@ -567,6 +571,7 @@ export function WorkloadDetail({ id }: { id: string }) {
           <button className="btn" onClick={() => act("restart")}><Icon name="refresh" />{t("Restart")}</button>
           <button className="btn" onClick={() => act("test")}><Icon name="check" />{t("Run checks")}</button>
           {!sandbox && ["running", "stopped"].includes(w.state) && <button className="btn" onClick={() => setMoving(true)} data-zorec="move"><Icon name="server" />{t("Move to another host")}</button>}
+          {!sandbox && ["running", "stopped"].includes(w.state) && <button className="btn" onClick={() => setRelocating(true)} data-zorec="relocate"><Icon name="server" />{t("Where it runs")}</button>}
           {!sandbox && <button className="btn" onClick={() => act("sandbox")}><Icon name="copy" />{t("Test a change in a sandbox")}</button>}
           {w.closed_off && <button className="btn" onClick={() => act("reopen")}><Icon name="shield" />{t("Open again")}</button>}
           {!w.closed_off && w.services.some((s) => s.ports.some((p) => p.exposure !== "internal")) && ["running", "testing"].includes(w.state) && (
@@ -631,6 +636,7 @@ export function WorkloadDetail({ id }: { id: string }) {
         {net && <NetworkEditor network={net} setNetwork={setNet} connections={conns} setConnections={setConns} self={w.id} />}
       </Dialog>
       {/* Only while open: a closed dialog would keep its "loading" text on the page. */}
+      {relocating && <RelocateDialog workload={w.id} name={w.name} open onClose={() => setRelocating(false)} onStart={flow.start} />}
       {moving && <MoveDialog workload={w.id} name={w.name} open onClose={() => setMoving(false)} onStart={flow.start} />}
       {flow.dialog}
       </>}

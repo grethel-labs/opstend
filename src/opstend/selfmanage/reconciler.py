@@ -101,6 +101,9 @@ class Observations:
     hosts: list[Host] = field(default_factory=list)
     # Applications to connect to the services they use again: {"workload", "reason"}.
     rewires: list[dict[str, Any]] = field(default_factory=list)
+    # Applications moved to another runtime whose old copy has been kept long enough:
+    # {"workload", "from_runtime"} (see workloads.relocate).
+    relocations_due: list[dict[str, Any]] = field(default_factory=list)
     # role -> nodes it is assigned to; None when no placement is known
     roles: dict[str, list[str]] | None = None
     publications: dict[str, str] = field(default_factory=dict)  # service id -> publication id
@@ -588,6 +591,25 @@ class Reconciler:
         )  # fmt: skip
         # The setting for security updates decides which of them run at once.
         out += service_uses.propose(obs.rewires, obs.name)
+        for kept in obs.relocations_due:
+            name = obs.name(kept["workload"])
+            out.append(
+                Proposal(
+                    Category.DEPLOY,
+                    f"workload/{kept['workload']}",
+                    tr("Delete the old copy of {name}", name=name),
+                    tr(
+                        "{name} runs in its new place, and the old copy ({old}) has been kept "
+                        "for the hold time. Deleting it frees its space; after this there is "
+                        "no way back",
+                        name=name,
+                        old=kept["from_runtime"],
+                    ),
+                    [Step(action="workload.relocate_clean", params={"workload": kept["workload"]})],
+                    key=f"relocate-clean:{kept['workload']}",
+                    ask=True,
+                )
+            )
         security_timing.apply(out, self.governor.policy.security_updates)
         out += backups.propose(
             obs.workloads,
