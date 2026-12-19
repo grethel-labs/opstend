@@ -44,9 +44,11 @@ CHECK_NOW = "ai_keys.check_now"  # store meta: a check is wanted at once
 CHECK_EVERY = timedelta(minutes=4)  # well within the promised five minutes
 UNCHECKED_AFTER = timedelta(minutes=15)  # then an incident
 TARGET = "system/ai-keys"
-# FreeIPA's user names (its default pattern, without the `$` of machine accounts).
-PERSON = re.compile(r"[a-zA-Z0-9_.][a-zA-Z0-9_.-]{0,252}")
-NAME = re.compile(r"[^\x00-\x1f\x7f]{1,60}")
+# FreeIPA's user names (its default pattern, without the `$` of machine accounts), as
+# long as the gateway takes a person (64).
+PERSON = re.compile(r"[a-zA-Z0-9_.][a-zA-Z0-9_.-]{0,63}")
+# What the gateway takes as the name of a key.
+NAME = re.compile(r"[A-Za-z0-9 ._-]{1,60}")
 
 
 class Failed(RuntimeError):
@@ -232,7 +234,12 @@ async def create(rt: Runtime, person: str, name: str, by: str) -> dict[str, Any]
     """Make a key for the person. The answer holds the key, which nothing keeps."""
     name = " ".join(name.split())
     if not NAME.fullmatch(name):
-        raise Failed(tr("Give the key a name of 1 to 60 characters."))
+        raise Failed(
+            tr(
+                "Give the key a name of 1 to 60 letters, digits, spaces, dots, dashes or "
+                "underscores (no umlauts)."
+            )
+        )
     allowed = await member(rt, person)
     if allowed is None:
         raise Failed(tr("The Directory cannot be asked now. Try again in a few minutes."))

@@ -202,3 +202,16 @@ async def test_an_old_gateway_is_said(world, monkeypatch):
     )
     with pytest.raises(ai_keys.Failed, match="no person keys"):
         await ai_keys.keys(rt)
+
+
+@pytest.mark.parametrize("name", ["K\N{LATIN SMALL LETTER U WITH DIAERESIS}che", "a/b", "x" * 61])
+async def test_a_name_the_gateway_would_refuse_is_refused_first(world, name):
+    rt, _, gw = world
+    with pytest.raises(ai_keys.Failed, match="letters, digits"):
+        await ai_keys.create(rt, "ada", name, "u")
+    assert gw.keys == {}
+
+
+def test_a_person_name_longer_than_the_gateway_takes_has_no_keys():
+    assert ai_keys.person_of({"source": "oidc", "directory_name": "a" * 64}) == "a" * 64
+    assert ai_keys.person_of({"source": "oidc", "directory_name": "a" * 65}) is None

@@ -4849,7 +4849,7 @@
  "Copy it now: it is shown only this once. OpsTend does not keep it.": "Cópiala ahora: solo se muestra esta vez. OpsTend no la guarda.",
  "Everyone's keys": "Claves de todos",
  "Example": "Ejemplo",
- "Give the key a name of 1 to 60 characters.": "Dale a la clave un nombre de 1 a 60 caracteres.",
+ "Give the key a name of 1 to 60 letters, digits, spaces, dots, dashes or underscores (no umlauts).": "Dale a la clave un nombre de 1 a 60 letras, cifras, espacios, puntos, guiones o guiones bajos (sin acentos ni diéresis).",
  "Groups that only make AI keys": "Grupos que solo crean claves de IA",
  "Keys for programs that use the fleet's AI models (apps, coding tools, Home Assistant). They reach the local models only and work as long as you are in the group ai of the Directory.": "Claves para programas que usan los modelos de IA de la flota (apps, herramientas de programación, Home Assistant). Solo llegan a los modelos locales y funcionan mientras estés en el grupo ai del Directory.",
  "Last used": "Último uso",
@@ -4883,5 +4883,10 @@
  "Your keys": "Tus claves",
  "Your new key": "Tu nueva clave",
  "{person} is not in a group that may use the AI models (such as ai).": "{person} no está en ningún grupo que pueda usar los modelos de IA (como ai).",
- "Proxmox storage": "Almacenamiento de Proxmox"
+ "Proxmox storage": "Almacenamiento de Proxmox",
+ "Past this many tokens in a UTC day a person key is answered with 429 until midnight.": "Pasado este número de tokens en un día UTC, una clave personal recibe 429 hasta medianoche.",
+ "Requests a minute per person key": "Solicitudes por minuto por clave personal",
+ "The public port (9447, person keys, local models only) answers 429 to a key past this many requests in a minute.": "El puerto público (9447, claves personales, solo modelos locales) responde 429 a una clave que supere este número de solicitudes en un minuto.",
+ "The public port accepts connections": "El puerto público acepta conexiones",
+ "Tokens a day per person key": "Tokens por día por clave personal"
 }
