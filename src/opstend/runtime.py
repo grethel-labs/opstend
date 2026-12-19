@@ -1904,6 +1904,8 @@ class Runtime:
         """The adapter update the catalog offers for an application, and the steps of the
         job that installs it (see `workloads.redefine`)."""
         found = self.adapters().get(w.adapter or "")
+        if found is None or not redefine.is_newer(w, found):
+            return None, []
         doc = self.store.get("app_update", w.id) or {}
         offered = redefine.offer(
             w, found, doc.get("adapter_digests") or {}, *redefine.fleet_of(self.store)
