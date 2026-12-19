@@ -41,7 +41,23 @@ SYSTEM_ACCOUNTS = "System Accounts Administrators"
 APPS_GROUP = "opstend-applications"
 APPS_ROLE = "OpsTend applications"
 APPS_PRIVILEGE = "OpsTend applications: read DNS"
-APPS_PRIVILEGES = ("User Administrators", "Group Administrators", APPS_PRIVILEGE)
+# A machine that joins gets a host entry with a one-time password, and leaves by removing
+# it. FreeIPA's *Host Administrators* would also let an application change every host
+# (keytabs, SSH keys, delegation), and *Host Enrollment* has neither "Add Hosts" nor
+# "Remove Hosts" (FreeIPA's own default_privileges), so the role holds a privilege of its own
+# with exactly these three permissions.
+APPS_HOSTS_PRIVILEGE = "OpsTend applications: add and remove hosts"
+HOST_PERMISSIONS = (
+    "System: Add Hosts",
+    "System: Remove Hosts",
+    "System: Manage Host Enrollment Password",
+)
+APPS_PRIVILEGES = (
+    "User Administrators",
+    "Group Administrators",
+    APPS_PRIVILEGE,
+    APPS_HOSTS_PRIVILEGE,
+)
 READ_DNS = "System: Read DNS Entries"  # hosts are readable by every account anyway
 
 
@@ -216,6 +232,13 @@ class FreeIPA:
         await self._call(
             client, "privilege_add_permission", [APPS_PRIVILEGE], {"permission": [READ_DNS]}
         )
+        if not await self._exists(client, "privilege_show", APPS_HOSTS_PRIVILEGE):
+            await self._call(client, "privilege_add", [APPS_HOSTS_PRIVILEGE], {
+                "description": "OpsTend: applications add and remove the hosts that join",
+            })  # fmt: skip
+        await self._call(client, "privilege_add_permission", [APPS_HOSTS_PRIVILEGE], {
+            "permission": list(HOST_PERMISSIONS),
+        })  # fmt: skip
         if not await self._exists(client, "role_show", APPS_ROLE):
             await self._call(client, "role_add", [APPS_ROLE], {
                 "description": "OpsTend: applications that manage people and groups",
