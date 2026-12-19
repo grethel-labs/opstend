@@ -64,7 +64,7 @@ export function StartJobs({ only, open, onClose, onDone }: {
         </>
       )}>
       {error && <div className="banner warn">{error}</div>}
-      {!data && !error ? <Loading /> : data && result ? (
+      {!open ? null : !data && !error ? <Loading /> : data && result ? (
         <div className="stack" data-testid="start-result">
           <p>{tn("{count} job started.", "{count} jobs started.", result.started.length, { count: result.started.length })}</p>
           {result.skipped.length > 0 && (
