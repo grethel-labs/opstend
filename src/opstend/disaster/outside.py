@@ -45,6 +45,8 @@ def listed(found: dict[str, Any]) -> list[dict[str, Any]]:
                 "time": str(item["time"]),
                 "name": str(item["name"]),
                 "bytes": int(item["bytes"]),
+                # Read back and checked since it went there (see `offsite.verify`).
+                "verified": bool(item.get("verified")),
             }
         )
     return sorted(out, key=lambda c: c["time"], reverse=True)

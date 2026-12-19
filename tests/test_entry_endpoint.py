@@ -373,3 +373,21 @@ async def test_a_removed_guest_marks_its_publication_broken():
     assert "office.example.org" not in routes(world.desired().configs["entry"])
     await service.observe(world.ctx, force=True)
     assert world.stored(p["publication"])["status"]["error"].startswith(gone)
+
+
+@pytest.mark.parametrize("where", [HOME, EDGE])
+async def test_an_application_that_speaks_https_is_reached_over_https(where):
+    # Such as the AI gateway's port for API keys: TLS of its own, behind the entry.
+    world = World(entry(), app("media", where))
+    await world.publish(upstream_https=True)
+    served = world.desired().configs["entry"]["apps"]["http"]["servers"]["entry"]["routes"][0]
+    proxy = served["handle"][0]["routes"][-1]["handle"][-1]
+    assert proxy["transport"]["tls"] == {"insecure_skip_verify": True}
+    assert proxy["headers"] == {"request": {"set": {"Host": ["{http.request.host}"]}}}
+
+
+async def test_an_application_over_plain_http_stays_plain():
+    world = World(entry(), app("media", HOME))
+    await world.publish()
+    served = world.desired().configs["entry"]["apps"]["http"]["servers"]["entry"]["routes"][0]
+    assert "tls" not in served["handle"][0]["routes"][-1]["handle"][-1]["transport"]

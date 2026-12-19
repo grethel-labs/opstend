@@ -120,7 +120,21 @@ export type Host = {
   // apt: what installing all waiting updates would remove; such an update needs a person
   update_removes?: string[];
   hostname?: string; // the machine's own name when it is shown under its node's name
+  // A Proxmox server OpsTend runs on is one machine: platform "linux", plus what Proxmox says.
+  aliases?: string[];
+  proxmox?: { id: string; cluster: string | null; version: string; health: Health; capacity: Resources; usage: Usage } | null;
+  facts?: { proxmox?: string | null } | null;
 };
+
+/** Whether a host is a Proxmox VE server (alone, or one that OpsTend also runs on). */
+export const isProxmox = (h: Pick<Host, "platform" | "proxmox">) => h.platform === "proxmox" || !!h.proxmox;
+
+/** "Proxmox VE 9.3.1" or "Linux": what kind of machine this is. */
+export function platformLabel(h: Host): string {
+  if (!isProxmox(h)) return "Linux";
+  const v = h.platform === "proxmox" ? h.version : h.proxmox?.version || h.facts?.proxmox || "";
+  return v ? `Proxmox VE ${v}` : "Proxmox VE";
+}
 
 export type Nic = { name: string; mac: string | null; bridge: string | null; vlan: number | null; ips: string[]; firewall: boolean };
 
@@ -130,6 +144,7 @@ export type Guest = {
   snapshots: { name: string; created_at: string | null; description: string }[]; template: boolean;
   tags: string[]; image: string | null; uptime_s: number | null; observed: Observed;
   host_name?: string; platform?: string; capabilities?: string[];
+  hypervisor?: string | null; // the Proxmox node it runs on, where that node is also a Linux host
 };
 
 export type Step = { action: string; params: Record<string, unknown>; title: string; state: string; effect: string; error: string | null; output?: Record<string, unknown>; started_at: string | null; finished_at: string | null };

@@ -1,4 +1,4 @@
-import type { Guest, Host } from "../api";
+import { isProxmox, platformLabel, type Guest, type Host } from "../api";
 import { Icon } from "../components/Icon";
 import { updateProblem } from "../components/UpdateProblem";
 import { Card, Empty, HealthPill, Loading, Meter, Pill, Tabs } from "../components/ui";
@@ -27,7 +27,7 @@ export function Infrastructure() {
         </div>
         <div className="row">
           {site && <a className="btn" href="#/infra">{t("Show all sites")}</a>}
-          {hosts.some((h) => h.platform === "proxmox") && <a className="btn" href="#/infra/clusters"><Icon name="cluster" size={16} />{t("Proxmox clusters")}</a>}
+          {hosts.some(isProxmox) && <a className="btn" href="#/infra/clusters"><Icon name="cluster" size={16} />{t("Proxmox clusters")}</a>}
           {isAdmin && <a className="btn primary" href="#/infra/add" data-zorec="add-host"><Icon name="plus" size={16} />{t("Add host")}</a>}
         </div>
       </div>
@@ -44,7 +44,7 @@ export function Infrastructure() {
                 {shownHosts.map((h) => (
                   <tr key={h.id} className="link" data-zorec={`host-${h.id}`} onClick={() => go(`/hosts/${encodeURIComponent(h.id)}`)}>
                     <td><b>{h.name}</b><span className="sub">{h.address} · {h.site}</span></td>
-                    <td>{h.platform === "proxmox" ? "Proxmox VE" : "Linux"}<span className="sub">{h.os}</span></td>
+                    <td>{platformLabel(h)}<span className="sub">{h.os}</span></td>
                     <td className="hide-sm" style={{ minWidth: 120 }}><span className="num">{pct(h.usage.cpu_pct)}</span><Meter value={h.usage.cpu_pct} max={100} label={`CPU ${h.name}`} /></td>
                     <td className="hide-sm" style={{ minWidth: 140 }}><span className="num">{gb(h.usage.memory_mb)} / {gb(h.capacity.memory_mb)}</span><Meter value={h.usage.memory_mb} max={h.capacity.memory_mb} label={`${t("Memory")} ${h.name}`} /></td>
                     <td className="num">{h.running} / {h.guests}</td>

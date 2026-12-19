@@ -38,7 +38,7 @@ type Location = {
   own_repository_key: boolean; needs_sign_in: boolean; checked: Checked; created_at: string;
 };
 type BackupTarget = { location: string; keep: Keep };
-type CopyState = { state: string; at: string | null; error: string };
+type CopyState = { state: string; at: string | null; error: string; verified?: string; verify_failed?: { at: string; error: string } };
 type State = {
   locations: Location[];
   rules: { backup_targets: BackupTarget[] };
@@ -510,8 +510,9 @@ function Applications({ data }: { data: State }) {
             {shown.map((l) => {
               const c = a.copies[l.id];
               return (
-                <span key={l.id} className={`pill ${c?.state === "copied" ? "ok" : c?.state === "failed" ? "bad" : ""}`} title={c?.error || undefined}>
+                <span key={l.id} className={`pill ${c?.state === "copied" ? "ok" : c?.state === "failed" ? "bad" : ""}`} title={c?.verify_failed?.error || c?.error || undefined}>
                   {l.name} · {c?.state === "copied" ? `${t("Outside")}${c.at ? ` ${when(c.at, lang)}` : ""}` : c?.state === "failed" ? t("failed") : t("Waiting")}
+                  {c?.verify_failed ? ` · ${t("Last check failed")}` : c?.verified ? ` · ${t("Read back and checked {when}", { when: when(c.verified, lang) })}` : ""}
                 </span>
               );
             })}
@@ -560,7 +561,10 @@ function Copies({ targets }: { targets: { id: string; name: string }[] }) {
         <div key={c.snapshot} className="item small">
           <div className="row between">
             <span><b>{c.name ?? c.workload}</b> <span className="muted">· {new Date(c.time).toLocaleString(lang, { dateStyle: "medium", timeStyle: "short" })}</span></span>
-            <button className="btn small" onClick={() => flow.start(() => api.post<Job>("/api/offsite/fetch", { workload: c.workload, snapshot: c.snapshot, location: at.id }))}>{t("Bring back")}</button>
+            <span className="row">
+              {c.listed && <button className="btn small" onClick={() => flow.start(() => api.post<Job>("/api/offsite/verify", { workload: c.workload, location: at.id, snapshot: c.snapshot }))}>{t("Check now")}</button>}
+              <button className="btn small" onClick={() => flow.start(() => api.post<Job>("/api/offsite/fetch", { workload: c.workload, snapshot: c.snapshot, location: at.id }))}>{t("Bring back")}</button>
+            </span>
           </div>
           <span className="muted mono">{c.snapshot.slice(0, 12)}{c.listed ? "" : ` · ${t("no longer listed here")}`}</span>
         </div>

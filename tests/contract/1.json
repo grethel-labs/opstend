@@ -28,6 +28,12 @@
    "required": [],
    "body": []
   },
+  "DELETE /api/model-table/{model_id}": {
+   "required": [
+    "path:model_id"
+   ],
+   "body": []
+  },
   "DELETE /api/network/sources/{source_id}": {
    "required": [
     "path:source_id"
@@ -213,6 +219,10 @@
    "required": [],
    "body": []
   },
+  "GET /api/disaster/drills": {
+   "required": [],
+   "body": []
+  },
   "GET /api/disaster/inventory": {
    "required": [],
    "body": []
@@ -251,6 +261,12 @@
    ],
    "body": []
   },
+  "GET /api/hosts/{host_id}/containers": {
+   "required": [
+    "path:host_id"
+   ],
+   "body": []
+  },
   "GET /api/i18n": {
    "required": [],
    "body": []
@@ -283,6 +299,10 @@
    "required": [],
    "body": []
   },
+  "GET /api/jobs/waiting": {
+   "required": [],
+   "body": []
+  },
   "GET /api/jobs/{job_id}": {
    "required": [
     "path:job_id"
@@ -302,6 +322,16 @@
   "GET /api/model-service/choices": {
    "required": [
     "query:host"
+   ],
+   "body": []
+  },
+  "GET /api/model-table": {
+   "required": [],
+   "body": []
+  },
+  "GET /api/model-table/inspect": {
+   "required": [
+    "query:repository"
    ],
    "body": []
   },
@@ -361,6 +391,12 @@
   },
   "GET /api/proxmox": {
    "required": [],
+   "body": []
+  },
+  "GET /api/proxmox/firewall/{cluster_id}": {
+   "required": [
+    "path:cluster_id"
+   ],
    "body": []
   },
   "GET /api/proxmox/guests/{guest_id}/ha": {
@@ -436,6 +472,10 @@
    "body": []
   },
   "GET /api/tokens": {
+   "required": [],
+   "body": []
+  },
+  "GET /api/tokens/settings": {
    "required": [],
    "body": []
   },
@@ -592,6 +632,14 @@
     "id"
    ]
   },
+  "MCP get_proxmox_firewall": {
+   "required": [
+    "body:cluster"
+   ],
+   "body": [
+    "cluster"
+   ]
+  },
   "MCP get_system": {
    "required": [
     "body:id"
@@ -671,6 +719,24 @@
     "search"
    ]
   },
+  "MCP model_table_inspect": {
+   "required": [
+    "body:repository"
+   ],
+   "body": [
+    "engine",
+    "like",
+    "repository",
+    "revision"
+   ]
+  },
+  "MCP model_table_list": {
+   "required": [],
+   "body": [
+    "limit",
+    "search"
+   ]
+  },
   "MCP network_overview": {
    "required": [],
    "body": []
@@ -725,12 +791,57 @@
     "target"
    ]
   },
+  "MCP prepare_model_replacement": {
+   "required": [
+    "body:to"
+   ],
+   "body": [
+    "engine",
+    "profile",
+    "to"
+   ]
+  },
+  "MCP prepare_model_table_add": {
+   "required": [
+    "body:file",
+    "body:repository"
+   ],
+   "body": [
+    "draft",
+    "engine",
+    "file",
+    "id",
+    "like",
+    "name",
+    "repository",
+    "revision",
+    "template"
+   ]
+  },
   "MCP prepare_network_fix": {
    "required": [
     "body:id"
    ],
    "body": [
     "id"
+   ]
+  },
+  "MCP prepare_proxmox_firewall_change": {
+   "required": [
+    "body:cluster",
+    "body:scope"
+   ],
+   "body": [
+    "add_rules",
+    "aliases",
+    "cluster",
+    "deadline",
+    "ipsets",
+    "management",
+    "name",
+    "options",
+    "rules",
+    "scope"
    ]
   },
   "MCP prepare_update_rollout": {
@@ -1043,6 +1154,28 @@
    "required": [],
    "body": []
   },
+  "POST /api/disaster/drills": {
+   "required": [
+    "body:failure_at",
+    "body:from_offsite",
+    "body:ok",
+    "body:recovered_at",
+    "body:recovery_point",
+    "body:scope",
+    "body:what"
+   ],
+   "body": [
+    "failure_at",
+    "from_offsite",
+    "note",
+    "ok",
+    "recovered_at",
+    "recovery_point",
+    "scope",
+    "snapshot",
+    "what"
+   ]
+  },
   "POST /api/disaster/kit": {
    "required": [],
    "body": [
@@ -1070,6 +1203,12 @@
   "POST /api/guests/{guest_id}/screen": {
    "required": [
     "path:guest_id"
+   ],
+   "body": []
+  },
+  "POST /api/hosts/{host_id}/containers/check": {
+   "required": [
+    "path:host_id"
    ],
    "body": []
   },
@@ -1125,6 +1264,16 @@
     "title"
    ]
   },
+  "POST /api/jobs/start": {
+   "required": [
+    "body:jobs"
+   ],
+   "body": [
+    "at",
+    "jobs",
+    "when"
+   ]
+  },
   "POST /api/jobs/{job_id}/approve": {
    "required": [
     "path:job_id"
@@ -1139,6 +1288,16 @@
    ],
    "body": [
     "reason"
+   ]
+  },
+  "POST /api/jobs/{job_id}/start": {
+   "required": [
+    "path:job_id"
+   ],
+   "body": [
+    "at",
+    "fingerprint",
+    "when"
    ]
   },
   "POST /api/model-service": {
@@ -1164,6 +1323,16 @@
     "workload"
    ]
   },
+  "POST /api/model-service/replace": {
+   "required": [
+    "body:to"
+   ],
+   "body": [
+    "engine",
+    "profile",
+    "to"
+   ]
+  },
   "POST /api/model-service/setup": {
    "required": [
     "body:host",
@@ -1175,6 +1344,23 @@
     "model",
     "names",
     "use"
+   ]
+  },
+  "POST /api/model-table": {
+   "required": [
+    "body:file",
+    "body:repository"
+   ],
+   "body": [
+    "draft",
+    "engine",
+    "file",
+    "id",
+    "like",
+    "name",
+    "repository",
+    "revision",
+    "template"
    ]
   },
   "POST /api/network/blocks": {
@@ -1247,6 +1433,17 @@
     "location",
     "node",
     "snapshot",
+    "workload"
+   ]
+  },
+  "POST /api/offsite/verify": {
+   "required": [
+    "body:workload"
+   ],
+   "body": [
+    "location",
+    "snapshot",
+    "thorough",
     "workload"
    ]
   },
@@ -1386,6 +1583,24 @@
     "members",
     "name",
     "passwords"
+   ]
+  },
+  "POST /api/proxmox/firewall/{cluster_id}/jobs": {
+   "required": [
+    "path:cluster_id",
+    "body:scope"
+   ],
+   "body": [
+    "add_rules",
+    "aliases",
+    "deadline",
+    "groups",
+    "ipsets",
+    "management",
+    "name",
+    "options",
+    "rules",
+    "scope"
    ]
   },
   "POST /api/proxmox/guests/{guest_id}/ha": {
@@ -1528,7 +1743,8 @@
     "name",
     "prefixes",
     "secret_id_days",
-    "secret_id_uses"
+    "secret_id_uses",
+    "writer"
    ]
   },
   "POST /api/secrets/apps/{name}/secret-id": {
@@ -1569,6 +1785,15 @@
    "body": [
     "field",
     "path"
+   ]
+  },
+  "POST /api/secrets/apps/{name}/writer": {
+   "required": [
+    "path:name",
+    "body:enabled"
+   ],
+   "body": [
+    "enabled"
    ]
   },
   "POST /api/secrets/grants": {
@@ -1831,6 +2056,7 @@
     "network",
     "pending",
     "resources",
+    "runtime",
     "sandbox_hours",
     "secrets",
     "settings"
@@ -1855,6 +2081,7 @@
     "network",
     "pending",
     "resources",
+    "runtime",
     "sandbox_hours",
     "secrets",
     "settings"
@@ -2078,6 +2305,20 @@
     "dismissed"
    ]
   },
+  "PUT /api/hosts/{host_id}/containers": {
+   "required": [
+    "path:host_id",
+    "body:net"
+   ],
+   "body": [
+    "host_address",
+    "net",
+    "storage",
+    "template_storage",
+    "vmid_first",
+    "vmid_last"
+   ]
+  },
   "PUT /api/hosts/{host_id}/update-mode": {
    "required": [
     "path:host_id",
@@ -2230,6 +2471,12 @@
    "body": [
     "backup_targets",
     "your_password"
+   ]
+  },
+  "PUT /api/tokens/settings": {
+   "required": [],
+   "body": [
+    "connection_codes_and_automation"
    ]
   },
   "PUT /api/users/{user_id}": {

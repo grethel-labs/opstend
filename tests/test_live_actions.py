@@ -135,8 +135,8 @@ async def test_copying_outside_reaches_the_storage_code_and_unknown_actions_fail
         def record(self, backup):
             return type("B", (), {"workload_id": "notes"})()
 
-        async def push_outside(self, backup, location):
-            called.append((backup, location))
+        async def push_outside(self, backup, location, state_only=False):
+            called.append((backup, location, state_only) if state_only else (backup, location))
             return {"snapshot": "x"}
 
     store = Store()
@@ -152,6 +152,9 @@ async def test_copying_outside_reaches_the_storage_code_and_unknown_actions_fail
     params = {"workload": "notes", "backup": "b1"}
     assert await backend.call("workload.offsite_push", params) == {"snapshot": "x"}
     assert called == [("b1", "l1")], "a job from before locations: the first target"
+    # OpsTend's own state alone: the backup is outside already
+    await backend.call("workload.offsite_push", {**params, "state_only": True})
+    assert called[-1] == ("b1", "l1", True)
     with pytest.raises(RuntimeError, match="nothing on this system"):
         await backend.call("workload.something_new", {"workload": "notes"})
 
