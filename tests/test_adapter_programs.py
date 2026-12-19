@@ -119,18 +119,25 @@ def test_this_version_says_it_knows_programs():
     assert catalog.PROGRAMS_FEATURE in runtime.FEATURES
 
 
-def checked(program):
+def checked(program, by_person=True):
     data = yaml.safe_load(BASE)
     data["program"] = program
+    text = yaml.safe_dump(data)
     return draft.check(
-        yaml.safe_dump(data),
-        "",
+        text if by_person else f"```yaml\n{text}```",
+        "docker.io/traefik/whoami:v1.11",
         {"docker.io/traefik/whoami"},
         "engine-gpu",
         None,
-        by_person=True,
-        published=True,
+        by_person=by_person,
+        published=by_person,
     )
+
+
+def test_a_models_draft_names_no_program():
+    found = checked(PROGRAM, by_person=False)
+    assert found.adapter is not None, found.problems
+    assert found.adapter.program is None
 
 
 def test_the_draft_check_keeps_a_sound_program():

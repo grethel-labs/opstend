@@ -93,7 +93,8 @@ the same place: all built in, or all from the same repository. A person picks th
 in the first step of the installation; OpsTend recommends the first one, by `order`, that
 fits a host, never a `part`. The program's name and description come from its variant with
 the smallest `order`. An adapter that names a program of another place stays a tile of its
-own, and its page says why: an adapter cannot slip into a trusted program.
+own, and its page says why: an adapter cannot slip into a trusted program. For the same
+reason a draft written by a model never names a program; you add the block yourself.
 
 The block changes where an adapter shows, not what it runs: an installed application does
 not keep it, and changing it offers no update. Every node needs the feature

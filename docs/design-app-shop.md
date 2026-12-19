@@ -223,7 +223,9 @@ Program  { id, name, description, category, publisher: str|null, origin: "builti
            repository: str|null, version, status: "curated"|"approved"|"tested"|"draft",
            mark: null|"new"|"draft"|"tested", system: bool,
            variants: [Variant], instances: [Instance], waiting: null|{version, status, reasons:[{text}]},
-           problems: [{text}] }
+           problems: [{text}],
+           found: null|{key, release, file_url, signature: "verified"|"unsigned"|"failed"|"not_checked",
+                        problems: [{text}]} }
 Variant  { adapter, label, summary, order, part: bool, version, status,
            devices: [str], egress: "none"|"allowlist"|"internet", resources: {cpus, memory_mb, storage_gb} }
 Instance { workload, name, variant: adapter id|null, version, host_name: str|null,
@@ -238,6 +240,11 @@ Update   { state: "available"|"reviewing"|"scheduled"|"running"|"taken_back"|"wa
 is an adapter that names a program of another place and stands alone (the adapter key
 `program.id` itself never has an `@`). `problems` is always a list, empty when nothing
 is to be said, and says why such a program stands alone.
+
+A service a source offers that is not taken into the catalog yet is a `Program` with
+`mark: "new"`, `variants: []` and `found` set: `key` for `POST /api/catalog/published/take`,
+the release and the file, `signature` the worst over its images, and its `problems` (with
+problems the page offers no taking). For every other program `found` is `null`.
 
 `update` is `null` when the instance runs the newest version it may get. `text` is one
 sentence in the reader's language. With several open updates of one instance the most
