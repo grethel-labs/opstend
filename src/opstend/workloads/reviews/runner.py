@@ -102,6 +102,24 @@ class Reviews:
         task = self.tasks.get(rid)
         return task is not None and not task.done()
 
+    def touching(self) -> set[str]:
+        """The applications whose reviews run here now ("workload/<id>"): their copy and
+        the backup it came from are in use, not left over (`Runtime._busy`)."""
+        out = set()
+        for rid, task in self.tasks.items():
+            if not task.done() and (review := store.get(self.rt.store, rid)) is not None:
+                out.add(f"workload/{review.workload}")
+        return out
+
+    async def finish(self, rid: str) -> None:
+        """Wait until the review's run ends: the review job lasts as long as its review, so
+        that its application counts as busy and holds its lane like any job on it."""
+        task = self.tasks.get(rid)
+        if task is not None:
+            # The run goes on even if the job's coroutine is cancelled (a new leader
+            # resumes the job, and with it the review).
+            await asyncio.shield(task)
+
     async def run(self, rid: str) -> None:
         review = store.get(self.rt.store, rid)
         doc = self.rt.store.get("workload", review.workload) if review else None

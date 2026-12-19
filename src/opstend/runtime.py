@@ -1697,7 +1697,9 @@ class Runtime:
         return frozenset(found)
 
     def _busy(self) -> set[str]:
-        return {item for _lane, touched, _task in self._active.values() for item in touched}
+        running = {item for _lane, touched, _task in self._active.values() for item in touched}
+        # A review's copy and its backup are in use while it runs, job or not.
+        return running | self.reviews.touching()
 
     async def dispatch(self) -> None:
         """Start every due job that may run now; this is the only place jobs are started.

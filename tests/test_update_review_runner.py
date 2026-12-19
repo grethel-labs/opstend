@@ -168,3 +168,41 @@ async def test_the_review_job_run_again_goes_on_with_the_same_review(rt):
     rid = await reviews.begin(params(), "policy", run=False)
     assert await reviews.begin(params(), "opstend", resume=True) == rid
     assert (await finished(reviews, rid)).state == ReviewState.PASSED
+
+
+class Waiting(Tools):
+    """A copy that runs until the test lets it go."""
+
+    def __init__(self, **over):
+        super().__init__(**over)
+        self.go = asyncio.Event()
+
+    async def try_copy(self, specs):
+        await self.go.wait()
+        return await super().try_copy(specs)
+
+
+async def test_a_running_review_counts_as_busy_for_its_application(rt):
+    # Found live: a copy that no running job named was removed as left over mid-review.
+    tools = Waiting()
+    reviews = reviews_of(rt, tools)
+    rt.reviews = reviews
+    rid = await reviews.begin(params(), "policy")
+    await asyncio.sleep(0.05)
+    assert reviews.touching() == {"workload/kuma"}
+    assert "workload/kuma" in rt._busy()
+    tools.go.set()
+    await finished(reviews, rid)
+    assert reviews.touching() == set()
+
+
+async def test_the_review_job_lasts_as_long_as_its_review(rt):
+    tools = Waiting()
+    reviews = reviews_of(rt, tools)
+    rid = await reviews.begin(params(), "policy")
+    waiting = asyncio.create_task(reviews.finish(rid))
+    await asyncio.sleep(0.05)
+    assert not waiting.done()
+    tools.go.set()
+    await asyncio.wait_for(waiting, 5)
+    assert store.get(rt.store, rid).state == ReviewState.PASSED
