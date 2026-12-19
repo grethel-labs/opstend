@@ -299,13 +299,8 @@ class Planning:
         return job
 
     async def _start_at(self, job: Job, actor: str, when: datetime | None) -> Job:
-        start_at = getattr(self.rt.engine, "start_at", None)
-        if start_at is not None:  # run waiting jobs at a chosen time (PR #412)
-            result: Job = await start_at(job.id, actor, when)
-            return result
-        if job.state == JobState.AWAITING_APPROVAL:
-            job = await self.rt.engine.approve(job.id, actor, job.fingerprint)
-        return await self.rt.engine.retime(job.id, when)
+        """The person's choice: the rules that put policy jobs in the window leave it."""
+        return await self.rt.engine.start_at(job.id, actor, when)
 
     async def plan(self, review: UpdateReview, action: str, at: str | None, actor: str) -> None:
         held = (

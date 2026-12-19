@@ -60,8 +60,8 @@ from opstend.api import (
     secrets_api,
     setup_restore,
     token_settings,
-    validation,
     update_reviews_api,
+    validation,
     vulnerability_api,
     zorec_api,
 )

@@ -571,7 +571,7 @@ async def test_a_review_tries_the_copy_and_changes_nothing(monkeypatch):
 
 
 async def test_a_review_that_fails_on_the_copy_reports_and_marks_nothing(monkeypatch):
-    log, store, ops = setup(monkeypatch, bad=NEW)
+    _log, store, ops = setup(monkeypatch, bad=NEW)
     tried = await ops.update("notes", {"web": NEW}, only_try=True)
     assert not tried["outcome"].ok
     assert not store.get("app_update", "notes")["failed"]

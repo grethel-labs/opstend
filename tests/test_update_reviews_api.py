@@ -66,7 +66,7 @@ def test_a_review_can_be_started_under_ask_but_not_twice(demo):
 
 def test_nothing_offered_is_404(demo):
     _, client = demo
-    assert client.post("/api/workloads/push/reviews").status_code == 404
+    assert client.post("/api/workloads/openbao/reviews").status_code == 404
 
 
 def _takeover(rt, client, review):
