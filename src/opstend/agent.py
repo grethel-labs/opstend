@@ -24,7 +24,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from opstend import agent_rules
+from opstend import agent_rules, distro_profiles
 from opstend.adapters.runner import ALLOWED, CommandError, Result, Runner
 
 log = logging.getLogger("opstend.agent")
@@ -59,9 +59,11 @@ OPSTEND_COMMANDS = (
     "build-source",
     "host-zfs-boot",
     "proxmox-token",
+    "proxmox-firewall",
     "resolver-apply",
     "directory-vm",
     "core-guest",
+    "lxc-guest",
     "directory-serve",
     "realm-apply",
     "openbao-rights",
@@ -138,6 +140,16 @@ def keep_running_through_updates(path: Path = NEEDRESTART) -> None:
         log.warning("could not tell needrestart to leave OpsTend running: %s", exc)
 
 
+def complete_distro_profiles() -> None:
+    """Let the distribution's own tools do their work under its AppArmor profiles
+    (`distro_profiles`); a failure never stops the agent."""
+    try:
+        for line in distro_profiles.complete_profiles():
+            log.info("%s", line)
+    except Exception as exc:  # the agent must start regardless
+        log.warning("could not complete the distribution's AppArmor profiles: %s", exc)
+
+
 def peer_uid(sock: socket.socket) -> int:
     creds = sock.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, struct.calcsize("3i"))
     _pid, uid, _gid = struct.unpack("3i", creds)
@@ -198,6 +210,14 @@ class Agent:
             env = agent_rules.allowed_env(req.get("env") or {})
             env.update(agent_rules.build_environment(argv))
             runner = self.runner or Runner()
+            # A container takes volumes only from one that has no folders of the host.
+            for source in agent_rules.volume_sources(argv):
+                seen = await runner.run(
+                    [argv[0], "container", "inspect", "--format", "{{json .Mounts}}", source],
+                    check=False,
+                    timeout=30,
+                )
+                agent_rules.check_volume_source(source, seen.code, seen.stdout)
             stdin = base64.b64decode(req["stdin"]) if req.get("stdin") else None
             result = await runner.run(
                 argv,
@@ -324,6 +344,7 @@ class Agent:
         os.replace(made, self.path)
         if os.geteuid() == 0:
             keep_running_through_updates()
+            await asyncio.to_thread(complete_distro_profiles)
         log.info("agent listening on %s", self.path)
         watchers = (
             [

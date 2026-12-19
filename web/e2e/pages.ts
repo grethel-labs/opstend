@@ -10,6 +10,7 @@ export const PAGES = [
   "/infra/add",
   "/infra/clusters",
   "/hosts/linux:edge-01",
+  "/hosts/linux:nuc-a",
   "/guests/pve:home:101",
   "/devices/unifi:ap1",
   "/apps",

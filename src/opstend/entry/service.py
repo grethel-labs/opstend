@@ -994,6 +994,7 @@ def desired(
                     certificate=p.certificate,
                     hsts=p.hsts and p.certificate != "internal",
                     max_upload_mb=p.max_upload_mb,
+                    upstream_tls=p.upstream_https,
                     guard=signs.get(e.id),
                 )
             )

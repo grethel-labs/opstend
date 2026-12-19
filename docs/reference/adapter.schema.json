@@ -345,6 +345,18 @@
           "default": false,
           "title": "Required",
           "type": "boolean"
+        },
+        "trial": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Trial"
         }
       },
       "required": [
@@ -1607,6 +1619,19 @@
           "default": true,
           "title": "Backup",
           "type": "boolean"
+        },
+        "trial": {
+          "anyOf": [
+            {
+              "const": "empty",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Trial"
         }
       },
       "required": [

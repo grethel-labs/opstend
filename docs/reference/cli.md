@@ -7,12 +7,12 @@ what the host agent runs; you rarely call them yourself.
 
 ```text
 usage: opstend [-h] [--version]
-               {serve,demo,agent,self-update,prepare-containers,vpn-apply,vpn-up,vpn-status,vpn-keygen,isolate,router-apply,entry-apply,entry-forward-apply,uses-apply,reach-probe,ingress-probe,entry-requests,service-address,build-source,host-zfs-boot,proxmox-token,openbao-rights,resolver-apply,proxmox-repositories,directory-vm,core-guest,directory-serve,realm-apply,backup-delete,backup-store,offsite,volume-room,volume-export,volume-import,second-factor-off,emergency-reset,recovery,setup-code,island,web-certificate,plan,apply,fingerprint,verify-scanner,check-config,panel} ...
+               {serve,demo,agent,self-update,prepare-containers,vpn-apply,vpn-up,vpn-status,vpn-keygen,isolate,router-apply,entry-apply,entry-forward-apply,uses-apply,reach-probe,ingress-probe,entry-requests,service-address,build-source,host-zfs-boot,proxmox-token,proxmox-firewall,openbao-rights,resolver-apply,proxmox-repositories,directory-vm,core-guest,lxc-guest,directory-serve,realm-apply,backup-delete,backup-store,offsite,volume-room,volume-export,volume-import,second-factor-off,emergency-reset,recovery,setup-code,island,web-certificate,plan,apply,fingerprint,verify-scanner,check-config,panel} ...
 
 OpsTend node
 
 positional arguments:
-  {serve,demo,agent,self-update,prepare-containers,vpn-apply,vpn-up,vpn-status,vpn-keygen,isolate,router-apply,entry-apply,entry-forward-apply,uses-apply,reach-probe,ingress-probe,entry-requests,service-address,build-source,host-zfs-boot,proxmox-token,openbao-rights,resolver-apply,proxmox-repositories,directory-vm,core-guest,directory-serve,realm-apply,backup-delete,backup-store,offsite,volume-room,volume-export,volume-import,second-factor-off,emergency-reset,recovery,setup-code,island,web-certificate,plan,apply,fingerprint,verify-scanner,check-config,panel}
+  {serve,demo,agent,self-update,prepare-containers,vpn-apply,vpn-up,vpn-status,vpn-keygen,isolate,router-apply,entry-apply,entry-forward-apply,uses-apply,reach-probe,ingress-probe,entry-requests,service-address,build-source,host-zfs-boot,proxmox-token,proxmox-firewall,openbao-rights,resolver-apply,proxmox-repositories,directory-vm,core-guest,lxc-guest,directory-serve,realm-apply,backup-delete,backup-store,offsite,volume-room,volume-export,volume-import,second-factor-off,emergency-reset,recovery,setup-code,island,web-certificate,plan,apply,fingerprint,verify-scanner,check-config,panel}
     serve               run this node (web app, API, automation)
     demo                try OpsTend with example data on http://127.0.0.1:8080
     agent               run the privileged host agent (root, Unix socket only)
@@ -44,6 +44,8 @@ positional arguments:
     host-zfs-boot       manage update boot environments (JSON on stdin, root)
     proxmox-token       create OpsTend's role, user and API token on this Proxmox VE
                         server and print them (root)
+    proxmox-firewall    arm, confirm or take back the way back of a firewall change on
+                        this Proxmox VE server (JSON on stdin, root)
     openbao-rights      give OpsTend's policy in the OpenBao on this host its rights,
                         over OpenBao's local socket (JSON on stdin, root)
     resolver-apply      ask the Directory for the names of its zone on this host (JSON
@@ -55,6 +57,8 @@ positional arguments:
                         VE server (JSON on stdin, root)
     core-guest          OpsTend's own container on this Proxmox VE server: make it, move
                         the controller into it, take the move back (JSON on stdin, root)
+    lxc-guest           containers of applications on this Proxmox VE server: make,
+                        start, stop, check and remove them (JSON on stdin, root)
     directory-serve     install or check FreeIPA in the Directory's own VM (JSON on
                         stdin, root)
     realm-apply         enroll this host in the Directory's realm, or leave it (JSON on
@@ -309,6 +313,15 @@ options:
                 stored)
 ```
 
+## `opstend proxmox-firewall`
+
+```text
+usage: opstend proxmox-firewall [-h]
+
+options:
+  -h, --help  show this help message and exit
+```
+
 ## `opstend openbao-rights`
 
 ```text
@@ -355,6 +368,15 @@ options:
   --run STEP [STEP ...]
                         a step of the host's own timers (work, poll, deadline, sweep)
                         and the move's id
+```
+
+## `opstend lxc-guest`
+
+```text
+usage: opstend lxc-guest [-h]
+
+options:
+  -h, --help  show this help message and exit
 ```
 
 ## `opstend directory-serve`

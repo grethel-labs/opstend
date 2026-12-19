@@ -61,6 +61,8 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `POST /api/setup/outside` |  | On a fresh machine, with its setup code: fetch a copy of OpsTend's state from the storage outside the fleet, open it with the recovery code and restore it |
 | `POST /api/setup` |  | Create the first administrator on a fresh node |
 | `PUT /api/session/lang` | ai | Change the language of this session and of the account (`de` or `en`): the next sign-in, every node and the notifications to this person use it too |
+| `GET /api/tokens/settings` | admin | What API tokens may do beyond their role |
+| `PUT /api/tokens/settings` | admin (web app only) | Allow or forbid administrator API tokens to make connection codes for new nodes and to change the automation policy |
 | `GET /api/account/security` | signed-in person (web app only) | Whether signing in asks for a second factor, and how many recovery codes are left |
 | `POST /api/account/second-factor` | signed-in person (web app only) | A new key for an authenticator app |
 | `POST /api/account/second-factor/confirm` | signed-in person (web app only) | Turn the second factor on with a code from the app |
@@ -79,6 +81,8 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `POST /api/data-key/replace` | admin (web app only) | Replace the data key: all stored secrets are sealed with a new one |
 | `GET /api/disaster` | admin | Whether OpsTend's own state is saved, and which nodes hold a current copy |
 | `GET /api/disaster/inventory` | admin | For every system-service slot: the durable state of its provider, how it is backed up, where it goes, what is made again and who owns backup and restore; and for what is backed up, the newest backup, copy outside the fleet and restore test, each apart, with the steps that are overdue or failed |
+| `GET /api/disaster/drills` | admin | The recorded recovery drills, newest first, with the recovery point and the recovery time each reached |
+| `POST /api/disaster/drills` | admin | Record the result of a recovery drill: what was restored, from where, and the recovery point (RPO) and recovery time (RTO) it reached |
 | `POST /api/disaster/kit` | admin (web app only) | Create a recovery kit |
 | `GET /api/disaster/copy` | admin (web app only) | The newest copy of the state, encrypted for the recovery code |
 | `POST /api/disaster/copy` | admin (web app only) | Save OpsTend's state now |
@@ -86,6 +90,7 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `PUT /api/offsite` | admin (web app only) | Try the storage and remember it as the first backup target |
 | `DELETE /api/offsite` | admin (web app only) | Stop copying backups to the first backup target |
 | `GET /api/offsite/copies` | admin | Every copy in a storage location, newest first, asked there right now |
+| `POST /api/offsite/verify` | operator | Read the newest copy of an application outside the fleet back and check it (and OpsTend's own copy there): what passes is marked verified and kept when old copies are thinned out |
 | `POST /api/offsite/fetch` | operator | Bring a copy back to one of your machines, so it can be restored |
 | `GET /api/storage` | admin | Every storage location (never its secrets), the rules saying which of them backups go to, and for each application where its newest backup has been copied |
 | `POST /api/storage/locations` | admin (web app only) | Test a new location from every machine of yours and keep it if one reaches it |
@@ -98,7 +103,7 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `POST /api/secrets/openbao` | admin (web app only) | Run OpenBao as a system service and move every secret that belongs there into it: one job with a preview |
 | `DELETE /api/secrets/openbao` | admin (web app only) | Refused since OpenBao holds the secrets of applications and services: there is no built-in store for them to go back to |
 | `PUT /api/secrets/external` | admin (web app only) | Use your own OpenBao or Vault instead of one OpsTend runs; nothing is installed |
-| `POST /api/secrets/move` | admin | Move what is still in the built-in store (an updated fleet) into OpenBao, as a job with a preview, a check and a way back |
+| `POST /api/secrets/move` | admin (web app only) | Move what is still in the built-in store (an updated fleet) into OpenBao, as a job with a preview, a check and a way back |
 | `POST /api/secrets/unseal` | admin (web app only) | Pass one unseal key share on to OpenBao |
 | `POST /api/secrets/shares` | admin (web app only) | The unseal key shares of manual mode, once |
 | `PUT /api/secrets/unseal-mode` | admin (web app only) | Automatic: OpsTend keeps the shares you give and unseals by itself |
@@ -108,6 +113,7 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `GET /api/secrets/apps` | admin | Whether OpsTend may manage the access of applications outside it in OpenBao (`rights.state`: ok, missing, unknown, none; `lines`: what your own OpenBao's policy for OpsTend needs), and every access: name, read prefixes, secret ID settings and expiry, whether OpenBao still has it |
 | `POST /api/secrets/apps` | admin (web app only) | Give an application outside OpsTend read access below `apps/<name>/`: policy and AppRole `opstend-app-<name>` in OpenBao, tokens for 15 minutes |
 | `POST /api/secrets/apps/{name}/secret-id` | admin (web app only) | A new secret ID for an access, shown once with its role ID |
+| `POST /api/secrets/apps/{name}/writer` | admin (web app only) | Switch the optional writer of an access on or off (off by default) |
 | `DELETE /api/secrets/apps/{name}` | admin (web app only) | End an access: its AppRole and policy go from OpenBao at once |
 | `GET /api/secrets/apps/{name}/values` | admin | The entries below `apps/<name>/`: path, and the fields OpsTend stored there (`known: false` for an entry made elsewhere) |
 | `POST /api/secrets/apps/{name}/values` | admin (web app only) | Store one field of an entry below `apps/<name>/`: the `value` given, or with `generate` a random one of `length` letters and digits, which the answer carries once |
@@ -134,6 +140,11 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `DELETE /api/publications/{pub_id}` | operator | Remove a public entry for good: a job |
 | `PUT /api/publications/{pub_id}/sign-in` | operator | Ask people to sign in before a web publication, or no longer: a job |
 | `GET /api/publications/sign-in-groups` | viewer | The groups people can be limited to, as the sign-in service lists them |
+| `GET /api/model-table` | viewer | The live model table: every model engines can load, suggested by a release or added, with size, profiles and origin; per engine which are downloaded, which is active with which profile, and what fits (asked of each engine; an engine that does not answer is listed with `error`) |
+| `POST /api/model-table` | operator | Add a model of Hugging Face to the live table: one job a person approves |
+| `GET /api/model-table/inspect` | operator | What a Hugging Face repository holds: the commit, the license, each GGUF file with size, SHA-256 and quantization, which are MTP draft heads, and for each model file the memory every profile would need on the engine's host (with the draft head of the same quantization for fast) |
+| `DELETE /api/model-table/{model_id}` | admin | Take a model out of the live table |
+| `POST /api/model-service/replace` | operator | Replace the model an engine runs, or switch only its profile: one job a person approves, without AI |
 | `GET /api/model-service` | admin | The model service OpsTend runs for Zorec: the application, whether Zorec uses it, how far its first start is (`starting`: text and percent while the model downloads), the hosts that can run it and, if OpsTend cannot, why |
 | `POST /api/model-service` | admin | Let OpsTend run the model service: one job with a preview |
 | `DELETE /api/model-service` | admin | Stop running the model service: one job with a preview |
@@ -203,6 +214,9 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `GET /api/jobs` | viewer | Jobs, newest first |
 | `POST /api/jobs` | operator | Preview a job from registered actions |
 | `POST /api/application-operations` | operator | Request a scoped start, stop, restart, backup or configuration job by exact application ID |
+| `GET /api/jobs/waiting` | viewer | Jobs a person can start in one go: those awaiting approval and those approved but waiting for the maintenance window, each with what it does, its `fingerprint` and whether this session may start it (`why_not` says why not) |
+| `POST /api/jobs/start` | operator | Start the jobs the person saw in `GET /api/jobs/waiting`, all at the chosen time |
+| `POST /api/jobs/{job_id}/start` | operator | A person chooses when a job starts: `now`, `window` (the next maintenance window) or `at` a time |
 | `GET /api/jobs/{job_id}` | viewer | One job with its steps and audit events |
 | `POST /api/jobs/{job_id}/approve` | operator | Approve a previewed job; it runs on the cluster leader |
 | `POST /api/jobs/{job_id}/reject` | operator | Reject a job that waits for approval |
@@ -214,9 +228,9 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `PUT /api/cluster/nodes/{node_id}/controller` | admin (web app only) | Allow or exclude a node as a controller |
 | `GET /api/cluster/nodes/{node_id}/removal` | admin | What stands in the way of removing a node, and what removing it would do |
 | `POST /api/cluster/nodes/{node_id}/remove` | admin | Previews removing a node from the cluster |
-| `POST /api/cluster/tokens` | admin | A one-time connection code for a new node, valid for 30 minutes |
+| `POST /api/cluster/tokens` | admin (web app only unless allowed for API tokens) | A one-time connection code for a new node, valid for 30 minutes |
 | `GET /api/policy` | viewer | The automation policy: autonomy per category, budgets, maintenance window, kill switch, and when security updates install (`security_updates`: `timing` is `at_once`, `exploited_at_once` (default) or `in_window`; with `exploited_at_once`, `min_severity` (`high`, `critical`) and `min_epss` (0 to 1) also count as at once, both empty by default) |
-| `PUT /api/policy` | admin | Replace the automation policy |
+| `PUT /api/policy` | admin (web app only unless allowed for API tokens) | Replace the automation policy |
 | `POST /api/zorec` | viewer | Ask Zorec |
 | `POST /api/zorec/prepare` | operator | The person pressed a button Zorec offered: prepare that tool's job, as the person |
 | `POST /api/deploy/analyze` | operator | Read a repository (or the given files) and draft how to run it as an isolated application |
@@ -295,7 +309,7 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `POST /api/zorec/agent` | viewer | Ask Zorec as an AI access over MCP or A2A, or as a scoped REST host or application management token |
 | `POST /api/zorec/console` | admin | `@zorec` in a console: explain the output and propose commands, which run only when you press Enter |
 | `POST /api/zorec/run` | admin | Run a command Zorec proposed in the chat, if the settings allow it |
-| `POST /api/policy/preset` | admin | Apply an automation preset: `careful`, `balanced` or `full` |
+| `POST /api/policy/preset` | admin (web app only unless allowed for API tokens) | Apply an automation preset: `careful`, `balanced` or `full` |
 | `GET /api/onboarding` | admin | What the add-host assistant needs: the networks to search and the site VPN |
 | `GET /api/onboarding/vpn-plan` | admin | Which node would run a new VPN, why, and with which virtual address |
 | `POST /api/onboarding/scan` | admin | Search private networks for hosts |
@@ -322,6 +336,11 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `POST /api/proxmox/cluster` | admin | Join standalone Proxmox nodes into one cluster |
 | `GET /api/proxmox/guests/{guest_id}/ha` | viewer | Whether a guest can fail over, and what is missing if not |
 | `POST /api/proxmox/guests/{guest_id}/ha` | operator | Preview turning high availability of a guest on or off |
+| `GET /api/proxmox/firewall/{cluster_id}` | viewer | The Proxmox firewall of one system: every level with what it holds, as read now |
+| `POST /api/proxmox/firewall/{cluster_id}/jobs` | operator | Prepare a change of the Proxmox firewall at one level (the datacenter, a node, a guest - also one OpsTend did not create) |
+| `GET /api/hosts/{host_id}/containers` | viewer | What a Proxmox host last said about containers for applications |
+| `PUT /api/hosts/{host_id}/containers` | admin | Which bridge, addresses, storage and guest numbers OpsTend may use on this host |
+| `POST /api/hosts/{host_id}/containers/check` | operator | Ask a Proxmox host again what it offers for containers (programs, firewall, storage) |
 | `POST /api/guests/{guest_id}/screen` | admin (web app only) | Open a one-time screen session for a Proxmox VM (administrators, in the web app) |
 | `GET /metrics` | viewer | The state of the fleet in the Prometheus text format |
 
@@ -561,6 +580,25 @@ Role: **viewer**.
 
 ## API tokens
 
+### `GET /api/tokens/settings`
+
+What API tokens may do beyond their role.
+
+Role: **admin**.
+
+### `PUT /api/tokens/settings`
+
+Allow or forbid administrator API tokens to make connection codes for new nodes and to
+change the automation policy. Off by default.
+
+Role: **admin (web app only)**.
+
+Body (`TokenSettings`):
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `connection_codes_and_automation` | boolean | `false` | Administrator API tokens may make connection codes for new nodes and change the automation policy. |
+
 ### `GET /api/web-certificate`
 
 This node's web certificate (it is public), and whether a program using the
@@ -682,7 +720,7 @@ Change how people sign in with an identity provider. Needs your password.
 
 Role: **admin (web app only)**.
 
-Body (`Change`):
+Body (`opstend__api__identity__Change`):
 
 | Field | Type | Default | Meaning |
 | --- | --- | --- | --- |
@@ -836,6 +874,35 @@ test, each apart, with the steps that are overdue or failed.
 
 Role: **admin**.
 
+### `GET /api/disaster/drills`
+
+The recorded recovery drills, newest first, with the recovery point and the
+recovery time each reached.
+
+Role: **admin**.
+
+### `POST /api/disaster/drills`
+
+Record the result of a recovery drill: what was restored, from where, and the
+recovery point (RPO) and recovery time (RTO) it reached. Both are worked out from
+the three moments given.
+
+Role: **admin**.
+
+Body (`Drill`):
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `scope` | string | **required** |  |
+| `what` | string | **required** |  |
+| `ok` | boolean | **required** |  |
+| `from_offsite` | boolean | **required** |  |
+| `failure_at` | string | **required** |  |
+| `recovery_point` | string | **required** |  |
+| `recovered_at` | string | **required** |  |
+| `snapshot` | string |  |  |
+| `note` | string |  |  |
+
 ### `POST /api/disaster/kit`
 
 Create a recovery kit. The **recovery code is in this answer only**: without
@@ -920,7 +987,7 @@ Body (`opstend__api__secrets_api__External`):
 Move what is still in the built-in store (an updated fleet) into OpenBao, as a
 job with a preview, a check and a way back. `to: builtin` is refused.
 
-Role: **admin**.
+Role: **admin (web app only)**.
 
 Body (`Move`):
 
@@ -1024,6 +1091,7 @@ Body (`AccessRequest`):
 | `secret_id_days` | integer | `365` | secret ID lifetime; 0: no expiry |
 | `secret_id_uses` | integer | `0` | sign-ins per secret ID; 0: unlimited |
 | `cidrs` | list of string |  | networks the application signs in from (CIDR); empty: any |
+| `writer` | boolean | `false` | also make a writer role (create and update below the same prefixes, no read); off by default |
 
 ### `POST /api/secrets/apps/{name}/secret-id`
 
@@ -1041,6 +1109,26 @@ Body (`Renew`):
 | Field | Type | Default | Meaning |
 | --- | --- | --- | --- |
 | `keep_old` | boolean | `false` | earlier secret IDs stay valid |
+
+### `POST /api/secrets/apps/{name}/writer`
+
+Switch the optional writer of an access on or off (off by default). The writer
+is a second AppRole `opstend-app-<name>.writer` that can only create and update
+below the access's prefixes: it cannot read, list or delete. Switching on again
+issues a new secret ID and ends the old ones; the answer carries the writer's
+role ID and secret ID once.
+
+Role: **admin (web app only)**.
+
+| Parameter | In | Type | Required |
+| --- | --- | --- | --- |
+| `name` | path | string | yes |
+
+Body (`Writer`):
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `enabled` | boolean | **required** | true: switch the writer on (or get a new secret ID); false: off |
 
 ### `DELETE /api/secrets/apps/{name}`
 
@@ -1406,6 +1494,84 @@ Role: **viewer**.
 
 ## Model service
 
+### `GET /api/model-table`
+
+The live model table: every model engines can load, suggested by a release or
+added, with size, profiles and origin; per engine which are downloaded, which is
+active with which profile, and what fits (asked of each engine; an engine that
+does not answer is listed with `error`).
+
+Role: **viewer**.
+
+### `POST /api/model-table`
+
+Add a model of Hugging Face to the live table: one job a person approves. The
+files are pinned (commit, size, SHA-256 from the Hub), the engine downloads them into
+quarantine and checks them (structure, reviewed template, size, memory) while the
+model it runs keeps answering; only then is the entry kept.
+
+Role: **operator**.
+
+Body (`TableAdd`):
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `repository` | string | **required** | OWNER/NAME of a Hugging Face repository |
+| `file` | string | **required** | The GGUF file of the model in it |
+| `revision` | string |  | A commit id or branch; empty: its newest commit |
+| `draft` | string |  | An MTP draft head of the same repository (for the profile fast), best of the same quantization |
+| `template` | string |  | A reviewed chat template (see the table's entries); empty: the one of `like`. The template in the file is never used |
+| `id` | string |  | The model id; empty: from the file name |
+| `name` | string |  | A readable name |
+| `like` | string |  | A model of the table of the same architecture (a finetune of it): its options, context and memory profile are taken |
+| `engine` | string |  | The engine that downloads and checks it; empty: the one Zorec uses |
+
+### `GET /api/model-table/inspect`
+
+What a Hugging Face repository holds: the commit, the license, each GGUF file
+with size, SHA-256 and quantization, which are MTP draft heads, and for each model
+file the memory every profile would need on the engine's host (with the draft head
+of the same quantization for fast). Reads metadata only; downloads nothing.
+
+Role: **operator**.
+
+| Parameter | In | Type | Required |
+| --- | --- | --- | --- |
+| `repository` | query | string | yes |
+| `revision` | query | string |  |
+| `engine` | query | string |  |
+| `like` | query | string |  |
+
+### `DELETE /api/model-table/{model_id}`
+
+Take a model out of the live table. Refused while an engine runs it or still
+keeps its files (replace it, or delete its files through a replacement, first).
+
+Role: **admin**.
+
+| Parameter | In | Type | Required |
+| --- | --- | --- | --- |
+| `model_id` | path | string | yes |
+
+### `POST /api/model-service/replace`
+
+Replace the model an engine runs, or switch only its profile: one job a person
+approves, without AI. Prepare (download and check; the old model keeps answering),
+switch (the old one is unloaded, then the new one loaded: a pause of one to two
+minutes), the standard battery, then Zorec uses the new model and the old files
+are deleted. If the battery fails, the old model is loaded again with its previous
+profile and the new files stay. Never two models in memory at once.
+
+Role: **operator**.
+
+Body (`Replace`):
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `to` | string | **required** | A model of the live table; the same model as now switches only the profile |
+| `profile` | string | `"fast"` | fast: the MTP draft head, 262,144 tokens; long: no draft, up to the model's most (1,048,576 for Qwen4) |
+| `engine` | string |  | The engine; empty: the one Zorec uses |
+
 ### `GET /api/model-service`
 
 The model service OpsTend runs for Zorec: the application, whether Zorec uses
@@ -1723,6 +1889,23 @@ Role: **admin**.
 | Parameter | In | Type | Required |
 | --- | --- | --- | --- |
 | `location` | query | string |  |
+
+### `POST /api/offsite/verify`
+
+Read the newest copy of an application outside the fleet back and check it
+(and OpsTend's own copy there): what passes is marked verified and kept when
+old copies are thinned out. Returns the job to approve.
+
+Role: **operator**.
+
+Body (`Verify`):
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `workload` | string | **required** |  |
+| `thorough` | boolean | `false` |  |
+| `snapshot` | string |  |  |
+| `location` | string |  |  |
 
 ### `POST /api/offsite/fetch`
 
@@ -2252,9 +2435,10 @@ Role: **admin**.
 
 ### `POST /api/cluster/tokens`
 
-A one-time connection code for a new node, valid for 30 minutes.
+A one-time connection code for a new node, valid for 30 minutes. With an API
+token only when an administrator allowed it (`PUT /api/tokens/settings`).
 
-Role: **admin**.
+Role: **admin (web app only unless allowed for API tokens)**.
 
 ### `GET /api/cluster/ca`
 
@@ -2368,6 +2552,47 @@ All services with the guest and host they run on.
 
 Role: **viewer**.
 
+### `GET /api/hosts/{host_id}/containers`
+
+What a Proxmox host last said about containers for applications.
+
+Role: **viewer**.
+
+| Parameter | In | Type | Required |
+| --- | --- | --- | --- |
+| `host_id` | path | string | yes |
+
+### `PUT /api/hosts/{host_id}/containers`
+
+Which bridge, addresses, storage and guest numbers OpsTend may use on this host.
+
+Role: **admin**.
+
+| Parameter | In | Type | Required |
+| --- | --- | --- | --- |
+| `host_id` | path | string | yes |
+
+Body (`opstend__proxmox__lxc_guest__Settings`):
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `net` | Net | **required** |  |
+| `storage` | string | `"local-lvm"` |  |
+| `template_storage` | string | `"local"` |  |
+| `vmid_first` | integer | `9000` |  |
+| `vmid_last` | integer | `9299` |  |
+| `host_address` | string |  |  |
+
+### `POST /api/hosts/{host_id}/containers/check`
+
+Ask a Proxmox host again what it offers for containers (programs, firewall, storage).
+
+Role: **operator**.
+
+| Parameter | In | Type | Required |
+| --- | --- | --- | --- |
+| `host_id` | path | string | yes |
+
 ### `POST /api/guests/{guest_id}/screen`
 
 Open a one-time screen session for a Proxmox VM (administrators, in the web
@@ -2443,6 +2668,45 @@ Body (`HaChange`):
 | Field | Type | Default | Meaning |
 | --- | --- | --- | --- |
 | `enable` | boolean | **required** |  |
+
+### `GET /api/proxmox/firewall/{cluster_id}`
+
+The Proxmox firewall of one system: every level with what it holds, as read now.
+
+Role: **viewer**.
+
+| Parameter | In | Type | Required |
+| --- | --- | --- | --- |
+| `cluster_id` | path | string | yes |
+
+### `POST /api/proxmox/firewall/{cluster_id}/jobs`
+
+Prepare a change of the Proxmox firewall at one level (the datacenter, a node, a
+guest - also one OpsTend did not create). It does NOT run: the preview shows what
+changes rule by rule, and a person approves it. Turning a firewall on for the first
+time keeps the web interface and OpsTend reachable and is taken back by the host
+itself unless OpsTend confirms it.
+
+Role: **operator**.
+
+| Parameter | In | Type | Required |
+| --- | --- | --- | --- |
+| `cluster_id` | path | string | yes |
+
+Body (`opstend__proxmox__firewall_write__Change`):
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `scope` | `cluster` \\| `node` \\| `guest` | **required** |  |
+| `name` | string |  |  |
+| `options` | map to string \\| integer \\| boolean |  |  |
+| `rules` | list of object |  |  |
+| `add_rules` | list of object |  |  |
+| `aliases` | map to string |  |  |
+| `ipsets` | map to list of string |  |  |
+| `groups` | map to list of object |  |  |
+| `deadline` | integer |  |  |
+| `management` | list of string |  |  |
 
 ## Applications
 
@@ -2758,6 +3022,7 @@ Body (`InstallRequest`):
 | `address` | string |  |  |
 | `assessment` | string |  |  |
 | `pending` | boolean | `false` |  |
+| `runtime` | string |  |  |
 
 ### `GET /api/workloads/{workload_id}`
 
@@ -2800,6 +3065,7 @@ Body (`InstallRequest`):
 | `address` | string |  |  |
 | `assessment` | string |  |  |
 | `pending` | boolean | `false` |  |
+| `runtime` | string |  |  |
 
 ### `POST /api/deploy`
 
@@ -3496,6 +3762,54 @@ Body (`JobIn`):
 | `reason` | string |  |  |
 | `steps` | list of StepIn | **required** |  |
 
+### `GET /api/jobs/waiting`
+
+Jobs a person can start in one go: those awaiting approval and those approved but
+waiting for the maintenance window, each with what it does, its `fingerprint` and
+whether this session may start it (`why_not` says why not). `next_window` is when
+"in the next maintenance window" is.
+
+Role: **viewer**.
+
+### `POST /api/jobs/start`
+
+Start the jobs the person saw in `GET /api/jobs/waiting`, all at the chosen time.
+Send each job's `id` and `fingerprint`: a job that changed since, that a person may
+not approve with this access, or that is no longer waiting is skipped with the
+reason, and nothing else is started. Jobs run in their usual order, one after another
+where they touch the same target.
+
+Role: **operator**.
+
+Body (`StartMany`):
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `when` | `now` \\| `window` \\| `at` | `"now"` |  |
+| `at` | string |  |  |
+| `jobs` | list of StartJob | **required** |  |
+
+### `POST /api/jobs/{job_id}/start`
+
+A person chooses when a job starts: `now`, `window` (the next maintenance window)
+or `at` a time. Approves a job that awaits approval; moves one that is approved and
+waits (also one that waits for the window). The choice is the person's: the rules do
+not put the job back in the window.
+
+Role: **operator**.
+
+| Parameter | In | Type | Required |
+| --- | --- | --- | --- |
+| `job_id` | path | string | yes |
+
+Body (`StartIn`):
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `when` | `now` \\| `window` \\| `at` | `"now"` |  |
+| `at` | string |  |  |
+| `fingerprint` | string |  |  |
+
 ### `GET /api/jobs/{job_id}`
 
 One job with its steps and audit events.
@@ -3553,9 +3867,10 @@ Role: **viewer**.
 
 ### `PUT /api/policy`
 
-Replace the automation policy.
+Replace the automation policy. With an API token only when an administrator
+allowed it (`PUT /api/tokens/settings`).
 
-Role: **admin**.
+Role: **admin (web app only unless allowed for API tokens)**.
 
 Body (`Policy`):
 
@@ -3583,9 +3898,10 @@ Role: **operator**.
 
 ### `POST /api/policy/preset`
 
-Apply an automation preset: `careful`, `balanced` or `full`.
+Apply an automation preset: `careful`, `balanced` or `full`. With an API token
+only when an administrator allowed it (`PUT /api/tokens/settings`).
 
-Role: **admin**.
+Role: **admin (web app only unless allowed for API tokens)**.
 
 Body (`PresetChoice`):
 

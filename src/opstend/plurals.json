@@ -57,6 +57,9 @@
   "Loading vulnerability data ({minutes} minute so far)",
   "minutes"
  ],
+ "Make {count} Proxmox containers": [
+  "Make {count} Proxmox container"
+ ],
  "No draft passed within {count} attempts. The last results show what is missing.": [
   "No draft passed within {count} attempt. The last results show what is missing."
  ],
@@ -187,6 +190,9 @@
  ],
  "{count} entries of {what} cannot be looked up: there is no vulnerability data for contents of this kind ({kind}).": [
   "{count} entry of {what} cannot be looked up: there is no vulnerability data for contents of this kind ({kind})."
+ ],
+ "{count} guests that OpsTend manages rely on firewall rules that Proxmox does not apply while the datacenter firewall is off.": [
+  "{count} guest that OpsTend manages relies on firewall rules that Proxmox does not apply while the datacenter firewall is off."
  ],
  "{count} network devices have new firmware.": [
   "{count} network device has new firmware."

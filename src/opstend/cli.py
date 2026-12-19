@@ -228,6 +228,12 @@ def build_parser() -> argparse.ArgumentParser:
         metavar="NAME",
         help="remove OpsTend's other API tokens and keep this one (after it was stored)",
     )
+    pve_firewall = sub.add_parser(
+        "proxmox-firewall",
+        help="arm, confirm or take back the way back of a firewall change on this Proxmox VE "
+        "server (JSON on stdin, root)",
+    )
+    pve_firewall.add_argument("--rollback", metavar="ID", help=argparse.SUPPRESS)
     sub.add_parser(
         "openbao-rights",
         help="give OpsTend's policy in the OpenBao on this host its rights, over OpenBao's "
@@ -257,6 +263,11 @@ def build_parser() -> argparse.ArgumentParser:
         nargs="+",
         metavar="STEP",
         help="a step of the host's own timers (work, poll, deadline, sweep) and the move's id",
+    )
+    sub.add_parser(
+        "lxc-guest",
+        help="containers of applications on this Proxmox VE server: make, start, stop, "
+        "check and remove them (JSON on stdin, root)",
     )
     sub.add_parser(
         "directory-serve",
@@ -496,6 +507,10 @@ def main(argv: list[str] | None = None) -> int:
         from opstend.proxmox import hostside as pve_host
 
         return pve_host.cli(prune_keep=args.prune)
+    if args.command == "proxmox-firewall":
+        from opstend.proxmox import firewall_guard
+
+        return firewall_guard.cli(rollback=args.rollback)
     if args.command == "realm-apply":
         from opstend import realm
 
@@ -516,6 +531,10 @@ def main(argv: list[str] | None = None) -> int:
         from opstend.proxmox import core_guest
 
         return core_guest.cli(run=args.run)
+    if args.command == "lxc-guest":
+        from opstend.proxmox import lxc_guest
+
+        return lxc_guest.cli()
     if args.command == "directory-serve":
         from opstend import directory_serve
 
@@ -643,24 +662,22 @@ def _island(args: argparse.Namespace) -> int:
 
 
 def _second_factor_off(args: argparse.Namespace) -> int:
-    import os
-    from pathlib import Path
-
+    from opstend import service_folder
+    from opstend.api.account import REQUEST
     from opstend.config import Config
 
-    data = Path(Config.load(args.config).data_dir)
-    folder = data / "requests"
+    data = Config.load(args.config).data_dir
     try:
         if os.geteuid() != 0:
             raise PermissionError
-        owner = data.stat()
-        folder.mkdir(mode=0o700, exist_ok=True)
-        os.chown(folder, owner.st_uid, owner.st_gid)
-        request = folder / "second-factor-off"
-        request.write_text(args.user + "\n")
-        os.chown(request, owner.st_uid, owner.st_gid)
+        # The data directory is the service's: nothing in it is followed (see service_folder).
+        with service_folder.Folder.data_dir(data) as top, top.folder("requests") as folder:
+            folder.put(REQUEST, (args.user + "\n").encode())
     except PermissionError:
         print("Run this with sudo.", file=sys.stderr)
+        return 1
+    except service_folder.Unsafe as exc:
+        print(f"Nothing was changed: {exc}.", file=sys.stderr)
         return 1
     print(f"The running service turns it off for {args.user} within a few seconds.")
     return 0
@@ -699,8 +716,7 @@ def _emergency_reset(args: argparse.Namespace) -> int:
     clear text, and the clear text is printed on the terminal and nowhere else.
     """
 
-    from opstend import accounts, i18n
-    from opstend.api.account import RESET, RESET_ANSWER
+    from opstend import accounts, i18n, service_folder
     from opstend.api.auth import hash_password
     from opstend.config import Config
     from opstend.i18n import tr
@@ -751,36 +767,50 @@ def _emergency_reset(args: argparse.Namespace) -> int:
         return 1
 
     password = accounts.new_password()
-    folder = data / "requests"
     request = {
         "id": secrets.token_hex(8),
         "user": args.user,
         "password_hash": hash_password(password),
     }
-    owner = data.stat()
-    folder.mkdir(mode=0o700, exist_ok=True)
-    os.chown(folder, owner.st_uid, owner.st_gid)
-    (folder / RESET_ANSWER).unlink(missing_ok=True)
-    scratch = folder / f"{RESET}.{secrets.token_hex(4)}.new"
-    fd = os.open(scratch, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
-    with os.fdopen(fd, "w") as out:
-        out.write(json.dumps(request))
-    os.chown(scratch, owner.st_uid, owner.st_gid)
-    pending = folder / RESET
-    scratch.replace(pending)
+    # The data directory is the service's: nothing in it is followed (see service_folder).
+    try:
+        top = service_folder.Folder.data_dir(data)
+        with top:
+            folder = top.folder("requests")
+    except service_folder.Unsafe as exc:
+        say(f"{exc}.", sys.stderr)
+        say(tr("Nothing was changed."), sys.stderr)
+        return 1
+    with folder:
+        return _reset_through(folder, request, password, bool(args.user), say)
+
+
+def _reset_through(
+    folder: Any,
+    request: dict[str, Any],
+    password: str,
+    named: bool,
+    say: Callable[..., None],
+) -> int:
+    """Leave the reset request in `folder` and wait for the service's answer."""
+    from opstend.api.account import RESET, RESET_ANSWER
+    from opstend.i18n import tr
+
+    folder.unlink(RESET_ANSWER, missing_ok=True)
+    folder.put(RESET, json.dumps(request).encode())
     say(tr("Waiting for the OpsTend service on this machine to carry it out ..."))
 
     def answer() -> dict[str, Any] | None:
         try:
-            found = json.loads((folder / RESET_ANSWER).read_text())
-        except (OSError, ValueError):
+            found = json.loads(folder.read(RESET_ANSWER) or b"")
+        except ValueError:
             return None
         return found if isinstance(found, dict) and found.get("id") == request["id"] else None
 
-    result = _wait(answer, RESET_WAIT, lambda: not pending.exists())
+    result = _wait(answer, RESET_WAIT, lambda: not folder.exists(RESET))
     if result is None:
         try:
-            pending.unlink()  # still untouched: withdraw it, so that it cannot happen later
+            folder.unlink(RESET)  # still untouched: withdraw it, so that it cannot happen later
         except FileNotFoundError:  # the service took it just now: wait for what it did
             result = _wait(answer, RESET_TAKEN_WAIT)
         else:
@@ -797,10 +827,10 @@ def _emergency_reset(args: argparse.Namespace) -> int:
             )
         )
         return 1
-    (folder / RESET_ANSWER).unlink(missing_ok=True)
+    folder.unlink(RESET_ANSWER, missing_ok=True)
     status, user = result.get("status"), str(result.get("user", ""))
     if status != "done":
-        say(_reset_refusal(str(status), user, bool(args.user)))
+        say(_reset_refusal(str(status), user, named))
         return 1
     say(tr("Done. The new password of {user} is:", user=user))
     _show_secret(f"\n    {password}\n\n")

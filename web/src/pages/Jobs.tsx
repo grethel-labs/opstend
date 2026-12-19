@@ -2,6 +2,7 @@ import { useState } from "react";
 import { api, type AuditEntry, type IslandStatus, type Job } from "../api";
 import { Icon } from "../components/Icon";
 import { PanelResult } from "../components/Panel";
+import { StartJobs } from "../components/StartJobs";
 import { Card, Empty, Loading, Pill, Tabs } from "../components/ui";
 import { go, href, useCan, useData, useIsland, useLang, useRoute, useT, useTn, when } from "../lib";
 import { IslandEntries } from "./Island";
@@ -12,7 +13,12 @@ export function Jobs() {
   const lang = useLang();
   const { params } = useRoute();
   const tab = params.get("tab") ?? "jobs";
-  const { data: jobs } = useData<Job[]>("/api/jobs");
+  const { data: jobs, reload } = useData<Job[]>("/api/jobs");
+  const canAct = useCan("operator");
+  const blocked = useIsland();
+  const [starting, setStarting] = useState<string | "all" | null>(null);
+  const waits = (j: Job) => j.state === "awaiting_approval" || (j.state === "scheduled" && j.not_before !== null && new Date(j.not_before) > new Date());
+  const waiting = (jobs ?? []).filter(waits);
   const { data: log } = useData<AuditEntry[]>(tab === "log" ? "/api/events?limit=200" : null);
   const { data: island } = useData<IslandStatus>(tab === "log" ? "/api/island" : null);
   return (
@@ -21,6 +27,12 @@ export function Jobs() {
         <div><h1>{t("Jobs and log")}</h1>
           <p className="muted">{t("Every change is a job: preview, approval, execution and a check of the result. The log is tamper-evident.")}</p></div>
       </div>
+      {tab !== "log" && canAct && waiting.length > 0 && (
+        <div className="row between" data-testid="start-all">
+          <span className="muted small">{tn("{count} job is waiting.", "{count} jobs are waiting.", waiting.length, { count: waiting.length })}</span>
+          <button className="btn primary" disabled={blocked !== null} title={blocked ?? undefined} onClick={() => setStarting("all")}><Icon name="check" />{t("Run all waiting jobs …")}</button>
+        </div>
+      )}
       <Tabs current={tab === "log" ? "/jobs?tab=log" : "/jobs"} items={[{ path: "/jobs", label: t("Jobs"), count: jobs?.length }, { path: "/jobs?tab=log", label: t("Log") }]} />
       {tab === "log" && island && island.history.length > 0 && (
         <Card title={t("What nodes did while cut off")} flush>
@@ -46,17 +58,19 @@ export function Jobs() {
         <Card flush>
           {!jobs ? <Loading /> : jobs.length === 0 ? <Empty>{t("No jobs yet.")}</Empty> : (
             <div className="table-wrap" tabIndex={0}><table>
-              <thead><tr><th>{t("Job")}</th><th className="hide-sm">{t("By")}</th><th className="hide-sm">{t("Updated")}</th><th>{t("State")}</th></tr></thead>
+              <thead><tr><th>{t("Job")}</th><th className="hide-sm">{t("By")}</th><th className="hide-sm">{t("Updated")}</th><th>{t("State")}</th>{canAct && <th></th>}</tr></thead>
               <tbody>{jobs.map((j) => (
                 <tr key={j.id} className="link" onClick={() => go(`/jobs/${j.id}`)}>
                   <td><b>{j.title}</b><span className="sub">{tn("{count} step", "{count} steps", j.steps.length)} · {j.target}</span></td>
                   <td className="hide-sm">{j.requested_by}</td><td className="hide-sm small">{when(j.updated_at, lang)}</td><td><Pill state={j.state} /></td>
+                  {canAct && <td>{waits(j) && <button className="btn" disabled={blocked !== null} onClick={(e) => { e.stopPropagation(); setStarting(j.id); }}>{t("Run …")}</button>}</td>}
                 </tr>
               ))}</tbody>
             </table></div>
           )}
         </Card>
       )}
+      <StartJobs only={starting && starting !== "all" ? starting : undefined} open={starting !== null} onClose={() => setStarting(null)} onDone={reload} />
     </>
   );
 }

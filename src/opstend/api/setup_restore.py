@@ -14,9 +14,6 @@ from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.exception_handlers import request_validation_exception_handler
-from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
 from pydantic import Field
 
 from opstend import i18n
@@ -152,15 +149,6 @@ def reason(exc: Exception) -> Any:
 
 def routes(app: FastAPI, rt: Runtime, claim: Callable[[Request, str], None]) -> None:
     busy = asyncio.Lock()
-
-    @app.exception_handler(RequestValidationError)
-    async def unusable(request: Request, exc: RequestValidationError) -> JSONResponse:
-        # Never send back what was given here: it holds passwords and keys.
-        if request.url.path in PATHS:
-            fields = sorted({str(e["loc"][-1]) for e in exc.errors() if e.get("loc")})
-            text = tr("Check these fields: {fields}", fields=", ".join(fields))
-            return JSONResponse({"detail": text}, status_code=422)
-        return await request_validation_exception_handler(request, exc)
 
     def secrets(body: Storage) -> dict[str, str]:
         if not body.password:

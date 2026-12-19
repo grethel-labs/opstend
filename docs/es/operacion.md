@@ -10,6 +10,17 @@ comprobar sus aplicaciones hasta que se actualice. Desde la 0.13, los nodos igno
 campos guardados que no conocen. OpsTend solo arranca aplicaciones en otro sitio por sí
 solo cuando su host ejecuta una versión capaz de detener su copia antigua.
 
+## Ejecutar las tareas pendientes ahora, esta noche o a una hora determinada
+
+En la página **Tareas**, una tarea que espera una aprobación o la ventana de mantenimiento tiene un botón **Ejecutar …**, y **Ejecutar todas las tareas pendientes …** inicia todas esas tareas en un bloque. Ambos preguntan cuándo: **ahora**, **en la próxima ventana de mantenimiento** (con su hora real) o **a una hora determinada** en la zona horaria de la ventana de mantenimiento. Una hora pasada se rechaza.
+
+- Primero ve cada tarea con su destino y su efecto. La confirmación lleva exactamente esas tareas y sus huellas: una tarea que cambió o apareció entretanto se omite, y la respuesta dice por qué. Las tareas fallidas, en curso o terminadas no se tocan.
+- Cada tarea conserva sus propios derechos de aprobación: lo que usted no puede aprobar (cambios solo para administradores o solo para personas con sesión iniciada) se omite con el motivo.
+- Su elección manda: las reglas que colocan las tareas automáticas en la ventana dejan una tarea que usted movió donde la puso. El registro de auditoría anota quién eligió qué (`job.start_at`).
+- Las tareas se ejecutan en el orden habitual, una tras otra cuando tocan el mismo destino.
+
+API: `GET /api/jobs/waiting` (la lista con huellas), `POST /api/jobs/{id}/start` y `POST /api/jobs/start` con `{"when": "now" | "window" | "at", "at": "2026-12-20T02:30"}`. `POST /api/jobs/{id}/approve` funciona como antes.
+
 ## Certificados
 
 Los nodos renuevan sus certificados por sí mismos (ver [seguridad](seguridad.md#certificados-del-cluster-y-retirada-de-maquinas)).
@@ -249,6 +260,50 @@ que dice qué falta antes de poder activarla:
 - **3 votos** (tres nodos, o dos más un QDevice – configura el QDevice con
   `pvecm qdevice`),
 - sus discos en **almacenamiento compartido** o en **ZFS con replicación**.
+
+## Reemplazar el modelo de IA local
+
+Los modelos que un motor puede cargar son una tabla de la instalación en marcha, guardada
+en el almacén replicado y no en una versión. **Ajustes, Inference, Modelos** la muestra:
+el origen (sugerido por la versión o añadido), el tamaño, qué modelo ejecuta el motor con
+qué perfil y qué está descargado. Tras una actualización de OpsTend, los modelos de la
+nueva versión se añaden como sugerencias. No se quita nada.
+
+**Añadir desde Hugging Face**: introduce un repositorio; **Consultar** muestra el commit,
+la licencia, cada archivo GGUF con tamaño, SHA-256 y cuantización, las cabezas MTP y la
+memoria que cada perfil necesitaría en el host. Para un finetune, elige su modelo base en
+**Misma arquitectura que**: se toman sus opciones y su plantilla de chat revisada, nunca la
+del archivo. **Preparar** crea un trabajo: el motor fija los archivos en el Hub, los
+descarga en cuarentena y los comprueba mientras el modelo en marcha sigue respondiendo.
+Solo entonces el modelo está en la tabla.
+
+**Reemplazar el modelo** es un trabajo de pasos fijos que aprueba una persona y en el que
+ninguna IA decide:
+
+1. **Preparar**: descargar y comprobar; el modelo antiguo sigue respondiendo.
+2. **Cambiar**: el modelo antiguo se descarga de la memoria y luego se carga el nuevo. La
+   IA se detiene uno o dos minutos. Nunca hay dos modelos en memoria a la vez.
+3. **Batería estándar** con umbrales fijos: el modelo se ofrece, una pregunta en alemán
+   obtiene su respuesta conocida, una llamada a herramienta está bien formada, la respuesta
+   JSON es válida y se encuentra un dato en medio de un prompt de unos 32.000 tokens; la
+   velocidad de escritura alcanza al menos el 80 % de la del modelo antiguo (al menos 20
+   tokens/s sin valor recordado), el primer token llega en menos de 3 s y el host conserva
+   más de 12 GiB de memoria libre.
+4. **Conservar o volver**: si todo se supera, Zorec usa el nuevo modelo y se borran los
+   archivos del antiguo. Si una comprobación falla, el modelo antiguo se vuelve a cargar con
+   su perfil anterior; Zorec sigue con él y los archivos nuevos quedan para revisarlos.
+
+**Cambiar a fast/long** solo cambia el perfil: **fast** (cabeza MTP, 262.144 tokens de
+contexto, por defecto) o **long** (sin MTP, hasta el máximo del modelo, 1.048.576 tokens
+para Qwen4). No se descarga ni se borra nada.
+
+El ajuste `model` de un motor solo vale para la primera instalación. Después,
+**Cambiar ajustes** rechaza otro valor: el modelo solo cambia con este trabajo.
+
+Zorec puede proponer el mismo trabajo. Si faltan datos, hace como mucho tres preguntas en
+un solo mensaje: para qué es el modelo, si importa más la velocidad o el contexto y qué
+preferencias hay de tamaño o cuantización. Una persona aprueba siempre el trabajo (un
+administrador), nunca Zorec.
 
 ## La configuración como archivo
 
@@ -522,6 +577,14 @@ En Ubuntu y Debian, OpsTend indica a
 `needrestart` que no lo reinicie en mitad de una actualización
 (`/etc/needrestart/conf.d/opstend.conf`); las bibliotecas del sistema actualizadas llegan
 a OpsTend en su próximo reinicio.
+
+Ubuntu 26.04 confina `who` con un perfil de AppArmor que no le deja leer la base de
+usuarios. El mensaje de inicio de sesión de Ubuntu y `needrestart` ejecutan `who`, así que
+cada inicio de sesión SSH y cada instalación de paquetes dejaban denegaciones en el
+registro del kernel. El agente de OpsTend añade la única regla de lectura que falta
+(`include <abstractions/nameservice-strict>`) en `/etc/apparmor.d/local/who`, el lugar que
+AppArmor prevé para añadidos, y vuelve a cargar el perfil. El perfil sigue en vigor; un
+perfil que ya lo permite no se toca.
 
 Probado el 30 de noviembre de 2026 en máquinas virtuales del laboratorio con Debian 13,
 Ubuntu 24.04, AlmaLinux 10.3, Fedora 43, openSUSE Tumbleweed, Alpine 3.22 y Arch: las

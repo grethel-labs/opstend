@@ -474,3 +474,130 @@ def test_a_root_token_is_decoded_from_its_one_time_password():
         bytes(a ^ b for a, b in zip(token.encode(), otp.encode(), strict=True))
     ).decode()
     assert openbao.decode_root(encoded.rstrip("="), otp) == token
+
+
+# -- the optional writer role --------------------------------------------------------------
+
+
+def test_the_writer_policy_creates_and_updates_below_each_prefix_and_nothing_else():
+    rules = appaccess.writer_rules("workstation", ["apps/workstation/"])
+    assert [line for line in rules.splitlines() if line.startswith("path")] == [
+        'path "opstend/data/apps/workstation/*" { capabilities = ["create", "update"] }',
+    ]  # no read, no list, no metadata (so no delete)
+    appaccess.check_writer_rules("workstation", rules)
+
+
+def test_the_writer_policy_is_checked_again_before_it_is_written():
+    good = appaccess.writer_rules("workstation", ["apps/workstation/"])
+    for bad in (
+        good + '\npath "opstend/data/apps/other/*" { capabilities = ["create", "update"] }',
+        good.replace('["create", "update"]', '["create", "update", "delete"]'),
+        good.replace('["create", "update"]', '["create", "update", "read"]'),
+        good + '\npath "opstend/metadata/apps/workstation/*" { capabilities = ["delete"] }',
+        appaccess.rules("workstation", ["apps/workstation/"]),
+    ):
+        with pytest.raises(ValueError):
+            appaccess.check_writer_rules("workstation", bad)
+
+
+async def test_without_the_switch_there_is_no_writer(rt, bao):
+    await in_use(rt, bao)
+    made = await appaccess.create(rt, appaccess.AccessRequest(name="workstation"), "ada")
+    assert "writer_secret_id" not in made
+    assert (
+        "workstation.writer" not in bao.app_roles
+        and "opstend-app-workstation.writer" not in bao.policies
+    )
+
+
+async def test_the_writer_writes_below_its_prefix_and_the_reader_stays_read_only(rt, bao):
+    await in_use(rt, bao)
+    made = await appaccess.create(
+        rt, appaccess.AccessRequest(name="workstation", writer=True), "ada"
+    )
+    reader = as_app(made["role_id"], made["secret_id"])
+    writer = as_app(made["writer_role_id"], made["writer_secret_id"])
+    assert made["role_id"] != made["writer_role_id"]
+    assert bao.app_roles["workstation.writer"]["token_policies"] == [
+        "opstend-app-workstation.writer"
+    ]
+    assert bao.app_roles["workstation"]["token_policies"] == [
+        "opstend-app-workstation"
+    ]  # unchanged
+    entry = "opstend/data/apps/workstation/ws-main/anna"
+    writer.request("POST", entry, {"data": {"vault": "v1"}})
+    assert bao.data["apps/workstation/ws-main/anna"]["data"] == {"vault": "v1"}
+    writer.request("POST", entry, {"data": {"vault": "v2"}})
+    with pytest.raises(openbao.Unavailable, match="403"):
+        writer.request("GET", entry)  # cannot read
+    with pytest.raises(openbao.Unavailable, match="403"):
+        writer.request("POST", "opstend/data/apps/other/x", {"data": {"x": "y"}})
+    with pytest.raises(openbao.Unavailable, match="403"):
+        writer.request("DELETE", "opstend/metadata/apps/workstation/ws-main/anna")
+    with pytest.raises(openbao.Unavailable, match="403"):
+        reader.request("POST", entry, {"data": {"vault": "v3"}})  # the read role still cannot write
+    assert reader.request("GET", entry)["data"]["data"] == {"vault": "v2"}
+
+
+async def test_the_record_says_that_there_is_a_writer_and_keeps_none_of_its_ids(rt, bao):
+    await in_use(rt, bao)
+    made = await appaccess.create(
+        rt, appaccess.AccessRequest(name="workstation", writer=True), "ada"
+    )
+    assert rt.store.get(appaccess.KIND, "workstation")["writer"] is True
+    dumped = json.dumps(rt.store.dump())
+    assert made["writer_role_id"] not in dumped and made["writer_secret_id"] not in dumped
+
+
+async def test_switching_the_writer_on_and_off_later(rt, bao):
+    await in_use(rt, bao)
+    await appaccess.create(rt, appaccess.AccessRequest(name="workstation"), "ada")
+    on = await appaccess.set_writer(rt, "workstation", True, "ada")
+    assert on["writer_secret_id"] and rt.store.get(appaccess.KIND, "workstation")["writer"] is True
+    again = await appaccess.set_writer(
+        rt, "workstation", True, "ada"
+    )  # a new secret, the old one ends
+    assert again["writer_secret_id"] != on["writer_secret_id"]
+    assert list(bao.secret_ids["workstation.writer"].values()) == [again["writer_secret_id"]]
+    off = await appaccess.set_writer(rt, "workstation", False, "ada")
+    assert (
+        "writer_secret_id" not in off
+        and rt.store.get(appaccess.KIND, "workstation")["writer"] is False
+    )
+    assert (
+        "workstation.writer" not in bao.app_roles
+        and "opstend-app-workstation.writer" not in bao.policies
+    )
+    assert "workstation" in bao.app_roles  # the read role stays
+
+
+async def test_removing_an_access_removes_its_writer_too(rt, bao):
+    await in_use(rt, bao)
+    await appaccess.create(rt, appaccess.AccessRequest(name="workstation", writer=True), "ada")
+    await appaccess.remove(rt, "workstation", "ada")
+    assert not bao.app_roles and "opstend-app-workstation.writer" not in bao.policies
+
+
+async def test_a_failed_create_with_a_writer_leaves_nothing_behind(rt, bao, monkeypatch):
+    await in_use(rt, bao)
+    calls = []
+    original = openbao.Client.new_secret_id
+
+    def second_fails(self, role):
+        calls.append(role)
+        if role.endswith(".writer"):
+            raise openbao.Unavailable("OpenBao refused it")
+        return original(self, role)
+
+    monkeypatch.setattr(openbao.Client, "new_secret_id", second_fails)
+    with pytest.raises(openbao.Unavailable):
+        await appaccess.create(rt, appaccess.AccessRequest(name="workstation", writer=True), "ada")
+    assert not bao.app_roles and not any(p.startswith("opstend-app-") for p in bao.policies)
+    assert rt.store.get(appaccess.KIND, "workstation") is None
+
+
+async def test_a_writer_role_never_collides_with_another_access(rt, bao):
+    await in_use(rt, bao)
+    await appaccess.create(rt, appaccess.AccessRequest(name="workstation", writer=True), "ada")
+    await appaccess.create(rt, appaccess.AccessRequest(name="workstation-writer"), "ada")
+    assert {"workstation", "workstation.writer", "workstation-writer"} == set(bao.app_roles)
