@@ -250,6 +250,50 @@ que dice qué falta antes de poder activarla:
   `pvecm qdevice`),
 - sus discos en **almacenamiento compartido** o en **ZFS con replicación**.
 
+## Reemplazar el modelo de IA local
+
+Los modelos que un motor puede cargar son una tabla de la instalación en marcha, guardada
+en el almacén replicado y no en una versión. **Ajustes, Inference, Modelos** la muestra:
+el origen (sugerido por la versión o añadido), el tamaño, qué modelo ejecuta el motor con
+qué perfil y qué está descargado. Tras una actualización de OpsTend, los modelos de la
+nueva versión se añaden como sugerencias. No se quita nada.
+
+**Añadir desde Hugging Face**: introduce un repositorio; **Consultar** muestra el commit,
+la licencia, cada archivo GGUF con tamaño, SHA-256 y cuantización, las cabezas MTP y la
+memoria que cada perfil necesitaría en el host. Para un finetune, elige su modelo base en
+**Misma arquitectura que**: se toman sus opciones y su plantilla de chat revisada, nunca la
+del archivo. **Preparar** crea un trabajo: el motor fija los archivos en el Hub, los
+descarga en cuarentena y los comprueba mientras el modelo en marcha sigue respondiendo.
+Solo entonces el modelo está en la tabla.
+
+**Reemplazar el modelo** es un trabajo de pasos fijos que aprueba una persona y en el que
+ninguna IA decide:
+
+1. **Preparar**: descargar y comprobar; el modelo antiguo sigue respondiendo.
+2. **Cambiar**: el modelo antiguo se descarga de la memoria y luego se carga el nuevo. La
+   IA se detiene uno o dos minutos. Nunca hay dos modelos en memoria a la vez.
+3. **Batería estándar** con umbrales fijos: el modelo se ofrece, una pregunta en alemán
+   obtiene su respuesta conocida, una llamada a herramienta está bien formada, la respuesta
+   JSON es válida y se encuentra un dato en medio de un prompt de unos 32.000 tokens; la
+   velocidad de escritura alcanza al menos el 80 % de la del modelo antiguo (al menos 20
+   tokens/s sin valor recordado), el primer token llega en menos de 3 s y el host conserva
+   más de 12 GiB de memoria libre.
+4. **Conservar o volver**: si todo se supera, Zorec usa el nuevo modelo y se borran los
+   archivos del antiguo. Si una comprobación falla, el modelo antiguo se vuelve a cargar con
+   su perfil anterior; Zorec sigue con él y los archivos nuevos quedan para revisarlos.
+
+**Cambiar a fast/long** solo cambia el perfil: **fast** (cabeza MTP, 262.144 tokens de
+contexto, por defecto) o **long** (sin MTP, hasta el máximo del modelo, 1.048.576 tokens
+para Qwen4). No se descarga ni se borra nada.
+
+El ajuste `model` de un motor solo vale para la primera instalación. Después,
+**Cambiar ajustes** rechaza otro valor: el modelo solo cambia con este trabajo.
+
+Zorec puede proponer el mismo trabajo. Si faltan datos, hace como mucho tres preguntas en
+un solo mensaje: para qué es el modelo, si importa más la velocidad o el contexto y qué
+preferencias hay de tamaño o cuantización. Una persona aprueba siempre el trabajo (un
+administrador), nunca Zorec.
+
 ## La configuración como archivo
 
 `opstend apply -f cluster.yaml` describe nodos, hosts, Proxmox, clústeres HA y

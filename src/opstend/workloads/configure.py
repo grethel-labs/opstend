@@ -19,6 +19,14 @@ def editable(setting: Setting) -> bool:
     return not setting.template and not (setting.type == SettingType.SECRET and setting.generate)
 
 
+def _engine_of_the_table(adapter: Adapter) -> bool:
+    """An engine of the model service: it keeps the model it runs itself (its
+    `state/active.json`), so its setting `model` was only the first one."""
+    from opstend import model_service as ms
+
+    return adapter.id in ms.TABLES and ms.is_engine(adapter)
+
+
 def changed_settings(
     w: Workload, adapter: Adapter, values: dict[str, Any], secrets: dict[str, str]
 ) -> tuple[dict[str, Any], list[str]]:
@@ -41,6 +49,14 @@ def changed_settings(
             raise ValueError(tr("{name}: choose one of the options.", name=setting.label))
         if str(value) != str(w.settings.get(name, "")):
             plain[name] = value
+    if "model" in plain and _engine_of_the_table(adapter):
+        raise ValueError(
+            tr(
+                "The model of an engine changes through the job Replace the model on the "
+                "Inference page: the old model keeps answering until the new one is downloaded "
+                "and checked, and it goes back if the new one fails."
+            )
+        )
     return plain, [name for name, value in secrets.items() if value]
 
 

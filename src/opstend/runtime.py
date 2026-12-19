@@ -41,6 +41,7 @@ from opstend import (
     directory_vm,
     i18n,
     model_service,
+    model_table,
     notify,
     secretstore,
     setup,
@@ -305,6 +306,7 @@ class Runtime:
             setup.apply_pending_join(data)
             setup.apply_node_name(data, config)
         self.store = Store(":memory:" if demo else data / "state.db")
+        model_table.bind(self.store)
         self.identity: Identity | None = (
             None if demo else Identity(data, config.cluster.post_quantum == "required")
         )
@@ -696,7 +698,7 @@ class Runtime:
         out = dict(self.catalog)
         for doc in self.store.list("adapter"):
             out[doc["id"]] = Adapter.model_validate(doc, extra="ignore")
-        return out
+        return model_service.live_options(out)
 
     def fleet(self) -> Fleet:
         return Fleet(self.store)
@@ -962,6 +964,7 @@ class Runtime:
             )
             self._tasks.append(asyncio.create_task(self._loop(self._watch_entry, 60.0)))
             self._tasks.append(asyncio.create_task(self._loop(self._send_views, 2.0)))
+        self._tasks.append(asyncio.create_task(self._loop(self._watch_model_table, 600.0)))
         self._tasks.append(asyncio.create_task(self._loop(self.builds.recover, 15.0)))
         self._tasks.append(asyncio.create_task(self._loop(self.catalog_trials.recover, 15.0)))
         if not self.demo:
@@ -2351,6 +2354,10 @@ class Runtime:
         if what == "follow":
             return await entry_service.follow(ctx, p["workload"])
         raise RuntimeError(f"unknown request {what}")
+
+    async def _watch_model_table(self) -> None:
+        """Bring the model table of this release into the live one (`model_table`)."""
+        await model_table.import_suggested(self)
 
     async def _watch_entry(self) -> None:
         if self.store.list("publication"):
