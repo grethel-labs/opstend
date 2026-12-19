@@ -25,6 +25,7 @@ import asyncio
 import json
 import time
 from dataclasses import asdict, dataclass
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from opstend import i18n, model_table
@@ -47,8 +48,9 @@ SPEED_FLOOR = 20.0  # tokens a second, when no speed is remembered
 FIRST_TOKEN_S = 3.0  # time to the first token of a short prompt
 HOST_FREE_MB = 12 * 1024  # the host keeps at least this much memory available
 LONG_TOKENS = 32768  # the long prompt, about
-FACT = "Der Schlüssel für das Archiv heißt Amsel-4711."
-FACT_WORD = "Amsel-4711"
+# The battery's prompts, in German on purpose (the owner's language): a data file.
+PROMPTS: dict[str, Any] = json.loads((Path(__file__).parent / "model_battery.json").read_text())
+FACT_WORD = str(PROMPTS["fact_word"])
 LISTED_WAIT = 180.0  # seconds the gateway may take to offer the new model
 POLL = 5.0
 
@@ -59,6 +61,12 @@ class Check:
     ok: bool
     value: str = ""
     limit: str = ""
+
+
+def _name(text: str) -> str:
+    """A check's name as stored: its English template, rendered in each reader's language
+    when it is read."""
+    return str(getattr(text, "template", text))
 
 
 def _job(p: dict[str, Any]) -> str | None:
@@ -327,11 +335,8 @@ def remembered_speed(rt: Runtime, workload: str, model_id: str) -> float | None:
 
 def long_prompt() -> str:
     """About `LONG_TOKENS` tokens of plain lines with one fact in the middle."""
-    lines = [
-        f"Zeile {n}: In Ort {n} war das Wetter am Montag mild und am Dienstag kühl."
-        for n in range(1, 2001)
-    ]
-    lines.insert(len(lines) // 2, FACT)
+    lines = [str(PROMPTS["line"]).format(n=n) for n in range(1, 2001)]
+    lines.insert(len(lines) // 2, str(PROMPTS["fact"]))
     return "\n".join(lines)
 
 
@@ -348,7 +353,7 @@ async def _first_token_s(client: OpenAICompatible) -> float:
         "model": client.model,
         "stream": True,
         "max_tokens": 8,
-        "messages": [{"role": "user", "content": "Sag Hallo."}],
+        "messages": [{"role": "user", "content": PROMPTS["first_token"]}],
     }
     start = time.monotonic()
     async with client.client.stream(
@@ -395,22 +400,22 @@ async def battery(rt: Runtime, workload: str, to: str, old: str) -> list[Check]:
 
     async def german() -> tuple[bool, str]:
         reply = await client.complete(
-            "Du bist ein knapper Assistent.",
+            PROMPTS["question_system"],
             [
                 {
                     "role": "user",
-                    "content": "Wie viele Tage hat eine Woche? Antworte nur mit der Zahl.",
+                    "content": PROMPTS["question"],
                 }
             ],
             32,
         )
-        return "7" in reply.text, reply.text.strip()
+        return str(PROMPTS["answer"]) in reply.text, reply.text.strip()
 
     async def tool() -> tuple[bool, str]:
         spec = BY_NAME["get_system"]
         reply = await client.chat(
-            "You are an operations assistant. Use the tool to look the machine up.",
-            [{"role": "user", "content": "Zeig mir die Details des Systems cn-0001."}],
+            PROMPTS["tool_system"],
+            [{"role": "user", "content": PROMPTS["tool"]}],
             [ToolSpec(spec.name, spec.description, spec.input_schema())],
             256,
         )
@@ -428,28 +433,26 @@ async def battery(rt: Runtime, workload: str, to: str, old: str) -> list[Check]:
 
     async def as_json() -> tuple[bool, str]:
         reply = await client.complete(
-            "Antworte ausschließlich mit einem JSON-Objekt, ohne weiteren Text.",
+            PROMPTS["json_system"],
             [
                 {
                     "role": "user",
-                    "content": 'Gib ein JSON-Objekt mit den Schlüsseln "stadt" (Berlin) und "einwohner" (eine Zahl) zurück.',
+                    "content": PROMPTS["json"],
                 }
             ],
             128,
         )
         found = _json(reply.text)
-        return isinstance(
-            found, dict
-        ) and "stadt" in found and "einwohner" in found, reply.text.strip()
+        keys = PROMPTS["json_keys"]
+        return isinstance(found, dict) and all(k in found for k in keys), reply.text.strip()
 
     async def long() -> tuple[bool, str]:
         reply = await client.complete(
-            "Du beantwortest Fragen zu einem Text.",
+            PROMPTS["long_system"],
             [
                 {
                     "role": "user",
-                    "content": long_prompt()
-                    + "\n\nWie heißt der Schlüssel für das Archiv? Antworte nur mit dem Namen.",
+                    "content": long_prompt() + "\n\n" + PROMPTS["long_question"],
                 }
             ],
             64,
@@ -460,11 +463,11 @@ async def battery(rt: Runtime, workload: str, to: str, old: str) -> list[Check]:
 
     async def writes() -> tuple[bool, str]:
         reply = await client.complete(
-            "Du bist ein Erzähler.",
+            PROMPTS["story_system"],
             [
                 {
                     "role": "user",
-                    "content": "Erzähle eine Geschichte über einen Leuchtturm, etwa 200 Wörter.",
+                    "content": PROMPTS["story"],
                 }
             ],
             256,
@@ -479,22 +482,29 @@ async def battery(rt: Runtime, workload: str, to: str, old: str) -> list[Check]:
 
     before = remembered_speed(rt, workload, old)
     need = round(before * SPEED_SHARE, 1) if before else SPEED_FLOOR
-    await run("The engine offers the model", listed, to)
-    await run("A short German question with a known answer", german, "7")
-    await run("A well-formed tool call", tool, "get_system")
-    await run("A reply in JSON that parses", as_json)
-    await run("A long prompt with one fact in the middle", long, f"~{LONG_TOKENS} tokens")
-    await run("Writing speed in tokens a second", writes, f">= {need}")
-    await run("Seconds to the first token", first, f"< {FIRST_TOKEN_S}")
+    await run(_name(tr("The engine offers the model")), listed, to)
+    await run(_name(tr("A short German question with a known answer")), german, "7")
+    await run(_name(tr("A well-formed tool call")), tool, "get_system")
+    await run(_name(tr("A reply in JSON that parses")), as_json)
+    await run(
+        _name(tr("A long prompt with one fact in the middle")), long, f"~{LONG_TOKENS} tokens"
+    )
+    await run(_name(tr("Writing speed in tokens a second")), writes, f">= {need}")
+    await run(_name(tr("Seconds to the first token")), first, f"< {FIRST_TOKEN_S}")
     seen = [x for x in lowest if x is not None]
     if len(seen) < len(lowest):
         checks.append(
-            Check("Memory the host keeps available, in MB", False, "unknown", f"> {HOST_FREE_MB}")
+            Check(
+                _name(tr("Memory the host keeps available, in MB")),
+                False,
+                "unknown",
+                f"> {HOST_FREE_MB}",
+            )
         )
     else:
         checks.append(
             Check(
-                "Memory the host keeps available, in MB",
+                _name(tr("Memory the host keeps available, in MB")),
                 min(seen) > HOST_FREE_MB,
                 str(min(seen)),
                 f"> {HOST_FREE_MB}",

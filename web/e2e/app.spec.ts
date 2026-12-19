@@ -1633,6 +1633,12 @@ test("Settings, Inference: one choice installs an engine and the gateway, and th
   await expect(card.getByTestId("gateway-card")).toContainText("AI gateway (engines elsewhere)");
   await expect(card).toContainText("Zorec would use this model; AI is off.");
   await expect(card.getByRole("heading", { name: "Add a model" })).toBeVisible();
+  // The live model table: every model of it, and the way to add one from Hugging Face.
+  const models = card.getByTestId("model-table");
+  await expect(models.getByTestId("model-row").filter({ hasText: "qwen4-35b-a3b" }).first()).toBeVisible();
+  await expect(models).toContainText("suggested by the release");
+  await models.getByRole("button", { name: "Add from Hugging Face" }).click();
+  await expect(models.getByTestId("model-add").getByRole("textbox", { name: "Hugging Face repository" })).toBeVisible();
 });
 
 test("the catalog groups Inference and opens its gateway setup", async ({ page }) => {

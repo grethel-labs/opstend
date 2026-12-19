@@ -661,12 +661,12 @@ def table_routes(app: FastAPI, rt: Runtime, admin: Callable[..., Any], operator:
             raise HTTPException(409, tr("{engine} runs {model} with the profile {profile} already.",
                                         engine=engine["id"], model=old, profile=previous))  # fmt: skip
         # The engine's own estimate decides where it gives one; OpsTend's is the fallback.
-        said = ((engine_control.model_of(listed, body.to) or {}).get("profiles") or {}).get(
+        estimate = ((engine_control.model_of(listed, body.to) or {}).get("profiles") or {}).get(
             body.profile
         )
         fits = (
-            said
-            if isinstance(said, dict) and "fits" in said
+            estimate
+            if isinstance(estimate, dict) and "fits" in estimate
             else _fits(rt, engine, entry).get(body.profile) or {}
         )
         fits = {**fits, "need_mb": fits.get("need_mb") or fits.get("memory_mb")}

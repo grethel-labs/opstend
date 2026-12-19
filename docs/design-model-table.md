@@ -1,6 +1,6 @@
 # Design: a live model table and a clean model replacement
 
-Status: approved by the owner on 2026-12-19. Not built yet.
+Status: approved by the owner on 2026-12-19. OpsTend side built (see docs/model-service.md); names in OpsTend follow its conventions (API under `/api/...`, tool names without dots, changing tools start with `prepare_`).
 
 ## Why
 
@@ -115,7 +115,7 @@ who asked.
   where downloaded) and "Add from Hugging Face" (repository, file, optional revision,
   draft file, template). Adding pins the files through the engine and stores the entry
   only when the engine's checks pass.
-- API and MCP: `GET/POST/DELETE /api/v1/model-table`, and the same as Zorec tools.
+- API and MCP: `GET/POST/DELETE /api/model-table` (OpsTend has no `/api/v1` prefix), `GET /api/model-table/inspect`, `POST /api/model-service/replace`, and the same as Zorec tools.
 
 ### 2. The engine side (inference repo)
 
@@ -172,9 +172,11 @@ deleting anything.
 ### 4. Zorec's part
 
 - New tools (one registry, so external MCP clients get them too):
-  `model_table.list`, `model_table.inspect {repository, revision?}` (lists the GGUF
+  `model_table_list`, `model_table_inspect {repository, revision?}` (lists the GGUF
   files, sizes, quantizations, MTP heads, license and the memory each would need on
-  this host), `model_table.add {...}`, `model_service.propose_replacement {to, profile}`.
+  this host), `prepare_model_table_add {...}`, `prepare_model_replacement {to, profile}`.
+  Tool names have no dots (OpenAI function names allow none), and tools that prepare a
+  job start with `prepare_`, as every other one does.
 - Procedure in Zorec's runbook:
   1. If the request names repository, quantization and speed or context (as the owner's
      did), take them. Otherwise ask the person, in one message, at most three questions:
@@ -182,8 +184,8 @@ deleting anything.
      and any preference on size or quantization. Zorec then proposes the files by fixed
      rules: largest quantization that fits with the profile, the MTP head of the same
      quantization when "fast".
-  2. `model_table.inspect`, then `model_table.add` (the checks run).
-  3. `model_service.propose_replacement`: an approval card for a person with repository,
+  2. `model_table_inspect`, then `prepare_model_table_add` (the checks run).
+  3. `prepare_model_replacement`: an approval card for a person with repository,
      revision, files, sizes, SHA-256, license, template, profile, expected memory, the
      expected pause, and which model will be deleted on success.
   4. After the approval the job runs as above; Zorec only reports its result.
@@ -210,11 +212,19 @@ Engine control API (`INFERENCE_CONTROL_PORT`, the application's key):
   pin from the Hub's API and refuses a mismatch (`409`). Refused before any download:
   not enough disk (`507`), does not fit the memory budget in any profile (`422`).
   Adding does **not** restart or unload anything.
-- `GET /control/v1/models`: as today, plus `active {"id", "profile"}` and per model
-  `profiles` and `fits` per profile.
+- `GET /control/v1/models`: as today (`fits` stays a bool), plus `active {"id",
+  "profile"} | null` and per model `profiles {fast|long: {context, draft, fits,
+  memory_mb}}`.
 - `POST /control/v1/active {"id", "profile"}` → `200 {"id", "profile", "loaded_s"}` once
-  the model answers, or `4xx/5xx {"error", "stage"}`; the previous model is unloaded
-  before the new one loads; kept in `state/active.json`.
+  the model answers. Refused before anything is unloaded: `400` unknown profile, `404`
+  unknown id, `409` not downloaded, busy or a mounted configuration, `422 {stage: "fit"}`.
+  After an unload: `502 {stage: "files"|"start"|"answer", restored}`, where `restored`
+  says whether the previous model runs again (if false, the caller loads it). The previous
+  model is unloaded before the new one loads; kept in `state/active.json`, which from then
+  on wins over `INFERENCE_MODELS` (the setting `model` is only a seed).
+- A model added by entry is kept but offered only once it is active; after a switch the
+  engine offers only the active model, the previous one stays on disk until `DELETE`,
+  also with `INFERENCE_PRUNE=1`.
 - `DELETE /control/v1/models/{id}` as today; refused (`409`) for the active model.
 
 OpsTend calls these through the engine application's control port with the key it
