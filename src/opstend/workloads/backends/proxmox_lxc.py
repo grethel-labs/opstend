@@ -1,21 +1,673 @@
 """Proxmox containers (LXC made from the application's OCI image) as the runtime of units.
 
-Filled in by the following commits of this branch.
+P3 of issue #306. Every unit of an application (each service, and the outbound proxy)
+is its own container in the pool `opstend` of the Proxmox VE server OpsTend runs on. What
+only root may write (raw LXC options, ID ranges, secret files, the guest firewall) and
+commands inside a guest are done by the host agent's fixed command `opstend lxc-guest`
+(`proxmox.lxc_guest`); this module builds its requests and reads its answers.
+
+Sealing, compared with Podman (see `unavailable` and `isolation_notes`):
+
+- unprivileged container, its own ID range, only the adapter's capabilities, a
+  read-only root where the adapter says so, only approved devices: as with Podman;
+- a way out only through the application's outbound proxy: the firewall of the guest does
+  it, and only when the data centre's firewall is on, so a host where it is off is not
+  offered this runtime;
+- `no_new_privs` cannot be set (Proxmox refuses the option): a residual notice.
 """
 
 from __future__ import annotations
 
-from typing import Any
+import asyncio
+import base64
+import json
+from collections.abc import Awaitable, Callable, Sequence
+from typing import TYPE_CHECKING, Any
+from urllib.parse import urlsplit
 
-from opstend.workloads.backends import Kind
+from opstend.adapters.runner import Result
+from opstend.i18n import tr, trn
+from opstend.proxmox import lxc_guest
+from opstend.workloads import plan as plans
+from opstend.workloads.backends import Kind, UnitState, Unknown, Unsupported
+from opstend.workloads.models import Egress
+from opstend.workloads.registry import image_parts, tag_and_digest
+
+if TYPE_CHECKING:
+    from opstend.adapters.runner import Runner
+    from opstend.core.models import Host, HostDevice
+    from opstend.core.store import Store
+    from opstend.deploy.spec import ServiceSpec
+    from opstend.secrets import Vault
+    from opstend.workloads.models import Workload
+    from opstend.workloads.plan import Command
+
+COMMAND = "lxc-guest"
+HOST_KIND = "lxc_host"  # store: what a Proxmox host last said about containers (probe)
+STORED_PREFIX = "@stored:"
+SYSTEM = "opstend-"  # the prefix of what Podman calls a secret (`opstend-<id>-<name>`)
+
+
+class LxcError(RuntimeError):
+    """The host agent refused or failed a request; the text is its reason."""
+
+
+# --- the host: what it offers --------------------------------------------------------------
+
+
+def host_id(host: Host | dict[str, Any]) -> str:
+    return str(host["id"] if isinstance(host, dict) else host.id)
+
+
+def is_proxmox(host: Host | dict[str, Any]) -> bool:
+    facts = host.get("facts") if isinstance(host, dict) else host.facts
+    found = facts.get("proxmox") if isinstance(facts, dict) else getattr(facts, "proxmox", None)
+    return bool(found)
+
+
+def host_doc(store: Store, host: Host | dict[str, Any]) -> dict[str, Any]:
+    return store.get(HOST_KIND, host_id(host)) or {}
+
+
+def firewall_enforces(probe: dict[str, Any]) -> bool:
+    """Whether Proxmox applies the rules of a guest's firewall: only with the data
+    centre's firewall switched on."""
+    return bool((probe.get("firewall") or {}).get("datacenter"))
+
+
+def needs_starter(w: Workload) -> bool:
+    return any(e.secret and e.name in w.secrets for s in w.services for e in s.env)
+
+
+def unavailable_reasons(w: Workload, host: Host | dict[str, Any], store: Store) -> list[str]:
+    """Why a Proxmox container cannot run `w` on `host`, every reason, plain words."""
+    if not is_proxmox(host):
+        return [str(tr("It is not a Proxmox VE server."))]
+    probe = host_doc(store, host).get("probe") or {}
+    if not probe:
+        return [str(tr("OpsTend has not looked at the containers of this server yet."))]
+    out: list[str] = []
+    if probe.get("settings") is None:
+        out.append(
+            str(
+                tr(
+                    "Choose a network, an address range and a storage for containers on this server."
+                )
+            )
+        )
+    if not probe.get("skopeo"):
+        out.append(str(tr("The program skopeo is not installed on this server.")))
+    if not firewall_enforces(probe):
+        out.append(
+            str(
+                tr(
+                    "The Proxmox firewall of the data centre is off, so the way out of a "
+                    "container cannot be limited to the outbound proxy. Switch it on first "
+                    "(Security, Proxmox firewall)."
+                )
+            )
+        )
+    if needs_starter(w) and not probe.get("starter"):
+        out.append(
+            str(
+                tr(
+                    "A secret of this application goes into the program as an environment "
+                    "variable; that needs a small starter, and this server cannot build it "
+                    "(install gcc and libc6-dev)."
+                )
+            )
+        )
+    for s in w.services:
+        if s.nested_containers:
+            out.append(str(tr("{service} starts containers of its own.", service=s.name)))
+        if s.image_id:
+            out.append(str(tr("{service} is an image built on a host.", service=s.name)))
+        if len(w.container(s.name)) > 63:
+            out.append(
+                str(tr("The name {name} is too long for a container.", name=w.container(s.name)))
+            )
+    if w.connections:
+        out.append(str(tr("Paths to other applications are not possible with containers yet.")))
+    if w.address:
+        out.append(str(tr("A fixed address of its own is not possible with containers yet.")))
+    if any(
+        d.kind == "gpu" and (d.selector == "nvidia" or d.vendor == ["nvidia"]) for d in w.devices
+    ):
+        out.append(str(tr("An NVIDIA card is not possible with containers yet.")))
+    return out
+
+
+def isolation_notes(w: Workload) -> list[str]:
+    """What is weaker than with Podman, for the preview."""
+    return [
+        str(
+            tr(
+                "A container cannot be stopped from gaining rights through programs with special "
+                "rights (no_new_privs): Proxmox does not allow the option. It has no capabilities "
+                "beyond the adapter's, so such a program gains nothing."
+            )
+        )
+    ]
+
+
+# --- what a request holds -----------------------------------------------------------------------
+
+
+def image_request(image: str) -> tuple[str, str]:
+    """(name with tag, digest) of an image reference for the host agent."""
+    registry, repository, suffix = image_parts(image)
+    tag, digest = tag_and_digest(suffix)
+    return f"{registry}/{repository}" + (f":{tag}" if tag else ""), digest
+
+
+def programs_of(w: Workload, service: str) -> list[str]:
+    """Programs an adapter names for a service: its actions and its checks. Shells and
+    interpreters are not among them (the host refuses those, too)."""
+    found: list[str] = []
+    for action in (w.definition or {}).get("actions") or []:
+        if action.get("service") == service and action.get("command"):
+            found.append(str(action["command"][0]))
+    for test in w.tests:
+        if test.get("service") == service and test.get("command"):
+            found.append(str(test["command"][0]))
+    out: list[str] = []
+    for program in found:
+        try:
+            lxc_guest.program_ok(program)
+        except ValueError:
+            continue
+        if program not in out:
+            out.append(program)
+    return out
+
+
+def proxy_environment() -> dict[str, str]:
+    url = f"http://egress:{lxc_guest.PROXY_PORT}"
+    return {
+        "HTTP_PROXY": url,
+        "HTTPS_PROXY": url,
+        "http_proxy": url,
+        "https_proxy": url,
+        "NO_PROXY": "localhost,127.0.0.1",
+    }
+
+
+def unit_request(
+    w: Workload, s: ServiceSpec, devices: list[HostDevice], proxy: bool
+) -> dict[str, Any]:
+    image, digest = image_request(plans.image_of(w, s) or s.image or "")
+    env = {e.name: e.value for e in s.env if not e.secret and e.value is not None}
+    if proxy:
+        env.update(proxy_environment())
+    secret_env = {
+        e.name: f"{STORED_PREFIX}{w.secrets[e.name]}"
+        for e in s.env
+        if e.secret and e.name in w.secrets
+    }
+    chosen = [
+        d
+        for d in devices
+        if d.only_for in (None, s.name) and d.path and not d.path.startswith("nvidia")
+    ]
+    return {
+        "name": w.container(s.name),
+        "service": s.name,
+        "role": "service",
+        "image": image,
+        "digest": digest,
+        "cpus": s.cpus,
+        "memory_mb": s.memory_mb,
+        "disk_gb": 2 if s.volumes else max(1, min(w.resources.storage_gb, 64)),
+        "user": s.user,
+        "command": s.command,
+        "env": env,
+        "secret_env": secret_env,
+        "files": [
+            {"path": f["path"], "content": f["content"], "secret": False}
+            for f in w.files
+            if f["service"] == s.name
+        ],
+        "volumes": [
+            {
+                "name": v.name,
+                "path": v.path,
+                "backup": v.backup,
+                "size_gb": max(1, w.resources.storage_gb),
+            }
+            for v in s.volumes
+        ],
+        "devices": sorted({str(d.path) for d in chosen}),
+        "capabilities": [c.lower() for c in s.capabilities],
+        "read_only": s.read_only,
+        "ports": [
+            {"port": p.container, "protocol": p.protocol, "open": p.exposure in ("lan", "public")}
+            for p in s.ports
+        ],
+        "check": plans.check_command(w, s.name),
+        "allowed": programs_of(w, s.name),
+        "through_proxy": proxy,
+        "internet": Egress(w.network.egress) == Egress.INTERNET,
+        "direct": [[a, p] for a, p in w.direct_ways()],
+    }
+
+
+def egress_request(w: Workload) -> dict[str, Any]:
+    image, digest = image_request(plans.EGRESS_PROXY_IMAGE)
+    return {
+        "name": f"{w.id}-egress",
+        "service": "egress",
+        "role": "egress",
+        "image": image,
+        "digest": digest,
+        "cpus": 0.5,
+        "memory_mb": 128,
+        "disk_gb": 1,
+        "files": [
+            {
+                "path": "/etc/squid/squid.conf",
+                # The proxy runs as its own user, which cannot open a container's console.
+                "content": plans.squid_config(w.network.egress_hosts, w.ways(), "none"),
+                "secret": False,
+            }
+        ],
+        "read_only": False,
+        "ports": [{"port": lxc_guest.PROXY_PORT, "protocol": "tcp", "open": False}],
+        "internet": True,
+        "allowed": [],
+    }
+
+
+def deploy_request(
+    w: Workload, devices: list[HostDevice], start: bool, restart: str
+) -> dict[str, Any]:
+    proxy = w.through_proxy()
+    units = [egress_request(w)] if proxy else []
+    units += [unit_request(w, s, devices, proxy) for s in plans.startup_order(w.services)]
+    return {
+        "action": "deploy",
+        "workload": w.id,
+        "units": units,
+        "hosts": dict(w.hosts_entries()),
+        "start": start,
+        "restart_on_boot": restart != "no",
+    }
+
+
+def workload_of_network(network: str) -> str:
+    """`opstend-wl-<id>` -> `<id>`."""
+    return network.removeprefix("opstend-wl-").removesuffix("-dir").removesuffix("-in")
+
+
+# --- the backend ----------------------------------------------------------------------------------
 
 
 class ProxmoxLxcBackend:
+    """Applications as unprivileged Proxmox containers made from their OCI images."""
+
     name: str = "proxmox-lxc"
     kind: Kind = Kind.CONTAINER
+    # Its published ports are the container's own address, not ports of the host.
+    publishes_on_host: bool = False
 
-    def unavailable(self, w: Any, host: Any, store: Any) -> str:
-        return "not ready yet"
+    def unavailable(self, w: Workload, host: Host | dict[str, Any], store: Store) -> str:
+        return " ".join(unavailable_reasons(w, host, store))
+
+    # --- talking to the host agent -------------------------------------------------------------
+
+    async def call(
+        self, runner: Runner, payload: dict[str, Any], *, timeout: float = 300, check: bool = True
+    ) -> dict[str, Any]:
+        result = await runner.run(
+            [plans.OPSTEND, COMMAND],
+            check=False,
+            input_data=json.dumps(payload).encode(),
+            timeout=timeout,
+        )
+        if result.code != 0:
+            if not check:
+                return {}
+            raise LxcError(result.stderr.strip()[-300:] or f"exit code {result.code}")
+        try:
+            doc = json.loads(result.stdout or "{}")
+        except ValueError as exc:
+            raise LxcError("the host answered something that is not JSON") from exc
+        return dict(doc)
+
+    async def probe(self, runner: Runner) -> dict[str, Any]:
+        return await self.call(runner, {"action": "probe"}, timeout=60)
+
+    async def configure(self, runner: Runner, settings: dict[str, Any]) -> dict[str, Any]:
+        return await self.call(runner, {"action": "configure", "settings": settings}, timeout=60)
+
+    # --- create, remove ---------------------------------------------------------------------------
+
+    def create_plan(
+        self,
+        w: Workload,
+        bind: str,
+        devices: list[HostDevice],
+        peers: dict[str, Workload] | None = None,
+        start: bool = True,
+        restart: str = "always",
+        dns: Sequence[str] = (),
+    ) -> list[Command]:
+        payload = deploy_request(w, devices, start, restart)
+        return [
+            plans.Command(
+                [plans.OPSTEND, COMMAND],
+                trn(
+                    "Make {count} Proxmox container",
+                    "Make {count} Proxmox containers",
+                    count=len(payload["units"]),
+                ),
+                stdin_text=json.dumps(payload),
+            )
+        ]
+
+    def removal_plan(self, w: Workload, purge_data: bool = False) -> list[Command]:
+        request = {"action": "destroy", "workload": w.id, "purge": purge_data}
+        return [
+            plans.Command(
+                [plans.OPSTEND, COMMAND],
+                tr("Remove the Proxmox containers"),
+                stdin_text=json.dumps(request),
+                check=False,
+            )
+        ]
+
+    async def execute(
+        self,
+        plan: list[Command],
+        runner: Runner,
+        vault: Vault,
+        log: Callable[[str], Awaitable[None] | None] | None = None,
+        *,
+        host_name: str = "",
+    ) -> list[list[str]]:
+        """Run the plan. The secrets are in it only as the ids of stored secrets; they are
+        read here and go to the host agent on its standard input, nothing else."""
+        done: list[list[str]] = []
+        for cmd in plan:
+            if log:
+                shown = log(cmd.describe)
+                if asyncio.iscoroutine(shown):
+                    await shown
+            payload = json.loads(cmd.stdin_text or "{}")
+            for unit in payload.get("units", []):
+                for name, held in list(unit.get("secret_env", {}).items()):
+                    if str(held).startswith(STORED_PREFIX):
+                        secret_id = str(held)[len(STORED_PREFIX) :]
+                        unit["secret_env"][name] = await asyncio.to_thread(vault.reveal, secret_id)
+            result = await runner.run(
+                cmd.argv, check=False, input_data=json.dumps(payload).encode(), timeout=3600
+            )
+            if result.code != 0 and cmd.check:
+                raise RuntimeError(f"{cmd.describe}: {result.stderr.strip()[-300:] or result.code}")
+            done.append(cmd.argv)
+        return done
+
+    async def remove(self, w: Workload, runner: Runner, purge: bool) -> None:
+        from opstend.workloads import manager
+
+        await manager.remove(w, runner, purge)
+
+    def units(self, w: Workload) -> list[str]:
+        names = [f"{w.id}-egress"] if w.through_proxy() else []
+        return [*names, *(w.container(s.name) for s in plans.startup_order(w.services))]
+
+    def one_off_args(
+        self, w: Workload, found: ServiceSpec, command: list[str], name: str, **kw: Any
+    ) -> list[str]:
+        raise Unsupported(
+            str(tr("A one-off command in a Proxmox container runs inside it (run_one_off)."))
+        )
+
+    # --- state -----------------------------------------------------------------------------------
+
+    async def _state(self, runner: Runner, **selector: Any) -> list[dict[str, Any]]:
+        doc = await self.call(runner, {"action": "state", **selector}, timeout=60)
+        return list(doc.get("units") or [])
+
+    async def states(
+        self, runner: Runner, names: list[str], *, timeout: float = 30, strict: bool = False
+    ) -> dict[str, UnitState]:
+        try:
+            found = await self.call(runner, {"action": "state", "names": names}, timeout=timeout)
+        except (LxcError, TimeoutError) as exc:
+            if strict:
+                raise Unknown(str(exc)[:200]) from exc
+            return {}
+        return {
+            u["unit"]: UnitState(
+                running=u["status"] == "running",
+                status=str(u["status"]),
+                restarts=0,
+                addresses={"lxc": str(u["address"])},
+                health_every="0s" if u.get("check") else "",
+            )
+            for u in found.get("units", [])
+        }
+
+    async def exists(self, runner: Runner, name: str) -> bool:
+        return bool(await self._state(runner, names=[name]))
+
+    async def listed(self, runner: Runner, workload_id: str) -> list[str] | None:
+        try:
+            return [u["unit"] for u in await self._state(runner, workload=workload_id)]
+        except LxcError:
+            return None
+
+    async def log_tail(self, runner: Runner, name: str, lines: int = 60) -> str:
+        found = await self.call(
+            runner, {"action": "logs", "names": [name], "lines": lines}, check=False
+        )
+        return str(found.get("text", ""))
+
+    async def id_map(self, runner: Runner, name: str) -> list[str]:
+        found = await self._state(runner, names=[name])
+        return [f"0:{u['base']}:{lxc_guest.ID_RANGE}" for u in found]
+
+    async def image_digest(self, runner: Runner, name: str) -> str:
+        found = await self._state(runner, names=[name])
+        return str(found[0].get("pin") or "") if found else ""
+
+    async def local_digests(self, runner: Runner, image: str) -> list[str]:
+        return []  # images are downloaded for one container, not kept on the host
+
+    async def volume_exists(self, runner: Runner, name: str) -> bool:
+        return any(
+            f"{SYSTEM}{u['workload']}-{v}" == name
+            for u in await self._state(runner)
+            for v in u.get("volumes", [])
+        )
+
+    # --- lifecycle ---------------------------------------------------------------------------------
+
+    async def start_all(
+        self, runner: Runner, names: list[str], network: str = "", check: bool = True
+    ) -> None:
+        await self.call(runner, {"action": "power", "verb": "start", "names": names}, check=check)
+
+    async def stop(
+        self,
+        runner: Runner,
+        names: list[str],
+        *,
+        grace: int | None = None,
+        timeout: int = 300,
+        check: bool = False,
+    ) -> None:
+        await self.call(
+            runner,
+            {"action": "power", "verb": "stop", "names": names, "grace": grace or 10},
+            timeout=timeout,
+            check=check,
+        )
+
+    async def restart(self, runner: Runner, names: list[str], *, check: bool = True) -> Result:
+        await self.call(
+            runner, {"action": "power", "verb": "restart", "names": names}, timeout=600, check=check
+        )
+        return Result(["lxc-guest", "restart", *names], 0, "", "")
+
+    async def set_restart_policy(self, runner: Runner, name: str, policy: str) -> int:
+        verb = "noboot" if policy == "no" else "onboot"
+        found = await self.call(
+            runner, {"action": "power", "verb": verb, "names": [name]}, check=False
+        )
+        return 0 if found else 1
+
+    async def discard(
+        self,
+        runner: Runner,
+        names: list[str],
+        *,
+        force: bool = False,
+        timeout: float | None = None,
+    ) -> None:
+        """Take these containers away; their data volumes stay in a stopped guest."""
+        await self.call(
+            runner,
+            {"action": "destroy", "names": names, "purge": False},
+            timeout=timeout or 300,
+            check=False,
+        )
+
+    # --- checks --------------------------------------------------------------------------------------
+
+    async def probe_tcp(
+        self,
+        runner: Runner,
+        network: str,
+        service: str,
+        port: int,
+        max_time: int = 5,
+        *,
+        image: str = "",
+        write_out: str | None = None,
+    ) -> Result:
+        """Open a port of a container from the server (its firewall lets the server in)."""
+        name = f"{workload_of_network(network)}-{service}"
+        found = await self.call(
+            runner,
+            {"action": "probe_tcp", "names": [name], "port": port, "timeout": max_time},
+            check=False,
+        )
+        return Result(["probe_tcp", name, str(port)], 0 if found.get("open") else 7, "", "")
+
+    async def probe_http(
+        self, runner: Runner, network: str, url: str, max_time: int = 10, *, image: str = ""
+    ) -> Result:
+        parts = urlsplit(url)
+        name = f"{workload_of_network(network)}-{parts.hostname}"
+        path = (parts.path or "/") + (f"?{parts.query}" if parts.query else "")
+        found = await self.call(
+            runner,
+            {
+                "action": "probe_http",
+                "names": [name],
+                "port": parts.port or 80,
+                "path": path,
+                "timeout": max_time,
+            },
+            check=False,
+        )
+        status = int(found.get("status") or 0)
+        return Result(
+            ["probe_http", url], 0 if status else 7, f"{found.get('body', '')}\n{status}", ""
+        )
+
+    async def fetch_probe(self, runner: Runner) -> None:
+        return None  # checks run from the server itself
+
+    async def run_check(self, runner: Runner, name: str, *, timeout: float) -> Result:
+        found = await self.call(
+            runner,
+            {"action": "exec", "mode": "check", "names": [name], "timeout": timeout},
+            timeout=timeout + 30,
+            check=False,
+        )
+        if not found:
+            return Result(["check", name], 1, "", "the check could not run")
+        return Result(["check", name], int(found["code"]), found["stdout"], found["stderr"])
+
+    async def last_check(self, runner: Runner, name: str) -> tuple[int | None, str]:
+        found = await self._state(runner, names=[name])
+        last = (found[0].get("last_check") if found else None) or {}
+        return (int(last["code"]) if "code" in last else None), str(last.get("output") or "")
+
+    async def check_interval(self, runner: Runner, name: str) -> str | None:
+        found = await self._state(runner, names=[name])
+        if not found:
+            return None
+        return "0s" if found[0].get("check") else ""
+
+    # --- commands inside a container (one-off, checks, dumps) ----------------------------------------
+
+    async def run_one_off(
+        self,
+        runner: Runner,
+        name: str,
+        argv: list[str],
+        *,
+        stdin: bytes | None = None,
+        mode: str = "oneoff",
+        timeout: float = 60,
+    ) -> Result:
+        """One command in a running container, as the user of its image. Only programs the
+        adapter named, never a shell; the host agent checks it and writes it to its audit log."""
+        found = await self.call(
+            runner,
+            {
+                "action": "exec",
+                "mode": mode,
+                "names": [name],
+                "argv": argv,
+                "stdin": base64.b64encode(stdin).decode() if stdin else "",
+                "timeout": timeout,
+            },
+            timeout=timeout + 30,
+        )
+        return Result(argv, int(found["code"]), found["stdout"], found["stderr"])
+
+    def console_argv(self, name: str, command: str | None) -> list[str]:
+        raise Unsupported(
+            str(
+                tr(
+                    "A console in a Proxmox container is not offered: commands run in it only "
+                    "as one-off commands, checks and dumps."
+                )
+            )
+        )
+
+    # --- backups of a container ------------------------------------------------------------------------
+
+    async def backup(self, runner: Runner, name: str, folder: str) -> str:
+        found = await self.call(
+            runner, {"action": "backup", "names": [name], "destination": folder}, timeout=3700
+        )
+        return str(found["file"])
+
+    async def restore(
+        self, runner: Runner, name: str, archive: str, new_name: str
+    ) -> dict[str, Any]:
+        return await self.call(
+            runner,
+            {"action": "restore", "names": [name], "destination": archive, "new_name": new_name},
+            timeout=3700,
+        )
+
+    # --- secrets ------------------------------------------------------------------------------------------
+
+    async def secret_exists(self, runner: Runner, name: str) -> bool:
+        return any(
+            f"{SYSTEM}{u['workload']}-{var.lower()}" == name
+            for u in await self._state(runner)
+            for var in u.get("secret_env", [])
+        )
+
+    async def discard_secret(self, runner: Runner, name: str) -> None:
+        return None  # a container's secrets go with it, and are written anew at each deploy
 
 
 PROXMOX_LXC = ProxmoxLxcBackend()

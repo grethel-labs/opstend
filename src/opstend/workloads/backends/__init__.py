@@ -29,6 +29,10 @@ class Unknown(RuntimeError):
     """The backend could not say what state its units are in."""
 
 
+class Unsupported(RuntimeError):
+    """The backend does not do this; the words say what to do instead."""
+
+
 class Kind(StrEnum):
     """What a backend runs an application's units as."""
 
@@ -204,3 +208,9 @@ def offered(w: Workload, host: Host | dict[str, Any], store: Store) -> dict[str,
     """Every runtime, with "" when it can run `w` on `host` and else the reason why not
     (what a person reads in the install flow)."""
     return {name: load(name).unavailable(w, host, store) for name in RUNTIMES}
+
+
+def publishes_on_host(w: Workload | None) -> bool:
+    """Whether the ports of `w` are published on its host (Podman), or are the address of
+    each unit itself (a container or VM of its own)."""
+    return bool(getattr(backend_for(w), "publishes_on_host", True))

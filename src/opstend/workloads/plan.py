@@ -488,7 +488,11 @@ class Command:
     creates: str | None = None
 
 
-def _squid_config(hosts: list[str], ways: list[tuple[str, int]] | None = None) -> str:
+def _squid_config(
+    hosts: list[str],
+    ways: list[tuple[str, int]] | None = None,
+    access_log: str = "stdio:/dev/stdout",
+) -> str:
     acl = " ".join(("." + h[2:]) if h.startswith("*.") else h for h in hosts) or "none.invalid"
     # The services an application uses: one address and one port each, nothing else
     # (`Wired` has checked both; they are an IPv4 address and a number).
@@ -514,10 +518,13 @@ def _squid_config(hosts: list[str], ways: list[tuple[str, int]] | None = None) -
             "http_access allow allowed",
             "http_access deny all",
             "cache deny all",
-            "access_log stdio:/dev/stdout",
+            f"access_log {access_log}",
             "",
         ]
     )
+
+
+squid_config = _squid_config
 
 
 def _device_args(devices: list[HostDevice]) -> list[str]:

@@ -237,6 +237,12 @@
    ],
    "body": []
   },
+  "GET /api/hosts/{host_id}/containers": {
+   "required": [
+    "path:host_id"
+   ],
+   "body": []
+  },
   "GET /api/i18n": {
    "required": [],
    "body": []
@@ -526,7 +532,8 @@
    ],
    "body": [
     "prepare",
-    "question"
+    "question",
+    "request_id"
    ]
   },
   "MCP cluster_status": {
@@ -1050,6 +1057,12 @@
    ],
    "body": []
   },
+  "POST /api/hosts/{host_id}/containers/check": {
+   "required": [
+    "path:host_id"
+   ],
+   "body": []
+  },
   "POST /api/hosts/{host_id}/read": {
    "required": [
     "path:host_id"
@@ -1438,9 +1451,20 @@
     "body:hostname"
    ],
    "body": [
+    "access",
+    "address",
     "certificate",
+    "guest",
+    "host",
     "hostname",
-    "protocol"
+    "kind",
+    "port",
+    "protocol",
+    "public_port",
+    "service",
+    "upstream_https",
+    "via",
+    "workload"
    ]
   },
   "POST /api/publications/{pub_id}/restore": {
@@ -1797,6 +1821,7 @@
     "network",
     "pending",
     "resources",
+    "runtime",
     "sandbox_hours",
     "secrets",
     "settings"
@@ -1821,6 +1846,7 @@
     "network",
     "pending",
     "resources",
+    "runtime",
     "sandbox_hours",
     "secrets",
     "settings"
@@ -1935,7 +1961,8 @@
    "body": [
     "history",
     "prepare",
-    "question"
+    "question",
+    "request_id"
    ]
   },
   "POST /api/zorec/console": {
@@ -2041,6 +2068,20 @@
    ],
    "body": [
     "dismissed"
+   ]
+  },
+  "PUT /api/hosts/{host_id}/containers": {
+   "required": [
+    "path:host_id",
+    "body:net"
+   ],
+   "body": [
+    "host_address",
+    "net",
+    "storage",
+    "template_storage",
+    "vmid_first",
+    "vmid_last"
    ]
   },
   "PUT /api/hosts/{host_id}/update-mode": {
