@@ -403,6 +403,52 @@ class Engine:
         await self._save(job)
         return job
 
+    async def start_at(
+        self,
+        job_id: str,
+        actor: str,
+        not_before: datetime | None,
+        fingerprint: str | None = None,
+        *,
+        in_person: bool = False,
+    ) -> Job:
+        """A person decides when a job starts: approves one that awaits approval, or moves
+        one that is already approved (also one that waits for the maintenance window). The
+        job is then the person's own: the rules that put policy jobs in the window leave it
+        where it is. `not_before` None: now. Refused: a time in the past, a job that is not
+        waiting, a preview that is not the one the person saw."""
+        if not_before is not None and not_before <= datetime.now(UTC):
+            raise JobError(tr("The start time is in the past."))
+        job = self.get(job_id)
+        if job.state == JobState.AWAITING_APPROVAL:
+            job = await self.approve(job_id, actor, fingerprint, in_person=in_person)
+        elif job.state == JobState.SCHEDULED:
+            if fingerprint is not None and fingerprint != job.fingerprint:
+                raise JobError("approval refers to a different preview")
+        else:
+            raise JobError(f"job is {job.state}, not waiting")
+        job.not_before, job.message, job.approved_by = not_before, "", actor
+        await self._save(job)
+        self.audit.record(
+            actor,
+            "job.start_at",
+            job.target,
+            job_id=job.id,
+            detail={"title": job.title, "start": not_before.isoformat() if not_before else "now"},
+        )
+        return job
+
+    def waiting(self, now: datetime | None = None) -> builtins.list[Job]:
+        """Jobs a person can start in one go: those that await approval and those that are
+        approved but wait for a time (the maintenance window)."""
+        now = now or datetime.now(UTC)
+        return [
+            job
+            for job in self.list(open_only=True)
+            if job.state == JobState.AWAITING_APPROVAL
+            or (job.state == JobState.SCHEDULED and job.not_before and job.not_before > now)
+        ]
+
     async def adopt(self, job_id: str) -> Job:
         """Deal with a job whose runner is gone (the leader stopped or lost the lead)."""
         async with self._locks.setdefault(job_id, asyncio.Lock()):

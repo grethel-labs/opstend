@@ -93,8 +93,9 @@ from opstend.cluster.enrollment import EnrollmentError
 from opstend.cluster.node import web_routes
 from opstend.cluster.placement import ROLES
 from opstend.config import DirectoryMode
+from opstend.core import starting
 from opstend.core.audit import condensed
-from opstend.core.jobs import Job, JobError, JobState, NeedsAPerson, Step
+from opstend.core.jobs import Job, JobError, JobState, NeedsAPerson, Step, needs_a_person
 from opstend.core.models import GuestKind, Health, Host, NodeState, Platform
 from opstend.core.policy import Policy
 from opstend.core.store import StaleKey
@@ -204,6 +205,26 @@ class Approve(BaseModel):
 
 class Reject(BaseModel):
     reason: str = ""
+
+
+class StartIn(BaseModel):
+    """When a job starts: now, in the next maintenance window, or at a time (`at`, ISO 8601;
+    without an offset it is local time in the window's time zone)."""
+
+    when: Literal["now", "window", "at"] = "now"
+    at: str | None = Field(None, max_length=40)
+    fingerprint: str | None = None
+
+
+class StartJob(BaseModel):
+    id: str
+    fingerprint: str
+
+
+class StartMany(BaseModel):
+    when: Literal["now", "window", "at"] = "now"
+    at: str | None = Field(None, max_length=40)
+    jobs: list[StartJob] = Field(max_length=200)
 
 
 class Explain(BaseModel):
@@ -1774,6 +1795,117 @@ def build_app(rt: Runtime, sessions: Sessions | None = None) -> FastAPI:
             raise HTTPException(
                 403, tr("This access has no grant for that application operation.")
             ) from exc
+
+    def start_refusal(j: Job, s: Session, in_person: bool) -> str | None:
+        """Why this session may not start (approve or move) the job; None when it may."""
+        if s.ai:
+            return tr("An AI can prepare changes. A person approves them.")
+        if j.approved_by == "policy" and j.state == JobState.SCHEDULED:
+            pass  # the policy approved it: a person only chooses when
+        elif needs_a_person(j) and not in_person:
+            return tr("Only a person signed in to OpsTend can approve this change.")
+        if s.role != Role.ADMIN and actions.admin_only(j.steps):
+            return tr("Only administrators can approve this.")
+        return None
+
+    def in_person_of(request: Request, s: Session) -> bool:
+        return bearer_value(request) is None and bridge.SESSION not in request.scope and not s.ai
+
+    @app.get("/api/jobs/waiting")
+    async def waiting_jobs(request: Request, s: Session = Depends(viewer)) -> Any:
+        """Jobs a person can start in one go: those awaiting approval and those approved but
+        waiting for the maintenance window, each with what it does, its `fingerprint` and
+        whether this session may start it (`why_not` says why not). `next_window` is when
+        "in the next maintenance window" is."""
+        person = in_person_of(request, s)
+        rows = []
+        for j in reversed(rt.engine.waiting()):  # the oldest first: the order they run in
+            why = start_refusal(j, s, person)
+            rows.append(
+                {
+                    "id": j.id,
+                    "title": j.title,
+                    "target": j.target,
+                    "state": j.state,
+                    "not_before": j.not_before,
+                    "fingerprint": j.fingerprint,
+                    "effects": [st.effect or st.title for st in j.steps],
+                    "can_start": why is None,
+                    "why_not": why,
+                }
+            )
+        window = rt.policy.window
+        return dump(
+            {
+                "jobs": rows,
+                "next_window": window.next_open()[0].isoformat(),
+                "timezone": window.timezone,
+            }
+        )
+
+    @app.post("/api/jobs/start")
+    async def start_jobs(body: StartMany, request: Request, s: Session = Depends(operator)) -> Any:
+        """Start the jobs the person saw in `GET /api/jobs/waiting`, all at the chosen time.
+        Send each job's `id` and `fingerprint`: a job that changed since, that a person may
+        not approve with this access, or that is no longer waiting is skipped with the
+        reason, and nothing else is started. Jobs run in their usual order, one after another
+        where they touch the same target."""
+        decided_by_a_person(s)
+        try:
+            not_before = starting.resolve(body.when, body.at, rt.policy.window)
+        except starting.BadStart as exc:
+            raise HTTPException(422, str(exc)) from exc
+        person = in_person_of(request, s)
+        started, skipped = [], []
+        for item in body.jobs:
+            try:
+                j = rt.engine.get(item.id)
+                waiting = j.state == JobState.AWAITING_APPROVAL or (
+                    j.state == JobState.SCHEDULED and j.not_before is not None
+                )
+                if not waiting:
+                    raise JobError(tr("This job is not waiting any more."))
+                if refusal := start_refusal(j, s, person):
+                    raise JobError(refusal)
+                done = await rt.engine.start_at(
+                    item.id, s.user, not_before, item.fingerprint, in_person=person
+                )
+                started.append(done.id)
+            except JobError as exc:
+                skipped.append({"id": item.id, "reason": str(exc)})
+        await rt.dispatch()
+        return {"started": started, "skipped": skipped}
+
+    @app.post("/api/jobs/{job_id}/start")
+    async def start_job(
+        job_id: str, body: StartIn, request: Request, s: Session = Depends(operator)
+    ) -> Any:
+        """A person chooses when a job starts: `now`, `window` (the next maintenance window)
+        or `at` a time. Approves a job that awaits approval; moves one that is approved and
+        waits (also one that waits for the window). The choice is the person's: the rules do
+        not put the job back in the window."""
+        decided_by_a_person(s)
+        try:
+            j = rt.engine.get(job_id)
+        except JobError as exc:
+            raise HTTPException(404, str(exc)) from exc
+        person = in_person_of(request, s)
+        if refusal := start_refusal(j, s, person):
+            raise HTTPException(403, refusal)
+        try:
+            not_before = starting.resolve(body.when, body.at, rt.policy.window)
+        except starting.BadStart as exc:
+            raise HTTPException(422, str(exc)) from exc
+        try:
+            j = await rt.engine.start_at(
+                job_id, s.user, not_before, body.fingerprint, in_person=person
+            )
+        except NeedsAPerson as exc:
+            raise HTTPException(403, str(exc)) from exc
+        except JobError as exc:
+            raise HTTPException(409, str(exc)) from exc
+        await rt.dispatch()
+        return dump(j)
 
     @app.get("/api/jobs/{job_id}")
     async def job(job_id: str, _: Session = Depends(viewer)) -> dict[str, Any]:

@@ -10,6 +10,26 @@ it is updated. From 0.13 on, nodes ignore stored fields they do not know. OpsTen
 starts applications elsewhere by itself when their host runs a version that can stop its
 old copy.
 
+## Run waiting jobs now, tonight or at a set time
+
+On the **Jobs** page, a job that waits for an approval or for the maintenance window has a
+**Run …** button, and **Run all waiting jobs …** starts every such job in one block. Both
+ask when: **now**, **in the next maintenance window** (shown with its real time) or **at a
+set time** in the time zone of the maintenance window. A time in the past is refused.
+
+- You first see each job with its target and what it does. The confirmation carries exactly
+  those jobs and their fingerprints: a job that changed or appeared in between is skipped,
+  and the answer says why. Failed, running and finished jobs are never touched.
+- Each job keeps its own approval rights: a job you may not approve (administrator-only
+  changes, or changes only a person signed in may approve) is skipped with the reason.
+- Your choice is yours: the rules that put automatic jobs into the window leave a job you
+  moved where you put it. The audit log records who chose what (`job.start_at`).
+- Jobs run in their usual order, one after another where they touch the same target.
+
+API: `GET /api/jobs/waiting` (the list with fingerprints), `POST /api/jobs/{id}/start` and
+`POST /api/jobs/start` with `{"when": "now" | "window" | "at", "at": "2026-12-20T02:30"}`.
+`POST /api/jobs/{id}/approve` works as before.
+
 ## Certificates
 
 Nodes renew their certificates themselves (see [security](security.md#cluster-certificates-and-removing-machines)).

@@ -10,6 +10,17 @@ comprobar sus aplicaciones hasta que se actualice. Desde la 0.13, los nodos igno
 campos guardados que no conocen. OpsTend solo arranca aplicaciones en otro sitio por sí
 solo cuando su host ejecuta una versión capaz de detener su copia antigua.
 
+## Ejecutar las tareas pendientes ahora, esta noche o a una hora determinada
+
+En la página **Tareas**, una tarea que espera una aprobación o la ventana de mantenimiento tiene un botón **Ejecutar …**, y **Ejecutar todas las tareas pendientes …** inicia todas esas tareas en un bloque. Ambos preguntan cuándo: **ahora**, **en la próxima ventana de mantenimiento** (con su hora real) o **a una hora determinada** en la zona horaria de la ventana de mantenimiento. Una hora pasada se rechaza.
+
+- Primero ve cada tarea con su destino y su efecto. La confirmación lleva exactamente esas tareas y sus huellas: una tarea que cambió o apareció entretanto se omite, y la respuesta dice por qué. Las tareas fallidas, en curso o terminadas no se tocan.
+- Cada tarea conserva sus propios derechos de aprobación: lo que usted no puede aprobar (cambios solo para administradores o solo para personas con sesión iniciada) se omite con el motivo.
+- Su elección manda: las reglas que colocan las tareas automáticas en la ventana dejan una tarea que usted movió donde la puso. El registro de auditoría anota quién eligió qué (`job.start_at`).
+- Las tareas se ejecutan en el orden habitual, una tras otra cuando tocan el mismo destino.
+
+API: `GET /api/jobs/waiting` (la lista con huellas), `POST /api/jobs/{id}/start` y `POST /api/jobs/start` con `{"when": "now" | "window" | "at", "at": "2026-12-20T02:30"}`. `POST /api/jobs/{id}/approve` funciona como antes.
+
 ## Certificados
 
 Los nodos renuevan sus certificados por sí mismos (ver [seguridad](seguridad.md#certificados-del-cluster-y-retirada-de-maquinas)).
