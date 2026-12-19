@@ -14,6 +14,7 @@ from opstend.api.storage import forget, lock, machinery, operations
 from opstend.api.users import Confirmed
 from opstend.core.jobs import Job, Step
 from opstend.core.models import Model, NodeState
+from opstend.disaster.copies import outside_copies
 from opstend.i18n import tr
 from opstend.workloads import locations, outside
 from opstend.workloads.backups import KIND, data_volumes
@@ -32,9 +33,17 @@ class SetUp(Confirmed):
     ssh_key: str = Field(default="", max_length=8000)
 
 
+class Verify(Model):
+    workload: str = Field(max_length=41)
+    # Read all of the repository's data back, not a part of it.
+    thorough: bool = False
+    snapshot: str | None = Field(default=None, pattern="^[0-9a-f]{64}$")
+    location: str | None = Field(default=None, max_length=80)
+
+
 class Fetch(Model):
     workload: str = Field(max_length=41)
-    snapshot: str = Field(pattern="^[0-9a-f]{8,64}$")
+    snapshot: str = Field(pattern="^[0-9a-f]{64}$")  # the whole name, as listed
     node: str | None = Field(default=None, max_length=80)
     # The storage location to bring it from; without one, the first backup target.
     location: str | None = Field(default=None, max_length=80)
@@ -80,6 +89,8 @@ def routes(
                     "outside": copy.get("state"),
                     "at": copy.get("at"),
                     "error": copy.get("error", ""),
+                    "verified": (copy.get("verified") or {}).get("at"),
+                    "verify_failed": copy.get("verify_failed"),
                 }
             )
         shown = None
@@ -100,7 +111,21 @@ def routes(
                 "keep": stored["keep"],
                 "set_at": stored["set_at"],
             }
-        return {"configured": shown, "applications": rows}
+        state_copy = outside_copies(rt.store).get(first.id, {}) if first else {}
+        return {
+            "configured": shown,
+            "applications": rows,
+            # OpsTend's own state, which goes along with the applications' backups.
+            "state": {
+                "state": state_copy.get("state"),
+                "at": state_copy.get("at"),
+                "error": state_copy.get("error", ""),
+                "verified": (state_copy.get("verified") or {}).get("at"),
+                "verify_failed": state_copy.get("verify_failed"),
+            }
+            if state_copy
+            else None,
+        }
 
     @app.get("/api/offsite", tags=["Backups outside the fleet"])
     async def state(_: Session = Depends(admin)) -> dict[str, Any]:
@@ -211,6 +236,55 @@ def routes(
             key=lambda c: c["time"],
             reverse=True,
         )
+
+    @app.post("/api/offsite/verify", tags=["Backups outside the fleet"])
+    async def verify(body: Verify, s: Session = Depends(operator)) -> Any:
+        """Read the newest copy of an application outside the fleet back and check it
+        (and OpsTend's own copy there): what passes is marked verified and kept when
+        old copies are thinned out. Returns the job to approve.
+        """
+        loc = locations.chosen(rt.store, body.location)
+        if loc is None:
+            code = 404 if body.location else 409
+            message = (
+                tr("This storage location no longer exists.")
+                if body.location
+                else tr("No storage outside the fleet is set up.")
+            )
+            raise HTTPException(code, message)
+        w = rt.store.get("workload", body.workload)
+        newest = [
+            d
+            for d in sorted(rt.store.list(KIND), key=lambda d: d["created_at"])
+            if d.get("workload_id") == body.workload
+            and d.get("state") == "complete"
+            and (saved := locations.copy_state(d, loc)).get("state") == "copied"
+            and (body.snapshot is None or saved.get("snapshot") == body.snapshot)
+        ]
+        if w is None or not newest:
+            raise HTTPException(404, tr("This application has no copy outside the fleet yet."))
+        job = await rt.engine.preview(
+            Job(
+                title=tr(
+                    "Check the copy of {name} outside the fleet", name=w.get("name", body.workload)
+                ),
+                category="backup",
+                target=f"workload/{body.workload}",
+                requested_by=s.user,
+                steps=[
+                    Step(
+                        action="workload.offsite_verify",
+                        params={
+                            "workload": body.workload,
+                            "backup": newest[-1]["id"],
+                            "thorough": body.thorough,
+                            "location": loc.id,
+                        },
+                    )
+                ],
+            )
+        )
+        return job.model_dump(mode="json")
 
     @app.post("/api/offsite/fetch", tags=["Backups outside the fleet"])
     async def fetch(body: Fetch, s: Session = Depends(operator)) -> Any:

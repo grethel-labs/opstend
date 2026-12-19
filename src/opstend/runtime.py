@@ -214,6 +214,7 @@ DATA_ACTIONS = (
     "workload.verify_backup",
     "workload.offsite_push",
     "storage.check",
+    "workload.offsite_verify",
 )
 MAX_COPIES = 2
 FIREWALL_RETRY = 10.0  # seconds between tries to rebuild the firewall after a start
@@ -2516,6 +2517,7 @@ class Runtime:
                 if d.get("adapter") == entry_service.ADAPTER
                 and (changed := entry_service.certificates_changed(self.store))
             },
+            state_to_verify=state_copies.outside_copies(self.store),
             state_to_outside={
                 location_id: state
                 for location_id, _, _ in backup_targets

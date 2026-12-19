@@ -219,6 +219,10 @@
    "required": [],
    "body": []
   },
+  "GET /api/disaster/drills": {
+   "required": [],
+   "body": []
+  },
   "GET /api/disaster/inventory": {
    "required": [],
    "body": []
@@ -1110,6 +1114,28 @@
    "required": [],
    "body": []
   },
+  "POST /api/disaster/drills": {
+   "required": [
+    "body:failure_at",
+    "body:from_offsite",
+    "body:ok",
+    "body:recovered_at",
+    "body:recovery_point",
+    "body:scope",
+    "body:what"
+   ],
+   "body": [
+    "failure_at",
+    "from_offsite",
+    "note",
+    "ok",
+    "recovered_at",
+    "recovery_point",
+    "scope",
+    "snapshot",
+    "what"
+   ]
+  },
   "POST /api/disaster/kit": {
    "required": [],
    "body": [
@@ -1347,6 +1373,17 @@
     "location",
     "node",
     "snapshot",
+    "workload"
+   ]
+  },
+  "POST /api/offsite/verify": {
+   "required": [
+    "body:workload"
+   ],
+   "body": [
+    "location",
+    "snapshot",
+    "thorough",
     "workload"
    ]
   },

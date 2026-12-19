@@ -147,6 +147,7 @@ def test_the_copies_are_listed_newest_first_without_touching_the_storage():
         "time": "2026-12-04T02:00:00.500000+00:00",
         "name": name_of("20261204T020000Z"),
         "bytes": 3000,
+        "verified": False,
     }
     assert restic.calls[0] == ["cat", "config"], "opened, never created"
 
@@ -161,7 +162,7 @@ def test_a_snapshot_without_a_single_copy_in_a_safe_place_is_not_offered():
 def test_a_copy_comes_back_checked_and_bounded(tmp_path):
     blob, _ = sealed()
     restic = StateRestic(two_copies(blob))
-    request = {"op": "state-fetch", "target": S3, "secrets": SECRETS, "snapshot": NEW[:12]}
+    request = {"op": "state-fetch", "target": S3, "secrets": SECRETS, "snapshot": NEW}
     done = offsite.handle(request, restic)
     assert base64.b64decode(done["copy"]) == blob and done["snapshot"] == NEW
     with pytest.raises(offsite.OffsiteError) as refused:
@@ -174,8 +175,10 @@ def test_a_copy_comes_back_checked_and_bounded(tmp_path):
     with pytest.raises(offsite.OffsiteError, match="not a copy"):
         offsite.handle({**request, "snapshot": OLD}, StateRestic(two_copies(blob)))
     with pytest.raises(offsite.OffsiteError) as refused:
-        offsite.handle({**request, "snapshot": "cc33cc33"}, StateRestic(two_copies(blob)))
+        offsite.handle({**request, "snapshot": "cc33" * 16}, StateRestic(two_copies(blob)))
     assert refused.value.kind == "gone"
+    with pytest.raises(offsite.OffsiteError, match="not usable"):  # never by a prefix
+        offsite.handle({**request, "snapshot": NEW[:12]}, StateRestic(two_copies(blob)))
 
 
 def test_a_wrong_password_and_a_missing_repository_are_named():
