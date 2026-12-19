@@ -1128,11 +1128,19 @@ def build_app(rt: Runtime, sessions: Sessions | None = None) -> FastAPI:
     async def host(host_id: str, _: Session = Depends(viewer)) -> dict[str, Any]:
         """One host with its guests, bridges, updates, findings, OpsTend node and insights."""
         f = rt.fleet()
-        h = by_id_or_name(as_known(f.hosts(), f.nodes()), host_id, tr("Host not found"))
+        h = by_id_or_name(as_known(f.hosts(), f.nodes()), f.host_id(host_id), tr("Host not found"))
         host_id = h.id
         return {
             "host": dump(h),
-            "guests": dump([g for g in f.guests() if g.host_id == host_id]),
+            "guests": [
+                {
+                    **dump(g),
+                    "host_name": h.name,
+                    "platform": Platform.PROXMOX if g.hypervisor else h.platform,
+                }
+                for g in f.guests()
+                if g.host_id == host_id
+            ],
             "bridges": [b.__dict__ for b in f.bridges() if b.host_id == host_id],
             "updates": dump([u for u in f.updates() if u.target == host_id]),
             "findings": dump([x for x in f.findings() if x.target == host_id]),
@@ -1151,6 +1159,7 @@ def build_app(rt: Runtime, sessions: Sessions | None = None) -> FastAPI:
         maintenance window: `auto` (what suits its distribution), `security`, `all` or
         `manual` (only when a person starts them).
         """
+        host_id = rt.fleet().host_id(host_id)
         h = next((x for x in rt.fleet().hosts() if x.id == host_id), None)
         if h is None or h.platform != Platform.LINUX:
             raise HTTPException(404, tr("Only Linux machines have this setting."))
@@ -1172,6 +1181,7 @@ def build_app(rt: Runtime, sessions: Sessions | None = None) -> FastAPI:
         it reaches) now instead of at the next round. The node that reads the machine does
         it within a few seconds; nothing on the machine is changed.
         """
+        host_id = rt.fleet().host_id(host_id)
         h = next((x for x in rt.fleet().hosts() if x.id == host_id), None)
         if h is None or h.platform != Platform.LINUX:
             raise HTTPException(404, tr("Only Linux machines are read like this."))
@@ -1188,8 +1198,9 @@ def build_app(rt: Runtime, sessions: Sessions | None = None) -> FastAPI:
         for g in f.guests():
             d = dump(g)
             d["host_name"] = names.get(g.host_id, g.host_id)
-            d["platform"] = platforms.get(g.host_id)
-            d["capabilities"] = caps(g.kind, platforms.get(g.host_id, ""))
+            platform = Platform.PROXMOX if g.hypervisor else platforms.get(g.host_id, "")
+            d["platform"] = platform or None
+            d["capabilities"] = caps(g.kind, platform)
             out.append(d)
         return out
 
@@ -1203,7 +1214,9 @@ def build_app(rt: Runtime, sessions: Sessions | None = None) -> FastAPI:
         return {
             "guest": dump(g),
             "host": dump(h),
-            "capabilities": caps(g.kind, h.platform if h else ""),
+            "capabilities": caps(
+                g.kind, Platform.PROXMOX if g.hypervisor else (h.platform if h else "")
+            ),
             "service": dump(next((s for s in f.services() if s.guest_id == guest_id), None)),
             "jobs": dump([j for j in rt.engine.list() if j.target == guest_id][:10]),
             "insights": [insight(i) for i in f.insights if guest_id in i.objects],

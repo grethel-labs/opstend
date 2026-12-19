@@ -4882,5 +4882,6 @@
  "Use it with any OpenAI-compatible program: address {address}, the key as the API key.": "Usala con qualsiasi programma compatibile con OpenAI: indirizzo {address}, la chiave come chiave API.",
  "Your keys": "Le tue chiavi",
  "Your new key": "La tua nuova chiave",
- "{person} is not in a group that may use the AI models (such as ai).": "{person} non è in un gruppo che può usare i modelli di IA (come ai)."
+ "{person} is not in a group that may use the AI models (such as ai).": "{person} non è in un gruppo che può usare i modelli di IA (come ai).",
+ "Proxmox storage": "Archiviazione Proxmox"
 }
