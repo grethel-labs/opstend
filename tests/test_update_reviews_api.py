@@ -157,3 +157,22 @@ def test_only_an_administrator_approves(people):
     )  # fmt: skip
     r = operator.post(f"/api/workloads/{APP}/reviews/{APP}:0123456789ab/approve")
     assert r.status_code == 403
+
+
+def test_a_job_from_outside_is_never_approved_as_reviewed(demo):
+    rt, client = demo
+    refused = client.post(
+        "/api/jobs",
+        json={"title": "x", "target": f"workload/{APP}",
+              "steps": [{"action": "app.update.review", "params": {"workload": APP}}]},
+    )  # fmt: skip
+    assert refused.status_code == 422
+    made = client.post(
+        "/api/jobs",
+        json={"title": "x", "target": f"workload/{APP}", "steps": [
+            {"action": "workload.update",
+             "params": {"workload": APP, "images": {"mosquitto": "x@sha256:" + "1" * 64},
+                        "review": f"{APP}:0123456789ab", "reviewed": True}}]},
+    )  # fmt: skip
+    # Updates are prepared only on their own pages; a field from outside never approves.
+    assert made.status_code == 422

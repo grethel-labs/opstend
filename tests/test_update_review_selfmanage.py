@@ -98,3 +98,31 @@ def test_a_takeover_that_fixes_advisories_is_a_security_update():
         reviews=[review("patch", "passed").model_dump(mode="json")], reviews_ok=True,
     )  # fmt: skip
     assert p.security and "GHSA-1" in p.reason
+
+
+def test_the_approval_rests_only_on_a_stored_review_of_exactly_these_bytes():
+    moved = "ghcr.io/acme/notes:2.2@sha256:" + "e" * 64
+    item = ImageUpdate(service="web", current="ghcr.io/acme/notes:2.1", candidate=moved,
+                       kind="patch")  # fmt: skip
+    found = AppUpdates(id="notes", items=[item]).model_dump(mode="json")
+    # The review passed for other bytes: the new ones are reviewed first, nothing taken over.
+    [p] = plan(found, [review("patch", "passed")])
+    assert p.steps[0].action == "app.update.review"
+    assert p.steps[0].params["images"] == {"web": moved}
+
+
+def test_kill_switch_and_observe_stop_reviews_and_takeovers():
+    from opstend.core.policy import Autonomy, Governor, Policy, Verdict
+
+    start = plan(news("patch"))[0]
+    takeover = plan(news("patch"), [review("patch", "passed")])[0]
+    policy = Policy()
+    policy.kill_switch = True
+    for p in (start, takeover):
+        got = Governor(policy).decide(p.category, p.budget, urgent=p.urgent, reviewed=p.reviewed)
+        assert got.verdict == Verdict.WAIT_APPROVAL
+    policy = Policy()
+    policy.autonomy[Category.PATCH] = Autonomy.OBSERVE
+    for p in (start, takeover):
+        got = Governor(policy).decide(p.category, p.budget, urgent=p.urgent, reviewed=p.reviewed)
+        assert got.verdict == Verdict.RECORD_ONLY
