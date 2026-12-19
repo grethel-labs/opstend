@@ -436,6 +436,10 @@ def test_what_waits_is_read_for_the_applications_page(web):
     look(web, World())
     waits = follow.waiting(web.rt.store, "notes")
     assert waits is not None and (waits["version"], waits["status"]) == ("2.0.0", "waits")
+    (item,) = web.get("/api/catalog/published").json()["found"]
+    assert waits["key"] == item["key"]
+    look(web, World())
+    assert follow.waiting(web.rt.store, "notes")["key"] == item["key"], "stable while it waits"
     assert [r.text for r in waits["reasons"]] == [
         "Port 8080 of web becomes reachable in your network"
     ]

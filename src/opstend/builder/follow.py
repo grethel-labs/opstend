@@ -415,7 +415,8 @@ async def follow_all(rt: Runtime, report: Report, sources: Sources) -> None:
 
 def waiting(store: Any, adapter_id: str) -> dict[str, Any] | None:
     """The newer version of `adapter_id` that the last look found waiting for an
-    administrator: `{version, status: "waits", reasons}`, or None. `reasons` are `Note`s,
+    administrator: `{version, status: "waits", key, reasons}`, or None. `key` is what
+    `take` and `approve` are given; it stays the same while the same file waits. `reasons` are `Note`s,
     told in the reader's language when dumped like the found services."""
     report = kept(store)
     best: Found | None = None
@@ -429,7 +430,12 @@ def waiting(store: Any, adapter_id: str) -> dict[str, Any] | None:
             best = item
     if best is None or best.follow is None:
         return None
-    return {"version": best.version, "status": "waits", "reasons": list(best.follow.reasons)}
+    return {
+        "version": best.version,
+        "status": "waits",
+        "key": best.key,
+        "reasons": list(best.follow.reasons),
+    }
 
 
 async def approve(rt: Runtime, item: Found, text: str, user: str) -> str:
