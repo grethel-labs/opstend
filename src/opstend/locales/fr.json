@@ -5189,6 +5189,13 @@
  "{name}: {problem}": "{name} : {problem}",
  "this slot has no recovery inventory entry": "cet emplacement n'a pas d'entrée dans l'inventaire de reprise",
  "no application fills this slot yet": "aucune application ne remplit encore cet emplacement",
-  "Only a volume without backups can stay empty in a trial.": "Seul un volume sans sauvegarde peut rester vide lors d'un essai.",
-  "A secret has no value of its own in a trial.": "Un secret n'a pas de valeur propre lors d'un essai."
+ "Only a volume without backups can stay empty in a trial.": "Seul un volume sans sauvegarde peut rester vide lors d'un essai.",
+ "A secret has no value of its own in a trial.": "Un secret n'a pas de valeur propre lors d'un essai.",
+ "The host serves more than OpsTend. These ports stay reachable from where they are reachable today; name a port in `services` to narrow it or close it:": "L'hôte sert plus qu'OpsTend. Ces ports restent joignables depuis là où ils le sont aujourd'hui ; nommez un port dans `services` pour le restreindre ou le fermer :",
+ "anywhere": "de partout",
+ "unknown program": "programme inconnu",
+ "closed: {port} {what}": "fermé : {port} {what}",
+ "{port} from {where} (unknown, kept open)": "{port} depuis {where} (inconnu, reste ouvert)",
+ "{port} {what} from {where}": "{port} {what} depuis {where}",
+ "OpsTend could not read what {nodes} serves (no agent that answers); add rules for it yourself.": "OpsTend n'a pas pu lire ce que {nodes} sert (aucun agent ne répond) ; ajoutez vous-même les règles."
 }

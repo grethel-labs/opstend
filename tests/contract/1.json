@@ -841,7 +841,8 @@
     "name",
     "options",
     "rules",
-    "scope"
+    "scope",
+    "services"
    ]
   },
   "MCP prepare_update_rollout": {
@@ -1600,7 +1601,8 @@
     "name",
     "options",
     "rules",
-    "scope"
+    "scope",
+    "services"
    ]
   },
   "POST /api/proxmox/guests/{guest_id}/ha": {

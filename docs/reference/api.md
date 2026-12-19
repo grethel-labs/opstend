@@ -2632,6 +2632,7 @@ Body (`opstend__proxmox__firewall_write__Change`):
 | `groups` | map to list of object |  |  |
 | `deadline` | integer |  |  |
 | `management` | list of string |  |  |
+| `services` | list of ServiceChoice |  |  |
 
 ## Applications
 

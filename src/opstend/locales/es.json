@@ -5189,6 +5189,13 @@
  "{name}: {problem}": "{name}: {problem}",
  "this slot has no recovery inventory entry": "esta ranura no tiene entrada en el inventario de recuperación",
  "no application fills this slot yet": "ninguna aplicación ocupa aún esta ranura",
-  "Only a volume without backups can stay empty in a trial.": "Solo un volumen sin copia de seguridad puede quedar vacío en una prueba.",
-  "A secret has no value of its own in a trial.": "Un secreto no tiene un valor propio en una prueba."
+ "Only a volume without backups can stay empty in a trial.": "Solo un volumen sin copia de seguridad puede quedar vacío en una prueba.",
+ "A secret has no value of its own in a trial.": "Un secreto no tiene un valor propio en una prueba.",
+ "The host serves more than OpsTend. These ports stay reachable from where they are reachable today; name a port in `services` to narrow it or close it:": "El host ofrece más que OpsTend. Estos puertos siguen accesibles desde donde lo son hoy; nombra un puerto en `services` para restringirlo o cerrarlo:",
+ "anywhere": "desde cualquier lugar",
+ "unknown program": "programa desconocido",
+ "closed: {port} {what}": "cerrado: {port} {what}",
+ "{port} from {where} (unknown, kept open)": "{port} desde {where} (desconocido, se mantiene abierto)",
+ "{port} {what} from {where}": "{port} {what} desde {where}",
+ "OpsTend could not read what {nodes} serves (no agent that answers); add rules for it yourself.": "OpsTend no pudo leer lo que ofrece {nodes} (ningún agente responde); añade tú mismo las reglas."
 }
