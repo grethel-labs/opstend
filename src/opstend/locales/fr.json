@@ -4841,5 +4841,17 @@
  "Sign in through the sign-in service (OpenID Connect)": "Se connecter via le service de connexion (OpenID Connect)",
  "Switches off the login with e-mail address and master password at the server (it applies only when SSO is on). The master password stays: it still encrypts the vault.": "Désactive la connexion par adresse e-mail et mot de passe principal sur le serveur (uniquement si SSO est activé). Le mot de passe principal reste : il chiffre toujours le coffre.",
  "The issuer exactly as client-key-add printed it (authentik ends it with a slash), for example https://auth.example.org/application/o/opstend-client-vault/. The container may reach it only when its host is in the allowed hosts.": "L'issuer exactement comme client-key-add l'a affiché (authentik le termine par une barre oblique), par exemple https://auth.example.org/application/o/opstend-client-vault/. Le conteneur ne l'atteint que si son hôte figure parmi les hôtes autorisés.",
- "The secret client-key-add printed once.": "Le secret affiché une seule fois par client-key-add."
+ "The secret client-key-add printed once.": "Le secret affiché une seule fois par client-key-add.",
+ "Creating the VM {name}": "Création de la VM {name}",
+ "OpsTend has no access to the Proxmox VE API of this server yet.": "OpsTend n'a pas encore accès à l'API Proxmox VE de ce serveur.",
+ "OpsTend's Proxmox VE role is too small to make VMs. Update it first.": "Le rôle Proxmox VE d'OpsTend est trop limité pour créer des VM. Mettez-le d'abord à jour.",
+ "The VM answers at {address}": "La VM répond à l'adresse {address}",
+ "The VM for {name} could not be made: {reason}": "La VM pour {name} n'a pas pu être créée : {reason}",
+ "The backup of the VM was made, but it cannot be found.": "La sauvegarde de la VM a été faite, mais elle est introuvable.",
+ "The new VM reports no address (is its guest agent running?).": "La nouvelle VM n'indique aucune adresse (son agent invité fonctionne-t-il ?).",
+ "The new VM reports no address.": "La nouvelle VM n'indique aucune adresse.",
+ "This machine has no KVM (hardware virtualisation), so it runs containers only.": "Cette machine n'a pas de KVM (virtualisation matérielle) et n'exécute donc que des conteneurs.",
+ "This machine is not a Proxmox VE server.": "Cette machine n'est pas un serveur Proxmox VE.",
+ "libvirt is not installed on this machine.": "libvirt n'est pas installé sur cette machine.",
+ "{name} cannot be a guest name.": "{name} ne peut pas être un nom d'invité."
 }

@@ -1,0 +1,267 @@
+"""What every VM backend shares: the pinned image, the sizes, the first-boot
+configuration and how the guest joins the fleet.
+
+An application that runs as a VM gets a guest of its own (a Debian 13 cloud image), with
+the application's data on a second disk. The guest joins the fleet as a **managed node
+without a vote** (`NODE_LABELS`), and the application's containers then run inside it
+through the Podman backend of that node. So a VM backend only makes, runs and removes the
+guest; everything about the units themselves is `PodmanBackend`, called with the guest's
+runner. Commands run only inside the guest: OpsTend never runs one on the hypervisor on
+behalf of an application, except the fixed, validated ones that make and remove the guest.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import json
+import math
+import re
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Any, Protocol
+
+from opstend.core.jobs import JobError
+from opstend.i18n import tr
+from opstend.workloads.backends import Kind
+from opstend.workloads.backends.podman import PodmanBackend
+
+if TYPE_CHECKING:
+    from opstend.workloads.models import Workload
+
+SETUP_USER = "opstend-setup"
+# Where Podman keeps images and volumes in the guest: the data disk is mounted here, so a
+# snapshot or backup of the guest holds the application's data too.
+DATA_MOUNT = "/var/lib/containers"
+DATA_LABEL = "opstend-data"
+# The second disk of a guest on Proxmox (scsi1) and on libvirt (virtio, serial "opstenddata").
+PROXMOX_DATA_DEVICE = "/dev/disk/by-id/scsi-0QEMU_QEMU_HARDDISK_drive-scsi1"
+LIBVIRT_DATA_SERIAL = "opstenddata"
+LIBVIRT_DATA_DEVICE = f"/dev/disk/by-id/virtio-{LIBVIRT_DATA_SERIAL}"
+# How the guest joins: managed (carries out, never decides), no vote, no applications
+# placed there by chance (an application is put there on purpose, by its own backend).
+NODE_LABELS = ("voter=no", "trust=managed", "role=guest-vm")
+NAME = re.compile(r"^[a-z][a-z0-9-]{0,30}[a-z0-9]$")
+
+
+@dataclass(frozen=True)
+class Image:
+    """A guest image, by exactly one file whose checksum is checked before any use."""
+
+    url: str
+    digest: str  # hex
+    algo: str  # the checksum Debian publishes: sha512
+    file: str  # its name in the host's image storage
+
+    def verify(self, got: str) -> bool:
+        return got.lower() == self.digest.lower()
+
+
+# Debian 13 "trixie" generic cloud image, build 20261217-2695, checked against the
+# SHA512SUMS that cloud.debian.org publishes for that build.
+DEBIAN_13 = Image(
+    url=(
+        "https://cloud.debian.org/images/cloud/trixie/20261217-2695/"
+        "debian-13-genericcloud-amd64-20261217-2695.qcow2"
+    ),
+    digest=(
+        "95353a3ba8480eb3560ccbb6cff82738d9d0fb066cc30fff9ce8d6978468f8cb"
+        "82d5b935b8f150d3f481f33dba62be6b2236e7a79111e33569762269867a2e42"
+    ),
+    algo="sha512",
+    file="opstend-debian-13-20261217-2695-amd64.qcow2",
+)
+
+
+@dataclass(frozen=True)
+class Size:
+    """What a guest gets. Small by default; an application's own resources raise it."""
+
+    memory_mb: int = 1024
+    cores: int = 1
+    disk_gb: int = 6  # the guest's system
+    data_gb: int = 8  # the application's data, its own disk
+
+
+def size_for(w: Workload) -> Size:
+    """The default size, raised to what the application says it needs (plus room for the
+    system under it)."""
+    base, r = Size(), w.resources
+    return Size(
+        memory_mb=max(base.memory_mb, r.memory_mb + 512),
+        cores=max(base.cores, math.ceil(r.cpus)),
+        disk_gb=base.disk_gb,
+        data_gb=max(base.data_gb, r.storage_gb),
+    )
+
+
+def guest_name(w: Workload) -> str:
+    """The guest's host name, which is its node's name in the fleet."""
+    name = re.sub(r"[^a-z0-9-]", "-", f"vm-{w.id}".lower()).strip("-")[:32].strip("-")
+    if not NAME.fullmatch(name):
+        raise ValueError(tr("{name} cannot be a guest name.", name=w.id))
+    return name
+
+
+def user_data(
+    name: str,
+    host_key: str,
+    host_key_public: str,
+    setup_key: str,
+    data_device: str,
+) -> str:
+    """Cloud-init for the first boot: the host name, the host key OpsTend made (and no
+    other), the one-off setup login, the guest agent and Podman, the data disk, and
+    cloud-init turned off at the end."""
+    data = {
+        "hostname": name,
+        "manage_etc_hosts": True,
+        "ssh_deletekeys": False,
+        "ssh_genkeytypes": [],
+        "ssh_keys": {
+            "ed25519_private": host_key.strip() + "\n",
+            "ed25519_public": host_key_public,
+        },
+        "disable_root": True,
+        "ssh_pwauth": False,
+        "users": [
+            {
+                "name": SETUP_USER,
+                "gecos": "OpsTend setup (removed after the join)",
+                "sudo": "ALL=(ALL) NOPASSWD:ALL",
+                "lock_passwd": True,
+                "ssh_authorized_keys": [setup_key],
+            }
+        ],
+        "package_update": True,
+        # qemu-guest-agent: not in the image; it tells the hypervisor the guest's address.
+        "packages": ["qemu-guest-agent", "podman", "curl", "ca-certificates"],
+        "fs_setup": [
+            {
+                "label": DATA_LABEL,
+                "filesystem": "ext4",
+                "device": data_device,
+                "partition": "none",
+                "overwrite": False,
+            }
+        ],
+        "mounts": [[f"LABEL={DATA_LABEL}", DATA_MOUNT, "ext4", "defaults,nofail", "0", "2"]],
+        "runcmd": [
+            ["systemctl", "enable", "--now", "qemu-guest-agent"],
+            # `--restart always` containers come back with the guest.
+            ["systemctl", "enable", "podman-restart.service"],
+            ["touch", "/etc/cloud/cloud-init.disabled"],
+        ],
+    }
+    return "#cloud-config\n" + json.dumps(data, indent=1) + "\n"
+
+
+class Fleet(Protocol):
+    """What making a guest needs from the running OpsTend node (`RuntimeFleet`)."""
+
+    async def on_server(
+        self, server: str, request: dict[str, Any], timeout: float
+    ) -> dict[str, Any]: ...
+
+    async def first_boot(self, address: str, host_key: str, private: str) -> None: ...
+
+    async def join(
+        self, name: str, address: str, host_key: str, private: str
+    ) -> dict[str, Any]: ...
+
+    async def drop_setup_login(self, address: str, host_key: str, private: str) -> None: ...
+
+    async def remove_node(self, node_id: str) -> None: ...
+
+
+@dataclass(frozen=True)
+class Made:
+    """What `GuestBackend.make_guest` made."""
+
+    name: str
+    address: str
+    node: str  # the guest's node in the fleet
+    host: str  # its host in the fleet: where the application's units run
+    made: dict[str, Any]  # what the hypervisor's command answered
+
+
+class GuestBackend(PodmanBackend):
+    """Applications as VMs, whatever the hypervisor: the Podman backend of the guest's
+    node (every unit operation is inherited), plus making the guest."""
+
+    kind: Kind = Kind.VM
+
+    def __init__(self, fleet: Fleet) -> None:
+        self.fleet = fleet
+
+    async def make_guest(
+        self,
+        w: Workload,
+        *,
+        server: str,
+        request: dict[str, Any],
+        address: str = "",
+        find_address: Callable[[dict[str, Any]], Awaitable[str]],
+        log: Callable[[str], Awaitable[None] | None] | None = None,
+    ) -> Made:
+        """Make the guest with the hypervisor's fixed command (`request` plus the name and
+        the keys made here, in memory), wait for its address (`address`, or
+        `find_address`), join it to the fleet and drop the one-off setup login. A failure
+        takes away what was made: the node first, then the guest."""
+        from opstend.directory_vm import keypair
+
+        name = guest_name(w)
+        host_private, host_public = keypair()
+        setup_private, setup_public = keypair()
+        made: dict[str, Any] = {}
+        node: dict[str, Any] = {}
+
+        async def say(text: str) -> None:
+            if log is not None and (done := log(text)) is not None:
+                await done
+
+        try:
+            await say(tr("Creating the VM {name}", name=name))
+            made = await self.fleet.on_server(
+                server,
+                {
+                    **request,
+                    "action": "create",
+                    "name": name,
+                    "host_key": host_private,
+                    "host_key_public": host_public,
+                    "setup_key": setup_public,
+                },
+                1800,
+            )
+            del host_private
+            ip = address.split("/")[0] if address else await find_address(made)
+            await say(tr("The VM answers at {address}", address=ip))
+            await self.fleet.first_boot(ip, host_public, setup_private)
+            await self.fleet.on_server(server, {"action": "finish", **_ident(made)}, 120)
+            node = await self.fleet.join(name, ip, host_public, setup_private)
+            await self.fleet.drop_setup_login(ip, host_public, setup_private)
+        except BaseException as exc:
+            await self._undo(server, made, node.get("node_id"))
+            if isinstance(exc, Exception) and not isinstance(exc, JobError):
+                raise JobError(
+                    tr(
+                        "The VM for {name} could not be made: {reason}",
+                        name=name,
+                        reason=str(exc)[:300],
+                    )
+                ) from exc
+            raise
+        return Made(name, ip, str(node["node_id"]), str(node["host_id"]), made)
+
+    async def _undo(self, server: str, made: dict[str, Any], node_id: str | None) -> None:
+        if node_id:
+            with contextlib.suppress(Exception):  # the guest is removed in any case
+                await self.fleet.remove_node(node_id)
+        if made:
+            with contextlib.suppress(Exception):
+                await self.fleet.on_server(server, {"action": "remove", **_ident(made)}, 300)
+
+
+def _ident(made: dict[str, Any]) -> dict[str, Any]:
+    """What names a guest to the hypervisor's command."""
+    return {k: made[k] for k in ("vmid", "name") if k in made}
