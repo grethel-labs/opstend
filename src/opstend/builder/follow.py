@@ -413,6 +413,25 @@ async def follow_all(rt: Runtime, report: Report, sources: Sources) -> None:
         log.info("%s follows version %s", state.adapter, item.version)
 
 
+def waiting(store: Any, adapter_id: str) -> dict[str, Any] | None:
+    """The newer version of `adapter_id` that the last look found waiting for an
+    administrator: `{version, status: "waits", reasons}`, or None. `reasons` are `Note`s,
+    told in the reader's language when dumped like the found services."""
+    report = kept(store)
+    best: Found | None = None
+    for item in report.found if report else []:
+        if (
+            item.follow is not None
+            and item.follow.state == "waits"
+            and item.follow.adapter == adapter_id
+            and (best is None or newer(item.version, best.version))
+        ):
+            best = item
+    if best is None or best.follow is None:
+        return None
+    return {"version": best.version, "status": "waits", "reasons": list(best.follow.reasons)}
+
+
 async def approve(rt: Runtime, item: Found, text: str, user: str) -> str:
     """An administrator lets a newer version that waits replace the one in use."""
     if item.follow is None or item.follow.state != "waits":
@@ -454,4 +473,5 @@ __all__ = [
     "superseded",
     "taken_from",
     "unsafe",
+    "waiting",
 ]

@@ -428,3 +428,15 @@ def test_an_entry_at_the_found_version_is_recognised_from_the_found_file(web):
     (item,) = look_old(web, world)["found"]
     assert item["follow"]["state"] == "current"
     assert web.rt.store.get(follow.KIND, "notes") is not None
+
+
+def test_what_waits_is_read_for_the_applications_page(web):
+    acme(web)
+    approved(web, text=ADAPTER.replace("exposure: lan", "exposure: internal"))
+    look(web, World())
+    waits = follow.waiting(web.rt.store, "notes")
+    assert waits is not None and (waits["version"], waits["status"]) == ("2.0.0", "waits")
+    assert [r.text for r in waits["reasons"]] == [
+        "Port 8080 of web becomes reachable in your network"
+    ]
+    assert follow.waiting(web.rt.store, "other") is None
