@@ -11,6 +11,7 @@ import asyncio
 import contextlib
 import re
 import secrets as pysecrets
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -171,7 +172,7 @@ async def observe(
 ) -> Outcome:
     """Check running containers, wait, and check again. `hidden` values never leave in logs."""
     outcome = Outcome()
-    outcome.checks = await manager.smoke_tests(w, runner)
+    outcome.checks = await manager.smoke_tests(w, runner, hidden=hidden)
     passed = all(c["ok"] for c in outcome.checks)
     before = await _states(w, runner)
     if passed:
@@ -181,7 +182,7 @@ async def observe(
     outcome.containers = after
     failing = _unstable(before, after)
     if passed and not failing:
-        outcome.checks = await manager.smoke_tests(w, runner)
+        outcome.checks = await manager.smoke_tests(w, runner, hidden=hidden)
         passed = all(c["ok"] for c in outcome.checks)
     outcome.ok = passed and not failing
     outcome.failing = [n.removeprefix(f"{w.id}-") for n in failing]
@@ -255,11 +256,13 @@ async def run(
     secrets: dict[str, str],
     runner: Runner,
     settle: float = SETTLE_SECONDS,
+    dns: Sequence[str] = (),
 ) -> Outcome:
-    """Deploy, check, wait, check again. Removes everything afterwards."""
+    """Deploy, check, wait, check again. Removes everything afterwards. `dns`: the
+    servers the trial's networks ask for other names (`directory_resolver.container_dns`)."""
     hidden = list(secrets.values())
     try:
-        plan = podman_plan(w, "127.0.0.1", [])
+        plan = podman_plan(w, "127.0.0.1", [], dns=dns)
         try:
             await manager.execute(plan, runner, _Throwaway(secrets))  # type: ignore[arg-type]
         except Exception as exc:

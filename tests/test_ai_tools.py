@@ -115,6 +115,9 @@ def test_no_tool_leads_to_an_approval_or_a_secret():
                 "/api/rollouts",
                 "/api/network/insights/{id}/fix",
                 "/api/cluster/host-changes",
+                # Both only prepare a job that a person approves (an administrator).
+                "/api/model-table",
+                "/api/model-service/replace",
             ), "a new route that changes something needs a look at what it can do"
 
 

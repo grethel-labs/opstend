@@ -120,6 +120,11 @@ work with either, and with a FreeIPA of your own.
   (`DNS=` and `Domains=~zone`) and restarts resolved. Without it, it rewrites
   `/etc/resolv.conf` only inside a marked block and keeps the former servers after the
   Directory. `mode: off` removes exactly what it wrote. It never follows symlinks.
+  Containers keep the former servers: Podman's DNS asks only the first server and passes
+  on the Directory's refusal of every other name. Every Podman network with DNS gets them
+  as upstream (`podman network update --dns-add`), a containers.conf drop-in gives them
+  to containers created later, and the leader keeps them per node for the networks it
+  creates there later (`--dns`).
 - The leader applies it to each node through its agent when the Directory, its zone or the
   mode change, and checks with a lookup of the Directory's own name.
 

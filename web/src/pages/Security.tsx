@@ -58,6 +58,34 @@ export function Security() {
         <Kpi label={t("Reachable from outside")} value={f.filter((x) => x.exposed).length} />
         <Kpi label={t("Hardening")} value={by("hardening").length} hint={t("open items")} />
       </div>
+      {(source.release?.versions?.length || source.release?.services?.length) ? (
+        <Card title={t("Coverage of the running OpsTend release and security services")} flush>
+          <div data-testid="release-coverage">
+            {(source.release?.versions ?? []).map((v) => (
+              <div key={v.version} className="item">
+                <div className="row between">
+                  <span className="title">{t("OpsTend")} {v.version}</span>
+                  <Pill state={v.evidence === "verified" ? "ok" : "warning"}>
+                    {v.evidence === "verified" ? t("evidence verified") : v.evidence === "mismatched" ? t("evidence does not match") : t("no evidence")}
+                  </Pill>
+                </div>
+                <p className="small muted">{t("Nodes")}: {v.nodes.join(", ")}{v.components > 0 && ` · ${tn("{count} component checked", "{count} components checked", v.components)}`}</p>
+                {v.reason && <p className="small">{v.reason}</p>}
+                {v.mismatched.length > 0 && <p className="small">{v.mismatched.join("; ")}</p>}
+              </div>
+            ))}
+            {(source.release?.services ?? []).map((s) => (
+              <div key={s.workload} className="item">
+                <div className="row between">
+                  <span className="title">{s.name}</span>
+                  <Pill state={s.scanned ? "ok" : "warning"}>{s.scanned ? t("image scanned") : t("image not scanned")}</Pill>
+                </div>
+                <p className="small muted">{s.node} · {s.images.map((i) => i.image.split("@")[1]?.slice(0, 19) ?? i.image).join(", ")}</p>
+              </div>
+            ))}
+          </div>
+        </Card>
+      ) : null}
       <Card title={t("Findings by urgency")} flush>
         {f.length === 0 && <Empty>{source.unreachable_since ? t("No open findings are known, but without vulnerability data new flaws are not found.") : t("No open findings.")}</Empty>}
         {f.map((x) => (

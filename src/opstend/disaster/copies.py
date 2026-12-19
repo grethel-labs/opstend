@@ -24,6 +24,7 @@ from opstend.core.models import utcnow
 from opstend.core.store import Store
 from opstend.disaster import archive
 from opstend.i18n import tr
+from opstend.workloads import locations
 
 if TYPE_CHECKING:
     from opstend.runtime import Runtime
@@ -32,11 +33,22 @@ log = logging.getLogger("opstend.disaster")
 
 KIT = "disaster.kit"  # meta: {"public": …, "created_at": …}
 LATEST = "disaster.latest"  # meta: {"name": …, "created": …, "fingerprint": …, "kit": …}
-OUTSIDE = "disaster.outside"  # meta: {"state", "name", "snapshot" | "error", "at", "to"}
+# meta: {location id: {"state", "name", "snapshot" | "error", "at", "to"}}; before storage
+# locations one flat value, read by `outside_copies` as the location it names
+OUTSIDE = "disaster.outside"
 KEEP = 7
 SOONEST = timedelta(minutes=10)  # not more often than this, however much changes
 LONGEST = timedelta(hours=24)
 NAME = re.compile(r"opstend-state-\d{8}T\d{6}Z\.opr")
+
+
+def outside_copies(store: Store) -> dict[str, dict[str, Any]]:
+    """OpsTend's own copy in each storage location, by location id."""
+    found = json.loads(store.meta(OUTSIDE) or "{}")
+    if "state" in found:  # the one value from before storage locations
+        place = locations.by_description(store, found.get("to"))
+        return {place: found} if place else {}
+    return {k: dict(v) for k, v in found.items() if isinstance(v, dict)}
 
 
 def _meta(rt: Runtime, key: str) -> dict[str, Any]:
@@ -197,9 +209,17 @@ async def fetch(rt: Runtime) -> None:
     keep(rt, name, response.content)
 
 
+def _first_outside(store: Store, found: dict[str, dict[str, Any]]) -> dict[str, Any]:
+    first = locations.chosen(store, None)
+    if first is not None and first.id in found:
+        return found[first.id]
+    return next(iter(found.values()), {})
+
+
 def overview(rt: Runtime) -> dict[str, Any]:
     """What a person needs to know: is there a kit, and where are copies."""
     chosen, last = kit(rt), latest(rt)
+    outside = outside_copies(rt.store)
     nodes = []
     for node in rt.store.list("node"):
         have = node.get("recovery_copy")
@@ -226,8 +246,10 @@ def overview(rt: Runtime) -> dict[str, Any]:
         "latest": {k: last[k] for k in ("name", "created", "bytes")} if last else None,
         "nodes": nodes,
         "places_with_current_copy": len({n["site"] for n in current}),
-        # Off-site: copied along with the applications' backups (workloads.backup_ops).
-        "outside": _meta(rt, OUTSIDE) or None,
+        # Off-site: copied along with the applications' backups (workloads.backup_ops);
+        # `outside` is the first backup target's, as before storage locations.
+        "outside": _first_outside(rt.store, outside) or None,
+        "outside_copies": outside,
         "ready": bool(chosen) and bool(current),
     }
 
@@ -235,19 +257,53 @@ def overview(rt: Runtime) -> dict[str, Any]:
 RETRY_OUTSIDE = timedelta(minutes=10)  # after a copy of the state that did not reach the storage
 
 
-def unsent_outside(store: Store, where: str, now: datetime | None = None) -> str | None:
+def unsent_outside(store: Store, location_id: str, now: datetime | None = None) -> str | None:
     """The name of the newest copy of OpsTend's state when it is not in the storage outside
-    the fleet (`where`, as `outside.describe` names it) yet; None when it is there, or when
+    the fleet at `location_id` yet; None when it is there, or when
     the last try failed less than ten minutes ago.
     """
     newest = json.loads(store.meta(LATEST) or "{}").get("name")
     if not newest:
         return None
-    done = json.loads(store.meta(OUTSIDE) or "{}")
-    if done.get("name") == newest and done.get("to") == where:
+    done = outside_copies(store).get(location_id, {})
+    if done.get("name") == newest:
         if done.get("state") == "copied":
             return None
         at = done.get("at")
         if at and (now or utcnow()) - datetime.fromisoformat(at) < RETRY_OUTSIDE:
             return None
     return str(newest)
+
+
+RESTORED = "disaster.restored"  # meta: {"copy": when the copy was made, "at": restore time, "as"}
+NOTICE_DAYS = 14  # how long a restored OpsTend keeps saying what the copy could not hold
+
+
+def restored_notice(store: Store, now: datetime | None = None) -> list[dict[str, Any]]:
+    """For two weeks after a restore from a copy: what was decided after the copy is gone,
+    so what was revoked since may work again. An insight, not an incident: nothing is
+    broken, but a person has to look once."""
+    found = json.loads(store.meta(RESTORED) or "{}")
+    if not found.get("at"):
+        return []
+    at = datetime.fromisoformat(found["at"])
+    if (now or utcnow()) - at > timedelta(days=NOTICE_DAYS):
+        return []
+    made = datetime.fromisoformat(found["copy"]).strftime("%Y-%m-%d %H:%M UTC")
+    return [
+        {
+            "id": "restored-from-copy",
+            "target": "cluster",
+            "workload": None,
+            "severity": "medium",
+            "title": tr("OpsTend was restored from a copy of {made}", made=made),
+            "detail": tr(
+                "What was decided after that time is gone: an API token, account, "
+                "second factor or machine that was revoked or removed since may work or "
+                "be listed again, and tokens, accounts and settings made since are missing. "
+                "Look at Accounts, API tokens and Cluster and roles, and remove again what "
+                "should stay gone."
+            ),
+            "at": found["at"],
+        }
+    ]

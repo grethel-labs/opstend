@@ -267,16 +267,232 @@ test("OpenBao keeps the secrets, and OpsTend's own access data is named as such"
   await expect(page.getByRole("button", { name: /Stop using/ })).toHaveCount(0);
 });
 
-test("storage outside the fleet is set up, with an honest warning until then", async ({ page }) => {
-  await page.goto("/#/settings?tab=offsite");
-  await expect(page.getByText("Backups only exist on your own machines.")).toBeVisible();
-  await page.getByRole("button", { name: "Set up storage" }).click();
-  await page.getByRole("button", { name: "SFTP" }).click();
-  await expect(page.locator('[name="offsite-host_key"]')).toBeVisible();
-  await page.locator('[name="offsite-host"]').fill("backup.example.com");
-  await page.locator('[name="account-password"]').fill("the demo asks for none");
-  await page.getByRole("button", { name: "Check and save" }).click();
-  await expect(page.getByText("The demo does not connect to any storage.")).toBeVisible();
+test("an application outside OpsTend gets read access to OpenBao and its values", async ({ page }) => {
+  await page.goto("/#/settings?tab=secrets");
+  const card = page.locator("section", { has: page.getByRole("heading", { name: "Access for applications outside OpsTend" }) });
+  await expect(card).toContainText("never write");
+  const row = card.locator("tr", { hasText: "workstation" });
+  await expect(row).toContainText("apps/workstation/");
+  // A new access: role ID and secret ID once, never again.
+  await card.locator('[name="access-name"]').fill("printer");
+  await card.getByRole("button", { name: "Create access" }).click();
+  const issued = card.getByTestId("app-access-issued");
+  await expect(issued).toContainText("They are shown once");
+  await expect(issued.locator('[name="issued-secret-id"]')).toHaveValue(/^demo-/);
+  await issued.getByRole("button", { name: "I have kept them" }).click();
+  await expect(card.getByTestId("app-access-issued")).toHaveCount(0);
+  await expect(card.locator("tr", { hasText: "printer" })).toContainText("apps/printer/");
+  // Values: listed by path and field, a generated one shown once, revealed on request.
+  await row.getByRole("button", { name: "Values" }).click();
+  const values = card.getByTestId("app-values");
+  await expect(values).toContainText("ws-main/anna");
+  await values.locator('[name="value-path"]').fill("ws-main/ben");
+  await values.getByRole("button", { name: "Store" }).click();
+  const shown = values.getByTestId("app-value-shown");
+  await expect(shown.locator('[name="shown-value"]')).toHaveValue(/^[A-Za-z0-9]{32}$/);
+  const generated = await shown.locator('[name="shown-value"]').inputValue();
+  await shown.getByRole("button", { name: "Hide" }).click();
+  await expect(values.locator("tr", { hasText: "ws-main/ben" })).toContainText("password");
+  await expect(values).not.toContainText(generated);
+  await values.getByRole("button", { name: "Reveal password of ws-main/ben" }).click();
+  await expect(values.getByTestId("app-value-shown").locator('[name="shown-value"]')).toHaveValue(generated);
+  // Paths outside the access are refused with the reason.
+  await values.locator('[name="value-path"]').fill("../other/x");
+  await values.getByRole("button", { name: "Store" }).click();
+  await expect(values).toContainText("Each part of a path");
+  await card.getByRole("button", { name: "Remove the access printer" }).click();
+  await expect(card.locator("tr", { hasText: "printer" })).toHaveCount(0);
+});
+
+test("the demo shows two storage locations with the state of the copies", async ({ page }) => {
+  await page.goto("/#/settings?tab=storage");
+  await expect(page.getByTestId("location-nas")).toContainText("Backup target 1");
+  await expect(page.getByTestId("location-internxt")).toContainText("Backup target 2");
+  await expect(page.getByTestId("location-nas")).toContainText("https://nas.example.com/remote.php/dav/files/backup");
+  await expect(page.getByText("Internxt · failed").first()).toBeVisible();
+  await expect(page.getByText("NAS · Outside").first()).toBeVisible();
+});
+
+const LOCATIONS = {
+  locations: [
+    { id: "aa11", name: "NAS at the first site", kind: "webdav", target: { url: "https://nas.example.com/dav", user: "me" }, where: "https://nas.example.com/dav/opstend", use: "backup", append_only: false, own_repository_key: false, needs_sign_in: false,
+      checked: { ok: true, at: new Date().toISOString(), reachable_from: ["a"], free_bytes: 50e9, total_bytes: 1e12 }, created_at: "2026-12-01T00:00:00+00:00" },
+    { id: "bb22", name: "Internxt", kind: "internxt", target: { email: "me@example.com", path: "opstend" }, where: "internxt:me@example.com:opstend", use: "backup", append_only: false, own_repository_key: false, needs_sign_in: false,
+      checked: { ok: false, at: "2026-12-01T00:00:00+00:00", errors: { a: "Sign-in failed." } }, created_at: "2026-12-01T00:00:00+00:00" },
+  ],
+  rules: { backup_targets: [{ location: "aa11", keep: { daily: 7, weekly: 4, monthly: 6 } }, { location: "bb22", keep: { daily: 3, weekly: 2, monthly: 1 } }] },
+  applications: [
+    { workload: "w1", name: "Wiki", backup: new Date().toISOString(), copies: { aa11: { state: "copied", at: new Date().toISOString(), error: "" }, bb22: { state: "failed", at: "2026-12-01T00:00:00+00:00", error: "Sign-in failed." } } },
+  ],
+};
+
+// The service worker would answer these requests itself and hide the mocks.
+test.describe("storage locations", () => {
+  test.use({ serviceWorkers: "block" });
+
+  test("storage outside the fleet is set up, with an honest warning until then", async ({ page }) => {
+    await page.route("**/api/storage", (route) => route.fulfill({ json: { locations: [], rules: { backup_targets: [] }, applications: [] } }));
+    await page.goto("/#/settings?tab=offsite"); // the old link opens the storage tab
+    await expect(page.getByRole("tab", { name: "Storage" })).toHaveAttribute("aria-selected", "true");
+    await expect(page.getByText("Backups only exist on your own machines.")).toBeVisible();
+    await page.getByRole("button", { name: "Add storage" }).click();
+    for (const kind of ["S3", "SFTP", "WebDAV", "Internxt", "rclone", "REST server"]) await expect(page.getByRole("button", { name: kind, exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "SFTP" }).click();
+    await expect(page.locator('[name="storage-host_key"]')).toBeVisible();
+    await page.locator('[name="storage-name"]').fill("Office server");
+    await page.locator('[name="storage-host"]').fill("backup.example.com");
+    await page.locator('[name="account-password"]').fill("the demo asks for none");
+    await page.getByRole("button", { name: "Check and save" }).click();
+    await expect(page.getByText("The demo does not connect to any storage.")).toBeVisible();
+  });
+
+  test("a WebDAV location is added, listed with its backup targets and warnings", async ({ page }) => {
+    let sent: Record<string, unknown> | undefined;
+    let added = false;
+    await page.route("**/api/storage", (route) => route.fulfill({ json: added ? LOCATIONS : { locations: [], rules: { backup_targets: [] }, applications: [] } }));
+    await page.route("**/api/storage/locations", (route) => {
+      sent = route.request().postDataJSON();
+      added = true;
+      return route.fulfill({ json: { id: "aa11", created: true, copies: 0, password: "once-shown-password" } });
+    });
+    await page.goto("/#/settings?tab=storage");
+    await page.getByRole("button", { name: "Add storage" }).click();
+    await page.getByRole("button", { name: "WebDAV", exact: true }).click();
+    await page.locator('[name="storage-url"]').fill("http://nas.example.com/dav");
+    await expect(page.getByText("Without https the password travels readable.")).toBeVisible();
+    await page.locator('[name="storage-url"]').fill("https://nas.example.com/dav");
+    await expect(page.getByText("Without https the password travels readable.")).toHaveCount(0);
+    await page.locator('[name="storage-vendor"]').selectOption("owncloud");
+    await page.locator('[name="storage-user"]').fill("me");
+    await page.locator('[name="storage-login"]').fill("app-password");
+    await page.locator('[name="storage-name"]').fill("NAS at the first site");
+    await page.locator('[name="account-password"]').fill("mine");
+    await page.getByRole("button", { name: "Check and save" }).click();
+    await expect(page.getByTestId("new-repository-password").getByTestId("copy-value")).toHaveText("once-shown-password");
+    expect(sent).toMatchObject({
+      your_password: "mine", name: "NAS at the first site", kind: "webdav", backup_target: true, append_only: false,
+      target: { url: "https://nas.example.com/dav", vendor: "owncloud", user: "me" }, secrets: { login: "app-password" },
+    });
+    expect(Object.keys(sent!.target as object)).not.toContain("bucket");
+    await page.getByRole("button", { name: "I have saved it" }).click();
+    const row = page.getByTestId("location-aa11");
+    await expect(row).toContainText("Backup target 1");
+    await expect(row).toContainText("https://nas.example.com/dav/opstend");
+    await expect(page.getByTestId("location-bb22")).toContainText("Not reached");
+    await expect(page.getByTestId("target-bb22")).toContainText("2. Internxt");
+    const wiki = page.getByTestId("app-w1");
+    await expect(wiki).toContainText("NAS at the first site · Outside");
+    await expect(wiki).toContainText("Internxt · failed");
+    await expect(page.getByText("Copies to Internxt have not worked for a day")).toBeVisible();
+    await expect(page.getByText("Less than a tenth of NAS at the first site is free.")).toBeVisible();
+  });
+
+  test("the password of an existing repository is asked for only when the API says so", async ({ page }) => {
+    await page.route("**/api/storage", (route) => route.fulfill({ json: { locations: [], rules: { backup_targets: [] }, applications: [] } }));
+    await page.route("**/api/storage/locations", (route) => {
+      const body = route.request().postDataJSON();
+      if (!body.secrets.password) return route.fulfill({ status: 409, json: { detail: { need: "password", detail: "A repository is there." } } });
+      return route.fulfill({ json: { id: "dd44", created: false, copies: 3, password: null } });
+    });
+    await page.goto("/#/settings?tab=storage");
+    await page.getByRole("button", { name: "Add storage" }).click();
+    await expect(page.locator('[name="storage-password"]')).toHaveCount(0);
+    await page.locator('[name="storage-name"]').fill("Old");
+    await page.locator('[name="storage-endpoint"]').fill("https://s3.example.com");
+    await page.locator('[name="storage-bucket"]').fill("copies");
+    await page.locator('[name="storage-access_key"]').fill("A");
+    await page.locator('[name="storage-secret_key"]').fill("S");
+    await page.locator('[name="account-password"]').fill("mine");
+    await page.getByRole("button", { name: "Check and save" }).click();
+    await expect(page.getByText("A repository is there.")).toBeVisible();
+    await page.locator('[name="storage-password"]').fill("own");
+    await page.getByRole("button", { name: "Check and save" }).click();
+    await expect(page.locator('[name="storage-password"]')).toHaveCount(0);
+  });
+
+  test("Internxt asks for the two-factor code only when the server needs one", async ({ page }) => {
+    const sent: Record<string, any>[] = [];
+    await page.route("**/api/storage", (route) => route.fulfill({ json: { locations: [], rules: { backup_targets: [] }, applications: [] } }));
+    await page.route("**/api/storage/locations", (route) => {
+      const body = route.request().postDataJSON();
+      sent.push(body);
+      if (!body.secrets.code) return route.fulfill({ status: 409, json: { detail: { need: "code", detail: "Internxt asks for a two-factor code." } } });
+      return route.fulfill({ json: { id: "cc33", created: true, copies: 0, password: null } });
+    });
+    await page.goto("/#/settings?tab=storage");
+    await page.getByRole("button", { name: "Add storage" }).click();
+    await page.getByRole("button", { name: "Internxt", exact: true }).click();
+    await expect(page.getByText("Needs an Internxt plan that allows rclone.")).toBeVisible();
+    await expect(page.getByText("This direct way stays the recommended one.")).toBeVisible();
+    await expect(page.locator('[name="storage-code"]')).toHaveCount(0);
+    await page.locator('[name="storage-name"]').fill("Internxt");
+    await page.locator('[name="storage-email"]').fill("me@example.com");
+    await page.locator('[name="storage-path"]').fill("opstend");
+    await page.locator('[name="storage-login"]').fill("secret");
+    await page.locator('[name="account-password"]').fill("mine");
+    await page.getByRole("button", { name: "Check and save" }).click();
+    await expect(page.getByText("Internxt asks for a two-factor code.")).toBeVisible();
+    await page.locator('[name="storage-code"]').fill("123456");
+    await page.getByRole("button", { name: "Check and save" }).click();
+    await expect(page.locator('[name="storage-code"]')).toHaveCount(0);
+    expect(sent).toHaveLength(2);
+    expect(sent[1]).toMatchObject({ kind: "internxt", target: { email: "me@example.com", path: "opstend" }, secrets: { login: "secret", code: "123456" } });
+  });
+
+  test("a pasted rclone remote that reads files of the machine is refused with the reason", async ({ page }) => {
+    await page.route("**/api/storage", (route) => route.fulfill({ json: { locations: [], rules: { backup_targets: [] }, applications: [] } }));
+    await page.route("**/api/storage/locations", (route) => route.fulfill({ status: 422, json: { detail: "The remote type local is refused: it reads the files of this machine." } }));
+    await page.goto("/#/settings?tab=storage");
+    await page.getByRole("button", { name: "Add storage" }).click();
+    await page.getByRole("button", { name: "rclone", exact: true }).click();
+    await expect(page.getByText("Paste one remote as `rclone config show` prints it.")).toBeVisible();
+    await page.locator('[name="storage-name"]').fill("Mine");
+    await page.locator('[name="storage-path"]').fill("data");
+    await page.locator('[name="storage-remote"]').fill("[mine]\ntype = local");
+    await page.locator('[name="account-password"]').fill("mine");
+    await page.getByRole("button", { name: "Check and save" }).click();
+    await expect(page.getByRole("alert")).toContainText("The remote type local is refused");
+  });
+
+  test("what is there and bringing back ask which backup target", async ({ page }) => {
+    const looked: string[] = [];
+    const fetched: Record<string, unknown>[] = [];
+    await page.route("**/api/storage", (route) => route.fulfill({ json: LOCATIONS }));
+    await page.route("**/api/offsite/copies?*", (route) => {
+      looked.push(new URL(route.request().url()).searchParams.get("location") ?? "");
+      return route.fulfill({ json: [{ snapshot: "ab".repeat(8), time: "2026-12-01T02:00:00+00:00", workload: "w1", backup: "b1", name: "Wiki", listed: true }] });
+    });
+    await page.route("**/api/offsite/fetch", (route) => {
+      fetched.push(route.request().postDataJSON());
+      return route.fulfill({ status: 409, json: { detail: "stop here" } });
+    });
+    await page.goto("/#/settings?tab=storage");
+    const where = page.locator('[name="storage-copies-location"]');
+    await where.selectOption("bb22");
+    await page.getByRole("button", { name: "Look", exact: true }).click();
+    await expect.poll(() => looked).toEqual(["bb22"]);
+    await page.getByRole("button", { name: "Bring back" }).click();
+    await expect.poll(() => fetched.length).toBe(1);
+    expect(fetched[0]).toMatchObject({ workload: "w1", location: "bb22" });
+  });
+
+  test("the backup rules of an application go to all targets, none or chosen ones", async ({ page }) => {
+    const sent: Record<string, any>[] = [];
+    await page.route("**/api/storage", (route) => route.fulfill({ json: LOCATIONS }));
+    await page.goto("/#/apps/kuma");
+    const outside = page.locator('[name="backup-outside"]');
+    await expect(outside).toBeVisible();
+    await page.route("**/backup-policy", (route) => {
+      sent.push(route.request().postDataJSON());
+      return route.fulfill({ json: sent.at(-1) });
+    });
+    await outside.selectOption("chosen");
+    await expect.poll(() => sent.length).toBe(1);
+    expect(sent[0]).toMatchObject({ enabled: true, outside: ["aa11"] });
+    await outside.selectOption("none");
+    await expect.poll(() => sent.length).toBe(2);
+    expect(sent[1].outside).toBe("none");
+  });
 });
 
 test("system services and applications are told apart", async ({ page }) => {
@@ -289,7 +505,7 @@ test("system services and applications are told apart", async ({ page }) => {
   // The demo's ntfy server offers the slot, but no channel points at it; the entry is used.
   await expect(page.locator('[data-zorec="slot-app-push"]')).toContainText("not in use");
   await expect(page.locator('[data-zorec="slot-app-entry"]')).not.toContainText("not in use");
-  await expect(page.locator('[data-zorec="slot-backups"]')).toContainText("No copy outside the fleet yet.");
+  await expect(page.locator('[data-zorec="slot-backups"]')).toContainText("A copy goes outside the fleet, encrypted, to");
 });
 
 test("an application says what happens when its host is gone", async ({ page }) => {
@@ -318,6 +534,13 @@ test("which nodes may decide is chosen with what it means", async ({ page }) => 
   await expect(dialog).toContainText("loses its vote");
   await dialog.getByRole("button", { name: "Apply" }).click();
   await expect(row.getByRole("button", { name: "May nuc-c be a controller?" })).toHaveText("No");
+});
+
+test("the cluster page says what happens if each node fails", async ({ page }) => {
+  await page.goto("/#/cluster");
+  const lines = page.getByTestId("if-fails");
+  await expect(lines.first()).toBeVisible();
+  await expect(lines.filter({ hasText: /^If nuc-c fails, / })).toHaveCount(1);
 });
 
 test("removing a node shows what it means before anything happens", async ({ page }) => {
@@ -417,7 +640,12 @@ test.describe("release notes from an answer", () => {
       "> <iframe src=https://example.org></iframe>",
     ];
     await page.route(/\/api\/workloads\/[^/]+\/updates$/, async (route) => {
-      const data = await (await route.fetch()).json();
+      let data;
+      try {
+        data = await (await route.fetch()).json();
+      } catch {
+        return; // The page dropped this request meanwhile (WebKit disposes its answer); a later one is changed.
+      }
       const notes = data.items.find((i: { notes?: unknown }) => i.notes)?.notes;
       if (!notes) return route.fulfill({ json: data });
       notes.releases[0].lines = hostile.map((text) => ({ text, marks: [] }));
@@ -640,7 +868,7 @@ test("OpsTend runs the model service for Zorec in one job, and goes back in one"
   // The GPU image needs a GPU nuc-c does not have: each of its models says why.
   await card.getByRole("combobox", { name: "Service" }).selectOption("inference-vulkan");
   await expect(card).toContainText("No model of the service fits on this host.");
-  await card.getByText(/Not possible on this host: 5/).click();
+  await card.getByText(/Not possible on this host: 6/).click();
   await expect(card).toContainText("no free gpu device");
   await card.getByRole("combobox", { name: "Service" }).selectOption("inference");
   await expect(chosen).toBeChecked();
@@ -747,6 +975,20 @@ test("two quick changes of the rules are stored in the order they were made", as
   await epss.selectOption("");
   await expect.poll(() => stored).toBe(4);
   expect(await rules()).toEqual({ timing: "exploited_at_once", min_severity: null, min_epss: null });
+});
+
+test("a Proxmox server that OpsTend runs on is one machine, with its VMs and containers together", async ({ page }) => {
+  await page.goto("/#/infra");
+  const rows = page.locator("tr.link", { hasText: "nuc-a" });
+  await expect(rows).toHaveCount(1);
+  await expect(rows.first()).toContainText("Proxmox VE 9.3.1");
+  await expect(page.getByRole("link", { name: "Proxmox clusters" })).toBeVisible();
+  // The old link by the Proxmox node's id leads to the same machine.
+  await page.goto("/#/hosts/pve%3Ahome%3Anode%3Anuc-a");
+  await expect(page.getByTestId("host-kind")).toContainText("Proxmox VE 9.3.1");
+  await expect(page).toHaveURL(/hosts\/linux%3Anuc-a/);
+  await expect(page.getByText("Proxmox cluster")).toBeVisible();
+  await expect(page.locator("tr.link", { hasText: "Proxmox" }).first()).toBeVisible();
 });
 
 test("a host console opens beside the host details, grows and keeps its session", async ({ page }) => {
@@ -1009,16 +1251,16 @@ test.describe("first start", () => {
     });
     await page.goto("/#/setup?code=ABCD-EFGH-JKMN");
     await page.getByRole("button", { name: /Restore my OpsTend/ }).click();
-    await page.locator('input[name="offsite-endpoint"]').fill("https://s3.example.com");
-    await page.locator('input[name="offsite-bucket"]').fill("copies");
-    await page.locator('input[name="offsite-access_key"]').fill("AKEY");
-    await page.locator('input[name="offsite-secret_key"]').fill("SKEY");
+    await page.locator('input[name="storage-endpoint"]').fill("https://s3.example.com");
+    await page.locator('input[name="storage-bucket"]').fill("copies");
+    await page.locator('input[name="storage-access_key"]').fill("AKEY");
+    await page.locator('input[name="storage-secret_key"]').fill("SKEY");
     const look = page.getByRole("button", { name: "Look for copies" });
     await expect(look).toBeDisabled();
-    await page.locator('input[name="offsite-password"]').fill("wrong");
+    await page.locator('input[name="storage-password"]').fill("wrong");
     await look.click();
     await expect(page.getByText("The repository password is wrong")).toBeVisible();
-    await page.locator('input[name="offsite-password"]').fill("repo-pass");
+    await page.locator('input[name="storage-password"]').fill("repo-pass");
     await look.click();
     const copies = page.getByTestId("restore-copies");
     await expect(copies.getByRole("radio")).toHaveCount(2);
@@ -1104,6 +1346,21 @@ test("Hermes Agent gets an AI access that looks, and the steps to paste", async 
   await expect(row).toHaveCount(0);
 });
 
+test("Paperclip gets an AI access that looks, and the steps for the connector", async ({ page }) => {
+  await page.goto("/#/settings?tab=api");
+  const card = page.getByTestId("agent-systems");
+  await card.getByRole("button", { name: "Connect Paperclip" }).click();
+  const steps = page.getByTestId("paperclip-steps");
+  await expect(steps).toContainText("1. On the machine that runs Paperclip");
+  await expect(steps).toContainText("OPSTEND_TOKEN_FILE=/etc/opstend-paperclip/token");
+  await expect(steps).toContainText("opstend_paperclip.py");
+  await page.getByRole("button", { name: "I saved it" }).click();
+  const row = page.locator(".item", { hasText: "paperclip" });
+  await expect(row).toContainText("Look only");
+  await row.getByRole("button", { name: "Revoke" }).click();
+  await expect(row).toHaveCount(0);
+});
+
 test("an external host can use your own VPN instead", async ({ page }) => {
   await page.goto("/#/infra/add");
   await page.getByRole("button", { name: /External host/ }).click();
@@ -1135,7 +1392,7 @@ test("local network access for an application is an explicit choice", async ({ p
 test("public access shows what is published, who may open it and what OpsTend last saw", async ({ page }) => {
   await page.goto("/#/settings?tab=entry");
   await expect(page.getByTestId("entry-provider")).toHaveText("Caddy, run by OpsTend");
-  await expect(page.getByText("It does not ask people to sign in", { exact: false }).first()).toBeVisible();
+  await expect(page.getByText("asks people to sign in first at the service Users and sign-in", { exact: false }).first()).toBeVisible();
   await expect(page.getByTestId("entry-node-edge-01")).toContainText("Let's Encrypt");
   const open = page.getByTestId("entry-status.workshop.example");
   await expect(open).toContainText("open to everyone");
@@ -1158,6 +1415,8 @@ test("a port of a virtual machine is published from its page, and a TCP port is 
   await expect(form.locator('select[name="publish-target"]')).toHaveValue("pve:home:101");
   await form.locator('input[name="publish-target-port"]').fill("8096");
   await form.locator('input[name="publish-hostname"]').fill("media.workshop.example");
+  // Without a sign-in service, the form says what would ask people to sign in first.
+  await expect(form).toContainText("no sign-in service runs");
   await form.getByRole("button", { name: "Prepare" }).click();
   await expect(page.getByRole("dialog")).toContainText("Publish media (VM 101), port 8096 under media.workshop.example");
   await page.getByRole("button", { name: "Approve and run" }).click();
@@ -1388,6 +1647,12 @@ test("Settings, Inference: one choice installs an engine and the gateway, and th
   await expect(card.getByTestId("gateway-card")).toContainText("AI gateway (engines elsewhere)");
   await expect(card).toContainText("Zorec would use this model; AI is off.");
   await expect(card.getByRole("heading", { name: "Add a model" })).toBeVisible();
+  // The live model table: every model of it, and the way to add one from Hugging Face.
+  const models = card.getByTestId("model-table");
+  await expect(models.getByTestId("model-row").filter({ hasText: "qwen4-35b-a3b" }).first()).toBeVisible();
+  await expect(models).toContainText("suggested by the release");
+  await models.getByRole("button", { name: "Add from Hugging Face" }).click();
+  await expect(models.getByTestId("model-add").getByRole("textbox", { name: "Hugging Face repository" })).toBeVisible();
 });
 
 test("the catalog groups Inference and opens its gateway setup", async ({ page }) => {

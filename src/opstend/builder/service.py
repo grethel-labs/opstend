@@ -13,15 +13,15 @@ import contextlib
 import logging
 import re
 import uuid
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from datetime import datetime
 from enum import StrEnum
-from typing import Any
+from typing import Any, Protocol
 
 import yaml
 from pydantic import Field
 
-from opstend import i18n
+from opstend import directory_resolver, i18n
 from opstend.adapters.runner import Runner
 from opstend.builder import image as images
 from opstend.builder import trial as trials
@@ -204,7 +204,13 @@ def feedback(attempt: Attempt) -> str:
     return "\n".join(lines)
 
 
-Trial = Callable[[Workload, dict[str, str], Runner], Awaitable[trials.Outcome]]
+class Trial(Protocol):
+    """Runs a draft in its sandbox (`trial.run`): `dns` names the servers its networks
+    ask for other names on a host that has the Directory first."""
+
+    def __call__(
+        self, w: Workload, secrets: dict[str, str], runner: Runner, /, *, dns: Sequence[str] = ...
+    ) -> Awaitable[trials.Outcome]: ...
 
 
 class Builder:
@@ -615,7 +621,8 @@ class Builder:
         build.trial = w.model_dump(mode="json")
         # Recorded before anything runs, so a new leader knows what to remove.
         await self.save(build)
-        outcome = await self.trial(w, secrets, runner)
+        dns = directory_resolver.container_dns(self.store, host.id)
+        outcome = await self.trial(w, secrets, runner, dns=dns)
         build.trial = None
         attempt.finished_at = utcnow()
         attempt.error = outcome.error

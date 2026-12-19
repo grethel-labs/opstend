@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING, Any
 from opstend import notify, webpush
 from opstend.disaster import copies
 from opstend.i18n import tr
-from opstend.workloads import outside
+from opstend.workloads import locations
 from opstend.workloads.backups import KIND as BACKUP
 from opstend.zorec.settings import status as zorec_status
 
@@ -41,7 +41,7 @@ ORDER = (
 LINKS = {
     "hosts": "/infra/add",
     "own_backup": "/settings?tab=recovery",
-    "offsite": "/settings?tab=offsite",
+    "offsite": "/settings?tab=storage",
     "notifications": "/settings?tab=notifications",
     "window": "/settings?tab=automation",
     "automation": "/settings?tab=automation",
@@ -91,17 +91,17 @@ def _own_backup(rt: Runtime) -> tuple[str, str]:
 
 
 def _offsite(rt: Runtime) -> tuple[str, str]:
-    stored = outside.settings(rt.store)
-    if not stored:
+    places = [loc for loc, _ in locations.targets(rt.store)]
+    if not places:
         return "open", ""
     attempts = [
         (str(found.get("at") or record.get("created_at") or ""), found)
         for record in rt.store.list(BACKUP)
-        if (found := outside.copy_of(record, stored["target"]))
+        for loc in places
+        if (found := locations.copy_state(record, loc))
     ]
-    own = json.loads(rt.store.meta(copies.OUTSIDE) or "{}")
-    if own.get("to") == outside.describe(stored["target"]):
-        attempts.append((str(own.get("at") or ""), own))
+    own = copies.outside_copies(rt.store)
+    attempts += [(str(c.get("at") or ""), c) for loc in places if (c := own.get(loc.id))]
     if not attempts:
         return "open", tr("Waiting for the first copy.")
     # The newest attempt decides: copies that worked once and fail now need a person.

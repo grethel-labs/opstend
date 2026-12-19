@@ -575,3 +575,457 @@ def test_the_command_line_lists_and_saves_the_newest_copy(tmp_path, monkeypatch,
     assert recovery_cli.run(listing) == 1
     assert "password is wrong" in capsys.readouterr().err
     assert restic.calls and all(c[0] != "init" for c in restic.calls)
+
+
+async def test_state_copy_goes_to_each_location():
+    """OpsTend's own newest copy follows the applications' copies to each location,
+    once each; the value from before locations belongs to the location it names."""
+    from opstend.disaster import copies
+    from opstend.workloads import locations
+    from test_backups import BID, STATE, a_location, storage_lab
+
+    one, two = a_location("l1"), a_location("l2", "sftp")
+    store, _record, ops, keeper = await storage_lab(one, two)
+    store.set_meta(copies.LATEST, json.dumps({"name": STATE}))
+    old = {"state": "copied", "name": STATE, "snapshot": "cd34" * 16, "at": "x",
+           "to": locations.describe(one)}  # fmt: skip
+    store.set_meta(copies.OUTSIDE, json.dumps(old))
+    assert copies.outside_copies(store) == {"l1": old}
+    await ops.push_outside(BID, "l1")
+    assert [s["op"] for s in keeper.sent] == ["push", "forget"], "already there"
+    keeper.sent.clear()
+    await ops.push_outside(BID, "l2")
+    assert [s["op"] for s in keeper.sent] == ["push", "forget", "state"]
+    assert keeper.sent[-1]["name"] == STATE and keeper.sent[-1]["target"]["kind"] == "sftp"
+    found = copies.outside_copies(store)
+    assert set(found) == {"l1", "l2"} and found["l2"]["state"] == "copied"
+    assert found["l2"]["to"] == locations.describe(two)
+    keeper.sent.clear()
+    keeper.answers["state"] = [(1, {"refused": "missing"})]
+    store.set_meta(copies.LATEST, json.dumps({"name": STATE.replace("02", "03")}))
+    await ops.push_outside(BID, "l2")  # the application's copy stands
+    found = copies.outside_copies(store)
+    assert found["l2"]["state"] == "failed" and found["l1"]["state"] == "copied"
+    assert copies.outside_copies(Store()) == {}
+
+
+# --- every kind from the command line ----------------------------------------------------
+
+
+REMOTE = "[nas]\ntype = sftp\nhost = 192.0.2.7\nuser = backup\n"
+
+
+class Calls:
+    """Stands in for `offsite.perform`: records each call and answers like a storage that
+    holds one copy of the state."""
+
+    def __init__(self, blob, sign_in=()):
+        self.blob = blob
+        self.calls = []
+        self.sign_ins = list(sign_in)
+
+    def __call__(self, target, secrets, request):
+        self.calls.append((dict(target), dict(secrets), dict(request)))
+        if request["op"] == "sign-in":
+            answer = self.sign_ins.pop(0)
+            if isinstance(answer, Exception):
+                raise answer
+            return answer
+        if request["op"] == "states":
+            return {
+                "copies": [
+                    {
+                        "snapshot": NEW,
+                        "time": "2026-12-04T03:00:00+01:00",
+                        "name": name_of("20261204T020000Z"),
+                        "bytes": len(self.blob),
+                    }
+                ]
+            }
+        return {"copy": base64.b64encode(self.blob).decode()}
+
+
+def command(*words):
+    parser = argparse.ArgumentParser()
+    recovery_cli.add_parser(parser.add_subparsers(dest="command"))
+    return parser.parse_args(["recovery", "fetch", *words])
+
+
+@pytest.fixture
+def storage(monkeypatch):
+    blob, _ = sealed()
+    calls = Calls(blob)
+    monkeypatch.setattr(offsite, "perform", calls)
+    monkeypatch.setattr(offsite, "ensure_restic", lambda: None)
+    monkeypatch.setenv("RESTIC_PASSWORD", PASSWORD)
+    monkeypatch.delenv("OPSTEND_STORAGE_LOGIN", raising=False)
+    return calls
+
+
+def test_webdav_asks_for_the_servers_password_apart_from_the_repository_password(
+    storage, monkeypatch
+):
+    monkeypatch.setenv("OPSTEND_STORAGE_LOGIN", "dav-login")
+    args = command(
+        "--webdav", "https://cloud.example.com/dav", "--user", "ann", "--vendor", "nextcloud",
+        "--path", "opstend", "--list",
+    )  # fmt: skip
+    assert recovery_cli.run(args) == 0
+    target, secrets, request = storage.calls[0]
+    assert target == {
+        "kind": "webdav", "url": "https://cloud.example.com/dav", "vendor": "nextcloud",
+        "user": "ann", "path": "opstend",
+    }  # fmt: skip
+    assert secrets == {"password": PASSWORD, "login": "dav-login"}
+    assert request == {"op": "states"}
+
+
+def test_a_servers_password_can_come_from_a_file_and_never_from_the_command_line(storage, tmp_path):
+    login = tmp_path / "login"
+    login.write_text("from-a-file\n")
+    args = command(
+        "--webdav", "https://cloud.example.com/dav", "--user", "ann", "--path", "x",
+        "--login-file", str(login), "--list",
+    )  # fmt: skip
+    assert recovery_cli.run(args) == 0
+    assert storage.calls[0][1]["login"] == "from-a-file"
+    assert storage.calls[0][0]["vendor"] == "other"
+    with pytest.raises(SystemExit):
+        command("--webdav", "https://cloud.example.com/", "--webdav-password", "secret")
+
+
+def test_webdav_and_the_rclone_kinds_need_a_folder(storage, capsys):
+    args = command("--webdav", "https://cloud.example.com/dav", "--user", "ann", "--list")
+    assert recovery_cli.run(args) == 1
+    assert "--path" in capsys.readouterr().err and not storage.calls
+    assert recovery_cli.run(command("--webdav", "https://cloud.example.com/", "--list")) == 1
+    assert "--user" in capsys.readouterr().err and not storage.calls
+
+
+def test_an_rclone_config_with_the_only_remote_is_passed_as_that_section(storage, tmp_path):
+    config = tmp_path / "rclone.conf"
+    config.write_text("# mine\r\n" + REMOTE.replace("\n", "\r\n"))
+    args = command("--rclone-config", str(config), "--path", "opstend", "--list")
+    assert recovery_cli.run(args) == 0
+    target, secrets, _ = storage.calls[0]
+    assert target == {"kind": "rclone", "path": "opstend"}
+    assert secrets["remote"].startswith("[nas]") and "host = 192.0.2.7" in secrets["remote"]
+    assert "login" not in secrets and "# mine" not in secrets["remote"]
+
+
+def test_an_rclone_config_with_several_remotes_names_them_and_takes_the_chosen_one(
+    storage, tmp_path, capsys
+):
+    config = tmp_path / "rclone.conf"
+    config.write_text(REMOTE + "\n[other]\ntype = sftp\nhost = 192.0.2.8\nuser = x\n")
+    args = command("--rclone-config", str(config), "--path", "opstend", "--list")
+    assert recovery_cli.run(args) == 1
+    err = capsys.readouterr().err
+    assert "nas" in err and "other" in err and "--rclone-remote" in err and not storage.calls
+    chosen = command(
+        "--rclone-config", str(config), "--rclone-remote", "other", "--path", "opstend", "--list"
+    )
+    assert recovery_cli.run(chosen) == 0
+    assert "192.0.2.8" in storage.calls[0][1]["remote"]
+    assert "192.0.2.7" not in storage.calls[0][1]["remote"]
+    missing = command("--rclone-config", str(config), "--rclone-remote", "zzz", "--path", "p")
+    assert recovery_cli.run(missing) == 1
+    assert "zzz" in capsys.readouterr().err
+
+
+def test_an_rclone_remote_that_could_reach_the_machine_is_refused_before_anything_runs(
+    storage, tmp_path, capsys
+):
+    config = tmp_path / "rclone.conf"
+    config.write_text("[bad]\ntype = local\n")
+    args = command("--rclone-config", str(config), "--path", "opstend", "--list")
+    assert recovery_cli.run(args) == 1
+    assert "bad" in capsys.readouterr().err and not storage.calls
+
+
+def test_internxt_signs_in_and_then_reads_with_the_remote_it_got(storage, monkeypatch):
+    monkeypatch.setenv("OPSTEND_STORAGE_LOGIN", "x-login")
+    storage.sign_ins = [{"remote": "[opstend]\ntype = internxt\ntoken = t\n"}]
+    args = command("--internxt", "ann@example.com", "--path", "opstend", "--list")
+    assert recovery_cli.run(args) == 0
+    sign, states = storage.calls
+    assert sign == (
+        {"kind": "internxt", "email": "ann@example.com", "path": "opstend"},
+        {"login": "x-login"},
+        {"op": "sign-in"},
+    )
+    assert states[0]["kind"] == "internxt" and states[2] == {"op": "states"}
+    assert states[1] == {"password": PASSWORD, "remote": "[opstend]\ntype = internxt\ntoken = t\n"}
+
+
+def test_internxt_asks_for_the_two_factor_code_only_when_it_is_wanted(
+    storage, monkeypatch, tmp_path
+):
+    monkeypatch.setenv("OPSTEND_STORAGE_LOGIN", "x-login")
+    monkeypatch.setenv("OPSTEND_STORAGE_CODE", "123456")
+    remote = "[opstend]\ntype = internxt\ntoken = t\n"
+    storage.sign_ins = [offsite.OffsiteError("asks for a code", kind="code"), {"remote": remote}]
+    args = command("--internxt", "ann@example.com", "--path", "opstend", "--to", str(tmp_path))
+    assert recovery_cli.run(args) == 0
+    first, second, states, fetched = storage.calls
+    assert first[1] == {"login": "x-login"}
+    assert second[1] == {"login": "x-login", "code": "123456"}
+    assert states[1]["remote"] == remote and fetched[2]["op"] == "state-fetch"
+    assert fetched[1]["remote"] == remote and "code" not in fetched[1]
+    assert list(tmp_path.iterdir()), "the copy was saved"
+
+
+def test_a_rotated_internxt_token_is_used_for_the_next_step(storage, monkeypatch, tmp_path):
+    monkeypatch.setenv("OPSTEND_STORAGE_LOGIN", "x-login")
+    storage.sign_ins = [{"remote": "[opstend]\ntype = internxt\ntoken = old\n"}]
+    real = storage.__call__
+
+    def rotating(target, secrets, request):
+        answer = real(target, secrets, request)
+        if request["op"] == "states":
+            answer = {**answer, "remote": "[opstend]\ntype = internxt\ntoken = new\n"}
+        return answer
+
+    monkeypatch.setattr(offsite, "perform", rotating)
+    args = command("--internxt", "ann@example.com", "--path", "o", "--to", str(tmp_path))
+    assert recovery_cli.run(args) == 0
+    assert "token = new" in storage.calls[-1][1]["remote"]
+
+
+def test_a_rest_server_with_and_without_a_user(storage, monkeypatch, tmp_path):
+    monkeypatch.setenv("OPSTEND_STORAGE_LOGIN", "rest-login")
+    ca = tmp_path / "ca.pem"
+    ca.write_text("-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----\n")
+    args = command(
+        "--rest", "https://rest.example.com:8000/", "--user", "bob", "--path", "home",
+        "--cacert", str(ca), "--list",
+    )  # fmt: skip
+    assert recovery_cli.run(args) == 0
+    target, secrets, _ = storage.calls[0]
+    assert target["kind"] == "rest" and target["user"] == "bob" and target["path"] == "home"
+    assert target["url"] == "https://rest.example.com:8000/"
+    assert target["cacert"].startswith("-----BEGIN CERTIFICATE-----")
+    assert secrets == {"password": PASSWORD, "login": "rest-login"}
+    storage.calls.clear()
+    assert recovery_cli.run(command("--rest", "https://rest.example.com/", "--list")) == 0
+    target, secrets, _ = storage.calls[0]
+    assert target == {"kind": "rest", "url": "https://rest.example.com/", "path": ""}
+    assert secrets == {"password": PASSWORD}
+
+
+# --- every kind on the first screen --------------------------------------------------------
+
+
+class Wire:
+    """An agent that records what `opstend offsite` was asked and answers as a prepared
+    storage would: sign-ins from a queue, one copy of the state."""
+
+    def __init__(self, blob, data_dir, sign_ins=()):
+        self.blob, self.data_dir = blob, data_dir
+        self.sent = []
+        self.sign_ins = list(sign_ins)
+        self.rotate = ""  # the remote the next listing reports as changed
+        self.stale = ""  # a remote the storage no longer accepts
+
+    async def run(self, argv, *, input_data=None, check=True, timeout=None, env=None):
+        assert argv[1:] == ["offsite"]
+        body = json.loads(input_data.decode())
+        self.sent.append(body)
+        op = body["op"]
+        if self.stale and body["secrets"].get("remote") == self.stale:
+            refused = json.dumps({"refused": "signin"})
+            return Result(argv, 1, refused + "\n", "the token is lost")
+        if op == "sign-in":
+            answer = self.sign_ins.pop(0)
+            if answer == "code":
+                refused = json.dumps({"refused": "code"})
+                return Result(argv, 1, refused + "\n", "Internxt asks for a code")
+            if answer == "wrong":
+                return Result(argv, 1, "", "rclone could not sign in to Internxt")
+            return Result(argv, 0, json.dumps(answer) + "\n", "")
+        if op == "states":
+            copy = {"snapshot": NEW, "time": "2026-12-04T03:00:00+01:00", "bytes": len(self.blob)}
+            copies = [{**copy, "name": name_of("20261204T020000Z")}]
+            answer = {"copies": copies, **({"remote": self.rotate} if self.rotate else {})}
+            return Result(argv, 0, json.dumps(answer) + "\n", "")
+        staging = self.data_dir / setup.STAGING
+        staging.mkdir(mode=0o700, exist_ok=True)
+        (staging / offsite.DELIVERED).write_bytes(self.blob)
+        return Result(argv, 0, json.dumps({"bytes": len(self.blob)}) + "\n", "")
+
+
+class Clock:
+    def __init__(self):
+        self.at = 1000.0
+
+    def __call__(self):
+        return self.at
+
+
+@pytest.fixture(autouse=True)
+def nothing_kept(monkeypatch):
+    """Each test starts without a signed-in Internxt remote and with a clock of its own."""
+    from opstend.api import setup_restore
+
+    setup_restore._signed_in.clear()
+    clock = Clock()
+    monkeypatch.setattr(setup_restore, "now", clock)
+    yield clock
+    setup_restore._signed_in.clear()
+
+
+@pytest.fixture
+def wire(fresh, monkeypatch):
+    blob, code = sealed()
+    agent = Wire(blob, fresh.rt.data_dir)
+    monkeypatch.setattr(fresh.rt, "runner_for", lambda node: agent)
+    agent.code = code
+    return agent
+
+
+KINDS = [
+    (
+        {"kind": "webdav", "url": "https://cloud.example.com/dav", "vendor": "nextcloud",
+         "user": "ann", "path": "opstend"},
+        {"login": "dav-login-secret"},
+    ),
+    ({"kind": "rclone", "path": "opstend"}, {"remote": REMOTE}),
+    (
+        {"kind": "rest", "url": "https://rest.example.com:8000/", "user": "bob", "path": "home"},
+        {"login": "rest-login-secret"},
+    ),
+    ({"kind": "rest", "url": "https://rest.example.com/", "path": "home"}, {}),
+]  # fmt: skip
+
+
+@pytest.mark.parametrize(("target", "more"), KINDS)
+def test_the_first_screen_reads_every_kind_of_storage(fresh, wire, target, more):
+    body = {"code": fresh.code, "target": target, "password": PASSWORD, **more}
+    found = fresh.post("/api/setup/outside/copies", json=body)
+    assert found.status_code == 200, found.text
+    assert [c["snapshot"] for c in found.json()] == [NEW]
+    sent = wire.sent[0]
+    assert sent["op"] == "states" and sent["target"] == target
+    assert sent["secrets"] == {"password": PASSWORD, **more}
+    assert not any(v in found.text for v in [PASSWORD, *more.values()] if v)
+    path = "/api/setup/outside"
+    done = fresh.post(
+        path, json={**body, "snapshot": NEW, "recovery_code": wire.code, "take_over": "c"}
+    )
+    assert done.status_code == 200, done.text
+    assert not any(v in done.text for v in [PASSWORD, wire.code, *more.values()] if v)
+    assert wire.sent[-1]["op"] == "state-fetch" and wire.sent[-1]["target"] == target
+
+
+def test_a_second_factor_is_asked_for_and_the_sign_in_is_not_kept(fresh, wire):
+    remote = "[opstend]\ntype = internxt\ntoken = tok-secret\nmnemonic = words-secret\n"
+    wire.sign_ins = ["code", {"remote": remote}, {"remote": remote}]
+    target = {"kind": "internxt", "email": "ann@example.com", "path": "opstend"}
+    body = {"code": fresh.code, "target": target, "password": PASSWORD, "login": "x-login-secret"}
+    asked_for = fresh.post("/api/setup/outside/copies", json=body)
+    assert asked_for.status_code == 409
+    assert asked_for.json()["detail"]["need"] == "code"
+    assert "x-login-secret" not in asked_for.text
+    assert [s["op"] for s in wire.sent] == ["sign-in"]
+    found = fresh.post("/api/setup/outside/copies", json={**body, "login_code": "123456"})
+    assert found.status_code == 200, found.text
+    sign, states = wire.sent[1:]
+    assert sign["secrets"] == {"login": "x-login-secret", "code": "123456"}
+    assert sign["target"] == target and states["op"] == "states"
+    assert states["secrets"] == {"password": PASSWORD, "remote": remote}
+    assert "tok-secret" not in found.text and "words-secret" not in found.text
+    # The restore signs in again: the page keeps nothing of the first sign-in.
+    done = fresh.post(
+        "/api/setup/outside",
+        json={**body, "login_code": "654321", "snapshot": NEW, "recovery_code": wire.code},
+    )
+    assert done.status_code == 200, done.text
+    assert wire.sent[-1]["op"] == "state-fetch"
+    assert wire.sent[-1]["secrets"] == {"password": PASSWORD, "remote": remote}
+    assert "tok-secret" not in done.text and "x-login-secret" not in done.text
+
+
+def test_a_refused_sign_in_says_so_without_the_login(fresh, wire):
+    wire.sign_ins = ["wrong"]
+    target = {"kind": "internxt", "email": "ann@example.com", "path": "opstend"}
+    body = {"code": fresh.code, "target": target, "password": PASSWORD, "login": "x-login-secret"}
+    refused = fresh.post("/api/setup/outside/copies", json=body)
+    assert refused.status_code == 422
+    assert "Internxt did not accept" in refused.json()["detail"]
+    assert "x-login-secret" not in refused.text
+    missing = fresh.post("/api/setup/outside/copies", json={**body, "login": ""})
+    assert missing.status_code == 422 and "password" in missing.json()["detail"]
+    assert [s["op"] for s in wire.sent] == ["sign-in"]
+
+
+def test_a_kind_that_is_not_one_of_the_six_is_refused(fresh, wire):
+    body = {"code": fresh.code, "target": {"kind": "ftp"}, "password": PASSWORD}
+    assert fresh.post("/api/setup/outside/copies", json=body).status_code == 422
+    assert not wire.sent
+
+
+INTERNXT = {"kind": "internxt", "email": "ann@example.com", "path": "opstend"}
+SIGNED = "[opstend]\ntype = internxt\ntoken = tok-secret\nmnemonic = words-secret\n"
+
+
+def internxt_body(fresh, **more):
+    return {"code": fresh.code, "target": INTERNXT, "password": PASSWORD, **more}
+
+
+def test_one_second_factor_code_serves_the_listing_and_the_restore(fresh, wire):
+    wire.sign_ins = [{"remote": SIGNED}]
+    first = internxt_body(fresh, login="x-login-secret", login_code="123456")
+    assert fresh.post("/api/setup/outside/copies", json=first).status_code == 200
+    # The restore comes without the login and the code: the sign-in is still held.
+    again = internxt_body(fresh, snapshot=NEW, recovery_code=wire.code)
+    done = fresh.post("/api/setup/outside", json=again)
+    assert done.status_code == 200, done.text
+    assert [s["op"] for s in wire.sent] == ["sign-in", "states", "state-fetch"]
+    assert wire.sent[-1]["secrets"] == {"password": PASSWORD, "remote": SIGNED}
+    assert "tok-secret" not in done.text and "x-login-secret" not in done.text
+    from opstend.api import setup_restore
+
+    assert not setup_restore._signed_in, "once restored it is not held any more"
+
+
+def test_a_held_sign_in_expires_after_ten_minutes(fresh, wire, nothing_kept):
+    wire.sign_ins = [{"remote": SIGNED}, {"remote": SIGNED}]
+    body = internxt_body(fresh, login="x-login-secret")
+    assert fresh.post("/api/setup/outside/copies", json=body).status_code == 200
+    nothing_kept.at += 599
+    assert fresh.post("/api/setup/outside/copies", json=internxt_body(fresh)).status_code == 200
+    assert [s["op"] for s in wire.sent] == ["sign-in", "states", "states"]
+    nothing_kept.at += 601
+    assert fresh.post("/api/setup/outside/copies", json=internxt_body(fresh)).status_code == 422
+    assert fresh.post("/api/setup/outside/copies", json=body).status_code == 200
+    assert [s["op"] for s in wire.sent][-2:] == ["sign-in", "states"]
+
+
+def test_a_rotated_remote_replaces_the_held_one(fresh, wire):
+    newer = SIGNED.replace("tok-secret", "tok-newer")
+    wire.sign_ins = [{"remote": SIGNED}]
+    wire.rotate = newer
+    body = internxt_body(fresh, login="x-login-secret")
+    found = fresh.post("/api/setup/outside/copies", json=body)
+    assert found.status_code == 200 and "tok-" not in found.text
+    wire.rotate = ""
+    assert fresh.post("/api/setup/outside/copies", json=internxt_body(fresh)).status_code == 200
+    assert wire.sent[-1]["secrets"]["remote"] == newer
+
+
+def test_a_held_sign_in_the_storage_refuses_is_dropped_and_signed_in_again(fresh, wire):
+    wire.sign_ins = [{"remote": SIGNED}, {"remote": SIGNED.replace("tok-secret", "tok-two")}]
+    body = internxt_body(fresh, login="x-login-secret")
+    assert fresh.post("/api/setup/outside/copies", json=body).status_code == 200
+    wire.stale = SIGNED
+    found = fresh.post("/api/setup/outside/copies", json=body)
+    assert found.status_code == 200, found.text
+    assert [s["op"] for s in wire.sent] == ["sign-in", "states", "states", "sign-in", "states"]
+    # With a code needed it asks for it instead.
+    wire.stale = wire.sent[-1]["secrets"]["remote"]
+    wire.sign_ins = ["code"]
+    asked_for = fresh.post("/api/setup/outside/copies", json=body)
+    assert asked_for.status_code == 409 and asked_for.json()["detail"]["need"] == "code"
+    # Without a login there is nothing to sign in with.
+    nothing = fresh.post("/api/setup/outside/copies", json=internxt_body(fresh))
+    assert nothing.status_code == 422

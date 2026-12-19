@@ -35,6 +35,7 @@ publish job checks it again, so the scanned bytes are the published bytes.
 | `opstend-<v>-py3-none-any.whl`, unpacked (includes the bundled web app) | secrets, configuration |
 | sdist, unpacked | secrets, configuration |
 | `opstend-hermes-plugin.tar.gz`, unpacked | secrets, configuration |
+| `opstend-paperclip-connector.tar.gz`, unpacked | secrets, configuration |
 | `install.sh` | secrets, configuration |
 | `opstend-<v>-python.cdx.json`, `opstend-<v>-web.cdx.json` | known vulnerabilities of the listed components (Trivy's own database) |
 | `SHA256SUMS` and its signature | not scanned: signed, and checked above |

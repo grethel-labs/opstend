@@ -29,12 +29,13 @@ from opstend.core.jobs import NOTE, StepFailed
 from opstend.i18n import tr
 from opstend.selfmanage import known_causes
 from opstend.workloads import backups, manager, redefine, requirements, updates
+from opstend.workloads.backends import backend_for
 from opstend.workloads.backup_ops import BackupOps, explain
 from opstend.workloads.backups import Backup, BackupKind, data_volumes
 from opstend.workloads.catalog import Adapter, SettingType, secret_values
 from opstend.workloads.models import NetworkPolicy, Workload, WorkloadState
 from opstend.workloads.move import Side
-from opstend.workloads.plan import match_devices, one_off_args, podman_plan
+from opstend.workloads.plan import match_devices
 from opstend.workloads.registry import Registry
 from opstend.workloads.updates import KIND, AppUpdates, Failure
 
@@ -240,6 +241,12 @@ class UpdateOps(BackupOps):
         target, _notes = redefine.rebuilt(
             current, found, base, digests=digests, values=values, secret_ids=made
         )
+        try:
+            target, built = await self._built_here(current, target, found)
+        except Exception:
+            for secret_id in made.values():
+                await self.write({"op": "delete", "kind": "secret", "id": secret_id})
+            raise
 
         async def failed(reason: str, no_trial: bool) -> None:
             await self._failed(
@@ -269,7 +276,47 @@ class UpdateOps(BackupOps):
                 await self.write({"op": "delete", "kind": "secret", "id": secret_id})
             raise
         await self._installed(current.id, offered.images, adapter=found.version)
-        return {**result, "adapter": found.version}
+        return {**result, "adapter": found.version, **({"built": built} if built else {})}
+
+    async def _built_here(
+        self, current: Workload, target: Workload, found: Adapter
+    ) -> tuple[Workload, dict[str, str]]:
+        """Before a new version of the adapter is tried: the images it builds from source
+        are on the application's host. The image the offer named (by the ID its build
+        made) is carried there from a host that has it; when no host has it any more, or
+        it was never built, the adapter's commit is built there (a build of the same
+        source already on that host is reused). Returns the application with those images
+        and the image IDs it built here."""
+        source = redefine.built_from(current, target, found)
+        if source is None:
+            return target, {}
+        if self.built is None:
+            raise RuntimeError(
+                tr("This needs hosts that run OpsTend themselves (add them as hosts).")
+            )
+        host = current.host_id or ""
+        wanted = {s.name: s for s in target.services if s.name in source["services"]}
+        missing = []
+        for name, service in wanted.items():
+            if service.image_id:
+                try:
+                    await self.built.ensure(service.image_id, host)
+                    continue
+                except (RuntimeError, OSError, CommandError) as exc:
+                    log.info("%s is built again on %s: %s", service.image_id, host, exc)
+            missing.append(name)
+        if not missing:
+            return target, {}
+        made = await self.built.build_adapter(found, host)
+        for service in target.services:
+            if service.name in missing and service.name in made:
+                service.image = made[service.name].image
+                service.image_id = made[service.name].image_id
+        for service in (target.definition or {}).get("services") or []:
+            if service.get("name") in missing and service["name"] in made:
+                service["image"] = made[service["name"]].image
+                service["image_id"] = made[service["name"]].image_id
+        return target, {n: made[n].image_id for n in missing if n in made}
 
     async def _new_secrets(
         self, current: Workload, found: Adapter, base: Adapter | None, values: dict[str, Any]
@@ -449,7 +496,7 @@ class UpdateOps(BackupOps):
             raise RuntimeError(not_for_real(reason)) from exc
         target.pins = {**target.pins, **await updates.pins(target, side.runner)}
         # The checks of the new definition, run: stored unrun they read as failed.
-        target.tests = await manager.smoke_tests(target, side.runner)
+        target.tests = await manager.smoke_tests(target, side.runner, vault=self.vault)
         target.state = WorkloadState.RUNNING
         target.message = done
         target.i18n.pop("message", None)
@@ -494,12 +541,13 @@ class UpdateOps(BackupOps):
             raise RuntimeError(tr("The application has no service {service}.", service=service))
         side, _host = self.side(w.host_id or "")
         name = f"{w.id}-action-{uuid.uuid4().hex[:8]}"
-        argv = one_off_args(w, found, command, name)
+        backend = backend_for(w)
+        argv = backend.one_off_args(w, found, command, name)
         try:
             result = await side.runner.run(argv, check=False, timeout=900)
         finally:
             # A command that hung or was interrupted must not stay behind with the data.
-            await side.runner.run(["podman", "rm", "-f", "--ignore", name], check=False)
+            await backend.discard(side.runner, [name], force=True)
         output = _ANSI.sub("", f"{result.stdout}\n{_TMPFS_NOTE.sub('', result.stderr)}").strip()
         for value in await self._hidden(w):
             output = output.replace(value, "[secret]")
@@ -535,7 +583,8 @@ class UpdateOps(BackupOps):
             raise RuntimeError(tr("The application has no service {service}.", service=service))
         side, _host = self.side(w.host_id or "")
         name = f"{w.id}-panel-{uuid.uuid4().hex[:8]}"
-        argv = one_off_args(w, found, command, name, stdin=True, env=env, timeout=timeout)
+        backend = backend_for(w)
+        argv = backend.one_off_args(w, found, command, name, stdin=True, env=env, timeout=timeout)
         started = time.monotonic()
         try:
             result = await side.runner.run(
@@ -546,7 +595,7 @@ class UpdateOps(BackupOps):
                 raise TimeoutError(str(exc)) from None
             raise
         finally:
-            await side.runner.run(["podman", "rm", "-f", "--ignore", name], check=False)
+            await backend.discard(side.runner, [name], force=True)
         if time.monotonic() - started >= timeout:  # Podman stopped it (`--timeout`)
             raise TimeoutError("the command did not finish in time")
         return result.code, result.stdout
@@ -585,9 +634,10 @@ class UpdateOps(BackupOps):
         if missing:
             raise RuntimeError("; ".join(missing))
         peers = {x["id"]: Workload.model_validate(x) for x in self.store.list("workload")}
-        await manager.remove(current, side.runner, purge=False)
-        plan = podman_plan(target, target.bind(host.address), devices, peers)
-        await manager.execute(plan, side.runner, self.vault)
+        backend = backend_for(target)
+        await backend.remove(current, side.runner, purge=False)
+        plan = backend.create_plan(target, target.bind(host.address), devices, peers, dns=side.dns)
+        await backend.execute(plan, side.runner, self.vault)
         outcome = await trials.observe(target, side.runner, await self._hidden(target))
         if not outcome.ok:
             raise RuntimeError(explain(outcome))

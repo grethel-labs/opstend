@@ -46,12 +46,14 @@ from opstend.selfmanage import (
     recovery,
     security_timing,
     service_uses,
+    storage,
     system_services,
 )
 from opstend.selfmanage.health import ProbeResult
 from opstend.selfmanage.proposal import Proposal
 from opstend.updates.host_way_back import Way
 from opstend.updates.host_way_back import steps as update_steps
+from opstend.workloads.locations import Location
 
 # Renewal starts at least 30 days before the end; this late something is wrong.
 CERT_WARNING = timedelta(days=14)
@@ -74,13 +76,19 @@ class Observations:
     services: list[Service] = field(default_factory=list)
     probes: dict[str, list[ProbeResult]] = field(default_factory=dict)  # newest last
     nodes: list[Node] = field(default_factory=list)
-    # With storage outside the fleet: where it is and which nodes may copy there.
-    copy_to_outside: tuple[str, set[str]] | None = None
+    # The storage locations backups go to: (id, name, the nodes that may copy there and
+    # reach it); None without storage outside the fleet.
+    backup_targets: list[tuple[str, str, set[str]]] | None = None
+    # The location the single storage of earlier versions became: (id, description).
+    legacy_target: tuple[str, str] | None = None
+    # Every storage location and the machines that may copy to them, to test them.
+    storage_locations: list[Location] = field(default_factory=list)
+    copy_nodes: set[str] = field(default_factory=set)
     # Application -> when its data last changed in a way its next backup should not wait for
     # (a public entry: a certificate was obtained).
     data_changed: dict[str, datetime] = field(default_factory=dict)
     # Name of OpsTend's own newest state copy when it is not in that storage yet.
-    state_to_outside: str | None = None
+    state_to_outside: dict[str, str] | None = None
     findings: list[Finding] = field(default_factory=list)
     updates: list[Update] = field(default_factory=list)
     backups: list[dict[str, Any]] = field(default_factory=list)
@@ -118,6 +126,19 @@ class Observations:
 def both(what: str, then: str) -> str:
     """Why something is proposed and what happens now, still translatable as a whole."""
     return tr("{what}. {then}", what=what, then=then)
+
+
+def _removing(reason: str, removes: list[str]) -> str:
+    """The reason of an update that would remove packages: which, and who decides."""
+    if not removes:
+        return reason
+    return both(
+        reason,
+        tr(
+            "The update would remove {packages}: a person has to approve that",
+            packages=", ".join(removes),
+        ),
+    )
 
 
 def _ours(text: str) -> str:
@@ -443,7 +464,9 @@ class Reconciler:
                 all_by_target[u.target].append(u)
             elif mode == "security" and u.security:
                 security_by_target[u.target].append(u)
+        hosts = {h.id: h for h in obs.hosts}
         for target, ups in all_by_target.items():
+            removes = hosts[target].update_removes if target in hosts else []
             out.append(
                 Proposal(
                     Category.PATCH,
@@ -454,15 +477,17 @@ class Reconciler:
                         count=len(ups),
                         name=obs.name(target),
                     ),
-                    tr("This machine installs all updates by itself"),
-                    update_steps(target, False, obs.way_backs.get(target, Way())),
+                    _removing(tr("This machine installs all updates by itself"), removes),
+                    update_steps(target, False, obs.way_backs.get(target, Way()), removes),
                     key=f"patch:{target}",
+                    ask=bool(removes),
                     security=any(u.security for u in ups) or bool(_fixes(obs, target)),
                     fixes=_fixes(obs, target),
                     note=self._reboot_note(obs.way_backs.get(target, Way())),
                 )
             )
         for target, ups in security_by_target.items():
+            removes = hosts[target].security_update_removes if target in hosts else []
             out.append(
                 Proposal(
                     Category.PATCH,
@@ -474,9 +499,10 @@ class Reconciler:
                         obs_name_target=obs.name(target),
                         by="len_ups",
                     ),
-                    tr("Security updates are available"),
-                    update_steps(target, True, obs.way_backs.get(target, Way())),
+                    _removing(tr("Security updates are available"), removes),
+                    update_steps(target, True, obs.way_backs.get(target, Way()), removes),
                     key=f"patch:{target}",
+                    ask=bool(removes),
                     security=True,
                     fixes=_fixes(obs, target),
                     note=self._reboot_note(obs.way_backs.get(target, Way())),
@@ -568,9 +594,18 @@ class Reconciler:
             now,
             self.governor.policy.window.timezone,
             obs.name,
-            obs.copy_to_outside,
+            obs.backup_targets,
+            obs.legacy_target,
             data_changed=obs.data_changed,
             state_to_outside=obs.state_to_outside,
+        )
+        out += storage.propose(
+            obs.storage_locations,
+            obs.copy_nodes,
+            now,
+            {t[0] for t in obs.backup_targets or []},
+            obs.backups,
+            obs.legacy_target,
         )
         out += system_services.propose(obs.system_services)
         if obs.vulnerability_gap:

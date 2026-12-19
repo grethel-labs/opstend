@@ -81,7 +81,7 @@ System services** shows what fills each place.
 
 ![System services after setup: secrets and vulnerability data run, the directory waits](first-fleet/system-services.png)
 
-## 3. Add hosts
+## 3. Add a host
 
 **Systems → Add a host**. Three ways:
 
@@ -159,7 +159,7 @@ The **First steps** card on the **Operations** page shows these steps until each
 | --- | --- | --- |
 | Add your other hosts | **Systems → Add a host** | the fleet has more than one host |
 | Save OpsTend's own backup | **Settings → OpsTend backup** | a recovery kit exists and a current copy is on a node |
-| Copy backups outside the fleet | **Settings → Off-site** | a copy really reached the storage outside |
+| Copy backups outside the fleet | **Settings → Storage** | a copy really reached the storage outside |
 | Get notified when OpsTend needs you | **Settings → Notifications** | a channel works, or a browser receives notifications |
 | Check the maintenance window | **Settings → Automation** | you saved the automation settings once |
 | Choose how much OpsTend does on its own | **Settings → Automation** | you chose **Careful**, **Balanced** or **Full automation**, or saved the settings |

@@ -135,3 +135,25 @@ def test_viewer_can_read_but_not_run_a_changing_action_directly(people):
     assert viewer.get("/api/workloads/push/panel/data/topics").status_code == 200
     direct = viewer.get("/api/workloads/push/panel/data/topic-close")
     assert direct.status_code == 409 and "data" not in direct.json()
+
+
+async def test_a_name_with_line_breaks_cannot_fake_log_lines(rt, monkeypatch, caplog):
+    """The name of an application is chosen by people: when its panel command hangs, the
+    log gets it on one line, so it cannot fake lines of its own."""
+    from opstend.actions import LiveBackend
+
+    class Hangs:
+        async def exchange(self, *args):
+            raise TimeoutError
+
+    backend = LiveBackend.__new__(LiveBackend)
+    monkeypatch.setattr(backend, "backup_ops", Hangs, raising=False)
+    monkeypatch.setattr(rt, "backend", backend)
+    doc = rt.store.get("workload", "push")
+    rt.store.put("workload", "push", {**doc, "name": "push\nERROR opstend: forged\r\x1b[2K"})
+    found = panel_run.action_of(rt, "push", "topics")
+    with caplog.at_level("INFO", logger="opstend.panel"), pytest.raises(panel_run.Disagreed):
+        await panel_run.run(rt, "push", found, None)
+    [line] = [r.getMessage() for r in caplog.records if r.name == "opstend.panel"]
+    assert "\n" not in line and "\r" not in line and "\x1b" not in line
+    assert line.startswith("a panel command of push ERROR opstend: forged")

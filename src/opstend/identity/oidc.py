@@ -68,6 +68,8 @@ class Settings(Model):
     admins: list[str] = Field(default_factory=list)  # group names
     operators: list[str] = Field(default_factory=list)
     viewers: list[str] = Field(default_factory=list)
+    # Groups whose people only make their own API keys for the fleet's AI models.
+    ai: list[str] = Field(default_factory=list)
     label: str = Field(default="", max_length=60)  # on the button; the provider's host if empty
     ca_pem: str | None = Field(default=None, max_length=20000)  # a private CA of the provider
 
@@ -101,6 +103,7 @@ class Settings(Model):
                 (Role.ADMIN, self.admins),
                 (Role.OPERATOR, self.operators),
                 (Role.VIEWER, self.viewers),
+                (Role.AI, self.ai),
             )
             if mine & set(wanted)
         ]
@@ -322,6 +325,12 @@ def groups_of(claims: dict[str, Any], claim: str) -> list[str]:
 
 def user_id(issuer: str, subject: str) -> str:
     return "oidc-" + hashlib.sha256(f"{issuer}\n{subject}".encode()).hexdigest()[:16]
+
+
+def directory_name(claims: dict[str, Any]) -> str:
+    """The person's user name at the provider (the Directory's for authentik reading
+    FreeIPA), or empty when the provider sends none."""
+    return str(claims.get("preferred_username") or "")[:255]
 
 
 def display_name(claims: dict[str, Any]) -> str:

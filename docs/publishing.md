@@ -12,10 +12,12 @@ reaches - see [Publishing anything in the fleet](#publishing-anything-in-the-fle
 besides web pages over HTTPS, the entry's host can **forward a TCP or UDP port** as it is
 (a game server, a VPN of its own) - see [TCP and UDP ports](#tcp-and-udp-ports).
 
-An entry is either **open to everyone** who knows the name or **limited to address
-ranges**. It does not ask people to sign in - the application does that itself. If an
-application has no sign-in of its own, limit its entry to the ranges you trust (your
-local network, your VPN).
+An entry is **open to everyone** who knows the name, **limited to address ranges**, or
+asks people to **sign in first** at the service *Users and sign-in* - see
+[Sign-in in front of a name](#sign-in-in-front-of-a-name). Without that service, the
+application asks for sign-in itself. If an application has no sign-in of its own and no
+sign-in service runs, limit its entry to the ranges you trust (your local network, your
+VPN).
 
 ## Three ways to fill the slot
 
@@ -49,6 +51,16 @@ checks without changing anything. **Prepare** shows the job; after you approve i
    fails with what the certificate authority said. If the certificate is there but the
    entry gets no answer from the application (HTTP 502 or 504), the name is taken back
    as well, and the job says that the way from the entry to the application is closed.
+   A name limited to address ranges answers this probe with 403 (the probe is not in
+   the ranges), which says nothing about the application: OpsTend then asks the target
+   itself, from a container in the entry's own network - the way Caddy takes, through
+   the same firewall rules. Nothing is opened for the probe, and the range check has no
+   exception for anyone.
+
+A target the entry cannot reach (an entry at another site, and the VPN does not lead to
+the target) is refused before a job exists, with the reason; **Check the name** says it
+too once a target is chosen. A job that meets such a target later fails with the same
+reason.
 
 The configuration is generated from what is stored: the same public entries always give
 the same file. OpsTend keeps a fingerprint of what each host was given; if that differs
@@ -114,6 +126,8 @@ and part of its [backup](backups.md).
 
 - **Who may open it**: everyone, or only the address ranges you name. Other addresses
   get the answer 403 before anything reaches the application.
+- **Sign-in first**, if chosen: the sign-in service is asked about each request before
+  the application sees it (see below).
 - **Security headers**, where the application does not send its own:
   `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`,
   `X-Frame-Options: SAMEORIGIN`. `Strict-Transport-Security` (180 days, for the one
@@ -126,6 +140,40 @@ and part of its [backup](backups.md).
   UDP port 443 open as well.
 - A name that is not published gets **no connection** (there is no certificate for it);
   a request whose name does not match its connection gets the answer 421.
+
+## Sign-in in front of a name
+
+With the system service **Users and sign-in** running (an application whose adapter
+checks sign-in for the entry, such as authentik), a web entry can ask people to sign in
+before anything reaches the application:
+
+- **The default** for a new web entry that is open to everyone. An entry limited to
+  address ranges, a TCP or UDP port and the sign-in service's own name have no sign-in
+  in front unless you choose it (TCP and UDP cannot have one).
+- **Groups**: with groups named, only their members pass; others are refused by the
+  sign-in service. Empty: everyone who can sign in. The form lists the groups when the
+  sign-in service can name them, otherwise you type them.
+- **Change it** on the entry's line, under **Sign-in**: a job like publishing.
+
+How it works: for each request, the entry asks the sign-in service whether the person
+is signed in, with the request's method and address but without its body. If the
+answer is yes, the request goes on to the application with the headers the sign-in
+service names (such as the user name and the groups); a client cannot send those headers
+itself, the entry removes them first. Otherwise the person is sent to the sign-in page
+and comes back afterwards. WebSockets pass the same way.
+
+Before a name with sign-in opens, the sign-in service is told about it (its *guard* for
+the name); a guard it refuses stops the job before anything is published. Withdrawing
+or removing the entry removes the guard; one that stays behind is removed by the
+reconciler, which asks the sign-in service every ten minutes which names it protects.
+
+**When the sign-in service does not answer**, the names with sign-in answer
+**503 - Sign-in is not available right now** and never let anyone through. Stopping or
+removing the sign-in service therefore closes them. Publishing a new name with sign-in
+needs the service to be installed; without it, the form and the API say what to
+install.
+
+Administration ports with sign-in in front need no extra choice.
 
 ## What the entry can reach
 
@@ -167,19 +215,33 @@ the target's own address. That address must be in a network the VPN leads to; ot
 the public entry says so. OpsTend does not manage the target's firewall, so nothing is
 guarded there.
 
+A target that **only the VPN hub reaches** - a container on an internal bridge the hub
+is the gateway of, for example - needs no change to the VPN when the entry's host may
+reach only OpsTend (the default for a host at another site): the entry's host sends
+exactly that one address into the tunnel, and the hub lets it through to the one port of
+the publication only. The hub's network is never opened as a whole, and an external host
+with access to the whole local network is not widened this way. The hub says which
+networks it reaches itself (the networks of its interfaces and its other routes, not its
+default route); an address it has no route for stays refused. Withdrawing the
+publication takes the address back out of the tunnel. The hub's **own** address (its web
+interface on 8006, for example) works the same way.
+
 A target that **speaks HTTPS itself** (Proxmox on port 8006, for example) is reached
 over HTTPS when you tick that box; its own certificate is not checked, since nobody
 outside its network could check it.
 
 **Targets change.** A virtual machine that gets another address, or moves to another
 node, makes the entry out of date; OpsTend proposes the job that brings it up to date,
-with the new address and passage. A virtual machine that is stopped, or whose address is
-not known (no guest agent), leads nowhere: its old address may belong to another machine
-by now. A target that was removed marks its public entry as broken, with what to do.
+with the new address and passage. OpsTend knows a running virtual machine's address from
+its guest agent (the *QEMU Guest Agent* option on, and the agent running in the VM), or,
+without an answer, from the fixed address cloud-init gave it. A virtual machine that is
+stopped, or whose address is not known that way, leads nowhere: its old address may
+belong to another machine by now. A target that was removed marks its public entry as broken, with what to do.
 
 **Administration ports** - SSH (22), remote desktop (3389), VNC (5900), Proxmox (8006),
 OpsTend (8443), Cockpit (9090) - open to everyone and without a sign-in in front need an
-explicit choice in the form; limit them to address ranges instead where you can.
+explicit choice in the form; ask for sign-in or limit them to address ranges instead
+where you can.
 
 ## TCP and UDP ports
 
@@ -324,7 +386,8 @@ file; it is reported as different.
 
 - IPv4 only: the entry does not listen on IPv6, and a name with a record of type AAAA is
   refused for certificates from the entry's authority.
-- No sign-in at the entry (forward authentication) and no wildcard names.
+- Sign-in at the entry needs the system service Users and sign-in; one sign-in service
+  serves all names. No wildcard names.
 - A file (`opstend apply`) publishes applications only; virtual machines, hosts,
   addresses and TCP or UDP ports are published in the web app or through the API.
 - At most two entries; both use the same certificate authority, and each gets its own

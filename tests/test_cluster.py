@@ -120,6 +120,24 @@ def test_plan_orders_leaves_first_and_keeps_quorum():
             assert len(w.targets) == 1
 
 
+def test_plan_with_a_half_vote_updates_the_newer_freely_and_the_older_alone():
+    """Two controllers: the newer one (half a vote) may go while the older decides; the
+    older one goes alone, and the cluster waits for it, as with a single controller."""
+    old = Target(id="old", name="old", kind=TargetKind.LINUX, voter=True)
+    new = Target(id="new", name="new", kind=TargetKind.LINUX, voter=True)
+    app = Target(id="app", name="app", kind=TargetKind.APP, reboot=False)
+    waves = plan([old, new, app], Constraints(voters_total=2, half={"new"}, canary=False))
+    assert [w.targets for w in waves if "old" in w.targets] == [["old"]]
+    assert all(len({"old", "new"} & set(w.targets)) <= 1 for w in waves)
+    # Without the half vote both must agree: neither machine may go.
+    with pytest.raises(PlanError):
+        plan([old, new], Constraints(voters_total=2))
+    # With five voters (none with half a vote) two may go at once.
+    five = [Target(id=f"v{i}", name=f"v{i}", kind=TargetKind.LINUX, voter=True) for i in range(5)]
+    waves = plan(five, Constraints(voters_total=5, canary=False, max_parallel=5))
+    assert max(len(w.targets) for w in waves) == 2
+
+
 def test_plan_detects_cycles_and_quorum_loss():
     with pytest.raises(PlanError) as cycle:
         plan(

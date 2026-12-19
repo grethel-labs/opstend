@@ -55,6 +55,7 @@ prima in una sandbox.
 | [Inference (GPU)](https://github.com/grethel-labs/inference) | Modelli linguistici sul tuo hardware dietro un'API compatibile con OpenAI (llama.cpp). Gira su una GPU tramite Vulkan. |
 | [Inference engine (CPU)](https://github.com/grethel-labs/inference) | Un modello linguistico locale come servizio autonomo (llama.cpp su CPU), utilizzabile dal gateway IA su qualsiasi host della flotta. |
 | [Inference engine (GPU)](https://github.com/grethel-labs/inference) | Un modello linguistico locale come servizio autonomo (llama.cpp su GPU con Vulkan), utilizzabile dal gateway IA su qualsiasi host della flotta. |
+| [Internxt WebDAV](https://github.com/internxt/cli) | Il server WebDAV di Internxt. Accede al tuo account Internxt e offre lo spazio come posizione WebDAV nella flotta, in alternativa alla via diretta in Impostazioni, Archiviazione. |
 | [Jellyfin](https://jellyfin.org) | Server multimediale per film, serie, musica e foto. |
 | [Mosquitto MQTT](https://mosquitto.org) | Broker MQTT per sensori e domotica. |
 | [OpenBao](https://openbao.org) | Archivio di segreti (il fork libero di Vault) che tiene i segreti delle tue applicazioni e dei tuoi servizi. OpsTend lo esegue come servizio di sistema. |
@@ -62,7 +63,7 @@ prima in una sandbox.
 | [Public entry (Caddy)](https://caddyserver.com) | L'unica porta dall'esterno. Serve le tue applicazioni con i loro nomi host via HTTPS e ne ottiene i certificati. |
 | [quality-guard](https://github.com/grethel-labs/quality-guard) | Controlla ogni repository secondo un unico standard della casa: linter, controllori di tipi, test e regole di struttura per ogni linguaggio, eseguiti isolati dopo ogni push, con i risultati come stati dei commit e controlli delle pull request su GitHub, GitLab o Forgejo. |
 | [Uptime Kuma](https://github.com/louislam/uptime-kuma) | Monitora siti web e servizi e ti avvisa quando si guastano. |
-| [Vaultwarden](https://github.com/dani-garcia/vaultwarden) | Gestore di password compatibile con le app Bitwarden. |
+| [Vaultwarden](https://github.com/dani-garcia/vaultwarden) | Gestore di password compatibile con le app Bitwarden, con accesso tramite l'account del Directory (OpenID Connect). |
 | [Whoami test service](https://github.com/traefik/whoami) | Piccolo servizio web che mostra i dettagli delle richieste. Utile per provare reti e pubblicazione. |
 
 <!-- /generated:catalog -->

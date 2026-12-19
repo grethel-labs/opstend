@@ -77,6 +77,12 @@ class AgentAsk(BaseModel):
     history: list[Turn] = Field(
         default_factory=list, max_length=20, description="Earlier turns of this conversation"
     )
+    request_id: str | None = Field(
+        default=None,
+        pattern=r"^[A-Za-z0-9_-]{12,80}$",
+        description="Durable ID of this question. Asking again with the same ID returns the "
+        "same answer and never prepares a second job.",
+    )
 
 
 def describe_target(rt: Runtime, target: str) -> str:
@@ -310,30 +316,36 @@ def routes(
                 403,
                 tr("Zorec does not answer other AI programs. Allow it in Settings → Zorec & AI."),
             )
-        if not limiter.allow(s.name):
-            raise HTTPException(
-                429,
-                tr(
-                    "Zorec answers at most {questions} in {minutes} for one AI access. Wait a "
-                    "moment.",
-                    questions=trn("{count} question", "{count} questions", count=limiter.limit),
-                    minutes=trn(
-                        "{minutes} minute",
-                        "{minutes} minutes",
-                        minutes=round(limiter.window / 60),
-                        by="minutes",
+
+        async def run() -> Any:
+            if not limiter.allow(s.name):
+                raise HTTPException(
+                    429,
+                    tr(
+                        "Zorec answers at most {questions} in {minutes} for one AI access. Wait a "
+                        "moment.",
+                        questions=trn("{count} question", "{count} questions", count=limiter.limit),
+                        minutes=trn(
+                            "{minutes} minute",
+                            "{minutes} minutes",
+                            minutes=round(limiter.window / 60),
+                            by="minutes",
+                        ),
                     ),
-                ),
+                )
+            return await agents.delegate(
+                app,
+                rt,
+                s,
+                body.question,
+                prepare=body.prepare,
+                history=[t.model_dump() for t in body.history],
+                dump=dump,
             )
-        return await agents.delegate(
-            app,
-            rt,
-            s,
-            body.question,
-            prepare=body.prepare,
-            history=[t.model_dump() for t in body.history],
-            dump=dump,
-        )
+
+        if body.request_id:
+            return await agents.once(rt, s, body.request_id, body.question, body.prepare, run)
+        return await run()
 
     @app.post("/api/zorec/console")
     async def console_question(body: ConsoleQuestion, s: Any = Depends(admin)) -> Any:

@@ -10,6 +10,7 @@ export const PAGES = [
   "/infra/add",
   "/infra/clusters",
   "/hosts/linux:edge-01",
+  "/hosts/linux:nuc-a",
   "/guests/pve:home:101",
   "/devices/unifi:ap1",
   "/apps",
@@ -34,7 +35,8 @@ export const PAGES = [
   "/updates",
   "/jobs",
   "/cluster",
-  ...["automation", "ai", "connections", "api", "notifications", "secrets", "entry", "users", "signin", "recovery", "offsite", "general"].map(
+  "/keys",
+  ...["automation", "ai", "connections", "api", "notifications", "secrets", "entry", "users", "signin", "recovery", "storage", "general"].map(
     (tab) => `/settings?tab=${tab}`,
   ),
 ];

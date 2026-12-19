@@ -376,6 +376,7 @@ une autre version ne dit donc rien des paquets d'un hôte.
 - **Corrigé au cours des 30 derniers jours** : les constats qu'une analyse ultérieure n'a
   plus trouvés, avec le jour où ils ont été vus pour la première fois. Un hôte est
   réexaminé dès qu'une tâche a installé ses mises à jour.
+- **Couverture de la version en cours** : pour chaque version d'OpsTend que les nœuds exécutent (versions mélangées pendant un déploiement ou après un retour en arrière comprises), si les SBOM signés de la version ont été trouvés et vérifiés (*preuve vérifiée*), diffèrent de ce qui est installé sur ce nœud (*la preuve ne correspond pas*) ou manquent (*aucune preuve* : une lacune, jamais sain), avec les nœuds concernés ; et les services de sécurité (OpenBao, le service de données de vulnérabilités) avec le digest exact de l'image que chacun exécute et si son image a été analysée. Les SBOM vont au service à chaque analyse ; un nouvel avis pour une version inchangée est donc trouvé à l'analyse suivante ; si le service est hors service, les constats précédents restent.
 
 Zorec répond à « D'où viennent les données de vulnérabilités ? » et à « Quel âge ont les
 données de vulnérabilités ? » à partir des mêmes faits, dans chaque langue de

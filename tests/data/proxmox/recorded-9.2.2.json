@@ -1,0 +1,291 @@
+{
+ "_note": "RECORDED from Proxmox VE 9.2.2 (lab cn-0001) as root via pvesh: the access, backup and role keys of the P0 recording, anonymised (user names other than root@pam and opstend@pve, e-mail addresses and guest names replaced). users is GET /access/users?full=1, tfa GET /access/tfa, backup-jobs GET /cluster/backup (one job p0-backup, turned off), not-backed-up GET /cluster/backup-info/not-backed-up, role-* GET /access/roles/{id}, cluster-fw-options GET /cluster/firewall/options.",
+ "users": [
+  {
+   "comment": "lab integration (one pool only)",
+   "enable": 1,
+   "expire": 0,
+   "groups": "",
+   "realm-type": "pve",
+   "tokens": [
+    {
+     "expire": 0,
+     "privsep": 0,
+     "tokenid": "opstend"
+    }
+   ],
+   "userid": "alice@pve"
+  },
+  {
+   "comment": "OpsTend",
+   "enable": 1,
+   "expire": 0,
+   "groups": "",
+   "realm-type": "pve",
+   "tokens": [
+    {
+     "comment": "OpsTend",
+     "expire": 0,
+     "privsep": 0,
+     "tokenid": "opstend"
+    }
+   ],
+   "userid": "opstend@pve"
+  },
+  {
+   "enable": 1,
+   "expire": 0,
+   "groups": "",
+   "realm-type": "pam",
+   "tokens": null,
+   "userid": "root@pam"
+  },
+  {
+   "comment": "workstation service",
+   "enable": 1,
+   "expire": 0,
+   "groups": "",
+   "realm-type": "pve",
+   "tokens": [
+    {
+     "expire": 0,
+     "privsep": 0,
+     "tokenid": "service"
+    }
+   ],
+   "userid": "bob@pve"
+  }
+ ],
+ "tfa": [],
+ "tokens-opstend": [
+  {
+   "comment": "OpsTend",
+   "expire": 0,
+   "privsep": 0,
+   "tokenid": "opstend"
+  }
+ ],
+ "tokens-root": [],
+ "backup-jobs": [
+  {
+   "comment": "P0, delete after",
+   "enabled": 0,
+   "id": "p0-backup",
+   "next-run": 1797732000,
+   "schedule": "sun 03:00",
+   "storage": "local",
+   "type": "vzdump",
+   "vmid": "9506"
+  }
+ ],
+ "not-backed-up": [
+  {
+   "name": "guest",
+   "type": "qemu",
+   "vmid": 9431
+  },
+  {
+   "name": "guest",
+   "type": "lxc",
+   "vmid": 9507
+  },
+  {
+   "name": "guest",
+   "type": "lxc",
+   "vmid": 9501
+  },
+  {
+   "name": "guest",
+   "type": "qemu",
+   "vmid": 9485
+  },
+  {
+   "name": "guest",
+   "type": "qemu",
+   "vmid": 9470
+  },
+  {
+   "name": "guest",
+   "type": "qemu",
+   "vmid": 9568
+  },
+  {
+   "name": "guest",
+   "type": "qemu",
+   "vmid": 9504
+  },
+  {
+   "name": "guest",
+   "type": "qemu",
+   "vmid": 9491
+  },
+  {
+   "name": "guest",
+   "type": "qemu",
+   "vmid": 9432
+  },
+  {
+   "name": "guest",
+   "type": "lxc",
+   "vmid": 9405
+  },
+  {
+   "name": "guest",
+   "type": "lxc",
+   "vmid": 9500
+  },
+  {
+   "name": "guest",
+   "type": "qemu",
+   "vmid": 9430
+  },
+  {
+   "name": "guest",
+   "type": "lxc",
+   "vmid": 9505
+  },
+  {
+   "name": "guest",
+   "type": "lxc",
+   "vmid": 9502
+  },
+  {
+   "name": "guest",
+   "type": "qemu",
+   "vmid": 9440
+  },
+  {
+   "name": "guest",
+   "type": "qemu",
+   "vmid": 9509
+  },
+  {
+   "name": "guest",
+   "type": "lxc",
+   "vmid": 9498
+  },
+  {
+   "name": "guest",
+   "type": "qemu",
+   "vmid": 9450
+  },
+  {
+   "name": "guest",
+   "type": "qemu",
+   "vmid": 9433
+  },
+  {
+   "name": "guest",
+   "type": "lxc",
+   "vmid": 9510
+  },
+  {
+   "name": "guest",
+   "type": "qemu",
+   "vmid": 9486
+  },
+  {
+   "name": "guest",
+   "type": "lxc",
+   "vmid": 9601
+  },
+  {
+   "name": "guest",
+   "type": "lxc",
+   "vmid": 9508
+  },
+  {
+   "name": "guest",
+   "type": "qemu",
+   "vmid": 9473
+  },
+  {
+   "name": "guest",
+   "type": "qemu",
+   "vmid": 9441
+  }
+ ],
+ "role-opstend": {
+  "Datastore.AllocateSpace": 1,
+  "Datastore.Audit": 1,
+  "Mapping.Audit": 1,
+  "Mapping.Use": 1,
+  "Pool.Audit": 1,
+  "SDN.Use": 1,
+  "Sys.Audit": 1,
+  "Sys.Console": 1,
+  "Sys.Modify": 1,
+  "Sys.Syslog": 1,
+  "VM.Allocate": 1,
+  "VM.Audit": 1,
+  "VM.Backup": 1,
+  "VM.Clone": 1,
+  "VM.Config.CDROM": 1,
+  "VM.Config.CPU": 1,
+  "VM.Config.Cloudinit": 1,
+  "VM.Config.Disk": 1,
+  "VM.Config.HWType": 1,
+  "VM.Config.Memory": 1,
+  "VM.Config.Network": 1,
+  "VM.Config.Options": 1,
+  "VM.Console": 1,
+  "VM.GuestAgent.Audit": 1,
+  "VM.Migrate": 1,
+  "VM.PowerMgmt": 1,
+  "VM.Replicate": 1,
+  "VM.Snapshot": 1,
+  "VM.Snapshot.Rollback": 1
+ },
+ "role-administrator": {
+  "Datastore.Allocate": 1,
+  "Datastore.AllocateSpace": 1,
+  "Datastore.AllocateTemplate": 1,
+  "Datastore.Audit": 1,
+  "Group.Allocate": 1,
+  "Mapping.Audit": 1,
+  "Mapping.Modify": 1,
+  "Mapping.Use": 1,
+  "Permissions.Modify": 1,
+  "Pool.Allocate": 1,
+  "Pool.Audit": 1,
+  "Realm.Allocate": 1,
+  "Realm.AllocateUser": 1,
+  "SDN.Allocate": 1,
+  "SDN.Audit": 1,
+  "SDN.Use": 1,
+  "Sys.AccessNetwork": 1,
+  "Sys.Audit": 1,
+  "Sys.Console": 1,
+  "Sys.Incoming": 1,
+  "Sys.Modify": 1,
+  "Sys.PowerMgmt": 1,
+  "Sys.Syslog": 1,
+  "User.Modify": 1,
+  "VM.Allocate": 1,
+  "VM.Audit": 1,
+  "VM.Backup": 1,
+  "VM.Clone": 1,
+  "VM.Config.CDROM": 1,
+  "VM.Config.CPU": 1,
+  "VM.Config.Cloudinit": 1,
+  "VM.Config.Disk": 1,
+  "VM.Config.HWType": 1,
+  "VM.Config.Memory": 1,
+  "VM.Config.Network": 1,
+  "VM.Config.Options": 1,
+  "VM.Console": 1,
+  "VM.GuestAgent.Audit": 1,
+  "VM.GuestAgent.FileRead": 1,
+  "VM.GuestAgent.FileSystemMgmt": 1,
+  "VM.GuestAgent.FileWrite": 1,
+  "VM.GuestAgent.Unrestricted": 1,
+  "VM.Migrate": 1,
+  "VM.PowerMgmt": 1,
+  "VM.Replicate": 1,
+  "VM.Snapshot": 1,
+  "VM.Snapshot.Rollback": 1
+ },
+ "cluster-fw-options": {
+  "digest": "da39a3ee5e6b4b0d3255bfef95601890afd80709"
+ }
+}

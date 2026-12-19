@@ -138,9 +138,15 @@ def _row(width: int, kind: str) -> int:
     return math.ceil(width / block) * size
 
 
+def arch_of(model: dict[str, Any]) -> Arch:
+    """By the model's id, else by the model whose memory it shares (`memory_profile`: a
+    finetune of the same architecture), else a large guess."""
+    return ARCH.get(str(model.get("id"))) or ARCH.get(str(model.get("memory_profile")), UNKNOWN)
+
+
 def kv_per_token(model: dict[str, Any]) -> int:
     """Bytes of key and value cache per token of context."""
-    arch = ARCH.get(str(model.get("id")), UNKNOWN)
+    arch = arch_of(model)
     options = model.get("options") or {}
     k = options.get("cache-type-k", "f16")
     v = options.get("cache-type-v", "f16")
@@ -148,15 +154,17 @@ def kv_per_token(model: dict[str, Any]) -> int:
     return arch.layers * (_row(arch.width, k) + _row(arch.width, v) + extra)
 
 
-def files_bytes(model: dict[str, Any]) -> int:
-    """The model's files: weights, draft, projector and the artifacts it uses."""
-    companions = [model.get("draft"), model.get("projector"), *model.get("artifacts", [])]
+def files_bytes(model: dict[str, Any], draft: bool = True) -> int:
+    """The model's files: weights, draft (unless a profile goes without), projector and
+    the artifacts it uses."""
+    companions = [model.get("draft") if draft else None, model.get("projector"),
+                  *model.get("artifacts", [])]  # fmt: skip
     return int(model.get("size") or 0) + sum(
         int(item.get("size") or 0) for item in companions if item and item.get("enabled", True)
     )
 
 
-def need_mb(model: dict[str, Any], context: int, where: str) -> int:
+def need_mb(model: dict[str, Any], context: int, where: str, draft: bool = True) -> int:
     """Memory (MiB) the model needs with this context: its files, the cache, and the
     buffers the engine keeps for reading a prompt; never less than the table says."""
     options = model.get("options") or {}
@@ -164,7 +172,12 @@ def need_mb(model: dict[str, Any], context: int, where: str) -> int:
     big = where == "gpu"
     compute = (2 * GIB if big else 256 * MIB) + context * ubatch * 4
     overhead = GIB if big else 256 * MIB
-    total = files_bytes(model) + kv_per_token(model) * context + compute + overhead
+    # The draft head keeps a cache of its own, as long as the main one (one layer).
+    per_token = kv_per_token(model)
+    if draft and model.get("draft"):
+        per_token += per_token // max(1, arch_of(model).layers)
+    cache = per_token * context
+    total = files_bytes(model, draft) + cache + compute + overhead
     floor = int((model.get("needs") or {}).get("memory_mb") or 0)
     return max(floor, math.ceil(total / MIB))
 

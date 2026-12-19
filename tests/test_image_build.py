@@ -937,8 +937,65 @@ def test_a_person_allows_build_hosts_and_an_install_builds_first(client):
     assert w["services"][0]["image_id"] == adapter["services"][0]["image_id"]
 
 
+def test_the_new_version_of_an_approved_adapter_is_built_on_its_own(client):
+    """A service's own adapter whose build commit moved: its waiting version is built
+    and tried in a sandbox, without touching the approved one."""
+    from opstend.workloads import pending
+    from test_builder import approve, wait
+
+    data = source_adapter() | {"status": "approved"}
+    client.rt.store.put("adapter", "notes", Adapter.model_validate(data).model_dump(mode="json"))
+    before = client.rt.store.get("adapter", "notes")
+    waits = source_adapter(commit=OTHER) | {"version": "1.1.0", "status": "draft"}
+    client.rt.store.put(
+        pending.KIND, "notes", Adapter.model_validate(waits).model_dump(mode="json")
+    )
+    path = "/api/catalog/notes/build-hosts?pending_version=true"
+    hosts = client.put(path, json={"hosts": ["pypi.org", "github.com"]})
+    assert hosts.status_code == 200, hosts.text
+    assert client.rt.store.get(pending.KIND, "notes")["build"]["egress_hosts"] == [
+        "pypi.org",
+        "github.com",
+    ]
+    body = {"adapter": "notes", "id": "next", "name": "Next", "pending": True}
+    job = client.post("/api/workloads", json=body).json()
+    step = job["steps"][0]
+    assert step["action"] == "adapter.image" and step["params"]["pending"] is True
+    assert OTHER[:12] in step["effect"] and step["effect"].endswith("pypi.org, github.com")
+    approve(client, job)
+    done = wait(
+        client,
+        f"/api/jobs/{job['id']}",
+        lambda d: d["job"]["state"] in ("succeeded", "failed", "rolled_back"),
+    )
+    assert done["job"]["state"] == "succeeded", done
+    built = client.rt.store.get(pending.KIND, "notes")
+    assert built["services"][0]["image_id"].startswith("sha256:")
+    assert built["status"] == "tested"
+    assert client.rt.store.get("adapter", "notes") == before
+
+
 @pytest.fixture
 def client():
     from test_builder import client as make
 
     yield from make.__wrapped__()
+
+
+async def test_a_build_on_a_host_behind_the_directory_names_its_dns_servers():
+    """The build's networks ask the servers the host had before the Directory, which
+    answers only its own zone: otherwise the build's proxy reaches no host at all."""
+    host = FakeHost()
+    outcome = await image.build(  # type: ignore[arg-type]
+        host, request(), CONTAINERFILE, "linux:a", dns=["192.0.2.53"]
+    )
+    assert outcome.ok, outcome.error
+    created = [c for c in host.calls if c[:3] == ["podman", "network", "create"]]
+    assert created and all(c[c.index("--dns") + 1] == "192.0.2.53" for c in created)
+
+
+async def test_a_build_elsewhere_names_no_dns_servers():
+    host = FakeHost()
+    await image.build(host, request(), CONTAINERFILE, "linux:a")  # type: ignore[arg-type]
+    created = [c for c in host.calls if c[:3] == ["podman", "network", "create"]]
+    assert created and not any("--dns" in c for c in created)

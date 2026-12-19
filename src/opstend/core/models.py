@@ -144,6 +144,9 @@ class Node(Stored):
     version: str = ""
     state: NodeState = NodeState.JOINING
     voter: bool = False
+    # In a voter set of even size, the voter that got its vote last counts half (see
+    # cluster.quorum): the others decide without it, it never decides alone.
+    half_vote: bool = False
     capacity: Resources = Field(default_factory=Resources)
     usage: Usage = Field(default_factory=Usage)
     labels: dict[str, str] = Field(default_factory=dict)
@@ -209,6 +212,20 @@ class Facts(Stored):
     proxmox: str | None = None
 
 
+class ProxmoxSide(Stored):
+    """What Proxmox itself reports about a machine that is also a Linux host OpsTend runs
+    on (`core.machines`): shown next to what the agent reports, nothing is dropped."""
+
+    id: str
+    cluster: str | None = None
+    version: str = ""
+    health: Health = Health.UNKNOWN
+    capacity: Resources = Field(default_factory=Resources)
+    usage: Usage = Field(default_factory=Usage)
+    managed_by: str | None = None
+    observed: Observed | None = None
+
+
 class Host(Stored):
     """A managed system: a Proxmox node or a Linux server."""
 
@@ -234,6 +251,11 @@ class Host(Stored):
     # can be trusted.
     update_problem: str = ""
     needs_reboot: bool = False  # an installed update takes effect only after a reboot
+    # apt: the packages installing all waiting updates, or only the security updates,
+    # would remove. Such an update waits for a person to approve, and the preview names
+    # them.
+    update_removes: list[str] = Field(default_factory=list)
+    security_update_removes: list[str] = Field(default_factory=list)
     # The MAC addresses of its network cards: a VM or container that has one of them is
     # this machine (the way back of its updates, updates.host_way_back).
     macs: list[str] = Field(default_factory=list)
@@ -241,6 +263,10 @@ class Host(Stored):
     # The machine's own name, when the host is shown under the name of the OpsTend node
     # that runs on it (see `core.host_names`). Empty otherwise: then `name` is that name.
     hostname: str = ""
+    # Set where one machine is known twice (a Linux host that is a Proxmox node as well,
+    # `core.machines`): the other ids that lead here, and what Proxmox reports.
+    aliases: list[str] = Field(default_factory=list)
+    proxmox: ProxmoxSide | None = None
 
 
 class GuestKind(StrEnum):
@@ -289,6 +315,9 @@ class Guest(Stored):
     image: str | None = None
     uptime_s: int | None = None
     observed: Observed | None = None
+    # Set when `host_id` was replaced by the id of the machine that is both the Linux host
+    # and the Proxmox node (`core.machines`): the id of the Proxmox node it runs on.
+    hypervisor: str | None = None
 
 
 # --- Network ---------------------------------------------------------------

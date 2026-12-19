@@ -272,6 +272,28 @@ async def test_a_target_that_speaks_https_is_reached_over_https():
     proxy = served["handle"][0]["routes"][-1]["handle"][-1]
     assert proxy["upstreams"] == [{"dial": "192.168.1.30:8006"}]
     assert proxy["transport"]["tls"] == {"insecure_skip_verify": True}
+    # Caddy would send the target's address as Host over HTTPS; the target must see the
+    # public name, as over plain HTTP (OpsTend builds its sign-in callback from it).
+    assert proxy["headers"] == {"request": {"set": {"Host": ["{http.request.host}"]}}}
+
+
+async def test_a_target_over_plain_http_keeps_caddys_own_host_handling():
+    world = World(entry(), app("media", HOME))
+    world.store.put("host", PVE, host(PVE, "192.168.1.30"))
+    p = service.document(
+        world.store,
+        Endpoint(kind="host", host=PVE, port=8080),
+        hostname="pve.example.org",
+        access=["198.51.100.0/24"],
+        certificate="acme",
+        max_upload_mb=1024,
+        user="anna",
+    )
+    await service.run(world.ctx, "publication.publish", {"publication": p["id"], "document": p})
+    served = world.desired().configs["entry"]["apps"]["http"]["servers"]["entry"]["routes"][0]
+    proxy = served["handle"][0]["routes"][-1]["handle"][-1]
+    assert "tls" not in proxy["transport"]
+    assert "headers" not in proxy  # plain HTTP passes the name through by itself
 
 
 async def test_a_guest_on_the_hub_gets_a_passage_to_its_own_address():
@@ -351,3 +373,21 @@ async def test_a_removed_guest_marks_its_publication_broken():
     assert "office.example.org" not in routes(world.desired().configs["entry"])
     await service.observe(world.ctx, force=True)
     assert world.stored(p["publication"])["status"]["error"].startswith(gone)
+
+
+@pytest.mark.parametrize("where", [HOME, EDGE])
+async def test_an_application_that_speaks_https_is_reached_over_https(where):
+    # Such as the AI gateway's port for API keys: TLS of its own, behind the entry.
+    world = World(entry(), app("media", where))
+    await world.publish(upstream_https=True)
+    served = world.desired().configs["entry"]["apps"]["http"]["servers"]["entry"]["routes"][0]
+    proxy = served["handle"][0]["routes"][-1]["handle"][-1]
+    assert proxy["transport"]["tls"] == {"insecure_skip_verify": True}
+    assert proxy["headers"] == {"request": {"set": {"Host": ["{http.request.host}"]}}}
+
+
+async def test_an_application_over_plain_http_stays_plain():
+    world = World(entry(), app("media", HOME))
+    await world.publish()
+    served = world.desired().configs["entry"]["apps"]["http"]["servers"]["entry"]["routes"][0]
+    assert "tls" not in served["handle"][0]["routes"][-1]["handle"][-1]["transport"]

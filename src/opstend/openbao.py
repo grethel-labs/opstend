@@ -12,6 +12,7 @@ that a slow OpenBao never holds up the cluster's own messages.
 
 from __future__ import annotations
 
+import base64
 import contextlib
 import ssl
 import time
@@ -31,8 +32,10 @@ TRANSPORT: httpx.BaseTransport | None = None
 
 
 NODE_PREFIX = "opstend-node-"
-# What OpsTend's own AppRole may do: the secrets of applications, and the access of
-# nodes (their certificate roles and policies) - nothing else.
+APP_PREFIX = "opstend-app-"
+# What OpsTend's own AppRole may do: the secrets of applications, the access of nodes
+# (their certificate roles and policies) and of applications outside OpsTend (their
+# AppRoles and policies, see opstend.appaccess) - nothing else.
 OPSTEND_RULES = f"""
 path "{MOUNT}/data/*" {{ capabilities = ["create", "read", "update", "delete"] }}
 path "{MOUNT}/metadata/*" {{ capabilities = ["read", "list", "delete"] }}
@@ -42,7 +45,18 @@ path "auth/cert/certs/{NODE_PREFIX}*" {{ capabilities = ["create", "read", "upda
 path "auth/cert/certs" {{ capabilities = ["list"] }}
 path "sys/policies/acl/{NODE_PREFIX}*" {{ capabilities = ["create", "read", "update", "delete"] }}
 path "sys/policies/acl" {{ capabilities = ["list"] }}
+path "sys/policies/acl/{APP_PREFIX}*" {{ capabilities = ["create", "read", "update", "delete"] }}
+path "auth/approle/role/{APP_PREFIX}*" {{ capabilities = ["create", "read", "update", "delete", "list"] }}
+path "auth/approle/role" {{ capabilities = ["list"] }}
 """
+# The rights to manage the access of applications (an installation made before them
+# gets them once, see opstend.appaccess.upgrade), as OpenBao names its capabilities.
+APP_RIGHTS = {
+    f"sys/policies/acl/{APP_PREFIX}probe": {"create", "read", "update", "delete"},
+    f"auth/approle/role/{APP_PREFIX}probe": {"create", "read", "update", "delete", "list"},
+    f"auth/approle/role/{APP_PREFIX}probe/secret-id": {"update", "list"},
+    "auth/approle/role": {"list"},
+}
 
 
 class Unavailable(RuntimeError):
@@ -269,6 +283,99 @@ class Client:
             return []
         return [str(k) for k in data.get("data", {}).get("keys", [])]
 
+    def fields(self, path: str) -> tuple[dict[str, str], int]:
+        """Every field of an entry and its version; KeyError when there is none."""
+        data = self.request("GET", f"{MOUNT}/data/{path}")["data"]
+        version = int((data.get("metadata") or {}).get("version", 0))
+        return {str(k): str(v) for k, v in (data.get("data") or {}).items()}, version
+
+    def write_fields(self, path: str, data: dict[str, str], cas: int) -> int:
+        """Write an entry only if it is still at version `cas` (0: it is new)."""
+        body = {"options": {"cas": cas}, "data": data}
+        return int(
+            self.request("POST", f"{MOUNT}/data/{path}", body).get("data", {}).get("version", 0)
+        )
+
+    def tree(self, path: str, limit: int = 500) -> list[str]:
+        """The entries below `path` (ending in /), as paths relative to it."""
+        out: list[str] = []
+        todo = [""]
+        while todo and len(out) < limit:
+            here = todo.pop(0)
+            for key in self.listing(path + here):
+                (todo if key.endswith("/") else out).append(here + key)
+        return sorted(out)[:limit]
+
+    # -- rights, policies and AppRoles --------------------------------------------------
+
+    def capabilities(self, paths: list[str]) -> dict[str, set[str]]:
+        """What the token in use may do on each path (OpenBao's default policy lets
+        every token ask this about itself).
+        """
+        data = self.request("POST", "sys/capabilities-self", {"paths": paths})
+        found = data.get("data") or data
+        return {p: {str(c) for c in found.get(p) or []} for p in paths}
+
+    def policy(self, name: str) -> str:
+        data = self.request("GET", f"sys/policies/acl/{name}")
+        return str((data.get("data") or data).get("policy", ""))
+
+    def put_policy(self, name: str, rules: str) -> None:
+        self.request("PUT", f"sys/policies/acl/{name}", {"policy": rules})
+
+    def put_role(self, role: str, settings: dict[str, Any]) -> None:
+        self.request("POST", f"auth/approle/role/{role}", settings)
+
+    def read_role_id(self, role: str) -> str:
+        return str(self.request("GET", f"auth/approle/role/{role}/role-id")["data"]["role_id"])
+
+    def new_secret_id(self, role: str) -> tuple[str, str]:
+        """A new secret ID of an AppRole, and its accessor."""
+        data = self.request("POST", f"auth/approle/role/{role}/secret-id")["data"]
+        return str(data["secret_id"]), str(data.get("secret_id_accessor", ""))
+
+    def secret_id_accessors(self, role: str) -> list[str]:
+        try:
+            data = self.request("LIST", f"auth/approle/role/{role}/secret-id")
+        except KeyError:
+            return []
+        return [str(k) for k in data.get("data", {}).get("keys", [])]
+
+    def destroy_secret_id(self, role: str, accessor: str) -> None:
+        self.request("POST", f"auth/approle/role/{role}/secret-id-accessor/destroy",
+                     {"secret_id_accessor": accessor})  # fmt: skip
+
+    def forget_role(self, role: str) -> None:
+        """The AppRole and the policy of the same name; whatever of them is there."""
+        with contextlib.suppress(KeyError):
+            self.request("DELETE", f"auth/approle/role/{role}")
+        with contextlib.suppress(KeyError):
+            self.request("DELETE", f"sys/policies/acl/{role}")
+
+    def roles(self) -> list[str]:
+        try:
+            data = self.request("LIST", "auth/approle/role")
+        except KeyError:
+            return []
+        return [str(k) for k in data.get("data", {}).get("keys", [])]
+
+    # -- a root token, once (generate-root with a one-time password) ---------------------
+
+    def root_attempt(self) -> dict[str, Any]:
+        return self.request("GET", "sys/generate-root/attempt", auth=False)
+
+    def start_root(self) -> tuple[str, str]:
+        """Start generating a root token: its nonce and the one-time password."""
+        data = self.request("PUT", "sys/generate-root/attempt", {}, auth=False)
+        return str(data["nonce"]), str(data["otp"])
+
+    def give_root_share(self, share: str, nonce: str) -> dict[str, Any]:
+        return self.request("PUT", "sys/generate-root/update", {"key": share, "nonce": nonce},
+                            auth=False, timeout=60.0)  # fmt: skip
+
+    def cancel_root(self) -> None:
+        self.request("DELETE", "sys/generate-root/attempt", auth=False)
+
     # -- access of nodes ---------------------------------------------------------------
 
     def set_node(self, node_id: str, ca_pem: str, rules: str) -> None:
@@ -296,6 +403,16 @@ class Client:
             return []
         keys = data.get("data", {}).get("keys", [])
         return [str(k).removeprefix(NODE_PREFIX) for k in keys if str(k).startswith(NODE_PREFIX)]
+
+
+def decode_root(encoded: str, otp: str) -> str:
+    """The token of a finished generate-root: base64 (without padding), XOR with the
+    one-time password OpenBao gave when the attempt started.
+    """
+    raw = base64.b64decode(encoded + "=" * (-len(encoded) % 4))
+    if len(raw) != len(otp):
+        raise Unavailable(tr("OpenBao gave back a token OpsTend cannot read."))
+    return bytes(a ^ b for a, b in zip(raw, otp.encode(), strict=True)).decode()
 
 
 def as_node(

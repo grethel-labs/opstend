@@ -6,17 +6,19 @@ import asyncio
 import json
 import re
 import secrets as pysecrets
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from typing import Any
 
 from pydantic import Field
 
 from opstend import i18n
-from opstend.adapters.runner import Runner
+from opstend.adapters.runner import CommandError, Runner
 from opstend.core.models import Host, HostDevice, Model
 from opstend.i18n import tr
 from opstend.secrets import Vault
 from opstend.workloads import ingress, prep_diagnostics
+from opstend.workloads.backends import backend_for, publishes_on_host
+from opstend.workloads.backends import podman as podman_backend
 from opstend.workloads.catalog import Adapter, SettingType
 from opstend.workloads.models import (
     Connection,
@@ -29,6 +31,7 @@ from opstend.workloads.models import (
     sandbox_from,
 )
 from opstend.workloads.plan import (
+    CHECK_SECONDS,
     CPU_SHARE,
     MEMORY_SHARE,
     OPSTEND,
@@ -42,10 +45,8 @@ from opstend.workloads.plan import (
     isolation_summary,
     match_devices,
     memory_committed,
-    podman_plan,
     port_clashes,
     port_conflicts,
-    removal_plan,
     reservations,
 )
 from opstend.workloads.ports import EVERY_ADDRESS, Listener, read_listeners
@@ -66,6 +67,11 @@ class InstallRequest(Model):
     host: str | None = None
     address: str | None = None
     assessment: str | None = Field(default=None, pattern=r"^[a-f0-9]{12}$")
+    # The new version of an approved adapter that waits for approval (sandbox only).
+    pending: bool = False
+    # What runs its units: a name of `backends.RUNTIMES`. Empty: the one offered first on the
+    # host (Proxmox containers on a Proxmox host that offers them, else Podman).
+    runtime: str | None = Field(default=None, max_length=32)
 
 
 def as_declared(asked: list[DeviceRequest], declared: list[DeviceRequest]) -> list[DeviceRequest]:
@@ -95,10 +101,12 @@ def build(req: InstallRequest, adapter: Adapter, secret_ids: dict[str, str]) -> 
     if req.network:
         w.network = req.network
     w.connections = req.connections
-    if req.address:
-        w.address = Workload.model_validate({**w.model_dump(), "address": req.address}).address
     if req.environment == Environment.SANDBOX:
         w = sandbox_from(w, req.sandbox_hours)
+    # After the sandbox copy, which drops an application's own address: the address a
+    # person gives here is the sandbox's, the way past ports the host already uses.
+    if req.address:
+        w.address = Workload.model_validate({**w.model_dump(), "address": req.address}).address
     w.host_id = req.host
     return w
 
@@ -263,6 +271,10 @@ def preview(
     host OpsTend picks gets: if it does not fit, there is no host and the problem says why.
     """
     others = [x for x in workloads if x.id != w.id]
+    # A Proxmox node id that is a Linux host as well (`core.machines`) names that machine.
+    now = next((h.id for h in hosts if w.host_id in h.aliases), None)
+    if now:
+        w = w.model_copy(update={"host_id": now})
     ranked = candidates(
         w, hosts, [], reservations(others), adapter.architectures, others, listening
     )
@@ -284,7 +296,11 @@ def preview(
     if host_doc:
         devices, _missing = match_devices(w.devices, host_doc.devices, w.id)
         w.host_ports = host_ports_on(w, host_doc, others, (listening or {}).get(host_doc.id))
-    plan = podman_plan(w, w.bind(host_doc.address if host_doc else "0.0.0.0"), devices)  # noqa: S104
+    plan = backend_for(w).create_plan(
+        w,
+        w.bind(host_doc.address if host_doc else "0.0.0.0"),  # noqa: S104
+        devices,
+    )
     return {
         "workload": w.model_dump(mode="json"),
         "candidates": [c.__dict__ for c in ranked],
@@ -328,8 +344,9 @@ async def _undo(done: list[Command], runner: Runner) -> None:
             await runner.run(prev.undo, check=False, input_data=data)
 
 
-async def _make_room(secret: str, runner: Runner) -> None:
-    """Remove a secret of this name that a former deployment left, so it can be created again.
+async def _make_room(name: str, runner: Runner) -> None:
+    """Remove a Podman secret called `name` that a former deployment left, so it can be
+    created again. Only the name goes into the commands, never the value.
 
     A secret a running container uses can be removed: that container keeps running and keeps
     what it was given. Podman rereads a secret given as an environment variable when the
@@ -340,9 +357,9 @@ async def _make_room(secret: str, runner: Runner) -> None:
     ID" when there is nothing to replace. Only a secret that is there is removed, so a first
     deployment is a plain create.
     """
-    found = await runner.run(["podman", "secret", "exists", secret], check=False)
-    if found.code == 0:
-        await runner.run(["podman", "secret", "rm", secret], check=False)
+    backend = backend_for()
+    if await backend.secret_exists(runner, name):
+        await backend.discard_secret(runner, name)
 
 
 async def execute(
@@ -357,8 +374,8 @@ async def execute(
     done: list[Command] = []
     for cmd in plan:
         stdin: bytes | None = None
-        if cmd.secret:
-            await _make_room(cmd.secret, runner)
+        if cmd.creates:
+            await _make_room(cmd.creates, runner)
         store = getattr(vault, "store", None)  # a sandbox's throw-away vault has none
         held = store.get("secret", cmd.stdin_secret) if store and cmd.stdin_secret else None
         if held and node_reads(held, runner, vault):
@@ -394,7 +411,7 @@ async def execute(
                 cmd.argv == [OPSTEND, "isolate"] and prep_diagnostics.is_known(res.code)
             ):
                 raise RuntimeError(prep_diagnostics.message(res.code, host_name or tr("this host")))
-            if cmd.argv[:2] == ["podman", "pull"]:
+            if podman_backend.is_pull(cmd.argv):
                 raise RuntimeError(pull_failure(cmd.argv[-1], res.stderr))
             if (taken := bind_failure(res.stderr)) is not None:
                 raise RuntimeError(await port_failure(cmd.describe, taken, runner))
@@ -455,7 +472,7 @@ async def place_ports(
 ) -> dict[str, int]:
     """`plan.host_ports_on` for a deployment on `host`: when a port must be chosen there,
     with what the host reports as listening."""
-    if not host_ports_on(w, host, others):
+    if not publishes_on_host(w) or not host_ports_on(w, host, others):
         return {}
     return host_ports_on(w, host, others, await read_listeners(runner))
 
@@ -466,6 +483,8 @@ async def port_refusal(
     """When a deployment starts: the refusal the preview would give, if a port the
     application publishes is held on `host` now. None when it is free or the host cannot
     be asked."""
+    if not publishes_on_host(w):
+        return None  # its units have addresses of their own: no port of the host is taken
     found = await read_listeners(runner)
     if found is None:
         return None
@@ -507,7 +526,7 @@ def pull_failure(image: str, stderr: str) -> str:
 
 
 async def remove(w: Workload, runner: Runner, purge: bool) -> None:
-    for cmd in removal_plan(w, purge):
+    for cmd in backend_for(w).removal_plan(w, purge):
         data = cmd.stdin_text.encode() if cmd.stdin_text is not None else None
         await runner.run(cmd.argv, check=False, input_data=data)
 
@@ -519,6 +538,8 @@ class IngressError(RuntimeError):
 async def verify_ingress(
     w: Workload, runner: Runner, bind: str, *, backend_ready: bool = True
 ) -> None:
+    if not publishes_on_host(w):
+        return  # no forwarder on the host; its ports are those of its units' own addresses
     for service, port in ingress.ports(w):
         outside = w.host_port(port.container)
         wanted = ingress.Probe.model_validate(
@@ -576,13 +597,7 @@ async def renew_forwarders(w: Workload, runner: Runner, bind: str, names: list[s
         name = ingress.container_name(w.id, port.container)
         if name not in names:
             continue
-        found = await runner.run(
-            ["podman", "container", "inspect", "--format",
-             "{{.Config.Healthcheck.Interval}}", name],
-            check=False,
-            timeout=30,
-        )  # fmt: skip
-        if found.code or found.stdout.strip() != "0s":
+        if await backend_for(w).check_interval(runner, name) != "0s":
             continue  # gone, or checked already
         await runner.run(forwarder_command(w, service, port, bind), timeout=120)
         made.append(name)
@@ -591,14 +606,82 @@ async def renew_forwarders(w: Workload, runner: Runner, bind: str, names: list[s
     return made
 
 
-PROBE_IMAGE = "docker.io/curlimages/curl:8.16.0"
+PROBE_IMAGE = podman_backend.PROBE_IMAGE  # where it was before the runtime interface
+ATTEMPTS = 12  # a check that fails is tried again, PAUSE seconds apart
+PAUSE = 5
+# Beyond ATTEMPTS, a check that got no answer at all is tried again while its service is
+# still starting (running, never restarted since): software that prepares its database on
+# the first start takes minutes. About ten minutes at most.
+STARTING_ATTEMPTS = 120
+NOT_READY = ("", "000", "502", "503", "504")  # no answer, or "come back later"
+DETAIL_CHARS = 160
+_ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
+
+
+async def hidden_values(w: Workload, vault: Vault) -> list[str]:
+    """The values of the application's secrets, to take out of what its commands print."""
+    out = []
+    for secret_id in sorted(set(w.secrets.values())):
+        try:
+            out.append(str(await asyncio.to_thread(vault.reveal, secret_id)))
+        except Exception:  # noqa: S112 - one that cannot be read cannot be printed either
+            continue
+    return [v for v in out if v]
+
+
+async def command_check(
+    w: Workload, runner: Runner, test: dict[str, Any], hidden: Sequence[str] | None
+) -> tuple[bool, str]:
+    """A check of a service without a port: its command, fixed in the service's running
+    container as its Podman health check (`plan.service_args`), ends with exit code 0
+    (and prints `expect_text`, if given). Podman runs it on request; nothing else can be
+    run in a container through the agent. What it printed comes back short and without
+    secrets; with `hidden` None (the secrets are not known) only how it ended."""
+    name = w.container(str(test["service"]))
+    try:
+        res = await backend_for(w).run_check(runner, name, timeout=CHECK_SECONDS + 30)
+    except CommandError:
+        return False, tr("The command took longer than {seconds} s", seconds=CHECK_SECONDS)
+    if res.code not in (0, 1):  # no such container, or none with this check yet
+        error = " ".join(res.stderr.split())[:120]
+        return False, tr("Podman could not run the check: {error}", error=error or str(res.code))
+    code, said = await backend_for(w).last_check(runner, name)
+    expected = test.get("expect_text")
+    ok = res.code == 0 and (not expected or expected in said)
+    if ok:
+        problem = ""
+    elif res.code == 0:
+        problem = tr("the expected text is missing")
+    elif code not in (None, 0):
+        problem = tr("Exit code {code}", code=code)
+    else:
+        problem = tr("The command took longer than {seconds} s", seconds=CHECK_SECONDS)
+    if hidden is None:
+        return ok, problem
+    said = _ANSI.sub("", said)
+    for value in hidden:
+        said = said.replace(value, "[secret]")
+    said = " ".join(said.split())
+    if not said:
+        return ok, problem
+    return ok, ": ".join(p for p in (problem, said) if p)[:DETAIL_CHARS]
 
 
 async def smoke_tests(
-    w: Workload, runner: Runner, image: str = PROBE_IMAGE
+    w: Workload,
+    runner: Runner,
+    image: str = PROBE_IMAGE,
+    *,
+    vault: Vault | None = None,
+    hidden: Sequence[str] | None = None,
 ) -> list[dict[str, Any]]:
-    """Run the adapter's checks from inside the workload's own network."""
+    """Run the adapter's checks: those on a port from inside the workload's own network,
+    command checks in the service's container (`command_check`). Their output is kept
+    only without the application's secrets: `hidden`, or those in `vault`."""
     results = []
+    if vault is not None and any(t.get("command") for t in w.tests):
+        hidden = [*(hidden or ()), *await hidden_values(w, vault)]
+    backend = backend_for(w)
     checks = [t for t in w.tests if t.get("service") != "egress"]
     if w.through_proxy():
         # Without it the application has no way out, however healthy it looks.
@@ -610,43 +693,35 @@ async def smoke_tests(
             )
         )
     for test in checks:
-        if test.get("path") == "tcp":
-            argv = [
-                "podman",
-                "run",
-                "--rm",
-                "--network",
-                w.network_name,
-                "--cap-drop=ALL",
-                image,
-                "-sS",
-                "--max-time",
-                "5",
-                "-o",
-                "/dev/null",
-                "-w",
-                "%{http_code}",
-                f"telnet://{test['service']}:{test['port']}",
-            ]
-        else:
-            argv = [
-                "podman",
-                "run",
-                "--rm",
-                "--network",
-                w.network_name,
-                "--cap-drop=ALL",
-                image,
-                "-sS",
-                "--max-time",
-                "10",
-                "-w",
-                "\n%{http_code}",
-                f"http://{test['service']}:{test['port']}{test.get('path', '/')}",
-            ]
+        if test.get("command"):
+            ok, detail = False, ""
+            for attempt in range(ATTEMPTS):
+                if attempt:
+                    await asyncio.sleep(PAUSE)
+                ok, detail = await command_check(w, runner, test, hidden)
+                if ok:
+                    break
+            results.append({**test, "ok": ok, "detail": detail})
+            continue
         ok, detail = False, ""
-        for _attempt in range(12):
-            res = await runner.run(argv, check=False, timeout=60)
+        tries, waited, started = 0, 0, None
+        while True:
+            if test.get("path") == "tcp":
+                res = await backend.probe_tcp(
+                    runner,
+                    w.network_name,
+                    str(test["service"]),
+                    test["port"],
+                    image=image,
+                    write_out="%{http_code}",
+                )
+            else:
+                res = await backend.probe_http(
+                    runner,
+                    w.network_name,
+                    f"http://{test['service']}:{test['port']}{test.get('path', '/')}",
+                    image=image,
+                )
             body, _, code = res.stdout.rpartition("\n")
             if test.get("path") == "tcp":
                 ok = res.code in (0, 28, 49)  # connected; telnet scheme ends with a timeout
@@ -663,10 +738,31 @@ async def smoke_tests(
                 detail = code.strip() or res.stderr.strip()[:120]
             if ok:
                 break
-            await asyncio.sleep(5)
+            tries += 1
+            if tries >= ATTEMPTS:
+                # A wrong answer is an answer: only silence, and the "not ready yet" of a
+                # gateway or of the service itself (502/503/504), is waited for.
+                silent = test.get("path") == "tcp" or code.strip() in NOT_READY
+                if not silent or waited >= STARTING_ATTEMPTS:
+                    break
+                state = await _state(w, runner, test["service"])
+                started = started or state
+                if state is None or started is None or state != ("running", started[1]):
+                    break  # stopped, or restarted since the wait began
+                waited += 1
+            await asyncio.sleep(PAUSE)
         # Keep the definition next to the result: the checks run again later.
         results.append({**test, "ok": ok, "detail": detail})
     return results
+
+
+async def _state(w: Workload, runner: Runner, service: str) -> tuple[str, str] | None:
+    """The status of a service's container and how often it restarted, or None."""
+    name = w.container(service)
+    found = (await backend_for(w).states(runner, [name])).get(name)
+    if found is None:
+        return None
+    return found.status, str(found.restarts)
 
 
 def checks_failed(failed: list[dict[str, Any]]) -> str:

@@ -6,6 +6,12 @@
    ],
    "body": []
   },
+  "DELETE /api/ai-keys/{key_id}": {
+   "required": [
+    "path:key_id"
+   ],
+   "body": []
+  },
   "DELETE /api/build-sources/{host}": {
    "required": [
     "path:host"
@@ -22,6 +28,12 @@
    "required": [],
    "body": []
   },
+  "DELETE /api/model-table/{model_id}": {
+   "required": [
+    "path:model_id"
+   ],
+   "body": []
+  },
   "DELETE /api/network/sources/{source_id}": {
    "required": [
     "path:source_id"
@@ -30,7 +42,9 @@
   },
   "DELETE /api/offsite": {
    "required": [],
-   "body": []
+   "body": [
+    "your_password"
+   ]
   },
   "DELETE /api/public-entry/{workload_id}": {
    "required": [
@@ -44,6 +58,12 @@
    ],
    "body": []
   },
+  "DELETE /api/secrets/apps/{name}": {
+   "required": [
+    "path:name"
+   ],
+   "body": []
+  },
   "DELETE /api/secrets/openbao": {
    "required": [],
    "body": []
@@ -51,6 +71,14 @@
   "DELETE /api/session": {
    "required": [],
    "body": []
+  },
+  "DELETE /api/storage/locations/{location_id}": {
+   "required": [
+    "path:location_id"
+   ],
+   "body": [
+    "your_password"
+   ]
   },
   "DELETE /api/tokens/{token_id}": {
    "required": [
@@ -78,6 +106,14 @@
    "required": [
     "path:build_id"
    ],
+   "body": []
+  },
+  "GET /api/ai-keys": {
+   "required": [],
+   "body": []
+  },
+  "GET /api/ai-keys/publication": {
+   "required": [],
    "body": []
   },
   "GET /api/app-updates": {
@@ -221,6 +257,12 @@
    ],
    "body": []
   },
+  "GET /api/hosts/{host_id}/containers": {
+   "required": [
+    "path:host_id"
+   ],
+   "body": []
+  },
   "GET /api/i18n": {
    "required": [],
    "body": []
@@ -272,6 +314,16 @@
   "GET /api/model-service/choices": {
    "required": [
     "query:host"
+   ],
+   "body": []
+  },
+  "GET /api/model-table": {
+   "required": [],
+   "body": []
+  },
+  "GET /api/model-table/inspect": {
+   "required": [
+    "query:repository"
    ],
    "body": []
   },
@@ -351,6 +403,10 @@
    "required": [],
    "body": []
   },
+  "GET /api/publications/sign-in-groups": {
+   "required": [],
+   "body": []
+  },
   "GET /api/publications/targets": {
    "required": [],
    "body": []
@@ -367,6 +423,16 @@
    "required": [],
    "body": []
   },
+  "GET /api/secrets/apps": {
+   "required": [],
+   "body": []
+  },
+  "GET /api/secrets/apps/{name}/values": {
+   "required": [
+    "path:name"
+   ],
+   "body": []
+  },
   "GET /api/security": {
    "required": [],
    "body": []
@@ -376,6 +442,10 @@
    "body": []
   },
   "GET /api/session": {
+   "required": [],
+   "body": []
+  },
+  "GET /api/storage": {
    "required": [],
    "body": []
   },
@@ -492,7 +562,8 @@
    ],
    "body": [
     "prepare",
-    "question"
+    "question",
+    "request_id"
    ]
   },
   "MCP cluster_status": {
@@ -622,6 +693,24 @@
     "search"
    ]
   },
+  "MCP model_table_inspect": {
+   "required": [
+    "body:repository"
+   ],
+   "body": [
+    "engine",
+    "like",
+    "repository",
+    "revision"
+   ]
+  },
+  "MCP model_table_list": {
+   "required": [],
+   "body": [
+    "limit",
+    "search"
+   ]
+  },
   "MCP network_overview": {
    "required": [],
    "body": []
@@ -674,6 +763,33 @@
     "name",
     "operation",
     "target"
+   ]
+  },
+  "MCP prepare_model_replacement": {
+   "required": [
+    "body:to"
+   ],
+   "body": [
+    "engine",
+    "profile",
+    "to"
+   ]
+  },
+  "MCP prepare_model_table_add": {
+   "required": [
+    "body:file",
+    "body:repository"
+   ],
+   "body": [
+    "draft",
+    "engine",
+    "file",
+    "id",
+    "like",
+    "name",
+    "repository",
+    "revision",
+    "template"
    ]
   },
   "MCP prepare_network_fix": {
@@ -796,6 +912,14 @@
     "allow_images",
     "attempts",
     "hint"
+   ]
+  },
+  "POST /api/ai-keys": {
+   "required": [
+    "body:name"
+   ],
+   "body": [
+    "name"
    ]
   },
   "POST /api/application-operations": {
@@ -956,6 +1080,10 @@
     "username"
    ]
   },
+  "POST /api/directory/admin-password": {
+   "required": [],
+   "body": []
+  },
   "POST /api/directory/setup": {
    "required": [],
    "body": []
@@ -1009,6 +1137,12 @@
   "POST /api/guests/{guest_id}/screen": {
    "required": [
     "path:guest_id"
+   ],
+   "body": []
+  },
+  "POST /api/hosts/{host_id}/containers/check": {
+   "required": [
+    "path:host_id"
    ],
    "body": []
   },
@@ -1103,6 +1237,16 @@
     "workload"
    ]
   },
+  "POST /api/model-service/replace": {
+   "required": [
+    "body:to"
+   ],
+   "body": [
+    "engine",
+    "profile",
+    "to"
+   ]
+  },
   "POST /api/model-service/setup": {
    "required": [
     "body:host",
@@ -1114,6 +1258,23 @@
     "model",
     "names",
     "use"
+   ]
+  },
+  "POST /api/model-table": {
+   "required": [
+    "body:file",
+    "body:repository"
+   ],
+   "body": [
+    "draft",
+    "engine",
+    "file",
+    "id",
+    "like",
+    "name",
+    "repository",
+    "revision",
+    "template"
    ]
   },
   "POST /api/network/blocks": {
@@ -1183,6 +1344,7 @@
     "body:workload"
    ],
    "body": [
+    "location",
     "node",
     "snapshot",
     "workload"
@@ -1388,6 +1550,7 @@
     "protocol",
     "public_port",
     "service",
+    "sign_in",
     "upstream_https",
     "via",
     "workload"
@@ -1398,9 +1561,20 @@
     "body:hostname"
    ],
    "body": [
+    "access",
+    "address",
     "certificate",
+    "guest",
+    "host",
     "hostname",
-    "protocol"
+    "kind",
+    "port",
+    "protocol",
+    "public_port",
+    "service",
+    "upstream_https",
+    "via",
+    "workload"
    ]
   },
   "POST /api/publications/{pub_id}/restore": {
@@ -1445,6 +1619,58 @@
     "targets"
    ]
   },
+  "POST /api/secrets/apps": {
+   "required": [
+    "body:name"
+   ],
+   "body": [
+    "cidrs",
+    "name",
+    "prefixes",
+    "secret_id_days",
+    "secret_id_uses"
+   ]
+  },
+  "POST /api/secrets/apps/{name}/secret-id": {
+   "required": [
+    "path:name"
+   ],
+   "body": [
+    "keep_old"
+   ]
+  },
+  "POST /api/secrets/apps/{name}/values": {
+   "required": [
+    "path:name",
+    "body:path"
+   ],
+   "body": [
+    "field",
+    "generate",
+    "length",
+    "path",
+    "value"
+   ]
+  },
+  "POST /api/secrets/apps/{name}/values/remove": {
+   "required": [
+    "path:name",
+    "body:path"
+   ],
+   "body": [
+    "path"
+   ]
+  },
+  "POST /api/secrets/apps/{name}/values/reveal": {
+   "required": [
+    "path:name",
+    "body:path"
+   ],
+   "body": [
+    "field",
+    "path"
+   ]
+  },
   "POST /api/secrets/grants": {
    "required": [
     "body:area",
@@ -1484,6 +1710,13 @@
     "shares",
     "threshold",
     "unseal"
+   ]
+  },
+  "POST /api/secrets/rights": {
+   "required": [],
+   "body": [
+    "restart",
+    "shares"
    ]
   },
   "POST /api/secrets/shares": {
@@ -1544,8 +1777,11 @@
    "body": [
     "access_key",
     "code",
+    "login",
+    "login_code",
     "password",
     "recovery_code",
+    "remote",
     "secret_key",
     "snapshot",
     "ssh_key",
@@ -1560,10 +1796,45 @@
    "body": [
     "access_key",
     "code",
+    "login",
+    "login_code",
     "password",
+    "remote",
     "secret_key",
     "ssh_key",
     "target"
+   ]
+  },
+  "POST /api/storage/locations": {
+   "required": [
+    "body:kind",
+    "body:name"
+   ],
+   "body": [
+    "append_only",
+    "backup_target",
+    "kind",
+    "name",
+    "secrets",
+    "target",
+    "your_password"
+   ]
+  },
+  "POST /api/storage/locations/{location_id}/check": {
+   "required": [
+    "path:location_id"
+   ],
+   "body": []
+  },
+  "POST /api/storage/locations/{location_id}/sign-in": {
+   "required": [
+    "path:location_id",
+    "body:login"
+   ],
+   "body": [
+    "code",
+    "login",
+    "your_password"
    ]
   },
   "POST /api/tokens": {
@@ -1658,7 +1929,9 @@
     "id",
     "name",
     "network",
+    "pending",
     "resources",
+    "runtime",
     "sandbox_hours",
     "secrets",
     "settings"
@@ -1681,7 +1954,9 @@
     "id",
     "name",
     "network",
+    "pending",
     "resources",
+    "runtime",
     "sandbox_hours",
     "secrets",
     "settings"
@@ -1796,7 +2071,8 @@
    "body": [
     "history",
     "prepare",
-    "question"
+    "question",
+    "request_id"
    ]
   },
   "POST /api/zorec/console": {
@@ -1904,6 +2180,20 @@
     "dismissed"
    ]
   },
+  "PUT /api/hosts/{host_id}/containers": {
+   "required": [
+    "path:host_id",
+    "body:net"
+   ],
+   "body": [
+    "host_address",
+    "net",
+    "storage",
+    "template_storage",
+    "vmid_first",
+    "vmid_last"
+   ]
+  },
   "PUT /api/hosts/{host_id}/update-mode": {
    "required": [
     "path:host_id",
@@ -1993,6 +2283,16 @@
     "image"
    ]
   },
+  "PUT /api/publications/{pub_id}/sign-in": {
+   "required": [
+    "path:pub_id",
+    "body:mode"
+   ],
+   "body": [
+    "groups",
+    "mode"
+   ]
+  },
   "PUT /api/secrets/external": {
    "required": [
     "body:address",
@@ -2021,6 +2321,31 @@
    ],
    "body": [
     "lang"
+   ]
+  },
+  "PUT /api/storage/locations/{location_id}": {
+   "required": [
+    "path:location_id",
+    "body:kind",
+    "body:name"
+   ],
+   "body": [
+    "append_only",
+    "backup_target",
+    "kind",
+    "name",
+    "secrets",
+    "target",
+    "your_password"
+   ]
+  },
+  "PUT /api/storage/rules": {
+   "required": [
+    "body:backup_targets"
+   ],
+   "body": [
+    "backup_targets",
+    "your_password"
    ]
   },
   "PUT /api/users/{user_id}": {
@@ -2062,6 +2387,7 @@
     "enabled",
     "every_hours",
     "keep",
+    "outside",
     "test_every_days"
    ]
   },
@@ -2146,6 +2472,11 @@
   "adapter:Form.submit",
   "adapter:Form.title",
   "adapter:Form.type",
+  "adapter:ForwardAuth.copy_headers",
+  "adapter:ForwardAuth.path",
+  "adapter:ForwardAuth.port",
+  "adapter:ForwardAuth.prefix",
+  "adapter:ForwardAuth.service",
   "adapter:HealthSpec.kind",
   "adapter:HealthSpec.path",
   "adapter:HealthSpec.port",
@@ -2223,6 +2554,7 @@
   "adapter:Setting.service",
   "adapter:Setting.template",
   "adapter:Setting.type",
+  "adapter:SmokeTest.command",
   "adapter:SmokeTest.expect_status",
   "adapter:SmokeTest.expect_text",
   "adapter:SmokeTest.name",
@@ -2258,6 +2590,7 @@
   "adapter:devices",
   "adapter:files",
   "adapter:first_start",
+  "adapter:forward_auth",
   "adapter:homepage",
   "adapter:id",
   "adapter:name",

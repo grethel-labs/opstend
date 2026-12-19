@@ -23,7 +23,7 @@ import asyncio
 import json
 import logging
 import time
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
@@ -32,7 +32,10 @@ from opstend.core.models import Finding, FindingKind, Severity
 from opstend.core.store import Store
 from opstend.entry import service as entry_service
 from opstend.i18n import tr, trn
-from opstend.security import advisories, images, scanner, scanner_trust
+from opstend.network.sources.proxmox_firewall import problem_text
+from opstend.onboarding.proxmox import own_token
+from opstend.proxmox import on_node as pve_on_node
+from opstend.security import advisories, images, proxmox_checks, release, scanner, scanner_trust
 from opstend.security.run import scan_host
 from opstend.updates import host_security
 from opstend.workloads import upstream
@@ -108,6 +111,7 @@ def shown(store: Store) -> dict[str, Any]:
         "problem": found.get("problem", ""),
         "hosts": found.get("hosts", 0),
         "images": found.get("images", 0),
+        "release": found.get("release") or {},
         "incomplete": found.get("incomplete", 0),
         "next_request_in": round(wait),
     }
@@ -173,6 +177,7 @@ class Pass:
     hosts: int = 0
     images: int = 0
     scanner: dict[str, Any] = field(default_factory=dict)  # see scanner_trust.record
+    release: dict[str, Any] = field(default_factory=dict)  # see release_coverage
 
 
 VULNERABILITY = FindingKind.VULNERABILITY.value
@@ -230,8 +235,14 @@ async def collect(
                 done.unknown.add((host.host_id, kind))
     if only is not None:
         return done
+    await proxmox(rt, done)
     workloads = rt.store.list("workload")
     done.findings += await threatened(rt.store, advisory_findings(rt.store, workloads), service)
+    if service is not None:
+        await release_coverage(rt, done, service, workloads)
+    else:  # unknown, not clean: what was found about the running versions stays
+        for v in release.versions(rt.store.list("node")):
+            done.unknown.add((release.target(v), VULNERABILITY))
     targets = {f"workload/{w}" for owners in images.images(workloads).values() for w in owners}
     done.images = len(images.images(workloads))
     # An image is scanned where it runs: that machine has Podman and the image already.
@@ -295,6 +306,51 @@ async def collect(
     return done
 
 
+async def proxmox(rt: Runtime, done: Pass) -> None:
+    """The security of each Proxmox system itself (proxmox_checks). One that does not
+    answer keeps what was found before: its nodes and guests are unknown, not clean."""
+    for pve in rt.integrations.proxmox:
+        # OpsTend keeps its role only where it added the system with its own token in the
+        # web app (as `proxmox.on_node.own`); the configuration file's are the person's.
+        stored = any(entry[2] is pve for entry in rt.integrations.stored.values())
+        own_role = stored and own_token(pve.token_id)
+        try:
+            facts = await proxmox_checks.gather(pve, own_role=own_role)
+        except Exception as exc:
+            log.warning("proxmox %s was not checked: %s", pve.cluster, exc)
+            prefix = f"pve:{pve.cluster}:"
+            known = sorted(
+                d["id"]
+                for kind in ("host", "guest")
+                for d in rt.store.list(kind)
+                if str(d.get("id", "")).startswith(prefix)
+            )
+            nodes = [t for t in known if t.startswith(f"{prefix}node:")]
+            done.unknown |= {(t, k) for t in known for k in (HARDENING, CONFIGURATION)}
+            done.findings.append(
+                scanner.coverage_gap(
+                    nodes[0] if nodes else f"pve:{pve.cluster}",
+                    tr(
+                        "Proxmox cluster {cluster} could not be checked: {problem}.",
+                        cluster=pve.cluster,
+                        problem=problem_text(exc),
+                    ),
+                    part="proxmox",
+                    advice=tr("Check that Proxmox answers; the next scan tries again."),
+                )
+            )
+            continue
+        done.findings += proxmox_checks.findings(facts)
+        done.scanned |= proxmox_checks.targets(facts)
+        done.unknown |= proxmox_checks.unknown(facts)
+        # What OpsTend's role lacks, for every node: self-management proposes the update.
+        if (absent := proxmox_checks.lacking(facts)) is not None:
+            key = pve_on_node.role_key(pve.cluster)
+            value = json.dumps({"missing": absent})
+            if rt.store.meta(key) != value:
+                await rt.write({"op": "meta", "key": key, "value": value})
+
+
 async def trusted(rt: Runtime, done: Pass) -> scanner_trust.Status:
     """Whether the scanner of the image scan is an approved release with a valid proof.
     The result, with its findings, goes into `done`."""
@@ -342,6 +398,32 @@ async def observed(
             )
         )
     done.scanner = scanner_trust.record(status, nodes, summary)
+
+
+async def release_coverage(
+    rt: Runtime, done: Pass, service: advisories.Client, workloads: list[dict[str, Any]]
+) -> None:
+    """Coverage of the OpsTend versions the nodes run and of the security services
+    (opstend.security.release). What cannot be checked keeps its earlier findings."""
+    from opstend import __version__
+
+    nodes = rt.store.list("node")
+    try:
+        found = await release.check(nodes, service, own=(__version__, release.installed()))
+    except advisories.Unavailable:
+        raise
+    except Exception as exc:
+        log.warning("the running OpsTend versions were not checked: %s", exc)
+        done.unknown |= {(release.target(v), VULNERABILITY) for v in release.versions(nodes)}
+        return
+    done.findings += found.findings
+    done.scanned |= found.scanned
+    done.unknown |= {(t, VULNERABILITY) for t in found.unknown}
+    done.coverage += found.coverage
+    done.release = {
+        "checked": datetime.now(UTC).isoformat(),
+        "versions": [asdict(r) for r in found.rows],
+    }
 
 
 def advisory_findings(store: Store, workloads: list[dict[str, Any]]) -> list[Finding]:
@@ -580,6 +662,14 @@ async def run(rt: Runtime, only: set[str] | None = None) -> dict[str, Any]:
     if used == "service" and updated is not None and now - updated > STALE_AFTER:
         notices.append(stale_notice(settings, updated, now))
 
+    if done.release:
+        names = {str(n.get("host_id") or n["id"]): str(n.get("name") or n["id"])
+                 for n in rt.store.list("node")}  # fmt: skip
+        names.update({h["id"]: str(h.get("name") or h["id"]) for h in rt.store.list("host")})
+        gaps = {f.target for f in done.findings if f.id.startswith("gap-")}
+        done.release["services"] = release.services(
+            rt.store.list("workload"), dict(rt.adapters()), names, gaps
+        )
     previous = rt.store.list("finding")
     ranked = scanner.prioritize(done.findings, exposure(rt))
     if only is not None:
@@ -614,6 +704,7 @@ async def run(rt: Runtime, only: set[str] | None = None) -> dict[str, Any]:
         "hosts": done.hosts,
         "images": done.images,
         "scanner": done.scanner or state(rt.store).get("scanner") or {},
+        "release": done.release or state(rt.store).get("release") or {},
         "incomplete": len({t for t, _ in done.unknown}) if used == "service" else 0,
         host_security.CHECKED: checked,
     }

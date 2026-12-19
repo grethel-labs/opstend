@@ -60,7 +60,7 @@ project's single source of truth, and it only counts what runs on real systems.
 - Security scans of Linux hosts, ranked by what is actively exploited; security updates run as jobs in the maintenance window. Updates are looked up and installed on Debian, Ubuntu, AlmaLinux, Fedora, openSUSE, Alpine and Arch, tested with real updates on lab machines.
 - OpsTend updates itself from the app, one controller at a time with the leading one last, with signature check and going back when the new version does not answer. Tested on lab machines with two published releases.
 - The newest backup of every application is copied to storage outside the fleet (S3 or SFTP), encrypted, sending only what changed, and can be brought back. Tested with S3 and SFTP on lab machines.
-- OpsTend saves its own state, encrypted for a recovery code only you hold, to every node and, with off-site storage set up, outside the fleet. With one controller left it carries on; with none, it is restored onto a new machine. Applications whose data is gone are never started empty. Both ways tested on lab machines, also after losing a whole site.
+- OpsTend saves its own state, encrypted for a recovery code only you hold, to every node and, with storage outside the fleet set up, outside it. With one controller left it carries on; with none, it is restored onto a new machine. Applications whose data is gone are never started empty. Both ways tested on lab machines, also after losing a whole site.
 - Applications are backed up every night to another host, with a stop of a few seconds at most for small data; OpsTend restores the newest backup in a sealed sandbox to prove it works, and can put an application back to any backup.
 - On your own machines too, each backup stores only what changed, encrypted with restic on the host that keeps it, and only what changed crosses the network.
 - Applications update themselves - rebuilt images and fix releases in the maintenance window, newer versions after asking. Each version must first work on a copy of the data; if it fails for real, data and the exact old version come back. Tested live, including a database migration.
@@ -76,10 +76,12 @@ project's single source of truth, and it only counts what runs on real systems.
 **Not yet**
 
 - Hosts without managed Proxmox, Snapper or the supported ZFSBootMenu layout have no way back. A ZFSBootMenu host whose agent stays unreachable needs recovery from its console. Physical hardware is still unverified.
+- Storage locations (several backup targets of the kinds S3, SFTP, WebDAV, rclone, Internxt and restic REST server, each with a way to recover from it) ran on lab machines on 13 December 2026 with SFTP, WebDAV, an rclone remote and a restic REST server, including recovery on a new machine. Internxt has not been tried with a real account yet and needs an Internxt plan that allows rclone.
 - On Arch Linux ARM, packages that only it builds (its kernels, board and own-repository packages) have no vulnerability data: they are listed as not covered and their updates are not told apart.
 - Advisories still require an exact version from the image or its verified GitHub revision.
 - Publishing an application through an entry node has run on lab machines with a certificate authority of the lab's own, not with Let's Encrypt and public DNS.
 - Publishing a virtual machine, a host or a private address, and forwarding TCP and UDP ports from the entry, are tested with stand-ins only, not yet on real hosts.
+- The checks of Proxmox VE itself (its firewall, second factors, API tokens, backups and OpsTend's role) and its firewall as a read-only network source ran on a lab Proxmox VE 9.2.2 (14 December 2026) and are tested against answers recorded there. The lab firewall had no rules yet, and the update of OpsTend's role has not had its first approved run.
 
 <a id="adapters"></a>
 
@@ -133,6 +135,7 @@ project's single source of truth, and it only counts what runs on real systems.
 - Automation rules with budgets, pauses, maintenance windows and a kill switch.
 - Zorec explains, shows, fills in and prepares jobs, with local models or cloud providers, and with permissions you choose. Models that can call tools look facts up themselves, through the same tools other AI programs get. Zorec guides administrators through adding, editing and removing hosts.
 - Other AI programs connect over the Model Context Protocol, current and earlier versions, to look, ask Zorec and prepare jobs; they cannot approve one or see a secret. With Full automation and a grant for the exact operation and host, server policy can authorize host changes through HTTP or MCP.
+- Paperclip companies can assign work to Zorec through a connector on Paperclip's process adapter (tested with Paperclip 2026.1207.0). Zorec's answers, the jobs it prepares and their outcome come back into the issue; a person still approves in OpsTend.
 - Signing in can require a second factor from an authenticator app, with recovery codes.
 - Your phone hears about problems and waiting decisions - in the browser (Web Push), through ntfy, by e-mail or a webhook; a waiting change can be approved right from the message, once, through a signed link.
 - Everyone has an own account (viewer, operator or administrator); changes to an account count at once on every node.

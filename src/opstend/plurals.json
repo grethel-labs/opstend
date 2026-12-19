@@ -57,6 +57,9 @@
   "Loading vulnerability data ({minutes} minute so far)",
   "minutes"
  ],
+ "Make {count} Proxmox containers": [
+  "Make {count} Proxmox container"
+ ],
  "No draft passed within {count} attempts. The last results show what is missing.": [
   "No draft passed within {count} attempt. The last results show what is missing."
  ],

@@ -76,7 +76,7 @@ def test_the_vendored_release_is_pinned_and_its_table_fits_the_adapters():
         found = adapters[name]
         assert ms.contract(found).ok and ms.contract(found).model_kind == "table"
         assert ms.pinned(found), "a system service runs only from an image named by digest"
-        assert ":1.5.0" in found.services[0].image, "the tag stays beside the digest"
+        assert ":1.7.0" in found.services[0].image, "the tag stays beside the digest"
         assert "ai-model" in found.provides
         assert any(a.id == ms.CONNECTION for a in found.actions)
         options = ms.model_setting(found).options
@@ -89,6 +89,7 @@ def test_the_vendored_release_is_pinned_and_its_table_fits_the_adapters():
         "qwen3.6-35b-a3b",
         "qwen4-35b-a3b",
         "qwen4-35b-a3b-q8-ple",
+        "qwen4-35b-a3b-uncensored",
     }
 
 
@@ -245,7 +246,7 @@ def test_one_job_runs_the_service_and_zorec_uses_it_and_one_job_goes_back():
         web.headers["x-csrf-token"] = web.get("/api/session").json()["csrf"]
         state = web.get("/api/model-service").json()
         assert state["application"] is None and not state["connected"]
-        assert state["not_installable"] == "" and state["release"] == "1.5.0"
+        assert state["not_installable"] == "" and state["release"] == "1.7.0"
         assert {h["id"] for h in state["hosts"]} >= {"linux:host-b", "linux:nuc-c"}
 
         offered = web.get("/api/model-service/choices", params={"host": "linux:nuc-c"}).json()
@@ -344,7 +345,8 @@ class Logs:
         if argv[:2] == ["podman", "inspect"]:
             if self.running is None:
                 return Result(argv, 125, "", "no such container")
-            return Result(argv, 0, "true\n" if self.running else "false\n", "")
+            state = "true\trunning" if self.running else "false\texited"
+            return Result(argv, 0, f"{argv[4]}\t{state}\t0\t{{}}\t\n", "")
         if argv[:2] == ["podman", "logs"]:
             log = self.logs.pop(0) if len(self.logs) > 1 else self.logs[0]
             return Result(argv, 0, "", log)
@@ -951,3 +953,18 @@ def test_through_the_gateway_zorec_gets_the_context_the_engine_serves():
     assert ms.context_for(rt, doc, "local:qwen3-0.6b", 4096) == 16384
     # Without a wired engine what the gateway says counts.
     assert ms.context_for(rt, {**doc, "wiring": []}, "local:qwen3-0.6b", 4096) == 4096
+
+
+def test_a_gateway_may_have_one_port_for_person_keys_that_it_names():
+    image = "r.example/a@sha256:" + "1" * 64
+    ports = [{"container": 8080, "exposure": "lan"}, {"container": 9447, "exposure": "public"}]
+    named = {"services": [{"name": "server", "image": image, "ports": ports,
+                           "env": [{"name": "GATEWAY_PUBLIC_PORT", "value": "9447"}]}]}  # fmt: skip
+    fit = ms.contract(_own(**named))
+    assert fit.ok, fit.missing
+    assert (fit.service, fit.port) == ("server", 8080)
+    other = {"services": [{"name": "server", "image": image, "ports": ports,
+                           "env": [{"name": "GATEWAY_PUBLIC_PORT", "value": "9448"}]}]}  # fmt: skip
+    assert not ms.contract(_own(**other)).ok
+    unnamed = {"services": [{"name": "server", "image": image, "ports": ports}]}
+    assert not ms.contract(_own(**unnamed)).ok

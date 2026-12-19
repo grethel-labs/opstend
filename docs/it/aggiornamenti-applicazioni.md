@@ -159,6 +159,16 @@ Si svolge [come ogni aggiornamento](#come-si-svolge-un-aggiornamento): un backup
 nuova definizione su una copia dei dati, poi il passaggio, i controlli e, in caso di
 errore, il ritorno alla vecchia definizione, alle sue immagini e ai dati di subito prima.
 
+**Immagini compilate dal sorgente.** Un servizio che l'adattatore compila dal sorgente non
+ha un digest in un registro: l'offerta nomina la sua immagine con l'ID prodotto dalla
+compilazione (`name:tag@sha256:…`, la compilazione nella sandbox della nuova versione) e
+dice da quale commit di quale repository viene compilata. Prima della prova sulla copia,
+proprio questa immagine viene portata sull'host dell'applicazione da un host che la ha.
+Se nessun host la ha più, o la versione non è mai stata compilata, il commit
+dell'adattatore viene prima compilato sull'host dell'applicazione (una compilazione della
+stessa sorgente già presente lì viene riutilizzata). Un'immagine da un registro nello
+stesso adattatore ha ancora bisogno del suo digest, come prima.
+
 **Che cosa può raggiungere la copia.** La copia della nuova definizione riceve la via
 d'uscita descritta dalla **nuova definizione**, non dalla vecchia: un software che ha
 bisogno di un host che solo la nuova versione nomina (il servizio del modello scarica le

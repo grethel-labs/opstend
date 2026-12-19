@@ -22,6 +22,7 @@ from datetime import UTC, datetime
 from enum import StrEnum
 from typing import Any
 
+from opstend.cluster import quorum
 from opstend.core.models import Finding, Node, NodeState, Severity
 from opstend.core.policy import SECURITY_UPDATES, SecurityTiming, SecurityUpdates, Verdict
 from opstend.core.policy import stored as stored_policy
@@ -179,11 +180,7 @@ def controllers_short(nodes: list[Node], host_id: str) -> tuple[int, int] | None
     """(healthy controllers left, needed) when rebooting `host_id` now would leave too
     few controllers to decide; None when it would not. As `hostpower.check_quorum`, from
     what the reconciler observes."""
-    voters = [n for n in nodes if n.voter]
-    if len(voters) < 2 or not any(n.host_id == host_id for n in voters):
-        return None
-    left = sum(
-        1 for n in voters if n.host_id != host_id and NodeState(n.state) == NodeState.HEALTHY
-    )
-    needed = len(voters) // 2 + 1
-    return (left, needed) if left < needed else None
+    votes = quorum.from_nodes(n.model_dump(mode="json") for n in nodes)
+    away = {n.id for n in nodes if n.host_id == host_id}
+    healthy = {n.id for n in nodes if NodeState(n.state) == NodeState.HEALTHY}
+    return quorum.short_without(votes, away, healthy)
