@@ -576,7 +576,7 @@ export function WorkloadDetail({ id }: { id: string }) {
         </fieldset>
       )}
       {!sandbox && isAdmin && data.adapter && <GeneratedSecrets workload={w.id} specs={data.adapter.settings} />}
-      {!sandbox && canAct && w.state === "running" && data.adapter && <AppSettings key={JSON.stringify(w.settings)} workload={w.id} specs={data.adapter.settings} values={w.settings} onStart={flow.start} />}
+      {!sandbox && canAct && w.state === "running" && data.adapter && <AppSettings key={JSON.stringify(w.settings)} workload={w.id} engine={(data.adapter.provides ?? []).includes("ai-engine")} specs={data.adapter.settings} values={w.settings} onStart={flow.start} />}
       {canAct && ["running", "testing"].includes(w.state) && data.adapter && <AppCommands actions={(data.adapter.actions ?? []).filter((a) => !inPanel(a))} onAction={act} />}
       {!sandbox && <AppPublicEntries workload={w.id} canAct={canAct} start={flow.start} />}
       {!sandbox && <Recovery workload={w.id} canAct={canAct} onAction={act} />}
