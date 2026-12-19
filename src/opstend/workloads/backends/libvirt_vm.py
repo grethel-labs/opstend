@@ -66,14 +66,24 @@ class LibvirtVmBackend(vm.GuestBackend):
 
     def __init__(
         self,
-        fleet: vm.Fleet,
-        runner_for: Callable[[str], Runner],
+        fleet: vm.Fleet | None,
+        runner_for: Callable[[str], Runner] | None,
         *,
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
         super().__init__(fleet)
-        self.runner_for, self._sleep, self._clock = runner_for, sleep, clock
+        self._runner_for, self._sleep, self._clock = runner_for, sleep, clock
+
+    def runner_for(self, server: str) -> Runner:
+        if self._runner_for is None:
+            raise JobError(tr("This backend was made without access to the hosts."))
+        return self._runner_for(server)
+
+    def unavailable(self, w: Workload, host: Any, store: Any) -> str:
+        facts = (host.get("facts") if isinstance(host, dict) else host.facts) or {}
+        get = facts.get if isinstance(facts, dict) else lambda k: getattr(facts, k, None)
+        return not_offered(libvirt=bool(get("libvirt")), kvm=bool(get("kvm")))
 
     async def provision(
         self,
@@ -169,4 +179,14 @@ class LibvirtVmBackend(vm.GuestBackend):
         await self.boot(guest)
 
 
-__all__ = ["Guest", "LibvirtVmBackend", "not_offered", "parse_domifaddr"]
+def backend(context: dict[str, Any]) -> LibvirtVmBackend:
+    """For the runtime registry. `context["rt"]` gives it the fleet and the hosts' runners."""
+    rt = context.get("rt")
+    if rt is None:
+        return LibvirtVmBackend(None, None)
+    from opstend.workloads.backends.proxmox_vm import RuntimeFleet
+
+    return LibvirtVmBackend(RuntimeFleet(rt, command=COMMAND), rt.runner_for)
+
+
+__all__ = ["Guest", "LibvirtVmBackend", "backend", "not_offered", "parse_domifaddr"]

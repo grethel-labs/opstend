@@ -654,3 +654,52 @@ def test_shared_ensure_image_keeps_the_directory_default(tmp_path, monkeypatch):
     pve = Pve(tmp_path)
     shared.ensure_image(pve, tmp_path)
     assert (tmp_path / "import" / shared.IMAGE_FILE).read_bytes() == b"image"
+
+
+# --- the runtime registry --------------------------------------------------------------
+
+
+def test_the_vm_runtimes_are_registered_and_say_why_not():
+    from opstend.workloads import backends
+
+    assert {"proxmox-vm", "libvirt-vm"} <= set(backends.RUNTIMES)
+    plain = {"id": "h1", "facts": {"podman": "5"}}
+    got = backends.offered(workload(), plain, None)  # type: ignore[arg-type]
+    assert got["podman"] == ""
+    assert "Proxmox" in got["proxmox-vm"]
+    assert "KVM" in got["libvirt-vm"]
+    kvm = {"id": "h1", "facts": {"libvirt": True, "kvm": True}}
+    assert backends.offered(workload(), kvm, None)["libvirt-vm"] == ""  # type: ignore[arg-type]
+    nolv = {"id": "h1", "facts": {"libvirt": False, "kvm": True}}
+    assert "libvirt" in backends.offered(workload(), nolv, None)["libvirt-vm"]  # type: ignore[arg-type]
+
+
+def test_a_proxmox_server_needs_the_api_for_a_vm():
+    class Rt:
+        def __init__(self, adapter):
+            self.adapter = adapter
+
+        def proxmox_adapter_for(self, host_id):
+            return self.adapter
+
+    host = {"id": "h1", "facts": {"proxmox": "9.3"}}
+    b = pv.backend({"rt": Rt(None)})
+    assert "API" in b.unavailable(workload(), host, None)
+    assert pv.backend({"rt": Rt(object())}).unavailable(workload(), host, None) == ""
+
+
+def test_a_container_stays_the_default_choice():
+    from opstend.api import containers_api
+
+    offered = {"podman": "", "proxmox-lxc": "no", "proxmox-vm": "", "libvirt-vm": ""}
+    assert containers_api.chosen_runtime(None, offered) == ""
+    assert containers_api.chosen_runtime("proxmox-vm", offered) == "proxmox-vm"
+    with pytest.raises(Exception, match="no"):
+        containers_api.chosen_runtime("proxmox-lxc", offered)
+
+
+def test_a_backend_without_the_node_still_runs_the_units_of_a_guest():
+    b = lv.backend({})
+    assert isinstance(b, PodmanBackend) and b.kind == Kind.VM
+    with pytest.raises(JobError):
+        asyncio.run(b.provision(workload(), server="n1"))

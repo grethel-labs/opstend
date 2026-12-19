@@ -97,14 +97,28 @@ class ProxmoxVmBackend(vm.GuestBackend):
 
     def __init__(
         self,
-        api: PveApi,
-        fleet: vm.Fleet,
+        api: PveApi | None,
+        fleet: vm.Fleet | None,
         *,
+        rt: Any = None,
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
         super().__init__(fleet)
-        self.api, self._sleep, self._clock = api, sleep, clock
+        self._api, self.rt, self._sleep, self._clock = api, rt, sleep, clock
+
+    @property
+    def api(self) -> PveApi:
+        if self._api is None:
+            raise JobError(tr("This backend was made without access to Proxmox VE."))
+        return self._api
+
+    def unavailable(self, w: Workload, host: Any, store: Any) -> str:
+        facts = (host.get("facts") if isinstance(host, dict) else host.facts) or {}
+        found = facts.get("proxmox") if isinstance(facts, dict) else getattr(facts, "proxmox", None)
+        host_id = str(host["id"] if isinstance(host, dict) else host.id)
+        adapter = self.rt.proxmox_adapter_for(host_id) if self.rt is not None else None
+        return str(not_offered(is_proxmox=bool(found), has_api=adapter is not None, can_write=True))
 
     # --- the guest -----------------------------------------------------------------
 
@@ -227,15 +241,15 @@ class RuntimeFleet:
     """`Fleet` on the running OpsTend node: the fixed command on the server, the SSH join
     and the node's removal, as the Directory's VM does them."""
 
-    def __init__(self, rt: Any, job_id: str = "", title: str = "") -> None:
-        self.rt, self.job_id, self.title = rt, job_id, title
+    def __init__(self, rt: Any, job_id: str = "", title: str = "", command: str = COMMAND) -> None:
+        self.rt, self.job_id, self.title, self.command = rt, job_id, title, command
 
     async def on_server(
         self, server: str, request: dict[str, Any], timeout: float
     ) -> dict[str, Any]:
         from opstend import directory_vm
 
-        return await directory_vm.on_server(self.rt, server, request, timeout, COMMAND)
+        return await directory_vm.on_server(self.rt, server, request, timeout, self.command)
 
     async def first_boot(self, address: str, host_key: str, private: str) -> None:
         from opstend import directory_vm
@@ -262,3 +276,11 @@ class RuntimeFleet:
 
     async def remove_node(self, node_id: str) -> None:
         await self.rt.remove_node(node_id)
+
+
+def backend(context: dict[str, Any]) -> ProxmoxVmBackend:
+    """For the runtime registry. `context["rt"]` (the running `Runtime`) gives it the
+    Proxmox API of a host and the fleet; without it the backend can still run the units of
+    a guest that exists (they are Podman's) but offers no new VM."""
+    rt = context.get("rt")
+    return ProxmoxVmBackend(None, RuntimeFleet(rt) if rt is not None else None, rt=rt)

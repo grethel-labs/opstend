@@ -39,7 +39,7 @@ from opstend.i18n import tr, trn
 from opstend.network.sources import Action
 from opstend.security.catalog import ACTION as CATALOG_ASSESSMENT
 from opstend.workloads import closeoff, locations, outside, requirements
-from opstend.workloads.backends import backend_for
+from opstend.workloads.backends import VM_RUNTIMES, backend_for
 from opstend.workloads.operations import ACTION as SCOPED_OPERATION
 
 log = logging.getLogger("opstend.actions")
@@ -2250,6 +2250,7 @@ class LiveBackend:
         self.model_service: Any = None  # set by the runtime: (action, params) -> result
         self.vulnerability: Any = None  # set by the runtime: (action, params) -> result
         self.uses: Any = None  # set by the runtime: (what, params) -> result
+        self.guests: Any = None  # set by the runtime: (op, params) -> result (VM runtimes)
         self.emergency: Any = None  # set by the runtime: (action, params) -> result
         self.secret_access: Any = None  # set by the runtime: () -> sync node access
         self.progress: Any = None  # set by the runtime: (job id, text) -> say it on the job
@@ -2680,6 +2681,17 @@ class LiveBackend:
         if action == "workload.deploy":
             if p.get("from_sandbox"):
                 return await self._deploy_from_sandbox(wl, runner, p)
+            if wl.runtime in VM_RUNTIMES and not wl.guest and self.guests is not None:
+                # A VM runtime: the application goes to a guest of its own, which is made
+                # first and joins the fleet; from here it is deployed there.
+                made = await self.guests("make", {"workload": wl.id, "host": host_id})
+                host_id = made["host"]
+                doc.update(host_id=host_id, guest=made["guest"])
+                await self._save_workload(doc)
+                wl = Workload.model_validate(doc)
+                runner = self.linux[host_id].runner
+            elif wl.guest and self.guests is not None:
+                await self.guests("boot", {"workload": wl.id})  # kept stopped by a removal
             host = Host.model_validate(self.store.get("host", host_id))
             devices, missing = match_devices(wl.devices, host.devices, wl.id)
             if missing:
@@ -2793,6 +2805,10 @@ class LiveBackend:
             doc["tests"] = await manager.smoke_tests(wl, runner, vault=self.vault)
         elif action == "workload.remove":
             await backend_for(wl).remove(wl, runner, bool(p.get("purge")))
+            if wl.guest and self.guests is not None:
+                await self.guests("unmake", {"workload": wl.id, "purge": bool(p.get("purge"))})
+                if p.get("purge"):
+                    doc["guest"] = None
             doc["state"] = "removed"
             if wl.wiring and self.uses is not None:
                 # Its keys are switched off at the services and their secrets deleted,

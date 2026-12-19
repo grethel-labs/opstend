@@ -190,8 +190,16 @@ class GuestBackend(PodmanBackend):
 
     kind: Kind = Kind.VM
 
-    def __init__(self, fleet: Fleet) -> None:
-        self.fleet = fleet
+    def __init__(self, fleet: Fleet | None) -> None:
+        self._fleet = fleet
+
+    @property
+    def fleet(self) -> Fleet:
+        """What making a guest needs; a backend made without the running node (only to run
+        the units of a guest that exists) has none."""
+        if self._fleet is None:
+            raise JobError(tr("This backend was made without access to the fleet."))
+        return self._fleet
 
     async def make_guest(
         self,

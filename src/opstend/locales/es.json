@@ -5014,5 +5014,12 @@
  "The model runs as {model}. It changes through the job Replace the model, which keeps the old model answering until the new one passed its checks.": "El modelo es {model}. Cambia con el trabajo «Reemplazar el modelo», en el que el modelo antiguo sigue respondiendo hasta que el nuevo supera sus comprobaciones.",
  "its control API did not answer": "su API de control no respondió",
  "its control API answered {status}": "su API de control respondió {status}",
- "OpsTend could not ask it": "OpsTend no pudo consultarlo"
+ "OpsTend could not ask it": "OpsTend no pudo consultarlo",
+ "The new VM joined, but OpsTend cannot reach its agent yet.": "La nueva VM se unió, pero OpsTend aún no alcanza su agente.",
+ "There is no application {id}.": "No hay ninguna aplicación {id}.",
+ "This backend was made without access to Proxmox VE.": "Este componente se creó sin acceso a Proxmox VE.",
+ "This backend was made without access to the fleet.": "Este componente se creó sin acceso a la flota.",
+ "This backend was made without access to the hosts.": "Este componente se creó sin acceso a los equipos.",
+ "This server has no bridge to put the VM on.": "Este servidor no tiene ningún puente al que conectar la VM.",
+ "{node} is not a node OpsTend manages.": "{node} no es un nodo que OpsTend gestione."
 }
