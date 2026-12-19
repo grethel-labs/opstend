@@ -296,6 +296,10 @@ class Workload(Localized):
     environment: Environment = Environment.PRODUCTION
     state: WorkloadState = WorkloadState.DRAFT
     host_id: str | None = None
+    # What runs its units: "" is the host's default (Podman); otherwise one of
+    # `backends.RUNTIMES` ("podman", "proxmox-lxc", ...). Left out while empty, so a node
+    # of an earlier version reads it.
+    runtime: str = Field(default="", exclude_if=lambda value: not value)
     # A fixed LAN address ("192.168.1.50/24") that moves with the workload.
     address: str | None = None
     services: list[ServiceSpec] = Field(default_factory=list)

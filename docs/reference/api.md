@@ -324,6 +324,9 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `POST /api/proxmox/cluster` | admin | Join standalone Proxmox nodes into one cluster |
 | `GET /api/proxmox/guests/{guest_id}/ha` | viewer | Whether a guest can fail over, and what is missing if not |
 | `POST /api/proxmox/guests/{guest_id}/ha` | operator | Preview turning high availability of a guest on or off |
+| `GET /api/hosts/{host_id}/containers` | viewer | What a Proxmox host last said about containers for applications |
+| `PUT /api/hosts/{host_id}/containers` | admin | Which bridge, addresses, storage and guest numbers OpsTend may use on this host |
+| `POST /api/hosts/{host_id}/containers/check` | operator | Ask a Proxmox host again what it offers for containers (programs, firewall, storage) |
 | `POST /api/guests/{guest_id}/screen` | admin (web app only) | Open a one-time screen session for a Proxmox VM (administrators, in the web app) |
 | `GET /metrics` | viewer | The state of the fleet in the Prometheus text format |
 
@@ -2379,6 +2382,47 @@ All services with the guest and host they run on.
 
 Role: **viewer**.
 
+### `GET /api/hosts/{host_id}/containers`
+
+What a Proxmox host last said about containers for applications.
+
+Role: **viewer**.
+
+| Parameter | In | Type | Required |
+| --- | --- | --- | --- |
+| `host_id` | path | string | yes |
+
+### `PUT /api/hosts/{host_id}/containers`
+
+Which bridge, addresses, storage and guest numbers OpsTend may use on this host.
+
+Role: **admin**.
+
+| Parameter | In | Type | Required |
+| --- | --- | --- | --- |
+| `host_id` | path | string | yes |
+
+Body (`opstend__proxmox__lxc_guest__Settings`):
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `net` | Net | **required** |  |
+| `storage` | string | `"local-lvm"` |  |
+| `template_storage` | string | `"local"` |  |
+| `vmid_first` | integer | `9000` |  |
+| `vmid_last` | integer | `9299` |  |
+| `host_address` | string |  |  |
+
+### `POST /api/hosts/{host_id}/containers/check`
+
+Ask a Proxmox host again what it offers for containers (programs, firewall, storage).
+
+Role: **operator**.
+
+| Parameter | In | Type | Required |
+| --- | --- | --- | --- |
+| `host_id` | path | string | yes |
+
 ### `POST /api/guests/{guest_id}/screen`
 
 Open a one-time screen session for a Proxmox VM (administrators, in the web
@@ -2769,6 +2813,7 @@ Body (`InstallRequest`):
 | `address` | string |  |  |
 | `assessment` | string |  |  |
 | `pending` | boolean | `false` |  |
+| `runtime` | string |  |  |
 
 ### `GET /api/workloads/{workload_id}`
 
@@ -2811,6 +2856,7 @@ Body (`InstallRequest`):
 | `address` | string |  |  |
 | `assessment` | string |  |  |
 | `pending` | boolean | `false` |  |
+| `runtime` | string |  |  |
 
 ### `POST /api/deploy`
 

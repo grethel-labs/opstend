@@ -15,6 +15,7 @@ from fastapi import Depends, FastAPI, HTTPException, Response
 from pydantic import BaseModel, ConfigDict, Field
 
 from opstend import appaccess, vulndata
+from opstend.api import containers_api
 from opstend.api.names import by_id_or_name
 from opstend.builder import discovery
 from opstend.builder import draft as draft_rules
@@ -41,6 +42,7 @@ from opstend.workloads import (
     uses,
 )
 from opstend.workloads.address import lan_address
+from opstend.workloads.backends import proxmox_lxc
 from opstend.workloads.backup_ops import PURGE, storage_node
 from opstend.workloads.backups import Backup, data_volumes
 from opstend.workloads.catalog import (
@@ -694,6 +696,22 @@ def routes(
         result: dict[str, Any] = manager.preview(
             w, adapter_def, hosts(), workloads(), await listening(w.host_id)
         )
+        # What can run it on the host it goes to, and what is chosen.
+        if result.get("host"):
+            await containers_api.fresh(rt, result["host"])
+        offered = containers_api.runtimes_for(rt, w, result.get("host"))
+        result["runtimes"] = offered
+        try:
+            result["runtime"] = containers_api.chosen_runtime(req.runtime, offered)
+        except HTTPException as exc:
+            result["runtime"] = ""
+            result["problems"] = [*result["problems"], str(exc.detail)]
+        if result["runtime"]:
+            w.runtime = result["runtime"]
+            result["isolation"] = [
+                *result["isolation"],
+                *({"ok": False, "text": n} for n in proxmox_lxc.isolation_notes(w)),
+            ]
         # What happens to ports meant for the public, with and without an entry.
         _, notes = await entry_service.steps_for(rt.entry_ctx(), w, "")
         result["isolation"] = [*result["isolation"], *({"ok": False, "text": n} for n in notes)]
@@ -835,6 +853,10 @@ def routes(
                         service.image = images[service.name]
         w.host_id = info["host"]
         w.created_by = s.user
+        await containers_api.fresh(rt, w.host_id)
+        w.runtime = containers_api.chosen_runtime(
+            req.runtime, containers_api.runtimes_for(rt, w, w.host_id)
+        )
         for name, value in values.items():
             doc = await asyncio.to_thread(
                 rt.vault.seal,

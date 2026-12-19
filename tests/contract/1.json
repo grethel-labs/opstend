@@ -257,6 +257,12 @@
    ],
    "body": []
   },
+  "GET /api/hosts/{host_id}/containers": {
+   "required": [
+    "path:host_id"
+   ],
+   "body": []
+  },
   "GET /api/i18n": {
    "required": [],
    "body": []
@@ -1138,6 +1144,12 @@
    ],
    "body": []
   },
+  "POST /api/hosts/{host_id}/containers/check": {
+   "required": [
+    "path:host_id"
+   ],
+   "body": []
+  },
   "POST /api/hosts/{host_id}/read": {
    "required": [
     "path:host_id"
@@ -1943,6 +1955,7 @@
     "network",
     "pending",
     "resources",
+    "runtime",
     "sandbox_hours",
     "secrets",
     "settings"
@@ -1967,6 +1980,7 @@
     "network",
     "pending",
     "resources",
+    "runtime",
     "sandbox_hours",
     "secrets",
     "settings"
@@ -2188,6 +2202,20 @@
    ],
    "body": [
     "dismissed"
+   ]
+  },
+  "PUT /api/hosts/{host_id}/containers": {
+   "required": [
+    "path:host_id",
+    "body:net"
+   ],
+   "body": [
+    "host_address",
+    "net",
+    "storage",
+    "template_storage",
+    "vmid_first",
+    "vmid_last"
    ]
   },
   "PUT /api/hosts/{host_id}/update-mode": {

@@ -322,9 +322,20 @@ class Engine:
         self, job_id: str, actor: str, fingerprint: str | None = None, *, in_person: bool = False
     ) -> Job:
         """`in_person`: a person approves while signed in to OpsTend (see `PERSON`)."""
-        job = self.get(job_id)
-        if job.state != JobState.AWAITING_APPROVAL:
-            raise JobError(f"job is {job.state}, not awaiting approval")
+        async with self._locks.setdefault(job_id, asyncio.Lock()):
+            job = self.get(job_id)
+            if job.state != JobState.AWAITING_APPROVAL:
+                raise JobError(f"job is {job.state}, not awaiting approval")
+            await self._check_approval(job, actor, fingerprint, in_person=in_person)
+            job.state = JobState.SCHEDULED
+            job.approved_by = actor
+            await self._save(job)
+            self.audit.record(actor, "job.approve", job.target, job_id=job_id)
+            return job
+
+    async def _check_approval(
+        self, job: Job, actor: str, fingerprint: str | None, *, in_person: bool
+    ) -> None:
         if needs_a_person(job) and not in_person:
             self.audit.record(actor, "job.approve", job.target, "refused", job.id)
             raise NeedsAPerson(_not_by_a_person())
@@ -338,11 +349,6 @@ class Engine:
             await self._save(job)
             self.audit.record(actor, "job.stale", job.target, "refused", job.id)
             raise JobError(job.message)
-        job.state = JobState.SCHEDULED
-        job.approved_by = actor
-        await self._save(job)
-        self.audit.record(actor, "job.approve", job.target, job_id=job.id)
-        return job
 
     async def reject(self, job_id: str, actor: str, reason: str = "") -> Job:
         job = self.get(job_id)
@@ -417,26 +423,30 @@ class Engine:
         job is then the person's own: the rules that put policy jobs in the window leave it
         where it is. `not_before` None: now. Refused: a time in the past, a job that is not
         waiting, a preview that is not the one the person saw."""
-        if not_before is not None and not_before <= datetime.now(UTC):
-            raise JobError(tr("The start time is in the past."))
-        job = self.get(job_id)
-        if job.state == JobState.AWAITING_APPROVAL:
-            job = await self.approve(job_id, actor, fingerprint, in_person=in_person)
-        elif job.state == JobState.SCHEDULED:
-            if fingerprint is not None and fingerprint != job.fingerprint:
-                raise JobError("approval refers to a different preview")
-        else:
-            raise JobError(f"job is {job.state}, not waiting")
-        job.not_before, job.message, job.approved_by = not_before, "", actor
-        await self._save(job)
-        self.audit.record(
-            actor,
-            "job.start_at",
-            job.target,
-            job_id=job.id,
-            detail={"title": job.title, "start": not_before.isoformat() if not_before else "now"},
-        )
-        return job
+        async with self._locks.setdefault(job_id, asyncio.Lock()):
+            if not_before is not None and not_before <= datetime.now(UTC):
+                raise JobError(tr("The start time is in the past."))
+            job = self.get(job_id)
+            approving = job.state == JobState.AWAITING_APPROVAL
+            if not approving and job.state != JobState.SCHEDULED:
+                raise JobError(f"job is {job.state}, not waiting")
+            await self._check_approval(job, actor, fingerprint, in_person=in_person)
+            job.state = JobState.SCHEDULED
+            job.not_before, job.message, job.approved_by = not_before, "", actor
+            await self._save(job)
+            if approving:
+                self.audit.record(actor, "job.approve", job.target, job_id=job_id)
+            self.audit.record(
+                actor,
+                "job.start_at",
+                job.target,
+                job_id=job.id,
+                detail={
+                    "title": job.title,
+                    "start": not_before.isoformat() if not_before else "now",
+                },
+            )
+            return job
 
     def waiting(self, now: datetime | None = None) -> builtins.list[Job]:
         """Jobs a person can start in one go: those that await approval and those that are
@@ -476,11 +486,13 @@ class Engine:
         await self._save(job)
         self.audit.record("opstend", "job.adopt", job.target, job_id=job.id)
 
-    async def run(self, job_id: str) -> Job:
+    async def run(self, job_id: str, *, now: datetime | None = None) -> Job:
         lock = self._locks.setdefault(job_id, asyncio.Lock())
         async with lock:
             job = self.get(job_id)
-            if job.state != JobState.SCHEDULED:
+            if job.state != JobState.SCHEDULED or (
+                job.not_before is not None and job.not_before > (now or utcnow())
+            ):
                 return job
             if not self._is_leader():
                 raise JobError("only the leader runs jobs")
@@ -631,7 +643,7 @@ class Engine:
         ]
 
     async def run_due(self, now: datetime | None = None) -> builtins.list[Job]:
-        return [await self.run(job.id) for job in self.due(now)]
+        return [await self.run(job.id, now=now) for job in self.due(now)]
 
 
 class FunctionAction:

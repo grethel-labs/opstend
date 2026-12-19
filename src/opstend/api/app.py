@@ -49,6 +49,7 @@ from opstend.api import (
     build_sources_api,
     catalog_sources_api,
     console_api,
+    containers_api,
     deprecation,
     emergency_api,
     entry_api,
@@ -2240,6 +2241,7 @@ def build_app(rt: Runtime, sessions: Sessions | None = None) -> FastAPI:
     onboarding_api.routes(app, rt, viewer, admin, dump)
     network_sources_api.routes(app, rt, viewer, admin)
     proxmox_api.routes(app, rt, viewer, operator, admin, dump)
+    containers_api.routes(app, rt, viewer, operator, admin)
     console_api.routes(app, rt, lambda ws: live_session(ws.cookies.get(COOKIE)))
     console_api.screen_routes(
         app, rt, lambda conn: live_session(conn.cookies.get(COOKIE)), interactive

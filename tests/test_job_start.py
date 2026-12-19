@@ -60,6 +60,25 @@ async def test_start_now_approves_and_is_due():
     assert entry["detail"]["start"] == "now" and entry["at"]
 
 
+async def test_start_at_publishes_only_the_final_schedule(monkeypatch):
+    engine, _ = _engine({})
+    job = await _waiting(engine)
+    later = datetime.now(UTC) + timedelta(days=1)
+    published = []
+    save = engine._save
+
+    async def record(updated):
+        await save(updated)
+        published.append((updated.state, updated.not_before))
+
+    monkeypatch.setattr(engine, "_save", record)
+    await engine.start_at(job.id, "alice", later, job.fingerprint)
+    assert published == [(JobState.SCHEDULED, later)]
+    # A runner that selected this job before it was delayed must respect the new start.
+    assert (await engine.run(job.id)).state == JobState.SCHEDULED
+    assert (await engine.run(job.id, now=later)).state == JobState.SUCCEEDED
+
+
 async def test_a_job_waiting_for_the_window_is_pulled_forward_and_stays():
     engine, _ = _engine({})
     job = await _waiting(engine, auto=True)
