@@ -72,6 +72,36 @@ as it is. Passwords OpsTend generated cannot be changed (a database keeps the pa
 its data was created with), and values composed from your settings are recomposed. Some
 software reads a password only at its first start; then change it in the software.
 
+## Programs and variants
+
+One program may come in several adapters, for example with and without a graphics card.
+The `program` block says which program an adapter is a variant of:
+
+```yaml
+program:
+  id: inference          # the program; default: the adapter's id
+  name: AI gateway       # the tile's name; default: the adapter's name
+  description: One API for local models, subscriptions and cloud providers.
+  variant: GPU (Vulkan)  # label in the chooser, required
+  summary: Local models run on the graphics card.
+  order: 10              # smaller first; default 100
+  part: false            # true: a component, offered under "Only a part"
+```
+
+Adapters with the same `program.id` are **one tile** in the catalog when they come from
+the same place: all built in, or all from the same repository. A person picks the variant
+in the first step of the installation; OpsTend recommends the first one, by `order`, that
+fits a host, never a `part`. The program's name and description come from its variant with
+the smallest `order`. An adapter that names a program of another place stays a tile of its
+own, and its page says why: an adapter cannot slip into a trusted program.
+
+The block changes where an adapter shows, not what it runs: an installed application does
+not keep it, and changing it offers no update. Every node needs the feature
+`adapter-programs`; until then, OpsTend keeps such an adapter
+out of the store and says which nodes to update first. A project that publishes its own
+adapter adds the block only in a release after that OpsTend release. Fields:
+[`ProgramInfo`](reference/adapter.md#programinfo).
+
 ## Pages of its own (panels)
 
 An adapter can also bring **pages** into the web app: facts, tables, forms, buttons and a

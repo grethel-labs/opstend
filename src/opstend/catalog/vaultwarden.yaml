@@ -2,6 +2,7 @@ id: vaultwarden
 name: Vaultwarden
 version: "1.1.0"
 description: Password manager compatible with Bitwarden apps, with sign-in through the Directory account (OpenID Connect).
+program: {variant: Standard}
 category: security
 homepage: https://github.com/dani-garcia/vaultwarden
 services:
