@@ -69,6 +69,8 @@ RESUMABLE = frozenset(
         "vulnerability_data.load",
         "vulnerability_data.use",
         "workload.first_start",
+        "core.move_cutover",
+        "core.move_settle",
     }
 )
 

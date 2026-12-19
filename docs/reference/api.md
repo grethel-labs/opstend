@@ -156,6 +156,12 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `GET /api/island` | viewer | Whether this node is cut off from the cluster (`active`, since when, how old its data is), what its automation rules let it do for its own machine meanwhile, its applications, and its journal (newest first) |
 | `POST /api/island/apps/{workload_id}/restart` | operator | While cut off: restart an application of this machine, or deploy it again from its stored definition if parts are missing, then check it |
 | `POST /api/island/apps/{workload_id}/backup` | operator | While cut off, if the automation rules allow backups while cut off: back up an application of this machine to this same machine now |
+| `GET /api/core/move` | viewer | Where OpsTend's controller runs: `where` is `host` (on the Proxmox server it was installed on) or `guest` (in its own container) |
+| `POST /api/core/move` | admin | Preview the job that moves OpsTend's controller into a container of its own on the Proxmox server it runs on: make the container, move the data, join the server as a managed node |
+| `POST /api/core/move/confirm` | admin | Say that the moved controller stays (only when the move asked for a person) |
+| `POST /api/core/move/back` | admin | Preview the job that goes back to the old controller on the server, while its copy is kept |
+| `POST /api/core/move/cleanup` | admin | Preview the job that deletes the old copy now, before its hold time ends |
+| `GET /api/core/move/proof` |  | The proof the Proxmox server asks for while it decides whether a move stays: an HMAC of `nonce` under a key only the server and the moved controller know, once the controller is healthy (and confirmed, if a person was asked) |
 | `GET /api/first-steps` | admin | What a new fleet still needs, step by step |
 | `PUT /api/first-steps` | admin | Hide (`dismissed: true`) or show the first-steps card for your own account |
 | `GET /api/docs/search` | viewer | Search OpsTend's own documentation, as installed with this version: the guide from installation to a working fleet, operations, backups, security and the rest |
@@ -2101,6 +2107,75 @@ Role: **operator**.
 | Parameter | In | Type | Required |
 | --- | --- | --- | --- |
 | `workload_id` | path | string | yes |
+
+### `GET /api/core/move`
+
+Where OpsTend's controller runs: `where` is `host` (on the Proxmox server it was
+installed on) or `guest` (in its own container). After a move: the move's `state`,
+whether a person has to confirm it (`needs_person`), the checks the new controller
+still fails, and until when the old copy is kept (`hold_until`).
+
+Role: **viewer**.
+
+### `POST /api/core/move`
+
+Preview the job that moves OpsTend's controller into a container of its own on the
+Proxmox server it runs on: make the container, move the data, join the server as a
+managed node. A person approves it first; the server takes the move back by itself
+if the new controller does not confirm in time.
+
+Role: **admin**.
+
+Body (`opstend__core_move__Settings`):
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `kind` | `container` | `"container"` | `container`; a VM is chosen the same way later. |
+| `name` | string | `"opstend-core"` | The container's name; also its name in the fleet. |
+| `bridge` | string |  | The Proxmox bridge; empty: the one the server uses. |
+| `address` | string | `"auto"` | `auto`, or an address with its prefix. |
+| `gateway` | string |  |  |
+| `storage` | string |  | Proxmox storage for the disks; empty: chosen. |
+| `vmid` | integer |  | The container's number; empty: the next free one. |
+| `memory_mb` | integer | `1536` |  |
+| `cores` | integer | `2` |  |
+| `disk_gb` | integer | `8` |  |
+| `data_gb` | integer | `0` | 0: three times what OpsTend holds, at least 8. |
+| `seconds` | integer | `600` | How long the new OpsTend has to confirm. |
+| `hold_days` | number | `14` | How long the old copy is kept; 0: not at all. |
+| `confirm` | `auto` \\| `person` | `"auto"` | `person`: somebody has to say 'keep it' in the new OpsTend. |
+| `host_node` | string |  |  |
+| `host_name` | string |  |  |
+
+### `POST /api/core/move/confirm`
+
+Say that the moved controller stays (only when the move asked for a person).
+
+Role: **admin**.
+
+### `POST /api/core/move/back`
+
+Preview the job that goes back to the old controller on the server, while its copy
+is kept. Everything done since the move is lost.
+
+Role: **admin**.
+
+### `POST /api/core/move/cleanup`
+
+Preview the job that deletes the old copy now, before its hold time ends.
+
+Role: **admin**.
+
+### `GET /api/core/move/proof`
+
+The proof the Proxmox server asks for while it decides whether a move stays: an
+HMAC of `nonce` under a key only the server and the moved controller know, once
+the controller is healthy (and confirmed, if a person was asked). Without that, no
+proof. Open to everybody: it gives nothing away without the key.
+
+| Parameter | In | Type | Required |
+| --- | --- | --- | --- |
+| `nonce` | query | string | yes |
 
 ### `GET /api/cluster`
 

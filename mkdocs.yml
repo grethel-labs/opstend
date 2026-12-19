@@ -187,6 +187,7 @@ nav:
       - Zorec in other agent systems: agents.md
       - Zorec's model, run by OpsTend: model-service.md
       - People's own AI API keys: ai-keys.md
+      - OpsTend in its own container: core-in-container.md
       - Disaster recovery: disaster-recovery.md
       - Recovery inventory: recovery-inventory.md
       - Backups: backups.md

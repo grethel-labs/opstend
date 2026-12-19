@@ -247,6 +247,17 @@ def build_parser() -> argparse.ArgumentParser:
         help="create, finish or remove the Directory's own VM on this Proxmox VE server "
         "(JSON on stdin, root)",
     )
+    core = sub.add_parser(
+        "core-guest",
+        help="OpsTend's own container on this Proxmox VE server: make it, move the controller "
+        "into it, take the move back (JSON on stdin, root)",
+    )
+    core.add_argument(
+        "--run",
+        nargs="+",
+        metavar="STEP",
+        help="a step of the host's own timers (work, poll, deadline, sweep) and the move's id",
+    )
     sub.add_parser(
         "directory-serve",
         help="install or check FreeIPA in the Directory's own VM (JSON on stdin, root)",
@@ -501,6 +512,10 @@ def main(argv: list[str] | None = None) -> int:
         from opstend.proxmox import directory_vm
 
         return directory_vm.cli()
+    if args.command == "core-guest":
+        from opstend.proxmox import core_guest
+
+        return core_guest.cli(run=args.run)
     if args.command == "directory-serve":
         from opstend import directory_serve
 

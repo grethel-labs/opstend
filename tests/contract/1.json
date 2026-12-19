@@ -193,6 +193,16 @@
    "required": [],
    "body": []
   },
+  "GET /api/core/move": {
+   "required": [],
+   "body": []
+  },
+  "GET /api/core/move/proof": {
+   "required": [
+    "query:nonce"
+   ],
+   "body": []
+  },
   "GET /api/data-key": {
    "required": [],
    "body": []
@@ -975,6 +985,39 @@
    "body": []
   },
   "POST /api/cluster/tokens": {
+   "required": [],
+   "body": []
+  },
+  "POST /api/core/move": {
+   "required": [],
+   "body": [
+    "address",
+    "bridge",
+    "confirm",
+    "cores",
+    "data_gb",
+    "disk_gb",
+    "gateway",
+    "hold_days",
+    "host_name",
+    "host_node",
+    "kind",
+    "memory_mb",
+    "name",
+    "seconds",
+    "storage",
+    "vmid"
+   ]
+  },
+  "POST /api/core/move/back": {
+   "required": [],
+   "body": []
+  },
+  "POST /api/core/move/cleanup": {
+   "required": [],
+   "body": []
+  },
+  "POST /api/core/move/confirm": {
    "required": [],
    "body": []
   },

@@ -29,6 +29,7 @@ from opstend import (
     actions,
     ai_keys,
     approval_links,
+    core_move,
     directory,
     directory_backup,
     directory_dns,
@@ -389,6 +390,7 @@ class Runtime:
         self.registry.register(directory_resolver.Resolvers(self))
         proxmox_repos.register(self)
         self.registry.register(directory_vm.MakeVm(self))
+        core_move.register(self)
         self.registry.register(directory_realm.MakeRealm(self))
         self.registry.register(directory_backup.BackUp(self))
         self.registry.register(directory_hosts.Enroll(self))
@@ -1005,6 +1007,7 @@ class Runtime:
             with contextlib.suppress(OSError):
                 self._beacons = await discovery.listen_beacons(self._on_beacon)
         self._tasks.append(asyncio.create_task(self._loop(self._scan_when_asked, 2.0)))
+        self._tasks.append(asyncio.create_task(self._loop(self._core_move_watch, 5.0)))
         if not self.demo:
             self._tasks.append(asyncio.create_task(self._loop(self._recheck_service, 60.0)))
         if self.demo:
@@ -1118,12 +1121,14 @@ class Runtime:
         result: dict[str, Any] = resp.json()
         return result
 
-    async def issue_join_token(self, external: bool = False, trust: str = "") -> str:
+    async def issue_join_token(
+        self, external: bool = False, trust: str = "", ttl_minutes: int = 30
+    ) -> str:
         ca = self.identity.ca() if self.identity else None
         if ca is None:
             raise RuntimeError("only the node that created the cluster can issue join tokens")
         address = f"{self.config.node.address}:{self.config.listen.web.rpartition(':')[2]}"
-        issued = ca.issue_token(address=address)
+        issued = ca.issue_token(ttl_minutes=ttl_minutes, address=address)
         secret = ClusterCA.parse_token(issued.token)[1]
         await self.write(
             {
@@ -2824,6 +2829,10 @@ class Runtime:
         """A person asked for a scan (`POST /api/security/scan`): the leader runs it."""
         if security_scan.requested(self.store) and not self._scan_lock.locked():
             await self._scan()
+
+    async def _core_move_watch(self) -> None:
+        """A controller that was just moved into its container proves that it is well."""
+        await core_move.watch(self)
 
     async def _recheck_service(self) -> None:
         """While the vulnerability data service did not answer: scan as soon as it does."""

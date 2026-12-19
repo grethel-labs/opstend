@@ -89,7 +89,7 @@ GROUPS = [
     ("Backups outside the fleet", ("/api/offsite", "/api/storage")),
     ("Overview and events", ("/api/overview", "/api/events", "/api/stream")),
     ("Adding hosts", ("/api/onboarding", "/api/integrations")),
-    ("Cluster", ("/api/cluster", "/api/island")),
+    ("Cluster", ("/api/cluster", "/api/island", "/api/core")),
     ("Hosts, guests and services", ("/api/hosts", "/api/guests", "/api/services")),
     ("Proxmox", ("/api/proxmox",)),
     ("Applications", ("/api/catalog", "/api/adapter-builds", "/api/images", "/api/app-updates", "/api/workloads", "/api/application-operations", "/api/deploy")),

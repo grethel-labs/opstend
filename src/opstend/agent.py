@@ -61,6 +61,7 @@ OPSTEND_COMMANDS = (
     "proxmox-token",
     "resolver-apply",
     "directory-vm",
+    "core-guest",
     "directory-serve",
     "realm-apply",
     "openbao-rights",
