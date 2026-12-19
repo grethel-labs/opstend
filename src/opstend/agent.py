@@ -24,7 +24,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from opstend import agent_rules
+from opstend import agent_rules, distro_profiles
 from opstend.adapters.runner import ALLOWED, CommandError, Result, Runner
 
 log = logging.getLogger("opstend.agent")
@@ -137,6 +137,16 @@ def keep_running_through_updates(path: Path = NEEDRESTART) -> None:
         path.chmod(0o644)
     except OSError as exc:
         log.warning("could not tell needrestart to leave OpsTend running: %s", exc)
+
+
+def complete_distro_profiles() -> None:
+    """Let the distribution's own tools do their work under its AppArmor profiles
+    (`distro_profiles`); a failure never stops the agent."""
+    try:
+        for line in distro_profiles.complete_profiles():
+            log.info("%s", line)
+    except Exception as exc:  # the agent must start regardless
+        log.warning("could not complete the distribution's AppArmor profiles: %s", exc)
 
 
 def peer_uid(sock: socket.socket) -> int:
@@ -333,6 +343,7 @@ class Agent:
         os.replace(made, self.path)
         if os.geteuid() == 0:
             keep_running_through_updates()
+            await asyncio.to_thread(complete_distro_profiles)
         log.info("agent listening on %s", self.path)
         watchers = (
             [
