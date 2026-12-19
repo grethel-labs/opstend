@@ -20,6 +20,7 @@ from opstend.builder import trial
 from opstend.config import Config
 from opstend.core.models import NodeState
 from opstend.core.store import Store
+from opstend.deploy.spec import EnvVar, VolumeSpec
 from opstend.runtime import Runtime
 from opstend.workloads import backups, first_start, transfer
 from opstend.workloads.backups import VolumeCopy
@@ -556,3 +557,50 @@ async def test_the_application_starts_only_once_its_proxy_answers(monkeypatch):
     asked.clear()
     await backend_for().start_all(Host(), ["x-db", "x-web"], "opstend-wl-x")
     assert asked == ["start x-db", "start x-web"], "no proxy, nothing to wait for"
+
+
+# --- a copy in the software's own trial mode (#408) -----------------------------------------
+
+
+def engine_like(**changes):
+    """An application whose adapter says how a copy runs: a switch for its trial mode and
+    a cache a copy leaves empty (an AI engine: no model loaded, none downloaded)."""
+    w = allowlisted(**changes)
+    web = w.services[1]
+    web.env = [
+        EnvVar(name="NOTES_TRIAL", value="0", trial="1"),
+        EnvVar(name="NOTES_MODE", value="full"),
+    ]
+    web.volumes[0].trial = "empty"
+    return w
+
+
+def test_a_sealed_copy_takes_the_trial_values_and_the_application_keeps_its_own():
+    w = engine_like()
+    copy = trial.seal(w.model_copy(deep=True), w.network)
+    env = {e.name: e.value for e in copy.services[1].env}
+    assert env == {"NOTES_TRIAL": "1", "NOTES_MODE": "full"}
+    assert {e.name: e.value for e in w.services[1].env}["NOTES_TRIAL"] == "0"
+    production = " ".join(" ".join(c.argv) for c in podman_plan(w, "127.0.0.1", []))
+    assert "NOTES_TRIAL=0" in production and "NOTES_TRIAL=1" not in production
+
+
+async def test_a_copy_in_trial_mode_gets_no_copy_of_a_cache_it_leaves_empty(monkeypatch):
+    log, copied, _said, _store, ops = updating(monkeypatch, engine_like())
+    await ops.update("notes", {"web": NEW})
+    assert not [c for c in copied if c[0] == "opstend-notes-cache"], "no model copied"
+    started = [x for x in log if "vfy-" in x and "NOTES_TRIAL" in x]
+    assert started and all("NOTES_TRIAL=1" in x for x in started)
+
+
+def test_the_trial_fields_are_left_out_when_unused_and_refused_for_a_secret():
+    """Nodes of an earlier version read services strictly."""
+    plain = allowlisted().services[1].model_dump(mode="json")
+    assert "trial" not in plain["volumes"][0]
+    assert "trial" not in EnvVar(name="A", value="1").model_dump(mode="json")
+    with pytest.raises(ValueError):
+        EnvVar(name="KEY", secret=True, trial="x")
+    with pytest.raises(ValueError):
+        VolumeSpec(name="cache", path="/cache", trial="full")
+    with pytest.raises(ValueError):
+        VolumeSpec(name="data", path="/data", trial="empty")  # backed up: never left empty

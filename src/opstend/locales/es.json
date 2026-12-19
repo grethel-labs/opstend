@@ -4887,5 +4887,7 @@
  "Requests a minute per person key": "Solicitudes por minuto por clave personal",
  "The public port (9447, person keys, local models only) answers 429 to a key past this many requests in a minute.": "El puerto público (9447, claves personales, solo modelos locales) responde 429 a una clave que supere este número de solicitudes en un minuto.",
  "The public port accepts connections": "El puerto público acepta conexiones",
- "Tokens a day per person key": "Tokens por día por clave personal"
+ "Tokens a day per person key": "Tokens por día por clave personal",
+ "Only a volume without backups can stay empty in a trial.": "Solo un volumen sin copia de seguridad puede quedar vacío en una prueba.",
+ "A secret has no value of its own in a trial.": "Un secreto no tiene un valor propio en una prueba."
 }
