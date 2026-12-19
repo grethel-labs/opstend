@@ -172,3 +172,22 @@ def test_catalog_names_are_shown_in_the_readers_language():
         )
     finally:
         i18n.current.reset(token)
+
+
+def test_a_finetune_is_sized_like_the_model_it_shares_memory_with():
+    base = {"id": "qwen4-35b-a3b", "options": {"cache-type-k": "q8_0", "cache-type-v": "q8_0"}}
+    tune = {**base, "id": "qwen4-35b-a3b-uncensored", "memory_profile": "qwen4-35b-a3b"}
+    assert sizing.kv_per_token(tune) == sizing.kv_per_token(base)
+    assert sizing.arch_of({"id": "unknown"}) == sizing.UNKNOWN
+
+
+def test_the_long_profile_goes_without_the_draft_head_and_its_cache():
+    model = {"id": "qwen4-35b-a3b", "size": 36_000_000_000,
+             "draft": {"size": 1_288_913_056}, "options": {}}  # fmt: skip
+    assert sizing.files_bytes(model) - sizing.files_bytes(model, draft=False) == 1_288_913_056
+    with_head = sizing.need_mb(model, 262144, "gpu")
+    without = sizing.need_mb(model, 262144, "gpu", draft=False)
+    head_cache = sizing.kv_per_token(model) // 10 * 262144
+    assert with_head - without == -(-(1_288_913_056 + head_cache) // sizing.MIB) or (
+        abs(with_head - without - (1_288_913_056 + head_cache) / sizing.MIB) <= 1
+    )
