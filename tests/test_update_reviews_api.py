@@ -160,7 +160,7 @@ def test_only_an_administrator_approves(people):
 
 
 def test_a_job_from_outside_is_never_approved_as_reviewed(demo):
-    rt, client = demo
+    _rt, client = demo
     refused = client.post(
         "/api/jobs",
         json={"title": "x", "target": f"workload/{APP}",
