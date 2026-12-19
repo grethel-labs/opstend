@@ -602,6 +602,7 @@ PAUSE = 5
 # still starting (running, never restarted since): software that prepares its database on
 # the first start takes minutes. About ten minutes at most.
 STARTING_ATTEMPTS = 120
+NOT_READY = ("", "000", "502", "503", "504")  # no answer, or "come back later"
 DETAIL_CHARS = 160
 _ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
 
@@ -728,8 +729,9 @@ async def smoke_tests(
                 break
             tries += 1
             if tries >= ATTEMPTS:
-                # A wrong answer is an answer: only silence is waited for.
-                silent = test.get("path") == "tcp" or code.strip() in ("", "000")
+                # A wrong answer is an answer: only silence, and the "not ready yet" of a
+                # gateway or of the service itself (502/503/504), is waited for.
+                silent = test.get("path") == "tcp" or code.strip() in NOT_READY
                 if not silent or waited >= STARTING_ATTEMPTS:
                     break
                 state = await _state(w, runner, test["service"])
