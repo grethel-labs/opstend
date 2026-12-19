@@ -107,7 +107,7 @@ An adapter may carry a `program` block (see *Interfaces*). Adapters with the sam
 `program.id` are variants of one program when they come from the same place: all built
 in, or all with the same `origin` repository. An adapter without the block is a program of
 its own with one variant. An adapter that names a program of another place is shown as a
-program of its own, and its page says why.
+program of its own, with the id `<program.id>@<adapter id>`, and its `problems` say why.
 
 A variant marked `part: true` is a component for people who spread a program over hosts
 (the engine without a gateway). It is offered in the chooser under *Only a part*, never
@@ -222,7 +222,8 @@ program:
 Program  { id, name, description, category, publisher: str|null, origin: "builtin"|"source"|"own",
            repository: str|null, version, status: "curated"|"approved"|"tested"|"draft",
            mark: null|"new"|"draft"|"tested", system: bool,
-           variants: [Variant], instances: [Instance], waiting: null|{version, status, reasons:[{text}]} }
+           variants: [Variant], instances: [Instance], waiting: null|{version, status, reasons:[{text}]},
+           problems: [{text}] }
 Variant  { adapter, label, summary, order, part: bool, version, status,
            devices: [str], egress: "none"|"allowlist"|"internet", resources: {cpus, memory_mb, storage_gb} }
 Instance { workload, name, variant: adapter id|null, version, host_name: str|null,
@@ -232,6 +233,11 @@ Update   { state: "available"|"reviewing"|"scheduled"|"running"|"taken_back"|"wa
            version, kind: "rebuild"|"patch"|"minor"|"major"|"adapter", text,
            step: int|null, steps: int|null, scheduled_for: str|null, job: str|null, review: str|null }
 ```
+
+`Program.id` matches `^[a-z0-9][a-z0-9-]{0,39}(@[a-z0-9][a-z0-9-]{0,39})?$`: the `@` form
+is an adapter that names a program of another place and stands alone (the adapter key
+`program.id` itself never has an `@`). `problems` is always a list, empty when nothing
+is to be said, and says why such a program stands alone.
 
 `update` is `null` when the instance runs the newest version it may get. `text` is one
 sentence in the reader's language. With several open updates of one instance the most
