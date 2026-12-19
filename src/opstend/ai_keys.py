@@ -153,6 +153,56 @@ async def _call(rt: Runtime, method: str, path: str, body: Any = None) -> Any:
     return found
 
 
+PUBLIC_ENV = "GATEWAY_PUBLIC_PORT"  # the gateway's port for person keys (the contract)
+
+
+def public_port(rt: Runtime, workload_id: str | None = None) -> tuple[str, str, int] | None:
+    """(workload, service, port) of the gateway's port for person keys: the one port it
+    declares for the public. None for a gateway without one (an older version)."""
+    wid = workload_id or gateway(rt)
+    doc = rt.store.get("workload", wid or "") or {}
+    for service in doc.get("services") or []:
+        for port in service.get("ports") or []:
+            if port.get("exposure") == "public" and port.get("protocol", "tcp") == "tcp":
+                return str(wid), str(service.get("name")), int(port["container"])
+    return None
+
+
+def publications(rt: Runtime) -> list[dict[str, Any]]:
+    """Where the port for person keys is published, as the entry keeps it."""
+    from opstend.core.models import Publication
+
+    found = public_port(rt)
+    if found is None:
+        return []
+    wid, service, port = found
+    out = []
+    for doc in rt.store.list("publication"):
+        pub = Publication.model_validate(doc)
+        e = pub.endpoint
+        if (e.kind, e.workload, e.service, e.port) == ("workload", wid, service, port):
+            out.append({"id": pub.id, "hostname": pub.hostname, "state": str(pub.state),
+                        "sign_in": pub.sign_in.mode, "access": pub.access})  # fmt: skip
+    return out
+
+
+def public_address(rt: Runtime) -> str | None:
+    """The address clients use with a person key, once it is published."""
+    live = [p for p in publications(rt) if p["state"] == "live"]
+    return f"https://{live[0]['hostname']}/v1" if live else None
+
+
+def publication(rt: Runtime) -> dict[str, Any]:
+    found = public_port(rt)
+    return {
+        "gateway": gateway(rt),
+        "workload": found[0] if found else None,
+        "service": found[1] if found else None,
+        "port": found[2] if found else None,
+        "publications": publications(rt),
+    }
+
+
 def kept(rt: Runtime) -> dict[str, dict[str, Any]]:
     return {str(d["id"]): d for d in rt.store.list(KIND)}
 

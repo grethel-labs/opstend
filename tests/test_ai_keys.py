@@ -79,7 +79,7 @@ def audit(rt, action):
 
 
 async def test_a_key_is_shown_once_and_only_its_record_is_kept(world):
-    rt, _, gw = world
+    rt, _, _ = world
     made = await ai_keys.create(rt, "ada", "  Home   Assistant ", "oidc-ada")
     assert made["key"] == "gwp_secret1" and made["name"] == "Home Assistant"
     assert "gwp_" not in json.dumps(rt.store.dump())

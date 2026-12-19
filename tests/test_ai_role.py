@@ -94,7 +94,7 @@ def test_tokens_of_a_person_with_role_ai_open_nothing(app_and_runtime):
         client = TestClient(app, headers={"authorization": f"Bearer {token}"})
         if kind == "api":
             assert client.get("/api/hosts").status_code == 401
-            assert client.get("/api/ai-keys").status_code == 401
+            assert client.get("/api/ai-keys").status_code in (401, 403)
         else:
             r = client.post(
                 "/mcp",

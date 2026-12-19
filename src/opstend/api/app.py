@@ -45,6 +45,7 @@ from opstend.ai_tools import http as mcp_http
 from opstend.ai_tools import server as mcp_server
 from opstend.api import account as account_api
 from opstend.api import (
+    ai_keys_api,
     build_sources_api,
     catalog_sources_api,
     console_api,
@@ -905,6 +906,7 @@ def build_app(rt: Runtime, sessions: Sessions | None = None) -> FastAPI:
     person.required_role = "signed-in person (web app only)"  # type: ignore[attr-defined]
 
     account_api.routes(app, rt, sessions, person)
+    ai_keys_api.routes(app, rt, person)
     users_api.routes(app, rt, sessions, interactive, person)
     disaster_api.routes(app, rt, sessions, admin, interactive)
     offsite_api.routes(app, rt, sessions, admin, operator, interactive)
