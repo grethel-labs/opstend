@@ -81,6 +81,8 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `POST /api/data-key/replace` | admin (web app only) | Replace the data key: all stored secrets are sealed with a new one |
 | `GET /api/disaster` | admin | Whether OpsTend's own state is saved, and which nodes hold a current copy |
 | `GET /api/disaster/inventory` | admin | For every system-service slot: the durable state of its provider, how it is backed up, where it goes, what is made again and who owns backup and restore; and for what is backed up, the newest backup, copy outside the fleet and restore test, each apart, with the steps that are overdue or failed |
+| `GET /api/disaster/drills` | admin | The recorded recovery drills, newest first, with the recovery point and the recovery time each reached |
+| `POST /api/disaster/drills` | admin | Record the result of a recovery drill: what was restored, from where, and the recovery point (RPO) and recovery time (RTO) it reached |
 | `POST /api/disaster/kit` | admin (web app only) | Create a recovery kit |
 | `GET /api/disaster/copy` | admin (web app only) | The newest copy of the state, encrypted for the recovery code |
 | `POST /api/disaster/copy` | admin (web app only) | Save OpsTend's state now |
@@ -88,6 +90,7 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `PUT /api/offsite` | admin (web app only) | Try the storage and remember it as the first backup target |
 | `DELETE /api/offsite` | admin (web app only) | Stop copying backups to the first backup target |
 | `GET /api/offsite/copies` | admin | Every copy in a storage location, newest first, asked there right now |
+| `POST /api/offsite/verify` | operator | Read the newest copy of an application outside the fleet back and check it (and OpsTend's own copy there): what passes is marked verified and kept when old copies are thinned out |
 | `POST /api/offsite/fetch` | operator | Bring a copy back to one of your machines, so it can be restored |
 | `GET /api/storage` | admin | Every storage location (never its secrets), the rules saying which of them backups go to, and for each application where its newest backup has been copied |
 | `POST /api/storage/locations` | admin (web app only) | Test a new location from every machine of yours and keep it if one reaches it |
@@ -864,6 +867,35 @@ and for what is backed up, the newest backup, copy outside the fleet and restore
 test, each apart, with the steps that are overdue or failed.
 
 Role: **admin**.
+
+### `GET /api/disaster/drills`
+
+The recorded recovery drills, newest first, with the recovery point and the
+recovery time each reached.
+
+Role: **admin**.
+
+### `POST /api/disaster/drills`
+
+Record the result of a recovery drill: what was restored, from where, and the
+recovery point (RPO) and recovery time (RTO) it reached. Both are worked out from
+the three moments given.
+
+Role: **admin**.
+
+Body (`Drill`):
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `scope` | string | **required** |  |
+| `what` | string | **required** |  |
+| `ok` | boolean | **required** |  |
+| `from_offsite` | boolean | **required** |  |
+| `failure_at` | string | **required** |  |
+| `recovery_point` | string | **required** |  |
+| `recovered_at` | string | **required** |  |
+| `snapshot` | string |  |  |
+| `note` | string |  |  |
 
 ### `POST /api/disaster/kit`
 
@@ -1851,6 +1883,23 @@ Role: **admin**.
 | Parameter | In | Type | Required |
 | --- | --- | --- | --- |
 | `location` | query | string |  |
+
+### `POST /api/offsite/verify`
+
+Read the newest copy of an application outside the fleet back and check it
+(and OpsTend's own copy there): what passes is marked verified and kept when
+old copies are thinned out. Returns the job to approve.
+
+Role: **operator**.
+
+Body (`Verify`):
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `workload` | string | **required** |  |
+| `thorough` | boolean | `false` |  |
+| `snapshot` | string |  |  |
+| `location` | string |  |  |
 
 ### `POST /api/offsite/fetch`
 

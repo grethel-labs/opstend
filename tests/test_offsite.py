@@ -148,13 +148,13 @@ def test_copying_thinning_out_and_bringing_back(tmp_path, monkeypatch):
     directory = tmp_path / "backups" / "notes" / "ba9876543210"
     restic = Restic(snapshots=[snapshot(backup="ba9876543210")], restore_record={"id": "x"})
     got = offsite.handle(
-        {"op": "fetch", "target": S3, "secrets": SECRETS, "snapshot": "ab12ab12"}, restic
+        {"op": "fetch", "target": S3, "secrets": SECRETS, "snapshot": "ab12" * 16}, restic
     )
     assert got["workload"] == "notes" and got["record"] == {"id": "x"} and directory.is_dir()
     assert restic.calls[-1][1].endswith(f":{directory}")
     with pytest.raises(offsite.OffsiteError, match="already"):
         offsite.handle(
-            {"op": "fetch", "target": S3, "secrets": SECRETS, "snapshot": "ab12ab12"}, restic
+            {"op": "fetch", "target": S3, "secrets": SECRETS, "snapshot": "ab12" * 16}, restic
         )
     with pytest.raises(ValueError):
         offsite.handle(
@@ -198,9 +198,10 @@ def test_the_newest_backup_on_your_own_machines_is_copied_once():
         "backup": f"{1:012d}",
         "location": "la",
     }
-    mine[1].outside = {"state": "copied", "to": describe(a)}  # before storage locations
+    copied = {"state": "copied", "verified": {"at": now.isoformat()}}
+    mine[1].outside = {**copied, "to": describe(a)}  # before storage locations
     assert propose() == []
-    mine[1].outside = {"la": {"state": "copied"}}
+    mine[1].outside = {"la": copied}
     assert propose() == [], "copied in the shape per location"
     moved = propose(where=b)
     assert moved[0].key != found[0].key, "a new storage gets its own copy"
@@ -328,7 +329,8 @@ def test_opstends_own_copy_goes_outside_by_its_checked_name(tmp_path, monkeypatc
     (tmp_path / "recovery" / name).write_bytes(b"sealed for the recovery code")
     restic = Restic()
     done = offsite.handle({"op": "state", "target": S3, "secrets": SECRETS, "name": name}, restic)
-    assert done == {"snapshot": "ab12" * 16, "name": name}
+    assert done["snapshot"] == "ab12" * 16 and done["name"] == name
+    assert done["bytes"] == 28 and len(done["sha256"]) == 64
     pushed = next(c for c in restic.calls if c[0] == "backup")
     assert "opstend,opstend-state" in pushed and pushed[-1] == str(tmp_path / "recovery" / name)
     forgot = restic.calls[-1]
@@ -346,7 +348,7 @@ def test_opstends_own_copy_goes_outside_by_its_checked_name(tmp_path, monkeypatc
     # An append-only location refuses thinning out: the copy is there, nothing is forgotten.
     restic = Restic()
     asked = {"op": "state", "target": S3, "secrets": SECRETS, "name": name, "thin": False}
-    assert offsite.handle(asked, restic) == {"snapshot": "ab12" * 16, "name": name}
+    assert offsite.handle(asked, restic) == done
     assert [c[0] for c in restic.calls if c[0] == "forget"] == []
     # Only copies of applications are listed as such.
     restic = Restic(

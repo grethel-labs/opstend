@@ -80,6 +80,7 @@ BACKUP_ACTIONS = (
     "workload.run_action",
     "workload.recover",
     "workload.offsite_push",
+    "workload.offsite_verify",
     "workload.offsite_fetch",
 )
 # The other actions on an application that real systems carry out. Anything else is an
@@ -270,6 +271,7 @@ OWN_ENDPOINT = frozenset(
         "workload.move",
         "workload.offsite_fetch",
         "workload.offsite_push",
+        "workload.offsite_verify",
         "workload.recover",
         "workload.rewire",
         "workload.restore",
@@ -1045,6 +1047,14 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
                 name=_location(store, p).name,
             ),
         ),
+        "workload.offsite_verify": (
+            Category.BACKUP,
+            lambda p: tr(
+                "Check the copy of {workload} from {when:%Y-%m-%d %H:%M} in the storage outside",
+                workload=w(p),
+                when=_backup_time(store, p),
+            ),
+        ),
         "workload.offsite_fetch": (
             Category.DEPLOY,
             lambda p: tr(
@@ -1752,6 +1762,7 @@ FACTS: dict[str, Callable[[dict[str, Any], Store], Any]] = {
         s.get("node", p["node"]) and True,
         *([p["location"]] if p.get("location") else []),
     ],
+    "workload.offsite_verify": _offsite_facts,
     # Where the service goes, and that the name is still free.
     "vulnerability_data.install": lambda p, s: [
         (s.get("host", p["host"]) or {}).get("address"),
@@ -3184,6 +3195,13 @@ class LiveBackend:
             if p.get("state_only"):
                 return dict(await ops.push_outside(p["backup"], location_id, state_only=True))
             return dict(await ops.push_outside(p["backup"], location_id))
+        if action == "workload.offsite_verify":
+            return await ops.verify_outside(
+                p["backup"],
+                _location(self.store, p).id,
+                thorough=bool(p.get("thorough")),
+                state_only=bool(p.get("state_only")),
+            )
         if action == "workload.offsite_fetch":
             where = _location(self.store, p).id
             return dict(await ops.fetch_outside(p["workload"], p["snapshot"], p["node"], where))

@@ -89,6 +89,7 @@ class Observations:
     data_changed: dict[str, datetime] = field(default_factory=dict)
     # Name of OpsTend's own newest state copy when it is not in that storage yet.
     state_to_outside: dict[str, str] | None = None
+    state_to_verify: dict[str, dict[str, Any]] | None = None
     findings: list[Finding] = field(default_factory=list)
     updates: list[Update] = field(default_factory=list)
     backups: list[dict[str, Any]] = field(default_factory=list)
@@ -598,6 +599,7 @@ class Reconciler:
             obs.legacy_target,
             data_changed=obs.data_changed,
             state_to_outside=obs.state_to_outside,
+            state_to_verify=obs.state_to_verify,
         )
         out += storage.propose(
             obs.storage_locations,

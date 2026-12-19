@@ -42,6 +42,7 @@ LISTS = (
     "/api/model-service", "/api/vulnerability-data", "/api/network/sources",
     "/api/network/source-types",
     "/api/public-entry", "/api/publications", "/api/first-steps",
+    "/api/disaster/inventory", "/api/disaster/drills",
 )  # fmt: skip
 
 
