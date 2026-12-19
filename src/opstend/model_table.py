@@ -228,6 +228,23 @@ def added(entry: dict[str, Any], by: str, checks: dict[str, Any] | None = None) 
 HUB = "https://huggingface.co"
 
 
+def _part(text: str) -> str:
+    """One part of a Hub address: ASCII letters and digits, separated by `.`, `_` or `-`.
+    These become parts of the address OpsTend fetches, so nothing else gets through."""
+    out = []
+    for piece in re.split(r"([._-])", text):
+        if piece.isascii() and piece.isalnum():  # noqa: SIM114 - one check per branch
+            out.append(piece)
+        elif piece in ("", ".", "_", "-"):
+            out.append(piece)
+        else:
+            raise ValueError(tr("The repository must be OWNER/NAME of Hugging Face."))
+    found = "".join(out)
+    if not found or found.startswith(".") or ".." in found:
+        raise ValueError(tr("The repository must be OWNER/NAME of Hugging Face."))
+    return found
+
+
 async def inspect(repository: str, revision: str = "") -> dict[str, Any]:
     """What a Hugging Face repository holds at a revision (its newest when none is given):
     the commit, the license and each GGUF file with its size, SHA-256 and quantization,
@@ -243,7 +260,8 @@ async def inspect(repository: str, revision: str = "") -> dict[str, Any]:
         REVISION.fullmatch(revision) or re.fullmatch(r"[A-Za-z0-9._-]{1,64}", revision)
     ):
         raise ValueError(tr("The revision must be a commit id or a branch name."))
-    url = f"{HUB}/api/models/{repository}/revision/{revision or 'main'}"
+    owner, name = (_part(piece) for piece in repository.split("/", 1))
+    url = f"{HUB}/api/models/{owner}/{name}/revision/{_part(revision or 'main')}"
     try:
         async with httpx.AsyncClient(transport=ms.transport, timeout=30.0) as client:
             answer = await client.get(url, params={"blobs": "true"})

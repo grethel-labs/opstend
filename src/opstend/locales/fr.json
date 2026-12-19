@@ -4975,5 +4975,8 @@
  "{workload} downloads and checks {model} ({size}) unless it has it; {old} keeps answering. Nothing else changes": "{workload} télécharge et vérifie {model} ({size}) s'il ne l'a pas ; {old} continue de répondre. Rien d'autre ne change",
  "{workload} downloads {model} ({size}) pinned to {repository}@{revision} and checks it; the model it runs keeps answering. Only then is {model} kept in the model table": "{workload} télécharge {model} ({size}) épinglé sur {repository}@{revision} et le vérifie ; le modèle en cours continue de répondre. Ce n'est qu'ensuite que {model} est gardé dans la table des modèles",
  "{workload} unloads {old}, then loads {new} with the profile {profile}. The AI does not answer for about one to two minutes. If {new} does not load, {old} is loaded again": "{workload} décharge {old}, puis charge {new} avec le profil {profile}. L'IA ne répond pas pendant une à deux minutes environ. Si {new} ne se charge pas, {old} est rechargé",
- "The model runs as {model}. It changes through the job Replace the model, which keeps the old model answering until the new one passed its checks.": "Le modèle est {model}. Il change par la tâche « Remplacer le modèle », où l'ancien modèle continue de répondre jusqu'à ce que le nouveau ait réussi ses contrôles."
+ "The model runs as {model}. It changes through the job Replace the model, which keeps the old model answering until the new one passed its checks.": "Le modèle est {model}. Il change par la tâche « Remplacer le modèle », où l'ancien modèle continue de répondre jusqu'à ce que le nouveau ait réussi ses contrôles.",
+ "its control API did not answer": "son API de contrôle n'a pas répondu",
+ "its control API answered {status}": "son API de contrôle a répondu {status}",
+ "OpsTend could not ask it": "OpsTend n'a pas pu l'interroger"
 }

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import math
 from collections.abc import Callable
 from enum import Enum
@@ -20,6 +21,8 @@ from opstend.workloads.models import Environment
 
 if TYPE_CHECKING:
     from opstend.runtime import Runtime
+
+log = logging.getLogger("opstend.model_service")
 
 TAG: list[str | Enum] = ["Model service"]
 
@@ -526,8 +529,16 @@ def table_routes(app: FastAPI, rt: Runtime, admin: Callable[..., Any], operator:
                               "download": m.get("download")}
                     for m in listed.get("models") or [] if m.get("id")
                 }  # fmt: skip
-            except Exception as exc:  # an engine that does not answer is said, not hidden
-                row["error"] = str(exc)[:200]
+            except engine_control.ControlError as exc:  # said, not hidden; details in the log
+                log.warning("engine %s: %s", w.id, exc)
+                row["error"] = (
+                    tr("its control API did not answer")
+                    if exc.status == 0
+                    else tr("its control API answered {status}", status=exc.status)
+                )
+            except Exception:
+                log.warning("engine %s could not be asked", w.id, exc_info=True)
+                row["error"] = tr("OpsTend could not ask it")
             out_engines.append(row)
         battery = json.loads(rt.store.meta(model_replace.BATTERY) or "null")
         if battery:
