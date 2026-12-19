@@ -139,3 +139,8 @@ def test_the_look_state_is_read_for_the_applications_page(web):
         "next_check_at": (at + timedelta(hours=6)).isoformat(),
         "interval_hours": 6,
     }
+
+
+def test_the_leader_asks_often_enough_for_the_shortest_schedule():
+    """With a schedule of one hour, a look is never more than a few minutes late."""
+    assert published.LOOK_ROUND <= 600

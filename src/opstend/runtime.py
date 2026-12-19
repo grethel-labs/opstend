@@ -998,7 +998,9 @@ class Runtime:
         self._tasks.append(asyncio.create_task(self._loop(self.catalog_trials.recover, 15.0)))
         if not self.demo:
             self._tasks.append(
-                asyncio.create_task(self._loop(lambda: published.look_when_due(self), 3600.0))
+                asyncio.create_task(
+                    self._loop(lambda: published.look_when_due(self), published.LOOK_ROUND)
+                )
             )
         if not self.demo:
             self._tasks.append(asyncio.create_task(self._loop(self._notify, 30.0)))

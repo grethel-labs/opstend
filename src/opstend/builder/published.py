@@ -110,6 +110,7 @@ ASSET_HOSTS = frozenset({"release-assets.githubusercontent.com", "objects.github
 TIMEOUT = 15.0  # seconds for one request
 SOURCE_SECONDS = 120.0  # for everything of one source
 DEFAULT_HOURS = 6  # the leader looks by itself this often unless a person chose otherwise
+LOOK_ROUND = 300.0  # seconds between two questions whether a look is due
 MAX_SOURCES = 10
 MAX_REPOSITORIES = 20
 MAX_IMAGES = 20
