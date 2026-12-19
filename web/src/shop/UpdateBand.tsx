@@ -1,0 +1,31 @@
+import { href, useT, when, useLang } from "../lib";
+import type { Instance, Update } from "./types";
+
+/** The update of one installed program on its tile: one state, one sentence, one button. */
+export function UpdateBand({ instance, update, program }: { instance: Instance; update: Update; program: string }) {
+  const t = useT();
+  const lang = useLang();
+  const heads: Record<Update["state"], string> = {
+    available: t("Update {version} available", { version: update.version }),
+    reviewing: t("Zorec is checking {version}", { version: update.version }),
+    scheduled: t("Takeover of {version} planned", { version: update.version }),
+    running: t("Takeover of {version} is running", { version: update.version }),
+    taken_back: t("Update {version} was taken back", { version: update.version }),
+    waits: t("{version} waits for you", { version: update.version }),
+    failed: t("Update {version} failed", { version: update.version }),
+  };
+  const tone = { available: "info", reviewing: "info", scheduled: "ok", running: "info", taken_back: "warn", waits: "warn", failed: "bad" }[update.state];
+  const review = update.review ? `/apps/${encodeURIComponent(instance.workload)}/updates/${encodeURIComponent(update.review)}` : null;
+  const target = review ?? `/apps/${encodeURIComponent(instance.workload)}`;
+  const button = update.state === "available" ? t("Update") : review ? (update.state === "reviewing" || update.state === "running" ? t("Follow") : t("Report")) : t("Open");
+  const progress = update.step && update.steps ? t("Step {step} of {steps}", { step: update.step, steps: update.steps }) : null;
+  return (
+    <div className={`update-band ${tone}`} data-testid="update-band" data-state={update.state} data-program={program}>
+      <div>
+        <b>{heads[update.state]}</b>
+        <span className="small"> {update.text}{progress ? ` · ${progress}` : ""}{update.scheduled_for ? ` · ${when(update.scheduled_for, lang)}` : ""}</span>
+      </div>
+      <a className="btn small" href={href(target)}>{button}</a>
+    </div>
+  );
+}
