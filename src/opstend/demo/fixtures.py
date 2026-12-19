@@ -292,6 +292,29 @@ HOSTS = [
         usage=Usage(cpu_pct=23.5, memory_mb=29800, disk_gb=640),
         observed=_obs("proxmox-api"),
     ),
+    # The same machine as pve:home:node:nuc-a: the Proxmox server OpsTend runs on. The
+    # agent reports it as a Linux host; people see both as one (`core.machines`).
+    Host(
+        id="linux:nuc-a",
+        name="nuc-a",
+        platform=Platform.LINUX,
+        address="10.20.10.11",
+        site="Workshop",
+        os="Debian GNU/Linux 13 (amd64)",
+        version="6.17.2-1-pve",
+        health=Health.OK,
+        capacity=Resources(cpu_cores=12, memory_mb=65536, disk_gb=480),
+        usage=Usage(cpu_pct=23.5, memory_mb=29800, disk_gb=212),
+        observed=_obs("linux-agent"),
+        facts=Facts(
+            cpu_features=["aes", "avx", "avx2", "f16c", "fma", "sse4_2"],
+            podman="5.4.2",
+            storage_free_gb=268,
+            labels={},
+            proxmox="9.3.1",
+        ),
+        tags=["arch=amd64", "pkg=apt", "init=systemd", "podman"],
+    ),
     Host(
         id="linux:host-b",
         name="host-b",
@@ -849,7 +872,7 @@ NODES = [
         state=NodeState.HEALTHY,
         voter=True,
         site="Workshop",
-        host_id="pve:home:node:nuc-a",
+        host_id="linux:nuc-a",
         capacity=Resources(cpu_cores=12, memory_mb=65536),
         usage=Usage(cpu_pct=23, memory_mb=29800),
         labels={"arch": "amd64", "storage": "yes"},

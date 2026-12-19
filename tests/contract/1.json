@@ -6,6 +6,12 @@
    ],
    "body": []
   },
+  "DELETE /api/ai-keys/{key_id}": {
+   "required": [
+    "path:key_id"
+   ],
+   "body": []
+  },
   "DELETE /api/build-sources/{host}": {
    "required": [
     "path:host"
@@ -20,6 +26,12 @@
   },
   "DELETE /api/model-service": {
    "required": [],
+   "body": []
+  },
+  "DELETE /api/model-table/{model_id}": {
+   "required": [
+    "path:model_id"
+   ],
    "body": []
   },
   "DELETE /api/network/sources/{source_id}": {
@@ -94,6 +106,14 @@
    "required": [
     "path:build_id"
    ],
+   "body": []
+  },
+  "GET /api/ai-keys": {
+   "required": [],
+   "body": []
+  },
+  "GET /api/ai-keys/publication": {
+   "required": [],
    "body": []
   },
   "GET /api/app-updates": {
@@ -237,6 +257,12 @@
    ],
    "body": []
   },
+  "GET /api/hosts/{host_id}/containers": {
+   "required": [
+    "path:host_id"
+   ],
+   "body": []
+  },
   "GET /api/i18n": {
    "required": [],
    "body": []
@@ -288,6 +314,16 @@
   "GET /api/model-service/choices": {
    "required": [
     "query:host"
+   ],
+   "body": []
+  },
+  "GET /api/model-table": {
+   "required": [],
+   "body": []
+  },
+  "GET /api/model-table/inspect": {
+   "required": [
+    "query:repository"
    ],
    "body": []
   },
@@ -526,7 +562,8 @@
    ],
    "body": [
     "prepare",
-    "question"
+    "question",
+    "request_id"
    ]
   },
   "MCP cluster_status": {
@@ -656,6 +693,24 @@
     "search"
    ]
   },
+  "MCP model_table_inspect": {
+   "required": [
+    "body:repository"
+   ],
+   "body": [
+    "engine",
+    "like",
+    "repository",
+    "revision"
+   ]
+  },
+  "MCP model_table_list": {
+   "required": [],
+   "body": [
+    "limit",
+    "search"
+   ]
+  },
   "MCP network_overview": {
    "required": [],
    "body": []
@@ -708,6 +763,33 @@
     "name",
     "operation",
     "target"
+   ]
+  },
+  "MCP prepare_model_replacement": {
+   "required": [
+    "body:to"
+   ],
+   "body": [
+    "engine",
+    "profile",
+    "to"
+   ]
+  },
+  "MCP prepare_model_table_add": {
+   "required": [
+    "body:file",
+    "body:repository"
+   ],
+   "body": [
+    "draft",
+    "engine",
+    "file",
+    "id",
+    "like",
+    "name",
+    "repository",
+    "revision",
+    "template"
    ]
   },
   "MCP prepare_network_fix": {
@@ -830,6 +912,14 @@
     "allow_images",
     "attempts",
     "hint"
+   ]
+  },
+  "POST /api/ai-keys": {
+   "required": [
+    "body:name"
+   ],
+   "body": [
+    "name"
    ]
   },
   "POST /api/application-operations": {
@@ -1050,6 +1140,12 @@
    ],
    "body": []
   },
+  "POST /api/hosts/{host_id}/containers/check": {
+   "required": [
+    "path:host_id"
+   ],
+   "body": []
+  },
   "POST /api/hosts/{host_id}/read": {
    "required": [
     "path:host_id"
@@ -1141,6 +1237,16 @@
     "workload"
    ]
   },
+  "POST /api/model-service/replace": {
+   "required": [
+    "body:to"
+   ],
+   "body": [
+    "engine",
+    "profile",
+    "to"
+   ]
+  },
   "POST /api/model-service/setup": {
    "required": [
     "body:host",
@@ -1152,6 +1258,23 @@
     "model",
     "names",
     "use"
+   ]
+  },
+  "POST /api/model-table": {
+   "required": [
+    "body:file",
+    "body:repository"
+   ],
+   "body": [
+    "draft",
+    "engine",
+    "file",
+    "id",
+    "like",
+    "name",
+    "repository",
+    "revision",
+    "template"
    ]
   },
   "POST /api/network/blocks": {
@@ -1438,9 +1561,20 @@
     "body:hostname"
    ],
    "body": [
+    "access",
+    "address",
     "certificate",
+    "guest",
+    "host",
     "hostname",
-    "protocol"
+    "kind",
+    "port",
+    "protocol",
+    "public_port",
+    "service",
+    "upstream_https",
+    "via",
+    "workload"
    ]
   },
   "POST /api/publications/{pub_id}/restore": {
@@ -1797,6 +1931,7 @@
     "network",
     "pending",
     "resources",
+    "runtime",
     "sandbox_hours",
     "secrets",
     "settings"
@@ -1821,6 +1956,7 @@
     "network",
     "pending",
     "resources",
+    "runtime",
     "sandbox_hours",
     "secrets",
     "settings"
@@ -1935,7 +2071,8 @@
    "body": [
     "history",
     "prepare",
-    "question"
+    "question",
+    "request_id"
    ]
   },
   "POST /api/zorec/console": {
@@ -2041,6 +2178,20 @@
    ],
    "body": [
     "dismissed"
+   ]
+  },
+  "PUT /api/hosts/{host_id}/containers": {
+   "required": [
+    "path:host_id",
+    "body:net"
+   ],
+   "body": [
+    "host_address",
+    "net",
+    "storage",
+    "template_storage",
+    "vmid_first",
+    "vmid_last"
    ]
   },
   "PUT /api/hosts/{host_id}/update-mode": {

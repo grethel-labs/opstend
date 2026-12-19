@@ -63,6 +63,7 @@ OPSTEND_COMMANDS = (
     "directory-vm",
     "guest-vm",
     "libvirt-vm",
+    "lxc-guest",
     "directory-serve",
     "realm-apply",
     "openbao-rights",

@@ -15,7 +15,8 @@ from opstend.workloads.backends import Kind, UnitState
 
 if TYPE_CHECKING:
     from opstend.adapters.runner import Result, Runner
-    from opstend.core.models import HostDevice
+    from opstend.core.models import Host, HostDevice
+    from opstend.core.store import Store
     from opstend.deploy.spec import ServiceSpec
     from opstend.secrets import Vault
     from opstend.workloads.models import Workload
@@ -67,6 +68,10 @@ class PodmanBackend:
 
     name: str = "podman"
     kind: Kind = Kind.CONTAINER
+
+    def unavailable(self, w: Workload, host: Host | dict[str, Any], store: Store) -> str:
+        """Podman runs wherever the host does: `plan.candidates` says what the host lacks."""
+        return ""
 
     # --- create, remove ------------------------------------------------------------
 
@@ -356,3 +361,8 @@ class PodmanBackend:
 
 
 PODMAN = PodmanBackend()
+
+
+def backend(context: dict[str, Any]) -> PodmanBackend:
+    """The backend for the runtime registry; it needs nothing from the context."""
+    return PODMAN

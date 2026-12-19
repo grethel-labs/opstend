@@ -43,6 +43,9 @@ APPS_ROLE = "OpsTend applications"
 APPS_PRIVILEGE = "OpsTend applications: read DNS"
 APPS_PRIVILEGES = ("User Administrators", "Group Administrators", APPS_PRIVILEGE)
 READ_DNS = "System: Read DNS Entries"  # hosts are readable by every account anyway
+# People who may use the fleet's AI models with API keys of their own (see opstend.ai_keys).
+AI_GROUP = "ai"
+AI_GROUP_DESCRIPTION = "People who may use the fleet's AI models with API keys of their own"
 
 
 class Unavailable(RuntimeError):
@@ -196,6 +199,9 @@ class FreeIPA:
                         "givenname": "OpsTend", "sn": "Service", "userpassword": first,
                     })  # fmt: skip
                 await self._call(client, "role_add_member", [ROLE], {"user": [ACCOUNT]})
+                await ensure_group(
+                    lambda m, a, o: self._call(client, m, a, o), AI_GROUP, AI_GROUP_DESCRIPTION
+                )
                 await self._applications(client)
             finally:
                 with suppress(httpx.HTTPError):
@@ -310,6 +316,19 @@ async def base_dn(call: Call) -> str:
     if not found:
         raise Unavailable("the Directory did not say its base DN")
     return found
+
+
+async def ensure_group(call: Call, name: str, description: str) -> bool:
+    """Make the group when it is missing; True when it was made now. A group that is
+    there is left as it is, whoever made it."""
+    try:
+        await call("group_show", [name], {})
+        return False
+    except Unavailable as exc:
+        if not not_found(exc):
+            raise
+    await call("group_add", [name], {"description": description})
+    return True
 
 
 async def app_account_add(call: Call, name: str, scope: str, base: str) -> tuple[str, str]:

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { api, type Device, type Finding, type Guest, type Host, type Insight, type Job, type Service } from "../api";
+import { api, isProxmox, platformLabel, type Device, type Finding, type Guest, type Host, type Insight, type Job, type Service } from "../api";
 import { Icon } from "../components/Icon";
 import { Card, Dialog, Empty, HealthPill, Loading, Meter, Pill, useJobFlow } from "../components/ui";
 import { gb, go, href, pct, speed, useCan, useData, useLang, useT, when, useTn } from "../lib";
@@ -46,15 +46,20 @@ export function HostDetail({ id }: { id: string }) {
   const isAdmin = useCan("admin");
   const lang = useLang();
   const { data, reload } = useData<{ host: Host; guests: Guest[]; updates: { id: string; notes: string; current: string; available: string; security: boolean }[]; findings: Finding[]; insights: Insight[]; bridges: { name: string; vlan_aware: boolean; ports: string[]; address: string | null }[]; update_mode: UpdateMode | null }>(`/api/hosts/${encodeURIComponent(id)}`);
+  // An old link by the Proxmox node's id leads to the machine it is part of.
+  useEffect(() => {
+    if (data && data.host.id !== id) go(`/hosts/${encodeURIComponent(data.host.id)}`);
+  }, [data, id]);
   if (!data) return <Loading />;
   const h = data.host;
+  const pve = h.proxmox;
   return (
     <>
       <div className="page-head">
         <div>
           <div className="eyebrow"><a href={href("/infra")}>{t("Hosts")}</a> · {h.site}</div>
           <h1>{h.name}</h1>
-          <p className="muted">{h.os} · {h.address}{h.hostname && h.hostname !== h.name && <> · <span data-testid="machine-name">{t("Machine name: {name}", { name: h.hostname })}</span></>}</p>
+          <p className="muted" data-testid="host-kind">{platformLabel(h)} · {h.os} · {h.address}{h.hostname && h.hostname !== h.name && <> · <span data-testid="machine-name">{t("Machine name: {name}", { name: h.hostname })}</span></>}</p>
         </div>
         <div className="row">
           <HealthPill health={h.health} />
@@ -71,8 +76,12 @@ export function HostDetail({ id }: { id: string }) {
           </div>
           <Card title={t("Facts")}>
             <Facts rows={[
-              [t("Platform"), h.platform === "proxmox" ? "Proxmox VE" : "Linux"],
+              [t("Platform"), platformLabel(h)],
               [t("Version"), h.version || "–"],
+              ...(pve ? [
+                [t("Proxmox cluster"), pve.cluster || "–"] as [string, React.ReactNode],
+                [t("Proxmox storage"), `${pve.usage.disk_gb ?? "–"} / ${pve.capacity.disk_gb} GB`] as [string, React.ReactNode],
+              ] : []),
               [t("Traits"), h.tags.join(" · ") || "–"],
               [t("Source"), h.observed ? `${h.observed.source}, ${when(h.observed.observed_at, lang)}` : "–"],
             ]} />
@@ -243,7 +252,7 @@ export function GuestDetail({ id }: { id: string }) {
               ))}</tbody>
             </table></div>
           </Card>
-          {h.platform === "proxmox" && !g.template && <HaCard guestId={g.id} />}
+          {(h.platform === "proxmox" || !!g.hypervisor) && !g.template && <HaCard guestId={g.id} />}
           <Card title={t("Snapshots")} flush>
             {g.snapshots.length === 0 && <Empty>{t("No snapshots.")}</Empty>}
             {g.snapshots.map((s) => (
@@ -295,7 +304,7 @@ export function GuestDetail({ id }: { id: string }) {
           <label className="lbl">{t("Target host")}
             <select className="field" value={value} onChange={(e) => setValue(e.target.value)}>
               <option value="">–</option>
-              {(hosts ?? []).filter((x) => x.platform === h.platform && x.id !== h.id).map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+              {(hosts ?? []).filter((x) => (g.hypervisor ? isProxmox(x) : x.platform === h.platform) && x.id !== h.id).map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
             </select>
             <span className="help">{t("Only hosts of the same platform. VMs move live, containers restart briefly.")}</span>
           </label>

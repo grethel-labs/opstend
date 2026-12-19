@@ -27,10 +27,12 @@ from opstend import (
     __version__,
     accounts,
     actions,
+    ai_keys,
     approval_links,
     directory,
     directory_backup,
     directory_dns,
+    directory_groups,
     directory_hosts,
     directory_reach,
     directory_realm,
@@ -39,6 +41,7 @@ from opstend import (
     directory_vm,
     i18n,
     model_service,
+    model_table,
     notify,
     secretstore,
     setup,
@@ -303,6 +306,7 @@ class Runtime:
             setup.apply_pending_join(data)
             setup.apply_node_name(data, config)
         self.store = Store(":memory:" if demo else data / "state.db")
+        model_table.bind(self.store)
         self.identity: Identity | None = (
             None if demo else Identity(data, config.cluster.post_quantum == "required")
         )
@@ -383,6 +387,7 @@ class Runtime:
         self.registry.register(pve_on_node.AdoptOnNode(self))
         self.registry.register(directory_reach.Reachable(self))
         self.registry.register(directory_dns.Names(self))
+        self.registry.register(directory_groups.Groups(self))
         self.registry.register(directory_resolver.Resolvers(self))
         proxmox_repos.register(self)
         self.registry.register(directory_vm.MakeVm(self))
@@ -693,7 +698,7 @@ class Runtime:
         out = dict(self.catalog)
         for doc in self.store.list("adapter"):
             out[doc["id"]] = Adapter.model_validate(doc, extra="ignore")
-        return out
+        return model_service.live_options(out)
 
     def fleet(self) -> Fleet:
         return Fleet(self.store)
@@ -959,6 +964,7 @@ class Runtime:
             )
             self._tasks.append(asyncio.create_task(self._loop(self._watch_entry, 60.0)))
             self._tasks.append(asyncio.create_task(self._loop(self._send_views, 2.0)))
+        self._tasks.append(asyncio.create_task(self._loop(self._watch_model_table, 600.0)))
         self._tasks.append(asyncio.create_task(self._loop(self.builds.recover, 15.0)))
         self._tasks.append(asyncio.create_task(self._loop(self.catalog_trials.recover, 15.0)))
         if not self.demo:
@@ -976,6 +982,7 @@ class Runtime:
                 )
             )
             self._tasks.append(asyncio.create_task(self._loop(self._keep_emergency, 30.0)))
+            self._tasks.append(asyncio.create_task(self._loop(self._keep_ai_keys, 10.0)))
             self._tasks.append(asyncio.create_task(self._loop(self._check_app_updates, 120.0)))
             self._tasks.append(asyncio.create_task(self._loop(self._collect, 60.0)))
             self._tasks.append(
@@ -2021,6 +2028,13 @@ class Runtime:
                     runner = self.machines[host_id].runner
                     await fence.fence(self.store, self.write, host_id, runner)
 
+    async def _keep_ai_keys(self) -> None:
+        """API keys of people live only as long as their membership (see ai_keys)."""
+        from opstend import ai_keys
+
+        if not self.island.active:
+            await ai_keys.keep(self)
+
     async def _keep_emergency(self) -> None:
         """Exactly one local administrator is the emergency account (see accounts)."""
         if not self.island.cut_off:
@@ -2341,6 +2355,10 @@ class Runtime:
             return await entry_service.follow(ctx, p["workload"])
         raise RuntimeError(f"unknown request {what}")
 
+    async def _watch_model_table(self) -> None:
+        """Bring the model table of this release into the live one (`model_table`)."""
+        await model_table.import_suggested(self)
+
     async def _watch_entry(self) -> None:
         if self.store.list("publication"):
             await entry_service.observe(self.entry_ctx())
@@ -2526,6 +2544,7 @@ class Runtime:
             + pve_on_node.wanted(self)
             + directory_reach.wanted(self)
             + directory_dns.wanted(self)
+            + directory_groups.wanted(self)
             + directory_resolver.wanted(self)
             + proxmox_repos.wanted(self.engine.list(), {h.id: h.name for h in fleet.hosts()})
             + directory_hosts.wanted(self)
@@ -2597,6 +2616,8 @@ class Runtime:
             )
         found += self._uses_incidents()
         found += self._storage_incidents()
+        if (unchecked := ai_keys.incident(self)) is not None:
+            found.append(unchecked)
         if not self.demo:
             found += await emergency.look(self)
         setting_up = any(i.id == vulndata.INSTALL_KEY for i in found)

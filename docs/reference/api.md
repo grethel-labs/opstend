@@ -60,12 +60,16 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `POST /api/setup/outside/copies` |  | On a fresh machine, with its setup code: the copies of OpsTend's state in the storage outside the fleet, newest first (`snapshot`, `time`, `name`, `bytes`) |
 | `POST /api/setup/outside` |  | On a fresh machine, with its setup code: fetch a copy of OpsTend's state from the storage outside the fleet, open it with the recovery code and restore it |
 | `POST /api/setup` |  | Create the first administrator on a fresh node |
-| `PUT /api/session/lang` | viewer | Change the language of this session and of the account (`de` or `en`): the next sign-in, every node and the notifications to this person use it too |
+| `PUT /api/session/lang` | ai | Change the language of this session and of the account (`de` or `en`): the next sign-in, every node and the notifications to this person use it too |
 | `GET /api/account/security` | signed-in person (web app only) | Whether signing in asks for a second factor, and how many recovery codes are left |
 | `POST /api/account/second-factor` | signed-in person (web app only) | A new key for an authenticator app |
 | `POST /api/account/second-factor/confirm` | signed-in person (web app only) | Turn the second factor on with a code from the app |
 | `POST /api/account/second-factor/off` | signed-in person (web app only) | Turn the second factor off |
 | `POST /api/account/second-factor/recovery-codes` | signed-in person (web app only) | New recovery codes; the old ones stop working |
+| `GET /api/ai-keys` | signed-in person (web app only) | Your API keys for the fleet's AI models, with when they were made and last used and how many requests they made today |
+| `POST /api/ai-keys` | signed-in person (web app only) | Make an API key for yourself |
+| `DELETE /api/ai-keys/{key_id}` | signed-in person (web app only) | Revoke a key: it is refused from the next request on |
+| `GET /api/ai-keys/publication` | signed-in person (web app only) | Administrators: the AI gateway's public port (it takes person keys only) and where it is published |
 | `GET /api/users` | admin (web app only) | The accounts, without anything secret |
 | `POST /api/users` | admin (web app only) | Add an account: `viewer` sees, `operator` also changes and approves, `admin` also manages accounts, the cluster and settings |
 | `PUT /api/users/{user_id}` | admin (web app only) | Change someone's role, give them a new password or remove their second factor (for a lost phone) |
@@ -130,6 +134,11 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `DELETE /api/publications/{pub_id}` | operator | Remove a public entry for good: a job |
 | `PUT /api/publications/{pub_id}/sign-in` | operator | Ask people to sign in before a web publication, or no longer: a job |
 | `GET /api/publications/sign-in-groups` | viewer | The groups people can be limited to, as the sign-in service lists them |
+| `GET /api/model-table` | viewer | The live model table: every model engines can load, suggested by a release or added, with size, profiles and origin; per engine which are downloaded, which is active with which profile, and what fits (asked of each engine; an engine that does not answer is listed with `error`) |
+| `POST /api/model-table` | operator | Add a model of Hugging Face to the live table: one job a person approves |
+| `GET /api/model-table/inspect` | operator | What a Hugging Face repository holds: the commit, the license, each GGUF file with size, SHA-256 and quantization, which are MTP draft heads, and for each model file the memory every profile would need on the engine's host (with the draft head of the same quantization for fast) |
+| `DELETE /api/model-table/{model_id}` | admin | Take a model out of the live table |
+| `POST /api/model-service/replace` | operator | Replace the model an engine runs, or switch only its profile: one job a person approves, without AI |
 | `GET /api/model-service` | admin | The model service OpsTend runs for Zorec: the application, whether Zorec uses it, how far its first start is (`starting`: text and percent while the model downloads), the hosts that can run it and, if OpsTend cannot, why |
 | `POST /api/model-service` | admin | Let OpsTend run the model service: one job with a preview |
 | `DELETE /api/model-service` | admin | Stop running the model service: one job with a preview |
@@ -312,6 +321,9 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `POST /api/proxmox/cluster` | admin | Join standalone Proxmox nodes into one cluster |
 | `GET /api/proxmox/guests/{guest_id}/ha` | viewer | Whether a guest can fail over, and what is missing if not |
 | `POST /api/proxmox/guests/{guest_id}/ha` | operator | Preview turning high availability of a guest on or off |
+| `GET /api/hosts/{host_id}/containers` | viewer | What a Proxmox host last said about containers for applications |
+| `PUT /api/hosts/{host_id}/containers` | admin | Which bridge, addresses, storage and guest numbers OpsTend may use on this host |
+| `POST /api/hosts/{host_id}/containers/check` | operator | Ask a Proxmox host again what it offers for containers (programs, firewall, storage) |
 | `POST /api/guests/{guest_id}/screen` | admin (web app only) | Open a one-time screen session for a Proxmox VM (administrators, in the web app) |
 | `GET /metrics` | viewer | The state of the fleet in the Prometheus text format |
 
@@ -419,7 +431,7 @@ Body (`FirstAdmin`):
 Change the language of this session and of the account (`de` or `en`): the next
 sign-in, every node and the notifications to this person use it too.
 
-Role: **viewer**.
+Role: **ai**.
 
 Body (`Lang`):
 
@@ -1396,6 +1408,84 @@ Role: **viewer**.
 
 ## Model service
 
+### `GET /api/model-table`
+
+The live model table: every model engines can load, suggested by a release or
+added, with size, profiles and origin; per engine which are downloaded, which is
+active with which profile, and what fits (asked of each engine; an engine that
+does not answer is listed with `error`).
+
+Role: **viewer**.
+
+### `POST /api/model-table`
+
+Add a model of Hugging Face to the live table: one job a person approves. The
+files are pinned (commit, size, SHA-256 from the Hub), the engine downloads them into
+quarantine and checks them (structure, reviewed template, size, memory) while the
+model it runs keeps answering; only then is the entry kept.
+
+Role: **operator**.
+
+Body (`TableAdd`):
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `repository` | string | **required** | OWNER/NAME of a Hugging Face repository |
+| `file` | string | **required** | The GGUF file of the model in it |
+| `revision` | string |  | A commit id or branch; empty: its newest commit |
+| `draft` | string |  | An MTP draft head of the same repository (for the profile fast), best of the same quantization |
+| `template` | string |  | A reviewed chat template (see the table's entries); empty: the one of `like`. The template in the file is never used |
+| `id` | string |  | The model id; empty: from the file name |
+| `name` | string |  | A readable name |
+| `like` | string |  | A model of the table of the same architecture (a finetune of it): its options, context and memory profile are taken |
+| `engine` | string |  | The engine that downloads and checks it; empty: the one Zorec uses |
+
+### `GET /api/model-table/inspect`
+
+What a Hugging Face repository holds: the commit, the license, each GGUF file
+with size, SHA-256 and quantization, which are MTP draft heads, and for each model
+file the memory every profile would need on the engine's host (with the draft head
+of the same quantization for fast). Reads metadata only; downloads nothing.
+
+Role: **operator**.
+
+| Parameter | In | Type | Required |
+| --- | --- | --- | --- |
+| `repository` | query | string | yes |
+| `revision` | query | string |  |
+| `engine` | query | string |  |
+| `like` | query | string |  |
+
+### `DELETE /api/model-table/{model_id}`
+
+Take a model out of the live table. Refused while an engine runs it or still
+keeps its files (replace it, or delete its files through a replacement, first).
+
+Role: **admin**.
+
+| Parameter | In | Type | Required |
+| --- | --- | --- | --- |
+| `model_id` | path | string | yes |
+
+### `POST /api/model-service/replace`
+
+Replace the model an engine runs, or switch only its profile: one job a person
+approves, without AI. Prepare (download and check; the old model keeps answering),
+switch (the old one is unloaded, then the new one loaded: a pause of one to two
+minutes), the standard battery, then Zorec uses the new model and the old files
+are deleted. If the battery fails, the old model is loaded again with its previous
+profile and the new files stay. Never two models in memory at once.
+
+Role: **operator**.
+
+Body (`Replace`):
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `to` | string | **required** | A model of the live table; the same model as now switches only the profile |
+| `profile` | string | `"fast"` | fast: the MTP draft head, 262,144 tokens; long: no draft, up to the model's most (1,048,576 for Qwen4) |
+| `engine` | string |  | The engine; empty: the one Zorec uses |
+
 ### `GET /api/model-service`
 
 The model service OpsTend runs for Zorec: the application, whether Zorec uses
@@ -1501,6 +1591,57 @@ Body (`Switch`):
 | Field | Type | Default | Meaning |
 | --- | --- | --- | --- |
 | `on` | boolean | **required** |  |
+
+## AI keys
+
+### `GET /api/ai-keys`
+
+Your API keys for the fleet's AI models, with when they were made and last
+used and how many requests they made today. `all`: every person's keys
+(administrators only). `person` is empty for an account that is not in the
+Directory: such an account cannot have keys. The keys themselves are never shown
+again after they are made.
+
+Role: **signed-in person (web app only)**.
+
+| Parameter | In | Type | Required |
+| --- | --- | --- | --- |
+| `all` | query | boolean |  |
+
+### `POST /api/ai-keys`
+
+Make an API key for yourself. The answer holds the key (`key`, starting with
+`gwp_`): it is shown this once and kept nowhere, only a hash at the AI gateway.
+Only people from the Directory who are in the group ai (or an administrators'
+group) get one; it stops working when they leave it.
+
+Role: **signed-in person (web app only)**.
+
+Body (`NewKey`):
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `name` | string | **required** | What the key is for |
+
+### `DELETE /api/ai-keys/{key_id}`
+
+Revoke a key: it is refused from the next request on. Your own keys, or any
+person's for an administrator.
+
+Role: **signed-in person (web app only)**.
+
+| Parameter | In | Type | Required |
+| --- | --- | --- | --- |
+| `key_id` | path | string | yes |
+
+### `GET /api/ai-keys/publication`
+
+Administrators: the AI gateway's public port (it takes person keys only) and
+where it is published. Publish it with `POST /api/publications` (kind workload,
+this workload, service and port, `sign_in` mode none, `upstream_https`): an API
+client cannot sign in on a web page, the gateway checks the key itself.
+
+Role: **signed-in person (web app only)**.
 
 ## Vulnerability data
 
@@ -2238,6 +2379,47 @@ All services with the guest and host they run on.
 
 Role: **viewer**.
 
+### `GET /api/hosts/{host_id}/containers`
+
+What a Proxmox host last said about containers for applications.
+
+Role: **viewer**.
+
+| Parameter | In | Type | Required |
+| --- | --- | --- | --- |
+| `host_id` | path | string | yes |
+
+### `PUT /api/hosts/{host_id}/containers`
+
+Which bridge, addresses, storage and guest numbers OpsTend may use on this host.
+
+Role: **admin**.
+
+| Parameter | In | Type | Required |
+| --- | --- | --- | --- |
+| `host_id` | path | string | yes |
+
+Body (`opstend__proxmox__lxc_guest__Settings`):
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `net` | Net | **required** |  |
+| `storage` | string | `"local-lvm"` |  |
+| `template_storage` | string | `"local"` |  |
+| `vmid_first` | integer | `9000` |  |
+| `vmid_last` | integer | `9299` |  |
+| `host_address` | string |  |  |
+
+### `POST /api/hosts/{host_id}/containers/check`
+
+Ask a Proxmox host again what it offers for containers (programs, firewall, storage).
+
+Role: **operator**.
+
+| Parameter | In | Type | Required |
+| --- | --- | --- | --- |
+| `host_id` | path | string | yes |
+
 ### `POST /api/guests/{guest_id}/screen`
 
 Open a one-time screen session for a Proxmox VM (administrators, in the web
@@ -2628,6 +2810,7 @@ Body (`InstallRequest`):
 | `address` | string |  |  |
 | `assessment` | string |  |  |
 | `pending` | boolean | `false` |  |
+| `runtime` | string |  |  |
 
 ### `GET /api/workloads/{workload_id}`
 
@@ -2670,6 +2853,7 @@ Body (`InstallRequest`):
 | `address` | string |  |  |
 | `assessment` | string |  |  |
 | `pending` | boolean | `false` |  |
+| `runtime` | string |  |  |
 
 ### `POST /api/deploy`
 

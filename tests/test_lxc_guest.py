@@ -1,0 +1,697 @@
+"""The host agent's command for containers of applications on Proxmox VE (`opstend lxc-guest`):
+requests, refusals, what it writes, with a stand-in for `pct`, `pvesh` and `skopeo`."""
+
+from __future__ import annotations
+
+import hashlib
+import io
+import itertools
+import json
+import re
+import tarfile
+from pathlib import Path
+from typing import Any
+
+import pytest
+from pydantic import ValidationError
+
+from opstend import agent
+from opstend.adapters.runner import ALLOWED
+from opstend.proxmox import lxc_guest as g
+
+INDEX_DIGEST = ""
+PLATFORM_DIGEST = "sha256:" + "ab" * 32
+CONFIG_DIGEST = "sha256:" + "cd" * 32
+
+
+def _index_json() -> str:
+    global INDEX_DIGEST
+    text = json.dumps(
+        {
+            "schemaVersion": 2,
+            "manifests": [
+                {
+                    "digest": "sha256:" + "11" * 32,
+                    "platform": {"os": "linux", "architecture": "arm64"},
+                },
+                {"digest": PLATFORM_DIGEST, "platform": {"os": "linux", "architecture": "amd64"}},
+            ],
+        }
+    )
+    INDEX_DIGEST = "sha256:" + hashlib.sha256(text.encode()).hexdigest()
+    return text
+
+
+def _archive(path: Path, manifest: str = PLATFORM_DIGEST) -> None:
+    def blob(digest: str) -> str:
+        return "blobs/sha256/" + digest.split(":")[1]
+
+    config = {"config": {"Entrypoint": ["advisories"], "Cmd": ["serve"], "User": "10001"}}
+    files = {
+        "index.json": json.dumps({"manifests": [{"digest": manifest}]}),
+        blob(manifest): json.dumps({"config": {"digest": CONFIG_DIGEST}}),
+        blob(CONFIG_DIGEST): json.dumps(config),
+    }
+    with tarfile.open(path, "w") as tar:
+        for name, text in files.items():
+            raw = text.encode()
+            info = tarfile.TarInfo(name)
+            info.size = len(raw)
+            tar.addfile(info, io.BytesIO(raw))
+
+
+class Host:
+    """A Proxmox VE server as far as the command sees it."""
+
+    def __init__(self, tmp: Path) -> None:
+        self.tmp = tmp
+        self.calls: list[list[str]] = []
+        self.members: set[int] = set()
+        self.vms: set[int] = set()
+        self.running: set[int] = set()
+        self.attach: list[list[str]] = []
+        self.pool = False
+        self.archive_manifest = PLATFORM_DIGEST
+        self.firewall_enable = 0
+        for sub in ("pve/lxc", "pve/firewall", "pve/qemu-server", "vz/template/cache"):
+            (tmp / sub).mkdir(parents=True)
+        self.ctx = g.Ctx(
+            run=self.run,
+            pve=tmp / "pve",
+            state=tmp / "state",
+            settings_file=tmp / "lxc-guests.json",
+            audit=tmp / "audit.log",
+            now=lambda: 1_800_000_000.0,
+            sleep=lambda _s: None,
+            connect=lambda *_: True,
+            http=lambda *_: (200, "ok"),
+            node="pve1",
+            arch="amd64",
+            etc=tmp / "etc",
+            lxc_dir=tmp / "lxc",
+            log_dir=tmp / "log",
+            has=lambda _program: True,
+        )
+        (tmp / "etc").mkdir()
+        self.ctx.settings_file.write_text(
+            g.Settings(
+                net=g.Net(
+                    bridge="vmbr0",
+                    prefix=24,
+                    gateway="192.0.2.1",
+                    first="192.0.2.10",
+                    last="192.0.2.20",
+                    nameservers=["192.0.2.1"],
+                ),
+                vmid_first=9700,
+                vmid_last=9719,
+                host_address="192.0.2.2",
+            ).model_dump_json()
+        )
+
+    def conf(self, vmid: int) -> str:
+        return (self.tmp / "pve" / "lxc" / f"{vmid}.conf").read_text()
+
+    def run(
+        self, argv: list[str], *, stdin: bytes | None = None, check: bool = True, timeout: float = 0
+    ) -> g.Out:
+        self.calls.append(argv)
+        prog, rest = argv[0], argv[1:]
+        out = g.Out(0)
+        if prog == "pvesh":
+            out = self._pvesh(rest)
+        elif prog == "skopeo":
+            out = self._skopeo(rest)
+        elif prog == "pct":
+            out = self._pct(rest)
+        elif prog == "ping":
+            out = g.Out(1)
+        elif prog == "gcc":
+            Path(argv[argv.index("-o") + 1]).write_bytes(b"starter")
+        elif prog == "lxc-attach":
+            self.attach.append(argv)
+            out = g.Out(0, "result", "")
+        elif prog == "ip":
+            out = g.Out(0, '[{"gateway": "192.0.2.1", "dev": "vmbr0"}]')
+        if check and out.code != 0:
+            raise g.Failed(out.err)
+        return out
+
+    def _pvesh(self, a: list[str]) -> g.Out:
+        path = a[1]
+        if path == f"/pools/{g.POOL}":
+            if not self.pool:
+                return g.Out(1, "", "no such pool")
+            members = [{"vmid": v, "type": "lxc"} for v in sorted(self.members)]
+            return g.Out(0, json.dumps({"members": members}))
+        if path == "/pools" and a[0] == "get":
+            return g.Out(0, json.dumps([{"poolid": g.POOL}] if self.pool else []))
+        if path == "/pools":
+            self.pool = True
+            return g.Out(0)
+        if path == "/cluster/resources":
+            return g.Out(0, json.dumps([{"vmid": v} for v in sorted(self.vms)]))
+        if path == "/cluster/firewall/options":
+            return g.Out(0, json.dumps({"enable": self.firewall_enable}))
+        if path.startswith("/storage/"):
+            return g.Out(0, json.dumps({"content": "vztmpl,iso", "path": str(self.tmp / "vz")}))
+        if path.endswith("/storage"):
+            stor = [
+                {"storage": "local", "content": "vztmpl,iso", "active": 1, "avail": 50 << 30},
+                {
+                    "storage": "local-lvm",
+                    "content": "rootdir,images",
+                    "active": 1,
+                    "avail": 50 << 30,
+                },
+            ]
+            return g.Out(0, json.dumps(stor))
+        return g.Out(1, "", f"unexpected pvesh {a}")
+
+    def _skopeo(self, a: list[str]) -> g.Out:
+        if a[0] == "inspect":
+            return g.Out(0, _index_json())
+        dest = a[-1]
+        _archive(Path(dest.removeprefix("oci-archive:").rsplit(":", 1)[0]), self.archive_manifest)
+        return g.Out(0)
+
+    def _pct(self, a: list[str]) -> g.Out:
+        verb = a[0]
+        if verb == "create":
+            vmid = int(a[1])
+            options = dict(zip((x.removeprefix("--") for x in a[3::2]), a[4::2], strict=False))
+            lines = [f"{k}: {v}" for k, v in options.items() if k not in ("pool", "ostype")]
+            lines += [
+                "lxc.init.uid: 10001",
+                "lxc.init.gid: 10001",
+                "lxc.environment.runtime: PATH=/bin",
+            ]
+            lines += [f"rootfs: local-lvm:vm-{vmid}-disk-0,size=1G", "ostype: unmanaged"]
+            (self.tmp / "pve" / "lxc" / f"{vmid}.conf").write_text("\n".join(lines) + "\n")
+            self.members.add(vmid)
+            self.vms.add(vmid)
+            (self.ctx.lxc_dir / str(vmid) / "rootfs" / "etc").mkdir(parents=True)
+            return g.Out(0)
+        if verb == "status":
+            return g.Out(0, "status: running" if int(a[1]) in self.running else "status: stopped")
+        if verb == "start":
+            self.running.add(int(a[1]))
+        elif verb == "shutdown":
+            self.running.discard(int(a[1]))
+        elif verb == "destroy":
+            vmid = int(a[1])
+            self.members.discard(vmid)
+            self.vms.discard(vmid)
+            (self.tmp / "pve" / "lxc" / f"{vmid}.conf").unlink()
+        elif verb == "restore":
+            vmid = int(a[1])
+            source = self.conf(9700).replace("9700", str(vmid))
+            (self.tmp / "pve" / "lxc" / f"{vmid}.conf").write_text(source)
+            self.members.add(vmid)
+            self.vms.add(vmid)
+            (self.ctx.lxc_dir / str(vmid) / "rootfs" / "data").mkdir(parents=True)
+        elif verb == "move-volume":
+            src, key, dst = int(a[1]), a[2], int(a[a.index("--target-vmid") + 1])
+            target = a[a.index("--target-volume") + 1]
+            conf = self.tmp / "pve" / "lxc" / f"{src}.conf"
+            lines = conf.read_text().splitlines()
+            moved = [x for x in lines if x.startswith(f"{key}:")]
+            conf.write_text("\n".join(x for x in lines if x not in moved) + "\n")
+            other = self.tmp / "pve" / "lxc" / f"{dst}.conf"
+            other.write_text(other.read_text() + f"{target}:{moved[0].split(':', 1)[1]}\n")
+        elif verb == "set":
+            conf = self.tmp / "pve" / "lxc" / f"{a[1]}.conf"
+            conf.write_text(conf.read_text() + f"set {' '.join(a[2:])}\n")
+        return g.Out(0)
+
+
+@pytest.fixture
+def host(tmp_path: Path) -> Host:
+    return Host(tmp_path)
+
+
+def unit(**kw: Any) -> g.Unit:
+    base: dict[str, Any] = {
+        "name": "app-server",
+        "service": "server",
+        "image": "ghcr.io/grethel-labs/advisories:1.1.0",
+        "user": "10001",
+        "secret_env": {"ADVISORIES_INITIAL_KEY": "s3cret-value-of-the-key"},
+        "env": {"ADVISORIES_PORT": "8444"},
+        "volumes": [{"name": "data", "path": "/data", "backup": False}],
+        "ports": [{"port": 8444, "open": True}],
+        "allowed": ["advisories"],
+        "check": ["advisories", "status"],
+    }
+    return g.Unit.model_validate({**base, **kw})
+
+
+def deploy(host: Host, *units: g.Unit, start: bool = True) -> dict[str, Any]:
+    req = g.Request(action="deploy", workload="app", units=list(units), start=start)
+    return g.handle(req, host.ctx)
+
+
+# --- the request ----------------------------------------------------------------------------
+
+
+def test_a_unit_name_starts_with_its_application():
+    with pytest.raises(ValueError, match="starts with"):
+        g.Request(action="deploy", workload="app", units=[unit(name="other-server")]).checked()
+
+
+def test_an_application_has_one_outbound_proxy():
+    proxies = [
+        unit(name="app-egress", service="egress", role="egress", secret_env={}, volumes=[]),
+        unit(name="app-egress2", service="egress2", role="egress", secret_env={}, volumes=[]),
+    ]
+    with pytest.raises(ValueError, match="one outbound proxy"):
+        g.Request(action="deploy", workload="app", units=proxies).checked()
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        {"image": "no-slash:1"},
+        {"image": "ghcr.io/x/y:1; rm -rf /"},
+        {"digest": "md5:abc"},
+        {"env": {"A B": "1"}},
+        {"env": {"A": "line\nbreak"}},
+        {"devices": ["/etc/passwd"]},
+        {"devices": ["/dev/../etc/passwd"]},
+        {"capabilities": ["sys_admin"]},
+        {"user": "root"},
+        {"files": [{"path": "/proc/self/x", "content": "x"}]},
+        {"files": [{"path": "/etc/../x", "content": "x"}]},
+        {"volumes": [{"name": "Data", "path": "/data"}]},
+    ],
+)
+def test_a_unit_that_asks_for_too_much_is_refused(bad: dict[str, Any]):
+    with pytest.raises(ValidationError):
+        unit(**bad)
+
+
+@pytest.mark.parametrize(
+    "program",
+    ["sh", "bash", "/bin/sh", "/usr/bin/env", "env", "busybox", "su", "nsenter", "chroot",
+     "python3", "python3.13", "perl", "ruby", "node", "php", "awk", "sed", "xargs", "nc", "ssh"],
+)  # fmt: skip
+def test_no_shell_or_interpreter_is_a_program(program: str):
+    with pytest.raises(ValueError, match="may not be run"):
+        g.program_ok(program)
+    with pytest.raises(ValidationError):
+        unit(allowed=[program])
+
+
+@pytest.mark.parametrize(
+    "program", ["advisories", "/usr/local/bin/etcdctl", "pg_isready", "pg_dump"]
+)
+def test_the_programs_of_adapters_are_allowed(program: str):
+    assert g.program_ok(program) == program
+
+
+def test_relative_paths_and_climbing_are_not_programs():
+    for bad in ("./run", "bin/run", "/usr/../bin/sh", ""):
+        with pytest.raises(ValueError):
+            g.program_ok(bad)
+
+
+def test_the_errors_of_the_command_name_fields_never_values(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+):
+    body = json.dumps(
+        {"action": "deploy", "workload": "app", "units": [
+            {"name": "app-x", "service": "x", "image": "bad", "secret_env": {"K": "TOPSECRET"}}]}
+    )  # fmt: skip
+    monkeypatch.setattr("sys.stdin", io.StringIO(body))
+    assert g.cli(is_pve=lambda: True) == 2
+    shown = capsys.readouterr().err
+    assert "TOPSECRET" not in shown and "units.0.image" in shown
+
+
+# --- what is written -------------------------------------------------------------------------------
+
+
+def test_deploy_makes_an_unprivileged_guest_in_the_pool(host: Host):
+    out = deploy(host, unit())
+    vmid = out["units"]["app-server"]["vmid"]
+    assert vmid == 9700 and out["units"]["app-server"]["address"] == "192.0.2.10"
+    create = next(c for c in host.calls if c[:2] == ["pct", "create"])
+    assert create[create.index("--unprivileged") + 1] == "1"
+    assert create[create.index("--pool") + 1] == g.POOL
+    assert create[create.index("--ostype") + 1] == "unmanaged"
+    assert "firewall=1" in create[create.index("--net0") + 1]
+    assert create[create.index("--mp0") + 1].endswith("mp=/data,backup=0")
+    assert 9700 in host.running
+
+
+def test_the_guest_gets_its_own_id_range_and_only_the_adapters_capabilities(host: Host):
+    deploy(host, unit(capabilities=["net_bind_service"]))
+    conf = host.conf(9700)
+    base = g.id_base(9700)
+    assert f"lxc.idmap: u 0 {base} 65536" in conf and f"lxc.idmap: g 0 {base} 65536" in conf
+    assert "lxc.cap.keep: chown dac_override fowner setuid setgid kill net_bind_service" in conf
+    assert "rootfs: local-lvm:vm-9700-disk-0,size=1G,ro=1" in conf
+    assert f"root:{base}:65536" in (host.tmp / "etc" / "subuid").read_text()
+    assert f"root:{base}:65536" in (host.tmp / "etc" / "subgid").read_text()
+    assert "lxc.hook.mount: " in conf and "lxc.console.logfile: " in conf
+    assert "tmpfs tmp tmpfs" in conf  # the scratch place of a read-only root
+
+
+def test_two_guests_never_share_an_id_range(host: Host):
+    out = deploy(host, unit(), unit(name="app-db", service="db", secret_env={}, volumes=[]))
+    first, second = out["units"]["app-server"]["vmid"], out["units"]["app-db"]["vmid"]
+    assert g.id_base(first) != g.id_base(second)
+    assert abs(g.id_base(first) - g.id_base(second)) >= g.ID_RANGE
+
+
+def test_a_secret_is_never_in_the_settings_of_the_guest(host: Host):
+    deploy(host, unit())
+    conf = host.conf(9700)
+    assert "s3cret-value-of-the-key" not in conf
+    assert "ADVISORIES_INITIAL_KEY" not in conf.replace(g.ENV_TARGET, "")
+    assert "ADVISORIES_PORT=8444" in conf  # a plain setting is an environment variable
+    assert "entrypoint: /.opstend/starter /.opstend/env -- advisories serve" in conf
+    secret = (
+        host.tmp / "state" / "secrets" / "app" / "app-server" / "env" / "ADVISORIES_INITIAL_KEY"
+    )
+    assert secret.read_text() == "s3cret-value-of-the-key"
+    assert oct(secret.stat().st_mode & 0o777) == "0o400"
+    assert not any("s3cret-value-of-the-key" in " ".join(c) for c in host.calls)
+
+
+def test_the_secret_folder_can_be_walked_but_not_listed(host: Host):
+    deploy(host, unit())
+    for folder in (host.ctx.state, host.ctx.secrets_dir, host.ctx.secrets_dir / "app"):
+        assert oct(folder.stat().st_mode & 0o777) == "0o711"
+
+
+def test_the_firewall_of_a_guest_drops_by_default(host: Host):
+    deploy(host, unit(through_proxy=True), unit(name="app-egress", service="egress", role="egress",
+                                               internet=True, secret_env={}, volumes=[], ports=[]))  # fmt: skip
+    egress = next(m for m in g.all_meta(host.ctx) if m["role"] == "egress")
+    server = next(m for m in g.all_meta(host.ctx) if m["role"] == "service")
+    text = (host.tmp / "pve" / "firewall" / f"{server['vmid']}.fw").read_text()
+    assert "policy_in: DROP" in text and "policy_out: DROP" in text
+    assert f"OUT ACCEPT -dest {egress['address']} -p tcp -dport 3128" in text
+    assert "IN ACCEPT -p tcp -dport 8444" in text  # its published port
+    assert "IN ACCEPT -source 192.0.2.2" in text  # this server's checks
+    open_text = (host.tmp / "pve" / "firewall" / f"{egress['vmid']}.fw").read_text()
+    assert "policy_out: ACCEPT" in open_text
+
+
+def test_the_outbound_proxy_starts_first_and_is_waited_for(host: Host):
+    deploy(host, unit(), unit(name="app-egress", service="egress", role="egress", internet=True,
+                             secret_env={}, volumes=[], ports=[]))  # fmt: skip
+    starts = [int(c[2]) for c in host.calls if c[:2] == ["pct", "start"]]
+    names = {m["vmid"]: m["role"] for m in g.all_meta(host.ctx)}
+    assert names[starts[0]] == "egress"
+
+
+def test_peers_are_written_to_the_hosts_file_outside_the_block_of_proxmox(host: Host):
+    deploy(host, unit(), unit(name="app-db", service="db", secret_env={}, volumes=[], ports=[]))
+    hosts = (host.tmp / "lxc" / "9700" / "rootfs" / "etc" / "hosts").read_text()
+    assert "192.0.2.11 db # opstend" in hosts
+    assert "PVE" not in hosts
+
+
+def test_a_pinned_image_is_checked_against_its_digest(host: Host):
+    index = _index_json()
+    host.archive_manifest = "sha256:" + "ee" * 32  # not the build the pin names
+    with pytest.raises(g.Failed, match="not the pinned one"):
+        deploy(host, unit(digest=INDEX_DIGEST))
+    assert not list((host.tmp / "vz" / "template" / "cache").glob("*.tar"))
+    assert not host.members and index
+
+
+def test_a_registry_answer_that_is_not_the_pin_is_refused(host: Host):
+    with pytest.raises(g.Failed, match="does not match the pinned digest"):
+        deploy(host, unit(digest="sha256:" + "ff" * 32))
+
+
+def test_a_pinned_image_that_matches_is_taken(host: Host):
+    _index_json()
+    out = deploy(host, unit(digest=INDEX_DIGEST))
+    assert out["units"]["app-server"]["pin"] == INDEX_DIGEST
+    assert g.read_meta(host.ctx, 9700)["manifest"] == PLATFORM_DIGEST  # type: ignore[index]
+    assert not list((host.tmp / "vz" / "template" / "cache").glob("*.tar"))
+
+
+def test_a_failed_start_takes_the_new_guests_away_again(
+    host: Host, monkeypatch: pytest.MonkeyPatch
+):
+    real = host.run
+
+    def failing(argv: list[str], **kw: Any) -> g.Out:
+        if argv[:2] == ["pct", "start"]:
+            host.calls.append(argv)
+            raise g.Failed("startup failed")
+        return real(argv, **kw)
+
+    host.ctx.run = failing
+    with pytest.raises(g.Failed):
+        deploy(host, unit())
+    assert not host.members and not g.all_meta(host.ctx)
+
+
+def test_deploying_again_replaces_the_guest_and_hands_its_volume_over(host: Host):
+    deploy(host, unit())
+    old = g.read_meta(host.ctx, 9700)
+    assert old is not None
+    host.ctx.conf(9700).write_text(
+        host.conf(9700) + "mp0: local-lvm:vm-9700-disk-1,mp=/data,size=2G\n"
+    )
+    meta = g.read_meta(host.ctx, 9700) or {}
+    meta["volumes"] = [{"key": "mp0", "name": "data"}]
+    g._write(g.meta_path(host.ctx, 9700), json.dumps(meta))
+    deploy(host, unit())
+    moves = [c for c in host.calls if c[:2] == ["pct", "move-volume"]]
+    assert moves and moves[0][2:4] == ["9700", "mp0"] and "--target-vmid" in moves[0]
+    new = [m for m in g.all_meta(host.ctx) if not m.get("replaced")]
+    assert len(new) == 1 and new[0]["vmid"] != 9700
+    assert new[0]["address"] == old["address"] and new[0]["base"] == old["base"]
+    assert [v["name"] for v in new[0]["volumes"]] == ["data"]
+    assert 9700 not in host.members  # the replaced guest is gone
+
+
+def test_destroy_keeps_the_data_unless_purged(host: Host):
+    deploy(host, unit())
+    g.handle(g.Request(action="destroy", workload="app"), host.ctx)
+    assert 9700 in host.members and "kept" in host.conf(9700)
+    assert (g.read_meta(host.ctx, 9700) or {})["kept"] is True
+    assert not any(c[:2] == ["pct", "destroy"] for c in host.calls)
+    g.handle(g.Request(action="destroy", workload="app", purge=True), host.ctx)
+    assert 9700 not in host.members and not g.all_meta(host.ctx)
+    assert not (host.ctx.secrets_dir / "app").exists()
+    assert str(g.id_base(9700)) not in (host.tmp / "etc" / "subuid").read_text()
+
+
+def test_guest_numbers_and_addresses_come_from_the_range_and_run_out(host: Host):
+    host.vms = set(range(9700, 9720))
+    with pytest.raises(g.Refused, match="no free guest number"):
+        deploy(host, unit())
+    host.vms = set()
+    (host.tmp / "pve" / "lxc" / "9999.conf").write_text(
+        "net0: name=eth0,ip=192.0.2.10/24,gw=192.0.2.1\n"
+    )
+    assert deploy(host, unit())["units"]["app-server"]["address"] == "192.0.2.11"
+
+
+def test_a_server_that_is_not_set_up_refuses(host: Host):
+    host.ctx.settings_file.unlink()
+    with pytest.raises(g.Refused, match="not set up for containers"):
+        deploy(host, unit())
+
+
+def test_configure_checks_the_storages_and_makes_the_pool(host: Host):
+    settings = g.Settings.model_validate_json(host.ctx.settings_file.read_text())
+    assert g.handle(g.Request(action="configure", settings=settings), host.ctx) == {
+        "configured": True
+    }
+    assert host.pool
+    bad = settings.model_copy(update={"storage": "local"})
+    with pytest.raises(g.Refused, match="cannot hold container disks"):
+        g.handle(g.Request(action="configure", settings=bad), host.ctx)
+
+
+def test_the_settings_must_name_a_range_inside_the_network():
+    with pytest.raises(ValueError, match="not inside"):
+        g.Net(bridge="vmbr0", prefix=24, gateway="192.0.2.1", first="198.51.100.5",
+              last="198.51.100.9").checked()  # fmt: skip
+
+
+def test_probe_says_whether_the_firewall_would_enforce(host: Host):
+    assert g.handle(g.Request(action="probe"), host.ctx)["firewall"] == {"datacenter": False}
+    host.firewall_enable = 1
+    found = g.handle(g.Request(action="probe"), host.ctx)
+    assert found["firewall"] == {"datacenter": True} and found["settings"] is not None
+
+
+# --- commands inside a guest -----------------------------------------------------------------------------
+
+
+def run_exec(
+    host: Host, argv: list[str], mode: str = "oneoff", name: str = "app-server"
+) -> dict[str, Any]:
+    req = g.Request(action="exec", names=[name], argv=argv, mode=mode)  # type: ignore[arg-type]
+    return g.handle(req, host.ctx)
+
+
+def lines(host: Host) -> list[dict[str, Any]]:
+    return [json.loads(x) for x in host.ctx.audit.read_text().splitlines()]
+
+
+def test_a_one_off_command_runs_as_the_user_of_the_image_without_an_environment(host: Host):
+    deploy(host, unit())
+    assert run_exec(host, ["advisories", "status"])["code"] == 0
+    argv = host.attach[0]
+    assert argv[:9] == [
+        "lxc-attach",
+        "-n",
+        "9700",
+        "-u",
+        "10001",
+        "-g",
+        "10001",
+        "--clear-env",
+        "-v",
+    ]
+    assert argv[-3:] == ["--", "advisories", "status"] or argv[-4:] == [
+        "--",
+        "advisories",
+        "status",
+    ]
+    assert not any("s3cret" in x for x in argv)
+    assert lines(host)[-1]["event"] == "exec" and lines(host)[-1]["program"] == "advisories"
+
+
+@pytest.mark.parametrize("argv", [["sh", "-c", "id"], ["/bin/sh"], ["env"], ["python3", "-c", "1"],
+                                  ["busybox", "ls"], ["su", "-"], ["nsenter", "-t", "1"],
+                                  ["chroot", "/"]])  # fmt: skip
+def test_no_shell_runs_in_a_guest(host: Host, argv: list[str]):
+    deploy(host, unit(allowed=["advisories"]))
+    with pytest.raises((ValueError, g.Refused)):
+        run_exec(host, argv)
+    assert not host.attach
+
+
+def test_only_programs_of_the_adapter_run(host: Host):
+    deploy(host, unit())
+    with pytest.raises(g.Refused, match="not a program of the adapter"):
+        run_exec(host, ["id"])
+    assert not host.attach
+    assert lines(host)[-1]["event"] == "exec refused"
+
+
+def test_a_guest_outside_the_pool_is_refused(host: Host):
+    deploy(host, unit())
+    host.members.discard(9700)
+    with pytest.raises(g.Refused, match="not in the pool"):
+        run_exec(host, ["advisories", "status"])
+    assert not host.attach
+
+
+def test_a_guest_of_somebody_else_is_unknown(host: Host):
+    with pytest.raises(g.Refused, match="no container of OpsTend"):
+        run_exec(host, ["advisories", "status"], name="app-nothing")
+
+
+def test_a_stopped_guest_runs_nothing(host: Host):
+    deploy(host, unit(), start=False)
+    with pytest.raises(g.Refused, match="not running"):
+        run_exec(host, ["advisories", "status"])
+
+
+def test_a_check_is_the_check_of_the_adapter_and_its_result_is_kept(host: Host):
+    deploy(host, unit())
+    assert run_exec(host, [], mode="check")["code"] == 0
+    assert host.attach[-1][-2:] == ["advisories", "status"]
+    assert g.read_meta(host.ctx, 9700)["last_check"]["code"] == 0  # type: ignore[index]
+    with pytest.raises(g.Refused, match="only the check"):
+        run_exec(host, ["advisories", "refresh"], mode="check")
+
+
+def test_exec_needs_one_name_and_a_command():
+    for body in ({"action": "exec", "names": ["a-b"]}, {"action": "exec", "argv": ["x"]}):
+        with pytest.raises(ValueError):
+            g.Request.model_validate(body).checked()
+
+
+def test_checks_of_ports_name_the_guest_and_a_port(host: Host):
+    deploy(host, unit())
+    assert g.handle(g.Request(action="probe_tcp", names=["app-server"], port=8444), host.ctx) == {
+        "open": True
+    }
+    found = g.handle(g.Request(action="probe_http", names=["app-server"], port=8444), host.ctx)
+    assert found["status"] == 200
+
+
+def test_the_log_is_the_end_of_the_console_log(host: Host):
+    deploy(host, unit())
+    host.ctx.log(9700).parent.mkdir(parents=True, exist_ok=True)
+    host.ctx.log(9700).write_text("\n".join(f"line {n}" for n in range(100)))
+    out = g.handle(g.Request(action="logs", names=["app-server"], lines=3), host.ctx)
+    assert out["text"] == "line 97\nline 98\nline 99"
+
+
+# --- the raw configuration ----------------------------------------------------------------------------------
+
+
+def test_raw_options_are_replaced_and_stay_before_the_sections():
+    text = "arch: amd64\nlxc.cap.keep: all\nlxc.init.cwd: /\n\n[snap]\nlxc.cap.keep: old\n"
+    out = g.set_raw(text, {"lxc.cap.keep": ["chown"], "lxc.idmap": ["u 0 1 2", "g 0 1 2"]})
+    head = out.split("[snap]")[0]
+    assert head.count("lxc.cap.keep") == 1 and "lxc.cap.keep: chown" in head
+    assert "lxc.init.cwd: /" in head and "lxc.idmap: g 0 1 2" in head
+    assert out.split("[snap]")[1].count("old") == 1  # a snapshot's own options stay
+
+
+def test_the_id_ranges_never_overlap_for_any_guest_number():
+    bases = [g.id_base(v) for v in range(100, 1000)]
+    assert all(b + g.ID_RANGE <= n for b, n in itertools.pairwise(bases))
+    assert bases[0] >= 200000 and bases[-1] + g.ID_RANGE < 2**31
+
+
+def test_the_firewall_text_lets_the_application_talk_only_to_itself():
+    text = g.firewall_text(
+        address="192.0.2.30", peers=["192.0.2.31"], host_addresses=["192.0.2.2"],
+        proxy="192.0.2.32", internet=False, open_ports=[g.Port(port=80)],
+        direct=[("192.0.2.9", 636)],
+    )  # fmt: skip
+    assert "OUT ACCEPT -dest 192.0.2.31" in text
+    assert "OUT ACCEPT -dest 192.0.2.32 -p tcp -dport 3128" in text
+    assert "OUT ACCEPT -dest 192.0.2.9 -p tcp -dport 636" in text
+    assert "IN ACCEPT -p tcp -dport 80" in text  # a published port is open
+    assert re.search(r"(?m)^policy_out: DROP$", text)
+
+
+# --- the host agent ----------------------------------------------------------------------------------------
+
+
+def test_the_agent_knows_the_command_and_still_refuses_pct():
+    assert "lxc-guest" in agent.OPSTEND_COMMANDS
+    agent.check([agent.agent_rules.OWN_COMMAND, "lxc-guest"])
+    for argv in (["pct", "exec", "9700", "--", "id"], ["lxc-attach", "-n", "9700"],
+                 [agent.agent_rules.OWN_COMMAND, "lxc-guest", "--x"]):  # fmt: skip
+        with pytest.raises(PermissionError):
+            agent.check(argv)
+    assert "lxc-attach" not in ALLOWED
+
+
+def test_a_restored_guest_gets_its_own_address_and_volume_owner(host: Host, tmp_path: Path):
+    deploy(host, unit())
+    host.ctx.conf(9700).write_text(
+        host.conf(9700) + "mp0: local-lvm:vm-9700-disk-1,mp=/data,backup=1,size=2G\n"
+    )
+    archive = tmp_path / "vzdump-lxc-9700-x.tar.zst"
+    archive.write_bytes(b"x")
+    owned: list[tuple[str, int, int]] = []
+    host.ctx.chown = lambda path, uid, gid: owned.append((path, uid, gid))
+    req = g.Request(action="restore", names=["app-server"], destination=str(archive),
+                    new_name="app-restored")  # fmt: skip
+    out = g.handle(req, host.ctx)
+    meta = g.read_meta(host.ctx, out["vmid"]) or {}
+    old = g.read_meta(host.ctx, 9700) or {}
+    assert out["vmid"] != 9700 and meta["unit"] == "app-restored"
+    assert meta["address"] == out["address"] != old["address"]
+    base = int(old["base"])
+    assert any(p.endswith("/data") and u == base + 10001 for p, u, _ in owned)
