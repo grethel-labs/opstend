@@ -5211,5 +5211,6 @@
  "this slot has no recovery inventory entry": "cet emplacement n'a pas d'entrée dans l'inventaire de reprise",
  "no application fills this slot yet": "aucune application ne remplit encore cet emplacement",
  "Only a volume without backups can stay empty in a trial.": "Seul un volume sans sauvegarde peut rester vide lors d'un essai.",
- "A secret has no value of its own in a trial.": "Un secret n'a pas de valeur propre lors d'un essai."
+ "A secret has no value of its own in a trial.": "Un secret n'a pas de valeur propre lors d'un essai.",
+ "OpsTend's Proxmox VE role lacks {privileges}. Update the role first.": "Le rôle Proxmox VE d'OpsTend n'a pas ces privilèges : {privileges}. Mettez d'abord le rôle à jour."
 }
