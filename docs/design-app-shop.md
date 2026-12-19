@@ -246,6 +246,10 @@ A service a source offers that is not taken into the catalog yet is a `Program` 
 the release and the file, `signature` the worst over its images, and its `problems` (with
 problems the page offers no taking). For every other program `found` is `null`.
 
+`waiting` is a higher version beside the program's: `status` `draft` or `tested` (a
+version that waits for its sandbox and approval), `waits` (a followed entry that waits
+for an administrator) or `found` (a source offers it and nobody took it yet).
+
 `update` is `null` when the instance runs the newest version it may get. `text` is one
 sentence in the reader's language. With several open updates of one instance the most
 urgent is shown: running, failed, taken back, waits, reviewing, scheduled, available.
