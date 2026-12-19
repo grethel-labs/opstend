@@ -5188,5 +5188,7 @@
  "there is no backup yet": "es gibt noch keine Sicherung",
  "{name}: {problem}": "{name}: {problem}",
  "this slot has no recovery inventory entry": "dieser Platz hat keinen Eintrag im Wiederherstellungsinventar",
- "no application fills this slot yet": "noch keine Anwendung füllt diesen Platz"
+ "no application fills this slot yet": "noch keine Anwendung füllt diesen Platz",
+  "Only a volume without backups can stay empty in a trial.": "Nur ein Volume ohne Sicherung kann bei einem Test leer bleiben.",
+  "A secret has no value of its own in a trial.": "Ein Geheimnis hat bei einem Test keinen eigenen Wert."
 }

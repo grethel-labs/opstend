@@ -236,6 +236,7 @@ fleet, an adapter that says any of this is not stored; update that node first.
 | `value` | string |  | Its value. A secret never carries one. |
 | `secret` | boolean | `false` | Filled from the encrypted secret store; normally created by a setting of type `secret` |
 | `required` | boolean | `false` | Kept from a repository analysis; settings decide what is required |
+| `trial` | string |  | Its value in a copy on trial (an update, a restore test, a draft), for example the switch of the software's own trial mode; the application in operation keeps `value`. Not for a secret. |
 
 ### Facts
 
@@ -484,3 +485,4 @@ fleet, an adapter that says any of this is not stored; update that node first.
 | `name` | string | **required** | A plain name; the volume is called `<application>-<name>` |
 | `path` | string | **required** | Where it appears in the container. System paths are refused. |
 | `backup` | boolean | `true` | Whether backups contain it. Set `false` only for caches. |
+| `trial` | `empty` |  | `empty`: a copy on trial (an update, a restore test) gets an empty volume instead of a copy of the application's, because the software's trial mode needs none of it (an AI engine's models). Only with `backup: false`. |

@@ -1,12 +1,12 @@
-# Vendored unchanged from https://github.com/grethel-labs/inference, release 1.7.0 (asset opstend-inference-engine-vulkan.yaml),
-# integration/opstend/inference-engine-vulkan.yaml at commit ee441b86d44a0be3204c4882b53f30f4e3e31c5f.
+# Vendored unchanged from https://github.com/grethel-labs/inference, release 1.8.1 (asset opstend-inference-engine-vulkan.yaml),
+# integration/opstend/inference-engine-vulkan.yaml at commit ec441255220911a831346ec52d8b6394c24b3a2e.
 # Replace it as a whole with the copy of a later release; do not edit it here.
 # yaml-language-server: $schema=./adapter.schema.json
 # OpsTend adapter for an engine alone (the AI gateway runs elsewhere). See README.md beside
 # this file. The release workflow sets the image by digest.
 id: inference-engine-vulkan
 name: Inference engine (GPU)
-version: "1.7.0"
+version: "1.8.1"
 description: A local language model as a service of its own (llama.cpp on a GPU through Vulkan), used by the AI gateway on any host of the fleet.
 category: ai
 homepage: https://github.com/grethel-labs/inference
@@ -16,10 +16,10 @@ prefers:
   apart_from: [{adapter: inference-engine-vulkan}]
 services:
   - name: api
-    image: ghcr.io/grethel-labs/inference:1.7.0-vulkan@sha256:7984e5df1843d8534e98f891bdd5adbacdf3f2d457e1e1300cef247c18d43e30
+    image: ghcr.io/grethel-labs/inference:1.8.1-vulkan@sha256:778e7b86e1e4cdaf8581970b6659fd348d7db4be122125b99737ed0d321740b0
     ports: [{container: 9444, exposure: lan}, {container: 9446, exposure: lan}]
     volumes:
-      - {name: models, path: /data/models, backup: false}
+      - {name: models, path: /data/models, backup: false, trial: empty}
       - {name: state, path: /data/state, backup: true}
     env:
       - {name: INFERENCE_CLIENT, value: opstend}
@@ -28,6 +28,7 @@ services:
       # healthy must therefore fail instead of quietly running the previous model.
       - {name: INFERENCE_GO_BACK, value: "0"}
       - {name: INFERENCE_PRUNE, value: "1"}
+      - {name: INFERENCE_TRIAL, value: "0", trial: "1"}  # a sealed copy loads and downloads nothing
     health: {kind: tcp, port: 9444}
     cpus: 8
     memory_mb: 65536
