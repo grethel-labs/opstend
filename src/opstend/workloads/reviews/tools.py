@@ -86,18 +86,27 @@ class LiveTools:
         runner = self._runner()
         if service is None or runner is None:
             return None
-        pseudo = {
-            "id": self.w.id,
-            "state": "running",
-            "pins": {},
-            "services": [{"name": s, "image": i} for s, i in self.review.images.items()],
-        }
+        offered = self.review.images
+        running = {s.name: (self.w.pins.get(s.name) or s.image or "") for s in self.w.services}
+        # The running images are scanned beside the new ones: what is new is what they do
+        # not have, also where nothing of the running version was scanned yet.
+        pseudo = [
+            {"id": self.w.id, "state": "running", "pins": {},
+             "services": [{"name": s, "image": i} for s, i in offered.items()]},
+            {"id": f"{self.w.id}-running", "state": "running", "pins": {},
+             "services": [{"name": s, "image": running[s]} for s in offered if running.get(s)]},
+        ]  # fmt: skip
         try:
-            found, _ = await images.scan_with_service(runner, [pseudo], service)
+            found, _ = await images.scan_with_service(runner, pseudo, service)
         except Exception as exc:
             log.info("scanning the offered images of %s failed: %s", self.w.id, exc)
             return None
-        return found
+        before = {f.cve or f.title for f in found if f.target == f"workload/{self.w.id}-running"}
+        new: dict[str, Seen] = {}
+        for f in found:
+            if f.target == f"workload/{self.w.id}" and (f.cve or f.title) not in before:
+                new.setdefault(f.cve or f.title, f)
+        return list(new.values())
 
     def findings_now(self) -> list[Seen]:
         target = f"workload/{self.w.id}"

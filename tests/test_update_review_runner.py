@@ -206,3 +206,35 @@ async def test_the_review_job_lasts_as_long_as_its_review(rt):
     tools.go.set()
     await asyncio.wait_for(waiting, 5)
     assert store.get(rt.store, rid).state == ReviewState.PASSED
+
+
+async def test_new_findings_are_those_the_running_images_do_not_have(rt, monkeypatch):
+    # Found live: right after an installation nothing of the running version was scanned
+    # yet, so every finding of the new images looked new and the review waited.
+    from opstend import vulndata
+    from opstend.core.models import Finding as Seen
+    from opstend.security import images
+    from opstend.workloads.models import Workload
+    from opstend.workloads.reviews.tools import LiveTools
+
+    def seen(wid, cve, severity="high"):
+        return Seen(id=f"workload/{wid}:{cve}", target=f"workload/{wid}", kind="vulnerability",
+                    severity=severity, title=cve, cve=cve)  # fmt: skip
+
+    async def scan(runner, workloads, service, where=None):
+        out = []
+        for w in workloads:
+            new = any("2.1" in s["image"] for s in w["services"])
+            out += [seen(w["id"], "CVE-OLD")] + ([seen(w["id"], "CVE-NEW")] if new else [])
+        return out, []
+
+    monkeypatch.setattr(images, "scan_with_service", scan)
+    monkeypatch.setattr(vulndata, "client", lambda rt: object())
+    from opstend.workloads.reviews.model import new_review
+
+    r = new_review("kuma", "patch", "2.0.1", "2.1", {"app": NEW})
+    w = Workload.model_validate(rt.store.get("workload", "kuma"))
+    tools = LiveTools(rt, r, w)
+    monkeypatch.setattr(tools, "_runner", lambda: object())
+    found = await tools.scan_new()
+    assert [f.cve for f in found] == ["CVE-NEW"]
