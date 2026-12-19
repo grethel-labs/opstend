@@ -87,4 +87,4 @@ export type Overview = {
   programs: Program[];
 };
 
-export type Segment = "all" | "installed" | "available" | "updates";
+export type Segment = "all" | "installed" | "available" | "updates" | "sandboxes";

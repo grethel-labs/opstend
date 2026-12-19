@@ -20,6 +20,8 @@ import { Network } from "./pages/Network";
 import { Operations } from "./pages/Operations";
 import { Security } from "./pages/Security";
 import { Apps, InstallWizard, WorkloadDetail } from "./pages/Apps";
+import { ShopPage } from "./shop/ShopPage";
+import { shopPath } from "./shop/routes";
 import { AddSoftware, BuildDetail } from "./pages/AddSoftware";
 import { WriteAdapter } from "./pages/WriteAdapter";
 import { Settings } from "./pages/Settings";
@@ -127,6 +129,7 @@ function Shell() {
     if (p === "/apps/write") return <WriteAdapter />;
     if (p.startsWith("/apps/builds/")) return <BuildDetail id={decodeURIComponent(p.slice(13))} />;
     if (p.startsWith("/apps/install/")) return <InstallWizard key={p} adapterId={decodeURIComponent(p.slice(14))} />;
+    if (p === shopPath()) return <ShopPage />;
     if (p === "/apps" || p === "/services") return <Apps />;
     if (p.startsWith("/apps/")) return <WorkloadDetail key={p} id={decodeURIComponent(p.slice(6))} />;
     if (p.startsWith("/network")) return <Network />;
