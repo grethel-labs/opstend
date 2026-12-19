@@ -177,6 +177,13 @@ class CatalogSource(BaseModel):
         max_length=MAX_IMAGES,
         description="registry: image repositories without tag, e.g. ghcr.io/owner/name",
     )
+    follow: bool = Field(
+        default=True,
+        description="new versions of services approved from here (or shipped with OpsTend "
+        "from the same repository) are taken by themselves when their images are signed by "
+        "that repository and they may reach nothing more; otherwise an administrator "
+        "approves them",
+    )
     # The secret holding a GitHub token, set by OpsTend only (never sent to the browser).
     secret_id: str | None = Field(default=None, description="set by OpsTend")
 
@@ -262,6 +269,22 @@ class ImageCheck(Localized):
     detail: str = ""
 
 
+FollowState = Literal["followed", "waits", "current"]
+
+
+class Follow(Localized):
+    """How a found service relates to the catalog entry it is a version of (see
+    `opstend.builder.follow`): `followed` (this version replaced the one in use), `waits`
+    (newer, but an administrator approves it first; `reasons` says why) or `current` (the
+    catalog has this version)."""
+
+    state: FollowState
+    adapter: str  # the catalog id it is a version of
+    current: str  # the version in use before (followed, waits) or now (current)
+    automatic: bool = False  # followed by OpsTend itself, not approved by a person
+    reasons: list[Note] = Field(default_factory=list)
+
+
 class Found(Localized):
     key: str  # source and adapter: what `take` is given
     source: str
@@ -284,6 +307,7 @@ class Found(Localized):
     notes: list[Note] = Field(default_factory=list)
     builtin_version: str | None = None  # of the adapter with this id OpsTend ships
     newer: bool = False  # a later version than the one OpsTend ships
+    follow: Follow | None = None  # a version of an approved or built-in catalog entry
 
 
 class Gap(Localized):
@@ -952,6 +976,47 @@ def taken_id(item: Found, shipped: Iterable[str]) -> str:
     return slug[:40].rstrip("-")
 
 
+class Refused(ValueError):
+    """A found service that cannot become a catalog entry; the text says why."""
+
+
+def adapter_from(item: Found, text: str, adapter_id: str) -> Adapter:
+    """The catalog entry a found service becomes under `adapter_id`: read again with the
+    rules for every adapter, its images pinned to the digests checked when it was found,
+    and notes that say where it came from and what its signatures said."""
+    if item.problems:
+        raise Refused(tr("This service cannot be added: {problem}", problem=item.problems[0].text))
+    checked = draft.check(
+        text, text, set(), adapter_id, item.repository, by_person=True, published=True
+    )
+    if checked.problems or checked.adapter is None:
+        raise Refused(
+            tr(
+                "This service cannot be added: {problem}",
+                problem=str(checked.problems[0]) if checked.problems else "-",
+            )
+        )
+    adapter = checked.adapter
+    pins = {c.service: c.pinned for c in item.images}
+    for service in adapter.services:
+        pinned = pins.get(service.name)
+        if not pinned:
+            raise Refused(tr("An image of this service could not be pinned. Look again."))
+        service.image = pinned
+    adapter.notes = [
+        *adapter.notes,
+        tr(
+            "Taken from {file} of {repository} at {release} (SHA-256 {sha256}).",
+            file=item.file,
+            repository=item.repository or item.source,
+            release=item.release or "-",
+            sha256=item.sha256[:16],
+        ),
+        *(tr("{service}: {result}", service=c.service, result=c.detail) for c in item.images),
+    ]
+    return adapter
+
+
 async def tokens(
     sources: Sources, reveal: Callable[[str], str]
 ) -> tuple[dict[str, str], list[Gap]]:
@@ -991,6 +1056,9 @@ async def look_and_keep(rt: Runtime) -> Report:
     secrets, gaps = await tokens(sources, rt.vault.reveal)
     report = await rt.published.look(sources, secrets, rt.catalog)
     report.gaps = gaps + report.gaps
+    from opstend.builder import follow  # it reads this module's models
+
+    await follow.follow_all(rt, report, sources)
     await rt.write({"op": "meta", "key": REPORT, "value": report.model_dump_json()})
     return report
 
@@ -1014,12 +1082,15 @@ __all__ = [
     "REPORT",
     "CatalogSource",
     "Finder",
+    "Follow",
     "Found",
     "Gap",
     "ImageCheck",
+    "Refused",
     "Report",
     "SourceKind",
     "Sources",
+    "adapter_from",
     "default_sources",
     "kept",
     "load",

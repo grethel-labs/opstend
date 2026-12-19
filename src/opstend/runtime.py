@@ -697,9 +697,16 @@ class Runtime:
     # -- state -----------------------------------------------------------
 
     def adapters(self) -> dict[str, Adapter]:
-        """Curated adapters plus those drafted or approved in this cluster."""
+        """Curated adapters plus those drafted or approved in this cluster. A version of a
+        built-in adapter that followed its project's release (`builder.follow`) is used only
+        while it is newer than the one this OpsTend ships."""
+        from opstend.builder import follow
+
         out = dict(self.catalog)
+        taken = follow.taken_from(self.store)
         for doc in self.store.list("adapter"):
+            if not follow.in_use(doc, self.catalog.get(doc["id"]), taken):
+                continue
             out[doc["id"]] = Adapter.model_validate(doc, extra="ignore")
         return model_service.live_options(out)
 
