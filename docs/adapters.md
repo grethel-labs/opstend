@@ -164,7 +164,11 @@ port reachable from outside, a device, a capability) always waits for a person.
 Projects that are made to run under OpsTend publish their adapter themselves, next to
 their code. The catalog shows them under **New services from your sources**, apart from
 the built-in applications, and marks a built-in one when a source publishes a later
-version. **Look for new services** asks the sources now; the leader also asks once a day.
+version. **Look for new services** asks the sources now, and then looks for newer versions
+of every running application; the leader also does both by itself, every 6 hours unless an
+administrator chose another interval from 1 to 24 hours, or only by hand
+(`GET`/`PUT /api/catalog/look`). `GET /api/catalog/published` says when it looked and when it
+looks next (`checked_at`, `next_check_at`).
 Administrators choose the sources under **Sources** in the same card:
 
 | Source | What it finds | What it cannot find |

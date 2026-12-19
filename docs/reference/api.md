@@ -250,9 +250,11 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `GET /api/catalog/sources` | viewer | Where OpsTend looks for new services that projects publish for it: GitHub organisations by topic, container images by their labels, Docker Hub namespaces |
 | `PUT /api/catalog/sources` | admin | Replace the sources of new services |
 | `GET /api/catalog/published` | viewer | What the last look in the sources found: each adapter with its source, release, file and checksum, its images pinned by digest with the result of their signature check, problems that keep it out of the catalog, the version OpsTend ships under the same id (`newer`: a later one was found), and `in_catalog` once a person took it |
-| `POST /api/catalog/published/look` | operator | Look in every enabled source now, in the background (up to a few minutes) |
+| `POST /api/catalog/published/look` | operator | Look in every enabled source now, in the background (up to a few minutes), and then for newer versions of every running application |
 | `POST /api/catalog/published/take` | operator | Add a found service to the catalog as a draft |
 | `POST /api/catalog/published/approve` | admin | Let a newer version of an approved or built-in service replace the version in use, when it did not follow by itself (`follow.state` is `waits`; `follow.reasons` says why: following is off for its source, an image is not signed by its own repository, or it may reach more) |
+| `GET /api/catalog/look` | admin | How often OpsTend looks by itself in the sources and for newer versions of the applications: every `interval_hours` (1 to 24, default 6), or `null` for only when a person asks |
+| `PUT /api/catalog/look` | admin | Set how often OpsTend looks by itself (`interval_hours` 1 to 24, or `null`); `422` outside that range |
 | `GET /api/apps/overview` | viewer | Everything the applications page shows, in one answer: each program (adapters of one program from one place) with its variants, its installed applications and sandboxes and the state of each one's update, services the sources offer that nobody took yet (`mark: new`, `found`), when the sources were looked at, and the fleet's default update rule |
 | `GET /api/apps/programs/{program_id}` | viewer | One program as in the overview, with each variant's whole adapter (as `GET /api/catalog/{id}` gives it) under `variants[].definition` |
 | `GET /api/apps/programs/{program_id}/fit` | operator | Which hosts each variant of a program fits on, with its defaults, and why not on the others; `recommended` is the first variant by `order` that fits a host and is no part, or null |
@@ -2936,9 +2938,11 @@ Role: **viewer**.
 
 ### `POST /api/catalog/published/look`
 
-Look in every enabled source now, in the background (up to a few minutes). Read
-the result with `GET /api/catalog/published`. The leader also looks by itself once
-a day. Nothing is installed or added to the catalog.
+Look in every enabled source now, in the background (up to a few minutes), and
+then for newer versions of every running application. Read the result with
+`GET /api/catalog/published`. The leader also looks by itself as the schedule says
+(`/api/catalog/look`). Nothing is installed; only versions that follow by
+themselves (`follow`) change the catalog.
 
 Role: **operator**.
 
@@ -2975,6 +2979,27 @@ Body (`Take`):
 | Field | Type | Default | Meaning |
 | --- | --- | --- | --- |
 | `key` | string | **required** | `key` of a service the last look found |
+
+### `GET /api/catalog/look`
+
+How often OpsTend looks by itself in the sources and for newer versions of the
+applications: every `interval_hours` (1 to 24, default 6), or `null` for only when a
+person asks. Administrators only.
+
+Role: **admin**.
+
+### `PUT /api/catalog/look`
+
+Set how often OpsTend looks by itself (`interval_hours` 1 to 24, or `null`);
+`422` outside that range. Administrators only.
+
+Role: **admin**.
+
+Body (`LookSettings`):
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `interval_hours` | integer | `6` | hours between two looks (1 to 24); null: only when a person asks |
 
 ### `GET /api/apps/overview`
 

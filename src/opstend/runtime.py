@@ -1988,18 +1988,44 @@ class Runtime:
                             "curated": curated})  # fmt: skip
         return out
 
+    def app_check_window(self) -> timedelta | None:
+        """How old the last version look of an application may be: the catalog's look
+        schedule (`builder.published.LOOK`); None when a person looks only by hand."""
+        hours = published.look_settings(self.store).interval_hours
+        return timedelta(hours=hours) if hours is not None else None
+
+    def _app_checks(self) -> list[str]:
+        """Running production applications whose versions are looked at."""
+        return [
+            doc["id"]
+            for doc in self.store.list("workload")
+            if doc.get("environment", "production") == "production"
+            and doc.get("state") == "running"
+            and doc.get("updates") != "off"
+        ]
+
+    async def check_all_app_updates(self) -> None:
+        """Look for newer versions of every running application now, one after the other
+        (`POST /api/catalog/published/look`). One that cannot be asked does not stop the
+        others."""
+        for workload_id in self._app_checks():
+            try:
+                await self.check_app_updates(workload_id)
+            except Exception:  # each application on its own; the reason is logged
+                log.warning("looking for versions of %s failed", workload_id, exc_info=True)
+
     async def _check_app_updates(self) -> None:
-        """Every application twice a day, one per round, to stay within registry limits."""
-        stale = datetime.now(UTC) - timedelta(hours=12)
-        for doc in self.store.list("workload"):
-            if doc.get("environment", "production") != "production":
-                continue
-            if doc.get("state") != "running" or doc.get("updates") == "off":
-                continue
-            known = self.store.get("app_update", doc["id"])
+        """Every application within the look schedule, one per round, to stay within
+        registry limits; not at all by itself when a person looks only by hand."""
+        window = self.app_check_window()
+        if window is None:
+            return
+        stale = datetime.now(UTC) - window
+        for workload_id in self._app_checks():
+            known = self.store.get("app_update", workload_id)
             if known and datetime.fromisoformat(known["checked_at"]) > stale:
                 continue
-            await self.check_app_updates(doc["id"])
+            await self.check_app_updates(workload_id)
             return
 
     def removal_plan(self, node_id: str) -> dict[str, list[str]]:

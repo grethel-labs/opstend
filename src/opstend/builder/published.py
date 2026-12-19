@@ -50,7 +50,7 @@ import logging
 import os
 import re
 from collections.abc import Callable, Iterable, Mapping
-from datetime import datetime
+from datetime import datetime, timedelta
 from enum import StrEnum
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
@@ -84,6 +84,7 @@ log = logging.getLogger("opstend.published")
 
 META = "catalog.sources"  # replicated: the sources a person chose
 REPORT = "catalog.published"  # replicated: what the last look found
+LOOK = "catalog.look"  # replicated: how often the leader looks by itself
 TOPIC = "opstend-service"
 DEFAULT_OWNER = "grethel-labs"
 ADAPTER_LABEL = "opstend.adapter"
@@ -108,7 +109,7 @@ FILE_HOSTS = frozenset({"raw.githubusercontent.com", "github.com"})
 ASSET_HOSTS = frozenset({"release-assets.githubusercontent.com", "objects.githubusercontent.com"})
 TIMEOUT = 15.0  # seconds for one request
 SOURCE_SECONDS = 120.0  # for everything of one source
-FRESH = 24 * 3600.0  # the leader looks again by itself after this long
+DEFAULT_HOURS = 6  # the leader looks by itself this often unless a person chose otherwise
 MAX_SOURCES = 10
 MAX_REPOSITORIES = 20
 MAX_IMAGES = 20
@@ -1151,12 +1152,48 @@ async def look_and_keep(rt: Runtime) -> Report:
     return report
 
 
+class LookSettings(BaseModel):
+    """How often OpsTend looks by itself, in the sources and for newer versions of the
+    applications: every `interval_hours` (1 to 24), or only when asked (`null`)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    interval_hours: int | None = Field(
+        default=DEFAULT_HOURS,
+        ge=1,
+        le=24,
+        description="hours between two looks (1 to 24); null: only when a person asks",
+    )
+
+
+def look_settings(store: Any) -> LookSettings:
+    raw = store.meta(LOOK)
+    if not raw:
+        return LookSettings()
+    try:
+        return LookSettings.model_validate_json(raw)
+    except ValueError:
+        log.warning("the stored look schedule is unreadable; using the default")
+        return LookSettings()
+
+
+def next_check(checked_at: datetime | None, hours: int | None) -> datetime | None:
+    """When the leader looks next by itself: never with no schedule, now when it never
+    looked."""
+    if hours is None:
+        return None
+    if checked_at is None:
+        return utcnow()
+    return checked_at + timedelta(hours=hours)
+
+
 async def look_when_due(rt: Runtime) -> None:
-    """The leader looks by itself once a day while a source is enabled."""
+    """The leader looks by itself as the schedule says, while a source is enabled."""
     if not any(s.enabled for s in load(rt.store).sources):
         return
     last = kept(rt.store)
-    if last and last.checked_at and (utcnow() - last.checked_at).total_seconds() < FRESH:
+    due = next_check(last.checked_at if last else None, look_settings(rt.store).interval_hours)
+    if due is None or utcnow() < due:
         return
     try:
         await look_and_keep(rt)
@@ -1165,7 +1202,9 @@ async def look_when_due(rt: Runtime) -> None:
 
 
 __all__ = [
+    "DEFAULT_HOURS",
     "HOSTS",
+    "LOOK",
     "META",
     "REPORT",
     "CatalogSource",
@@ -1175,6 +1214,7 @@ __all__ = [
     "Found",
     "Gap",
     "ImageCheck",
+    "LookSettings",
     "Refused",
     "Report",
     "SourceKind",
@@ -1185,7 +1225,9 @@ __all__ = [
     "kept",
     "load",
     "look_and_keep",
+    "look_settings",
     "look_when_due",
+    "next_check",
     "taken_id",
     "tokens",
     "verify_bundle",
