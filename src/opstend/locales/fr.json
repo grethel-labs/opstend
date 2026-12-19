@@ -4883,6 +4883,7 @@
  "Your keys": "Tes clés",
  "Your new key": "Ta nouvelle clé",
  "{person} is not in a group that may use the AI models (such as ai).": "{person} n'est dans aucun groupe autorisé à utiliser les modèles d'IA (comme ai).",
+ "Proxmox storage": "Stockage Proxmox",
  "Past this many tokens in a UTC day a person key is answered with 429 until midnight.": "Au-delà de ce nombre de jetons dans une journée UTC, une clé personnelle reçoit 429 jusqu'à minuit.",
  "Requests a minute per person key": "Requêtes par minute par clé personnelle",
  "The public port (9447, person keys, local models only) answers 429 to a key past this many requests in a minute.": "Le port public (9447, clés personnelles, modèles locaux seulement) répond 429 à une clé qui dépasse ce nombre de requêtes en une minute.",
