@@ -1,13 +1,14 @@
 # Open WebUI through the public entry
 
-Status: proposed, awaiting owner approval.
+Status: approved by the owner on 2026-12-19. Implementation and live verification are pending.
 
 ## Goals
 
 - Run Open WebUI as an OpsTend-managed application on a private fleet node. Publish its
   HTTPS origin through the existing external entry and its VPN passage.
-- Sign in with an existing Directory account through authentik. Restrict access to
-  application-specific groups and give each person their own Open WebUI account and chats.
+- Sign in with an existing Directory account through authentik. Create the Directory
+  group `openwebui` for ordinary users. Members of the Directory's general admin groups
+  also have access. Each person has their own Open WebUI account and chats.
 - Stream responses from the existing managed Inference Gateway using a dedicated
   application key scoped to local models. Keep Open WebUI data in an OpsTend backup volume.
 
@@ -38,12 +39,13 @@ Status: proposed, awaiting owner approval.
   checks group membership before issuing an authorization code. Open WebUI checks roles
   when it consumes the claims. Require the existing authentik MFA policy. Keep local
   passwords, self-registration, email-based account merging, and app API keys disabled.
-- Start with the owner's Directory account in the admin group. Admit other accounts by
-  explicit group membership. Open WebUI promotes the first account to administrator on
-  an empty database. Seed a reserved bootstrap account using the upstream startup
-  settings, with a generated secret, disabled password sign-in and no corresponding
-  authentik identity. This also protects initialization after data loss. Preserve that
-  account when managing members or restoring data. Use role mapping for real users.
+- Use the same general admin groups as the personal AI keys, `admins` and `opstend-admins`.
+  Either grants access and the Open WebUI admin role. Membership in `openwebui` grants
+  access with the regular `user` role. Open WebUI promotes the
+  first account to administrator on an empty database. Seed a reserved bootstrap account
+  using the upstream startup settings, with a generated secret, disabled password sign-in
+  and no corresponding authentik identity. This also protects initialization after data
+  loss. Preserve that account when managing members or restoring data.
 - Set the browser session lifetime to one hour. Group changes take effect on the next
   sign-in after the provider has seen the change. For immediate removal, also invalidate
   the Open WebUI session.
@@ -76,7 +78,7 @@ Status: proposed, awaiting owner approval.
 | --- | --- |
 | OpsTend adapter | Adapter and workload `open-webui`, container `web`, container port `8080/tcp`, publication-eligible. `GET /health` returns `200`. Backup-enabled volume `data` at `/app/backend/data`. No GPU. |
 | Entry → Open WebUI | Public origin `https://openwebui.<domain>` on `443`, forwarded over the fleet's VPN to `open-webui/web:8080`. Use OpsTend web publication with `sign_in: none` for the native OIDC flow. Preserve host, HTTPS scheme, WebSocket upgrade on `/ws/socket.io/` and streamed responses. Unauthenticated `GET /api/models` returns `401`. |
-| Open WebUI → authentik | Dedicated confidential application/provider with slug `opstend-client-open-webui`, authorization code flow and exact redirect `https://openwebui.<domain>/oauth/oidc/callback`. OIDC discovery is `https://auth.<domain>/application/o/opstend-client-open-webui/.well-known/openid-configuration`. Bind `open-webui-users` or `open-webui-admins` to the authentik application. Request `openid email profile roles`. Require `sub`, `email` and an application-specific `roles` array with `user` or `admin` for the corresponding group. An account outside both groups gets OAuth `access_denied` or an authentik denial page and no app session. |
+| Open WebUI → authentik | Dedicated confidential application/provider with slug `opstend-client-open-webui`, authorization code flow and exact redirect `https://openwebui.<domain>/oauth/oidc/callback`. OIDC discovery is `https://auth.<domain>/application/o/opstend-client-open-webui/.well-known/openid-configuration`. Bind the synced Directory groups `openwebui`, `admins` and `opstend-admins` in `Any` mode. Request `openid email profile roles`. Require `sub`, `email` and an application-specific `roles` array with `user` for `openwebui` or `admin` for either admin group. The admin role wins on overlap. An account outside all three groups gets OAuth `access_denied` or an authentik denial page and no app session. |
 | Adapter settings | Required `public_url`, `oidc_discovery_url`, `oidc_client_id`, `oidc_client_secret` populate `WEBUI_URL`, `OPENID_PROVIDER_URL`, `OAUTH_CLIENT_ID`, `OAUTH_CLIENT_SECRET`. Derive `OPENID_REDIRECT_URI` from `public_url`. Generate `WEBUI_SECRET_KEY` and `WEBUI_ADMIN_PASSWORD` in OpsTend. Set `WEBUI_ADMIN_EMAIL=open-webui-bootstrap@example.invalid`, `ENABLE_PASSWORD_AUTH=false`, `ENABLE_LOGIN_FORM=false`, `ENABLE_SIGNUP=false`, and `ENABLE_OAUTH_SIGNUP=true`. Map the `roles` claim via `ENABLE_OAUTH_ROLE_MANAGEMENT=true`, `OAUTH_ALLOWED_ROLES=user` and `OAUTH_ADMIN_ROLES=admin`. |
 | OpsTend → Open WebUI | `uses: [{slot: ai-model, service: web, required: true, scope: local}]`. Consume `OPSTEND_AI_MODEL_URL`, `OPSTEND_AI_MODEL_TOKEN` and `OPSTEND_AI_MODEL_CA_FILE`. Set exactly one `OPENAI_API_BASE_URLS` entry ending in `/v1` and one `OPENAI_API_KEYS` entry. A missing dependency, credential or required CA prevents the app from starting. |
 | Open WebUI → Inference Gateway | Private application API, TLS on gateway port `9445` in the reference adapter, with `Authorization: Bearer <application key>`. `GET /v1/models` gives `200` and `data[].id`. `POST /v1/chat/completions` with `model`, `messages`, `stream: true` gives `200` and `text/event-stream`. An invalid or revoked key gives `401 invalid_api_key`. An existing model outside the key scope gives `403 model_not_allowed`. The public listener on `9447` and the admin API are outside the connection. |
@@ -93,8 +95,9 @@ References: [Open WebUI deployment settings](https://docs.openwebui.com/referenc
   PR and OpsTend version to B. The coordinator verifies CI and inspects the release before
   rollout.
 - **B · Authentik and publication.** Own the site configuration, job previews, rollout
-  and live acceptance. Prepare the dedicated OIDC settings and test identities using the
-  interface above. Wait for A's release on the target node and for approval of production
+  and live acceptance. Create the Directory group `openwebui`, verify that authentik
+  syncs it, and prepare the dedicated OIDC settings and test identities using the interface
+  above. Wait for A's release on the target node and for approval of production
   job IDs before enabling the route. Use existing Authentik administration and OpsTend
   actions. Report any interface gap before proposing changes across repositories.
 
@@ -105,9 +108,10 @@ References: [Open WebUI deployment settings](https://docs.openwebui.com/referenc
    Verify that an absent key or untrusted gateway certificate cannot yield a model reply.
    On empty storage, verify that the first real sign-in with only the `user` role stays
    a regular user and that the seeded account cannot sign in.
-2. Read back the live OIDC provider, redirect, application bindings and selected workload
-   endpoint before publishing. Use one test administrator, one permitted non-admin and an
-   account outside both groups. Reuse sessions during testing.
+2. Read back the synced `openwebui` group, OIDC provider, redirect, application bindings
+   and selected workload endpoint before publishing. Test a member of `openwebui`, an
+   administrator outside `openwebui`, and an account outside all allowed groups. Reuse
+   sessions during testing.
 3. From an external network, verify HTTPS, authentik login and MFA, the callback, ordinary
    user permissions and denial for the outsider. Check unauthenticated API access, that
    direct public access to the workload port is unavailable, and that no public route was
