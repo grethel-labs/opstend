@@ -4,7 +4,7 @@ import { href, useCan, useData, useLang, useT, when } from "../lib";
 import { Card, Empty } from "./ui";
 
 type Kind = "github" | "registry" | "docker-hub";
-type Source = { id: string; kind: Kind; enabled: boolean; owner: string; topic: string; images: string[]; has_token?: boolean };
+export type Source = { id: string; kind: Kind; enabled: boolean; owner: string; topic: string; images: string[]; has_token?: boolean };
 type SourceList = { sources: Source[]; hosts: string[]; topic: string; label: string };
 type Signature = "verified" | "unsigned" | "failed" | "not_checked";
 type ImageCheck = { service: string; image: string; pinned: string | null; signature: Signature; signer: string; detail: string };
@@ -115,7 +115,7 @@ export function PublishedServices({ onTaken }: { onTaken: () => void }) {
   );
 }
 
-function SourceSettings() {
+export function SourceSettings({ open = false }: { open?: boolean }) {
   const t = useT();
   const isAdmin = useCan("admin");
   const { data, reload } = useData<SourceList>("/api/catalog/sources", []);
@@ -147,7 +147,7 @@ function SourceSettings() {
   const fresh = (kind: Kind): Source => ({ id: `${kind === "docker-hub" ? "hub" : kind}-${sources.length + 1}`, kind, enabled: true, owner: "", topic: data.topic, images: [] });
 
   return (
-    <details className="small" data-testid="catalog-sources">
+    <details className="small" data-testid="catalog-sources" open={open || undefined}>
       <summary>{t("Sources ({count})", { count: sources.filter((s) => s.enabled).length })}</summary>
       <p className="muted">{t("GitHub: repositories with the topic, read at their latest release. Container images: the adapter their labels point at (label {label}, or integration/opstend/adapter.yaml in the commit they were built from). Docker Hub: every image of the namespace that points at an adapter.", { label: data.label })}</p>
       <p className="muted">{t("Looking connects to {hosts} and to the registries the images name. A GitHub token is optional: it raises GitHub's limit and is sent only to api.github.com.", { hosts: data.hosts.join(", ") })}</p>

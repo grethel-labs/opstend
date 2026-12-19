@@ -30,7 +30,7 @@ type Setting = { name: string; label: string; type: "string" | "number" | "boole
 type DeviceReq = { kind: "gpu" | "usb" | "display" | "serial" | "audio"; selector: string; optional: boolean; reason: string };
 type Network = { egress: "none" | "allowlist" | "internet"; egress_hosts: string[]; lan?: boolean };
 type Connection = { to_workload: string; to_service: string; port: number; reason: string };
-type Adapter = {
+export type Adapter = {
   id: string; name: string; version: string; description: string; category: string; status: string; homepage: string | null;
   services: Svc[]; settings: Setting[]; resources: { cpus: number; memory_mb: number; storage_gb: number };
   devices: DeviceReq[]; network: Network; architectures: string[]; notes: string[]; installed?: boolean; provides?: string[]; origin: string | null; actions?: ActionSpec[];

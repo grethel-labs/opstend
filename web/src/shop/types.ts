@@ -54,6 +54,11 @@ export type Found = {
   problems: { text: string }[];
 };
 
+export type WaitingItem = {
+  adapter: string; version: string; status: string; reasons: { text: string }[];
+  key: string | null; // null: the pending path (draft/tested)
+};
+
 export type Program = {
   // `<program>@<adapter>` for an adapter that names a program of another place; always
   // put it through encodeURIComponent in an address.
@@ -70,7 +75,9 @@ export type Program = {
   system: boolean;
   variants: Variant[];
   instances: Instance[];
-  waiting: null | { version: string; status: string; reasons: { text: string }[] };
+  // The most urgent piece for the tile; `items` has one entry per adapter with a waiting version.
+  // status: draft | tested (pending path), waits (follow), found (a source has a newer version).
+  waiting: null | { version: string; status: string; reasons: { text: string }[]; items?: WaitingItem[] };
   found: Found | null;
   // Why a program stands alone, for example an adapter that names a program of another place.
   problems: { text: string }[];
@@ -88,3 +95,6 @@ export type Overview = {
 };
 
 export type Segment = "all" | "installed" | "available" | "updates" | "sandboxes";
+
+/** `GET /api/apps/programs/{id}`: a Program whose variants carry their whole adapter. */
+export type ProgramDetail = Omit<Program, "variants"> & { variants: (Variant & { definition: import("../pages/Apps").Adapter })[] };
