@@ -13,6 +13,8 @@ PUBLIC = "ssh-ed25519 " + "A" * 43
 def guest(**kw):
     return {
         "id": "pve:home:100",
+        "host_id": "pve:home:node:pve1",
+        "native_id": "100",
         "name": "grafana",
         "kind": "vm",
         "state": "running",
@@ -53,8 +55,9 @@ def test_the_setup_command_takes_only_a_login_and_a_key():
 
 
 class Fleet:
-    def __init__(self, labels=("voter=no", "trust=managed"), fail=False):
-        self.labels, self.fail, self.log = list(labels), fail, []
+    def __init__(self, labels=None, fail=False, voter=False):
+        self.labels = {"voter": "no", "trust": "managed"} if labels is None else labels
+        self.fail, self.voter, self.log = fail, voter, []
 
     async def join(self, request, progress):
         self.log.append(("join", request.user, request.labels, request.trust))
@@ -63,7 +66,7 @@ class Fleet:
         return {"node_id": "n1", "host_id": "linux:n1", "name": request.name}
 
     def node(self, node_id):
-        return {"labels": self.labels}
+        return {"labels": self.labels, "voter": self.voter}
 
     async def remove_node(self, node_id):
         self.log.append(("remove", node_id))
@@ -95,7 +98,7 @@ async def test_a_guest_joins_as_a_managed_node_without_a_vote():
 
 
 async def test_a_node_with_a_vote_is_taken_out_again():
-    fleet = Fleet(labels=("trust=member",))
+    fleet = Fleet(labels={"trust": "member"})
     with pytest.raises(guests.Refused, match="vote"):
         await guests.adopt(guests.Adoption(guest(), "login", "k", password="pw"), fleet, progress())
     assert ("remove", "n1") in fleet.log
@@ -137,3 +140,33 @@ async def test_a_container_has_no_guest_agent_way():
             guests.Adoption(guest(kind="lxc"), "guest-agent", "k"), Fleet(), progress(),
             agent=FakeAgent(), keypair=lambda: ("P", PUBLIC),
         )  # fmt: skip
+
+
+async def test_a_node_that_holds_a_vote_is_refused_even_with_the_right_labels():
+    fleet = Fleet(voter=True)
+    with pytest.raises(guests.Refused, match="vote"):
+        await guests.adopt(guests.Adoption(guest(), "login", "k", password="pw"), fleet, progress())
+    assert ("remove", "n1") in fleet.log
+
+
+async def test_the_guest_agent_runs_one_program_and_reports_how_it_ended():
+    class Api:
+        def __init__(self):
+            self.asked = []
+            self.polls = 0
+
+        async def post(self, path, **data):
+            self.asked.append((path, data))
+            return {"pid": 7}
+
+        async def get(self, path, **params):
+            self.polls += 1
+            return {"exited": 1 if self.polls > 1 else 0, "exitcode": 0}
+
+    async def no_sleep(_s):
+        return None
+
+    api = Api()
+    agent = guests.QemuAgent(api, "pve1", 100, sleep=no_sleep)
+    assert await agent.run(["/bin/true"]) == 0
+    assert api.asked == [("/nodes/pve1/qemu/100/agent/exec", {"command": ["/bin/true"]})]

@@ -162,6 +162,7 @@ from opstend.workloads import (
     panel_run,
     proxmox_repos,
     redefine,
+    relocate_job,
     requirements,
     upstream,
     uses,
@@ -401,6 +402,7 @@ class Runtime:
         self.registry.register(directory_hosts.Enroll(self))
         self.registry.register(directory_hosts.Unenroll(self))
         self.registry.register(panel_run.PanelAction(self))
+        relocate_job.register(self)
         self.images = self._images()
         self.builds = self._builder()
         self.catalog_trials = CatalogTrials(

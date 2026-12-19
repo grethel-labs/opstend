@@ -18,7 +18,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Any, Protocol
 
-from opstend.core.models import GuestKind, GuestState
+from opstend.core.models import GuestKind, GuestState, Trust, trust_of
 from opstend.i18n import tr
 from opstend.onboarding import linux
 from opstend.onboarding.tasks import Progress
@@ -163,8 +163,8 @@ def checked_node(node: dict[str, Any] | None) -> None:
     a defect and the adoption is undone."""
     if node is None:
         raise Refused(tr("The guest joined, but OpsTend cannot find its node."))
-    labels = list(node.get("labels") or [])
-    if "voter=no" not in labels or "trust=managed" not in labels:
+    labels = node.get("labels") or {}
+    if node.get("voter") or labels.get("voter") != "no" or trust_of(labels) != Trust.MANAGED:
         raise Refused(tr("The new node would have a vote or more trust than allowed."))
 
 
@@ -218,3 +218,72 @@ async def adopt(
                     tr("The setup login could not be removed: {reason}", reason=str(exc)[:200])
                 ) from exc
     return result
+
+
+class QemuAgent:
+    """Commands inside a VM through its guest agent (the Proxmox API), nothing on the
+    hypervisor: the agent runs one program and reports how it ended."""
+
+    def __init__(self, api: Any, pve_node: str, vmid: int, sleep: Any = None) -> None:
+        import asyncio
+
+        self.api, self.pve_node, self.vmid = api, pve_node, vmid
+        self._sleep = sleep or asyncio.sleep
+
+    async def run(self, argv: list[str], *, input_data: str = "", timeout: float = 60) -> int:
+        base = f"/nodes/{self.pve_node}/qemu/{self.vmid}/agent"
+        started = await self.api.post(f"{base}/exec", command=argv)
+        pid = int((started or {}).get("pid", 0))
+        waited = 0.0
+        while waited <= timeout:
+            status = await self.api.get(f"{base}/exec-status", pid=pid) or {}
+            if status.get("exited"):
+                return int(status.get("exitcode", 1))
+            await self._sleep(1)
+            waited += 1
+        raise Refused(tr("The guest agent did not answer in time."))
+
+
+class RuntimeFleet:
+    """`Fleet` on the running OpsTend node."""
+
+    def __init__(self, rt: Any) -> None:
+        self.rt = rt
+
+    async def join(self, request: linux.LinuxRequest, progress: Progress) -> dict[str, Any]:
+        return dict(await self.rt.host_changes.run_install(request, progress))
+
+    def node(self, node_id: str) -> dict[str, Any] | None:
+        found = self.rt.store.get("node", node_id)
+        return dict(found) if found else None
+
+    async def remove_node(self, node_id: str) -> None:
+        await self.rt.remove_node(node_id)
+
+    async def drop_setup_login(self, address: str, host_key: str, private: str) -> None:
+        from opstend import directory_vm
+
+        await directory_vm.drop_setup_login(address, host_key, private)
+
+
+async def adopt_on(rt: Any, request: Adoption, progress: Progress) -> dict[str, Any]:
+    """`adopt` with what the running node has: its fleet and, for the guest-agent way, the
+    Proxmox connection of the guest."""
+    from opstend import directory_vm
+
+    agent: QemuAgent | None = None
+    if request.way == "guest-agent":
+        guest = request.guest
+        prefix, _, pve_node = str(guest["host_id"]).rpartition(":node:")
+        api = rt.integrations.compute.get(f"{prefix}:")
+        if api is None or not pve_node:
+            raise Refused(tr("OpsTend has no access to the Proxmox VE API of this server yet."))
+        agent = QemuAgent(api, pve_node, int(guest["native_id"]))
+    return await adopt(
+        request,
+        RuntimeFleet(rt),
+        progress,
+        agent=agent,
+        keypair=directory_vm.keypair,
+        first_login=directory_vm.first_boot,
+    )
