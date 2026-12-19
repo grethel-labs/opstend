@@ -1722,6 +1722,33 @@ def restore(ctx: Ctx, req: Request) -> dict[str, Any]:
     return {"vmid": vmid, "address": address}
 
 
+@contextlib.contextmanager
+def volume_dir(ctx: Ctx, unit: str, volume: str) -> Iterator[Path]:
+    """The folder of one data volume of a container of OpsTend, while it is read or written
+    (a move to another runtime, and back). A container that does not run is mounted for the
+    time and let go again; one that runs has its folders mounted already."""
+    entry = guest_of(ctx, unit)
+    vmid = int(entry["vmid"])
+    key = next((str(v["key"]) for v in entry.get("volumes", []) if v["name"] == volume), "")
+    if not key:
+        raise Refused(f"{unit}: there is no data volume {volume}")
+    found = re.search(rf"(?m)^{re.escape(key)}:.*?\bmp=([^,\s]+)", ctx.conf(vmid).read_text())
+    if not found:
+        raise Refused(f"{unit}: the data volume {volume} has no place in the container")
+    running = status_of(ctx, vmid) == "running"
+    if not running:
+        ctx.run(["pct", "mount", str(vmid)])
+    try:
+        root = (ctx.lxc_dir / str(vmid) / "rootfs").resolve()
+        place = (root / found.group(1).lstrip("/")).resolve()
+        if root not in place.parents:
+            raise Refused(f"{unit}: the data volume {volume} is outside the container")
+        yield place
+    finally:
+        if not running:
+            ctx.run(["pct", "unmount", str(vmid)], check=False)
+
+
 def handle(req: Request, ctx: Ctx | None = None) -> dict[str, Any]:
     ctx = ctx or real_ctx()
     req = req.checked()

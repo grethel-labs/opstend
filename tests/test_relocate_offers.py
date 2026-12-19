@@ -1,6 +1,5 @@
-from test_move import workload
-
 from opstend.workloads import relocate_offers as offers
+from test_move import workload
 
 PVE = {"linux:a": {"platform": "linux", "facts": {"proxmox": {"version": "9"}}}}
 READY = {"linux:a": {"proxmox-lxc": ""}}

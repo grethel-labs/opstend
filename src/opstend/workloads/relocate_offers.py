@@ -13,6 +13,7 @@ from typing import Any
 from opstend.core.models import Model
 from opstend.i18n import tr
 from opstend.workloads import relocate
+from opstend.workloads.backends import runtime_of
 from opstend.workloads.models import Workload
 
 KIND = "relocation_offer"  # store: one record per application a person answered
@@ -27,10 +28,6 @@ class Answer(Model):
     declined: bool = True
     at: str = ""
     to_runtime: str = DEFAULT_RUNTIME
-
-
-def runtime_of(w: Workload) -> str:
-    return relocate.runtime_of(w)
 
 
 def offers(

@@ -1,9 +1,9 @@
 """The ports of an application in a guest stay on its host."""
 
 import pytest
-from test_move import workload
 
 from opstend.workloads import guest_forward, ingress
+from test_move import workload
 
 
 def test_the_forwarder_has_the_name_and_port_the_entry_expects():

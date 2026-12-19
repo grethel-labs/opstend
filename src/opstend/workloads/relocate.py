@@ -34,7 +34,7 @@ from opstend.core.models import HostDevice, Model
 from opstend.i18n import tr
 from opstend.secrets import Vault
 from opstend.workloads import ingress, manager, plan
-from opstend.workloads.backends import Backend, Kind
+from opstend.workloads.backends import Backend, Kind, runtime_of
 from opstend.workloads.models import Workload
 from opstend.workloads.move import Pull, Side, _address
 from opstend.workloads.plan import volume_owners
@@ -447,10 +447,6 @@ async def relocate(
     if hold_days == 0:
         await clean_up_old(current, backend, source, purge=True)
     return record
-
-
-def runtime_of(w: Workload) -> str:
-    return str(getattr(w, "runtime", "") or "podman")
 
 
 def backend_of(w: Workload) -> Backend:

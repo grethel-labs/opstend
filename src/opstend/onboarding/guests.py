@@ -218,4 +218,3 @@ async def adopt(
                     tr("The setup login could not be removed: {reason}", reason=str(exc)[:200])
                 ) from exc
     return result
-

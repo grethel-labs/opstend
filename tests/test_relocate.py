@@ -5,11 +5,11 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from test_move import Host, position, workload
 
 from opstend.workloads import relocate
 from opstend.workloads.backends.podman import PODMAN
 from opstend.workloads.move import Side
+from test_move import Host, position, workload
 
 
 class Pulls:
