@@ -1,0 +1,193 @@
+"""Moving an application between runtimes: order, hold time, way back, failure."""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime, timedelta
+
+import pytest
+from test_move import Host, position, workload
+
+from opstend.workloads import relocate
+from opstend.workloads.backends.podman import PODMAN
+from opstend.workloads.move import Side
+
+
+class Pulls:
+    def __init__(self, log):
+        self.log = log
+
+    async def __call__(self, target, volume, source, export, import_):
+        mode = "delta" if "previous" in export else "full"
+        self.log.append(f"copy {volume}->{import_.get('into')} {source}->{target} {mode}")
+        return {"manifest": {"started": 1, "files": {}}, "bytes": 10}
+
+
+def sides(log, fail=""):
+    old = Side("linux:a", "node-a", "10.0.0.1", Host(log, "a"))
+    new = Side("linux:b", "node-b", "10.0.0.2", Host(log, "b", fail))
+    return old, new
+
+
+def target_for(w, side, **kw):
+    moved = w.model_copy(update={"host_id": side.host_id})
+    return relocate.Target(PODMAN, side, moved, "podman", **kw)
+
+
+async def test_the_old_copy_is_kept_stopped_for_the_hold_time():
+    log: list[str] = []
+    w = workload(address="10.0.0.60/24")
+    old, new = sides(log)
+    record = await relocate.relocate(
+        w, old, target_for(w, new), None, Pulls(log), hold_days=14, settle=0
+    )
+    assert record.state == relocate.State.HELD and record.hold_days == 14
+    assert (
+        position(log, "full")
+        < position(log, "a: podman stop")
+        < position(log, "delta")
+        < position(log, "b: podman start mqtt-broker")
+        < position(log, "a: podman update --restart=no")
+    )
+    assert not any(line.startswith("a: podman rm") for line in log), "the old copy stays"
+    assert not relocate.due(record)
+    later = datetime.now(UTC) + timedelta(days=15)
+    assert relocate.due(record, later)
+    assert record.before["id"] == "mqtt"
+
+
+async def test_a_hold_time_of_zero_cleans_up_at_once():
+    log: list[str] = []
+    w = workload()
+    old, new = sides(log)
+    record = await relocate.relocate(
+        w, old, target_for(w, new), None, Pulls(log), hold_days=0, settle=0
+    )
+    assert record.state == relocate.State.DONE
+    assert any(line.startswith("a: podman rm") for line in log)
+
+
+async def test_a_failed_step_returns_to_the_old_copy_and_cleans_the_new_one():
+    log: list[str] = []
+    w = workload(address="10.0.0.60/24")
+    old, new = sides(log, "podman start mqtt-broker")
+    with pytest.raises(RuntimeError, match="old place again"):
+        await relocate.relocate(w, old, target_for(w, new), None, Pulls(log), settle=0)
+    assert position(log, "b: podman rm") < position(log, "a: address add")
+    assert position(log, "a: address add") < position(log, "a: podman start mqtt-broker")
+
+
+async def test_the_new_side_is_prepared_and_taken_away_when_a_step_fails():
+    log: list[str] = []
+    w = workload()
+    old, new = sides(log, "podman create")
+
+    async def prepare():
+        log.append("prepare")
+        return {"vmid": 9750}
+
+    async def discard(purge):
+        log.append(f"discard {purge}")
+
+    target = target_for(w, new, prepare=prepare, discard=discard)
+    with pytest.raises(RuntimeError):
+        await relocate.relocate(w, old, target, None, Pulls(log), settle=0)
+    assert position(log, "prepare") < position(log, "discard True")
+
+
+async def test_reach_is_made_after_the_checks_and_undone_on_failure():
+    log: list[str] = []
+    w = workload()
+    old, new = sides(log)
+
+    async def reach():
+        log.append("reach")
+
+        async def undo():
+            log.append("unreach")
+
+        return undo
+
+    record = await relocate.relocate(
+        w, old, target_for(w, new, reach=reach), None, Pulls(log), settle=0
+    )
+    assert record.state == relocate.State.HELD
+    assert position(log, "b: podman start mqtt-broker") < position(log, "reach")
+
+
+async def test_the_way_back_copies_the_data_back_and_starts_the_old_copy():
+    log: list[str] = []
+    w = workload()
+    old, new = sides(log)
+    target = target_for(w, new)
+    record = await relocate.relocate(w, old, target, None, Pulls(log), settle=0)
+    log.clear()
+    before = await relocate.go_back(
+        record, target.workload, old, target, None, Pulls(log), sleep=lambda _s: _nothing()
+    )
+    assert before.host_id == "linux:a" and record.state == relocate.State.BACK
+    assert (
+        position(log, "b: podman stop")
+        < position(log, "copy")
+        < position(log, "a: podman update --restart=always")
+        < position(log, "a: podman start mqtt-broker")
+        < position(log, "b: podman rm")
+    )
+
+
+async def _nothing():
+    return None
+
+
+async def test_go_back_is_refused_after_the_old_copy_is_gone():
+    log: list[str] = []
+    w = workload()
+    old, new = sides(log)
+    target = target_for(w, new)
+    record = await relocate.relocate(w, old, target, None, Pulls(log), hold_days=0, settle=0)
+    with pytest.raises(RuntimeError, match="no old copy"):
+        await relocate.go_back(record, target.workload, old, target, None, Pulls(log))
+
+
+def test_hold_time_is_bounded():
+    assert relocate.hold_until(0)
+    with pytest.raises(ValueError, match="0 to"):
+        relocate.hold_until(-1)
+    with pytest.raises(ValueError, match="0 to"):
+        relocate.hold_until(relocate.MAX_HOLD_DAYS + 1)
+
+
+def test_applications_without_data_come_first():
+    a = workload()
+    b = workload(id="web", name="Web")
+    b.services[0].volumes = []
+    assert relocate.is_stateless(b) and not relocate.is_stateless(a)
+    assert relocate.move_order([("mqtt", a), ("web", b)]) == ["web", "mqtt"]
+
+
+def test_the_preview_says_what_a_person_approves():
+    w = workload()
+    shown = relocate.preview(
+        w, "proxmox-lxc", from_runtime="podman", target_host_name="cn-0001",
+        data_bytes=400_000_000, new_address="192.168.1.50", stateless=False,
+        offered={"proxmox-lxc": "The Proxmox firewall of the data centre is off."},
+        name_in_directory="mqtt.grethel.org",
+    )  # fmt: skip
+    assert shown["fits"] is False and shown["problems"]
+    assert shown["downtime_s"] and shown["volumes"] and shown["old_copy"]["kept_days"] == 14
+    assert any("mqtt.grethel.org" in x for x in shown["stays_reachable"])
+    assert any("ports on the host stay" in x for x in shown["stays_reachable"])
+
+
+async def test_wait_running_looks_again_until_a_unit_runs():
+    answers = [{}, {}, {"x": type("S", (), {"running": True})()}]
+
+    class B:
+        async def states(self, runner, names, timeout=0):
+            return answers.pop(0)
+
+    async def no_sleep(_s):
+        return None
+
+    assert await relocate.wait_running(B(), None, ["x"], sleep=no_sleep) == []
+    answers[:] = [{}] * 3
+    assert await relocate.wait_running(B(), None, ["x"], attempts=3, sleep=no_sleep) == ["x"]
