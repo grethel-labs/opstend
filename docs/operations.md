@@ -245,6 +245,14 @@ Secrets come from environment variables or files, never from the YAML itself. Se
 Create tokens under **Settings → API access** and send them as
 `Authorization: Bearer <token>`. See [reference/api.md](reference/api.md).
 
+## People's own AI API keys
+
+People in the Directory group `ai` (or an administrators' group) make their own keys for
+the fleet's local AI models on the page **My API keys**; a key stops working within
+minutes after its owner leaves the group. An administrator publishes the gateway's port
+for these keys as `ai.example.org`, without a sign-in page. See
+[People's own AI API keys](ai-keys.md).
+
 ## Connect systems by file
 
 The web app is enough for most setups. For configuration management you can instead edit `/etc/opstend/opstend.yaml` (see `packaging/opstend.example.yaml`) and put each

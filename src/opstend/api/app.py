@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import re
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
@@ -44,6 +45,7 @@ from opstend.ai_tools import http as mcp_http
 from opstend.ai_tools import server as mcp_server
 from opstend.api import account as account_api
 from opstend.api import (
+    ai_keys_api,
     build_sources_api,
     catalog_sources_api,
     console_api,
@@ -121,6 +123,14 @@ log = logging.getLogger("opstend.api")
 
 STATIC = Path(__file__).parent / "static"
 COOKIE = "opstend_session"
+# All a person with only the role `ai` reaches: their session and language, their account
+# and their own API keys of the AI gateway (regular expressions over the path).
+AI_PATHS = (
+    r"/api/session(/lang)?",
+    r"/api/account/.*",
+    r"/api/ai-keys(/.*)?",
+    r"/api/i18n(/.*)?",
+)
 
 
 # -- request models -------------------------------------------------------------
@@ -480,6 +490,23 @@ def build_app(rt: Runtime, sessions: Sessions | None = None) -> FastAPI:
             i18n.pick(request.headers.get("accept-language"), session.lang if session else None)
         )
         try:
+            if (
+                session is not None
+                and session.role == Role.AI
+                and (
+                    request.url.path.startswith(("/api/", "/cluster/"))
+                    or request.url.path in ("/mcp", "/metrics")
+                )
+                and not any(re.fullmatch(p, request.url.path) for p in AI_PATHS)
+            ):
+                return JSONResponse(
+                    {
+                        "detail": i18n.localize(
+                            tr("Your role does not allow this. Ask an administrator.")
+                        )
+                    },
+                    403,
+                )
             if rt.restricted and not open_on_restricted(request):
                 where = ", ".join(rt.controller_urls())
                 text = tr(
@@ -551,6 +578,8 @@ def build_app(rt: Runtime, sessions: Sessions | None = None) -> FastAPI:
                 if kind == "api"
                 else tr("MCP needs an AI access, not an API token. Create one under API."),
             )
+        if found is not None and found.role == Role.AI:
+            found = None  # their own keys are made in the web app; a token opens nothing
         if found is None:
             address = request.client.host if request.client else "?"
             if not sessions.allow_login(f"token:{address}", limit=30):
@@ -613,6 +642,7 @@ def build_app(rt: Runtime, sessions: Sessions | None = None) -> FastAPI:
         return check
 
     viewer, operator, admin = role(Role.VIEWER), role(Role.OPERATOR), role(Role.ADMIN)
+    anyone = role(Role.AI)  # every signed-in person, also one who only makes AI keys
 
     def insight(i: Any) -> dict[str, Any]:
         """An insight; a fix that real systems cannot carry out says so, and why."""
@@ -841,7 +871,7 @@ def build_app(rt: Runtime, sessions: Sessions | None = None) -> FastAPI:
         return {"ok": True}
 
     @app.put("/api/session/lang")
-    async def set_lang(body: Lang, s: Session = Depends(viewer)) -> dict[str, Any]:
+    async def set_lang(body: Lang, s: Session = Depends(anyone)) -> dict[str, Any]:
         """Change the language of this session and of the account (`de` or `en`): the next
         sign-in, every node and the notifications to this person use it too."""
         if body.lang not in i18n.languages():
@@ -876,6 +906,7 @@ def build_app(rt: Runtime, sessions: Sessions | None = None) -> FastAPI:
     person.required_role = "signed-in person (web app only)"  # type: ignore[attr-defined]
 
     account_api.routes(app, rt, sessions, person)
+    ai_keys_api.routes(app, rt, person)
     users_api.routes(app, rt, sessions, interactive, person)
     disaster_api.routes(app, rt, sessions, admin, interactive)
     offsite_api.routes(app, rt, sessions, admin, operator, interactive)

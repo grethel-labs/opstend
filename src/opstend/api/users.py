@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING, Any
 from fastapi import Depends, FastAPI, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field
 
-from opstend import accounts
+from opstend import accounts, ai_keys
 from opstend.api import account
 from opstend.api.auth import Role, Session, Sessions, hash_password
 from opstend.api.confirm import confirm as confirm_identity
@@ -201,6 +201,7 @@ def routes(
             await save(old)
         if body.remove_second_factor:
             await account.turn_off(rt, user_id)
+        await ai_keys.forget_account(rt, user, s.user)
         rt.audit.record(
             s.user,
             "user.change",

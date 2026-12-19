@@ -268,6 +268,38 @@ Siehe [reference/apply.md](../reference/apply.md).
 Lege Tokens unter **Einstellungen → API-Zugang** an und sende sie als
 `Authorization: Bearer <token>`. Siehe [reference/api.md](../reference/api.md).
 
+## KI-API-Keys für Personen
+
+Personen in der Directory-Gruppe `ai` (oder einer Gruppe der Administratoren) erstellen
+auf der Seite **Meine API-Keys** eigene Keys für die lokalen KI-Modelle der Flotte; ein
+Key funktioniert wenige Minuten, nachdem seine Besitzerin oder sein Besitzer die Gruppe
+verlassen hat, nicht mehr. Ein Administrator veröffentlicht den Port des Gateways für
+diese Keys als `ai.example.org`, ohne Anmeldeseite. Siehe
+[People's own AI API keys](../ai-keys.md).
+
+- **Wer:** Mitglieder der Gruppe, auch über verschachtelte Gruppen, die sich über den
+  Identitätsanbieter mit ihrem Directory-Konto anmelden. Lokale OpsTend-Konten bekommen
+  keine Keys; die Seite sagt das.
+- **Die Gruppe** legt OpsTend beim Einrichten seines Directory-Kontos an, auf älteren
+  Installationen einmal per Systemauftrag „Gruppe ai im Directory anlegen“.
+- **Die Rolle** ordnest du unter Einstellungen → Konten → Mit deinem Identitätsanbieter
+  anmelden bei „Gruppen, die nur KI-Keys erstellen“ zu. Wer nur diese Rolle hat, sieht
+  nur Meine API-Keys und Konto; API, Live-Stream, MCP und Konsolen verweigern alles
+  andere, Tokens dieser Personen öffnen nichts.
+- **Die Seite** zeigt einen neuen Key genau einmal (OpsTend speichert ihn nie), dazu
+  erstellt, zuletzt benutzt, Anfragen heute und Widerrufen. Administratoren sehen und
+  widerrufen die Keys aller Personen.
+- **Widerruf:** Der Leader prüft alle Key-Besitzer mindestens alle vier Minuten im
+  Directory. Wer nicht mehr berechtigt, gesperrt oder gelöscht ist, verliert sofort alle
+  Keys, mit einer Zeile im Audit-Log. Änderungen über das Directory-Panel und das
+  Entfernen eines OpsTend-Kontos lösen die Prüfung sofort aus. Kann das Directory länger
+  als 15 Minuten nicht gefragt werden, meldet eine Störung das; die Keys bleiben so lange
+  gültig.
+- **Von außen** ist nur der Port des Gateways für Personen-Keys erreichbar. Er nimmt nur
+  diese Keys an, bedient nur lokale Modelle (keine Abo- oder Cloud-Modelle) und begrenzt
+  Anfragen pro Minute und Tokens pro Tag je Key. Die anderen Ports des Gateways lassen
+  sich nicht ohne Anmeldung für alle veröffentlichen.
+
 ## Systeme per Datei anbinden
 
 Für die meisten Aufbauten reicht die Web-App. Für Konfigurationsmanagement kannst du

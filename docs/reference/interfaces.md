@@ -95,7 +95,9 @@ when all of the following hold:
    (`approved`). A drafted adapter runs only in a sandbox.
 3. **One API port, in your network:** across all its services, exactly one port is
    published (`exposure: lan`, TCP). That port is the API. No port is published to the
-   internet (`exposure: public`); other services may have internal ports.
+   internet (`exposure: public`), except one TCP port that the same service names in its
+   environment as `GATEWAY_PUBLIC_PORT`: the AI gateway's port for people's own API keys
+   ([People's own AI API keys](../ai-keys.md)). Other services may have internal ports.
 4. **Pinned images:** every service names its image by digest
    (`registry/name:tag@sha256:…`), the same rule as for every system service.
 5. **A key OpsTend generates:** a setting of `type: secret` with `generate: true`. It is

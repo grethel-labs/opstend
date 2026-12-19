@@ -5,8 +5,8 @@
   keeps only a hash of each token (see `Sessions`), so a restart signs nobody out.
 * CSRF: every state-changing request repeats the session's CSRF token in the
   `X-CSRF-Token` header. It is derived from the session token (`csrf_for`).
-* Roles: viewer (read), operator (approve and run jobs), admin (settings,
-  users, cluster membership).
+* Roles: ai (their own AI API keys only, no fleet data), viewer (read), operator
+  (approve and run jobs), admin (settings, users, cluster membership).
 * Login attempts are rate limited per address.
 """
 
@@ -33,12 +33,13 @@ from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 
 
 class Role(StrEnum):
+    AI = "ai"  # only their own API keys of the AI gateway and their account
     VIEWER = "viewer"
     OPERATOR = "operator"
     ADMIN = "admin"
 
 
-RANK = {Role.VIEWER: 0, Role.OPERATOR: 1, Role.ADMIN: 2}
+RANK = {Role.AI: -1, Role.VIEWER: 0, Role.OPERATOR: 1, Role.ADMIN: 2}
 
 
 def hash_password(password: str, salt: bytes | None = None) -> str:

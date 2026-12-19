@@ -65,6 +65,9 @@ VIEWER_MAY = {
     ("POST", "/api/account/second-factor/confirm"),
     ("POST", "/api/account/second-factor/off"),
     ("POST", "/api/account/second-factor/recovery-codes"),
+    # One's own API keys for the AI models (only for people from the Directory).
+    ("POST", "/api/ai-keys"),
+    ("DELETE", "/api/ai-keys/{key_id}"),
     # Notifications in one's own browser.
     ("POST", "/api/push/subscriptions"),
     ("POST", "/api/push/unsubscribe"),

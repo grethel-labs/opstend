@@ -84,6 +84,7 @@ GROUPS = [
     ("Secrets and OpenBao", ("/api/secrets", "/api/build-sources")),
     ("Public entry", ("/api/public-entry", "/api/publications")),
     ("Model service", ("/api/model-service", "/api/emergency")),
+    ("AI keys", ("/api/ai-keys",)),
     ("Vulnerability data", ("/api/vulnerability-data",)),
     ("Backups outside the fleet", ("/api/offsite", "/api/storage")),
     ("Overview and events", ("/api/overview", "/api/events", "/api/stream")),
