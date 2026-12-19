@@ -28,6 +28,12 @@
    "required": [],
    "body": []
   },
+  "DELETE /api/model-table/{model_id}": {
+   "required": [
+    "path:model_id"
+   ],
+   "body": []
+  },
   "DELETE /api/network/sources/{source_id}": {
    "required": [
     "path:source_id"
@@ -306,6 +312,16 @@
   "GET /api/model-service/choices": {
    "required": [
     "query:host"
+   ],
+   "body": []
+  },
+  "GET /api/model-table": {
+   "required": [],
+   "body": []
+  },
+  "GET /api/model-table/inspect": {
+   "required": [
+    "query:repository"
    ],
    "body": []
   },
@@ -675,6 +691,24 @@
     "search"
    ]
   },
+  "MCP model_table_inspect": {
+   "required": [
+    "body:repository"
+   ],
+   "body": [
+    "engine",
+    "like",
+    "repository",
+    "revision"
+   ]
+  },
+  "MCP model_table_list": {
+   "required": [],
+   "body": [
+    "limit",
+    "search"
+   ]
+  },
   "MCP network_overview": {
    "required": [],
    "body": []
@@ -727,6 +761,33 @@
     "name",
     "operation",
     "target"
+   ]
+  },
+  "MCP prepare_model_replacement": {
+   "required": [
+    "body:to"
+   ],
+   "body": [
+    "engine",
+    "profile",
+    "to"
+   ]
+  },
+  "MCP prepare_model_table_add": {
+   "required": [
+    "body:file",
+    "body:repository"
+   ],
+   "body": [
+    "draft",
+    "engine",
+    "file",
+    "id",
+    "like",
+    "name",
+    "repository",
+    "revision",
+    "template"
    ]
   },
   "MCP prepare_network_fix": {
@@ -1188,6 +1249,16 @@
     "workload"
    ]
   },
+  "POST /api/model-service/replace": {
+   "required": [
+    "body:to"
+   ],
+   "body": [
+    "engine",
+    "profile",
+    "to"
+   ]
+  },
   "POST /api/model-service/setup": {
    "required": [
     "body:host",
@@ -1199,6 +1270,23 @@
     "model",
     "names",
     "use"
+   ]
+  },
+  "POST /api/model-table": {
+   "required": [
+    "body:file",
+    "body:repository"
+   ],
+   "body": [
+    "draft",
+    "engine",
+    "file",
+    "id",
+    "like",
+    "name",
+    "repository",
+    "revision",
+    "template"
    ]
   },
   "POST /api/network/blocks": {

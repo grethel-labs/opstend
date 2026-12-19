@@ -263,6 +263,52 @@ ha una scheda **Alta disponibilità** che dice cosa manca prima di poterla attiv
   `pvecm qdevice`),
 - i suoi dischi su uno **storage condiviso** o su **ZFS con replica**.
 
+## Sostituire il modello di IA locale
+
+I modelli che un motore può caricare sono una tabella dell'installazione in esecuzione,
+tenuta nell'archivio replicato e non in una release. **Impostazioni, Inference, Modelli**
+la mostra: l'origine (suggerito dalla release o aggiunto), la dimensione, quale modello il
+motore esegue con quale profilo e cosa è scaricato. Dopo un aggiornamento di OpsTend i
+modelli della nuova release si aggiungono come suggerimenti. Non si rimuove nulla.
+
+**Aggiungi da Hugging Face**: inserisci un repository; **Consulta** mostra commit,
+licenza, ogni file GGUF con dimensione, SHA-256 e quantizzazione, le teste MTP e la memoria
+che ogni profilo richiederebbe sull'host. Per un finetune scegli il modello di base in
+**Stessa architettura di**: se ne riprendono opzioni e template di chat verificato, mai
+quello del file. **Prepara** crea un job: il motore fissa i file sull'Hub, li scarica in
+quarantena e li verifica mentre il modello in esecuzione continua a rispondere. Solo allora
+il modello entra nella tabella.
+
+**Sostituisci il modello** è un job a passi fissi, approvato da una persona, in cui
+nessuna IA decide:
+
+1. **Preparare**: scaricare e verificare; il vecchio modello continua a rispondere.
+2. **Commutare**: il vecchio modello viene scaricato dalla memoria, poi viene caricato il
+   nuovo. L'IA si ferma per uno o due minuti circa. Due modelli non sono mai in memoria
+   insieme.
+3. **Batteria standard** a soglie fisse: il modello è offerto, una domanda in tedesco ha
+   la sua risposta nota, una chiamata di strumento è ben formata, la risposta JSON è valida,
+   un fatto nel mezzo di un prompt di circa 32.000 token viene trovato; la velocità di
+   scrittura raggiunge almeno l'80 % di quella del vecchio modello (almeno 20 token/s senza
+   valore memorizzato), il primo token arriva entro 3 s e l'host mantiene più di 12 GiB di
+   memoria libera.
+4. **Tenere o tornare indietro**: se tutto è superato, Zorec usa il nuovo modello e i file
+   del vecchio vengono eliminati. Se un controllo fallisce, il vecchio modello viene
+   ricaricato con il profilo precedente; Zorec resta su di esso, i nuovi file restano per
+   l'esame.
+
+**Passa a fast/long** cambia solo il profilo: **fast** (testa MTP, 262.144 token di
+contesto, predefinito) o **long** (senza MTP, fino al massimo del modello, 1.048.576 token
+per Qwen4). Nulla viene scaricato né eliminato.
+
+L'impostazione `model` di un motore vale solo per la prima installazione. Dopo,
+**Modifica impostazioni** rifiuta un altro valore: il modello cambia solo con questo job.
+
+Zorec può proporre lo stesso job. Se mancano dati, pone al massimo tre domande in un solo
+messaggio: a cosa serve il modello, se conta più la velocità o il contesto, e preferenze
+su dimensione o quantizzazione. Una persona approva sempre il job (un amministratore), mai
+Zorec stesso.
+
 ## La configurazione come file
 
 `opstend apply -f cluster.yaml` descrive nodi, host, Proxmox, cluster HA e applicazioni,

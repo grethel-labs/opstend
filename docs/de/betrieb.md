@@ -267,6 +267,54 @@ Ausweichwege. Die Seite jeder VM und jedes Containers hat eine Karte
   `pvecm qdevice` ein),
 - ihre Festplatten auf **gemeinsamem Speicher** oder auf **ZFS mit Replikation**.
 
+## Lokales KI-Modell ersetzen
+
+Welche Modelle eine Engine laden kann, steht in der Modelltabelle der laufenden
+Installation (im replizierten Speicher, nicht im Release). **Einstellungen, Inference,
+Modelle** zeigt sie: Herkunft (vom Release vorgeschlagen oder hinzugefügt), Größe, welches
+Modell die Engine mit welchem Profil betreibt, und was heruntergeladen ist. Nach einem
+OpsTend-Update kommen die Modelle des neuen Release als Vorschläge dazu. Entfernt wird
+dabei nichts.
+
+**Von Hugging Face hinzufügen**: Repository eingeben, **Nachsehen** zeigt Commit, Lizenz,
+jede GGUF-Datei mit Größe, SHA-256 und Quantisierung, die MTP-Köpfe und den Speicher, den
+jedes Profil auf dem Host bräuchte. Bei einem Finetune wählst du unter **Gleiche
+Architektur wie** das Grundmodell. Dessen Optionen und geprüfte Chat-Vorlage werden
+übernommen, die Vorlage in der Datei nie. **Vorbereiten** legt einen Auftrag an: Die
+Engine legt die Dateien auf den Hub-Stand fest, lädt sie in die Quarantäne und prüft sie,
+während das laufende Modell weiter antwortet. Erst danach steht das Modell in der Tabelle.
+
+**Modell ersetzen** ist ein Auftrag mit festen Schritten, den ein Mensch freigibt und in
+dem keine KI entscheidet:
+
+1. **Vorbereiten**: Herunterladen und prüfen. Das alte Modell antwortet weiter.
+2. **Umschalten**: Das alte Modell wird entladen, dann wird das neue geladen. Die KI
+   pausiert etwa ein bis zwei Minuten. Zwei Modelle liegen nie gleichzeitig im
+   Speicher.
+3. **Standardprüfung** mit festen Schwellen: Das Modell wird angeboten, eine deutsche
+   Frage hat eine bekannte Antwort, ein Tool-Aufruf ist korrekt, die JSON-Antwort ist
+   gültig, und in einem Prompt von etwa 32.000 Token wird eine Tatsache aus der Mitte
+   gefunden. Die Schreibgeschwindigkeit erreicht mindestens 80 % des alten Modells
+   (ohne gemerkten Wert mindestens 20 Token/s), das erste Token kommt unter 3 s, und der
+   Host behält mehr als 12 GiB freien Speicher.
+4. **Behalten oder zurück**: Ist alles bestanden, nutzt Zorec das neue Modell, und die
+   Dateien des alten werden gelöscht. Scheitert eine Prüfung, wird das alte Modell mit
+   seinem vorigen Profil wieder geladen. Zorec bleibt dabei, die neuen Dateien bleiben
+   zur Ansicht liegen.
+
+**Auf fast/long umschalten** wechselt nur das Profil: **fast** (MTP-Kopf, 262.144 Token
+Kontext, Standard) oder **long** (ohne MTP, bis zum Maximum des Modells, bei Qwen4
+1.048.576 Token). Dabei wird nichts heruntergeladen und nichts gelöscht.
+
+Die Einstellung `model` einer Engine gilt nur für die Erstinstallation. Danach lehnt
+**Einstellungen ändern** einen anderen Wert ab: Das Modell wechselt nur über diesen
+Auftrag.
+
+Zorec kann denselben Auftrag vorschlagen. Fehlen Angaben, stellt er in einer Nachricht
+höchstens drei Rückfragen: wofür das Modell gedacht ist, ob Tempo oder Kontext wichtiger
+ist, und ob es Wünsche zu Größe oder Quantisierung gibt. Den Auftrag gibt immer ein
+Mensch frei (ein Administrator), nie Zorec selbst.
+
 ## Konfiguration als Datei
 
 `opstend apply -f cluster.yaml` beschreibt Knoten, Hosts, Proxmox, HA-Cluster und

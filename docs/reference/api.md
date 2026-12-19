@@ -134,6 +134,11 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `DELETE /api/publications/{pub_id}` | operator | Remove a public entry for good: a job |
 | `PUT /api/publications/{pub_id}/sign-in` | operator | Ask people to sign in before a web publication, or no longer: a job |
 | `GET /api/publications/sign-in-groups` | viewer | The groups people can be limited to, as the sign-in service lists them |
+| `GET /api/model-table` | viewer | The live model table: every model engines can load, suggested by a release or added, with size, profiles and origin; per engine which are downloaded, which is active with which profile, and what fits (asked of each engine; an engine that does not answer is listed with `error`) |
+| `POST /api/model-table` | operator | Add a model of Hugging Face to the live table: one job a person approves |
+| `GET /api/model-table/inspect` | operator | What a Hugging Face repository holds: the commit, the license, each GGUF file with size, SHA-256 and quantization, which are MTP draft heads, and for each model file the memory every profile would need on the engine's host (with the draft head of the same quantization for fast) |
+| `DELETE /api/model-table/{model_id}` | admin | Take a model out of the live table |
+| `POST /api/model-service/replace` | operator | Replace the model an engine runs, or switch only its profile: one job a person approves, without AI |
 | `GET /api/model-service` | admin | The model service OpsTend runs for Zorec: the application, whether Zorec uses it, how far its first start is (`starting`: text and percent while the model downloads), the hosts that can run it and, if OpsTend cannot, why |
 | `POST /api/model-service` | admin | Let OpsTend run the model service: one job with a preview |
 | `DELETE /api/model-service` | admin | Stop running the model service: one job with a preview |
@@ -1402,6 +1407,84 @@ The groups people can be limited to, as the sign-in service lists them.
 Role: **viewer**.
 
 ## Model service
+
+### `GET /api/model-table`
+
+The live model table: every model engines can load, suggested by a release or
+added, with size, profiles and origin; per engine which are downloaded, which is
+active with which profile, and what fits (asked of each engine; an engine that
+does not answer is listed with `error`).
+
+Role: **viewer**.
+
+### `POST /api/model-table`
+
+Add a model of Hugging Face to the live table: one job a person approves. The
+files are pinned (commit, size, SHA-256 from the Hub), the engine downloads them into
+quarantine and checks them (structure, reviewed template, size, memory) while the
+model it runs keeps answering; only then is the entry kept.
+
+Role: **operator**.
+
+Body (`TableAdd`):
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `repository` | string | **required** | OWNER/NAME of a Hugging Face repository |
+| `file` | string | **required** | The GGUF file of the model in it |
+| `revision` | string |  | A commit id or branch; empty: its newest commit |
+| `draft` | string |  | An MTP draft head of the same repository (for the profile fast), best of the same quantization |
+| `template` | string |  | A reviewed chat template (see the table's entries); empty: the one of `like`. The template in the file is never used |
+| `id` | string |  | The model id; empty: from the file name |
+| `name` | string |  | A readable name |
+| `like` | string |  | A model of the table of the same architecture (a finetune of it): its options, context and memory profile are taken |
+| `engine` | string |  | The engine that downloads and checks it; empty: the one Zorec uses |
+
+### `GET /api/model-table/inspect`
+
+What a Hugging Face repository holds: the commit, the license, each GGUF file
+with size, SHA-256 and quantization, which are MTP draft heads, and for each model
+file the memory every profile would need on the engine's host (with the draft head
+of the same quantization for fast). Reads metadata only; downloads nothing.
+
+Role: **operator**.
+
+| Parameter | In | Type | Required |
+| --- | --- | --- | --- |
+| `repository` | query | string | yes |
+| `revision` | query | string |  |
+| `engine` | query | string |  |
+| `like` | query | string |  |
+
+### `DELETE /api/model-table/{model_id}`
+
+Take a model out of the live table. Refused while an engine runs it or still
+keeps its files (replace it, or delete its files through a replacement, first).
+
+Role: **admin**.
+
+| Parameter | In | Type | Required |
+| --- | --- | --- | --- |
+| `model_id` | path | string | yes |
+
+### `POST /api/model-service/replace`
+
+Replace the model an engine runs, or switch only its profile: one job a person
+approves, without AI. Prepare (download and check; the old model keeps answering),
+switch (the old one is unloaded, then the new one loaded: a pause of one to two
+minutes), the standard battery, then Zorec uses the new model and the old files
+are deleted. If the battery fails, the old model is loaded again with its previous
+profile and the new files stay. Never two models in memory at once.
+
+Role: **operator**.
+
+Body (`Replace`):
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `to` | string | **required** | A model of the live table; the same model as now switches only the profile |
+| `profile` | string | `"fast"` | fast: the MTP draft head, 262,144 tokens; long: no draft, up to the model's most (1,048,576 for Qwen4) |
+| `engine` | string |  | The engine; empty: the one Zorec uses |
 
 ### `GET /api/model-service`
 

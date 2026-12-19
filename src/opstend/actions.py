@@ -161,6 +161,9 @@ WITH_JOB = frozenset(
         "host.update_check",
         "host.update_keep",
         "model_service.start",
+        "model_service.add",
+        "model_service.prepare",
+        "model_service.switch",
         "vulnerability_data.load",
         "workload.first_start",
         "workload.update",
@@ -233,9 +236,14 @@ OWN_ENDPOINT = frozenset(
         "emergency.grant",
         "emergency.revoke",
         "emergency.switch",
+        "model_service.add",
         "model_service.connect",
         "model_service.forget",
+        "model_service.keep",
+        "model_service.prepare",
+        "model_service.prove",
         "model_service.start",
+        "model_service.switch",
         "opstend.self_update",
         "panel.action",
         "entry.image",
@@ -284,8 +292,13 @@ ADMIN_ONLY = frozenset(
         "proxmox.adopt_on_node",
         "emergency.approve",
         "emergency.grant",
+        "model_service.add",
         "model_service.connect",
         "model_service.forget",
+        "model_service.keep",
+        "model_service.prepare",
+        "model_service.prove",
+        "model_service.switch",
         "vpn.access",
         "vpn.move",
         "vulnerability_data.connect",
@@ -1093,6 +1106,69 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
                 workload=w(p),
             ),
         ),
+        "model_service.add": (
+            Category.DEPLOY,
+            lambda p: tr(
+                "{workload} downloads {model} ({size}) pinned to {repository}@{revision} and "
+                "checks it; the model it runs keeps answering. Only then is {model} kept in "
+                "the model table",
+                workload=w(p),
+                model=p["entry"].get("id"),
+                size=p.get("size") or "?",
+                repository=p["entry"].get("repository"),
+                revision=str(p["entry"].get("revision") or "")[:12],
+            ),
+        ),
+        "model_service.prepare": (
+            Category.DEPLOY,
+            lambda p: tr(
+                "{workload} downloads and checks {model} ({size}) unless it has it; {old} keeps "
+                "answering. Nothing else changes",
+                workload=w(p),
+                model=p["to"],
+                size=p.get("size") or "?",
+                old=p["from"],
+            ),
+        ),
+        "model_service.switch": (
+            Category.DEPLOY,
+            lambda p: tr(
+                "{workload} unloads {old}, then loads {new} with the profile {profile}. The AI "
+                "does not answer for about one to two minutes. If {new} does not load, {old} "
+                "is loaded again",
+                workload=w(p),
+                old=p["from"],
+                new=p["to"],
+                profile=p["profile"],
+            ),
+        ),
+        "model_service.prove": (
+            Category.DEPLOY,
+            lambda p: tr(
+                "Run the standard battery against {model}: a German question, a tool call, "
+                "JSON, a long prompt, speed and the host's free memory. If a check fails, "
+                "{old} is loaded again with its previous profile and Zorec stays on it",
+                model=p["to"],
+                old=p["from"],
+            ),
+        ),
+        "model_service.keep": (
+            Category.DEPLOY,
+            lambda p: (
+                tr(
+                    "Zorec uses {model} with the profile {profile}",
+                    model=p["to"],
+                    profile=p["profile"],
+                )
+                if p["from"] == p["to"]
+                else tr(
+                    "Zorec uses {new}; the files of {old} are deleted from {workload}",
+                    new=p["to"],
+                    old=p["from"],
+                    workload=w(p),
+                )
+            ),
+        ),
         "vulnerability_data.https": (
             Category.DEPLOY,
             lambda p: tr(
@@ -1580,6 +1656,13 @@ FACTS: dict[str, Callable[[dict[str, Any], Store], Any]] = {
     # Zorec's model sources as they were previewed: what the step changes.
     "model_service.connect": lambda p, s: _ai_facts(s),
     "model_service.forget": lambda p, s: _ai_facts(s),
+    # The model an engine runs and the table entry as they were previewed.
+    "model_service.switch": lambda p, s: [
+        (json.loads(s.meta("model-service.active") or "{}") or {}).get(p["workload"]),
+        ((s.get("workload", p["workload"]) or {}).get("settings") or {}).get("model"),
+        s.get("model_table", p["to"]),
+    ],
+    "model_service.keep": lambda p, s: _ai_facts(s),
     "workload.offsite_push": _offsite_facts,
     # The place as it was previewed: another address or kind makes it stale.
     "storage.check": lambda p, s: (s.get(locations.KIND, str(p["location"])) or {}).get("target"),
@@ -2099,6 +2182,8 @@ class DemoBackend:
             "workload.close",
             "model_service.connect",
             "model_service.forget",
+            "model_service.prepare",
+            "model_service.switch",
             "vulnerability_data.connect",
             "vulnerability_data.https",
             "vulnerability_data.use",
@@ -2109,6 +2194,9 @@ class DemoBackend:
     async def undo(self, action: str, p: dict[str, Any], result: dict[str, Any]) -> None:
         if action in ("model_service.connect", "model_service.forget") and "before" in result:
             await self.model_service("undo:" + action, result)
+            return
+        if action in ("model_service.prepare", "model_service.switch"):
+            await self.model_service("undo:" + action, {**p, **result})
             return
         if (
             action in ("vulnerability_data.use", "vulnerability_data.https",
@@ -3230,6 +3318,7 @@ class LiveBackend:
         {"adapter.build", "vpn.access", "network.port_profile", "workload.close", "secrets.move",
          "secrets.initialize",
          "router.block", "router.unblock", "model_service.connect", "model_service.forget",
+         "model_service.prepare", "model_service.switch",
          "vulnerability_data.connect", "vulnerability_data.https", "vulnerability_data.use",
          "host.update_snapshot", "host.patch", "host.update_vote", "host.update_apps_stop",
          *ENTRY_REVERSIBLE}
@@ -3248,6 +3337,9 @@ class LiveBackend:
             return
         if action in ("model_service.connect", "model_service.forget") and "before" in result:
             await self.model_service("undo:" + action, result)
+            return
+        if action in ("model_service.prepare", "model_service.switch"):
+            await self.model_service("undo:" + action, {**p, **result})
             return
         if (
             action in ("vulnerability_data.use", "vulnerability_data.https",
