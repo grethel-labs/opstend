@@ -199,10 +199,10 @@ class FreeIPA:
                         "givenname": "OpsTend", "sn": "Service", "userpassword": first,
                     })  # fmt: skip
                 await self._call(client, "role_add_member", [ROLE], {"user": [ACCOUNT]})
-                await self._applications(client)
                 await ensure_group(
                     lambda m, a, o: self._call(client, m, a, o), AI_GROUP, AI_GROUP_DESCRIPTION
                 )
+                await self._applications(client)
             finally:
                 with suppress(httpx.HTTPError):
                     await self._rpc(client, "session_logout", {})
