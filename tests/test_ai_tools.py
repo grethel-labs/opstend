@@ -119,6 +119,8 @@ def test_no_tool_leads_to_an_approval_or_a_secret():
                 # Both only prepare a job that a person approves (an administrator).
                 "/api/model-table",
                 "/api/model-service/replace",
+                # A review on a copy; for an AI the job waits for a person.
+                "/api/workloads/{id}/reviews",
             ), "a new route that changes something needs a look at what it can do"
 
 
@@ -483,3 +485,30 @@ def test_an_ai_can_neither_start_a_waiting_job_nor_move_an_approved_one(client):
                                  "fingerprint": waiting["fingerprint"]}))  # fmt: skip
     after = client.get(f"/api/jobs/{waiting['id']}").json()["job"]
     assert after["state"] == "awaiting_approval" and after["approved_by"] is None
+
+
+def test_an_ai_prepares_an_update_review_and_reads_it_but_a_person_starts_it(client):
+    rt = client.rt
+    mcp = Mcp(client, access(client))
+    tools = mcp.tools()
+    assert {"list_update_reviews", "get_update_review", "prepare_update_review"} <= set(tools)
+    failed, text, found = mcp.call("prepare_update_review", id="mqtt-broker")
+    assert not failed, text
+    job = client.get(f"/api/jobs/{found['result']['job']}").json()["job"]
+    assert job["state"] == "awaiting_approval" and job["requested_by"] == "ai:assistant"
+    assert job["steps"][0]["action"] == "app.update.review"
+    # Nothing is reviewed until a person approves the job.
+    failed, text, found = mcp.call("list_update_reviews", id="mqtt-broker")
+    assert not failed and found["result"]["entries"] == []
+    approved = client.post(f"/api/jobs/{job['id']}/approve",
+                           json={"fingerprint": job["fingerprint"]})  # fmt: skip
+    assert approved.status_code == 200, approved.text
+    for _ in range(100):
+        listed = mcp.call("list_update_reviews", id="mqtt-broker")[2]["result"]["entries"]
+        if listed and listed[0]["state"] == "passed":
+            break
+        asyncio.run(asyncio.sleep(0.05))
+    assert listed and "probes" not in listed[0]
+    failed, text, found = mcp.call("get_update_review", id="mqtt-broker", review=listed[0]["id"])
+    assert not failed and found["result"]["id"] == listed[0]["id"] and "probes" in found["result"]
+    assert rt.store.get("update_review", listed[0]["id"]) is not None

@@ -40,6 +40,9 @@ class StepState(StrEnum):
 class Finding(Stored):
     text: str
     level: Literal["info", "attention", "blocker"] = "info"
+    # What the new version may do more than the running one (`verdict.growth`): the
+    # notifications name it. Left out when false.
+    growth: bool = Field(default=False, exclude_if=lambda value: not value)
 
 
 class Step(Stored):
