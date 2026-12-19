@@ -977,6 +977,20 @@ test("two quick changes of the rules are stored in the order they were made", as
   expect(await rules()).toEqual({ timing: "exploited_at_once", min_severity: null, min_epss: null });
 });
 
+test("a Proxmox server that OpsTend runs on is one machine, with its VMs and containers together", async ({ page }) => {
+  await page.goto("/#/infra");
+  const rows = page.locator("tr.link", { hasText: "nuc-a" });
+  await expect(rows).toHaveCount(1);
+  await expect(rows.first()).toContainText("Proxmox VE 9.3.1");
+  await expect(page.getByRole("link", { name: "Proxmox clusters" })).toBeVisible();
+  // The old link by the Proxmox node's id leads to the same machine.
+  await page.goto("/#/hosts/pve%3Ahome%3Anode%3Anuc-a");
+  await expect(page.getByTestId("host-kind")).toContainText("Proxmox VE 9.3.1");
+  await expect(page).toHaveURL(/hosts\/linux%3Anuc-a/);
+  await expect(page.getByText("Proxmox cluster")).toBeVisible();
+  await expect(page.locator("tr.link", { hasText: "Proxmox" }).first()).toBeVisible();
+});
+
 test("a host console opens beside the host details, grows and keeps its session", async ({ page }) => {
   await page.goto("/#/hosts/linux%3Anuc-c");
   const panel = page.locator(".console-panel");

@@ -271,6 +271,10 @@ def preview(
     host OpsTend picks gets: if it does not fit, there is no host and the problem says why.
     """
     others = [x for x in workloads if x.id != w.id]
+    # A Proxmox node id that is a Linux host as well (`core.machines`) names that machine.
+    now = next((h.id for h in hosts if w.host_id in h.aliases), None)
+    if now:
+        w = w.model_copy(update={"host_id": now})
     ranked = candidates(
         w, hosts, [], reservations(others), adapter.architectures, others, listening
     )

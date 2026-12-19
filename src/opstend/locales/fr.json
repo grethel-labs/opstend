@@ -4849,7 +4849,7 @@
  "Copy it now: it is shown only this once. OpsTend does not keep it.": "Copie-la maintenant : elle n'est affichée qu'une seule fois. OpsTend ne la conserve pas.",
  "Everyone's keys": "Clés de tout le monde",
  "Example": "Exemple",
- "Give the key a name of 1 to 60 characters.": "Donne à la clé un nom de 1 à 60 caractères.",
+ "Give the key a name of 1 to 60 letters, digits, spaces, dots, dashes or underscores (no umlauts).": "Donne à la clé un nom de 1 à 60 lettres, chiffres, espaces, points, tirets ou tirets bas (sans accents).",
  "Groups that only make AI keys": "Groupes qui créent seulement des clés IA",
  "Keys for programs that use the fleet's AI models (apps, coding tools, Home Assistant). They reach the local models only and work as long as you are in the group ai of the Directory.": "Clés pour les programmes qui utilisent les modèles d'IA de la flotte (apps, outils de code, Home Assistant). Elles n'atteignent que les modèles locaux et fonctionnent tant que tu es dans le groupe ai du Directory.",
  "Last used": "Dernière utilisation",
@@ -4905,5 +4905,11 @@
  "{service} is an image built on a host.": "{service} est une image construite sur un hôte.",
  "{service} starts containers of its own.": "{service} démarre ses propres conteneurs.",
  "Make {count} Proxmox container": "Créer {count} conteneur Proxmox",
- "Make {count} Proxmox containers": "Créer {count} conteneurs Proxmox"
+ "Make {count} Proxmox containers": "Créer {count} conteneurs Proxmox",
+ "Proxmox storage": "Stockage Proxmox",
+ "Past this many tokens in a UTC day a person key is answered with 429 until midnight.": "Au-delà de ce nombre de jetons dans une journée UTC, une clé personnelle reçoit 429 jusqu'à minuit.",
+ "Requests a minute per person key": "Requêtes par minute par clé personnelle",
+ "The public port (9447, person keys, local models only) answers 429 to a key past this many requests in a minute.": "Le port public (9447, clés personnelles, modèles locaux seulement) répond 429 à une clé qui dépasse ce nombre de requêtes en une minute.",
+ "The public port accepts connections": "Le port public accepte les connexions",
+ "Tokens a day per person key": "Jetons par jour par clé personnelle"
 }

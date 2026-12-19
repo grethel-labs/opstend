@@ -33,6 +33,7 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
 
+from opstend.core import machines
 from opstend.core.jobs import Context, Job, JobError, Step
 from opstend.core.store import Store
 from opstend.i18n import tr
@@ -116,13 +117,8 @@ def candidates(store: Store) -> list[dict[str, Any]]:
 
 
 def twins(store: Store) -> set[str]:
-    """Proxmox nodes that are a Linux host OpsTend manages as well: the same address."""
-    linux = {h.get("address") for h in store.list("host") if h.get("platform") == "linux"}
-    return {
-        h["id"]
-        for h in store.list("host")
-        if h.get("platform") == "proxmox" and h.get("address") in linux
-    }
+    """Proxmox nodes that are a Linux host OpsTend manages as well (`core.machines`)."""
+    return set(machines.pairs(store.list("host")))
 
 
 def belongs(store: Store, doc: dict[str, Any], found: dict[str, Any]) -> bool:
