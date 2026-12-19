@@ -129,3 +129,15 @@ def test_a_new_installation_takes_the_default_and_existing_ones_keep_theirs(demo
     w = Workload(id="new", name="New")
     review_settings.apply_default(rt.store, w)
     assert w.updates == UpdatePolicy.ASK
+
+
+def test_the_updates_of_an_application_name_its_open_review(demo):
+    rt, client = demo
+    assert client.get("/api/workloads/kuma/updates").json()["review"] is None
+    rt.store.put(
+        "update_review",
+        "kuma:0123456789ab",
+        {"id": "kuma:0123456789ab", "workload": "kuma", "kind": "patch", "state": "waits",
+         "created_at": "2026-12-19T10:00:00+00:00"},
+    )  # fmt: skip
+    assert client.get("/api/workloads/kuma/updates").json()["review"] == "kuma:0123456789ab"

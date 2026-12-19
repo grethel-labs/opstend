@@ -56,7 +56,10 @@ def install_default(rt: Runtime, w: Workload) -> None:
 def shown(rt: Runtime, w: Workload) -> dict[str, Any]:
     """What `GET /api/workloads/{id}/updates` says about reviews: the open one, and that
     the rule waits for nodes that are behind."""
-    out: dict[str, Any] = {"review": None}
+    from opstend.workloads.reviews import store
+
+    open_ = store.open_review(rt.store, w.id)
+    out: dict[str, Any] = {"review": open_.id if open_ else None}
     if w.updates == UpdatePolicy.AUTONOMOUS and (old := _not_everywhere(rt)):
         out["review_note"] = tr(
             "Autonomous updates take effect once every node is up to date ({nodes}); until "
