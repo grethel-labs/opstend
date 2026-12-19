@@ -34,11 +34,14 @@ from opstend.i18n import tr, trn
 from opstend.workloads import requirements, uses
 from opstend.workloads.catalog import Adapter, AdapterStatus, Setting, SettingType
 from opstend.workloads.models import (
+    DIRECTORY_SCOPES,
+    SCOPES,
     DeviceRequest,
     Egress,
     NetworkPolicy,
     Resources,
     Workload,
+    scope_text,
 )
 from opstend.workloads.plan import candidates, match_devices, reservations
 from opstend.workloads.registry import image_parts, parse_version, tag_and_digest
@@ -638,6 +641,65 @@ def built_from(current: Workload, target: Workload, new: Adapter) -> dict[str, A
 
 def _plain_test(t: dict[str, Any]) -> dict[str, Any]:
     return {k: v for k, v in t.items() if k not in ("ok", "detail")}
+
+
+def _scope_rank(scope: str | None) -> int:
+    for order in (SCOPES, DIRECTORY_SCOPES):
+        if scope in order:
+            return order.index(scope)
+    return 0
+
+
+def widens(old: Adapter, new: Adapter) -> list[str]:
+    """What a newer version of an adapter may reach or do that the older one may not, in
+    plain words; empty when it gets no wider rights. The rules by which `describe` lets a
+    person decide an update, read from the two definitions instead of an application, plus
+    the services of the fleet a version fills (`provides`) or uses (`uses`), and a wider key
+    for one it uses already. What it gives up is never a reason."""
+    lines: list[str] = []
+    mine, theirs = old.network, new.network
+    if WIDTH[Egress(theirs.egress)] > WIDTH[Egress(mine.egress)] and (
+        theirs.egress == Egress.INTERNET
+    ):
+        lines.append(tr("May reach the internet"))
+    elif theirs.egress == Egress.ALLOWLIST and mine.egress != Egress.INTERNET:
+        if added := _hosts(theirs) - _hosts(mine):
+            lines.append(tr("May also reach {hosts}", hosts=_list(added)))
+    if theirs.lan and not mine.lan:
+        lines.append(tr("May reach devices in your local network"))
+    before = {s.name: s for s in old.services}
+    was = {_port_key(n, p): p for n, s in before.items() for p in s.ports}
+    for service in new.services:
+        for port in service.ports:
+            key = _port_key(service.name, port)
+            reach, had = str(port.exposure), was.get(key)
+            if had is None and reach != "internal":
+                lines.append(_new_port(reach, key[1], key[0]))
+            elif had is not None and REACH.get(reach, 0) > REACH.get(str(had.exposure), 0):
+                lines.append(_wider_port(reach, key[1], key[0]))
+    known = {(d.kind, d.selector) for d in old.devices}
+    for d in new.devices:
+        if (d.kind, d.selector) not in known:
+            lines.append(tr("Asks for a device: {device}", device=f"{d.kind} {d.selector}".strip()))
+    for service in new.services:
+        prev = before.get(service.name)
+        if extra := set(service.capabilities) - set(prev.capabilities if prev else []):
+            lines.append(tr("{service} gets the capability {capability}",
+                            service=service.name, capability=_list(extra)))  # fmt: skip
+        if service.nested_containers and not (prev and prev.nested_containers):
+            lines.append(tr("{service} starts containers of its own", service=service.name))
+        if prev is not None and prev.read_only and not service.read_only:
+            lines.append(tr("{service} may write to its own image", service=service.name))
+    if filled := {str(s) for s in new.provides} - {str(s) for s in old.provides}:
+        lines.append(tr("Fills {slots} for the whole fleet", slots=_list(filled)))
+    used = {str(u.slot): u for u in old.uses}
+    if added := {str(u.slot) for u in new.uses} - set(used):
+        lines.append(tr("Uses {slots} of the fleet, with a key of its own", slots=_list(added)))
+    for u in new.uses:
+        prev_use = used.get(str(u.slot))
+        if prev_use is not None and _scope_rank(u.scope) > _scope_rank(prev_use.scope):
+            lines.append(str(scope_text(u.scope)))
+    return lines
 
 
 def fleet_of(store: Store) -> tuple[list[Host], list[Workload]]:

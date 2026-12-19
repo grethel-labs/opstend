@@ -79,13 +79,14 @@ def write(folder: Path, addresses: list[str]) -> None:
         target, part = folder / file, folder / f".{file}.part"
         old = target.stat() if target.exists() else None
         part.unlink(missing_ok=True)
-        fd = os.open(part, os.O_WRONLY | os.O_CREAT | os.O_EXCL, mode)
+        fd = os.open(part, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, mode)
         with os.fdopen(fd, "wb") as fh:
+            # Owner and rights on the open file, never by path (see service_folder).
+            if old is not None:
+                os.fchmod(fh.fileno(), old.st_mode & 0o777)
+                if os.geteuid() == 0:
+                    os.fchown(fh.fileno(), old.st_uid, old.st_gid)
             fh.write(content)
-        if old is not None:
-            os.chmod(part, old.st_mode & 0o777)
-            if os.geteuid() == 0:
-                os.chown(part, old.st_uid, old.st_gid)
         part.replace(target)
 
 
