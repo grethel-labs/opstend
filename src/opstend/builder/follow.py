@@ -106,9 +106,7 @@ def repository_of(adapter: Adapter, taken: Mapping[str, str]) -> str | None:
     return None
 
 
-def entry_of(
-    item: Found, adapters: dict[str, Adapter], taken: Mapping[str, str]
-) -> Adapter | None:
+def entry_of(item: Found, adapters: dict[str, Adapter], taken: Mapping[str, str]) -> Adapter | None:
     """The approved or built-in catalog entry the found service is a version of, or None."""
     entry = adapters.get(item.adapter)
     if entry is None or not item.repository:
