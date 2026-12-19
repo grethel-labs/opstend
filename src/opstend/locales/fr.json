@@ -5189,6 +5189,9 @@
  "{name}: {problem}": "{name} : {problem}",
  "this slot has no recovery inventory entry": "cet emplacement n'a pas d'entrée dans l'inventaire de reprise",
  "no application fills this slot yet": "aucune application ne remplit encore cet emplacement",
-  "Only a volume without backups can stay empty in a trial.": "Seul un volume sans sauvegarde peut rester vide lors d'un essai.",
-  "A secret has no value of its own in a trial.": "Un secret n'a pas de valeur propre lors d'un essai."
+ "Only a volume without backups can stay empty in a trial.": "Seul un volume sans sauvegarde peut rester vide lors d'un essai.",
+ "A secret has no value of its own in a trial.": "Un secret n'a pas de valeur propre lors d'un essai.",
+ "OpsTend needs the Proxmox API of this server to set the firewall of the containers. Add this Proxmox system first.": "OpsTend a besoin de l'API Proxmox de ce serveur pour régler le pare-feu des conteneurs. Ajoutez d'abord ce système Proxmox.",
+ "OpsTend has no access to the Proxmox API of this server.": "OpsTend n'a pas accès à l'API Proxmox de ce serveur.",
+ "The firewall of {unit} could not be set: {error}": "Le pare-feu de {unit} n'a pas pu être réglé : {error}"
 }

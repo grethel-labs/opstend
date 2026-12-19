@@ -150,6 +150,7 @@ from opstend.vpn.manager import (
     status_on,
 )
 from opstend.workloads import (
+    backends,
     emergency,
     engines,
     fence,
@@ -384,6 +385,7 @@ class Runtime:
                 lambda: {src.id: src for src in network_modules.sources(self)},
                 self.machines,  # type: ignore[arg-type]
             )
+        backends.CONTEXT["proxmox"] = self.proxmox_clients
         actions.register(self.registry, self.store, self.backend)
         self.registry.register(directory_setup.Setup(self))
         self.registry.register(pve_on_node.AdoptOnNode(self))
@@ -1370,6 +1372,12 @@ class Runtime:
         if vpn is None:
             return {}
         return await asyncio.wait_for(status_on(self.runner_for(vpn.hub_node)), 20)
+
+    def proxmox_clients(self) -> list[Any]:
+        """The API clients of every Proxmox system OpsTend has (for the runtimes that need
+        them, `workloads.backends.CONTEXT`)."""
+        self.refresh_integrations()
+        return list(self.integrations.proxmox)
 
     def proxmox_adapter(self, cluster_id: str) -> Any:
         self.refresh_integrations()
