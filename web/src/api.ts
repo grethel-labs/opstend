@@ -6,7 +6,7 @@ import { ONLINE_DEMO } from "./mode";
 export type Session = {
   user: string | null;
   name?: string;
-  role?: "viewer" | "operator" | "admin";
+  role?: "ai" | "viewer" | "operator" | "admin";
   csrf?: string;
   lang?: Lang;
   demo: boolean;

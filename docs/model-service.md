@@ -303,6 +303,13 @@ approved jobs and read back both settings. A deployed application acquired its o
 A grant that named an unconfigured provider was refused. The gateway's own tests use
 HTTPS stand-ins to exercise an outage, fallback and return to the local model.
 
+## API keys for people
+
+People in the Directory group `ai` (or an administrators' group) make their own keys for
+the local models on the page **My API keys**, and an administrator can publish the
+gateway's port for those keys as `ai.<domain>`. See
+[People's own AI API keys](ai-keys.md).
+
 ## Going back
 
 **Stop running the model service** prepares one job: Zorec stops using it (its
