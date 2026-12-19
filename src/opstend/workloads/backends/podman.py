@@ -361,3 +361,8 @@ class PodmanBackend:
 
 
 PODMAN = PodmanBackend()
+
+
+def backend(context: dict[str, Any]) -> PodmanBackend:
+    """The backend for the runtime registry; it needs nothing from the context."""
+    return PODMAN

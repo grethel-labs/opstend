@@ -6,6 +6,12 @@
    ],
    "body": []
   },
+  "DELETE /api/ai-keys/{key_id}": {
+   "required": [
+    "path:key_id"
+   ],
+   "body": []
+  },
   "DELETE /api/build-sources/{host}": {
    "required": [
     "path:host"
@@ -94,6 +100,14 @@
    "required": [
     "path:build_id"
    ],
+   "body": []
+  },
+  "GET /api/ai-keys": {
+   "required": [],
+   "body": []
+  },
+  "GET /api/ai-keys/publication": {
+   "required": [],
    "body": []
   },
   "GET /api/app-updates": {
@@ -837,6 +851,14 @@
     "allow_images",
     "attempts",
     "hint"
+   ]
+  },
+  "POST /api/ai-keys": {
+   "required": [
+    "body:name"
+   ],
+   "body": [
+    "name"
    ]
   },
   "POST /api/application-operations": {

@@ -264,6 +264,14 @@ arrivano da variabili d'ambiente o da file, mai dallo YAML stesso. Vedi
 Crea token in **Impostazioni → Accesso API** e inviali come
 `Authorization: Bearer <token>`. Vedi [reference/api.md](../reference/api.md).
 
+## Chiavi API IA personali
+
+Le persone del gruppo `ai` del Directory (o di un gruppo di amministratori) creano chiavi
+proprie per i modelli di IA locali della flotta nella pagina **Le mie chiavi API**; una
+chiave smette di funzionare pochi minuti dopo che il suo titolare ha lasciato il gruppo.
+Un amministratore pubblica la porta del gateway per queste chiavi come `ai.example.org`,
+senza pagina di accesso. Vedi [People's own AI API keys](../ai-keys.md).
+
 ## Collegare sistemi tramite file
 
 Per la maggior parte delle configurazioni basta l'app web. Per la gestione della

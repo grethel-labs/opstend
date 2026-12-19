@@ -60,12 +60,16 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `POST /api/setup/outside/copies` |  | On a fresh machine, with its setup code: the copies of OpsTend's state in the storage outside the fleet, newest first (`snapshot`, `time`, `name`, `bytes`) |
 | `POST /api/setup/outside` |  | On a fresh machine, with its setup code: fetch a copy of OpsTend's state from the storage outside the fleet, open it with the recovery code and restore it |
 | `POST /api/setup` |  | Create the first administrator on a fresh node |
-| `PUT /api/session/lang` | viewer | Change the language of this session and of the account (`de` or `en`): the next sign-in, every node and the notifications to this person use it too |
+| `PUT /api/session/lang` | ai | Change the language of this session and of the account (`de` or `en`): the next sign-in, every node and the notifications to this person use it too |
 | `GET /api/account/security` | signed-in person (web app only) | Whether signing in asks for a second factor, and how many recovery codes are left |
 | `POST /api/account/second-factor` | signed-in person (web app only) | A new key for an authenticator app |
 | `POST /api/account/second-factor/confirm` | signed-in person (web app only) | Turn the second factor on with a code from the app |
 | `POST /api/account/second-factor/off` | signed-in person (web app only) | Turn the second factor off |
 | `POST /api/account/second-factor/recovery-codes` | signed-in person (web app only) | New recovery codes; the old ones stop working |
+| `GET /api/ai-keys` | signed-in person (web app only) | Your API keys for the fleet's AI models, with when they were made and last used and how many requests they made today |
+| `POST /api/ai-keys` | signed-in person (web app only) | Make an API key for yourself |
+| `DELETE /api/ai-keys/{key_id}` | signed-in person (web app only) | Revoke a key: it is refused from the next request on |
+| `GET /api/ai-keys/publication` | signed-in person (web app only) | Administrators: the AI gateway's public port (it takes person keys only) and where it is published |
 | `GET /api/users` | admin (web app only) | The accounts, without anything secret |
 | `POST /api/users` | admin (web app only) | Add an account: `viewer` sees, `operator` also changes and approves, `admin` also manages accounts, the cluster and settings |
 | `PUT /api/users/{user_id}` | admin (web app only) | Change someone's role, give them a new password or remove their second factor (for a lost phone) |
@@ -422,7 +426,7 @@ Body (`FirstAdmin`):
 Change the language of this session and of the account (`de` or `en`): the next
 sign-in, every node and the notifications to this person use it too.
 
-Role: **viewer**.
+Role: **ai**.
 
 Body (`Lang`):
 
@@ -1504,6 +1508,57 @@ Body (`Switch`):
 | Field | Type | Default | Meaning |
 | --- | --- | --- | --- |
 | `on` | boolean | **required** |  |
+
+## AI keys
+
+### `GET /api/ai-keys`
+
+Your API keys for the fleet's AI models, with when they were made and last
+used and how many requests they made today. `all`: every person's keys
+(administrators only). `person` is empty for an account that is not in the
+Directory: such an account cannot have keys. The keys themselves are never shown
+again after they are made.
+
+Role: **signed-in person (web app only)**.
+
+| Parameter | In | Type | Required |
+| --- | --- | --- | --- |
+| `all` | query | boolean |  |
+
+### `POST /api/ai-keys`
+
+Make an API key for yourself. The answer holds the key (`key`, starting with
+`gwp_`): it is shown this once and kept nowhere, only a hash at the AI gateway.
+Only people from the Directory who are in the group ai (or an administrators'
+group) get one; it stops working when they leave it.
+
+Role: **signed-in person (web app only)**.
+
+Body (`NewKey`):
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `name` | string | **required** | What the key is for |
+
+### `DELETE /api/ai-keys/{key_id}`
+
+Revoke a key: it is refused from the next request on. Your own keys, or any
+person's for an administrator.
+
+Role: **signed-in person (web app only)**.
+
+| Parameter | In | Type | Required |
+| --- | --- | --- | --- |
+| `key_id` | path | string | yes |
+
+### `GET /api/ai-keys/publication`
+
+Administrators: the AI gateway's public port (it takes person keys only) and
+where it is published. Publish it with `POST /api/publications` (kind workload,
+this workload, service and port, `sign_in` mode none, `upstream_https`): an API
+client cannot sign in on a web page, the gateway checks the key itself.
+
+Role: **signed-in person (web app only)**.
 
 ## Vulnerability data
 

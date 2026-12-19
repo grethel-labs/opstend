@@ -108,7 +108,9 @@ def routes(
             raise HTTPException(422, invalid(exc)) from exc
         if settings.enabled and not (settings.issuer and settings.client_id):
             raise HTTPException(422, tr("Give the provider's address and the client id."))
-        if settings.enabled and not (settings.admins or settings.operators or settings.viewers):
+        if settings.enabled and not (
+            settings.admins or settings.operators or settings.viewers or settings.ai
+        ):
             raise HTTPException(422, tr("Name at least one group that gets a role."))
         old = oidc.load(rt.store)
         if (
@@ -236,7 +238,8 @@ def routes(
         if user.get("role") not in (None, role):
             user["epoch"] = int(user.get("epoch", 0)) + 1  # old sessions keep no old rights
         user.update(name=name, role=role, source="oidc", issuer=settings.issuer, subject=str(claims["sub"]),
-                    email=str(claims.get("email", ""))[:200], groups=groups[:50])  # fmt: skip
+                    email=str(claims.get("email", ""))[:200], groups=groups[:50],
+                    directory_name=oidc.directory_name(claims))  # fmt: skip
         if not rt.island.cut_off:
             await rt.write({"op": "put", "kind": "user", "id": uid, "data": user})
         s = sessions.create(

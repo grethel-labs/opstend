@@ -28,10 +28,11 @@ def test_unknown_runtime_is_refused() -> None:
         backends.backend_for(workload("nope"))
 
 
-def test_every_runtime_is_module_attr() -> None:
-    for target in backends.RUNTIMES.values():
+def test_every_runtime_is_a_module_and_a_factory() -> None:
+    for name, target in backends.RUNTIMES.items():
         module, _, attr = target.partition(":")
-        assert module.startswith("opstend.workloads.backends.") and attr.isupper()
+        assert module.startswith("opstend.workloads.backends.") and attr
+        assert backends.load(name, {"anything": 1}).name == name
 
 
 def test_offered_names_every_runtime() -> None:

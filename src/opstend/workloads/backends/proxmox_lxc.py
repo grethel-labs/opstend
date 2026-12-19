@@ -671,3 +671,8 @@ class ProxmoxLxcBackend:
 
 
 PROXMOX_LXC = ProxmoxLxcBackend()
+
+
+def backend(context: dict[str, Any]) -> ProxmoxLxcBackend:
+    """The backend for the runtime registry; it needs nothing from the context."""
+    return PROXMOX_LXC
