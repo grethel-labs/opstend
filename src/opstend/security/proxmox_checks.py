@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import hashlib
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 from urllib.parse import quote, urlencode
 
@@ -24,7 +24,7 @@ import httpx
 
 from opstend.adapters.proxmox import Proxmox, ProxmoxError, guest_id
 from opstend.core.models import Finding, FindingKind, Severity
-from opstend.i18n import tr
+from opstend.i18n import tr, trn
 from opstend.onboarding.proxmox import ROLE, USER, own_token
 from opstend.proxmox import firewall
 from opstend.proxmox.firewall import FirewallView
@@ -53,6 +53,8 @@ class Facts:
     # Whether the role OpsTend is OpsTend's to keep: a Proxmox system added in the web app
     # with OpsTend's own token. One from the configuration file has a role of its owner's.
     own_role: bool = True
+    # The guests OpsTend manages (the pool or the tag `opstend`), by id.
+    managed: set[str] = field(default_factory=set)
 
 
 async def gather(pve: Proxmox, own_role: bool = False) -> Facts:
@@ -95,6 +97,13 @@ async def gather(pve: Proxmox, own_role: bool = False) -> Facts:
         backed_up=await _backed_up(pve, jobs, optional),
         role=role if isinstance(role, dict) else None,
         own_role=own_role,
+        managed={
+            guest_id(pve.cluster, r["vmid"])
+            for r in resources
+            if r.get("type") in ("qemu", "lxc")
+            and r.get("vmid") is not None
+            and (r.get("pool") == "opstend" or "opstend" in str(r.get("tags") or "").split(";"))
+        },
     )
 
 
@@ -206,15 +215,39 @@ def _firewall(facts: Facts, first: str) -> list[Finding]:
     if not scopes or scopes[0].kind != "cluster":
         return []
     if not scopes[0].enabled:
+        managed = sorted(facts.managed)
+        offered = (
+            [
+                _finding(
+                    "firewall-managed", first, Severity.HIGH,
+                    tr("The Proxmox firewall is off, so the rules of OpsTend's guests do nothing"),
+                    trn(
+                        "{count} guest that OpsTend manages relies on firewall rules that "
+                        "Proxmox does not apply while the datacenter firewall is off.",
+                        "{count} guests that OpsTend manages rely on firewall rules that "
+                        "Proxmox does not apply while the datacenter firewall is off.",
+                        count=len(managed), by="count",
+                    ),
+                    tr("Open Hosts → Proxmox clusters → Firewall and choose \"Turn on safely\": "
+                       "OpsTend keeps the web interface, SSH and its own ports open, turns the "
+                       "firewall on with a deadline, and the host takes it back by itself unless "
+                       "OpsTend confirms. You approve the preview first."),
+                )
+            ]
+            if managed
+            else []
+        )  # fmt: skip
         return [
+            *offered,
             _finding(
                 "firewall", first, Severity.HIGH,
                 tr("The Proxmox firewall is off"),
                 tr("No firewall rule of cluster {cluster} is applied: every guest and the web "
                    "interface on port 8006 are reachable from all networks.",
                    cluster=facts.cluster),
-                tr("Turn it on under Datacenter → Firewall → Options once rules allow SSH and "
-                   "port 8006 from your management network."),
+                tr("Turn it on under Hosts → Proxmox clusters → Firewall: OpsTend keeps SSH, "
+                   "port 8006 and its own ports open, and the host takes it back by itself if "
+                   "OpsTend loses contact."),
             )
         ]  # fmt: skip
     return [

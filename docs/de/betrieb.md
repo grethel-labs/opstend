@@ -10,6 +10,17 @@ Anwendungen dann womöglich nicht mehr, bis er aktualisiert ist. Ab 0.13 überge
 gespeicherte Felder, die sie nicht kennen. OpsTend startet Anwendungen nur dann von selbst
 anderswo, wenn ihr Host eine Version hat, die ihre alte Kopie stoppen kann.
 
+## Wartende Aufträge jetzt, heute Nacht oder zu einer Zeit ausführen
+
+Auf der Seite **Aufträge** hat ein Auftrag, der auf eine Freigabe oder auf das Wartungsfenster wartet, einen Knopf **Ausführen …**. **Alle ausstehenden ausführen …** startet alle solchen Aufträge in einem Block. Beide fragen, wann: **sofort**, **im nächsten Wartungsfenster** (mit der echten Uhrzeit) oder **zu einer bestimmten Zeit** in der Zeitzone des Wartungsfensters. Eine Zeit in der Vergangenheit wird abgelehnt.
+
+- Du siehst zuerst jeden Auftrag mit Ziel und Wirkung. Die Bestätigung enthält genau diese Aufträge und ihre Fingerabdrücke: Ein Auftrag, der sich inzwischen geändert hat oder neu dazukam, wird übersprungen, und die Antwort nennt den Grund. Fehlgeschlagene, laufende und beendete Aufträge bleiben unberührt.
+- Jeder Auftrag behält seine eigenen Freigaberechte: Was du nicht freigeben darfst (Änderungen nur für Administratoren oder nur für angemeldete Personen), wird mit Begründung übersprungen.
+- Deine Wahl gilt: Die Regeln, die automatische Aufträge ins Fenster legen, lassen einen von dir verschobenen Auftrag, wo du ihn hingelegt hast. Das Prüfprotokoll hält fest, wer was gewählt hat (`job.start_at`).
+- Aufträge laufen in der üblichen Reihenfolge, nacheinander, wenn sie dasselbe Ziel berühren.
+
+API: `GET /api/jobs/waiting` (die Liste mit Fingerabdrücken), `POST /api/jobs/{id}/start` und `POST /api/jobs/start` mit `{"when": "now" | "window" | "at", "at": "2026-12-20T02:30"}`. `POST /api/jobs/{id}/approve` funktioniert wie bisher.
+
 ## Zertifikate
 
 Knoten erneuern ihre Zertifikate selbst (siehe [Sicherheit](sicherheit.md#zertifikate-im-cluster-und-rechner-entfernen)).

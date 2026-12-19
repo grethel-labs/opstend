@@ -123,6 +123,7 @@ from opstend.i18n import tr, trn
 from opstend.integrations import Integrations
 from opstend.network import modules as network_modules
 from opstend.onboarding.host_changes import HOST_OPERATIONS, HostChanges
+from opstend.proxmox import firewall_job as pve_firewall_job
 from opstend.proxmox import on_node as pve_on_node
 from opstend.secrets import DataKey, MissingKey, Vault
 from opstend.security import fleet as security_scan
@@ -386,6 +387,7 @@ class Runtime:
         actions.register(self.registry, self.store, self.backend)
         self.registry.register(directory_setup.Setup(self))
         self.registry.register(pve_on_node.AdoptOnNode(self))
+        self.registry.register(pve_firewall_job.FirewallWrite(self))
         self.registry.register(directory_reach.Reachable(self))
         self.registry.register(directory_dns.Names(self))
         self.registry.register(directory_groups.Groups(self))

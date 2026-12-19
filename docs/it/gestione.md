@@ -10,6 +10,17 @@ controllare le sue applicazioni finché non viene aggiornato. Dalla 0.13 in poi 
 ignorano i campi salvati che non conoscono. OpsTend avvia da solo applicazioni altrove
 solo quando il loro host esegue una versione in grado di fermare la loro vecchia copia.
 
+## Eseguire i lavori in attesa ora, stanotte o a un'ora precisa
+
+Nella pagina **Lavori**, un lavoro che attende un'approvazione o la finestra di manutenzione ha un pulsante **Esegui …**, e **Esegui tutti i lavori in attesa …** avvia tutti questi lavori in un blocco. Entrambi chiedono quando: **subito**, **nella prossima finestra di manutenzione** (con il suo orario reale) o **a un'ora precisa** nel fuso orario della finestra di manutenzione. Un'ora passata viene rifiutata.
+
+- Vedi prima ogni lavoro con il suo bersaglio e il suo effetto. La conferma contiene esattamente questi lavori e le loro impronte: un lavoro cambiato o aggiunto nel frattempo viene saltato, e la risposta ne dà il motivo. I lavori falliti, in corso o conclusi non vengono toccati.
+- Ogni lavoro mantiene i propri diritti di approvazione: ciò che non puoi approvare (modifiche solo per amministratori o solo per persone con accesso) viene saltato con il motivo.
+- La tua scelta vale: le regole che mettono i lavori automatici nella finestra lasciano un lavoro che hai spostato dove l'hai messo. Il registro di audit annota chi ha scelto cosa (`job.start_at`).
+- I lavori vengono eseguiti nell'ordine consueto, uno dopo l'altro quando toccano lo stesso bersaglio.
+
+API: `GET /api/jobs/waiting` (l'elenco con le impronte), `POST /api/jobs/{id}/start` e `POST /api/jobs/start` con `{"when": "now" | "window" | "at", "at": "2026-12-20T02:30"}`. `POST /api/jobs/{id}/approve` funziona come prima.
+
 ## Certificati
 
 I nodi rinnovano da soli i propri certificati (vedi [sicurezza](sicurezza.md#certificati-del-cluster-e-rimozione-di-macchine)).
