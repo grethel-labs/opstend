@@ -104,6 +104,7 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `GET /api/secrets/apps` | admin | Whether OpsTend may manage the access of applications outside it in OpenBao (`rights.state`: ok, missing, unknown, none; `lines`: what your own OpenBao's policy for OpsTend needs), and every access: name, read prefixes, secret ID settings and expiry, whether OpenBao still has it |
 | `POST /api/secrets/apps` | admin (web app only) | Give an application outside OpsTend read access below `apps/<name>/`: policy and AppRole `opstend-app-<name>` in OpenBao, tokens for 15 minutes |
 | `POST /api/secrets/apps/{name}/secret-id` | admin (web app only) | A new secret ID for an access, shown once with its role ID |
+| `POST /api/secrets/apps/{name}/writer` | admin (web app only) | Switch the optional writer of an access on or off (off by default) |
 | `DELETE /api/secrets/apps/{name}` | admin (web app only) | End an access: its AppRole and policy go from OpenBao at once |
 | `GET /api/secrets/apps/{name}/values` | admin | The entries below `apps/<name>/`: path, and the fields OpsTend stored there (`known: false` for an entry made elsewhere) |
 | `POST /api/secrets/apps/{name}/values` | admin (web app only) | Store one field of an entry below `apps/<name>/`: the `value` given, or with `generate` a random one of `length` letters and digits, which the answer carries once |
@@ -1014,6 +1015,7 @@ Body (`AccessRequest`):
 | `secret_id_days` | integer | `365` | secret ID lifetime; 0: no expiry |
 | `secret_id_uses` | integer | `0` | sign-ins per secret ID; 0: unlimited |
 | `cidrs` | list of string |  | networks the application signs in from (CIDR); empty: any |
+| `writer` | boolean | `false` | also make a writer role (create and update below the same prefixes, no read); off by default |
 
 ### `POST /api/secrets/apps/{name}/secret-id`
 
@@ -1031,6 +1033,26 @@ Body (`Renew`):
 | Field | Type | Default | Meaning |
 | --- | --- | --- | --- |
 | `keep_old` | boolean | `false` | earlier secret IDs stay valid |
+
+### `POST /api/secrets/apps/{name}/writer`
+
+Switch the optional writer of an access on or off (off by default). The writer
+is a second AppRole `opstend-app-<name>.writer` that can only create and update
+below the access's prefixes: it cannot read, list or delete. Switching on again
+issues a new secret ID and ends the old ones; the answer carries the writer's
+role ID and secret ID once.
+
+Role: **admin (web app only)**.
+
+| Parameter | In | Type | Required |
+| --- | --- | --- | --- |
+| `name` | path | string | yes |
+
+Body (`Writer`):
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `enabled` | boolean | **required** | true: switch the writer on (or get a new secret ID); false: off |
 
 ### `DELETE /api/secrets/apps/{name}`
 

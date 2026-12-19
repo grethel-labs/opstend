@@ -67,6 +67,14 @@ def role_name(name: str) -> str:
     return PREFIX + valid_name(name)
 
 
+WRITER = ".writer"  # a dot is no part of a name, so no access can be called like a writer
+
+
+def writer_name(name: str) -> str:
+    """The AppRole and the policy of the optional writer of an access."""
+    return role_name(name) + WRITER
+
+
 def _segments(parts: list[str]) -> list[str]:
     if len(parts) > DEPTH or not all(SEGMENT.fullmatch(p) and ".." not in p for p in parts):
         raise ValueError(
@@ -127,6 +135,40 @@ def rules(name: str, prefixes: list[str]) -> str:
     return "\n".join(lines)
 
 
+_WRITE = '{{ capabilities = ["create", "update"] }}'
+
+
+def writer_rules(name: str, prefixes: list[str]) -> str:
+    """The policy of a writer: create and update below each prefix; it cannot read, list
+    or delete, and has no right on the metadata.
+    """
+    lines = [f"# OpsTend: writer for the application {name}; creates and updates only"]
+    for raw in sorted(set(prefixes)):
+        p = prefix(name, raw)
+        if p != raw:
+            raise ValueError(tr("An access reads only below apps/{name}/.", name=name))
+        lines.append(f'path "{MOUNT}/data/{p}*" ' + _WRITE.format())
+    check_writer_rules(name, "\n".join(lines))
+    return "\n".join(lines)
+
+
+_WRITE_LINE = re.compile(
+    r'path "' + re.escape(MOUNT) + r'/data/([^"*]+)\*" \{ capabilities = \["create", "update"\] \}'
+)
+
+
+def check_writer_rules(name: str, text: str) -> None:
+    """Refuse a writer policy with a path outside `apps/<name>/` or a right beyond
+    creating and updating the data.
+    """
+    for line in text.splitlines():
+        if not line.strip() or line.startswith("#"):
+            continue
+        found = _WRITE_LINE.fullmatch(line)
+        if found is None or prefix(name, found.group(1)) != found.group(1):
+            raise ValueError(tr("OpsTend refused to write this policy: {line}", line=line))
+
+
 _LINE = re.compile(
     r'path "' + re.escape(MOUNT) + r'/(data|metadata)/([^"*]+)\*" '
     r'\{ capabilities = (\["read"\]|\["read", "list"\]) \}'
@@ -173,6 +215,11 @@ class AccessRequest(BaseModel):
         default_factory=list, max_length=20,
         description="networks the application signs in from (CIDR); empty: any",
     )  # fmt: skip
+    writer: bool = Field(
+        default=False,
+        description="also make a writer role (create and update below the same prefixes, "
+                    "no read); off by default",
+    )  # fmt: skip
 
 
 def _networks(cidrs: list[str]) -> list[str]:
@@ -185,13 +232,13 @@ def _networks(cidrs: list[str]) -> list[str]:
     return out
 
 
-def role_settings(record: dict[str, Any]) -> dict[str, Any]:
-    """The AppRole of an access: short tokens with its policy only; its secret IDs as
-    chosen.
+def role_settings(record: dict[str, Any], policy: str | None = None) -> dict[str, Any]:
+    """The AppRole of an access (or, with its `policy`, of its writer): short tokens with
+    that policy only; its secret IDs as chosen.
     """
     days = int(record.get("secret_id_days", SECRET_ID_DAYS))
     body: dict[str, Any] = {
-        "token_policies": [role_name(record["name"])],
+        "token_policies": [policy or role_name(record["name"])],
         "token_ttl": LOGIN_TTL,
         "token_max_ttl": LOGIN_MAX_TTL,
         "token_type": "service",
@@ -262,12 +309,18 @@ async def create(rt: Runtime, req: AccessRequest, user: str) -> dict[str, Any]:
         "id": name, "name": name, "prefixes": prefixes,
         "secret_id_days": req.secret_id_days, "secret_id_uses": req.secret_id_uses,
         "cidrs": cidrs, "token_ttl": LOGIN_TTL, "token_max_ttl": LOGIN_MAX_TTL,
-        "by": user, "at": now, "renewed_by": user, "renewed_at": now,
+        "writer": req.writer, "by": user, "at": now, "renewed_by": user, "renewed_at": now,
         "expires_at": _expires({"secret_id_days": req.secret_id_days}, now),
     }  # fmt: skip
     text = rules(name, prefixes)
+    written: dict[str, str] = {}
     if rt.demo:
         role_id, secret_id = f"demo-{uuid.uuid4()}", f"demo-{uuid.uuid4()}"
+        if req.writer:
+            written = {
+                "writer_role_id": f"demo-{uuid.uuid4()}",
+                "writer_secret_id": f"demo-{uuid.uuid4()}",
+            }
     else:
         bao = _client(rt)
         role = role_name(name)
@@ -278,16 +331,67 @@ async def create(rt: Runtime, req: AccessRequest, user: str) -> dict[str, Any]:
             try:
                 bao.put_policy(role, text)
                 bao.put_role(role, role_settings(record))
+                if req.writer:
+                    written.update(_make_writer(bao, record))
                 return bao.read_role_id(role), bao.new_secret_id(role)[0]
             except Exception:
                 with contextlib.suppress(Exception):
                     bao.forget_role(role)
+                    bao.forget_role(writer_name(name))
                 raise
 
         role_id, secret_id = await asyncio.to_thread(make)
     await rt.write({"op": "put", "kind": KIND, "id": name, "data": record})
-    rt.audit.record(user, "secrets.app_access.create", TARGET.format(name=name))
-    return {"access": record, "role_id": role_id, "secret_id": secret_id}
+    rt.audit.record(user, "secrets.app_access.create", TARGET.format(name=name),
+                    detail={"writer": True} if req.writer else None)  # fmt: skip
+    return {"access": record, "role_id": role_id, "secret_id": secret_id, **written}
+
+
+def _make_writer(bao: openbao.Client, record: dict[str, Any]) -> dict[str, str]:
+    """The writer policy and AppRole of an access, and a new secret ID for it (the earlier
+    ones end). Returns the role ID and secret ID for the person to see once.
+    """
+    name = record["name"]
+    role = writer_name(name)
+    text = writer_rules(name, record["prefixes"])
+    check_writer_rules(name, text)
+    bao.put_policy(role, text)
+    bao.put_role(role, role_settings(record, role))
+    secret_id, accessor = bao.new_secret_id(role)
+    for old in bao.secret_id_accessors(role):
+        if old != accessor:
+            bao.destroy_secret_id(role, old)
+    return {"writer_role_id": bao.read_role_id(role), "writer_secret_id": secret_id}
+
+
+async def set_writer(rt: Runtime, name: str, enabled: bool, user: str) -> dict[str, Any]:
+    """Switch the writer of an access on (or issue a new secret ID for it, the old ones
+    end) or off (its AppRole and policy go). The read role is never touched.
+    """
+    record = record_of(rt, name)
+    written: dict[str, str] = {}
+    if rt.demo:
+        if enabled:
+            written = {
+                "writer_role_id": f"demo-{uuid.uuid4()}",
+                "writer_secret_id": f"demo-{uuid.uuid4()}",
+            }
+    else:
+        bao = _client(rt)
+
+        def change() -> None:
+            _check_rights(bao)
+            if enabled:
+                written.update(_make_writer(bao, record))
+            else:
+                bao.forget_role(writer_name(name))
+
+        await asyncio.to_thread(change)
+    record = {**record, "writer": enabled}
+    await rt.write({"op": "put", "kind": KIND, "id": name, "data": record})
+    rt.audit.record(user, "secrets.app_access.writer", TARGET.format(name=name),
+                    detail={"enabled": enabled})  # fmt: skip
+    return {"access": record, **written}
 
 
 async def renew(rt: Runtime, name: str, keep_old: bool, user: str) -> dict[str, Any]:
@@ -321,6 +425,7 @@ async def remove(rt: Runtime, name: str, user: str) -> None:
     if not rt.demo:
         bao = _client(rt)
         await asyncio.to_thread(bao.forget_role, role_name(name))
+        await asyncio.to_thread(bao.forget_role, writer_name(name))
     await rt.write({"op": "delete", "kind": KIND, "id": name})
     rt.audit.record(user, "secrets.app_access.remove", TARGET.format(name=name))
 
