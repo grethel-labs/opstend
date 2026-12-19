@@ -85,7 +85,9 @@ class Fake:
         status, body = self.pages.get(url, (404, "not found"))
         return Result([], 0, f"{body}\n{status}", "")
 
-    async def probe_tcp(self, runner, network, service, port, max_time=5, *, image="", write_out=None):
+    async def probe_tcp(
+        self, runner, network, service, port, max_time=5, *, image="", write_out=None
+    ):
         self.asked.append((network, f"tcp://{service}:{port}"))
         return Result([], 0 if (service, port) == ("db", 5432) else 7, "", "")
 
@@ -100,7 +102,11 @@ async def test_page_follows_only_links_inside_the_application():
                  "http://web:8080/b": (500, "boom")})  # fmt: skip
     spec = ProbeSpec(kind="page", service="web", port=8080)
     [result] = await probes.run([spec], app(), None, backend=fake)
-    assert [u for _, u in fake.asked] == ["http://web:8080/", "http://web:8080/a", "http://web:8080/b"]
+    assert [u for _, u in fake.asked] == [
+        "http://web:8080/",
+        "http://web:8080/a",
+        "http://web:8080/b",
+    ]
     assert result.ok is False and "/b" in result.detail
 
 
