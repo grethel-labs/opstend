@@ -10,9 +10,10 @@ import asyncio
 import contextlib
 import logging
 from collections.abc import Callable
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
-from opstend.core.jobs import Job, JobState
+from opstend.core.jobs import Job, JobState, Step
 from opstend.core.policy import Autonomy, Category
 from opstend.i18n import said, tr
 from opstend.workloads.models import UpdatePolicy, Workload
@@ -141,6 +142,9 @@ class Reviews:
                 self._spawn(doc["id"])
         await self.follow()
 
+    async def takeover(self, review: UpdateReview, actor: str) -> Job:
+        return await Planning(self.rt, self).takeover(review, actor)
+
     # -- following the takeover --------------------------------------------------------
 
     def _job(self, rid: str) -> Job | None:
@@ -212,3 +216,182 @@ class Reviews:
             )
         if changed:
             await store.save(self.rt, review)
+
+
+class Refused(RuntimeError):
+    """What was asked does not fit the review's state (HTTP 409)."""
+
+
+class BadTime(ValueError):
+    """The chosen time cannot be used (HTTP 422)."""
+
+
+def offer_params(rt: Runtime, w: Workload) -> dict[str, Any] | None:
+    """What a review of the version offered now would review, as the job's parameters;
+    None when nothing is offered. The same offer self-management reviews."""
+    from opstend.selfmanage import autonomous
+    from opstend.workloads.updates import AppUpdates
+
+    doc = rt.store.get("app_update", w.id)
+    news = AppUpdates.model_validate(doc) if doc else None
+    offered, steps_ = rt.adapter_update(w)
+    item = {"offer": offered, "steps": steps_} if offered is not None else None
+    wanted = autonomous.propose(w, news, item, [], str)
+    start = next((p for p in wanted if p.steps and p.steps[0].action == "app.update.review"), None)
+    return dict(start.steps[0].params) if start else None
+
+
+def _when(rt: Runtime, at: str | None) -> datetime:
+    from zoneinfo import ZoneInfo
+
+    try:
+        when = datetime.fromisoformat((at or "").strip())
+    except ValueError as exc:
+        raise BadTime(tr("The start time cannot be read.")) from exc
+    if when.tzinfo is None:
+        when = when.replace(tzinfo=ZoneInfo(rt.governor.policy.window.timezone))
+    when = when.astimezone(UTC)
+    if when <= datetime.now(UTC):
+        raise BadTime(tr("The start time is in the past."))
+    return when
+
+
+class Planning:
+    """What a person decides about a review: start one, cancel it, hold, resume or move
+    its takeover, approve one that waits."""
+
+    def __init__(self, rt: Runtime, reviews: Reviews) -> None:
+        self.rt, self.reviews = rt, reviews
+
+    async def start(self, w: Workload, actor: str) -> Job:
+        p = offer_params(self.rt, w)
+        if p is None:
+            raise NothingOffered(tr("No newer version is offered for this application."))
+        known = store.get(self.rt.store, p["review"])
+        if known is not None and known.state != ReviewState.CANCELLED:
+            raise Busy(tr("This version was reviewed already."))
+        job = Job(
+            title=tr("Review the update of {name} to {version}", name=w.name, version=p["to"]),
+            category=str(Category.PATCH if p["kind"] in ("rebuild", "patch") else Category.UPGRADE),
+            target=f"workload/{w.id}",
+            reason=tr(
+                "A person asked for it. On a copy of its data, without changing the application."
+            ),
+            steps=[Step(action="app.update.review", params=p)],
+            requested_by=actor,
+            idempotency_key=f"app-update-review-start:{p['review']}",
+            urgent=True,
+        )
+        made = await self.rt.engine.preview(job)
+        return await self.rt.engine.approve(made.id, actor, made.fingerprint)
+
+    async def cancel(self, review: UpdateReview, actor: str) -> None:
+        if review.state in (ReviewState.TAKEN_OVER, ReviewState.CANCELLED):
+            raise Refused(tr("This review cannot be cancelled any more."))
+        await self.reviews._cancel(review, tr("Cancelled by {name}.", name=actor))
+        self.rt.audit.record(actor, "update.plan.change", f"workload/{review.workload}",
+                             detail={"review": review.id, "action": "cancel"})  # fmt: skip
+
+    def _open_job(self, review: UpdateReview) -> Job | None:
+        job = self.reviews._job(review.id)
+        if job is None or job.state not in (JobState.AWAITING_APPROVAL, JobState.SCHEDULED):
+            return None
+        return job
+
+    async def _start_at(self, job: Job, actor: str, when: datetime | None) -> Job:
+        start_at = getattr(self.rt.engine, "start_at", None)
+        if start_at is not None:  # run waiting jobs at a chosen time (PR #412)
+            result: Job = await start_at(job.id, actor, when)
+            return result
+        if job.state == JobState.AWAITING_APPROVAL:
+            job = await self.rt.engine.approve(job.id, actor, job.fingerprint)
+        return await self.rt.engine.retime(job.id, when)
+
+    async def plan(self, review: UpdateReview, action: str, at: str | None, actor: str) -> None:
+        held = (
+            review.state == ReviewState.WAITS
+            and bool(review.reasons)
+            and all(r.kind == "held" for r in review.reasons)
+        )
+        if action == "hold":
+            scheduled = self._open_job(review) if review.state == ReviewState.PASSED else None
+            if scheduled is None:
+                raise Refused(tr("Only a scheduled takeover can be held."))
+            await self.rt.engine.withdraw(scheduled.id, tr("Held by {name}.", name=actor))
+            review.state = ReviewState.WAITS
+            review.reasons.append(Reason(kind="held", text=tr("Held by {name}.", name=actor)))
+            review.job, review.scheduled_for = None, None
+            await store.save(self.rt, review)
+        elif action in ("now", "move"):
+            when = _when(self.rt, at) if action == "move" else None
+            if held:
+                review.state, review.reasons = ReviewState.PASSED, []
+                await store.save(self.rt, review)
+                job = await self.takeover(review, actor)
+            elif review.state == ReviewState.PASSED:
+                job = self._open_job(review) or await self.takeover(review, actor)
+            else:
+                raise Refused(tr("This review waits for an administrator's approval."))
+            job = await self._start_at(job, actor, when)
+            review.job = job.id
+            review.scheduled_for = when.isoformat() if when else None
+            await store.save(self.rt, review)
+        else:
+            raise BadTime(tr("Choose now, a later time or hold."))
+        self.rt.audit.record(actor, "update.plan.change", f"workload/{review.workload}",
+                             detail={"review": review.id, "action": action, "at": at})  # fmt: skip
+
+    async def approve(self, review: UpdateReview, actor: str, *, in_person: bool) -> Job:
+        if review.state != ReviewState.WAITS:
+            raise Refused(tr("This review does not wait for an approval."))
+        untried = any(r.kind == "no_trial" for r in review.reasons)
+        if untried and not in_person:
+            raise NotInPerson(tr("Only a person signed in to OpsTend can approve this change."))
+        review.state = ReviewState.PASSED
+        review.reasons = []
+        await store.save(self.rt, review)
+        job = await self.takeover(review, actor, untried=untried, in_person=in_person)
+        review.job = job.id
+        review.scheduled_for = job.not_before.isoformat() if job.not_before else None
+        await store.save(self.rt, review)
+        self.rt.audit.record(actor, "update.plan", f"workload/{review.workload}", job_id=job.id,
+                             detail={"review": review.id, "approved": True})  # fmt: skip
+        return job
+
+    async def takeover(
+        self, review: UpdateReview, actor: str, *, untried: bool = False, in_person: bool = False
+    ) -> Job:
+        """The takeover job of a passed review, as self-management would make it; approved
+        by `actor` (a person, or "policy"), in the next maintenance window."""
+        from opstend.api.workloads import untried as without_trial
+        from opstend.selfmanage import autonomous
+        from opstend.workloads.updates import AppUpdates
+
+        w = Workload.model_validate(self.rt.store.get("workload", review.workload))
+        doc = self.rt.store.get("app_update", w.id)
+        news = AppUpdates.model_validate(doc) if doc else None
+        offered, steps_ = self.rt.adapter_update(w)
+        item = {"offer": offered, "steps": steps_} if offered is not None else None
+        passed = review.model_copy(update={"state": ReviewState.PASSED})
+        wanted = autonomous.propose(w, news, item, [passed.model_dump(mode="json")], str)
+        p = next((x for x in wanted if x.key == takeover_key(review.id)), None)
+        if p is None:
+            raise Refused(tr("The offer changed since the review; look for new versions again."))
+        job_steps = [without_trial(s) if untried else s for s in p.steps]
+        job = Job(
+            title=tr("Take over the reviewed update of {name}", name=w.name),
+            category=str(p.category), target=p.target, reason=p.reason, steps=job_steps,
+            requested_by="system" if actor == "policy" else actor,
+            idempotency_key=takeover_key(review.id),
+            not_before=self.rt.governor.policy.window.next_open()[0],
+        )  # fmt: skip
+        made = await self.rt.engine.preview(job, auto_approve=actor == "policy")
+        if made.state == JobState.AWAITING_APPROVAL and actor != "policy":
+            made = await self.rt.engine.approve(
+                made.id, actor, made.fingerprint, in_person=in_person
+            )
+        return made
+
+
+class NotInPerson(RuntimeError):
+    """Only a person signed in to the web app may approve this (HTTP 403)."""
