@@ -556,6 +556,19 @@
    ],
    "body": []
   },
+  "GET /api/workloads/{workload_id}/reviews": {
+   "required": [
+    "path:workload_id"
+   ],
+   "body": []
+  },
+  "GET /api/workloads/{workload_id}/reviews/{review_id}": {
+   "required": [
+    "path:review_id",
+    "path:workload_id"
+   ],
+   "body": []
+  },
   "GET /api/workloads/{workload_id}/updates": {
    "required": [
     "path:workload_id"
@@ -2158,6 +2171,37 @@
    ],
    "body": [
     "input"
+   ]
+  },
+  "POST /api/workloads/{workload_id}/reviews": {
+   "required": [
+    "path:workload_id"
+   ],
+   "body": []
+  },
+  "POST /api/workloads/{workload_id}/reviews/{review_id}/approve": {
+   "required": [
+    "path:review_id",
+    "path:workload_id"
+   ],
+   "body": []
+  },
+  "POST /api/workloads/{workload_id}/reviews/{review_id}/cancel": {
+   "required": [
+    "path:review_id",
+    "path:workload_id"
+   ],
+   "body": []
+  },
+  "POST /api/workloads/{workload_id}/reviews/{review_id}/plan": {
+   "required": [
+    "path:review_id",
+    "path:workload_id",
+    "body:action"
+   ],
+   "body": [
+    "action",
+    "at"
    ]
   },
   "POST /api/workloads/{workload_id}/rewire": {

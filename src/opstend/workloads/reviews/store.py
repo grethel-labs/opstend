@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, Any
 
 from opstend.i18n import tr
 from opstend.workloads import reviews
-from opstend.workloads.reviews.model import OPEN, ReviewState, UpdateReview
+from opstend.workloads.reviews.model import OPEN, STEP_NAMES, ReviewState, UpdateReview
 
 if TYPE_CHECKING:
     from opstend.runtime import Runtime
@@ -64,26 +64,39 @@ _SHOWN = (ReviewState.RUNNING, ReviewState.PASSED, ReviewState.WAITS, ReviewStat
 
 
 def update_state(store: Any, workload_id: str) -> dict[str, Any] | None:
-    """What the applications page shows of the newest review (`Instance.update` of
-    `GET /api/apps/overview`): `reviewing` with `step` and `steps`, `scheduled` with
-    `scheduled_for` and `job`, `running`, `taken_back`, `waits`, `failed`; each with
-    `review`. None when there is nothing to show."""
+    """What the applications page shows of the newest review: `Update` of
+    `GET /api/apps/overview` (docs/design-app-shop.md), with `state` "reviewing",
+    "scheduled", "running", "taken_back", "waits" or "failed". `step` and `steps` only
+    while it is reviewed; the steps with their findings are in the review itself. None
+    when there is nothing to show."""
     newest = next(iter(of(store, workload_id, 1)), None)
     if newest is None or newest.state not in _SHOWN:
         return None
-    out: dict[str, Any] = {"review": newest.id}
+    first = newest.reasons[0].text if newest.reasons else ""
+    out: dict[str, Any] = {
+        "version": newest.to_version,
+        "kind": newest.kind,
+        "step": None,
+        "steps": None,
+        "scheduled_for": None,
+        "job": None,
+        "review": newest.id,
+    }
     if newest.state == ReviewState.RUNNING:
-        steps = [s.model_dump(mode="json", exclude={"findings"}) for s in newest.steps]
-        return {**out, "state": "reviewing", "step": newest.step, "steps": steps}
+        return {**out, "state": "reviewing", "step": newest.step, "steps": len(STEP_NAMES),
+                "text": tr("Being reviewed: step {step} of {steps}.", step=newest.step,
+                           steps=len(STEP_NAMES))}  # fmt: skip
     if newest.state == ReviewState.PASSED:
         job = store.get("job", newest.job) if newest.job else None
-        state = (job or {}).get("state")
-        if state in ("running", "verifying"):
-            return {**out, "state": "running", "job": newest.job}
-        return {
-            **out,
-            "state": "scheduled",
-            "job": newest.job,
-            "scheduled_for": newest.scheduled_for or (job or {}).get("not_before"),
-        }
-    return {**out, "state": str(newest.state)}
+        if (job or {}).get("state") in ("running", "verifying"):
+            return {**out, "state": "running", "job": newest.job,
+                    "text": tr("The reviewed update is being taken over.")}  # fmt: skip
+        return {**out, "state": "scheduled", "job": newest.job,
+                "scheduled_for": newest.scheduled_for or (job or {}).get("not_before"),
+                "text": tr("The review passed; the takeover is scheduled.")}  # fmt: skip
+    texts = {
+        ReviewState.TAKEN_BACK: tr("The update did not work and was taken back."),
+        ReviewState.WAITS: first or tr("The update waits for your approval."),
+        ReviewState.FAILED: first or tr("The review failed."),
+    }
+    return {**out, "state": str(newest.state), "job": newest.job, "text": texts[newest.state]}

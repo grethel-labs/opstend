@@ -122,16 +122,17 @@ def _job(rt, state, not_before=None):
 @pytest.mark.parametrize(
     ("review", "job", "expected"),
     [
-        ({"state": "running", "step": 3}, None, {"state": "reviewing", "step": 3}),
+        ({"state": "running", "step": 3}, None, {"state": "reviewing", "step": 3, "steps": 6}),
         (
             {"state": "passed", "job": "j1", "scheduled_for": "2026-12-20T02:00:00+00:00"},
             ("scheduled", "2026-12-20T02:00:00+00:00"),
-            {"state": "scheduled", "job": "j1", "scheduled_for": "2026-12-20T02:00:00+00:00"},
+            {"state": "scheduled", "job": "j1", "scheduled_for": "2026-12-20T02:00:00+00:00",
+             "step": None, "steps": None},
         ),
         ({"state": "passed", "job": "j1"}, ("running", None), {"state": "running", "job": "j1"}),
         ({"state": "taken_back"}, None, {"state": "taken_back"}),
-        ({"state": "waits"}, None, {"state": "waits"}),
-        ({"state": "failed"}, None, {"state": "failed"}),
+        ({"state": "waits"}, None, {"state": "waits", "text": "Held by olga"}),
+        ({"state": "failed", "reasons": []}, None, {"state": "failed"}),
     ],
 )
 def test_the_state_the_shop_shows(rt, review, job, expected):
@@ -139,11 +140,12 @@ def test_the_state_the_shop_shows(rt, review, job, expected):
     if job:
         _job(rt, *job)
     got = store.update_state(rt.store, "notes")
+    assert set(got) == {"state", "version", "kind", "text", "step", "steps", "scheduled_for",
+                        "job", "review"}  # fmt: skip
     assert got["review"] == CONTRACT["id"]
+    assert got["version"] == "2.3.0" and got["kind"] == "minor" and str(got["text"])
     for key, value in expected.items():
-        assert got[key] == value
-    if expected["state"] == "reviewing":
-        assert len(got["steps"]) == 1
+        assert got[key] == value, key
 
 
 def test_nothing_to_show_without_an_open_review(rt):
