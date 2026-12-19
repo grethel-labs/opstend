@@ -1,0 +1,342 @@
+"""The job `proxmox.firewall`: the preview, the first enabling with its way back on the
+host, what happens when OpsTend loses a machine, and the helper for workloads."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
+
+from opstend.adapters.runner import Result
+from opstend.core.jobs import PERSON, Context, JobError, JobState
+from opstend.proxmox import firewall, firewall_guard, firewall_job
+from opstend.proxmox.firewall import Place
+from opstend.proxmox.firewall_write import Change
+from opstend.workloads.plan import OPSTEND
+from pve_firewall_fake import FakePve
+
+CLUSTER = "home"
+GUEST = "pve:home:9740"
+
+
+class Store:
+    def __init__(self, hosts: list[dict[str, Any]]):
+        self.hosts = hosts
+
+    def list(self, kind: str) -> list[dict[str, Any]]:
+        return self.hosts if kind == "host" else []
+
+    def get(self, kind: str, id_: str) -> dict[str, Any] | None:
+        return next((h for h in self.hosts if kind == "host" and h["id"] == id_), None)
+
+
+class Agent:
+    """The host agent of a Proxmox node: the fixed root command with a real Guard on a fake
+    host, and `cat /proc/loadavg` for the check that it still answers."""
+
+    def __init__(self, tmp_path: Path):
+        self.calls: list[list[str]] = []
+        self.requests: list[dict[str, Any]] = []
+        self.down = False
+        self.on_arm: list[Any] = []
+        self.guard = firewall_guard.Guard(self.host, tmp_path / "guard", lambda: OPSTEND)
+
+    def host(self, argv: list[str]) -> str:
+        self.calls.append(argv)
+        return ""
+
+    async def run(self, argv, check=True, input_data=None, timeout=None, **kw):
+        if self.down:
+            raise OSError("no route to host")
+        if argv == ["cat", "/proc/loadavg"]:
+            return Result(argv, 0, "0.1 0.1 0.1 1/100 1\n", "")
+        assert argv == [OPSTEND, "proxmox-firewall"], argv
+        body = json.loads(input_data)
+        self.requests.append(body)
+        if body["op"] == "arm":
+            for hook in self.on_arm:
+                hook()
+        answer = self.guard.handle(firewall_guard.Request.model_validate(body))
+        return Result(argv, 0, json.dumps(answer), "")
+
+
+def world(tmp_path, agent_on_node: bool = True):
+    fake = FakePve(nodes=("cn-1",), guests={9740: "lxc"})
+    agent = Agent(tmp_path)
+    hosts = [
+        {"id": "pve:home:node:cn-1", "platform": "proxmox", "address": "192.0.2.2"},
+        {"id": "linux:cn-1", "platform": "linux", "address": "192.0.2.2"},
+    ]
+    pve = fake.client()
+    rt = SimpleNamespace(
+        demo=False,
+        store=Store(hosts),
+        config=SimpleNamespace(
+            listen=SimpleNamespace(web="127.0.0.1:8443", cluster="0.0.0.0:47471")
+        ),
+        machines={"linux:cn-1": object()} if agent_on_node else {},
+        proxmox_adapter=lambda c: pve if c == CLUSTER else None,
+        host_runner=lambda h: agent if agent_on_node and h == "linux:cn-1" else None,
+        fleet=lambda: SimpleNamespace(nodes=lambda: [SimpleNamespace(address="192.0.2.9")]),
+        load_vpn=lambda: None,
+    )
+    return fake, agent, rt, firewall_job.FirewallWrite(rt)
+
+
+async def propose(rt, action, change: Change, people=("198.51.100.7",)):
+    job = firewall_job.build(rt, CLUSTER, change, "alice", list(people))
+    ctx = Context(job=job, store=rt.store, log=lambda m: None)
+    step = job.steps[0]
+    step.effect = await action.preview(step.params, ctx)
+    return job, step, ctx
+
+
+def guest_enable(**more) -> Change:
+    return Change(
+        scope="guest",
+        name=GUEST,
+        options={"enable": 1, "policy_in": "DROP", "policy_out": "DROP"},
+        rules=[{"type": "out", "action": "ACCEPT", "dest": "10.0.0.5", "comment": "proxy"}],
+        **more,
+    )
+
+
+def test_the_job_is_a_person_s_to_approve_and_a_network_change():
+    rt = SimpleNamespace(
+        store=Store([]),
+        config=SimpleNamespace(
+            listen=SimpleNamespace(web="127.0.0.1:8443", cluster="0.0.0.0:47471")
+        ),
+        fleet=lambda: SimpleNamespace(nodes=lambda: []),
+        load_vpn=lambda: None,
+    )
+    job = firewall_job.build(rt, CLUSTER, guest_enable(), "alice", ["198.51.100.7"])
+    assert job.category == "network" and job.target == GUEST
+    assert job.steps[0].params[PERSON] is True
+    assert "needs" not in job.steps[0].params  # a guest's rules cut no management access
+    cluster = firewall_job.build(
+        rt, CLUSTER, Change(scope="cluster", options={"enable": 1}), "alice", ["198.51.100.7"]
+    )
+    assert cluster.steps[0].params["needs"]["people"] == ["198.51.100.7/32"]
+    assert cluster.target == "pve:home"
+    from opstend.actions import ADMIN_ONLY, OWN_ENDPOINT
+
+    assert "proxmox.firewall" in ADMIN_ONLY and "proxmox.firewall" in OWN_ENDPOINT
+
+
+async def test_the_preview_shows_the_difference_and_the_deadline(tmp_path):
+    fake, _agent, rt, action = world(tmp_path)
+    _job, step, _ = await propose(rt, action, guest_enable())
+    assert step.effect.startswith("The firewall of lxc 9740 (cn-1):")
+    assert "+ 1: out ACCEPT to 10.0.0.5  # proxy" in step.effect
+    assert "enable: off (not set)  =>  on" in step.effect
+    assert "timer (seconds: 300)" in step.effect
+    assert fake.writes == []  # a preview changes nothing
+
+
+async def test_a_first_enabling_arms_the_hosts_timer_first_and_confirms_after_the_check(tmp_path):
+    fake, agent, rt, action = world(tmp_path)
+    _job, step, ctx = await propose(rt, action, guest_enable())
+    seen: list[int] = []
+    agent.on_arm.append(lambda: seen.append(len(fake.writes)))
+    result = await action.run(step.params, ctx)
+    ops = [r["op"] for r in agent.requests]
+    assert ops == ["arm", "confirm"] and result["guard"] == "confirmed"
+    # Armed after the rules were made and before the options (the enabling) were written.
+    paths = [p.removeprefix(Place("guest", "cn-1", 9740, "lxc").base) for _, p, _ in fake.writes]
+    assert paths == ["/rules", "/options"] and seen == [1]
+    arm = agent.requests[0]
+    assert arm["seconds"] == 300 and arm["restore"] == {
+        "enable": None, "policy_in": None, "policy_out": None,
+    }  # fmt: skip
+    assert arm["where"] == {"kind": "guest", "node": "cn-1", "vmid": 9740, "guest_type": "lxc"}
+    assert agent.guard.status(arm["id"]) == "confirmed"
+    assert await action.verify(step.params, ctx, result)
+    # The same job again has nothing to do.
+    again = await action.run(step.params, ctx)
+    assert again == {"skipped": "The firewall holds this already."}
+
+
+async def test_losing_a_machine_after_the_enabling_takes_the_firewall_back_at_once(tmp_path):
+    fake, agent, rt, action = world(tmp_path)
+    _job, step, ctx = await propose(rt, action, guest_enable())
+
+    probes = {"n": 0}
+    real = agent.run
+
+    async def run(argv, **kw):
+        if argv == ["cat", "/proc/loadavg"]:
+            probes["n"] += 1
+            if probes["n"] > 1:  # the second look, after the change: gone
+                return Result(argv, 1, "", "")
+        return await real(argv, **kw)
+
+    agent.run = run  # type: ignore[method-assign]
+    with pytest.raises(JobError, match="taken back"):
+        await action.run(step.params, ctx)
+    assert [r["op"] for r in agent.requests] == ["arm", "restore"]
+    assert agent.guard.status(agent.requests[0]["id"]) == "restored"
+    # The firewall of the guest is as it was.
+    level = await firewall.read_level(fake.client(), Place("guest", "cn-1", 9740, "lxc"))
+    assert level.options == {} and level.rules == []
+
+
+async def test_a_failing_call_after_the_rules_were_made_puts_everything_back(tmp_path):
+    fake, agent, rt, action = world(tmp_path)
+    _job, step, ctx = await propose(rt, action, guest_enable())
+    fake.fail_on = "/options"
+    with pytest.raises(JobError, match="taken back"):
+        await action.run(step.params, ctx)
+    fake.fail_on = None
+    level = await firewall.read_level(fake.client(), Place("guest", "cn-1", 9740, "lxc"))
+    assert level.options == {} and level.rules == []
+    # The timer was armed before the enabling: restored, not left to fire later.
+    assert [r["op"] for r in agent.requests] == ["arm", "restore"]
+
+
+async def test_a_datacenter_firewall_is_not_turned_on_without_an_agent_to_take_it_back(tmp_path):
+    _fake, _agent, rt, action = world(tmp_path, agent_on_node=False)
+    change = Change(scope="cluster", options={"enable": 1})
+    job = firewall_job.build(rt, CLUSTER, change, "alice", ["198.51.100.7"])
+    ctx = Context(job=job, store=rt.store, log=lambda m: None)
+    with pytest.raises(JobError, match="agent"):
+        await action.preview(job.steps[0].params, ctx)
+    # A guest may do without (nothing there can cut OpsTend off), and the preview says so.
+    job, step, _ = await propose(rt, action, guest_enable())
+    assert "no OpsTend agent on this host" in step.effect
+    result = await action.run(step.params, Context(job=job, store=rt.store, log=lambda m: None))
+    assert result["guard"] == "unguarded"
+
+
+async def test_the_datacenter_preview_adds_the_management_rules_and_the_timer(tmp_path):
+    fake, _agent, rt, action = world(tmp_path)
+    change = Change(scope="cluster", options={"enable": 1})
+    _job, step, ctx = await propose(rt, action, change)
+    effect = step.effect
+    assert "IP sets:" in effect and "+ opstend-management" in effect
+    assert "198.51.100.7/32" in effect and "192.0.2.9" in effect and "192.0.2.2" in effect
+    assert "ACCEPT tcp from +opstend-management port 22,3128,5900:5999,8006,8443,47471" in effect
+    assert "keep the web interface (8006), SSH and its own ports open" in effect
+    result = await action.run(step.params, ctx)
+    level = await firewall.read_level(fake.client(), Place("cluster"))
+    assert level.options == {"enable": "1"} and level.rules[0]["source"] == "+opstend-management"
+    assert result["guard"] == "confirmed"
+    # Armed when only the management rules were in: the enabling is the last write.
+    assert fake.writes[-1][1] == "/cluster/firewall/options"
+
+
+async def test_a_node_rule_that_cuts_management_access_is_refused_in_the_preview(tmp_path):
+    fake, _agent, rt, action = world(tmp_path)
+    fake.level("/cluster/firewall").options["enable"] = "1"
+    fake.level("/cluster/firewall").rules.append(
+        {"type": "in", "action": "ACCEPT", "proto": "tcp", "dport": "22,8006,3128,5900:5999",
+         "source": "198.51.100.0/24"}
+    )  # fmt: skip
+    change = Change(
+        scope="node", name="cn-1", add_rules=[{"type": "in", "action": "DROP", "proto": "tcp"}]
+    )
+    job = firewall_job.build(rt, CLUSTER, change, "alice", ["198.51.100.7"])
+    ctx = Context(job=job, store=rt.store, log=lambda m: None)
+    with pytest.raises(JobError, match="cut off"):
+        await action.preview(job.steps[0].params, ctx)
+
+
+async def test_a_change_that_is_not_what_was_previewed_is_not_made(tmp_path):
+    fake, _agent, rt, action = world(tmp_path)
+    _job, step, ctx = await propose(rt, action, guest_enable())
+    # Somebody changed the guest's firewall between the preview and the approval.
+    fake.level(Place("guest", "cn-1", 9740, "lxc").base).rules.append(
+        {"type": "in", "action": "ACCEPT", "dport": "1"}
+    )
+    with pytest.raises(JobError, match="changed after the preview"):
+        await action.run(step.params, ctx)
+    assert fake.writes == []
+
+
+async def test_rolling_back_restores_options_and_rules(tmp_path):
+    fake, _agent, rt, action = world(tmp_path)
+    place = Place("guest", "cn-1", 9740, "lxc")
+    fake.level(place.base).rules.append({"type": "in", "action": "ACCEPT", "dport": "1"})
+    _job, step, ctx = await propose(rt, action, guest_enable())
+    result = await action.run(step.params, ctx)
+    await action.rollback(step.params, ctx, result)
+    level = await firewall.read_level(fake.client(), place)
+    assert level.options == {} and [r["dport"] for r in level.rules] == ["1"]
+
+
+async def test_a_guest_that_does_not_exist_is_said_so(tmp_path):
+    _fake, _agent, rt, action = world(tmp_path)
+    change = Change(scope="guest", name="pve:home:1", options={"enable": 1})
+    job = firewall_job.build(rt, CLUSTER, change, "alice", [])
+    with pytest.raises(JobError, match="not known"):
+        await action.preview(job.steps[0].params, Context(job=job, store=rt.store, log=print))
+
+
+async def test_the_job_goes_through_the_engine_and_waits_for_a_person(tmp_path):
+    from opstend.core.audit import AuditLog
+    from opstend.core.jobs import ActionRegistry, Engine
+
+    _fake, _agent, rt, action = world(tmp_path)
+    registry = ActionRegistry()
+    registry.register(action)
+    saved: dict[str, Any] = {}
+
+    class Memory:
+        def get(self, kind, id_):
+            return saved.get(id_)
+
+        def list(self, kind):
+            return list(saved.values())
+
+    engine = Engine(Memory(), AuditLog(tmp_path / "audit.log"), registry,  # type: ignore[arg-type]
+                    writer=lambda op: _save(saved, op))  # fmt: skip
+    job = firewall_job.build(rt, CLUSTER, guest_enable(), "alice", [])
+    job = await engine.preview(job)
+    assert job.state == JobState.AWAITING_APPROVAL
+    # Not the policy, not an AI: only a person signed in approves.
+    with pytest.raises(JobError):
+        await engine.approve(job.id, "policy")
+
+
+async def _save(saved, op):
+    if op["op"] == "put":
+        saved[op["id"]] = op["data"]
+
+
+# -- for workloads -------------------------------------------------------------------------
+
+
+def test_a_workload_that_may_only_reach_the_proxy_and_dns():
+    change = firewall_job.egress_only(
+        GUEST,
+        "10.0.0.5",
+        proxy_port=3128,
+        dns=["10.0.0.53"],
+        inbound=[{"action": "ACCEPT", "source": "10.0.0.1", "proto": "tcp", "dport": "8080"}],
+    ).checked()
+    assert change.options == {"enable": 1, "policy_in": "DROP", "policy_out": "DROP", "dhcp": 0}
+    assert [
+        (r["type"], r.get("dest") or r.get("source"), r.get("dport")) for r in change.rules or []
+    ] == [
+        ("in", "10.0.0.1", "8080"),
+        ("out", "10.0.0.5", "3128"),
+        ("out", "10.0.0.53", "53"),
+        ("out", "10.0.0.53", "53"),
+    ]
+
+
+async def test_apply_now_is_idempotent_and_never_turns_on_a_datacenter_firewall(tmp_path):
+    _fake, _agent, rt, _action = world(tmp_path)
+    pve = rt.proxmox_adapter(CLUSTER)
+    change = firewall_job.egress_only(GUEST, "10.0.0.5", dns=["10.0.0.53"])
+    first = await firewall_job.apply_now(pve, change)
+    assert not first.empty
+    assert (await firewall_job.apply_now(pve, change)).empty
+    with pytest.raises(JobError, match="deadline"):
+        await firewall_job.apply_now(pve, Change(scope="cluster", options={"enable": 1}))
+    step = firewall_job.step_for(CLUSTER, change, person=False)
+    assert PERSON not in step.params
+    assert PERSON in firewall_job.step_for(CLUSTER, change).params
