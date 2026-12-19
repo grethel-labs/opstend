@@ -5002,5 +5002,10 @@
  "The model runs as {model}. It changes through the job Replace the model, which keeps the old model answering until the new one passed its checks.": "El modelo es {model}. Cambia con el trabajo «Reemplazar el modelo», en el que el modelo antiguo sigue respondiendo hasta que el nuevo supera sus comprobaciones.",
  "its control API did not answer": "su API de control no respondió",
  "its control API answered {status}": "su API de control respondió {status}",
- "OpsTend could not ask it": "OpsTend no pudo consultarlo"
+ "OpsTend could not ask it": "OpsTend no pudo consultarlo",
+ "{action} is a step OpsTend adds by itself, never a job of its own.": "{action} es un paso que OpsTend añade por sí mismo, nunca un trabajo propio.",
+ "This can only be done in the web app, unless an administrator allows it for API tokens under Settings, API access.": "Esto solo se puede hacer en la aplicación web, salvo que un administrador lo permita a los tokens de API en Ajustes, Acceso a la API.",
+ "What tokens may do": "Qué pueden hacer los tokens",
+ "Connection codes for new nodes and the automation policy are changed in the web app. Allow it for scripts that add nodes or switch automation.": "Los códigos de conexión para nodos nuevos y la política de automatización se cambian en la aplicación web. Permítelo para scripts que añaden nodos o cambian la automatización.",
+ "Administrator tokens may make connection codes and change the automation policy": "Los tokens de administrador pueden crear códigos de conexión y cambiar la política de automatización"
 }

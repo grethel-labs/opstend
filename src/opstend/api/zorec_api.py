@@ -119,12 +119,23 @@ def public(ai: AISettings) -> dict[str, Any]:
     return data
 
 
+def same_server(stored: ProviderConfig | None, given: ProviderConfig) -> bool:
+    """Whether a provider is still the server its stored key was given for."""
+    if stored is None:
+        return False
+    return (stored.kind, (stored.url or "").rstrip("/")) == (
+        given.kind,
+        (given.url or "").rstrip("/"),
+    )
+
+
 def routes(
     app: FastAPI,
     rt: Runtime,
     viewer: Callable[..., Any],
     admin: Callable[..., Any],
     dump: Callable[[Any], Any],
+    automation: Callable[..., Any],
 ) -> None:
     @app.get("/api/zorec/status")
     async def zorec_status(_: Any = Depends(viewer)) -> dict[str, Any]:
@@ -177,8 +188,9 @@ def routes(
         old = rt.ai
         stored = {p.id: p.secret_id for p in old.providers}
         for p in new.providers:
-            # The client never sees secret ids; keep the stored one unless a new key arrives.
-            p.secret_id = stored.get(p.id)
+            # The client never sees secret ids; keep the stored one unless a new key
+            # arrives. A stored key belongs to one server: it never follows to another.
+            p.secret_id = stored.get(p.id) if same_server(old.provider(p.id), p) else None
             key = body.api_keys.get(p.id)
             if key:
                 p.secret_id = f"zorec-{p.id}"
@@ -186,9 +198,10 @@ def routes(
                     p.secret_id, key, label=f"Zorec: {p.label}", owner=f"zorec/{p.id}"
                 )
                 await rt.write({"op": "put", "kind": "secret", "id": p.secret_id, "data": doc})
-        for gone in set(stored) - set(ids):
-            if stored[gone]:
-                await rt.write({"op": "delete", "kind": "secret", "id": stored[gone]})
+        kept = {p.secret_id for p in new.providers}
+        for secret_id in set(stored.values()) - kept:
+            if secret_id:
+                await rt.write({"op": "delete", "kind": "secret", "id": secret_id})
         await rt.save_ai(new)
         before = {c.value for c in Capability if old.allowed(c)}
         after = {c.value for c in Capability if new.allowed(c)}
@@ -213,7 +226,9 @@ def routes(
         key = body.api_key
         if not key:
             stored = rt.ai.provider(cfg.id)
-            if stored and stored.secret_id:
+            # The stored key only for the server it was given for; for another address
+            # the person enters the key again.
+            if stored and stored.secret_id and same_server(stored, cfg):
                 key = rt.vault.reveal(stored.secret_id)
         try:
             provider = build(cfg, key)
@@ -412,8 +427,9 @@ def routes(
         return {**out, "kind": kind}
 
     @app.post("/api/policy/preset")
-    async def apply_preset(body: PresetChoice, s: Any = Depends(admin)) -> Any:
-        """Apply an automation preset: `careful`, `balanced` or `full`."""
+    async def apply_preset(body: PresetChoice, s: Any = Depends(automation)) -> Any:
+        """Apply an automation preset: `careful`, `balanced` or `full`. With an API token
+        only when an administrator allowed it (`PUT /api/tokens/settings`)."""
         if body.preset not in POLICY_PRESETS:
             raise HTTPException(422, tr("Unknown preset"))
         policy = policy_preset(body.preset, rt.policy)

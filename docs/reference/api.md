@@ -61,6 +61,8 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `POST /api/setup/outside` |  | On a fresh machine, with its setup code: fetch a copy of OpsTend's state from the storage outside the fleet, open it with the recovery code and restore it |
 | `POST /api/setup` |  | Create the first administrator on a fresh node |
 | `PUT /api/session/lang` | ai | Change the language of this session and of the account (`de` or `en`): the next sign-in, every node and the notifications to this person use it too |
+| `GET /api/tokens/settings` | admin | What API tokens may do beyond their role |
+| `PUT /api/tokens/settings` | admin (web app only) | Allow or forbid administrator API tokens to make connection codes for new nodes and to change the automation policy |
 | `GET /api/account/security` | signed-in person (web app only) | Whether signing in asks for a second factor, and how many recovery codes are left |
 | `POST /api/account/second-factor` | signed-in person (web app only) | A new key for an authenticator app |
 | `POST /api/account/second-factor/confirm` | signed-in person (web app only) | Turn the second factor on with a code from the app |
@@ -98,7 +100,7 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `POST /api/secrets/openbao` | admin (web app only) | Run OpenBao as a system service and move every secret that belongs there into it: one job with a preview |
 | `DELETE /api/secrets/openbao` | admin (web app only) | Refused since OpenBao holds the secrets of applications and services: there is no built-in store for them to go back to |
 | `PUT /api/secrets/external` | admin (web app only) | Use your own OpenBao or Vault instead of one OpsTend runs; nothing is installed |
-| `POST /api/secrets/move` | admin | Move what is still in the built-in store (an updated fleet) into OpenBao, as a job with a preview, a check and a way back |
+| `POST /api/secrets/move` | admin (web app only) | Move what is still in the built-in store (an updated fleet) into OpenBao, as a job with a preview, a check and a way back |
 | `POST /api/secrets/unseal` | admin (web app only) | Pass one unseal key share on to OpenBao |
 | `POST /api/secrets/shares` | admin (web app only) | The unseal key shares of manual mode, once |
 | `PUT /api/secrets/unseal-mode` | admin (web app only) | Automatic: OpsTend keeps the shares you give and unseals by itself |
@@ -213,9 +215,9 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `PUT /api/cluster/nodes/{node_id}/controller` | admin (web app only) | Allow or exclude a node as a controller |
 | `GET /api/cluster/nodes/{node_id}/removal` | admin | What stands in the way of removing a node, and what removing it would do |
 | `POST /api/cluster/nodes/{node_id}/remove` | admin | Previews removing a node from the cluster |
-| `POST /api/cluster/tokens` | admin | A one-time connection code for a new node, valid for 30 minutes |
+| `POST /api/cluster/tokens` | admin (web app only unless allowed for API tokens) | A one-time connection code for a new node, valid for 30 minutes |
 | `GET /api/policy` | viewer | The automation policy: autonomy per category, budgets, maintenance window, kill switch, and when security updates install (`security_updates`: `timing` is `at_once`, `exploited_at_once` (default) or `in_window`; with `exploited_at_once`, `min_severity` (`high`, `critical`) and `min_epss` (0 to 1) also count as at once, both empty by default) |
-| `PUT /api/policy` | admin | Replace the automation policy |
+| `PUT /api/policy` | admin (web app only unless allowed for API tokens) | Replace the automation policy |
 | `POST /api/zorec` | viewer | Ask Zorec |
 | `POST /api/zorec/prepare` | operator | The person pressed a button Zorec offered: prepare that tool's job, as the person |
 | `POST /api/deploy/analyze` | operator | Read a repository (or the given files) and draft how to run it as an isolated application |
@@ -294,7 +296,7 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `POST /api/zorec/agent` | viewer | Ask Zorec as an AI access over MCP or A2A, or as a scoped REST host or application management token |
 | `POST /api/zorec/console` | admin | `@zorec` in a console: explain the output and propose commands, which run only when you press Enter |
 | `POST /api/zorec/run` | admin | Run a command Zorec proposed in the chat, if the settings allow it |
-| `POST /api/policy/preset` | admin | Apply an automation preset: `careful`, `balanced` or `full` |
+| `POST /api/policy/preset` | admin (web app only unless allowed for API tokens) | Apply an automation preset: `careful`, `balanced` or `full` |
 | `GET /api/onboarding` | admin | What the add-host assistant needs: the networks to search and the site VPN |
 | `GET /api/onboarding/vpn-plan` | admin | Which node would run a new VPN, why, and with which virtual address |
 | `POST /api/onboarding/scan` | admin | Search private networks for hosts |
@@ -562,6 +564,25 @@ Role: **viewer**.
 | `limit` | query | integer |  |
 
 ## API tokens
+
+### `GET /api/tokens/settings`
+
+What API tokens may do beyond their role.
+
+Role: **admin**.
+
+### `PUT /api/tokens/settings`
+
+Allow or forbid administrator API tokens to make connection codes for new nodes and to
+change the automation policy. Off by default.
+
+Role: **admin (web app only)**.
+
+Body (`TokenSettings`):
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `connection_codes_and_automation` | boolean | `false` | Administrator API tokens may make connection codes for new nodes and change the automation policy. |
 
 ### `GET /api/web-certificate`
 
@@ -922,7 +943,7 @@ Body (`opstend__api__secrets_api__External`):
 Move what is still in the built-in store (an updated fleet) into OpenBao, as a
 job with a preview, a check and a way back. `to: builtin` is refused.
 
-Role: **admin**.
+Role: **admin (web app only)**.
 
 Body (`Move`):
 
@@ -2263,9 +2284,10 @@ Role: **admin**.
 
 ### `POST /api/cluster/tokens`
 
-A one-time connection code for a new node, valid for 30 minutes.
+A one-time connection code for a new node, valid for 30 minutes. With an API
+token only when an administrator allowed it (`PUT /api/tokens/settings`).
 
-Role: **admin**.
+Role: **admin (web app only unless allowed for API tokens)**.
 
 ### `GET /api/cluster/ca`
 
@@ -3607,9 +3629,10 @@ Role: **viewer**.
 
 ### `PUT /api/policy`
 
-Replace the automation policy.
+Replace the automation policy. With an API token only when an administrator
+allowed it (`PUT /api/tokens/settings`).
 
-Role: **admin**.
+Role: **admin (web app only unless allowed for API tokens)**.
 
 Body (`Policy`):
 
@@ -3637,9 +3660,10 @@ Role: **operator**.
 
 ### `POST /api/policy/preset`
 
-Apply an automation preset: `careful`, `balanced` or `full`.
+Apply an automation preset: `careful`, `balanced` or `full`. With an API token
+only when an administrator allowed it (`PUT /api/tokens/settings`).
 
-Role: **admin**.
+Role: **admin (web app only unless allowed for API tokens)**.
 
 Body (`PresetChoice`):
 

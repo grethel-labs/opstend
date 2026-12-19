@@ -16,7 +16,7 @@ from opstend.runtime import Runtime
 from opstend.state import Fleet
 from opstend.zorec import selection
 from opstend.zorec.assistant import Mode, Zorec
-from opstend.zorec.providers import Kind, OpenAICompatible, ProviderConfig, Reply
+from opstend.zorec.providers import Kind, OpenAICompatible, ProviderConfig, ProviderError, Reply
 from opstend.zorec.settings import AISettings, Capability, Prefer
 
 
@@ -761,3 +761,56 @@ def test_zorec_knows_of_an_announced_restart(zorec_parts):
     restart = {"version": "9.9.9", "at": "2026-12-12T10:05:00+00:00", "jobs": 1}
     told = Zorec(fleet, engine, restart=restart).context()
     assert "## opstend_restart" in told and "9.9.9" in told and "after the restart" in told
+def _openai(url: str) -> dict:
+    return {"id": "gw", "label": "Gateway", "kind": "openai", "url": url, "model": "m"}
+
+
+def _save(client, provider: dict, key: str | None = None):
+    settings = client.get("/api/zorec/settings").json()["settings"]
+    settings["providers"] = [p for p in settings["providers"] if p["id"] != provider["id"]]
+    settings["providers"].append(provider)
+    body = {"settings": settings, **({"api_keys": {provider["id"]: key}} if key else {})}
+    r = client.put("/api/zorec/settings", json=body)
+    assert r.status_code == 200, r.text
+    return next(p for p in r.json()["settings"]["providers"] if p["id"] == provider["id"])
+
+
+def test_a_stored_provider_key_does_not_follow_a_changed_address(client):
+    """Like the notification token: a stored key belongs to one server."""
+    assert _save(client, _openai("https://models.example/v1"), "sk-kept")["has_key"]
+    assert _save(client, _openai("https://models.example/v1"))["has_key"], "same address"
+    moved = _save(client, _openai("https://elsewhere.example/v1"))
+    assert moved["has_key"] is False
+    assert client.rt.ai.provider("gw").secret_id is None
+    with pytest.raises(KeyError):
+        client.rt.vault.reveal("zorec-gw")
+    again = _save(client, _openai("https://elsewhere.example/v1"), "sk-new")
+    assert again["has_key"] and client.rt.vault.reveal("zorec-gw") == "sk-new"
+
+
+def test_a_provider_kind_change_drops_the_stored_key(client):
+    _save(client, _openai("https://models.example/v1"), "sk-kept")
+    other = {**_openai("https://models.example/v1"), "kind": "ollama"}
+    assert _save(client, other)["has_key"] is False
+
+
+def test_trying_a_provider_sends_the_stored_key_only_to_its_own_address(client, monkeypatch):
+    from opstend.api import zorec_api
+
+    given: list[str | None] = []
+
+    def build(cfg, key):
+        given.append(key)
+        raise ProviderError("stop here")
+
+    monkeypatch.setattr(zorec_api, "build", build)
+    _save(client, _openai("https://models.example/v1"), "sk-kept")
+
+    def trying(url: str, key: str | None = None) -> None:
+        body = {"provider": _openai(url), "api_key": key, "list_only": True}
+        assert client.post("/api/zorec/providers/test", json=body).status_code == 200
+
+    trying("https://models.example/v1")
+    trying("https://elsewhere.example/v1")
+    trying("https://elsewhere.example/v1", "sk-typed")
+    assert given == ["sk-kept", None, "sk-typed"]

@@ -5002,5 +5002,10 @@
  "The model runs as {model}. It changes through the job Replace the model, which keeps the old model answering until the new one passed its checks.": "Le modèle est {model}. Il change par la tâche « Remplacer le modèle », où l'ancien modèle continue de répondre jusqu'à ce que le nouveau ait réussi ses contrôles.",
  "its control API did not answer": "son API de contrôle n'a pas répondu",
  "its control API answered {status}": "son API de contrôle a répondu {status}",
- "OpsTend could not ask it": "OpsTend n'a pas pu l'interroger"
+ "OpsTend could not ask it": "OpsTend n'a pas pu l'interroger",
+ "{action} is a step OpsTend adds by itself, never a job of its own.": "{action} est une étape qu'OpsTend ajoute lui-même, jamais une tâche à part entière.",
+ "This can only be done in the web app, unless an administrator allows it for API tokens under Settings, API access.": "Cela ne peut se faire que dans l'application web, sauf si un administrateur l'autorise aux jetons d'API dans Paramètres, Accès API.",
+ "What tokens may do": "Ce que les jetons peuvent faire",
+ "Connection codes for new nodes and the automation policy are changed in the web app. Allow it for scripts that add nodes or switch automation.": "Les codes de connexion pour de nouveaux nœuds et la politique d'automatisation se modifient dans l'application web. Autorisez-le pour les scripts qui ajoutent des nœuds ou changent l'automatisation.",
+ "Administrator tokens may make connection codes and change the automation policy": "Les jetons d'administrateur peuvent créer des codes de connexion et modifier la politique d'automatisation"
 }
