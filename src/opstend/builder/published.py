@@ -5,8 +5,9 @@ A project that runs as an OpsTend service keeps its adapter next to its code
 services in **sources** a person chooses (`CatalogSource`):
 
 * **GitHub** (`github`): the public repositories of an organisation or user that carry a
-  topic (default `opstend-service`). For each, the latest release (no drafts, no
-  pre-releases): its assets named `opstend-*.yaml`, which a release workflow writes with
+  topic (default `opstend-service`). For each, the release with the highest version (no
+  drafts, no pre-release versions such as `1.2.0-rc.1`, whatever GitHub's pre-release flag
+  says, so that 0.x releases count): its assets named `opstend-*.yaml`, which a release workflow writes with
   the released images pinned; without such assets the files in `integration/opstend/` at
   the commit of the release tag. Never a branch head.
 * **Container images** (`registry`): named image repositories on any public registry
@@ -111,6 +112,7 @@ MAX_REPOSITORIES = 20
 MAX_IMAGES = 20
 MAX_HUB = 10  # Docker Hub counts reading an image's labels as a download
 MAX_FILES = 10  # adapter files of one release
+MAX_RELEASES = 30  # the newest releases of a repository, of which the highest version counts
 MAX_FILE = draft.MAX_REPLY
 MAX_ANSWER = 1024 * 1024
 MAX_ATTESTATIONS = 5
@@ -463,6 +465,25 @@ def github_path(url: str | None) -> str | None:
     return repository.path if repository.host == "github.com" else None
 
 
+def newest_release(listed: Any) -> dict[str, Any] | None:
+    """The release with the highest version among GitHub's list: no drafts, and no
+    pre-releases by the version string (`v1.2.0-rc.1`). GitHub's own pre-release flag does
+    not count: the shared release action of grethel-labs sets it on every 0.x release."""
+    best: tuple[tuple[int, ...], dict[str, Any]] | None = None
+    for release in listed if isinstance(listed, list) else []:
+        if not isinstance(release, dict) or release.get("draft"):
+            continue
+        tag = release.get("tag_name")
+        if not isinstance(tag, str) or not TAG.fullmatch(tag):
+            continue
+        parsed = parse_version(tag)
+        if parsed is None or parsed[1]:
+            continue
+        if best is None or parsed[0] > best[0]:
+            best = (parsed[0], release)
+    return best[1] if best else None
+
+
 class Finder:
     """Looks in the sources and keeps what it found."""
 
@@ -572,12 +593,12 @@ class Finder:
         found: list[tuple[Found, str]],
         gaps: list[Gap],
     ) -> None:
-        release = await web.json(f"{API}/repos/{path}/releases/latest")
-        tag = release.get("tag_name") if isinstance(release, dict) else None
-        if not isinstance(tag, str) or not TAG.fullmatch(tag):
+        listed = await web.json(f"{API}/repos/{path}/releases", params={"per_page": MAX_RELEASES})
+        release = newest_release(listed)
+        if release is None:
             gaps.append(Gap(source=source.id, subject=path, text=tr("It has no release yet.")))
             return
-        assert isinstance(release, dict)  # noqa: S101 - checked with the tag
+        tag = str(release["tag_name"])
         commit_doc = await web.json(f"{API}/repos/{path}/commits/{quote(tag, safe='')}")
         commit = commit_doc.get("sha") if isinstance(commit_doc, dict) else None
         if not isinstance(commit, str) or not SHA.fullmatch(commit):
