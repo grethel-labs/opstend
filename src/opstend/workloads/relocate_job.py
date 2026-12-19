@@ -294,6 +294,8 @@ class Clean:
         before = Workload.model_validate(record.before)
         side, _host = side_of(rt, record.from_host)
         await relocate.clean_up_old(before, backends.backend_for(before), side, purge=True)
+        now = _workload(rt.store, {"workload": record.workload})
+        await relocate.keep_reach(now, side)
         record.state = relocate.State.DONE
         await rt.write(
             {

@@ -29,7 +29,7 @@ LABELS = ("voter=no", "trust=managed", "role=adopted-guest")
 OWN_TAGS = ("opstend", "opstend-vm", "opstend-lxc")
 OWN_POOL = "opstend"
 LOGIN = re.compile(r"[a-z_][a-z0-9_-]{0,31}")
-ED25519_PUBLIC = re.compile(r"ssh-ed25519 [A-Za-z0-9+/]{43}=?")
+ED25519_PUBLIC = re.compile(r"ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAA[A-Za-z0-9+/]{44}")
 
 
 class Refused(RuntimeError):
@@ -108,6 +108,7 @@ def candidates(
 SETUP_SCRIPT = (
     "set -e; u={user}; "
     "id -u $u >/dev/null 2>&1 || useradd -m -s /bin/sh $u; "
+    "usermod -U -e '' $u >/dev/null 2>&1 || true; "
     "install -d -m 700 -o $u /home/$u/.ssh; "
     "printf '%s\\n' \"$KEY\" > /home/$u/.ssh/authorized_keys; "
     "chown $u /home/$u/.ssh/authorized_keys; chmod 600 /home/$u/.ssh/authorized_keys; "
@@ -244,6 +245,25 @@ class QemuAgent:
         raise Refused(tr("The guest agent did not answer in time."))
 
 
+async def drop_setup_login(address: str, host_key: str, private: str) -> None:
+    """Take away exactly what `setup_command` put in, and nothing else: the key, the
+    sudo rule of the setup login, and the login itself (locked). A guest that was not made by
+    OpsTend keeps every other login and rule it has."""
+    from opstend.onboarding.ssh import Session
+
+    session = await Session.connect(address, host_key, SETUP_USER, private_key=private)
+    try:
+        user = SETUP_USER
+        await session.run(
+            f"rm -f /home/{user}/.ssh/authorized_keys /etc/sudoers.d/90-opstend-setup"
+            f" && usermod -L -e 1 {user}",
+            root=True,
+            timeout=60,
+        )
+    finally:
+        await session.close()
+
+
 class RuntimeFleet:
     """`Fleet` on the running OpsTend node."""
 
@@ -261,9 +281,28 @@ class RuntimeFleet:
         await self.rt.remove_node(node_id)
 
     async def drop_setup_login(self, address: str, host_key: str, private: str) -> None:
-        from opstend import directory_vm
+        await drop_setup_login(address, host_key, private)
 
-        await directory_vm.drop_setup_login(address, host_key, private)
+
+async def wait_for_login(address: str, host_key: str, private: str) -> None:
+    """Until the guest takes the one-off login with the pinned host key."""
+    import asyncio
+
+    from opstend.onboarding.ssh import Session, SSHError
+
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + 120
+    last = ""
+    while loop.time() < deadline:
+        try:
+            session = await Session.connect(address, host_key, SETUP_USER, private_key=private)
+        except SSHError as exc:
+            last = str(exc)
+            await asyncio.sleep(3)
+            continue
+        await session.close()
+        return
+    raise Refused(tr("The guest did not take the setup login: {reason}", reason=last or "–"))
 
 
 async def adopt_on(rt: Any, request: Adoption, progress: Progress) -> dict[str, Any]:
@@ -285,5 +324,5 @@ async def adopt_on(rt: Any, request: Adoption, progress: Progress) -> dict[str, 
         progress,
         agent=agent,
         keypair=directory_vm.keypair,
-        first_login=directory_vm.first_boot,
+        first_login=wait_for_login,
     )

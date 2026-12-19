@@ -13,7 +13,7 @@ def test_the_forwarder_has_the_name_and_port_the_entry_expects():
     run = next(c.argv for c in plan if c.argv[:2] == ["podman", "run"])
     assert ingress.container_name("mqtt", 1883) in run
     assert "10.0.0.1:1883:1883/tcp" in run
-    assert "--network" in run and w.network_name not in run
+    assert guest_forward.network_name(w) in run and w.network_name not in run
     assert '["busybox", "nc", "-z", "-w", "2", "192.168.1.60", "1883"]' in run
     config = next(c.stdin_text for c in plan if c.stdin_text)
     assert "server app 192.168.1.60:1883 check" in config

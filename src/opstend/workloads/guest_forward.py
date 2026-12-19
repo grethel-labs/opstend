@@ -44,6 +44,13 @@ def ways_for(w: Workload, addresses: dict[str, str], inside_ports: bool = False)
     return out
 
 
+def network_name(w: Workload) -> str:
+    """The network of the forwarders to guests: one of its own, not the isolated entry
+    network of a Podman application (Podman's isolation would keep the forwarder from the
+    guest as well)."""
+    return f"{w.network_name}-gin"
+
+
 def forwarder_command(w: Workload, way: Way, bind: str, dns: tuple[str, ...] = ()) -> list[str]:
     """Like `plan.forwarder_command`, without the workload's own network (it has none on
     this host) and with the check aimed at the guest."""
@@ -52,7 +59,7 @@ def forwarder_command(w: Workload, way: Way, bind: str, dns: tuple[str, ...] = (
         "podman", "run", "--detach", "--replace",
         "--name", name,
         "--label", f"opstend.workload={w.id}",
-        "--network", w.entry_network(),
+        "--network", network_name(w),
         *(x for s in dns for x in ("--dns", s)),
         "--cap-drop=ALL",
         UNPRIVILEGED_PORTS,
@@ -79,7 +86,7 @@ def forward_plan(
     configuration and its forwarder. Safe to run again (it replaces what is there)."""
     if not ways:
         return []
-    net = w.entry_network()
+    net = network_name(w)
     steps = [
         Command(["podman", "pull", "--quiet", ingress.IMAGE], tr("Download {image}", image=ingress.IMAGE)),
         Command(
@@ -133,7 +140,7 @@ def removal_plan(w: Workload) -> list[Command]:
         )
     steps.append(
         Command(
-            ["podman", "network", "rm", "-f", w.entry_network()],
+            ["podman", "network", "rm", "-f", network_name(w)],
             tr("Remove the entry network"),
             check=False,
         )

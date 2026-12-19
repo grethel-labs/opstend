@@ -7,7 +7,7 @@ import pytest
 from opstend.onboarding import guests
 from opstend.onboarding.tasks import Progress, Task
 
-PUBLIC = "ssh-ed25519 " + "A" * 43
+PUBLIC = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAA" + "B" * 44
 
 
 def guest(**kw):

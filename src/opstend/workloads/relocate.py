@@ -420,7 +420,10 @@ async def relocate(
         await clean_target()
         if current.address and old_address_removed:
             await _address(source.runner, "add", current.address, check=False)
-        await restore_forwarders(backend, current, source, vault, restore_old)
+        try:
+            await restore_forwarders(backend, current, source, vault, restore_old)
+        except Exception as inner:  # the units must start in any case
+            log.warning("making the old forwarders of %s again failed: %s", current.id, inner)
         if was_running:
             await backend.start_all(source.runner, names, current.network_name, check=False)
         raise RuntimeError(
@@ -446,6 +449,7 @@ async def relocate(
     )
     if hold_days == 0:
         await clean_up_old(current, backend, source, purge=True)
+        await keep_reach(moved, target.side)
     return record
 
 
@@ -459,6 +463,15 @@ def names_of(backend: Backend, w: Workload) -> list[str]:
     """The units of `w` in the order they start, with the entry forwarders left to the
     ingress code (they are not units of a guest)."""
     return [n for n in backend.units(w) if "-in-" not in n or backend.kind == Kind.CONTAINER]
+
+
+async def keep_reach(w: Workload, side: Side) -> None:
+    """The old copy's forwarders had the names of the new place's: after the old copy went,
+    the new place's forwarders are made again (a no-op for what runs with Podman)."""
+    from opstend.workloads.backends import publishes_on_host
+
+    if not publishes_on_host(w):
+        await manager.forward_ports(w, side.runner, w.bind(side.address))
 
 
 async def clean_up_old(old: Workload, backend: Backend, side: Side, *, purge: bool = True) -> None:
@@ -481,6 +494,18 @@ async def restore_forwarders(
     if backend.name != "podman" or not ingress.ports(w):
         return
     steps: list[Any] = []
+    net = w.entry_network()
+    how = ["--label", "opstend.published=yes"] if w.hands_out_keys() else ["--opt", "isolate=true"]
+    steps.append(
+        plan.Command(
+            [
+                "podman", "network", "create", "--label", f"opstend.workload={w.id}", *how,
+                *(x for s in side.dns for x in ("--dns", s)), net,
+            ],
+            "",
+            check=False,
+        )
+    )  # fmt: skip
     for service, port in ingress.ports(w):
         cfg = ingress.config_name(w.id, port.container)
         steps.append(plan.Command(["podman", "secret", "rm", cfg], "", check=False))
@@ -495,7 +520,6 @@ async def restore_forwarders(
             plan.Command(
                 plan.forwarder_command(w, service, port, w.bind(side.address)),
                 "",
-                check=False,
             )
         )
     await backend.execute(steps, side.runner, vault)
