@@ -126,8 +126,13 @@ def _job(rt, state, not_before=None):
         (
             {"state": "passed", "job": "j1", "scheduled_for": "2026-12-20T02:00:00+00:00"},
             ("scheduled", "2026-12-20T02:00:00+00:00"),
-            {"state": "scheduled", "job": "j1", "scheduled_for": "2026-12-20T02:00:00+00:00",
-             "step": None, "steps": None},
+            {
+                "state": "scheduled",
+                "job": "j1",
+                "scheduled_for": "2026-12-20T02:00:00+00:00",
+                "step": None,
+                "steps": None,
+            },
         ),
         ({"state": "passed", "job": "j1"}, ("running", None), {"state": "running", "job": "j1"}),
         ({"state": "taken_back"}, None, {"state": "taken_back"}),
