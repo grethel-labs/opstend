@@ -18,7 +18,7 @@ from opstend.core.policy import preset as policy_preset
 from opstend.i18n import tr, trn
 from opstend.zorec import agents
 from opstend.zorec.assistant import console_help
-from opstend.zorec.commands import Decision, classify, decide
+from opstend.zorec.commands import Decision, classify, decide, redact
 from opstend.zorec.providers import (
     PRESETS,
     ModelInfo,
@@ -358,11 +358,11 @@ def routes(
             )
         answer = await console_help(
             rt.provider,
-            body.question,
+            redact(body.question),
             describe_target(rt, body.target),
-            body.output,
+            redact(body.output),
             s.lang,
-            body.history,
+            [{**turn, "content": redact(turn.get("content", ""))} for turn in body.history],
             mode=rt.ai.execution.console,
             kill_switch=rt.policy.kill_switch,
         )
@@ -398,6 +398,12 @@ def routes(
             out = await shell_on(rt, body.target, body.command)
         except (ValueError, LookupError, PermissionError, OSError) as exc:
             raise HTTPException(409, str(exc)) from exc
+        # The chat shows the output and sends it back to the model: keys stay out.
+        out = {
+            **out,
+            "stdout": redact(out.get("stdout", "")),
+            "stderr": redact(out.get("stderr", "")),
+        }
         rt.audit.record(
             s.user,
             "zorec.run",

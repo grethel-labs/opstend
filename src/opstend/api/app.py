@@ -118,6 +118,7 @@ from opstend.workloads import operations
 from opstend.workloads.holdback import HeldBack
 from opstend.workloads.models import Workload
 from opstend.zorec.assistant import Mode
+from opstend.zorec.commands import redact
 from opstend.zorec.toolbox import Toolbox
 
 log = logging.getLogger("opstend.api")
@@ -2028,12 +2029,13 @@ def build_app(rt: Runtime, sessions: Sessions | None = None) -> FastAPI:
             # AI programs ask at /api/zorec/agent, with its permission, limits and records.
             raise HTTPException(403, tr("This is for people. AI programs use ask_zorec."))
         mode = body.mode if RANK[s.role] >= RANK[Role.OPERATOR] else Mode.READ
+        # Results of commands come back in the question: keys never go to the model.
         answer = await rt.zorec().ask(
-            body.question,
+            redact(body.question),
             page=body.page,
             mode=mode,
             lang=s.lang,
-            history=body.history,
+            history=[{**turn, "content": redact(turn.get("content", ""))} for turn in body.history],
             toolbox=Toolbox(app, s, rt.audit.record),
         )
         from opstend import model_service
