@@ -3111,6 +3111,8 @@
  "A newer version of the description OpsTend runs this application from. It is built again from it; settings, secrets and data stay.": "Eine neuere Version der Beschreibung, nach der OpsTend diese Anwendung betreibt. Sie wird danach neu aufgebaut; Einstellungen, Geheimnisse und Daten bleiben.",
  "Adapter {before} → {after}": "Adapter {before} → {after}",
  "Asks for a device: {device}": "Verlangt ein Gerät: {device}",
+ "Fills {slots} for the whole fleet": "Füllt {slots} für die ganze Flotte",
+ "Uses {slots} of the fleet, with a key of its own": "Nutzt {slots} der Flotte, mit einem eigenen Schlüssel",
  "Checks: {checks}": "Prüfungen: {checks}",
  "It may reach more than before, so it never installs by itself.": "Sie darf mehr erreichen als bisher, deshalb wird sie nie von selbst installiert.",
  "Its configuration files change": "Ihre Konfigurationsdateien ändern sich",
