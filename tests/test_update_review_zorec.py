@@ -29,7 +29,7 @@ class Model:
         return "qwen-local"
 
     async def complete(self, system, messages, max_tokens=None):
-        task = next(t for t in ("notes", "probes", "logs") if f"[task: {t}]" in system)
+        task = next(t for t in ("notes", "probes", "logs", "adapter") if f"[task: {t}]" in system)
         self.asked.append((task, messages[0]["content"]))
         queue = self.answers.get(task) or [ProviderError("no answer")]
         answer = queue.pop(0) if len(queue) > 1 else queue[0]

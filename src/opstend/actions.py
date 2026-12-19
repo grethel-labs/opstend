@@ -3210,7 +3210,10 @@ class LiveBackend:
         if p.get("backup") and ops.record(p["backup"]).workload_id != p["workload"]:
             raise RuntimeError(tr("This backup belongs to another application."))
         if action == "workload.update" and p.get("adapter"):
-            found = adapter_of(self.store, p["workload"])
+            from opstend.workloads.reviews import adapt
+
+            # A version Zorec adapted, approved by the policy only with its passed review.
+            found = adapt.found_for(self.store, p) or adapter_of(self.store, p["workload"])
             return dict(
                 await ops.update_adapter(
                     p["workload"], found, p["adapter"], p.get("images") or {},

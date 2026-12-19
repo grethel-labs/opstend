@@ -11,9 +11,10 @@ from opstend.builder.trial import Outcome
 from opstend.core.models import Finding as Seen
 from opstend.i18n import said, tr
 from opstend.workloads import redefine, upstream
+from opstend.workloads.catalog import Adapter, AdapterStatus
 from opstend.workloads.models import Workload
 from opstend.workloads.registry import Registry
-from opstend.workloads.reviews import probes
+from opstend.workloads.reviews import adapt, probes
 from opstend.workloads.reviews.model import UpdateReview
 from opstend.workloads.reviews.probes import ProbeRun, ProbeSpec
 from opstend.workloads.reviews.steps import NotNow, TrialResult
@@ -30,6 +31,29 @@ class LiveTools:
         self.rt, self.review, self.w = rt, review, w
         kept = rt.store.get(upstream.KIND, w.id)
         self.notes = upstream.AppNotes.model_validate(kept) if kept else None
+        # A draft of the adapter (`reviews.adapt`) tried in place of the offered version.
+        self.draft: Adapter | None = None
+        change = review.adapter
+        if change is not None and (doc := rt.store.get(adapt.KIND, change.pending)):
+            self.draft = Adapter.model_validate(doc, extra="ignore")  # a review resumed
+
+    @property
+    def current(self) -> Adapter | None:
+        """What a draft adapts: the offered version of the adapter in an adapter update,
+        else the definition the application runs."""
+        from opstend.actions import running_adapter
+
+        found = (
+            self._adapter()
+            if self.review.kind == "adapter"
+            else running_adapter(self.rt.store, self.w.id)
+        )
+        return found if isinstance(found, Adapter) else None
+
+    async def adapt(self, adapter: Adapter, key: str) -> None:
+        doc = {**adapter.model_dump(mode="json"), "review": self.review.id}
+        await self.rt.write({"op": "put", "kind": adapt.KIND, "id": key, "data": doc})
+        self.draft = adapter
 
     def _adapter(self) -> Any:
         from opstend.actions import adapter_of
@@ -49,7 +73,14 @@ class LiveTools:
             return await probes.run(specs, copy, runner)
 
         try:
-            if self.review.kind == "adapter":
+            if self.draft is not None:
+                # Approved for this trial only; the takeover needs the passed review.
+                found = self.draft.model_copy(update={"status": AdapterStatus.APPROVED})
+                result = await ops.update_adapter(
+                    self.w.id, found, found.version, self.review.images,
+                    only_try=True, inspect=inspect,
+                )  # fmt: skip
+            elif self.review.kind == "adapter":
                 found = self._adapter()
                 if found is None or found.version != self.review.to_version:
                     # The catalog moved on: this review cannot vouch for what would run.
@@ -76,9 +107,9 @@ class LiveTools:
         return await probes.run(specs, self.w, runner)
 
     def widens(self) -> list[str]:
-        if self.review.kind != "adapter":
+        if self.review.kind != "adapter" and self.draft is None:
             return []  # other images of the same definition: the same rights
-        old, new = redefine.stored(self.w), self._adapter()
+        old, new = redefine.stored(self.w), self.draft or self._adapter()
         if old is None or new is None:
             return [tr("What the running version may do is not known; a person decides.")]
         return redefine.widens(old, new)
