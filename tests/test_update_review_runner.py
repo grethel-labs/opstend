@@ -151,3 +151,20 @@ async def test_switching_the_rule_away_cancels_the_open_review_and_its_job(rt):
 def test_tools_try_result_shape():
     # The real tools give the steps what the fakes give them.
     assert TrialResult(Outcome(ok=True)).copy == []
+
+
+async def test_a_review_a_person_started_under_ask_is_not_cancelled(rt):
+    doc = rt.store.get("workload", "kuma")
+    rt.store.put("workload", "kuma", {**doc, "updates": "ask"})
+    reviews = reviews_of(rt, Tools())
+    rid = await reviews.begin(params(), "olga")
+    await finished(reviews, rid)
+    await reviews.follow()
+    assert store.get(rt.store, rid).state == ReviewState.PASSED
+
+
+async def test_the_review_job_run_again_goes_on_with_the_same_review(rt):
+    reviews = reviews_of(rt, Tools())
+    rid = await reviews.begin(params(), "policy", run=False)
+    assert await reviews.begin(params(), "opstend", resume=True) == rid
+    assert (await finished(reviews, rid)).state == ReviewState.PASSED

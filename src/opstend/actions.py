@@ -2010,7 +2010,7 @@ class DemoBackend:
             await self.builds.start(p["build"])
             return {}
         if action == "app.update.review":
-            return {"review": await self.reviews.begin(p, "opstend")}
+            return {"review": await self.reviews.begin(p, "opstend", resume=True)}
         if action == "adapter.image":
             return await build_images(self.store, self.images, p)
         if action in ("pve.ha_enable", "pve.ha_disable"):
@@ -2479,7 +2479,7 @@ class LiveBackend:
             await self.builds.start(p["build"])
             return {}
         if action == "app.update.review":
-            return {"review": await self.reviews.begin(p, "opstend")}
+            return {"review": await self.reviews.begin(p, "opstend", resume=True)}
         if action == "adapter.image":
             return await build_images(self.store, self.images, p, self.write)
         if action == "cluster.replace_node":

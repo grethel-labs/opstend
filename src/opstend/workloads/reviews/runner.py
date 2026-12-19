@@ -65,12 +65,19 @@ class Reviews:
 
     # -- starting and running ---------------------------------------------------------
 
-    async def begin(self, p: dict[str, Any], actor: str, *, run: bool = True) -> str:
+    async def begin(
+        self, p: dict[str, Any], actor: str, *, run: bool = True, resume: bool = False
+    ) -> str:
+        """Store a review of the offered version and run it. `resume` (the review job run
+        again after a change of leader): a review of it under way goes on."""
         images = dict(p.get("images") or {})
         if not images:
             raise NothingOffered(tr("No newer version is offered for this application."))
         rid = review_id(p["workload"], images, p.get("adapter") or "")
         known = store.get(self.rt.store, rid)
+        if resume and known is not None and known.state == ReviewState.RUNNING:
+            self._spawn(rid)
+            return rid
         if known is not None and known.state != ReviewState.CANCELLED:
             raise Busy(tr("This version was reviewed already."))
         review = new_review(
@@ -173,8 +180,21 @@ class Reviews:
             if review.state not in OPEN:
                 continue
             w = self.rt.store.get("workload", review.workload)
-            if w is None or w.get("updates") != UpdatePolicy.AUTONOMOUS:
+            if w is None:
                 await self._cancel(review, tr("The application no longer updates autonomously."))
+                continue
+            if w.get("updates") != UpdatePolicy.AUTONOMOUS:
+                # The rule was switched away: what the policy scheduled by it does not run.
+                # A review a person started (under any rule) stays theirs.
+                job = self._job(review.id)
+                if (
+                    job is not None
+                    and job.approved_by in (None, "policy")
+                    and job.state in (JobState.AWAITING_APPROVAL, JobState.SCHEDULED)
+                ):
+                    await self._cancel(
+                        review, tr("The application no longer updates autonomously.")
+                    )
                 continue
             if review.state == ReviewState.PASSED:
                 await self._follow_takeover(review)
