@@ -17,7 +17,7 @@ from opstend.core.jobs import Job, JobState, Step
 from opstend.core.policy import Autonomy, Category
 from opstend.i18n import said, tr
 from opstend.workloads.models import UpdatePolicy, Workload
-from opstend.workloads.reviews import steps, store
+from opstend.workloads.reviews import model_io, steps, store
 from opstend.workloads.reviews.model import (
     OPEN,
     Reason,
@@ -30,6 +30,7 @@ from opstend.workloads.reviews.model import (
 
 if TYPE_CHECKING:
     from opstend.runtime import Runtime
+    from opstend.zorec.providers import Provider
 
 log = logging.getLogger("opstend.reviews")
 
@@ -58,11 +59,18 @@ def category_of(review: UpdateReview) -> Category:
 
 class Reviews:
     def __init__(
-        self, rt: Runtime, tools_for: Callable[[UpdateReview, Workload], steps.Tools] | None = None
+        self,
+        rt: Runtime,
+        tools_for: Callable[[UpdateReview, Workload], steps.Tools] | None = None,
+        model_for: Callable[[], Provider | None] | None = None,
     ) -> None:
         self.rt = rt
         self.tools_for = tools_for or self._live_tools
+        self.model_for = model_for or (lambda: model_io.provider_for(rt))
         self.tasks: dict[str, asyncio.Task[None]] = {}
+        # One review with a model at a time: reviews run on the leader only, so this lock
+        # is the fleet's. The others wait before step 2, with nothing read yet.
+        self.model_lock = asyncio.Lock()
 
     def _live_tools(self, review: UpdateReview, w: Workload) -> steps.Tools:
         from opstend.workloads.reviews.tools import LiveTools
@@ -138,9 +146,11 @@ class Reviews:
             return
         w = Workload.model_validate(doc)
         options = w.update_options
+        model = self.model_for()
         ctx = steps.Context(
-            review=review, workload=w, options=options, tools=self.tools_for(review, w)
-        )
+            review=review, workload=w, options=options, tools=self.tools_for(review, w),
+            model=model,
+        )  # fmt: skip
 
         async def saved() -> None:
             now = store.get(self.rt.store, rid)
@@ -149,7 +159,11 @@ class Reviews:
             await store.save(self.rt, review)
 
         try:
-            await steps.run_from(ctx, review.step, saved)
+            if model is None:
+                await steps.run_from(ctx, review.step, saved)
+            else:
+                async with self.model_lock:
+                    await steps.run_from(ctx, review.step, saved)
         except asyncio.CancelledError:
             raise
         except (_Cancelled, store.NotEverywhere) as exc:
