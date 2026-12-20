@@ -1,6 +1,7 @@
 {
  "Choose editable settings that do not contain or change secrets.": "Choisissez des paramètres modifiables indépendants des secrets.",
  "Setting names only apply to a configuration grant.": "Les noms de paramètres sont réservés aux autorisations de configuration.",
+ "Standard": "Standard",
  "The value of {name} has the wrong type or is outside its options.": "La valeur de {name} a un type incorrect ou ne figure pas parmi les options.",
  "Change application settings": "Modifier les paramètres de l’application",
  "Settings this token may change": "Paramètres que ce jeton peut modifier",
@@ -2820,6 +2821,7 @@
  "The sign-in service did not take the change: {reason}": "Le service de connexion n'a pas accepté la modification : {reason}",
  "The sign-in service still protects {name}; OpsTend removes that later: {reason}": "Le service de connexion protège encore {name} ; OpsTend le retirera plus tard : {reason}",
  "Update OpsTend on these nodes first: {names}. An older version could not read an adapter that checks sign-in for published names.": "Mettez d'abord OpsTend à jour sur ces nœuds : {names}. Une version plus ancienne ne pourrait pas lire un adaptateur qui vérifie la connexion pour les noms publiés.",
+ "Update OpsTend on these nodes first: {names}. An older version could not read an adapter that names its program.": "Mettez d'abord OpsTend à jour sur ces nœuds : {names}. Une version plus ancienne ne pourrait pas lire un adaptateur qui nomme son programme.",
  "{name} is where people sign in; it is published without sign-in in front, or nobody could reach it.": "C'est sur {name} que l'on se connecte ; il est publié sans connexion devant, sinon personne ne pourrait l'atteindre.",
  "{name} needs an update before it can protect published names: its adapter has no action {action}.": "{name} doit être mis à jour avant de pouvoir protéger des noms publiés : son adaptateur n'a pas d'action {action}.",
  "{name} needs an update before it can protect published names: its adapter lacks the actions guard-add, guard-remove and guard-list.": "{name} doit être mis à jour avant de pouvoir protéger des noms publiés : il manque à son adaptateur les actions guard-add, guard-remove et guard-list.",

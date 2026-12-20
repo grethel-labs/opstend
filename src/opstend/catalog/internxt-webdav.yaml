@@ -5,6 +5,7 @@ description: >-
   Internxt's own WebDAV server. It signs in to your Internxt account and offers the
   storage as a WebDAV location inside the fleet, as an alternative to the direct way
   under Settings, Storage.
+program: {variant: Standard}
 category: tools
 homepage: https://github.com/internxt/cli
 services:

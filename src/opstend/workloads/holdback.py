@@ -41,8 +41,18 @@ def _engine(data: dict[str, Any]) -> bool:
 def _kept() -> list[tuple[Callable[[dict[str, Any]], bool], str, Callable[[str], Any]]]:
     """(whether the adapter says it, the node feature it needs, why not yet)."""
     from opstend.entry import guard
+    from opstend.workloads.catalog import PROGRAMS_FEATURE
 
     return [
+        (
+            lambda data: bool(data.get("program")),
+            PROGRAMS_FEATURE,
+            lambda names: tr(
+                "Update OpsTend on these nodes first: {names}. An older version could not "
+                "read an adapter that names its program.",
+                names=names,
+            ),
+        ),
         (
             lambda data: bool(data.get("forward_auth")),
             guard.FEATURE,

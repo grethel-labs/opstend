@@ -168,6 +168,7 @@ fleet, an adapter that says any of this is not stored; update that node first.
 | `prefers` | Prefers |  | What is nicer: changes the order of the hosts that fit, excludes none |
 | `panel` | Panel |  | Pages the application brings into the web app: facts, tables, forms, buttons and a link to its own interface. See [panels](panels.md). |
 | `forward_auth` | ForwardAuth |  | Only with `provides: [identity]`: how the public entry checks sign-in in front of a published name. `service` and `port` (offered with exposure `lan` or `public`, plain HTTP) answer; every request to a guarded name goes to `path` first, a 2xx answer lets it through with `copy_headers` added, any other answer goes back to the person; requests under `prefix` go to the identity service. The adapter also needs the actions `guard-add`, `guard-remove` and `guard-list`; see [Sign-in in front of publications](interfaces.md#sign-in-in-front-of-publications). |
+| `program` | ProgramInfo |  | Which program this adapter is a variant of. Adapters with the same `program.id` from the same place (all built in, or all from the same repository) are one tile in the catalog, and a person picks the variant while installing. Without it the adapter is a program of its own. Only a person, or a project that publishes its adapter, sets it; a model's value is dropped. Needs the node feature `adapter-programs` on every node; see [Programs and variants](../adapters.md#programs-and-variants). |
 
 ### Actions
 
@@ -352,6 +353,18 @@ fleet, an adapter that says any of this is not stored; update that node first.
 | `cpu_features` | list of string |  | Instruction sets that are nicer to have |
 | `apart_from` | list of Other |  | A host without these applications, when there is one that fits. Dropped from a model's draft. |
 | `with` | list of Other |  | A host that has these applications. Dropped from a model's draft. |
+
+### ProgramInfo
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `id` | string |  | The program; the adapter's id when left out |
+| `name` | string |  | The tile's name. The variant with the smallest `order` names the program; default: the adapter's name |
+| `description` | string |  | The tile's description, taken like `name`; default: the adapter's |
+| `variant` | string | **required** | Label in the chooser |
+| `summary` | string |  | One line on this variant, at most 160 characters |
+| `order` | integer | `100` | Smaller first |
+| `part` | boolean | `false` | A component, offered under "Only a part" |
 
 ### Reach
 
