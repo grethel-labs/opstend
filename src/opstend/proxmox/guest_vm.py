@@ -58,6 +58,9 @@ class Request(BaseModel):
     host_key: SecretStr = SecretStr("")
     host_key_public: str = ""
     setup_key: str = ""
+    # Where the data disk is mounted: Podman's folder for an application, or the data folder
+    # of OpsTend's own core.
+    data_mount: Literal["/var/lib/containers", "/var/lib/opstend"] = "/var/lib/containers"
 
     @field_validator("name")
     @classmethod
@@ -137,6 +140,7 @@ def user_data(req: Request) -> str:
         req.host_key_public,
         req.setup_key,
         vm.PROXMOX_DATA_DEVICE,
+        req.data_mount,
     )
 
 

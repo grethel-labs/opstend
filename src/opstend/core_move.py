@@ -66,8 +66,8 @@ class Settings(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    kind: Literal["container"] = Field(
-        default="container", description="`container`; a VM is chosen the same way later."
+    kind: Literal["container", "vm"] = Field(
+        default="container", description="`container` (the default) or `vm`."
     )
     name: str = Field(
         default="opstend-core", description="The container's name; also its name in the fleet."
@@ -107,7 +107,7 @@ class Settings(BaseModel):
         return v
 
     def request(self, action: str, **more: Any) -> dict[str, Any]:
-        found = self.model_dump(exclude={"kind", "host_node", "host_name"}, exclude_defaults=False)
+        found = self.model_dump(exclude={"host_node", "host_name"}, exclude_defaults=False)
         return {"action": action, **found, **more}
 
 
@@ -343,6 +343,21 @@ class Prepare(_Base):
             raise JobError(
                 tr("A node named {name} exists already. Choose another name.", name=s.name)
             )
+        if s.kind == "vm":
+            return tr(
+                "Make the VM {name} on {node} (bridge {bridge}, {address}, {memory} MB memory, "
+                "system disk and a second disk of {data} GB for OpsTend's data on {storage}) "
+                "and install OpsTend {version} in it, the same version as here. Nothing "
+                "changes for anybody yet.",
+                name=s.name,
+                node=found["node"],
+                bridge=found["network"]["bridge"],
+                address=s.address if s.address != "auto" else tr("a free address"),
+                memory=s.memory_mb,
+                storage=found["storage"],
+                data=found["data_gb"],
+                version=found["version"],
+            )
         return tr(
             "Make the container {name} on {node} (bridge {bridge}, {address}, {memory} MB "
             "memory, disk on {storage}, {data} GB for OpsTend's data) and install OpsTend "
@@ -376,6 +391,15 @@ class Cutover(_Base):
     async def preview(self, params: dict[str, Any], ctx: Context) -> str:
         self._refuse_if_moved()
         s = _settings(params)
+        if s.kind == "vm":
+            return tr(
+                "Move OpsTend into the VM. OpsTend does not answer for a few minutes while its "
+                "data are copied. Then the VM answers at this address too. If the new OpsTend "
+                "does not confirm in time (minutes: {minutes}), this server stops the VM and "
+                "starts the present OpsTend again, by itself. Everything done in the new "
+                "OpsTend in the meantime is lost then.",
+                minutes=max(1, s.seconds // 60),
+            )
         return tr(
             "Move OpsTend into the container. OpsTend does not answer for a few minutes while "
             "its data are copied. Then the container answers at this address too. If the new "
@@ -534,13 +558,21 @@ def job(rt: Runtime, settings: Settings, user: str) -> Job:
     name = rt.config.node.name
     settings = settings.model_copy(update={"host_name": name, "host_node": f"node-{name}-host"})
     params: dict[str, Any] = {"settings": settings.model_dump(mode="json"), PERSON: True}
+    vm = settings.kind == "vm"
     return Job(
-        title=tr("Run OpsTend in its own container"),
+        title=tr("Run OpsTend in its own VM") if vm else tr("Run OpsTend in its own container"),
         category="system",
         target=TARGET,
-        reason=tr(
-            "OpsTend's controller has full rights in your fleet. In its own container it is "
-            "separated from the server, and the server only keeps the agent."
+        reason=(
+            tr(
+                "OpsTend's controller has full rights in your fleet. In its own VM it is "
+                "separated from the server, and the server only keeps the agent."
+            )
+            if vm
+            else tr(
+                "OpsTend's controller has full rights in your fleet. In its own container it is "
+                "separated from the server, and the server only keeps the agent."
+            )
         ),
         steps=[Step(action=a, params=dict(params)) for a in (PREPARE, CUTOVER, SETTLE)],
         requested_by=user,

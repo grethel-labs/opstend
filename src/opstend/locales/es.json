@@ -5576,5 +5576,9 @@
  "not verified": "sin verificar",
  "rules {version}": "reglas {version}",
  "the registry gives no size and SHA-256": "el registro no indica tamaño ni SHA-256",
- "verified": "verificado"
+ "verified": "verificado",
+ "Make the VM {name} on {node} (bridge {bridge}, {address}, {memory} MB memory, system disk and a second disk of {data} GB for OpsTend's data on {storage}) and install OpsTend {version} in it, the same version as here. Nothing changes for anybody yet.": "Crear la VM {name} en {node} (puente {bridge}, {address}, {memory} MB de memoria, disco del sistema y un segundo disco de {data} GB para los datos de OpsTend en {storage}) e instalar OpsTend {version}, la misma versión que aquí. Por ahora no cambia nada para nadie.",
+ "Move OpsTend into the VM. OpsTend does not answer for a few minutes while its data are copied. Then the VM answers at this address too. If the new OpsTend does not confirm in time (minutes: {minutes}), this server stops the VM and starts the present OpsTend again, by itself. Everything done in the new OpsTend in the meantime is lost then.": "Mover OpsTend a la VM. OpsTend no responde durante unos minutos mientras se copian sus datos. Después la VM responde también en esta dirección. Si el nuevo OpsTend no confirma a tiempo (minutos: {minutes}), este servidor detiene la VM y vuelve a iniciar por sí mismo el OpsTend actual. Todo lo hecho mientras tanto en el nuevo OpsTend se pierde entonces.",
+ "Run OpsTend in its own VM": "Ejecutar OpsTend en su propia VM",
+ "OpsTend's controller has full rights in your fleet. In its own VM it is separated from the server, and the server only keeps the agent.": "El controlador de OpsTend tiene todos los derechos en tu flota. En su propia VM está separado del servidor, y el servidor solo conserva el agente."
 }

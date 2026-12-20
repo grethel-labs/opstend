@@ -141,3 +141,30 @@ def test_the_service_starts_once_after_the_release_and_the_tls_pair_are_readable
     units = text[start:].split("\nelse\n", 1)[0]
     assert "--now" not in units, "enable, then one (re)start: not a start and a restart"
     assert units.count("systemctl restart opstend-agent.service opstend.service") == 1
+
+
+def _core_choice(core: str, **env: str) -> str:
+    """Run the installer's own choice of where the controller goes (`--core`)."""
+    text = INSTALLER.read_text()
+    block = text[text.index('GUEST="no"\nGUESTKIND="container"') :]
+    block = block[: block.index("\nfi\n") + 4].replace("[ -d /etc/pve ]", "true")
+    script = (
+        'need() { return 0; }\ndie() { echo "DIE $*"; exit 3; }\n'
+        f'JOIN="{env.get("JOIN", "")}"; APPLY=""; STAGE=no; INIT=systemd; CONF=/nonexistent\n'
+        f'CORE="{core}"\n{block}\necho "$GUEST $GUESTKIND"\n'
+    )
+    done = subprocess.run(
+        [shutil.which("sh") or "sh", "-c", script], capture_output=True, text=True, check=False
+    )
+    return (done.stdout + done.stderr).strip()
+
+
+@pytest.mark.skipif(not shutil.which("sh"), reason="needs a POSIX shell")
+def test_a_new_install_on_proxmox_defaults_to_a_container_and_a_vm_can_be_chosen():
+    assert _core_choice("") == "yes container"
+    assert _core_choice("guest") == "yes container"
+    assert _core_choice("vm") == "yes vm"
+    assert _core_choice("host") == "no container"
+    assert _core_choice("elsewhere").startswith("DIE --core takes guest, vm or host")
+    # joining another OpsTend is never a new core
+    assert _core_choice("guest", JOIN="x") == "no container"
