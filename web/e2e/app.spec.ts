@@ -1771,3 +1771,10 @@ test.describe("discovered models", () => {
     await expect(card.getByTestId("model-add").getByRole("textbox", { name: "Hugging Face repository" })).toHaveValue(candidate.repository);
   });
 });
+
+test("Inference keeps its setup page on its tile", async ({ page }) => {
+  await page.goto("/#/apps");
+  await page.locator('[data-testid="program-tile"][data-program="inference"]').getByRole("link", { name: "Set up Inference" }).click();
+  await expect(page).toHaveURL(/tab=inference/);
+  await expect(page.getByTestId("model-service")).toBeVisible();
+});
