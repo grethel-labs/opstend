@@ -132,7 +132,8 @@ def vouches(store: Any, job: Any) -> bool:
         return False
     rid = key.removeprefix(REVIEW_START if start else TAKEOVER)
     action = "app.update.review" if start else "workload.update"
-    allowed = {"workload", "images", "review", "adapter", "source"}
+    # Not `source`: a takeover that builds again installs other bytes than were tried.
+    allowed = {"workload", "images", "review", "adapter"}
     for step in job.steps:
         p = step.params
         images = dict(p.get("images") or {})

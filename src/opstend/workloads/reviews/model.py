@@ -67,10 +67,12 @@ class AdapterChange(Stored):
 
 
 # Why a review waits or failed. `held`: a person held its takeover; an operator may
-# resume it. Every other kind waits for an administrator's approval (or failed).
+# resume it. `rebuilt`: the takeover builds its images from source again, so it would
+# not install exactly the bytes tried. Every other kind waits for an administrator's
+# approval (or failed).
 ReasonKind = Literal[
     "held", "wider_rights", "major", "manual_step", "new_setting", "finding", "no_trial",
-    "observe", "failed_trial", "failed_check", "failed_probe", "moved", "other",
+    "observe", "failed_trial", "failed_check", "failed_probe", "moved", "rebuilt", "other",
 ]  # fmt: skip
 
 

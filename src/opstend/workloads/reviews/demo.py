@@ -26,6 +26,9 @@ class DemoTools:
     def widens(self) -> list[str]:
         return []
 
+    def rebuilt(self) -> bool:
+        return False
+
     async def scan_new(self) -> list[Seen] | None:
         return []
 

@@ -814,6 +814,7 @@
  "Install security updates on {host}": "Instalar actualizaciones de seguridad en {host}",
  "Install the application again first; the copy then restores into it.": "Instala primero de nuevo la aplicación; luego la copia se restaura en ella.",
  "Install updates": "Instalar actualizaciones",
+ "The takeover builds its images from source again, so they may differ from the ones tried; a person decides.": "La adopción vuelve a construir sus imágenes desde el código fuente, así que pueden diferir de las probadas; decide una persona.",
  "No image changes; there is nothing new to scan.": "No cambia ninguna imagen; no hay nada nuevo que analizar.",
  "The adapter changed since the review started.": "El adaptador cambió desde que empezó la revisión.",
  "The port moved from {old} to {new}.": "El puerto pasó de {old} a {new}.",

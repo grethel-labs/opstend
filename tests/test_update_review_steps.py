@@ -49,6 +49,7 @@ class Tools(steps.Tools):
         self.now = over.pop("now", [])
         self.notes = over.pop("notes", None)
         self.moved_images = over.pop("moved", [])
+        self.from_source = over.pop("rebuilt", False)
 
     async def try_copy(self, specs):
         self.tried.append(specs)
@@ -71,6 +72,9 @@ class Tools(steps.Tools):
 
     async def moved(self):
         return self.moved_images
+
+    def rebuilt(self):
+        return self.from_source
 
 
 def review(kind="minor"):
@@ -188,3 +192,12 @@ async def test_a_step_run_again_does_not_repeat_its_reasons():
     await steps.run_from(ctx, 1)
     await steps.run_from(ctx, 4)  # after a change of leader, from the security step
     assert kinds(r) == ["wider_rights"]
+
+
+async def test_images_built_again_for_the_takeover_wait_for_a_person():
+    # The takeover would build them from source again: their bytes may differ from the
+    # ones tried, so the rule cannot take over exactly what it reviewed.
+    r = await run_all(Tools(rebuilt=True), kind="adapter",
+                      options=UpdateOptions(wider_rights=True, majors=True))  # fmt: skip
+    assert r.state == "waits" and kinds(r) == ["rebuilt"]
+    assert r.at("security").state == "attention"

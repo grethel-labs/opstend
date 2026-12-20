@@ -1718,6 +1718,7 @@
  "Do not offer by itself": "Nicht von selbst anbieten",
  "Not checked yet.": "Noch nicht geprüft.",
  "Install updates": "Updates installieren",
+ "The takeover builds its images from source again, so they may differ from the ones tried; a person decides.": "Die Übernahme baut ihre Images erneut aus dem Quellcode, sie können also von den erprobten abweichen; eine Person entscheidet.",
  "No image changes; there is nothing new to scan.": "Keine Image-Änderungen; es gibt nichts Neues zu scannen.",
  "The adapter changed since the review started.": "Der Adapter hat sich seit Beginn der Prüfung geändert.",
  "The port moved from {old} to {new}.": "Der Port wurde von {old} auf {new} verlegt.",

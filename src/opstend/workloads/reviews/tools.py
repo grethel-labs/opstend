@@ -83,6 +83,12 @@ class LiveTools:
             return [tr("What the running version may do is not known; a person decides.")]
         return redefine.widens(old, new)
 
+    def rebuilt(self) -> bool:
+        if self.review.kind != "adapter":
+            return False  # image updates built from source are never reviewed by the rule
+        offered, _ = self.rt.adapter_update(self.w)
+        return offered is not None and offered.source is not None
+
     async def scan_new(self) -> list[Seen] | None:
         from opstend import vulndata
         from opstend.security import images

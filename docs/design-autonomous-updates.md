@@ -189,6 +189,10 @@ stops the application for a moment. The setting for security updates may start i
 as it may the takeover. A review that passes while the window is still open is taken over
 in the same window.
 
+An adapter update whose images are built from source is reviewed as any other, but its
+takeover would build them again, and their bytes may differ from the ones tried: such a
+review waits for a person (reason `rebuilt`), and the policy never takes it over by itself.
+
 A passed review creates the update job of today with `not_before` set to the start of the
 next maintenance window of the application's host (`policy.window`). The job keeps its
 true category (fixes or newer versions); the policy approves it by a narrow rule for jobs
@@ -252,7 +256,7 @@ taken back, waits for you (on by default).
   adapter: null|{version, pending: id, diff: [str], drafts: int},
   reasons: [{text, kind}],      # why it waits or failed; kind: "held"|"wider_rights"|"major"|
                                 # "manual_step"|"new_setting"|"finding"|"no_trial"|"observe"|
-                                # "failed_trial"|"failed_check"|"failed_probe"|"moved"|"other"
+                                # "failed_trial"|"failed_check"|"failed_probe"|"moved"|"rebuilt"|"other"
   job: str|null, scheduled_for: str|null, created_at, updated_at,
   category?: "patch"|"upgrade" }  # the policy category of its takeover, when known
 ```

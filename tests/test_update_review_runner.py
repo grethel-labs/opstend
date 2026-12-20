@@ -508,3 +508,16 @@ async def test_a_review_without_new_images_says_nothing_was_scanned(rt):
     texts = [f.text for f in r.at("security").findings]
     assert any("nothing new to scan" in t for t in texts)
     assert not any("No new security findings" in t for t in texts)
+
+
+async def test_the_rules_look_does_not_vouch_for_a_takeover_built_again(rt):
+    from opstend.core.jobs import JobState, Step
+
+    _, rid = await _passed(rt)
+    _upgrade_proposes(rt)
+    steps = [Step(action="workload.update",
+                  params={"workload": "kuma", "images": {"app": NEW}, "review": rid,
+                          "source": {"repository": "https://example.org/x", "commit": "a" * 40}})]  # fmt: skip
+    job = await _policy_job(rt, f"app-update-review:{rid}", steps, category="patch")
+    await rt._follow_policy()
+    assert rt.engine.get(job.id).state == JobState.AWAITING_APPROVAL

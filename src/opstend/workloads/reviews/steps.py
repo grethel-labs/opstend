@@ -53,6 +53,10 @@ class Tools(Protocol):
     async def try_copy(self, specs: list[ProbeSpec]) -> TrialResult: ...
     async def probe_running(self, specs: list[ProbeSpec]) -> list[ProbeRun]: ...
     def widens(self) -> list[str]: ...
+    def rebuilt(self) -> bool:
+        """Whether the takeover builds images from source again (not the bytes tried)."""
+        ...
+
     async def scan_new(self) -> list[Seen] | None: ...
     def findings_now(self) -> list[Seen]: ...
     async def moved(self) -> list[str]: ...
@@ -212,6 +216,14 @@ async def security(ctx: Context) -> None:
         if not new and ctx.review.images:
             _note(ctx, "security", tr("No new security findings in the new images."))
     given = _reasons(ctx, facts)
+    if ctx.tools.rebuilt():
+        reason = Reason(kind="rebuilt", text=tr(
+            "The takeover builds its images from source again, so they may differ from "
+            "the ones tried; a person decides."
+        ))  # fmt: skip
+        if reason not in ctx.review.reasons:
+            ctx.review.reasons.append(reason)
+        attention = True
     _end(ctx, "security", StepState.ATTENTION if attention or given else StepState.OK)
 
 
