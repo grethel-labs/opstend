@@ -1,5 +1,6 @@
 """API for the sources of new services: where OpsTend looks for services projects publish,
-what it found, and taking one into the catalog as a draft (see opstend.builder.published).
+what it found, taking one into the catalog as a draft (see opstend.builder.published), and
+approving a newer version of an approved or built-in service (see opstend.builder.follow).
 """
 
 from __future__ import annotations
@@ -13,8 +14,7 @@ from typing import TYPE_CHECKING, Any
 from fastapi import Depends, FastAPI, HTTPException
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from opstend.builder import draft as draft_rules
-from opstend.builder import published
+from opstend.builder import follow, published
 from opstend.i18n import tr
 from opstend.secrets import MissingKey
 from opstend.workloads import pending
@@ -33,7 +33,8 @@ class SourcesChange(BaseModel):
     sources: list[dict[str, Any]] = Field(
         max_length=published.MAX_SOURCES,
         description="every source: id, kind (github, registry, docker-hub), enabled, "
-        "owner (organisation, user or namespace), topic (github), images (registry)",
+        "owner (organisation, user or namespace), topic (github), images (registry), "
+        "follow (new versions of services approved from it are taken by themselves when safe)",
     )
     tokens: dict[str, str] = Field(
         default_factory=dict,
@@ -74,7 +75,12 @@ def routes(
         return rt.published_look is not None and not rt.published_look.done()
 
     def in_catalog(item: published.Found) -> dict[str, Any] | None:
-        """The catalog entry this found service became, if a person took it already."""
+        """The catalog entry this found service became, if a person took it already or it
+        followed by itself."""
+        if item.follow is not None and item.follow.state in ("followed", "current"):
+            entry = rt.adapters().get(item.follow.adapter)
+            if entry is not None and entry.version == item.version:
+                return {"id": entry.id, "status": entry.status, "pending": False}
         wanted = published.taken_id(item, rt.catalog)
         waits = pending.waiting(rt.store, wanted)
         doc = waits.model_dump(mode="json") if waits else rt.store.get("adapter", wanted)
@@ -218,63 +224,23 @@ def routes(
         version added to its id. A newer release of a service already approved waits beside
         it as `pending`, as a new version of an adapter you wrote does (`/api/catalog/import`).
         """
-        report = published.kept(rt.store)
-        item = next((x for x in report.found if x.key == body.key), None) if report else None
-        text = rt.published.text(body.key)
-        if item is not None and text is None:
-            # Found by another node, or before a restart: the file is fetched again.
-            report = await published.look_and_keep(rt)
-            item = next((x for x in report.found if x.key == body.key), None)
-            text = rt.published.text(body.key)
-        if item is None or text is None:
-            raise HTTPException(
-                409, tr("Its source no longer offers this service. Look for new services again.")
-            )
-        if item.problems:
-            raise HTTPException(
-                409, tr("This service cannot be added: {problem}", problem=item.problems[0].text)
-            )
-        adapter_id = published.taken_id(item, rt.catalog)
-        checked = draft_rules.check(
-            text, text, set(), adapter_id, item.repository, by_person=True, published=True
-        )
-        if checked.problems or checked.adapter is None:
+        item, text = await found_item(body.key, unknown=409)
+        if item.follow is not None and item.follow.state in ("followed", "current"):
             raise HTTPException(
                 409,
                 tr(
-                    "This service cannot be added: {problem}",
-                    problem=str(checked.problems[0]) if checked.problems else "-",
+                    "The catalog has {id} {version} already.",
+                    id=item.follow.adapter,
+                    version=item.version,
                 ),
             )
-        adapter = checked.adapter
+        adapter_id = published.taken_id(item, rt.catalog)
         try:
+            adapter = published.adapter_from(item, text, adapter_id)
             # A newer release of an approved service waits beside it (`workloads.pending`).
             kind = pending.place(rt.store, adapter)
         except ValueError as exc:
             raise HTTPException(409, str(exc)) from exc
-        pins = {c.service: c.pinned for c in item.images}
-        for service in adapter.services:
-            pinned = pins.get(service.name)
-            if not pinned:
-                raise HTTPException(
-                    409, tr("An image of this service could not be pinned. Look again.")
-                )
-            service.image = pinned
-        signed = {c.service: c for c in item.images}
-        adapter.notes = [
-            *adapter.notes,
-            tr(
-                "Taken from {file} of {repository} at {release} (SHA-256 {sha256}).",
-                file=item.file,
-                repository=item.repository or item.source,
-                release=item.release or "-",
-                sha256=item.sha256[:16],
-            ),
-            *(
-                tr("{service}: {result}", service=name, result=check.detail)
-                for name, check in signed.items()
-            ),
-        ]
         await rt.write(
             {
                 "op": "put",
@@ -283,6 +249,8 @@ def routes(
                 "data": adapter.model_dump(mode="json"),
             }
         )
+        # Once approved, it follows the releases of this repository (`builder.follow`).
+        await follow.remember(rt, adapter_id, item.repository)
         rt.audit.record(
             s.user,
             "adapter.take",
@@ -299,3 +267,40 @@ def routes(
             },
         )
         return {"saved": adapter_id, "pending": adapter.version if kind == pending.KIND else None}
+
+    async def found_item(key: str, unknown: int) -> tuple[published.Found, str]:
+        """A service of the last look and its file. The file is fetched again when this
+        node has not kept it (found by another node, or before a restart). `unknown` is the
+        status for a key the last look did not find."""
+        report = published.kept(rt.store)
+        item = next((x for x in report.found if x.key == key), None) if report else None
+        if item is None:
+            raise HTTPException(
+                unknown,
+                tr("Its source no longer offers this service. Look for new services again."),
+            )
+        text = rt.published.text(key)
+        if text is None:
+            report = await published.look_and_keep(rt)
+            item = next((x for x in report.found if x.key == key), None)
+            text = rt.published.text(key)
+        if item is None or text is None:
+            raise HTTPException(
+                409, tr("Its source no longer offers this service. Look for new services again.")
+            )
+        return item, text
+
+    @app.post("/api/catalog/published/approve")
+    async def approve_newer_version(body: Take, s: Any = Depends(admin)) -> dict[str, Any]:
+        """Let a newer version of an approved or built-in service replace the version in
+        use, when it did not follow by itself (`follow.state` is `waits`; `follow.reasons`
+        says why: following is off for its source, an image is not signed by its own
+        repository, or it may reach more). Applications that run it get it as an adapter
+        update, as their update rule says. Administrators only. `404`: the last look did
+        not find it; `409`: it does not wait, or its source no longer offers it.
+        """
+        item, text = await found_item(body.key, unknown=404)
+        try:
+            return {"saved": await follow.approve(rt, item, text, s.user)}
+        except ValueError as exc:
+            raise HTTPException(409, str(exc)) from exc

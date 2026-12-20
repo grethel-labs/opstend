@@ -1,0 +1,286 @@
+"""Applications as VMs on a Proxmox VE server (the "proxmox-vm" runtime).
+
+An application of this runtime has a guest of its own: a Debian 13 VM made from the pinned
+cloud image, with the application's data on a second disk, joined to the fleet as a
+managed node without a vote (`vm.NODE_LABELS`). The application's containers then run
+inside it through the Podman backend of that node, so this class *is* the Podman backend
+for everything about the units, and adds what only a VM has: making the guest, its power,
+its address, backing up and restoring it (the data disk is part of both), and removing it.
+
+Proxmox is reached through its API (`PveApi`, `adapters.proxmox.ProxmoxAdapter`). The few
+things the API cannot do for a token (importing the image into a VM, writing the
+cloud-init snippet) are one fixed root command on a server that is a node
+(`opstend guest-vm`, `proxmox.guest_vm`), as for the Directory's VM.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import ipaddress
+import time
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
+from typing import Any, Protocol
+
+from opstend.adapters.proxmox import agent_addresses
+from opstend.core.jobs import JobError
+from opstend.i18n import tr
+from opstend.workloads.backends import vm
+from opstend.workloads.models import Workload
+
+NAME = "proxmox-vm"
+COMMAND = "guest-vm"
+ADDRESS_WAIT_S = 900.0  # the guest agent comes with the first boot's package installation
+SHUTDOWN_S = 120
+
+
+class PveApi(Protocol):
+    """The part of `ProxmoxAdapter` this backend uses."""
+
+    async def get(self, path: str, **params: Any) -> Any: ...
+    async def post(self, path: str, **data: Any) -> Any: ...
+    async def delete(self, path: str) -> Any: ...
+    async def wait_task(self, node: str, upid: str) -> None: ...
+
+
+@dataclass(frozen=True)
+class Guest:
+    """The guest of one application."""
+
+    server: str  # the node id of the Proxmox VE server that made it
+    pve_node: str  # its name in Proxmox
+    vmid: int
+    name: str
+    mac: str
+    address: str
+    node: str  # its node in the fleet
+    host: str  # its host in the fleet: where the application's units run
+    storage: str = ""
+
+    def doc(self) -> dict[str, Any]:
+        return {
+            "server": self.server, "pve_node": self.pve_node, "vmid": self.vmid,
+            "name": self.name, "mac": self.mac, "address": self.address, "node": self.node,
+            "host": self.host, "storage": self.storage,
+        }  # fmt: skip
+
+    @classmethod
+    def from_doc(cls, doc: dict[str, Any]) -> Guest:
+        return cls(**{k: doc[k] for k in cls.__dataclass_fields__ if k in doc})
+
+
+def not_offered(*, is_proxmox: bool, has_api: bool, can_write: bool) -> str:
+    """Why a VM on this Proxmox VE server is not offered, in plain words; "" when it is."""
+    if not is_proxmox:
+        return tr("This machine is not a Proxmox VE server.")
+    if not has_api:
+        return tr("OpsTend has no access to the Proxmox VE API of this server yet.")
+    if not can_write:
+        return tr("OpsTend's Proxmox VE role is too small to make VMs. Update it first.")
+    return ""
+
+
+def address_of(interfaces: Any, mac: str) -> str:
+    """The IPv4 address (without prefix) a guest agent reports for the card with this MAC."""
+    for ip in agent_addresses(interfaces).get(mac.lower(), []):
+        address = ipaddress.ip_interface(ip).ip
+        if not address.is_link_local:
+            return str(address)
+    return ""
+
+
+class ProxmoxVmBackend(vm.GuestBackend):
+    """The Podman backend of the guest's node, plus the guest itself."""
+
+    name: str = NAME
+
+    def __init__(
+        self,
+        api: PveApi | None,
+        fleet: vm.Fleet | None,
+        *,
+        rt: Any = None,
+        sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
+        clock: Callable[[], float] = time.monotonic,
+    ) -> None:
+        super().__init__(fleet)
+        self._api, self.rt, self._sleep, self._clock = api, rt, sleep, clock
+
+    @property
+    def api(self) -> PveApi:
+        if self._api is None:
+            raise JobError(tr("This backend was made without access to Proxmox VE."))
+        return self._api
+
+    def unavailable(self, w: Workload, host: Any, store: Any) -> str:
+        facts = (host.get("facts") if isinstance(host, dict) else host.facts) or {}
+        found = facts.get("proxmox") if isinstance(facts, dict) else getattr(facts, "proxmox", None)
+        host_id = str(host["id"] if isinstance(host, dict) else host.id)
+        adapter = self.rt.proxmox_adapter_for(host_id) if self.rt is not None else None
+        return str(not_offered(is_proxmox=bool(found), has_api=adapter is not None, can_write=True))
+
+    # --- the guest -----------------------------------------------------------------
+
+    async def provision(
+        self,
+        w: Workload,
+        *,
+        server: str,
+        pve_node: str,
+        bridge: str,
+        size: vm.Size | None = None,
+        storage: str = "",
+        address: str = "",
+        gateway: str = "",
+        nameservers: list[str] | None = None,
+        id_range: tuple[int, int] = (0, 0),
+        log: Callable[[str], Awaitable[None] | None] | None = None,
+    ) -> Guest:
+        """Make the guest, wait for its address, join it to the fleet."""
+        size = size or vm.size_for(w)
+
+        async def find(made: dict[str, Any]) -> str:
+            return await self.wait_address(pve_node, int(made["vmid"]), str(made.get("mac") or ""))
+
+        done = await self.make_guest(
+            w,
+            server=server,
+            request={
+                "bridge": bridge, "address": address, "gateway": gateway,
+                "nameservers": nameservers or [], "storage": storage,
+                "memory_mb": size.memory_mb, "cores": size.cores, "disk_gb": size.disk_gb,
+                "data_gb": size.data_gb, "id_from": id_range[0], "id_to": id_range[1],
+            },
+            address=address,
+            find_address=find,
+            log=log,
+        )  # fmt: skip
+        return Guest(
+            server=server, pve_node=pve_node, vmid=int(done.made["vmid"]), name=done.name,
+            mac=str(done.made.get("mac") or ""), address=done.address, node=done.node,
+            host=done.host, storage=str(done.made.get("storage") or storage),
+        )  # fmt: skip
+
+    async def wait_address(self, pve_node: str, vmid: int, mac: str) -> str:
+        """The guest's address, once its guest agent reports one (#379: from the agent,
+        not from a guess)."""
+        deadline = self._clock() + ADDRESS_WAIT_S
+        while True:
+            with contextlib.suppress(Exception):  # the agent is not up yet: look again
+                data = await self.api.get(
+                    f"/nodes/{pve_node}/qemu/{vmid}/agent/network-get-interfaces"
+                )
+                if found := address_of((data or {}).get("result"), mac):
+                    return found
+            if self._clock() > deadline:
+                raise JobError(tr("The new VM reports no address (is its guest agent running?)."))
+            await self._sleep(5)
+
+    async def deprovision(self, guest: Guest, *, purge: bool) -> None:
+        """Without `purge` the VM is stopped and kept, with its data. With it, the node
+        leaves the fleet and the VM and both disks are destroyed."""
+        await self.shutdown(guest)
+        if purge:
+            await self.fleet.remove_node(guest.node)
+            await self.fleet.on_server(guest.server, {"action": "remove", "vmid": guest.vmid}, 300)
+
+    # --- power ---------------------------------------------------------------------
+
+    def _path(self, guest: Guest) -> str:
+        return f"/nodes/{guest.pve_node}/qemu/{guest.vmid}"
+
+    async def state(self, guest: Guest) -> str:
+        current = await self.api.get(f"{self._path(guest)}/status/current")
+        return str((current or {}).get("status") or "unknown")
+
+    async def boot(self, guest: Guest) -> None:
+        if await self.state(guest) != "running":
+            await self.api.wait_task(
+                guest.pve_node, await self.api.post(f"{self._path(guest)}/status/start")
+            )
+
+    async def shutdown(self, guest: Guest) -> None:
+        if await self.state(guest) == "running":
+            upid = await self.api.post(
+                f"{self._path(guest)}/status/shutdown", timeout=SHUTDOWN_S, forceStop=1
+            )
+            await self.api.wait_task(guest.pve_node, upid)
+
+    # --- the data ------------------------------------------------------------------
+
+    async def backup(self, guest: Guest, storage: str) -> str:
+        """A Proxmox backup of the whole guest, which holds the data disk. Returns its
+        volume id."""
+        started = int(time.time()) - 1
+        upid = await self.api.post(
+            f"/nodes/{guest.pve_node}/vzdump", vmid=guest.vmid, storage=storage,
+            mode="snapshot", compress="zstd",
+        )  # fmt: skip
+        await self.api.wait_task(guest.pve_node, upid)
+        found = await self.api.get(
+            f"/nodes/{guest.pve_node}/storage/{storage}/content", vmid=guest.vmid,
+            content="backup",
+        )  # fmt: skip
+        fresh = [c for c in found or [] if int(c.get("ctime") or 0) >= started]
+        if not fresh:
+            raise JobError(tr("The backup of the VM was made, but it cannot be found."))
+        return str(max(fresh, key=lambda c: int(c.get("ctime") or 0))["volid"])
+
+    async def restore(self, guest: Guest, volid: str) -> None:
+        """Put a backup back over the guest (stopped first), both disks, and start it."""
+        await self.shutdown(guest)
+        upid = await self.api.post(
+            f"/nodes/{guest.pve_node}/qemu", vmid=guest.vmid, archive=volid, force=1
+        )
+        await self.api.wait_task(guest.pve_node, upid)
+        await self.boot(guest)
+
+
+class RuntimeFleet:
+    """`Fleet` on the running OpsTend node: the fixed command on the server, the SSH join
+    and the node's removal, as the Directory's VM does them."""
+
+    def __init__(self, rt: Any, job_id: str = "", title: str = "", command: str = COMMAND) -> None:
+        self.rt, self.job_id, self.title, self.command = rt, job_id, title, command
+
+    async def on_server(
+        self, server: str, request: dict[str, Any], timeout: float
+    ) -> dict[str, Any]:
+        from opstend import directory_vm
+
+        return await directory_vm.on_server(self.rt, server, request, timeout, self.command)
+
+    async def first_boot(self, address: str, host_key: str, private: str) -> None:
+        from opstend import directory_vm
+
+        await directory_vm.first_boot(address, host_key, private)
+
+    async def join(self, name: str, address: str, host_key: str, private: str) -> dict[str, Any]:
+        from opstend.onboarding import linux
+        from opstend.onboarding.tasks import Progress, Task
+
+        request = linux.LinuxRequest(
+            address=address, host_key=host_key, user=vm.SETUP_USER, private_key=private,
+            name=name, labels=vm.NODE_LABELS,
+        )  # fmt: skip
+        progress = Progress(
+            Task(id=self.job_id, kind="linux", title=self.title), lambda _task: None
+        )
+        return dict(await self.rt.host_changes.run_install(request, progress))
+
+    async def drop_setup_login(self, address: str, host_key: str, private: str) -> None:
+        from opstend import directory_vm
+
+        await directory_vm.drop_setup_login(address, host_key, private)
+
+    async def remove_node(self, node_id: str) -> None:
+        await self.rt.remove_node(node_id)
+
+
+def backend(context: dict[str, Any]) -> ProxmoxVmBackend:
+    """For the runtime registry. `context["rt"]` (the running `Runtime`) gives it the
+    Proxmox API of a host and the fleet; without it the backend can still run the units of
+    a guest that exists (they are Podman's) but offers no new VM."""
+    rt = context.get("rt")
+    return ProxmoxVmBackend(None, RuntimeFleet(rt) if rt is not None else None, rt=rt)

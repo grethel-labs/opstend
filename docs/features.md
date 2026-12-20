@@ -69,7 +69,9 @@ Each runs sealed in, with the devices and network access you allow – try it in
 
 New services that projects publish for OpsTend – by default those of grethel-labs on
 GitHub – appear apart from these, with their signatures checked and their images pinned;
-you add one as a draft and try it in a sandbox first ([how](adapters.md#services-their-projects-publish)).
+you add one as a draft and try it in a sandbox first. Once approved, a service follows its new
+signed releases by itself, unless a release may reach more: then an administrator decides
+([how](adapters.md#services-their-projects-publish)).
 
 ## Why OpsTend?
 

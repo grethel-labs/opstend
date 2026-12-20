@@ -210,6 +210,9 @@ class Facts(Stored):
     reach: dict[str, bool] | None = None
     # The version of Proxmox VE on it; empty when it is not a Proxmox VE server.
     proxmox: str | None = None
+    # Whether libvirt is installed and whether the machine has KVM (None: not read).
+    libvirt: bool | None = None
+    kvm: bool | None = None
 
 
 class ProxmoxSide(Stored):

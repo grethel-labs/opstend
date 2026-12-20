@@ -1,0 +1,90 @@
+// The contract of GET /api/apps/overview (docs/design-app-shop.md, "Interfaces").
+// Field names are fixed by the design; change them only together with the design.
+
+export type UpdateRule = "autonomous" | "automatic" | "ask" | "off";
+export type ProgramStatus = "curated" | "approved" | "tested" | "draft";
+export type UpdateState = "available" | "reviewing" | "scheduled" | "running" | "taken_back" | "waits" | "failed";
+
+export type Update = {
+  state: UpdateState;
+  version: string;
+  kind: "rebuild" | "patch" | "minor" | "major" | "adapter";
+  text: string;
+  step: number | null;
+  steps: number | null;
+  scheduled_for: string | null;
+  job: string | null;
+  review: string | null;
+};
+
+export type Variant = {
+  adapter: string;
+  label: string;
+  summary: string;
+  order: number;
+  part: boolean;
+  version: string;
+  status: ProgramStatus;
+  devices: string[];
+  egress: "none" | "allowlist" | "internet";
+  resources: { cpus: number; memory_mb: number; storage_gb: number };
+};
+
+export type Instance = {
+  workload: string;
+  name: string;
+  variant: string | null;
+  version: string;
+  host_name: string | null;
+  environment: "production" | "sandbox";
+  state: string;
+  role: "app" | "system";
+  expires_at: string | null;
+  checks_passed: boolean | null;
+  policy: UpdateRule;
+  update: Update | null;
+};
+
+// A service a source offers that is not taken over yet (mark "new"): no variants.
+export type Found = {
+  key: string;
+  release: string;
+  file_url: string;
+  signature: "verified" | "unsigned" | "failed" | "not_checked";
+  problems: { text: string }[];
+};
+
+export type Program = {
+  // `<program>@<adapter>` for an adapter that names a program of another place; always
+  // put it through encodeURIComponent in an address.
+  id: string;
+  name: string;
+  description: string;
+  category: string;
+  publisher: string | null;
+  origin: "builtin" | "source" | "own";
+  repository: string | null;
+  version: string;
+  status: ProgramStatus;
+  mark: null | "new" | "draft" | "tested";
+  system: boolean;
+  variants: Variant[];
+  instances: Instance[];
+  waiting: null | { version: string; status: string; reasons: { text: string }[] };
+  found: Found | null;
+  // Why a program stands alone, for example an adapter that names a program of another place.
+  problems: { text: string }[];
+};
+
+export type Overview = {
+  checked_at: string | null;
+  next_check_at: string | null;
+  looking: boolean;
+  interval_hours: number | null;
+  sources: number;
+  problems: { text: string }[];
+  update_default: UpdateRule;
+  programs: Program[];
+};
+
+export type Segment = "all" | "installed" | "available" | "updates";

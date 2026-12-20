@@ -238,6 +238,7 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `GET /api/catalog/published` | viewer | What the last look in the sources found: each adapter with its source, release, file and checksum, its images pinned by digest with the result of their signature check, problems that keep it out of the catalog, the version OpsTend ships under the same id (`newer`: a later one was found), and `in_catalog` once a person took it |
 | `POST /api/catalog/published/look` | operator | Look in every enabled source now, in the background (up to a few minutes) |
 | `POST /api/catalog/published/take` | operator | Add a found service to the catalog as a draft |
+| `POST /api/catalog/published/approve` | admin | Let a newer version of an approved or built-in service replace the version in use, when it did not follow by itself (`follow.state` is `waits`; `follow.reasons` says why: following is off for its source, an image is not signed by its own repository, or it may reach more) |
 | `GET /api/catalog` | viewer | The application catalog: curated and drafted adapters |
 | `GET /api/catalog/discovery` | viewer | Compare catalog choices, public GitHub repositories and reviewed vendor references |
 | `GET /api/catalog/discovery/repository` | operator | Resolve a public GitHub repository by its complete URL |
@@ -2732,7 +2733,7 @@ Body (`SourcesChange`):
 
 | Field | Type | Default | Meaning |
 | --- | --- | --- | --- |
-| `sources` | list of object | **required** | every source: id, kind (github, registry, docker-hub), enabled, owner (organisation, user or namespace), topic (github), images (registry) |
+| `sources` | list of object | **required** | every source: id, kind (github, registry, docker-hub), enabled, owner (organisation, user or namespace), topic (github), images (registry), follow (new versions of services approved from it are taken by themselves when safe) |
 | `tokens` | map to string |  | source id -> a GitHub token for it; write-only, never sent back |
 | `clear_tokens` | list of string |  | source ids whose stored token is removed |
 
@@ -2764,6 +2765,23 @@ version added to its id. A newer release of a service already approved waits bes
 it as `pending`, as a new version of an adapter you wrote does (`/api/catalog/import`).
 
 Role: **operator**.
+
+Body (`Take`):
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `key` | string | **required** | `key` of a service the last look found |
+
+### `POST /api/catalog/published/approve`
+
+Let a newer version of an approved or built-in service replace the version in
+use, when it did not follow by itself (`follow.state` is `waits`; `follow.reasons`
+says why: following is off for its source, an image is not signed by its own
+repository, or it may reach more). Applications that run it get it as an adapter
+update, as their update rule says. Administrators only. `404`: the last look did
+not find it; `409`: it does not wait, or its source no longer offers it.
+
+Role: **admin**.
 
 Body (`Take`):
 
