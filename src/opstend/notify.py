@@ -203,6 +203,16 @@ def review_items(
     return out
 
 
+def together(waiting: list[Item], reviews: list[Item]) -> list[Item]:
+    """What waits and what the reviews tell, each event once: a review that needs a person
+    is also an incident in Operations, and the review's own item says more (its reason, the
+    instance page). What the reviews do not tell (a failed review) stays as it is."""
+    from opstend.workloads.reviews.model import needs_key
+
+    told = {needs_key(i.id.removeprefix("review:").rsplit(":", 1)[0]) for i in reviews}
+    return [i for i in waiting if i.id not in told] + reviews
+
+
 def due(
     items: list[Item], state: dict[str, Any], now: datetime
 ) -> tuple[list[Item], dict[str, Any]]:

@@ -130,6 +130,12 @@ def review_id(workload_id: str, images: dict[str, str], adapter_version: str) ->
     return f"{workload_id}:{hashlib.sha256(key.encode()).hexdigest()[:12]}"
 
 
+def needs_key(review: str) -> str:
+    """The key of what the rule shows in Operations while a review needs a person (it
+    waits, failed or was taken back)."""
+    return f"app-update-review-needs:{review}"
+
+
 def new_review(
     workload_id: str,
     kind: str,
