@@ -22,6 +22,8 @@ ALLOWED_PODMAN = {
     "workloads/isolation.py",
     "workloads/requirements.py",
     "workloads/transfer.py",
+    "workloads/guest_forward.py",  # the forwarder Podman runs inside a guest
+    "workloads/relocate.py",  # puts the old Podman forwarders back after a failed move
     "resolver.py",  # Podman's networks and their DNS on this host
     "runtime.py",  # which Podman version a host runs (health checks of forwarders)
     # Images, trials and builds from source.

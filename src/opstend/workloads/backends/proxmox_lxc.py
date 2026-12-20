@@ -25,15 +25,18 @@ from collections.abc import Awaitable, Callable, Sequence
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
 
+from opstend.adapters.proxmox import guest_id
 from opstend.adapters.runner import Result
 from opstend.i18n import tr, trn
-from opstend.proxmox import lxc_guest
+from opstend.proxmox import firewall_job, lxc_guest
+from opstend.proxmox.firewall_write import Change
 from opstend.workloads import plan as plans
 from opstend.workloads.backends import Kind, UnitState, Unknown, Unsupported
 from opstend.workloads.models import Egress
 from opstend.workloads.registry import image_parts, tag_and_digest
 
 if TYPE_CHECKING:
+    from opstend.adapters.proxmox import Proxmox
     from opstend.adapters.runner import Runner
     from opstend.core.models import Host, HostDevice
     from opstend.core.store import Store
@@ -92,6 +95,15 @@ def unavailable_reasons(w: Workload, host: Host | dict[str, Any], store: Store) 
             str(
                 tr(
                     "Choose a network, an address range and a storage for containers on this server."
+                )
+            )
+        )
+    if not has_api(store, host):
+        out.append(
+            str(
+                tr(
+                    "OpsTend needs the Proxmox API of this server to set the firewall of the "
+                    "containers. Add this Proxmox system first."
                 )
             )
         )
@@ -298,6 +310,73 @@ def workload_of_network(network: str) -> str:
     return network.removeprefix("opstend-wl-").removesuffix("-dir").removesuffix("-in")
 
 
+# --- the firewall of a guest -----------------------------------------------------------------------
+# The root side makes a guest with a closed firewall and says what it may reach (`facts`);
+# the rules are made from it through the Proxmox API, with the firewall write layer.
+
+
+def has_api(store: Store, host: Host | dict[str, Any]) -> bool:
+    """Whether OpsTend has the API of the Proxmox system that includes this host."""
+    address = host.get("address") if isinstance(host, dict) else host.address
+    return any(
+        doc.get("type") == "proxmox"
+        and any(urlsplit(str(u)).hostname == address for u in doc.get("urls", []))
+        for doc in store.list("integration")
+    )
+
+
+def guest_change(cluster: str, vmid: int, facts: dict[str, Any]) -> Change:
+    """What the firewall of a guest holds: its application's other units, the server's
+    checks and its published ports in; its application's other units, the outbound proxy
+    and the ways it was given out; everything else dropped (or, for the guest that has
+    the way out, only the incoming side)."""
+    guest = guest_id(cluster, vmid)
+    sources = sorted({*facts.get("peers", []), *facts.get("host_addresses", [])})
+    inbound: list[dict[str, Any]] = [
+        {"action": "ACCEPT", "source": a, "comment": "OpsTend: application"} for a in sources
+    ]
+    inbound += [
+        {"action": "ACCEPT", "proto": p["protocol"], "dport": str(p["port"]),
+         "comment": "OpsTend: published port"}
+        for p in facts.get("ports", [])
+    ]  # fmt: skip
+    proxy = facts.get("proxy")
+    if proxy:
+        change = firewall_job.egress_only(
+            guest, proxy, proxy_port=int(facts.get("proxy_port") or 3128), inbound=inbound
+        )
+    else:
+        # Nothing to name (it is the one with the way out, or has none): the same
+        # shape, without the rule for the proxy.
+        change = Change(
+            scope="guest",
+            name=guest,
+            options={"enable": 1, "policy_in": "DROP", "policy_out": "DROP", "dhcp": 0},
+            rules=[{**r, "type": "in"} for r in inbound],
+        )
+    rules = list(change.rules or [])
+    rules += [
+        {"type": "out", "action": "ACCEPT", "dest": a, "comment": "OpsTend: application"}
+        for a in facts.get("peers", [])
+    ]
+    rules += [
+        {"type": "out", "action": "ACCEPT", "dest": a, "proto": "tcp", "dport": str(n),
+         "comment": "OpsTend: allowed way out"}
+        for a, n in facts.get("direct", [])
+    ]  # fmt: skip
+    options = {
+        **change.options, "macfilter": 1, "ipfilter": 1,
+        "policy_out": "ACCEPT" if facts.get("internet") else "DROP",
+    }  # fmt: skip
+    return change.model_copy(
+        update={
+            "rules": rules,
+            "options": options,
+            "ipsets": {"ipfilter-net0": [str(facts["address"])]},
+        }
+    )
+
+
 # --- the backend ----------------------------------------------------------------------------------
 
 
@@ -308,6 +387,10 @@ class ProxmoxLxcBackend:
     kind: Kind = Kind.CONTAINER
     # Its published ports are the container's own address, not ports of the host.
     publishes_on_host: bool = False
+
+    def __init__(self, proxmox: Callable[[], Sequence[Proxmox]] | None = None) -> None:
+        # The Proxmox API clients OpsTend has (`backends.CONTEXT["proxmox"]`).
+        self.proxmox = proxmox
 
     def unavailable(self, w: Workload, host: Host | dict[str, Any], store: Store) -> str:
         return " ".join(unavailable_reasons(w, host, store))
@@ -403,8 +486,46 @@ class ProxmoxLxcBackend:
             )
             if result.code != 0 and cmd.check:
                 raise RuntimeError(f"{cmd.describe}: {result.stderr.strip()[-300:] or result.code}")
+            if result.code == 0 and payload.get("action") == "deploy":
+                await self.make_firewalls(result.stdout)
             done.append(cmd.argv)
         return done
+
+    async def pve_of(self, node: str, vmid: int) -> Proxmox:
+        """The Proxmox API client of the system that has this container."""
+        for pve in self.proxmox() if self.proxmox else []:
+            try:
+                found = await firewall_job.resources_of(pve)
+            except Exception:  # noqa: S112 - the next system may be the one
+                continue
+            if any(
+                r.get("type") == "lxc" and int(r.get("vmid", 0)) == vmid and r.get("node") == node
+                for r in found
+            ):
+                return pve
+        raise LxcError(str(tr("OpsTend has no access to the Proxmox API of this server.")))
+
+    async def make_firewalls(self, answer: str) -> None:
+        """The rules of every container the host agent just made, through the Proxmox API.
+        They start closed; until this is done nothing reaches them but the server."""
+        try:
+            doc = json.loads(answer or "{}")
+        except ValueError as exc:
+            raise LxcError("the host answered something that is not JSON") from exc
+        for name, found in sorted((doc.get("units") or {}).items()):
+            facts = found.get("firewall")
+            if not facts:
+                continue
+            vmid = int(found["vmid"])
+            pve = await self.pve_of(str(doc.get("node") or ""), vmid)
+            try:
+                await firewall_job.apply_now(pve, guest_change(pve.cluster, vmid, facts))
+            except Exception as exc:
+                raise LxcError(
+                    str(
+                        tr("The firewall of {unit} could not be set: {error}", unit=name, error=exc)
+                    )
+                ) from exc
 
     async def remove(self, w: Workload, runner: Runner, purge: bool) -> None:
         from opstend.workloads import manager
@@ -670,9 +791,7 @@ class ProxmoxLxcBackend:
         return None  # a container's secrets go with it, and are written anew at each deploy
 
 
-PROXMOX_LXC = ProxmoxLxcBackend()
-
-
 def backend(context: dict[str, Any]) -> ProxmoxLxcBackend:
-    """The backend for the runtime registry; it needs nothing from the context."""
-    return PROXMOX_LXC
+    """The backend for the runtime registry. From the context it takes `proxmox`: a
+    function that gives the Proxmox API clients (for the firewall of the containers)."""
+    return ProxmoxLxcBackend(context.get("proxmox"))

@@ -1347,6 +1347,9 @@ def load(store: Store) -> None:
     found = AppUpdates(id="push", adapter_digests={str(ntfy_adapter.services[0].image):
                                                    f"sha256:{'5' * 64}"})  # fmt: skip
     store.put("app_update", "push", found.model_dump(mode="json"))
+    from opstend.demo import programs as demo_programs
+
+    demo_programs.load(store)
     store.set_meta("site.name", "Workshop")
     store.set_meta("demo", "true")
     if store.meta("zorec") is None:

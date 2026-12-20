@@ -151,6 +151,7 @@ from opstend.vpn.manager import (
     status_on,
 )
 from opstend.workloads import (
+    backends,
     emergency,
     engines,
     fence,
@@ -163,6 +164,8 @@ from opstend.workloads import (
     panel_run,
     proxmox_repos,
     redefine,
+    relocate,
+    relocate_job,
     requirements,
     reviews,
     upstream,
@@ -392,6 +395,7 @@ class Runtime:
                 lambda: {src.id: src for src in network_modules.sources(self)},
                 self.machines,  # type: ignore[arg-type]
             )
+        backends.CONTEXT["proxmox"] = self.proxmox_clients
         actions.register(self.registry, self.store, self.backend)
         self.registry.register(directory_setup.Setup(self))
         self.registry.register(pve_on_node.AdoptOnNode(self))
@@ -408,6 +412,7 @@ class Runtime:
         self.registry.register(directory_hosts.Enroll(self))
         self.registry.register(directory_hosts.Unenroll(self))
         self.registry.register(panel_run.PanelAction(self))
+        relocate_job.register(self)
         self.images = self._images()
         self.builds = self._builder()
         self.catalog_trials = CatalogTrials(
@@ -1397,6 +1402,12 @@ class Runtime:
         if vpn is None:
             return {}
         return await asyncio.wait_for(status_on(self.runner_for(vpn.hub_node)), 20)
+
+    def proxmox_clients(self) -> list[Any]:
+        """The API clients of every Proxmox system OpsTend has (for the runtimes that need
+        them, `workloads.backends.CONTEXT`)."""
+        self.refresh_integrations()
+        return list(self.integrations.proxmox)
 
     def proxmox_adapter(self, cluster_id: str) -> Any:
         self.refresh_integrations()
@@ -2580,6 +2591,13 @@ class Runtime:
             adapter_updates=self.adapter_updates(),
             hosts=fleet.hosts(),
             rewires=rewires,
+            relocations_due=[
+                {"workload": r.workload, "from_runtime": r.from_runtime}
+                for r in (
+                    relocate.Relocation.model_validate(d) for d in self.store.list(relocate.KIND)
+                )
+                if relocate.due(r)
+            ],
             update_modes={
                 h.id: host_mode.effective(self.store, h)
                 for h in fleet.hosts()

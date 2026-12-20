@@ -44,6 +44,7 @@ from opstend.ai_tools import server as mcp_server
 from opstend.api import account as account_api
 from opstend.api import (
     ai_keys_api,
+    apps_api,
     build_sources_api,
     catalog_sources_api,
     console_api,
@@ -58,6 +59,7 @@ from opstend.api import (
     onboarding_api,
     panel_api,
     proxmox_api,
+    relocate_api,
     secrets_api,
     setup_restore,
     token_settings,
@@ -2230,6 +2232,7 @@ def build_app(rt: Runtime, sessions: Sessions | None = None) -> FastAPI:
 
     # Before the catalog's own routes: /api/catalog/{adapter_id} would take these paths.
     catalog_sources_api.routes(app, rt, viewer, operator, admin, dump)
+    apps_api.routes(app, rt, viewer, operator)
     workloads_api.routes(app, rt, viewer, operator, admin, dump, repo_files, interactive)
     emergency_api.routes(app, rt, viewer, operator, admin, dump)
     panel_api.routes(app, rt, viewer, operator, admin, dump)
@@ -2244,6 +2247,7 @@ def build_app(rt: Runtime, sessions: Sessions | None = None) -> FastAPI:
     network_sources_api.routes(app, rt, viewer, admin)
     proxmox_api.routes(app, rt, viewer, operator, admin, dump)
     containers_api.routes(app, rt, viewer, operator, admin)
+    relocate_api.routes(app, rt, viewer, operator, admin, dump)
     console_api.routes(app, rt, lambda ws: live_session(ws.cookies.get(COOKIE)))
     console_api.screen_routes(
         app, rt, lambda conn: live_session(conn.cookies.get(COOKIE)), interactive

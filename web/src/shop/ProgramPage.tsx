@@ -4,6 +4,7 @@ import { AppVersions } from "../components/AppVersions";
 import { Card, Empty, Loading, Pill, useJobFlow } from "../components/ui";
 import { RolePill } from "../components/ServiceRole";
 import { go, href, useCan, useData, useT } from "../lib";
+import { useCategoryName } from "./categories";
 import { installPath, shopPath } from "./routes";
 import { UpdateBand } from "./UpdateBand";
 import type { ProgramDetail } from "./types";
@@ -13,6 +14,7 @@ const PILL: Record<string, string> = { curated: "ok", approved: "ok", tested: "i
 /** One program: what it is, its variants, where it runs, its update, what it may reach. */
 export function ProgramPage({ id }: { id: string }) {
   const t = useT();
+  const categoryName = useCategoryName();
   const canAct = useCan("operator");
   const isAdmin = useCan("admin");
   const flow = useJobFlow();
@@ -42,7 +44,7 @@ export function ProgramPage({ id }: { id: string }) {
           <div className="row small">
             {data.system && <RolePill role="system" />}
             <span className={`pill plain ${PILL[data.status] ?? ""}`}>{status(data.status)}</span>
-            <span className="muted">{[t(data.category), data.publisher, origin, `v${data.version}`].filter(Boolean).join(" · ")}</span>
+            <span className="muted">{[categoryName(data.category), data.publisher, origin, `v${data.version}`].filter(Boolean).join(" · ")}</span>
             {data.repository && <a href={data.repository} target="_blank" rel="noreferrer">{data.repository.replace("https://github.com/", "")}</a>}
           </div>
         </div>
@@ -119,8 +121,11 @@ export function ProgramPage({ id }: { id: string }) {
         </Card>
       )}
 
-      {data.instances.filter((i) => i.environment === "production").map((i) => (
-        <AppVersions key={i.workload} workload={i.workload} canAct={canAct} onAction={(action, extra) => flow.start(() => api.post<Job>(`/api/workloads/${i.workload}/actions`, { action, ...extra }))} />
+      {data.instances.filter((i) => i.environment === "production").map((i, _, all) => (
+        <div key={i.workload} className="stack">
+        {all.length > 1 && <h3>{i.name}</h3>}
+        <AppVersions workload={i.workload} canAct={canAct} onAction={(action, extra) => flow.start(() => api.post<Job>(`/api/workloads/${i.workload}/actions`, { action, ...extra }))} />
+        </div>
       ))}
     </>
   );

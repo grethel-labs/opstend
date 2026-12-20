@@ -115,3 +115,25 @@ test("a waiting version is a mark on the tile, once", async ({ page }) => {
   await expect(page.locator('[data-program="jellyfin"]').getByTestId("waiting-mark")).toHaveText("Version 1.3.0 published");
   await expect(page.getByTestId("waiting-mark")).toHaveCount(2);
 });
+
+test("category ids of the catalog are shown with readable names", async ({ page }) => {
+  const programs = overview.programs.map((p) => ({ ...p, category: p.category.toLowerCase() }));
+  await page.route("**/api/apps/overview", (route) => route.fulfill({ json: { ...overview, programs } }));
+  await page.goto("/#/apps/shop");
+  await expect(page.getByRole("button", { name: "AI", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Security", exact: true })).toBeVisible();
+});
+
+test("the band's second line holds only data of its own: reasons, progress, time; without them there is none", async ({ page }) => {
+  const programs = overview.programs.map((p) => p.id === "jellyfin"
+    ? { ...p, instances: p.instances.map((i) => ({ ...i, update: { ...i.update!, version: "1.2.0", text: "Version 1.2.0 is available." } })) }
+    : p.id === "paperless" ? { ...p, instances: p.instances.map((i) => ({ ...i, update: { ...i.update!, reasons: [{ text: "The probe on /health failed.", kind: "probe" }] } })) } : p);
+  await page.route("**/api/apps/overview", (route) => route.fulfill({ json: { ...overview, programs } }));
+  await page.goto("/#/apps/shop");
+  const none = page.locator('[data-program="jellyfin"]').getByTestId("update-band");
+  await expect(none).toContainText("Update 1.2.0 available");
+  await expect(none.locator(".band-detail")).toHaveCount(0);
+  await expect(none).not.toContainText("is available");
+  await expect(page.locator('[data-program="paperless"]').getByTestId("update-band").locator(".band-detail")).toHaveText("The probe on /health failed.");
+  await expect(page.locator('[data-program="vaultwarden"]').getByTestId("update-band").locator(".band-detail")).toHaveText("Step 3 of 6");
+});

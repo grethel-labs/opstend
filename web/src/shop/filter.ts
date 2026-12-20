@@ -44,3 +44,7 @@ export function categories(all: Program[]) {
   for (const p of all) n.set(p.category, (n.get(p.category) ?? 0) + 1);
   return [...n].map(([name, count]) => ({ name, count })).sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
 }
+
+/** A category id with its first letter in capitals ("office" -> "Office"): what an unknown id shows. */
+export const capitalise = (id: string) => id.charAt(0).toUpperCase() + id.slice(1);
+

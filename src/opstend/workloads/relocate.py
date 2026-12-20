@@ -1,0 +1,605 @@
+"""Move an application from one runtime to another: Podman on the host, a container or a
+VM of its own on Proxmox, a VM on a plain Linux host (issue #306, phase P5).
+
+It is the same idea as `move` (a copy while it runs, a short stop for what changed, then
+the checks), with what a change of runtime adds:
+
+- the two sides have different backends (`Target.backend`) and the new side may have to be
+  made first (a VM, whose guest joins the fleet) and can be taken away again (`Target.discard`);
+- the old copy is **not** removed. It stays, stopped and set not to start again, for the
+  hold time (14 days unless set otherwise, 0 is allowed), so that one click brings it back
+  (`go_back`); only after that it is cleaned up (`clean_up`);
+- the application's old address and ports keep working and it gets its name in the
+  Directory's DNS (`Target.reach`, made by the caller: it is the forwarder on the host and
+  the DNS record);
+- a failed step returns to the old copy by itself, whatever the step.
+
+The job never starts by itself: `preview` says what would happen, and a person approves it.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import time
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+from pydantic import Field
+
+from opstend.adapters.runner import Runner
+from opstend.core.models import HostDevice, Model
+from opstend.i18n import tr, trn
+from opstend.secrets import Vault
+from opstend.workloads import ingress, manager, plan
+from opstend.workloads.backends import Backend, Kind, runtime_of
+from opstend.workloads.models import Workload
+from opstend.workloads.move import Pull, Side, _address
+from opstend.workloads.plan import volume_owners
+
+log = logging.getLogger("opstend.relocate")
+
+KIND = "relocation"  # store: one record per application, while the old copy is kept
+DEFAULT_HOLD_DAYS = 14
+MAX_HOLD_DAYS = 365
+# Rough copy speed for the preview (bytes per second): a LAN or a local disk.
+COPY_RATE = 40_000_000
+
+# How a Podman volume is named on the host and where a guest's data is read and written:
+# a Proxmox container's volume is reached as `lxc:<unit>/<volume>` (see `volume_ref`).
+LXC_PREFIX = "lxc:"
+
+Note = Callable[[str], Awaitable[None]]
+
+
+class State:
+    """Where a relocation is. The old copy exists in HELD, and only there (and while the
+    job runs)."""
+
+    RUNNING = "running"
+    HELD = "held"  # moved; the old copy waits stopped
+    BACK = "back"  # taken back to the old runtime
+    DONE = "done"  # the old copy is gone
+    FAILED = "failed"  # nothing changed: the application runs where it ran
+
+
+class Relocation(Model):
+    """One application's change of runtime, kept while the old copy is."""
+
+    workload: str
+    from_runtime: str
+    to_runtime: str
+    from_host: str
+    to_host: str
+    state: str = State.RUNNING
+    started_at: str = ""
+    switched_at: str = ""
+    hold_days: int = DEFAULT_HOLD_DAYS
+    hold_until: str = ""
+    bytes: int = 0
+    # The application's definition before the move: the way back restores it.
+    before: dict[str, Any] = Field(default_factory=dict)
+    guest: dict[str, Any] = Field(default_factory=dict)
+    message: str = ""
+
+
+def now() -> datetime:
+    return datetime.now(UTC)
+
+
+def hold_until(days: int, at: datetime | None = None) -> str:
+    """When the old copy may go: `days` after the switch ("" is never set for 0, the old copy
+    may go at once)."""
+    if not 0 <= days <= MAX_HOLD_DAYS:
+        raise ValueError(
+            tr("The hold time in days is a number from 0 to {max}.", max=MAX_HOLD_DAYS)
+        )
+    return ((at or now()) + timedelta(days=days)).isoformat()
+
+
+def due(record: Relocation, at: datetime | None = None) -> bool:
+    """Whether the hold time of a kept old copy is over."""
+    if record.state != State.HELD or not record.hold_until:
+        return False
+    return datetime.fromisoformat(record.hold_until) <= (at or now())
+
+
+# --- volumes on either side ------------------------------------------------------------
+
+
+def bare_volume(w: Workload, volume: str) -> str:
+    """`opstend-<id>-<name>` -> `<name>`."""
+    prefix = f"opstend-{w.id}-"
+    return volume[len(prefix) :] if volume.startswith(prefix) else volume
+
+
+def volume_ref(backend: Backend, w: Workload, volume: str, owner: str) -> str:
+    """What the host agent reads or writes for one volume: its Podman name, or for a
+    Proxmox container the container and the volume's own name."""
+    if backend.name == "proxmox-lxc":
+        return f"{LXC_PREFIX}{owner}/{bare_volume(w, volume)}"
+    return volume
+
+
+# --- what the two sides are ------------------------------------------------------------
+
+
+@dataclass
+class Target:
+    """Where the application goes and how it is made there."""
+
+    backend: Backend
+    side: Side
+    workload: Workload  # the definition on the new side (runtime and host set)
+    runtime: str
+    # Make what has to exist before the units can (a VM and its node); returns what to keep
+    # of it (`Relocation.guest`). Called once.
+    prepare: Callable[[], Awaitable[dict[str, Any]]] | None = None
+    # Take the new side away again (the VM); `purge` also deletes its data.
+    discard: Callable[[bool], Awaitable[None]] | None = None
+    # Make the old address and ports keep working and give the name: runs after the new side
+    # runs and passed its checks; `undo` is what to call when a later step fails.
+    reach: Callable[[], Awaitable[Callable[[], Awaitable[None]] | None]] | None = None
+    # What takes the forwarders and the name away again, made from the stored record when
+    # the way back is asked for (the closure `reach` returns is gone by then).
+    unreach: Callable[[], Awaitable[None]] | None = None
+    devices: list[HostDevice] = field(default_factory=list)
+    peers: dict[str, Workload] = field(default_factory=dict)
+
+
+# --- the preview -----------------------------------------------------------------------
+
+
+def preview(
+    current: Workload,
+    to_runtime: str,
+    *,
+    from_runtime: str,
+    target_host_name: str,
+    data_bytes: int | None,
+    new_address: str = "",
+    stateless: bool,
+    hold_days: int = DEFAULT_HOLD_DAYS,
+    offered: dict[str, str] | None = None,
+    name_in_directory: str = "",
+) -> dict[str, Any]:
+    """What a person approves: what moves, how long it is down, how much data, the new
+    address and what stays reachable how. Plain words, no side effects."""
+    problems: list[str] = []
+    reason = (offered or {}).get(to_runtime, "")
+    if reason:
+        problems.append(reason)
+    if current.state not in ("running", "stopped"):
+        problems.append(str(tr("Only a running or a stopped application can be moved.")))
+    volumes = volume_owners(current)
+    ports = [
+        {"service": s.name, "port": p.container, "exposure": str(p.exposure)}
+        for s in current.services
+        for p in s.ports
+        if str(p.exposure) in ("lan", "public")
+    ]
+    seconds = None if data_bytes is None else max(10, round(data_bytes / COPY_RATE / 4) + 10)
+    keeps: list[str] = []
+    if ports:
+        keeps.append(
+            str(
+                tr(
+                    "The ports on the host stay the same: the host passes them on to the new "
+                    "place, and the public entry reaches it as before."
+                )
+            )
+        )
+    if name_in_directory:
+        keeps.append(str(tr("It gets the name {name} in the Directory.", name=name_in_directory)))
+    return {
+        "workload": current.id,
+        "from": from_runtime or "podman",
+        "to": to_runtime,
+        "target": target_host_name,
+        "units": [s.name for s in current.services],
+        "volumes": sorted(volumes),
+        "data_bytes": data_bytes,
+        "stateless": stateless,
+        "downtime_s": 0 if current.state == "stopped" else seconds,
+        "address": new_address,
+        "stays_reachable": keeps,
+        "old_copy": {
+            "kept_days": hold_days,
+            "text": str(
+                trn(
+                    "The old copy stays stopped for {days} day, and one click brings the "
+                    "application back. Data written meanwhile in the new place comes back "
+                    "with it.",
+                    "The old copy stays stopped for {days} days, and one click brings the "
+                    "application back. Data written meanwhile in the new place comes back "
+                    "with it.",
+                    by="days",
+                    days=hold_days,
+                )
+            ),
+        },
+        "problems": problems,
+        "fits": not problems,
+    }
+
+
+def is_stateless(w: Workload) -> bool:
+    """No data volumes: nothing to copy, nothing lost on the way."""
+    return not volume_owners(w)
+
+
+def move_order(items: list[tuple[str, Workload]]) -> list[str]:
+    """The ids of applications in the order to propose them: those without data first,
+    then the smallest first (fewest volumes), so a first try risks the least."""
+    return [
+        wid
+        for wid, w in sorted(
+            items,
+            key=lambda x: (
+                len(volume_owners(x[1])),
+                sum(1 for _ in x[1].services),
+                x[0],
+            ),
+        )
+    ]
+
+
+# --- running ---------------------------------------------------------------------------
+
+
+async def wait_running(
+    backend: Backend,
+    runner: Runner,
+    names: list[str],
+    *,
+    attempts: int = 12,
+    pause: float = 5.0,
+    sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
+) -> list[str]:
+    """The units that do not run, once they had time to start: it looks again, as a unit
+    that was just started may need a few seconds (also a container that answered "refused"
+    until now). An empty list is success."""
+    down = list(names)
+    for attempt in range(attempts):
+        if attempt:
+            await sleep(pause)
+        found = await backend.states(runner, down, timeout=120)
+        down = [n for n in down if not (n in found and found[n].running)]
+        if not down:
+            return []
+    return down
+
+
+async def _stop_units(backend: Backend, runner: Runner, names: list[str]) -> None:
+    # Entry points first, so nothing new arrives while the services stop.
+    for name in reversed(names):
+        await backend.stop(runner, [name], grace=30, timeout=90, check=True)
+
+
+async def relocate(
+    current: Workload,
+    source: Side,
+    target: Target,
+    vault: Vault,
+    pull: Pull,
+    *,
+    hold_days: int = DEFAULT_HOLD_DAYS,
+    restore_old: Callable[[], Awaitable[None]] | None = None,
+    say: Note | None = None,
+    sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
+    settle: float = 3.0,
+) -> Relocation:
+    """Move `current` (on `source`) to `target`. Returns the record to keep while the old
+    copy waits. On any failure everything made is taken away, the old copy runs again and
+    the error is raised with that said."""
+    backend = backend_of(current)
+    names = backend.units(current)
+    volumes = volume_owners(current)
+    was_running = current.state != "stopped"
+    moved = target.workload
+    there = target.backend
+    record = Relocation(
+        workload=current.id,
+        from_runtime=runtime_of(current),
+        to_runtime=target.runtime,
+        from_host=source.host_id,
+        to_host=target.side.host_id,
+        started_at=now().isoformat(),
+        hold_days=hold_days,
+        before=current.model_dump(mode="json"),
+    )
+
+    async def tell(text: str) -> None:
+        if say is not None:
+            await say(text)
+
+    if moved.address:
+        await _address(target.side.runner, "check", moved.address)
+
+    # 1. The new side, made while the application keeps running.
+    undo_reach: Callable[[], Awaitable[None]] | None = None
+    made = False
+
+    async def clean_target() -> None:
+        nonlocal undo_reach
+        if undo_reach is not None:
+            try:
+                await undo_reach()
+            except Exception as exc:  # the rest is cleaned in any case
+                log.warning("undoing the reachability of %s failed: %s", current.id, exc)
+            undo_reach = None
+        try:
+            await there.remove(moved, target.side.runner, purge=True)
+        except Exception as exc:
+            log.warning("removing the new units of %s failed: %s", current.id, exc)
+        if made and target.discard is not None:
+            await target.discard(True)
+
+    stats = {"bytes": 0, "final_bytes": 0}
+    try:
+        if target.prepare is not None:
+            await tell(str(tr("Preparing the new place")))
+            made = True  # set first: a prepare that fails half way is discarded too
+            record.guest = await target.prepare()
+            record.to_host = target.side.host_id  # a VM's place is known only now
+        policy = "always" if was_running else "no"
+        await tell(str(tr("Making the new units")))
+        steps = there.create_plan(
+            moved,
+            moved.bind(target.side.address),
+            target.devices,
+            target.peers,
+            start=False,
+            restart=policy,
+            dns=target.side.dns,
+        )
+        await there.execute(steps, target.side.runner, vault)
+        await there.fetch_probe(target.side.runner)
+        owners = {
+            v: (volume_ref(backend, current, v, c), volume_ref(there, moved, v, c))
+            for v, c in volumes.items()
+        }
+        source_maps = {v: await backend.id_map(source.runner, c) for v, c in volumes.items()}
+        target_maps = {v: await there.id_map(target.side.runner, c) for v, c in volumes.items()}
+        passes: dict[str, dict[str, Any]] = {}
+        await tell(str(tr("Copying the data while the application runs")))
+        for volume in volumes:
+            out = await pull(
+                target.side.node_id,
+                owners[volume][0],
+                source.node_id,
+                {"idmap": source_maps[volume]},
+                {"idmap": target_maps[volume], "into": owners[volume][1]},
+            )
+            passes[volume] = out["manifest"]
+            stats["bytes"] += out["bytes"]
+    except BaseException:
+        await clean_target()
+        raise
+
+    stopped_at = time.monotonic()
+    old_address_removed = False
+    try:
+        if was_running:
+            await tell(str(tr("Stopping the application for the last copy")))
+            await _stop_units(backend, source.runner, names)
+        halted_at = time.monotonic()
+        for volume in volumes:
+            out = await pull(
+                target.side.node_id,
+                owners[volume][0],
+                source.node_id,
+                {"idmap": source_maps[volume], "previous": passes[volume]},
+                {"idmap": target_maps[volume], "into": owners[volume][1]},
+            )
+            stats["final_bytes"] += out["bytes"]
+        if current.address:
+            await _address(source.runner, "remove", current.address)
+            old_address_removed = True
+        if moved.address:
+            await _address(target.side.runner, "add", moved.address)
+        if was_running:
+            await tell(str(tr("Starting the application in its new place")))
+            await there.start_all(target.side.runner, names_of(there, moved), moved.network_name)
+            await sleep(settle)
+            down = await wait_running(
+                there, target.side.runner, names_of(there, moved), sleep=sleep
+            )
+            if down:
+                raise RuntimeError(
+                    tr("These containers do not run on the target: {names}", names=", ".join(down))
+                )
+            moved.tests = await manager.smoke_tests(moved, target.side.runner, vault=vault)
+            failed = [t for t in moved.tests if not t["ok"]]
+            if failed:
+                raise RuntimeError(manager.checks_failed(failed))
+        if target.reach is not None:
+            await tell(str(tr("Keeping the old address and giving the name")))
+            undo_reach = await target.reach()
+        await manager.verify_ingress(
+            moved, target.side.runner, moved.bind(target.side.address), backend_ready=was_running
+        )
+        record.bytes = stats["bytes"]
+    except BaseException as exc:
+        log.warning("relocation of %s failed, going back: %s", current.id, exc)
+        await clean_target()
+        if current.address and old_address_removed:
+            await _address(source.runner, "add", current.address, check=False)
+        try:
+            await restore_forwarders(backend, current, source, vault, restore_old)
+        except Exception as inner:  # the units must start in any case
+            log.warning("making the old forwarders of %s again failed: %s", current.id, inner)
+        if was_running:
+            await backend.start_all(source.runner, names, current.network_name, check=False)
+        raise RuntimeError(
+            tr(
+                "The move failed and the application runs in its old place again: {error}",
+                error=str(exc)[:300],
+            )
+        ) from exc
+
+    # The old copy stays: stopped, and not to start again by itself.
+    for name in names:
+        await backend.set_restart_policy(source.runner, name, "no")
+    switched = now()
+    record.switched_at = switched.isoformat()
+    record.hold_until = hold_until(hold_days, switched)
+    record.state = State.HELD if hold_days > 0 else State.DONE
+    record.message = str(
+        trn(
+            "Moved. It was stopped {stop} s; the old copy is kept for {days} day.",
+            "Moved. It was stopped {stop} s; the old copy is kept for {days} days.",
+            by="days",
+            stop=round(halted_at - stopped_at, 1),
+            days=hold_days,
+        )
+    )
+    if hold_days == 0:
+        await clean_up_old(current, backend, source, purge=True)
+        await keep_reach(moved, target.side)
+    return record
+
+
+def backend_of(w: Workload) -> Backend:
+    from opstend.workloads.backends import backend_for
+
+    return backend_for(w)
+
+
+def names_of(backend: Backend, w: Workload) -> list[str]:
+    """The units of `w` in the order they start, with the entry forwarders left to the
+    ingress code (they are not units of a guest)."""
+    return [n for n in backend.units(w) if "-in-" not in n or backend.kind == Kind.CONTAINER]
+
+
+async def keep_reach(w: Workload, side: Side) -> None:
+    """The old copy's forwarders had the names of the new place's: after the old copy went,
+    the new place's forwarders are made again (a no-op for what runs with Podman)."""
+    from opstend.workloads.backends import publishes_on_host
+
+    if not publishes_on_host(w):
+        await manager.forward_ports(w, side.runner, w.bind(side.address))
+
+
+async def clean_up_old(old: Workload, backend: Backend, side: Side, *, purge: bool = True) -> None:
+    """The old copy goes for good: its units and (with `purge`) its data."""
+    await backend.remove(old, side.runner, purge=purge)
+
+
+async def restore_forwarders(
+    backend: Backend,
+    w: Workload,
+    side: Side,
+    vault: Vault,
+    restore: Callable[[], Awaitable[None]] | None,
+) -> None:
+    """The new place's forwarders have the names of the old ones and replaced them; make the
+    old ones again before the old copy starts. Podman makes its own from the definition."""
+    if restore is not None:
+        await restore()
+        return
+    if backend.name != "podman" or not ingress.ports(w):
+        return
+    steps: list[Any] = []
+    net = w.entry_network()
+    how = ["--label", "opstend.published=yes"] if w.hands_out_keys() else ["--opt", "isolate=true"]
+    steps.append(
+        plan.Command(
+            [
+                "podman", "network", "create", "--label", f"opstend.workload={w.id}", *how,
+                *(x for s in side.dns for x in ("--dns", s)), net,
+            ],
+            "",
+            check=False,
+        )
+    )  # fmt: skip
+    for service, port in ingress.ports(w):
+        cfg = ingress.config_name(w.id, port.container)
+        steps.append(plan.Command(["podman", "secret", "rm", cfg], "", check=False))
+        steps.append(
+            plan.Command(
+                ["podman", "secret", "create", cfg, "-"],
+                "",
+                stdin_text=ingress.config(service.name, port.container),
+            )
+        )
+        steps.append(
+            plan.Command(
+                plan.forwarder_command(w, service, port, w.bind(side.address)),
+                "",
+            )
+        )
+    await backend.execute(steps, side.runner, vault)
+
+
+async def go_back(
+    record: Relocation,
+    now_workload: Workload,
+    old_side: Side,
+    new: Target,
+    vault: Vault,
+    pull: Pull,
+    *,
+    restore_old: Callable[[], Awaitable[None]] | None = None,
+    say: Note | None = None,
+    sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
+) -> Workload:
+    """The way back during the hold time: stop the new copy, bring what was written there
+    to the old one, start it, take the new place away. Returns the definition to keep
+    (the one from before the move)."""
+    if record.state != State.HELD:
+        raise RuntimeError(tr("There is no old copy to go back to."))
+    before = Workload.model_validate(record.before)
+    old_backend = backend_of(before)
+    new_backend = new.backend
+    old_names = old_backend.units(before)
+    new_names = names_of(new_backend, now_workload)
+    volumes = volume_owners(before)
+
+    async def tell(text: str) -> None:
+        if say is not None:
+            await say(text)
+
+    was_running = before.state != "stopped"
+    await tell(str(tr("Stopping the application in the new place")))
+    await _stop_units(new_backend, new.side.runner, new_names)
+    for volume, owner in volumes.items():
+        source_maps = await new_backend.id_map(new.side.runner, owner)
+        old_maps = await old_backend.id_map(old_side.runner, owner)
+        await pull(
+            old_side.node_id,
+            volume_ref(new_backend, now_workload, volume, owner),
+            new.side.node_id,
+            {"idmap": source_maps},
+            {"idmap": old_maps, "into": volume_ref(old_backend, before, volume, owner)},
+        )
+    if now_workload.address:
+        await _address(new.side.runner, "remove", now_workload.address, check=False)
+    if before.address:
+        await _address(old_side.runner, "add", before.address)
+    if new.unreach is not None:
+        await new.unreach()
+    await new_backend.remove(now_workload, new.side.runner, purge=True)
+    if new.discard is not None:
+        await new.discard(True)
+    await restore_forwarders(old_backend, before, old_side, vault, restore_old)
+    for name in old_names:
+        await old_backend.set_restart_policy(
+            old_side.runner, name, "always" if was_running else "no"
+        )
+    if was_running:
+        await tell(str(tr("Starting the application in its old place")))
+        await old_backend.start_all(old_side.runner, old_names, before.network_name)
+        down = await wait_running(old_backend, old_side.runner, old_names, sleep=sleep)
+        if down:
+            raise RuntimeError(
+                tr("These containers do not run on the target: {names}", names=", ".join(down))
+            )
+        before.tests = await manager.smoke_tests(before, old_side.runner, vault=vault)
+        failed = [t for t in before.tests if not t["ok"]]
+        if failed:
+            raise RuntimeError(manager.checks_failed(failed))
+    record.state = State.BACK
+    return before
