@@ -167,7 +167,7 @@ Three gaps in the service releases also show up:
 | `GET /api/catalog/sources`, `PUT /api/catalog/sources` | each source has `follow: bool` (default `true`) |
 | `GET /api/catalog/published` | each found item has `follow: null \| {state: "followed"\|"waits"\|"current", adapter: str, current: str, automatic: bool, reasons: [{text}]}` |
 | `POST /api/catalog/published/approve` | body `{key}`, administrators only; answers `{saved: <id>}`. Errors: `404` (no such item), `409` (it is not waiting, or its source no longer offers it), `403` (not an administrator) |
-| `POST /api/catalog/published/take` | unchanged for new services; for an item that is a version of an existing entry it answers `409` and names `approve` |
+| `POST /api/catalog/published/take` | unchanged for new services; for an item whose `follow.state` is `followed` or `current` it answers `409`; for one that `waits` it keeps the way of #371 (the newer version waits beside the approved one as `adapter_pending`, to be tried in a sandbox), while `approve` replaces the version in use directly (coordinator's decision, 2026-12-19) |
 
 **Audit actions:** `adapter.follow`, `adapter.follow.approve`, `adapter.superseded`.
 

@@ -609,3 +609,19 @@ def test_the_trial_fields_are_left_out_when_unused_and_refused_for_a_secret():
         VolumeSpec(name="cache", path="/cache", trial="full")
     with pytest.raises(ValueError):
         VolumeSpec(name="data", path="/data", trial="empty")  # backed up: never left empty
+
+
+def test_an_engine_copy_in_trial_mode_is_seen_serving_and_waits_no_download():
+    """Seen live on cn-0001 (2026-12-20): the copy of an engine update served without a
+    model ("serving  on port 9444"), and OpsTend waited the download time of 36 GB."""
+    from opstend import model_service as ms
+
+    assert ms.read_log("serving  on port 9444\n").phase == "serving"
+    assert ms.read_log("serving qwen4-35b-a3b on port 9444\n").phase == "serving"
+    engine = load_builtin()["inference-engine-vulkan"]
+    w = engine.instantiate(
+        "qwen", "Qwen", {"model": "qwen4-35b-a3b", "names": "192.0.2.5"}, {"parallel": "k"}
+    )
+    assert first_start.allowance(w, engine) > 6 * 3600, "the model is downloaded at first"
+    copy = trial.seal(w.model_copy(deep=True))
+    assert first_start.allowance(copy, engine) == first_start.BASE_PATIENCE

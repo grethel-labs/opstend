@@ -140,7 +140,7 @@ def keypair() -> tuple[str, str]:
 
 
 async def _on_server(
-    rt: Runtime, server: str, request: dict[str, Any], timeout: float
+    rt: Runtime, server: str, request: dict[str, Any], timeout: float, command: str = COMMAND
 ) -> dict[str, Any]:
     try:
         runner = rt.runner_for(server)
@@ -149,7 +149,7 @@ async def _on_server(
             tr("{node} cannot be reached: {reason}", node=server, reason=str(exc))
         ) from exc
     res = await runner.run(
-        [OPSTEND, COMMAND], input_data=json.dumps(request).encode(), check=False, timeout=timeout
+        [OPSTEND, command], input_data=json.dumps(request).encode(), check=False, timeout=timeout
     )
     if res.code != 0:
         raise JobError(
@@ -205,6 +205,12 @@ async def _drop_setup_login(address: str, host_key: str, private: str) -> None:
         )
     finally:
         await session.close()
+
+
+# The same steps serve every VM OpsTend makes (`workloads.backends.proxmox_vm`).
+on_server = _on_server
+first_boot = _first_boot
+drop_setup_login = _drop_setup_login
 
 
 class MakeVm:

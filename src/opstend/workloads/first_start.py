@@ -42,7 +42,7 @@ from opstend.adapters.runner import Runner
 from opstend.i18n import tr, trn
 from opstend.workloads.backends import backend_for
 from opstend.workloads.catalog import Adapter
-from opstend.workloads.models import Workload
+from opstend.workloads.models import Environment, Workload
 
 MIN_RATE = 1_000_000  # bytes per second the first start is given at least
 BASE_PATIENCE = 1800.0  # for pulling the image, loading and the first answer
@@ -92,10 +92,25 @@ def _model(w: Workload, adapter: Adapter) -> tuple[bool, dict[str, Any] | None]:
     return True, ms.entry(str(w.settings.get(setting.name) or ""), adapter.id)
 
 
+def in_trial_mode(w: Workload) -> bool:
+    """Whether `w` is a sealed copy that runs in its software's trial mode: its adapter
+    gives a value for trials (`EnvVar.trial`) and leaves its downloads empty."""
+    return (
+        w.environment == Environment.SANDBOX
+        and any(
+            env.trial is not None and env.value == env.trial for s in w.services for env in s.env
+        )
+        and any(v.trial == "empty" for s in w.services for v in s.volumes)
+    )
+
+
 def allowance(w: Workload, adapter: Adapter | None) -> float | None:
     """How long the first start of `w` may take, or None for an ordinary start."""
     if adapter is None:
         return None
+    if in_trial_mode(w) and (_model(w, adapter)[0] or adapter.first_start is not None):
+        # A copy in the software's own trial mode downloads nothing (`VolumeSpec.trial`).
+        return BASE_PATIENCE
     tabled, known = _model(w, adapter)
     if tabled:
         return patience(int((known or {}).get("size") or 0))

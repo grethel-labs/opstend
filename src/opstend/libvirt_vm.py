@@ -1,0 +1,346 @@
+"""A service's own VM with libvirt/KVM on a plain Linux host (run as root: `opstend libvirt-vm`).
+
+The VM backend of applications on a host that is not a Proxmox VE server
+(`workloads.backends.libvirt_vm`). A host without KVM (or without libvirt, `qemu-img` or a
+tool that makes the cloud-init disk) cannot run these and offers containers only
+(`unavailable`). Input is JSON on stdin, `action`:
+
+- `create`: download the pinned Debian image into the pool (checked against its checksum
+  first), make the system disk, the data disk and the cloud-init disk, define the domain
+  `opstend-<name>` and start it. Prints `{"name": …, "mac": …}`.
+- `address`: the guest's IPv4 address, from its guest agent or the network's lease.
+- `finish`: after the first boot, eject the cloud-init disk and delete it (it holds a
+  private key).
+- `backup` / `restore`: copy both disks of a stopped guest into a backup folder and back.
+- `remove`: destroy a guest this command made (marked in its description) and its disks.
+
+Everything lives under one pool directory, `/var/lib/libvirt/images/opstend`.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any, Literal
+from xml.sax.saxutils import escape
+
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, ValidationError, field_validator
+
+from opstend.proxmox import directory_vm as shared
+from opstend.workloads.backends import vm
+
+POOL = Path("/var/lib/libvirt/images/opstend")
+MARK = "made by OpsTend for a service"
+PREFIX = "opstend-"
+SPARE_MB = 1024
+NETWORK = re.compile(r"^[a-zA-Z][a-zA-Z0-9_.-]{0,30}$")
+ISO_TOOLS = ("genisoimage", "xorriso", "mkisofs")
+Run = shared.Run
+
+
+class Request(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    action: Literal["create", "address", "finish", "backup", "restore", "remove"]
+    name: str = ""  # the guest's host name; its domain is opstend-<name>
+    network: str = "default"
+    memory_mb: int = Field(default=vm.Size.memory_mb, ge=512, le=65536)
+    cores: int = Field(default=vm.Size.cores, ge=1, le=32)
+    disk_gb: int = Field(default=vm.Size.disk_gb, ge=4, le=1024)
+    data_gb: int = Field(default=vm.Size.data_gb, ge=1, le=8192)
+    backup: str = ""  # restore: the folder name `backup` made
+    host_key: SecretStr = SecretStr("")
+    host_key_public: str = ""
+    setup_key: str = ""
+
+    @field_validator("name")
+    @classmethod
+    def _name(cls, v: str) -> str:
+        if v and not vm.NAME.fullmatch(v):
+            raise ValueError("not a host name")
+        return v
+
+    @field_validator("network")
+    @classmethod
+    def _network(cls, v: str) -> str:
+        if not NETWORK.fullmatch(v):
+            raise ValueError("not a network name")
+        return v
+
+    @field_validator("backup")
+    @classmethod
+    def _backup(cls, v: str) -> str:
+        if v and not re.fullmatch(r"[a-z0-9-]{1,40}-\d{8}T\d{6}", v):
+            raise ValueError("not a backup name")
+        return v
+
+    @field_validator("host_key_public", "setup_key")
+    @classmethod
+    def _public(cls, v: str) -> str:
+        v = " ".join(v.split()[:2])
+        if v and not shared.ED25519_PUBLIC.fullmatch(v):
+            raise ValueError("not a public ed25519 key")
+        return v
+
+    def checked(self) -> Request:
+        if not self.name:
+            raise ValueError(f"{self.action} needs name")
+        if self.action == "create":
+            missing = [n for n in ("host_key_public", "setup_key") if not getattr(self, n)]
+            if missing or not self.host_key.get_secret_value():
+                raise ValueError("create needs " + ", ".join(missing or ["host_key"]))
+        if self.action == "restore" and not self.backup:
+            raise ValueError("restore needs backup")
+        return self
+
+    @property
+    def domain(self) -> str:
+        return PREFIX + self.name
+
+
+def unavailable(run: Run, kvm: Callable[[], bool] = lambda: Path("/dev/kvm").exists()) -> str:
+    """Why this host cannot run a service as a VM, in plain words; "" when it can."""
+    if not kvm():
+        return "this machine has no KVM (hardware virtualisation)"
+    for tool in ("virsh", "qemu-img"):
+        if not shutil.which(tool):
+            return f"{tool} is not installed"
+    if not any(shutil.which(t) for t in ISO_TOOLS):
+        return "no tool to make the cloud-init disk (genisoimage or xorriso) is installed"
+    try:
+        run(["virsh", "--version"])
+    except (OSError, subprocess.CalledProcessError):
+        return "libvirt does not answer"
+    return ""
+
+
+def user_data(req: Request) -> str:
+    return vm.user_data(
+        req.name,
+        req.host_key.get_secret_value(),
+        req.host_key_public,
+        req.setup_key,
+        vm.LIBVIRT_DATA_DEVICE,
+    )
+
+
+def domain_xml(req: Request, mac: str, root: Path, data: Path, seed: Path) -> str:
+    """The domain: q35, KVM, virtio disks (the data disk has a fixed serial), the network
+    by name, a serial console and the guest agent channel."""
+    q = escape
+    return f"""<domain type='kvm'>
+  <name>{q(req.domain)}</name>
+  <description>{q(MARK)}</description>
+  <memory unit='MiB'>{req.memory_mb}</memory>
+  <vcpu>{req.cores}</vcpu>
+  <os><type arch='x86_64' machine='q35'>hvm</type><boot dev='hd'/></os>
+  <features><acpi/><apic/></features>
+  <cpu mode='host-passthrough'/>
+  <on_reboot>restart</on_reboot>
+  <devices>
+    <disk type='file' device='disk'>
+      <driver name='qemu' type='qcow2'/><source file='{q(str(root))}'/>
+      <target dev='vda' bus='virtio'/>
+    </disk>
+    <disk type='file' device='disk'>
+      <driver name='qemu' type='qcow2'/><source file='{q(str(data))}'/>
+      <target dev='vdb' bus='virtio'/><serial>{vm.LIBVIRT_DATA_SERIAL}</serial>
+    </disk>
+    <disk type='file' device='cdrom'>
+      <driver name='qemu' type='raw'/><source file='{q(str(seed))}'/>
+      <target dev='sda' bus='sata'/><readonly/>
+    </disk>
+    <interface type='network'>
+      <mac address='{mac}'/><source network='{q(req.network)}'/><model type='virtio'/>
+    </interface>
+    <serial type='pty'/><console type='pty'/>
+    <channel type='unix'>
+      <target type='virtio' name='org.qemu.guest_agent.0'/>
+    </channel>
+    <rng model='virtio'><backend model='random'>/dev/urandom</backend></rng>
+  </devices>
+</domain>
+"""
+
+
+def new_mac() -> str:
+    """A locally administered MAC address (52:54:00 is libvirt's own prefix)."""
+    return "52:54:00:" + ":".join(f"{b:02x}" for b in os.urandom(3))
+
+
+def _folder(req: Request) -> Path:
+    return POOL / req.name
+
+
+def is_ours(run: Run, domain: str) -> bool:
+    try:
+        return MARK in run(["virsh", "desc", domain])
+    except subprocess.CalledProcessError:
+        return False
+
+
+def _seed(req: Request, folder: Path, run: Run) -> Path:
+    """The cloud-init disk. It holds a private key: mode 0600, made in a private folder."""
+    tool = next(t for t in ISO_TOOLS if shutil.which(t))
+    with tempfile.TemporaryDirectory(prefix="opstend-seed-", dir=folder) as work:
+        shared._write_secret(Path(work) / "user-data", user_data(req))
+        shared._write_secret(
+            Path(work) / "meta-data", f"instance-id: {req.domain}\nlocal-hostname: {req.name}\n"
+        )
+        seed = folder / "seed.iso"
+        argv = ["xorriso", "-as", "mkisofs"] if tool == "xorriso" else [tool]
+        run([*argv, "-output", str(seed), "-volid", "cidata", "-joliet", "-rock", work])
+    seed.chmod(0o600)
+    return seed
+
+
+def create(req: Request, run: Run, read_meminfo: Callable[[], str]) -> dict[str, Any]:
+    if reason := unavailable(run):
+        raise RuntimeError(reason)
+    if is_ours(run, req.domain) or _folder(req).exists():
+        raise RuntimeError(f"a guest named {req.name} exists already")
+    if shared.available_mb(read_meminfo) < req.memory_mb + SPARE_MB:
+        raise RuntimeError(f"this machine has less than {req.memory_mb + SPARE_MB} MB memory free")
+    image = vm.DEBIAN_13
+    shared.ensure_image(
+        run, POOL, url=image.url, digest=image.digest, file=image.file, algo=image.algo
+    )
+    folder = _folder(req)
+    folder.mkdir(parents=True, mode=0o700)
+    root, data = folder / "root.qcow2", folder / "data.qcow2"
+    mac = new_mac()
+    try:
+        run(["qemu-img", "convert", "-O", "qcow2", str(POOL / "import" / image.file), str(root)])
+        run(["qemu-img", "resize", str(root), f"{req.disk_gb}G"])
+        run(["qemu-img", "create", "-f", "qcow2", str(data), f"{req.data_gb}G"])
+        seed = _seed(req, folder, run)
+        xml = folder / "domain.xml"
+        xml.write_text(domain_xml(req, mac, root, data, seed))
+        run(["virsh", "define", str(xml)])
+        run(["virsh", "autostart", req.domain])
+        run(["virsh", "start", req.domain])
+    except BaseException:
+        _destroy(run, req)
+        raise
+    return {"name": req.name, "domain": req.domain, "mac": mac}
+
+
+def _destroy(run: Run, req: Request) -> None:
+    with contextlib.suppress(Exception):
+        if is_ours(run, req.domain):
+            with contextlib.suppress(subprocess.CalledProcessError):
+                run(["virsh", "destroy", req.domain])
+            run(["virsh", "undefine", "--nvram", req.domain])
+    shutil.rmtree(_folder(req), ignore_errors=True)
+
+
+def parse_domifaddr(text: str) -> str:
+    """The first IPv4 address of `virsh domifaddr` (without its prefix)."""
+    for line in text.splitlines():
+        found = re.search(r"\bipv4\s+(\d+\.\d+\.\d+\.\d+)/\d+", line)
+        if found and not found.group(1).startswith(("127.", "169.254.")):
+            return found.group(1)
+    return ""
+
+
+def address(req: Request, run: Run) -> dict[str, Any]:
+    if not is_ours(run, req.domain):
+        raise RuntimeError(f"{req.domain} was not made by OpsTend for a service")
+    for source in ("agent", "lease"):
+        try:
+            found = parse_domifaddr(run(["virsh", "domifaddr", req.domain, "--source", source]))
+        except subprocess.CalledProcessError:
+            continue
+        if found:
+            return {"name": req.name, "address": found}
+    return {"name": req.name, "address": ""}
+
+
+def finish(req: Request, run: Run) -> dict[str, Any]:
+    if not is_ours(run, req.domain):
+        raise RuntimeError(f"{req.domain} was not made by OpsTend for a service")
+    seed = _folder(req) / "seed.iso"
+    with contextlib.suppress(subprocess.CalledProcessError):
+        run(["virsh", "change-media", req.domain, "sda", "--eject", "--force", "--config"])
+    seed.unlink(missing_ok=True)
+    return {"name": req.name}
+
+
+def _stopped(run: Run, req: Request) -> None:
+    if not is_ours(run, req.domain):
+        raise RuntimeError(f"{req.domain} was not made by OpsTend for a service")
+    if run(["virsh", "domstate", req.domain]).strip() != "shut off":
+        raise RuntimeError("the guest must be stopped first")
+
+
+def backup(req: Request, run: Run) -> dict[str, Any]:
+    """Both disks, copied (and compressed) while the guest is off, into the guest's folder."""
+    _stopped(run, req)
+    name = f"{req.name}-{time.strftime('%Y%m%dT%H%M%S', time.gmtime())}"
+    target = _folder(req) / "backups" / name
+    target.mkdir(parents=True, mode=0o700)
+    for disk in ("root", "data"):
+        run(["qemu-img", "convert", "-O", "qcow2", "-c", str(_folder(req) / f"{disk}.qcow2"),
+             str(target / f"{disk}.qcow2")])  # fmt: skip
+    return {"name": req.name, "backup": name}
+
+
+def restore(req: Request, run: Run) -> dict[str, Any]:
+    _stopped(run, req)
+    source = _folder(req) / "backups" / req.backup
+    if not (source / "data.qcow2").is_file():
+        raise RuntimeError("there is no such backup")
+    for disk in ("root", "data"):
+        run(["qemu-img", "convert", "-O", "qcow2", str(source / f"{disk}.qcow2"),
+             str(_folder(req) / f"{disk}.qcow2")])  # fmt: skip
+    return {"name": req.name}
+
+
+def remove(req: Request, run: Run) -> dict[str, Any]:
+    _destroy(run, req)
+    return {"name": req.name, "removed": True}
+
+
+def handle(
+    req: Request,
+    run: Run = shared._run,
+    read_meminfo: Callable[[], str] = shared._meminfo,
+) -> dict[str, Any]:
+    req = req.checked()
+    if req.action == "create":
+        return create(req, run, read_meminfo)
+    handler = {
+        "address": address, "finish": finish, "backup": backup, "restore": restore,
+        "remove": remove,
+    }[req.action]  # fmt: skip
+    return handler(req, run)
+
+
+def cli() -> int:
+    try:
+        req = Request.model_validate_json(sys.stdin.read())
+    except ValidationError as exc:
+        fields = sorted({".".join(map(str, e["loc"])) for e in exc.errors()})
+        print("invalid request: " + ", ".join(fields), file=sys.stderr)
+        return 2
+    started = time.monotonic()
+    try:
+        out = handle(req)
+    except subprocess.CalledProcessError as exc:
+        print(str(exc.stderr or exc).strip()[-300:], file=sys.stderr)
+        return 1
+    except (OSError, ValueError, RuntimeError, KeyError) as exc:
+        print(str(exc).strip()[-300:], file=sys.stderr)
+        return 1
+    out["seconds"] = round(time.monotonic() - started)
+    print(json.dumps(out))
+    return 0

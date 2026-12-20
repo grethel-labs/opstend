@@ -1016,6 +1016,14 @@
     "adapter_yaml"
    ]
   },
+  "POST /api/catalog/published/approve": {
+   "required": [
+    "body:key"
+   ],
+   "body": [
+    "key"
+   ]
+  },
   "POST /api/catalog/published/look": {
    "required": [],
    "body": []
@@ -2640,6 +2648,13 @@
   "adapter:Prefers.cpu_features",
   "adapter:Prefers.labels",
   "adapter:Prefers.with",
+  "adapter:ProgramInfo.description",
+  "adapter:ProgramInfo.id",
+  "adapter:ProgramInfo.name",
+  "adapter:ProgramInfo.order",
+  "adapter:ProgramInfo.part",
+  "adapter:ProgramInfo.summary",
+  "adapter:ProgramInfo.variant",
   "adapter:Reach.internet",
   "adapter:Requires.arch",
   "adapter:Requires.cpu_features",
@@ -2732,6 +2747,7 @@
   "adapter:origin",
   "adapter:panel",
   "adapter:prefers",
+  "adapter:program",
   "adapter:provides",
   "adapter:requires",
   "adapter:resources",

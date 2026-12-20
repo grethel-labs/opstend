@@ -2,6 +2,7 @@ id: caddy
 name: Public entry (Caddy)
 version: "1.0.0"
 description: The one door from outside. Serves your applications under their host names over HTTPS and gets their certificates.
+program: {variant: Standard}
 category: network
 homepage: https://caddyserver.com
 provides: [public-entry]
