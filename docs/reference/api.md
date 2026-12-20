@@ -2354,7 +2354,7 @@ Body (`opstend__core_move__Settings`):
 
 | Field | Type | Default | Meaning |
 | --- | --- | --- | --- |
-| `kind` | `container` | `"container"` | `container`; a VM is chosen the same way later. |
+| `kind` | `container` \\| `vm` | `"container"` | `container` (the default) or `vm`. |
 | `name` | string | `"opstend-core"` | The container's name; also its name in the fleet. |
 | `bridge` | string |  | The Proxmox bridge; empty: the one the server uses. |
 | `address` | string | `"auto"` | `auto`, or an address with its prefix. |

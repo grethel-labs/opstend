@@ -43,6 +43,7 @@ import math
 import os
 import re
 import secrets
+import shlex
 import shutil
 import ssl
 import subprocess
@@ -58,12 +59,17 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, ValidationError, field_validator
 
+from opstend.proxmox import directory_vm as shared
+from opstend.proxmox import guest_vm
+from opstend.workloads.backends import vm as vm_backend
+
 PVE = Path("/etc/pve")
 STATE = Path("/var/lib/opstend-core-guest")
 OWN = "/opt/opstend/current/bin/opstend"
 POOL = "opstend"
 TAG = "opstend"
 DATA_MOUNT = "/var/lib/opstend"
+SETUP_USER = vm_backend.SETUP_USER
 # The ports of the controller that the old address keeps answering: protocol, port.
 PORTS = (("tcp", 8443), ("tcp", 47471), ("udp", 51820))
 WEB_PORT = 8443
@@ -78,7 +84,7 @@ MARKER = "core-move.json"  # in the controller's data folder: what the move tell
 PROOF_PATH = "/api/core/move/proof"
 BASE_ID = 100000  # where the user ids of an unprivileged container start on the host
 MAX_REQUEST = 65536
-CONFIG_FILES = ("opstend.yaml", "directory-ca.pem")  # of /etc/opstend; secrets/ goes too
+CONFIG_FILES = ("opstend.yaml", "directory-ca.pem", "vpn.key")  # of /etc/opstend; secrets/ goes too
 TEMPLATE = re.compile(r"^debian-13-standard_[0-9.]+-[0-9]+_amd64\.tar\.zst$")
 
 Run = Callable[..., str]
@@ -124,7 +130,7 @@ class Request(BaseModel):
     action: Literal["probe", "create", "cutover", "status", "back", "remove", "cleanup", "forward"]
     id: str = ""
     mode: Literal["move", "new"] = "move"
-    kind: Literal["container"] = "container"
+    kind: Literal["container", "vm"] = "container"
     name: str = "opstend-core"
     vmid: int | None = Field(default=None, ge=100)
     id_from: int = Field(default=0, ge=0)
@@ -302,8 +308,46 @@ class Ctx:
     command: str = ""  # what a timer starts; empty: this program
 
 
-def guest_exec(ctx: Ctx, vmid: int, argv: list[str], **kw: Any) -> str:
-    return ctx.run(["pct", "exec", str(vmid), "--", *argv], **kw)
+def is_vm(st: dict[str, Any]) -> bool:
+    return st.get("kind") == "vm"
+
+
+def _ssh(ctx: Ctx, st: dict[str, Any]) -> list[str]:
+    """How the host logs in to a VM it made: the one-off key and the host key it wrote."""
+    return [
+        "ssh", "-i", str(ctx.state / f"{st['id']}.ssh"), "-o", "IdentitiesOnly=yes",
+        "-o", f"UserKnownHostsFile={ctx.state / (st['id'] + '.known')}",
+        "-o", "StrictHostKeyChecking=yes", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5",
+        f"{SETUP_USER}@{st['address']}",
+    ]  # fmt: skip
+
+
+def gexec(ctx: Ctx, st: dict[str, Any], argv: list[str], **kw: Any) -> str:
+    """A command in the guest, as root: `pct exec` for a container, ssh for a VM."""
+    if is_vm(st):
+        return ctx.run([*_ssh(ctx, st), "sudo -n " + shlex.join(argv)], **kw)
+    return ctx.run(["pct", "exec", str(st["vmid"]), "--", *argv], **kw)
+
+
+def forget_login(ctx: Ctx, id_: str) -> None:
+    for suffix in ("ssh", "known"):
+        (ctx.state / f"{id_}.{suffix}").unlink(missing_ok=True)
+
+
+def stream(ctx: Ctx, st: dict[str, Any], source: list[str], target: list[str]) -> None:
+    """`source` on the host, its output into `target` in the guest (a tar of a folder)."""
+    with subprocess.Popen(source, stdout=subprocess.PIPE) as first:
+        done = subprocess.run(
+            [*_ssh(ctx, st), "sudo -n " + shlex.join(target)],
+            stdin=first.stdout, capture_output=True, check=False, timeout=3600,
+        )  # fmt: skip
+        if first.stdout:
+            first.stdout.close()
+        first.wait()
+    if first.returncode != 0 or done.returncode != 0:
+        raise CommandFailed(
+            done.returncode or first.returncode, target, "", done.stderr.decode(errors="replace")
+        )
 
 
 def old_run(ctx: Ctx, argv: list[str], **kw: Any) -> str:
@@ -497,7 +541,8 @@ def pick_vmid(ctx: Ctx, req: Request) -> int:
 
 def guest_addresses(ctx: Ctx) -> set[str]:
     found: set[str] = set()
-    for conf in sorted(Path("/etc/pve/lxc").glob("*.conf")) if ctx.pve.is_dir() else []:
+    folders = ("lxc", "qemu-server") if ctx.pve.is_dir() else ()
+    for conf in sorted(p for f in folders for p in (Path("/etc/pve") / f).glob("*.conf")):
         with contextlib.suppress(OSError):
             found.update(re.findall(r"\bip=([0-9.]+)", conf.read_text()))
     return found
@@ -593,7 +638,13 @@ def probe(ctx: Ctx, req: Request) -> dict[str, Any]:
     store: str | None = None
     problem = ""
     try:
-        store = rootdir_storage(ctx, req.storage, req.disk_gb + data_gb)
+        if req.kind == "vm":
+            try:
+                store = shared.disk_storage(ctx.run, req.storage, req.disk_gb + data_gb)
+            except RuntimeError as exc:
+                raise Refused(str(exc)) from exc
+        else:
+            store = rootdir_storage(ctx, req.storage, req.disk_gb + data_gb)
     except Refused as exc:
         problem = str(exc)
     return {
@@ -605,7 +656,7 @@ def probe(ctx: Ctx, req: Request) -> dict[str, Any]:
         "storages": [
             {"name": s["storage"], "type": s.get("type"), "avail": int(s.get("avail") or 0)}
             for s in storages(ctx)
-            if "rootdir" in _content(s)
+            if ("images" if req.kind == "vm" else "rootdir") in _content(s)
         ],
         "data_gb": data_gb,
         "version": own_version(ctx),
@@ -635,9 +686,15 @@ def _wait(ctx: Ctx, check: Callable[[], bool], seconds: float, what: str) -> Non
         ctx.sleep(2)
 
 
-def _up(ctx: Ctx, vmid: int, gateway: str) -> bool:
-    return "1 received" in guest_exec(
-        ctx, vmid, ["ping", "-c", "1", "-W", "1", gateway], check=False
+def _up(ctx: Ctx, st: dict[str, Any]) -> bool:
+    if is_vm(st):
+        try:
+            gexec(ctx, st, ["true"], timeout=20)
+        except (subprocess.CalledProcessError, subprocess.TimeoutExpired, OSError):
+            return False
+        return True
+    return "1 received" in gexec(
+        ctx, st, ["ping", "-c", "1", "-W", "1", str(st["gateway"])], check=False
     )
 
 
@@ -652,29 +709,37 @@ def _resolvers() -> list[str]:
     return found[:3]
 
 
-def _name_servers(ctx: Ctx, vmid: int, wanted: list[str], gateway: str) -> None:
+def _name_servers(ctx: Ctx, st: dict[str, Any], wanted: list[str], gateway: str) -> None:
     """Keep the name servers the container can reach. The server's own may be on a network
     the container has no way to (the Directory's, say); then the gateway answers instead."""
     reachable = [
         ns
         for ns in wanted
-        if "1 received" in guest_exec(ctx, vmid, ["ping", "-c", "1", "-W", "2", ns], check=False)
+        if "1 received" in gexec(ctx, st, ["ping", "-c", "1", "-W", "2", ns], check=False)
     ]
     if reachable and reachable == wanted:
         return
     chosen = reachable or [gateway]
-    ctx.run(["pct", "set", str(vmid), "--nameserver", " ".join(chosen)])
+    ctx.run(["pct", "set", str(st["vmid"]), "--nameserver", " ".join(chosen)])
     text = "".join(f"nameserver {ns}\n" for ns in chosen)
-    guest_exec(ctx, vmid, ["sh", "-c", f"printf '{text}' > /etc/resolv.conf"])
+    gexec(ctx, st, ["sh", "-c", f"printf '{text}' > /etc/resolv.conf"])
 
 
-def push(ctx: Ctx, vmid: int, source: Path, target: str) -> None:
-    ctx.run(["pct", "push", str(vmid), str(source), target, "--perms", "0600"])
+def push(ctx: Ctx, st: dict[str, Any], source: Path, target: str) -> None:
+    if is_vm(st):
+        gexec(ctx, st, ["tee", target], input=source.read_bytes(), timeout=300)
+        gexec(ctx, st, ["chmod", "0600", target])
+        return
+    ctx.run(["pct", "push", str(st["vmid"]), str(source), target, "--perms", "0600"])
 
 
 def destroy(ctx: Ctx, st: dict[str, Any]) -> None:
     vmid = int(st["vmid"])
+    forget_login(ctx, str(st["id"]))
     if vmid not in used_ids(ctx):
+        return
+    if is_vm(st):
+        guest_vm.remove(guest_vm.Request(action="remove", vmid=vmid), ctx.run)
         return
     ctx.run(["pct", "stop", str(vmid)], check=False, timeout=120)
     ctx.run(["pct", "set", str(vmid), "--protection", "0"], check=False)
@@ -684,14 +749,54 @@ def destroy(ctx: Ctx, st: dict[str, Any]) -> None:
     )
 
 
+def _make_vm(
+    ctx: Ctx, st: dict[str, Any], req: Request, address: str, gateway: str, nameservers: list[str]
+) -> None:
+    """The VM, made by the same fixed command as every service's VM (`guest-vm`); its data
+    disk is mounted where the controller keeps its data. The host logs in once, with a key
+    made here, and only until the move is final."""
+    from opstend.directory_vm import keypair
+
+    host_private, host_public = keypair()
+    setup_private, setup_public = keypair()
+    _write(ctx.state / f"{st['id']}.ssh", setup_private, 0o600)
+    _write(ctx.state / f"{st['id']}.known", f"{st['address']} {host_public}\n", 0o600)
+    vmid = int(st["vmid"])
+    made = guest_vm.create(
+        guest_vm.Request(
+            action="create", name=req.name, bridge=st["bridge"], address=address, gateway=gateway,
+            nameservers=nameservers, storage=st["storage"], memory_mb=req.memory_mb,
+            cores=req.cores, disk_gb=req.disk_gb, data_gb=int(st["data_gb"]),
+            id_from=vmid, id_to=vmid, host_key=SecretStr(host_private),
+            host_key_public=host_public, setup_key=setup_public, data_mount="/var/lib/opstend",
+        ).checked(),
+        ctx.run, shared._meminfo, shared._resolv_conf,
+    )  # fmt: skip
+    st["storage"] = made.get("storage", st["storage"])
+    save(ctx, st)
+    ctx.run(["qm", "set", str(vmid), "--startup", "order=1"], check=False)
+    _wait(ctx, lambda: _up(ctx, st), 600, "the VM's network")
+    gexec(ctx, st, ["cloud-init", "status", "--wait"], check=False, timeout=1500)
+    gexec(ctx, st, ["mountpoint", "-q", DATA_MOUNT])
+    guest_vm.finish(guest_vm.Request(action="finish", vmid=vmid), ctx.run)
+
+
 def create(ctx: Ctx, req: Request) -> dict[str, Any]:
     if not ctx.pve.is_dir():
         raise Refused("this machine is not a Proxmox VE server")
     net = host_network(ctx, req.bridge)
     facts = old_facts(ctx) if req.mode == "move" else {}
     data_gb = req.data_gb or data_size_gb(facts)
-    store = rootdir_storage(ctx, req.storage, req.disk_gb + data_gb)
-    template = template_name(ctx, req.template_storage)[1]
+    vm = req.kind == "vm"
+    if vm:
+        try:
+            store = shared.disk_storage(ctx.run, req.storage, req.disk_gb + data_gb)
+        except RuntimeError as exc:
+            raise Refused(str(exc)) from exc
+        template = ""
+    else:
+        store = rootdir_storage(ctx, req.storage, req.disk_gb + data_gb)
+        template = template_name(ctx, req.template_storage)[1]
     vmid = pick_vmid(ctx, req)
     address = free_address(ctx, net) if req.address == "auto" else req.address
     gateway = req.gateway or net["gateway"]
@@ -705,6 +810,7 @@ def create(ctx: Ctx, req: Request) -> dict[str, Any]:
         "id": secrets.token_hex(6),
         "state": "creating",
         "mode": req.mode,
+        "kind": req.kind,
         "vmid": vmid,
         "name": req.name,
         "address": ip,
@@ -719,34 +825,37 @@ def create(ctx: Ctx, req: Request) -> dict[str, Any]:
     }
     save(ctx, st)
     try:
-        ctx.run(
-            [
-                "pct", "create", str(vmid), template,
-                "--hostname", req.name, "--unprivileged", "1", "--features", "nesting=1",
-                "--cores", str(req.cores), "--memory", str(req.memory_mb), "--swap", "0",
-                "--rootfs", f"{store}:{req.disk_gb}",
-                "--mp0", f"{store}:{data_gb},mp={DATA_MOUNT},backup=0",
-                "--net0", f"name=eth0,bridge={net['bridge']},ip={address},gw={gateway},type=veth",
-                *(["--nameserver", " ".join(nameservers)] if nameservers else []),
-                "--tags", TAG, "--pool", POOL, "--onboot", "1", "--startup", "order=1",
-                "--description", "OpsTend's own container. Made and run by OpsTend.",
-            ],
-            timeout=600,
-        )  # fmt: skip
-        ctx.run(["pct", "start", str(vmid)], timeout=120)
-        _wait(ctx, lambda: _up(ctx, vmid, gateway), 90, "the container's network")
-        _name_servers(ctx, vmid, nameservers, gateway)
+        if vm:
+            _make_vm(ctx, st, req, f"{ip}/{prefix}", gateway, nameservers)
+        else:
+            ctx.run(
+                [
+                    "pct", "create", str(vmid), template,
+                    "--hostname", req.name, "--unprivileged", "1", "--features", "nesting=1",
+                    "--cores", str(req.cores), "--memory", str(req.memory_mb), "--swap", "0",
+                    "--rootfs", f"{store}:{req.disk_gb}",
+                    "--mp0", f"{store}:{data_gb},mp={DATA_MOUNT},backup=0",
+                    "--net0", f"name=eth0,bridge={net['bridge']},ip={address},gw={gateway},type=veth",
+                    *(["--nameserver", " ".join(nameservers)] if nameservers else []),
+                    "--tags", TAG, "--pool", POOL, "--onboot", "1", "--startup", "order=1",
+                    "--description", "OpsTend's own container. Made and run by OpsTend.",
+                ],
+                timeout=600,
+            )  # fmt: skip
+            ctx.run(["pct", "start", str(vmid)], timeout=120)
+            _wait(ctx, lambda: _up(ctx, st), 90, "the container's network")
+            _name_servers(ctx, st, nameservers, gateway)
         folder = "/root/opstend-install"
-        guest_exec(ctx, vmid, ["mkdir", "-p", folder])
-        push(ctx, vmid, wheel, f"{folder}/{wheel.name}")
+        gexec(ctx, st, ["mkdir", "-p", folder])
+        push(ctx, st, wheel, f"{folder}/{wheel.name}")
         with tempfile.TemporaryDirectory(prefix="opstend-core-") as tmp:
             script = Path(tmp) / "install.sh"
             script.write_bytes(installer())
-            push(ctx, vmid, script, f"{folder}/install.sh")
+            push(ctx, st, script, f"{folder}/install.sh")
         args = ["--wheel", f"{folder}/{wheel.name}", "--name", req.name, "--address", ip]
         args += ["--site", req.site] + (["--stage"] if req.mode == "move" else [])
-        guest_exec(ctx, vmid, ["sh", f"{folder}/install.sh", *args], timeout=1800)
-        guest_exec(ctx, vmid, ["rm", "-rf", folder], check=False)
+        gexec(ctx, st, ["sh", f"{folder}/install.sh", *args], timeout=1800)
+        gexec(ctx, st, ["rm", "-rf", folder], check=False)
     except BaseException as exc:
         note(st, f"making the container failed: {str(exc)[-200:]}", ctx.now())
         st["state"] = "failed"
@@ -755,7 +864,7 @@ def create(ctx: Ctx, req: Request) -> dict[str, Any]:
             destroy(ctx, st)
         raise
     st["state"] = "staged" if req.mode == "move" else "running"
-    note(st, f"container {vmid} made at {ip}", ctx.now())
+    note(st, f"{req.kind} {vmid} made at {ip}", ctx.now())
     save(ctx, st)
     ensure_sweeper(ctx)
     out: dict[str, Any] = {
@@ -764,7 +873,7 @@ def create(ctx: Ctx, req: Request) -> dict[str, Any]:
     }
     if req.mode == "new":
         apply_forward(ctx, st, ctx.layout)
-        code = guest_exec(ctx, vmid, [OWN, "setup-code"], check=False).strip()
+        code = gexec(ctx, st, [OWN, "setup-code"], check=False).strip()
         out["setup_code"] = code
         out["url"] = f"https://{ip}:{WEB_PORT}/#/setup?code={code}"
     return out
@@ -959,7 +1068,7 @@ def own_command(ctx: Ctx) -> str:
 
 
 def guest_state(ctx: Ctx, st: dict[str, Any]) -> str:
-    out = ctx.run(["pct", "status", str(st["vmid"])], check=False)
+    out = ctx.run(["qm" if is_vm(st) else "pct", "status", str(st["vmid"])], check=False)
     return out.split(":")[-1].strip() if ":" in out else ""
 
 
@@ -973,7 +1082,7 @@ def cutover(ctx: Ctx, req: Request) -> dict[str, Any]:
         if not facts["running"]:
             raise Refused("the OpsTend to move is not running")
         if guest_state(ctx, st) != "running":
-            raise Refused("the container is not running")
+            raise Refused(f"the {st.get('kind', 'container')} is not running")
         st.update(
             state="starting", key=secrets.token_hex(32), seconds=req.seconds,
             until=ctx.now() + req.seconds, hold_days=req.hold_days, confirm=req.confirm,
@@ -1020,23 +1129,11 @@ def work(ctx: Ctx, id_: str) -> None:
             _take_back(ctx, st, reason)
 
 
-def _move(ctx: Ctx, st: dict[str, Any]) -> None:
+def _fill_container(ctx: Ctx, st: dict[str, Any], old_cfg: dict[str, Any], vpn_text: str) -> None:
+    """The container's disk gets what the controller holds (it is stopped, and mounted here
+    for the copy), then it starts."""
     lay = ctx.layout
     vmid = int(st["vmid"])
-    old_cfg = read_config(lay)
-    vpn_text = ""
-    if (lay.etc / "vpn.json").is_file():
-        vpn_text = (lay.etc / "vpn.json").read_text()
-        _write(ctx.state / f"{st['id']}.vpn", vpn_text, 0o600)
-        st["vpn"] = True
-    # 1. the old controller stops, and its VPN with it: the container brings the VPN up
-    old_run(ctx, ["systemctl", "stop", lay.service])
-    st["old_stopped"] = True
-    save(ctx, st)
-    if vpn_text:
-        old_run(ctx, [lay.own, "vpn-apply"], input=json.dumps({"role": "off"}))
-        note(st, "the host's VPN is down", ctx.now())
-    # 2. the container's disk gets what the controller holds
     ctx.run(["pct", "shutdown", str(vmid), "--timeout", "60", "--forceStop", "1"], timeout=150)
     ctx.run(["pct", "mount", str(vmid)])
     root = Path(f"/var/lib/lxc/{vmid}/rootfs")
@@ -1083,18 +1180,89 @@ def _move(ctx: Ctx, st: dict[str, Any]) -> None:
         os.lchown(data / MARKER, BASE_ID + pair_new[0], BASE_ID + pair_new[1])
     finally:
         ctx.run(["pct", "unmount", str(vmid)], check=False)
-    # 3. the container starts the controller; its web certificate names every address
     ctx.run(["pct", "start", str(vmid)], timeout=120)
-    _wait(ctx, lambda: _up(ctx, vmid, st["gateway"]), 90, "the container's network")
-    guest_exec(
-        ctx, vmid,
+    _wait(ctx, lambda: _up(ctx, st), 90, "the container's network")
+
+
+def _fill_vm(ctx: Ctx, st: dict[str, Any], old_cfg: dict[str, Any], vpn_text: str) -> None:
+    """The same for the VM, which keeps running: what the controller holds is streamed into
+    its data disk (a tar, by names), and the settings, the marker and the VPN are written."""
+    lay = ctx.layout
+    old = (
+        _id_of((lay.root / "etc/passwd").read_text(), "opstend"),
+        _id_of((lay.root / "etc/group").read_text(), "opstend"),
+    )
+    if None in old:
+        raise Refused("the user opstend is missing on the old machine")
+    gexec(ctx, st, ["systemctl", "stop", "opstend.service"], check=False, timeout=120)
+    keep = "! -name lost+found"
+    gexec(
+        ctx, st,
+        ["sh", "-c", f"find {DATA_MOUNT} -mindepth 1 -maxdepth 1 {keep} -exec rm -rf {{}} +"],
+    )  # fmt: skip
+    stream(ctx, st, ["tar", "-C", str(lay.data), "-cf", "-", "."],
+           ["tar", "-C", DATA_MOUNT, "-xpf", "-"])  # fmt: skip
+    gexec(ctx, st, ["rm", "-rf", "/etc/opstend/secrets"])
+    names = [n for n in (*CONFIG_FILES, "secrets") if (lay.etc / n).exists()]
+    if names:
+        stream(ctx, st, ["tar", "-C", str(lay.etc), "-cf", "-", *names],
+               ["tar", "-C", "/etc/opstend", "-xpf", "-"])  # fmt: skip
+    # a name the VM does not know came over as the old number: it is the controller's
+    for flag, number, who in (("-uid", old[0], "opstend"), ("-gid", old[1], ":opstend")):
+        gexec(
+            ctx, st,
+            ["sh", "-c", f"find {DATA_MOUNT} /etc/opstend {flag} {number} -exec chown -h {who} {{}} +"],
+        )  # fmt: skip
+    for name, text in (
+        ("opstend.yaml", new_config(old_cfg, st)),
+        *((("vpn.json", vpn_text),) if vpn_text else ()),
+    ):
+        owner = "opstend:opstend" if name == "opstend.yaml" else "root:root"
+        gexec(ctx, st, ["tee", f"/etc/opstend/{name}"], input=text, timeout=60)
+        gexec(ctx, st, ["chown", owner, f"/etc/opstend/{name}"])
+        gexec(ctx, st, ["chmod", "0600", f"/etc/opstend/{name}"])
+    marker = {
+        "id": st["id"], "role": "guest", "state": "cutover", "key": st["key"],
+        "confirm": st["confirm"], "until": st["until"], "host_name": st["host_name"],
+        "old_name": str((old_cfg.get("node") or {}).get("name") or ""),
+        "hold_days": st["hold_days"], "address": st["address"],
+    }  # fmt: skip
+    target = f"{DATA_MOUNT}/{MARKER}"
+    gexec(ctx, st, ["tee", target], input=json.dumps(marker), timeout=60)
+    gexec(ctx, st, ["chown", "opstend:opstend", target])
+    gexec(ctx, st, ["chmod", "0600", target])
+
+
+def _move(ctx: Ctx, st: dict[str, Any]) -> None:
+    lay = ctx.layout
+    old_cfg = read_config(lay)
+    vpn_text = ""
+    if (lay.etc / "vpn.json").is_file():
+        vpn_text = (lay.etc / "vpn.json").read_text()
+        _write(ctx.state / f"{st['id']}.vpn", vpn_text, 0o600)
+        st["vpn"] = True
+    # 1. the old controller stops, and its VPN with it: the container brings the VPN up
+    old_run(ctx, ["systemctl", "stop", lay.service])
+    st["old_stopped"] = True
+    save(ctx, st)
+    if vpn_text:
+        old_run(ctx, [lay.own, "vpn-apply"], input=json.dumps({"role": "off"}))
+        note(st, "the host's VPN is down", ctx.now())
+    # 2. the guest gets what the controller holds, and the controller starts there
+    if is_vm(st):
+        _fill_vm(ctx, st, old_cfg, vpn_text)
+    else:
+        _fill_container(ctx, st, old_cfg, vpn_text)
+    # its web certificate names every address
+    gexec(
+        ctx, st,
         [OWN, "web-certificate", "--renew",
          *[a for n in (st["address"], st["host_address"], st["name"]) for a in ("--address", n)]],
         check=False, timeout=60,
     )  # fmt: skip
-    guest_exec(ctx, vmid, ["systemctl", "restart", "opstend.service"], check=False, timeout=120)
+    gexec(ctx, st, ["systemctl", "restart", "opstend.service"], check=False, timeout=120)
     if vpn_text:
-        guest_exec(ctx, vmid, [OWN, "vpn-apply"], input=vpn_text, check=False, timeout=600)
+        gexec(ctx, st, [OWN, "vpn-apply"], input=vpn_text, check=False, timeout=600)
     st["state"] = "waiting"
     note(st, "the container runs the controller; waiting for its confirmation", ctx.now())
     save(ctx, st)
@@ -1150,6 +1318,8 @@ def _finish(ctx: Ctx, st: dict[str, Any]) -> None:
         note(st, reason, ctx.now())
         _take_back(ctx, st, reason)
         return
+    if is_vm(st):
+        _drop_login(ctx, st)
     st["state"] = "confirmed"
     st["confirmed"] = ctx.now()
     st["hold_until"] = ctx.now() + float(st["hold_days"]) * 86400
@@ -1157,6 +1327,18 @@ def _finish(ctx: Ctx, st: dict[str, Any]) -> None:
     save(ctx, st)
     if float(st["hold_days"]) == 0:
         _cleanup(ctx, st)
+
+
+def _drop_login(ctx: Ctx, st: dict[str, Any]) -> None:
+    """The VM's one-off login goes away once the move is final (best effort: the VM is not
+    reached again)."""
+    with contextlib.suppress(Exception):
+        gexec(
+            ctx, st,
+            ["sh", "-c", f"rm -f /home/{SETUP_USER}/.ssh/authorized_keys /etc/sudoers.d/90-*"],
+            timeout=60,
+        )  # fmt: skip
+    forget_login(ctx, str(st["id"]))
 
 
 def _demote(ctx: Ctx, st: dict[str, Any]) -> None:
@@ -1212,7 +1394,9 @@ def _take_back(ctx: Ctx, st: dict[str, Any], reason: str) -> None:
 
     attempt(
         "stop the container",
-        lambda: ctx.run(["pct", "stop", str(st["vmid"])], check=False, timeout=120),
+        lambda: ctx.run(
+            ["qm" if is_vm(st) else "pct", "stop", str(st["vmid"])], check=False, timeout=180
+        ),
     )
     attempt("remove the forward", lambda: drop_forward(ctx))
     keep = ctx.state / f"{st['id']}.old"
@@ -1254,6 +1438,8 @@ def _take_back(ctx: Ctx, st: dict[str, Any], reason: str) -> None:
     )
     if not problems:  # the old copy is back in place; its secrets must not stay around
         shutil.rmtree(keep, ignore_errors=True)
+        (ctx.state / f"{st['id']}.vpn").unlink(missing_ok=True)
+        forget_login(ctx, str(st["id"]))
     save(ctx, st)
     if problems:
         raise Refused("the way back had problems: " + "; ".join(problems))
