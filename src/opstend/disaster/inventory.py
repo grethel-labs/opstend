@@ -16,7 +16,8 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
-from opstend.disaster import copies
+from opstend.disaster import copies, drills
+from opstend.i18n import tr
 from opstend.system_services import Provider, Slot
 from opstend.workloads import locations
 from opstend.workloads.backups import Backup, BackupKind
@@ -336,6 +337,8 @@ class Status:
     latest_restore_test: str | None = None
     latest_restore_test_ok: bool | None = None
     latest_restore_from_offsite: str | None = None  # a copy brought back and restored
+    latest_offsite_verify_failed: str | None = None  # the newest check that did not pass
+    latest_drill: dict[str, Any] | None = None  # with the recovery point and time it reached
     problems: list[str] = field(default_factory=list)  # overdue or failed steps
 
     def as_dict(self) -> dict[str, Any]:
@@ -361,22 +364,22 @@ def _workload_status(rt: Runtime, workload: Workload, places: list[locations.Loc
         out.latest_backup = max(b.created_at for b in own).isoformat()
     failed = [b for b in records if b.state == "failed"]
     if failed and (not own or max(b.created_at for b in failed) > max(b.created_at for b in own)):
-        out.problems.append("the newest backup failed")
+        out.problems.append(tr("the newest backup failed"))
     if workload.backup.enabled:
         due = timedelta(hours=workload.backup.every_hours) * 2
         if not own:
-            out.problems.append("there is no backup yet")
+            out.problems.append(tr("there is no backup yet"))
         elif now - max(b.created_at for b in own) > due:
-            out.problems.append("the newest backup is overdue")
+            out.problems.append(tr("the newest backup is overdue"))
     tested = [(b.restore_test, b) for b in complete if b.restore_test is not None]
     if tested:
         newest, _ = max(tested, key=lambda pair: pair[0].at)
         out.latest_restore_test = newest.at.isoformat()
         out.latest_restore_test_ok = newest.ok
         if not newest.ok:
-            out.problems.append("the newest restore test failed")
+            out.problems.append(tr("the newest restore test failed"))
     if not places:
-        out.problems.append("no storage outside the fleet is set up")
+        out.problems.append(tr("no storage outside the fleet is set up"))
         return out
     # Each backup's copy in each location the backups go to.
     copies_out = [
@@ -388,37 +391,81 @@ def _workload_status(rt: Runtime, workload: Workload, places: list[locations.Loc
         checked = _newest(*((c.get("verified") or {}).get("at") for _, c in sent))
         out.latest_offsite_verified = checked
     elif own:
-        out.problems.append("no copy outside the fleet yet")
+        out.problems.append(tr("no copy outside the fleet yet"))
     for loc in places:
         mine = [(b, locations.copy_state(b.model_dump(mode="json"), loc)) for b in own]
         failed_at = [b.created_at for b, c in mine if c.get("state") == "failed"]
         copied_at = [b.created_at for b, c in mine if c.get("state") == "copied"]
         if failed_at and (not copied_at or max(failed_at) > max(copied_at)):
-            out.problems.append("the newest copy outside the fleet failed")
+            out.problems.append(tr("the newest copy outside the fleet failed"))
             break
+    if sent and not out.latest_offsite_verified:
+        out.problems.append(tr("the copy outside the fleet was never verified"))
+    for loc in places:
+        here = [(b, locations.copy_state(b.model_dump(mode="json"), loc)) for b in own]
+        copied = [(b, c) for b, c in here if c.get("state") == "copied"]
+        if copied:
+            _verification(out, max(copied, key=lambda pair: pair[0].created_at)[1])
     brought = [t.at for t, b in tested if b.kind == BackupKind.FETCHED and t.ok]
     if brought:
         out.latest_restore_from_offsite = max(brought).isoformat()
-    if sent and not out.latest_offsite_verified:
-        out.problems.append("the copy outside the fleet was never verified")
+    _drill(out, drills.latest_for(rt, workload.id))
     return out
+
+
+def _verification(out: Status, copy: dict[str, Any]) -> None:
+    """A check that failed or is overdue, apart from the copy that was never checked."""
+    failed = copy.get("verify_failed") or {}
+    passed = (copy.get("verified") or {}).get("at")
+    if failed and (not passed or str(failed.get("at")) > str(passed)):
+        out.latest_offsite_verify_failed = _newest(
+            out.latest_offsite_verify_failed, failed.get("at")
+        )
+        problem = tr("the last check of the copy outside the fleet failed")
+        if problem not in out.problems:
+            out.problems.append(problem)
+    elif passed:
+        age = datetime.now(UTC) - (_when(passed) or datetime.now(UTC))
+        if age > VERIFIED_FOR:
+            problem = tr("the copy outside the fleet was not checked lately")
+            if problem not in out.problems:
+                out.problems.append(problem)
+
+
+def _drill(out: Status, drill: dict[str, Any] | None) -> None:
+    """The newest recorded drill: it counts as the newest restore test when it is newer."""
+    if not drill:
+        return
+    out.latest_drill = drill
+    if out.latest_restore_test is None or str(drill.get("at")) > str(out.latest_restore_test):
+        out.latest_restore_test = drill.get("at")
+        out.latest_restore_test_ok = bool(drill.get("ok"))
+    if drill.get("from") == "offsite" and drill.get("ok"):
+        newest = out.latest_restore_from_offsite
+        if newest is None or str(drill.get("at")) > newest:
+            out.latest_restore_from_offsite = drill.get("at")
+    if not drill.get("ok"):
+        out.problems.append(tr("the newest drill failed"))
 
 
 def _controller_status(rt: Runtime, places: list[locations.Location]) -> Status:
     out = Status()
+    # A drill counts whatever else is missing: it is what was actually restored.
+    previous = json.loads(rt.store.meta("disaster.drill") or "{}")
+    _drill(out, drills.latest_for(rt, drills.CONTROLLER, drills.FLEET) or previous)
     kit, last = copies.kit(rt), copies.latest(rt)
     if not kit:
-        out.problems.append("no recovery code has been created")
+        out.problems.append(tr("no recovery code has been created"))
         return out
     if not last:
-        out.problems.append("no copy of the state has been made yet")
+        out.problems.append(tr("no copy of the state has been made yet"))
         return out
     out.latest_backup = last.get("created")
     age = datetime.now(UTC) - (_when(last["created"]) or datetime.now(UTC))
     if age > DAY + timedelta(hours=2):
-        out.problems.append("the newest copy of the state is overdue")
+        out.problems.append(tr("the newest copy of the state is overdue"))
     if not places:
-        out.problems.append("no storage outside the fleet is set up")
+        out.problems.append(tr("no storage outside the fleet is set up"))
         return out
     found = copies.outside_copies(rt.store)
     each = [found.get(loc.id) or {} for loc in places]
@@ -427,29 +474,25 @@ def _controller_status(rt: Runtime, places: list[locations.Location]) -> Status:
         out.latest_offsite_copy = _newest(*(c.get("at") for c in sent))
         out.latest_offsite_verified = _newest(*((c.get("verified") or {}).get("at") for c in sent))
         if not any(c.get("name") == last.get("name") for c in sent):
-            out.problems.append("the newest copy of the state is not outside the fleet yet")
+            out.problems.append(tr("the newest copy of the state is not outside the fleet yet"))
         if not out.latest_offsite_verified:
-            out.problems.append("the copy outside the fleet was never verified")
+            out.problems.append(tr("the copy outside the fleet was never verified"))
     if any(c.get("state") == "failed" for c in each):
-        out.problems.append("the newest copy outside the fleet failed")
+        out.problems.append(tr("the newest copy outside the fleet failed"))
     elif not sent:
-        out.problems.append("no copy of the state outside the fleet yet")
-    drill = json.loads(rt.store.meta(DRILL) or "{}")
-    if drill:
-        out.latest_restore_test = drill.get("at")
-        out.latest_restore_test_ok = bool(drill.get("ok"))
-        if drill.get("from") == "offsite":
-            out.latest_restore_from_offsite = drill.get("at")
+        out.problems.append(tr("no copy of the state outside the fleet yet"))
+    for sent_copy in sent:
+        _verification(out, sent_copy)
     return out
 
 
-DRILL = "disaster.drill"  # meta: {"at", "ok", "from": "local"|"offsite", "snapshot", ...}
+VERIFIED_FOR = timedelta(days=14)  # a check older than this is overdue (it runs weekly)
 
 
 def gaps(workload: Workload, spec: Spec) -> list[str]:
     """State an application keeps that its adapter does not mark for backup."""
     if spec.volumes and not any(v.backup for s in workload.services for v in s.volumes):
-        return ["no volume of this application is marked for backup"]
+        return [tr("no volume of this application is marked for backup")]
     return []
 
 
@@ -479,7 +522,7 @@ def overview(rt: Runtime) -> list[dict[str, Any]]:
             "problems": [],
         }
         if spec is None:
-            entry["problems"].append("this slot has no recovery inventory entry")
+            entry["problems"].append(tr("this slot has no recovery inventory entry"))
             rows.append(entry)
             continue
         entry["inventory"] = {
@@ -502,12 +545,14 @@ def overview(rt: Runtime) -> list[dict[str, Any]]:
                     entry["providers"].append(
                         {"application": w.id, "name": w.name, "status": status.as_dict()}
                     )
-                    entry["problems"] += [f"{w.name}: {p}" for p in status.problems]
+                    entry["problems"] += [
+                        tr("{name}: {problem}", name=w.name, problem=p) for p in status.problems
+                    ]
             elif not spec.volumes:
                 status = _controller_status(rt, places)
                 entry["status"] = status.as_dict()
                 entry["problems"] += status.problems
             else:
-                entry["problems"].append("no application fills this slot yet")
+                entry["problems"].append(tr("no application fills this slot yet"))
         rows.append(entry)
     return rows

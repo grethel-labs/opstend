@@ -77,3 +77,14 @@ def test_needrestart_is_told_to_leave_opstend_running(tmp_path):
     before = target.stat().st_mtime_ns
     keep_running_through_updates(target)  # nothing to do the second time
     assert target.stat().st_mtime_ns == before
+
+
+def test_a_failure_to_complete_profiles_never_stops_the_agent(monkeypatch, caplog):
+    from opstend import agent
+
+    def broken() -> list[str]:
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(agent.distro_profiles, "complete_profiles", broken)
+    agent.complete_distro_profiles()
+    assert "could not complete the distribution's AppArmor profiles: boom" in caplog.text

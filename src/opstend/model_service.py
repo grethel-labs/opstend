@@ -34,19 +34,17 @@ from __future__ import annotations
 
 import asyncio
 import dataclasses
-import functools
 import json
 import math
 import re
 import time
 from dataclasses import dataclass
-from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import httpx
 from pydantic import BaseModel
 
-from opstend import i18n
+from opstend import i18n, model_table
 from opstend import model_sizing as sizing
 from opstend.i18n import tr, trn
 from opstend.workloads import first_start
@@ -350,19 +348,34 @@ def not_installable(rt: Runtime) -> str:
 # -- the model table --------------------------------------------------------------------
 
 
-@functools.cache
-def _table(path: str) -> tuple[dict[str, Any], ...]:
-    return tuple(json.loads(Path(path).read_text())["models"])
-
-
 def table(adapter_id: str = DEFAULT_ADAPTER) -> tuple[dict[str, Any], ...]:
-    """The models an adapter's release knows, if a table of them ships with OpsTend."""
-    path = TABLES.get(adapter_id)
-    return _table(str(path)) if path else ()
+    """The models an adapter of the model service can load: the live table
+    (`opstend.model_table`), for the adapters whose table OpsTend knows."""
+    return tuple(model_table.entries()) if adapter_id in TABLES else ()
 
 
 def entry(model_id: str, adapter_id: str = DEFAULT_ADAPTER) -> dict[str, Any] | None:
     return next((m for m in table(adapter_id) if m["id"] == model_id), None)
+
+
+def live_options(adapters: dict[str, Adapter]) -> dict[str, Adapter]:
+    """The adapters with their setting that chooses the model offering the live table's
+    ids (after the release's own options, which stay for a fresh installation)."""
+    live = model_table.entries()
+    for adapter_id in TABLES:
+        found = adapters.get(adapter_id)
+        setting = model_setting(found) if found is not None else None
+        if found is None or setting is None or not setting.options:
+            continue
+        cpu = runs_on(found) == "cpu"  # a model that needs a GPU is not offered there
+        more = [m["id"] for m in live if m["id"] not in setting.options
+                and not (cpu and (m.get("needs") or {}).get("gpu"))]  # fmt: skip
+        if not more:
+            continue
+        wider = setting.model_copy(update={"options": [*setting.options, *more]})
+        settings = [wider if s.name == setting.name else s for s in found.settings]
+        adapters[adapter_id] = found.model_copy(update={"settings": settings})
+    return adapters
 
 
 def model_setting(found: Adapter) -> Setting | None:
@@ -914,7 +927,8 @@ def valid_names(names: str) -> list[str]:
 
 _DOWNLOADING = re.compile(r"^downloading https?://\S+ \((\d+(?:\.\d+)?) GB\)$")
 _SHARE = re.compile(r"^(\S+\.gguf): (\d+(?:\.\d+)?) of (\d+(?:\.\d+)?) GB$")
-_SERVING = re.compile(r"^serving (.+) on port (\d+)$")
+# No models in its trial mode (`INFERENCE_TRIAL`): "serving  on port 9444".
+_SERVING = re.compile(r"^serving +(?:(.+?) +)?on port (\d+)$")
 _FAILED = re.compile(r"^(?:failed|invalid configuration): (.+)$")
 # Said once the model files are there: keys and certificate come next.
 _PREPARED = re.compile(
@@ -1669,6 +1683,11 @@ async def _restore(rt: Runtime, result: dict[str, Any], key_from: str = "") -> N
 
 async def action(rt: Runtime, name: str, p: dict[str, Any]) -> Any:
     """The jobs of the model service and their checks (called by the action backends)."""
+    from opstend import model_replace
+
+    base = name.split(":", 1)[-1]
+    if base in model_replace.STEPS:
+        return await model_replace.action(rt, name, p)
     if name == "model_service.start":
         return await wait_for_start(rt, p)
     if name == "model_service.connect":

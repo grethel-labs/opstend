@@ -41,6 +41,7 @@ from opstend import (
     directory_vm,
     i18n,
     model_service,
+    model_table,
     notify,
     secretstore,
     setup,
@@ -122,6 +123,7 @@ from opstend.i18n import tr, trn
 from opstend.integrations import Integrations
 from opstend.network import modules as network_modules
 from opstend.onboarding.host_changes import HOST_OPERATIONS, HostChanges
+from opstend.proxmox import firewall_job as pve_firewall_job
 from opstend.proxmox import on_node as pve_on_node
 from opstend.secrets import DataKey, MissingKey, Vault
 from opstend.security import fleet as security_scan
@@ -151,6 +153,7 @@ from opstend.workloads import (
     emergency,
     engines,
     fence,
+    guests,
     holdback,
     ingress,
     locations,
@@ -164,7 +167,7 @@ from opstend.workloads import (
     uses,
 )
 from opstend.workloads import updates as app_versions
-from opstend.workloads.catalog import Adapter, AdapterStatus, load_builtin
+from opstend.workloads.catalog import PROGRAMS_FEATURE, Adapter, AdapterStatus, load_builtin
 from opstend.workloads.models import Workload, WorkloadState
 from opstend.workloads.registry import Registry
 from opstend.zorec import selection
@@ -200,6 +203,7 @@ FEATURES = [
     entry_forward.FEATURE,
     entry_guard.FEATURE,
     quorum.FEATURE,
+    PROGRAMS_FEATURE,
 ]
 if tlsgroups.hybrid_available():
     FEATURES.append(tlsgroups.FEATURE)
@@ -213,6 +217,7 @@ DATA_ACTIONS = (
     "workload.verify_backup",
     "workload.offsite_push",
     "storage.check",
+    "workload.offsite_verify",
 )
 MAX_COPIES = 2
 FIREWALL_RETRY = 10.0  # seconds between tries to rebuild the firewall after a start
@@ -305,6 +310,7 @@ class Runtime:
             setup.apply_pending_join(data)
             setup.apply_node_name(data, config)
         self.store = Store(":memory:" if demo else data / "state.db")
+        model_table.bind(self.store)
         self.identity: Identity | None = (
             None if demo else Identity(data, config.cluster.post_quantum == "required")
         )
@@ -383,6 +389,7 @@ class Runtime:
         actions.register(self.registry, self.store, self.backend)
         self.registry.register(directory_setup.Setup(self))
         self.registry.register(pve_on_node.AdoptOnNode(self))
+        self.registry.register(pve_firewall_job.FirewallWrite(self))
         self.registry.register(directory_reach.Reachable(self))
         self.registry.register(directory_dns.Names(self))
         self.registry.register(directory_groups.Groups(self))
@@ -426,6 +433,7 @@ class Runtime:
         if isinstance(self.backend, actions.LiveBackend):
             self.backend.node_update = self._node_update
             self.backend.uses = partial(uses.action, self)
+            self.backend.guests = partial(guests.action, self)
             self.backend.voters = lambda: list(self.raft.voters)
             self.backend.consensus = self.raft
             self.backend.pull = self.pull_volume
@@ -696,7 +704,7 @@ class Runtime:
         out = dict(self.catalog)
         for doc in self.store.list("adapter"):
             out[doc["id"]] = Adapter.model_validate(doc, extra="ignore")
-        return out
+        return model_service.live_options(out)
 
     def fleet(self) -> Fleet:
         return Fleet(self.store)
@@ -962,6 +970,7 @@ class Runtime:
             )
             self._tasks.append(asyncio.create_task(self._loop(self._watch_entry, 60.0)))
             self._tasks.append(asyncio.create_task(self._loop(self._send_views, 2.0)))
+        self._tasks.append(asyncio.create_task(self._loop(self._watch_model_table, 600.0)))
         self._tasks.append(asyncio.create_task(self._loop(self.builds.recover, 15.0)))
         self._tasks.append(asyncio.create_task(self._loop(self.catalog_trials.recover, 15.0)))
         if not self.demo:
@@ -1898,6 +1907,8 @@ class Runtime:
         """The adapter update the catalog offers for an application, and the steps of the
         job that installs it (see `workloads.redefine`)."""
         found = self.adapters().get(w.adapter or "")
+        if found is None or not redefine.is_newer(w, found):
+            return None, []
         doc = self.store.get("app_update", w.id) or {}
         offered = redefine.offer(
             w, found, doc.get("adapter_digests") or {}, *redefine.fleet_of(self.store)
@@ -2352,6 +2363,10 @@ class Runtime:
             return await entry_service.follow(ctx, p["workload"])
         raise RuntimeError(f"unknown request {what}")
 
+    async def _watch_model_table(self) -> None:
+        """Bring the model table of this release into the live one (`model_table`)."""
+        await model_table.import_suggested(self)
+
     async def _watch_entry(self) -> None:
         if self.store.list("publication"):
             await entry_service.observe(self.entry_ctx())
@@ -2489,6 +2504,9 @@ class Runtime:
         fleet = self.fleet()
         rewires = await self._service_uses()
         await self._watch_guards()
+        backup_targets = locations.push_targets(
+            self.store, {n.id for n in fleet.nodes() if outside.may_copy(n)}
+        )
         obs = Observations(
             services=fleet.services(),
             probes={
@@ -2496,10 +2514,7 @@ class Runtime:
                 **self.probes,
             },
             nodes=fleet.nodes(),
-            backup_targets=locations.push_targets(
-                self.store, {n.id for n in fleet.nodes() if outside.may_copy(n)}
-            )
-            or None,
+            backup_targets=backup_targets or None,
             legacy_target=locations.legacy(self.store),
             storage_locations=locations.list_locations(self.store),
             copy_nodes={n.id for n in fleet.nodes() if outside.may_copy(n)},
@@ -2508,6 +2523,12 @@ class Runtime:
                 for d in self.store.list("workload")
                 if d.get("adapter") == entry_service.ADAPTER
                 and (changed := entry_service.certificates_changed(self.store))
+            },
+            state_to_verify=state_copies.outside_copies(self.store),
+            state_to_outside={
+                location_id: state
+                for location_id, _, _ in backup_targets
+                if (state := state_copies.unsent_outside(self.store, location_id))
             },
             findings=fleet.findings(),
             updates=fleet.updates(),

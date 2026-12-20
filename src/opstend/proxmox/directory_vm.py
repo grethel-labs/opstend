@@ -225,37 +225,48 @@ def disk_storage(run: Run, wanted: str, size_gb: int) -> str:
     return str(room[0]["storage"])
 
 
-def sha256(path: Path) -> str:
-    digest = hashlib.sha256()
+def sha256(path: Path, algo: str = "sha256") -> str:
+    digest = hashlib.new(algo)
     with path.open("rb") as f:
         for block in iter(lambda: f.read(1 << 20), b""):
             digest.update(block)
     return digest.hexdigest()
 
 
-def ensure_image(run: Run, folder: Path) -> None:
-    target = folder / "import" / IMAGE_FILE
-    if target.is_file() and sha256(target) == IMAGE_SHA256:
+def ensure_image(
+    run: Run,
+    folder: Path,
+    *,
+    url: str = "",
+    digest: str = "",
+    file: str = "",
+    algo: str = "sha256",
+) -> None:
+    """The pinned image in the `import` storage, downloaded when missing or not matching.
+    Without arguments: the Directory's own image."""
+    url, digest, file = url or IMAGE_URL, digest or IMAGE_SHA256, file or IMAGE_FILE
+    target = folder / "import" / file
+    if target.is_file() and sha256(target, algo) == digest:
         return
     target.parent.mkdir(parents=True, exist_ok=True)
     fd, part = tempfile.mkstemp(dir=target.parent, prefix=".opstend-image-")
     os.close(fd)
     try:
-        run(["curl", "-fsSL", "--retry", "3", "-o", part, IMAGE_URL])
-        if sha256(Path(part)) != IMAGE_SHA256:
+        run(["curl", "-fsSL", "--retry", "3", "-o", part, url])
+        if sha256(Path(part), algo) != digest:
             raise RuntimeError("the downloaded image does not match its pinned checksum")
         os.replace(part, target)
     finally:
         Path(part).unlink(missing_ok=True)
 
 
-def free_vmid(run: Run) -> int:
+def free_vmid(run: Run, first: int = FIRST_ID, last: int = LAST_ID) -> int:
     used = {int(r["vmid"]) for r in _json(run, ["pvesh", "get", "/cluster/resources",
                                                 "--type", "vm"]) or [] if "vmid" in r}  # fmt: skip
-    for vmid in range(FIRST_ID, LAST_ID + 1):
+    for vmid in range(first, last + 1):
         if vmid not in used:
             return vmid
-    raise RuntimeError(f"no free VM id between {FIRST_ID} and {LAST_ID}")
+    raise RuntimeError(f"no free VM id between {first} and {last}")
 
 
 def available_mb(read: Callable[[], str]) -> int:

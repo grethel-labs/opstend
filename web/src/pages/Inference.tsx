@@ -142,3 +142,137 @@ export function SetupForm({ hosts, start }: { hosts: HostChoice[]; start: (creat
     </form>
   );
 }
+
+type TableModel = {
+  id: string; name: string; repository: string; file: string; quantization: string | null; size: number;
+  draft: boolean; origin: { kind: string; by?: string; at?: string } | null;
+  profiles: Record<string, { context: number; draft: boolean }> | null;
+};
+type TableEngine = {
+  id: string; name: string; active: { id: string; profile: string }; error?: string;
+  models?: Record<string, { downloaded: boolean; download?: { bytes?: number; total?: number } | null }>;
+};
+type BatteryCheck = { name: string; ok: boolean; value: string; limit: string };
+type ModelTableData = {
+  models: TableModel[]; engines: TableEngine[];
+  battery: { model: string; profile: string; ok: boolean; checks: BatteryCheck[] } | null;
+};
+type HubFile = {
+  file: string; size: number; quantization: string; kind: string; draft?: string;
+  profiles?: Record<string, { need_mb: number; budget_mb: number; fits: boolean }>;
+};
+
+/** The live model table: what engines can load, which runs, switching and replacing it. */
+export function ModelTable({ start }: { start: (create: () => Promise<Job>) => void }) {
+  const t = useT();
+  const { data } = useData<ModelTableData>("/api/model-table", ["job"]);
+  const [adding, setAdding] = useState(false);
+  if (!data) return <Loading />;
+  const engine = data.engines[0];
+  const profileName = (p: string) => (p === "fast" ? t("fast (MTP, 262,144 tokens)") : p === "long" ? t("long (no MTP, up to the model's most)") : p);
+  const replace = (to: string, profile: string) =>
+    start(() => api.post<Job>("/api/model-service/replace", { to, profile, engine: engine?.id ?? "" }));
+  return (
+    <div className="stack" data-testid="model-table">
+      <h3 className="lbl">{t("Models")}</h3>
+      {data.engines.map((e) => (
+        <p key={e.id} className="small">
+          {e.error
+            ? t("{engine} did not say which models it has: {reason}", { engine: e.name, reason: e.error })
+            : t("{engine} runs {model} with the profile {profile}.", { engine: e.name, model: e.active.id || "–", profile: profileName(e.active.profile || "–") })}
+        </p>
+      ))}
+      <div className="table-wrap" tabIndex={0}>
+        <table>
+          <thead><tr><th>{t("Model")}</th><th>{t("Size")}</th><th>{t("Origin")}</th><th>{t("On the engine")}</th><th /></tr></thead>
+          <tbody>
+            {data.models.map((m) => {
+              const on = engine?.models?.[m.id];
+              const active = engine?.active.id === m.id;
+              const other = active && engine?.active.profile === "fast" ? "long" : "fast";
+              return (
+                <tr key={m.id} data-testid="model-row">
+                  <td><b>{m.name}</b><br /><span className="small muted mono">{m.id}</span></td>
+                  <td>{gb(m.size)} GB{m.quantization ? ` · ${m.quantization}` : ""}{m.draft ? ` · ${t("MTP head")}` : ""}</td>
+                  <td className="small">{m.origin?.kind === "added" ? t("added by {who}", { who: m.origin.by || "–" }) : t("suggested by the release")}</td>
+                  <td className="small">{active ? t("active") : on?.downloaded ? t("downloaded") : t("not downloaded")}</td>
+                  <td>
+                    {engine && !engine.error && (active
+                      ? <button className="btn" onClick={() => replace(m.id, other)}>{t("Switch to {profile}", { profile: other })}</button>
+                      : <button className="btn" onClick={() => replace(m.id, "fast")}>{t("Replace the model")}</button>)}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+      <p className="small muted">{t("Replacing downloads and checks the new model while the old one answers, then switches (the AI pauses for one to two minutes), runs the standard battery, and deletes the old model only if every check passed; otherwise the old model comes back.")}</p>
+      {data.battery && (
+        <details className="small" data-testid="model-battery">
+          <summary>{data.battery.ok ? t("Last standard battery: {model} passed", { model: data.battery.model }) : t("Last standard battery: {model} failed", { model: data.battery.model })}</summary>
+          <ul>{data.battery.checks.map((c) => <li key={c.name}>{c.ok ? "✓" : "✗"} {c.name}: {c.value}{c.limit ? ` (${c.limit})` : ""}</li>)}</ul>
+        </details>
+      )}
+      {adding ? <AddModel start={start} engine={engine?.id ?? ""} models={data.models} /> : (
+        <div><button className="btn" onClick={() => setAdding(true)}>{t("Add from Hugging Face")}</button></div>
+      )}
+    </div>
+  );
+}
+
+function AddModel({ start, engine, models }: { start: (create: () => Promise<Job>) => void; engine: string; models: TableModel[] }) {
+  const t = useT();
+  const [repository, setRepository] = useState("");
+  const [like, setLike] = useState(models.find((m) => m.id === "qwen4-35b-a3b")?.id ?? "");
+  const [found, setFound] = useState<{ revision: string; license: string; files: HubFile[] } | null>(null);
+  const [file, setFile] = useState("");
+  const [id, setId] = useState("");
+  const [error, setError] = useState("");
+  const look = async () => {
+    setError(""); setFound(null);
+    try {
+      const q = new URLSearchParams({ repository, like, engine });
+      setFound(await api.get(`/api/model-table/inspect?${q}`));
+    } catch (e) { setError(String((e as Error).message ?? e)); }
+  };
+  const chosen = found?.files.find((f) => f.file === file);
+  return (
+    <form className="stack" data-testid="model-add" onSubmit={(e) => {
+      e.preventDefault();
+      if (!found || !chosen) return;
+      start(() => api.post<Job>("/api/model-table", { repository, revision: found.revision, file, draft: chosen.draft ?? "", like, id, engine }));
+    }}>
+      <label className="lbl">{t("Hugging Face repository")}
+        <input className="field mono" name="hub-repository" placeholder="owner/name" value={repository} onChange={(e) => setRepository(e.target.value)} /></label>
+      <label className="lbl">{t("Same architecture as")}
+        <select className="field" name="hub-like" value={like} onChange={(e) => setLike(e.target.value)}>
+          <option value="">–</option>
+          {models.map((m) => <option key={m.id} value={m.id}>{m.id}</option>)}
+        </select>
+        <span className="help">{t("Its options, context and reviewed chat template are taken; the template in the file is never used.")}</span></label>
+      <div><button type="button" className="btn" disabled={!repository} onClick={look}>{t("Look up")}</button></div>
+      {error && <div className="banner warn small">{error}</div>}
+      {found && (
+        <fieldset className="stack" style={{ border: "none", padding: 0, margin: 0 }}>
+          <legend className="small muted">{t("Commit {commit}, license {license}", { commit: found.revision.slice(0, 12), license: found.license || "–" })}</legend>
+          {found.files.filter((f) => f.kind === "model").map((f) => (
+            <label key={f.file} className="chk" style={{ alignItems: "flex-start" }}>
+              <input type="radio" name="hub-file" value={f.file} checked={file === f.file} onChange={() => setFile(f.file)} />
+              <span className="stack" style={{ gap: 2 }}>
+                <span className="mono">{f.file}</span>
+                <span className="small muted">
+                  {gb(f.size)} GB · {f.quantization || "–"}{f.draft ? ` · ${t("MTP head {file}", { file: f.draft })}` : ""}
+                  {f.profiles && Object.entries(f.profiles).map(([name, p]) => ` · ${name}: ${p.fits ? t("fits ({need} MB)", { need: p.need_mb }) : t("does not fit ({need} of {budget} MB)", { need: p.need_mb, budget: p.budget_mb })}`).join("")}
+                </span>
+              </span>
+            </label>
+          ))}
+          <label className="lbl">{t("Model id")}
+            <input className="field mono" name="hub-id" placeholder="qwen4-35b-a3b-uncensored" value={id} onChange={(e) => setId(e.target.value)} /></label>
+          <div><button className="btn primary" disabled={!chosen}>{t("Prepare")}</button></div>
+        </fieldset>
+      )}
+    </form>
+  );
+}

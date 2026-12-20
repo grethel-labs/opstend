@@ -210,6 +210,23 @@ class Facts(Stored):
     reach: dict[str, bool] | None = None
     # The version of Proxmox VE on it; empty when it is not a Proxmox VE server.
     proxmox: str | None = None
+    # Whether libvirt is installed and whether the machine has KVM (None: not read).
+    libvirt: bool | None = None
+    kvm: bool | None = None
+
+
+class ProxmoxSide(Stored):
+    """What Proxmox itself reports about a machine that is also a Linux host OpsTend runs
+    on (`core.machines`): shown next to what the agent reports, nothing is dropped."""
+
+    id: str
+    cluster: str | None = None
+    version: str = ""
+    health: Health = Health.UNKNOWN
+    capacity: Resources = Field(default_factory=Resources)
+    usage: Usage = Field(default_factory=Usage)
+    managed_by: str | None = None
+    observed: Observed | None = None
 
 
 class Host(Stored):
@@ -249,6 +266,10 @@ class Host(Stored):
     # The machine's own name, when the host is shown under the name of the OpsTend node
     # that runs on it (see `core.host_names`). Empty otherwise: then `name` is that name.
     hostname: str = ""
+    # Set where one machine is known twice (a Linux host that is a Proxmox node as well,
+    # `core.machines`): the other ids that lead here, and what Proxmox reports.
+    aliases: list[str] = Field(default_factory=list)
+    proxmox: ProxmoxSide | None = None
 
 
 class GuestKind(StrEnum):
@@ -297,6 +318,9 @@ class Guest(Stored):
     image: str | None = None
     uptime_s: int | None = None
     observed: Observed | None = None
+    # Set when `host_id` was replaced by the id of the machine that is both the Linux host
+    # and the Proxmox node (`core.machines`): the id of the Proxmox node it runs on.
+    hypervisor: str | None = None
 
 
 # --- Network ---------------------------------------------------------------

@@ -398,6 +398,7 @@ class HostFacts:
     podman: bool = False
     podman_version: str = ""
     libvirt: bool = False
+    kvm: bool = False  # the processor can virtualise (vmx or svm)
     # The version of Proxmox VE (its package pve-manager); "" when it is none, None when
     # it was not read (not a dpkg system, or an agent of an earlier version).
     proxmox: str | None = None
@@ -756,6 +757,11 @@ class Linux:
         with contextlib.suppress(CommandError, OSError):
             cpuinfo = await self.runner.run(["cat", "/proc/cpuinfo"], check=False)
             features = parse_cpuinfo(cpuinfo.stdout)
+            f.kvm = any(
+                {"vmx", "svm"} & set(v.split())
+                for k, _, v in (ln.partition(":") for ln in cpuinfo.stdout.splitlines())
+                if k.strip() == "flags"
+            )
         reach = await self.reaches()
         inv.hosts.append(
             Host(
@@ -782,6 +788,8 @@ class Linux:
                     storage_free_gb=storage[0] - storage[1] if storage else None,
                     reach=reach,
                     proxmox=f.proxmox,
+                    libvirt=f.libvirt,
+                    kvm=f.kvm,
                 ),
                 tags=[
                     f"arch={f.arch}",

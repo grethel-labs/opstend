@@ -254,6 +254,27 @@ def overview(rt: Runtime) -> dict[str, Any]:
     }
 
 
+RETRY_OUTSIDE = timedelta(minutes=10)  # after a copy of the state that did not reach the storage
+
+
+def unsent_outside(store: Store, location_id: str, now: datetime | None = None) -> str | None:
+    """The name of the newest copy of OpsTend's state when it is not in the storage outside
+    the fleet at `location_id` yet; None when it is there, or when
+    the last try failed less than ten minutes ago.
+    """
+    newest = json.loads(store.meta(LATEST) or "{}").get("name")
+    if not newest:
+        return None
+    done = outside_copies(store).get(location_id, {})
+    if done.get("name") == newest:
+        if done.get("state") == "copied":
+            return None
+        at = done.get("at")
+        if at and (now or utcnow()) - datetime.fromisoformat(at) < RETRY_OUTSIDE:
+            return None
+    return str(newest)
+
+
 RESTORED = "disaster.restored"  # meta: {"copy": when the copy was made, "at": restore time, "as"}
 NOTICE_DAYS = 14  # how long a restored OpsTend keeps saying what the copy could not hold
 

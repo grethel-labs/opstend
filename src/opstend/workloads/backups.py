@@ -43,7 +43,7 @@ from opstend.workloads import first_start, transfer
 from opstend.workloads.backends import Unknown, backend_for
 from opstend.workloads.models import NetworkPolicy, Workload, WorkloadState
 from opstend.workloads.move import Pull, Side, _running
-from opstend.workloads.plan import OPSTEND, volume_owners
+from opstend.workloads.plan import OPSTEND, Command, volume_owners
 
 log = logging.getLogger("opstend.backups")
 
@@ -523,7 +523,11 @@ async def copy_caches(copy: Workload, production: Workload, side: Side, pull: Pu
     theirs, ours = volume_owners(production), volume_owners(copy)
     backend = backend_for(copy)
     staging = Staging()
+    # A cache the software's trial mode does not need stays empty (`VolumeSpec.trial`).
+    empty = {v.name for s in copy.services for v in s.volumes if v.trial == "empty"}
     for name in caches(copy):
+        if name in empty:
+            continue
         source, target = f"opstend-{production.id}-{name}", f"opstend-{copy.id}-{name}"
         if source not in theirs or target not in ours:
             continue
@@ -603,6 +607,36 @@ def partly(outcome: trial.Outcome) -> str:
     )  # fmt: skip
 
 
+LOST_SECRETS = "no secret with name or id"
+
+
+def secrets_lost() -> str:
+    return tr(
+        "The trial copy's secrets were lost when another node took over the job. "
+        "Nothing was changed; try the whole job again."
+    )
+
+
+async def keep_secrets(plan: list[Command], runner: Runner, vault: Vault) -> None:
+    """Before the copy starts: every secret its plan stored is still on the host. Podman
+    reads them at each start, and a copy a new leader tidied away (after a change of
+    leader, see `Jobs.adopt`) has none. A missing one is stored again from the vault;
+    when that cannot be done the try fails with a sentence that says what happened.
+    """
+    backend = backend_for()
+    gone = []
+    for cmd in plan:
+        if cmd.creates and not await backend.secret_exists(runner, cmd.creates):
+            gone.append(cmd)
+    if not gone:
+        return
+    log.warning("secrets of a trial copy were gone; storing them again")
+    try:
+        await backend.execute(gone, runner, vault)
+    except Exception as exc:
+        raise RuntimeError(secrets_lost()) from exc
+
+
 async def try_out(
     copy: Workload,
     side: Side,
@@ -641,7 +675,14 @@ async def try_out(
         try:
             backend = backend_for(copy)
             plan = backend.create_plan(copy, "127.0.0.1", [], start=False, dns=side.dns)
-            await backend.execute(plan, side.runner, vault)
+            try:
+                await backend.execute(plan, side.runner, vault)
+            except RuntimeError as exc:
+                if LOST_SECRETS not in str(exc):
+                    raise
+                log.warning("a secret of a trial copy was gone while it was made")
+                await backend.execute(plan, side.runner, vault)
+            await keep_secrets(plan, side.runner, vault)
             if record is not None and storage is not None:
                 restored = await _fill(record, copy, side, storage, pull, key)
             if production is not None:
@@ -652,11 +693,13 @@ async def try_out(
                 return trial.Outcome(
                     ok=True, restored=restored, staged=staging.copied, not_staged=staging.left
                 )
+            await keep_secrets(plan, side.runner, vault)  # the copy may have waited long
             await _start(side.runner, copy)
             if seen_by is not None:
                 await first_start.follow(copy, side.runner, seen_by, say)
         except Exception as exc:
-            return await trial.failed(copy, side.runner, hidden, i18n.said(exc))
+            said = secrets_lost() if LOST_SECRETS in str(exc) else i18n.said(exc)
+            return await trial.failed(copy, side.runner, hidden, said)
         outcome = await trial.observe(copy, side.runner, hidden, settle)
         outcome.restored, outcome.staged = restored, staging.copied
         return outcome

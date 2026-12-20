@@ -59,7 +59,10 @@ type Workload = {
 };
 type Line = { ok: boolean; text: string };
 type Candidate = { host_id: string; name: string; fits: boolean; reasons: string[]; free_cpu: number; free_memory_mb: number; devices: string[]; checks?: { outcome: string }[] };
-type Preview = { workload: Workload; candidates: Candidate[]; host: string | null; isolation: Line[]; steps: string[]; problems: string[] };
+type Preview = { workload: Workload; candidates: Candidate[]; host: string | null; isolation: Line[]; steps: string[]; problems: string[]; runtimes?: Record<string, string>; runtime?: string };
+
+const RUNTIME_NAMES: Record<string, string> = { podman: "Container on the host (Podman)", "proxmox-lxc": "Proxmox container" };
+const RUNTIME_HELP: Record<string, string> = { podman: "Runs next to the other applications on the host.", "proxmox-lxc": "Its own Proxmox container for each part, with its own network address." };
 
 const STATE: Record<string, string> = { "backing-up": "verifying", restoring: "verifying", updating: "verifying", moving: "verifying", running: "ok", testing: "scheduled", deploying: "verifying", failed: "failed", stopped: "stopped", draft: "previewed", expired: "unknown" };
 
@@ -261,6 +264,7 @@ export function InstallWizard({ adapterId }: { adapterId: string }) {
   const [connections, setConnections] = useState<Connection[]>([]);
   const [environment, setEnvironment] = useState<"sandbox" | "production">("sandbox");
   const [host, setHost] = useState<string | null>(assessedHost);
+  const [runtime, setRuntime] = useState<string | null>(null);
   const [preview, setPreview] = useState<Preview | null>(null);
   const [read, setRead] = useState(0);
   const [error, setError] = useState<string | null>(null);
@@ -276,8 +280,8 @@ export function InstallWizard({ adapterId }: { adapterId: string }) {
     if (!["curated", "approved"].includes(adapter.status)) setEnvironment("sandbox");
   }, [adapter]);
 
-  const request = useMemo(() => ({ adapter: adapterId, id, name, settings, secrets, resources, devices, network, connections, environment, host, assessment, pending: wantsPending }),
-    [adapterId, id, name, settings, secrets, resources, devices, network, connections, environment, host, assessment, wantsPending]);
+  const request = useMemo(() => ({ adapter: adapterId, id, name, settings, secrets, resources, devices, network, connections, environment, host, assessment, pending: wantsPending, runtime }),
+    [adapterId, id, name, settings, secrets, resources, devices, network, connections, environment, host, assessment, wantsPending, runtime]);
 
   useEffect(() => {
     if (step < 3) return;
@@ -380,6 +384,16 @@ export function InstallWizard({ adapterId }: { adapterId: string }) {
                 <span><b>{t("Install for operation")}</b><span className="small muted">{ready ? t("Uses the network rules from the previous step.") : t("Available after the adapter passed a sandbox and an administrator approved it.")}</span></span></label>
             </div>
           </Card>
+          {preview?.runtimes && Object.keys(preview.runtimes).length > 1 && (
+            <Card title={t("Runs as")}>
+              <div className="stack">
+                {Object.entries(preview.runtimes).map(([key, why]) => (
+                  <label key={key} className="choice"><input type="radio" name="runtime" disabled={!!why} checked={(runtime ?? (preview.runtime || "podman")) === key} onChange={() => setRuntime(key)} />
+                    <span><b>{RUNTIME_NAMES[key] ? t(RUNTIME_NAMES[key]) : key}</b><span className="small muted">{why || (RUNTIME_HELP[key] ? t(RUNTIME_HELP[key]) : "")}</span></span></label>
+                ))}
+              </div>
+            </Card>
+          )}
           <Card title={t("Where")} sub={t("Hosts are ranked by free resources and requested devices.")} flush>
             {!preview ? <Loading /> : preview.candidates.map((c) => (
               <label key={c.host_id} className="item" style={{ cursor: c.fits ? "pointer" : "default", opacity: c.fits ? 1 : 0.6 }}>
@@ -562,7 +576,7 @@ export function WorkloadDetail({ id }: { id: string }) {
         </fieldset>
       )}
       {!sandbox && isAdmin && data.adapter && <GeneratedSecrets workload={w.id} specs={data.adapter.settings} />}
-      {!sandbox && canAct && w.state === "running" && data.adapter && <AppSettings key={JSON.stringify(w.settings)} workload={w.id} specs={data.adapter.settings} values={w.settings} onStart={flow.start} />}
+      {!sandbox && canAct && w.state === "running" && data.adapter && <AppSettings key={JSON.stringify(w.settings)} workload={w.id} engine={(data.adapter.provides ?? []).includes("ai-engine")} specs={data.adapter.settings} values={w.settings} onStart={flow.start} />}
       {canAct && ["running", "testing"].includes(w.state) && data.adapter && <AppCommands actions={(data.adapter.actions ?? []).filter((a) => !inPanel(a))} onAction={act} />}
       {!sandbox && <AppPublicEntries workload={w.id} canAct={canAct} start={flow.start} />}
       {!sandbox && <Recovery workload={w.id} canAct={canAct} onAction={act} />}

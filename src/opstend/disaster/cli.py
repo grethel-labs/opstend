@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
+from opstend import service_folder
 from opstend.cluster.enrollment import EnrollmentError
 from opstend.config import Config
 from opstend.disaster import archive, outside, rebuild
@@ -120,6 +121,21 @@ def _service_runs(config: Config) -> bool:
     return _answers("127.0.0.1", port)
 
 
+# What restore and recovery write into the data directory by path, as root.
+WRITTEN = [
+    "cluster",
+    "node.json",
+    *(f"{n}{s}" for n in ("state.db", "raft.db", "setup-code") for s in ("", "-wal", "-shm")),
+]
+
+
+def _no_links(data: Path) -> None:
+    """The data directory is the service's: a link it left where root writes would
+    send root's writes elsewhere (see service_folder)."""
+    with service_folder.Folder.data_dir(data) as top:
+        service_folder.no_links(top.path, WRITTEN, top.uid)
+
+
 def _give_back(data: Path, owner: os.stat_result) -> None:
     """Everything written as root belongs to the service again."""
     for path in [data, *data.rglob("*")]:
@@ -136,6 +152,7 @@ def run(args: argparse.Namespace) -> int:
         rebuild.RebuildError,
         EnrollmentError,
         offsite.OffsiteError,
+        service_folder.Unsafe,
         subprocess.TimeoutExpired,
         OSError,
     ) as exc:
@@ -327,7 +344,8 @@ def _fetch(args: argparse.Namespace) -> int:
     if args.list:
         for item in found:
             when = item["time"][:19].replace("T", " ")
-            print(f"{item['snapshot'][:12]}  {when}  {_size(item['bytes'])}")
+            mark = "  verified" if item.get("verified") else ""
+            print(f"{item['snapshot'][:12]}  {when}  {_size(item['bytes'])}{mark}")
         return 0
     chosen = [c for c in found if c["snapshot"].startswith(args.copy)] if args.copy else found[:1]
     if len(chosen) != 1:
@@ -384,6 +402,7 @@ def _run(args: argparse.Namespace) -> int:
         print("Stop OpsTend first: sudo systemctl stop opstend", file=sys.stderr)
         return 1
     owner = data.stat()
+    _no_links(data)
     if args.recovery_action == "restore":
         blob = Path(args.file).read_bytes()
         found = archive.facts(blob)

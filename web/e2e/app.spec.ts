@@ -683,6 +683,9 @@ test("an application is backed up and shows that its backup restores", async ({ 
   await page.getByRole("button", { name: "Back up now" }).click();
   await expect(page.getByRole("dialog")).toContainText("Back up");
   await page.getByRole("button", { name: "Approve and run" }).click();
+  // Approving opens the job's page once the approval is answered; only then is its
+  // "Done" the backup's (the application's page has pills of its own).
+  await expect(page).toHaveURL(/#\/jobs\//, { timeout: 20_000 });
   await expect(page.locator(".pill", { hasText: "Done" }).first()).toBeVisible({ timeout: 20_000 });
   await page.goto("/#/apps/kuma");
   await expect(page.getByText("By hand").first()).toBeVisible();
@@ -868,7 +871,7 @@ test("OpsTend runs the model service for Zorec in one job, and goes back in one"
   // The GPU image needs a GPU nuc-c does not have: each of its models says why.
   await card.getByRole("combobox", { name: "Service" }).selectOption("inference-vulkan");
   await expect(card).toContainText("No model of the service fits on this host.");
-  await card.getByText(/Not possible on this host: 5/).click();
+  await card.getByText(/Not possible on this host: 6/).click();
   await expect(card).toContainText("no free gpu device");
   await card.getByRole("combobox", { name: "Service" }).selectOption("inference");
   await expect(chosen).toBeChecked();
@@ -975,6 +978,20 @@ test("two quick changes of the rules are stored in the order they were made", as
   await epss.selectOption("");
   await expect.poll(() => stored).toBe(4);
   expect(await rules()).toEqual({ timing: "exploited_at_once", min_severity: null, min_epss: null });
+});
+
+test("a Proxmox server that OpsTend runs on is one machine, with its VMs and containers together", async ({ page }) => {
+  await page.goto("/#/infra");
+  const rows = page.locator("tr.link", { hasText: "nuc-a" });
+  await expect(rows).toHaveCount(1);
+  await expect(rows.first()).toContainText("Proxmox VE 9.3.1");
+  await expect(page.getByRole("link", { name: "Proxmox clusters" })).toBeVisible();
+  // The old link by the Proxmox node's id leads to the same machine.
+  await page.goto("/#/hosts/pve%3Ahome%3Anode%3Anuc-a");
+  await expect(page.getByTestId("host-kind")).toContainText("Proxmox VE 9.3.1");
+  await expect(page).toHaveURL(/hosts\/linux%3Anuc-a/);
+  await expect(page.getByText("Proxmox cluster")).toBeVisible();
+  await expect(page.locator("tr.link", { hasText: "Proxmox" }).first()).toBeVisible();
 });
 
 test("a host console opens beside the host details, grows and keeps its session", async ({ page }) => {
@@ -1633,6 +1650,12 @@ test("Settings, Inference: one choice installs an engine and the gateway, and th
   await expect(card.getByTestId("gateway-card")).toContainText("AI gateway (engines elsewhere)");
   await expect(card).toContainText("Zorec would use this model; AI is off.");
   await expect(card.getByRole("heading", { name: "Add a model" })).toBeVisible();
+  // The live model table: every model of it, and the way to add one from Hugging Face.
+  const models = card.getByTestId("model-table");
+  await expect(models.getByTestId("model-row").filter({ hasText: "qwen4-35b-a3b" }).first()).toBeVisible();
+  await expect(models).toContainText("suggested by the release");
+  await models.getByRole("button", { name: "Add from Hugging Face" }).click();
+  await expect(models.getByTestId("model-add").getByRole("textbox", { name: "Hugging Face repository" })).toBeVisible();
 });
 
 test("the catalog groups Inference and opens its gateway setup", async ({ page }) => {

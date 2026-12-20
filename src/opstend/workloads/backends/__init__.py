@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING, Any, Protocol
 if TYPE_CHECKING:
     from opstend.adapters.runner import Result, Runner
     from opstend.core.models import Host, HostDevice
+    from opstend.core.store import Store
     from opstend.deploy.spec import ServiceSpec
     from opstend.secrets import Vault
     from opstend.workloads.models import Workload
@@ -26,6 +27,10 @@ if TYPE_CHECKING:
 
 class Unknown(RuntimeError):
     """The backend could not say what state its units are in."""
+
+
+class Unsupported(RuntimeError):
+    """The backend does not do this; the words say what to do instead."""
 
 
 class Kind(StrEnum):
@@ -52,6 +57,11 @@ class Backend(Protocol):
 
     name: str
     kind: Kind
+
+    def unavailable(self, w: Workload, host: Host | dict[str, Any], store: Store) -> str:
+        """Why this backend cannot run `w` on `host` ("" when it can): a sealing rule it
+        cannot meet, a setting the host lacks. The words are shown to a person."""
+        ...
 
     def create_plan(
         self,
@@ -163,8 +173,59 @@ class Backend(Protocol):
     async def local_digests(self, runner: Runner, image: str) -> list[str]: ...
 
 
-def backend_for(w: Workload | None = None, host: Host | dict[str, Any] | None = None) -> Backend:
-    """The backend that runs `w` on `host`: Podman, the only one so far."""
-    from opstend.workloads.backends.podman import PODMAN
+# Every runtime a unit of an application can run in: name -> "module:FACTORY", imported only
+# when asked for (a host without Proxmox never loads the Proxmox backend). The factory is a
+# callable that builds the backend from the runtime context (what a backend needs besides
+# the host: an API client, the fleet, a runner factory; a plain dict, empty for the
+# backends that need nothing). "" in `Workload.runtime` means the host's default, Podman.
+RUNTIMES: dict[str, str] = {
+    "podman": "opstend.workloads.backends.podman:backend",
+    "proxmox-lxc": "opstend.workloads.backends.proxmox_lxc:backend",
+    "proxmox-vm": "opstend.workloads.backends.proxmox_vm:backend",
+    "libvirt-vm": "opstend.workloads.backends.libvirt_vm:backend",
+}
+DEFAULT_RUNTIME = "podman"
+# Runtimes that give an application a guest of its own: offered, but only used when a
+# person chooses one (a container stays the default).
+VM_RUNTIMES = ("proxmox-vm", "libvirt-vm")
 
-    return PODMAN
+Context = dict[str, Any]
+
+
+def runtime_of(w: Workload | None) -> str:
+    return (w.runtime if w is not None else "") or DEFAULT_RUNTIME
+
+
+def load(runtime: str, context: Context | None = None) -> Backend:
+    """The backend of a runtime by name, made by its factory from the context."""
+    import importlib
+
+    target = RUNTIMES.get(runtime)
+    if target is None:
+        raise ValueError(f"unknown runtime {runtime!r}; known: {', '.join(sorted(RUNTIMES))}")
+    module, _, attr = target.partition(":")
+    factory: Callable[[Context], Backend] = getattr(importlib.import_module(module), attr)
+    return factory(context or {})
+
+
+def backend_for(
+    w: Workload | None = None,
+    host: Host | dict[str, Any] | None = None,
+    context: Context | None = None,
+) -> Backend:
+    """The backend that runs `w`: the one of its runtime, Podman when it has none."""
+    return load(runtime_of(w), context)
+
+
+def offered(
+    w: Workload, host: Host | dict[str, Any], store: Store, context: Context | None = None
+) -> dict[str, str]:
+    """Every runtime, with "" when it can run `w` on `host` and else the reason why not
+    (what a person reads in the install flow)."""
+    return {name: load(name, context).unavailable(w, host, store) for name in RUNTIMES}
+
+
+def publishes_on_host(w: Workload | None) -> bool:
+    """Whether the ports of `w` are published on its host (Podman), or are the address of
+    each unit itself (a container or VM of its own)."""
+    return bool(getattr(backend_for(w), "publishes_on_host", True))

@@ -1,0 +1,134 @@
+"""The guest of an application whose runtime is a VM (`backends.VM_RUNTIMES`).
+
+Installing such an application first makes the guest (`make`): a VM on the host the person
+chose, joined to the fleet as a managed node without a vote. The application then goes to
+that node and is deployed there like any other, through the Podman backend. The guest's
+description is kept on the application (`Workload.guest`), so that removing the
+application can take the guest away as well (`unmake`, with the data when purging).
+"""
+
+from __future__ import annotations
+
+import asyncio
+from typing import TYPE_CHECKING, Any
+
+from opstend.core.jobs import JobError
+from opstend.i18n import tr
+from opstend.workloads.backends import libvirt_vm, proxmox_vm, vm
+from opstend.workloads.models import Workload
+
+if TYPE_CHECKING:
+    from opstend.runtime import Runtime
+
+JOIN_WAIT_S = 180.0
+
+
+def is_vm(w: Workload) -> bool:
+    from opstend.workloads.backends import VM_RUNTIMES
+
+    return w.runtime in VM_RUNTIMES
+
+
+def _server_node(rt: Runtime, host_id: str) -> str:
+    for node in rt.store.list("node"):
+        if node.get("host_id") == host_id:
+            return str(node["id"])
+    raise JobError(tr("{node} is not a node OpsTend manages.", node=host_id))
+
+
+def _bridge(rt: Runtime, host_id: str) -> str:
+    """The bridge of the host's own network: one that has an address, `vmbr0` first."""
+    found = [b for b in rt.store.list("bridge") if b.get("host_id") == host_id and b.get("address")]
+    found.sort(key=lambda b: b.get("name") != "vmbr0")
+    if not found:
+        raise JobError(tr("This server has no bridge to put the VM on."))
+    return str(found[0]["name"])
+
+
+def size_of(w: Workload) -> vm.Size:
+    return vm.size_for(w)
+
+
+async def _machine_ready(rt: Runtime, host_id: str) -> None:
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + JOIN_WAIT_S
+    while host_id not in rt.machines:
+        if loop.time() > deadline:
+            raise JobError(tr("The new VM joined, but OpsTend cannot reach its agent yet."))
+        await asyncio.sleep(2)
+
+
+async def make(rt: Runtime, w: Workload, host_id: str, log: Any = None) -> dict[str, Any]:
+    """Make the guest of `w` on `host_id`; returns `{"host": <guest's host>, "guest": doc}`."""
+    server = _server_node(rt, host_id)
+    host = rt.store.get("host", host_id) or {}
+    guest: proxmox_vm.Guest | libvirt_vm.Guest
+    if w.runtime == "proxmox-vm":
+        adapter = rt.proxmox_adapter_for(host_id)
+        if adapter is None:
+            raise JobError(tr("OpsTend has no access to the Proxmox VE API of this server yet."))
+        pve = proxmox_vm.ProxmoxVmBackend(adapter, proxmox_vm.RuntimeFleet(rt), rt=rt)
+        guest = await pve.provision(
+            w,
+            server=server,
+            pve_node=str(host.get("name") or ""),
+            bridge=_bridge(rt, host_id),
+            log=log,
+        )
+    else:
+        lv = libvirt_vm.LibvirtVmBackend(
+            proxmox_vm.RuntimeFleet(rt, command=libvirt_vm.COMMAND), rt.runner_for
+        )
+        guest = await lv.provision(w, server=server, log=log)
+    try:
+        await _machine_ready(rt, guest.host)
+    except BaseException:
+        await unmake(rt, w, {**guest.doc(), "kind": w.runtime}, purge=True)
+        raise
+    return {"host": guest.host, "guest": {**guest.doc(), "kind": w.runtime}}
+
+
+async def unmake(rt: Runtime, w: Workload, guest: dict[str, Any], *, purge: bool) -> None:
+    """Stop the guest of `w`; with `purge`, take it and its data away and let its node go."""
+    if guest.get("kind") == "proxmox-vm" or w.runtime == "proxmox-vm":
+        adapter = _any_adapter(rt, guest)
+        pve = proxmox_vm.ProxmoxVmBackend(adapter, proxmox_vm.RuntimeFleet(rt), rt=rt)
+        await pve.deprovision(proxmox_vm.Guest.from_doc(guest), purge=purge)
+    else:
+        lv = libvirt_vm.LibvirtVmBackend(
+            proxmox_vm.RuntimeFleet(rt, command=libvirt_vm.COMMAND), rt.runner_for
+        )
+        await lv.deprovision(libvirt_vm.Guest.from_doc(guest), purge=purge)
+
+
+def _any_adapter(rt: Runtime, guest: dict[str, Any]) -> Any:
+    """The Proxmox API of the server that holds the guest (by its node)."""
+    node = rt.store.get("node", str(guest.get("server") or "")) or {}
+    adapter = rt.proxmox_adapter_for(str(node.get("host_id") or ""))
+    if adapter is None:
+        raise JobError(tr("OpsTend has no access to the Proxmox VE API of this server yet."))
+    return adapter
+
+
+async def action(rt: Runtime, op: str, params: dict[str, Any]) -> dict[str, Any]:
+    doc = rt.store.get("workload", params["workload"])
+    if doc is None:
+        raise JobError(tr("There is no application {id}.", id=params["workload"]))
+    w = Workload.model_validate(doc)
+    if op == "make":
+        return await make(rt, w, str(params["host"]))
+    if op == "boot":
+        if w.guest:
+            if w.runtime == "proxmox-vm":
+                pve = proxmox_vm.ProxmoxVmBackend(_any_adapter(rt, w.guest), None, rt=rt)
+                await pve.boot(proxmox_vm.Guest.from_doc(w.guest))
+            else:
+                lv = libvirt_vm.LibvirtVmBackend(None, rt.runner_for)
+                await lv.boot(libvirt_vm.Guest.from_doc(w.guest))
+            await _machine_ready(rt, str(w.guest["host"]))
+        return {}
+    if op == "unmake":
+        if w.guest:
+            await unmake(rt, w, w.guest, purge=bool(params.get("purge")))
+        return {}
+    raise JobError(f"unknown guest operation {op}")

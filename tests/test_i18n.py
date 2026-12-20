@@ -285,3 +285,43 @@ def test_a_text_cleared_after_storing_is_not_shown_from_its_old_template():
     stored.message = "Something a person wrote"
     stored.remember_texts("message")
     assert i18n.localize(stored.model_dump(mode="json"), "de")["message"] == stored.message
+
+
+def test_a_stored_template_cannot_ask_for_huge_widths_or_attributes():
+    """A text map in stored data can come from a request (a job's step parameters, for
+    example). Rendering it must neither allocate without bound nor reach into objects."""
+    wide = {"t": "{a:>99999999}", "p": {"a": "1"}}
+    probe = {"t": "{a.__class__}", "p": {"a": "1"}}
+    indexed = {"t": "{a[0]}", "p": {"a": "xy"}}
+    for lang in i18n.languages():
+        assert len(i18n.render(wide, lang)) < 1000
+        assert "<class" not in i18n.render(probe, lang)
+        assert i18n.render(indexed, lang) != "x"
+    nested: dict = {"t": "{a}" * 50, "p": {"a": "x" * 1000}}
+    for _ in range(6):
+        nested = {"t": "{a}" * 50, "p": {"a": {"__i18n__": nested}}}
+    assert len(i18n.render(nested, "en")) <= i18n.LONGEST
+
+
+def test_only_templates_of_opstend_are_rendered_from_stored_data():
+    """A request may store any `i18n` map next to its data: OpsTend renders only texts it
+    wrote itself and otherwise shows the stored text as it is."""
+    data = {
+        "note": "as stored",
+        "i18n": {"note": {"t": "{a:>20} by someone", "p": {"a": "1"}}},
+    }
+    assert i18n.localize(data, "de")["note"] == "as stored"
+    known = {"title": "x", "i18n": {"title": {"t": "Restart {service}", "p": {"service": "a"}}}}
+    assert i18n.localize(known, "de")["title"] == i18n.translate("Restart {service}", "de").format(
+        service="a"
+    )
+
+
+def test_formats_opstend_uses_still_work():
+    from datetime import UTC, datetime
+
+    at = datetime(2026, 12, 4, 7, 6, tzinfo=UTC)
+    assert i18n.render({"t": "{a:.1f} {b:.1%} {c:%Y-%m-%d %H:%M}", "p": {}}, "en")
+    assert tr("{free:.1f}", free=2.25) == "2.2"
+    said = tr("down since {since:%Y-%m-%d %H:%M} UTC", since=at)
+    assert said == "down since 2026-12-04 07:06 UTC"

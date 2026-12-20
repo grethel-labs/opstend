@@ -17,6 +17,7 @@ from __future__ import annotations
 import json
 import logging
 import re
+import shlex
 from dataclasses import dataclass, field
 from datetime import datetime
 from enum import StrEnum
@@ -112,7 +113,9 @@ Rules:
 - Answer in {language}. Be brief and concrete; name objects as they appear in the data.
 - Never claim you changed something. Changes run as jobs that a person approves.
 - Words: "opstend_nodes" are the machines running OpsTend; "hosts" are the machines it manages
-  (Proxmox nodes have platform proxmox, everything else is a Linux host); "guests" in the data
+  (Proxmox nodes have platform proxmox, everything else is a Linux host; a Proxmox server that
+  OpsTend runs on is one machine: platform linux, with a "proxmox" entry holding its cluster
+  and version, and its VMs, LXC and containers all listed under it); "guests" in the data
   are the VMs and containers on them: call them VMs and containers, never guests.
 {edit_rules}
 {ui_rules}
@@ -385,6 +388,9 @@ class Zorec:
                         "id": h.id,
                         "name": h.name,
                         "platform": h.platform,
+                        "proxmox": {"cluster": h.proxmox.cluster, "version": h.proxmox.version}
+                        if h.proxmox
+                        else None,
                         "os": h.os,
                         "site": h.site,
                         "address": h.address,
@@ -942,15 +948,17 @@ class Zorec:
         guest = next((g for g in f.guests() if svc and g.id == svc.guest_id), None)
         if svc is None or guest is None:
             return None
+        # Names come from machines and adapters: quoted, so they stay one word.
         if guest.kind == "container":
             target = f"host:{guest.host_id}"
+            name = shlex.quote(guest.native_id)
             cmds = [
-                (f"podman ps -a --filter name={guest.native_id}", tr("Is the container running?")),
-                (f"podman logs --tail 30 {guest.native_id}", tr("The last log lines")),
+                (f"podman ps -a --filter name={name}", tr("Is the container running?")),
+                (f"podman logs --tail 30 {name}", tr("The last log lines")),
             ]
         else:
             target = f"host:{guest.host_id}"
-            cmds = [(f"systemctl status {svc.id}", tr("Status of the service"))]
+            cmds = [(f"systemctl status {shlex.quote(svc.id)}", tr("Status of the service"))]
         commands = []
         for command, why in cmds:
             kind = classify(command)

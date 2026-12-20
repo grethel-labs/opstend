@@ -478,8 +478,10 @@ narrowed these permissions narrows what the application sees.
 
 **What `manage` may do.** The group `opstend-applications` holds the role *OpsTend
 applications* with the privileges *User Administrators*, *Group Administrators* and
-*OpsTend applications: read DNS* (the permission *System: Read DNS Entries*); hosts are
-readable by every account. OpsTend's own account may not make roles - that would let it
+*OpsTend applications: read DNS* (the permission *System: Read DNS Entries*) and
+*OpsTend applications: add and remove hosts* (the permissions *System: Add Hosts*, *System: Remove
+Hosts* and *System: Manage Host Enrollment Password*, for a machine that joins with a one-time
+password; not the whole of *Host Administrators*); hosts are readable by every account. OpsTend's own account may not make roles - that would let it
 raise its own rights - so the role, the group and the privilege are made with the
 administrator's login of *Make OpsTend's account*, together with the privilege *System
 Accounts Administrators* for OpsTend's role. A fleet whose account was made before this

@@ -73,7 +73,18 @@ def test_firewall_off():
     assert found.severity == Severity.HIGH and found.kind == FindingKind.HARDENING
     assert found.title == "The Proxmox firewall is off"
     assert "cluster home" in found.detail and "8006" in found.detail
-    assert "Datacenter → Firewall → Options" in (found.recommendation or "")
+    assert "Proxmox clusters → Firewall" in (found.recommendation or "")
+
+
+def test_firewall_off_while_opstends_guests_rely_on_it_offers_the_safe_enabling():
+    found = proxmox_checks.findings(facts(firewall=fw(cluster_on=False), managed={"pve:home:101"}))
+    assert codes(found) == ["pve-firewall", "pve-firewall-managed"]
+    own = next(f for f in found if f.id == fid("firewall-managed", NODE))
+    assert own.severity == Severity.HIGH and "1 guest that OpsTend manages" in own.detail
+    assert "Turn on safely" in (own.recommendation or "")
+    # Nothing of the kind when the firewall is on, or when OpsTend manages no guest.
+    assert proxmox_checks.findings(facts(managed={"pve:home:101"})) == []
+    assert codes(proxmox_checks.findings(facts(firewall=fw(cluster_on=False)))) == ["pve-firewall"]
 
 
 def test_guest_without_firewall_only_when_cluster_on():
