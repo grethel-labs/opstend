@@ -41,6 +41,8 @@ test("a guest can be snapshotted through a previewed job", async ({ page }) => {
   await page.getByRole("button", { name: "Create preview" }).click();
   await expect(page.getByRole("dialog")).toContainText("Create snapshot");
   await page.getByRole("button", { name: "Approve and run" }).click();
+  // Its own job, not a Done of another one the page lists: approving opens it.
+  await expect(page).toHaveURL(/#\/jobs\//);
   await expect(page.locator(".pill", { hasText: "Done" }).first()).toBeVisible({ timeout: 20_000 });
 });
 
@@ -709,6 +711,8 @@ test("an application is installed into a sandbox with isolation preview", async 
   await expect(page.locator(".diagram-canvas svg")).toBeVisible({ timeout: 15_000 });
   await page.getByRole("button", { name: "Start the sandbox" }).click();
   await page.getByRole("button", { name: "Approve and run" }).click();
+  // Its own job, not a Done of another one the page lists: approving opens it.
+  await expect(page).toHaveURL(/#\/jobs\//);
   await expect(page.locator(".pill", { hasText: "Done" }).first()).toBeVisible({ timeout: 20_000 });
   await page.goto("/#/apps?tab=sandboxes");
   await expect(page.getByRole("cell", { name: /Whoami test service \(Sandbox\)/ })).toBeVisible();
