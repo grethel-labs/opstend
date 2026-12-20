@@ -15,6 +15,8 @@ export type Update = {
   scheduled_for: string | null;
   job: string | null;
   review: string | null;
+  // Why it waits, failed or was taken back, when the server says so as data of its own.
+  reasons?: { text: string; kind?: string }[];
 };
 
 export type Variant = {
@@ -54,6 +56,11 @@ export type Found = {
   problems: { text: string }[];
 };
 
+export type WaitingItem = {
+  adapter: string; version: string; status: string; reasons: { text: string }[];
+  key: string | null; // null: the pending path (draft/tested)
+};
+
 export type Program = {
   // `<program>@<adapter>` for an adapter that names a program of another place; always
   // put it through encodeURIComponent in an address.
@@ -70,7 +77,9 @@ export type Program = {
   system: boolean;
   variants: Variant[];
   instances: Instance[];
-  waiting: null | { version: string; status: string; reasons: { text: string }[] };
+  // The most urgent piece for the tile; `items` has one entry per adapter with a waiting version.
+  // status: draft | tested (pending path), waits (follow), found (a source has a newer version).
+  waiting: null | { version: string; status: string; reasons: { text: string }[]; items?: WaitingItem[] };
   found: Found | null;
   // Why a program stands alone, for example an adapter that names a program of another place.
   problems: { text: string }[];
@@ -87,4 +96,38 @@ export type Overview = {
   programs: Program[];
 };
 
-export type Segment = "all" | "installed" | "available" | "updates";
+export type Segment = "all" | "installed" | "available" | "updates" | "sandboxes";
+
+/** `GET /api/apps/programs/{id}`: a Program whose variants carry their whole adapter. */
+export type ProgramDetail = Omit<Program, "variants"> & { variants: (Variant & { definition: import("../pages/Apps").Adapter })[] };
+
+// --- autonomous updates (docs/design-autonomous-updates.md, "Interfaces") ---------------------
+export type UpdateOptions = { majors: boolean; wider_rights: boolean };
+export type ReviewStep = {
+  n: number;
+  name: "found" | "notes" | "function" | "security" | "adapter" | "plan";
+  state: "todo" | "running" | "ok" | "changed" | "attention" | "failed" | "skipped";
+  findings: { text: string; level: "info" | "attention" | "blocker" }[];
+  started_at: string | null;
+  ended_at: string | null;
+};
+export type Review = {
+  id: string;
+  workload: string;
+  kind: Update["kind"];
+  from_version: string;
+  to_version: string;
+  images: Record<string, string>;
+  state: "running" | "passed" | "waits" | "failed" | "taken_over" | "taken_back" | "cancelled";
+  step: number;
+  model: string | null;
+  steps: ReviewStep[];
+  probes: { kind: string; target: string; ok_running: boolean | null; ok_copy: boolean; detail: string }[];
+  adapter: null | { version: string; pending: string; diff: string[]; drafts: number };
+  // `kind: "held"`: a person held the plan (resume with now/move); other kinds need an approval.
+  reasons: { text: string; kind?: string }[];
+  job: string | null;
+  scheduled_for: string | null;
+  created_at: string;
+  updated_at: string;
+};

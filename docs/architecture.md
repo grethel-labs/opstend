@@ -97,6 +97,22 @@ snippet) are the fixed root command `opstend guest-vm`, which only touches VMs i
 (`libvirt-vm` is its counterpart for libvirt). Root-side preparation on a host
 (`hostprep`, `isolation`, `ingress`, `transfer` of volumes) is still Podman's alone.
 
+### Moving between runtimes
+
+`workloads/relocate.py` moves an application from one backend to another; the jobs are in
+`relocate_job.py` (`workload.relocate`, `relocate_back`, `relocate_clean`, all of the
+category that waits for a person). The new units are made stopped, the volumes are copied
+with the volume export/import of `transfer.py` (a Proxmox container's volume is addressed
+as `lxc:<id>/<volume>` and read through `pct mount`), the old units stop for the last
+pass, the address moves, and the new units start and must pass the health check (which
+waits and retries). The old copy stays stopped for the hold time and the way back copies
+back what was written meanwhile. For a guest (container or VM) the host's published ports
+become a forwarder container in the guest (`guest_forward.py`, its own non-isolated
+network), which also gives the public entry its way in (`manager.forward_ports`). A VM
+target is made first (`Target.prepare`: the guest joins as a host without a vote) and is
+the new side from then on. `relocate_offers.py` only proposes; `onboarding/guests.py`
+adopts existing Proxmox guests as managed nodes without a vote.
+
 ## Integrations
 
 | Adapter | Reads | Acts |

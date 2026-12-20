@@ -108,6 +108,10 @@
    ],
    "body": []
   },
+  "GET /api/adoptable-guests": {
+   "required": [],
+   "body": []
+  },
   "GET /api/ai-keys": {
    "required": [],
    "body": []
@@ -124,6 +128,26 @@
    "required": [
     "path:token"
    ],
+   "body": []
+  },
+  "GET /api/apps/overview": {
+   "required": [],
+   "body": []
+  },
+  "GET /api/apps/programs/{program_id}": {
+   "required": [
+    "path:program_id"
+   ],
+   "body": []
+  },
+  "GET /api/apps/programs/{program_id}/fit": {
+   "required": [
+    "path:program_id"
+   ],
+   "body": []
+  },
+  "GET /api/apps/update-default": {
+   "required": [],
    "body": []
   },
   "GET /api/build-sources": {
@@ -152,6 +176,10 @@
    "required": [
     "query:url"
    ],
+   "body": []
+  },
+  "GET /api/catalog/look": {
+   "required": [],
    "body": []
   },
   "GET /api/catalog/published": {
@@ -197,6 +225,16 @@
   },
   "GET /api/cluster/web-proof": {
    "required": [],
+   "body": []
+  },
+  "GET /api/core/move": {
+   "required": [],
+   "body": []
+  },
+  "GET /api/core/move/proof": {
+   "required": [
+    "query:nonce"
+   ],
    "body": []
   },
   "GET /api/data-key": {
@@ -429,6 +467,10 @@
    "required": [],
    "body": []
   },
+  "GET /api/relocation": {
+   "required": [],
+   "body": []
+  },
   "GET /api/secrets": {
    "required": [],
    "body": []
@@ -548,6 +590,25 @@
   },
   "GET /api/workloads/{workload_id}/recovery": {
    "required": [
+    "path:workload_id"
+   ],
+   "body": []
+  },
+  "GET /api/workloads/{workload_id}/relocate": {
+   "required": [
+    "path:workload_id"
+   ],
+   "body": []
+  },
+  "GET /api/workloads/{workload_id}/reviews": {
+   "required": [
+    "path:workload_id"
+   ],
+   "body": []
+  },
+  "GET /api/workloads/{workload_id}/reviews/{review_id}": {
+   "required": [
+    "path:review_id",
     "path:workload_id"
    ],
    "body": []
@@ -841,7 +902,8 @@
     "name",
     "options",
     "rules",
-    "scope"
+    "scope",
+    "services"
    ]
   },
   "MCP prepare_update_rollout": {
@@ -1097,6 +1159,39 @@
    "required": [],
    "body": []
   },
+  "POST /api/core/move": {
+   "required": [],
+   "body": [
+    "address",
+    "bridge",
+    "confirm",
+    "cores",
+    "data_gb",
+    "disk_gb",
+    "gateway",
+    "hold_days",
+    "host_name",
+    "host_node",
+    "kind",
+    "memory_mb",
+    "name",
+    "seconds",
+    "storage",
+    "vmid"
+   ]
+  },
+  "POST /api/core/move/back": {
+   "required": [],
+   "body": []
+  },
+  "POST /api/core/move/cleanup": {
+   "required": [],
+   "body": []
+  },
+  "POST /api/core/move/confirm": {
+   "required": [],
+   "body": []
+  },
   "POST /api/data-key/replace": {
    "required": [],
    "body": [
@@ -1197,6 +1292,28 @@
    "body": [
     "on"
    ]
+  },
+  "POST /api/guests/{guest_id}/adopt": {
+   "required": [
+    "path:guest_id",
+    "body:host_key",
+    "body:way"
+   ],
+   "body": [
+    "host_key",
+    "name",
+    "password",
+    "port",
+    "private_key",
+    "user",
+    "way"
+   ]
+  },
+  "POST /api/guests/{guest_id}/host-key": {
+   "required": [
+    "path:guest_id"
+   ],
+   "body": []
   },
   "POST /api/guests/{guest_id}/jobs": {
    "required": [
@@ -1360,6 +1477,7 @@
     "body:repository"
    ],
    "body": [
+    "discovered",
     "draft",
     "engine",
     "file",
@@ -1369,6 +1487,28 @@
     "repository",
     "revision",
     "template"
+   ]
+  },
+  "POST /api/model-table/admit": {
+   "required": [
+    "body:engine",
+    "body:files",
+    "body:repository",
+    "body:revision"
+   ],
+   "body": [
+    "engine",
+    "files",
+    "repository",
+    "revision"
+   ]
+  },
+  "POST /api/model-table/refresh": {
+   "required": [
+    "body:engine"
+   ],
+   "body": [
+    "engine"
    ]
   },
   "POST /api/network/blocks": {
@@ -1608,7 +1748,8 @@
     "name",
     "options",
     "rules",
-    "scope"
+    "scope",
+    "services"
    ]
   },
   "POST /api/proxmox/guests/{guest_id}/ha": {
@@ -2164,6 +2305,67 @@
     "input"
    ]
   },
+  "POST /api/workloads/{workload_id}/relocate": {
+   "required": [
+    "path:workload_id",
+    "body:runtime"
+   ],
+   "body": [
+    "hold_days",
+    "runtime"
+   ]
+  },
+  "POST /api/workloads/{workload_id}/relocate/back": {
+   "required": [
+    "path:workload_id"
+   ],
+   "body": []
+  },
+  "POST /api/workloads/{workload_id}/relocate/clean": {
+   "required": [
+    "path:workload_id"
+   ],
+   "body": []
+  },
+  "POST /api/workloads/{workload_id}/relocate/decline": {
+   "required": [
+    "path:workload_id"
+   ],
+   "body": [
+    "declined"
+   ]
+  },
+  "POST /api/workloads/{workload_id}/reviews": {
+   "required": [
+    "path:workload_id"
+   ],
+   "body": []
+  },
+  "POST /api/workloads/{workload_id}/reviews/{review_id}/approve": {
+   "required": [
+    "path:review_id",
+    "path:workload_id"
+   ],
+   "body": []
+  },
+  "POST /api/workloads/{workload_id}/reviews/{review_id}/cancel": {
+   "required": [
+    "path:review_id",
+    "path:workload_id"
+   ],
+   "body": []
+  },
+  "POST /api/workloads/{workload_id}/reviews/{review_id}/plan": {
+   "required": [
+    "path:review_id",
+    "path:workload_id",
+    "body:action"
+   ],
+   "body": [
+    "action",
+    "at"
+   ]
+  },
   "POST /api/workloads/{workload_id}/rewire": {
    "required": [
     "path:workload_id"
@@ -2261,6 +2463,21 @@
    "body": [
     "current",
     "new"
+   ]
+  },
+  "PUT /api/apps/update-default": {
+   "required": [
+    "body:policy"
+   ],
+   "body": [
+    "options",
+    "policy"
+   ]
+  },
+  "PUT /api/catalog/look": {
+   "required": [],
+   "body": [
+    "interval_hours"
    ]
   },
   "PUT /api/catalog/sources": {
@@ -2426,6 +2643,14 @@
     "mode"
    ]
   },
+  "PUT /api/relocation/settings": {
+   "required": [
+    "body:hold_days"
+   ],
+   "body": [
+    "hold_days"
+   ]
+  },
   "PUT /api/secrets/external": {
    "required": [
     "body:address",
@@ -2555,6 +2780,7 @@
     "body:updates"
    ],
    "body": [
+    "options",
     "updates"
    ]
   },

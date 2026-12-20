@@ -91,7 +91,10 @@ class Host:
             lxc_dir=tmp / "lxc",
             log_dir=tmp / "log",
             has=lambda _program: True,
+            starter_dir=tmp / "starter",
         )
+        (tmp / "starter").mkdir()
+        (tmp / "starter" / "envfile.c").write_text("int main(void) { return 0; }\n")
         (tmp / "etc").mkdir()
         self.ctx.settings_file.write_text(
             g.Settings(
@@ -392,9 +395,11 @@ def test_the_firewall_of_a_guest_drops_by_default(host: Host):
     server = next(m for m in g.all_meta(host.ctx) if m["role"] == "service")
     text = (host.tmp / "pve" / "firewall" / f"{server['vmid']}.fw").read_text()
     assert "policy_in: DROP" in text and "policy_out: DROP" in text
-    assert f"OUT ACCEPT -dest {egress['address']} -p tcp -dport 3128" in text
-    assert "IN ACCEPT -p tcp -dport 8444" in text  # its published port
+    assert "OUT" not in text  # nothing out until OpsTend has made its rules
     assert "IN ACCEPT -source 192.0.2.2" in text  # this server's checks
+    facts = server["firewall"]  # what the rules are made from
+    assert facts["proxy"] == egress["address"] and facts["proxy_port"] == 3128
+    assert facts["ports"] == [{"port": 8444, "protocol": "tcp"}]
     open_text = (host.tmp / "pve" / "firewall" / f"{egress['vmid']}.fw").read_text()
     assert "policy_out: ACCEPT" in open_text
 
@@ -651,17 +656,23 @@ def test_the_id_ranges_never_overlap_for_any_guest_number():
     assert bases[0] >= 200000 and bases[-1] + g.ID_RANGE < 2**31
 
 
-def test_the_firewall_text_lets_the_application_talk_only_to_itself():
-    text = g.firewall_text(
-        address="192.0.2.30", peers=["192.0.2.31"], host_addresses=["192.0.2.2"],
-        proxy="192.0.2.32", internet=False, open_ports=[g.Port(port=80)],
-        direct=[("192.0.2.9", 636)],
-    )  # fmt: skip
-    assert "OUT ACCEPT -dest 192.0.2.31" in text
-    assert "OUT ACCEPT -dest 192.0.2.32 -p tcp -dport 3128" in text
-    assert "OUT ACCEPT -dest 192.0.2.9 -p tcp -dport 636" in text
-    assert "IN ACCEPT -p tcp -dport 80" in text  # a published port is open
-    assert re.search(r"(?m)^policy_out: DROP$", text)
+def test_a_guest_starts_with_a_closed_firewall():
+    text = g.firewall_text(address="192.0.2.30", host_addresses=["192.0.2.2"], internet=False)
+    assert "IN ACCEPT -source 192.0.2.2" in text and "OUT" not in text
+    assert re.search(r"(?m)^policy_in: DROP$", text) and re.search(r"(?m)^policy_out: DROP$", text)
+    assert "ipfilter-net0" in text
+    open_text = g.firewall_text(address="192.0.2.30", host_addresses=[], internet=True)
+    assert re.search(r"(?m)^policy_out: ACCEPT$", open_text)
+
+
+def test_the_deploy_says_what_each_guest_may_reach(host: Host):
+    out = deploy(host, unit(direct=[("192.0.2.9", 636)]))
+    facts = out["units"]["app-server"]["firewall"]
+    assert facts["direct"] == [["192.0.2.9", 636]] and facts["ports"] == [
+        {"port": 8444, "protocol": "tcp"}
+    ]
+    assert facts["host_addresses"] == [] or isinstance(facts["host_addresses"], list)
+    assert out["node"] == "pve1"
 
 
 # --- the host agent ----------------------------------------------------------------------------------------
@@ -695,3 +706,43 @@ def test_a_restored_guest_gets_its_own_address_and_volume_owner(host: Host, tmp_
     assert meta["address"] == out["address"] != old["address"]
     base = int(old["base"])
     assert any(p.endswith("/data") and u == base + 10001 for p, u, _ in owned)
+
+
+def ship_starter(host: Host, content: bytes = b"shipped", listed: bytes | None = None) -> Path:
+    folder = host.tmp / "starter" / "bin"
+    folder.mkdir(parents=True, exist_ok=True)
+    binary = folder / "opstend-envfile-amd64"
+    binary.write_bytes(content)
+    sha = hashlib.sha256(content if listed is None else listed).hexdigest()
+    (folder / "SHA256SUMS").write_text(f"{sha}  {binary.name}\n")
+    return binary
+
+
+def test_the_shipped_starter_is_used_without_a_compiler(host: Host):
+    ship_starter(host)
+    host.ctx.has = lambda program: program != "gcc"
+    deploy(host, unit())
+    assert not any(c[0] == "gcc" for c in host.calls)
+    assert (host.tmp / "state" / "bin" / "opstend-envfile").read_bytes() == b"shipped"
+    assert g.probe(host.ctx)["starter"] is True
+
+
+def test_a_shipped_starter_with_another_checksum_is_not_trusted(host: Host):
+    ship_starter(host, listed=b"something else")
+    deploy(host, unit())
+    assert any(c[0] == "gcc" for c in host.calls)  # compiled here instead
+    assert (host.tmp / "state" / "bin" / "opstend-envfile").read_bytes() == b"starter"
+
+
+def test_a_changed_copy_of_the_starter_is_made_again(host: Host):
+    ship_starter(host)
+    deploy(host, unit())
+    copy = host.tmp / "state" / "bin" / "opstend-envfile"
+    copy.write_bytes(b"changed")
+    g.ensure_starter(host.ctx)
+    assert copy.read_bytes() == b"shipped"
+
+
+def test_no_shipped_starter_and_no_compiler_is_refused_in_words(host: Host):
+    host.ctx.has = lambda program: program != "gcc"
+    assert g.probe(host.ctx)["starter"] is False

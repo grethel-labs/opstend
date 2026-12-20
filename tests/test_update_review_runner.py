@@ -1,0 +1,547 @@
+"""Running reviews as background work of the leader, resuming them, and following the
+takeover job (docs/design-autonomous-updates.md, "The review", "The plan and the takeover")."""
+
+import asyncio
+
+import pytest
+
+from opstend.builder.trial import Outcome
+from opstend.config import Config
+from opstend.runtime import Runtime
+from opstend.workloads.reviews import runner as review_runner
+from opstend.workloads.reviews import store
+from opstend.workloads.reviews.model import ReviewState, StepState
+from opstend.workloads.reviews.steps import TrialResult
+from test_update_review_steps import Tools
+
+NEW = "ghcr.io/acme/kuma:2.1@sha256:" + "c" * 64
+
+
+@pytest.fixture
+async def rt():
+    # Started on the test's own loop, not in a TestClient thread (see the first test).
+    runtime = Runtime(Config(), demo=True, demo_delay=0.0)
+    await runtime.start()
+    try:
+        doc = runtime.store.get("workload", "kuma")
+        runtime.store.put("workload", "kuma", {**doc, "updates": "autonomous"})
+        yield runtime
+    finally:
+        await runtime.stop()
+
+
+def params(**more):
+    return {"workload": "kuma", "review": "", "kind": "patch", "images": {"app": NEW},
+            "adapter": "", "from": "2.0.1", "to": "2.1", **more}  # fmt: skip
+
+
+def reviews_of(rt, tools):
+    return review_runner.Reviews(rt, tools_for=lambda review, w: tools)
+
+
+async def finished(reviews, rid):
+    await asyncio.wait_for(reviews.tasks[rid], 5)
+    return store.get(reviews.rt.store, rid)
+
+
+async def test_the_runtime_runs_on_the_tests_own_loop(rt):
+    # One loop, one thread, as in production: the raft heartbeat in a second thread can
+    # apply an entry before its writer registered to hear of it, and the write then waits
+    # out its whole timeout (a flaky TimeoutError under load).
+    loop = asyncio.get_running_loop()
+    assert rt._tasks and all(task.get_loop() is loop for task in rt._tasks)
+
+
+async def test_a_review_job_stores_the_review_and_runs_it(rt):
+    reviews = reviews_of(rt, Tools())
+    rid = await reviews.begin(params(), "policy")
+    r = await finished(reviews, rid)
+    assert r.state == ReviewState.PASSED and r.workload == "kuma" and r.images == {"app": NEW}
+    assert r.from_version == "2.0.1" and r.to_version == "2.1"
+    actions = [e["action"] for e in rt.audit.entries(limit=50)]
+    assert "update.review.start" in actions and "update.review.verdict" in actions
+
+
+async def test_the_same_version_is_not_reviewed_twice(rt):
+    reviews = reviews_of(rt, Tools())
+    rid = await reviews.begin(params(), "policy")
+    await finished(reviews, rid)
+    with pytest.raises(review_runner.Busy):
+        await reviews.begin(params(), "policy")
+
+
+async def test_a_review_that_was_under_way_starts_its_step_again(rt):
+    tools = Tools()
+    reviews = reviews_of(rt, tools)
+    rid = await reviews.begin(params(), "policy", run=False)
+    r = store.get(rt.store, rid)
+    r.step, r.at("found").state, r.at("notes").state = 3, StepState.OK, StepState.OK
+    r.at("function").state = StepState.RUNNING
+    await store.save(rt, r)
+    await reviews.recover()  # a new leader
+    r = await finished(reviews, rid)
+    assert r.state == ReviewState.PASSED
+    assert len(tools.tried) == 1  # the copy was tried once, from step 3
+
+
+async def test_recover_leaves_a_review_with_its_task_alone(rt):
+    tools = Tools()
+    reviews = reviews_of(rt, tools)
+    rid = await reviews.begin(params(), "policy")
+    await reviews.recover()
+    await finished(reviews, rid)
+    assert len(tools.tried) == 1
+
+
+async def test_a_crash_in_a_step_fails_the_review_with_the_reason(rt):
+    class Broken(Tools):
+        async def try_copy(self, specs):
+            raise RuntimeError("the host is gone")
+
+    reviews = reviews_of(rt, Broken())
+    rid = await reviews.begin(params(), "policy")
+    r = await finished(reviews, rid)
+    assert r.state == ReviewState.FAILED and "the host is gone" in r.reasons[0].text
+
+
+def _job(rt, state, key, not_before=None):
+    rt.store.put("job", "j1", {"id": "j1", "state": state, "idempotency_key": key,
+                               "not_before": not_before, "title": "t", "category": "upgrade",
+                               "target": "workload/kuma", "reason": "", "steps": []})  # fmt: skip
+
+
+async def _passed(rt):
+    reviews = reviews_of(rt, Tools())
+    rid = await reviews.begin(params(), "policy")
+    await finished(reviews, rid)
+    return reviews, rid
+
+
+async def test_the_takeover_job_is_found_and_its_time_kept(rt):
+    reviews, rid = await _passed(rt)
+    _job(rt, "scheduled", f"app-update-review:{rid}", "2026-12-20T02:00:00+00:00")
+    await reviews.follow()
+    r = store.get(rt.store, rid)
+    assert r.job == "j1" and r.scheduled_for.startswith("2026-12-20T02:00")
+    assert any(e["action"] == "update.plan" for e in rt.audit.entries(limit=50))
+
+
+@pytest.mark.parametrize(
+    ("job_state", "review_state"),
+    [("succeeded", "taken_over"), ("failed", "taken_back"), ("rolled_back", "taken_back")],
+)
+async def test_the_outcome_of_the_takeover_is_kept(rt, job_state, review_state):
+    reviews, rid = await _passed(rt)
+    _job(rt, job_state, f"app-update-review:{rid}")
+    await reviews.follow()
+    assert store.get(rt.store, rid).state == review_state
+
+
+async def test_a_category_that_only_reports_takes_nothing_over(rt):
+    from opstend.core.policy import Autonomy, Category
+
+    reviews, rid = await _passed(rt)
+    rt.governor.policy.autonomy[Category.PATCH] = Autonomy.OBSERVE
+    await reviews.follow()
+    r = store.get(rt.store, rid)
+    assert r.state == ReviewState.WAITS and [x.kind for x in r.reasons] == ["observe"]
+
+
+async def test_switching_the_rule_away_cancels_the_open_review_and_its_job(rt):
+    reviews, rid = await _passed(rt)
+    _job(rt, "scheduled", f"app-update-review:{rid}", "2026-12-20T02:00:00+00:00")
+    await reviews.follow()
+    doc = rt.store.get("workload", "kuma")
+    rt.store.put("workload", "kuma", {**doc, "updates": "ask"})
+    await reviews.follow()
+    assert store.get(rt.store, rid).state == ReviewState.CANCELLED
+    assert rt.store.get("job", "j1")["state"] == "cancelled"
+
+
+async def test_switching_the_rule_away_keeps_a_takeover_a_person_moved(rt):
+    # Moving makes the time the person's: the policy's job is not withdrawn behind their back.
+    reviews, rid = await _passed(rt)
+    _job(rt, "scheduled", f"app-update-review:{rid}", "2026-12-20T02:00:00+00:00")
+    moved = {"approved_by": "policy", "moved_by": "olga", "moved_at": "2026-12-19T20:00:00+00:00"}
+    rt.store.put("job", "j1", {**rt.store.get("job", "j1"), **moved})
+    await reviews.follow()
+    doc = rt.store.get("workload", "kuma")
+    rt.store.put("workload", "kuma", {**doc, "updates": "ask"})
+    await reviews.follow()
+    assert rt.store.get("job", "j1")["state"] == "scheduled"
+    assert store.get(rt.store, rid).state == ReviewState.PASSED
+
+
+def test_tools_try_result_shape():
+    # The real tools give the steps what the fakes give them.
+    assert TrialResult(Outcome(ok=True)).copy == []
+
+
+async def test_a_review_a_person_started_under_ask_is_not_cancelled(rt):
+    doc = rt.store.get("workload", "kuma")
+    rt.store.put("workload", "kuma", {**doc, "updates": "ask"})
+    reviews = reviews_of(rt, Tools())
+    rid = await reviews.begin(params(), "olga")
+    await finished(reviews, rid)
+    await reviews.follow()
+    assert store.get(rt.store, rid).state == ReviewState.PASSED
+
+
+async def test_the_review_job_run_again_goes_on_with_the_same_review(rt):
+    reviews = reviews_of(rt, Tools())
+    rid = await reviews.begin(params(), "policy", run=False)
+    assert await reviews.begin(params(), "opstend", resume=True) == rid
+    assert (await finished(reviews, rid)).state == ReviewState.PASSED
+
+
+class Waiting(Tools):
+    """A copy that runs until the test lets it go."""
+
+    def __init__(self, **over):
+        super().__init__(**over)
+        self.go = asyncio.Event()
+
+    async def try_copy(self, specs):
+        await self.go.wait()
+        return await super().try_copy(specs)
+
+
+async def test_a_running_review_counts_as_busy_for_its_application(rt):
+    # Found live: a copy that no running job named was removed as left over mid-review.
+    tools = Waiting()
+    reviews = reviews_of(rt, tools)
+    rt.reviews = reviews
+    rid = await reviews.begin(params(), "policy")
+    await asyncio.sleep(0.05)
+    assert reviews.touching() == {"workload/kuma"}
+    assert "workload/kuma" in rt._busy()
+    tools.go.set()
+    await finished(reviews, rid)
+    assert reviews.touching() == set()
+
+
+async def test_the_review_job_lasts_as_long_as_its_review(rt):
+    tools = Waiting()
+    reviews = reviews_of(rt, tools)
+    rid = await reviews.begin(params(), "policy")
+    waiting = asyncio.create_task(reviews.finish(rid))
+    await asyncio.sleep(0.05)
+    assert not waiting.done()
+    tools.go.set()
+    await asyncio.wait_for(waiting, 5)
+    assert store.get(rt.store, rid).state == ReviewState.PASSED
+
+
+async def test_new_findings_are_those_the_running_images_do_not_have(rt, monkeypatch):
+    # Found live: right after an installation nothing of the running version was scanned
+    # yet, so every finding of the new images looked new and the review waited.
+    from opstend import vulndata
+    from opstend.core.models import Finding as Seen
+    from opstend.security import images
+    from opstend.workloads.models import Workload
+    from opstend.workloads.reviews.tools import LiveTools
+
+    def seen(wid, cve, severity="high"):
+        return Seen(id=f"workload/{wid}:{cve}", target=f"workload/{wid}", kind="vulnerability",
+                    severity=severity, title=cve, cve=cve)  # fmt: skip
+
+    async def scan(runner, workloads, service, where=None):
+        out = []
+        for w in workloads:
+            new = any("2.1" in s["image"] for s in w["services"])
+            out += [seen(w["id"], "CVE-OLD")] + ([seen(w["id"], "CVE-NEW")] if new else [])
+        return out, []
+
+    monkeypatch.setattr(images, "scan_with_service", scan)
+    monkeypatch.setattr(vulndata, "client", lambda rt: object())
+    from opstend.workloads.reviews.model import new_review
+
+    r = new_review("kuma", "patch", "2.0.1", "2.1", {"app": NEW})
+    w = Workload.model_validate(rt.store.get("workload", "kuma"))
+    tools = LiveTools(rt, r, w)
+    monkeypatch.setattr(tools, "_runner", lambda: object())
+    found = await tools.scan_new()
+    assert [f.cve for f in found] == ["CVE-NEW"]
+
+
+async def test_a_trial_that_cannot_be_made_now_is_made_again_later(rt):
+    from opstend.workloads.reviews.steps import NotNow
+
+    class Busy(Tools):
+        async def try_copy(self, specs):
+            raise NotNow("Miniflux cannot be backed up right now.")
+
+    reviews = reviews_of(rt, Busy())
+    rid = await reviews.begin(params(), "policy")
+    await asyncio.wait_for(reviews.tasks[rid], 5)
+    assert store.get(rt.store, rid) is None  # not failed: the next window reviews it again
+    assert any(e["action"] == "update.review.not_now" for e in rt.audit.entries(limit=50))
+
+
+async def test_live_tools_tell_a_trial_that_could_not_be_made_from_a_failed_one(rt, monkeypatch):
+    from opstend.workloads.models import Workload
+    from opstend.workloads.reviews.model import new_review
+    from opstend.workloads.reviews.steps import NotNow
+    from opstend.workloads.reviews.tools import LiveTools
+
+    class Ops:
+        async def update(self, *_a, **_k):
+            raise RuntimeError("kuma cannot be backed up right now")
+
+    monkeypatch.setattr(rt.backend, "backup_ops", lambda: Ops(), raising=False)
+    w = Workload.model_validate(rt.store.get("workload", "kuma"))
+    tools = LiveTools(rt, new_review("kuma", "patch", "2.0.1", "2.1", {"app": NEW}), w)
+    with pytest.raises(NotNow):
+        await tools.try_copy([])
+
+
+async def test_a_cancel_another_node_stored_is_not_overwritten(rt):
+    tools = Waiting()
+    reviews = reviews_of(rt, tools)
+    rid = await reviews.begin(params(), "policy")
+    await asyncio.sleep(0.05)
+    r = store.get(rt.store, rid)
+    r.state = ReviewState.CANCELLED
+    await store.save(rt, r)  # served by another controller: this task runs on
+    tools.go.set()
+    await asyncio.wait_for(reviews.tasks[rid], 5)
+    assert store.get(rt.store, rid).state == ReviewState.CANCELLED
+
+
+async def test_a_review_waits_while_an_old_node_cannot_read_it(rt, monkeypatch):
+    from opstend.workloads import reviews as reviews_mod
+
+    tools = Waiting()
+    reviews = reviews_of(rt, tools)
+    rid = await reviews.begin(params(), "policy")
+    await asyncio.sleep(0.05)
+    monkeypatch.setattr(reviews_mod, "old_nodes", lambda _rt: ["node-2"])
+    tools.go.set()
+    await asyncio.wait_for(reviews.tasks[rid], 5)  # ends, no endless failure
+    assert store.get(rt.store, rid).state == ReviewState.RUNNING
+    await reviews.recover()
+    assert not reviews.busy(rid)  # not started again until every node can read it
+
+
+async def test_an_adapter_update_that_only_fixes_is_followed_by_its_true_category(rt):
+    from opstend.core.policy import Autonomy, Category
+
+    reviews = reviews_of(rt, Tools())
+    rid = await reviews.begin(params(kind="adapter", adapter="1.1.0", category="patch"), "policy")
+    await finished(reviews, rid)
+    rt.governor.policy.autonomy[Category.PATCH] = Autonomy.OBSERVE
+    rt.governor.policy.autonomy[Category.UPGRADE] = Autonomy.PROPOSE
+    await reviews.follow()
+    r = store.get(rt.store, rid)
+    assert r.category == "patch"
+    assert r.state == ReviewState.WAITS and [x.kind for x in r.reasons] == ["observe"]
+
+
+async def test_an_adapter_update_that_changes_no_image_is_reviewed(rt):
+    # Found live: version 1.1.0 of an adapter only changed ports and the way out.
+    reviews = reviews_of(rt, Tools())
+    p = params(kind="adapter", adapter="1.1.0", images={}, category="upgrade")
+    rid = await reviews.begin(p, "policy")
+    r = await finished(reviews, rid)
+    assert r.state == ReviewState.PASSED and r.images == {}
+
+
+async def _policy_job(rt, key, steps, category="upgrade"):
+    from opstend.core.jobs import Job
+
+    job = Job(title="t", category=category, target="workload/kuma", reason="r", steps=steps,
+              idempotency_key=key, requested_by="system")  # fmt: skip
+    made = await rt.engine.preview(job, auto_approve=True)
+    assert made.state == "scheduled"  # a new job, as the policy makes it
+    return made
+
+
+def _upgrade_proposes(rt, level=None):
+    from opstend.core.policy import Autonomy, Category
+
+    for policy in (rt.governor.policy, rt.policy):
+        policy.autonomy[Category.UPGRADE] = level or Autonomy.PROPOSE
+        policy.autonomy[Category.PATCH] = level or Autonomy.PROPOSE
+
+
+async def test_the_rules_look_keeps_a_reviewed_job_the_policy_approved(rt):
+    # Found live: a review job of a newer version was asked again at once ("the
+    # automation rules changed"), since its category only proposes.
+    from opstend.core.jobs import JobState, Step
+    from opstend.core.policy import Autonomy
+    from opstend.workloads.reviews.model import review_id
+
+    _upgrade_proposes(rt)
+    rid = review_id("kuma", {"app": NEW}, "")
+    reviewed = await _policy_job(
+        rt, f"app-update-review-start:{rid}",
+        [Step(action="app.update.review", params=params(review=rid))],
+    )  # fmt: skip
+    assert reviewed.state == JobState.SCHEDULED
+    await rt._follow_policy()
+    assert rt.engine.get(reviewed.id).state == JobState.SCHEDULED
+    _upgrade_proposes(rt, Autonomy.OBSERVE)
+    await rt._follow_policy()
+    assert rt.engine.get(reviewed.id).state == JobState.AWAITING_APPROVAL
+
+
+async def test_the_rules_look_keeps_a_takeover_only_of_a_stored_passed_review(rt):
+    """Nothing runs by the rule for reviewed jobs without a stored, passed review of
+    exactly the job's images."""
+    from opstend.core.jobs import JobState, Step
+
+    _, rid = await _passed(rt)
+    _upgrade_proposes(rt)
+
+    def update(images, review=rid):
+        return [Step(action="workload.update",
+                     params={"workload": "kuma", "images": images, "review": review})]  # fmt: skip
+
+    key = f"app-update-review:{rid}"
+    other = "ghcr.io/acme/kuma:2.1@sha256:" + "d" * 64
+    cases = {
+        "exact": (key, update({"app": NEW})),
+        "other bytes": (key, update({"app": other})),
+        "another review named": (key, update({"app": NEW}, review="kuma:" + "0" * 12)),
+        "another action": (key, [Step(action="workload.remove", params={"workload": "kuma"})]),
+        "no key": ("app-update:kuma:x", update({"app": NEW})),
+        "a look-alike key": (f"app-update-reviewer:{rid}", update({"app": NEW})),
+    }
+    made = {}
+    for name, (k, steps) in cases.items():
+        made[name] = await _policy_job(rt, k, steps, category="patch")
+        await rt._follow_policy()
+        expected = JobState.SCHEDULED if name == "exact" else JobState.AWAITING_APPROVAL
+        assert rt.engine.get(made[name].id).state == expected, name
+        await rt.engine.withdraw(made[name].id, "next case")
+    # The review is cancelled (or was never stored): its takeover asks a person.
+    exact = await _policy_job(rt, key, update({"app": NEW}), category="patch")
+    r = store.get(rt.store, rid)
+    r.state = ReviewState.CANCELLED
+    await store.save(rt, r)
+    await rt._follow_policy()
+    assert rt.engine.get(exact.id).state == JobState.AWAITING_APPROVAL
+
+
+async def test_the_kill_switch_pauses_a_reviewed_job(rt):
+    from opstend.core.jobs import JobState, Step
+    from opstend.workloads.reviews.model import review_id
+
+    _upgrade_proposes(rt)
+    rid = review_id("kuma", {"app": NEW}, "")
+    job = await _policy_job(
+        rt, f"app-update-review-start:{rid}",
+        [Step(action="app.update.review", params=params(review=rid))],
+    )  # fmt: skip
+    rt.policy.kill_switch = True
+    await rt._follow_policy()
+    after = rt.engine.get(job.id)
+    assert after.state == JobState.SCHEDULED and "kill switch" in after.message
+
+
+async def test_the_rules_look_asks_again_when_what_the_pass_rested_on_changed(rt):
+    """A takeover the policy scheduled runs by itself only while the application still
+    updates autonomously, the review's job is this one, the category is the review's,
+    every switch the pass rested on is on, a copy is tried again, and every node can
+    read reviews."""
+    from opstend.core.jobs import JobState, Step
+    from opstend.workloads import reviews as reviews_mod
+
+    _, rid = await _passed(rt)
+    _upgrade_proposes(rt)
+    key = f"app-update-review:{rid}"
+    review = store.get(rt.store, rid)
+    category = review.category or ("patch" if review.kind == "patch" else "upgrade")
+
+    def takeover(**more):
+        return [Step(action="workload.update",
+                     params={"workload": "kuma", "images": {"app": NEW}, "review": rid, **more})]  # fmt: skip
+
+    async def asked(steps=None, cat=category):
+        from opstend.core.jobs import Job
+
+        job = Job(title="t", category=cat, target="workload/kuma", reason="r",
+                  steps=steps or takeover(), idempotency_key=key, requested_by="system")  # fmt: skip
+        made = await rt.engine.preview(job, auto_approve=True)
+        assert made.state == JobState.SCHEDULED  # a new job each time, as the policy makes
+        await rt._follow_policy()
+        state = rt.engine.get(made.id).state
+        await rt.engine.withdraw(made.id, "next case")
+        return state == JobState.AWAITING_APPROVAL
+
+    from opstend.core.policy import Autonomy, Category
+
+    for policy in (rt.governor.policy, rt.policy):
+        policy.autonomy[Category.PATCH] = Autonomy.PROPOSE
+    assert not await asked()  # the exact takeover stays
+    assert await asked(takeover(untried=True))  # a takeover always tries a copy again
+    assert await asked(cat="upgrade" if category == "patch" else "patch")
+    # The rule was switched away.
+    doc = rt.store.get("workload", "kuma")
+    rt.store.put("workload", "kuma", {**doc, "updates": "ask"})
+    assert await asked()
+    rt.store.put("workload", "kuma", doc)
+    # The pass rested on wider rights, and that switch is off now.
+    review.relied_on = ["wider_rights"]
+    await store.save(rt, review)
+    assert await asked()
+    review.relied_on = []
+    # A person rejected the takeover the review followed: a new job is not it.
+    review.job = "j-rejected"
+    await store.save(rt, review)
+    assert await asked()
+    review.job = None
+    await store.save(rt, review)
+    # A node cannot read reviews yet.
+    real = reviews_mod.old_nodes
+    reviews_mod.old_nodes = lambda _rt: ["node-2"]
+    try:
+        assert await asked()
+    finally:
+        reviews_mod.old_nodes = real
+    assert not await asked()
+
+
+async def test_a_trial_of_an_adapter_the_catalog_moved_on_from_is_not_made(rt, monkeypatch):
+    from opstend.workloads.models import Workload
+    from opstend.workloads.reviews.model import new_review
+    from opstend.workloads.reviews.steps import NotNow
+    from opstend.workloads.reviews.tools import LiveTools
+
+    class Found:
+        version = "1.2.0"
+
+    w = Workload.model_validate(rt.store.get("workload", "kuma"))
+    r = new_review("kuma", "adapter", "1.0.0", "1.1.0", {}, "1.1.0")
+    tools = LiveTools(rt, r, w)
+    monkeypatch.setattr(tools, "_adapter", lambda: Found())
+
+    class Ops:
+        async def update_adapter(self, *_a, **_k):
+            return {"outcome": Outcome(ok=True)}  # what 1.2.0 would do
+
+    monkeypatch.setattr(rt.backend, "backup_ops", lambda: Ops(), raising=False)
+    with pytest.raises(NotNow):
+        await tools.try_copy([])
+
+
+async def test_a_review_without_new_images_says_nothing_was_scanned(rt):
+    reviews = reviews_of(rt, Tools())
+    rid = await reviews.begin(params(kind="adapter", adapter="1.1.0", images={}), "policy")
+    r = await finished(reviews, rid)
+    texts = [f.text for f in r.at("security").findings]
+    assert any("nothing new to scan" in t for t in texts)
+    assert not any("No new security findings" in t for t in texts)
+
+
+async def test_the_rules_look_does_not_vouch_for_a_takeover_built_again(rt):
+    from opstend.core.jobs import JobState, Step
+
+    _, rid = await _passed(rt)
+    _upgrade_proposes(rt)
+    steps = [Step(action="workload.update",
+                  params={"workload": "kuma", "images": {"app": NEW}, "review": rid,
+                          "source": {"repository": "https://example.org/x", "commit": "a" * 40}})]  # fmt: skip
+    job = await _policy_job(rt, f"app-update-review:{rid}", steps, category="patch")
+    await rt._follow_policy()
+    assert rt.engine.get(job.id).state == JobState.AWAITING_APPROVAL

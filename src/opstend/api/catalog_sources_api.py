@@ -191,7 +191,7 @@ def routes(
         for item in report.found if report else []:
             found.append({**dump(item), "in_catalog": in_catalog(item)})
         return {
-            "checked_at": report.checked_at.isoformat() if report and report.checked_at else None,
+            **follow.look_state(rt),
             "found": found,
             "gaps": dump(report.gaps) if report else [],
             "looking": looking(),
@@ -200,9 +200,11 @@ def routes(
 
     @app.post("/api/catalog/published/look")
     async def look_for_services(_: Any = Depends(operator)) -> dict[str, Any]:
-        """Look in every enabled source now, in the background (up to a few minutes). Read
-        the result with `GET /api/catalog/published`. The leader also looks by itself once
-        a day. Nothing is installed or added to the catalog.
+        """Look in every enabled source now, in the background (up to a few minutes), and
+        then for newer versions of every running application. Read the result with
+        `GET /api/catalog/published`. The leader also looks by itself as the schedule says
+        (`/api/catalog/look`). Nothing is installed; only versions that follow by
+        themselves (`follow`) change the catalog.
         """
         if not looking():
 
@@ -211,6 +213,7 @@ def routes(
                     await published.look_and_keep(rt)
                 except Exception:
                     log.warning("looking for new services failed", exc_info=True)
+                await rt.check_all_app_updates()
 
             rt.published_look = asyncio.create_task(run())
         return {"looking": True}
@@ -304,3 +307,20 @@ def routes(
             return {"saved": await follow.approve(rt, item, text, s.user)}
         except ValueError as exc:
             raise HTTPException(409, str(exc)) from exc
+
+    @app.get("/api/catalog/look")
+    async def look_schedule(_: Any = Depends(admin)) -> dict[str, Any]:
+        """How often OpsTend looks by itself in the sources and for newer versions of the
+        applications: every `interval_hours` (1 to 24, default 6), or `null` for only when a
+        person asks. Administrators only."""
+        return published.look_settings(rt.store).model_dump(mode="json")
+
+    @app.put("/api/catalog/look")
+    async def change_look_schedule(
+        body: published.LookSettings, s: Any = Depends(admin)
+    ) -> dict[str, Any]:
+        """Set how often OpsTend looks by itself (`interval_hours` 1 to 24, or `null`);
+        `422` outside that range. Administrators only."""
+        await rt.write({"op": "meta", "key": published.LOOK, "value": body.model_dump_json()})
+        rt.audit.record(s.user, "catalog.look", "catalog/look", detail=body.model_dump())
+        return body.model_dump(mode="json")

@@ -1,0 +1,148 @@
+"""The ports of an application that runs in a guest of its own stay on its host.
+
+An application in a Proxmox container or a VM has an address of its own. Its old address and
+ports (the host's) keep working, and the public entry reaches it as before, because the host
+passes each published port on to the guest: a small forwarder (the one of `ingress`, under the
+same name `<id>-in-<port>`, so that its checks and the entry's probes work unchanged), on a
+network that may reach the LAN, with the guest's address in its configuration.
+"""
+
+from __future__ import annotations
+
+import ipaddress
+import json
+from dataclasses import dataclass
+
+from opstend.i18n import tr
+from opstend.workloads import ingress
+from opstend.workloads.models import Workload
+from opstend.workloads.plan import UNPRIVILEGED_PORTS, Command
+
+
+@dataclass(frozen=True)
+class Way:
+    """One published port and where it goes."""
+
+    service: str
+    port: int  # the port of the service (and the forwarder's own)
+    address: str  # the guest
+    target_port: int  # where the guest listens (the same, for a container of its own)
+
+
+def ways_for(w: Workload, addresses: dict[str, str], inside_ports: bool = False) -> list[Way]:
+    """The ways of `w`. `addresses` gives each service's guest address; for a VM
+    (`inside_ports`) the guest publishes the ports as the host did (`Workload.host_port`),
+    for a container of its own the service listens on its own port."""
+    out = []
+    for service, port in ingress.ports(w):
+        address = addresses.get(service.name) or addresses.get("*", "")
+        if not address:
+            raise ValueError(tr("The address of {service} is not known.", service=service.name))
+        ipaddress.ip_address(address)
+        target = w.host_port(port.container) if inside_ports else port.container
+        out.append(Way(service.name, port.container, address, target))
+    return out
+
+
+def network_name(w: Workload) -> str:
+    """The network of the forwarders to guests: one of its own, not the isolated entry
+    network of a Podman application (Podman's isolation would keep the forwarder from the
+    guest as well)."""
+    return f"{w.network_name}-gin"
+
+
+def forwarder_command(w: Workload, way: Way, bind: str, dns: tuple[str, ...] = ()) -> list[str]:
+    """Like `plan.forwarder_command`, without the workload's own network (it has none on
+    this host) and with the check aimed at the guest."""
+    name = ingress.container_name(w.id, way.port)
+    return [
+        "podman", "run", "--detach", "--replace",
+        "--name", name,
+        "--label", f"opstend.workload={w.id}",
+        "--network", network_name(w),
+        *(x for s in dns for x in ("--dns", s)),
+        "--cap-drop=ALL",
+        UNPRIVILEGED_PORTS,
+        "--security-opt=no-new-privileges",
+        "--read-only",
+        "--memory=32m",
+        "--restart=always",
+        "--publish", f"{ingress.endpoint(bind, w.host_port(way.port))}:{way.port}/tcp",
+        "--secret",
+        f"{ingress.config_name(w.id, way.port)},type=mount,target={ingress.CONFIG_PATH},mode=0444",
+        "--health-cmd",
+        json.dumps(["busybox", "nc", "-z", "-w", "2", way.address, str(way.target_port)]),
+        f"--health-interval={ingress.HEALTH_EVERY}",
+        '--entrypoint=["haproxy"]',
+        ingress.IMAGE,
+        "-db", "-f", ingress.CONFIG_PATH,
+    ]  # fmt: skip
+
+
+def forward_plan(
+    w: Workload, bind: str, ways: list[Way], dns: tuple[str, ...] = ()
+) -> list[Command]:
+    """What the host runs to pass the ports on: the entry network, then per port its
+    configuration and its forwarder. Safe to run again (it replaces what is there)."""
+    if not ways:
+        return []
+    net = network_name(w)
+    steps = [
+        Command(["podman", "pull", "--quiet", ingress.IMAGE], tr("Download {image}", image=ingress.IMAGE)),
+        Command(
+            ["podman", "network", "create", "--label", f"opstend.workload={w.id}",
+             *(x for s in dns for x in ("--dns", s)), net],
+            tr("Create the entry network"),
+            check=False,
+        )
+    ]  # fmt: skip
+    for way in ways:
+        cfg = ingress.config_name(w.id, way.port)
+        steps.append(
+            Command(["podman", "secret", "rm", cfg], tr("Replace the configuration"), check=False)
+        )
+        steps.append(
+            Command(
+                ["podman", "secret", "create", cfg, "-"],
+                tr("Configure the TCP forwarder for {service}", service=way.service),
+                stdin_text=ingress.config(way.service, way.port, way.address, way.target_port),
+                creates=cfg,
+            )
+        )
+        steps.append(
+            Command(
+                forwarder_command(w, way, bind, dns),
+                tr("Open port {port} for {service}", port=way.port, service=way.service),
+                undo=["podman", "rm", "-f", "--time", "0", ingress.container_name(w.id, way.port)],
+            )
+        )
+    return steps
+
+
+def removal_plan(w: Workload) -> list[Command]:
+    """Take the forwarders and their network away (what `plan.removal_plan` does for the
+    ones of a Podman application)."""
+    steps: list[Command] = []
+    for _, port in ingress.ports(w):
+        steps.append(
+            Command(
+                ["podman", "rm", "-f", "--time", "0", ingress.container_name(w.id, port.container)],
+                tr("Close port {port}", port=port.container),
+                check=False,
+            )
+        )
+        steps.append(
+            Command(
+                ["podman", "secret", "rm", ingress.config_name(w.id, port.container)],
+                tr("Remove the configuration"),
+                check=False,
+            )
+        )
+    steps.append(
+        Command(
+            ["podman", "network", "rm", "-f", network_name(w)],
+            tr("Remove the entry network"),
+            check=False,
+        )
+    )
+    return steps

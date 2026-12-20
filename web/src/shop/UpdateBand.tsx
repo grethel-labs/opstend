@@ -19,11 +19,13 @@ export function UpdateBand({ instance, update, program }: { instance: Instance; 
   const target = review ?? `/apps/${encodeURIComponent(instance.workload)}`;
   const button = update.state === "available" ? t("Update") : review ? (update.state === "reviewing" || update.state === "running" ? t("Follow") : t("Report")) : t("Open");
   const progress = update.step && update.steps ? t("Step {step} of {steps}", { step: update.step, steps: update.steps }) : null;
+  // Only data of its own: the reasons, the progress and the time. The generic sentence (`text`) is never a second line.
+  const detail = [...(update.reasons ?? []).map((r) => r.text), progress, update.scheduled_for ? when(update.scheduled_for, lang) : null].filter(Boolean).join(" · ");
   return (
     <div className={`update-band ${tone}`} data-testid="update-band" data-state={update.state} data-program={program}>
       <div>
         <b>{heads[update.state]}</b>
-        <span className="small"> {update.text}{progress ? ` · ${progress}` : ""}{update.scheduled_for ? ` · ${when(update.scheduled_for, lang)}` : ""}</span>
+        {detail && <div className="small band-detail">{detail}</div>}
       </div>
       <a className="btn small" href={href(target)}>{button}</a>
     </div>

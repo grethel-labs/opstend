@@ -164,7 +164,11 @@ port reachable from outside, a device, a capability) always waits for a person.
 Projects that are made to run under OpsTend publish their adapter themselves, next to
 their code. The catalog shows them under **New services from your sources**, apart from
 the built-in applications, and marks a built-in one when a source publishes a later
-version. **Look for new services** asks the sources now; the leader also asks once a day.
+version. **Look for new services** asks the sources now, and then looks for newer versions
+of every running application; the leader also does both by itself, every 6 hours unless an
+administrator chose another interval from 1 to 24 hours, or only by hand
+(`GET`/`PUT /api/catalog/look`). `GET /api/catalog/published` says when it looked and when it
+looks next (`checked_at`, `next_check_at`).
 Administrators choose the sources under **Sources** in the same card:
 
 | Source | What it finds | What it cannot find |
@@ -217,6 +221,11 @@ names as its homepage, such as the services of grethel-labs) is handled like thi
   use until then, and the audit log records `adapter.follow.approve`. An operator cannot
   approve it, but may add it as a version waiting beside the approved one to try it in a
   sandbox first, as for an adapter you wrote.
+- An entry taken from a source before OpsTend noted where it came from is recognised by
+  itself when it is exactly the file its repository's release `v<version>` published (same
+  definition, same image digests) and no model drafted an adapter with its id; the audit
+  log records `adapter.source`. Otherwise its new versions wait for an administrator, and
+  the reason is shown.
 - Only a strictly higher version follows, never a lower one or a pre-release, and only for
   adapters a person took from a source and approved, or that OpsTend ships. An adapter a
   model drafted from the same repository does not follow.

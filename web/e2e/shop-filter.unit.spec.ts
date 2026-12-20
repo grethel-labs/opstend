@@ -1,6 +1,6 @@
 // Unit tests of how the shop page sorts programs: sections, search, filters and counts.
 import { expect, test } from "@playwright/test";
-import { categories, counts, filterPrograms, isInstalled, sections, withUpdate } from "../src/shop/filter";
+import { categories, capitalise, counts, filterPrograms, isInstalled, sections, withUpdate } from "../src/shop/filter";
 import type { Instance, Program } from "../src/shop/types";
 
 const inst = (over: Partial<Instance> = {}): Instance => ({
@@ -42,10 +42,15 @@ test("search matches name, description, publisher and category, ignoring case an
 test("filters and category combine; counts ignore the segment but follow search and category", () => {
   expect(filterPrograms(all, { q: "", seg: "updates", cat: "all" }).map((p) => p.id)).toEqual(["jellyfin"]);
   expect(filterPrograms(all, { q: "", seg: "available", cat: "Tools" }).map((p) => p.id)).toEqual(["whoami"]);
-  expect(counts(all, { q: "", cat: "all" })).toEqual({ all: 4, installed: 3, available: 1, updates: 1 });
-  expect(counts(all, { q: "", cat: "Tools" })).toEqual({ all: 2, installed: 1, available: 1, updates: 0 });
+  expect(filterPrograms(all, { q: "", seg: "sandboxes", cat: "all" }).map((p) => p.id)).toEqual(["sandboxed"]);
+  expect(counts(all, { q: "", cat: "all" })).toEqual({ all: 4, installed: 3, available: 1, updates: 1, sandboxes: 1 });
+  expect(counts(all, { q: "", cat: "Tools" })).toEqual({ all: 2, installed: 1, available: 1, updates: 0, sandboxes: 1 });
 });
 
 test("categories list only those that occur, with counts, most frequent first then by name", () => {
   expect(categories(all)).toEqual([{ name: "Tools", count: 2 }, { name: "Media", count: 1 }, { name: "Security", count: 1 }]);
+});
+
+test("an unknown category id shows with a capital", () => {
+  expect(["office", "Media", "x"].map(capitalise)).toEqual(["Office", "Media", "X"]);
 });

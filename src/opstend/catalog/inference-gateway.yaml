@@ -1,5 +1,5 @@
-# Vendored unchanged from https://github.com/grethel-labs/inference, release 1.8.1 (asset opstend-inference-gateway.yaml),
-# integration/opstend/inference-gateway.yaml at commit ec441255220911a831346ec52d8b6394c24b3a2e.
+# Vendored unchanged from https://github.com/grethel-labs/inference, release 1.9.0 (asset opstend-inference-gateway.yaml),
+# integration/opstend/inference-gateway.yaml at commit f7c63568e7e67eb57a0eb223f979e40f4f3af7f7.
 # Replace it as a whole with the copy of a later release; do not edit it here.
 # yaml-language-server: $schema=./adapter.schema.json
 # OpsTend adapter for the AI gateway with a local engine on the CPU. See README.md beside
@@ -7,14 +7,19 @@
 # published; this file names what the next release builds.
 id: inference-gateway
 name: AI gateway
-version: "1.8.1"
+version: "1.9.0"
 description: One OpenAI-compatible API for local models (llama.cpp on the CPU), your own subscriptions (ChatGPT through Codex, Gemini, Ollama) and cloud APIs with a key, with a management page.
 category: ai
 homepage: https://github.com/grethel-labs/inference
+program:
+  id: inference
+  variant: "CPU"
+  summary: "Local models run on the processor; subscriptions and cloud providers too."
+  order: 20
 provides: [ai-model]
 services:
   - name: gateway
-    image: ghcr.io/grethel-labs/inference-gateway:1.8.1@sha256:4bd1f1c8709086aa482b636deae98438e99165656ca42b557e82f0d3e3318c20
+    image: ghcr.io/grethel-labs/inference-gateway:1.9.0@sha256:417ff25f1afe7ee9a3a618f137ba4ad31daf09676f3fa59c1a9278f4c8293094
     ports:
       - {container: 9445, exposure: lan}
       # Person keys, local models only: OpsTend publishes it on the public entry when asked (no hostname here).
@@ -31,7 +36,7 @@ services:
     read_only: true
     depends_on: [engine]
   - name: engine
-    image: ghcr.io/grethel-labs/inference:1.8.1@sha256:904f5121276f0f1e2e290e89d5b767dbfe0b209db1cff4ec42f3a4a875240f3c
+    image: ghcr.io/grethel-labs/inference:1.9.0@sha256:6acbc927df0aede174e4d64a0e9ad55ee02d463e5308789c3cb9461a249039be
     ports:
       - {container: 9444, exposure: internal}
       - {container: 9446, exposure: internal}

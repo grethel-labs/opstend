@@ -32,7 +32,7 @@ async def check_host(
     runner = rt.machines[host_id].runner if host_id in rt.machines else None
     if runner is None:
         raise HTTPException(409, tr("OpsTend cannot reach this host."))
-    backend = proxmox_lxc.PROXMOX_LXC
+    backend = proxmox_lxc.backend({})
     try:
         if settings is not None:
             await backend.configure(runner, settings)

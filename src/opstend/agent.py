@@ -62,6 +62,7 @@ OPSTEND_COMMANDS = (
     "proxmox-firewall",
     "resolver-apply",
     "directory-vm",
+    "core-guest",
     "guest-vm",
     "libvirt-vm",
     "lxc-guest",
@@ -261,11 +262,16 @@ class Agent:
     ) -> None:
         """Stream a workload volume out of or into this host (`opstend volume-*`)."""
         from opstend.builder.hostside import IMAGE
-        from opstend.workloads.transfer import BACKUP, VOLUME
+        from opstend.workloads.transfer import BACKUP, LXC_VOLUME, VOLUME
 
         direction, volume = req.get("direction"), str(req.get("volume", ""))
         size = int(req.get("options", 0))
-        known = VOLUME.fullmatch(volume) or BACKUP.fullmatch(volume) or IMAGE.fullmatch(volume)
+        known = (
+            VOLUME.fullmatch(volume)
+            or BACKUP.fullmatch(volume)
+            or LXC_VOLUME.fullmatch(volume)
+            or IMAGE.fullmatch(volume)
+        )
         if direction not in ("export", "import") or not known:
             raise PermissionError("invalid volume copy request")
         if not 0 < size <= MAX_ANSWER:

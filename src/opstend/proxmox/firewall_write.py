@@ -35,6 +35,7 @@ from opstend.adapters.proxmox import Proxmox
 from opstend.i18n import tr
 from opstend.proxmox import firewall
 from opstend.proxmox.firewall import Level, Place
+from opstend.proxmox.firewall_services import ServiceChoice
 
 Scope = Literal["cluster", "node", "guest"]
 
@@ -156,6 +157,9 @@ class Change(BaseModel):
     # More addresses that must keep reaching the host (the first enabling): the networks
     # the person works from, say.
     management: list[str] = Field(default_factory=list, max_length=50)
+    # The first enabling: what the host serves besides OpsTend stays open from where it is
+    # reachable today; a choice narrows one to some networks or closes it.
+    services: list[ServiceChoice] = Field(default_factory=list, max_length=200)
 
     @field_validator("management")
     @classmethod

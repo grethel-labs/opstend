@@ -29,6 +29,7 @@ from opstend import (
     actions,
     ai_keys,
     approval_links,
+    core_move,
     directory,
     directory_backup,
     directory_dns,
@@ -150,6 +151,7 @@ from opstend.vpn.manager import (
     status_on,
 )
 from opstend.workloads import (
+    backends,
     emergency,
     engines,
     fence,
@@ -162,7 +164,10 @@ from opstend.workloads import (
     panel_run,
     proxmox_repos,
     redefine,
+    relocate,
+    relocate_job,
     requirements,
+    reviews,
     upstream,
     uses,
 )
@@ -170,6 +175,9 @@ from opstend.workloads import updates as app_versions
 from opstend.workloads.catalog import PROGRAMS_FEATURE, Adapter, AdapterStatus, load_builtin
 from opstend.workloads.models import Workload, WorkloadState
 from opstend.workloads.registry import Registry
+from opstend.workloads.reviews import demo as review_demo
+from opstend.workloads.reviews import runner as review_runner
+from opstend.workloads.reviews import store as review_store
 from opstend.zorec import selection
 from opstend.zorec.assistant import Zorec
 from opstend.zorec.providers import Kind, Provider, ProviderConfig, ProviderError
@@ -200,6 +208,7 @@ FEATURES = [
     engines.FEATURE,
     selfupdate.RUNTIME_FEATURE,
     secretstore.FEATURE,
+    reviews.FEATURE,
     entry_forward.FEATURE,
     entry_guard.FEATURE,
     quorum.FEATURE,
@@ -386,6 +395,7 @@ class Runtime:
                 lambda: {src.id: src for src in network_modules.sources(self)},
                 self.machines,  # type: ignore[arg-type]
             )
+        backends.CONTEXT["proxmox"] = self.proxmox_clients
         actions.register(self.registry, self.store, self.backend)
         self.registry.register(directory_setup.Setup(self))
         self.registry.register(pve_on_node.AdoptOnNode(self))
@@ -396,11 +406,13 @@ class Runtime:
         self.registry.register(directory_resolver.Resolvers(self))
         proxmox_repos.register(self)
         self.registry.register(directory_vm.MakeVm(self))
+        core_move.register(self)
         self.registry.register(directory_realm.MakeRealm(self))
         self.registry.register(directory_backup.BackUp(self))
         self.registry.register(directory_hosts.Enroll(self))
         self.registry.register(directory_hosts.Unenroll(self))
         self.registry.register(panel_run.PanelAction(self))
+        relocate_job.register(self)
         self.images = self._images()
         self.builds = self._builder()
         self.catalog_trials = CatalogTrials(
@@ -419,6 +431,10 @@ class Runtime:
         self.published_look: asyncio.Task[Any] | None = None
         self.catalog_assessment = CatalogAssessment(self)
         self.backend.builds = self.builds
+        self.reviews = review_runner.Reviews(
+            self, tools_for=review_demo.tools if self.demo else None
+        )
+        self.backend.reviews = self.reviews
         self.backend.images = self.images
         self.backend.remove_node = self.remove_node
         self.backend.secrets = self.secrets_action
@@ -981,10 +997,13 @@ class Runtime:
             self._tasks.append(asyncio.create_task(self._loop(self._send_views, 2.0)))
         self._tasks.append(asyncio.create_task(self._loop(self._watch_model_table, 600.0)))
         self._tasks.append(asyncio.create_task(self._loop(self.builds.recover, 15.0)))
+        self._tasks.append(asyncio.create_task(self._loop(self.reviews.recover, 15.0)))
         self._tasks.append(asyncio.create_task(self._loop(self.catalog_trials.recover, 15.0)))
         if not self.demo:
             self._tasks.append(
-                asyncio.create_task(self._loop(lambda: published.look_when_due(self), 3600.0))
+                asyncio.create_task(
+                    self._loop(lambda: published.look_when_due(self), published.LOOK_ROUND)
+                )
             )
         if not self.demo:
             self._tasks.append(asyncio.create_task(self._loop(self._notify, 30.0)))
@@ -1023,6 +1042,7 @@ class Runtime:
             with contextlib.suppress(OSError):
                 self._beacons = await discovery.listen_beacons(self._on_beacon)
         self._tasks.append(asyncio.create_task(self._loop(self._scan_when_asked, 2.0)))
+        self._tasks.append(asyncio.create_task(self._loop(self._core_move_watch, 5.0)))
         if not self.demo:
             self._tasks.append(asyncio.create_task(self._loop(self._recheck_service, 60.0)))
         if self.demo:
@@ -1136,12 +1156,14 @@ class Runtime:
         result: dict[str, Any] = resp.json()
         return result
 
-    async def issue_join_token(self, external: bool = False, trust: str = "") -> str:
+    async def issue_join_token(
+        self, external: bool = False, trust: str = "", ttl_minutes: int = 30
+    ) -> str:
         ca = self.identity.ca() if self.identity else None
         if ca is None:
             raise RuntimeError("only the node that created the cluster can issue join tokens")
         address = f"{self.config.node.address}:{self.config.listen.web.rpartition(':')[2]}"
-        issued = ca.issue_token(address=address)
+        issued = ca.issue_token(ttl_minutes=ttl_minutes, address=address)
         secret = ClusterCA.parse_token(issued.token)[1]
         await self.write(
             {
@@ -1382,6 +1404,12 @@ class Runtime:
         if vpn is None:
             return {}
         return await asyncio.wait_for(status_on(self.runner_for(vpn.hub_node)), 20)
+
+    def proxmox_clients(self) -> list[Any]:
+        """The API clients of every Proxmox system OpsTend has (for the runtimes that need
+        them, `workloads.backends.CONTEXT`)."""
+        self.refresh_integrations()
+        return list(self.integrations.proxmox)
 
     def proxmox_adapter(self, cluster_id: str) -> Any:
         self.refresh_integrations()
@@ -1640,7 +1668,9 @@ class Runtime:
         with contextlib.suppress(TimeoutError):
             await asyncio.wait_for(asyncio.gather(*self._tasks, return_exceptions=True), 5)
         # A running build removes its sandbox when it is cancelled.
+        # So does the trial of a running review; the next leader goes on with its step.
         building = [t for t in self.builds.tasks.values() if not t.done()]
+        building += [t for t in self.reviews.tasks.values() if not t.done()]
         for task in building:
             task.cancel()
         with contextlib.suppress(TimeoutError):
@@ -1700,7 +1730,9 @@ class Runtime:
         return frozenset(found)
 
     def _busy(self) -> set[str]:
-        return {item for _lane, touched, _task in self._active.values() for item in touched}
+        running = {item for _lane, touched, _task in self._active.values() for item in touched}
+        # A review's copy and its backup are in use while it runs, job or not.
+        return running | self.reviews.touching()
 
     async def dispatch(self) -> None:
         """Start every due job that may run now; this is the only place jobs are started.
@@ -1785,7 +1817,7 @@ class Runtime:
                     continue
             if all(step.action in DATA_ACTIONS for step in job.steps):
                 lane, limit = "copy", MAX_COPIES
-            elif job.approved_by == "policy":
+            elif job.by_policy:
                 lane, limit = "automatic", 1
             else:
                 lane, limit = "person", MAX_PERSONAL
@@ -1803,7 +1835,7 @@ class Runtime:
         policy = self.policy
         now = datetime.now(UTC)
         for job in self.engine.list(open_only=True):
-            if job.state != JobState.SCHEDULED or job.approved_by != "policy":
+            if job.state != JobState.SCHEDULED or not job.by_policy:
                 continue
             if job.id in self._active or job.category not in Category:
                 continue
@@ -1813,8 +1845,16 @@ class Runtime:
                 for step in job.steps
             )
             app_job = any(step.action == operations.ACTION for step in job.steps)
+            # A review of the rule `autonomous` and the takeover of a review stored as
+            # passed, with exactly its images: the policy approved them by its narrow
+            # rule, which holds unless the category only reports (core.policy,
+            # `reviewed`). Anything else asks a person again.
+            reviewed = review_store.vouches(self.store, job) and not reviews.old_nodes(self)
+            allowed = Autonomy(level) == Autonomy.AUTO or (
+                reviewed and Autonomy(level) != Autonomy.OBSERVE
+            )
             if (
-                Autonomy(level) != Autonomy.AUTO
+                not allowed
                 or (host_job and not self.host_changes.full_automation)
                 or (app_job and not self.application_operations.full_automation)
             ):
@@ -1953,18 +1993,44 @@ class Runtime:
                             "curated": curated})  # fmt: skip
         return out
 
+    def app_check_window(self) -> timedelta | None:
+        """How old the last version look of an application may be: the catalog's look
+        schedule (`builder.published.LOOK`); None when a person looks only by hand."""
+        hours = published.look_settings(self.store).interval_hours
+        return timedelta(hours=hours) if hours is not None else None
+
+    def _app_checks(self) -> list[str]:
+        """Running production applications whose versions are looked at."""
+        return [
+            doc["id"]
+            for doc in self.store.list("workload")
+            if doc.get("environment", "production") == "production"
+            and doc.get("state") == "running"
+            and doc.get("updates") != "off"
+        ]
+
+    async def check_all_app_updates(self) -> None:
+        """Look for newer versions of every running application now, one after the other
+        (`POST /api/catalog/published/look`). One that cannot be asked does not stop the
+        others."""
+        for workload_id in self._app_checks():
+            try:
+                await self.check_app_updates(workload_id)
+            except Exception:  # each application on its own; the reason is logged
+                log.warning("looking for versions of %s failed", workload_id, exc_info=True)
+
     async def _check_app_updates(self) -> None:
-        """Every application twice a day, one per round, to stay within registry limits."""
-        stale = datetime.now(UTC) - timedelta(hours=12)
-        for doc in self.store.list("workload"):
-            if doc.get("environment", "production") != "production":
-                continue
-            if doc.get("state") != "running" or doc.get("updates") == "off":
-                continue
-            known = self.store.get("app_update", doc["id"])
+        """Every application within the look schedule, one per round, to stay within
+        registry limits; not at all by itself when a person looks only by hand."""
+        window = self.app_check_window()
+        if window is None:
+            return
+        stale = datetime.now(UTC) - window
+        for workload_id in self._app_checks():
+            known = self.store.get("app_update", workload_id)
             if known and datetime.fromisoformat(known["checked_at"]) > stale:
                 continue
-            await self.check_app_updates(doc["id"])
+            await self.check_app_updates(workload_id)
             return
 
     def removal_plan(self, node_id: str) -> dict[str, list[str]]:
@@ -2547,10 +2613,19 @@ class Runtime:
             workloads=self.store.list("workload"),
             backups=self.store.list("backup"),
             app_updates=self.store.list("app_update"),
+            update_reviews=self.store.list(reviews.KIND),
+            reviews_ok=not reviews.old_nodes(self),
             app_notes=self.store.list(upstream.KIND),
             adapter_updates=self.adapter_updates(),
             hosts=fleet.hosts(),
             rewires=rewires,
+            relocations_due=[
+                {"workload": r.workload, "from_runtime": r.from_runtime}
+                for r in (
+                    relocate.Relocation.model_validate(d) for d in self.store.list(relocate.KIND)
+                )
+                if relocate.due(r)
+            ],
             update_modes={
                 h.id: host_mode.effective(self.store, h)
                 for h in fleet.hosts()
@@ -2854,6 +2929,10 @@ class Runtime:
         """A person asked for a scan (`POST /api/security/scan`): the leader runs it."""
         if security_scan.requested(self.store) and not self._scan_lock.locked():
             await self._scan()
+
+    async def _core_move_watch(self) -> None:
+        """A controller that was just moved into its container proves that it is well."""
+        await core_move.watch(self)
 
     async def _recheck_service(self) -> None:
         """While the vulnerability data service did not answer: scan as soon as it does."""

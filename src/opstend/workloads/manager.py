@@ -16,7 +16,7 @@ from opstend.adapters.runner import CommandError, Runner
 from opstend.core.models import Host, HostDevice, Model
 from opstend.i18n import tr
 from opstend.secrets import Vault
-from opstend.workloads import ingress, prep_diagnostics
+from opstend.workloads import guest_forward, ingress, prep_diagnostics
 from opstend.workloads.backends import backend_for, publishes_on_host
 from opstend.workloads.backends import podman as podman_backend
 from opstend.workloads.catalog import Adapter, SettingType
@@ -529,6 +529,26 @@ async def remove(w: Workload, runner: Runner, purge: bool) -> None:
     for cmd in backend_for(w).removal_plan(w, purge):
         data = cmd.stdin_text.encode() if cmd.stdin_text is not None else None
         await runner.run(cmd.argv, check=False, input_data=data)
+    if not publishes_on_host(w):  # the forwarders on the host that passed its ports on
+        for cmd in guest_forward.removal_plan(w):
+            await runner.run(cmd.argv, check=False)
+
+
+async def forward_ports(w: Workload, runner: Runner, bind: str) -> None:
+    """For an application in guests of its own: make the forwarders on its host that pass
+    its published ports on to the guests (the host's address and ports stay as they were,
+    and the public entry reaches the application as before). Safe to run again."""
+    backend = backend_for(w)
+    found = await backend.states(runner, backend.units(w), timeout=60, strict=True)
+    addresses: dict[str, str] = {}
+    for service in w.services:
+        state = found.get(w.container(service.name))
+        if state is not None and state.addresses:
+            addresses[service.name] = next(iter(state.addresses.values()))
+    steps = guest_forward.forward_plan(w, bind, guest_forward.ways_for(w, addresses))
+    for cmd in steps:
+        data = cmd.stdin_text.encode() if cmd.stdin_text is not None else None
+        await runner.run(cmd.argv, check=cmd.check, input_data=data, timeout=300)
 
 
 class IngressError(RuntimeError):
@@ -539,7 +559,7 @@ async def verify_ingress(
     w: Workload, runner: Runner, bind: str, *, backend_ready: bool = True
 ) -> None:
     if not publishes_on_host(w):
-        return  # no forwarder on the host; its ports are those of its units' own addresses
+        await forward_ports(w, runner, bind)  # its units have addresses of their own
     for service, port in ingress.ports(w):
         outside = w.host_port(port.container)
         wanted = ingress.Probe.model_validate(

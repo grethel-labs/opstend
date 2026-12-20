@@ -651,6 +651,7 @@ async def try_out(
     settle: float = trial.SETTLE_SECONDS,
     key: str = "",
     partial: bool = False,
+    inspect: trial.Inspect | None = None,
 ) -> trial.Outcome:
     """Start the sealed sandbox `copy` on the application's host and run its checks;
     removes everything of it afterwards (containers, outbound proxy, networks, secrets,
@@ -702,6 +703,9 @@ async def try_out(
             return await trial.failed(copy, side.runner, hidden, said)
         outcome = await trial.observe(copy, side.runner, hidden, settle)
         outcome.restored, outcome.staged = restored, staging.copied
+        if inspect is not None and outcome.ok:
+            # While it still runs, before everything of it is removed (probes of a review).
+            outcome.inspected = await inspect(copy, side.runner)
         return outcome
     finally:
         await trial.discard(copy, side.runner)
@@ -722,6 +726,7 @@ async def rehearse(
     way_out: NetworkPolicy | None = None,
     key: str = "",
     partial: bool = False,
+    inspect: trial.Inspect | None = None,
 ) -> trial.Outcome:
     """Start `snapshot` from the backup in a sealed sandbox and run its checks.
 
@@ -737,7 +742,7 @@ async def rehearse(
     copy = rehearsal(record, snapshot, side.host_id, way_out)
     return await try_out(
         copy, side, vault, pull, record=record, storage=storage, production=production,
-        seen_by=seen_by, say=say, settle=settle, key=key, partial=partial,
+        seen_by=seen_by, say=say, settle=settle, key=key, partial=partial, inspect=inspect,
     )  # fmt: skip
 
 

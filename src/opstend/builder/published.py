@@ -49,8 +49,8 @@ import json
 import logging
 import os
 import re
-from collections.abc import Callable, Iterable
-from datetime import datetime
+from collections.abc import Callable, Iterable, Mapping
+from datetime import datetime, timedelta
 from enum import StrEnum
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
@@ -84,6 +84,7 @@ log = logging.getLogger("opstend.published")
 
 META = "catalog.sources"  # replicated: the sources a person chose
 REPORT = "catalog.published"  # replicated: what the last look found
+LOOK = "catalog.look"  # replicated: how often the leader looks by itself
 TOPIC = "opstend-service"
 DEFAULT_OWNER = "grethel-labs"
 ADAPTER_LABEL = "opstend.adapter"
@@ -108,7 +109,8 @@ FILE_HOSTS = frozenset({"raw.githubusercontent.com", "github.com"})
 ASSET_HOSTS = frozenset({"release-assets.githubusercontent.com", "objects.githubusercontent.com"})
 TIMEOUT = 15.0  # seconds for one request
 SOURCE_SECONDS = 120.0  # for everything of one source
-FRESH = 24 * 3600.0  # the leader looks again by itself after this long
+DEFAULT_HOURS = 6  # the leader looks by itself this often unless a person chose otherwise
+LOOK_ROUND = 300.0  # seconds between two questions whether a look is due
 MAX_SOURCES = 10
 MAX_REPOSITORIES = 20
 MAX_IMAGES = 20
@@ -310,6 +312,17 @@ class Found(Localized):
     builtin_version: str | None = None  # of the adapter with this id OpsTend ships
     newer: bool = False  # a later version than the one OpsTend ships
     follow: Follow | None = None  # a version of an approved or built-in catalog entry
+
+
+class Earlier(BaseModel):
+    """The adapter file a found service had at an older release: the one of an approved
+    catalog entry, to recognise it as the project's own adapter (`builder.follow`)."""
+
+    version: str
+    release: str
+    file: str
+    sha256: str
+    text: str
 
 
 class Gap(Localized):
@@ -534,15 +547,23 @@ class Finder:
         self.registry = registry or Registry(transport)
         self.verify = verify or verify_bundle
         self.texts: dict[str, str] = {}  # key -> the adapter file as found
+        self.earlier: dict[str, Earlier] = {}  # key -> the same file at the entry's version
         self.lock = asyncio.Lock()
 
     async def look(
-        self, sources: Sources, tokens: dict[str, str], shipped: dict[str, Adapter]
+        self,
+        sources: Sources,
+        tokens: dict[str, str],
+        shipped: dict[str, Adapter],
+        earlier: Mapping[str, str] | None = None,
     ) -> Report:
-        """Ask every enabled source. A source that cannot be asked is a gap, not silence."""
+        """Ask every enabled source. A source that cannot be asked is a gap, not silence.
+        `earlier` (adapter id -> version) names approved catalog entries whose own release
+        is fetched too, so that `builder.follow` can recognise them (`Finder.earlier`)."""
         async with self.lock:
             report = Report(checked_at=utcnow())
             texts: dict[str, str] = {}
+            olds: dict[str, Earlier] = {}
             images: dict[str, ImageCheck] = {}
             for source in sources.sources:
                 if not source.enabled:
@@ -566,6 +587,8 @@ class Finder:
                             await self._hub(web, source, found, gaps)
                         for item, text in found:
                             await self._check(web, item, text, shipped, images)
+                        if earlier and source.kind == SourceKind.GITHUB:
+                            await self._earlier(web, source, found, earlier, olds)
                 except TimeoutError:
                     gaps.append(Gap(source=source.id, text=tr("Looking took too long.")))
                 except Unavailable as exc:
@@ -585,7 +608,48 @@ class Finder:
                         report.found.append(item)
                 report.gaps += gaps
             self.texts = texts
+            self.earlier = olds
             return report
+
+    async def _earlier(
+        self,
+        web: Web,
+        source: CatalogSource,
+        found: list[tuple[Found, str]],
+        earlier: Mapping[str, str],
+        olds: dict[str, Earlier],
+    ) -> None:
+        """For each found service whose id names an entry in `earlier` at another version,
+        the same file of that repository's release `v<version>`."""
+        for item, _ in found:
+            version = earlier.get(item.adapter)
+            path = github_path(item.repository)
+            if version is None or version == item.version or path is None:
+                continue
+            try:
+                release = await web.json(
+                    f"{API}/repos/{path}/releases/tags/{quote('v' + version, safe='')}"
+                )
+                if (
+                    not isinstance(release, dict)
+                    or release.get("draft")
+                    or release.get("tag_name") != f"v{version}"
+                ):
+                    continue
+                at: list[tuple[Found, str]] = []
+                await self._read(web, source, path, release, at, [])
+            except Unavailable:
+                continue
+            for old, text in at:
+                if old.file == item.file and old.adapter == item.adapter:
+                    olds[item.key] = Earlier(
+                        version=version,
+                        release=str(old.release),
+                        file=old.file,
+                        sha256=old.sha256,
+                        text=text,
+                    )
+                    break
 
     def text(self, key: str) -> str | None:
         return self.texts.get(key)
@@ -635,6 +699,18 @@ class Finder:
         if release is None:
             gaps.append(Gap(source=source.id, subject=path, text=tr("It has no release yet.")))
             return
+        await self._read(web, source, path, release, found, gaps)
+
+    async def _read(
+        self,
+        web: Web,
+        source: CatalogSource,
+        path: str,
+        release: dict[str, Any],
+        found: list[tuple[Found, str]],
+        gaps: list[Gap],
+    ) -> None:
+        """The adapters of one release: its assets, or the files at the tag's commit."""
         tag = str(release["tag_name"])
         commit_doc = await web.json(f"{API}/repos/{path}/commits/{quote(tag, safe='')}")
         commit = commit_doc.get("sha") if isinstance(commit_doc, dict) else None
@@ -1067,21 +1143,58 @@ async def look_and_keep(rt: Runtime) -> Report:
     """Look in every enabled source now and keep the result in the replicated store."""
     sources = load(rt.store)
     secrets, gaps = await tokens(sources, rt.vault.reveal)
-    report = await rt.published.look(sources, secrets, rt.catalog)
-    report.gaps = gaps + report.gaps
     from opstend.builder import follow  # it reads this module's models
 
+    earlier = follow.unrecognised(rt.store, rt.adapters())
+    report = await rt.published.look(sources, secrets, rt.catalog, earlier)
+    report.gaps = gaps + report.gaps
     await follow.follow_all(rt, report, sources)
     await rt.write({"op": "meta", "key": REPORT, "value": report.model_dump_json()})
     return report
 
 
+class LookSettings(BaseModel):
+    """How often OpsTend looks by itself, in the sources and for newer versions of the
+    applications: every `interval_hours` (1 to 24), or only when asked (`null`)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    interval_hours: int | None = Field(
+        default=DEFAULT_HOURS,
+        ge=1,
+        le=24,
+        description="hours between two looks (1 to 24); null: only when a person asks",
+    )
+
+
+def look_settings(store: Any) -> LookSettings:
+    raw = store.meta(LOOK)
+    if not raw:
+        return LookSettings()
+    try:
+        return LookSettings.model_validate_json(raw)
+    except ValueError:
+        log.warning("the stored look schedule is unreadable; using the default")
+        return LookSettings()
+
+
+def next_check(checked_at: datetime | None, hours: int | None) -> datetime | None:
+    """When the leader looks next by itself: never with no schedule, now when it never
+    looked."""
+    if hours is None:
+        return None
+    if checked_at is None:
+        return utcnow()
+    return checked_at + timedelta(hours=hours)
+
+
 async def look_when_due(rt: Runtime) -> None:
-    """The leader looks by itself once a day while a source is enabled."""
+    """The leader looks by itself as the schedule says, while a source is enabled."""
     if not any(s.enabled for s in load(rt.store).sources):
         return
     last = kept(rt.store)
-    if last and last.checked_at and (utcnow() - last.checked_at).total_seconds() < FRESH:
+    due = next_check(last.checked_at if last else None, look_settings(rt.store).interval_hours)
+    if due is None or utcnow() < due:
         return
     try:
         await look_and_keep(rt)
@@ -1090,15 +1203,19 @@ async def look_when_due(rt: Runtime) -> None:
 
 
 __all__ = [
+    "DEFAULT_HOURS",
     "HOSTS",
+    "LOOK",
     "META",
     "REPORT",
     "CatalogSource",
+    "Earlier",
     "Finder",
     "Follow",
     "Found",
     "Gap",
     "ImageCheck",
+    "LookSettings",
     "Refused",
     "Report",
     "SourceKind",
@@ -1109,7 +1226,9 @@ __all__ = [
     "kept",
     "load",
     "look_and_keep",
+    "look_settings",
     "look_when_due",
+    "next_check",
     "taken_id",
     "tokens",
     "verify_bundle",

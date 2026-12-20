@@ -6,6 +6,10 @@ releases too, until OpsTend ships a version that is at least as new.
 The sources are the recorded API shapes of test_published_services.
 """
 
+import hashlib
+import time
+
+import httpx
 import pytest
 import yaml
 from fastapi.testclient import TestClient
@@ -17,7 +21,8 @@ from opstend.config import Config
 from opstend.runtime import Runtime
 from opstend.workloads import pending, redefine
 from opstend.workloads.catalog import Adapter, AdapterStatus
-from test_published_services import ADAPTER, World, acme, look
+from opstend.workloads.registry import Registry
+from test_published_services import ADAPTER, SIGNER, World, acme, anywhere, look
 
 OLD_DIGEST = "sha256:" + "c" * 64
 
@@ -260,8 +265,10 @@ def test_an_adapter_a_model_drafted_from_the_repository_does_not_follow(web):
     approved(web)
     web.rt.store.delete(follow.KIND, "notes")
     (item,) = look(web, World())["found"]
-    assert item["follow"] is None
+    assert item["follow"]["state"] == "waits", "never by itself"
+    assert "cannot be recognised" in item["follow"]["reasons"][0]["text"]
     assert web.rt.store.get("adapter", "notes")["version"] == "1.0.0"
+    assert web.rt.store.get(follow.KIND, "notes") is None
 
 
 def test_one_unsigned_image_of_two_keeps_the_version_waiting():
@@ -294,3 +301,146 @@ def test_one_unsigned_image_of_two_keeps_the_version_waiting():
     assert [r.text for r in state.reasons] == [
         "worker: the image has no verified signed build record."
     ]
+
+
+# -- entries taken before OpsTend noted their repository ---------------------------------
+
+OLD_TEXT = ADAPTER.replace('version: "2.0.0"', 'version: "1.0.0"').replace(
+    "image: ghcr.io/acme/notes:2.0.0", f"image: ghcr.io/acme/notes:1.0.0@{OLD_DIGEST}"
+)
+
+
+def taken_before(web, text: str = OLD_TEXT) -> None:
+    """notes 1.0.0, taken from acme/notes and approved before `adapter_source` existed."""
+    from opstend.builder import draft
+
+    checked = draft.check(
+        text, text, set(), "notes", "https://github.com/acme/notes", by_person=True,
+        published=True,
+    )  # fmt: skip
+    assert checked.adapter is not None, checked.problems
+    doc = checked.adapter.model_dump(mode="json")
+    doc.update(status="approved", origin="https://github.com/acme/notes", notes=["Taken from"])
+    web.rt.store.put("adapter", "notes", doc)
+
+
+def with_old_release(world: World, text: str = OLD_TEXT):
+    """The world, plus the release v1.0.0 with its own adapter file."""
+    old = text.encode()
+    url = "https://github.com/acme/notes/releases/download/v1.0.0/opstend-adapter.yaml"
+
+    def serve(request):
+        host, path = request.url.host, request.url.path
+        if host == "api.github.com" and path == "/repos/acme/notes/releases/tags/v1.0.0":
+            assets = [{"name": "opstend-adapter.yaml", "size": len(old),
+                       "browser_download_url": url}]  # fmt: skip
+            return httpx.Response(200, json={"tag_name": "v1.0.0", "assets": assets})
+        if host == "api.github.com" and path == "/repos/acme/notes/commits/v1.0.0":
+            return httpx.Response(200, json={"sha": "d" * 40})
+        if (
+            host == "github.com"
+            and path == "/acme/notes/releases/download/v1.0.0/opstend-adapter.yaml"
+        ):
+            return httpx.Response(
+                302, headers={"location": "https://release-assets.githubusercontent.com/asset/old"}
+            )
+        if host == "release-assets.githubusercontent.com" and path == "/asset/old":
+            return httpx.Response(200, content=old)
+        return world(request)
+
+    return serve
+
+
+def look_old(web, world: World, text: str = OLD_TEXT) -> dict:
+    serve = with_old_release(world, text)
+    transport = httpx.MockTransport(serve)
+    web.rt.published = published.Finder(
+        transport,
+        Registry(transport, allowed=anywhere),
+        lambda _b, _r: (SIGNER, {"subject": [{"digest": {"sha256": world.image_digest[7:]}}]}),
+    )
+    assert web.post("/api/catalog/published/look").json() == {"looking": True}
+    for _ in range(200):
+        found = web.get("/api/catalog/published").json()
+        if not found["looking"]:
+            return found
+        time.sleep(0.02)
+    raise AssertionError("looking did not end")
+
+
+def test_an_entry_taken_before_is_recognised_by_its_own_release_and_follows(web):
+    acme(web)
+    taken_before(web)
+    world = World()
+    (item,) = look_old(web, world)["found"]
+    assert item["follow"]["state"] == "followed", item["follow"]
+    assert web.rt.store.get(follow.KIND, "notes")["repository"] == "https://github.com/acme/notes"
+    (noted,) = [e for e in web.rt.audit.entries() if e["action"] == "adapter.source"]
+    assert noted["actor"] == "opstend"
+    assert noted["detail"]["release"] == "v1.0.0"
+    assert noted["detail"]["sha256"] == hashlib.sha256(OLD_TEXT.encode()).hexdigest()
+    assert web.rt.store.get("adapter", "notes")["version"] == "2.0.0"
+
+
+def test_an_entry_that_differs_from_its_release_is_not_recognised(web):
+    acme(web)
+    taken_before(web, OLD_TEXT.replace("Keeps notes.", "Keeps other notes."))
+    (item,) = look_old(web, World())["found"]
+    assert item["follow"]["state"] == "waits"
+    (reason,) = item["follow"]["reasons"]
+    assert "differs from the file the release publishes" in reason["text"]
+    assert "take it again" in reason["text"]
+    assert web.rt.store.get(follow.KIND, "notes") is None
+    assert web.rt.store.get("adapter", "notes")["version"] == "1.0.0"
+    # An administrator may still approve the new version; then it is noted.
+    assert web.post("/api/catalog/published/approve", json={"key": item["key"]}).json() == {
+        "saved": "notes"
+    }
+    assert web.rt.store.get(follow.KIND, "notes") is not None
+
+
+def test_an_entry_with_other_image_digests_is_not_recognised(web):
+    acme(web)
+    taken_before(web, OLD_TEXT.replace(OLD_DIGEST, "sha256:" + "e" * 64))
+    (item,) = look_old(web, World())["found"]
+    assert "images are not the ones" in item["follow"]["reasons"][0]["text"]
+
+
+def test_an_entry_a_model_drafted_is_not_recognised(web):
+    acme(web)
+    taken_before(web)
+    web.rt.store.put("adapter_build", "b1", {"id": "b1", "adapter_id": "notes"})
+    (item,) = look_old(web, World())["found"]
+    assert item["follow"]["state"] == "waits"
+    assert "a model drafted" in item["follow"]["reasons"][0]["text"]
+    assert web.rt.store.get(follow.KIND, "notes") is None
+
+
+def test_an_entry_at_the_found_version_is_recognised_from_the_found_file(web):
+    acme(web)
+    world = World()
+    text = ADAPTER.replace(
+        "image: ghcr.io/acme/notes:2.0.0", f"image: ghcr.io/acme/notes:2.0.0@{world.image_digest}"
+    )
+    world.adapter = text.encode()
+    world.asset_digest = "sha256:" + hashlib.sha256(world.adapter).hexdigest()
+    taken_before(web, text)
+    (item,) = look_old(web, world)["found"]
+    assert item["follow"]["state"] == "current"
+    assert web.rt.store.get(follow.KIND, "notes") is not None
+
+
+def test_what_waits_is_read_for_the_applications_page(web):
+    acme(web)
+    approved(web, text=ADAPTER.replace("exposure: lan", "exposure: internal"))
+    look(web, World())
+    waits = follow.waiting(web.rt.store, "notes")
+    assert waits is not None and (waits["version"], waits["status"]) == ("2.0.0", "waits")
+    (item,) = web.get("/api/catalog/published").json()["found"]
+    assert waits["key"] == item["key"]
+    look(web, World())
+    assert follow.waiting(web.rt.store, "notes")["key"] == item["key"], "stable while it waits"
+    assert [r.text for r in waits["reasons"]] == [
+        "Port 8080 of web becomes reachable in your network"
+    ]
+    assert follow.waiting(web.rt.store, "other") is None

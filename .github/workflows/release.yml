@@ -54,6 +54,11 @@ jobs:
           (cd web && npm version --no-git-tag-version --allow-same-version "${VERSION}" >/dev/null)
       - run: npm ci && npm run build
         working-directory: web
+      - name: Build the secret starter (static, amd64 and arm64)
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends gcc libc6-dev gcc-aarch64-linux-gnu libc6-dev-arm64-cross file
+          scripts/ci/build-starter.sh
       - run: uv build --wheel && uv build --sdist
       - name: Collect release files
         run: |

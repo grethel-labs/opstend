@@ -20,6 +20,7 @@ from opstend.workloads import manager
 from opstend.workloads.models import Environment
 
 if TYPE_CHECKING:
+    from opstend.engine_control import ControlError
     from opstend.runtime import Runtime
 
 log = logging.getLogger("opstend.model_service")
@@ -431,6 +432,24 @@ class TableAdd(BaseModel):
         default="", max_length=60, description="The engine that downloads and checks it; empty: "
         "the one Zorec uses",
     )  # fmt: skip
+    discovered: bool = Field(
+        default=False,
+        description="The files are a discovered candidate of this engine: refused unless it "
+        "verified every file the entry pins, for this repository and revision",
+    )
+
+
+class Refresh(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    engine: str = Field(max_length=60, description="The engine's application id")
+
+
+class Admit(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    engine: str = Field(max_length=60, description="The engine's application id")
+    repository: str = Field(max_length=200, description="A candidate's OWNER/NAME")
+    revision: str = Field(max_length=64, description="Its full commit id (40 hex digits)")
+    files: list[str] = Field(description="1 to 16 of its GGUF files")
 
 
 class Replace(BaseModel):
@@ -472,6 +491,28 @@ def _engine(rt: Runtime, wanted: str) -> dict[str, Any]:
     return found.model_dump(mode="json")
 
 
+def _named_engine(rt: Runtime, wanted: str) -> Any:
+    """The engine a request names; never a default."""
+    from opstend.workloads import engines
+
+    found = next((w for w in engines.every(rt) if w.id == wanted), None)
+    if found is None:
+        raise HTTPException(404, tr("There is no such engine. Name one of the Inference page."))
+    return found
+
+
+def _refused(exc: ControlError) -> HTTPException:
+    """The API's status for an engine's answer: 400 is a bad request, 409 and 404 (a
+    release without the route) a state that does not allow it, anything else its failure."""
+    status = {400: 422, 404: 409, 409: 409}.get(exc.status, 502)
+    return HTTPException(status, str(exc))
+
+
+def _approved(w: Any) -> list[str]:
+    said = str((w.settings or {}).get("hub_catalog") or "")
+    return [part.strip() for part in said.split(",") if part.strip()]
+
+
 def _fits(rt: Runtime, engine: dict[str, Any], entry: dict[str, Any]) -> dict[str, Any]:
     """Memory each profile needs on the engine's host, as if its model were unloaded."""
     from opstend import model_replace
@@ -492,7 +533,7 @@ def _fits(rt: Runtime, engine: dict[str, Any], entry: dict[str, Any]) -> dict[st
 
 def table_routes(app: FastAPI, rt: Runtime, admin: Callable[..., Any], operator: Callable[..., Any],
                  viewer: Callable[..., Any]) -> None:  # fmt: skip
-    from opstend import engine_control, model_replace
+    from opstend import engine_control, model_candidates, model_replace
     from opstend import model_table as mt
     from opstend.api.app import dump
 
@@ -506,8 +547,9 @@ def table_routes(app: FastAPI, rt: Runtime, admin: Callable[..., Any], operator:
     async def table(_: Any = Depends(viewer)) -> dict[str, Any]:
         """The live model table: every model engines can load, suggested by a release or
         added, with size, profiles and origin; per engine which are downloaded, which is
-        active with which profile, and what fits (asked of each engine; an engine that
-        does not answer is listed with `error`)."""
+        active with which profile, what fits, and in `discovery` the candidates it found in
+        its approved repositories with the state of their verification (asked of each
+        engine; an engine that does not answer is listed with `error`)."""
         from opstend.workloads import engines
 
         out_engines = []
@@ -529,6 +571,7 @@ def table_routes(app: FastAPI, rt: Runtime, admin: Callable[..., Any], operator:
                               "download": m.get("download")}
                     for m in listed.get("models") or [] if m.get("id")
                 }  # fmt: skip
+                row["discovery"] = model_candidates.discovery(listed, _approved(w))
             except engine_control.ControlError as exc:  # said, not hidden; details in the log
                 log.warning("engine %s: %s", w.id, exc)
                 row["error"] = (
@@ -592,6 +635,59 @@ def table_routes(app: FastAPI, rt: Runtime, admin: Callable[..., Any], operator:
             f["profiles"] = _fits(rt, target, sized)
         return found
 
+    async def admitted(engine_id: str, revision: str, entry: dict[str, Any]) -> dict[str, Any]:
+        """The proof that the engine verified what `entry` pins, or a refusal."""
+        if not mt.REVISION.fullmatch(revision):
+            raise HTTPException(
+                422, tr("A discovered model is added by its full commit id (40 hex digits).")
+            )
+        try:
+            listed = await engine_control.control_for(rt, engine_id).models()
+        except engine_control.ControlError as exc:
+            raise _refused(exc) from exc
+        found = model_candidates.admission(engine_id, listed, entry)
+        if found is None:
+            raise HTTPException(
+                409,
+                tr("The engine has not verified these files. Verify them again, then add them."),
+            )
+        return found
+
+    @app.post("/api/model-table/refresh", status_code=202, tags=TAG)
+    async def refresh(body: Refresh, _: Any = Depends(admin)) -> dict[str, Any]:
+        """Have an engine read its approved repositories again. Downloads no files."""
+        engine = _named_engine(rt, body.engine)
+        try:
+            await engine_control.control_for(rt, engine.id).refresh_discovery()
+        except engine_control.ControlError as exc:
+            raise _refused(exc) from exc
+        return {"engine": engine.id, "state": "refreshing"}
+
+    @app.post("/api/model-table/admit", status_code=202, tags=TAG)
+    async def admit(body: Admit, s: Any = Depends(admin)) -> dict[str, Any]:
+        """Have an engine verify files of a discovered candidate: it downloads them into
+        its admission quarantine and scans them whole with YARA-X. Adds nothing."""
+        engine = _named_engine(rt, body.engine)
+        if not mt.REPOSITORY.fullmatch(body.repository) or ".." in body.repository:
+            raise HTTPException(422, tr("The repository must be OWNER/NAME of Hugging Face."))
+        if not mt.REVISION.fullmatch(body.revision):
+            raise HTTPException(
+                422, tr("A discovered model is added by its full commit id (40 hex digits).")
+            )
+        if not 1 <= len(body.files) <= 16 or not all(
+            mt.FILE.fullmatch(f) and ".." not in f and f.endswith((".gguf", ".gguf_file"))
+            for f in body.files
+        ):
+            raise HTTPException(422, tr("Name 1 to 16 GGUF files of the repository."))
+        asked = {"repository": body.repository, "revision": body.revision, "files": body.files}
+        try:
+            control = engine_control.control_for(rt, engine.id)
+            await control.admit(body.repository, body.revision, body.files)
+        except engine_control.ControlError as exc:
+            raise _refused(exc) from exc
+        rt.audit.record(s.user, "model_table.admit", f"workload/{engine.id}", detail=asked)
+        return {"engine": engine.id, "state": "checking", **asked}
+
     @app.post("/api/model-table", tags=TAG)
     async def add(body: TableAdd, s: Any = Depends(operator)) -> Any:
         """Add a model of Hugging Face to the live table: one job a person approves. The
@@ -611,9 +707,11 @@ def table_routes(app: FastAPI, rt: Runtime, admin: Callable[..., Any], operator:
         if rt.store.get(mt.KIND, entry["id"]) is not None:
             raise HTTPException(409, tr("The model table has {model} already.", model=entry["id"]))
         engine = _engine(rt, body.engine)
-        step = Step(action="model_service.add", params={
-            "workload": engine["id"], "entry": entry, "by": s.user,
-            "size": ms.gigabytes(ms.model_bytes(entry))})  # fmt: skip
+        params = {"workload": engine["id"], "entry": entry, "by": s.user,
+                  "size": ms.gigabytes(ms.model_bytes(entry))}  # fmt: skip
+        if body.discovered:
+            params["admission"] = await admitted(engine["id"], body.revision, entry)
+        step = Step(action="model_service.add", params=params)
         return await job(tr("Add {model} to the model table", model=entry["id"]),
                          f"workload/{engine['id']}", [step], s.user)  # fmt: skip
 

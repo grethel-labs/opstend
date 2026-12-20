@@ -11,7 +11,7 @@ import asyncio
 import contextlib
 import re
 import secrets as pysecrets
-from collections.abc import Sequence
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -50,6 +50,12 @@ class Outcome:
     not_staged: list[dict[str, Any]] = field(default_factory=list)
     # The services whose container stopped or restarted, in start order.
     failing: list[str] = field(default_factory=list)
+    # What `Inspect` found while the copy ran (the probes of a review).
+    inspected: Any = None
+
+
+# Looks at a copy while it runs, before it is removed: (the copy, its host's runner).
+Inspect = Callable[[Workload, Runner], Awaitable[Any]]
 
 
 class _Throwaway:

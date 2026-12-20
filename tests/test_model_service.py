@@ -76,7 +76,7 @@ def test_the_vendored_release_is_pinned_and_its_table_fits_the_adapters():
         found = adapters[name]
         assert ms.contract(found).ok and ms.contract(found).model_kind == "table"
         assert ms.pinned(found), "a system service runs only from an image named by digest"
-        assert ":1.8.1" in found.services[0].image, "the tag stays beside the digest"
+        assert ":1.9.0" in found.services[0].image, "the tag stays beside the digest"
         assert "ai-model" in found.provides
         assert any(a.id == ms.CONNECTION for a in found.actions)
         options = ms.model_setting(found).options
@@ -120,6 +120,20 @@ def _host(**changes):
             "tags": ["arch=amd64", "podman"], "capacity": {"cpu_cores": 4, "memory_mb": 6144},
             "usage": {"memory_mb": 700}, "devices": []}  # fmt: skip
     return {**base, **changes}
+
+
+def test_the_running_model_is_taken_off_the_shared_memory_of_a_gpu_with_4_gib_of_its_own():
+    """To size a replacement, the memory the running model takes counts as free. On a GPU
+    that shares the system memory that is its GTT, also when it has 4 GiB of its own."""
+    rt = Runtime(Config(), demo=True, demo_delay=0.0)
+    amd = {"kind": "gpu", "id": "/dev/dri/renderD128", "name": "AMD Radeon 8060S",
+           "vram_total_mb": 4096, "vram_used_mb": 3857,
+           "gtt_total_mb": 62206, "gtt_used_mb": 35556}  # fmt: skip
+    host = _host(capacity={"cpu_cores": 32, "memory_mb": 126976}, devices=[amd])
+    hw = ms.hardware(rt, host, using_mb=30000)
+    assert hw.unified
+    assert (hw.vram_used_mb, hw.gtt_used_mb) == (3857, 5556)
+    assert hw.gpu_free_mb() == 62206 - 5556
 
 
 def test_a_gpu_counts_only_when_its_driver_is_known():
@@ -256,7 +270,7 @@ def test_one_job_runs_the_service_and_zorec_uses_it_and_one_job_goes_back():
         web.headers["x-csrf-token"] = web.get("/api/session").json()["csrf"]
         state = web.get("/api/model-service").json()
         assert state["application"] is None and not state["connected"]
-        assert state["not_installable"] == "" and state["release"] == "1.8.1"
+        assert state["not_installable"] == "" and state["release"] == "1.9.0"
         assert {h["id"] for h in state["hosts"]} >= {"linux:host-b", "linux:nuc-c"}
 
         offered = web.get("/api/model-service/choices", params={"host": "linux:nuc-c"}).json()

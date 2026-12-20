@@ -43,8 +43,15 @@ def config_name(workload: str, port: int) -> str:
     return f"opstend-{container_name(workload, port)}-config"
 
 
-def config(service: str, port: int) -> str:
-    # Resolve again when the service is recreated and its address changes.
+def config(service: str, port: int, address: str = "", target_port: int = 0) -> str:
+    """The forwarder's configuration. It names the service and resolves it again when the
+    service is made anew; for a service in a guest of its own, `address` is where the guest
+    is (an address, never a name) and `target_port` the port it listens on there."""
+    if address:
+        ipaddress.ip_address(address)  # nothing else gets into the file
+        server = f"{endpoint(address, target_port or port)} check"
+    else:
+        server = f"{service}:{port} resolvers podman init-addr none"
     return f"""global
   nbthread 1
   maxconn 1024
@@ -64,7 +71,7 @@ frontend ingress
   default_backend service
 
 backend service
-  server app {service}:{port} resolvers podman init-addr none
+  server app {server}
 """
 
 

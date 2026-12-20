@@ -31,6 +31,8 @@ DEMO="no"
 WHEEL_FILE=""
 SERVICE="yes"
 APPLY=""
+STAGE="no"
+CORE=""
 
 say() { printf '\033[1;36mopstend\033[0m %s\n' "$*"; }
 die() { printf '\033[1;31mopstend\033[0m %s\n' "$*" >&2; exit 1; }
@@ -47,6 +49,8 @@ while [ $# -gt 0 ]; do
     --apply) APPLY="$2"; shift 2 ;;             # a YAML file, see docs/reference/apply.md
     --wheel) WHEEL_FILE="$2"; shift 2 ;;        # install a local wheel (CI, air-gapped)
     --no-service) SERVICE="no"; shift ;;        # install only; do not set up services
+    --stage) STAGE="yes"; shift ;;              # set everything up but do not start the services
+    --core) CORE="$2"; shift 2 ;;               # on Proxmox: guest (own container, default), vm (own VM) or host
     -h|--help) sed -n '2,21p' "$0"; exit 0 ;;
     *) die "unknown option $1" ;;
   esac
@@ -296,6 +300,28 @@ if [ "$SERVICE" = "no" ]; then
   exit 0
 fi
 
+# On a Proxmox VE server, a new OpsTend gets a container of its own by default: the
+# controller (web app, data, keys) runs there, and only the agent stays on the server.
+# `--core host` keeps everything on the server; with no terminal to ask, the default holds.
+GUEST="no"
+GUESTKIND="container"
+if [ -z "$JOIN" ] && [ -z "$APPLY" ] && [ "$STAGE" = "no" ] && [ "$INIT" = "systemd" ] \
+   && [ ! -f "$CONF/opstend.yaml" ] && [ -d /etc/pve ] && need pct; then
+  case "$CORE" in
+    host) ;;
+    guest) GUEST="yes" ;;
+    vm) need qm || die "--core vm needs a Proxmox VE server with qm"; GUEST="yes"; GUESTKIND="vm" ;;
+    "")
+      GUEST="yes"
+      if [ -r /dev/tty ] && [ -t 2 ]; then
+        printf 'Set up OpsTend in its own container on this Proxmox server (recommended)? [Y/n] ' >&2
+        ans=""; read -r ans </dev/tty 2>/dev/null || ans=""
+        case "$ans" in n|N|no|No) GUEST="no" ;; esac
+      fi ;;
+    *) die "--core takes guest, vm or host" ;;
+  esac
+fi
+
 if ! id opstend >/dev/null 2>&1; then
   if need useradd; then useradd --system --user-group --home-dir "$DATA" --shell /usr/sbin/nologin opstend
   else adduser -S -D -H -h "$DATA" -s /sbin/nologin opstend; addgroup -S opstend 2>/dev/null || true; fi
@@ -362,14 +388,41 @@ if [ "$INIT" = "systemd" ]; then
   systemctl daemon-reload
   # Enabled, then started once: a new install starts each unit a single time, an update
   # restarts them on the new release.
-  systemctl enable -q opstend-agent.service opstend.service
-  systemctl restart opstend-agent.service opstend.service
+  if [ "$GUEST" = "yes" ]; then
+    # only the agent here; the controller is made in its container below
+    systemctl enable -q opstend-agent.service
+    systemctl restart opstend-agent.service
+  else
+    systemctl enable -q opstend-agent.service opstend.service
+    [ "$STAGE" = "yes" ] || systemctl restart opstend-agent.service opstend.service
+  fi
 else
   for svc in opstend opstend-agent; do
     install -m 0755 "$SRC/openrc/$svc" "/etc/init.d/$svc"
     rc-update add "$svc" default >/dev/null
-    rc-service "$svc" restart >/dev/null
+    [ "$STAGE" = "yes" ] || rc-service "$svc" restart >/dev/null
   done
+fi
+if [ "$STAGE" = "yes" ]; then
+  say "set up, not started: the services start when the data and settings are in place"
+  exit 0
+fi
+
+if [ "$GUEST" = "yes" ]; then
+  say "making OpsTend's own $GUESTKIND (a few minutes)"
+  if ANSWER="$(printf '{"action":"create","mode":"new","kind":"%s","site":"%s"}' "$GUESTKIND" "${SITE:-default}" \
+      | "$PREFIX/current/bin/opstend" core-guest)"; then
+    URL="$(printf '%s' "$ANSWER" | "$REL/bin/python" -I -c 'import json, sys; print(json.load(sys.stdin).get("url", ""))')"
+    say "ready. OpsTend runs in its own $GUESTKIND; the controller is not on this server."
+    say "Open this link to set it up (the old address of this server forwards to it too):"
+    printf '\n    %s\n\n' "$URL"
+    say "This server is not part of OpsTend yet: add it under Hosts after the setup."
+    exit 0
+  fi
+  say "the $GUESTKIND could not be made; setting OpsTend up on this server instead"
+  GUEST="no"
+  systemctl enable -q opstend.service
+  systemctl restart opstend.service
 fi
 
 ok=no
