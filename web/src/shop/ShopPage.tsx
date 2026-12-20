@@ -3,7 +3,8 @@ import { api, type Job } from "../api";
 import { Icon } from "../components/Icon";
 import { Loading, useJobFlow } from "../components/ui";
 import { go, href, useCan, useData, useLang, useT, useTn, when } from "../lib";
-import { categories, categoryLabel, counts, filterPrograms, sections } from "./filter";
+import { categories, counts, filterPrograms, sections } from "./filter";
+import { useCategoryName } from "./categories";
 import { ProgramTile } from "./ProgramTile";
 import { installPath, shopPath } from "./routes";
 import { UpdateRuleChoice } from "./UpdateRule";
@@ -12,6 +13,7 @@ import type { Overview, Program, Segment, UpdateOptions, UpdateRule } from "./ty
 /** The applications page (layout A): two sections built only from the server's overview. */
 export function ShopPage() {
   const t = useT();
+  const categoryName = useCategoryName();
   const tn = useTn();
   const lang = useLang();
   const canAct = useCan("operator");
@@ -93,7 +95,7 @@ export function ShopPage() {
       {cats.length > 1 && (
         <div className="chips" role="group" aria-label={t("Categories")}>
           <button aria-pressed={cat === "all"} onClick={() => setCat("all")}>{t("All categories")}</button>
-          {cats.map((c) => <button key={c.name} aria-pressed={cat === c.name} onClick={() => setCat(c.name)}>{t(categoryLabel(c.name))}</button>)}
+          {cats.map((c) => <button key={c.name} aria-pressed={cat === c.name} onClick={() => setCat(c.name)}>{categoryName(c.name)}</button>)}
         </div>
       )}
 

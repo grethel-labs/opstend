@@ -1,6 +1,6 @@
 // Unit tests of how the shop page sorts programs: sections, search, filters and counts.
 import { expect, test } from "@playwright/test";
-import { categories, categoryLabel, counts, filterPrograms, isInstalled, sections, withUpdate } from "../src/shop/filter";
+import { categories, capitalise, counts, filterPrograms, isInstalled, repeatsTitle, sections, withUpdate } from "../src/shop/filter";
 import type { Instance, Program } from "../src/shop/types";
 
 const inst = (over: Partial<Instance> = {}): Instance => ({
@@ -51,6 +51,10 @@ test("categories list only those that occur, with counts, most frequent first th
   expect(categories(all)).toEqual([{ name: "Tools", count: 2 }, { name: "Media", count: 1 }, { name: "Security", count: 1 }]);
 });
 
-test("category ids of the catalog get readable names", () => {
-  expect(["ai", "iot", "office", "Media"].map(categoryLabel)).toEqual(["AI", "IoT", "Office", "Media"]);
+test("an unknown category id shows with a capital; a sentence that repeats the title is left out", () => {
+  expect(["office", "Media", "x"].map(capitalise)).toEqual(["Office", "Media", "X"]);
+  expect(repeatsTitle("Version 1.2.0 is available.", "1.2.0")).toBe(true);
+  expect(repeatsTitle("The update to 1.0.0 failed.", "1.0.0")).toBe(true);
+  expect(repeatsTitle("Zorec checked it: function and security are fine.", "1.7.0")).toBe(false);
+  expect(repeatsTitle("1.7.0 passed, but the probe on /health differs from the running version.", "1.7.0")).toBe(false);
 });

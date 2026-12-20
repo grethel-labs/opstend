@@ -123,3 +123,14 @@ test("category ids of the catalog are shown with readable names", async ({ page 
   await expect(page.getByRole("button", { name: "AI", exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "Security", exact: true })).toBeVisible();
 });
+
+test("the band has its title on a line of its own and leaves out a sentence that repeats it", async ({ page }) => {
+  const programs = overview.programs.map((p) => p.id === "jellyfin"
+    ? { ...p, instances: p.instances.map((i) => ({ ...i, update: { ...i.update!, version: "1.2.0", text: "Version 1.2.0 is available." } })) } : p);
+  await page.route("**/api/apps/overview", (route) => route.fulfill({ json: { ...overview, programs } }));
+  await page.goto("/#/apps/shop");
+  const band = page.locator('[data-program="jellyfin"]').getByTestId("update-band");
+  await expect(band).toContainText("Update 1.2.0 available");
+  await expect(band).not.toContainText("Version 1.2.0 is available");
+  await expect(page.locator('[data-program="inference"]').getByTestId("update-band")).toContainText("Zorec checked it");
+});

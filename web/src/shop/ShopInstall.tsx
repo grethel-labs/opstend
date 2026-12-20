@@ -36,7 +36,7 @@ export function ShopInstall({ id }: { id: string }) {
       <label key={v.adapter} className="choice" data-testid="variant-choice">
         <input type="radio" name="variant" checked={adapter === v.adapter} onChange={() => setPicked(v.adapter)} />
         <span>
-          <b>{v.label}</b>{v.adapter === recommended && <span className="pill ok plain"> {t("Recommended")}</span>}
+          <b>{v.label}{v.adapter === recommended && <> <span className="pill ok plain">{t("Recommended")}</span></>}</b>
           {v.summary && <span className="small muted">{v.summary}</span>}
           <span className="small muted">{v.resources.cpus} CPU · {v.resources.memory_mb} MB{v.devices.length ? ` · ${v.devices.join(", ").toUpperCase()}` : ""} · {v.egress === "none" ? t("No internet") : v.egress === "internet" ? t("Internet") : t("Selected hosts")}</span>
           {f && (f.fits.length > 0

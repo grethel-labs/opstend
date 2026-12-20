@@ -1,4 +1,5 @@
 import { href, useT, when, useLang } from "../lib";
+import { repeatsTitle } from "./filter";
 import type { Instance, Update } from "./types";
 
 /** The update of one installed program on its tile: one state, one sentence, one button. */
@@ -19,11 +20,12 @@ export function UpdateBand({ instance, update, program }: { instance: Instance; 
   const target = review ?? `/apps/${encodeURIComponent(instance.workload)}`;
   const button = update.state === "available" ? t("Update") : review ? (update.state === "reviewing" || update.state === "running" ? t("Follow") : t("Report")) : t("Open");
   const progress = update.step && update.steps ? t("Step {step} of {steps}", { step: update.step, steps: update.steps }) : null;
+  const detail = [update.text && !repeatsTitle(update.text, update.version) ? update.text : null, progress, update.scheduled_for ? when(update.scheduled_for, lang) : null].filter(Boolean).join(" · ");
   return (
     <div className={`update-band ${tone}`} data-testid="update-band" data-state={update.state} data-program={program}>
       <div>
         <b>{heads[update.state]}</b>
-        <span className="small"> {update.text}{progress ? ` · ${progress}` : ""}{update.scheduled_for ? ` · ${when(update.scheduled_for, lang)}` : ""}</span>
+        {detail && <div className="small">{detail}</div>}
       </div>
       <a className="btn small" href={href(target)}>{button}</a>
     </div>

@@ -1,7 +1,7 @@
 import { RolePill } from "../components/ServiceRole";
 import { Pill } from "../components/ui";
 import { href, useLang, useT, useTn } from "../lib";
-import { categoryLabel } from "./filter";
+import { useCategoryName } from "./categories";
 import { installPath, programPath } from "./routes";
 import { UpdateBand } from "./UpdateBand";
 import type { Instance, Program } from "./types";
@@ -22,6 +22,7 @@ function useSignatureText() {
 export function ProgramTile({ program: p, canAct, onPromote, onTake }: { program: Program; canAct: boolean; onPromote?: (workload: string) => void; onTake?: (p: Program) => void }) {
   const t = useT();
   const tn = useTn();
+  const categoryName = useCategoryName();
   const signatureText = useSignatureText();
   const lang = useLang();
   const inst = mainInstance(p);
@@ -31,7 +32,7 @@ export function ProgramTile({ program: p, canAct, onPromote, onTake }: { program
   const update = p.instances.map((i) => ({ i, u: i.update })).find((x) => x.u !== null);
   const sandbox = inst?.environment === "sandbox";
   const variant = inst?.variant ? p.variants.find((v) => v.adapter === inst.variant)?.label : null;
-  const meta = [t(categoryLabel(p.category)), variant].filter(Boolean).join(" · ");
+  const meta = [categoryName(p.category), variant].filter(Boolean).join(" · ");
   const w = p.waiting;
   const waiting = w ? { waits: t("Version {version} waits for an administrator", { version: w.version }), found: t("Version {version} published", { version: w.version }),
     tested: t("Version {version} tested, waits for approval", { version: w.version }), draft: t("Version {version} waits for its sandbox", { version: w.version }) }[w.status] ?? null : null;

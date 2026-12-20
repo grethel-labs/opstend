@@ -105,3 +105,12 @@ test("every source has its own switch to follow new releases", async ({ page }) 
   await page.getByRole("button", { name: "Save sources" }).click();
   await expect.poll(() => saved[0]?.sources[0].follow).toBe(false);
 });
+
+test("the recommended mark is a small pill beside the variant's name", async ({ page }) => {
+  await page.route("**/api/apps/programs/inference/fit", (route) => route.fulfill({ json: { recommended: "inference-gateway-vulkan", variants: [] } }));
+  await page.goto("/#/apps/shop/install/inference");
+  const pill = page.getByTestId("variant-choice").filter({ hasText: "GPU (Vulkan)" }).locator(".pill");
+  await expect(pill).toHaveText("Recommended");
+  const box = await pill.boundingBox();
+  expect(box!.width).toBeLessThan(150);
+});

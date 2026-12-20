@@ -45,6 +45,12 @@ export function categories(all: Program[]) {
   return [...n].map(([name, count]) => ({ name, count })).sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
 }
 
-const SPECIAL: Record<string, string> = { ai: "AI", iot: "IoT" };
-/** The English name of a category id from the catalog ("ai" -> "AI", "office" -> "Office"). */
-export const categoryLabel = (id: string) => SPECIAL[id.toLowerCase()] ?? id.charAt(0).toUpperCase() + id.slice(1);
+/** A category id with its first letter in capitals ("office" -> "Office"): what an unknown id shows. */
+export const capitalise = (id: string) => id.charAt(0).toUpperCase() + id.slice(1);
+
+/** The calm reading of an update's sentence: it is left out when it only repeats its title,
+ * that is, when it names the version and has at most five other words. */
+export function repeatsTitle(text: string, version: string) {
+  if (!text.includes(version)) return false;
+  return text.replace(version, " ").split(/\s+/).filter((w) => /\w/.test(w)).length <= 5;
+}
