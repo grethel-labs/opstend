@@ -133,7 +133,7 @@ export function JobDetail({ id }: { id: string }) {
         <div>
           <div className="eyebrow"><a href={href("/jobs")}>{t("Jobs")}</a> · {j.target}</div>
           <h1>{j.title}</h1>
-          <p className="muted">{t("Requested by")} {j.requested_by} · {when(j.created_at, lang)}{j.approved_by ? ` · ${t("approved by")} ${j.approved_by}` : ""}</p>
+          <p className="muted">{t("Requested by")} {j.requested_by} · {when(j.created_at, lang)}{j.approved_by ? ` · ${t("approved by")} ${j.approved_by}` : ""}{j.moved_by ? ` · ${t("moved by")} ${j.moved_by}` : ""}</p>
         </div>
         <div className="row wrap">
           {canAct && installQuery && <a className="btn" href={href(`/apps/install/${encodeURIComponent(String(assessment?.params.adapter))}?${installQuery}`)}>{t("Install with this assessment")}</a>}

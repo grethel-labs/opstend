@@ -161,7 +161,7 @@ def reboot_waits(store: Any, job_id: str, now: datetime | None = None) -> str | 
     approved, reboots as it checks; leaving enough controllers is checked by the reboot
     itself (hostpower)."""
     job = store.get("job", job_id) or {}
-    if not job.get("urgent") or job.get("approved_by") != "policy":
+    if not job.get("urgent") or job.get("approved_by") != "policy" or job.get("moved_by"):
         return None
     policy = stored_policy(store.meta("policy"), store.meta(SECURITY_UPDATES))
     if SecurityTiming(policy.security_updates.timing) is SecurityTiming.AT_ONCE:

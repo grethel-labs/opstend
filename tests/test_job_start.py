@@ -90,7 +90,20 @@ async def test_a_job_waiting_for_the_window_is_pulled_forward_and_stays():
     # what the rules do with policy jobs does not touch it
     await engine.reconsider(job.id, urgent=False, reason="x", not_before=later)
     assert engine.get(job.id).not_before is None
-    assert engine.get(job.id).approved_by == "alice"
+    # Moving does not approve (#442): the policy approved it, alice chose when.
+    moved = engine.get(job.id)
+    assert moved.approved_by == "policy" and moved.moved_by == "alice" and moved.moved_at
+    assert not moved.by_policy  # its time is alice's now
+    # and the rules no longer ask for it again either
+    await engine.ask_again(job.id, "rules changed")
+    assert engine.get(job.id).state == JobState.SCHEDULED
+
+
+async def test_starting_a_waiting_job_approves_it_and_moves_nothing():
+    engine, _ = _engine({})
+    job = await _waiting(engine)
+    done = await engine.start_at(job.id, "alice", None, job.fingerprint)
+    assert done.approved_by == "alice" and done.moved_by is None and not done.by_policy
 
 
 async def test_start_refuses_the_past_a_stale_preview_and_finished_jobs():
@@ -243,3 +256,22 @@ def test_each_job_keeps_its_own_approval_rights(accounts, monkeypatch):  # noqa:
     assert r["started"] == [jobs[1]["id"]]
     assert r["skipped"][0]["id"] == only_admin and r["skipped"][0]["reason"]
     assert person.post(f"/api/jobs/{only_admin}/start", json={"when": "now"}).status_code == 403
+
+
+def test_moving_a_job_the_policy_approved_keeps_who_approved_it(client):
+    """#442: `POST /api/jobs/{id}/start` on a job the policy approved only moves it."""
+    rt = client.rt
+    (prepared,) = _prepare(client, "photos")
+    job = asyncio.run(rt.engine.approve(prepared["id"], "policy", prepared["fingerprint"]))
+    later = datetime.now(UTC) + timedelta(days=2)
+    asyncio.run(rt.engine.retime(job.id, later))
+    r = client.post(
+        f"/api/jobs/{job.id}/start", json={"when": "now", "fingerprint": job.fingerprint}
+    )
+    assert r.status_code == 200, r.text
+    after = client.get(f"/api/jobs/{job.id}").json()
+    assert after["job"]["approved_by"] == "policy"
+    assert after["job"]["moved_by"] and after["job"]["moved_at"]
+    assert any(e["action"] == "job.start_at" for e in after["events"])
+    approvals = [e["actor"] for e in after["events"] if e["action"] == "job.approve"]
+    assert approvals == ["policy"]  # moving approved nothing

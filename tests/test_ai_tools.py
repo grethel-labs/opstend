@@ -465,3 +465,21 @@ def test_configuration_grant_is_limited_to_named_plain_settings(client):
     assert result["result"]["state"] == "awaiting_approval"
     job = result["result"]
     assert job["steps"][0]["params"]["settings"] == {"username": "test-client"}
+
+
+def test_an_ai_can_neither_start_a_waiting_job_nor_move_an_approved_one(client):
+    """#442: the start route approves a waiting job; an AI session never may, nor move one
+    the policy approved."""
+    waiting = client.post("/api/rollouts", json={}).json()
+    session = Session("", "ai:x", "x", Role.ADMIN, "", 0, lang="en", ai=True)
+    start = catalog.Tool(
+        "forged", "x", "x", "POST", "/api/jobs/{id}/start",
+        params={"id": {"type": "string"}, "when": {"type": "string"},
+                "fingerprint": {"type": "string"}},
+    )  # fmt: skip
+    with pytest.raises(bridge.ToolError, match=r"403.*A person approves"):
+        asyncio.run(bridge.call(client.app, session, start,
+                                {"id": waiting["id"], "when": "now",
+                                 "fingerprint": waiting["fingerprint"]}))  # fmt: skip
+    after = client.get(f"/api/jobs/{waiting['id']}").json()["job"]
+    assert after["state"] == "awaiting_approval" and after["approved_by"] is None

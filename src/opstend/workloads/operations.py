@@ -307,7 +307,7 @@ class ApplicationOperations:
                 job.id, tr("The target changed after the preview. Create a new preview.")
             )
             return False
-        if job.approved_by != "policy":
+        if not job.by_policy:
             return True
         if not self.full_automation or not self.safety_backup(p):
             await self.rt.engine.ask_again(
@@ -332,7 +332,7 @@ class ApplicationOperations:
             )
         if not self.rt.engine.preview_matches(ctx.job):
             raise JobError(tr("The target changed after the preview. Create a new preview."))
-        if ctx.job.approved_by == "policy" and (
+        if ctx.job.by_policy and (
             not self.full_automation
             or not self.safety_backup(p)
             or self.decision(Category(ctx.job.category), ctx.job.target, exclude=ctx.job.id)

@@ -713,7 +713,7 @@ class Reconciler:
             if job.state in (JobState.RUNNING, JobState.VERIFYING):
                 return job
             due = job.not_before is None or job.not_before <= now
-            if job.state == JobState.SCHEDULED and job.approved_by == "policy" and due:
+            if job.state == JobState.SCHEDULED and job.by_policy and due:
                 return job
         return None
 
