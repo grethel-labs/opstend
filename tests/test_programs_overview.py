@@ -397,3 +397,28 @@ def test_a_newer_release_of_a_built_in_adapter_waits_on_its_tile(demo):
         ],
     }  # fmt: skip
     assert {"text": "x/y: No release."} in data["problems"]
+
+
+def test_a_real_review_and_the_fleet_default_show_on_the_page(demo):
+    """The way through C's update reviews (`opstend.workloads.reviews`): a review that
+    passed is the instance's update, in the form `reviews.store.update_state` gives; the
+    rule for new installations is the fleet's."""
+    from opstend.workloads.reviews import store as reviews
+    from test_update_reviews_api import APP, wait_for
+
+    doc = demo.rt.store.get("workload", APP)
+    demo.rt.store.put("workload", APP, {**doc, "updates": "autonomous"})
+    assert demo.post(f"/api/workloads/{APP}/reviews").status_code == 200
+    review = wait_for(
+        lambda: (r := reviews.open_review(demo.rt.store, APP)) and r.state == "passed" and r
+    )
+    shown = [i for p in demo.get("/api/apps/overview").json()["programs"] for i in p["instances"]]
+    (instance,) = [i for i in shown if i["workload"] == APP]
+    expected = reviews.update_state(demo.rt.store, APP)
+    assert expected is not None and expected["review"] == review.id
+    assert instance["update"]["review"] == review.id
+    assert instance["update"]["state"] == expected["state"] == "scheduled"
+    assert demo.get("/api/apps/overview").json()["update_default"] == "automatic"
+    changed = demo.put("/api/apps/update-default", json={"policy": "ask"})
+    assert changed.status_code == 200, changed.text
+    assert demo.get("/api/apps/overview").json()["update_default"] == "ask"

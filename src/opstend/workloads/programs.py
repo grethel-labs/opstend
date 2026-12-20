@@ -337,29 +337,17 @@ def offer_of(rt: Runtime, w: Workload) -> dict[str, str] | None:
 
 
 def review_of(rt: Runtime, workload_id: str) -> dict[str, Any] | None:
-    """The state of an update review, once reviews exist in this version."""
-    try:
-        from opstend.workloads.reviews import store as reviews
-    except ImportError:
-        return None
-    read = getattr(reviews, "update_state", None)
-    found = read(rt.store, workload_id) if read else None
-    return found if isinstance(found, dict) else None
+    """The state of the newest update review (`opstend.workloads.reviews`)."""
+    from opstend.workloads.reviews import store as reviews
+
+    return reviews.update_state(rt.store, workload_id)
 
 
 def update_default(rt: Runtime) -> str:
-    """The fleet-wide default of the update rule, once there is one; else what a new
-    application gets today."""
-    from opstend.workloads.models import UpdatePolicy
+    """The update rule a new installation starts with (`GET /api/apps/update-default`)."""
+    from opstend.workloads.reviews import settings
 
-    try:
-        from opstend.workloads.reviews import store as reviews
-    except ImportError:
-        said = None
-    else:
-        read = getattr(reviews, "fleet_default", None)
-        said = read(rt.store) if read else None
-    return str(said) if said else str(UpdatePolicy.AUTOMATIC)
+    return str(settings.default(rt.store)[0])
 
 
 def _publisher(g: Group) -> str | None:
