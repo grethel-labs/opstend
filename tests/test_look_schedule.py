@@ -51,6 +51,8 @@ def test_only_administrators_change_the_schedule(web):
 
 
 def test_the_found_services_say_when_the_next_look_is(web):
+    # The demo shows a look of its own; start from one that never looked.
+    web.rt.store.set_meta(published.REPORT, published.Report().model_dump_json())
     shown = web.get("/api/catalog/published").json()
     assert shown["checked_at"] is None and shown["interval_hours"] == 6
     assert shown["next_check_at"] is not None, "never looked: due now"
