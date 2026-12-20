@@ -48,6 +48,7 @@ from opstend.api import (
     catalog_sources_api,
     console_api,
     containers_api,
+    core_move_api,
     deprecation,
     emergency_api,
     entry_api,
@@ -928,6 +929,7 @@ def build_app(rt: Runtime, sessions: Sessions | None = None) -> FastAPI:
     vulnerability_api.routes(app, rt, viewer, operator, admin)
     identity_api.routes(app, rt, sessions, admin, interactive, set_cookie)
     island_api.routes(app, rt, viewer, operator)
+    core_move_api.routes(app, rt, viewer, admin)
     guide_api.routes(app, rt, viewer, admin)
 
     @app.get("/api/web-certificate", tags=["API tokens"])

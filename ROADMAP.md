@@ -182,6 +182,9 @@ MikroTik (they read; see *Built*), QDevice and ZFS replication, acceptance on re
   application's parts as unprivileged containers in the pool `opstend`, offered only
   where the Proxmox firewall enforces the way out); published ports, the public entry
   and paths to other applications for containers, libvirt and Proxmox QEMU come next.
+  The OpsTend controller can move into its own Proxmox container with a way back held by
+  the server (built, tested on a throwaway controller in the lab, not yet moved on the
+  real one; [guide](docs/core-in-container.md)).
   [Issue #306](https://github.com/grethel-labs/opstend/issues/306)
 - [x] **Security updates on Arch Linux ARM.** No ARM-specific feed exists, so packages
   Arch Linux also builds (95 % of `core` and `extra` have the same version) are checked
