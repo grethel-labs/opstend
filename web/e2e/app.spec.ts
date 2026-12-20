@@ -18,6 +18,12 @@ function totp(key: string, at = Date.now()) {
 // mode: that retries a failure by running the whole file again, and the demo does not go
 // back (a decision approved by the first test is gone, so the retry fails there).
 
+// The app keeps asking the API; a route handler still waiting for route.fetch() when a test
+// ends would fail with "Test ended" on the next test of the worker. The routes go first.
+test.afterEach(async ({ page }) => {
+  await page.unrouteAll({ behavior: "ignoreErrors" });
+});
+
 test("operations shows incidents and decisions, and a decision can be approved", async ({ page }) => {
   await page.goto("/");
   await expect(page.getByRole("heading", { name: "Operations" })).toBeVisible();

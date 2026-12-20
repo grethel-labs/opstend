@@ -6,6 +6,12 @@ import { expect, test } from "@playwright/test";
 // The installed app's service worker would answer instead of the simulated server.
 test.use({ serviceWorkers: "block" });
 
+// The app keeps asking the API; a route handler still waiting for route.fetch() when a test
+// ends would fail with "Test ended" on the next test of the worker. The routes go first.
+test.afterEach(async ({ page }) => {
+  await page.unrouteAll({ behavior: "ignoreErrors" });
+});
+
 test("the update banner shows when the server announces an update, and the page reconnects by itself", async ({ page }) => {
   // The server announces the restart over the live stream, a few seconds ahead.
   const at = new Date(Date.now() + 6000).toISOString();
