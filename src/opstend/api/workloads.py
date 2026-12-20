@@ -62,6 +62,7 @@ from opstend.workloads.models import (
     Environment,
     NetworkPolicy,
     RecoveryPolicy,
+    UpdateOptions,
     UpdatePolicy,
     Workload,
     WorkloadState,
@@ -70,6 +71,7 @@ from opstend.workloads.models import (
 )
 from opstend.workloads.plan import candidates, isolation_summary, reservations
 from opstend.workloads.ports import Listener, read_listeners
+from opstend.workloads.reviews import rules as review_rules
 from opstend.workloads.updates import AppUpdates
 
 if TYPE_CHECKING:
@@ -122,6 +124,7 @@ class RecoveryRule(BaseModel):
 
 class UpdateRule(BaseModel):
     updates: UpdatePolicy
+    options: UpdateOptions | None = None
 
 
 class NetworkChange(BaseModel):
@@ -857,6 +860,7 @@ def routes(
         w.runtime = containers_api.chosen_runtime(
             req.runtime, containers_api.runtimes_for(rt, w, w.host_id)
         )
+        review_rules.install_default(rt, w)
         for name, value in values.items():
             doc = await asyncio.to_thread(
                 rt.vault.seal,
@@ -1112,6 +1116,8 @@ def routes(
             "workload": w.id,
             "name": w.name,
             "policy": w.updates,
+            "options": w.update_options.model_dump(),
+            **review_rules.shown(rt, w),
             "checked_at": data.get("checked_at"),
             "error": data.get("error", ""),
             "items": items,
@@ -1349,14 +1355,22 @@ def routes(
     async def change_update_policy(
         workload_id: str, body: UpdateRule, s: Any = Depends(operator)
     ) -> dict[str, Any]:
-        """`automatic` (fixes install themselves, newer versions ask), `ask` or `off`."""
+        """`autonomous` (every offered version is reviewed and a passed one taken over in
+        the maintenance window), `automatic` (fixes install themselves, newer versions
+        ask), `ask` or `off`. `options` belong to `autonomous`; taking over versions that
+        may do more (`wider_rights`) is an administrator's decision."""
         w = get(workload_id)
-        w.updates = body.updates
+        options = body.options or w.update_options
+        review_rules.allowed(rt, s, body.updates, options, w.update_options)
+        w.updates, w.update_options = body.updates, options
         await rt.write(
             {"op": "put", "kind": "workload", "id": w.id, "data": w.model_dump(mode="json")}
         )
         rt.audit.record(
-            s.user, "workload.update_policy", f"workload/{w.id}", detail={"updates": body.updates}
+            s.user,
+            "workload.update_policy",
+            f"workload/{w.id}",
+            detail={"updates": body.updates, "options": options.model_dump()},
         )
         return versions_of(w)
 

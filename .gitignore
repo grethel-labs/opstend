@@ -26,3 +26,6 @@ dist-online-demo/
 
 # Local system review evidence
 /.opstend-review/
+
+# Built by scripts/ci/build-starter.sh, shipped in the wheel
+src/opstend/proxmox/starter/bin/

@@ -34,6 +34,11 @@ STEPS = (4096, 8192, 16384, 32768, 65536, 131072, 262144, 524288, 1048576)
 # window than this would take minutes to fill.
 WANTED = {"gpu": 262144, "cpu": 32768}
 UNIFIED_BELOW_MB = 4096  # VRAM below this: the GPU shares the system memory (an APU)
+# An APU can be given more memory of its own by its firmware (4 GiB and up). It still
+# shares the system memory when the driver reports this many times as much shared (GTT)
+# as its own. A graphics card is offered half of the RAM as GTT too, so "more" is not
+# enough to tell them apart.
+UNIFIED_GTT_TIMES = 4
 REPLY_MIN = 4096  # tokens a reply may take at least
 REPLY_MAX = 16384
 
@@ -87,6 +92,15 @@ SPEED: dict[tuple[str, str], float] = {
 }
 
 
+def shares_system_memory(vram_total_mb: int | None, gtt_total_mb: int | None) -> bool:
+    """Whether a GPU with this much memory of its own (VRAM) and this much shared (GTT),
+    as its driver says, runs a model in the system memory. Yes when the VRAM is not
+    known or small, or when the shared memory is several times the GPU's own."""
+    if vram_total_mb is None or vram_total_mb < UNIFIED_BELOW_MB:
+        return True
+    return gtt_total_mb is not None and gtt_total_mb >= UNIFIED_GTT_TIMES * vram_total_mb
+
+
 @dataclass(frozen=True)
 class Hardware:
     """What a host has free for a model, as it reports it. None: not known."""
@@ -104,7 +118,7 @@ class Hardware:
     @property
     def unified(self) -> bool:
         """The GPU uses the system memory (or how much it has is not known)."""
-        return self.vram_total_mb is None or self.vram_total_mb < UNIFIED_BELOW_MB
+        return shares_system_memory(self.vram_total_mb, self.gtt_total_mb)
 
     def gpu_free_mb(self) -> int | None:
         """The memory free for a model on the GPU; None without a GPU. A GPU that

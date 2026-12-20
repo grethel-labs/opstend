@@ -64,3 +64,20 @@ def test_an_engine_that_does_not_answer_is_status_zero():
     with pytest.raises(ControlError) as caught:
         asyncio.run(_control(handler).models())
     assert caught.value.status == 0
+
+
+def test_discovery_requests_follow_the_contract():
+    seen = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append((request.method, request.url.path, json.loads(request.content or b"null")))
+        return httpx.Response(202, json={"state": "refreshing"})
+
+    c = _control(handler)
+    asyncio.run(c.refresh_discovery())
+    asyncio.run(c.admit("o/r", "a" * 40, ["m.gguf"]))
+    assert [s[:2] for s in seen] == [
+        ("POST", "/control/v1/discovery/refresh"),
+        ("POST", "/control/v1/admission"),
+    ]
+    assert seen[1][2] == {"repository": "o/r", "revision": "a" * 40, "files": ["m.gguf"]}

@@ -78,38 +78,7 @@ EXTRA_CAPS = ("net_bind_service",)
 PROXY_PORT = 3128
 PROXY_WAIT = 60
 LOW_PORTS_HOOK = "#!/bin/sh\necho 0 > /proc/sys/net/ipv4/ip_unprivileged_port_start\n"
-STARTER_SOURCE = r"""#include <dirent.h>
-#include <stdio.h>
-#include <stdlib.h>
-#include <string.h>
-#include <unistd.h>
-/* opstend-envfile DIR -- PROGRAM ARGS...: every file of DIR becomes an environment
-   variable (its name, its content without one trailing newline), then PROGRAM runs. */
-int main(int argc, char **argv) {
-    int i = 1;
-    if (argc < 4 || strcmp(argv[2], "--") != 0) return 64;
-    DIR *d = opendir(argv[1]);
-    if (!d) return 65;
-    struct dirent *e;
-    while ((e = readdir(d)) != NULL) {
-        if (e->d_name[0] == '.') continue;
-        char path[4096];
-        snprintf(path, sizeof path, "%s/%s", argv[1], e->d_name);
-        FILE *f = fopen(path, "r");
-        if (!f) return 66;
-        static char buf[65536];
-        size_t n = fread(buf, 1, sizeof buf - 1, f);
-        fclose(f);
-        if (n && buf[n - 1] == '\n') n--;
-        buf[n] = 0;
-        setenv(e->d_name, buf, 1);
-    }
-    closedir(d);
-    i = 3;
-    execvp(argv[i], argv + i);
-    return 127;
-}
-"""
+STARTER_DIR = Path(__file__).resolve().parent / "starter"
 SCRATCH = "tmp"  # the writable scratch place of a guest with a read-only root
 STARTER_TARGET = "/.opstend/starter"
 ENV_TARGET = "/.opstend/env"
@@ -177,6 +146,7 @@ class Ctx:
     http: Callable[[str, int, str, float], tuple[int, str]] = field(default=lambda *_: (0, ""))
     node: str = ""
     arch: str = ""
+    starter_dir: Path = field(default=STARTER_DIR)
     etc: Path = Path("/etc")
     lxc_dir: Path = Path("/var/lib/lxc")
     log_dir: Path = Path("/var/log/lxc")
@@ -949,30 +919,12 @@ def pick_addresses(ctx: Ctx, settings: Settings, count: int) -> list[str]:
 # --- the firewall of a guest ---------------------------------------------------------------------
 
 
-def firewall_text(
-    *,
-    address: str,
-    peers: list[str],
-    host_addresses: list[str],
-    proxy: str | None,
-    internet: bool,
-    open_ports: list[Port],
-    direct: list[tuple[str, int]],
-) -> str:
-    """The guest's firewall file: nothing in but its application's other units, this
-    server (checks) and its published ports; nothing out but its application's units, the
-    outbound proxy and the ways it was given (`internet`: everything out)."""
-    rules: list[str] = []
-    for source in [*peers, *host_addresses]:
-        rules.append(f"IN ACCEPT -source {source} -log nolog")
-    for p in open_ports:
-        rules.append(f"IN ACCEPT -p {p.protocol} -dport {p.port} -log nolog")
-    for dest in peers:
-        rules.append(f"OUT ACCEPT -dest {dest} -log nolog")
-    if proxy:
-        rules.append(f"OUT ACCEPT -dest {proxy} -p tcp -dport {PROXY_PORT} -log nolog")
-    for dest, port in direct:
-        rules.append(f"OUT ACCEPT -dest {dest} -p tcp -dport {port} -log nolog")
+def firewall_text(*, address: str, host_addresses: list[str], internet: bool) -> str:
+    """The firewall file a guest starts with: closed. Nothing comes in but from this
+    server (checks, the wait for the outbound proxy) and nothing goes out unless the guest
+    is the one that has the way out. The rules of its application are made right after by
+    OpsTend through the Proxmox API (`firewall_job`), which replaces them."""
+    rules = [f"IN ACCEPT -source {source} -log nolog" for source in host_addresses]
     return "\n".join(
         [
             "[OPTIONS]",
@@ -1072,27 +1024,62 @@ def write_secret_files(ctx: Ctx, workload: str, unit: Unit, base: int, uid: int,
     return entries, targets
 
 
+def _sha256(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def shipped_starter(ctx: Ctx) -> Path | None:
+    """The program the release ships for this machine's architecture, if it is there and
+    its checksum is the one the release lists (the files come with the signed wheel)."""
+    folder = ctx.starter_dir / "bin"
+    binary = folder / f"opstend-envfile-{ctx.arch}"
+    try:
+        listed = {
+            line.split()[1].lstrip("*"): line.split()[0]
+            for line in (folder / "SHA256SUMS").read_text().splitlines()
+            if len(line.split()) == 2
+        }
+        return binary if listed.get(binary.name) == _sha256(binary) else None
+    except OSError:
+        return None
+
+
 def ensure_starter(ctx: Ctx) -> Path:
     """The small static program that turns files into environment variables for software
-    that only reads a secret from its environment."""
+    that only reads a secret from its environment: the one the release ships (its checksum
+    checked, and checked again on the copy that guests use), else one compiled here."""
     binary = ctx.state / "bin" / "opstend-envfile"
-    wanted = hashlib.sha256(STARTER_SOURCE.encode()).hexdigest()
     stamp = binary.with_suffix(".sha256")
-    if binary.exists() and stamp.exists() and stamp.read_text().strip() == wanted:
+    shipped = shipped_starter(ctx)
+    source = (ctx.starter_dir / "envfile.c").read_text()
+    wanted = _sha256(shipped) if shipped else "built:" + hashlib.sha256(source.encode()).hexdigest()
+    have = stamp.read_text().strip() if stamp.exists() else ""
+    if binary.exists() and have == wanted and (not shipped or _sha256(binary) == wanted):
         return binary
     binary.parent.mkdir(parents=True, exist_ok=True, mode=0o755)
-    with tempfile.TemporaryDirectory(dir=ctx.state) as work:
-        source = Path(work) / "starter.c"
-        source.write_text(STARTER_SOURCE)
-        built = ctx.run(["gcc", "-O2", "-static", "-o", str(Path(work) / "starter"), str(source)],
-                        check=False, timeout=120)  # fmt: skip
-        if built.code != 0:
-            raise Refused(
-                "a secret that the software reads from its environment needs a small starter "
-                "program, and this server cannot build it (install gcc and libc6-dev)"
-            )
-        shutil.copy(Path(work) / "starter", binary)
-    binary.chmod(0o755)
+    if shipped:
+        part = binary.with_name(binary.name + ".new")
+        shutil.copy(shipped, part)
+        part.chmod(0o755)
+        if _sha256(part) != wanted:
+            part.unlink(missing_ok=True)
+            raise Failed("the copy of the starter does not have the checksum of the release")
+        os.replace(part, binary)
+    else:
+        with tempfile.TemporaryDirectory(dir=ctx.state) as work:
+            (Path(work) / "starter.c").write_text(source)
+            built = ctx.run(
+                ["gcc", "-O2", "-static", "-o", str(Path(work) / "starter"),
+                 str(Path(work) / "starter.c")], check=False, timeout=120,
+            )  # fmt: skip
+            if built.code != 0:
+                raise Refused(
+                    "a secret that the software reads from its environment needs a small "
+                    "starter program: this release has none for this machine and the server "
+                    "cannot build it (install gcc and libc6-dev)"
+                )
+            shutil.copy(Path(work) / "starter", binary)
+        binary.chmod(0o755)
     stamp.write_text(wanted + "\n")
     return binary
 
@@ -1251,15 +1238,20 @@ def _finish_guest(ctx: Ctx, settings: Settings, workload: str, plan: Plan,
         ctx.run(["pct", "set", str(vmid), f"--dev{n}", f"{device},uid={uid},gid={gid},mode=0660"])
     # The firewall of the guest.
     host_addresses = [settings.host_address] if settings.host_address else []
-    fw = firewall_text(
-        address=address,
-        peers=sorted(a for n, a in plan_peers(peers, unit) if a != address),
-        host_addresses=host_addresses,
-        proxy=proxy if unit.through_proxy and proxy != address else None,
-        internet=unit.internet,
-        open_ports=[p for p in unit.ports if p.open],
-        direct=unit.direct,
-    )
+    peer_addresses = sorted(a for n, a in plan_peers(peers, unit) if a != address)
+    # Closed to begin with; the rules of its application come next, from OpsTend, through
+    # the Proxmox API (what the backend does with `firewall`, below).
+    fw = firewall_text(address=address, host_addresses=host_addresses, internet=unit.internet)
+    firewall = {
+        "address": address,
+        "peers": peer_addresses,
+        "host_addresses": host_addresses,
+        "proxy": proxy if unit.through_proxy and proxy != address else None,
+        "proxy_port": PROXY_PORT,
+        "internet": unit.internet,
+        "ports": [{"port": p.port, "protocol": p.protocol} for p in unit.ports if p.open],
+        "direct": [[a, n] for a, n in unit.direct],
+    }
     _write(ctx.fw(vmid), fw, 0o640)
     meta = {
         "vmid": vmid,
@@ -1277,6 +1269,7 @@ def _finish_guest(ctx: Ctx, settings: Settings, workload: str, plan: Plan,
         "allowed": unit.allowed,
         "check": unit.check,
         "volumes": [{"key": key, "name": name} for key, name in mp],
+        "firewall": firewall,
         "files": len(unit.files),
         "secret_env": sorted(unit.secret_env),
         "made": datetime.fromtimestamp(ctx.now(), UTC).isoformat(timespec="seconds"),
@@ -1390,7 +1383,12 @@ def probe(ctx: Ctx) -> dict[str, Any]:
     ]  # fmt: skip
     out["skopeo"] = ctx.has("skopeo")
     out["compiler"] = ctx.has("gcc")
-    out["starter"] = out["compiler"] or (ctx.state / "bin" / "opstend-envfile").exists()
+    out["shipped_starter"] = shipped_starter(ctx) is not None
+    out["starter"] = bool(
+        out["shipped_starter"]
+        or out["compiler"]
+        or (ctx.state / "bin" / "opstend-envfile").exists()
+    )
     route = ctx.run(["ip", "-4", "-json", "route", "show", "default"], check=False)
     try:
         default = json.loads(route.out or "[]")[0]
@@ -1478,7 +1476,8 @@ def deploy(ctx: Ctx, req: Request) -> dict[str, Any]:
         for p, _meta, _moved in handed:
             _drop_old(ctx, p)
     return {"units": {m["unit"]: {"vmid": m["vmid"], "address": m["address"],
-                                  "pin": m["pin"]} for m in made}}  # fmt: skip
+                                  "pin": m["pin"], "firewall": m["firewall"]}
+                      for m in made}, "node": ctx.node}  # fmt: skip
 
 
 def _mp_keys(text: str) -> set[int]:

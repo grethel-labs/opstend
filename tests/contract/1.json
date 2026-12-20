@@ -126,6 +126,26 @@
    ],
    "body": []
   },
+  "GET /api/apps/overview": {
+   "required": [],
+   "body": []
+  },
+  "GET /api/apps/programs/{program_id}": {
+   "required": [
+    "path:program_id"
+   ],
+   "body": []
+  },
+  "GET /api/apps/programs/{program_id}/fit": {
+   "required": [
+    "path:program_id"
+   ],
+   "body": []
+  },
+  "GET /api/apps/update-default": {
+   "required": [],
+   "body": []
+  },
   "GET /api/build-sources": {
    "required": [],
    "body": []
@@ -197,6 +217,16 @@
   },
   "GET /api/cluster/web-proof": {
    "required": [],
+   "body": []
+  },
+  "GET /api/core/move": {
+   "required": [],
+   "body": []
+  },
+  "GET /api/core/move/proof": {
+   "required": [
+    "query:nonce"
+   ],
    "body": []
   },
   "GET /api/data-key": {
@@ -552,6 +582,19 @@
    ],
    "body": []
   },
+  "GET /api/workloads/{workload_id}/reviews": {
+   "required": [
+    "path:workload_id"
+   ],
+   "body": []
+  },
+  "GET /api/workloads/{workload_id}/reviews/{review_id}": {
+   "required": [
+    "path:review_id",
+    "path:workload_id"
+   ],
+   "body": []
+  },
   "GET /api/workloads/{workload_id}/updates": {
    "required": [
     "path:workload_id"
@@ -841,7 +884,8 @@
     "name",
     "options",
     "rules",
-    "scope"
+    "scope",
+    "services"
    ]
   },
   "MCP prepare_update_rollout": {
@@ -1016,6 +1060,14 @@
     "adapter_yaml"
    ]
   },
+  "POST /api/catalog/published/approve": {
+   "required": [
+    "body:key"
+   ],
+   "body": [
+    "key"
+   ]
+  },
   "POST /api/catalog/published/look": {
    "required": [],
    "body": []
@@ -1086,6 +1138,39 @@
    "body": []
   },
   "POST /api/cluster/tokens": {
+   "required": [],
+   "body": []
+  },
+  "POST /api/core/move": {
+   "required": [],
+   "body": [
+    "address",
+    "bridge",
+    "confirm",
+    "cores",
+    "data_gb",
+    "disk_gb",
+    "gateway",
+    "hold_days",
+    "host_name",
+    "host_node",
+    "kind",
+    "memory_mb",
+    "name",
+    "seconds",
+    "storage",
+    "vmid"
+   ]
+  },
+  "POST /api/core/move/back": {
+   "required": [],
+   "body": []
+  },
+  "POST /api/core/move/cleanup": {
+   "required": [],
+   "body": []
+  },
+  "POST /api/core/move/confirm": {
    "required": [],
    "body": []
   },
@@ -1352,6 +1437,7 @@
     "body:repository"
    ],
    "body": [
+    "discovered",
     "draft",
     "engine",
     "file",
@@ -1361,6 +1447,28 @@
     "repository",
     "revision",
     "template"
+   ]
+  },
+  "POST /api/model-table/admit": {
+   "required": [
+    "body:engine",
+    "body:files",
+    "body:repository",
+    "body:revision"
+   ],
+   "body": [
+    "engine",
+    "files",
+    "repository",
+    "revision"
+   ]
+  },
+  "POST /api/model-table/refresh": {
+   "required": [
+    "body:engine"
+   ],
+   "body": [
+    "engine"
    ]
   },
   "POST /api/network/blocks": {
@@ -1600,7 +1708,8 @@
     "name",
     "options",
     "rules",
-    "scope"
+    "scope",
+    "services"
    ]
   },
   "POST /api/proxmox/guests/{guest_id}/ha": {
@@ -2156,6 +2265,37 @@
     "input"
    ]
   },
+  "POST /api/workloads/{workload_id}/reviews": {
+   "required": [
+    "path:workload_id"
+   ],
+   "body": []
+  },
+  "POST /api/workloads/{workload_id}/reviews/{review_id}/approve": {
+   "required": [
+    "path:review_id",
+    "path:workload_id"
+   ],
+   "body": []
+  },
+  "POST /api/workloads/{workload_id}/reviews/{review_id}/cancel": {
+   "required": [
+    "path:review_id",
+    "path:workload_id"
+   ],
+   "body": []
+  },
+  "POST /api/workloads/{workload_id}/reviews/{review_id}/plan": {
+   "required": [
+    "path:review_id",
+    "path:workload_id",
+    "body:action"
+   ],
+   "body": [
+    "action",
+    "at"
+   ]
+  },
   "POST /api/workloads/{workload_id}/rewire": {
    "required": [
     "path:workload_id"
@@ -2253,6 +2393,15 @@
    "body": [
     "current",
     "new"
+   ]
+  },
+  "PUT /api/apps/update-default": {
+   "required": [
+    "body:policy"
+   ],
+   "body": [
+    "options",
+    "policy"
    ]
   },
   "PUT /api/catalog/sources": {
@@ -2547,6 +2696,7 @@
     "body:updates"
    ],
    "body": [
+    "options",
     "updates"
    ]
   },

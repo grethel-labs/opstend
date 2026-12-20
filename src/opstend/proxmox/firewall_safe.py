@@ -25,6 +25,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from opstend.i18n import tr
 from opstend.proxmox.firewall import Level
+from opstend.proxmox.firewall_services import Service, open_ones, rules_for
 from opstend.proxmox.firewall_write import Change
 
 IPSET = "opstend-management"
@@ -51,6 +52,8 @@ class Needs(BaseModel):
     web_ports: list[int] = Field(default_factory=list, max_length=10)  # OpsTend's web app here
     cluster_port: int | None = None  # OpsTend's cluster port
     vpn_port: int | None = None  # WireGuard (UDP), open to everyone: peers come from anywhere
+    # What the hosts serve besides OpsTend (`firewall_services`), from where it is reachable.
+    services: list[Service] = Field(default_factory=list, max_length=400)
 
     def sources(self) -> list[str]:
         return sorted({*self.people, *self.nodes, *self.members}, key=_sort)
@@ -66,6 +69,12 @@ class Needs(BaseModel):
 
     def udp(self) -> list[Range]:
         return [CLUSTER_UDP] if len(self.members) > 1 else []
+
+    def other_services(self, found: list[Service]) -> list[Service]:
+        """`found` without what the rules for OpsTend and the person open already."""
+        udp = [*self.udp(), *([(self.vpn_port, self.vpn_port)] if self.vpn_port else [])]
+        spans = {"tcp": self.tcp(), "udp": udp}
+        return [s for s in found if not any(a <= s.port <= b for a, b in spans[s.proto])]
 
 
 def _sort(address: str) -> tuple[int, str]:
@@ -305,6 +314,8 @@ def prove(
         flows += [Flow(source, "udp", a, b) for a, b in needs.udp()]
     if needs.vpn_port:
         flows.append(Flow("0.0.0.0/0", "udp", needs.vpn_port, needs.vpn_port))
+    for svc in open_ones(needs.services):
+        flows += [Flow(n, svc.proto, svc.port, svc.port) for n in svc.networks or ["0.0.0.0/0"]]
     for node, own in sorted(nodes.items()):
         if only is not None and node not in only:
             continue
@@ -338,6 +349,7 @@ def management_change(needs: Needs, current: Level) -> Change:
             "type": "in", "action": "ACCEPT", "proto": "udp", "dport": str(needs.vpn_port),
             "comment": "OpsTend: VPN", "first": True,
         })  # fmt: skip
+    rules += rules_for(open_ones(needs.services))
     return Change(scope="cluster", ipsets={IPSET: members}, add_rules=rules)
 
 

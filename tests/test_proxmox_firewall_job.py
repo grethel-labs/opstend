@@ -4,6 +4,7 @@ host, what happens when OpsTend loses a machine, and the helper for workloads.""
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -42,6 +43,9 @@ class Agent:
         self.requests: list[dict[str, Any]] = []
         self.down = False
         self.on_arm: list[Any] = []
+        self.sockets = ""  # what `ss -Htulnp` prints
+        self.links = "[]"  # `ip -j -4 addr`
+        self.route = "[]"  # `ip -j -4 route show default`
         self.guard = firewall_guard.Guard(self.host, tmp_path / "guard", lambda: OPSTEND)
 
     def host(self, argv: list[str]) -> str:
@@ -53,6 +57,10 @@ class Agent:
             raise OSError("no route to host")
         if argv == ["cat", "/proc/loadavg"]:
             return Result(argv, 0, "0.1 0.1 0.1 1/100 1\n", "")
+        if argv[0] == "ss":
+            return Result(argv, 0, self.sockets, "")
+        if argv[:3] == ["ip", "-j", "-4"]:
+            return Result(argv, 0, self.route if argv[3] == "route" else self.links, "")
         assert argv == [OPSTEND, "proxmox-firewall"], argv
         body = json.loads(input_data)
         self.requests.append(body)
@@ -340,3 +348,74 @@ async def test_apply_now_is_idempotent_and_never_turns_on_a_datacenter_firewall(
     step = firewall_job.step_for(CLUSTER, change, person=False)
     assert PERSON not in step.params
     assert PERSON in firewall_job.step_for(CLUSTER, change).params
+
+
+SOCKETS = (
+    'tcp LISTEN 0 4096 192.0.2.2:8096 0.0.0.0:* users:(("conmon",pid=1,fd=5))\n'
+    'tcp LISTEN 0 4096 127.0.0.1:85 0.0.0.0:* users:(("pvedaemon",pid=2,fd=5))\n'
+    'udp UNCONN 0 0 192.0.2.2:53 0.0.0.0:* users:(("dnsmasq",pid=3,fd=5))\n'
+    'udp UNCONN 0 0 10.89.0.1:53 0.0.0.0:* users:(("aardvark-dns",pid=4,fd=5))\n'
+    "tcp LISTEN 0 128 0.0.0.0:28472 0.0.0.0:* \n"
+    'tcp LISTEN 0 128 0.0.0.0:22 0.0.0.0:* users:(("sshd",pid=5,fd=5))\n'
+)
+LINKS = json.dumps(
+    [
+        {"ifname": "vmbr0", "addr_info": [{"local": "192.0.2.2", "prefixlen": 24}]},
+        {"ifname": "podman1", "addr_info": [{"local": "10.89.0.1", "prefixlen": 24}]},
+    ]
+)
+ROUTE = json.dumps([{"dst": "default", "dev": "vmbr0"}])
+
+
+async def test_the_datacenter_preview_keeps_what_the_host_serves_open(tmp_path):
+    _fake, agent, rt, action = world(tmp_path)
+    agent.sockets, agent.links, agent.route = SOCKETS, LINKS, ROUTE
+    _job, step, _ctx = await propose(rt, action, Change(scope="cluster", options={"enable": 1}))
+    effect = step.effect
+    assert "tcp/8096 conmon from anywhere" in effect
+    # The bridge's own address is one more place the same port is reached; one rule covers both.
+    assert "udp/53 dnsmasq, aardvark-dns from anywhere" in effect
+    assert "tcp/28472 from anywhere (unknown, kept open)" in effect
+    assert "tcp/85" not in effect and "tcp/22 " not in effect  # loopback; open for management
+    assert "ACCEPT tcp port 8096,28472" in effect and "ACCEPT udp port 53" in effect
+
+
+async def test_a_person_narrows_or_closes_a_service_in_the_preview(tmp_path):
+    _fake, agent, rt, action = world(tmp_path)
+    agent.sockets, agent.links, agent.route = SOCKETS, LINKS, ROUTE
+    change = Change(
+        scope="cluster",
+        options={"enable": 1},
+        services=[
+            {"port": 8096, "networks": ["192.0.2.0/24"]},
+            {"port": 28472, "close": True},
+        ],
+    )
+    _job, step, _ctx = await propose(rt, action, change)
+    assert "tcp/8096 conmon from 192.0.2.0/24" in step.effect
+    assert "closed: tcp/28472" in step.effect
+    assert "from 192.0.2.0/24 port 8096" in step.effect
+
+
+async def test_a_service_that_stops_answering_takes_the_enabling_back(tmp_path, monkeypatch):
+    fake, agent, rt, action = world(tmp_path)
+    agent.sockets, agent.links, agent.route = SOCKETS, LINKS, ROUTE
+    _job, step, ctx = await propose(rt, action, Change(scope="cluster", options={"enable": 1}))
+    answering = {"tcp 192.0.2.2:8096", "udp 192.0.2.2:53"}
+
+    async def probe(served, timeout):
+        return set(answering)
+
+    monkeypatch.setattr(firewall_job.services, "probe", probe)
+    original = firewall_job.apply
+
+    async def apply(pve, ops):
+        await original(pve, ops)
+        if any("options" in str(op) for op in ops):  # the enabling is made: a port goes quiet
+            answering.discard("tcp 192.0.2.2:8096")
+
+    monkeypatch.setattr(firewall_job, "apply", apply)
+    with pytest.raises(JobError, match=re.escape("tcp 192.0.2.2:8096")):
+        await action.run(step.params, ctx)
+    level = await firewall.read_level(fake.client(), Place("cluster"))
+    assert "enable" not in level.options or level.options["enable"] in ("0", 0)

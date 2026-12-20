@@ -44,10 +44,12 @@ from opstend.ai_tools import server as mcp_server
 from opstend.api import account as account_api
 from opstend.api import (
     ai_keys_api,
+    apps_api,
     build_sources_api,
     catalog_sources_api,
     console_api,
     containers_api,
+    core_move_api,
     deprecation,
     emergency_api,
     entry_api,
@@ -60,6 +62,7 @@ from opstend.api import (
     secrets_api,
     setup_restore,
     token_settings,
+    update_reviews_api,
     validation,
     vulnerability_api,
     zorec_api,
@@ -922,10 +925,12 @@ def build_app(rt: Runtime, sessions: Sessions | None = None) -> FastAPI:
     secrets_api.routes(app, rt, admin, interactive)
     build_sources_api.routes(app, rt, viewer, interactive)
     entry_api.routes(app, rt, viewer, operator, admin)
+    update_reviews_api.routes(app, rt, viewer, operator, admin)
     model_service_api.routes(app, rt, admin, operator, viewer)
     vulnerability_api.routes(app, rt, viewer, operator, admin)
     identity_api.routes(app, rt, sessions, admin, interactive, set_cookie)
     island_api.routes(app, rt, viewer, operator)
+    core_move_api.routes(app, rt, viewer, admin)
     guide_api.routes(app, rt, viewer, admin)
 
     @app.get("/api/web-certificate", tags=["API tokens"])
@@ -2226,6 +2231,7 @@ def build_app(rt: Runtime, sessions: Sessions | None = None) -> FastAPI:
 
     # Before the catalog's own routes: /api/catalog/{adapter_id} would take these paths.
     catalog_sources_api.routes(app, rt, viewer, operator, admin, dump)
+    apps_api.routes(app, rt, viewer, operator)
     workloads_api.routes(app, rt, viewer, operator, admin, dump, repo_files, interactive)
     emergency_api.routes(app, rt, viewer, operator, admin, dump)
     panel_api.routes(app, rt, viewer, operator, admin, dump)

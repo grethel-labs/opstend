@@ -190,6 +190,9 @@ DEFAULT_RUNTIME = "podman"
 VM_RUNTIMES = ("proxmox-vm", "libvirt-vm")
 
 Context = dict[str, Any]
+# What the runtime gives the backends that need more than the host (set once by the
+# runtime): "proxmox" -> a function that gives the Proxmox API clients.
+CONTEXT: Context = {}
 
 
 def runtime_of(w: Workload | None) -> str:
@@ -205,7 +208,7 @@ def load(runtime: str, context: Context | None = None) -> Backend:
         raise ValueError(f"unknown runtime {runtime!r}; known: {', '.join(sorted(RUNTIMES))}")
     module, _, attr = target.partition(":")
     factory: Callable[[Context], Backend] = getattr(importlib.import_module(module), attr)
-    return factory(context or {})
+    return factory(CONTEXT if context is None else context)
 
 
 def backend_for(

@@ -17,6 +17,7 @@ En la página **Tareas**, una tarea que espera una aprobación o la ventana de m
 - Primero ve cada tarea con su destino y su efecto. La confirmación lleva exactamente esas tareas y sus huellas: una tarea que cambió o apareció entretanto se omite, y la respuesta dice por qué. Las tareas fallidas, en curso o terminadas no se tocan.
 - Cada tarea conserva sus propios derechos de aprobación: lo que usted no puede aprobar (cambios solo para administradores o solo para personas con sesión iniciada) se omite con el motivo.
 - Su elección manda: las reglas que colocan las tareas automáticas en la ventana dejan una tarea que usted movió donde la puso. El registro de auditoría anota quién eligió qué (`job.start_at`).
+- Mover cambia la hora, no quién aprobó. Una tarea que aprobó la política sigue siendo suya, y la página muestra quién la movió («movido por»). El interruptor de emergencia retiene esa tarea aunque usted la haya movido. Para ejecutarla de todos modos, ábrala y apruébela usted: pasa a ser quien la aprobó (`job.approve`) y se ejecuta.
 - Las tareas se ejecutan en el orden habitual, una tras otra cuando tocan el mismo destino.
 
 API: `GET /api/jobs/waiting` (la lista con huellas), `POST /api/jobs/{id}/start` y `POST /api/jobs/start` con `{"when": "now" | "window" | "at", "at": "2026-12-20T02:30"}`. `POST /api/jobs/{id}/approve` funciona como antes.

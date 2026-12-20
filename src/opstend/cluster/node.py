@@ -385,6 +385,10 @@ def web_routes(app: FastAPI, rt: Runtime) -> None:
                 labels["voter"] = "no"
             else:
                 labels.pop("voter", None)
+        elif token.get("trust") == Trust.MANAGED:
+            # A machine of this site that only carries out: the Proxmox server whose
+            # controller moved into a container of its own.
+            labels.update(trust=str(Trust.MANAGED), voter="no")
         try:
             joining = Node.model_validate(
                 {
