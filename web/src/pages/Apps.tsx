@@ -11,7 +11,6 @@ import { EmergencyPath } from "../components/EmergencyPath";
 import { Recovery } from "../components/Recovery";
 import { MoveDialog } from "../components/MoveDialog";
 import { RelocateDialog } from "../components/RelocateDialog";
-import { RelocationOffers } from "../components/RelocationOffers";
 import { PanelView, type Panel } from "../components/Panel";
 import { ReadAgain } from "../components/ReadAgain";
 import { type Role } from "../components/ServiceRole";

@@ -1778,3 +1778,11 @@ test("Inference keeps its setup page on its tile", async ({ page }) => {
   await expect(page).toHaveURL(/tab=inference/);
   await expect(page.getByTestId("model-service")).toBeVisible();
 });
+
+test("an update that failed says why on its tile, and the status line says when it looks next", async ({ page }) => {
+  await page.goto("/#/apps");
+  const band = page.locator('[data-testid="program-tile"][data-program="demo-ntfy"]').getByTestId("update-band");
+  await expect(band).toHaveAttribute("data-state", "failed");
+  await expect(band.locator(".band-detail")).toHaveText("The trial on a copy did not pass its checks.");
+  await expect(page.getByTestId("shop-status")).toContainText(/next check at/);
+});
