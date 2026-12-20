@@ -234,11 +234,12 @@ class Reviews:
                 continue
             if w.get("updates") != UpdatePolicy.AUTONOMOUS:
                 # The rule was switched away: what the policy scheduled by it does not run.
-                # A review a person started (under any rule) stays theirs.
+                # A review a person started (under any rule), or a takeover a person
+                # moved, stays theirs.
                 job = self._job(review.id)
                 if (
                     job is not None
-                    and job.approved_by in (None, "policy")
+                    and (job.approved_by is None or job.by_policy)
                     and job.state in (JobState.AWAITING_APPROVAL, JobState.SCHEDULED)
                 ):
                     await self._cancel(

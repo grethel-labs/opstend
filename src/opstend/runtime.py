@@ -1804,7 +1804,7 @@ class Runtime:
                     continue
             if all(step.action in DATA_ACTIONS for step in job.steps):
                 lane, limit = "copy", MAX_COPIES
-            elif job.approved_by == "policy":
+            elif job.by_policy:
                 lane, limit = "automatic", 1
             else:
                 lane, limit = "person", MAX_PERSONAL
@@ -1822,7 +1822,7 @@ class Runtime:
         policy = self.policy
         now = datetime.now(UTC)
         for job in self.engine.list(open_only=True):
-            if job.state != JobState.SCHEDULED or job.approved_by != "policy":
+            if job.state != JobState.SCHEDULED or not job.by_policy:
                 continue
             if job.id in self._active or job.category not in Category:
                 continue

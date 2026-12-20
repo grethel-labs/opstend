@@ -133,7 +133,7 @@ export function JobDetail({ id }: { id: string }) {
         <div>
           <div className="eyebrow"><a href={href("/jobs")}>{t("Jobs")}</a> · {j.target}</div>
           <h1>{j.title}</h1>
-          <p className="muted">{t("Requested by")} {j.requested_by} · {when(j.created_at, lang)}{j.approved_by ? ` · ${t("approved by")} ${j.approved_by}` : ""}</p>
+          <p className="muted">{t("Requested by")} {j.requested_by} · {when(j.created_at, lang)}{j.approved_by ? ` · ${t("approved by")} ${j.approved_by}` : ""}{j.moved_by ? ` · ${t("moved by")} ${j.moved_by}` : ""}</p>
         </div>
         <div className="row wrap">
           {canAct && installQuery && <a className="btn" href={href(`/apps/install/${encodeURIComponent(String(assessment?.params.adapter))}?${installQuery}`)}>{t("Install with this assessment")}</a>}
@@ -149,6 +149,16 @@ export function JobDetail({ id }: { id: string }) {
             <fieldset className="row bare" disabled={blocked !== null} title={blocked ?? undefined}>
               <button className="btn" onClick={() => act("reject")}>{t("Reject")}</button>
               <button className="btn primary" onClick={() => act("approve")}><Icon name="check" />{t("Approve")}</button>
+            </fieldset>
+          </div>
+        </Card>
+      )}
+      {j.state === "scheduled" && j.approved_by === "policy" && canAct && (
+        <Card>
+          <div className="row between">
+            <span>{blocked ?? t("The policy approved this job, so the kill switch holds it. Approve it yourself to let it run anyway.")}</span>
+            <fieldset className="row bare" disabled={blocked !== null} title={blocked ?? undefined}>
+              <button className="btn" onClick={() => act("approve")}><Icon name="check" />{t("Approve")}</button>
             </fieldset>
           </div>
         </Card>

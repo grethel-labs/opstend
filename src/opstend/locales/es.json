@@ -2354,6 +2354,8 @@
  "any": "cualquiera",
  "approved": "aprobado",
  "approved by": "aprobado por",
+ "moved by": "movido por",
+ "The policy approved this job, so the kill switch holds it. Approve it yourself to let it run anyway.": "La política aprobó este trabajo, así que el interruptor de emergencia lo retiene. Apruébelo usted mismo para que se ejecute de todos modos.",
  "backed up": "con copia de seguridad",
  "bad variable {e_name}": "variable incorrecta {e_name}",
  "best": "el mejor",
