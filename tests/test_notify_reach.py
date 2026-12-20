@@ -36,7 +36,7 @@ def cluster(monkeypatch):
         monkeypatch.setattr(rt, "demo", False)
         monkeypatch.setattr(rt, "fresh", lambda: False)
         boot.rt = rt  # type: ignore[attr-defined]
-        yield app, rt
+        yield app, rt, boot.portal  # writes go through the node's own loop (#457)
         rt.demo = True
 
 
@@ -63,11 +63,11 @@ def links_on(app, approve_as="otto"):
     return boss, boss.put("/api/notifications", json=body)
 
 
-async def test_a_link_shows_the_change_and_approves_it_once_as_its_account(cluster):
-    app, rt = cluster
+def test_a_link_shows_the_change_and_approves_it_once_as_its_account(cluster):
+    app, rt, portal = cluster
     _, saved = links_on(app)
     assert saved.status_code == 200, saved.text
-    job = await waiting(rt)
+    job = portal.call(lambda: waiting(rt))
     token = approval_links.make(rt.approval_key(), job.id, job.fingerprint, "otto")
     phone = TestClient(app, client=("10.9.9.9", 4000))  # no session, no CSRF header
     shown = phone.get(f"/api/approval-links/{token}")
@@ -81,10 +81,10 @@ async def test_a_link_shows_the_change_and_approves_it_once_as_its_account(clust
     assert again.status_code == 403
 
 
-async def test_links_that_must_not_work(cluster):
-    app, rt = cluster
+def test_links_that_must_not_work(cluster):
+    app, rt, portal = cluster
     links_on(app)
-    job = await waiting(rt)
+    job = portal.call(lambda: waiting(rt))
     key = rt.approval_key()
     phone = TestClient(app, client=("10.9.9.8", 4000))
 
@@ -111,13 +111,13 @@ async def test_links_that_must_not_work(cluster):
     assert status(good) == 403
 
 
-async def test_what_needs_an_administrator_is_never_approved_through_a_link(cluster, monkeypatch):
-    app, rt = cluster
+def test_what_needs_an_administrator_is_never_approved_through_a_link(cluster, monkeypatch):
+    app, rt, portal = cluster
     links_on(app, approve_as="boss")
     from opstend import actions
 
     monkeypatch.setattr(actions, "ADMIN_ONLY", actions.ADMIN_ONLY | {"x.do"})
-    job = await waiting(rt)
+    job = portal.call(lambda: waiting(rt))
     assert not rt.linkable(job)
     assert not notify.waiting([], [job], "en", rt.linkable)[0].job  # no link is made
     token = approval_links.make(rt.approval_key(), job.id, job.fingerprint, "boss")
@@ -126,15 +126,15 @@ async def test_what_needs_an_administrator_is_never_approved_through_a_link(clus
 
 
 def test_links_approve_only_as_someone_who_may(cluster):
-    app, _ = cluster
+    app, _, _ = cluster
     _, saved = links_on(app, approve_as="vera")
     assert saved.status_code == 422
     _, saved = links_on(app, approve_as="nobody")
     assert saved.status_code == 422
 
 
-async def test_the_message_carries_a_working_link_and_mail_and_push_go_out(cluster, monkeypatch):
-    app, rt = cluster
+def test_the_message_carries_a_working_link_and_mail_and_push_go_out(cluster, monkeypatch):
+    app, rt, portal = cluster
     links_on(app)
     boss = signed_in(app, "boss")
     channel = {**boss.get("/api/notifications").json()}
@@ -142,7 +142,7 @@ async def test_the_message_carries_a_working_link_and_mail_and_push_go_out(clust
     mail = {**channel, "kind": "email", "smtp_host": "mail.example", "mail_from": "ops@example.org",
             "mail_to": "ada@example.org, bob@example.org", "smtp_user": "ops", "token": "pw"}  # fmt: skip
     assert boss.put("/api/notifications", json=mail).status_code == 200
-    job = await waiting(rt)
+    job = portal.call(lambda: waiting(rt))
     sent, pushed = [], []
 
     async def deliver(channel, message, token=None, transport=None):
@@ -161,7 +161,7 @@ async def test_the_message_carries_a_working_link_and_mail_and_push_go_out(clust
     browser = {"endpoint": "https://fcm.googleapis.com/fcm/send/abc",
                "keys": {"p256dh": webpush.b64(b"\x04" + b"1" * 64), "auth": webpush.b64(b"2" * 16)}}  # fmt: skip
     assert otto.post("/api/push/subscriptions", json=browser).status_code == 200
-    await rt._notify()
+    portal.call(rt._notify)
     letter, password = sent[0]
     assert password == "pw" and letter["To"] == "ada@example.org, bob@example.org"
     text = "\n".join(m.get_content() for m, _ in sent)
@@ -177,12 +177,12 @@ async def test_the_message_carries_a_working_link_and_mail_and_push_go_out(clust
     assert pushed and all(json.loads(webpush.unb64(t.split(".")[0]))["u"] == "otto" for t in pushed)
     # Sent once.
     counts = len(sent), len(pushed)
-    await rt._notify()
+    portal.call(rt._notify)
     assert len(sent) == counts[0]
 
 
 def test_push_is_for_people_in_the_web_app_and_only_to_push_services(cluster):
-    app, _rt = cluster
+    app, _rt, _ = cluster
     otto = signed_in(app, "otto", "10.2.0.3")
     keys = {"p256dh": webpush.b64(b"\x04" + b"1" * 64), "auth": webpush.b64(b"2" * 16)}
     for bad in ("http://fcm.googleapis.com/x", "https://10.0.0.1/x", "https://router.lan/x",

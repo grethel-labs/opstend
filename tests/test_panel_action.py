@@ -143,7 +143,7 @@ def test_secret_result_is_shown_once_and_never_stored(client, rt):
     assert client.get("/api/jobs/nothing/panel-result").status_code == 404
 
 
-async def test_one_time_values_nobody_fetched_are_gone_after_a_day(client, rt):
+def test_one_time_values_nobody_fetched_are_gone_after_a_day(client, rt):
     from datetime import UTC, datetime, timedelta
 
     from opstend.workloads import panel_run
@@ -152,9 +152,11 @@ async def test_one_time_values_nobody_fetched_are_gone_after_a_day(client, rt):
     approve(client, job)
     sid = panel_run.RESULT.format(job=job["id"])
     assert rt.store.get("secret", sid) is not None
-    await panel_run.forget_unseen(rt)
+    client.portal.call(lambda: panel_run.forget_unseen(rt))
     assert rt.store.get("secret", sid) is not None, "kept for a day"
-    await panel_run.forget_unseen(rt, datetime.now(UTC) + timedelta(days=1, minutes=1))
+    client.portal.call(
+        lambda: panel_run.forget_unseen(rt, datetime.now(UTC) + timedelta(days=1, minutes=1))
+    )
     assert rt.store.get("secret", sid) is None
 
 

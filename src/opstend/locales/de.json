@@ -4574,6 +4574,7 @@
  "Following new versions is switched off for the source {source}.": "Das Folgen neuer Versionen ist für die Quelle {source} ausgeschaltet.",
  "The catalog changed since the look. Look for new services again.": "Der Katalog hat sich seit der Suche geändert. Suche erneut nach neuen Diensten.",
  "This version does not wait for approval.": "Diese Version wartet nicht auf eine Freigabe.",
+ "{problem} – already so in the version in use.": "{problem} – schon so in der Version in Gebrauch.",
  "a model drafted an adapter with this id": "ein Modell hat einen Adapter mit dieser ID entworfen",
  "it differs from the file the release publishes": "er weicht von der Datei ab, die das Release veröffentlicht",
  "its images are not the ones the release names": "seine Images sind nicht die, die das Release nennt",
