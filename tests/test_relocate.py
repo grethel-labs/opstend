@@ -176,7 +176,7 @@ def test_the_preview_says_what_a_person_approves():
     )  # fmt: skip
     assert shown["fits"] is False and shown["problems"]
     assert shown["downtime_s"] and shown["volumes"] and shown["old_copy"]["kept_days"] == 14
-    assert any("mqtt.grethel.org" in x for x in shown["stays_reachable"])
+    assert "It gets the name mqtt.grethel.org in the Directory." in shown["stays_reachable"]
     assert any("ports on the host stay" in x for x in shown["stays_reachable"])
 
 
