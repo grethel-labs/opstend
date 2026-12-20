@@ -308,6 +308,26 @@ class ForwardAuth(Model):
         return value
 
 
+PROGRAMS_FEATURE = "adapter-programs"  # in a node's feature list: it reads `program`
+PROGRAM_ID = r"^[a-z0-9][a-z0-9-]{0,39}$"
+
+
+class ProgramInfo(Model):
+    """Which program an adapter is a variant of (docs/design-app-shop.md). Adapters with
+    the same program id from the same place are one tile in the catalog; a person picks
+    the variant while installing."""
+
+    id: str | None = Field(
+        default=None, pattern=PROGRAM_ID, description="The program; the adapter's id when left out"
+    )
+    name: str | None = Field(default=None, min_length=1, max_length=80)
+    description: str | None = Field(default=None, min_length=1, max_length=400)
+    variant: str = Field(min_length=1, max_length=40, description="Label in the chooser")
+    summary: str = Field(default="", max_length=160)
+    order: int = Field(default=100, ge=0, le=10000, description="Smaller first")
+    part: bool = Field(default=False, description='A component, offered under "Only a part"')
+
+
 class AdapterStatus(StrEnum):
     CURATED = "curated"  # shipped with OpsTend
     DRAFT = "draft"  # drafted by Zorec or a person, not tested
@@ -352,6 +372,13 @@ class Adapter(Model):
     panel: Panel | None = None
     # `identity` only: how the public entry checks sign-in in front of a published name.
     forward_auth: ForwardAuth | None = None
+    # Which program this is a variant of (see `ProgramInfo`).
+    program: ProgramInfo | None = None
+
+    @property
+    def program_id(self) -> str:
+        """The program this adapter belongs to; itself when it names none."""
+        return (self.program.id if self.program else None) or self.id
 
     @model_serializer(mode="wrap")
     def _leave_out_what_is_unused(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
@@ -361,7 +388,13 @@ class Adapter(Model):
         data: dict[str, Any] = handler(self)
         if not data.get("uses"):
             data.pop("uses", None)
-        for name in ("requires", "prefers", "panel", "forward_auth"):  # the same for these
+        for name in (
+            "requires",
+            "prefers",
+            "panel",
+            "forward_auth",
+            "program",
+        ):  # the same for these
             if data.get(name) is None:
                 data.pop(name, None)
         return data
@@ -463,6 +496,8 @@ class Adapter(Model):
                 "uses": True,
                 "requires": True,
                 "prefers": True,
+                # Where it shows in the catalog is no part of what it runs.
+                "program": True,
                 "services": {"__all__": {"requires", "prefers"}},
             },
         )
@@ -614,6 +649,7 @@ __all__ = [
     "ForwardAuth",
     "HealthSpec",
     "PortSpec",
+    "ProgramInfo",
     "Setting",
     "SettingType",
     "SmokeTest",
@@ -629,6 +665,8 @@ __all__ = [
 def texts(adapter: dict[str, Any]) -> list[str]:
     """Human-facing English texts of an adapter, for the language catalogs."""
     out = [adapter.get("name") or "", adapter.get("description") or ""]
+    program = adapter.get("program") or {}
+    out += [program.get(k) or "" for k in ("name", "description", "variant", "summary")]
     for s in adapter.get("settings") or []:
         out += [s.get("label") or "", s.get("help") or ""]
     out += [d.get("reason") or "" for d in _devices(adapter)]
@@ -655,6 +693,10 @@ def localized(adapter: dict[str, Any]) -> dict[str, Any]:
     for key in ("name", "description"):
         if data.get(key):
             data[key] = lookup(data[key])
+    if data.get("program"):
+        program = data["program"]
+        keys = ("name", "description", "variant", "summary")
+        data["program"] = {**program, **{k: lookup(program[k]) for k in keys if program.get(k)}}
     data["settings"] = [
         {**s, **{k: lookup(s[k]) for k in ("label", "help") if s.get(k)}}
         for s in data.get("settings") or []

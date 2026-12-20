@@ -63,6 +63,8 @@ OPSTEND_COMMANDS = (
     "resolver-apply",
     "directory-vm",
     "core-guest",
+    "guest-vm",
+    "libvirt-vm",
     "lxc-guest",
     "directory-serve",
     "realm-apply",

@@ -560,7 +560,10 @@ def check(
         if not isinstance(data, dict):
             raise yaml.YAMLError("the document must be a mapping")
         _as_text(data)
-        for key in ("status", "origin", "id", *(() if by_person else ("provides",))):
+        # Only a person (or a project that publishes its adapter) says that software is a
+        # system service, or a variant of a program: a model's draft could slip into a
+        # trusted tile.
+        for key in ("status", "origin", "id", *(() if by_person else ("provides", "program"))):
             data.pop(key, None)
         _source(data, by_person, source)
         if not by_person:

@@ -2,6 +2,7 @@ id: gitea
 name: Gitea
 version: "1.0.0"
 description: Git hosting with issues, pull requests and packages.
+program: {variant: Standard}
 category: development
 homepage: https://gitea.com
 services:

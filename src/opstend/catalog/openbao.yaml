@@ -2,6 +2,7 @@ id: openbao
 name: OpenBao
 version: "1.1.1"
 description: Secrets store (the open fork of Vault) that holds the secrets of your applications and services. OpsTend runs it as a system service.
+program: {variant: Standard}
 category: security
 homepage: https://openbao.org
 provides: [secrets]

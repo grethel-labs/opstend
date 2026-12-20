@@ -5,8 +5,9 @@ A project that runs as an OpsTend service keeps its adapter next to its code
 services in **sources** a person chooses (`CatalogSource`):
 
 * **GitHub** (`github`): the public repositories of an organisation or user that carry a
-  topic (default `opstend-service`). For each, the latest release (no drafts, no
-  pre-releases): its assets named `opstend-*.yaml`, which a release workflow writes with
+  topic (default `opstend-service`). For each, the release with the highest version (no
+  drafts, no pre-release versions such as `1.2.0-rc.1`, whatever GitHub's pre-release flag
+  says, so that 0.x releases count): its assets named `opstend-*.yaml`, which a release workflow writes with
   the released images pinned; without such assets the files in `integration/opstend/` at
   the commit of the release tag. Never a branch head.
 * **Container images** (`registry`): named image repositories on any public registry
@@ -46,10 +47,12 @@ import functools
 import hashlib
 import json
 import logging
+import os
 import re
 from collections.abc import Callable, Iterable
 from datetime import datetime
 from enum import StrEnum
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 from urllib.parse import quote, urljoin, urlsplit
 
@@ -111,6 +114,7 @@ MAX_REPOSITORIES = 20
 MAX_IMAGES = 20
 MAX_HUB = 10  # Docker Hub counts reading an image's labels as a download
 MAX_FILES = 10  # adapter files of one release
+MAX_RELEASES = 30  # the newest releases of a repository, of which the highest version counts
 MAX_FILE = draft.MAX_REPLY
 MAX_ANSWER = 1024 * 1024
 MAX_ATTESTATIONS = 5
@@ -174,6 +178,13 @@ class CatalogSource(BaseModel):
         default_factory=list,
         max_length=MAX_IMAGES,
         description="registry: image repositories without tag, e.g. ghcr.io/owner/name",
+    )
+    follow: bool = Field(
+        default=True,
+        description="new versions of services approved from here (or shipped with OpsTend "
+        "from the same repository) are taken by themselves when their images are signed by "
+        "that repository and they may reach nothing more; otherwise an administrator "
+        "approves them",
     )
     # The secret holding a GitHub token, set by OpsTend only (never sent to the browser).
     secret_id: str | None = Field(default=None, description="set by OpsTend")
@@ -260,6 +271,22 @@ class ImageCheck(Localized):
     detail: str = ""
 
 
+FollowState = Literal["followed", "waits", "current"]
+
+
+class Follow(Localized):
+    """How a found service relates to the catalog entry it is a version of (see
+    `opstend.builder.follow`): `followed` (this version replaced the one in use), `waits`
+    (newer, but an administrator approves it first; `reasons` says why) or `current` (the
+    catalog has this version)."""
+
+    state: FollowState
+    adapter: str  # the catalog id it is a version of
+    current: str  # the version in use before (followed, waits) or now (current)
+    automatic: bool = False  # followed by OpsTend itself, not approved by a person
+    reasons: list[Note] = Field(default_factory=list)
+
+
 class Found(Localized):
     key: str  # source and adapter: what `take` is given
     source: str
@@ -282,6 +309,7 @@ class Found(Localized):
     notes: list[Note] = Field(default_factory=list)
     builtin_version: str | None = None  # of the adapter with this id OpsTend ships
     newer: bool = False  # a later version than the one OpsTend ships
+    follow: Follow | None = None  # a version of an approved or built-in catalog entry
 
 
 class Gap(Localized):
@@ -398,6 +426,17 @@ Verify = Callable[[bytes, str], tuple[str, dict[str, Any]]]
 
 
 @functools.cache
+def keep_trust_root(data_dir: str | Path) -> None:
+    """Keep Sigstore's trust root (its TUF metadata and cache, in the user's data and cache
+    directories) under OpsTend's data directory, at the places a service user whose home is
+    that directory has them anyway. A home that is closed (`ProtectHome=yes`) or belongs to
+    another user of the same name made every signature check fail. Directories a person
+    chose with `XDG_DATA_HOME` or `XDG_CACHE_HOME` stay."""
+    base = Path(data_dir)
+    os.environ.setdefault("XDG_DATA_HOME", str(base / ".local" / "share"))
+    os.environ.setdefault("XDG_CACHE_HOME", str(base / ".cache"))
+
+
 def _verifier() -> Any:
     from sigstore.verify import Verifier
 
@@ -461,6 +500,25 @@ def github_path(url: str | None) -> str | None:
     except ValueError:
         return None
     return repository.path if repository.host == "github.com" else None
+
+
+def newest_release(listed: Any) -> dict[str, Any] | None:
+    """The release with the highest version among GitHub's list: no drafts, and no
+    pre-releases by the version string (`v1.2.0-rc.1`). GitHub's own pre-release flag does
+    not count: the shared release action of grethel-labs sets it on every 0.x release."""
+    best: tuple[tuple[int, ...], dict[str, Any]] | None = None
+    for release in listed if isinstance(listed, list) else []:
+        if not isinstance(release, dict) or release.get("draft"):
+            continue
+        tag = release.get("tag_name")
+        if not isinstance(tag, str) or not TAG.fullmatch(tag):
+            continue
+        parsed = parse_version(tag)
+        if parsed is None or parsed[1]:
+            continue
+        if best is None or parsed[0] > best[0]:
+            best = (parsed[0], release)
+    return best[1] if best else None
 
 
 class Finder:
@@ -572,12 +630,12 @@ class Finder:
         found: list[tuple[Found, str]],
         gaps: list[Gap],
     ) -> None:
-        release = await web.json(f"{API}/repos/{path}/releases/latest")
-        tag = release.get("tag_name") if isinstance(release, dict) else None
-        if not isinstance(tag, str) or not TAG.fullmatch(tag):
+        listed = await web.json(f"{API}/repos/{path}/releases", params={"per_page": MAX_RELEASES})
+        release = newest_release(listed)
+        if release is None:
             gaps.append(Gap(source=source.id, subject=path, text=tr("It has no release yet.")))
             return
-        assert isinstance(release, dict)  # noqa: S101 - checked with the tag
+        tag = str(release["tag_name"])
         commit_doc = await web.json(f"{API}/repos/{path}/commits/{quote(tag, safe='')}")
         commit = commit_doc.get("sha") if isinstance(commit_doc, dict) else None
         if not isinstance(commit, str) or not SHA.fullmatch(commit):
@@ -931,6 +989,47 @@ def taken_id(item: Found, shipped: Iterable[str]) -> str:
     return slug[:40].rstrip("-")
 
 
+class Refused(ValueError):
+    """A found service that cannot become a catalog entry; the text says why."""
+
+
+def adapter_from(item: Found, text: str, adapter_id: str) -> Adapter:
+    """The catalog entry a found service becomes under `adapter_id`: read again with the
+    rules for every adapter, its images pinned to the digests checked when it was found,
+    and notes that say where it came from and what its signatures said."""
+    if item.problems:
+        raise Refused(tr("This service cannot be added: {problem}", problem=item.problems[0].text))
+    checked = draft.check(
+        text, text, set(), adapter_id, item.repository, by_person=True, published=True
+    )
+    if checked.problems or checked.adapter is None:
+        raise Refused(
+            tr(
+                "This service cannot be added: {problem}",
+                problem=str(checked.problems[0]) if checked.problems else "-",
+            )
+        )
+    adapter = checked.adapter
+    pins = {c.service: c.pinned for c in item.images}
+    for service in adapter.services:
+        pinned = pins.get(service.name)
+        if not pinned:
+            raise Refused(tr("An image of this service could not be pinned. Look again."))
+        service.image = pinned
+    adapter.notes = [
+        *adapter.notes,
+        tr(
+            "Taken from {file} of {repository} at {release} (SHA-256 {sha256}).",
+            file=item.file,
+            repository=item.repository or item.source,
+            release=item.release or "-",
+            sha256=item.sha256[:16],
+        ),
+        *(tr("{service}: {result}", service=c.service, result=c.detail) for c in item.images),
+    ]
+    return adapter
+
+
 async def tokens(
     sources: Sources, reveal: Callable[[str], str]
 ) -> tuple[dict[str, str], list[Gap]]:
@@ -970,6 +1069,9 @@ async def look_and_keep(rt: Runtime) -> Report:
     secrets, gaps = await tokens(sources, rt.vault.reveal)
     report = await rt.published.look(sources, secrets, rt.catalog)
     report.gaps = gaps + report.gaps
+    from opstend.builder import follow  # it reads this module's models
+
+    await follow.follow_all(rt, report, sources)
     await rt.write({"op": "meta", "key": REPORT, "value": report.model_dump_json()})
     return report
 
@@ -993,13 +1095,17 @@ __all__ = [
     "REPORT",
     "CatalogSource",
     "Finder",
+    "Follow",
     "Found",
     "Gap",
     "ImageCheck",
+    "Refused",
     "Report",
     "SourceKind",
     "Sources",
+    "adapter_from",
     "default_sources",
+    "keep_trust_root",
     "kept",
     "load",
     "look_and_keep",

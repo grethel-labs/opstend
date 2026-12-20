@@ -154,6 +154,7 @@ from opstend.workloads import (
     emergency,
     engines,
     fence,
+    guests,
     holdback,
     ingress,
     locations,
@@ -167,7 +168,7 @@ from opstend.workloads import (
     uses,
 )
 from opstend.workloads import updates as app_versions
-from opstend.workloads.catalog import Adapter, AdapterStatus, load_builtin
+from opstend.workloads.catalog import PROGRAMS_FEATURE, Adapter, AdapterStatus, load_builtin
 from opstend.workloads.models import Workload, WorkloadState
 from opstend.workloads.registry import Registry
 from opstend.zorec import selection
@@ -203,6 +204,7 @@ FEATURES = [
     entry_forward.FEATURE,
     entry_guard.FEATURE,
     quorum.FEATURE,
+    PROGRAMS_FEATURE,
 ]
 if tlsgroups.hybrid_available():
     FEATURES.append(tlsgroups.FEATURE)
@@ -414,6 +416,8 @@ class Runtime:
         self.catalog_trials.register(self.registry)
         # Services projects publish for OpsTend, and the look running now (if any).
         self.published = published.Finder()
+        if not demo:
+            published.keep_trust_root(config.data_dir)
         self.published_look: asyncio.Task[Any] | None = None
         self.catalog_assessment = CatalogAssessment(self)
         self.backend.builds = self.builds
@@ -433,6 +437,7 @@ class Runtime:
         if isinstance(self.backend, actions.LiveBackend):
             self.backend.node_update = self._node_update
             self.backend.uses = partial(uses.action, self)
+            self.backend.guests = partial(guests.action, self)
             self.backend.voters = lambda: list(self.raft.voters)
             self.backend.consensus = self.raft
             self.backend.pull = self.pull_volume
@@ -699,9 +704,16 @@ class Runtime:
     # -- state -----------------------------------------------------------
 
     def adapters(self) -> dict[str, Adapter]:
-        """Curated adapters plus those drafted or approved in this cluster."""
+        """Curated adapters plus those drafted or approved in this cluster. A version of a
+        built-in adapter that followed its project's release (`builder.follow`) is used only
+        while it is newer than the one this OpsTend ships."""
+        from opstend.builder import follow
+
         out = dict(self.catalog)
+        taken = follow.taken_from(self.store)
         for doc in self.store.list("adapter"):
+            if not follow.in_use(doc, self.catalog.get(doc["id"]), taken):
+                continue
             out[doc["id"]] = Adapter.model_validate(doc, extra="ignore")
         return model_service.live_options(out)
 

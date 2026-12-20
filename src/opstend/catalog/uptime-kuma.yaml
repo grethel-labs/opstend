@@ -2,6 +2,7 @@ id: uptime-kuma
 name: Uptime Kuma
 version: "1.0.0"
 description: Monitors websites and services and notifies you when they fail.
+program: {variant: Standard}
 category: monitoring
 homepage: https://github.com/louislam/uptime-kuma
 services:

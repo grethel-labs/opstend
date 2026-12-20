@@ -883,6 +883,86 @@
       "title": "Prefers",
       "type": "object"
     },
+    "ProgramInfo": {
+      "additionalProperties": false,
+      "description": "Which program an adapter is a variant of (docs/design-app-shop.md). Adapters with\nthe same program id from the same place are one tile in the catalog; a person picks\nthe variant while installing.",
+      "properties": {
+        "id": {
+          "anyOf": [
+            {
+              "pattern": "^[a-z0-9][a-z0-9-]{0,39}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The program; the adapter's id when left out",
+          "title": "Id"
+        },
+        "name": {
+          "anyOf": [
+            {
+              "maxLength": 80,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Name"
+        },
+        "description": {
+          "anyOf": [
+            {
+              "maxLength": 400,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Description"
+        },
+        "variant": {
+          "description": "Label in the chooser",
+          "maxLength": 40,
+          "minLength": 1,
+          "title": "Variant",
+          "type": "string"
+        },
+        "summary": {
+          "default": "",
+          "maxLength": 160,
+          "title": "Summary",
+          "type": "string"
+        },
+        "order": {
+          "default": 100,
+          "description": "Smaller first",
+          "maximum": 10000,
+          "minimum": 0,
+          "title": "Order",
+          "type": "integer"
+        },
+        "part": {
+          "default": false,
+          "description": "A component, offered under \"Only a part\"",
+          "title": "Part",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "variant"
+      ],
+      "title": "ProgramInfo",
+      "type": "object"
+    },
     "Reach": {
       "additionalProperties": false,
       "description": "What the host itself must reach on the internet.",
@@ -1840,6 +1920,17 @@
       "anyOf": [
         {
           "$ref": "#/$defs/ForwardAuth"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "program": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ProgramInfo"
         },
         {
           "type": "null"
