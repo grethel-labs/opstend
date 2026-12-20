@@ -4,7 +4,7 @@ import { href, useCan, useData, useLang, useT, when } from "../lib";
 import { Card, Empty } from "./ui";
 
 type Kind = "github" | "registry" | "docker-hub";
-export type Source = { id: string; kind: Kind; enabled: boolean; owner: string; topic: string; images: string[]; has_token?: boolean };
+export type Source = { id: string; kind: Kind; enabled: boolean; follow?: boolean; owner: string; topic: string; images: string[]; has_token?: boolean };
 type SourceList = { sources: Source[]; hosts: string[]; topic: string; label: string };
 type Signature = "verified" | "unsigned" | "failed" | "not_checked";
 type ImageCheck = { service: string; image: string; pinned: string | null; signature: Signature; signer: string; detail: string };
@@ -144,7 +144,7 @@ export function SourceSettings({ open = false }: { open?: boolean }) {
   }
 
   const kinds: Record<Kind, string> = { github: t("GitHub organisation"), registry: t("Container images"), "docker-hub": t("Docker Hub namespace") };
-  const fresh = (kind: Kind): Source => ({ id: `${kind === "docker-hub" ? "hub" : kind}-${sources.length + 1}`, kind, enabled: true, owner: "", topic: data.topic, images: [] });
+  const fresh = (kind: Kind): Source => ({ id: `${kind === "docker-hub" ? "hub" : kind}-${sources.length + 1}`, kind, enabled: true, follow: true, owner: "", topic: data.topic, images: [] });
 
   return (
     <details className="small" data-testid="catalog-sources" open={open || undefined}>
@@ -158,6 +158,8 @@ export function SourceSettings({ open = false }: { open?: boolean }) {
             <span className="muted">{kinds[source.kind]}</span>
             {isAdmin && <button type="button" className="btn small" onClick={() => setSources(sources.filter((_, i) => i !== index))}>{t("Remove")}</button>}
           </div>
+          <label className="choice" data-testid="source-follow"><input type="checkbox" checked={source.follow !== false} onChange={(e) => change(index, { follow: e.target.checked })} />
+            <span><b>{t("Follow new releases")}</b><span className="muted">{t("Approved services of this source are taken over in their new version by themselves; a version that may do more waits for an administrator.")}</span></span></label>
           {source.kind !== "registry" && (
             <label className="lbl">{source.kind === "github" ? t("Organisation or user") : t("Namespace")}
               <input className="field" value={source.owner} maxLength={39} onChange={(e) => change(index, { owner: e.target.value.trim() })} />

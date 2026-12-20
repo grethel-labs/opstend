@@ -106,3 +106,12 @@ test("an application's rule shows the switches, the report link and the note for
   await page.getByLabel("Also when it may do more").click();
   await expect.poll(() => saved).toEqual([{ updates: "autonomous", options: { majors: true, wider_rights: true } }]);
 });
+
+test("a waiting version is a mark on the tile, once", async ({ page }) => {
+  const programs = overview.programs.map((p) => p.id === "kuma" ? { ...p, waiting: { version: "2.1.0", status: "waits", reasons: [] } } : p.id === "jellyfin" ? { ...p, waiting: { version: "1.3.0", status: "found", reasons: [] } } : p);
+  await page.route("**/api/apps/overview", (route) => route.fulfill({ json: { ...overview, programs } }));
+  await page.goto("/#/apps/shop");
+  await expect(page.locator('[data-program="kuma"]').getByTestId("waiting-mark")).toHaveText("Version 2.1.0 waits for an administrator");
+  await expect(page.locator('[data-program="jellyfin"]').getByTestId("waiting-mark")).toHaveText("Version 1.3.0 published");
+  await expect(page.getByTestId("waiting-mark")).toHaveCount(2);
+});

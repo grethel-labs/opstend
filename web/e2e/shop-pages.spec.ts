@@ -90,3 +90,18 @@ test("a program with one variant skips the variant step; an adapter id still ins
   await expect(page.getByRole("heading", { name: /^Install /, level: 1 })).toBeVisible();
   await expect(page.getByTestId("variant-step")).toHaveCount(0);
 });
+
+test("every source has its own switch to follow new releases", async ({ page }) => {
+  const saved: { sources: { id: string; follow: boolean }[] }[] = [];
+  await page.route("**/api/catalog/sources", (route) => {
+    if (route.request().method() === "PUT") { saved.push(route.request().postDataJSON()); return route.fulfill({ json: {} }); }
+    return route.fulfill({ json: { sources: [{ id: "github-1", kind: "github", enabled: true, follow: true, owner: "grethel-labs", topic: "opstend", images: [] }], hosts: [], topic: "opstend", label: "x" } });
+  });
+  await page.route("**/api/catalog/published", (route) => route.fulfill({ json: { checked_at: null, found: [], gaps: [], looking: false, enabled: true } }));
+  await page.goto("/#/apps/shop/sources");
+  const follow = page.getByTestId("source-follow").getByRole("checkbox");
+  await expect(follow).toBeChecked();
+  await follow.uncheck();
+  await page.getByRole("button", { name: "Save sources" }).click();
+  await expect.poll(() => saved[0]?.sources[0].follow).toBe(false);
+});

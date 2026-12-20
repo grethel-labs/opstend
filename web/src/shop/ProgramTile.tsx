@@ -31,6 +31,9 @@ export function ProgramTile({ program: p, canAct, onPromote, onTake }: { program
   const sandbox = inst?.environment === "sandbox";
   const variant = inst?.variant ? p.variants.find((v) => v.adapter === inst.variant)?.label : null;
   const meta = [t(p.category), variant].filter(Boolean).join(" · ");
+  const w = p.waiting;
+  const waiting = w ? { waits: t("Version {version} waits for an administrator", { version: w.version }), found: t("Version {version} published", { version: w.version }),
+    tested: t("Version {version} tested, waits for approval", { version: w.version }), draft: t("Version {version} waits for its sandbox", { version: w.version }) }[w.status] ?? null : null;
   const mark = p.mark === "new" ? t("New") : p.mark === "draft" ? t("Draft: sandbox only") : p.mark === "tested" ? t("Tested: waits for approval") : null;
   return (
     <article className="card app-card program-tile" data-testid="program-tile" data-program={p.id} data-zorec={`program-${p.id}`}>
@@ -49,6 +52,7 @@ export function ProgramTile({ program: p, canAct, onPromote, onTake }: { program
       {inst ? (
         <>
           <div className="small muted">v{inst.version}{inst.host_name ? ` · ${inst.host_name}` : ""}{more > 0 ? ` · ${tn("{count} more instance", "{count} more instances", more)}` : ""}</div>
+          {waiting && <div><span className="pill plain info" data-testid="waiting-mark">{waiting}</span></div>}
           {update && update.u && <UpdateBand instance={update.i} update={update.u} program={p.id} />}
           <div className="row">
             <a className="btn small" href={href(more > 0 ? programPath(p.id) : `/apps/${encodeURIComponent(inst.workload)}`)}>{t("Open")}</a>
@@ -58,6 +62,7 @@ export function ProgramTile({ program: p, canAct, onPromote, onTake }: { program
       ) : (
         <>
           <div className="small muted">{p.publisher ? `${p.publisher} · ` : ""}v{p.found ? p.found.release : p.version}{p.found && ` · ${signatureText(p.found.signature)}`}</div>
+          {waiting && !mark && <div><span className="pill plain info" data-testid="waiting-mark">{waiting}</span></div>}
           {mark && <div><span className={`pill plain ${p.mark === "new" ? "info" : p.mark === "draft" ? "warn" : "info"}`}>{mark}</span></div>}
           <div className="row">
             {canAct && p.found && p.found.problems.length === 0 && onTake && <button className="btn small primary" onClick={() => onTake(p)}>{t("Try it in a sandbox")}</button>}
