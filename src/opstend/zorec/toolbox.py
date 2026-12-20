@@ -271,7 +271,7 @@ def app_tools(
             if adapter:
                 return add("navigate", f"#/apps/install/{application_id(adapter)}")
             if not repository:
-                return add("navigate", "#/apps?tab=catalog")
+                return add("navigate", "#/apps?filter=available")
             value = str(repository)
             try:
                 parsed = urlsplit(value)

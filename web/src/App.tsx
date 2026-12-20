@@ -21,7 +21,7 @@ import { Operations } from "./pages/Operations";
 import { Security } from "./pages/Security";
 import { WorkloadDetail } from "./pages/Apps";
 import { ShopPage } from "./shop/ShopPage";
-import { oldTabTarget, shopPath } from "./shop/routes";
+import { oldTabTarget } from "./shop/routes";
 import { Redirect } from "./shop/Redirect";
 import { ReviewPage } from "./shop/ReviewPage";
 import { ShopInstall } from "./shop/ShopInstall";
@@ -135,15 +135,15 @@ function Shell() {
     const reviewRoute = /^\/apps\/([^/]+)\/updates\/([^/]+)$/.exec(p);
     if (reviewRoute) return <ReviewPage key={p} workload={decodeURIComponent(reviewRoute[1])} review={decodeURIComponent(reviewRoute[2])} />;
     if (p.startsWith("/apps/builds/")) return <BuildDetail id={decodeURIComponent(p.slice(13))} />;
-    if (p === shopPath() || p === "/services") {
+    if (p === "/apps" || p === "/services") {
       const moved = oldTabTarget(route.params.get("tab"));
       return moved ? <Redirect to={moved} /> : <ShopPage key={route.params.toString()} />;
     }
-    if (p === shopPath("/sources")) return <SourcesPage />;
-    if (p === shopPath("/system")) return <SystemPage />;
-    if (p === shopPath("/add")) return <AddPage compare={route.params.get("tab") === "compare"} />;
-    if (p.startsWith(shopPath("/install/"))) return <ShopInstall key={p} id={decodeURIComponent(p.slice(shopPath("/install/").length))} />;
-    if (p.startsWith(shopPath("/program/"))) return <ProgramPage key={p} id={decodeURIComponent(p.slice(shopPath("/program/").length))} />;
+    if (p === "/apps/sources") return <SourcesPage />;
+    if (p === "/apps/system") return <SystemPage />;
+    if (p === "/apps/add") return <AddPage compare={route.params.get("tab") === "compare"} />;
+    if (p.startsWith("/apps/install/")) return <ShopInstall key={p} id={decodeURIComponent(p.slice("/apps/install/".length))} />;
+    if (p.startsWith("/apps/program/")) return <ProgramPage key={p} id={decodeURIComponent(p.slice("/apps/program/".length))} />;
     if (p.startsWith("/apps/")) return <WorkloadDetail key={p} id={decodeURIComponent(p.slice(6))} />;
     if (p.startsWith("/network")) return <Network />;
     if (p === "/security") return <Security />;

@@ -680,7 +680,7 @@ class Zorec:
             "rules",
             [
                 Link(tr("Security"), "#/security"),
-                Link(tr("System services"), "#/apps?tab=system"),
+                Link(tr("System services"), "#/apps/system"),
             ],
         )
 
