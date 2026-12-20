@@ -178,6 +178,8 @@ nav:
       - "Design: discovered model candidates": design-model-candidates.md
       - "Design: Zorec as an infrastructure agent": design-zorec-agent.md
       - "Design: Zorec agent tests": design-zorec-agent-tests.md
+      - "Design: settings and secrets of an application in one place": design-app-config.md
+      - "Design: subscription credentials": design-subscriptions.md
       - Architecture today: architecture.md
       - Security: security.md
       - Threat model: threat-model.md
