@@ -267,7 +267,7 @@ jobs:
           - { browser: firefox, projects: "firefox firefox-management firefox-narrow" }
           - { browser: webkit, projects: "safari safari-management" }
           - { browser: webkit, projects: "iphone safari-narrow" }
-    uses: grethel-labs/repo-guard/.github/workflows/playwright.yml@dd33fff8ffdebc2d349ba0f919704577afb6098c
+    uses: grethel-labs/repo-guard/.github/workflows/playwright.yml@2f5a745c3c62918460c501d67606f6ae6796495a
     with:
       node-version: "26"
       browser: ${{ matrix.browser }}
