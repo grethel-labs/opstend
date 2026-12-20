@@ -140,11 +140,33 @@ def _inside(base: str, href: str) -> str | None:
 
 
 def _port_in(spec: ProbeSpec, w: Workload) -> int | None:
-    """The probe's port in `w`: a new version may have moved a service's only port."""
+    """The probe's port in `w`. A new version may have moved it: then the one port its
+    own HTTP check names for that service, if it has a TCP port there; else the old one
+    (and the probe fails, as it should when the port is gone)."""
     if spec.port is None or (spec.service, spec.port) in _ports(w):
         return spec.port
-    own = [p.container for s in w.services if s.name == spec.service for p in s.ports]
-    return own[0] if len(own) == 1 else spec.port
+    tcp = {
+        p.container
+        for s in w.services
+        if s.name == spec.service
+        for p in s.ports
+        if str(getattr(p, "protocol", "tcp")) == "tcp"
+    }
+    checked = {
+        int(t["port"])
+        for t in w.tests
+        if str(t.get("service")) == spec.service
+        and t.get("port")
+        and t.get("path") not in (None, "tcp")
+    }
+    moved = checked & tcp
+    return moved.pop() if len(moved) == 1 else spec.port
+
+
+def _moved(spec: ProbeSpec, port: int | None) -> str:
+    if port == spec.port:
+        return ""
+    return tr("The port moved from {old} to {new}.", old=spec.port, new=port)
 
 
 async def _one(spec: ProbeSpec, w: Workload, runner: Any, backend: Any) -> ProbeRun:
@@ -170,10 +192,10 @@ async def _one(spec: ProbeSpec, w: Workload, runner: Any, backend: Any) -> Probe
                 bad.append(f"{urlsplit(url).path} ({code or '-'})")
         if bad:
             return ProbeRun(spec, False, tr("Pages that failed: {pages}", pages=", ".join(bad)))
-        return ProbeRun(spec, True)
+        return ProbeRun(spec, True, _moved(spec, port))
     status, body = await _get(backend, runner, w, base + spec.path)
     ok = 0 < status < 400 if spec.status is None else status == spec.status
-    detail = ""
+    detail = _moved(spec, port)
     if not ok:
         detail = tr("Answered {status}", status=status or "-")
     elif spec.text and spec.text not in body:

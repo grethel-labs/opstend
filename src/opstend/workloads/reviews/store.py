@@ -117,34 +117,52 @@ TAKEOVER = "app-update-review:"
 
 
 def vouches(store: Any, job: Any) -> bool:
-    """Whether a job is what the rule for reviewed jobs approves: the review of an offer
-    (it changes nothing but makes a backup), or the takeover of a review stored as passed,
-    with exactly the images and adapter version that review tried. Anything else, also a
-    job with such a key, is not."""
+    """Whether a job is what the rule for reviewed jobs approves, now: the application
+    still updates by the rule `autonomous`, and the job is either the review of an offer
+    (it changes nothing but makes a backup) or the takeover of a review stored as passed,
+    with exactly the images and adapter version that review tried, the job of its
+    takeover (not one a person rejected), in its category, and with every switch the pass
+    rested on still on. Anything else, also a job with such a key, is not."""
+    from opstend.workloads.models import UpdatePolicy, Workload
     from opstend.workloads.reviews.model import review_id
 
     key = str(job.idempotency_key or "")
     start = key.startswith(REVIEW_START)
-    if not start and not key.startswith(TAKEOVER):
+    if (not start and not key.startswith(TAKEOVER)) or not job.steps:
         return False
     rid = key.removeprefix(REVIEW_START if start else TAKEOVER)
     action = "app.update.review" if start else "workload.update"
-    if not job.steps:
-        return False
+    allowed = {"workload", "images", "review", "adapter", "source"}
     for step in job.steps:
         p = step.params
         images = dict(p.get("images") or {})
         if step.action != action or p.get("review") != rid:
             return False
+        if not start and set(p) - allowed:
+            return False  # e.g. `untried`: a takeover always tries a copy again
         if review_id(str(p.get("workload") or ""), images, str(p.get("adapter") or "")) != rid:
             return False
         if job.target != f"workload/{p.get('workload')}":
             return False
+    doc = store.get("workload", job.target.removeprefix("workload/"))
+    if doc is None:
+        return False
+    w = Workload.model_validate(doc)
+    if w.updates != UpdatePolicy.AUTONOMOUS:
+        return False
     if start:
         return True
     found = get(store, rid)
+    if found is None or found.state != ReviewState.PASSED or found.job not in (None, job.id):
+        return False
+    category = found.category or ("patch" if found.kind in ("rebuild", "patch") else "upgrade")
+    on = {"majors": w.update_options.majors, "wider_rights": w.update_options.wider_rights}
     return (
-        found is not None
-        and found.state == ReviewState.PASSED
+        str(job.category) == category
+        and all(on[name] for name in found.relied_on)
         and all(dict(s.params.get("images") or {}) == found.images for s in job.steps)
+        and all(
+            found.kind != "adapter" or s.params.get("adapter") == found.to_version
+            for s in job.steps
+        )
     )

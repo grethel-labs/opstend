@@ -160,12 +160,29 @@ async def test_compare_runs_on_both_and_marks_differences():
 async def test_a_probe_follows_a_port_the_new_version_moved():
     # Found live: version 1.1.0 of an adapter moved web from 8081 to 8082; the probes
     # of the running version asked the copy on the old port.
-    moved = app(services=[
-        {"name": "web", "image": "a/notes:3", "ports": [{"container": 8082}]},
+    services = [
+        {"name": "web", "image": "a/notes:3", "ports": [{"container": 8082}, {"container": 9090}]},
         {"name": "db", "image": "postgres:17", "ports": [{"container": 5432}]},
-    ])  # fmt: skip
+    ]
+    moved = app(services=services, tests=[{"service": "web", "port": 8082, "path": "/health"}])
     fake = Fake({"http://web:8082/health": (200, "OK")})
     spec = ProbeSpec(kind="same", service="web", port=8080, path="/health")
     [result] = await probes.run([spec], moved, None, backend=fake)
     assert [u for _, u in fake.asked] == ["http://web:8082/health"]
     assert result.ok and result.spec.port == 8080  # reported as the probe that was asked
+    assert "8080" in result.detail and "8082" in result.detail  # and the move is shown
+
+
+async def test_a_probe_does_not_guess_a_port_the_new_version_dropped():
+    # Only a port the new version's own HTTP check names counts as the moved one; a
+    # metrics port that happens to remain is not the start page.
+    services = [
+        {"name": "web", "image": "a/notes:3", "ports": [{"container": 9090}]},
+        {"name": "db", "image": "postgres:17", "ports": [{"container": 5432}]},
+    ]
+    gone = app(services=services, tests=[{"service": "db", "command": ["pg_isready"]}])
+    fake = Fake({"http://web:9090/": (200, "metrics"), "http://web:8080/": (0, "")})
+    [result] = await probes.run([ProbeSpec(kind="page", service="web", port=8080)], gone,
+                                None, backend=fake)  # fmt: skip
+    assert [u for _, u in fake.asked] == ["http://web:8080/"]
+    assert result.ok is False

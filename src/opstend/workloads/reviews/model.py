@@ -83,6 +83,11 @@ class UpdateReview(Localized):
     id: str
     workload: str
     kind: Literal["rebuild", "patch", "minor", "major", "adapter"]
+    # The switches of the rule a pass rested on: its takeover runs by itself only while
+    # they are still on.
+    relied_on: list[Literal["majors", "wider_rights"]] = Field(
+        default_factory=list, exclude_if=lambda value: not value
+    )
     # The policy category of its takeover (an adapter update that only fixes: "patch").
     category: Literal["patch", "upgrade"] | None = Field(
         default=None, exclude_if=lambda value: value is None

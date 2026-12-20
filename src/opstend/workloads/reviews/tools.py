@@ -51,6 +51,9 @@ class LiveTools:
         try:
             if self.review.kind == "adapter":
                 found = self._adapter()
+                if found is None or found.version != self.review.to_version:
+                    # The catalog moved on: this review cannot vouch for what would run.
+                    raise RuntimeError(tr("The adapter changed since the review started."))
                 result = await ops.update_adapter(
                     self.w.id, found, (found.version if found else ""), self.review.images,
                     only_try=True, inspect=inspect,

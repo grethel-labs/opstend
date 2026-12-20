@@ -1819,7 +1819,7 @@ class Runtime:
             # passed, with exactly its images: the policy approved them by its narrow
             # rule, which holds unless the category only reports (core.policy,
             # `reviewed`). Anything else asks a person again.
-            reviewed = review_store.vouches(self.store, job)
+            reviewed = review_store.vouches(self.store, job) and not reviews.old_nodes(self)
             allowed = Autonomy(level) == Autonomy.AUTO or (
                 reviewed and Autonomy(level) != Autonomy.OBSERVE
             )

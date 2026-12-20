@@ -181,12 +181,18 @@ def _key(f: Seen) -> str:
 async def security(ctx: Context) -> None:
     _begin(ctx, "security")
     wider = ctx.tools.widens()
+    if wider and "wider_rights" not in ctx.review.relied_on:
+        ctx.review.relied_on.append("wider_rights")
+    if ctx.review.kind == "major" and "majors" not in ctx.review.relied_on:
+        ctx.review.relied_on.append("majors")
     facts = replace(FINE, wider=wider)
     if (grew := growth(facts)) is not None:
         ctx.review.at("security").findings.append(grew)
     scanned = await ctx.tools.scan_new()
     attention = bool(wider)
-    if scanned is None:
+    if not ctx.review.images:
+        _note(ctx, "security", tr("No image changes; there is nothing new to scan."))
+    elif scanned is None:
         _note(
             ctx,
             "security",
@@ -203,7 +209,7 @@ async def security(ctx: Context) -> None:
         facts = replace(facts, new_findings=[
             NewFinding(f.cve or f.title, str(f.severity), f.kev) for f in new
         ])  # fmt: skip
-        if not new:
+        if not new and ctx.review.images:
             _note(ctx, "security", tr("No new security findings in the new images."))
     given = _reasons(ctx, facts)
     _end(ctx, "security", StepState.ATTENTION if attention or given else StepState.OK)
