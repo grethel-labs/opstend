@@ -33,6 +33,13 @@ async function cutOff(page: Page, restarts: string[] = []) {
 // The installed app's service worker would answer instead of the simulated node.
 test.use({ serviceWorkers: "block" });
 
+// The page keeps asking for /api/overview while a test ends. A handler of cutOff that is
+// still waiting for route.fetch() then fails with "Test ended" and the error lands on the
+// next test of the worker. Waiting for the handlers, and ignoring what they throw, ends them first.
+test.afterEach(async ({ page }) => {
+  await page.unrouteAll({ behavior: "ignoreErrors" });
+});
+
 test("a cut-off node says so on every page and links to its journal", async ({ page }) => {
   await cutOff(page);
   await page.goto("/");
