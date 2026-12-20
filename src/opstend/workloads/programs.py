@@ -627,12 +627,14 @@ def overview(rt: Runtime) -> dict[str, Any]:
 
     report = published.kept(rt.store)
     look = rt.published_look
-    settings = _look_settings(rt)
+    from opstend.builder import follow
+
+    settings = follow.look_state(rt)
     return {
         "checked_at": report.checked_at.isoformat() if report and report.checked_at else None,
-        "next_check_at": settings.get("next_check_at"),
+        "next_check_at": settings["next_check_at"],
         "looking": look is not None and not look.done(),
-        "interval_hours": settings.get("interval_hours"),
+        "interval_hours": settings["interval_hours"],
         "sources": sum(1 for s in published.load(rt.store).sources if s.enabled),
         "problems": [
             {"text": f"{gap['subject']}: {gap['text']}" if gap.get("subject") else gap["text"]}
@@ -643,13 +645,3 @@ def overview(rt: Runtime) -> dict[str, Any]:
         "update_default": update_default(rt),
         "programs": build(rt),
     }
-
-
-def _look_settings(rt: Runtime) -> dict[str, Any]:
-    """When the sources are looked at by themselves, once that is a setting of following
-    (`follow.look_state`, `GET /api/catalog/look`)."""
-    from opstend.builder import follow
-
-    read = getattr(follow, "look_state", None)
-    said = read(rt) if read else None
-    return said if isinstance(said, dict) else {}
