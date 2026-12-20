@@ -1352,6 +1352,7 @@
     "body:repository"
    ],
    "body": [
+    "discovered",
     "draft",
     "engine",
     "file",
@@ -1361,6 +1362,28 @@
     "repository",
     "revision",
     "template"
+   ]
+  },
+  "POST /api/model-table/admit": {
+   "required": [
+    "body:engine",
+    "body:files",
+    "body:repository",
+    "body:revision"
+   ],
+   "body": [
+    "engine",
+    "files",
+    "repository",
+    "revision"
+   ]
+  },
+  "POST /api/model-table/refresh": {
+   "required": [
+    "body:engine"
+   ],
+   "body": [
+    "engine"
    ]
   },
   "POST /api/network/blocks": {

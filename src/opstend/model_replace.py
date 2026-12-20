@@ -85,6 +85,16 @@ def engine_entry(entry: dict[str, Any]) -> dict[str, Any]:
     return {k: v for k, v in entry.items() if k not in ("origin", "checks")}
 
 
+def _checks(doc: dict[str, Any], found: dict[str, Any] | None) -> dict[str, Any]:
+    """The entry's checks after a download: the engine's new ones, and the record of its
+    admission, which a later download does not repeat."""
+    kept = doc.get("checks") or {}
+    out = dict(found or kept)
+    if "admission" in kept:
+        out["admission"] = kept["admission"]
+    return out
+
+
 def _engine_model(m: dict[str, Any] | None) -> tuple[bool, str]:
     """(downloaded, why it failed or "")."""
     if not m:
@@ -107,8 +117,10 @@ async def add(rt: Runtime, p: dict[str, Any]) -> dict[str, Any]:
     doc = (
         model_table.added(entry, p.get("by") or "", found.get("checks") or {})
         if doc is None
-        else {**doc, "checks": found.get("checks") or doc.get("checks") or {}}
+        else {**doc, "checks": _checks(doc, found.get("checks"))}
     )
+    if p.get("admission"):  # a discovered candidate: what the engine had verified
+        doc["checks"] = {**doc["checks"], "admission": p["admission"]}
     await rt.write({"op": "put", "kind": model_table.KIND, "id": doc["id"], "data": doc})
     return {"model": entry["id"], "downloaded": True}
 
@@ -137,7 +149,7 @@ async def prepare(rt: Runtime, p: dict[str, Any]) -> dict[str, Any]:
                     "op": "put",
                     "kind": model_table.KIND,
                     "id": doc["id"],
-                    "data": {**doc, "checks": found["checks"]},
+                    "data": {**doc, "checks": _checks(doc, found["checks"])},
                 }
             )
     return {"model": entry["id"], "downloaded": True}
