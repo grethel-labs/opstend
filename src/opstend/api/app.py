@@ -44,6 +44,7 @@ from opstend.ai_tools import server as mcp_server
 from opstend.api import account as account_api
 from opstend.api import (
     ai_keys_api,
+    apps_api,
     build_sources_api,
     catalog_sources_api,
     console_api,
@@ -2230,6 +2231,7 @@ def build_app(rt: Runtime, sessions: Sessions | None = None) -> FastAPI:
 
     # Before the catalog's own routes: /api/catalog/{adapter_id} would take these paths.
     catalog_sources_api.routes(app, rt, viewer, operator, admin, dump)
+    apps_api.routes(app, rt, viewer, operator)
     workloads_api.routes(app, rt, viewer, operator, admin, dump, repo_files, interactive)
     emergency_api.routes(app, rt, viewer, operator, admin, dump)
     panel_api.routes(app, rt, viewer, operator, admin, dump)

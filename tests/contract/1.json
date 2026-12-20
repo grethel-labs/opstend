@@ -126,6 +126,22 @@
    ],
    "body": []
   },
+  "GET /api/apps/overview": {
+   "required": [],
+   "body": []
+  },
+  "GET /api/apps/programs/{program_id}": {
+   "required": [
+    "path:program_id"
+   ],
+   "body": []
+  },
+  "GET /api/apps/programs/{program_id}/fit": {
+   "required": [
+    "path:program_id"
+   ],
+   "body": []
+  },
   "GET /api/apps/update-default": {
    "required": [],
    "body": []
