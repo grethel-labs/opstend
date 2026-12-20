@@ -1016,6 +1016,14 @@
     "adapter_yaml"
    ]
   },
+  "POST /api/catalog/published/approve": {
+   "required": [
+    "body:key"
+   ],
+   "body": [
+    "key"
+   ]
+  },
   "POST /api/catalog/published/look": {
    "required": [],
    "body": []
