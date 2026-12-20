@@ -1,6 +1,6 @@
 # Design: discovered model candidates
 
-Status: draft, not built. Replaces pull request #337 (issue #252).
+Status: approved, not built. Replaces pull request #337 (issue #252).
 [design-model-table.md](design-model-table.md) wins where the two disagree.
 
 ## Where we are
@@ -160,14 +160,12 @@ except #337. The locale files, the API contract and `api.md` are also changed by
 and #418 to #424 in part, and locales by #405: expect to regenerate them on rebase.
 #427 changes `model_service.py`, which this work does not.
 
-## Needs the owner
+## Decided by the owner
 
-1. Who provides the YARA-X rules and keeps them current (they expire after 45 days by
-   default), and under which rule licenses? Proposal: an issue in grethel-labs/inference
-   to ship or fetch a reviewed rule pack and set the variable in its adapters.
-2. Ship this before that exists (candidates visible, adding them closed), or wait?
-   Proposal: ship; the page says why verification is unavailable.
-3. Is the double download acceptable, or should the engine first reuse the verified
-   files? Proposal: fix in the engine together with the rules.
-4. Is it acceptable that the same files can be added by hand without the scan
-   (decision 2)?
+1. An issue in grethel-labs/inference is to ship or fetch a reviewed YARA-X rule pack and set
+   the variable in its adapters. It also settles who keeps the rules current (they expire after
+   45 days by default) and under which rule licenses.
+2. This ships before the rules exist: candidates are visible, adding them is closed and the page
+   says why verification is unavailable.
+3. The double download is fixed in the engine together with the rules.
+4. The same files can still be added by hand without the scan (decision 2).
