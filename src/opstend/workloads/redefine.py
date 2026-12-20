@@ -31,7 +31,7 @@ from opstend.core.models import Host, Model
 from opstend.core.store import Store
 from opstend.deploy.spec import Exposure, ServiceSpec
 from opstend.i18n import tr, trn
-from opstend.workloads import requirements, uses
+from opstend.workloads import pending, requirements, uses
 from opstend.workloads.catalog import Adapter, AdapterStatus, Setting, SettingType
 from opstend.workloads.models import (
     DIRECTORY_SCOPES,
@@ -147,10 +147,7 @@ def is_newer(w: Workload, found: Adapter | None) -> bool:
         return False
     if found.id != w.adapter or found.version == w.adapter_version:
         return False
-    here, there = parse_version(w.adapter_version), parse_version(found.version)
-    if here is None or there is None:
-        return True  # versions without numbers: another one is the newer one
-    return there[0] > here[0]
+    return pending.higher(found.version, w.adapter_version, unnumbered=True)
 
 
 # -- building it again -------------------------------------------------------------------

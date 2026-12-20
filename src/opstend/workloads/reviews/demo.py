@@ -14,6 +14,10 @@ from opstend.workloads.reviews.steps import TrialResult
 
 class DemoTools:
     notes = None
+    current = None  # the demo has no model, so nothing is adapted
+
+    async def adapt(self, adapter: Any, key: str) -> None:
+        raise RuntimeError("the demo adapts no adapter")
 
     async def try_copy(self, specs: list[ProbeSpec]) -> TrialResult:
         checks = [{"name": "web", "ok": True}]

@@ -491,3 +491,26 @@ def test_the_page_says_when_the_sources_are_looked_at_next(demo):
     assert demo.put("/api/catalog/look", json={"interval_hours": None}).status_code == 200
     data = demo.get("/api/apps/overview").json()
     assert (data["interval_hours"], data["next_check_at"]) == (None, None)
+
+
+@pytest.mark.parametrize("lang", ["en", "de", "fr", "it", "es"])
+def test_every_built_in_program_answers_in_every_language(demo, lang):
+    """A translation never breaks the page: the overview and every program's page answer
+    in each language, with the translated texts (longer than the adapter format allows
+    for input, which binds the YAML, not its translation)."""
+    assert demo.put("/api/session/lang", json={"lang": lang}).status_code == 200
+    answer = demo.get("/api/apps/overview")
+    assert answer.status_code == 200, answer.text
+    listed = answer.json()["programs"]
+    built_in = {p["id"] for p in listed if p["origin"] == "builtin"}
+    assert set(demo.rt.catalog) <= {v["adapter"] for p in listed for v in p["variants"]}
+    for pid in sorted(built_in):
+        one = demo.get(f"/api/apps/programs/{pid}")
+        assert one.status_code == 200, (pid, one.text)
+    from opstend import i18n
+
+    (inference,) = [p for p in listed if p["id"] == "inference"]
+    labels = {v["adapter"]: v["label"] for v in inference["variants"]}
+    english = demo.rt.catalog["inference-vulkan"].program.variant
+    # In French this label is longer than the 40 characters an author may write.
+    assert labels["inference-vulkan"] == i18n.catalog(lang).get(english, english)

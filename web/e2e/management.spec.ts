@@ -2,6 +2,12 @@ import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 
 // These tests change the demo. They run in order on a separate server from app.spec.ts.
+// The app keeps asking the API; a route handler still waiting for route.fetch() when a test
+// ends would fail with "Test ended" on the next test of the worker. The routes go first.
+test.afterEach(async ({ page }) => {
+  await page.unrouteAll({ behavior: "ignoreErrors" });
+});
+
 test("theme toggles to dark and the app stays readable", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("button", { name: "Change theme" }).click();

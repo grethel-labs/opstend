@@ -17,7 +17,7 @@ from opstend.core.jobs import Job, JobState, Step
 from opstend.core.policy import Autonomy, Category
 from opstend.i18n import said, tr
 from opstend.workloads.models import UpdatePolicy, Workload
-from opstend.workloads.reviews import model_io, steps, store
+from opstend.workloads.reviews import adapt, model_io, steps, store
 from opstend.workloads.reviews.model import (
     OPEN,
     Reason,
@@ -200,6 +200,14 @@ class Reviews:
             detail={"review": rid, "state": review.state,
                     "reasons": [r.kind for r in review.reasons]},
         )  # fmt: skip
+        if review.state == ReviewState.PASSED and review.adapter is not None:
+            # Steps 3 and 4 passed with Zorec's draft, within the rights the rules allow:
+            # the policy approves it for this application's update.
+            self.rt.audit.record(
+                "zorec", "adapter.approve", f"adapter/{review.adapter.pending}",
+                detail={"review": rid, "version": review.adapter.version,
+                        "workload": review.workload, "for": "this update"},
+            )  # fmt: skip
 
     async def recover(self) -> None:
         """On the leader: reviews nobody works on any more go on with their step."""
@@ -288,6 +296,9 @@ class Reviews:
             review.scheduled_for, changed = when, True
         if job.state == JobState.SUCCEEDED:
             review.state, changed = ReviewState.TAKEN_OVER, True
+            if (doc := adapt.after_takeover(self.rt.store, review)) is not None:
+                # An adapter written in this cluster: the adapted version is its new one.
+                await self.rt.write({"op": "put", "kind": "adapter", "id": doc["id"], "data": doc})
         elif job.state in (JobState.FAILED, JobState.ROLLED_BACK):
             review.state, changed = ReviewState.TAKEN_BACK, True
             review.reasons.append(
