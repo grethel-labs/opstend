@@ -14,6 +14,7 @@ from opstend.core.models import Finding as Seen
 from opstend.i18n import tr
 from opstend.workloads.models import UpdateOptions, Workload
 from opstend.workloads.reviews import probes as probing
+from opstend.workloads.reviews import prompts
 from opstend.workloads.reviews.model import (
     Finding,
     Reason,
@@ -28,6 +29,7 @@ from opstend.workloads.upstream import AppNotes, marks
 
 if TYPE_CHECKING:
     from opstend.builder.trial import Outcome
+    from opstend.zorec.providers import Provider
 
 FINE = Facts(trial="ok", checks_ok=True, probes_ok=True)
 # Kinds whose marked release notes wait for a person when no model reads them. Fixes
@@ -68,8 +70,12 @@ class Context:
     workload: Workload
     options: UpdateOptions
     tools: Tools
-    # Chosen by Zorec (`reviews.zorec`); without a model the fixed probes.
+    # Given only to the fixed probes; None: the fixed ones, plus what the model chooses.
     chosen: list[ProbeSpec] | None = None
+    # Zorec's model (`model_io.provider_for`); None reviews without one.
+    model: Provider | None = None
+    # What the model read in the notes, for choosing probes.
+    form: prompts.NotesForm | None = None
 
 
 def _begin(ctx: Context, name: str) -> None:
@@ -117,39 +123,118 @@ async def found(ctx: Context) -> None:
     _end(ctx, "found", StepState.OK)
 
 
-def _marked(ctx: Context) -> list[str]:
+def _releases(ctx: Context) -> dict[str, str]:
+    """The offered releases' notes: "<service> <tag>" → text."""
     notes = ctx.tools.notes
-    lines: list[str] = []
-    for service, image in ctx.review.images.items():
+    out: dict[str, str] = {}
+    for service, image in sorted(ctx.review.images.items()):
         offered = notes.notes_for(service, image) if notes else None
         for release in offered.releases if offered else []:
-            lines += [
-                line.strip()
-                for line in release.body.splitlines()
-                if {"breaking", "migration"} & set(marks(line)) and line.strip()
-            ]
+            out[f"{service} {release.tag}"] = release.body
+    return out
+
+
+def _marked(ctx: Context) -> list[str]:
+    lines = [
+        line.strip()
+        for body in _releases(ctx).values()
+        for line in body.splitlines()
+        if {"breaking", "migration"} & set(marks(line)) and line.strip()
+    ]
     return list(dict.fromkeys(lines))
+
+
+def _by_rules(ctx: Context) -> None:
+    marked = _marked(ctx)
+    for line in marked[:NOTE_LINES]:
+        _note(ctx, "notes", line, "attention")
+    if marked and ctx.review.kind in NEWER:
+        _reasons(ctx, replace(FINE, manual_steps=marked[:NOTE_LINES]))
+    _end(ctx, "notes", StepState.ATTENTION if marked else StepState.OK)
 
 
 async def notes(ctx: Context) -> None:
     _begin(ctx, "notes")
-    if ctx.review.model is None:
+    if ctx.model is None:
         _note(
             ctx,
             "notes",
             tr("No model read the release notes; they were marked by fixed keyword rules."),
         )
-    marked = _marked(ctx)
-    for line in marked[:NOTE_LINES]:
-        _note(ctx, "notes", line, "attention")
-    if marked and ctx.review.kind in NEWER and ctx.review.model is None:
-        _reasons(ctx, replace(FINE, manual_steps=marked[:NOTE_LINES]))
-    _end(ctx, "notes", StepState.ATTENTION if marked else StepState.OK)
+        _by_rules(ctx)
+        return
+    form = await prompts.read_notes(ctx.model, _releases(ctx))
+    if form is None:
+        _note(
+            ctx,
+            "notes",
+            tr(
+                "The model's reading could not be used; the notes were marked by fixed keyword rules."
+            ),
+        )
+        _by_rules(ctx)
+        return
+    ctx.form = form
+    named = 0
+    for name, label in (
+        ("breaking", tr("Breaking")), ("manual_steps", tr("By hand")),
+        ("new_settings", tr("New setting")), ("moved", tr("Moved")),
+        ("migrations", tr("Migration")),
+    ):  # fmt: skip
+        for item in getattr(form, name):
+            _note(ctx, "notes", f"{label}: {item.text} ({item.line})", "attention")
+            named += 1
+    by_hand = [i.line.strip() for i in [*form.manual_steps, *form.migrations]]
+    settings = [i.line.strip() for i in form.new_settings]
+    _reasons(ctx, replace(FINE, manual_steps=list(dict.fromkeys(by_hand)),
+                          new_required_settings=list(dict.fromkeys(settings))))  # fmt: skip
+    _end(ctx, "notes", StepState.ATTENTION if named else StepState.OK)
+
+
+async def _probes(ctx: Context) -> list[ProbeSpec]:
+    fixed = probing.default_probes(ctx.workload)
+    if ctx.chosen is not None:
+        return ctx.chosen
+    if ctx.model is None:
+        return fixed
+    picked = await prompts.choose_probes(ctx.model, ctx.workload, ctx.form)
+    if picked is None:
+        _note(ctx, "function", tr("The model's probes could not be used; the fixed probes ran."))
+        return fixed
+    out: list[ProbeSpec] = []
+    for spec in [*fixed, *picked]:
+        if spec not in out:
+            out.append(spec)
+    return out[: probing.MOST]
+
+
+async def _logs(ctx: Context, outcome: Outcome) -> bool:
+    """Whether the model found errors in the copy's logs, quoting real lines."""
+    if ctx.model is None:
+        return False
+    judged = await prompts.judge_logs(ctx.model, outcome.logs)
+    if judged is None:
+        _note(ctx, "function", tr("The model's judgement of the logs could not be used."))
+        return False
+    if judged.ok:
+        _note(ctx, "function", tr("The model found no errors in the copy's logs."))
+        return False
+    for line in judged.lines:
+        _note(ctx, "function", line, "attention")
+    reason = Reason(
+        kind="other",
+        text=tr(
+            "The model found errors in the copy's logs: {lines}", lines="; ".join(judged.lines)
+        ),
+    )
+    if reason not in ctx.review.reasons:
+        ctx.review.reasons.append(reason)
+    return True
 
 
 async def function(ctx: Context) -> None:
     _begin(ctx, "function")
-    specs = ctx.chosen if ctx.chosen is not None else probing.default_probes(ctx.workload)
+    specs = await _probes(ctx)
     running = await ctx.tools.probe_running(specs)
     tried = await ctx.tools.try_copy(specs)
     outcome = tried.outcome
@@ -175,7 +260,11 @@ async def function(ctx: Context) -> None:
     for p in failed:
         _note(ctx, "function", f"{p.target}: {p.detail}", "blocker")
     _reasons(ctx, replace(FINE, probes_ok=not failed))
-    _end(ctx, "function", StepState.FAILED if failed else StepState.OK)
+    if failed:
+        _end(ctx, "function", StepState.FAILED)
+        return
+    logs_bad = await _logs(ctx, outcome)
+    _end(ctx, "function", StepState.ATTENTION if logs_bad else StepState.OK)
 
 
 def _key(f: Seen) -> str:
@@ -259,6 +348,8 @@ ORDER: list[tuple[str, Any]] = [
 
 async def run_from(ctx: Context, n: int, saved: Any = None) -> None:
     """Run the steps from step `n` on; `saved` is awaited after every step."""
+    if ctx.model is not None:
+        ctx.review.model = ctx.model.model
     for i, (name, step) in enumerate(ORDER, start=1):
         if i < n:
             continue
