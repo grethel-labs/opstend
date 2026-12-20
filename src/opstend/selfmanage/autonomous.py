@@ -1,7 +1,8 @@
 """Self-management of the update rule `autonomous` (docs/design-autonomous-updates.md).
 
 An offered version is reviewed first (job `app.update.review`); the review runs on a copy
-and changes nothing, so it does not wait for the maintenance window. A review that passed
+and changes nothing, but its backup stops the application for a moment, so it waits for
+the maintenance window as the takeover does. A review that passed
 is taken over by the update job of today, under the true category of the update (fixes,
 newer versions): the policy approves it by its rule for reviewed jobs, and the kill switch,
 the budgets and the window of that category apply. A review that waits or failed is shown
@@ -18,7 +19,7 @@ from opstend.core.policy import Category
 from opstend.i18n import tr
 from opstend.selfmanage.proposal import Proposal
 from opstend.workloads.models import Workload
-from opstend.workloads.redefine import AdapterUpdate, failed_key
+from opstend.workloads.redefine import AdapterUpdate, covered, failed_key
 from opstend.workloads.reviews.model import ReviewState, UpdateReview, review_id
 from opstend.workloads.updates import FIXES, AppUpdates, ImageUpdate, UpdateKind, reference
 
@@ -56,7 +57,28 @@ def propose(
     name: Callable[[str], str],
     security: Callable[[list[ImageUpdate]], tuple[list[str], list[Finding]]] | None = None,
 ) -> list[Proposal]:
-    """`security`: the advisories offered images fix, and their findings."""
+    """`security`: the advisories offered images fix, and their findings. Beside an
+    adapter update, the image updates it does not cover are reviewed on their own, as the
+    rule `automatic` offers them on their own."""
+    offer: AdapterUpdate | None = redefined["offer"] if redefined else None
+    if offer is not None and (offer.blocked or not redefined or not redefined["steps"]):
+        offer = None
+    if offer is None or news is None:
+        return _propose(w, news, redefined, reviews, name, security)
+    rest = covered(news.items, offer, bool(redefined and redefined.get("curated")))
+    besides = news.model_copy(update={"items": rest})
+    out = _propose(w, besides, None, reviews, name, security) if rest else []
+    return _propose(w, news, redefined, reviews, name, security) + out
+
+
+def _propose(
+    w: Workload,
+    news: AppUpdates | None,
+    redefined: dict[str, Any] | None,
+    reviews: list[dict[str, Any]],
+    name: Callable[[str], str],
+    security: Callable[[list[ImageUpdate]], tuple[list[str], list[Finding]]] | None,
+) -> list[Proposal]:
     offer: AdapterUpdate | None = redefined["offer"] if redefined else None
     if offer is not None and (offer.blocked or not redefined or not redefined["steps"]):
         offer = None
@@ -96,7 +118,8 @@ def propose(
                          was_failed.reason, [], key=f"app-update-failed:{w.id}")
             ]  # fmt: skip
         params = {"workload": w.id, "review": rid, "kind": kind, "images": images,
-                  "adapter": adapter, "from": before, "to": after}  # fmt: skip
+                  "adapter": adapter, "from": before, "to": after,
+                  "category": str(category)}  # fmt: skip
         return [
             Proposal(
                 category,
@@ -107,8 +130,11 @@ def propose(
                 [Step(action="app.update.review", params=params)],
                 key=f"app-update-review-start:{rid}",
                 budget=f"app-review:{w.id}",
-                urgent=True,
                 reviewed=True,
+                # Its backup stops the application for a moment: the window applies, and
+                # the setting for security updates decides, as for the takeover.
+                security=bool(fixed),
+                fixes=fixes,
             )
         ]  # fmt: skip
     if review.state == ReviewState.PASSED:

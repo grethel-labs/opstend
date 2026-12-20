@@ -36,6 +36,10 @@ NEWER = ("minor", "major", "adapter")
 NOTE_LINES = 12
 
 
+class NotNow(RuntimeError):
+    """The trial could not be made now; the review is made again later."""
+
+
 @dataclass
 class TrialResult:
     outcome: Outcome | None

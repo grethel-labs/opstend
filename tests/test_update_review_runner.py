@@ -238,3 +238,76 @@ async def test_new_findings_are_those_the_running_images_do_not_have(rt, monkeyp
     monkeypatch.setattr(tools, "_runner", lambda: object())
     found = await tools.scan_new()
     assert [f.cve for f in found] == ["CVE-NEW"]
+
+
+async def test_a_trial_that_cannot_be_made_now_is_made_again_later(rt):
+    from opstend.workloads.reviews.steps import NotNow
+
+    class Busy(Tools):
+        async def try_copy(self, specs):
+            raise NotNow("Miniflux cannot be backed up right now.")
+
+    reviews = reviews_of(rt, Busy())
+    rid = await reviews.begin(params(), "policy")
+    await asyncio.wait_for(reviews.tasks[rid], 5)
+    assert store.get(rt.store, rid) is None  # not failed: the next window reviews it again
+    assert any(e["action"] == "update.review.not_now" for e in rt.audit.entries(limit=50))
+
+
+def test_live_tools_tell_a_trial_that_could_not_be_made_from_a_failed_one(rt, monkeypatch):
+    from opstend.workloads.models import Workload
+    from opstend.workloads.reviews.model import new_review
+    from opstend.workloads.reviews.steps import NotNow
+    from opstend.workloads.reviews.tools import LiveTools
+
+    class Ops:
+        async def update(self, *_a, **_k):
+            raise RuntimeError("kuma cannot be backed up right now")
+
+    monkeypatch.setattr(rt.backend, "backup_ops", lambda: Ops(), raising=False)
+    w = Workload.model_validate(rt.store.get("workload", "kuma"))
+    tools = LiveTools(rt, new_review("kuma", "patch", "2.0.1", "2.1", {"app": NEW}), w)
+    with pytest.raises(NotNow):
+        asyncio.run(tools.try_copy([]))
+
+
+async def test_a_cancel_another_node_stored_is_not_overwritten(rt):
+    tools = Waiting()
+    reviews = reviews_of(rt, tools)
+    rid = await reviews.begin(params(), "policy")
+    await asyncio.sleep(0.05)
+    r = store.get(rt.store, rid)
+    r.state = ReviewState.CANCELLED
+    await store.save(rt, r)  # served by another controller: this task runs on
+    tools.go.set()
+    await asyncio.wait_for(reviews.tasks[rid], 5)
+    assert store.get(rt.store, rid).state == ReviewState.CANCELLED
+
+
+async def test_a_review_waits_while_an_old_node_cannot_read_it(rt, monkeypatch):
+    from opstend.workloads import reviews as reviews_mod
+
+    tools = Waiting()
+    reviews = reviews_of(rt, tools)
+    rid = await reviews.begin(params(), "policy")
+    await asyncio.sleep(0.05)
+    monkeypatch.setattr(reviews_mod, "old_nodes", lambda _rt: ["node-2"])
+    tools.go.set()
+    await asyncio.wait_for(reviews.tasks[rid], 5)  # ends, no endless failure
+    assert store.get(rt.store, rid).state == ReviewState.RUNNING
+    await reviews.recover()
+    assert not reviews.busy(rid)  # not started again until every node can read it
+
+
+async def test_an_adapter_update_that_only_fixes_is_followed_by_its_true_category(rt):
+    from opstend.core.policy import Autonomy, Category
+
+    reviews = reviews_of(rt, Tools())
+    rid = await reviews.begin(params(kind="adapter", adapter="1.1.0", category="patch"), "policy")
+    await finished(reviews, rid)
+    rt.governor.policy.autonomy[Category.PATCH] = Autonomy.OBSERVE
+    rt.governor.policy.autonomy[Category.UPGRADE] = Autonomy.PROPOSE
+    await reviews.follow()
+    r = store.get(rt.store, rid)
+    assert r.category == "patch"
+    assert r.state == ReviewState.WAITS and [x.kind for x in r.reasons] == ["observe"]

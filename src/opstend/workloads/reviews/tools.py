@@ -16,7 +16,7 @@ from opstend.workloads.registry import Registry
 from opstend.workloads.reviews import probes
 from opstend.workloads.reviews.model import UpdateReview
 from opstend.workloads.reviews.probes import ProbeRun, ProbeSpec
-from opstend.workloads.reviews.steps import TrialResult
+from opstend.workloads.reviews.steps import NotNow, TrialResult
 from opstend.workloads.updates import moved
 
 if TYPE_CHECKING:
@@ -60,7 +60,9 @@ class LiveTools:
                     self.w.id, self.review.images, only_try=True, inspect=inspect
                 )
         except Exception as exc:
-            return TrialResult(Outcome(ok=False, error=said(exc)))
+            # The new version did not fail: the trial could not be made now (the
+            # application is busy, its host cannot be reached). It is tried again later.
+            raise NotNow(said(exc)) from exc
         outcome: Outcome = result["outcome"]
         return TrialResult(outcome, result.get("no_trial") or "", list(outcome.inspected or []))
 

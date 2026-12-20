@@ -176,3 +176,47 @@ def test_a_job_from_outside_is_never_approved_as_reviewed(demo):
     )  # fmt: skip
     # Updates are prepared only on their own pages; a field from outside never approves.
     assert made.status_code == 422
+
+
+def test_a_review_an_ai_asks_for_waits_for_a_person(demo):
+    from opstend.workloads.models import Workload
+    from opstend.workloads.reviews.runner import Planning
+
+    rt, client = demo
+    w = Workload.model_validate(rt.store.get("workload", APP))
+    job = client.portal.call(lambda: Planning(rt, rt.reviews).start(w, "ai:x", approve=False))
+    assert job.state == "awaiting_approval"
+    assert store.open_review(rt.store, APP) is None
+
+
+def test_an_approval_that_cannot_be_made_leaves_the_review_waiting(demo, monkeypatch):
+    from opstend.workloads.reviews import runner
+
+    rt, client = demo
+    review = started(rt, client)
+    r = store.get(rt.store, review.id)
+    r.state, r.reasons = ReviewState.WAITS, [Reason(kind="wider_rights", text="x")]
+    client.portal.call(store.save, rt, r)
+
+    async def moved(*_a, **_k):
+        raise runner.Refused("The offer changed since the review.")
+
+    monkeypatch.setattr(runner.Planning, "takeover", moved)
+    assert client.post(f"/api/workloads/{APP}/reviews/{review.id}/approve").status_code == 409
+    after = store.get(rt.store, review.id)
+    assert after.state == "waits" and [x.kind for x in after.reasons] == ["wider_rights"]
+
+
+def test_a_job_that_cannot_be_planned_is_a_conflict_not_an_error(demo, monkeypatch):
+    from opstend.core.jobs import JobError
+
+    rt, client = demo
+    review = started(rt, client)
+    _takeover(rt, client, review)
+
+    async def running(*_a, **_k):
+        raise JobError("job is running, not awaiting approval")
+
+    monkeypatch.setattr(rt.engine, "start_at", running)
+    r = client.post(f"/api/workloads/{APP}/reviews/{review.id}/plan", json={"action": "now"})
+    assert r.status_code == 409

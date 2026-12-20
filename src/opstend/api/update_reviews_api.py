@@ -10,6 +10,7 @@ from fastapi import Depends, FastAPI, HTTPException, Request
 from pydantic import BaseModel
 
 from opstend.ai_tools import bridge
+from opstend.core.jobs import JobError, NeedsAPerson
 from opstend.i18n import tr
 from opstend.workloads.models import UpdateOptions, UpdatePolicy, Workload
 from opstend.workloads.reviews import rules, settings, store
@@ -91,7 +92,9 @@ def routes(
     async def answer(call: Any) -> Any:
         try:
             return await call
-        except (Busy, Refused, store.NotEverywhere) as exc:
+        except NeedsAPerson as exc:
+            raise HTTPException(403, str(exc)) from exc
+        except (Busy, Refused, store.NotEverywhere, JobError) as exc:
             raise HTTPException(409, str(exc)) from exc
         except NothingOffered as exc:
             raise HTTPException(404, str(exc)) from exc
@@ -99,6 +102,12 @@ def routes(
             raise HTTPException(422, str(exc)) from exc
         except NotInPerson as exc:
             raise HTTPException(403, str(exc)) from exc
+
+    def in_person_of(request: Request) -> bool:
+        return (
+            not request.headers.get("authorization", "").lower().startswith("bearer ")
+            and bridge.SESSION not in request.scope
+        )
 
     def not_a_model(s: Any) -> None:
         if getattr(s, "ai", False):
@@ -125,7 +134,8 @@ def routes(
         copy of the data, without changing the application. Returns the job. 409 when this
         version is reviewed already, 404 when nothing is offered."""
         w = application(workload_id)
-        job = await answer(planning().start(w, s.user))
+        # An AI prepares it; a person approves it.
+        job = await answer(planning().start(w, s.user, approve=not getattr(s, "ai", False)))
         return {"job": job.id}
 
     @app.post("/api/workloads/{workload_id}/reviews/{review_id}/cancel")
@@ -139,7 +149,11 @@ def routes(
 
     @app.post("/api/workloads/{workload_id}/reviews/{review_id}/plan")
     async def plan_review(
-        workload_id: str, review_id: str, body: PlanChange, s: Any = Depends(operator)
+        workload_id: str,
+        review_id: str,
+        body: PlanChange,
+        request: Request,
+        s: Any = Depends(operator),
     ) -> dict[str, Any]:
         """When a passed review is taken over: `now`, `move` to `at` (a later time; without
         an offset in the maintenance window's time zone), or `hold` (its job is cancelled and
@@ -147,7 +161,9 @@ def routes(
         nothing to plan or the review waits for an administrator, 422 for a time in the past."""
         not_a_model(s)
         r = review_of(workload_id, review_id)
-        await answer(planning().plan(r, body.action, body.at, s.user))
+        await answer(
+            planning().plan(r, body.action, body.at, s.user, in_person=in_person_of(request))
+        )
         return shown_review(review_of(workload_id, review_id), whole=False)
 
     @app.post("/api/workloads/{workload_id}/reviews/{review_id}/approve")
@@ -160,9 +176,5 @@ def routes(
         by an API token, a link or an AI."""
         not_a_model(s)
         r = review_of(workload_id, review_id)
-        in_person = (
-            not request.headers.get("authorization", "").lower().startswith("bearer ")
-            and bridge.SESSION not in request.scope
-        )
-        job = await answer(planning().approve(r, s.user, in_person=in_person))
+        job = await answer(planning().approve(r, s.user, in_person=in_person_of(request)))
         return {**shown_review(review_of(workload_id, review_id), whole=False), "job": job.id}

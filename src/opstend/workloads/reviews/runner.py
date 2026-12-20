@@ -42,11 +42,17 @@ class NothingOffered(RuntimeError):
     """No version is offered to review."""
 
 
+class _Cancelled(Exception):
+    """The review was cancelled while it ran (also by a request another node served)."""
+
+
 def takeover_key(rid: str) -> str:
     return f"app-update-review:{rid}"
 
 
 def category_of(review: UpdateReview) -> Category:
+    if review.category:
+        return Category(review.category)
     return Category.PATCH if review.kind in ("rebuild", "patch") else Category.UPGRADE
 
 
@@ -82,7 +88,7 @@ class Reviews:
             raise Busy(tr("This version was reviewed already."))
         review = new_review(
             p["workload"], p["kind"], p.get("from") or "", p.get("to") or "", images,
-            p.get("adapter") or "",
+            p.get("adapter") or "", category=p.get("category"),
         )  # fmt: skip
         await store.save(self.rt, review)
         self.rt.audit.record(
@@ -136,12 +142,29 @@ class Reviews:
         )
 
         async def saved() -> None:
+            now = store.get(self.rt.store, rid)
+            if now is None or now.state == ReviewState.CANCELLED:
+                raise _Cancelled
             await store.save(self.rt, review)
 
         try:
             await steps.run_from(ctx, review.step, saved)
         except asyncio.CancelledError:
             raise
+        except (_Cancelled, store.NotEverywhere) as exc:
+            # Cancelled: nothing more is saved. Not everywhere: it waits until every node
+            # is up to date (`recover` does not start it before).
+            log.info("review %s stopped: %s", rid, exc or "cancelled")
+            return
+        except steps.NotNow as exc:
+            log.info("review %s could not take place now: %s", rid, exc)
+            with contextlib.suppress(store.NotEverywhere):
+                await store.drop(self.rt, rid)
+            self.rt.audit.record(
+                "opstend", "update.review.not_now", f"workload/{review.workload}",
+                detail={"review": rid, "error": str(exc)},
+            )  # fmt: skip
+            return
         except Exception as exc:
             log.warning("review %s failed: %s", rid, exc, exc_info=True)
             step = review.at(steps.ORDER[review.step - 1][0]) if review.step <= 5 else None
@@ -153,7 +176,10 @@ class Reviews:
                 )
             )
             review.state = ReviewState.FAILED
-            await saved()
+            try:
+                await saved()
+            except (_Cancelled, store.NotEverywhere):
+                return
         self.rt.audit.record(
             "opstend", "update.review.verdict", f"workload/{review.workload}",
             detail={"review": rid, "state": review.state,
@@ -162,6 +188,10 @@ class Reviews:
 
     async def recover(self) -> None:
         """On the leader: reviews nobody works on any more go on with their step."""
+        from opstend.workloads import reviews
+
+        if reviews.old_nodes(self.rt):
+            return
         for doc in self.rt.store.list("update_review"):
             if doc.get("state") == ReviewState.RUNNING and not self.busy(doc["id"]):
                 self._spawn(doc["id"])
@@ -301,7 +331,8 @@ class Planning:
     def __init__(self, rt: Runtime, reviews: Reviews) -> None:
         self.rt, self.reviews = rt, reviews
 
-    async def start(self, w: Workload, actor: str) -> Job:
+    async def start(self, w: Workload, actor: str, *, approve: bool = True) -> Job:
+        """`approve` False (an AI asked): the job waits for a person's approval."""
         p = offer_params(self.rt, w)
         if p is None:
             raise NothingOffered(tr("No newer version is offered for this application."))
@@ -310,7 +341,10 @@ class Planning:
             raise Busy(tr("This version was reviewed already."))
         job = Job(
             title=tr("Review the update of {name} to {version}", name=w.name, version=p["to"]),
-            category=str(Category.PATCH if p["kind"] in ("rebuild", "patch") else Category.UPGRADE),
+            category=str(
+                p.get("category")
+                or (Category.PATCH if p["kind"] in ("rebuild", "patch") else Category.UPGRADE)
+            ),
             target=f"workload/{w.id}",
             reason=tr(
                 "A person asked for it. On a copy of its data, without changing the application."
@@ -321,6 +355,8 @@ class Planning:
             urgent=True,
         )
         made = await self.rt.engine.preview(job)
+        if not approve or made.state != JobState.AWAITING_APPROVAL:
+            return made
         return await self.rt.engine.approve(made.id, actor, made.fingerprint)
 
     async def cancel(self, review: UpdateReview, actor: str) -> None:
@@ -336,11 +372,19 @@ class Planning:
             return None
         return job
 
-    async def _start_at(self, job: Job, actor: str, when: datetime | None) -> Job:
+    async def _start_at(self, job: Job, actor: str, when: datetime | None, in_person: bool) -> Job:
         """The person's choice: the rules that put policy jobs in the window leave it."""
-        return await self.rt.engine.start_at(job.id, actor, when)
+        return await self.rt.engine.start_at(job.id, actor, when, in_person=in_person)
 
-    async def plan(self, review: UpdateReview, action: str, at: str | None, actor: str) -> None:
+    async def plan(
+        self,
+        review: UpdateReview,
+        action: str,
+        at: str | None,
+        actor: str,
+        *,
+        in_person: bool = False,
+    ) -> None:
         held = (
             review.state == ReviewState.WAITS
             and bool(review.reasons)
@@ -358,14 +402,14 @@ class Planning:
         elif action in ("now", "move"):
             when = _when(self.rt, at) if action == "move" else None
             if held:
-                review.state, review.reasons = ReviewState.PASSED, []
-                await store.save(self.rt, review)
+                # The job first: when it cannot be made, the review still waits, held.
                 job = await self.takeover(review, actor)
+                review.state, review.reasons = ReviewState.PASSED, []
             elif review.state == ReviewState.PASSED:
                 job = self._open_job(review) or await self.takeover(review, actor)
             else:
                 raise Refused(tr("This review waits for an administrator's approval."))
-            job = await self._start_at(job, actor, when)
+            job = await self._start_at(job, actor, when, in_person)
             review.job = job.id
             review.scheduled_for = when.isoformat() if when else None
             await store.save(self.rt, review)
@@ -380,10 +424,10 @@ class Planning:
         untried = any(r.kind == "no_trial" for r in review.reasons)
         if untried and not in_person:
             raise NotInPerson(tr("Only a person signed in to OpsTend can approve this change."))
+        # The job first: when it cannot be made, the review still waits with its reasons.
+        job = await self.takeover(review, actor, untried=untried, in_person=in_person)
         review.state = ReviewState.PASSED
         review.reasons = []
-        await store.save(self.rt, review)
-        job = await self.takeover(review, actor, untried=untried, in_person=in_person)
         review.job = job.id
         review.scheduled_for = job.not_before.isoformat() if job.not_before else None
         await store.save(self.rt, review)

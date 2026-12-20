@@ -4,6 +4,7 @@ review (docs/design-autonomous-updates.md, "The plan and the takeover")."""
 
 from opstend.core.policy import Category
 from opstend.selfmanage import app_updates as planner
+from opstend.selfmanage import autonomous
 from opstend.workloads.reviews.model import new_review
 from opstend.workloads.updates import AppUpdates, Failure, ImageUpdate
 from test_backups import app
@@ -35,7 +36,8 @@ def review(kind="patch", state="running"):
 
 def test_an_offer_is_reviewed_first():
     [p] = plan(news("patch"))
-    assert p.reviewed and not p.ask and p.urgent  # touches nothing: not in the window
+    # Its backup stops the application for a moment: in the window, like the takeover.
+    assert p.reviewed and not p.ask and not p.urgent
     assert p.steps[0].action == "app.update.review"
     assert p.steps[0].params["review"] == review().id
     assert p.steps[0].params["kind"] == "patch"
@@ -126,3 +128,35 @@ def test_kill_switch_and_observe_stop_reviews_and_takeovers():
     for p in (start, takeover):
         got = Governor(policy).decide(p.category, p.budget, urgent=p.urgent, reviewed=p.reviewed)
         assert got.verdict == Verdict.RECORD_ONLY
+
+
+def test_the_review_carries_the_category_of_its_takeover():
+    [p] = plan(news("patch"))
+    assert p.steps[0].params["category"] == "patch"
+    [p] = plan(news("minor"))
+    assert p.steps[0].params["category"] == "upgrade"
+
+
+def test_an_image_fix_beside_an_adapter_update_is_reviewed_on_its_own():
+    from opstend.core.jobs import Step
+    from opstend.workloads.redefine import AdapterUpdate
+
+    db = ImageUpdate(service="db", current="postgres:17.1", candidate="postgres:17.2",
+                     kind="patch")  # fmt: skip
+    web = ImageUpdate(service="web", current="ghcr.io/acme/notes:2.1", candidate=NEW,
+                      kind="patch")  # fmt: skip
+    found = AppUpdates(id="notes", items=[web, db])
+    offer = AdapterUpdate(current="1.0.0", version="1.1.0", images={"web": NEW}, asks=True)
+    redefined = {
+        "workload": "notes",
+        "offer": offer,
+        "curated": False,
+        "steps": [Step(action="workload.redefine", params={"workload": "notes"})],
+    }
+    w = app(updates="autonomous", services=[
+        {"name": "web", "image": "ghcr.io/acme/notes:2.1"},
+        {"name": "db", "image": "postgres:17.1"}])  # fmt: skip
+    got = autonomous.propose(w, found, redefined, [], str)
+    reviewed = [p.steps[0].params for p in got]
+    assert [x["adapter"] for x in reviewed] == ["1.1.0", ""]
+    assert reviewed[1]["images"] == {"db": "postgres:17.2"}  # not the one the adapter covers

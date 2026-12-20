@@ -1637,7 +1637,9 @@ class Runtime:
         with contextlib.suppress(TimeoutError):
             await asyncio.wait_for(asyncio.gather(*self._tasks, return_exceptions=True), 5)
         # A running build removes its sandbox when it is cancelled.
+        # So does the trial of a running review; the next leader goes on with its step.
         building = [t for t in self.builds.tasks.values() if not t.done()]
+        building += [t for t in self.reviews.tasks.values() if not t.done()]
         for task in building:
             task.cancel()
         with contextlib.suppress(TimeoutError):

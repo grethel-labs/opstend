@@ -83,6 +83,10 @@ class UpdateReview(Localized):
     id: str
     workload: str
     kind: Literal["rebuild", "patch", "minor", "major", "adapter"]
+    # The policy category of its takeover (an adapter update that only fixes: "patch").
+    category: Literal["patch", "upgrade"] | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     from_version: str = ""
     to_version: str = ""
     images: dict[str, str] = Field(default_factory=dict)

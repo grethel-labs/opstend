@@ -39,12 +39,22 @@ def open_review(store: Any, workload_id: str) -> UpdateReview | None:
     return next((r for r in of(store, workload_id) if r.state in OPEN), None)
 
 
-async def save(rt: Runtime, review: UpdateReview) -> None:
+async def drop(rt: Runtime, review_id: str) -> None:
+    """Forget a review that could not take place, so that it is made again later."""
+    _everywhere(rt)
+    await rt.write({"op": "delete", "kind": reviews.KIND, "id": review_id})
+
+
+def _everywhere(rt: Runtime) -> None:
     if old := reviews.old_nodes(rt):
         raise NotEverywhere(
             tr("Autonomous updates need every node to be up to date first: {nodes}.",
                nodes=", ".join(old))
         )  # fmt: skip
+
+
+async def save(rt: Runtime, review: UpdateReview) -> None:
+    _everywhere(rt)
     review.touch()
     await rt.write(
         {"op": "put", "kind": reviews.KIND, "id": review.id, "data": review.model_dump(mode="json")}
