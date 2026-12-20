@@ -12,25 +12,13 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
-# Jobs run side by side, and tests run in parallel inside them. Keep it that way: a
-# pull request should be judged in about two minutes. Nothing is skipped to get there.
+# Keep the long-running jobs independent. Each commit gets its own test results.
 jobs:
-  lint:
-    name: Lint, types, reference
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-        with:
-          python-version: "3.13"
-      - run: uv sync --locked
-      - run: uv run ruff check src tests
-      - run: uv run ruff format --check src tests
-      - run: uv run mypy
-      - name: Reference documentation matches the code
-        run: uv run python scripts/docs_reference.py --check
+  checks:
+    uses: grethel-labs/repo-guard/.github/workflows/checks.yml@2cdd51dd0d772c0a03393a4d98cb93e16574f6bb
+    with:
+      node-version: "26"
+      ruff-paths: src tests
 
   audit:
     name: Known vulnerabilities in dependencies
@@ -86,10 +74,13 @@ jobs:
             --check source "$RUNNER_TEMP/trivy-source.json"
 
   python:
-    name: Python ${{ matrix.python }}
+    name: Python ${{ matrix.python }} (${{ matrix.half }}/2)
     runs-on: ubuntu-24.04
     strategy:
+      fail-fast: false
       matrix:
+        python: ["3.12", "3.13", "3.15"]
+        half: [1, 2]
         # Application backups run against the oldest restic a supported host installs
         # (Debian 12) and the newest release. 3.15 lets OpsTend choose TLS groups per
         # connection (tests/test_tls_groups.py checks there that the cluster port refuses
@@ -121,8 +112,9 @@ jobs:
           echo "${SHA256}  /tmp/prometheus.tar.gz" | sha256sum --check -
           tar -xzf /tmp/prometheus.tar.gz -C /tmp
           echo "PROMTOOL=/tmp/prometheus-${PROMETHEUS}.linux-amd64/promtool" >> "$GITHUB_ENV"
-      - run: uv run pytest # spread over all cores (pyproject: -n auto)
+      - run: uv run pytest --ci-half ${{ matrix.half }} --durations=10
       - name: restic, pinned
+        if: matrix.half == 1
         env:
           RESTIC_VERSION: ${{ matrix.restic }}
           SHA256: ${{ matrix.restic_sha256 }}
@@ -133,6 +125,7 @@ jobs:
           chmod +x /tmp/restic
           echo "RESTIC=/tmp/restic" >> "$GITHUB_ENV"
       - name: Application backups in a real restic repository
+        if: matrix.half == 1
         run: uv run pytest -m restic -n 0 -v -s tests/test_backup_store.py
 
   cluster:
@@ -146,11 +139,12 @@ jobs:
         with:
           python-version: "3.15"  # what nodes run on (packaging/install.sh)
       - run: uv sync --locked
-      # The tests mostly wait for real processes, so all of them run at once.
-      - run: uv run pytest -m cluster -n 6 tests/integration -v --durations=6
+      # Work stealing gives the first (island) test a worker of its own.
+      # Round-robin would queue another cluster test behind it.
+      - run: uv run pytest -m cluster -n 6 --dist=worksteal tests/integration -v --durations=6
 
   entry:
-    name: Public entry and sandboxes (Caddy, ACME, host firewall)
+    name: Public entry (Caddy, ACME, host firewall)
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -193,6 +187,20 @@ jobs:
           ENTRY_HOST: "1"
           ENTRY_LOGS: "1"
         run: uv run pytest -m entry -n 0 tests/integration/test_entry_host.py -v -s --durations=5
+
+  rehearsal:
+    name: Application sandbox on a real host
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: "3.15"  # what nodes run on (packaging/install.sh)
+      - run: uv sync --locked
+      - name: nftables, for the host firewall
+        run: command -v nft || sudo apt-get install -y --no-install-recommends nftables
       # A change tried on a copy: the application's way out through its proxy, nothing more.
       - name: A copy with the way out of its application, on a real host
         env:
@@ -219,8 +227,8 @@ jobs:
           BUILD_REPOSITORY: ${{ github.server_url }}/${{ github.repository }}
         run: uv run pytest -m entry -n 0 tests/integration/test_build_host.py -v -s --durations=5
 
-  web:
-    name: Web app
+  docs:
+    name: Documentation
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -234,13 +242,11 @@ jobs:
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           python-version: "3.13"
-      - run: npm ci
+      - run: npm ci --no-audit --no-fund
         working-directory: web
-      - name: Lint (oxlint)
-        run: npm run lint
-        working-directory: web
-      - run: npm run build
-        working-directory: web
+      - run: uv sync --locked
+      - name: Reference documentation matches the code
+        run: uv run python scripts/docs_reference.py --check
       - name: Generated documentation matches the code
         working-directory: web
         run: npm run docs:check
@@ -248,56 +254,24 @@ jobs:
         run: |
           node web/scripts/docs/ui-guide.mjs --text-only
           uv run --no-project --with mkdocs-material==9.8.2 --with mkdocs==1.6.1 mkdocs build --strict
-      - run: npx playwright install --with-deps --only-shell chromium
-        working-directory: web
-      - run: uv sync --locked
-      - name: End-to-end tests against the demo
-        working-directory: web
-        run: npm run test:e2e -- --trace off
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: failure()
-        with:
-          name: e2e-report
-          path: web/test-results
-          retention-days: 7
 
   browsers:
-    name: Web app in ${{ matrix.name }}
-    runs-on: ubuntu-24.04
+    name: ${{ matrix.browser }} (${{ matrix.projects }})
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { browser: firefox, name: Firefox }
-          - { browser: webkit, name: "Safari's engine" }
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 26
-          cache: npm
-          cache-dependency-path: web/package-lock.json
-      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-        with:
-          python-version: "3.13"
-      - run: npm ci && npm run build
-        working-directory: web
-      - run: npx playwright install --with-deps ${{ matrix.browser }}
-        working-directory: web
-      - run: uv sync --locked
-      - name: End-to-end tests against the demo
-        working-directory: web
-        env:
-          E2E_BROWSER: ${{ matrix.browser }}
-        run: npm run test:e2e -- --trace off
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: failure()
-        with:
-          name: e2e-report-${{ matrix.browser }}
-          path: web/test-results
-          retention-days: 7
+          - { browser: chromium, projects: "desktop desktop-management guide" }
+          - { browser: chromium, projects: "phone narrow" }
+          - { browser: chromium, projects: "accessibility large online-demo unit" }
+          - { browser: firefox, projects: "firefox firefox-management firefox-narrow" }
+          - { browser: webkit, projects: "safari safari-management" }
+          - { browser: webkit, projects: "iphone safari-narrow" }
+    uses: grethel-labs/repo-guard/.github/workflows/playwright.yml@2cdd51dd0d772c0a03393a4d98cb93e16574f6bb
+    with:
+      node-version: "26"
+      browser: ${{ matrix.browser }}
+      projects: ${{ matrix.projects }}
 
   package:
     name: Package
@@ -312,7 +286,7 @@ jobs:
           cache: npm
           cache-dependency-path: web/package-lock.json
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-      - run: npm ci && npm run build
+      - run: npm ci --no-audit --no-fund && npm run build
         working-directory: web
       - name: Build the secret starter (static, amd64 and arm64)
         run: |
@@ -456,7 +430,7 @@ jobs:
   ci-ok:
     name: CI passed
     if: always()
-    needs: [lint, python, cluster, entry, build-from-source, web, browsers, package, install, python-move, installer-lint]
+    needs: [checks, python, cluster, entry, rehearsal, build-from-source, docs, browsers, package, install, python-move, installer-lint]
     runs-on: ubuntu-24.04
     steps:
       - name: All required jobs succeeded
