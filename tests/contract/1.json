@@ -178,6 +178,10 @@
    ],
    "body": []
   },
+  "GET /api/catalog/look": {
+   "required": [],
+   "body": []
+  },
   "GET /api/catalog/published": {
    "required": [],
    "body": []
@@ -2468,6 +2472,12 @@
    "body": [
     "options",
     "policy"
+   ]
+  },
+  "PUT /api/catalog/look": {
+   "required": [],
+   "body": [
+    "interval_hours"
    ]
   },
   "PUT /api/catalog/sources": {
