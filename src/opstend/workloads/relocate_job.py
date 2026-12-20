@@ -16,8 +16,8 @@ from typing import TYPE_CHECKING, Any
 from opstend.core.jobs import Context, JobError
 from opstend.core.models import Host
 from opstend.core.store import Store
-from opstend.i18n import tr
-from opstend.workloads import backends, relocate
+from opstend.i18n import tr, trn
+from opstend.workloads import backends, guests, relocate
 from opstend.workloads.backends import load, runtime_of
 from opstend.workloads.models import Workload
 from opstend.workloads.move import Side
@@ -83,7 +83,27 @@ def refusal(w: Workload, runtime: str, offered: dict[str, str], record: Any) -> 
         return str(
             tr("An old copy is still kept from the last move. Go back to it or clean it up first.")
         )
+    if w.guest:
+        return str(tr("Moving an application out of its own VM is not offered yet."))
     return offered.get(runtime, "")
+
+
+def _guest_hooks(rt: Runtime, target: relocate.Target, server_host: str) -> None:
+    """A VM runtime: the guest is made first (it joins the fleet as a host without a vote),
+    and from then on the new place is that host."""
+
+    async def prepare() -> dict[str, Any]:
+        made = await guests.make(rt, target.workload, server_host)
+        target.workload.host_id = made["host"]
+        target.workload.guest = made["guest"]
+        target.side = side_of(rt, made["host"])[0]
+        return dict(made["guest"])
+
+    async def discard(purge: bool) -> None:
+        if target.workload.guest:
+            await guests.unmake(rt, target.workload, target.workload.guest, purge=purge)
+
+    target.prepare, target.discard = prepare, discard
 
 
 class Relocate:
@@ -98,7 +118,7 @@ class Relocate:
 
     def _offered(self, w: Workload) -> dict[str, str]:
         doc = self.rt.store.get("host", w.host_id or "")
-        return backends.offered(w, doc, self.rt.store) if doc else {}
+        return backends.offered(w, doc, self.rt.store, {"rt": self.rt}) if doc else {}
 
     def _days(self, params: dict[str, Any]) -> int:
         wanted = params.get("hold_days")
@@ -119,10 +139,14 @@ class Relocate:
             hold_days=self._days(params),
         )
         return str(
-            tr(
+            trn(
+                "Move {name} from {old} to {new}. {down} The old copy stays stopped for "
+                "{days} day and one click brings it back. Its ports on the host stay as "
+                "they are.",
                 "Move {name} from {old} to {new}. {down} The old copy stays stopped for "
                 "{days} days and one click brings it back. Its ports on the host stay as "
                 "they are.",
+                by="days",
                 name=w.name,
                 old=shown["from"],
                 new=runtime,
@@ -138,7 +162,12 @@ class Relocate:
     def _target(self, w: Workload, runtime: str, side: Side) -> relocate.Target:
         moved = Workload.model_validate({**w.model_dump(mode="json"), "runtime": runtime})
         moved.runtime = "" if runtime == backends.DEFAULT_RUNTIME else runtime
-        return relocate.Target(backend=load(runtime), side=side, workload=moved, runtime=runtime)
+        target = relocate.Target(
+            backend=load(runtime, {"rt": self.rt}), side=side, workload=moved, runtime=runtime
+        )
+        if runtime in backends.VM_RUNTIMES:
+            _guest_hooks(self.rt, target, str(w.host_id))
+        return target
 
     async def run(self, params: dict[str, Any], ctx: Context) -> dict[str, Any]:
         rt = self.rt
@@ -227,12 +256,18 @@ class Back:
         w = _workload(rt.store, params)
         side, _host = side_of(rt, record.from_host)
         target = relocate.Target(
-            backend=backends.backend_for(w),
-            side=side,
+            backend=backends.backend_for(w, None, {"rt": rt}),
+            side=side_of(rt, str(w.host_id))[0],  # a VM is its own host
             workload=w,
             runtime=runtime_of(w),
             unreach=None,
         )
+        if w.guest:
+
+            async def discard(purge: bool) -> None:
+                await guests.unmake(rt, w, w.guest or {}, purge=purge)
+
+            target.discard = discard
 
         async def say(text: str) -> None:
             ctx.log(text)

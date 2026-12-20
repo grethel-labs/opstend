@@ -210,3 +210,38 @@ def test_an_old_copy_that_is_due_is_proposed_for_deletion_and_needs_a_person():
     found = [p for p in reconciler.propose(obs) if p.key == "relocate-clean:mqtt"]
     assert len(found) == 1 and found[0].ask
     assert found[0].steps[0].action == "workload.relocate_clean"
+
+
+async def test_vm_target_is_made_first_and_is_the_new_side(monkeypatch):
+    from types import SimpleNamespace
+
+    from opstend.workloads import guests, relocate_job
+    from opstend.workloads.move import Side
+
+    calls = []
+
+    async def make(rt, w, host_id, log=None):
+        calls.append(("make", w.runtime, host_id))
+        return {"host": "vm-host", "guest": {"vmid": 9750, "kind": "proxmox-vm"}}
+
+    async def unmake(rt, w, guest, *, purge):
+        calls.append(("unmake", guest["vmid"], purge))
+
+    monkeypatch.setattr(guests, "make", make)
+    monkeypatch.setattr(guests, "unmake", unmake)
+    new_side = Side("vm-host", "node-vm", "10.0.0.9", object(), ())  # type: ignore[arg-type]
+    monkeypatch.setattr(relocate_job, "side_of", lambda rt, host: (new_side, None))
+    w = workload().model_copy(update={"runtime": "proxmox-vm", "host_id": "pve"})
+    target = relocate.Target(
+        PODMAN,
+        Side("pve", "n", "10.0.0.2", object(), ()),
+        w,
+        "proxmox-vm",  # type: ignore[arg-type]
+    )
+    relocate_job._guest_hooks(SimpleNamespace(), target, "pve")  # type: ignore[arg-type]
+    assert target.prepare and target.discard
+    kept = await target.prepare()
+    assert kept["vmid"] == 9750
+    assert target.side is new_side and w.host_id == "vm-host"
+    await target.discard(True)
+    assert calls == [("make", "proxmox-vm", "pve"), ("unmake", 9750, True)]

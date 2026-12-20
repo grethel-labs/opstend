@@ -5280,5 +5280,10 @@
  "Where {name} runs": "Wo {name} läuft",
  "With a login I give": "Mit einem Login, den ich gebe",
  "{name} has no data of its own; moving it into its own container is quick.": "{name} hat keine eigenen Daten; die Verlagerung in einen eigenen Container geht schnell.",
- "{name} runs in its new place, and the old copy ({old}) has been kept for the hold time. Deleting it frees its space; after this there is no way back": "{name} läuft an seinem neuen Ort, und die alte Kopie ({old}) wurde für die Haltezeit behalten. Löschen gibt ihren Speicher frei; danach gibt es keinen Weg zurück"
+ "{name} runs in its new place, and the old copy ({old}) has been kept for the hold time. Deleting it frees its space; after this there is no way back": "{name} läuft an seinem neuen Ort, und die alte Kopie ({old}) wurde für die Haltezeit behalten. Löschen gibt ihren Speicher frei; danach gibt es keinen Weg zurück",
+ "Move {name} from {old} to {new}. {down} The old copy stays stopped for {days} day and one click brings it back. Its ports on the host stay as they are.": "{name} von {old} nach {new} verlagern. {down} Die alte Kopie bleibt {days} Tag angehalten, und ein Klick holt sie zurück. Die Ports auf dem Host bleiben, wie sie sind.",
+ "Moved. It was stopped {stop} s; the old copy is kept for {days} day.": "Verlagert. Es stand {stop} s still; die alte Kopie bleibt {days} Tag erhalten.",
+ "Moving an application out of its own VM is not offered yet.": "Eine Anwendung aus ihrer eigenen VM heraus zu verlagern, wird noch nicht angeboten.",
+ "The hold time in days is a number from 0 to {max}.": "Die Haltezeit in Tagen ist eine Zahl von 0 bis {max}.",
+ "The old copy stays stopped for {days} day, and one click brings the application back. Data written meanwhile in the new place comes back with it.": "Die alte Kopie bleibt {days} Tag angehalten, und ein Klick holt die Anwendung zurück. Was inzwischen am neuen Ort geschrieben wurde, kommt mit."
 }

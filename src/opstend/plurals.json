@@ -60,6 +60,14 @@
  "Make {count} Proxmox containers": [
   "Make {count} Proxmox container"
  ],
+ "Move {name} from {old} to {new}. {down} The old copy stays stopped for {days} days and one click brings it back. Its ports on the host stay as they are.": [
+  "Move {name} from {old} to {new}. {down} The old copy stays stopped for {days} day and one click brings it back. Its ports on the host stay as they are.",
+  "days"
+ ],
+ "Moved. It was stopped {stop} s; the old copy is kept for {days} days.": [
+  "Moved. It was stopped {stop} s; the old copy is kept for {days} day.",
+  "days"
+ ],
  "No draft passed within {count} attempts. The last results show what is missing.": [
   "No draft passed within {count} attempt. The last results show what is missing."
  ],
@@ -134,6 +142,10 @@
  ],
  "The newest advisory for {ecosystem} is from {date}. Its {count} packages in {what} are probably no longer fixed, and new flaws in them are not recorded, so few findings do not mean they are safe.": [
   "The newest advisory for {ecosystem} is from {date}. Its {count} package in {what} is probably no longer fixed, and new flaws in it are not recorded, so few findings do not mean it is safe."
+ ],
+ "The old copy stays stopped for {days} days, and one click brings the application back. Data written meanwhile in the new place comes back with it.": [
+  "The old copy stays stopped for {days} day, and one click brings the application back. Data written meanwhile in the new place comes back with it.",
+  "days"
  ],
  "The service did not finish loading its data within {hours} hours. It stays installed; look at its logs, then connect it under System services.": [
   "The service did not finish loading its data within {hours} hour. It stays installed; look at its logs, then connect it under System services.",

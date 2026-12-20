@@ -62,13 +62,17 @@ def default_of(name: str, schema: dict[str, Any], required: list[str]) -> str:
     return "" if value in (None, "", [], {}) else f"`{json.dumps(value)}`"
 
 
-def fields_table(schema: dict[str, Any], docs: dict[str, str] | None = None, owner: str = "") -> str:
+def fields_table(
+    schema: dict[str, Any], docs: dict[str, str] | None = None, owner: str = ""
+) -> str:
     rows = []
     for name, prop in schema.get("properties", {}).items():
         text = prop.get("description") or (docs or {}).get(f"{owner}.{name}", "")
         if docs is not None and not text:
             problems.append(f"configuration field {owner}.{name} is not explained")
-        rows.append([f"`{name}`", type_name(prop), default_of(name, prop, schema.get("required", [])), text])
+        rows.append(
+            [f"`{name}`", type_name(prop), default_of(name, prop, schema.get("required", [])), text]
+        )
     return table(["Field", "Type", "Default", "Meaning"], rows)
 
 
@@ -77,8 +81,21 @@ def fields_table(schema: dict[str, Any], docs: dict[str, str] | None = None, own
 GROUPS = [
     ("Sign-in and first start", ("/api/session", "/api/setup", "/api/account", "/api/i18n")),
     ("Getting started", ("/api/first-steps", "/api/docs")),
-    ("API tokens", ("/api/tokens", "/api/web-certificate", "/metrics",)),
-    ("Accounts", ("/api/identity/oidc", "/api/users",)),
+    (
+        "API tokens",
+        (
+            "/api/tokens",
+            "/api/web-certificate",
+            "/metrics",
+        ),
+    ),
+    (
+        "Accounts",
+        (
+            "/api/identity/oidc",
+            "/api/users",
+        ),
+    ),
     ("System services", ("/api/system-services", "/api/directory")),
     ("Disaster recovery", ("/api/disaster", "/api/data-key")),
     ("Secrets and OpenBao", ("/api/secrets", "/api/build-sources")),
@@ -90,9 +107,24 @@ GROUPS = [
     ("Overview and events", ("/api/overview", "/api/events", "/api/stream")),
     ("Adding hosts", ("/api/onboarding", "/api/integrations")),
     ("Cluster", ("/api/cluster", "/api/island")),
-    ("Hosts, guests and services", ("/api/hosts", "/api/guests", "/api/services")),
+    (
+        "Hosts, guests and services",
+        ("/api/hosts", "/api/guests", "/api/adoptable-guests", "/api/services"),
+    ),
     ("Proxmox", ("/api/proxmox",)),
-    ("Applications", ("/api/catalog", "/api/adapter-builds", "/api/images", "/api/app-updates", "/api/workloads", "/api/application-operations", "/api/deploy")),
+    (
+        "Applications",
+        (
+            "/api/catalog",
+            "/api/adapter-builds",
+            "/api/images",
+            "/api/app-updates",
+            "/api/workloads",
+            "/api/relocation",
+            "/api/application-operations",
+            "/api/deploy",
+        ),
+    ),
     ("Network and VPN", ("/api/network", "/api/vpn")),
     ("Jobs, updates and policy", ("/api/jobs", "/api/rollouts", "/api/updates", "/api/policy")),
     ("Notifications", ("/api/notifications", "/api/push", "/api/approval-links")),
@@ -198,19 +230,37 @@ def api_page() -> str:
             if who:
                 lines += ["", f"Role: **{who}**."]
             params = [
-                [f"`{p['name']}`", p["in"], type_name(p.get("schema", {})), "yes" if p.get("required") else ""]
+                [
+                    f"`{p['name']}`",
+                    p["in"],
+                    type_name(p.get("schema", {})),
+                    "yes" if p.get("required") else "",
+                ]
                 for p in op.get("parameters", [])
             ]
             if params:
                 lines += ["", table(["Parameter", "In", "Type", "Required"], params)]
-            body = op.get("requestBody", {}).get("content", {}).get("application/json", {}).get("schema")
+            body = (
+                op.get("requestBody", {})
+                .get("content", {})
+                .get("application/json", {})
+                .get("schema")
+            )
             if body and "$ref" in body:
                 name = body["$ref"].rsplit("/", 1)[-1]
                 lines += ["", f"Body (`{name}`):", "", fields_table(components[name])]
             sections[group].append("\n".join(lines))
             first = " ".join(text.split()).split(". ")[0].rstrip(".")
             index.append([f"`{method.upper()} {path}`", who, first])
-    parts = [GENERATED, "# HTTP API", "", API_INTRO, "## All endpoints", "", table(["Endpoint", "Role", "What it does"], index)]
+    parts = [
+        GENERATED,
+        "# HTTP API",
+        "",
+        API_INTRO,
+        "## All endpoints",
+        "",
+        table(["Endpoint", "Role", "What it does"], index),
+    ]
     for name, _ in GROUPS:
         if sections[name]:
             parts += ["", f"## {name}", "", "\n\n".join(sections[name])]
@@ -301,7 +351,18 @@ def apply_pages() -> tuple[str, str]:
 
     File.model_validate(yaml.safe_load(APPLY_EXAMPLE))  # the example must stay valid
     schema = File.model_json_schema()
-    parts = [GENERATED, "# `opstend apply` file format", "", APPLY_INTRO + APPLY_EXAMPLE + "```", "", "## Fields", "", "### Top level", "", fields_table(schema)]
+    parts = [
+        GENERATED,
+        "# `opstend apply` file format",
+        "",
+        APPLY_INTRO + APPLY_EXAMPLE + "```",
+        "",
+        "## Fields",
+        "",
+        "### Top level",
+        "",
+        fields_table(schema),
+    ]
     for name, definition in schema.get("$defs", {}).items():
         doc = (definition.get("description") or "").strip()
         parts += ["", f"### {name}", "", doc, "", fields_table(definition)]
@@ -416,7 +477,8 @@ ADAPTER_DOCS = {
     "ProgramInfo.summary": "One line on this variant, at most 160 characters",
     "ProgramInfo.order": "Smaller comes first; the first variant that fits a host is recommended. Default 100.",
     "ProgramInfo.part": "A component for people who spread a program over hosts (an engine without a gateway): offered under *Only a part*, never recommended",
-    "Adapter.backup_paths": NOT_APPLIED + " What is backed up is decided by each volume's `backup`.",
+    "Adapter.backup_paths": NOT_APPLIED
+    + " What is backed up is decided by each volume's `backup`.",
     "Adapter.update": "How far updates are offered: `none`, `patch`, `minor` or `major`. Only rebuilt images and patch releases install themselves; major versions always ask.",
     "Adapter.architectures": "Processor architectures the images exist for; other hosts are not offered",
     "Adapter.notes": "Shown before installing, e.g. how to create the first account",
@@ -441,7 +503,8 @@ ADAPTER_DOCS = {
     "ServiceSpec.health": NOT_APPLIED + " Use `tests`.",
     "ServiceSpec.cpus": "CPU limit of this container",
     "ServiceSpec.memory_mb": "Memory limit of this container",
-    "ServiceSpec.user": NOT_APPLIED + " Containers use the image's user, in their own user namespace without capabilities.",
+    "ServiceSpec.user": NOT_APPLIED
+    + " Containers use the image's user, in their own user namespace without capabilities.",
     "ServiceSpec.read_only": "The container's own files cannot be changed (volumes and `/tmp` can). Set `false` only if the software needs it.",
     "ServiceSpec.depends_on": "Services that must be started first",
     "ServiceSpec.capabilities": "Capabilities beyond the few every container gets. Only `NET_BIND_SERVICE` is accepted: for images whose program is marked as binding ports below 1024 and does not start without.",
@@ -773,8 +836,12 @@ def config_page() -> str:
     for name, definition in schema.get("$defs", {}).items():
         parts += ["", f"## {name}", "", fields_table(definition, CONFIG_DOCS, name)]
     unknown = [
-        key for key in CONFIG_DOCS
-        if key.split(".")[1] not in (schema if key.startswith("Config.") else schema["$defs"].get(key.split(".")[0], {})).get("properties", {})
+        key
+        for key in CONFIG_DOCS
+        if key.split(".")[1]
+        not in (
+            schema if key.startswith("Config.") else schema["$defs"].get(key.split(".")[0], {})
+        ).get("properties", {})
     ]
     problems.extend(f"CONFIG_DOCS explains a field that does not exist: {k}" for k in unknown)
     return "\n".join(parts)
@@ -816,8 +883,14 @@ _WORDS = yaml.safe_load((ROOT / "docs/words.yaml").read_text())
 STATUS = {lang: {key: text[lang] for key, text in _WORDS["status"].items()} for lang in LANGS}
 WORDS = {lang: {key: text[lang] for key, text in _WORDS["words"].items()} for lang in LANGS}
 # Where each language's page "What OpsTend is" lives.
-CONCEPT = {lang: "docs/concept.md" if lang == "en" else "docs/de/konzept.md" if lang == "de"
-           else f"docs/{lang}/concept.md" for lang in LANGS}
+CONCEPT = {
+    lang: "docs/concept.md"
+    if lang == "en"
+    else "docs/de/konzept.md"
+    if lang == "de"
+    else f"docs/{lang}/concept.md"
+    for lang in LANGS
+}
 # What the actions that only run in the demo would do (see actions.NOT_YET_LIVE).
 DEMO_ONLY = {
     "host.bridge_vlan_aware": "make a Proxmox bridge VLAN-aware (not yet tried on a real host; "
@@ -851,7 +924,10 @@ def pillars() -> list[dict[str, Any]]:
 
 def pillar_table(lang: str, page: str) -> str:
     rows = [
-        [f"**[{p[lang]['title']}]({page}#{p['id']})**<br>{p[lang]['short']}", STATUS[lang][p["status"]]]
+        [
+            f"**[{p[lang]['title']}]({page}#{p['id']})**<br>{p[lang]['short']}",
+            STATUS[lang][p["status"]],
+        ]
         for p in pillars()
     ]
     return table([WORDS[lang]["idea"], WORDS[lang]["today"]], rows)
@@ -861,7 +937,14 @@ def pillar_sections(lang: str) -> str:
     parts = []
     for p in pillars():
         text = p[lang]
-        parts += [f'<a id="{p["id"]}"></a>', "", f"## {text['title']}", "", f"*{STATUS[lang][p['status']]}* · {text['short']}", ""]
+        parts += [
+            f'<a id="{p["id"]}"></a>',
+            "",
+            f"## {text['title']}",
+            "",
+            f"*{STATUS[lang][p['status']]}* · {text['short']}",
+            "",
+        ]
         for key in ("works", "missing"):
             if text[key]:
                 parts += [f"**{WORDS[lang][key]}**", "", *(f"- {line}" for line in text[key]), ""]
@@ -872,18 +955,35 @@ def roadmap_status() -> str:
     from opstend.actions import NOT_YET_LIVE
 
     if set(DEMO_ONLY) != NOT_YET_LIVE:
-        problems.append(f"DEMO_ONLY and actions.NOT_YET_LIVE differ: {set(DEMO_ONLY) ^ NOT_YET_LIVE}")
-    parts = [table(["Idea", "Today", "What is missing"], [
-        [f"[{p['en']['title']}](docs/concept.md#{p['id']})", STATUS["en"][p["status"]], " ".join(p["en"]["missing"])]
-        for p in pillars()
-    ]), "", "**Only in the demo so far** (real systems refuse these in the preview):", ""]
+        problems.append(
+            f"DEMO_ONLY and actions.NOT_YET_LIVE differ: {set(DEMO_ONLY) ^ NOT_YET_LIVE}"
+        )
+    parts = [
+        table(
+            ["Idea", "Today", "What is missing"],
+            [
+                [
+                    f"[{p['en']['title']}](docs/concept.md#{p['id']})",
+                    STATUS["en"][p["status"]],
+                    " ".join(p["en"]["missing"]),
+                ]
+                for p in pillars()
+            ],
+        ),
+        "",
+        "**Only in the demo so far** (real systems refuse these in the preview):",
+        "",
+    ]
     parts += [f"- `{name}` – {DEMO_ONLY.get(name, '?')}" for name in sorted(NOT_YET_LIVE)]
     return "\n".join(parts)
 
 
 def fill(text: str, name: str, content: str, where: str) -> str:
     """Replace the generated block `name` of a hand-written page."""
-    start, end = f"<!-- generated:{name} (scripts/docs_reference.py) -->", f"<!-- /generated:{name} -->"
+    start, end = (
+        f"<!-- generated:{name} (scripts/docs_reference.py) -->",
+        f"<!-- /generated:{name} -->",
+    )
     if start not in text or end not in text:
         problems.append(f"{where} lacks the generated markers for {name}")
         return text
@@ -898,8 +998,13 @@ CATALOG_END = "<!-- /generated:catalog -->"
 
 READMES = {lang: "README.md" if lang == "en" else f"README.{lang}.md" for lang in LANGS}
 # Where each language's page "OpsTend in detail" lives; it holds the application catalog.
-FEATURES = {"en": "docs/features.md", "de": "docs/de/funktionen.md", "fr": "docs/fr/fonctionnalites.md",
-            "it": "docs/it/funzionalita.md", "es": "docs/es/funciones.md"}
+FEATURES = {
+    "en": "docs/features.md",
+    "de": "docs/de/funktionen.md",
+    "fr": "docs/fr/fonctionnalites.md",
+    "it": "docs/it/funzionalita.md",
+    "es": "docs/es/funciones.md",
+}
 
 
 def with_catalog(text: str, lang: str) -> str:
@@ -911,9 +1016,14 @@ def with_catalog(text: str, lang: str) -> str:
     if CATALOG_START not in text or CATALOG_END not in text:
         problems.append(f"{name} lacks the generated catalog markers")
         return text
-    words = json.loads((ROOT / f"src/opstend/locales/{lang}.json").read_text()) if lang != "en" else {}
+    words = (
+        json.loads((ROOT / f"src/opstend/locales/{lang}.json").read_text()) if lang != "en" else {}
+    )
     rows = [
-        [f"[{a.name}]({a.homepage})" if a.homepage else a.name, words.get(a.description, a.description)]
+        [
+            f"[{a.name}]({a.homepage})" if a.homepage else a.name,
+            words.get(a.description, a.description),
+        ]
         for a in sorted(load_builtin().values(), key=lambda a: a.name.lower())
         # Listed once OpsTend can run it: its image must be named by digest.
         if a.id != vulndata.ADAPTER or vulndata.pinned(a)
@@ -949,9 +1059,19 @@ def main() -> int:
     }
     written = {
         **{READMES[lang]: readme(lang) for lang in LANGS},
-        **{FEATURES[lang]: with_catalog((ROOT / FEATURES[lang]).read_text(), lang) for lang in LANGS},
-        **{CONCEPT[lang]: fill((ROOT / CONCEPT[lang]).read_text(), "pillars", pillar_sections(lang), CONCEPT[lang]) for lang in LANGS},
-        "ROADMAP.md": fill((ROOT / "ROADMAP.md").read_text(), "status", roadmap_status(), "ROADMAP.md"),
+        **{
+            FEATURES[lang]: with_catalog((ROOT / FEATURES[lang]).read_text(), lang)
+            for lang in LANGS
+        },
+        **{
+            CONCEPT[lang]: fill(
+                (ROOT / CONCEPT[lang]).read_text(), "pillars", pillar_sections(lang), CONCEPT[lang]
+            )
+            for lang in LANGS
+        },
+        "ROADMAP.md": fill(
+            (ROOT / "ROADMAP.md").read_text(), "status", roadmap_status(), "ROADMAP.md"
+        ),
     }
     if problems:
         print("The reference cannot be generated:", *sorted(set(problems)), sep="\n  ")

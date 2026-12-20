@@ -335,6 +335,16 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `GET /api/hosts/{host_id}/containers` | viewer | What a Proxmox host last said about containers for applications |
 | `PUT /api/hosts/{host_id}/containers` | admin | Which bridge, addresses, storage and guest numbers OpsTend may use on this host |
 | `POST /api/hosts/{host_id}/containers/check` | operator | Ask a Proxmox host again what it offers for containers (programs, firewall, storage) |
+| `GET /api/workloads/{workload_id}/relocate` | viewer | Where an application can run (Podman on its host, a Proxmox container), with the reason a way is not offered, and what moving there means |
+| `POST /api/workloads/{workload_id}/relocate` | operator | The preview of moving an application to another runtime; nothing happens before a person approves the job |
+| `POST /api/workloads/{workload_id}/relocate/back` | operator | The way back during the hold time (a preview; a person approves it) |
+| `POST /api/workloads/{workload_id}/relocate/clean` | operator | Delete the old copy now, before the hold time is over (a preview) |
+| `PUT /api/relocation/settings` | admin | How long the old copy of a moved application is kept (0 to 365 days) |
+| `GET /api/relocation` | viewer | The setting, the old copies that are kept, and the moves OpsTend proposes |
+| `POST /api/workloads/{workload_id}/relocate/decline` | operator | Decline the proposal to move an application (not made again), or take it back |
+| `GET /api/adoptable-guests` | viewer | Proxmox guests OpsTend did not make, that can be taken in as managed nodes |
+| `POST /api/guests/{guest_id}/host-key` | admin | The SSH host key of the guest, to confirm before anything is sent to it |
+| `POST /api/guests/{guest_id}/adopt` | admin | Take a guest in as a node without a vote, trust "managed" |
 | `POST /api/guests/{guest_id}/screen` | admin (web app only) | Open a one-time screen session for a Proxmox VM (administrators, in the web app) |
 | `GET /metrics` | viewer | The state of the fleet in the Prometheus text format |
 
@@ -2518,6 +2528,46 @@ Role: **operator**.
 | --- | --- | --- | --- |
 | `host_id` | path | string | yes |
 
+### `GET /api/adoptable-guests`
+
+Proxmox guests OpsTend did not make, that can be taken in as managed nodes.
+
+Role: **viewer**.
+
+### `POST /api/guests/{guest_id}/host-key`
+
+The SSH host key of the guest, to confirm before anything is sent to it.
+
+Role: **admin**.
+
+| Parameter | In | Type | Required |
+| --- | --- | --- | --- |
+| `guest_id` | path | string | yes |
+
+### `POST /api/guests/{guest_id}/adopt`
+
+Take a guest in as a node without a vote, trust "managed". With the way
+"guest-agent" (VMs) OpsTend needs no login: it puts a one-off one in through the guest
+agent and removes it after the join.
+
+Role: **admin**.
+
+| Parameter | In | Type | Required |
+| --- | --- | --- | --- |
+| `guest_id` | path | string | yes |
+
+Body (`Adopt`):
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `way` | string | **required** |  |
+| `host_key` | string | **required** |  |
+| `user` | string | `"root"` |  |
+| `password` | string |  |  |
+| `private_key` | string |  |  |
+| `port` | integer | `22` |  |
+| `name` | string |  |  |
+
 ### `POST /api/guests/{guest_id}/screen`
 
 Open a one-time screen session for a Proxmox VM (administrators, in the web
@@ -3446,6 +3496,89 @@ Body (`LicenseReport`):
 | --- | --- | --- | --- |
 | `extended` | boolean | `false` |  |
 | `deny` | list of string |  |  |
+
+### `GET /api/workloads/{workload_id}/relocate`
+
+Where an application can run (Podman on its host, a Proxmox container), with the
+reason a way is not offered, and what moving there means.
+
+Role: **viewer**.
+
+| Parameter | In | Type | Required |
+| --- | --- | --- | --- |
+| `workload_id` | path | string | yes |
+
+### `POST /api/workloads/{workload_id}/relocate`
+
+The preview of moving an application to another runtime; nothing happens before
+a person approves the job.
+
+Role: **operator**.
+
+| Parameter | In | Type | Required |
+| --- | --- | --- | --- |
+| `workload_id` | path | string | yes |
+
+Body (`MoveRequest`):
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `runtime` | string | **required** |  |
+| `hold_days` | integer |  |  |
+
+### `POST /api/workloads/{workload_id}/relocate/back`
+
+The way back during the hold time (a preview; a person approves it).
+
+Role: **operator**.
+
+| Parameter | In | Type | Required |
+| --- | --- | --- | --- |
+| `workload_id` | path | string | yes |
+
+### `POST /api/workloads/{workload_id}/relocate/clean`
+
+Delete the old copy now, before the hold time is over (a preview).
+
+Role: **operator**.
+
+| Parameter | In | Type | Required |
+| --- | --- | --- | --- |
+| `workload_id` | path | string | yes |
+
+### `PUT /api/relocation/settings`
+
+How long the old copy of a moved application is kept (0 to 365 days).
+
+Role: **admin**.
+
+Body (`opstend__api__relocate_api__Settings`):
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `hold_days` | integer | **required** |  |
+
+### `GET /api/relocation`
+
+The setting, the old copies that are kept, and the moves OpsTend proposes.
+
+Role: **viewer**.
+
+### `POST /api/workloads/{workload_id}/relocate/decline`
+
+Decline the proposal to move an application (not made again), or take it back.
+
+Role: **operator**.
+
+| Parameter | In | Type | Required |
+| --- | --- | --- | --- |
+| `workload_id` | path | string | yes |
+
+Body (`Decline`):
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `declined` | boolean | `true` |  |
 
 ## Network and VPN
 

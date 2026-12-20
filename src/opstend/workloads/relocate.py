@@ -31,7 +31,7 @@ from pydantic import Field
 
 from opstend.adapters.runner import Runner
 from opstend.core.models import HostDevice, Model
-from opstend.i18n import tr
+from opstend.i18n import tr, trn
 from opstend.secrets import Vault
 from opstend.workloads import ingress, manager, plan
 from opstend.workloads.backends import Backend, Kind, runtime_of
@@ -93,7 +93,9 @@ def hold_until(days: int, at: datetime | None = None) -> str:
     """When the old copy may go: `days` after the switch ("" is never set for 0, the old copy
     may go at once)."""
     if not 0 <= days <= MAX_HOLD_DAYS:
-        raise ValueError(tr("The hold time is 0 to {max} days.", max=MAX_HOLD_DAYS))
+        raise ValueError(
+            tr("The hold time in days is a number from 0 to {max}.", max=MAX_HOLD_DAYS)
+        )
     return ((at or now()) + timedelta(days=days)).isoformat()
 
 
@@ -206,10 +208,14 @@ def preview(
         "old_copy": {
             "kept_days": hold_days,
             "text": str(
-                tr(
+                trn(
+                    "The old copy stays stopped for {days} day, and one click brings the "
+                    "application back. Data written meanwhile in the new place comes back "
+                    "with it.",
                     "The old copy stays stopped for {days} days, and one click brings the "
                     "application back. Data written meanwhile in the new place comes back "
                     "with it.",
+                    by="days",
                     days=hold_days,
                 )
             ),
@@ -335,8 +341,9 @@ async def relocate(
     try:
         if target.prepare is not None:
             await tell(str(tr("Preparing the new place")))
+            made = True  # set first: a prepare that fails half way is discarded too
             record.guest = await target.prepare()
-            made = True
+            record.to_host = target.side.host_id  # a VM's place is known only now
         policy = "always" if was_running else "no"
         await tell(str(tr("Making the new units")))
         steps = there.create_plan(
@@ -441,8 +448,10 @@ async def relocate(
     record.hold_until = hold_until(hold_days, switched)
     record.state = State.HELD if hold_days > 0 else State.DONE
     record.message = str(
-        tr(
+        trn(
+            "Moved. It was stopped {stop} s; the old copy is kept for {days} day.",
             "Moved. It was stopped {stop} s; the old copy is kept for {days} days.",
+            by="days",
             stop=round(halted_at - stopped_at, 1),
             days=hold_days,
         )
