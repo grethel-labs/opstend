@@ -278,26 +278,35 @@ def test_one_program_and_its_fit(demo):
     assert demo.get("/api/apps/programs/nothing-here/fit").status_code == 404
 
 
-def test_every_waiting_version_of_a_program_is_listed(demo, monkeypatch):
-    import sys
-    from types import ModuleType
-
+def test_every_waiting_version_of_a_program_is_listed(demo):
+    from opstend.builder import published
     from opstend.workloads import pending
 
-    # speech-cpu: a newer release a followed entry waits with (F); speech-gpu: a version
-    # of one's own beside the approved one (the pending way, no key).
-    follow = ModuleType("opstend.builder.follow")
-    follow.waiting = lambda store, adapter_id: (  # type: ignore[attr-defined]
-        {
-            "version": "1.3.0",
-            "status": "waits",
-            "key": "grethel-labs:speech-cpu",
-            "reasons": [{"text": "New hosts to reach"}],
-        }
-        if adapter_id == "speech-cpu"
-        else None
+    # speech-cpu: a newer release that waits for an administrator (following, F's
+    # `Found.follow`); speech-gpu: a version of one's own beside the approved one (the
+    # pending way, no key).
+    report = published.kept(demo.rt.store) or published.Report()
+    report.found.append(
+        published.Found(
+            key="grethel-labs:speech-cpu",
+            source="grethel-labs",
+            kind=published.SourceKind.GITHUB,
+            adapter="speech-cpu",
+            name="Speech",
+            version="1.3.0",
+            repository="https://github.com/grethel-labs/speech",
+            file="opstend-adapter.yaml",
+            file_url="https://github.com/grethel-labs/speech/releases/tag/v1.3.0",
+            sha256="7" * 64,
+            follow=published.Follow(
+                state="waits",
+                adapter="speech-cpu",
+                current="1.2.0",
+                reasons=[published.Note(text="New hosts to reach")],
+            ),
+        )
     )
-    monkeypatch.setitem(sys.modules, "opstend.builder.follow", follow)
+    demo.rt.store.set_meta(published.REPORT, report.model_dump_json())
     gpu = demo.rt.store.get("adapter", "speech-gpu")
     demo.rt.store.put(pending.KIND, "speech-gpu", {**gpu, "version": "1.4.0", "status": "draft"})
     listed = demo.get("/api/apps/overview").json()["programs"]
@@ -313,6 +322,43 @@ def test_every_waiting_version_of_a_program_is_listed(demo, monkeypatch):
              "key": "grethel-labs:speech-cpu", "reasons": [{"text": "New hosts to reach"}]},
         ],
     }  # fmt: skip
+
+
+def test_a_followed_release_that_waits_shows_with_the_key_to_approve_it(demo):
+    """The real way: a look in the sources finds a newer release of an approved service
+    that may reach more (`opstend.builder.follow`); its program lists it under
+    `waiting.items` with the key that approves it, and taking it into the sandbox keeps
+    the key."""
+    from test_follow_versions import approved
+    from test_published_services import ADAPTER, World, acme, look
+
+    acme(demo)
+    approved(demo, text=ADAPTER.replace("exposure: lan", "exposure: internal"))
+    (item,) = look(demo, World())["found"]
+    assert item["follow"]["state"] == "waits"
+    notes = next(p for p in demo.get("/api/apps/overview").json()["programs"] if p["id"] == "notes")
+    assert notes["version"] == "1.0.0" and notes["mark"] is None
+    assert notes["waiting"] == {
+        "version": "2.0.0",
+        "status": "waits",
+        "reasons": [{"text": "Port 8080 of web becomes reachable in your network"}],
+        "items": [
+            {"adapter": "notes", "version": "2.0.0", "status": "waits", "key": item["key"],
+             "reasons": [{"text": "Port 8080 of web becomes reachable in your network"}]},
+        ],
+    }  # fmt: skip
+    assert not [p for p in demo.get("/api/apps/overview").json()["programs"] if p["found"]
+                and p["found"]["key"] == item["key"]], "no tile of its own"  # fmt: skip
+    taken = demo.post("/api/catalog/published/take", json={"key": item["key"]})
+    assert taken.json() == {"saved": "notes", "pending": "2.0.0"}
+    notes = next(p for p in demo.get("/api/apps/overview").json()["programs"] if p["id"] == "notes")
+    (waits,) = notes["waiting"]["items"]
+    assert (waits["status"], waits["key"]) == ("draft", item["key"])
+    assert (
+        demo.post("/api/catalog/published/approve", json={"key": waits["key"]}).status_code == 200
+    )
+    notes = next(p for p in demo.get("/api/apps/overview").json()["programs"] if p["id"] == "notes")
+    assert (notes["version"], notes["waiting"]) == ("2.0.0", None)
 
 
 def test_a_newer_release_of_a_built_in_adapter_waits_on_its_tile(demo):

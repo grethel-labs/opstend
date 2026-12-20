@@ -382,26 +382,32 @@ def texts(notes: Iterable[Any]) -> list[dict[str, str]]:
     return out
 
 
-def follow_waiting(rt: Runtime, adapter_id: str) -> dict[str, Any] | None:
-    """A higher version a followed entry waits with (`opstend.builder.follow`), once
-    following exists in this version."""
-    import importlib
+def follow_waiting(report: Any, adapter: Adapter) -> dict[str, Any] | None:
+    """The newest release of a followed entry that waits for an administrator
+    (`opstend.builder.follow` notes it as `Found.follow` in the kept look); `key`
+    approves it."""
+    from opstend.workloads import pending
 
-    try:
-        follow = importlib.import_module("opstend.builder.follow")
-    except ImportError:
+    waits = [
+        item
+        for item in (report.found if report else [])
+        if item.follow is not None
+        and item.follow.state == "waits"
+        and item.follow.adapter == adapter.id
+        and pending.higher(item.version, adapter.version)
+    ]
+    if not waits:
         return None
-    read = getattr(follow, "waiting", None)
-    found = read(rt.store, adapter_id) if read else None
-    if not isinstance(found, dict) or not found.get("version"):
-        return None
-    key = found.get("key")
+    newest = waits[0]
+    for item in waits[1:]:
+        if pending.higher(item.version, newest.version):
+            newest = item
     return {
-        "adapter": adapter_id,
-        "version": str(found["version"]),
-        "status": str(found.get("status") or "waits"),
-        "key": str(key) if key else None,
-        "reasons": texts(found.get("reasons") or []),
+        "adapter": adapter.id,
+        "version": newest.version,
+        "status": "waits",
+        "key": newest.key,
+        "reasons": texts(newest.follow.reasons if newest.follow else []),
     }
 
 
@@ -424,16 +430,23 @@ def waiting_of(items: list[dict[str, Any]]) -> dict[str, Any] | None:
 
 
 def waiting_items(rt: Runtime, g: Group) -> list[dict[str, Any]]:
-    """A waiting version of each variant: one beside an approved adapter (`pending`,
-    taken by `key: null`), else a followed entry's newer release (`follow`)."""
+    """A waiting version of each variant: one beside an approved adapter (`pending`), else
+    a followed entry's newer release that waits for an administrator (`follow`). A
+    pending version that is such a release keeps its key."""
+    from opstend.builder import published
     from opstend.workloads import pending
 
+    report = published.kept(rt.store)
     out: list[dict[str, Any]] = []
     for adapter in g.variants:
+        followed = follow_waiting(report, adapter)
         if summary := pending.summary(rt.store, adapter.id):
+            same = followed is not None and followed["version"] == summary["version"]
             out.append({"adapter": adapter.id, "version": summary["version"],
-                        "status": summary["status"], "key": None, "reasons": []})  # fmt: skip
-        elif followed := follow_waiting(rt, adapter.id):
+                        "status": summary["status"],
+                        "key": followed["key"] if same and followed else None,
+                        "reasons": []})  # fmt: skip
+        elif followed:
             out.append(followed)
     return out
 
@@ -613,14 +626,10 @@ def overview(rt: Runtime) -> dict[str, Any]:
 
 
 def _look_settings(rt: Runtime) -> dict[str, Any]:
-    """When the sources are looked at by themselves, once that is a setting
-    (`GET /api/catalog/look`)."""
-    import importlib
+    """When the sources are looked at by themselves, once that is a setting of following
+    (`follow.look_state`, `GET /api/catalog/look`)."""
+    from opstend.builder import follow
 
-    try:
-        follow = importlib.import_module("opstend.builder.follow")
-    except ImportError:
-        return {}
     read = getattr(follow, "look_state", None)
     said = read(rt) if read else None
     return said if isinstance(said, dict) else {}
