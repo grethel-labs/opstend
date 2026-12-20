@@ -28,7 +28,7 @@ export type AdapterOffer = {
   asks: boolean; fixes_only: boolean; blocked: string; failed: Failed | null;
 };
 export type Versions = {
-  workload: string; name: string; policy: "autonomous" | "automatic" | "ask" | "off"; options?: { majors: boolean; wider_rights: boolean }; review?: string | null; note?: string | null; checked_at: string | null; error: string; items: VersionItem[]; adapter: AdapterOffer | null;
+  workload: string; name: string; policy: "autonomous" | "automatic" | "ask" | "off"; options?: { majors: boolean; wider_rights: boolean }; review?: string | null; review_note?: string; checked_at: string | null; error: string; items: VersionItem[]; adapter: AdapterOffer | null;
   advisories?: Advisory[]; advisory_problems?: { service: string; text: string }[];
 };
 
@@ -95,7 +95,7 @@ export function AppVersions({ workload, canAct, onAction }: { workload: string; 
     <Card title={t("Versions")} sub={t("A new version first has to work on a copy of your data. If it fails afterwards, data and version go back.")}
       action={canAct && <button className="btn small" disabled={busy} onClick={() => run(() => api.post(`/api/workloads/${workload}/check-updates`, {}))}><Icon name="refresh" size={14} />{busy ? t("Looking …") : t("Look for new versions")}</button>}>
       {canAct && (
-        <UpdateRuleChoice rule={data.policy} options={data.options ?? { majors: false, wider_rights: false }} disabled={busy} note={data.note}
+        <UpdateRuleChoice rule={data.policy} options={data.options ?? { majors: false, wider_rights: false }} disabled={busy} note={data.review_note}
           onChange={(rule, options) => run(() => api.put(`/api/workloads/${workload}/update-policy`, { updates: rule, options }))} />
       )}
       {data.review && <p className="small"><a href={href(`/apps/${encodeURIComponent(workload)}/updates/${encodeURIComponent(data.review)}`)}>{t("Zorec's report")}</a></p>}
