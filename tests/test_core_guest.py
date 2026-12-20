@@ -113,3 +113,70 @@ def test_a_move_that_is_not_in_a_state_to_go_back_is_refused(tmp_path: Path):
         cg.cleanup(ctx, cg.Request(action="cleanup", id="a1b2c3d4e5f6"))
     with pytest.raises(cg.Refused):
         cg.remove(ctx, cg.Request(action="remove", id="a1b2c3d4e5f6"))
+
+
+def _ctx(tmp_path: Path, calls: list[list[str]], answer: str = "") -> cg.Ctx:
+    def run(argv: list[str], **_: object) -> str:
+        calls.append(argv)
+        return answer
+
+    ctx = cg.Ctx(layout=cg.Layout(root=tmp_path), state=tmp_path / "state", run=run)
+    ctx.state.mkdir(exist_ok=True)
+    return ctx
+
+
+def test_a_command_in_a_vm_goes_through_the_one_off_login_and_in_a_container_through_pct(
+    tmp_path: Path,
+):
+    calls: list[list[str]] = []
+    ctx = _ctx(tmp_path, calls)
+    vm = {"id": "a1b2c3d4e5f6", "kind": "vm", "vmid": 9771, "address": "10.0.0.9"}
+    cg.gexec(ctx, vm, ["tee", "/etc/a b"])
+    ssh = calls[-1]
+    assert ssh[0] == "ssh" and ssh[-2] == f"{cg.SETUP_USER}@10.0.0.9"
+    assert ssh[-1] == "sudo -n tee '/etc/a b'"  # one quoted line: the VM's shell reads it
+    assert "StrictHostKeyChecking=yes" in ssh and "BatchMode=yes" in ssh
+    cg.gexec(ctx, {"id": "a1b2c3d4e5f6", "vmid": 9771}, ["true"])
+    assert calls[-1] == ["pct", "exec", "9771", "--", "true"]
+
+
+def test_the_vm_takes_its_data_disk_where_the_controller_keeps_its_data():
+    from opstend.proxmox import guest_vm
+
+    req = guest_vm.Request(
+        action="create", name="core", bridge="vmbr0", host_key_public="", setup_key="",
+        data_mount="/var/lib/opstend",
+    )  # fmt: skip
+    text = guest_vm.user_data(req)
+    assert '"/var/lib/opstend"' in text and "/var/lib/containers" not in text
+    default = guest_vm.Request(action="finish", vmid=100)
+    assert default.data_mount == "/var/lib/containers"
+    with pytest.raises(ValidationError):
+        guest_vm.Request.model_validate({"action": "finish", "vmid": 100, "data_mount": "/etc"})
+
+
+def test_taking_a_vm_away_goes_through_the_vm_command_and_forgets_its_login(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    from opstend.proxmox import directory_vm
+
+    monkeypatch.setattr(directory_vm, "files_storage", lambda run: ("local", tmp_path))
+    calls: list[list[str]] = []
+    ctx = _ctx(tmp_path, calls, answer="[]")
+    for suffix in ("ssh", "known"):
+        (ctx.state / f"a1b2c3d4e5f6.{suffix}").write_text("x")
+    cg.destroy(ctx, {"id": "a1b2c3d4e5f6", "kind": "vm", "vmid": 9771})
+    assert not list(ctx.state.glob("a1b2c3d4e5f6.*"))  # the VM was not there; the login is gone
+    answer = '[{"vmid": 9771, "tags": "opstend-vm"}]'
+    ctx = _ctx(tmp_path, calls := [], answer=answer)
+    cg.destroy(ctx, {"id": "a1b2c3d4e5f6", "kind": "vm", "vmid": 9771})
+    assert ["qm", "stop", "9771", "--skiplock", "1"] in calls
+    assert not any(c[0] == "pct" for c in calls)
+
+
+def test_the_request_and_the_settings_name_the_kind_of_guest():
+    assert cg.Request(action="create", kind="vm").kind == "vm"
+    with pytest.raises(ValidationError):
+        cg.Request.model_validate({"action": "create", "kind": "docker"})
+    assert core_move.Settings(kind="vm").request("create")["kind"] == "vm"
+    assert core_move.Settings().request("create")["kind"] == "container"

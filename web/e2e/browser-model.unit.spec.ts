@@ -232,6 +232,7 @@ test("the context leads with what needs attention and stays within its budget", 
 test("with every recorded language the prompt leaves room for the answer", () => {
   for (const lang of ["en", "de", "fr", "it", "es"]) {
     const data = recording(lang);
+    if (process.env.CI) expect(data, `Missing online demo recording for ${lang}`).not.toBeNull();
     test.skip(!data, "the online demo is built by the online-demo web server");
     const context = buildContext(data!.get);
     expect(context, lang).toContain("Open incidents:");

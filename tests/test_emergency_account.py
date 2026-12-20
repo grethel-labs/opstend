@@ -182,7 +182,7 @@ def web(monkeypatch, tmp_path):
     rt = Runtime(Config(), demo=True, demo_delay=0.0)
     rt.data_dir = tmp_path
     app = build_app(rt)
-    with TestClient(app):
+    with TestClient(app) as boot:
         rt.store.put(
             "user",
             "boss",
@@ -197,6 +197,7 @@ def web(monkeypatch, tmp_path):
         monkeypatch.setattr(rt, "demo", False)
         monkeypatch.setattr(rt, "fresh", lambda: False)
         rt.app = app
+        rt.portal = boot.portal  # work outside a request runs on the node's own loop (#457)
         yield rt
         rt.demo = True
 
@@ -383,11 +384,11 @@ async def test_it_turns_the_second_factor_off_and_removes_its_key(node):
     assert answered(node)["second_factor_removed"] is True
 
 
-async def test_a_session_of_the_account_ends_on_every_node(web):
+def test_a_session_of_the_account_ends_on_every_node(web):
     boss = sign_in(web, "boss", ADMIN_PW)
     assert boss.get("/api/users").status_code == 200
     ask(web, password="brand-new-password")
-    await account.apply_local_requests(web)
+    web.portal.call(lambda: account.apply_local_requests(web))
     assert boss.get("/api/users").status_code == 401
     assert sign_in(web, "boss", "brand-new-password").get("/api/users").status_code == 200
     refused = TestClient(web.app, client=("10.2.0.9", 1)).post(

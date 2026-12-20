@@ -474,3 +474,20 @@ def test_a_variant_names_the_slots_its_adapter_provides(demo):
     assert whoami["provides"] == []
     one = demo.get("/api/apps/programs/caddy").json()
     assert one["variants"][0]["provides"] == ["public-entry"]
+
+
+def test_the_page_says_when_the_sources_are_looked_at_next(demo):
+    """`next_check_at` and `interval_hours` come from following's look schedule
+    (`builder.follow.look_state`, `PUT /api/catalog/look`)."""
+    from opstend.builder import published
+
+    report = published.kept(demo.rt.store) or published.Report()
+    report.checked_at = datetime(2026, 12, 20, 6, 0, tzinfo=UTC)
+    demo.rt.store.set_meta(published.REPORT, report.model_dump_json())
+    assert demo.put("/api/catalog/look", json={"interval_hours": 4}).status_code == 200
+    data = demo.get("/api/apps/overview").json()
+    assert data["interval_hours"] == 4
+    assert datetime.fromisoformat(data["next_check_at"]) == report.checked_at + timedelta(hours=4)
+    assert demo.put("/api/catalog/look", json={"interval_hours": None}).status_code == 200
+    data = demo.get("/api/apps/overview").json()
+    assert (data["interval_hours"], data["next_check_at"]) == (None, None)

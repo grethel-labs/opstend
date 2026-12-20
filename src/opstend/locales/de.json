@@ -1751,6 +1751,14 @@
  "No image changes; there is nothing new to scan.": "Keine Image-Änderungen; es gibt nichts Neues zu scannen.",
  "The adapter changed since the review started.": "Der Adapter hat sich seit Beginn der Prüfung geändert.",
  "The port moved from {old} to {new}.": "Der Port wurde von {old} auf {new} verlegt.",
+ "Breaking": "Bruch",
+ "Moved": "Verschoben",
+ "New setting": "Neue Einstellung",
+ "The model found errors in the copy's logs: {lines}": "Das Modell fand Fehler in den Protokollen der Kopie: {lines}",
+ "The model found no errors in the copy's logs.": "Das Modell fand keine Fehler in den Protokollen der Kopie.",
+ "The model's judgement of the logs could not be used.": "Die Beurteilung der Protokolle durch das Modell war nicht verwendbar.",
+ "The model's probes could not be used; the fixed probes ran.": "Die Proben des Modells waren nicht verwendbar; die festen Proben liefen.",
+ "The model's reading could not be used; the notes were marked by fixed keyword rules.": "Die Lesart des Modells war nicht verwendbar; die Versionshinweise wurden nach festen Stichwortregeln markiert.",
  "Being reviewed: step {step} of {steps}.": "Wird geprüft: Schritt {step} von {steps}.",
  "The review failed.": "Die Prüfung ist fehlgeschlagen.",
  "The review passed; the takeover is scheduled.": "Die Prüfung ist bestanden; die Übernahme ist geplant.",
@@ -4575,6 +4583,7 @@
  "Following new versions is switched off for the source {source}.": "Das Folgen neuer Versionen ist für die Quelle {source} ausgeschaltet.",
  "The catalog changed since the look. Look for new services again.": "Der Katalog hat sich seit der Suche geändert. Suche erneut nach neuen Diensten.",
  "This version does not wait for approval.": "Diese Version wartet nicht auf eine Freigabe.",
+ "{problem} – already so in the version in use.": "{problem} – schon so in der Version in Gebrauch.",
  "a model drafted an adapter with this id": "ein Modell hat einen Adapter mit dieser ID entworfen",
  "it differs from the file the release publishes": "er weicht von der Datei ab, die das Release veröffentlicht",
  "its images are not the ones the release names": "seine Images sind nicht die, die das Release nennt",
@@ -5577,5 +5586,9 @@
  "not verified": "nicht geprüft",
  "rules {version}": "Regeln {version}",
  "the registry gives no size and SHA-256": "die Registry nennt weder Größe noch SHA-256",
- "verified": "verifiziert"
+ "verified": "verifiziert",
+ "Make the VM {name} on {node} (bridge {bridge}, {address}, {memory} MB memory, system disk and a second disk of {data} GB for OpsTend's data on {storage}) and install OpsTend {version} in it, the same version as here. Nothing changes for anybody yet.": "VM {name} auf {node} anlegen (Bridge {bridge}, {address}, {memory} MB Arbeitsspeicher, Systemplatte und eine zweite Platte mit {data} GB für die Daten von OpsTend auf {storage}) und OpsTend {version} darin installieren, dieselbe Version wie hier. Für niemanden ändert sich bisher etwas.",
+ "Move OpsTend into the VM. OpsTend does not answer for a few minutes while its data are copied. Then the VM answers at this address too. If the new OpsTend does not confirm in time (minutes: {minutes}), this server stops the VM and starts the present OpsTend again, by itself. Everything done in the new OpsTend in the meantime is lost then.": "OpsTend in die VM umziehen. OpsTend antwortet einige Minuten nicht, während seine Daten kopiert werden. Danach antwortet die VM auch unter dieser Adresse. Bestätigt das neue OpsTend nicht rechtzeitig (Minuten: {minutes}), stoppt dieser Server die VM und startet das bisherige OpsTend von selbst wieder. Alles, was in der Zwischenzeit im neuen OpsTend getan wurde, geht dann verloren.",
+ "Run OpsTend in its own VM": "OpsTend in einer eigenen VM betreiben",
+ "OpsTend's controller has full rights in your fleet. In its own VM it is separated from the server, and the server only keeps the agent.": "Der Controller von OpsTend hat volle Rechte in deiner Flotte. In einer eigenen VM ist er vom Server getrennt, und der Server behält nur den Agenten."
 }

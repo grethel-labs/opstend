@@ -845,6 +845,14 @@
  "No image changes; there is nothing new to scan.": "Aucune image ne change ; il n'y a rien de nouveau à analyser.",
  "The adapter changed since the review started.": "L'adaptateur a changé depuis le début de la vérification.",
  "The port moved from {old} to {new}.": "Le port est passé de {old} à {new}.",
+ "Breaking": "Rupture",
+ "Moved": "Déplacé",
+ "New setting": "Nouveau réglage",
+ "The model found errors in the copy's logs: {lines}": "Le modèle a trouvé des erreurs dans les journaux de la copie : {lines}",
+ "The model found no errors in the copy's logs.": "Le modèle n'a trouvé aucune erreur dans les journaux de la copie.",
+ "The model's judgement of the logs could not be used.": "Le jugement des journaux par le modèle n'a pas pu être utilisé.",
+ "The model's probes could not be used; the fixed probes ran.": "Les sondes du modèle n'ont pas pu être utilisées ; les sondes fixes ont tourné.",
+ "The model's reading could not be used; the notes were marked by fixed keyword rules.": "La lecture du modèle n'a pas pu être utilisée ; les notes ont été marquées par des règles de mots-clés fixes.",
  "Being reviewed: step {step} of {steps}.": "En cours d'examen : étape {step} sur {steps}.",
  "The review failed.": "L'examen a échoué.",
  "The review passed; the takeover is scheduled.": "L'examen est réussi ; la reprise est planifiée.",
@@ -4575,6 +4583,7 @@
  "Following new versions is switched off for the source {source}.": "Le suivi des nouvelles versions est désactivé pour la source {source}.",
  "The catalog changed since the look. Look for new services again.": "Le catalogue a changé depuis la recherche. Cherchez à nouveau de nouveaux services.",
  "This version does not wait for approval.": "Cette version n'attend pas d'approbation.",
+ "{problem} – already so in the version in use.": "{problem} – déjà ainsi dans la version en service.",
  "a model drafted an adapter with this id": "un modèle a rédigé un adaptateur avec cet identifiant",
  "it differs from the file the release publishes": "il diffère du fichier que la version publie",
  "its images are not the ones the release names": "ses images ne sont pas celles que la version nomme",
@@ -5577,5 +5586,9 @@
  "not verified": "non vérifié",
  "rules {version}": "règles {version}",
  "the registry gives no size and SHA-256": "le registre n'indique ni taille ni SHA-256",
- "verified": "vérifié"
+ "verified": "vérifié",
+ "Make the VM {name} on {node} (bridge {bridge}, {address}, {memory} MB memory, system disk and a second disk of {data} GB for OpsTend's data on {storage}) and install OpsTend {version} in it, the same version as here. Nothing changes for anybody yet.": "Créer la VM {name} sur {node} (pont {bridge}, {address}, {memory} Mo de mémoire, disque système et second disque de {data} Go pour les données d'OpsTend sur {storage}) et y installer OpsTend {version}, la même version qu'ici. Rien ne change encore pour personne.",
+ "Move OpsTend into the VM. OpsTend does not answer for a few minutes while its data are copied. Then the VM answers at this address too. If the new OpsTend does not confirm in time (minutes: {minutes}), this server stops the VM and starts the present OpsTend again, by itself. Everything done in the new OpsTend in the meantime is lost then.": "Déplacer OpsTend dans la VM. OpsTend ne répond plus pendant quelques minutes, le temps de copier ses données. Ensuite la VM répond aussi à cette adresse. Si le nouvel OpsTend ne confirme pas à temps (minutes : {minutes}), ce serveur arrête la VM et redémarre de lui-même l'OpsTend actuel. Tout ce qui a été fait entre-temps dans le nouvel OpsTend est alors perdu.",
+ "Run OpsTend in its own VM": "Exécuter OpsTend dans sa propre VM",
+ "OpsTend's controller has full rights in your fleet. In its own VM it is separated from the server, and the server only keeps the agent.": "Le contrôleur d'OpsTend a tous les droits dans votre flotte. Dans sa propre VM, il est séparé du serveur, et le serveur ne garde que l'agent."
 }

@@ -50,7 +50,7 @@ while [ $# -gt 0 ]; do
     --wheel) WHEEL_FILE="$2"; shift 2 ;;        # install a local wheel (CI, air-gapped)
     --no-service) SERVICE="no"; shift ;;        # install only; do not set up services
     --stage) STAGE="yes"; shift ;;              # set everything up but do not start the services
-    --core) CORE="$2"; shift 2 ;;               # on Proxmox: guest (own container, default) or host
+    --core) CORE="$2"; shift 2 ;;               # on Proxmox: guest (own container, default), vm (own VM) or host
     -h|--help) sed -n '2,21p' "$0"; exit 0 ;;
     *) die "unknown option $1" ;;
   esac
@@ -304,11 +304,13 @@ fi
 # controller (web app, data, keys) runs there, and only the agent stays on the server.
 # `--core host` keeps everything on the server; with no terminal to ask, the default holds.
 GUEST="no"
+GUESTKIND="container"
 if [ -z "$JOIN" ] && [ -z "$APPLY" ] && [ "$STAGE" = "no" ] && [ "$INIT" = "systemd" ] \
    && [ ! -f "$CONF/opstend.yaml" ] && [ -d /etc/pve ] && need pct; then
   case "$CORE" in
     host) ;;
     guest) GUEST="yes" ;;
+    vm) need qm || die "--core vm needs a Proxmox VE server with qm"; GUEST="yes"; GUESTKIND="vm" ;;
     "")
       GUEST="yes"
       if [ -r /dev/tty ] && [ -t 2 ]; then
@@ -316,7 +318,7 @@ if [ -z "$JOIN" ] && [ -z "$APPLY" ] && [ "$STAGE" = "no" ] && [ "$INIT" = "syst
         ans=""; read -r ans </dev/tty 2>/dev/null || ans=""
         case "$ans" in n|N|no|No) GUEST="no" ;; esac
       fi ;;
-    *) die "--core takes guest or host" ;;
+    *) die "--core takes guest, vm or host" ;;
   esac
 fi
 
@@ -407,17 +409,17 @@ if [ "$STAGE" = "yes" ]; then
 fi
 
 if [ "$GUEST" = "yes" ]; then
-  say "making OpsTend's own container (a few minutes)"
-  if ANSWER="$(printf '{"action":"create","mode":"new","site":"%s"}' "${SITE:-default}" \
+  say "making OpsTend's own $GUESTKIND (a few minutes)"
+  if ANSWER="$(printf '{"action":"create","mode":"new","kind":"%s","site":"%s"}' "$GUESTKIND" "${SITE:-default}" \
       | "$PREFIX/current/bin/opstend" core-guest)"; then
     URL="$(printf '%s' "$ANSWER" | "$REL/bin/python" -I -c 'import json, sys; print(json.load(sys.stdin).get("url", ""))')"
-    say "ready. OpsTend runs in its own container; the controller is not on this server."
+    say "ready. OpsTend runs in its own $GUESTKIND; the controller is not on this server."
     say "Open this link to set it up (the old address of this server forwards to it too):"
     printf '\n    %s\n\n' "$URL"
     say "This server is not part of OpsTend yet: add it under Hosts after the setup."
     exit 0
   fi
-  say "the container could not be made; setting OpsTend up on this server instead"
+  say "the $GUESTKIND could not be made; setting OpsTend up on this server instead"
   GUEST="no"
   systemctl enable -q opstend.service
   systemctl restart opstend.service

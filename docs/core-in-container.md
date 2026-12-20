@@ -8,8 +8,19 @@ helper). The way "controller on the server" stays available and selectable.
 ## New installation
 
 On a Proxmox VE server the installer preselects the container (`--core guest`); on a
-terminal it asks once. `--core host` installs the controller on the server as before.
+terminal it asks once. `--core vm` makes a VM instead of a container (the controller's
+then runs in a VM with its data on a second disk). `--core host` installs the controller on
+the server as before.
 If the container cannot be made, the installer falls back to the server and says so.
+
+## Container or VM
+
+The container is the default. A VM (`kind: vm` in `POST /api/core/move`, `--core vm` in the
+installer) is made by the same fixed command as every service's VM (`guest-vm`): the pinned
+Debian image, a system disk and a second disk of its own that holds OpsTend's data. The
+server logs in once with a key made for the move to install OpsTend and copy the data; that
+login is removed when the move is final. Proof, deadline, way back and hold time work the
+same for both.
 
 ## Moving an existing installation
 

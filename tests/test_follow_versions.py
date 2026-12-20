@@ -444,3 +444,51 @@ def test_what_waits_is_read_for_the_applications_page(web):
         "Port 8080 of web becomes reachable in your network"
     ]
     assert follow.waiting(web.rt.store, "other") is None
+
+
+# -- what the version in use has already -------------------------------------------------
+
+PUBLIC = ADAPTER.replace("exposure: lan", "exposure: public")
+
+
+def test_a_rule_the_built_in_version_breaks_already_does_not_stop_following(web):
+    """inference-gateway publishes a port to the internet, as its built-in version does: a
+    rule for found adapters must not keep the most important built-in service back."""
+    acme(web)
+    doc = yaml.safe_load(PUBLIC)
+    doc["version"] = "1.0.0"
+    web.rt.catalog["notes"] = Adapter.model_validate(doc)
+    world = World(PUBLIC)
+    (item,) = look(web, world)["found"]
+    assert item["problems"] == []
+    assert any("already so in the version in use" in n["text"] for n in item["notes"])
+    assert item["follow"]["state"] == "followed", item["follow"]
+    assert web.rt.adapters()["notes"].version == "2.0.0"
+
+
+def test_a_rule_broken_anew_still_keeps_the_version_out(web):
+    acme(web)
+    built_in(web, "1.0.0")  # its port is reachable in the network only
+    (item,) = look(web, World(PUBLIC))["found"]
+    assert item["follow"] is None
+    assert [p["text"] for p in item["problems"]] == [
+        "web: an adapter cannot publish to the internet; use lan or internal"
+    ]
+    assert web.rt.adapters()["notes"].version == "1.0.0"
+
+
+def test_a_known_problem_is_forgiven_only_with_verified_signatures(web):
+    acme(web)
+    doc = yaml.safe_load(PUBLIC)
+    doc["version"] = "1.0.0"
+    web.rt.catalog["notes"] = Adapter.model_validate(doc)
+    world = World(PUBLIC)
+    world.attestations = 404
+    (item,) = look(web, world)["found"]
+    assert item["follow"] is None and item["problems"]
+    assert web.rt.adapters()["notes"].version == "1.0.0"
+
+
+def test_a_new_service_keeps_every_rule():
+    """Without an entry it is a version of, nothing is forgiven."""
+    assert follow.known_problems(None, "https://github.com/acme/notes") == set()

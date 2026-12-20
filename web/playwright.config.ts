@@ -1,10 +1,11 @@
 import { defineConfig, devices } from "@playwright/test";
 
-const port = 8091;
+const port = Number(process.env.E2E_PORT ?? 8091);
+const managementPort = port + 3;
 // The guide check changes the demo (it adds hosts), so it gets its own one.
-const guidePort = 8092;
+const guidePort = port + 1;
 // A fleet of the size 1.0 is tested at: 200 machines, 800 VMs and containers, 50 applications.
-const largePort = 8093;
+const largePort = port + 2;
 const demo = (listen: number, extra = "") => ({
   command: `uv run opstend demo --listen 127.0.0.1:${listen} --demo-delay 0.05${extra}`,
   cwd: "..",
@@ -14,7 +15,7 @@ const demo = (listen: number, extra = "") => ({
 });
 
 // The static online demo, built from this commit and served as plain files.
-const onlinePort = 8096;
+const onlinePort = port + 5;
 const onlineDemo = {
   command: `node scripts/online-demo.mjs ../dist-online-demo && python3 -m http.server ${onlinePort} --bind 127.0.0.1 --directory ../dist-online-demo`,
   url: `http://127.0.0.1:${onlinePort}/demo-data/en.json`,
@@ -22,10 +23,11 @@ const onlineDemo = {
   timeout: 180_000,
 };
 
-const app = { testIgnore: /(mobile|long-text|guide|online-demo.*|scale|\.unit)\.spec\.ts/ };
 // axe finds the same in every engine; the other engines run the app's own tests.
-const engines = { testIgnore: /(mobile|long-text|guide|online-demo.*|accessibility|scale|\.unit)\.spec\.ts/ };
-const phone = { testMatch: /mobile\.spec\.ts/ };
+const app = { testIgnore: /(management|mobile|long-text|guide|online-demo.*|accessibility|scale|\.unit)\.spec\.ts/ };
+const management = { testMatch: /management\.spec\.ts/ };
+const accessibility = { fullyParallel: true, testMatch: /accessibility\.spec\.ts/ };
+const phone = { fullyParallel: true, testMatch: /mobile\.spec\.ts/ };
 // Long unbroken text in a plain 375 px window (see long-text.spec.ts).
 const narrow = { testMatch: /long-text\.spec\.ts/ };
 const small = { width: 375, height: 812 };
@@ -33,6 +35,8 @@ const viewport = { width: 1440, height: 900 };
 
 const chromium = [
   { name: "desktop", use: { ...devices["Desktop Chrome"], viewport }, ...app },
+  { name: "desktop-management", use: { ...devices["Desktop Chrome"], viewport, baseURL: `http://127.0.0.1:${managementPort}` }, ...management },
+  { name: "accessibility", use: { ...devices["Desktop Chrome"], viewport }, ...accessibility },
   { name: "guide", use: { ...devices["Desktop Chrome"], viewport: { width: 1280, height: 860 }, baseURL: `http://127.0.0.1:${guidePort}` }, testMatch: /guide\.spec\.ts/ },
   { name: "phone", use: { ...devices["Pixel 7"] }, ...phone },
   { name: "narrow", use: { ...devices["Desktop Chrome"], viewport: small }, ...narrow },
@@ -47,16 +51,28 @@ const chromium = [
 // demo are built and checked with Chromium only. Firefox cannot emulate a phone.
 const others = {
   firefox: [
-    { name: "firefox", use: { ...devices["Desktop Firefox"], viewport }, ...engines },
+    { name: "firefox", use: { ...devices["Desktop Firefox"], viewport }, ...app },
+    { name: "firefox-management", use: { ...devices["Desktop Firefox"], viewport, baseURL: `http://127.0.0.1:${managementPort}` }, ...management },
     { name: "firefox-narrow", use: { ...devices["Desktop Firefox"], viewport: small }, ...narrow },
   ],
   webkit: [
-    { name: "safari", use: { ...devices["Desktop Safari"], viewport }, ...engines },
+    { name: "safari", use: { ...devices["Desktop Safari"], viewport }, ...app },
+    { name: "safari-management", use: { ...devices["Desktop Safari"], viewport, baseURL: `http://127.0.0.1:${managementPort}` }, ...management },
     { name: "iphone", use: { ...devices["iPhone 15"] }, ...phone },
     { name: "safari-narrow", use: { ...devices["Desktop Safari"], viewport: small }, ...narrow },
   ],
 };
 const other = others[process.env.E2E_BROWSER as keyof typeof others];
+
+// Repo Guard also passes these names to Playwright as --project arguments.
+// Local runs without a selection keep every server for their browser.
+const selected = new Set(process.env.E2E_PROJECTS?.split(/\s+/) ?? (other ?? chromium).map((p) => p.name));
+const servers = [];
+if (["desktop", "accessibility", "phone", "narrow", "firefox", "firefox-narrow", "safari", "iphone", "safari-narrow"].some((name) => selected.has(name))) servers.push(demo(port));
+if ([...selected].some((name) => name.endsWith("-management"))) servers.push(demo(managementPort));
+if (selected.has("guide")) servers.push(demo(guidePort));
+if (selected.has("large")) servers.push(demo(largePort, " --scale 200"));
+if (selected.has("online-demo")) servers.push(onlineDemo);
 
 export default defineConfig({
   testDir: "e2e",
@@ -64,5 +80,5 @@ export default defineConfig({
   retries: process.env.CI ? 1 : 0,
   use: { baseURL: `http://127.0.0.1:${port}`, locale: "en-US", trace: "off", screenshot: "only-on-failure" },
   projects: other ?? chromium,
-  webServer: other ? [demo(port)] : [demo(port), demo(guidePort), demo(largePort, " --scale 200"), onlineDemo],
+  webServer: servers,
 });

@@ -1,6 +1,5 @@
 """A person chooses when waiting jobs start: now, in the next window, or at a time."""
 
-import asyncio
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -162,7 +161,7 @@ def test_one_job_at_a_chosen_time_stays_there_after_the_rules_look(client):
         json={"when": "at", "at": at.isoformat(), "fingerprint": job["fingerprint"]},
     )
     assert r.status_code == 200 and r.json()["state"] == "scheduled"
-    asyncio.run(client.rt._follow_policy())
+    client.portal.call(client.rt._follow_policy)
     after = client.get(f"/api/jobs/{job['id']}").json()
     assert datetime.fromisoformat(after["job"]["not_before"]) == at
     assert after["job"]["state"] == "scheduled"
@@ -262,9 +261,9 @@ def test_moving_a_job_the_policy_approved_keeps_who_approved_it(client):
     """#442: `POST /api/jobs/{id}/start` on a job the policy approved only moves it."""
     rt = client.rt
     (prepared,) = _prepare(client, "photos")
-    job = asyncio.run(rt.engine.approve(prepared["id"], "policy", prepared["fingerprint"]))
+    job = client.portal.call(rt.engine.approve, prepared["id"], "policy", prepared["fingerprint"])
     later = datetime.now(UTC) + timedelta(days=2)
-    asyncio.run(rt.engine.retime(job.id, later))
+    client.portal.call(rt.engine.retime, job.id, later)
     r = client.post(
         f"/api/jobs/{job.id}/start", json={"when": "now", "fingerprint": job.fingerprint}
     )
@@ -283,8 +282,8 @@ def test_the_kill_switch_holds_a_policy_job_a_person_only_moved(client):
     becomes its approver, and then it runs."""
     rt = client.rt
     (prepared,) = _prepare(client, "photos")
-    job = asyncio.run(rt.engine.approve(prepared["id"], "policy", prepared["fingerprint"]))
-    asyncio.run(rt.engine.retime(job.id, datetime.now(UTC) + timedelta(days=2)))
+    job = client.portal.call(rt.engine.approve, prepared["id"], "policy", prepared["fingerprint"])
+    client.portal.call(rt.engine.retime, job.id, datetime.now(UTC) + timedelta(days=2))
     rt.policy.kill_switch = True
     moved = client.post(f"/api/jobs/{job.id}/start",
                         json={"when": "now", "fingerprint": job.fingerprint})  # fmt: skip

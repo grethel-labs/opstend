@@ -108,6 +108,7 @@ def user_data(
     host_key_public: str,
     setup_key: str,
     data_device: str,
+    data_mount: str = DATA_MOUNT,
 ) -> str:
     """Cloud-init for the first boot: the host name, the host key OpsTend made (and no
     other), the one-off setup login, the guest agent and Podman, the data disk, and
@@ -144,7 +145,7 @@ def user_data(
                 "overwrite": False,
             }
         ],
-        "mounts": [[f"LABEL={DATA_LABEL}", DATA_MOUNT, "ext4", "defaults,nofail", "0", "2"]],
+        "mounts": [[f"LABEL={DATA_LABEL}", data_mount, "ext4", "defaults,nofail", "0", "2"]],
         "runcmd": [
             ["systemctl", "enable", "--now", "qemu-guest-agent"],
             # `--restart always` containers come back with the guest.

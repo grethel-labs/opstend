@@ -332,10 +332,12 @@ async def read(rt, monkeypatch, github, labels=None, service=None):
     await rt._read_notes(w, kuma_news(rt), rt.adapters().get(w.adapter or ""))
 
 
-async def test_the_versions_card_shows_the_release_notes_from_github(demo, monkeypatch):
+def test_the_versions_card_shows_the_release_notes_from_github(demo, monkeypatch):
     rt, client = demo
     github, service = GitHub(), advisories_service()
-    await read(rt, monkeypatch, github, Labels({upstream.VERSION: "1.23.16"}), service)
+    client.portal.call(
+        lambda: read(rt, monkeypatch, github, Labels({upstream.VERSION: "1.23.16"}), service)
+    )
     found = client.get("/api/workloads/kuma/updates").json()
     notes = found["items"][0]["notes"]
     # Uptime Kuma's image has no source label: the adapter's homepage names it.
@@ -362,13 +364,15 @@ async def test_the_versions_card_shows_the_release_notes_from_github(demo, monke
     assert not [a for a in github.asked if "security-advisories" in a or "osv" in a]
     # Asked once; the next look within six hours uses what was kept.
     asked = len(github.asked)
-    await read(rt, monkeypatch, github, Labels({upstream.VERSION: "1.23.16"}), service)
+    client.portal.call(
+        lambda: read(rt, monkeypatch, github, Labels({upstream.VERSION: "1.23.16"}), service)
+    )
     assert len(github.asked) == asked
 
 
-async def test_when_the_api_limit_is_used_up_the_release_feed_is_read(demo, monkeypatch):
+def test_when_the_api_limit_is_used_up_the_release_feed_is_read(demo, monkeypatch):
     rt, client = demo
-    await read(rt, monkeypatch, GitHub(limited=True))
+    client.portal.call(lambda: read(rt, monkeypatch, GitHub(limited=True)))
     found = client.get("/api/workloads/kuma/updates").json()
     notes = found["items"][0]["notes"]
     assert notes["via"] == "atom"
@@ -391,7 +395,7 @@ async def test_when_the_api_limit_is_used_up_the_release_feed_is_read(demo, monk
     (["1.23.16", "1.23.17"], None),
     (["2.0.0"], None),
 ])  # fmt: skip
-async def test_advisories_with_a_pinned_revision(demo, monkeypatch, tags, version):
+def test_advisories_with_a_pinned_revision(demo, monkeypatch, tags, version):
     rt, client = demo
     revision = "a" * 40
     manifest = json.dumps({
@@ -417,8 +421,8 @@ async def test_advisories_with_a_pinned_revision(demo, monkeypatch, tags, versio
         return github(request)
 
     service = advisories_service()
-    await read(rt, monkeypatch, releases_and_tags,
-               Registry(httpx.MockTransport(registry_response), allow), service)  # fmt: skip
+    client.portal.call(lambda: read(rt, monkeypatch, releases_and_tags,
+               Registry(httpx.MockTransport(registry_response), allow), service))  # fmt: skip
     result = client.get("/api/workloads/kuma/updates").json()
     if version:
         assert {a["version"] for a in result["advisories"]} == {version}
@@ -430,11 +434,15 @@ async def test_advisories_with_a_pinned_revision(demo, monkeypatch, tags, versio
         assert "not exact" in result["advisory_problems"][0]["text"]
 
 
-async def test_without_internet_the_card_says_why_there_are_no_notes(demo, monkeypatch):
+def test_without_internet_the_card_says_why_there_are_no_notes(demo, monkeypatch):
     rt, client = demo
     service = advisories_service()
     service.down = True
-    await read(rt, monkeypatch, GitHub(down=True), Labels({upstream.VERSION: "1.23.16"}), service)
+    client.portal.call(
+        lambda: read(
+            rt, monkeypatch, GitHub(down=True), Labels({upstream.VERSION: "1.23.16"}), service
+        )
+    )
     found = client.get("/api/workloads/kuma/updates").json()
     notes = found["items"][0]["notes"]
     assert notes["releases"] == []
@@ -456,10 +464,10 @@ async def test_without_internet_the_card_says_why_there_are_no_notes(demo, monke
     assert found["items"][0]["kind"] == "major"
 
 
-async def test_an_image_from_an_unsupported_source_says_so(demo, monkeypatch):
+def test_an_image_from_an_unsupported_source_says_so(demo, monkeypatch):
     rt, client = demo
     labels = Labels({upstream.SOURCE: "https://forge.example/acme/kuma"})
-    await read(rt, monkeypatch, GitHub(), labels)
+    client.portal.call(lambda: read(rt, monkeypatch, GitHub(), labels))
     notes = client.get("/api/workloads/kuma/updates").json()["items"][0]["notes"]
     assert notes["problem"] == (
         "The release notes source https://forge.example/acme/kuma is not supported."
@@ -472,7 +480,7 @@ async def test_an_image_from_an_unsupported_source_says_so(demo, monkeypatch):
     ("codeberg.org", "acme/kuma", b"/api/v1/repos/acme/kuma/releases",
      "https://codeberg.org/acme/kuma/releases/tag/v2.0.0", "body"),
 ])  # fmt: skip
-async def test_public_forge_release_notes(demo, monkeypatch, host, path, endpoint, link, field):
+def test_public_forge_release_notes(demo, monkeypatch, host, path, endpoint, link, field):
     rt, client = demo
 
     def upstream_response(request):
@@ -490,8 +498,10 @@ async def test_public_forge_release_notes(demo, monkeypatch, host, path, endpoin
             ],
         )
 
-    await read(
-        rt, monkeypatch, upstream_response, Labels({upstream.SOURCE: f"https://{host}/{path}"})
+    client.portal.call(
+        lambda: read(
+            rt, monkeypatch, upstream_response, Labels({upstream.SOURCE: f"https://{host}/{path}"})
+        )
     )
     notes = client.get("/api/workloads/kuma/updates").json()["items"][0]["notes"]
     assert notes["source"] == f"https://{host}/{path}"
@@ -499,7 +509,7 @@ async def test_public_forge_release_notes(demo, monkeypatch, host, path, endpoin
     assert notes["marks"] == ["migration"]
 
 
-async def test_changelog_fills_in_when_releases_have_no_notes(demo, monkeypatch):
+def test_changelog_fills_in_when_releases_have_no_notes(demo, monkeypatch):
     rt, client = demo
 
     def upstream_response(request):
@@ -515,7 +525,7 @@ async def test_changelog_fills_in_when_releases_have_no_notes(demo, monkeypatch)
             ),
         )
 
-    await read(rt, monkeypatch, upstream_response)
+    client.portal.call(lambda: read(rt, monkeypatch, upstream_response))
     notes = client.get("/api/workloads/kuma/updates").json()["items"][0]["notes"]
     assert [r["tag"] for r in notes["releases"]] == ["2.0.0"]
     assert notes["releases"][0]["url"].endswith("/blob/HEAD/CHANGELOG.md")
@@ -776,14 +786,14 @@ def assert_every_version_says_something(items):
 PG19 = f"docker.io/library/postgres:19-alpine@{D}"
 
 
-async def test_every_offered_version_has_release_notes_or_a_reason(demo, monkeypatch):
+def test_every_offered_version_has_release_notes_or_a_reason(demo, monkeypatch):
     rt, client = demo
     monkeypatch.setattr(upstream, "transport", httpx.MockTransport(releases_of))
     monkeypatch.setattr("opstend.runtime.Registry", ByImage)
     # "reader": postgres 17 to 19; its label names the packaging repository.
     reader = postgres_app("reader", "17-alpine")
     news = offer(rt, reader, ("db", PG19, "major"), ("web", f"ghcr.io/acme/notes:2.2@{D}", "minor"))
-    await rt._read_notes(reader, news, None)
+    client.portal.call(lambda: rt._read_notes(reader, news, None))
     items = {i["service"]: i for i in shown(client, "reader")}
     assert items["db"]["notes"]["problem"] == (
         "The image's source label names its packaging repository docker-library/postgres, "
@@ -797,7 +807,7 @@ async def test_every_offered_version_has_release_notes_or_a_reason(demo, monkeyp
     assert shown(client, "tools")[0]["notes"]["problem"] == (
         "The release notes of this version are read the next time OpsTend looks for new versions."
     )  # before anything was read
-    await rt._read_notes(tools, news, None)
+    client.portal.call(lambda: rt._read_notes(tools, news, None))
     assert shown(client, "tools")[0]["notes"]["problem"] == items["db"]["notes"]["problem"]
     assert_every_version_says_something([*items.values(), *shown(client, "tools")])
     # The tag moved to another digest: the notes of the version still apply.
@@ -812,8 +822,8 @@ async def test_every_offered_version_has_release_notes_or_a_reason(demo, monkeyp
     assert "read the next time" in shown(client, "reader")[0]["notes"]["problem"]
     # A look that failed says why, where nothing read before answers it.
     monkeypatch.setattr("opstend.runtime.Registry", lambda: ByImage(broken=True))
-    await rt._read_notes(reader, AppUpdates.model_validate(rt.store.get("app_update", "reader")),
-                         None)  # fmt: skip
+    client.portal.call(lambda: rt._read_notes(reader, AppUpdates.model_validate(rt.store.get("app_update", "reader")),
+                         None))  # fmt: skip
     assert shown(client, "reader")[0]["notes"]["problem"] == (
         "The release notes could not be fetched: the registry answered something unexpected."
     )
@@ -821,7 +831,7 @@ async def test_every_offered_version_has_release_notes_or_a_reason(demo, monkeyp
     assert_every_version_says_something([*shown(client, "reader"), *shown(client, "tools")])
 
 
-async def test_a_packaging_label_gives_way_to_the_adapters_repository(demo, monkeypatch):
+def test_a_packaging_label_gives_way_to_the_adapters_repository(demo, monkeypatch):
     rt, client = demo
     monkeypatch.setattr(upstream, "transport", httpx.MockTransport(releases_of))
     monkeypatch.setattr("opstend.runtime.Registry", ByImage)
@@ -833,7 +843,7 @@ async def test_a_packaging_label_gives_way_to_the_adapters_repository(demo, monk
         homepage = "https://github.com/postgres/postgres"
         origin = None
 
-    await rt._read_notes(w, news, Postgres())
+    client.portal.call(lambda: rt._read_notes(w, news, Postgres()))
     notes = shown(client, "pg")[0]["notes"]
     assert notes["source"] == "https://github.com/postgres/postgres"
     assert notes["releases"] or notes["problem"]
