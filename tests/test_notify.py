@@ -286,3 +286,21 @@ def test_a_scheduled_takeover_is_told_only_when_asked_for():
     [item] = notify.review_items(planned, {"wiki": "Wiki"}, "de", NOW, scheduled=True)
     assert item.id.endswith(":scheduled") and "Wiki" in item.title
     assert notify.Channel().scheduled_updates is False
+
+
+def test_a_review_that_needs_a_person_is_told_once():
+    # The rule also shows it in Operations as something a person must sort out; that
+    # incident and the review's own item are one event, and the review's item says more
+    # (its reason, the instance page). A failed review the reviews do not tell stays.
+    from opstend.workloads.reviews.model import needs_key
+
+    waits, back = _review("waits"), _review("taken_back", id="wiki:c")
+    told = notify.review_items([waits, back], {"wiki": "Wiki"}, "en", NOW)
+    ops = notify.waiting(
+        [incident(needs_key(waits["id"])), incident(needs_key("wiki:c")),
+         incident(needs_key("wiki:failed")), incident("other")],
+        [job("j1")], "en",
+    )  # fmt: skip
+    ids = [i.id for i in notify.together(ops, told)]
+    assert ids == [needs_key("wiki:failed"), "other", "job:j1",
+                   f"review:{waits['id']}:waits", "review:wiki:c:taken_back"]  # fmt: skip

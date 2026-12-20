@@ -137,6 +137,29 @@ async def test_the_outcome_of_the_takeover_is_kept(rt, job_state, review_state):
     assert store.get(rt.store, rid).state == review_state
 
 
+async def test_a_takeover_taken_back_keeps_the_reason_of_its_failed_step(rt):
+    # The job's own message only says that a step failed; the person needs to know which
+    # and why, in the band, on the program page, in the report and in the message.
+    reviews, rid = await _passed(rt)
+    _job(rt, "failed", f"app-update-review:{rid}")
+    why = "Open port 8085 for web: port 8085 on 10.94.0.20 is already used by python3."
+    steps = [{"action": "workload.backup", "state": "done"},
+             {"action": "workload.update", "state": "failed", "error": why}]  # fmt: skip
+    message = "A step failed. Check the target; manual follow-up may be needed."
+    rt.store.put("job", "j1", {**rt.store.get("job", "j1"), "steps": steps, "message": message})
+    await reviews.follow()
+    r = store.get(rt.store, rid)
+    assert r.state == ReviewState.TAKEN_BACK and r.reasons[-1].text == why
+
+
+async def test_a_takeover_taken_back_without_a_step_error_keeps_the_jobs_message(rt):
+    reviews, rid = await _passed(rt)
+    _job(rt, "rolled_back", f"app-update-review:{rid}")
+    rt.store.put("job", "j1", {**rt.store.get("job", "j1"), "message": "The checks failed."})
+    await reviews.follow()
+    assert store.get(rt.store, rid).reasons[-1].text == "The checks failed."
+
+
 async def test_a_category_that_only_reports_takes_nothing_over(rt):
     from opstend.core.policy import Autonomy, Category
 

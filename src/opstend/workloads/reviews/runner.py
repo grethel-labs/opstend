@@ -14,6 +14,7 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
 from opstend.core.jobs import Job, JobState, Step
+from opstend.core.jobs import StepState as JobStepState
 from opstend.core.policy import Autonomy, Category
 from opstend.i18n import said, tr
 from opstend.workloads.models import UpdatePolicy, Workload
@@ -301,9 +302,7 @@ class Reviews:
                 await self.rt.write({"op": "put", "kind": "adapter", "id": doc["id"], "data": doc})
         elif job.state in (JobState.FAILED, JobState.ROLLED_BACK):
             review.state, changed = ReviewState.TAKEN_BACK, True
-            review.reasons.append(
-                Reason(kind="other", text=job.message or tr("The takeover did not work."))
-            )
+            review.reasons.append(Reason(kind="other", text=_why(job)))
         elif job.state in (JobState.CANCELLED, JobState.REJECTED):
             review.state, changed = ReviewState.WAITS, True
             review.reasons.append(
@@ -311,6 +310,13 @@ class Reviews:
             )
         if changed:
             await store.save(self.rt, review)
+
+
+def _why(job: Job) -> str:
+    """Why a takeover was taken back: what its failed step said, which names the cause
+    (the job's own message only says that a step failed), else the job's message."""
+    failed = [s.error for s in job.steps if s.state == JobStepState.FAILED and s.error]
+    return failed[-1] if failed else job.message or tr("The takeover did not work.")
 
 
 class Refused(RuntimeError):

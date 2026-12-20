@@ -2170,8 +2170,10 @@ class Runtime:
             return
         key = self.approval_key() if channel.approve_links else None
         jobs = self.engine.list(open_only=True)
-        items = notify.waiting(self.incidents, jobs, channel.language, self.linkable)
-        items += self._review_items(channel.language, channel.scheduled_updates)
+        items = notify.together(
+            notify.waiting(self.incidents, jobs, channel.language, self.linkable),
+            self._review_items(channel.language, channel.scheduled_updates),
+        )
         state = json.loads(self.store.meta(notify.SENT) or "{}")
         ready, remembered = notify.due(items, state, datetime.now(UTC))
         delivered = True
@@ -2227,8 +2229,10 @@ class Runtime:
             own = channel.model_copy(update={"app_url": sub.origin, "language": lang})
             # The same items, in this person's language.
             wanted = {i.id for i in ready}
-            everything = notify.waiting(self.incidents, jobs, lang, self.linkable)
-            everything += self._review_items(lang, channel.scheduled_updates)
+            everything = notify.together(
+                notify.waiting(self.incidents, jobs, lang, self.linkable),
+                self._review_items(lang, channel.scheduled_updates),
+            )
             items = [i for i in everything if i.id in wanted]
             approve = (
                 self._approver(key, sub.user) if (user or {}).get("role") != "viewer" else None

@@ -20,7 +20,7 @@ from opstend.i18n import tr
 from opstend.selfmanage.proposal import Proposal
 from opstend.workloads.models import Workload
 from opstend.workloads.redefine import AdapterUpdate, covered, failed_key
-from opstend.workloads.reviews.model import ReviewState, UpdateReview, review_id
+from opstend.workloads.reviews.model import ReviewState, UpdateReview, needs_key, review_id
 from opstend.workloads.updates import FIXES, AppUpdates, ImageUpdate, UpdateKind, reference
 
 ORDER = [UpdateKind.REBUILD, UpdateKind.PATCH, UpdateKind.MINOR, UpdateKind.MAJOR]
@@ -170,9 +170,5 @@ def _propose(
             ReviewState.FAILED: tr("The review of the update of {name} failed", name=name(w.id)),
             ReviewState.TAKEN_BACK: tr("The update of {name} did not work", name=name(w.id)),
         }[review.state]
-        return [
-            Proposal(
-                Category.UPGRADE, target, title, reasons, [], key=f"app-update-review-needs:{rid}"
-            )
-        ]
+        return [Proposal(Category.UPGRADE, target, title, reasons, [], key=needs_key(rid))]
     return []
