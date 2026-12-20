@@ -21,6 +21,7 @@ or decision in the UI, with the reason in plain words.
 from __future__ import annotations
 
 from collections import defaultdict
+from collections.abc import Collection
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -54,6 +55,8 @@ from opstend.selfmanage.proposal import Proposal
 from opstend.updates.host_way_back import Way
 from opstend.updates.host_way_back import steps as update_steps
 from opstend.workloads.locations import Location
+from opstend.workloads.models import WorkloadState
+from opstend.workloads.plan import RUNNING_STATES
 
 # Renewal starts at least 30 days before the end; this late something is wrong.
 CERT_WARNING = timedelta(days=14)
@@ -69,6 +72,10 @@ class Incident:
     state: str  # handling | waiting | needs_operator | resolved
     job_id: str | None = None
     since: datetime = field(default_factory=lambda: datetime.now(UTC))
+
+
+# Applications that do not run this moment only because OpsTend works on them.
+BUSY = frozenset(RUNNING_STATES - {WorkloadState.RUNNING})
 
 
 @dataclass
@@ -654,10 +661,20 @@ class Reconciler:
                 p.reason = both(p.reason, gap)
         return proposals
 
-    async def act(self, proposals: list[Proposal], now: datetime | None = None) -> list[Incident]:
-        """Turn proposals into jobs; one that cannot be previewed is left to a person."""
+    @staticmethod
+    def busy(obs: Observations) -> set[str]:
+        """The applications busy for a moment (a backup, an update, a restore, a move, a
+        test): they make no proposals until they run again, which says nothing about
+        whether what waits for them is still needed."""
+        return {f"workload/{w['id']}" for w in obs.workloads if w.get("state") in BUSY}
+
+    async def act(
+        self, proposals: list[Proposal], now: datetime | None = None, busy: Collection[str] = ()
+    ) -> list[Incident]:
+        """Turn proposals into jobs; one that cannot be previewed is left to a person.
+        `busy`: targets whose jobs stay as they are, whether proposed now or not."""
         now = now or datetime.now(UTC)
-        await self._withdraw_outdated(proposals, now)
+        await self._withdraw_outdated(proposals, now, busy)
         incidents: list[Incident] = []
         for p in proposals:
             try:
@@ -667,13 +684,19 @@ class Reconciler:
                 incidents.append(_incident(p, p.key or p.target, reason, "needs_operator"))
         return incidents
 
-    async def _withdraw_outdated(self, proposals: list[Proposal], now: datetime) -> None:
+    async def _withdraw_outdated(
+        self, proposals: list[Proposal], now: datetime, busy: Collection[str] = ()
+    ) -> None:
         """An offer whose reason is gone (the host is back, the version is installed) must
-        not keep waiting for an approval. `proposals` is everything wanted right now.
+        not keep waiting for an approval. `proposals` is everything wanted right now. A job
+        of an application busy for a moment stays: withdrawn, it would be made again once
+        the application runs, with a new message and its approval links void (#478).
         """
         wanted = {p.key for p in proposals if p.key}
         for job in self.engine.list(open_only=True):
             if not job.idempotency_key or job.idempotency_key in wanted:
+                continue
+            if job.target in busy:
                 continue
             if job.requested_by != "system":
                 continue  # a person prepared it (with the key, so that it is not made twice)
