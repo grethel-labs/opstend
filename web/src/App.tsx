@@ -22,6 +22,7 @@ import { Security } from "./pages/Security";
 import { Apps, InstallWizard, WorkloadDetail } from "./pages/Apps";
 import { ShopPage } from "./shop/ShopPage";
 import { shopPath } from "./shop/routes";
+import { ReviewPage } from "./shop/ReviewPage";
 import { ShopInstall } from "./shop/ShopInstall";
 import { ProgramPage } from "./shop/ProgramPage";
 import { AddPage, SourcesPage, SystemPage } from "./shop/ShopSidePages";
@@ -130,6 +131,8 @@ function Shell() {
     if (p.startsWith("/object/")) return <ObjectRedirect id={decodeURIComponent(p.slice(8))} />;
     if (p === "/apps/new" || p === "/services/new") return <AddSoftware key={route.params.get("repo") ?? ""} />;
     if (p === "/apps/write") return <WriteAdapter />;
+    const reviewRoute = /^\/apps\/([^/]+)\/updates\/([^/]+)$/.exec(p);
+    if (reviewRoute) return <ReviewPage key={p} workload={decodeURIComponent(reviewRoute[1])} review={decodeURIComponent(reviewRoute[2])} />;
     if (p.startsWith("/apps/builds/")) return <BuildDetail id={decodeURIComponent(p.slice(13))} />;
     if (p.startsWith("/apps/install/")) return <InstallWizard key={p} adapterId={decodeURIComponent(p.slice(14))} />;
     if (p === shopPath()) return <ShopPage />;

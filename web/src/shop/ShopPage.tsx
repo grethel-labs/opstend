@@ -6,7 +6,8 @@ import { go, href, useCan, useData, useLang, useT, useTn, when } from "../lib";
 import { categories, counts, filterPrograms, sections } from "./filter";
 import { ProgramTile } from "./ProgramTile";
 import { installPath, shopPath } from "./routes";
-import type { Overview, Program, Segment, UpdateRule } from "./types";
+import { UpdateRuleChoice } from "./UpdateRule";
+import type { Overview, Program, Segment, UpdateOptions, UpdateRule } from "./types";
 
 /** The applications page (layout A): two sections built only from the server's overview. */
 export function ShopPage() {
@@ -21,6 +22,8 @@ export function ShopPage() {
   const [cat, setCat] = useState("all");
   const [looking, setLooking] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
+  const isAdmin = useCan("admin");
+  const { data: fleet, reload: reloadFleet } = useData<{ policy: UpdateRule; options: UpdateOptions }>("/api/apps/update-default", []);
 
   const programs = data?.programs ?? [];
   const shown = useMemo(() => filterPrograms(programs, { q, seg, cat }), [programs, q, seg, cat]);
@@ -44,6 +47,10 @@ export function ShopPage() {
     setLooking(true);
     setProblem(null);
     try { await api.post("/api/catalog/published/look"); reload(); } catch (e) { setProblem(String((e as Error).message)); } finally { setLooking(false); }
+  }
+  async function saveFleet(policy: UpdateRule, options: UpdateOptions) {
+    setProblem(null);
+    try { await api.put("/api/apps/update-default", { policy, options }); reloadFleet(); reload(); } catch (e) { setProblem(String((e as Error).message)); }
   }
   const promote = (workload: string) => flow.start(() => api.post<Job>(`/api/workloads/${workload}/actions`, { action: "promote" }));
   async function take(p: Program) {
@@ -97,7 +104,10 @@ export function ShopPage() {
       </div>
       {[...data.problems.map((x) => x.text), ...(problem ? [problem] : [])].map((x) => <div key={x} className="banner warn small">{x}</div>)}
       <div className="shop-rule small" data-testid="update-default">
-        <b>{t("Automatic updates")}</b> {rules[data.update_default] ?? data.update_default}
+        <b>{t("Automatic updates")}</b>
+        {isAdmin && fleet
+          ? <UpdateRuleChoice rule={fleet.policy} options={fleet.options} onChange={(policy, options) => void saveFleet(policy, options)} />
+          : <span>{rules[fleet?.policy ?? data.update_default]}</span>}
       </div>
       {flow.dialog}
 

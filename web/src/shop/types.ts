@@ -98,3 +98,34 @@ export type Segment = "all" | "installed" | "available" | "updates" | "sandboxes
 
 /** `GET /api/apps/programs/{id}`: a Program whose variants carry their whole adapter. */
 export type ProgramDetail = Omit<Program, "variants"> & { variants: (Variant & { definition: import("../pages/Apps").Adapter })[] };
+
+// --- autonomous updates (docs/design-autonomous-updates.md, "Interfaces") ---------------------
+export type UpdateOptions = { majors: boolean; wider_rights: boolean };
+export type ReviewStep = {
+  n: number;
+  name: "found" | "notes" | "function" | "security" | "adapter" | "plan";
+  state: "todo" | "running" | "ok" | "changed" | "attention" | "failed" | "skipped";
+  findings: { text: string; level: "info" | "attention" | "blocker" }[];
+  started_at: string | null;
+  ended_at: string | null;
+};
+export type Review = {
+  id: string;
+  workload: string;
+  kind: Update["kind"];
+  from_version: string;
+  to_version: string;
+  images: Record<string, string>;
+  state: "running" | "passed" | "waits" | "failed" | "taken_over" | "taken_back" | "cancelled";
+  step: number;
+  model: string | null;
+  steps: ReviewStep[];
+  probes: { kind: string; target: string; ok_running: boolean | null; ok_copy: boolean; detail: string }[];
+  adapter: null | { version: string; pending: string; diff: string[]; drafts: number };
+  // `kind: "held"`: a person held the plan (resume with now/move); other kinds need an approval.
+  reasons: { text: string; kind?: string }[];
+  job: string | null;
+  scheduled_for: string | null;
+  created_at: string;
+  updated_at: string;
+};

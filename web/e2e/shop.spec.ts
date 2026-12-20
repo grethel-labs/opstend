@@ -79,3 +79,30 @@ test("the page has no list of program ids in it", async ({ page }) => {
   await page.goto("/#/apps/shop");
   await expect(page.locator('[data-program="brand-new"]')).toBeVisible();
 });
+
+test("the fleet's rule is chosen on the page; the two switches belong to the autonomous rule", async ({ page }) => {
+  const saved: unknown[] = [];
+  await page.route("**/api/apps/update-default", (route) => {
+    if (route.request().method() === "PUT") { saved.push(route.request().postDataJSON()); return route.fulfill({ json: {} }); }
+    return route.fulfill({ json: { policy: "automatic", options: { majors: false, wider_rights: false } } });
+  });
+  await page.goto("/#/apps/shop");
+  const rule = page.getByTestId("update-default");
+  await expect(rule.getByLabel("Also new major versions")).toHaveCount(0);
+  await rule.getByRole("combobox").selectOption("autonomous");
+  await expect.poll(() => saved).toEqual([{ policy: "autonomous", options: { majors: false, wider_rights: false } }]);
+});
+
+test("an application's rule shows the switches, the report link and the note for older nodes", async ({ page }) => {
+  const saved: unknown[] = [];
+  await page.route("**/api/workloads/ai/updates", (route) => route.fulfill({ json: { workload: "ai", name: "AI gateway", policy: "autonomous", options: { majors: true, wider_rights: false },
+    review: "ai:1.7.0", note: "One node is older: autonomous works like automatic there.", checked_at: null, error: "", items: [], adapter: null } }));
+  await page.route("**/api/workloads/ai/update-policy", (route) => { saved.push(route.request().postDataJSON()); return route.fulfill({ json: {} }); });
+  await page.route("**/api/apps/programs/inference", (route) => route.fulfill({ json: { ...overview.programs[0], variants: [] } }));
+  await page.goto("/#/apps/shop/program/inference");
+  await expect(page.getByLabel("Also new major versions")).toBeChecked();
+  await expect(page.getByText("One node is older")).toBeVisible();
+  await expect(page.getByRole("link", { name: "Zorec's report" })).toBeVisible();
+  await page.getByLabel("Also when it may do more").click();
+  await expect.poll(() => saved).toEqual([{ updates: "autonomous", options: { majors: true, wider_rights: true } }]);
+});

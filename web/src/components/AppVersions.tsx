@@ -2,6 +2,7 @@ import { useState } from "react";
 import { api } from "../api";
 import { Card, Empty, Pill } from "./ui";
 import { Icon } from "./Icon";
+import { UpdateRuleChoice } from "../shop/UpdateRule";
 import { href, useData, useT, useLang, when } from "../lib";
 import { blocks, type Alert, type Inline, type Line, type Mark } from "./releaseText";
 
@@ -27,7 +28,7 @@ export type AdapterOffer = {
   asks: boolean; fixes_only: boolean; blocked: string; failed: Failed | null;
 };
 export type Versions = {
-  workload: string; name: string; policy: "automatic" | "ask" | "off"; checked_at: string | null; error: string; items: VersionItem[]; adapter: AdapterOffer | null;
+  workload: string; name: string; policy: "autonomous" | "automatic" | "ask" | "off"; options?: { majors: boolean; wider_rights: boolean }; review?: string | null; note?: string | null; checked_at: string | null; error: string; items: VersionItem[]; adapter: AdapterOffer | null;
   advisories?: Advisory[]; advisory_problems?: { service: string; text: string }[];
 };
 
@@ -94,13 +95,10 @@ export function AppVersions({ workload, canAct, onAction }: { workload: string; 
     <Card title={t("Versions")} sub={t("A new version first has to work on a copy of your data. If it fails afterwards, data and version go back.")}
       action={canAct && <button className="btn small" disabled={busy} onClick={() => run(() => api.post(`/api/workloads/${workload}/check-updates`, {}))}><Icon name="refresh" size={14} />{busy ? t("Looking …") : t("Look for new versions")}</button>}>
       {canAct && (
-        <label className="row small">{t("Install updates")}
-          <select name="update-policy" className="field" style={{ width: "auto" }} value={data.policy} onChange={(e) => run(() => api.put(`/api/workloads/${workload}/update-policy`, { updates: e.target.value }))}>
-            <option value="automatic">{t("Fixes by themselves, newer versions after asking")}</option>
-            <option value="ask">{t("Always ask")}</option>
-            <option value="off">{t("Do not offer by itself")}</option>
-          </select></label>
+        <UpdateRuleChoice rule={data.policy} options={data.options ?? { majors: false, wider_rights: false }} disabled={busy} note={data.note}
+          onChange={(rule, options) => run(() => api.put(`/api/workloads/${workload}/update-policy`, { updates: rule, options }))} />
       )}
+      {data.review && <p className="small"><a href={href(`/apps/${encodeURIComponent(workload)}/updates/${encodeURIComponent(data.review)}`)}>{t("Zorec's report")}</a></p>}
       {error && <div className="banner warn small">{error}</div>}
       {data.error && <div className="banner warn small">{t("Not every version could be looked up: {error}", { error: data.error })}</div>}
       <Advisories data={data} />
