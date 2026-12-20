@@ -22,3 +22,19 @@ def test_a_noisy_round_does_not_fail_linear_work():
         return sum(range(n * extra))
 
     assert growth(work, lambda n: n, 50_000) < LINEAR_AT_MOST
+
+
+def test_a_noisy_small_round_does_not_pass_quadratic_work():
+    """Regression (#462): quadratic work measured 7.79 once on a busy host, because a
+    disturbed run of the small input made the ratio look linear."""
+    calls = {"small": 0}
+
+    def work(n):
+        extra = 1
+        if n < 300:
+            calls["small"] += 1
+            # The first round of small runs is disturbed, as by a busy neighbour.
+            extra = 3 if calls["small"] <= 5 else 1
+        return sum(i ^ j for i in range(n * extra) for j in range(n))
+
+    assert growth(work, lambda n: n, 150) > LINEAR_AT_MOST
