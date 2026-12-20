@@ -167,7 +167,7 @@ from opstend.workloads import (
     uses,
 )
 from opstend.workloads import updates as app_versions
-from opstend.workloads.catalog import Adapter, AdapterStatus, load_builtin
+from opstend.workloads.catalog import PROGRAMS_FEATURE, Adapter, AdapterStatus, load_builtin
 from opstend.workloads.models import Workload, WorkloadState
 from opstend.workloads.registry import Registry
 from opstend.zorec import selection
@@ -203,6 +203,7 @@ FEATURES = [
     entry_forward.FEATURE,
     entry_guard.FEATURE,
     quorum.FEATURE,
+    PROGRAMS_FEATURE,
 ]
 if tlsgroups.hybrid_available():
     FEATURES.append(tlsgroups.FEATURE)

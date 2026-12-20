@@ -1,6 +1,7 @@
 {
  "Choose editable settings that do not contain or change secrets.": "Elige ajustes editables que no contengan ni modifiquen secretos.",
  "Setting names only apply to a configuration grant.": "Los nombres de ajustes se aplican a un permiso de configuración.",
+ "Standard": "Estándar",
  "The value of {name} has the wrong type or is outside its options.": "El valor de {name} tiene un tipo incorrecto o queda fuera de las opciones.",
  "Change application settings": "Cambiar ajustes de la aplicación",
  "Settings this token may change": "Ajustes que puede cambiar este token",
@@ -2820,6 +2821,7 @@
  "The sign-in service did not take the change: {reason}": "El servicio de inicio de sesión no aceptó el cambio: {reason}",
  "The sign-in service still protects {name}; OpsTend removes that later: {reason}": "El servicio de inicio de sesión aún protege {name}; OpsTend lo quitará más tarde: {reason}",
  "Update OpsTend on these nodes first: {names}. An older version could not read an adapter that checks sign-in for published names.": "Actualiza primero OpsTend en estos nodos: {names}. Una versión anterior no podría leer un adaptador que comprueba el inicio de sesión para nombres publicados.",
+ "Update OpsTend on these nodes first: {names}. An older version could not read an adapter that names its program.": "Actualiza primero OpsTend en estos nodos: {names}. Una versión anterior no podría leer un adaptador que indica su programa.",
  "{name} is where people sign in; it is published without sign-in in front, or nobody could reach it.": "En {name} es donde se inicia sesión; se publica sin inicio de sesión delante, o nadie podría llegar a él.",
  "{name} needs an update before it can protect published names: its adapter has no action {action}.": "{name} necesita una actualización antes de poder proteger nombres publicados: su adaptador no tiene la acción {action}.",
  "{name} needs an update before it can protect published names: its adapter lacks the actions guard-add, guard-remove and guard-list.": "{name} necesita una actualización antes de poder proteger nombres publicados: a su adaptador le faltan las acciones guard-add, guard-remove y guard-list.",
