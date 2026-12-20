@@ -349,7 +349,7 @@ recenti); la policy lo approva grazie all'esame, mentre l'arresto di emergenza, 
 le attese e la finestra continuano a valere. Dove quella categoria si limita a segnalare,
 nulla viene adottato. Al suo momento il lavoro procede come ogni aggiornamento: backup, la
 nuova versione **di nuovo** su una copia, passaggio, controlli, ritorno indietro in caso di
-errore. Una versione annullata non viene adottata di nuovo da sé. Sull'esame puoi
+errore. Una versione annullata non viene adottata di nuovo da sé: per essa non si crea né un nuovo esame né un nuovo lavoro di adozione, e il motivo del fallimento compare con l'offerta. Anche l'esame stesso inizia nella finestra di manutenzione, perché il backup della sua prova ferma per un momento l'applicazione. Un aggiornamento dell'adattatore le cui immagini sono costruite dal codice sorgente attende una persona, perché l'adozione le ricostruirebbe. Sull'esame puoi
 **adottare ora**, **spostarlo** a più tardi o **sospenderlo** (`POST …/reviews/{review}/plan`,
 operatore); un amministratore **approva** un esame che attende (`POST …/approve`).
 *Aggiornamento senza prova* resta la decisione di una persona connessa a OpsTend.

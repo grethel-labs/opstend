@@ -356,7 +356,7 @@ récentes) ; la politique l'approuve grâce à l'examen, tandis que l'arrêt d'u
 budgets, les délais et la fenêtre s'appliquent toujours. Là où cette catégorie ne fait que
 signaler, rien n'est repris. À son heure, la tâche se déroule comme toute mise à jour :
 sauvegarde, la nouvelle version **de nouveau** sur une copie, bascule, vérifications, retour
-en arrière en cas d'échec. Une version annulée n'est pas reprise d'elle-même. Sur l'examen,
+en arrière en cas d'échec. Une version annulée n'est pas reprise d'elle-même : aucun nouvel examen ni nouvelle tâche de reprise n'est créé pour elle, et la raison de l'échec figure avec l'offre. L'examen lui-même commence aussi dans la fenêtre de maintenance, car la sauvegarde de son essai arrête brièvement l'application. Une mise à jour d'adaptateur dont les images sont construites à partir des sources attend une personne, car la reprise les reconstruirait. Sur l'examen,
 vous pouvez **reprendre maintenant**, la **déplacer** à plus tard ou la **suspendre**
 (`POST …/reviews/{review}/plan`, opérateur) ; un administrateur **approuve** un examen qui
 attend (`POST …/approve`). *Mise à jour sans essai* reste la décision d'une personne

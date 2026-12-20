@@ -350,7 +350,7 @@ recientes); la política lo aprueba gracias a la revisión, mientras la parada d
 los presupuestos, las esperas y la ventana siguen valiendo. Donde esa categoría solo
 informa, no se adopta nada. A su hora el trabajo corre como toda actualización: copia de
 seguridad, la versión nueva **otra vez** en una copia, cambio, comprobaciones, vuelta atrás
-si falla. Una versión revertida no se adopta otra vez por sí sola. En la revisión puedes
+si falla. Una versión revertida no se adopta otra vez por sí sola: no se crea para ella ni una nueva revisión ni un nuevo trabajo de adopción, y el motivo del fallo aparece con la oferta. La revisión misma también empieza en la ventana de mantenimiento, porque la copia de seguridad de su prueba detiene la aplicación un momento. Una actualización del adaptador cuyas imágenes se construyen desde el código fuente espera a una persona, porque la adopción las volvería a construir. En la revisión puedes
 **adoptar ahora**, **moverla** a más tarde o **retenerla** (`POST …/reviews/{review}/plan`,
 operador); un administrador **aprueba** una revisión que espera (`POST …/approve`).
 *Actualizar sin prueba* sigue siendo decisión de una persona con sesión en OpsTend.

@@ -324,7 +324,7 @@ maintenance window. It keeps its category (fixes or newer versions); the policy 
 it because of the review, while the kill switch, budgets, cooldowns and the window still
 apply. Where that category only reports, nothing is taken over. At its time the job runs
 as every update: backup, the new version on a copy **again**, switch, checks, going back
-on failure. A version taken back is not taken over again by itself. On the review you can
+on failure. A version taken back is not taken over again by itself: no new review or takeover job is made for it, and why it did not work shows with the offer. The review itself also starts in the maintenance window, since its trial backup stops the application for a moment. An adapter update whose images are built from source waits for a person, since the takeover would build them again. On the review you can
 **take over now**, **move** it to a later time or **hold** it (`POST …/reviews/{review}/plan`,
 operator); an administrator **approves** a review that waits (`POST …/approve`). *Update
 without a trial* stays the decision of a person signed in to OpsTend.

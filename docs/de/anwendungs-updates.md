@@ -346,7 +346,7 @@ die Richtlinie gibt ihn wegen der Prüfung frei, während Notaus, Budgets, Warte
 das Fenster weiter gelten. Wo diese Kategorie nur meldet, wird nichts übernommen. Zu seiner
 Zeit läuft der Auftrag wie jedes Update: Sicherung, die neue Version **noch einmal** auf
 einer Kopie, Umschalten, Prüfungen, Zurückgehen bei einem Fehler. Eine zurückgenommene
-Version wird nicht von selbst wieder übernommen. An der Prüfung kannst du **jetzt
+Version wird nicht von selbst wieder übernommen: Für sie entsteht weder eine neue Prüfung noch ein neuer Übernahme-Auftrag, und warum sie nicht lief, steht beim Angebot. Auch die Prüfung selbst beginnt im Wartungsfenster, weil das Backup für ihren Probelauf die Anwendung kurz anhält. Ein Adapter-Update, dessen Images aus dem Quellcode gebaut werden, wartet auf eine Person, weil die Übernahme sie neu bauen würde. An der Prüfung kannst du **jetzt
 übernehmen**, sie auf eine spätere Zeit **verschieben** oder **anhalten**
 (`POST …/reviews/{review}/plan`, Operator); ein Administrator **gibt** eine wartende
 Prüfung **frei** (`POST …/approve`). *Update ohne Versuch* bleibt die Entscheidung eines
