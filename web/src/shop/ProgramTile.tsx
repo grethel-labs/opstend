@@ -1,0 +1,62 @@
+import { RolePill } from "../components/ServiceRole";
+import { Pill } from "../components/ui";
+import { href, useLang, useT, useTn } from "../lib";
+import { UpdateBand } from "./UpdateBand";
+import type { Instance, Program } from "./types";
+
+const STATE: Record<string, string> = { "backing-up": "verifying", restoring: "verifying", updating: "verifying", moving: "verifying", running: "ok", testing: "scheduled", deploying: "verifying", failed: "failed", stopped: "stopped", draft: "previewed", expired: "unknown" };
+
+/** The instance a tile speaks for: a production one first, else the first. */
+export const mainInstance = (p: Program): Instance | undefined =>
+  p.instances.find((i) => i.environment === "production") ?? p.instances[0];
+
+/** One tile per program. Never more than one state, one mark and two buttons. */
+export function ProgramTile({ program: p, canAct, onPromote }: { program: Program; canAct: boolean; onPromote?: (workload: string) => void }) {
+  const t = useT();
+  const tn = useTn();
+  const lang = useLang();
+  const inst = mainInstance(p);
+  const programHref = href(`/apps/program/${encodeURIComponent(p.id)}`);
+  const more = p.instances.length - 1;
+  // Of the open updates the most urgent one shows (the server orders them, see the design).
+  const update = p.instances.map((i) => ({ i, u: i.update })).find((x) => x.u !== null);
+  const sandbox = inst?.environment === "sandbox";
+  const variant = inst?.variant ? p.variants.find((v) => v.adapter === inst.variant)?.label : null;
+  const meta = [t(p.category), variant].filter(Boolean).join(" · ");
+  const mark = p.mark === "new" ? t("New") : p.mark === "draft" ? t("Draft: sandbox only") : p.mark === "tested" ? t("Tested: waits for approval") : null;
+  return (
+    <article className="card app-card program-tile" data-testid="program-tile" data-program={p.id} data-zorec={`program-${p.id}`}>
+      <div className="head">
+        <span className={`glyph role-${p.system ? "system" : "app"}`} aria-hidden="true">{p.name.slice(0, 2)}</span>
+        <div className="grow">
+          <b><a href={programHref}>{p.name}</a></b>
+          <div className="small muted">{meta}</div>
+        </div>
+        {inst && (sandbox
+          ? <Pill state="scheduled">{inst.expires_at ? t("Sandbox until {time}", { time: new Date(inst.expires_at).toLocaleTimeString(lang, { hour: "2-digit", minute: "2-digit" }) }) : t("Sandbox")}</Pill>
+          : <Pill state={STATE[inst.state] ?? inst.state}>{t(inst.state)}</Pill>)}
+      </div>
+      {inst && p.system && <div><RolePill role="system" /></div>}
+      <p>{p.description}</p>
+      {inst ? (
+        <>
+          <div className="small muted">v{inst.version}{inst.host_name ? ` · ${inst.host_name}` : ""}{more > 0 ? ` · ${tn("{count} more instance", "{count} more instances", more)}` : ""}</div>
+          {update && update.u && <UpdateBand instance={update.i} update={update.u} program={p.id} />}
+          <div className="row">
+            <a className="btn small" href={href(more > 0 ? `/apps/program/${encodeURIComponent(p.id)}` : `/apps/${encodeURIComponent(inst.workload)}`)}>{t("Open")}</a>
+            {canAct && sandbox && inst.checks_passed && onPromote && <button className="btn small primary" onClick={() => onPromote(inst.workload)}>{t("Take into operation")}</button>}
+          </div>
+        </>
+      ) : (
+        <>
+          <div className="small muted">{p.publisher ? `${p.publisher} · ` : ""}v{p.version}</div>
+          {mark && <div><span className={`pill plain ${p.mark === "new" ? "info" : p.mark === "draft" ? "warn" : "info"}`}>{mark}</span></div>}
+          <div className="row">
+            {canAct && <a className="btn small primary" href={href(`/apps/install/${encodeURIComponent(p.id)}`)}>{p.status === "draft" || p.status === "tested" ? t("Try it in a sandbox") : t("Install")}</a>}
+            <a className="btn small" href={programHref}>{t("Details")}</a>
+          </div>
+        </>
+      )}
+    </article>
+  );
+}
