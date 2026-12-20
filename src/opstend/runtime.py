@@ -2672,7 +2672,9 @@ class Runtime:
                 **{w["id"]: w["name"] for w in self.store.list("workload")},
             },
         )
-        found = await self.reconciler.act(self.reconciler.propose(obs))
+        found = await self.reconciler.act(
+            self.reconciler.propose(obs), busy=self.reconciler.busy(obs)
+        )
         if (apps := await asyncio.to_thread(secretstore.waits_for_a_person, self)) is not None:
             found.append(
                 Incident(
