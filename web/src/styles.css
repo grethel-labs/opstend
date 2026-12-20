@@ -541,3 +541,12 @@ fieldset.bare { border: 0; padding: 0; margin: 0; min-width: 0; }
 .update-band.warn { background: var(--warn-soft); }
 .update-band.bad { background: var(--bad-soft); }
 .update-band > div { min-width: 0; overflow-wrap: anywhere; }
+.shop-bar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 8px; }
+.shop-bar input[type="search"] { flex: 1 1 240px; min-width: 0; }
+.chips button[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
+.shop-status, .shop-rule { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 10px 0; }
+.shop-status > span { flex: 1 1 280px; min-width: 0; }
+section[data-testid^="section-"] { margin-top: 20px; }
+section[data-testid^="section-"] h2 { margin-bottom: 2px; }
+section[data-testid^="section-"] .app-grid { margin-top: 10px; }
+.add-tile { border-style: dashed; }

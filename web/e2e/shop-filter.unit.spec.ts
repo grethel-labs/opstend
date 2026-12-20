@@ -42,8 +42,9 @@ test("search matches name, description, publisher and category, ignoring case an
 test("filters and category combine; counts ignore the segment but follow search and category", () => {
   expect(filterPrograms(all, { q: "", seg: "updates", cat: "all" }).map((p) => p.id)).toEqual(["jellyfin"]);
   expect(filterPrograms(all, { q: "", seg: "available", cat: "Tools" }).map((p) => p.id)).toEqual(["whoami"]);
-  expect(counts(all, { q: "", cat: "all" })).toEqual({ all: 4, installed: 3, available: 1, updates: 1 });
-  expect(counts(all, { q: "", cat: "Tools" })).toEqual({ all: 2, installed: 1, available: 1, updates: 0 });
+  expect(filterPrograms(all, { q: "", seg: "sandboxes", cat: "all" }).map((p) => p.id)).toEqual(["sandboxed"]);
+  expect(counts(all, { q: "", cat: "all" })).toEqual({ all: 4, installed: 3, available: 1, updates: 1, sandboxes: 1 });
+  expect(counts(all, { q: "", cat: "Tools" })).toEqual({ all: 2, installed: 1, available: 1, updates: 0, sandboxes: 1 });
 });
 
 test("categories list only those that occur, with counts, most frequent first then by name", () => {
