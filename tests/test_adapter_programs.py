@@ -159,3 +159,26 @@ def test_opstends_own_adapters_name_their_variant():
         assert found.program is not None, found.id
         assert found.program_id == found.id
         assert 1 <= len(found.program.variant) <= 40
+
+
+def test_inference_is_one_program_in_seven_variants():
+    """The vendored inference release names its program: one tile with the gateways
+    first and the engines alone as parts."""
+    from opstend.workloads import programs
+
+    shipped = catalog.load_builtin()
+    (inference,) = [
+        g for g in programs.group(shipped.values(), set(shipped)) if g.id == "inference"
+    ]
+    assert not inference.problems
+    assert [(a.id, a.program.order, a.program.part) for a in inference.variants] == [
+        ("inference-gateway-vulkan", 10, False),
+        ("inference-gateway", 20, False),
+        ("inference-gateway-remote", 30, False),
+        ("inference-vulkan", 40, False),
+        ("inference", 50, False),
+        ("inference-engine-vulkan", 60, True),
+        ("inference-engine", 70, True),
+    ]
+    assert {a.version for a in inference.variants} == {"1.9.0"}
+    assert programs.program_head(inference)["name"] == "Inference"

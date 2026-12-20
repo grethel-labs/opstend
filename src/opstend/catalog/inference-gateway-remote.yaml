@@ -1,5 +1,5 @@
-# Vendored unchanged from https://github.com/grethel-labs/inference, release 1.8.1 (asset opstend-inference-gateway-remote.yaml),
-# integration/opstend/inference-gateway-remote.yaml at commit ec441255220911a831346ec52d8b6394c24b3a2e.
+# Vendored unchanged from https://github.com/grethel-labs/inference, release 1.9.0 (asset opstend-inference-gateway-remote.yaml),
+# integration/opstend/inference-gateway-remote.yaml at commit f7c63568e7e67eb57a0eb223f979e40f4f3af7f7.
 # Replace it as a whole with the copy of a later release; do not edit it here.
 # yaml-language-server: $schema=./adapter.schema.json
 # OpsTend adapter for the AI gateway alone: subscriptions, cloud APIs, and engines of the fleet. See README.md beside
@@ -7,10 +7,15 @@
 # published; this file names what the next release builds.
 id: inference-gateway-remote
 name: AI gateway (engines elsewhere)
-version: "1.8.1"
+version: "1.9.0"
 description: One OpenAI-compatible API for your own subscriptions (ChatGPT through Codex, Gemini, Ollama) and cloud APIs with a key, with a management page.
 category: ai
 homepage: https://github.com/grethel-labs/inference
+program:
+  id: inference
+  variant: "Gateway only (engines elsewhere)"
+  summary: "No local model on this host: engines of the fleet, subscriptions and cloud providers."
+  order: 30
 provides: [ai-model]
 # Every engine of the fleet (inference-engine, inference-engine-vulkan): local models.
 # Without one the gateway offers subscriptions and cloud only.
@@ -20,7 +25,7 @@ prefers:
   apart_from: [{slot: ai-engine}]
 services:
   - name: gateway
-    image: ghcr.io/grethel-labs/inference-gateway:1.8.1@sha256:4bd1f1c8709086aa482b636deae98438e99165656ca42b557e82f0d3e3318c20
+    image: ghcr.io/grethel-labs/inference-gateway:1.9.0@sha256:417ff25f1afe7ee9a3a618f137ba4ad31daf09676f3fa59c1a9278f4c8293094
     ports:
       - {container: 9445, exposure: lan}
       # Person keys, local models only: OpsTend publishes it on the public entry when asked (no hostname here).
