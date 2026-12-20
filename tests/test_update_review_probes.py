@@ -155,3 +155,17 @@ async def test_compare_runs_on_both_and_marks_differences():
     [p] = probes.compare(before, after)
     assert p.ok_running is True and p.ok_copy is False
     assert p.target == "web:8080/api"
+
+
+async def test_a_probe_follows_a_port_the_new_version_moved():
+    # Found live: version 1.1.0 of an adapter moved web from 8081 to 8082; the probes
+    # of the running version asked the copy on the old port.
+    moved = app(services=[
+        {"name": "web", "image": "a/notes:3", "ports": [{"container": 8082}]},
+        {"name": "db", "image": "postgres:17", "ports": [{"container": 5432}]},
+    ])  # fmt: skip
+    fake = Fake({"http://web:8082/health": (200, "OK")})
+    spec = ProbeSpec(kind="same", service="web", port=8080, path="/health")
+    [result] = await probes.run([spec], moved, None, backend=fake)
+    assert [u for _, u in fake.asked] == ["http://web:8082/health"]
+    assert result.ok and result.spec.port == 8080  # reported as the probe that was asked
