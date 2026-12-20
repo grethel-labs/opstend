@@ -362,6 +362,16 @@ class Registry:
             return None
 
 
+_ADAPTED = re.compile(r"^(.*)\+zorec\.(\d{1,4})$")
+
+
+def adapted(version: str) -> tuple[str, int]:
+    """("1.4.0", 2) for "1.4.0+zorec.2", an adapter version Zorec adapted in a review
+    (`workloads.reviews.adapt`); (version, 0) for any other."""
+    found = _ADAPTED.match(version or "")
+    return (found.group(1), int(found.group(2))) if found else (version or "", 0)
+
+
 def parse_version(tag: str) -> tuple[tuple[int, ...], str] | None:
     """((1, 2, 3), '-alpine') for version tags, None for names such as latest."""
     match = VERSION.fullmatch(tag)

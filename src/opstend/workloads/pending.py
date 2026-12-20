@@ -22,18 +22,27 @@ from typing import Any
 from opstend.core.store import Store
 from opstend.i18n import tr
 from opstend.workloads.catalog import Adapter, AdapterStatus
-from opstend.workloads.registry import parse_version
+from opstend.workloads.registry import adapted, parse_version
 
 KIND = "adapter_pending"
 
 
-def higher(version: str, than: str) -> bool:
+def higher(version: str, than: str, unnumbered: bool = False) -> bool:
     """Whether `version` is a strictly higher version number than `than`. An approved
-    version without a number (a name) can only be followed by a numbered one."""
-    there = parse_version(version)
+    version without a number (a name) can only be followed by a numbered one;
+    `unnumbered`: any other version follows a version without a number, and one without
+    a number follows any other (as `redefine.is_newer` offers them).
+
+    A version Zorec adapted (`1.4.0+zorec.2`) follows the version it was adapted from and
+    lower adaptations of it; a higher version of the source follows it."""
+    (there_base, there_n), (here_base, here_n) = adapted(version), adapted(than)
+    if there_base == here_base:
+        return there_n > here_n
+    there, here = parse_version(there_base), parse_version(here_base)
+    if unnumbered and (here is None or there is None):
+        return True
     if there is None:
         return False
-    here = parse_version(than)
     if here is None:
         return True
     # Only the numbers count, as for the updates offered (`redefine.is_newer`).

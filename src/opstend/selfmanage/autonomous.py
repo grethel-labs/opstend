@@ -141,6 +141,9 @@ def _propose(
         for step in takeover:
             if step.action == "workload.update":
                 step.params = {**step.params, "review": rid}
+                if review.adapter is not None:
+                    # The takeover is an adapter update to the version Zorec adapted.
+                    step.params["adapter"] = review.adapter.version
         return [
             Proposal(
                 category,

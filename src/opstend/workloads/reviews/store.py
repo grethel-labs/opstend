@@ -124,6 +124,7 @@ def vouches(store: Any, job: Any) -> bool:
     takeover (not one a person rejected), in its category, and with every switch the pass
     rested on still on. Anything else, also a job with such a key, is not."""
     from opstend.workloads.models import UpdatePolicy, Workload
+    from opstend.workloads.reviews import adapt
     from opstend.workloads.reviews.model import review_id
 
     key = str(job.idempotency_key or "")
@@ -141,7 +142,11 @@ def vouches(store: Any, job: Any) -> bool:
             return False
         if not start and set(p) - allowed:
             return False  # e.g. `untried`: a takeover always tries a copy again
-        if review_id(str(p.get("workload") or ""), images, str(p.get("adapter") or "")) != rid:
+        adapter = str(p.get("adapter") or "")
+        # A version Zorec adapted (`+zorec.<n>`) is not part of the review's id; whether
+        # it is the one the review passed with is checked below.
+        if "+zorec." not in adapter and review_id(str(p.get("workload") or ""), images,
+                                                  adapter) != rid:  # fmt: skip
             return False
         if job.target != f"workload/{p.get('workload')}":
             return False
@@ -162,8 +167,13 @@ def vouches(store: Any, job: Any) -> bool:
         str(job.category) == category
         and all(on[name] for name in found.relied_on)
         and all(dict(s.params.get("images") or {}) == found.images for s in job.steps)
-        and all(
-            found.kind != "adapter" or s.params.get("adapter") == found.to_version
-            for s in job.steps
-        )
+        and all(s.params.get("adapter", "") == _adapter_of(found) for s in job.steps)
+        and (found.adapter is None or all(adapt.found_for(store, s.params) for s in job.steps))
     )
+
+
+def _adapter_of(found: UpdateReview) -> str:
+    """The adapter version the takeover of a passed review installs ("" for none)."""
+    if found.adapter is not None:
+        return found.adapter.version  # the version Zorec adapted, approved by the review
+    return found.to_version if found.kind == "adapter" else ""

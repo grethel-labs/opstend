@@ -13,9 +13,10 @@ from typing import TYPE_CHECKING, Any, Protocol
 from opstend.core.models import Finding as Seen
 from opstend.i18n import tr
 from opstend.workloads.models import UpdateOptions, Workload
+from opstend.workloads.reviews import adapt, prompts
 from opstend.workloads.reviews import probes as probing
-from opstend.workloads.reviews import prompts
 from opstend.workloads.reviews.model import (
+    AdapterChange,
     Finding,
     Reason,
     ReviewState,
@@ -29,6 +30,7 @@ from opstend.workloads.upstream import AppNotes, marks
 
 if TYPE_CHECKING:
     from opstend.builder.trial import Outcome
+    from opstend.workloads.catalog import Adapter
     from opstend.zorec.providers import Provider
 
 FINE = Facts(trial="ok", checks_ok=True, probes_ok=True)
@@ -51,6 +53,13 @@ class TrialResult:
 
 class Tools(Protocol):
     notes: AppNotes | None
+
+    @property
+    def current(self) -> Adapter | None:
+        """What a draft adapts; None: nothing to adapt."""
+
+    async def adapt(self, adapter: Adapter, key: str) -> None:
+        """Keep the draft under `key` and try, scan and compare with it from now on."""
 
     async def try_copy(self, specs: list[ProbeSpec]) -> TrialResult: ...
     async def probe_running(self, specs: list[ProbeSpec]) -> list[ProbeRun]: ...
@@ -76,6 +85,8 @@ class Context:
     model: Provider | None = None
     # What the model read in the notes, for choosing probes.
     form: prompts.NotesForm | None = None
+    # What the failed trial said, for a draft of the adapter.
+    failure: str = ""
 
 
 def _begin(ctx: Context, name: str) -> None:
@@ -246,6 +257,10 @@ async def function(ctx: Context) -> None:
     if outcome is None or not outcome.ok:
         error = outcome.error if outcome else tr("The copy did not start.")
         _note(ctx, "function", error, "blocker")
+        logs = "\n".join(
+            f"{k}: {v[-1500:]}" for k, v in sorted((outcome.logs if outcome else {}).items())
+        )
+        ctx.failure = f"{error}\n{logs}".strip()
         _reasons(ctx, replace(FINE, trial="failed"))
         _end(ctx, "function", StepState.FAILED)
         return
@@ -259,6 +274,7 @@ async def function(ctx: Context) -> None:
     failed = [p for p in ctx.review.probes if not p.ok_copy and p.ok_running is not False]
     for p in failed:
         _note(ctx, "function", f"{p.target}: {p.detail}", "blocker")
+    ctx.failure = "\n".join(f"{p.target}: {p.detail}" for p in failed)
     _reasons(ctx, replace(FINE, probes_ok=not failed))
     if failed:
         _end(ctx, "function", StepState.FAILED)
@@ -317,8 +333,47 @@ async def security(ctx: Context) -> None:
 
 
 async def adapter(ctx: Context) -> None:
+    """Nothing to adapt: step 3 passed (or the review has no model)."""
+    if ctx.review.at("adapter").state in (StepState.CHANGED, StepState.FAILED):
+        return  # adapted after step 3 already
     _begin(ctx, "adapter")
     _end(ctx, "adapter", StepState.SKIPPED)
+
+
+async def adapting(ctx: Context, saved: Any = None) -> bool:
+    """After a failed step 3: drafts of the adapter until the copy passes with one (at
+    most `adapt.MOST`). True when one did; step 3 then stands as it ran with the draft."""
+    current = getattr(ctx.tools, "current", None)
+    if ctx.model is None or current is None:
+        return False
+    _begin(ctx, "adapter")
+    r = ctx.review
+    done = r.adapter.drafts if r.adapter else 0
+    for n in range(done + 1, adapt.MOST + 1):
+        key = f"{r.id}:{n}"
+        r.adapter = AdapterChange(
+            version=adapt.version_for(current.version, n), pending=key, drafts=n
+        )
+        drafted = await adapt.draft(ctx.model, r, ctx.workload, current, ctx.form, ctx.failure, n)
+        if drafted.adapter is None:
+            for problem in drafted.problems[:5]:
+                _note(ctx, "adapter", tr("Draft {n}: {problem}", n=n, problem=problem), "attention")
+            continue
+        await ctx.tools.adapt(drafted.adapter, key)
+        r.adapter.diff = adapt.diff(current, drafted.adapter)
+        _note(ctx, "adapter", tr("Draft {n}: {version}", n=n, version=drafted.adapter.version))
+        # The failure of the copy before belongs to the definition it replaces.
+        r.reasons = [x for x in r.reasons if not x.kind.startswith("failed_")]
+        if saved is not None:
+            await saved()
+        await function(ctx)
+        if ctx.review.at("function").state != StepState.FAILED:
+            _end(ctx, "adapter", StepState.CHANGED)
+            r.step = ctx.review.at("security").n
+            return True
+        r.step = ctx.review.at("adapter").n
+    _end(ctx, "adapter", StepState.FAILED)
+    return False
 
 
 def plan(ctx: Context) -> None:
@@ -336,7 +391,7 @@ def plan(ctx: Context) -> None:
 
 def _skip_rest(ctx: Context, after: int) -> None:
     for step in ctx.review.steps:
-        if step.n > after and step.name != "plan":
+        if step.n > after and step.name != "plan" and step.state != StepState.FAILED:
             step.state = StepState.SKIPPED
 
 
@@ -357,6 +412,8 @@ async def run_from(ctx: Context, n: int, saved: Any = None) -> None:
         if saved is not None:
             await saved()
         if ctx.review.at(name).state == StepState.FAILED:
+            if name == "function" and await adapting(ctx, saved):
+                continue
             _skip_rest(ctx, i)
             break
     plan(ctx)

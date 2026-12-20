@@ -160,3 +160,13 @@ def test_an_image_fix_beside_an_adapter_update_is_reviewed_on_its_own():
     reviewed = [p.steps[0].params for p in got]
     assert [x["adapter"] for x in reviewed] == ["1.1.0", ""]
     assert reviewed[1]["images"] == {"db": "postgres:17.2"}  # not the one the adapter covers
+
+
+def test_a_review_passed_with_an_adapted_adapter_takes_over_that_version():
+    from opstend.workloads.reviews.model import AdapterChange
+
+    passed = review("minor", "passed")
+    passed.adapter = AdapterChange(version="1.4.0+zorec.1", pending=f"{passed.id}:1", drafts=1)
+    [p] = plan(news("minor"), [passed])
+    assert p.steps[0].params == {"workload": "notes", "images": {"web": NEW},
+                                 "review": passed.id, "adapter": "1.4.0+zorec.1"}  # fmt: skip

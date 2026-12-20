@@ -39,6 +39,8 @@ def finding(fid, severity="high", kev=False):
 
 
 class Tools(steps.Tools):
+    current = None  # a plain attribute here: what a draft would adapt
+
     def __init__(self, **over):
         self.tried, self.ran = [], []
         self.outcome = over.pop("outcome", Outcome(ok=True))
@@ -50,6 +52,10 @@ class Tools(steps.Tools):
         self.notes = over.pop("notes", None)
         self.moved_images = over.pop("moved", [])
         self.from_source = over.pop("rebuilt", False)
+        self.current = over.pop("current", None)
+
+    async def adapt(self, adapter, key):
+        raise AssertionError("nothing to adapt here")
 
     async def try_copy(self, specs):
         self.tried.append(specs)
