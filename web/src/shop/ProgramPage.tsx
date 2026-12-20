@@ -111,7 +111,7 @@ export function ProgramPage({ id }: { id: string }) {
                   <span><a href={href(`/apps/${encodeURIComponent(i.workload)}`)}><b>{i.name}</b></a> <span className="muted small">v{i.version}{i.host_name ? ` · ${i.host_name}` : ""}{i.environment === "sandbox" ? ` · ${t("Sandbox")}` : ""}</span></span>
                   <Pill state={i.state === "running" ? "ok" : i.state}>{t(i.state)}</Pill>
                 </div>
-                {i.update && <UpdateBand instance={i} update={i.update} program={data.id} />}
+                {i.update && <UpdateBand instance={i} update={i.update} program={data.id} full />}
               </div>
             ))}
           </div>

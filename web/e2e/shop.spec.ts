@@ -167,3 +167,27 @@ test("a failing overview shows the error and lets you try again", async ({ page 
   await error.getByRole("button", { name: "Try again" }).click();
   await expect(page.getByTestId("section-installed")).toBeVisible();
 });
+
+const LONG = "Open port 8085 for web: port 8085 on 10.94.0.20 is already used by python3 (pid 2345, /usr/bin/python3 -m http.server 8085 --bind 0.0.0.0 --directory /srv/shared/www-root-of-a-very-long-name) so the new version could not start.";
+
+for (const [name, size] of [["desktop", { width: 1440, height: 900 }], ["phone", { width: 390, height: 844 }]] as const) {
+  test(`a long reason stays inside the band and is cut after three lines with the whole text as tooltip (${name})`, async ({ page }) => {
+    await page.setViewportSize(size);
+    const programs = overview.programs.map((p) => p.id === "paperless"
+      ? { ...p, instances: p.instances.map((i) => ({ ...i, update: { ...i.update!, state: "taken_back" as const, reasons: [{ text: LONG }] } })) } : p);
+    await page.route("**/api/apps/overview", (route) => route.fulfill({ json: { ...overview, programs } }));
+    await page.goto("/#/apps");
+    const tile = page.getByTestId("program-tile").and(page.locator('[data-program="paperless"]'));
+    const band = tile.getByTestId("update-band");
+    const detail = band.locator(".band-detail");
+    await expect(detail).toHaveAttribute("title", LONG);
+    const [t, b, d, line] = await Promise.all([
+      tile.boundingBox(), band.boundingBox(), detail.boundingBox(),
+      detail.evaluate((e) => parseFloat(getComputedStyle(e).lineHeight)),
+    ]);
+    expect(b!.x).toBeGreaterThanOrEqual(t!.x);
+    expect(b!.x + b!.width).toBeLessThanOrEqual(t!.x + t!.width);
+    expect(d!.height).toBeLessThanOrEqual(line * 3 + 1);
+    expect(await band.evaluate((e) => e.scrollWidth <= e.clientWidth)).toBe(true);
+  });
+}

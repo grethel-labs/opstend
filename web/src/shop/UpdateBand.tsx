@@ -2,7 +2,8 @@ import { href, useT, when, useLang } from "../lib";
 import type { Instance, Update } from "./types";
 
 /** The update of one installed program on its tile: one state, one sentence, one button. */
-export function UpdateBand({ instance, update, program }: { instance: Instance; update: Update; program: string }) {
+/** On a tile a long reason is cut after three lines (the whole text is its tooltip); `full` shows all of it. */
+export function UpdateBand({ instance, update, program, full }: { instance: Instance; update: Update; program: string; full?: boolean }) {
   const t = useT();
   const lang = useLang();
   const heads: Record<Update["state"], string> = {
@@ -25,7 +26,7 @@ export function UpdateBand({ instance, update, program }: { instance: Instance; 
     <div className={`update-band ${tone}`} data-testid="update-band" data-state={update.state} data-program={program}>
       <div>
         <b>{heads[update.state]}</b>
-        {detail && <div className="small band-detail">{detail}</div>}
+        {detail && <div className={`small band-detail${full ? "" : " clamp"}`} title={full ? undefined : detail}>{detail}</div>}
       </div>
       <a className="btn small" href={href(target)}>{button}</a>
     </div>
