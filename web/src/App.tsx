@@ -139,6 +139,8 @@ function Shell() {
       const moved = oldTabTarget(route.params.get("tab"));
       return moved ? <Redirect to={moved} /> : <ShopPage key={route.params.toString()} />;
     }
+    // The hidden prefix the shop had while it was built (releases 1.86 to 1.89).
+    if (p === "/apps/shop" || p.startsWith("/apps/shop/")) return <Redirect to={`/apps${p.slice("/apps/shop".length)}`} />;
     if (p === "/apps/sources") return <SourcesPage />;
     if (p === "/apps/system") return <SystemPage />;
     if (p === "/apps/add") return <AddPage compare={route.params.get("tab") === "compare"} />;

@@ -123,3 +123,11 @@ test("no variant is called recommended when the API found no host that fits", as
   await expect(page.getByTestId("variant-choice").filter({ hasText: "Recommended" })).toHaveCount(0);
   await expect(page.getByTestId("variant-choice").filter({ hasText: "vm-1: no GPU" })).toHaveCount(1);
 });
+
+test("the hidden prefix of the building time still leads to the pages", async ({ page }) => {
+  await page.goto("/#/apps/shop");
+  await expect(page).toHaveURL(/#\/apps$/);
+  await expect(page.getByRole("heading", { name: "Applications", level: 1 })).toBeVisible();
+  await page.goto("/#/apps/shop/program/whoami");
+  await expect(page).toHaveURL(/#\/apps\/program\/whoami$/);
+});
