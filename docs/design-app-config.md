@@ -1,6 +1,6 @@
 # Design: settings and secrets of an application in one place
 
-Status: **draft, waits for the owner's approval**. Nothing of this is built.
+Status: approved by the owner on 2026-12-21. Nothing of this is built yet.
 Mockups: boards *Config* and *Secrets* on the design canvas of the applications shop.
 Goes together with [subscription credentials](design-subscriptions.md), which adds one
 more kind of value to the same page.

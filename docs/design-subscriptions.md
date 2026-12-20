@@ -1,6 +1,6 @@
 # Design: subscription credentials
 
-Status: **draft, waits for the owner's approval**. Nothing of this is built.
+Status: approved by the owner on 2026-12-21. Nothing of this is built yet.
 Mockup: board *Abos* on the design canvas of the applications shop.
 Builds on [settings and secrets of an application in one place](design-app-config.md).
 
