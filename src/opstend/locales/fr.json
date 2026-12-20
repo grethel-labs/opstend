@@ -2162,6 +2162,7 @@
  "Advanced": "Avancé",
  "Each variant says which hosts it fits and what it needs.": "Chaque variante indique sur quels hôtes elle convient et ce dont elle a besoin.",
  "Fits no host yet.": "Ne convient encore à aucun hôte.",
+ "No variant fits a host of this fleet yet. Each line says why.": "Aucune variante ne convient à un hôte de cette flotte pour l'instant. Chaque ligne en donne la raison.",
  "Fits: {hosts}": "Convient à : {hosts}",
  "Recommended": "Recommandé",
  "Resources, devices and network are filled in from the adapter.": "Les ressources, appareils et le réseau sont préremplis depuis l'adaptateur.",
