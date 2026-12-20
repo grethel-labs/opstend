@@ -2,9 +2,12 @@
 
 [English](../app-updates.md) · [Deutsch](../de/anwendungs-updates.md) · [Français](../fr/mises-a-jour-applications.md) · **Italiano** · [Español](../es/actualizaciones-aplicaciones.md)
 
-OpsTend cerca due volte al giorno versioni più recenti delle immagini che ogni
-applicazione esegue (o quando premi **Cerca nuove versioni** nella sua pagina) e le
-installa in modo sicuro.
+OpsTend cerca versioni più recenti delle immagini che ogni applicazione esegue ogni 6 ore
+per impostazione predefinita (ogni 1-24 ore, o solo su richiesta:
+`GET`/`PUT /api/catalog/look`), e quando premi **Cerca nuove versioni** nella sua pagina;
+una ricerca nel catalogo (`POST /api/catalog/published/look`) controlla poi anche tutte le
+applicazioni in esecuzione. Le installa in modo sicuro, e con la regola *autonomo* le esamina
+prima su una copia ([aggiornamenti autonomi](#aggiornamenti-autonomi)).
 
 ## Che cosa conta come aggiornamento
 
@@ -75,7 +78,8 @@ un limite di 15 secondi e 4 MB.
 
 **Solo testo semplice.** Le note di rilascio sono testi scritti da altri. OpsTend le
 conserva come testo semplice (l'HTML del feed diventa testo), al massimo 3.000 caratteri per
-release con un link al resto, e non le dà mai a un modello. L'app non le mostra mai come
+release con un link al resto, e le dà a un modello solo con la regola *autonomo*, tagliate e recintate come dati
+([che cosa può fare Zorec](#che-cosa-puo-fare-zorec)). L'app non le mostra mai come
 HTML: mostra una piccola parte del loro Markdown con elementi propri (titoli, elenchi,
 citazioni e riquadri di GitHub con un'etichetta semplice, codice, e link solo a indirizzi
 https, che mostrano dove portano), e tutto il resto come testo.
@@ -301,14 +305,92 @@ sandbox, backup e passaggio hanno richiesto 80 secondi. Postgres 19 per la stess
 applicazione è stato fermato nella sandbox, perché non sa leggere i dati scritti da
 Postgres 17; i container in esecuzione non sono mai stati toccati.
 
+## Aggiornamenti autonomi
+
+Con **Installa aggiornamenti** su *autonomo*, ogni versione offerta viene prima
+**esaminata su una copia dei dati**, e una versione che supera l'esame viene adottata da
+sé nella finestra di manutenzione, con un rapporto. La scelta vale per applicazione;
+**Impostazioni, Applicazioni** contiene il valore predefinito per le nuove
+(`GET`/`PUT /api/apps/update-default`). Due interruttori la estendono, entrambi spenti
+all'inizio: *anche nuove versioni principali* e *anche quando può fare di più* (lo accende
+solo un amministratore, mai un'IA). Finché un nodo esegue ancora un OpsTend più vecchio,
+*autonomo* funziona come *automatico* e gli endpoint degli esami rispondono `409`.
+
+**I sei passi.** Ogni esame è un documento a sé (`GET /api/workloads/{id}/reviews`), nella
+scheda **Versioni** dell'applicazione:
+
+| # | Passo | Senza modello | Con il modello di Zorec |
+| --- | --- | --- | --- |
+| 1 | Trovato | le immagini esatte, per digest | lo stesso |
+| 2 | Note | righe segnate dalle regole di parole chiave; per una versione più recente una riga segnata ti aspetta | le note vengono lette in un modulo: rotture, passi a mano, nuove impostazioni, migrazioni, ognuno con la sua riga citata |
+| 3 | Funzione | backup, la nuova versione su una copia, i controlli dell'adattatore, sonde contro la versione in esecuzione e la copia | in più sonde scelte da Zorec e un giudizio dei log della copia |
+| 4 | Sicurezza | diritti confrontati con la versione in esecuzione, scansione delle immagini, nuovi rilievi | lo stesso; decidono le regole |
+| 5 | Adattatore | saltato | se il passo 3 è fallito: fino a tre nuove versioni dell'adattatore (`<version>+zorec.<n>`), i passi 3 e 4 di nuovo con ognuna |
+| 6 | Piano | il verdetto secondo regole fisse | lo stesso |
+
+**Il verdetto** segue regole fisse, mai un modello da solo. *Superato*: prova, controlli e
+sonde superati, nessun diritto in più, nessun nuovo rilievo da *alto* in su (o sfruttato
+noto), nessun passo a mano né nuova impostazione obbligatoria nominati. *Attende*: qualcosa
+richiede una persona (diritti in più o una versione principale senza il suo interruttore,
+un passo a mano, una nuova impostazione, un nuovo rilievo, un modello che ha trovato errori
+nei log, nessuna prova possibile). *Fallito*: la prova, un controllo o una sonda è fallita e
+nessun adattatore adattato l'ha risolto.
+
+**Le sonde** sono di tipi fissi: `http` (un GET con stato e testo attesi), `tcp`, `command`
+(uno dei controlli propri dell'adattatore, mai un comando libero), `page` (la pagina
+iniziale e fino a dieci link che nomina dentro l'applicazione, ognuno sotto 500) e `same`
+(stesso stato e stessa forma sulla versione in esecuzione e sulla copia). Al massimo venti;
+ognuna parte dalla rete propria dell'applicazione, verso la copia e, in sola lettura, verso
+l'applicazione in esecuzione. I reindirizzamenti non vengono seguiti.
+
+**L'adozione.** Un esame superato pianifica il lavoro di aggiornamento di oggi per la
+prossima finestra di manutenzione. Mantiene la sua categoria (correzioni o versioni più
+recenti); la policy lo approva grazie all'esame, mentre l'arresto di emergenza, i budget,
+le attese e la finestra continuano a valere. Dove quella categoria si limita a segnalare,
+nulla viene adottato. Al suo momento il lavoro procede come ogni aggiornamento: backup, la
+nuova versione **di nuovo** su una copia, passaggio, controlli, ritorno indietro in caso di
+errore. Una versione annullata non viene adottata di nuovo da sé: per essa non si crea né un nuovo esame né un nuovo lavoro di adozione, e il motivo del fallimento compare con l'offerta. Anche l'esame stesso inizia nella finestra di manutenzione, perché il backup della sua prova ferma per un momento l'applicazione. Un aggiornamento dell'adattatore le cui immagini sono costruite dal codice sorgente attende una persona, perché l'adozione le ricostruirebbe. Sull'esame puoi
+**adottare ora**, **spostarlo** a più tardi o **sospenderlo** (`POST …/reviews/{review}/plan`,
+operatore); un amministratore **approva** un esame che attende (`POST …/approve`).
+*Aggiornamento senza prova* resta la decisione di una persona connessa a OpsTend.
+
+**Un adattatore adattato** mantiene id e origine, usa esattamente le immagini esaminate e
+non può nominarne altre. La policy lo approva (audit `adapter.approve`, attore `zorec`) per
+l'aggiornamento di questa applicazione solo quando l'esame è stato superato con esso. Un
+adattatore scritto nel tuo cluster riceve allora quella versione; uno integrato in OpsTend
+resta com'è, l'applicazione usa la definizione adattata e la prossima versione della
+sorgente torna a prevalere.
+
+### Che cosa può fare Zorec
+
+- **Leggere come dati:** note di rilascio, log della copia, risposte delle sonde, tagliati a
+  una lunghezza fissa e recintati come testo non affidabile. Durante un esame Zorec non ha
+  strumenti.
+- **Rispondere in moduli:** il modulo delle note, un elenco di sonde, un giudizio dei log,
+  una bozza di adattatore. Una voce conta solo dove cita una riga reale; una sonda solo se
+  si adatta al suo tipo e all'applicazione. Una risposta che non si adatta due volte non
+  conta, e il passo continua come senza modello.
+- **Mai:** una shell su un host, una richiesta fuori dall'applicazione, una modifica
+  all'applicazione in esecuzione, l'approvazione di un *aggiornamento senza prova*, una
+  modifica della propria regola.
+- **Quale modello:** come per scrivere adattatori (**Impostazioni, IA**): un modello fuori
+  dalla tua rete solo con il permesso di inviare fuori i dati della flotta. Un esame con
+  modello alla volta; il rapporto nomina il modello.
+
+**Le notifiche** dicono quando un aggiornamento ti aspetta, è stato adottato o annullato
+(nominando che cosa una versione può fare in più) e, se lo attivi, quando uno è
+pianificato ([notifiche](../notifications.md)). I programmi di IA possono elencare e
+leggere gli esami e prepararne uno (`list_update_reviews`, `get_update_review`,
+`prepare_update_review`); una persona lo avvia.
+
 ## Limiti di oggi
 
 - L'applicazione non è disponibile tra il passo 3 e la fine del passo 4.
-- Decidono i controlli. Una nuova versione che risponde ma si comporta male non viene
-  notata.
+- Decidono i controlli e le sonde. Una nuova versione che risponde ma si comporta male
+  dove nessuna sonda guarda non viene notata.
 - I passi che un produttore vuole fatti a mano tra una versione e l'altra non li esegue
   OpsTend: leggi le note di rilascio in **Versioni** prima delle versioni più recenti e
-  principali.
+  principali. Con *autonomo* un esame che trova un tale passo ti aspetta.
 - Le note di rilascio coprono i repository pubblici su GitHub, GitLab.com e Codeberg.
   I changelog richiedono intestazioni di versione in Markdown. Gli avvisi richiedono
   una versione in esecuzione nota con esattezza.

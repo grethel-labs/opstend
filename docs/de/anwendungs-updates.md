@@ -2,9 +2,12 @@
 
 [English](../app-updates.md) · **Deutsch** · [Français](../fr/mises-a-jour-applications.md) · [Italiano](../it/aggiornamenti-applicazioni.md) · [Español](../es/actualizaciones-aplicaciones.md)
 
-OpsTend sucht zweimal am Tag nach neueren Versionen der Images, die jede Anwendung
-ausführt (oder wenn du auf ihrer Seite **Nach neuen Versionen suchen** drückst), und
-installiert sie sicher.
+OpsTend sucht nach neueren Versionen der Images, die jede Anwendung ausführt, standardmäßig
+alle 6 Stunden (alle 1 bis 24 Stunden oder nur auf Anfrage: `GET`/`PUT /api/catalog/look`),
+und wenn du auf ihrer Seite **Nach neuen Versionen suchen** drückst; eine Suche im Katalog
+(`POST /api/catalog/published/look`) prüft danach auch alle laufenden Anwendungen.
+Es installiert sie sicher, und mit der Regel *autonom* prüft es sie zuerst auf einer Kopie
+([autonome Updates](#autonome-updates)).
 
 ## Was als Update zählt
 
@@ -74,7 +77,8 @@ geprüft. Jede Anfrage ist auf 15 Sekunden und 4 MB begrenzt.
 
 **Nur reiner Text.** Versionshinweise sind Texte, die andere geschrieben haben. OpsTend
 behält sie als reinen Text (das HTML des Feeds wird zu Text), höchstens 3.000 Zeichen pro
-Release mit einem Link zum Rest, und gibt sie nie einem Modell. Die App zeigt sie nie als
+Release mit einem Link zum Rest, und gibt sie nur unter der Regel *autonom* einem Modell, gekürzt und als Daten
+eingezäunt ([was Zorec darf](#was-zorec-darf)). Die App zeigt sie nie als
 HTML: Einen kleinen Teil ihres Markdowns zeigt sie mit eigenen Elementen (Überschriften,
 Aufzählungen, Zitate und GitHubs Hinweisblöcke mit einfacher Bezeichnung, Code und Links
 nur zu https-Adressen, die zeigen, wohin sie führen), alles andere als Text.
@@ -298,13 +302,93 @@ erhalten; Sandbox-Test, Backup und Umschalten dauerten 80 Sekunden. Postgres 19 
 dieselbe Anwendung wurde in der Sandbox gestoppt, weil es Daten nicht lesen kann, die
 Postgres 17 geschrieben hat; die laufenden Container wurden nie angefasst.
 
+## Autonome Updates
+
+Steht **Updates installieren** auf *autonom*, wird jede angebotene Version zuerst **auf einer
+Kopie der Daten geprüft**, und eine Version, die besteht, wird im Wartungsfenster von selbst
+übernommen, mit einem Bericht. Die Wahl gilt je Anwendung; unter **Einstellungen,
+Anwendungen** steht die Vorgabe für neue (`GET`/`PUT /api/apps/update-default`). Zwei
+Schalter erweitern sie, beide anfangs aus: *auch neue Hauptversionen* und *auch wenn sie
+mehr darf* (diesen schaltet nur ein Administrator ein, nie eine KI). Solange ein Knoten
+noch ein älteres OpsTend ausführt, wirkt *autonom* wie *automatisch*, und die Endpunkte der
+Prüfungen antworten mit `409`.
+
+**Die sechs Schritte.** Jede Prüfung ist ein eigenes Dokument
+(`GET /api/workloads/{id}/reviews`), zu sehen im Reiter **Versionen** der Anwendung:
+
+| # | Schritt | Ohne Modell | Mit Zorecs Modell |
+| --- | --- | --- | --- |
+| 1 | Gefunden | die genauen Images, per Digest | dasselbe |
+| 2 | Hinweise | Zeilen nach den Stichwortregeln markiert; bei einer neueren Version wartet eine markierte Zeile auf dich | die Hinweise werden in ein Formular gelesen: Brüche, Schritte von Hand, neue Einstellungen, Migrationen, jeweils mit ihrer Zeile zitiert |
+| 3 | Funktion | Sicherung, die neue Version auf einer Kopie, die Prüfungen des Adapters, Proben gegen die laufende Version und die Kopie | dazu Proben, die Zorec wählt, und ein Urteil über die Protokolle der Kopie |
+| 4 | Sicherheit | Rechte mit der laufenden Version verglichen, Image-Scan, neue Befunde | dasselbe; die Regeln entscheiden |
+| 5 | Adapter | übersprungen | wenn Schritt 3 scheiterte: bis zu drei neue Versionen des Adapters (`<version>+zorec.<n>`), Schritte 3 und 4 mit jeder erneut |
+| 6 | Plan | das Urteil nach festen Regeln | dasselbe |
+
+**Das Urteil** folgt festen Regeln, nie einem Modell allein. *Bestanden*: Versuch,
+Prüfungen und Proben bestanden, keine weiteren Rechte, kein neuer Befund ab *hoch* (oder
+bekannt ausgenutzt), kein Schritt von Hand und keine neue Pflichteinstellung genannt.
+*Wartet*: Etwas braucht einen Menschen (weitere Rechte oder eine Hauptversion ohne ihren
+Schalter, ein Schritt von Hand, eine neue Einstellung, ein neuer Befund, ein Modell, das
+Fehler in den Protokollen fand, kein Versuch möglich). *Gescheitert*: Der Versuch, eine
+Prüfung oder eine Probe scheiterte, und kein angepasster Adapter half.
+
+**Proben** haben feste Arten: `http` (ein GET mit erwartetem Status und Text), `tcp`,
+`command` (eine der eigenen Prüfungen des Adapters, nie ein freier Befehl), `page` (die
+Startseite und bis zu zehn Links in der Anwendung, die sie nennt, jeweils unter 500) und
+`same` (gleicher Status und gleiche Form bei laufender Version und Kopie). Höchstens zwanzig;
+jede läuft aus dem eigenen Netz der Anwendung, gegen die Kopie und, nur lesend, gegen die
+laufende Anwendung. Weiterleitungen werden nicht verfolgt.
+
+**Die Übernahme.** Eine bestandene Prüfung plant den Update-Auftrag von heute für das
+nächste Wartungsfenster. Er behält seine Kategorie (Korrekturen oder neuere Versionen);
+die Richtlinie gibt ihn wegen der Prüfung frei, während Notaus, Budgets, Wartezeiten und
+das Fenster weiter gelten. Wo diese Kategorie nur meldet, wird nichts übernommen. Zu seiner
+Zeit läuft der Auftrag wie jedes Update: Sicherung, die neue Version **noch einmal** auf
+einer Kopie, Umschalten, Prüfungen, Zurückgehen bei einem Fehler. Eine zurückgenommene
+Version wird nicht von selbst wieder übernommen: Für sie entsteht weder eine neue Prüfung noch ein neuer Übernahme-Auftrag, und warum sie nicht lief, steht beim Angebot. Auch die Prüfung selbst beginnt im Wartungsfenster, weil das Backup für ihren Probelauf die Anwendung kurz anhält. Ein Adapter-Update, dessen Images aus dem Quellcode gebaut werden, wartet auf eine Person, weil die Übernahme sie neu bauen würde. An der Prüfung kannst du **jetzt
+übernehmen**, sie auf eine spätere Zeit **verschieben** oder **anhalten**
+(`POST …/reviews/{review}/plan`, Operator); ein Administrator **gibt** eine wartende
+Prüfung **frei** (`POST …/approve`). *Update ohne Versuch* bleibt die Entscheidung eines
+Menschen, der in OpsTend angemeldet ist.
+
+**Ein angepasster Adapter** behält seine ID und Herkunft, nutzt genau die geprüften Images
+und darf keine anderen nennen. Die Richtlinie gibt ihn (Protokoll `adapter.approve`,
+Akteur `zorec`) nur für das Update dieser Anwendung frei, und nur wenn die Prüfung mit ihm
+bestand. Ein in deinem Cluster geschriebener Adapter bekommt dann diese Version; ein in
+OpsTend eingebauter bleibt, wie er ist, die Anwendung läuft mit der angepassten Definition,
+und die nächste Version der Quelle gilt wieder.
+
+### Was Zorec darf
+
+- **Als Daten lesen:** Versionshinweise, die Protokolle der Kopie, die Antworten der
+  Proben, auf eine feste Länge gekürzt und als nicht vertrauenswürdiger Text eingezäunt.
+  Während einer Prüfung hat Zorec kein Werkzeug.
+- **In Formularen antworten:** das Hinweisformular, eine Liste von Proben, ein Urteil über
+  Protokolle, ein Adapterentwurf. Ein Eintrag zählt nur, wo er eine echte Zeile zitiert;
+  eine Probe nur, wenn sie zu ihrer Art und zur Anwendung passt. Eine Antwort, die zweimal
+  nicht passt, zählt als keine, und der Schritt geht wie ohne Modell weiter.
+- **Nie:** eine Shell auf einem Host, eine Anfrage außerhalb der Anwendung, eine Änderung
+  an der laufenden Anwendung, die Freigabe von *Update ohne Versuch*, eine Änderung der
+  eigenen Regel.
+- **Welches Modell:** wie beim Entwerfen von Adaptern (**Einstellungen, KI**): ein Modell
+  außerhalb deines Netzes nur mit der Erlaubnis, Flottendaten hinauszuschicken. Eine
+  Prüfung mit Modell zur Zeit; der Bericht nennt das Modell.
+
+**Benachrichtigungen** sagen, wenn ein Update auf dich wartet, übernommen oder
+zurückgenommen wurde (mit dem, was eine Version mehr darf), und, wenn du es einschaltest,
+wenn eines geplant ist ([Benachrichtigungen](../notifications.md)). KI-Programme können
+Prüfungen auflisten, lesen und eine vorbereiten (`list_update_reviews`,
+`get_update_review`, `prepare_update_review`); ein Mensch startet sie.
+
 ## Grenzen heute
 
 - Die Anwendung ist zwischen Schritt 3 und dem Ende von Schritt 4 nicht verfügbar.
-- Die Prüfungen entscheiden. Eine neue Version, die antwortet, sich aber falsch verhält,
-  fällt nicht auf.
+- Die Prüfungen und Proben entscheiden. Eine neue Version, die antwortet, sich aber dort
+  falsch verhält, wo keine Probe hinsieht, fällt nicht auf.
 - Schritte, die ein Hersteller zwischen Versionen von Hand verlangt, führt OpsTend nicht
   aus: Lies vor neueren Versionen und Hauptversionen die Versionshinweise unter **Versionen**.
+  Unter *autonom* wartet eine Prüfung, die einen solchen Schritt findet, auf dich.
 - Versionshinweise stammen aus öffentlichen Repositorys auf GitHub, GitLab.com und Codeberg.
   Changelogs brauchen Markdown-Versionsüberschriften. Sicherheitsmeldungen benötigen eine
   genau bekannte laufende Version.

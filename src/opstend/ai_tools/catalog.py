@@ -225,6 +225,26 @@ TOOLS: tuple[Tool, ...] = (
     ),
     _read("list_updates", "Updates", "Waiting updates and the rollout plan.", "/api/updates"),
     _read(
+        "list_update_reviews",
+        "Update reviews",
+        "The reviews of an application's updates, newest first: the version, its state "
+        "(running, passed, waits, failed, taken_over, taken_back, cancelled), the six steps "
+        "with their findings, and why it waits or failed. The verdict follows fixed rules.",
+        "/api/workloads/{id}/reviews",
+        params={"id": _id("application")},
+        required=("id",),
+        items="",
+    ),
+    _read(
+        "get_update_review",
+        "Update review",
+        "One review of an application's update in full, with the probes run against the "
+        "running version and the copy.",
+        "/api/workloads/{id}/reviews/{review}",
+        params={"id": _id("application"), "review": _id("review")},
+        required=("id", "review"),
+    ),
+    _read(
         "directory_overview",
         "Directory",
         "The fleet's Directory (FreeIPA): whether it answers and since when not, its host "
@@ -401,6 +421,20 @@ TOOLS: tuple[Tool, ...] = (
         role=Role.OPERATOR,
         changes=True,
         application_access=True,
+    ),
+    Tool(
+        "prepare_update_review",
+        "Prepare an update review",
+        "Prepare a job that reviews the version offered for an application on a copy of "
+        "its data, without changing it: release notes, the new version tried with probes, "
+        "rights and security compared. It waits for a person to approve it. A review never "
+        "installs anything; what happens after it is the application's update rule.",
+        "POST",
+        "/api/workloads/{id}/reviews",
+        params={"id": _id("application")},
+        required=("id",),
+        role=Role.OPERATOR,
+        changes=True,
     ),
     Tool(
         "prepare_application_trial",

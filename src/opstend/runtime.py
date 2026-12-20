@@ -2171,6 +2171,7 @@ class Runtime:
         key = self.approval_key() if channel.approve_links else None
         jobs = self.engine.list(open_only=True)
         items = notify.waiting(self.incidents, jobs, channel.language, self.linkable)
+        items += self._review_items(channel.language, channel.scheduled_updates)
         state = json.loads(self.store.meta(notify.SENT) or "{}")
         ready, remembered = notify.due(items, state, datetime.now(UTC))
         delivered = True
@@ -2199,6 +2200,14 @@ class Runtime:
             return None
         return lambda item: "/approve/" + approval_links.make(key, item.job, item.fingerprint, user)
 
+    def _review_items(self, lang: str, scheduled: bool) -> list[notify.Item]:
+        told = ("waits", "taken_over", "taken_back", "passed")
+        found = [d for d in self.store.list(reviews.KIND) if d.get("state") in told]
+        if not found:
+            return []
+        names = {d["id"]: str(d.get("name") or d["id"]) for d in self.store.list("workload")}
+        return notify.review_items(found, names, lang, datetime.now(UTC), scheduled)
+
     async def _push(
         self,
         ready: list[notify.Item],
@@ -2219,6 +2228,7 @@ class Runtime:
             # The same items, in this person's language.
             wanted = {i.id for i in ready}
             everything = notify.waiting(self.incidents, jobs, lang, self.linkable)
+            everything += self._review_items(lang, channel.scheduled_updates)
             items = [i for i in everything if i.id in wanted]
             approve = (
                 self._approver(key, sub.user) if (user or {}).get("role") != "viewer" else None

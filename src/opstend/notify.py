@@ -75,6 +75,9 @@ class Channel(Stored):
     mail_to: str = Field(default="", max_length=1000, pattern=rf"^({MAIL}(\s*,\s*{MAIL})*)?$")
     # Changes waiting for approval carry a one-time link that approves as this account.
     approve_links: bool = False
+    # Also tell when a reviewed update is scheduled (taken over, taken back and waiting
+    # updates are always told).
+    scheduled_updates: bool = False
     approve_as: str = Field(default="", max_length=64)
 
     @field_validator("url", "app_url")
@@ -151,6 +154,52 @@ def waiting(
                     job=job.id if link else "", fingerprint=job.fingerprint if link else "",
                 )
             )  # fmt: skip
+    return out
+
+
+# How long an update taken over or taken back is told about.
+RECENT = timedelta(days=3)
+
+
+def review_items(
+    reviews: list[dict[str, Any]],
+    names: dict[str, str],
+    lang: str,
+    now: datetime,
+    scheduled: bool = False,
+) -> list[Item]:
+    """What the reviews of autonomous updates tell (docs/design-autonomous-updates.md):
+    an update that waits for a person, one taken over, one taken back, and, when asked
+    for, one scheduled. A message about a version that may do more names it."""
+    from opstend.workloads.reviews.model import UpdateReview
+
+    out = []
+    for doc in reviews:
+        r = UpdateReview.model_validate(doc)
+        name = names.get(r.workload, r.workload)
+        grew = [f.text for s in r.steps for f in s.findings if f.growth]
+        recent = now - datetime.fromisoformat(r.updated_at) <= RECENT
+        if r.state == "waits":
+            title = _in(lang, "The update of {name} to {version} waits for you", name=name,
+                        version=r.to_version)  # fmt: skip
+            detail = " ".join(x.text for x in r.reasons[:3])
+        elif r.state == "taken_over" and recent:
+            title = _in(lang, "{name} was updated to {version}", name=name, version=r.to_version)
+            detail = " ".join(grew)
+        elif r.state == "taken_back" and recent:
+            title = _in(lang, "The update of {name} to {version} was taken back", name=name,
+                        version=r.to_version)  # fmt: skip
+            detail = " ".join(x.text for x in r.reasons[-1:])
+        elif r.state == "passed" and scheduled and r.scheduled_for:
+            title = _in(lang, "The update of {name} to {version} is scheduled for {when}",
+                        name=name, version=r.to_version, when=r.scheduled_for[:16].replace("T", " "))  # fmt: skip
+            detail = " ".join(grew)
+        else:
+            continue
+        kind = "scheduled" if r.state == "passed" else r.state
+        out.append(
+            Item(f"review:{r.id}:{kind}", title, detail, f"/apps/{r.workload}", urgent=False)
+        )
     return out
 
 

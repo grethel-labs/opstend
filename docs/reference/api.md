@@ -4298,6 +4298,7 @@ Body (`NewChannel`):
 | `mail_from` | string |  |  |
 | `mail_to` | string |  |  |
 | `approve_links` | boolean | `false` |  |
+| `scheduled_updates` | boolean | `false` |  |
 | `approve_as` | string |  |  |
 | `token` | string |  |  |
 

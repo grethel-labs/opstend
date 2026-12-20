@@ -50,6 +50,7 @@ def growth(facts: Facts) -> Finding | None:
     return Finding(
         text=tr("It may do more than the running version: {what}.", what="; ".join(facts.wider)),
         level="attention",
+        growth=True,
     )
 
 

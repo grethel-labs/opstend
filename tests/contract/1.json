@@ -709,6 +709,16 @@
     "id"
    ]
   },
+  "MCP get_update_review": {
+   "required": [
+    "body:id",
+    "body:review"
+   ],
+   "body": [
+    "id",
+    "review"
+   ]
+  },
   "MCP get_vm_or_container": {
    "required": [
     "body:id"
@@ -765,6 +775,16 @@
   "MCP list_systems": {
    "required": [],
    "body": [
+    "limit",
+    "search"
+   ]
+  },
+  "MCP list_update_reviews": {
+   "required": [
+    "body:id"
+   ],
+   "body": [
+    "id",
     "limit",
     "search"
    ]
@@ -904,6 +924,14 @@
     "rules",
     "scope",
     "services"
+   ]
+  },
+  "MCP prepare_update_review": {
+   "required": [
+    "body:id"
+   ],
+   "body": [
+    "id"
    ]
   },
   "MCP prepare_update_rollout": {
@@ -2583,6 +2611,7 @@
     "language",
     "mail_from",
     "mail_to",
+    "scheduled_updates",
     "smtp_host",
     "smtp_port",
     "smtp_security",

@@ -2,8 +2,12 @@
 
 **English** · [Deutsch](de/anwendungs-updates.md) · [Français](fr/mises-a-jour-applications.md) · [Italiano](it/aggiornamenti-applicazioni.md) · [Español](es/actualizaciones-aplicaciones.md)
 
-OpsTend looks twice a day for newer versions of the images each application runs (or
-when you press **Look for new versions** on its page) and installs them safely.
+OpsTend looks for newer versions of the images each application runs every 6 hours by
+default (every 1 to 24 hours, or only when asked: `GET`/`PUT /api/catalog/look`), and when
+you press **Look for new versions** on its page; **Look now** in the catalog
+(`POST /api/catalog/published/look`) also checks all running applications afterwards.
+It installs them safely, and with the rule *autonomous* it first reviews them on a copy
+([autonomous updates](#autonomous-updates)).
 
 ## What counts as an update
 
@@ -73,7 +77,8 @@ their ETag. Every request has a time-out of 15 seconds and at most 4 MB.
 
 **Plain text only.** Release notes are text written by others. OpsTend keeps them as plain
 text (the HTML of the feed becomes text), at most 3,000 characters per release with a link
-to the rest, and never gives them to a model. The app never shows them as HTML: it shows a
+to the rest, and gives them to a model only under the rule *autonomous*, cut and fenced
+as data ([what Zorec may do](#what-zorec-may-do)). The app never shows them as HTML: it shows a
 small part of their Markdown as its own elements (headings, list items, quotes and GitHub's
 alerts with a plain label, code spans, and links to https addresses only, which show where
 they lead), and everything else as text.
@@ -278,12 +283,85 @@ switch took 80 seconds. Postgres 19 for the same application was stopped in the 
 because it cannot read data written by Postgres 17; the running containers were never
 touched.
 
+## Autonomous updates
+
+With **Install updates** set to *autonomous*, every offered version is **reviewed on a copy
+of the data** first, and a version that passes is taken over in the maintenance window by
+itself, with a report. The choice is per application; **Settings, Applications** has the
+default for new ones (`GET`/`PUT /api/apps/update-default`). Two switches widen it, both
+off by default: *also new major versions*, and *also when it may do more* (only an
+administrator, never an AI, switches this one on). While a node still runs an older
+OpsTend, *autonomous* works as *automatic* and the review endpoints answer `409`.
+
+**The six steps.** Each review is a document of its own (`GET /api/workloads/{id}/reviews`),
+in the application's **Versions** tab:
+
+| # | Step | Without a model | With Zorec's model |
+| --- | --- | --- | --- |
+| 1 | Found | the exact images, by digest | the same |
+| 2 | Notes | lines marked by the keyword rules; for a newer version a marked line waits for you | the notes are read into a form: breaking changes, steps by hand, new settings, migrations, each quoting its line |
+| 3 | Function | backup, the new version on a copy, the adapter's checks, probes against the running version and the copy | plus probes Zorec chooses, and a judgement of the copy's logs |
+| 4 | Security | rights compared with the running version, image scan, new findings | the same; the rules decide |
+| 5 | Adapter | skipped | when step 3 failed: up to three new versions of the adapter (`<version>+zorec.<n>`), steps 3 and 4 again with each |
+| 6 | Plan | the verdict by fixed rules | the same |
+
+**The verdict** follows fixed rules, never a model alone. *Passed*: trial, checks and probes
+passed, no wider rights, no new finding at *high* or above (or known exploited), no step
+by hand or new required setting named. *Waits*: something needs a person (wider rights or
+a major version without its switch, a step by hand, a new setting, a new finding, a model
+that found errors in the logs, no trial possible). *Failed*: the trial, a check or a probe
+failed and no adapted adapter fixed it.
+
+**Probes** are of fixed kinds: `http` (a GET with an expected status and text), `tcp`,
+`command` (one of the adapter's own checks, never a free command), `page` (the start page
+and up to ten links it names inside the application, each below 500) and `same` (the same
+status and shape on the running version and the copy). At most twenty; each runs from
+inside the application's own network, against the copy and, read-only, against the
+running application. Redirects are not followed.
+
+**The takeover.** A passed review schedules the update job of today for the next
+maintenance window. It keeps its category (fixes or newer versions); the policy approves
+it because of the review, while the kill switch, budgets, cooldowns and the window still
+apply. Where that category only reports, nothing is taken over. At its time the job runs
+as every update: backup, the new version on a copy **again**, switch, checks, going back
+on failure. A version taken back is not taken over again by itself: no new review or takeover job is made for it, and why it did not work shows with the offer. The review itself also starts in the maintenance window, since its trial backup stops the application for a moment. An adapter update whose images are built from source waits for a person, since the takeover would build them again. On the review you can
+**take over now**, **move** it to a later time or **hold** it (`POST …/reviews/{review}/plan`,
+operator); an administrator **approves** a review that waits (`POST …/approve`). *Update
+without a trial* stays the decision of a person signed in to OpsTend.
+
+**An adapted adapter** keeps its id and origin, uses exactly the images under review and
+may name no other. The policy approves it (audit `adapter.approve`, actor `zorec`) for this
+application's update only when the review passed with it. An adapter written in your
+cluster then gets that version; one built into OpsTend stays as it is, the application
+runs the adapted definition, and the next version from the source wins again.
+
+### What Zorec may do
+
+- **Read as data:** release notes, the copy's logs, the probes' answers, cut to a fixed
+  length and fenced as untrusted text. Zorec has no tool during a review.
+- **Answer in forms:** the notes form, a list of probes, a judgement of logs, an adapter
+  draft. An item counts only where it quotes a real line; a probe only when it fits its
+  kind and the application. An answer that does not fit twice counts as none, and the step
+  goes on as without a model.
+- **Never:** a shell on a host, a request outside the application, a change to the running
+  application, an approval of *update without a trial*, a change of its own rule.
+- **Which model:** as for drafting adapters (**Settings, AI**): a model outside your
+  network only with the permission to send fleet data out. One review with a model at a
+  time; the report names the model.
+
+**Notifications** tell when an update waits for you, was taken over or was taken back
+(naming what a version may do more), and, if you switch it on, when one is scheduled
+([notifications](notifications.md)). AI programs can list and read reviews and prepare one
+(`list_update_reviews`, `get_update_review`, `prepare_update_review`); a person starts it.
+
 ## Limits today
 
 - The application is unavailable between step 3 and the end of step 4.
-- The checks decide. A new version that answers but misbehaves is not noticed.
+- The checks and probes decide. A new version that answers but misbehaves where no probe
+  looks is not noticed.
 - Steps a vendor wants done by hand between versions are not carried out by OpsTend: read
-  the release notes under **Versions** before newer and major versions.
+  the release notes under **Versions** before newer and major versions. Under *autonomous*
+  a review that finds such a step waits for you.
 - Release notes cover public repositories on GitHub, GitLab.com and Codeberg.
   Changelogs need Markdown version headings. Advisory matching still requires an exact
   running version.

@@ -238,3 +238,51 @@ async def test_webhooks_are_signed_as_standard_webhooks_prescribe():
     assert json.loads(sent.content)["type"] == "opstend.attention"
     await notify.deliver(channel, message, None, httpx.MockTransport(answer))
     assert "webhook-signature" not in seen[1].headers
+
+
+def _review(state, **more):
+    from opstend.workloads.reviews.model import Finding, Reason, new_review
+
+    r = new_review(
+        "wiki", "minor", "1.2", "1.3", {"web": "ghcr.io/acme/wiki:1.3@sha256:" + "a" * 64}
+    )
+    r.state = state
+    r.updated_at = more.pop("updated_at", NOW.isoformat())
+    if state == "waits":
+        r.reasons = [Reason(kind="wider_rights", text="It may reach the internet.")]
+    if more.pop("grew", False):
+        r.at("security").findings.append(
+            Finding(text="It may do more than the running version: port 22.", level="attention",
+                    growth=True)
+        )  # fmt: skip
+    for k, v in more.items():
+        setattr(r, k, v)
+    return r.model_dump(mode="json")
+
+
+def test_reviews_tell_what_waits_was_taken_over_or_back():
+    reviews = [
+        _review("waits"),
+        _review("taken_over", grew=True, id="wiki:b"),
+        _review("taken_back", id="wiki:c"),
+        _review("taken_over", id="wiki:old", updated_at=(NOW - timedelta(days=10)).isoformat()),
+        _review("running", id="wiki:d"),
+    ]
+    found = notify.review_items(reviews, {"wiki": "Wiki"}, "en", NOW)
+    by = {i.id: i for i in found}
+    assert set(by) == {f"review:{reviews[0]['id']}:waits", "review:wiki:b:taken_over",
+                       "review:wiki:c:taken_back"}  # fmt: skip
+    waits = by[f"review:{reviews[0]['id']}:waits"]
+    assert "Wiki" in waits.title and "1.3" in waits.title
+    assert "internet" in waits.detail and waits.path == "/apps/wiki"
+    # A version taken over by the switch "also when it may do more" says what it may do.
+    assert "port 22" in by["review:wiki:b:taken_over"].detail
+    assert "port 22" not in by["review:wiki:c:taken_back"].detail
+
+
+def test_a_scheduled_takeover_is_told_only_when_asked_for():
+    planned = [_review("passed", scheduled_for=NOW.isoformat(), job="j1")]
+    assert notify.review_items(planned, {"wiki": "Wiki"}, "en", NOW) == []
+    [item] = notify.review_items(planned, {"wiki": "Wiki"}, "de", NOW, scheduled=True)
+    assert item.id.endswith(":scheduled") and "Wiki" in item.title
+    assert notify.Channel().scheduled_updates is False

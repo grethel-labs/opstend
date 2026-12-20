@@ -9,6 +9,10 @@ that waits for approval can be approved right from the message.
 - entries under **Operations → needs you** (marked as high priority with ntfy),
 - changes the automation prepared that wait for your **approval**. Jobs you created
   yourself are not sent.
+- under the update rule *autonomous* ([autonomous updates](app-updates.md#autonomous-updates)):
+  an update that waits for you, one taken over and one taken back (for three days), each
+  naming what a new version may do more than the running one; when an update is
+  scheduled only if you turn on `scheduled_updates` for the channel.
 
 Each is sent once, after it has lasted **two minutes**, so that something that sorts
 itself out stays quiet. If it disappears and comes back, it is sent again. More than
