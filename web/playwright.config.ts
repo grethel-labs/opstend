@@ -6,6 +6,8 @@ const managementPort = port + 3;
 const guidePort = port + 1;
 // A fleet of the size 1.0 is tested at: 200 machines, 800 VMs and containers, 50 applications.
 const largePort = port + 2;
+// The seam between the update band and the API reads a fresh demo that nothing has changed yet.
+const freshPort = port + 6;
 const demo = (listen: number, extra = "") => ({
   command: `uv run opstend demo --listen 127.0.0.1:${listen} --demo-delay 0.05${extra}`,
   cwd: "..",
@@ -24,7 +26,7 @@ const onlineDemo = {
 };
 
 // axe finds the same in every engine; the other engines run the app's own tests.
-const app = { testIgnore: /(management|mobile|long-text|guide|online-demo.*|accessibility|scale|\.unit)\.spec\.ts/ };
+const app = { testIgnore: /(management|shop-reasons|mobile|long-text|guide|online-demo.*|accessibility|scale|\.unit)\.spec\.ts/ };
 const management = { testMatch: /management\.spec\.ts/ };
 const accessibility = { fullyParallel: true, testMatch: /accessibility\.spec\.ts/ };
 const phone = { fullyParallel: true, testMatch: /mobile\.spec\.ts/ };
@@ -38,6 +40,7 @@ const chromium = [
   { name: "desktop-management", use: { ...devices["Desktop Chrome"], viewport, baseURL: `http://127.0.0.1:${managementPort}` }, ...management },
   { name: "accessibility", use: { ...devices["Desktop Chrome"], viewport }, ...accessibility },
   { name: "guide", use: { ...devices["Desktop Chrome"], viewport: { width: 1280, height: 860 }, baseURL: `http://127.0.0.1:${guidePort}` }, testMatch: /guide\.spec\.ts/ },
+  { name: "fresh", use: { ...devices["Desktop Chrome"], viewport, baseURL: `http://127.0.0.1:${freshPort}` }, testMatch: /shop-reasons\.spec\.ts/ },
   { name: "phone", use: { ...devices["Pixel 7"] }, ...phone },
   { name: "narrow", use: { ...devices["Desktop Chrome"], viewport: small }, ...narrow },
   { name: "large", use: { ...devices["Desktop Chrome"], viewport, baseURL: `http://127.0.0.1:${largePort}` }, testMatch: /scale\.spec\.ts/ },
@@ -71,6 +74,7 @@ const servers = [];
 if (["desktop", "accessibility", "phone", "narrow", "firefox", "firefox-narrow", "safari", "iphone", "safari-narrow"].some((name) => selected.has(name))) servers.push(demo(port));
 if ([...selected].some((name) => name.endsWith("-management"))) servers.push(demo(managementPort));
 if (selected.has("guide")) servers.push(demo(guidePort));
+if (selected.has("fresh")) servers.push(demo(freshPort));
 if (selected.has("large")) servers.push(demo(largePort, " --scale 200"));
 if (selected.has("online-demo")) servers.push(onlineDemo);
 
