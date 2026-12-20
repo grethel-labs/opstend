@@ -228,13 +228,14 @@ Program  { id, name, description, category, publisher: str|null, origin: "builti
            found: null|{key, release, file_url, signature: "verified"|"unsigned"|"failed"|"not_checked",
                         problems: [{text}]} }
 Variant  { adapter, label, summary, order, part: bool, version, status,
-           devices: [str], egress: "none"|"allowlist"|"internet", resources: {cpus, memory_mb, storage_gb} }
+           devices: [str], provides: [str], egress: "none"|"allowlist"|"internet", resources: {cpus, memory_mb, storage_gb} }
 Instance { workload, name, variant: adapter id|null, version, host_name: str|null,
            environment: "production"|"sandbox", state, role: "app"|"system", expires_at: str|null,
            checks_passed: bool|null, policy: "autonomous"|"automatic"|"ask"|"off", update: null|Update }
 Update   { state: "available"|"reviewing"|"scheduled"|"running"|"taken_back"|"waits"|"failed",
            version, kind: "rebuild"|"patch"|"minor"|"major"|"adapter", text,
-           step: int|null, steps: int|null, scheduled_for: str|null, job: str|null, review: str|null }
+           step: int|null, steps: int|null, scheduled_for: str|null, job: str|null, review: str|null,
+           reasons: [{text, kind?}] }
 ```
 
 `Program.id` matches `^[a-z0-9][a-z0-9-]{0,39}(@[a-z0-9][a-z0-9-]{0,39})?$`: the `@` form
@@ -247,6 +248,9 @@ A service a source offers that is not taken into the catalog yet is a `Program` 
 the release and the file, `signature` the worst over its images, and its `problems` (with
 problems the page offers no taking). For every other program `found` is `null`.
 
+`Variant.provides` names the slots its adapter provides, as `GET /api/catalog/{id}` shows
+them (for example `public-entry`); `[]` for none.
+
 `waiting` is a higher version beside the program's: `status` `draft` or `tested` (a
 version that waits for its sandbox and approval), `waits` (a followed entry that waits
 for an administrator) or `found` (a source offers it and nobody took it yet).
@@ -257,6 +261,10 @@ release; it is `null` for a version that waits in the adapter's own pending slot
 `update` is `null` when the instance runs the newest version it may get. `text` is one
 sentence in the reader's language. With several open updates of one instance the most
 urgent is shown: running, failed, taken back, waits, reviewing, scheduled, available.
+`reasons` says more than the title, in the same form as `Program.waiting.reasons`: for an
+update review that waits (also one a person held), was taken back or failed, its reasons
+with their `kind` (`reviews.model.ReasonKind`); for a failed update job one reason, the
+error of its failed step, without `kind`. Empty means nothing beyond the title.
 
 ### Other endpoints
 

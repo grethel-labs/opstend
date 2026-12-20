@@ -422,3 +422,55 @@ def test_a_real_review_and_the_fleet_default_show_on_the_page(demo):
     changed = demo.put("/api/apps/update-default", json={"policy": "ask"})
     assert changed.status_code == 200, changed.text
     assert demo.get("/api/apps/overview").json()["update_default"] == "ask"
+
+
+def _instance(demo, workload):
+    shown = [i for p in demo.get("/api/apps/overview").json()["programs"] for i in p["instances"]]
+    (found,) = [i for i in shown if i["workload"] == workload]
+    return found
+
+
+def test_a_held_review_says_why_it_waits(demo):
+    """`Instance.update.reasons`: a review that waits shows its reasons, with their kind
+    (C's `reviews.store`)."""
+    from opstend.workloads.reviews import store as reviews
+    from test_update_reviews_api import APP, _takeover, wait_for
+
+    doc = demo.rt.store.get("workload", APP)
+    demo.rt.store.put("workload", APP, {**doc, "updates": "autonomous"})
+    assert _instance(demo, APP)["update"]["reasons"] == []
+    assert demo.post(f"/api/workloads/{APP}/reviews").status_code == 200
+    review = wait_for(
+        lambda: (r := reviews.open_review(demo.rt.store, APP)) and r.state == "passed" and r
+    )
+    _takeover(demo.rt, demo, review)
+    held = demo.post(f"/api/workloads/{APP}/reviews/{review.id}/plan", json={"action": "hold"})
+    assert held.status_code == 200, held.text
+    update = _instance(demo, APP)["update"]
+    assert update["state"] == "waits" and update["review"] == review.id
+    (reason,) = update["reasons"]
+    assert reason["kind"] == "held" and reason["text"].startswith("Held by ")
+
+
+def test_a_failed_update_says_what_failed(demo):
+    """A failed update job: one reason, the error of the step that failed, no kind."""
+    update = _instance(demo, "push")["update"]
+    assert update["state"] == "failed"
+    assert update["reasons"] == [{"text": "The trial on a copy did not pass its checks."}]
+
+
+def test_an_update_without_reasons_has_an_empty_list():
+    found = programs.update_of(workload(), OFFER, [], None)
+    assert found is not None and found["reasons"] == []
+
+
+def test_a_variant_names_the_slots_its_adapter_provides(demo):
+    """`Variant.provides`: the slots as `/api/catalog/{id}` shows them, [] for none."""
+    listed = {p["id"]: p for p in demo.get("/api/apps/overview").json()["programs"]}
+    (caddy,) = listed["caddy"]["variants"]
+    assert caddy["provides"] == ["public-entry"]
+    assert caddy["provides"] == demo.get("/api/catalog/caddy").json()["provides"]
+    (whoami,) = listed["whoami"]["variants"]
+    assert whoami["provides"] == []
+    one = demo.get("/api/apps/programs/caddy").json()
+    assert one["variants"][0]["provides"] == ["public-entry"]
