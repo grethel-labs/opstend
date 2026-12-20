@@ -45,7 +45,10 @@ own, GTT (shared system memory) on an APU. GTT is not counted against a containe
 memory limit, so an engine that took more would stop the whole host. On the CPU the
 same 85 % applies to the host's free memory as placement counts it. OpsTend reads the
 GPU's memory from its driver (amdgpu: `mem_info_vram_*`, `mem_info_gtt_*`); a GPU whose
-driver does not say is sized against the system memory. The context chosen is the
+driver does not say is sized against the system memory. A GPU counts as sharing the
+system memory when it has less than 4 GiB of its own, or when its driver reports at
+least four times as much shared memory as its own (an APU whose firmware gives it 4 GiB
+or more). The context chosen is the
 longest that fits, up to 262144 tokens on a GPU and 32768 on a CPU (a CPU reads some 40
 tokens a second, so a longer window would take minutes to fill). The disk must hold the
 download plus 2 GB.
@@ -352,6 +355,32 @@ has switched models, it keeps the active model itself (`state/active.json`), and
 API: `GET /api/model-table`, `GET /api/model-table/inspect`, `POST /api/model-table`,
 `DELETE /api/model-table/{id}` (refused while an engine runs the model or keeps its files),
 `POST /api/model-service/replace`.
+
+## Discovered candidates
+
+An engine whose setting `hub_catalog` names Hugging Face repositories (at most ten) lists
+what it finds there. **Settings, Inference, Models** shows these candidates per engine:
+repository, commit, license, last check, files and the state of their verification. Names
+and licenses are the registry's words. An admin can have the engine read the repositories
+again, and have it verify chosen files: it downloads them into its admission quarantine and
+scans each whole file with YARA-X.
+
+A verified candidate is added with the same job as any model. OpsTend asks the engine
+again and refuses unless it reports, for this repository and commit, a passed verification
+of every file the entry pins. The entry keeps the record in `checks.admission`. This is a
+rule of the workflow, not a security boundary: the same files can still be added by hand,
+without the YARA-X scan.
+
+**Adding a discovered model is closed in every installation today.** Verification needs
+YARA-X rules (`INFERENCE_HUB_RULESET`), and no release delivers them. Candidates are listed
+and refreshed, and the page says why verification is unavailable.
+
+The engine keeps one verification in memory: verifying other files replaces it, and a
+restart forgets it. Verified files stay in the quarantine, and adding the model downloads
+them again, so the volume holds them twice.
+
+API: `POST /api/model-table/refresh`, `POST /api/model-table/admit`, and `discovered` of
+`POST /api/model-table`.
 
 ## Replacing the model
 

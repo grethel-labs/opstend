@@ -12,8 +12,13 @@ and takes the key OpsTend generated for it (`api_key`). The contract
     POST   /control/v1/active          {"id", "profile"}: unload the model it runs, then
                                        load this one; 200 once it answers
     DELETE /control/v1/models/{id}     delete a model's files; 409 for the active one
+    POST   /control/v1/discovery/refresh  read the approved repositories again (202)
+    POST   /control/v1/admission       {"repository", "revision", "files"}: verify these
+                                       files in quarantine (202); one verification at a time
 
-Only the jobs of `opstend.model_replace` call it; the key never leaves this module.
+The jobs of `opstend.model_replace` change models; the model table's page also asks for a
+refresh and a verification (docs/design-model-candidates.md). The key never leaves this
+module.
 """
 
 from __future__ import annotations
@@ -99,6 +104,13 @@ class Control:
         return await self._call(
             "POST", "/control/v1/active", {"id": model_id, "profile": profile}, timeout=timeout
         )
+
+    async def refresh_discovery(self) -> dict[str, Any]:
+        return await self._call("POST", "/control/v1/discovery/refresh")
+
+    async def admit(self, repository: str, revision: str, files: list[str]) -> dict[str, Any]:
+        body = {"repository": repository, "revision": revision, "files": files}
+        return await self._call("POST", "/control/v1/admission", body)
 
     async def delete(self, model_id: str) -> dict[str, Any]:
         return await self._call("DELETE", f"/control/v1/models/{model_id}", timeout=120.0)

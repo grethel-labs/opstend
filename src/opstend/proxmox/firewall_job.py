@@ -27,15 +27,17 @@ import ipaddress
 import json
 import logging
 import secrets
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from typing import TYPE_CHECKING, Any
 
 from opstend.adapters.proxmox import Proxmox, ProxmoxError
+from opstend.core import machines
 from opstend.core.jobs import PERSON, Context, Job, JobError, Step
 from opstend.core.models import Platform
 from opstend.core.store import Store
 from opstend.i18n import tr
 from opstend.proxmox import firewall
+from opstend.proxmox import firewall_services as services
 from opstend.proxmox.firewall import Level, Place
 from opstend.proxmox.firewall_safe import Blocked, Needs, blocked_text, management_change, prove
 from opstend.proxmox.firewall_write import (
@@ -47,7 +49,8 @@ from opstend.proxmox.firewall_write import (
     make_plan,
     target_of,
 )
-from opstend.workloads.plan import OPSTEND
+from opstend.workloads.models import Workload
+from opstend.workloads.plan import OPSTEND, published
 
 if TYPE_CHECKING:
     from opstend.runtime import Runtime
@@ -116,13 +119,20 @@ class Resolved:
     plan: Plan
     added: bool  # management rules were added to the change
     nodes: list[str]  # every node of the cluster
+    served: list[services.Service] = field(default_factory=list)  # what the hosts serve
+    unread: list[str] = field(default_factory=list)  # nodes whose services could not be read
 
 
 async def resources_of(pve: Proxmox) -> list[dict[str, Any]]:
     return [r for r in await pve.get("/cluster/resources") or [] if isinstance(r, dict)]
 
 
-async def resolve(pve: Proxmox, params: dict[str, Any]) -> Resolved:
+async def resolve(
+    pve: Proxmox,
+    params: dict[str, Any],
+    served: list[services.Service] | None = None,
+    unread: list[str] | None = None,
+) -> Resolved:
     """The change as it will be made: the level read, the plan, and - where the firewall
     is (or becomes) on for a datacenter or node - the proof that management access stays
     open, adding the rules that make it so. Raises `ChangeError` when it cannot."""
@@ -140,6 +150,12 @@ async def resolve(pve: Proxmox, params: dict[str, Any]) -> Resolved:
     current = await firewall.read_level(pve, place)
     plan = make_plan(place, current, target_of(current, change))
     needs = Needs.model_validate(params["needs"]) if params.get("needs") else None
+    served = services.choose(
+        served or [], [services.ServiceChoice.model_validate(c) for c in params.get("services", [])]
+    )
+    if needs is not None:
+        served = needs.other_services(served)
+        needs = needs.model_copy(update={"services": served})
     added = False
     if needs is not None and place.kind != "guest" and not plan.empty:
         blocked = await _prove(pve, change, place, current, needs, nodes)
@@ -162,7 +178,7 @@ async def resolve(pve: Proxmox, params: dict[str, Any]) -> Resolved:
                     what=blocked_text(blocked),
                 )
             )
-    return Resolved(place, change, current, plan, added, nodes)
+    return Resolved(place, change, current, plan, added, nodes, served, unread or [])
 
 
 async def _prove(
@@ -207,6 +223,16 @@ def describe(resolved: Resolved, cluster: str, deadline: int, guarded: bool) -> 
                 "its own ports open from the addresses it needs, so that nobody is cut off."
             )
         )
+    if plan.enabling and place.kind != "guest":
+        lines += services.describe(resolved.served)
+        if resolved.unread:
+            lines.append(
+                tr(
+                    "OpsTend could not read what {nodes} serves (no agent that answers); "
+                    "add rules for it yourself.",
+                    nodes=", ".join(resolved.unread),
+                )
+            )
     if plan.enabling:
         lines.append(
             tr(
@@ -229,12 +255,59 @@ def describe(resolved: Resolved, cluster: str, deadline: int, guarded: bool) -> 
 
 
 def _host_of(store: Store, cluster: str, node: str) -> str | None:
-    """The Linux host OpsTend manages on a Proxmox node (the same address)."""
+    """The Linux host OpsTend manages on a Proxmox node (the same machine, `core.machines`
+    pairs them; else the same address)."""
+    docs = store.list("host")
+    paired = machines.pairs(docs).get(f"pve:{cluster}:node:{node}")
+    if paired:
+        return paired
     doc = store.get("host", f"pve:{cluster}:node:{node}") or {}
-    for h in store.list("host"):
+    for h in docs:
         if h.get("platform") == Platform.LINUX and h.get("address") == doc.get("address"):
             return str(h["id"])
     return None
+
+
+def _address_of(store: Store, cluster: str, node: str) -> str:
+    doc = store.get("host", f"pve:{cluster}:node:{node}") or {}
+    return str(doc.get("address") or "")
+
+
+async def host_services(rt: Runtime, cluster: str, node: str) -> list[services.Service] | None:
+    """What one Proxmox node serves, as its Linux twin's agent reports it (the merged
+    machine of `core.machines`: the same address), plus the ports OpsTend's own
+    workloads publish on it. None: the node has no agent that answers."""
+    host_id = _host_of(rt.store, cluster, node)
+    runner = rt.host_runner(host_id) if host_id else None
+    if runner is None or host_id is None:
+        return None
+    try:
+        listeners, interfaces, default_dev = await services.read_host(runner)
+    except (OSError, TimeoutError) as exc:
+        log.info("could not read what %s serves: %s", node, exc)
+        return None
+    return services.derive(
+        listeners,
+        interfaces,
+        default_dev,
+        _address_of(rt.store, cluster, node),
+        workloads=_published(rt, host_id),
+    )
+
+
+def _published(rt: Runtime, host_id: str) -> list[tuple[str, int, str]]:
+    """(name, port, protocol) of what OpsTend's workloads on this host publish for the LAN
+    or the internet - whether they run at this moment or not."""
+    out = []
+    for doc in rt.store.list("workload"):
+        if doc.get("host_id") != host_id:
+            continue
+        try:
+            w = Workload.model_validate(doc)
+        except ValueError:
+            continue
+        out += [(w.name, port, proto) for port, proto in published(w)]
+    return out
 
 
 def deadline_of(params: dict[str, Any], kind: str) -> int:
@@ -264,13 +337,42 @@ class FirewallWrite:
 
     async def _resolve(self, params: dict[str, Any]) -> Resolved:
         try:
-            return await resolve(self._pve(params), params)
+            pve = self._pve(params)
+            served: list[services.Service] | None = None
+            unread: list[str] = []
+            change = Change.model_validate(params["change"])
+            if params.get("needs") and change.scope != "guest" and "enable" in change.options:
+                served, unread = await self._served(params, pve, change)
+            return await resolve(pve, params, served, unread)
         except ChangeError as exc:
             raise JobError(str(exc)) from exc
         except (ProxmoxError, OSError) as exc:
             raise JobError(
                 tr("The Proxmox firewall could not be read: {reason}", reason=str(exc)[:200])
             ) from exc
+
+    async def _served(
+        self, params: dict[str, Any], pve: Proxmox, change: Change
+    ) -> tuple[list[services.Service], list[str]]:
+        """What the hosts of the change serve (every node of the cluster for the
+        datacenter), read from each host's agent. A node without an agent is named."""
+        cluster = str(params["cluster"])
+        nodes = (
+            [change.name]
+            if change.scope == "node"
+            else sorted(
+                {str(r["node"]) for r in await resources_of(pve) if r.get("type") == "node"}
+            )
+        )
+        found: list[list[services.Service]] = []
+        unread: list[str] = []
+        for node in nodes:
+            got = await host_services(self.rt, cluster, node)
+            if got is None:
+                unread.append(node)
+            else:
+                found.append(got)
+        return services.union(found), unread
 
     def _agent(self, params: dict[str, Any], resolved: Resolved) -> Any:
         """The runner of the host agent that arms the way back, or None. A datacenter
@@ -339,14 +441,14 @@ class FirewallWrite:
         runner = self._agent(params, resolved) if deadline else None
         if runner is None and place.kind != "guest":
             raise JobError(tr("OpsTend's agent on this Proxmox system does not answer."))
-        before = await self._probe(pve)
+        before = await self._probe(pve, resolved.served)
         guard_id = secrets.token_hex(6)
         restore = {k: was for k, (was, _now) in plan.options.items()}
         if runner is not None:
             await self._guard(runner, "arm", guard_id, deadline, resolved, restore)
         try:
             await apply(pve, plan.enable)
-            after = await self._probe(pve)
+            after = await self._probe(pve, resolved.served)
             lost = sorted(before - after)
             if lost:
                 raise JobError(
@@ -406,10 +508,11 @@ class FirewallWrite:
         found = json.loads(answer.stdout or "{}")
         return found if isinstance(found, dict) else {}
 
-    async def _probe(self, pve: Proxmox) -> set[str]:
+    async def _probe(self, pve: Proxmox, served: list[services.Service] | None = None) -> set[str]:
         """What OpsTend reaches now, with new connections (an open one would carry on
-        through a firewall that drops new ones): every URL of the Proxmox system, and
-        every host agent."""
+        through a firewall that drops new ones): every URL of the Proxmox system, every
+        host agent, and every service port the hosts serve (a TCP connection; a real DNS
+        query for port 53 over UDP)."""
         found: set[str] = set()
 
         async def api(url: str) -> None:
@@ -433,7 +536,10 @@ class FirewallWrite:
             except Exception as exc:
                 log.info("no answer from host %s: %s", host_id, type(exc).__name__)
 
-        jobs = [api(u) for u in pve.urls]
+        async def ports() -> None:
+            found.update(await services.probe(served or [], PROBE_SECONDS))
+
+        jobs = [*(api(u) for u in pve.urls), ports()]
         for host_id in list(self.rt.machines):
             runner = self.rt.host_runner(host_id)
             if runner is not None:
@@ -501,8 +607,11 @@ def build(rt: Runtime, cluster: str, change: Change, user: str, people: list[str
     needs = (
         needs_for(rt, cluster, [*people, *change.management]) if change.scope != "guest" else None
     )
-    change = change.model_copy(update={"management": []})
+    choices = [c.model_dump(mode="json", exclude_defaults=True) for c in change.services]
+    change = change.model_copy(update={"management": [], "services": []})
     params = params_of(cluster, change, needs)
+    if choices:
+        params["services"] = choices
     params[PERSON] = True
     name = {
         "cluster": tr("Change the Proxmox datacenter firewall"),

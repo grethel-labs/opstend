@@ -525,6 +525,14 @@ TOOLS: tuple[Tool, ...] = (
                 "items": {"type": "string"},
                 "description": "More addresses or networks that must keep reaching the hosts.",
             },
+            "services": {
+                "type": "array",
+                "items": {"type": "object"},
+                "description": "First enabling: what the host serves besides OpsTend stays "
+                "open from where it is reachable today (the preview lists it). Per entry "
+                '{"proto": "tcp", "port": 8096, "networks": ["192.168.0.0/16"]} narrows a '
+                'port to those networks; {"port": 9000, "close": true} closes it.',
+            },
         },
         required=("cluster", "scope"),
         role=Role.OPERATOR,

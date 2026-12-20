@@ -434,8 +434,26 @@ async def test_opstends_account_may_make_the_accounts_of_applications(trust):  #
     )
     assert ("role_add_privilege", [freeipa.ROLE], {"privilege": [freeipa.SYSTEM_ACCOUNTS]}) in calls
     assert asked["role_add_privilege", (freeipa.APPS_ROLE,)] == {
-        "privilege": ["User Administrators", "Group Administrators", freeipa.APPS_PRIVILEGE]
+        "privilege": [
+            "User Administrators",
+            "Group Administrators",
+            freeipa.APPS_PRIVILEGE,
+            freeipa.APPS_HOSTS_PRIVILEGE,
+        ]
     }
+    # Applications that manage people may also add and remove the hosts that join: three
+    # permissions, not the whole of Host Administrators (which changes every host).
+    assert asked["privilege_add_permission", (freeipa.APPS_HOSTS_PRIVILEGE,)] == {
+        "permission": [
+            "System: Add Hosts",
+            "System: Remove Hosts",
+            "System: Manage Host Enrollment Password",
+        ]
+    }
+    assert any(m == "privilege_add" and a == [freeipa.APPS_HOSTS_PRIVILEGE] for m, a, _ in calls)
+    assert "Host Administrators" not in json.dumps(
+        asked[("role_add_privilege", (freeipa.APPS_ROLE,))]
+    )
     assert asked["privilege_add_permission", (freeipa.APPS_PRIVILEGE,)] == {
         "permission": ["System: Read DNS Entries"]
     }

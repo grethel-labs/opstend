@@ -72,6 +72,37 @@ as it is. Passwords OpsTend generated cannot be changed (a database keeps the pa
 its data was created with), and values composed from your settings are recomposed. Some
 software reads a password only at its first start; then change it in the software.
 
+## Programs and variants
+
+One program may come in several adapters, for example with and without a graphics card.
+The `program` block says which program an adapter is a variant of:
+
+```yaml
+program:
+  id: inference          # the program; default: the adapter's id
+  name: AI gateway       # the tile's name; default: the adapter's name
+  description: One API for local models, subscriptions and cloud providers.
+  variant: GPU (Vulkan)  # label in the chooser, required
+  summary: Local models run on the graphics card.
+  order: 10              # smaller first; default 100
+  part: false            # true: a component, offered under "Only a part"
+```
+
+Adapters with the same `program.id` are **one tile** in the catalog when they come from
+the same place: all built in, or all from the same repository. A person picks the variant
+in the first step of the installation; OpsTend recommends the first one, by `order`, that
+fits a host, never a `part`. The program's name and description come from its variant with
+the smallest `order`. An adapter that names a program of another place stays a tile of its
+own, and its page says why: an adapter cannot slip into a trusted program. For the same
+reason a draft written by a model never names a program; you add the block yourself.
+
+The block changes where an adapter shows, not what it runs: an installed application does
+not keep it, and changing it offers no update. Every node needs the feature
+`adapter-programs`; until then, OpsTend keeps such an adapter
+out of the store and says which nodes to update first. A project that publishes its own
+adapter adds the block only in a release after that OpsTend release. Fields:
+[`ProgramInfo`](reference/adapter.md#programinfo).
+
 ## Pages of its own (panels)
 
 An adapter can also bring **pages** into the web app: facts, tables, forms, buttons and a
@@ -138,7 +169,7 @@ Administrators choose the sources under **Sources** in the same card:
 
 | Source | What it finds | What it cannot find |
 | --- | --- | --- |
-| **GitHub** organisation or user (default: `grethel-labs`) | Public repositories with the topic `opstend-service`, at their latest release (no drafts or pre-releases): the release files named `opstend-*.yaml`, or else the YAML files in `integration/opstend/` at the commit of the release tag, never a branch | Repositories without a release or without the topic; private repositories |
+| **GitHub** organisation or user (default: `grethel-labs`) | Public repositories with the topic `opstend-service`, at their release with the highest version (no drafts, no pre-release versions such as `1.2.0-rc.1`; GitHub's pre-release mark does not count, so 0.x releases are read): the release files named `opstend-*.yaml`, or else the YAML files in `integration/opstend/` at the commit of the release tag, never a branch | Repositories without a release or without the topic; private repositories |
 | **Container images** on any public registry (ghcr.io, Docker Hub, ...) | For each named image repository, its newest version tag. Its labels say the repository and commit it was built from (`org.opencontainers.image.source`, `org.opencontainers.image.revision`); the adapter is the file the label `opstend.adapter` names there, or `integration/opstend/adapter.yaml` | Images without these labels, adapters outside GitHub, images it is not told about (a ghcr.io organisation's list needs a token and is not read yet) |
 | **Docker Hub** namespace | The ten image repositories changed last, each read as above; images that point at no adapter are left out without a word | More than ten repositories; private ones |
 
@@ -166,6 +197,42 @@ What a source offers is untrusted, and nothing is installed:
   built-in adapter with the same id stays as it is; the found one gets its version added
   to its id (`advisories-1-2-0`).
 
+### New versions follow by themselves
+
+Once a service is approved, its new releases do not wait for you each time. After every
+look, a found service that is a **newer version of a catalog entry** (same adapter id,
+same repository: the one an approved adapter was taken from, or the one a built-in adapter
+names as its homepage, such as the services of grethel-labs) is handled like this:
+
+- **It replaces the version in use by itself** when the source follows new versions (on by
+  default, a checkbox per source under **Sources**), every image has a signed build record
+  that verifies as built by that same repository, and the new version may reach nothing
+  the old one may not: no internet or other hosts, no local network, no new or wider port,
+  device, capability, own containers or writable image, and no new service of the fleet it
+  fills or uses. It keeps the id and stays approved; the audit log records
+  `adapter.follow`.
+  It also must not use a service of the fleet with a wider key than before.
+- **Otherwise it waits for an administrator**, who sees why and approves it with
+  **Approve version …** (`POST /api/catalog/published/approve`); the old version stays in
+  use until then, and the audit log records `adapter.follow.approve`. An operator cannot
+  approve it, but may add it as a version waiting beside the approved one to try it in a
+  sandbox first, as for an adapter you wrote.
+- An entry taken from a source before OpsTend noted where it came from is recognised by
+  itself when it is exactly the file its repository's release `v<version>` published (same
+  definition, same image digests) and no model drafted an adapter with its id; the audit
+  log records `adapter.source`. Otherwise its new versions wait for an administrator, and
+  the reason is shown.
+- Only a strictly higher version follows, never a lower one or a pre-release, and only for
+  adapters a person took from a source and approved, or that OpsTend ships. An adapter a
+  model drafted from the same repository does not follow.
+
+Applications that run the service then get the new version as an
+[adapter update](app-updates.md): tried on a copy of their data first, switched, checked
+and rolled back on failure, as their update policy says. A version that would let the
+application reach more still asks a person there. When a later OpsTend ships a built-in
+version that is at least as new, the built-in one is used again and the followed copy is
+removed (`adapter.superseded` in the audit log).
+
 Looking connects to `api.github.com`, `raw.githubusercontent.com`, `github.com` with its
 release downloads (`release-assets.githubusercontent.com`, `objects.githubusercontent.com`),
 `hub.docker.com`, Sigstore's trust root (`tuf-repo-cdn.sigstore.dev`) and the public
@@ -179,6 +246,16 @@ with the released image pinned by tag and digest (as grethel-labs/inference does
 the release and its adapter name the same image. Label the image with
 `org.opencontainers.image.source` and `org.opencontainers.image.revision`, and with
 `opstend.adapter` when the adapter is elsewhere, and attest its build provenance.
+A release that OpsTend follows by itself carries:
+
+| Item | Rule |
+| --- | --- |
+| Repository | public, with the topic `opstend-service` |
+| Release | not a draft; tag `v<version>`; `<version>` without a pre-release suffix |
+| Adapter | one or more assets `opstend-<name>.yaml`; `version` in the file equals the release version |
+| Images | every `services[].image` is `<registry>/<repo>:<version>@sha256:<64 hex>` |
+| Signature | for each digest, a build-provenance attestation (`actions/attest-build-provenance`) made by a workflow of the same repository |
+| Rights | a release that may reach more is offered too, but waits for an administrator |
 
 ## A first start that takes long
 

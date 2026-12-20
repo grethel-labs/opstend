@@ -181,8 +181,13 @@ class Backend(Protocol):
 RUNTIMES: dict[str, str] = {
     "podman": "opstend.workloads.backends.podman:backend",
     "proxmox-lxc": "opstend.workloads.backends.proxmox_lxc:backend",
+    "proxmox-vm": "opstend.workloads.backends.proxmox_vm:backend",
+    "libvirt-vm": "opstend.workloads.backends.libvirt_vm:backend",
 }
 DEFAULT_RUNTIME = "podman"
+# Runtimes that give an application a guest of its own: offered, but only used when a
+# person chooses one (a container stays the default).
+VM_RUNTIMES = ("proxmox-vm", "libvirt-vm")
 
 Context = dict[str, Any]
 # What the runtime gives the backends that need more than the host (set once by the

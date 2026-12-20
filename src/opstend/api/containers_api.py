@@ -66,7 +66,7 @@ def runtimes_for(rt: Runtime, w: Workload, host_id: str | None) -> dict[str, str
             name: "" if name == backends.DEFAULT_RUNTIME else tr("Choose a host first.")
             for name in backends.RUNTIMES
         }
-    return backends.offered(w, doc, rt.store)
+    return backends.offered(w, doc, rt.store, {"rt": rt})
 
 
 def chosen_runtime(requested: str | None, offered: dict[str, str]) -> str:
@@ -75,7 +75,11 @@ def chosen_runtime(requested: str | None, offered: dict[str, str]) -> str:
     default. "" stands for the default (Podman)."""
     if requested is None:
         for name in backends.RUNTIMES:
-            if name != backends.DEFAULT_RUNTIME and not offered.get(name, "x"):
+            if (
+                name != backends.DEFAULT_RUNTIME
+                and name not in backends.VM_RUNTIMES
+                and not offered.get(name, "x")
+            ):
                 return name
         return ""
     if requested == backends.DEFAULT_RUNTIME:

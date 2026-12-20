@@ -30,3 +30,6 @@ class Proposal:
     fixes: list[Finding] = field(default_factory=list)
     timing: Timing | None = None  # how that setting decided
     note: str = ""  # a last sentence for the reason, after the rule that decided when
+    # A job of the update rule `autonomous` (a review, or the takeover of one that passed):
+    # the policy approves it where its category waits for approval (`Governor.decide`).
+    reviewed: bool = False

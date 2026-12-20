@@ -7,12 +7,12 @@ what the host agent runs; you rarely call them yourself.
 
 ```text
 usage: opstend [-h] [--version]
-               {serve,demo,agent,self-update,prepare-containers,vpn-apply,vpn-up,vpn-status,vpn-keygen,isolate,router-apply,entry-apply,entry-forward-apply,uses-apply,reach-probe,ingress-probe,entry-requests,service-address,build-source,host-zfs-boot,proxmox-token,proxmox-firewall,openbao-rights,resolver-apply,proxmox-repositories,directory-vm,lxc-guest,directory-serve,realm-apply,backup-delete,backup-store,offsite,volume-room,volume-export,volume-import,second-factor-off,emergency-reset,recovery,setup-code,island,web-certificate,plan,apply,fingerprint,verify-scanner,check-config,panel} ...
+               {serve,demo,agent,self-update,prepare-containers,vpn-apply,vpn-up,vpn-status,vpn-keygen,isolate,router-apply,entry-apply,entry-forward-apply,uses-apply,reach-probe,ingress-probe,entry-requests,service-address,build-source,host-zfs-boot,proxmox-token,proxmox-firewall,openbao-rights,resolver-apply,proxmox-repositories,guest-vm,libvirt-vm,directory-vm,core-guest,lxc-guest,directory-serve,realm-apply,backup-delete,backup-store,offsite,volume-room,volume-export,volume-import,second-factor-off,emergency-reset,recovery,setup-code,island,web-certificate,plan,apply,fingerprint,verify-scanner,check-config,panel} ...
 
 OpsTend node
 
 positional arguments:
-  {serve,demo,agent,self-update,prepare-containers,vpn-apply,vpn-up,vpn-status,vpn-keygen,isolate,router-apply,entry-apply,entry-forward-apply,uses-apply,reach-probe,ingress-probe,entry-requests,service-address,build-source,host-zfs-boot,proxmox-token,proxmox-firewall,openbao-rights,resolver-apply,proxmox-repositories,directory-vm,lxc-guest,directory-serve,realm-apply,backup-delete,backup-store,offsite,volume-room,volume-export,volume-import,second-factor-off,emergency-reset,recovery,setup-code,island,web-certificate,plan,apply,fingerprint,verify-scanner,check-config,panel}
+  {serve,demo,agent,self-update,prepare-containers,vpn-apply,vpn-up,vpn-status,vpn-keygen,isolate,router-apply,entry-apply,entry-forward-apply,uses-apply,reach-probe,ingress-probe,entry-requests,service-address,build-source,host-zfs-boot,proxmox-token,proxmox-firewall,openbao-rights,resolver-apply,proxmox-repositories,guest-vm,libvirt-vm,directory-vm,core-guest,lxc-guest,directory-serve,realm-apply,backup-delete,backup-store,offsite,volume-room,volume-export,volume-import,second-factor-off,emergency-reset,recovery,setup-code,island,web-certificate,plan,apply,fingerprint,verify-scanner,check-config,panel}
     serve               run this node (web app, API, automation)
     demo                try OpsTend with example data on http://127.0.0.1:8080
     agent               run the privileged host agent (root, Unix socket only)
@@ -53,8 +53,14 @@ positional arguments:
     proxmox-repositories
                         switch APT between Proxmox's enterprise and no-subscription
                         repositories (JSON on stdin, root)
+    guest-vm            create, finish or remove a service's own VM on this Proxmox VE
+                        server (JSON on stdin, root)
+    libvirt-vm          create, finish or remove a service's own VM with libvirt on this
+                        host (JSON on stdin, root)
     directory-vm        create, finish or remove the Directory's own VM on this Proxmox
                         VE server (JSON on stdin, root)
+    core-guest          OpsTend's own container on this Proxmox VE server: make it, move
+                        the controller into it, take the move back (JSON on stdin, root)
     lxc-guest           containers of applications on this Proxmox VE server: make,
                         start, stop, check and remove them (JSON on stdin, root)
     directory-serve     install or check FreeIPA in the Directory's own VM (JSON on
@@ -347,6 +353,24 @@ options:
   -h, --help  show this help message and exit
 ```
 
+## `opstend guest-vm`
+
+```text
+usage: opstend guest-vm [-h]
+
+options:
+  -h, --help  show this help message and exit
+```
+
+## `opstend libvirt-vm`
+
+```text
+usage: opstend libvirt-vm [-h]
+
+options:
+  -h, --help  show this help message and exit
+```
+
 ## `opstend directory-vm`
 
 ```text
@@ -354,6 +378,18 @@ usage: opstend directory-vm [-h]
 
 options:
   -h, --help  show this help message and exit
+```
+
+## `opstend core-guest`
+
+```text
+usage: opstend core-guest [-h] [--run STEP [STEP ...]]
+
+options:
+  -h, --help            show this help message and exit
+  --run STEP [STEP ...]
+                        a step of the host's own timers (work, poll, deadline, sweep)
+                        and the move's id
 ```
 
 ## `opstend lxc-guest`

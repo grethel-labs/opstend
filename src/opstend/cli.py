@@ -249,9 +249,30 @@ def build_parser() -> argparse.ArgumentParser:
         "(JSON on stdin, root)",
     )
     sub.add_parser(
+        "guest-vm",
+        help="create, finish or remove a service's own VM on this Proxmox VE server "
+        "(JSON on stdin, root)",
+    )
+    sub.add_parser(
+        "libvirt-vm",
+        help="create, finish or remove a service's own VM with libvirt on this host "
+        "(JSON on stdin, root)",
+    )
+    sub.add_parser(
         "directory-vm",
         help="create, finish or remove the Directory's own VM on this Proxmox VE server "
         "(JSON on stdin, root)",
+    )
+    core = sub.add_parser(
+        "core-guest",
+        help="OpsTend's own container on this Proxmox VE server: make it, move the controller "
+        "into it, take the move back (JSON on stdin, root)",
+    )
+    core.add_argument(
+        "--run",
+        nargs="+",
+        metavar="STEP",
+        help="a step of the host's own timers (work, poll, deadline, sweep) and the move's id",
     )
     sub.add_parser(
         "lxc-guest",
@@ -512,10 +533,22 @@ def main(argv: list[str] | None = None) -> int:
         from opstend import resolver
 
         return resolver.cli()
+    if args.command == "guest-vm":
+        from opstend.proxmox import guest_vm
+
+        return guest_vm.cli()
+    if args.command == "libvirt-vm":
+        from opstend import libvirt_vm
+
+        return libvirt_vm.cli()
     if args.command == "directory-vm":
         from opstend.proxmox import directory_vm
 
         return directory_vm.cli()
+    if args.command == "core-guest":
+        from opstend.proxmox import core_guest
+
+        return core_guest.cli(run=args.run)
     if args.command == "lxc-guest":
         from opstend.proxmox import lxc_guest
 

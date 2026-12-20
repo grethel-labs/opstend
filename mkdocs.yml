@@ -175,6 +175,9 @@ nav:
       - "Design: Trivy against the Advisories service": design-trivy-vs-advisories.md
       - "Design: the applications page as a shop": design-app-shop.md
       - "Design: autonomous updates, reviewed by Zorec": design-autonomous-updates.md
+      - "Design: discovered model candidates": design-model-candidates.md
+      - "Design: Zorec as an infrastructure agent": design-zorec-agent.md
+      - "Design: Zorec agent tests": design-zorec-agent-tests.md
       - Architecture today: architecture.md
       - Security: security.md
       - Threat model: threat-model.md
@@ -189,6 +192,7 @@ nav:
       - Zorec in other agent systems: agents.md
       - Zorec's model, run by OpsTend: model-service.md
       - People's own AI API keys: ai-keys.md
+      - OpsTend in its own container: core-in-container.md
       - Disaster recovery: disaster-recovery.md
       - Recovery inventory: recovery-inventory.md
       - Backups: backups.md

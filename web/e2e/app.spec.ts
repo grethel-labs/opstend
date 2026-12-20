@@ -41,6 +41,8 @@ test("a guest can be snapshotted through a previewed job", async ({ page }) => {
   await page.getByRole("button", { name: "Create preview" }).click();
   await expect(page.getByRole("dialog")).toContainText("Create snapshot");
   await page.getByRole("button", { name: "Approve and run" }).click();
+  // Its own job, not a Done of another one the page lists: approving opens it.
+  await expect(page).toHaveURL(/#\/jobs\//);
   await expect(page.locator(".pill", { hasText: "Done" }).first()).toBeVisible({ timeout: 20_000 });
 });
 
@@ -683,11 +685,35 @@ test("an application is backed up and shows that its backup restores", async ({ 
   await page.getByRole("button", { name: "Back up now" }).click();
   await expect(page.getByRole("dialog")).toContainText("Back up");
   await page.getByRole("button", { name: "Approve and run" }).click();
+  // Approving opens the job's page once the approval is answered; only then is its
+  // "Done" the backup's (the application's page has pills of its own).
+  await expect(page).toHaveURL(/#\/jobs\//, { timeout: 20_000 });
   await expect(page.locator(".pill", { hasText: "Done" }).first()).toBeVisible({ timeout: 20_000 });
   await page.goto("/#/apps/kuma");
   await expect(page.getByText("By hand").first()).toBeVisible();
   // Each backup says how big its data is and how much of it took new room.
   await expect(card.getByText(/ of it stored for the first time/).first()).toBeVisible();
+});
+
+test("whoever leaves while a job is approved stays where they went", async ({ page }) => {
+  // The answer to an approval comes late (a short job runs first); by then the person
+  // may be on another page, and is not taken away from it to the job.
+  let release!: () => void;
+  const answered = new Promise<void>((r) => (release = r));
+  await page.route("**/api/jobs/*/approve", async (route) => {
+    await answered;
+    await route.continue();
+  });
+  await page.goto("/#/apps/kuma");
+  await page.getByRole("button", { name: "Back up now" }).click();
+  await expect(page.getByRole("dialog")).toContainText("Back up");
+  const approval = page.waitForResponse("**/api/jobs/*/approve");
+  await page.getByRole("button", { name: "Approve and run" }).click();
+  await page.goto("/#/hosts");
+  release();
+  await approval;
+  await page.waitForTimeout(300);
+  await expect(page).toHaveURL(/#\/hosts$/);
 });
 
 test("an application is installed into a sandbox with isolation preview", async ({ page }) => {
@@ -706,6 +732,8 @@ test("an application is installed into a sandbox with isolation preview", async 
   await expect(page.locator(".diagram-canvas svg")).toBeVisible({ timeout: 15_000 });
   await page.getByRole("button", { name: "Start the sandbox" }).click();
   await page.getByRole("button", { name: "Approve and run" }).click();
+  // Its own job, not a Done of another one the page lists: approving opens it.
+  await expect(page).toHaveURL(/#\/jobs\//);
   await expect(page.locator(".pill", { hasText: "Done" }).first()).toBeVisible({ timeout: 20_000 });
   await page.goto("/#/apps?tab=sandboxes");
   await expect(page.getByRole("cell", { name: /Whoami test service \(Sandbox\)/ })).toBeVisible();
@@ -1688,4 +1716,55 @@ test("a step whose copy did not work shows what stopped and the last lines of it
   await expect(kept).toContainText("exit code 1");
   await expect(kept.locator("pre")).toContainText("PermissionError: [Errno 13] Permission denied");
   await expect(kept.locator("pre")).toContainText("line 0");
+});
+
+test.describe("discovered models", () => {
+  // A service worker would answer the mocked requests itself.
+  test.use({ serviceWorkers: "block" });
+
+  test("Settings, Inference: a discovered model is verified, then added from the same page", async ({ page }) => {
+    const revision = "b".repeat(40);
+    const file = (name: string, sha: string) => ({ file: name, size_bytes: 2e9, sha256: sha.repeat(64), pin_state: "pinned", malware_scan: { state: "scanner_disabled", scanner: null } });
+    const candidate = {
+      repository: "acme/finetune-GGUF", reference: "main", revision, publisher: "acme", license: "apache-2.0",
+      checked_at: "2026-12-20T01:00:00Z", state: "fresh", error: null, admission: "pending", admission_reason: "await verification",
+      requirements: {}, artifacts: [file("finetune-Q4_K_M.gguf", "1")],
+    };
+    const discovery = { approved: ["acme/finetune-GGUF"], scanner_ready: false, candidates: [candidate], verification: null as object | null };
+    await page.route("**/api/model-table", (route) => route.request().method() === "GET"
+      ? route.fulfill({ json: { models: [], battery: null, engines: [{ id: "inference-engine", name: "Inference engine", active: { id: "", profile: "" }, models: {}, discovery }] } })
+      : route.continue());
+    // The demo has no engine of its own yet: the overview names one, which shows the table.
+    await page.route("**/api/model-service", async (route) => {
+      const data = await (await route.fetch()).json();
+      await route.fulfill({ json: { ...data, engines: [{ id: "inference-engine", name: "Inference engine", adapter: "inference-engine", state: "running", host: null, host_name: null, gpu: false, gpu_name: "", gpu_memory: null, memory_mb: 1024, model: "", model_name: "", context: null, checks: { ok: 0, all: 0 }, speed: null, connected: false }] } });
+    });
+
+    // Without rules: candidates are listed, and verifying and adding are closed, with the reason.
+    await page.goto("/#/settings?tab=inference");
+    const card = page.getByTestId("model-candidate");
+    await expect(page.getByTestId("model-candidates")).toContainText("has no scanner rules (YARA-X)");
+    await expect(card).toContainText("acme/finetune-GGUF");
+    await expect(card).toContainText("not verified");
+    await card.getByRole("checkbox", { name: /finetune-Q4_K_M.gguf/ }).check();
+    await expect(card.getByRole("button", { name: "Verify the files" })).toBeDisabled();
+    await expect(card.getByRole("button", { name: "Add to the model table" })).toHaveCount(0);
+
+    // With rules: verify asks the engine for exactly these files.
+    discovery.scanner_ready = true;
+    let asked: unknown;
+    await page.route("**/api/model-table/admit", async (route) => {
+      asked = route.request().postDataJSON();
+      discovery.verification = { state: "done", repository: candidate.repository, revision, files: ["finetune-Q4_K_M.gguf"], verified: true, error: null,
+        artifacts: [{ sha256: "1".repeat(64), state: "passed", reason: null, malware_scan: { state: "no_findings", rules_version: "2026.12" } }] };
+      await route.fulfill({ status: 202, json: {} });
+    });
+    await page.reload();
+    await card.getByRole("checkbox", { name: /finetune-Q4_K_M.gguf/ }).check();
+    await card.getByRole("button", { name: "Verify the files" }).click();
+    await expect(card.getByTestId("model-verification")).toContainText("YARA-X: no_findings");
+    expect(asked).toEqual({ engine: "inference-engine", repository: candidate.repository, revision, files: ["finetune-Q4_K_M.gguf"] });
+    await card.getByRole("button", { name: "Add to the model table" }).click();
+    await expect(card.getByTestId("model-add").getByRole("textbox", { name: "Hugging Face repository" })).toHaveValue(candidate.repository);
+  });
 });

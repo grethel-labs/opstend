@@ -39,7 +39,7 @@ from opstend.i18n import tr, trn
 from opstend.network.sources import Action
 from opstend.security.catalog import ACTION as CATALOG_ASSESSMENT
 from opstend.workloads import closeoff, locations, outside, requirements
-from opstend.workloads.backends import backend_for
+from opstend.workloads.backends import VM_RUNTIMES, backend_for
 from opstend.workloads.operations import ACTION as SCOPED_OPERATION
 
 log = logging.getLogger("opstend.actions")
@@ -226,6 +226,7 @@ OWN_ENDPOINT = frozenset(
     {
         "adapter.build",
         "adapter.image",
+        "app.update.review",
         CATALOG_TRIAL,
         CATALOG_ASSESSMENT,
         SCOPED_OPERATION,
@@ -233,6 +234,11 @@ OWN_ENDPOINT = frozenset(
         "cluster.edit_node",
         "cluster.remove_node",
         "cluster.replace_node",
+        "core.move_back",
+        "core.move_cleanup",
+        "core.move_cutover",
+        "core.move_prepare",
+        "core.move_settle",
         "directory.vm",
         "emergency.approve",
         "emergency.grant",
@@ -287,6 +293,11 @@ ADMIN_ONLY = frozenset(
         "cluster.add_node",
         "cluster.edit_node",
         "cluster.remove_node",
+        "core.move_back",
+        "core.move_cleanup",
+        "core.move_cutover",
+        "core.move_prepare",
+        "core.move_settle",
         "directory.dns",
         "directory.enroll",
         "directory.reach",
@@ -1483,6 +1494,15 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
             ),
         ),
         "adapter.image": (Category.DEPLOY, lambda p: _image_build_effect(store, p)),
+        "app.update.review": (
+            Category.UPGRADE,
+            lambda p: tr(
+                "Review the update of {name} to {version} on a copy of its data, without "
+                "changing the application",
+                name=_name(store, "workload", p["workload"]),
+                version=p.get("to") or "",
+            ),
+        ),
         "adapter.build": (
             Category.DEPLOY,
             lambda p: trn(
@@ -1951,6 +1971,7 @@ class DemoBackend:
         self.delay = delay
         self.vpn: Any = None  # set by the runtime: () -> SiteVpn
         self.builds: Any = None  # set by the runtime: the adapter builder
+        self.reviews: Any = None  # set by the runtime: update reviews (workloads.reviews)
         self.images: Any = None  # set by the runtime: images built from source
         self.remove_node: Any = None  # set by the runtime: (node id) -> what was lost
         self.secrets: Any = None  # set by the runtime: (action, params) -> result
@@ -1998,6 +2019,10 @@ class DemoBackend:
         if action == "adapter.build":
             await self.builds.start(p["build"])
             return {}
+        if action == "app.update.review":
+            rid = await self.reviews.begin(p, "opstend", resume=True)
+            await self.reviews.finish(rid)
+            return {"review": rid}
         if action == "adapter.image":
             return await build_images(self.store, self.images, p)
         if action in ("pve.ha_enable", "pve.ha_disable"):
@@ -2335,6 +2360,7 @@ class LiveBackend:
         self.vpn: Any = None  # set by the runtime: () -> SiteVpn
         self.pull: Any = None  # set by the runtime: copy a volume between nodes
         self.builds: Any = None  # set by the runtime: the adapter builder
+        self.reviews: Any = None  # set by the runtime: update reviews (workloads.reviews)
         self.images: Any = None  # set by the runtime: images built from source
         self.remove_node: Any = None  # set by the runtime: (node id) -> what was lost
         self.secrets: Any = None  # set by the runtime: (action, params) -> result
@@ -2342,6 +2368,7 @@ class LiveBackend:
         self.model_service: Any = None  # set by the runtime: (action, params) -> result
         self.vulnerability: Any = None  # set by the runtime: (action, params) -> result
         self.uses: Any = None  # set by the runtime: (what, params) -> result
+        self.guests: Any = None  # set by the runtime: (op, params) -> result (VM runtimes)
         self.emergency: Any = None  # set by the runtime: (action, params) -> result
         self.secret_access: Any = None  # set by the runtime: () -> sync node access
         self.progress: Any = None  # set by the runtime: (job id, text) -> say it on the job
@@ -2464,6 +2491,10 @@ class LiveBackend:
         if action == "adapter.build":
             await self.builds.start(p["build"])
             return {}
+        if action == "app.update.review":
+            rid = await self.reviews.begin(p, "opstend", resume=True)
+            await self.reviews.finish(rid)
+            return {"review": rid}
         if action == "adapter.image":
             return await build_images(self.store, self.images, p, self.write)
         if action == "cluster.replace_node":
@@ -2772,6 +2803,17 @@ class LiveBackend:
         if action == "workload.deploy":
             if p.get("from_sandbox"):
                 return await self._deploy_from_sandbox(wl, runner, p)
+            if wl.runtime in VM_RUNTIMES and not wl.guest and self.guests is not None:
+                # A VM runtime: the application goes to a guest of its own, which is made
+                # first and joins the fleet; from here it is deployed there.
+                made = await self.guests("make", {"workload": wl.id, "host": host_id})
+                host_id = made["host"]
+                doc.update(host_id=host_id, guest=made["guest"])
+                await self._save_workload(doc)
+                wl = Workload.model_validate(doc)
+                runner = self.linux[host_id].runner
+            elif wl.guest and self.guests is not None:
+                await self.guests("boot", {"workload": wl.id})  # kept stopped by a removal
             host = Host.model_validate(self.store.get("host", host_id))
             devices, missing = match_devices(wl.devices, host.devices, wl.id)
             if missing:
@@ -2885,6 +2927,10 @@ class LiveBackend:
             doc["tests"] = await manager.smoke_tests(wl, runner, vault=self.vault)
         elif action == "workload.remove":
             await backend_for(wl).remove(wl, runner, bool(p.get("purge")))
+            if wl.guest and self.guests is not None:
+                await self.guests("unmake", {"workload": wl.id, "purge": bool(p.get("purge"))})
+                if p.get("purge"):
+                    doc["guest"] = None
             doc["state"] = "removed"
             if wl.wiring and self.uses is not None:
                 # Its keys are switched off at the services and their secrets deleted,

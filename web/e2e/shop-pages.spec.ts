@@ -1,0 +1,107 @@
+import { expect, test } from "@playwright/test";
+import { overview } from "./shop-fixtures";
+
+test.use({ serviceWorkers: "block" });
+
+const ai = overview.programs[0];
+const detail = {
+  ...ai,
+  variants: ai.variants.map((v) => ({ ...v, definition: { id: v.adapter, name: "AI gateway", version: v.version, status: "curated",
+    network: { egress: v.egress, egress_hosts: [] }, devices: [], services: [{ name: "gateway", ports: [{ container: 8080, protocol: "tcp", exposure: "lan", hostname: null }], volumes: [], image: null, cpus: 1, memory_mb: 512 }],
+    resources: v.resources, settings: [], notes: [] } })),
+};
+
+test.beforeEach(async ({ page }) => {
+  await page.route("**/api/apps/overview", (route) => route.fulfill({ json: overview }));
+  await page.route("**/api/apps/programs/inference", (route) => route.fulfill({ json: detail }));
+  await page.route("**/api/apps/programs/nothing", (route) => route.fulfill({ status: 404, json: { detail: "unknown program" } }));
+  await page.route("**/api/workloads/ai/updates", (route) => route.fulfill({ json: { workload: "ai", name: "AI gateway", policy: "autonomous", checked_at: null, error: "", items: [], adapter: null } }));
+});
+
+test("the page of a program shows variants, where it runs, its update and what it may reach", async ({ page }) => {
+  await page.goto("/#/apps/shop/program/inference");
+  await expect(page.getByRole("heading", { name: "AI gateway", level: 1 })).toBeVisible();
+  const variants = page.getByTestId("variant-row");
+  await expect(variants).toHaveCount(2);
+  await expect(variants.filter({ hasText: "GPU (Vulkan)" })).toBeVisible();
+  await expect(page.getByTestId("instance-row")).toContainText("cn-0001");
+  await expect(page.getByTestId("update-band")).toHaveAttribute("data-state", "scheduled");
+  await expect(page.getByTestId("may-reach")).toContainText("8080");
+  await variants.filter({ has: page.getByText("CPU", { exact: true }) }).getByRole("link", { name: "Install" }).click();
+  await expect(page).toHaveURL(/#\/apps\/shop\/install\/inference\?variant=inference-gateway$/);
+});
+
+test("an unknown program says so", async ({ page }) => {
+  await page.goto("/#/apps/shop/program/nothing");
+  await expect(page.getByText("This program does not exist.")).toBeVisible();
+});
+
+test("sources, system services and adding software have pages of their own", async ({ page }) => {
+  await page.route("**/api/catalog/sources", (route) => route.fulfill({ json: { sources: [{ id: "github-1", kind: "github", enabled: true, owner: "grethel-labs", topic: "opstend", images: [] }], hosts: ["api.github.com"], topic: "opstend", label: "x" } }));
+  await page.route("**/api/catalog/published", (route) => route.fulfill({ json: { checked_at: null, found: [], gaps: [{ source: "grethel-labs", subject: "x/y", text: "It has no release yet." }], looking: false, enabled: true } }));
+  await page.goto("/#/apps/shop/sources");
+  await expect(page.getByRole("heading", { name: "Sources", level: 1 })).toBeVisible();
+  await expect(page.getByLabel("Organisation or user")).toHaveValue("grethel-labs");
+  await expect(page.getByText(/It has no release yet/)).toBeVisible();
+  await page.goto("/#/apps/shop/system");
+  await expect(page.getByRole("heading", { name: "System services", level: 1 })).toBeVisible();
+  await page.goto("/#/apps/shop/add");
+  await expect(page.getByRole("link", { name: "Write the adapter yourself" })).toBeVisible();
+  await page.goto("/#/apps/shop/add?tab=compare");
+  await expect(page.getByRole("heading", { name: "Compare software", level: 1 })).toBeVisible();
+});
+
+test("a waiting version is tried or approved per adapter that has one", async ({ page }) => {
+  const asked: string[] = [];
+  const waiting = { version: "1.8.0", status: "waits", reasons: [{ text: "It may reach more than the running version." }], items: [
+    { adapter: "inference-gateway", version: "1.8.0", status: "waits", key: "grethel-labs/inference@a", reasons: [] },
+    { adapter: "inference-gateway-vulkan", version: "1.8.0", status: "tested", key: null, reasons: [] },
+  ] };
+  await page.route("**/api/apps/programs/inference", (route) => route.fulfill({ json: { ...detail, waiting } }));
+  await page.route("**/api/catalog/published/approve", (route) => { asked.push(`approve ${route.request().postDataJSON().key}`); return route.fulfill({ json: { saved: "x" } }); });
+  await page.route("**/api/catalog/inference-gateway-vulkan/approve", (route) => { asked.push("approve vulkan"); return route.fulfill({ json: {} }); });
+  await page.goto("/#/apps/shop/program/inference");
+  const items = page.getByTestId("waiting-item");
+  await expect(items).toHaveCount(2);
+  await items.nth(0).getByRole("button", { name: "Approve version 1.8.0" }).click();
+  await items.nth(1).getByRole("button", { name: "Approve version 1.8.0" }).click();
+  await expect.poll(() => asked).toEqual(["approve grethel-labs/inference@a", "approve vulkan"]);
+  await expect(items.nth(1).getByRole("link", { name: "Try version 1.8.0 in a sandbox" })).toHaveAttribute("href", /install\/inference-gateway-vulkan\?pending=1$/);
+});
+
+test("installing a program with several variants starts with the variant, then four steps", async ({ page }) => {
+  await page.route("**/api/apps/programs/inference/fit", (route) => route.fulfill({ json: { recommended: "inference-gateway-vulkan", variants: [
+    { adapter: "inference-gateway", fits: ["cn-0001"], reasons: [] },
+    { adapter: "inference-gateway-vulkan", fits: [], reasons: [{ host: "pve-lab-2", text: "no GPU" }] } ] } }));
+  await page.goto("/#/apps/shop/install/inference");
+  const choices = page.getByTestId("variant-choice");
+  await expect(choices).toHaveCount(2);
+  await expect(choices.filter({ hasText: "GPU (Vulkan)" })).toContainText("Recommended");
+  await expect(choices.filter({ hasText: "GPU (Vulkan)" })).toContainText("pve-lab-2: no GPU");
+  await choices.filter({ hasText: "Fits: cn-0001" }).locator("input").check();
+  await page.getByRole("button", { name: "Next" }).click();
+  await expect(page.getByRole("listitem").filter({ hasText: "2. Settings" })).toHaveAttribute("aria-current", "step");
+  await expect(page.getByTestId("advanced")).toBeVisible();
+  await expect(page.getByRole("listitem")).toHaveCount(4);
+});
+
+test("a program with one variant skips the variant step; an adapter id still installs", async ({ page }) => {
+  await page.goto("/#/apps/shop/install/whoami");
+  await expect(page.getByRole("heading", { name: /^Install /, level: 1 })).toBeVisible();
+  await expect(page.getByTestId("variant-step")).toHaveCount(0);
+});
+
+test("every source has its own switch to follow new releases", async ({ page }) => {
+  const saved: { sources: { id: string; follow: boolean }[] }[] = [];
+  await page.route("**/api/catalog/sources", (route) => {
+    if (route.request().method() === "PUT") { saved.push(route.request().postDataJSON()); return route.fulfill({ json: {} }); }
+    return route.fulfill({ json: { sources: [{ id: "github-1", kind: "github", enabled: true, follow: true, owner: "grethel-labs", topic: "opstend", images: [] }], hosts: [], topic: "opstend", label: "x" } });
+  });
+  await page.route("**/api/catalog/published", (route) => route.fulfill({ json: { checked_at: null, found: [], gaps: [], looking: false, enabled: true } }));
+  await page.goto("/#/apps/shop/sources");
+  const follow = page.getByTestId("source-follow").getByRole("checkbox");
+  await expect(follow).toBeChecked();
+  await follow.uncheck();
+  await page.getByRole("button", { name: "Save sources" }).click();
+  await expect.poll(() => saved[0]?.sources[0].follow).toBe(false);
+});

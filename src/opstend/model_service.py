@@ -466,7 +466,7 @@ def hardware(
     def less(value: Any) -> int | None:
         return None if value is None else max(0, int(value) - using_mb)
 
-    unified = (gpu.get("vram_total_mb") or 0) < sizing.UNIFIED_BELOW_MB
+    unified = sizing.shares_system_memory(gpu.get("vram_total_mb"), gpu.get("gtt_total_mb"))
     return sizing.Hardware(
         ram_free_mb=free,
         cpus=cpus,
@@ -927,7 +927,8 @@ def valid_names(names: str) -> list[str]:
 
 _DOWNLOADING = re.compile(r"^downloading https?://\S+ \((\d+(?:\.\d+)?) GB\)$")
 _SHARE = re.compile(r"^(\S+\.gguf): (\d+(?:\.\d+)?) of (\d+(?:\.\d+)?) GB$")
-_SERVING = re.compile(r"^serving (.+) on port (\d+)$")
+# No models in its trial mode (`INFERENCE_TRIAL`): "serving  on port 9444".
+_SERVING = re.compile(r"^serving +(?:(.+?) +)?on port (\d+)$")
 _FAILED = re.compile(r"^(?:failed|invalid configuration): (.+)$")
 # Said once the model files are there: keys and certificate come next.
 _PREPARED = re.compile(
@@ -1147,7 +1148,7 @@ def engines_overview(rt: Runtime, gateway: dict[str, Any] | None) -> list[dict[s
         model = str(w.settings.get(MODEL_SETTING) or "")
         known = entry(model, w.adapter or "") or {}
         gpu = gpu_device(host) if where == "gpu" else {}
-        unified = (gpu.get("vram_total_mb") or 0) < sizing.UNIFIED_BELOW_MB
+        unified = sizing.shares_system_memory(gpu.get("vram_total_mb"), gpu.get("gtt_total_mb"))
         used, total = (
             (gpu.get("gtt_used_mb"), gpu.get("gtt_total_mb"))
             if unified
