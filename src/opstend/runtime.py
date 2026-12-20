@@ -164,6 +164,8 @@ from opstend.workloads import (
     panel_run,
     proxmox_repos,
     redefine,
+    relocate,
+    relocate_job,
     requirements,
     reviews,
     upstream,
@@ -410,6 +412,7 @@ class Runtime:
         self.registry.register(directory_hosts.Enroll(self))
         self.registry.register(directory_hosts.Unenroll(self))
         self.registry.register(panel_run.PanelAction(self))
+        relocate_job.register(self)
         self.images = self._images()
         self.builds = self._builder()
         self.catalog_trials = CatalogTrials(
@@ -2588,6 +2591,13 @@ class Runtime:
             adapter_updates=self.adapter_updates(),
             hosts=fleet.hosts(),
             rewires=rewires,
+            relocations_due=[
+                {"workload": r.workload, "from_runtime": r.from_runtime}
+                for r in (
+                    relocate.Relocation.model_validate(d) for d in self.store.list(relocate.KIND)
+                )
+                if relocate.due(r)
+            ],
             update_modes={
                 h.id: host_mode.effective(self.store, h)
                 for h in fleet.hosts()

@@ -35,6 +35,9 @@ from collections.abc import Iterator
 from typing import IO, Any
 
 VOLUME = re.compile(r"^opstend-[a-z0-9][a-z0-9_.-]{0,120}$")
+# A data volume of an application's Proxmox container: lxc:<container>/<volume name>. Its
+# folder is on this host while the container is mounted (see `volume_folder`).
+LXC_VOLUME = re.compile(r"^lxc:([a-z0-9][a-z0-9-]{0,62})/([a-z0-9][a-z0-9_.-]{0,60})$")
 # One volume inside a backup: backup:<application>/<backup>/<volume>. A backup is a plain
 # directory tree with the container's user IDs, readable by root only.
 BACKUP = re.compile(
@@ -193,6 +196,23 @@ def volume_path(name: str, create: bool = False, mirror: bool = False) -> str:
     if not out.startswith("/") or not os.path.isdir(out):
         raise ValueError(f"volume {name} has no data directory")
     return out
+
+
+@contextlib.contextmanager
+def volume_folder(name: str, create: bool = False, mirror: bool = False) -> Iterator[str]:
+    """The directory of a volume for the time it is read or written: `volume_path`, or for
+    a data volume of a Proxmox container its folder, mounted for that time."""
+    found = LXC_VOLUME.fullmatch(name)
+    if found is None:
+        yield volume_path(name, create=create, mirror=mirror)
+        return
+    from opstend.proxmox import lxc_guest
+
+    try:
+        with lxc_guest.volume_dir(lxc_guest.real_ctx(), found[1], found[2]) as place:
+            yield str(place)
+    except lxc_guest.Refused as exc:
+        raise ValueError(str(exc)) from exc
 
 
 def _walk(root: str, rel: str = "") -> Iterator[tuple[str, os.stat_result]]:
@@ -528,12 +548,8 @@ def cli_export(volume: str) -> int:
         # The first pass of a backup into a working copy that holds backup `base`: what
         # was sent for it is there already, unless this host no longer knows what that was.
         previous = sent_manifest(volume, options["base"])
-    manifest = export(
-        volume_path(volume),
-        sys.stdout.buffer,
-        parse_idmap(options.get("idmap", [])),
-        previous,
-    )
+    with volume_folder(volume) as root:
+        manifest = export(root, sys.stdout.buffer, parse_idmap(options.get("idmap", [])), previous)
     sys.stdout.buffer.flush()
     if isinstance(options.get("keep_as"), str):
         remember_sent(volume, options["keep_as"], manifest)
@@ -547,12 +563,13 @@ def cli_import(volume: str) -> int:
     if hostside.image_id(volume):
         print(json.dumps(hostside.receive(volume, options, sys.stdin.buffer)))
         return 0
-    result = receive(
-        volume_path(volume, create=True, mirror=options.get("mirror") is True),
-        sys.stdin.buffer,
-        parse_idmap(options.get("idmap", [])),
-        keep_free=options.get("keep_free") is True,
-    )
+    with volume_folder(volume, create=True, mirror=options.get("mirror") is True) as root:
+        result = receive(
+            root,
+            sys.stdin.buffer,
+            parse_idmap(options.get("idmap", [])),
+            keep_free=options.get("keep_free") is True,
+        )
     # Swallow the tar padding so the sender does not see a closed pipe.
     while sys.stdin.buffer.read(1024 * 1024):
         pass
