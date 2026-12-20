@@ -20,8 +20,9 @@ const shots = [
   ["operations", "/", 1500, null, true],
   ["topology", "/network/topology?layers=physical,network", 6000, null, true],
   ["zorec", "/network", 1500, (p) => zorec(p, "Does laptop-anna reach the printer?"), true],
+  // The install has three steps (settings, where and how, check); a program with one variant starts at the first.
   ["install", "/apps/install/jellyfin", 1500, async (p) => {
-    for (let i = 0; i < 4; i++) {
+    for (let i = 0; i < 2; i++) {
       await p.getByRole("button", { name: "Next" }).click();
       await p.waitForTimeout(500);
     }
