@@ -176,6 +176,8 @@ nav:
       - "Design: the applications page as a shop": design-app-shop.md
       - "Design: autonomous updates, reviewed by Zorec": design-autonomous-updates.md
       - "Design: discovered model candidates": design-model-candidates.md
+      - "Design: Zorec as an infrastructure agent": design-zorec-agent.md
+      - "Design: Zorec agent tests": design-zorec-agent-tests.md
       - Architecture today: architecture.md
       - Security: security.md
       - Threat model: threat-model.md
