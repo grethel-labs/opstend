@@ -114,3 +114,12 @@ test("the recommended mark is a small pill beside the variant's name", async ({ 
   const box = await pill.boundingBox();
   expect(box!.width).toBeLessThan(150);
 });
+
+test("no variant is called recommended when the API found no host that fits", async ({ page }) => {
+  await page.route("**/api/apps/programs/inference/fit", (route) => route.fulfill({ json: { recommended: null, variants: [
+    { adapter: "inference-gateway-vulkan", fits: [], reasons: [{ host: "vm-1", text: "no GPU" }] } ] } }));
+  await page.goto("/#/apps/install/inference");
+  await expect(page.getByTestId("variant-choice").first()).toBeVisible();
+  await expect(page.getByTestId("variant-choice").filter({ hasText: "Recommended" })).toHaveCount(0);
+  await expect(page.getByTestId("variant-choice").filter({ hasText: "vm-1: no GPU" })).toHaveCount(1);
+});

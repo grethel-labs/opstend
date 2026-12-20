@@ -33,8 +33,9 @@ export function ShopInstall({ id }: { id: string }) {
   const variants = [...program.variants].sort((a, b) => a.order - b.order);
   if (variants.length <= 1) return <InstallWizard adapterId={variants[0]?.adapter ?? id} />;
 
-  const recommended = fit?.recommended ?? variants.find((v) => !v.part)?.adapter ?? variants[0].adapter;
-  const adapter = picked ?? recommended;
+  // What is preselected may be a guess; "Recommended" is only said when the API found a host that fits.
+  const recommended = fit?.recommended ?? null;
+  const adapter = picked ?? recommended ?? variants.find((v) => !v.part)?.adapter ?? variants[0].adapter;
   if (confirmed) return <InstallWizard key={adapter} adapterId={adapter} shop={{ hasVariant: true, onVariant: () => setConfirmed(false) }} />;
 
   const info = (a: string) => fit?.variants.find((v) => v.adapter === a);
