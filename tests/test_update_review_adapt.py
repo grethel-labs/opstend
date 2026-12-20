@@ -205,3 +205,25 @@ def test_a_self_written_adapter_is_replaced_in_the_catalog():
     placed = adapt.after_takeover(s, r)
     assert placed is not None and placed["version"] == "1.4.0+zorec.1"
     assert placed["status"] == AdapterStatus.APPROVED and placed["origin"] == CURRENT.origin
+
+
+def test_the_policy_vouches_for_the_takeover_of_the_adapted_version_only():
+    from types import SimpleNamespace
+
+    from opstend.core.jobs import Step
+    from opstend.workloads.reviews import store as review_store
+
+    r = review()
+    s = _store_with(r)
+    s.put("workload", "notes", {**app().model_dump(mode="json"), "updates": "autonomous"})
+    category = "patch" if r.kind in ("rebuild", "patch") else "upgrade"
+
+    def job(adapter):
+        p = {"workload": "notes", "adapter": adapter, "images": {"web": NEW}, "review": r.id}
+        return SimpleNamespace(id="j1", idempotency_key=f"app-update-review:{r.id}", category=category,
+                               target="workload/notes",
+                               steps=[Step(action="workload.update", params=p)])  # fmt: skip
+
+    assert review_store.vouches(s, job("1.4.0+zorec.1"))
+    assert not review_store.vouches(s, job("1.4.0+zorec.2"))
+    assert not review_store.vouches(s, job(""))
