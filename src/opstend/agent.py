@@ -62,6 +62,7 @@ OPSTEND_COMMANDS = (
     "proxmox-firewall",
     "resolver-apply",
     "directory-vm",
+    "core-guest",
     "guest-vm",
     "libvirt-vm",
     "lxc-guest",

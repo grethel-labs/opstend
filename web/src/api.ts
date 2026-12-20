@@ -151,7 +151,7 @@ export type Step = { action: string; params: Record<string, unknown>; title: str
 
 export type Job = {
   id: string; title: string; category: string; target: string; reason: string; requested_by: string;
-  state: string; steps: Step[]; fingerprint: string; approved_by: string | null; created_at: string;
+  state: string; steps: Step[]; fingerprint: string; approved_by: string | null; moved_by?: string | null; created_at: string;
   updated_at: string; not_before: string | null; message: string;
 };
 

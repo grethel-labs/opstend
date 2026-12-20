@@ -198,7 +198,11 @@ class Governor:
         *,
         urgent: bool = False,
         now: datetime | None = None,
+        reviewed: bool = False,
     ) -> Decision:
+        """`reviewed`: a job of the update rule `autonomous` (a review, or the takeover of
+        a review that passed). The rule approves it where its category waits for approval;
+        everything else of its category applies (`workloads.reviews`)."""
         now = now or datetime.now(UTC)
         level = Autonomy(self.policy.autonomy.get(category, Autonomy.PROPOSE))
         if level is Autonomy.OBSERVE:
@@ -206,7 +210,7 @@ class Governor:
                 verdict=Verdict.RECORD_ONLY,
                 reason=tr("Policy: report only."),
             )
-        if level is Autonomy.PROPOSE:
+        if level is Autonomy.PROPOSE and not reviewed:
             return Decision(
                 verdict=Verdict.WAIT_APPROVAL,
                 reason=tr("Policy: needs approval."),
@@ -236,6 +240,11 @@ class Governor:
             return Decision(
                 verdict=Verdict.WAIT_WINDOW,
                 reason=tr("Waits for the window on {start:%a %H:%M}.", start=start),
+            )
+        if reviewed and level is Autonomy.PROPOSE:
+            return Decision(
+                verdict=Verdict.RUN,
+                reason=tr("Approved by the policy: the update rule autonomous and its review."),
             )
         return Decision(verdict=Verdict.RUN, reason=tr("Within policy."))
 

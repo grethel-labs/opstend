@@ -222,7 +222,8 @@ program:
 Program  { id, name, description, category, publisher: str|null, origin: "builtin"|"source"|"own",
            repository: str|null, version, status: "curated"|"approved"|"tested"|"draft",
            mark: null|"new"|"draft"|"tested", system: bool,
-           variants: [Variant], instances: [Instance], waiting: null|{version, status, reasons:[{text}]},
+           variants: [Variant], instances: [Instance], waiting: null|{version, status, reasons:[{text}],
+                    items: [{adapter, version, status, key: str|null, reasons:[{text}]}]},
            problems: [{text}],
            found: null|{key, release, file_url, signature: "verified"|"unsigned"|"failed"|"not_checked",
                         problems: [{text}]} }
@@ -245,6 +246,13 @@ A service a source offers that is not taken into the catalog yet is a `Program` 
 `mark: "new"`, `variants: []` and `found` set: `key` for `POST /api/catalog/published/take`,
 the release and the file, `signature` the worst over its images, and its `problems` (with
 problems the page offers no taking). For every other program `found` is `null`.
+
+`waiting` is a higher version beside the program's: `status` `draft` or `tested` (a
+version that waits for its sandbox and approval), `waits` (a followed entry that waits
+for an administrator) or `found` (a source offers it and nobody took it yet).
+`waiting` shows the most urgent one; `items` lists every waiting version of the
+program, one per adapter. `key` names the followed entry (from following) or the found
+release; it is `null` for a version that waits in the adapter's own pending slot.
 
 `update` is `null` when the instance runs the newest version it may get. `text` is one
 sentence in the reader's language. With several open updates of one instance the most

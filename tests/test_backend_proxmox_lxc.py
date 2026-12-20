@@ -17,7 +17,7 @@ from opstend.workloads import backends
 from opstend.workloads.backends import Unsupported, proxmox_lxc
 from opstend.workloads.catalog import load_builtin
 
-BACKEND = proxmox_lxc.PROXMOX_LXC
+BACKEND = proxmox_lxc.backend({})
 GOOD = {
     "settings": {"storage": "local-lvm"},
     "skopeo": True,
@@ -39,12 +39,13 @@ def workload() -> Any:
 
 def store_with(probe: dict[str, Any] | None) -> Store:
     store = Store()
+    store.put("integration", "pve1", {"type": "proxmox", "urls": ["https://10.0.0.5:8006"]})
     if probe is not None:
         store.put("lxc_host", "h", {"probe": probe})
     return store
 
 
-HOST = {"id": "h", "facts": {"proxmox": {"version": "9"}}}
+HOST = {"id": "h", "address": "10.0.0.5", "facts": {"proxmox": {"version": "9"}}}
 
 
 def test_a_host_that_is_not_proxmox_is_refused() -> None:
@@ -60,10 +61,12 @@ def test_a_host_not_looked_at_yet_is_refused() -> None:
 
 def test_every_missing_piece_is_named() -> None:
     probe = {"settings": None, "skopeo": False, "firewall": {"datacenter": False}, "starter": False}
-    reasons = proxmox_lxc.unavailable_reasons(workload(), HOST, store_with(probe))
+    store = store_with(probe)
+    store.delete("integration", "pve1")
+    reasons = proxmox_lxc.unavailable_reasons(workload(), HOST, store)
     text = " ".join(reasons)
-    assert "skopeo" in text and "firewall" in text and "starter" in text
-    assert len(reasons) == 4
+    assert "skopeo" in text and "firewall" in text and "starter" in text and "API" in text
+    assert len(reasons) == 5
 
 
 def test_a_ready_host_offers_it() -> None:
@@ -97,8 +100,9 @@ def test_the_plan_holds_no_secret_value() -> None:
 
 
 class Recorder(Runner):
-    def __init__(self) -> None:
+    def __init__(self, answer: str = "{}") -> None:
         self.sent: list[tuple[list[str], dict[str, Any]]] = []
+        self.answer = answer
 
     async def run(
         self,
@@ -110,7 +114,7 @@ class Recorder(Runner):
         env: dict[str, str] | None = None,
     ) -> Result:
         self.sent.append((argv, json.loads(input_data or b"{}")))
-        return Result(argv, 0, "{}", "")
+        return Result(argv, 0, self.answer, "")
 
 
 class Vault(secrets.Vault):
@@ -159,3 +163,129 @@ def test_a_runtime_that_is_not_offered_is_refused_with_its_reason() -> None:
     with pytest.raises(HTTPException) as err:
         containers_api.chosen_runtime("nope", {})
     assert err.value.status_code == 422
+
+
+FACTS = {
+    "address": "192.0.2.30",
+    "peers": ["192.0.2.31"],
+    "host_addresses": ["192.0.2.2"],
+    "proxy": "192.0.2.32",
+    "proxy_port": 3128,
+    "internet": False,
+    "ports": [{"port": 80, "protocol": "tcp"}],
+    "direct": [["192.0.2.9", 636]],
+}
+
+
+def test_the_rules_of_a_guest_let_the_application_talk_only_to_itself() -> None:
+    change = proxmox_lxc.guest_change("lab", 9700, FACTS)
+    assert change.name == "pve:lab:9700" and change.scope == "guest"
+    assert change.options["policy_out"] == "DROP" and change.options["policy_in"] == "DROP"
+    assert change.options["macfilter"] == 1 and change.options["ipfilter"] == 1
+    rules = change.rules or []
+
+    def has(**want: str) -> bool:
+        return any(all(r.get(k) == v for k, v in want.items()) for r in rules)
+
+    assert has(type="out", dest="192.0.2.32", proto="tcp", dport="3128")  # the proxy
+    assert has(type="out", dest="192.0.2.31")  # its application
+    assert has(type="out", dest="192.0.2.9", dport="636")  # a way it was given
+    assert has(type="in", source="192.0.2.2")  # the server's checks
+    assert has(type="in", proto="tcp", dport="80")  # a published port
+    assert change.ipsets == {"ipfilter-net0": ["192.0.2.30"]}
+    assert not has(type="out", dest="0.0.0.0/32")
+
+
+def test_the_guest_with_the_way_out_may_send_anywhere() -> None:
+    change = proxmox_lxc.guest_change(
+        "lab", 9701, {**FACTS, "proxy": None, "internet": True, "peers": [], "direct": []}
+    )
+    assert change.options["policy_out"] == "ACCEPT"
+    assert not any(r["type"] == "out" for r in change.rules or [])
+
+
+class Pve:
+    """Enough of the Proxmox API for the firewall write layer."""
+
+    cluster = "lab"
+
+    def __init__(self) -> None:
+        self.levels: dict[str, Any] = {}
+        self.written: list[tuple[str, str, dict[str, Any]]] = []
+
+    async def get(self, path: str, **_: Any) -> Any:
+        if path == "/cluster/resources":
+            return [{"type": "lxc", "vmid": 9700, "node": "pve1"}]
+        if path.endswith("/rules") or path.endswith("/ipset") or path.endswith("/aliases"):
+            return []
+        if path.endswith("/options"):
+            return {}
+        raise AssertionError(path)
+
+    async def post(self, path: str, **data: Any) -> Any:
+        self.written.append(("post", path, data))
+
+    async def put(self, path: str, **data: Any) -> Any:
+        self.written.append(("put", path, data))
+
+    async def delete(self, path: str, **data: Any) -> Any:
+        self.written.append(("delete", path, data))
+
+
+def test_the_rules_are_made_through_the_proxmox_api_after_a_deploy() -> None:
+    pve = Pve()
+    backend = proxmox_lxc.backend({"proxmox": lambda: [pve]})
+    answer = json.dumps(
+        {"node": "pve1", "units": {"adv-server": {"vmid": 9700, "firewall": FACTS}}}
+    )
+    asyncio.run(backend.make_firewalls(answer))
+    paths = [p for _, p, _ in pve.written]
+    assert any(p.endswith("/lxc/9700/firewall/rules") for p in paths)
+    assert any(p.endswith("/lxc/9700/firewall/options") for p in paths)
+
+
+def test_without_the_proxmox_api_the_rules_cannot_be_made() -> None:
+    answer = json.dumps({"node": "pve1", "units": {"a": {"vmid": 9700, "firewall": FACTS}}})
+    with pytest.raises(proxmox_lxc.LxcError, match="Proxmox API"):
+        asyncio.run(proxmox_lxc.backend({}).make_firewalls(answer))
+
+
+def test_a_deploy_ends_with_the_rules_of_its_containers() -> None:
+    pve = Pve()
+    backend = proxmox_lxc.backend({"proxmox": lambda: [pve]})
+    answer = json.dumps(
+        {"node": "pve1", "units": {"adv-server": {"vmid": 9700, "firewall": FACTS}}}
+    )
+    plan = backend.create_plan(workload(), "", [], None)
+    asyncio.run(backend.execute(plan, Recorder(answer), Vault()))
+    assert pve.written
+
+
+class Slow:
+    """A container whose service answers only on the third try."""
+
+    publishes_on_host = False
+
+    def __init__(self) -> None:
+        self.tries = 0
+
+    async def probe_tcp(
+        self, runner: Any, network: str, service: str, port: int, **kw: Any
+    ) -> Result:
+        self.tries += 1
+        return Result(["x"], 0 if self.tries >= 3 else 7, "", "refused")
+
+
+def test_the_checks_after_a_start_wait_for_a_container_that_is_still_starting(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from opstend.workloads import manager
+
+    slow = Slow()
+    monkeypatch.setattr(manager, "backend_for", lambda *_a, **_k: slow)
+    monkeypatch.setattr(manager, "PAUSE", 0)
+    w = workload()
+    w.tests = [{"service": "server", "port": 8444, "path": "tcp", "name": "up"}]
+    w.runtime = "proxmox-lxc"
+    found = asyncio.run(manager.smoke_tests(w, Recorder()))
+    assert found[0]["ok"] is True and slow.tries >= 3  # the proxy check asks too

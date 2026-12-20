@@ -122,6 +122,20 @@ def _host(**changes):
     return {**base, **changes}
 
 
+def test_the_running_model_is_taken_off_the_shared_memory_of_a_gpu_with_4_gib_of_its_own():
+    """To size a replacement, the memory the running model takes counts as free. On a GPU
+    that shares the system memory that is its GTT, also when it has 4 GiB of its own."""
+    rt = Runtime(Config(), demo=True, demo_delay=0.0)
+    amd = {"kind": "gpu", "id": "/dev/dri/renderD128", "name": "AMD Radeon 8060S",
+           "vram_total_mb": 4096, "vram_used_mb": 3857,
+           "gtt_total_mb": 62206, "gtt_used_mb": 35556}  # fmt: skip
+    host = _host(capacity={"cpu_cores": 32, "memory_mb": 126976}, devices=[amd])
+    hw = ms.hardware(rt, host, using_mb=30000)
+    assert hw.unified
+    assert (hw.vram_used_mb, hw.gtt_used_mb) == (3857, 5556)
+    assert hw.gpu_free_mb() == 62206 - 5556
+
+
 def test_a_gpu_counts_only_when_its_driver_is_known():
     assert ms.gpu_of(_host()) == "no"
     amd = {"kind": "gpu", "id": "/dev/dri/renderD128", "name": "Advanced Micro Devices [AMD/ATI]"}

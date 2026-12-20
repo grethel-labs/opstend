@@ -1,0 +1,51 @@
+# OpsTend in its own container
+
+On a Proxmox VE server the controller of OpsTend can run in its own unprivileged
+container instead of on the server. The controller has full rights in the fleet, so in a
+container it is separated from the server; the server keeps only the agent (the root
+helper). The way "controller on the server" stays available and selectable.
+
+## New installation
+
+On a Proxmox VE server the installer preselects the container (`--core guest`); on a
+terminal it asks once. `--core host` installs the controller on the server as before.
+If the container cannot be made, the installer falls back to the server and says so.
+
+## Moving an existing installation
+
+Under **Settings** the API route `POST /api/core/move` prepares a job that always waits
+for a person. Its preview names the container, its address, the memory and disk, the
+deadline and how long the old copy is kept.
+
+1. **Prepare**: the container is made (`opstend` pool, tag, start at boot, the data on
+   its own volume `mp0` of the Proxmox storage) and the same OpsTend version is
+   installed in it. Nothing changes for anybody.
+2. **Cut over**: OpsTend stops for a few minutes while its data are copied. The old
+   address and ports (web, cluster, VPN) are forwarded to the container, which also
+   gets a name in the Directory DNS (its node name, `opstend-core` by default).
+3. **Settle**: the server joins the fleet as a managed node (`<name>`, no vote) and
+   keeps the agent.
+
+### The way back
+
+The server holds the way back, like "commit confirmed". The new controller proves that
+it is healthy (leader, writable store, agent reachable, its own record updated) by an
+answer only it can compute from a key the server left in its data. The server asks every
+five seconds. If the proof does not arrive within the deadline (10 minutes by default),
+or any step fails, the server stops the container, removes the forward, restores the old
+data and settings, brings the VPN back and starts the old controller. Everything done
+in the new controller in between is lost. The same happens after a reboot of the server
+(a one-minute sweeper). With confirmation by a person (`confirm: person`) the proof is
+given only after a click on `POST /api/core/move/confirm`.
+
+After the move the old copy is kept for 14 days (`hold_days`, 0 deletes it at once).
+Until then **Go back** (`POST /api/core/move/back`) restores it; **Delete the old copy**
+(`POST /api/core/move/cleanup`) ends the hold early.
+
+### What changes
+
+- The controller reaches the server's agent through the managed node, so commands that
+  need root on the server (Proxmox guests, firewall, services) go through the cluster.
+- Peers at other sites and outside VPN peers need the container's address for the
+  cluster port; integration URLs in the store must not point to `localhost`.
+- Address, ports and the VPN hub address of the server keep working through the forward.

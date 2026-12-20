@@ -70,6 +70,30 @@ class Guest:
         return cls(**{k: doc[k] for k in cls.__dataclass_fields__ if k in doc})
 
 
+# What the calls of this backend need (a node, `/vms` and the storages): making the VM and
+# its disks, its settings and cloud-init, power, the guest agent, backups.
+NEEDED = frozenset({
+    "VM.Allocate", "VM.Audit", "VM.Config.CDROM", "VM.Config.CPU", "VM.Config.Cloudinit",
+    "VM.Config.Disk", "VM.Config.HWType", "VM.Config.Memory", "VM.Config.Network",
+    "VM.Config.Options", "VM.PowerMgmt", "VM.Backup", "VM.GuestAgent.Audit",
+    "Datastore.AllocateSpace", "Datastore.Audit", "Sys.Audit",
+})  # fmt: skip
+
+
+def lacking_text(lacking: Any) -> str:
+    """The plain reason when `lacking` (privileges OpsTend's role lacks) includes some this
+    backend needs; "" when none."""
+    short = sorted(NEEDED & {str(p) for p in lacking or ()})
+    if not short:
+        return ""
+    return str(
+        tr(
+            "OpsTend's Proxmox VE role lacks {privileges}. Update the role first.",
+            privileges=", ".join(short),
+        )
+    )
+
+
 def not_offered(*, is_proxmox: bool, has_api: bool, can_write: bool) -> str:
     """Why a VM on this Proxmox VE server is not offered, in plain words; "" when it is."""
     if not is_proxmox:
@@ -118,7 +142,11 @@ class ProxmoxVmBackend(vm.GuestBackend):
         found = facts.get("proxmox") if isinstance(facts, dict) else getattr(facts, "proxmox", None)
         host_id = str(host["id"] if isinstance(host, dict) else host.id)
         adapter = self.rt.proxmox_adapter_for(host_id) if self.rt is not None else None
-        return str(not_offered(is_proxmox=bool(found), has_api=adapter is not None, can_write=True))
+        from opstend.proxmox import on_node
+
+        lacking = on_node.lacking(store, host) if store is not None else []
+        reason = not_offered(is_proxmox=bool(found), has_api=adapter is not None, can_write=True)
+        return str(reason) or lacking_text(lacking)
 
     # --- the guest -----------------------------------------------------------------
 

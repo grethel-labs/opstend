@@ -103,6 +103,45 @@ def test_a_gpu_with_8_gib_vram_gets_no_35b_model():
     assert found[("cpu", "qwen3.5-4b")].fits
 
 
+# Seen live: the same Radeon 8060S on a host whose firmware gives the GPU 4 GiB of its
+# own. The driver still reports half of the system memory as shared.
+SHARED_4 = sizing.Hardware(
+    ram_free_mb=67 * GIB,
+    cpus=32,
+    gpu="yes",
+    gpu_name="AMD Radeon 8060S",
+    vram_total_mb=4 * GIB,
+    vram_used_mb=3857,
+    gtt_total_mb=62206,
+    gtt_used_mb=200,
+)
+
+
+def test_a_gpu_with_4_gib_of_its_own_and_far_more_shared_memory_gets_the_35b_model():
+    """Seen live: replacing the model was refused with "needs 42894 MB; 3481 MB are free
+    for it", because exactly 4096 MiB counted as a graphics card with its own memory."""
+    assert SHARED_4.unified and SHARED_4.gpu_free_mb() == 62206 - 200
+    assert sizing.budget_mb(SHARED_4, "gpu") == int((62206 - 200) * 0.85)
+    assert sizing.size(_table()["qwen4-35b-a3b"], SHARED_4, "gpu").fits
+
+
+@pytest.mark.parametrize(
+    ("vram", "gtt", "shared"),
+    [
+        (None, None, True),  # the driver says nothing: sized against the system memory
+        (512, 64 * GIB, True),
+        (2 * GIB, 3 * GIB, True),  # little memory of its own always shares
+        (4 * GIB, 62206, True),  # 4 GiB of its own, fifteen times as much shared
+        (4 * GIB, None, False),
+        (8 * GIB, 16 * GIB, False),  # a graphics card: the driver offers half the RAM too
+        (8 * GIB, 31 * GIB, False),
+        (24 * GIB, 62 * GIB, False),
+    ],
+)
+def test_which_gpus_share_the_system_memory(vram, gtt, shared):
+    assert sizing.shares_system_memory(vram, gtt) is shared
+
+
 def test_the_context_shrinks_before_a_model_is_refused():
     table = _table()
     tight = sizing.Hardware(ram_free_mb=2 * GIB + 512, cpus=4, disk_free_gb=50)

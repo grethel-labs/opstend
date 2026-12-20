@@ -106,7 +106,7 @@ GROUPS = [
     ("Backups outside the fleet", ("/api/offsite", "/api/storage")),
     ("Overview and events", ("/api/overview", "/api/events", "/api/stream")),
     ("Adding hosts", ("/api/onboarding", "/api/integrations")),
-    ("Cluster", ("/api/cluster", "/api/island")),
+    ("Cluster", ("/api/cluster", "/api/island", "/api/core")),
     (
         "Hosts, guests and services",
         ("/api/hosts", "/api/guests", "/api/adoptable-guests", "/api/services"),
@@ -115,6 +115,7 @@ GROUPS = [
     (
         "Applications",
         (
+            "/api/apps/",
             "/api/catalog",
             "/api/adapter-builds",
             "/api/images",

@@ -140,9 +140,19 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `DELETE /api/publications/{pub_id}` | operator | Remove a public entry for good: a job |
 | `PUT /api/publications/{pub_id}/sign-in` | operator | Ask people to sign in before a web publication, or no longer: a job |
 | `GET /api/publications/sign-in-groups` | viewer | The groups people can be limited to, as the sign-in service lists them |
-| `GET /api/model-table` | viewer | The live model table: every model engines can load, suggested by a release or added, with size, profiles and origin; per engine which are downloaded, which is active with which profile, and what fits (asked of each engine; an engine that does not answer is listed with `error`) |
+| `GET /api/apps/update-default` | viewer | The update rule a new installation starts with, and its options |
+| `PUT /api/apps/update-default` | admin | Change the rule for new installations; applications keep their own |
+| `GET /api/workloads/{workload_id}/reviews` | viewer | The update reviews of an application, newest first, at most 20, without their probes |
+| `POST /api/workloads/{workload_id}/reviews` | operator | Review the version offered now, also under the rules `ask` and `automatic`: on a copy of the data, without changing the application |
+| `GET /api/workloads/{workload_id}/reviews/{review_id}` | viewer | One update review with everything it found: steps, probes, the adapter change, the reasons it waits or failed, and its takeover |
+| `POST /api/workloads/{workload_id}/reviews/{review_id}/cancel` | operator | Cancel a review, and its takeover if one is scheduled |
+| `POST /api/workloads/{workload_id}/reviews/{review_id}/plan` | operator | When a passed review is taken over: `now`, `move` to `at` (a later time; without an offset in the maintenance window's time zone), or `hold` (its job is cancelled and the review waits) |
+| `POST /api/workloads/{workload_id}/reviews/{review_id}/approve` | admin | Schedule the takeover of a review that waits for a person, in the next maintenance window |
+| `GET /api/model-table` | viewer | The live model table: every model engines can load, suggested by a release or added, with size, profiles and origin; per engine which are downloaded, which is active with which profile, what fits, and in `discovery` the candidates it found in its approved repositories with the state of their verification (asked of each engine; an engine that does not answer is listed with `error`) |
 | `POST /api/model-table` | operator | Add a model of Hugging Face to the live table: one job a person approves |
 | `GET /api/model-table/inspect` | operator | What a Hugging Face repository holds: the commit, the license, each GGUF file with size, SHA-256 and quantization, which are MTP draft heads, and for each model file the memory every profile would need on the engine's host (with the draft head of the same quantization for fast) |
+| `POST /api/model-table/refresh` | admin | Have an engine read its approved repositories again |
+| `POST /api/model-table/admit` | admin | Have an engine verify files of a discovered candidate: it downloads them into its admission quarantine and scans them whole with YARA-X |
 | `DELETE /api/model-table/{model_id}` | admin | Take a model out of the live table |
 | `POST /api/model-service/replace` | operator | Replace the model an engine runs, or switch only its profile: one job a person approves, without AI |
 | `GET /api/model-service` | admin | The model service OpsTend runs for Zorec: the application, whether Zorec uses it, how far its first start is (`starting`: text and percent while the model downloads), the hosts that can run it and, if OpsTend cannot, why |
@@ -167,6 +177,12 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `GET /api/island` | viewer | Whether this node is cut off from the cluster (`active`, since when, how old its data is), what its automation rules let it do for its own machine meanwhile, its applications, and its journal (newest first) |
 | `POST /api/island/apps/{workload_id}/restart` | operator | While cut off: restart an application of this machine, or deploy it again from its stored definition if parts are missing, then check it |
 | `POST /api/island/apps/{workload_id}/backup` | operator | While cut off, if the automation rules allow backups while cut off: back up an application of this machine to this same machine now |
+| `GET /api/core/move` | viewer | Where OpsTend's controller runs: `where` is `host` (on the Proxmox server it was installed on) or `guest` (in its own container) |
+| `POST /api/core/move` | admin | Preview the job that moves OpsTend's controller into a container of its own on the Proxmox server it runs on: make the container, move the data, join the server as a managed node |
+| `POST /api/core/move/confirm` | admin | Say that the moved controller stays (only when the move asked for a person) |
+| `POST /api/core/move/back` | admin | Preview the job that goes back to the old controller on the server, while its copy is kept |
+| `POST /api/core/move/cleanup` | admin | Preview the job that deletes the old copy now, before its hold time ends |
+| `GET /api/core/move/proof` |  | The proof the Proxmox server asks for while it decides whether a move stays: an HMAC of `nonce` under a key only the server and the moved controller know, once the controller is healthy (and confirmed, if a person was asked) |
 | `GET /api/first-steps` | admin | What a new fleet still needs, step by step |
 | `PUT /api/first-steps` | admin | Hide (`dismissed: true`) or show the first-steps card for your own account |
 | `GET /api/docs/search` | viewer | Search OpsTend's own documentation, as installed with this version: the guide from installation to a working fleet, operations, backups, security and the rest |
@@ -236,6 +252,10 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `GET /api/catalog/published` | viewer | What the last look in the sources found: each adapter with its source, release, file and checksum, its images pinned by digest with the result of their signature check, problems that keep it out of the catalog, the version OpsTend ships under the same id (`newer`: a later one was found), and `in_catalog` once a person took it |
 | `POST /api/catalog/published/look` | operator | Look in every enabled source now, in the background (up to a few minutes) |
 | `POST /api/catalog/published/take` | operator | Add a found service to the catalog as a draft |
+| `POST /api/catalog/published/approve` | admin | Let a newer version of an approved or built-in service replace the version in use, when it did not follow by itself (`follow.state` is `waits`; `follow.reasons` says why: following is off for its source, an image is not signed by its own repository, or it may reach more) |
+| `GET /api/apps/overview` | viewer | Everything the applications page shows, in one answer: each program (adapters of one program from one place) with its variants, its installed applications and sandboxes and the state of each one's update, services the sources offer that nobody took yet (`mark: new`, `found`), when the sources were looked at, and the fleet's default update rule |
+| `GET /api/apps/programs/{program_id}` | viewer | One program as in the overview, with each variant's whole adapter (as `GET /api/catalog/{id}` gives it) under `variants[].definition` |
+| `GET /api/apps/programs/{program_id}/fit` | operator | Which hosts each variant of a program fits on, with its defaults, and why not on the others; `recommended` is the first variant by `order` that fits a host and is no part, or null |
 | `GET /api/catalog` | viewer | The application catalog: curated and drafted adapters |
 | `GET /api/catalog/discovery` | viewer | Compare catalog choices, public GitHub repositories and reviewed vendor references |
 | `GET /api/catalog/discovery/repository` | operator | Resolve a public GitHub repository by its complete URL |
@@ -264,7 +284,7 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `GET /api/workloads/{workload_id}/updates` | viewer | Newer versions of one application, and when OpsTend last looked |
 | `POST /api/workloads/{workload_id}/check-updates` | operator | Look for newer versions now |
 | `POST /api/workloads/{workload_id}/rewire` | operator | Connect an application to the services it uses as they are now (the address, the certificate authority, a service installed since), or with `rotate` also give it new keys and switch the old ones off |
-| `PUT /api/workloads/{workload_id}/update-policy` | operator | `automatic` (fixes install themselves, newer versions ask), `ask` or `off` |
+| `PUT /api/workloads/{workload_id}/update-policy` | operator | `autonomous` (every offered version is reviewed and a passed one taken over in the maintenance window), `automatic` (fixes install themselves, newer versions ask), `ask` or `off` |
 | `PUT /api/workloads/{workload_id}/backup-policy` | operator | How often the application is backed up, how many are kept and how often one is test-restored |
 | `POST /api/workloads/{workload_id}/actions` | operator | Preview `start`, `stop`, `restart`, `close` (no port reachable any more), `test`, `remove`, `promote` (sandbox to production), `sandbox`, `move` (with `host` and optional fixed `address`), `backup`, or with a `backup` id: `restore`, `verify_backup` and `delete_backup`, or `update` with `images` (service to new image, as offered by `/updates`), or `command` with the id of one of the adapter's actions, or `recover` with `backup` and `host` when the application's host is gone |
 | `PUT /api/workloads/{workload_id}/network` | operator | Change an application's network rules and paths; returns the job that applies them |
@@ -1502,8 +1522,9 @@ Role: **viewer**.
 
 The live model table: every model engines can load, suggested by a release or
 added, with size, profiles and origin; per engine which are downloaded, which is
-active with which profile, and what fits (asked of each engine; an engine that
-does not answer is listed with `error`).
+active with which profile, what fits, and in `discovery` the candidates it found in
+its approved repositories with the state of their verification (asked of each
+engine; an engine that does not answer is listed with `error`).
 
 Role: **viewer**.
 
@@ -1529,6 +1550,7 @@ Body (`TableAdd`):
 | `name` | string |  | A readable name |
 | `like` | string |  | A model of the table of the same architecture (a finetune of it): its options, context and memory profile are taken |
 | `engine` | string |  | The engine that downloads and checks it; empty: the one Zorec uses |
+| `discovered` | boolean | `false` | The files are a discovered candidate of this engine: refused unless it verified every file the entry pins, for this repository and revision |
 
 ### `GET /api/model-table/inspect`
 
@@ -1545,6 +1567,34 @@ Role: **operator**.
 | `revision` | query | string |  |
 | `engine` | query | string |  |
 | `like` | query | string |  |
+
+### `POST /api/model-table/refresh`
+
+Have an engine read its approved repositories again. Downloads no files.
+
+Role: **admin**.
+
+Body (`Refresh`):
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `engine` | string | **required** | The engine's application id |
+
+### `POST /api/model-table/admit`
+
+Have an engine verify files of a discovered candidate: it downloads them into
+its admission quarantine and scans them whole with YARA-X. Adds nothing.
+
+Role: **admin**.
+
+Body (`Admit`):
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `engine` | string | **required** | The engine's application id |
+| `repository` | string | **required** | A candidate's OWNER/NAME |
+| `revision` | string | **required** | Its full commit id (40 hex digits) |
+| `files` | list of string | **required** | 1 to 16 of its GGUF files |
 
 ### `DELETE /api/model-table/{model_id}`
 
@@ -2295,6 +2345,75 @@ Role: **operator**.
 | --- | --- | --- | --- |
 | `workload_id` | path | string | yes |
 
+### `GET /api/core/move`
+
+Where OpsTend's controller runs: `where` is `host` (on the Proxmox server it was
+installed on) or `guest` (in its own container). After a move: the move's `state`,
+whether a person has to confirm it (`needs_person`), the checks the new controller
+still fails, and until when the old copy is kept (`hold_until`).
+
+Role: **viewer**.
+
+### `POST /api/core/move`
+
+Preview the job that moves OpsTend's controller into a container of its own on the
+Proxmox server it runs on: make the container, move the data, join the server as a
+managed node. A person approves it first; the server takes the move back by itself
+if the new controller does not confirm in time.
+
+Role: **admin**.
+
+Body (`opstend__core_move__Settings`):
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `kind` | `container` | `"container"` | `container`; a VM is chosen the same way later. |
+| `name` | string | `"opstend-core"` | The container's name; also its name in the fleet. |
+| `bridge` | string |  | The Proxmox bridge; empty: the one the server uses. |
+| `address` | string | `"auto"` | `auto`, or an address with its prefix. |
+| `gateway` | string |  |  |
+| `storage` | string |  | Proxmox storage for the disks; empty: chosen. |
+| `vmid` | integer |  | The container's number; empty: the next free one. |
+| `memory_mb` | integer | `1536` |  |
+| `cores` | integer | `2` |  |
+| `disk_gb` | integer | `8` |  |
+| `data_gb` | integer | `0` | 0: three times what OpsTend holds, at least 8. |
+| `seconds` | integer | `600` | How long the new OpsTend has to confirm. |
+| `hold_days` | number | `14` | How long the old copy is kept; 0: not at all. |
+| `confirm` | `auto` \\| `person` | `"auto"` | `person`: somebody has to say 'keep it' in the new OpsTend. |
+| `host_node` | string |  |  |
+| `host_name` | string |  |  |
+
+### `POST /api/core/move/confirm`
+
+Say that the moved controller stays (only when the move asked for a person).
+
+Role: **admin**.
+
+### `POST /api/core/move/back`
+
+Preview the job that goes back to the old controller on the server, while its copy
+is kept. Everything done since the move is lost.
+
+Role: **admin**.
+
+### `POST /api/core/move/cleanup`
+
+Preview the job that deletes the old copy now, before its hold time ends.
+
+Role: **admin**.
+
+### `GET /api/core/move/proof`
+
+The proof the Proxmox server asks for while it decides whether a move stays: an
+HMAC of `nonce` under a key only the server and the moved controller know, once
+the controller is healthy (and confirmed, if a person was asked). Without that, no
+proof. Open to everybody: it gives nothing away without the key.
+
+| Parameter | In | Type | Required |
+| --- | --- | --- | --- |
+| `nonce` | query | string | yes |
+
 ### `GET /api/cluster`
 
 Cluster state: Raft (with each voter's vote), nodes, what happens if each node
@@ -2682,6 +2801,7 @@ Body (`opstend__proxmox__firewall_write__Change`):
 | `groups` | map to list of object |  |  |
 | `deadline` | integer |  |  |
 | `management` | list of string |  |  |
+| `services` | list of ServiceChoice |  |  |
 
 ## Applications
 
@@ -2695,6 +2815,106 @@ Role: **viewer**.
 | Parameter | In | Type | Required |
 | --- | --- | --- | --- |
 | `workload_id` | path | string | yes |
+
+### `GET /api/apps/update-default`
+
+The update rule a new installation starts with, and its options.
+
+Role: **viewer**.
+
+### `PUT /api/apps/update-default`
+
+Change the rule for new installations; applications keep their own.
+
+Role: **admin**.
+
+Body (`UpdateDefault`):
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `policy` | UpdatePolicy | **required** |  |
+| `options` | UpdateOptions |  |  |
+
+### `GET /api/workloads/{workload_id}/reviews`
+
+The update reviews of an application, newest first, at most 20, without their
+probes.
+
+Role: **viewer**.
+
+| Parameter | In | Type | Required |
+| --- | --- | --- | --- |
+| `workload_id` | path | string | yes |
+
+### `POST /api/workloads/{workload_id}/reviews`
+
+Review the version offered now, also under the rules `ask` and `automatic`: on a
+copy of the data, without changing the application. Returns the job. 409 when this
+version is reviewed already, 404 when nothing is offered.
+
+Role: **operator**.
+
+| Parameter | In | Type | Required |
+| --- | --- | --- | --- |
+| `workload_id` | path | string | yes |
+
+### `GET /api/workloads/{workload_id}/reviews/{review_id}`
+
+One update review with everything it found: steps, probes, the adapter change,
+the reasons it waits or failed, and its takeover.
+
+Role: **viewer**.
+
+| Parameter | In | Type | Required |
+| --- | --- | --- | --- |
+| `workload_id` | path | string | yes |
+| `review_id` | path | string | yes |
+
+### `POST /api/workloads/{workload_id}/reviews/{review_id}/cancel`
+
+Cancel a review, and its takeover if one is scheduled. 409 once taken over.
+
+Role: **operator**.
+
+| Parameter | In | Type | Required |
+| --- | --- | --- | --- |
+| `workload_id` | path | string | yes |
+| `review_id` | path | string | yes |
+
+### `POST /api/workloads/{workload_id}/reviews/{review_id}/plan`
+
+When a passed review is taken over: `now`, `move` to `at` (a later time; without
+an offset in the maintenance window's time zone), or `hold` (its job is cancelled and
+the review waits). A held review is resumed with `now` or `move`. 409 when there is
+nothing to plan or the review waits for an administrator, 422 for a time in the past.
+
+Role: **operator**.
+
+| Parameter | In | Type | Required |
+| --- | --- | --- | --- |
+| `workload_id` | path | string | yes |
+| `review_id` | path | string | yes |
+
+Body (`PlanChange`):
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `action` | `now` \\| `move` \\| `hold` | **required** |  |
+| `at` | string |  |  |
+
+### `POST /api/workloads/{workload_id}/reviews/{review_id}/approve`
+
+Schedule the takeover of a review that waits for a person, in the next
+maintenance window. 409 when it does not wait. A review that waits because no trial
+on a copy was possible is approved only by a person signed in to the web app, never
+by an API token, a link or an AI.
+
+Role: **admin**.
+
+| Parameter | In | Type | Required |
+| --- | --- | --- | --- |
+| `workload_id` | path | string | yes |
+| `review_id` | path | string | yes |
 
 ### `POST /api/application-operations`
 
@@ -2750,7 +2970,7 @@ Body (`SourcesChange`):
 
 | Field | Type | Default | Meaning |
 | --- | --- | --- | --- |
-| `sources` | list of object | **required** | every source: id, kind (github, registry, docker-hub), enabled, owner (organisation, user or namespace), topic (github), images (registry) |
+| `sources` | list of object | **required** | every source: id, kind (github, registry, docker-hub), enabled, owner (organisation, user or namespace), topic (github), images (registry), follow (new versions of services approved from it are taken by themselves when safe) |
 | `tokens` | map to string |  | source id -> a GitHub token for it; write-only, never sent back |
 | `clear_tokens` | list of string |  | source ids whose stored token is removed |
 
@@ -2788,6 +3008,56 @@ Body (`Take`):
 | Field | Type | Default | Meaning |
 | --- | --- | --- | --- |
 | `key` | string | **required** | `key` of a service the last look found |
+
+### `POST /api/catalog/published/approve`
+
+Let a newer version of an approved or built-in service replace the version in
+use, when it did not follow by itself (`follow.state` is `waits`; `follow.reasons`
+says why: following is off for its source, an image is not signed by its own
+repository, or it may reach more). Applications that run it get it as an adapter
+update, as their update rule says. Administrators only. `404`: the last look did
+not find it; `409`: it does not wait, or its source no longer offers it.
+
+Role: **admin**.
+
+Body (`Take`):
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `key` | string | **required** | `key` of a service the last look found |
+
+### `GET /api/apps/overview`
+
+Everything the applications page shows, in one answer: each program (adapters
+of one program from one place) with its variants, its installed applications and
+sandboxes and the state of each one's update, services the sources offer that
+nobody took yet (`mark: new`, `found`), when the sources were looked at, and the
+fleet's default update rule. Texts are in the reader's language.
+
+Role: **viewer**.
+
+### `GET /api/apps/programs/{program_id}`
+
+One program as in the overview, with each variant's whole adapter (as
+`GET /api/catalog/{id}` gives it) under `variants[].definition`.
+
+Role: **viewer**.
+
+| Parameter | In | Type | Required |
+| --- | --- | --- | --- |
+| `program_id` | path | string | yes |
+
+### `GET /api/apps/programs/{program_id}/fit`
+
+Which hosts each variant of a program fits on, with its defaults, and why not on
+the others; `recommended` is the first variant by `order` that fits a host and is
+no part, or null.
+
+Role: **operator**.
+
+| Parameter | In | Type | Required |
+| --- | --- | --- | --- |
+| `program_id` | path | string | yes |
 
 ### `GET /api/catalog`
 
@@ -3188,7 +3458,10 @@ Role: **operator**.
 
 ### `PUT /api/workloads/{workload_id}/update-policy`
 
-`automatic` (fixes install themselves, newer versions ask), `ask` or `off`.
+`autonomous` (every offered version is reviewed and a passed one taken over in
+the maintenance window), `automatic` (fixes install themselves, newer versions
+ask), `ask` or `off`. `options` belong to `autonomous`; taking over versions that
+may do more (`wider_rights`) is an administrator's decision.
 
 Role: **operator**.
 
@@ -3201,6 +3474,7 @@ Body (`UpdateRule`):
 | Field | Type | Default | Meaning |
 | --- | --- | --- | --- |
 | `updates` | UpdatePolicy | **required** |  |
+| `options` | UpdateOptions |  |  |
 
 ### `PUT /api/workloads/{workload_id}/backup-policy`
 

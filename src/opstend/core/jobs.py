@@ -69,6 +69,8 @@ RESUMABLE = frozenset(
         "vulnerability_data.load",
         "vulnerability_data.use",
         "workload.first_start",
+        "core.move_cutover",
+        "core.move_settle",
     }
 )
 
@@ -144,6 +146,10 @@ class Job(Localized):
     steps: list[Step] = Field(default_factory=list)
     fingerprint: str = ""
     approved_by: str | None = None
+    # A person who chose when a job already approved starts (it stays approved by whom it
+    # was): its time is theirs, and the rules leave it alone.
+    moved_by: str | None = None
+    moved_at: datetime | None = None
     term: int = 0
     idempotency_key: str | None = None
     created_at: datetime = Field(default_factory=utcnow)
@@ -153,6 +159,12 @@ class Job(Localized):
     urgent: bool = False
     message: str = ""
     zorec_summary: str | None = None
+
+    @property
+    def by_policy(self) -> bool:
+        """Approved by the policy and not moved by a person since: the rules own it (its
+        time, the window, the kill switch, asking a person again)."""
+        return self.approved_by == "policy" and self.moved_by is None
 
 
 class JobError(RuntimeError):
@@ -329,8 +341,13 @@ class Engine:
         """`in_person`: a person approves while signed in to OpsTend (see `PERSON`)."""
         async with self._locks.setdefault(job_id, asyncio.Lock()):
             job = self.get(job_id)
-            if job.state != JobState.AWAITING_APPROVAL:
+            # A person may also take over a job only the policy approved: the kill switch
+            # holds policy jobs, and one a person approved expressly runs as approved.
+            takeover = job.state == JobState.SCHEDULED and job.approved_by == "policy"
+            if job.state != JobState.AWAITING_APPROVAL and not takeover:
                 raise JobError(f"job is {job.state}, not awaiting approval")
+            if takeover and actor == "policy":
+                raise JobError("the policy has approved this job already")
             await self._check_approval(job, actor, fingerprint, in_person=in_person)
             job.state = JobState.SCHEDULED
             job.approved_by = actor
@@ -381,7 +398,7 @@ class Engine:
         person decides.
         """
         job = self.get(job_id)
-        if job.state != JobState.SCHEDULED or job.approved_by != "policy":
+        if job.state != JobState.SCHEDULED or not job.by_policy:
             return job
         job.state, job.approved_by, job.not_before = JobState.AWAITING_APPROVAL, None, None
         job.message = reason
@@ -399,7 +416,7 @@ class Engine:
         if job.state not in (JobState.AWAITING_APPROVAL, JobState.SCHEDULED):
             return job
         job.urgent, job.reason = urgent, reason
-        if job.state == JobState.SCHEDULED and job.approved_by == "policy":
+        if job.state == JobState.SCHEDULED and job.by_policy:
             job.not_before = not_before
         await self._save(job)
         self.audit.record("opstend", "job.reconsider", job.target, job_id=job.id)
@@ -426,7 +443,8 @@ class Engine:
         """A person decides when a job starts: approves one that awaits approval, or moves
         one that is already approved (also one that waits for the maintenance window). The
         job is then the person's own: the rules that put policy jobs in the window leave it
-        where it is. `not_before` None: now. Refused: a time in the past, a job that is not
+        where it is. Moving does not approve: `approved_by` stays, `moved_by` and
+        `moved_at` say who chose the time (#442). `not_before` None: now. Refused: a time in the past, a job that is not
         waiting, a preview that is not the one the person saw."""
         async with self._locks.setdefault(job_id, asyncio.Lock()):
             if not_before is not None and not_before <= datetime.now(UTC):
@@ -437,7 +455,11 @@ class Engine:
                 raise JobError(f"job is {job.state}, not waiting")
             await self._check_approval(job, actor, fingerprint, in_person=in_person)
             job.state = JobState.SCHEDULED
-            job.not_before, job.message, job.approved_by = not_before, "", actor
+            job.not_before, job.message = not_before, ""
+            if approving:
+                job.approved_by = actor
+            else:
+                job.moved_by, job.moved_at = actor, datetime.now(UTC)
             await self._save(job)
             if approving:
                 self.audit.record(actor, "job.approve", job.target, job_id=job_id)

@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import asyncio
 from typing import TYPE_CHECKING, Any
+from urllib.parse import urlencode
 
 from opstend.core.jobs import JobError
 from opstend.i18n import tr
@@ -58,6 +59,20 @@ async def _machine_ready(rt: Runtime, host_id: str) -> None:
         await asyncio.sleep(2)
 
 
+async def check_role(adapter: Any) -> None:
+    """Refuse, with the privileges named, when OpsTend's role cannot do what making a VM
+    needs (read from the Proxmox API for the whole `/vms` tree)."""
+    try:
+        got = await adapter.get("/access/permissions?" + urlencode({"path": "/vms"}))
+    except Exception:  # not readable: the first call that needs a privilege says so
+        return
+    have = got.get("/vms") if isinstance(got, dict) else None
+    if not isinstance(have, dict):
+        return
+    if reason := proxmox_vm.lacking_text(proxmox_vm.NEEDED - {k for k, v in have.items() if v}):
+        raise JobError(reason)
+
+
 async def make(rt: Runtime, w: Workload, host_id: str, log: Any = None) -> dict[str, Any]:
     """Make the guest of `w` on `host_id`; returns `{"host": <guest's host>, "guest": doc}`."""
     server = _server_node(rt, host_id)
@@ -67,6 +82,7 @@ async def make(rt: Runtime, w: Workload, host_id: str, log: Any = None) -> dict[
         adapter = rt.proxmox_adapter_for(host_id)
         if adapter is None:
             raise JobError(tr("OpsTend has no access to the Proxmox VE API of this server yet."))
+        await check_role(adapter)
         pve = proxmox_vm.ProxmoxVmBackend(adapter, proxmox_vm.RuntimeFleet(rt), rt=rt)
         guest = await pve.provision(
             w,
