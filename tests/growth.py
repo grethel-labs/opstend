@@ -42,15 +42,15 @@ def growth(
     """How many times as long `fn` works on an input `FACTOR` times as large as
     `make(size)`. Choose `size` so that the small input takes a few milliseconds.
 
-    Noise (memory allocation, a busy neighbour) only ever makes one measurement look
-    worse, never hides work, so the smallest of a few rounds is used: it stays near
-    `FACTOR` for linear work and above `FACTOR ** 2` for quadratic work. It stops as
-    soon as a round is within the bound.
+    Noise (memory allocation, a busy neighbour) only ever makes a run slower, never
+    hides work. A slowed run of the large input makes work look worse, one of the small
+    input makes it look better (#462). So each input keeps its own fastest run over all
+    rounds, and their ratio stays near `FACTOR` for linear work and near `FACTOR ** 2`
+    for quadratic work, whichever side a disturbance hits.
     """
     small, large = make(size), make(size * FACTOR)
-    best = float("inf")
+    fast_small = fast_large = float("inf")
     for _ in range(rounds):
-        best = min(best, cpu_seconds(lambda: fn(large)) / max(cpu_seconds(lambda: fn(small)), 1e-6))
-        if best < LINEAR_AT_MOST:
-            break
-    return best
+        fast_large = min(fast_large, cpu_seconds(lambda: fn(large)))
+        fast_small = min(fast_small, cpu_seconds(lambda: fn(small)))
+    return fast_large / max(fast_small, 1e-6)
