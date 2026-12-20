@@ -1,6 +1,6 @@
 # Design: autonomous updates, reviewed by Zorec
 
-Status: draft, waiting for the owner's approval.
+Status: approved by the owner on 2026-12-19; being built (rule, review without a model and endpoints first).
 
 Mock-ups: <https://claude.ai/artifact/PRPY6wCYzZajdPgq5CWfw6> (overview A, the page of an
 application, *Zorec's report*). Related: [the applications page as a shop](design-app-shop.md).
@@ -184,16 +184,30 @@ documentation pages as the builder already reads them.
 
 ### The plan and the takeover
 
+The review itself starts in the maintenance window too: its trial takes a backup, which
+stops the application for a moment. The setting for security updates may start it earlier,
+as it may the takeover. A review that passes while the window is still open is taken over
+in the same window.
+
+An adapter update whose images are built from source is reviewed as any other, but its
+takeover would build them again, and their bytes may differ from the ones tried: such a
+review waits for a person (reason `rebuilt`), and the policy never takes it over by itself.
+
 A passed review creates the update job of today with `not_before` set to the start of the
-next maintenance window of the application's host (`policy.window`), approved by the
-policy. A person can *take over now*, *move* (any later time) and *hold* (the job goes
-back to waiting for approval). An update that fixes a known exploited flaw follows the
+next maintenance window of the application's host (`policy.window`). The job keeps its
+true category (fixes or newer versions); the policy approves it by a narrow rule for jobs
+of the rule `autonomous` even where that category waits for approval, while the kill
+switch, the budgets, the cooldowns and the window of the category still apply. Where the
+category only reports, nothing is taken over and the review waits (reason `observe`).
+A person can *take over now*, *move* (any later time) and *hold* (the job is cancelled and
+the review waits with a reason of kind `held`; an operator resumes it with *now* or
+*move*, while every other reason of a waiting review needs an administrator's approval). An update that fixes a known exploited flaw follows the
 [setting for security updates](operations.md#when-security-updates-install) and may be
 scheduled at once.
 
-At its time the job runs as every update does: backup, copy again if the review's trial is
-older than a day or the offered digest moved (then the review's function step runs again
-first), switch, checks, going back on failure. A takeover that was taken back marks the
+At its time the job runs as every update does: backup, the new version on a copy again
+(always, whatever the age of the review's trial), switch, checks, going back on failure. If
+the offered digest moved, the takeover stops before anything changes, as every update does. A takeover that was taken back marks the
 version; it is not scheduled again by itself. The report gets the outcome.
 
 Notifications ([Notifications](notifications.md)): scheduled (off by default), taken over,
@@ -240,8 +254,11 @@ taken back, waits for you (on by default).
             findings: [{text, level: "info"|"attention"|"blocker"}], started_at, ended_at }],
   probes: [{kind, target, ok_running: bool|null, ok_copy: bool, detail}],
   adapter: null|{version, pending: id, diff: [str], drafts: int},
-  reasons: [{text}],            # why it waits or failed
-  job: str|null, scheduled_for: str|null, created_at, updated_at }
+  reasons: [{text, kind}],      # why it waits or failed; kind: "held"|"wider_rights"|"major"|
+                                # "manual_step"|"new_setting"|"finding"|"no_trial"|"observe"|
+                                # "failed_trial"|"failed_check"|"failed_probe"|"moved"|"rebuilt"|"other"
+  job: str|null, scheduled_for: str|null, created_at, updated_at,
+  category?: "patch"|"upgrade" }  # the policy category of its takeover, when known
 ```
 
 - Node feature `update-reviews`.
@@ -257,7 +274,7 @@ taken back, waits for you (on by default).
 | `GET /api/workloads/{id}/reviews/{review}` | viewer | the whole document; `404` |
 | `POST /api/workloads/{id}/reviews` | operator | start a review of the offered version now, also under `ask`; `409` when one runs, `404` when nothing is offered |
 | `POST /api/workloads/{id}/reviews/{review}/cancel` | operator | `409` when already taken over |
-| `POST /api/workloads/{id}/reviews/{review}/plan` | operator | body `{action: "now"\|"move"\|"hold", at?}`; `409` not scheduled; `422` `at` in the past |
+| `POST /api/workloads/{id}/reviews/{review}/plan` | operator | body `{action: "now"\|"move"\|"hold", at?}`; `hold` a scheduled takeover, `now`/`move` also resume a review held only (`kind: held`); `409` nothing to plan or it waits for an administrator; `422` `at` in the past |
 | `POST /api/workloads/{id}/reviews/{review}/approve` | admin | for `waits`: schedules the takeover; `409` not waiting; never valid for *no trial possible* by a token, link or AI access |
 
 Jobs: `app.update.review` (background, as `adapter.build`), and the existing update job

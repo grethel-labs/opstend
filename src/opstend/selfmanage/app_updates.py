@@ -23,6 +23,7 @@ from opstend.core.jobs import Step
 from opstend.core.models import Finding
 from opstend.core.policy import Category
 from opstend.i18n import tr
+from opstend.selfmanage import autonomous
 from opstend.selfmanage.proposal import Proposal
 from opstend.workloads.models import Environment, UpdatePolicy, Workload, WorkloadState
 from opstend.workloads.redefine import AdapterUpdate, covered, failed_key
@@ -118,9 +119,18 @@ def propose(
     adapter_updates: list[dict[str, Any]] | None = None,
     notes: list[dict[str, Any]] | None = None,
     findings: list[Finding] | None = None,
+    reviews: list[dict[str, Any]] | None = None,
+    reviews_ok: bool = False,
 ) -> list[Proposal]:
+    """`reviews`: the stored update reviews; `reviews_ok`: every node can read them. Until
+    then the rule `autonomous` works as `automatic`."""
     out: list[Proposal] = []
     apps = {w["id"]: Workload.model_validate(w) for w in workloads}
+    reviewed = {
+        w.id
+        for w in apps.values()
+        if reviews_ok and w.updates == UpdatePolicy.AUTONOMOUS and _in_operation(w)
+    }
     notes_of = {doc.get("id"): AppNotes.model_validate(doc) for doc in notes or []}
     by_id = {f.id: f for f in findings or []}
     news_of = {doc.get("id"): AppUpdates.model_validate(doc) for doc in found}
@@ -130,7 +140,21 @@ def propose(
         if w is None or not _in_operation(w):
             continue
         redefined[w.id] = item
+        if w.id in reviewed:
+            continue
         out += propose_adapter(w, item["offer"], item["steps"], news_of.get(w.id), name)
+    for wid in sorted(reviewed):
+        known_notes = notes_of.get(wid)
+
+        def security(
+            items: list[ImageUpdate], n: AppNotes | None = known_notes
+        ) -> tuple[list[str], list[Finding]]:
+            fixed = _fixed(n, items)
+            return fixed, _fixing(n, fixed, by_id)
+
+        out += autonomous.propose(
+            apps[wid], news_of.get(wid), redefined.get(wid), reviews or [], name, security
+        )
     for doc in found:
         news = AppUpdates.model_validate(doc)
         w = apps.get(news.id)
@@ -146,7 +170,7 @@ def propose(
         due = [i for i in news.due() if i not in stale]
         known = notes_of.get(w.id)
         fixed = _fixed(known, due)
-        if due:
+        if due and w.id not in reviewed:
             images = {i.service: i.candidate for i in due}
             only_fixes = all(i.kind in FIXES for i in due)
             category = Category.PATCH if only_fixes else Category.UPGRADE
@@ -181,6 +205,8 @@ def propose(
             and i not in stale
             and f"{i.service} {i.candidate}" not in news.failed
         ]
+        if w.id in reviewed and w.update_options.majors:
+            beyond = []  # reviewed and taken over like any other version
         for i in beyond:
             more = [a for a in _fixed(known, [i]) if a not in fixed]
             if not more:
@@ -215,7 +241,7 @@ def propose(
             and i.kind != UpdateKind.MAJOR
             and i not in stale
         ]
-        if failed:
+        if failed and w.id not in reviewed:
             first = failed[0]
             out.append(
                 Proposal(

@@ -252,9 +252,21 @@ class RecoveryPolicy(StrEnum):
 
 
 class UpdatePolicy(StrEnum):
+    # Every offered version is reviewed (on a copy, by fixed rules, with Zorec when a
+    # model is set up) and a passed one is taken over in the maintenance window
+    # (`workloads.reviews`).
+    AUTONOMOUS = "autonomous"
     AUTOMATIC = "automatic"  # fixes install themselves; newer versions ask
     ASK = "ask"  # every update asks
     OFF = "off"
+
+
+class UpdateOptions(Stored):
+    """What the rule `autonomous` also takes over: new major versions, and versions that
+    may do more than the running one. Both off unless a person switches them on."""
+
+    majors: bool = False
+    wider_rights: bool = False
 
 
 _LOCATION_ID = r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$"
@@ -311,6 +323,10 @@ class Workload(Localized):
     resources: Resources = Field(default_factory=Resources)
     backup: BackupPolicy = Field(default_factory=BackupPolicy)
     updates: UpdatePolicy = UpdatePolicy.AUTOMATIC
+    # Left out while unused: a node of an earlier version need not see it.
+    update_options: UpdateOptions = Field(
+        default_factory=UpdateOptions, exclude_if=lambda o: o == UpdateOptions()
+    )
     recovery: RecoveryPolicy = RecoveryPolicy.ASK
     # Hosts it was started elsewhere from while they were away. Each of them stops its
     # old copy when it comes back, and then leaves this list.
