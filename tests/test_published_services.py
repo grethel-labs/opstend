@@ -61,6 +61,12 @@ class World:
         self.adapter = adapter.encode()
         self.asset_digest = digest_of(self.adapter)
         self.assets = True
+        # Releases besides v2.0.0 (with the adapter): what GitHub lists, newest first.
+        self.others: list[dict] = [
+            {"tag_name": "v9.0.0", "draft": True},
+            {"tag_name": "v2.1.0-rc.1", "prerelease": True},
+        ]
+        self.older: list[dict] = [{"tag_name": "v1.0.0"}, {"tag_name": "nightly"}]
         self.attestations: int = 200
         self.redirect_to = "https://release-assets.githubusercontent.com/asset/1"
         self.labels = {
@@ -122,21 +128,30 @@ class World:
                 {"full_name": "acme/secret", "private": True},
             ]
             return httpx.Response(200, json={"items": items})
-        if path == "/repos/acme/notes/releases/latest":
-            assets = [
-                {
-                    "name": "opstend-adapter.yaml",
-                    "size": len(self.adapter),
-                    "digest": self.asset_digest,
-                    "browser_download_url": "https://github.com/acme/notes/releases/download/v2.0.0/opstend-adapter.yaml",
-                },
-                {"name": "notes.cdx.json", "size": 10, "browser_download_url": "x"},
-            ]
-            return httpx.Response(
-                200, json={"tag_name": "v2.0.0", "assets": assets if self.assets else []}
-            )
-        if path == "/repos/acme/empty/releases/latest":
-            return httpx.Response(404)
+        if path == "/repos/acme/notes/releases":
+            assert int(request.url.params["per_page"]) <= 30
+            # The shared release action of grethel-labs marks 0.x and other releases as
+            # pre-releases; only the version string counts.
+            ours = {"tag_name": "v2.0.0", "prerelease": True, "assets": self.assets_listed()}
+            return httpx.Response(200, json=[*self.others, ours, *self.older])
+        if path == "/repos/acme/empty/releases":
+            return httpx.Response(200, json=[])
+        return self.other_paths(request, path)
+
+    def assets_listed(self) -> list[dict]:
+        if not self.assets:
+            return []
+        return [
+            {
+                "name": "opstend-adapter.yaml",
+                "size": len(self.adapter),
+                "digest": self.asset_digest,
+                "browser_download_url": "https://github.com/acme/notes/releases/download/v2.0.0/opstend-adapter.yaml",
+            },
+            {"name": "notes.cdx.json", "size": 10, "browser_download_url": "x"},
+        ]
+
+    def other_paths(self, request: httpx.Request, path: str) -> httpx.Response:
         if path == "/repos/acme/notes/commits/v2.0.0":
             return httpx.Response(200, json={"sha": COMMIT})
         if path == "/repos/acme/notes/contents/integration/opstend":
@@ -217,6 +232,37 @@ async def test_a_github_release_is_found_pinned_and_its_signature_verified():
     for call in world.calls:
         sent = call.headers.get("authorization", "")
         assert (TOKEN in sent) == (call.url.host == "api.github.com"), call.url
+
+
+async def test_only_pre_releases_by_their_version_string_count_as_none():
+    """`v2.1.0-rc.1` is a pre-release by its name, `v9.0.0` a draft: neither is read. A
+    release GitHub marks as pre-release but whose version has no suffix counts."""
+    world = World()
+    world.others = [{"tag_name": "v2.1.0-rc.1"}, {"tag_name": "v3.0.0-beta", "prerelease": False}]
+    world.older = []
+    report = await finder(world).look(ACME, {}, {})
+    assert [i.release for i in report.found] == ["v2.0.0"]
+    world.others, world.assets = [], True
+    world.older = [{"tag_name": "v2.0.1-rc.1"}]
+    report = await finder(world).look(ACME, {}, {})
+    assert [i.release for i in report.found] == ["v2.0.0"]
+
+
+async def test_a_repository_with_only_pre_releases_has_no_release():
+    world = World()
+    world.others = []
+    world.older = []
+    world.assets = False
+
+    def only_candidates(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/repos/acme/notes/releases":
+            return httpx.Response(200, json=[{"tag_name": "v2.0.0-rc.1"}])
+        return world(request)
+
+    transport = httpx.MockTransport(only_candidates)
+    report = await Finder(transport, Registry(transport, allowed=anywhere)).look(ACME, {}, {})
+    assert report.found == []
+    assert ("acme/notes", "It has no release yet.") in [(g.subject, g.text) for g in report.gaps]
 
 
 async def test_without_release_files_the_adapter_is_read_at_the_release_commit():

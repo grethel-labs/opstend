@@ -71,7 +71,9 @@ zuerst in einer Sandbox aus.
 Neue Dienste, die Projekte für OpsTend veröffentlichen – von Haus aus die von grethel-labs
 auf GitHub –, erscheinen getrennt davon, mit geprüften Signaturen und per Digest
 festgelegten Images; du nimmst einen als Entwurf auf und probierst ihn zuerst in einer
-Sandbox aus ([wie](../adapters.md#services-their-projects-publish), englisch).
+Sandbox aus. Einmal freigegeben, folgt ein Dienst seinen neuen signierten Releases von
+selbst, außer ein Release darf mehr erreichen: dann entscheidet ein Administrator
+([wie](../adapters.md#services-their-projects-publish), englisch).
 
 ## Warum OpsTend?
 

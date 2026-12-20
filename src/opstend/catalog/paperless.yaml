@@ -2,6 +2,7 @@ id: paperless
 name: Paperless-ngx
 version: "1.0.0"
 description: Scans, recognizes and archives documents.
+program: {variant: Standard}
 category: office
 homepage: https://docs.paperless-ngx.com
 services:

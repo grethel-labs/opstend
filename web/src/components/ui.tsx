@@ -125,11 +125,14 @@ export function useJobFlow(after: (job: Job) => string = (job) => `/jobs/${job.i
   async function approve() {
     if (!job) return;
     setBusy(true);
+    // Where the person is now: approving can take a while (a short job runs before the
+    // answer comes), and whoever went elsewhere meanwhile is not taken away from there.
+    const here = window.location.hash;
     try {
       await api.post(`/api/jobs/${job.id}/approve`, { fingerprint: job.fingerprint });
       const next = after(job);
       setJob(null);
-      go(next);
+      if (window.location.hash === here) go(next);
     } catch (e) {
       setError(String((e as Error).message));
     } finally {

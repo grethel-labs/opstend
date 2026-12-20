@@ -2,6 +2,7 @@ id: home-assistant
 name: Home Assistant
 version: "1.0.0"
 description: Home automation for lights, sensors and devices.
+program: {variant: Standard}
 category: iot
 homepage: https://www.home-assistant.io
 services:

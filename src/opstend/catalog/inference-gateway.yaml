@@ -1,5 +1,5 @@
-# Vendored unchanged from https://github.com/grethel-labs/inference, release 1.6.0 (asset opstend-inference-gateway.yaml),
-# integration/opstend/inference-gateway.yaml at commit 078ebaf0576106c2dd3fff09187224ac3bbcc2b2.
+# Vendored unchanged from https://github.com/grethel-labs/inference, release 1.8.1 (asset opstend-inference-gateway.yaml),
+# integration/opstend/inference-gateway.yaml at commit ec441255220911a831346ec52d8b6394c24b3a2e.
 # Replace it as a whole with the copy of a later release; do not edit it here.
 # yaml-language-server: $schema=./adapter.schema.json
 # OpsTend adapter for the AI gateway with a local engine on the CPU. See README.md beside
@@ -7,14 +7,14 @@
 # published; this file names what the next release builds.
 id: inference-gateway
 name: AI gateway
-version: "1.6.0"
+version: "1.8.1"
 description: One OpenAI-compatible API for local models (llama.cpp on the CPU), your own subscriptions (ChatGPT through Codex, Gemini, Ollama) and cloud APIs with a key, with a management page.
 category: ai
 homepage: https://github.com/grethel-labs/inference
 provides: [ai-model]
 services:
   - name: gateway
-    image: ghcr.io/grethel-labs/inference-gateway:1.6.0@sha256:83a8d936ad6cf8f8bb566dc5b422e506e78b38dd6dba447c1acac158a354a26c
+    image: ghcr.io/grethel-labs/inference-gateway:1.8.1@sha256:4bd1f1c8709086aa482b636deae98438e99165656ca42b557e82f0d3e3318c20
     ports:
       - {container: 9445, exposure: lan}
       # Person keys, local models only: OpsTend publishes it on the public entry when asked (no hostname here).
@@ -31,7 +31,7 @@ services:
     read_only: true
     depends_on: [engine]
   - name: engine
-    image: ghcr.io/grethel-labs/inference:1.6.0@sha256:3d745081c14fc7144d97672abe359fff48121d6ab833dcc436e0126c6e609410
+    image: ghcr.io/grethel-labs/inference:1.8.1@sha256:904f5121276f0f1e2e290e89d5b767dbfe0b209db1cff4ec42f3a4a875240f3c
     ports:
       - {container: 9444, exposure: internal}
       - {container: 9446, exposure: internal}

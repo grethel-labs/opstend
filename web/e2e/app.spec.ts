@@ -40,6 +40,8 @@ test("a guest can be snapshotted through a previewed job", async ({ page }) => {
   await page.getByRole("button", { name: "Create preview" }).click();
   await expect(page.getByRole("dialog")).toContainText("Create snapshot");
   await page.getByRole("button", { name: "Approve and run" }).click();
+  // Its own job, not a Done of another one the page lists: approving opens it.
+  await expect(page).toHaveURL(/#\/jobs\//);
   await expect(page.locator(".pill", { hasText: "Done" }).first()).toBeVisible({ timeout: 20_000 });
 });
 
@@ -692,6 +694,27 @@ test("an application is backed up and shows that its backup restores", async ({ 
   await expect(card.getByText(/ of it stored for the first time/).first()).toBeVisible();
 });
 
+test("whoever leaves while a job is approved stays where they went", async ({ page }) => {
+  // The answer to an approval comes late (a short job runs first); by then the person
+  // may be on another page, and is not taken away from it to the job.
+  let release!: () => void;
+  const answered = new Promise<void>((r) => (release = r));
+  await page.route("**/api/jobs/*/approve", async (route) => {
+    await answered;
+    await route.continue();
+  });
+  await page.goto("/#/apps/kuma");
+  await page.getByRole("button", { name: "Back up now" }).click();
+  await expect(page.getByRole("dialog")).toContainText("Back up");
+  const approval = page.waitForResponse("**/api/jobs/*/approve");
+  await page.getByRole("button", { name: "Approve and run" }).click();
+  await page.goto("/#/hosts");
+  release();
+  await approval;
+  await page.waitForTimeout(300);
+  await expect(page).toHaveURL(/#\/hosts$/);
+});
+
 test("an application is installed into a sandbox with isolation preview", async ({ page }) => {
   await page.goto("/#/apps?tab=catalog");
   await page.locator(".app-card", { hasText: "Whoami" }).getByRole("link", { name: "Install" }).click();
@@ -708,6 +731,8 @@ test("an application is installed into a sandbox with isolation preview", async 
   await expect(page.locator(".diagram-canvas svg")).toBeVisible({ timeout: 15_000 });
   await page.getByRole("button", { name: "Start the sandbox" }).click();
   await page.getByRole("button", { name: "Approve and run" }).click();
+  // Its own job, not a Done of another one the page lists: approving opens it.
+  await expect(page).toHaveURL(/#\/jobs\//);
   await expect(page.locator(".pill", { hasText: "Done" }).first()).toBeVisible({ timeout: 20_000 });
   await page.goto("/#/apps?tab=sandboxes");
   await expect(page.getByRole("cell", { name: /Whoami test service \(Sandbox\)/ })).toBeVisible();
