@@ -201,6 +201,7 @@ def _update(
     steps: int | None = None,
     scheduled_for: datetime | str | None = None,
     review: str | None = None,
+    reasons: list[dict[str, str]] | None = None,
 ) -> dict[str, Any]:
     when = scheduled_for.isoformat() if isinstance(scheduled_for, datetime) else scheduled_for
     return {
@@ -213,7 +214,15 @@ def _update(
         "scheduled_for": when,
         "job": job.id if job else None,
         "review": review,
+        "reasons": reasons or [],
     }
+
+
+def _failed_because(job: Job) -> list[dict[str, str]]:
+    """Why an update job failed: the error of the step that failed, else the job's
+    message; one reason without a kind."""
+    said = next((s.error for s in job.steps if s.error), None) or job.message
+    return texts([{"text": said}]) if said else []
 
 
 def _from_review(review: dict[str, Any], version: str, kind: str) -> dict[str, Any] | None:
@@ -235,6 +244,7 @@ def _from_review(review: dict[str, Any], version: str, kind: str) -> dict[str, A
             steps=steps if isinstance(steps, int) else None,
             scheduled_for=review.get("scheduled_for"),
             review=review.get("review"),
+            reasons=list(review.get("reasons") or []),
         ),
         "job": review.get("job"),
     }
@@ -272,7 +282,15 @@ def update_of(
     last = next((j for j in updating if j.state not in (JobState.PREVIEWED,)), None)
     if offer and last is not None and last.state in (JobState.FAILED, JobState.ROLLED_BACK):
         state = "failed" if last.state == JobState.FAILED else "taken_back"
-        found.append(_update(state, _version_of(last) or version, kind, job=last))
+        found.append(
+            _update(
+                state,
+                _version_of(last) or version,
+                kind,
+                job=last,
+                reasons=_failed_because(last) if state == "failed" else [],
+            )
+        )
     if offer:
         found.append(_update("available", version, kind))
     if not found:
@@ -336,11 +354,24 @@ def offer_of(rt: Runtime, w: Workload) -> dict[str, str] | None:
     return {"version": best.version or tag or best.candidate[-12:], "kind": str(best.kind)}
 
 
+# Review states whose reasons the page shows under the update's title.
+EXPLAINED = ("waits", "taken_back", "failed")
+
+
 def review_of(rt: Runtime, workload_id: str) -> dict[str, Any] | None:
-    """The state of the newest update review (`opstend.workloads.reviews`)."""
+    """The state of the newest update review (`opstend.workloads.reviews`), with its
+    reasons while it waits (also held), was taken back or failed."""
     from opstend.workloads.reviews import store as reviews
 
-    return reviews.update_state(rt.store, workload_id)
+    said = reviews.update_state(rt.store, workload_id)
+    if said is None or said.get("state") not in EXPLAINED:
+        return said
+    newest = reviews.get(rt.store, str(said.get("review")))
+    shown = [
+        {"text": t["text"], "kind": str(r.kind)}
+        for r, t in zip(newest.reasons, texts(newest.reasons), strict=True)
+    ] if newest else []  # fmt: skip
+    return {**said, "reasons": shown}
 
 
 def update_default(rt: Runtime) -> str:
