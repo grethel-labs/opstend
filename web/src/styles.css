@@ -534,13 +534,16 @@ fieldset.bare { border: 0; padding: 0; margin: 0; min-width: 0; }
 .pill { max-width: 100%; }
 
 /* The shop page (src/shop): one tile per program, the update on the tile. */
-.program-tile .head .grow { flex: 1; min-width: 0; }
+.program-tile .head { flex-wrap: wrap; }
+.program-tile .head .grow { flex: 1 1 9em; min-width: 0; overflow-wrap: anywhere; }
 .program-tile .glyph.role-system { background: var(--system-soft); color: var(--system); }
 .update-band { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 10px; border-radius: 8px; background: var(--info-soft); color: var(--fg); }
 .update-band.ok { background: var(--ok-soft); }
 .update-band.warn { background: var(--warn-soft); }
 .update-band.bad { background: var(--bad-soft); }
-.update-band > div { min-width: 0; overflow-wrap: anywhere; }
+.update-band { flex-wrap: wrap; }
+.update-band > div { flex: 1 1 10em; min-width: 0; overflow-wrap: anywhere; }
+.update-band .btn { flex: none; }
 .shop-bar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 8px; }
 .shop-bar input[type="search"] { flex: 1 1 240px; min-width: 0; }
 .chips button[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }

@@ -15,6 +15,8 @@ export type Update = {
   scheduled_for: string | null;
   job: string | null;
   review: string | null;
+  // Why it waits, failed or was taken back, when the server says so as data of its own.
+  reasons?: { text: string; kind?: string }[];
 };
 
 export type Variant = {
