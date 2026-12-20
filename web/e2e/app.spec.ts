@@ -695,6 +695,27 @@ test("an application is backed up and shows that its backup restores", async ({ 
   await expect(card.getByText(/ of it stored for the first time/).first()).toBeVisible();
 });
 
+test("whoever leaves while a job is approved stays where they went", async ({ page }) => {
+  // The answer to an approval comes late (a short job runs first); by then the person
+  // may be on another page, and is not taken away from it to the job.
+  let release!: () => void;
+  const answered = new Promise<void>((r) => (release = r));
+  await page.route("**/api/jobs/*/approve", async (route) => {
+    await answered;
+    await route.continue();
+  });
+  await page.goto("/#/apps/kuma");
+  await page.getByRole("button", { name: "Back up now" }).click();
+  await expect(page.getByRole("dialog")).toContainText("Back up");
+  const approval = page.waitForResponse("**/api/jobs/*/approve");
+  await page.getByRole("button", { name: "Approve and run" }).click();
+  await page.goto("/#/hosts");
+  release();
+  await approval;
+  await page.waitForTimeout(300);
+  await expect(page).toHaveURL(/#\/hosts$/);
+});
+
 test("an application is installed into a sandbox with isolation preview", async ({ page }) => {
   await page.goto("/#/apps?tab=catalog");
   await page.locator(".app-card", { hasText: "Whoami" }).getByRole("link", { name: "Install" }).click();
