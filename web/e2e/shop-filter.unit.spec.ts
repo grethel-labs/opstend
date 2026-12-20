@@ -1,6 +1,6 @@
 // Unit tests of how the shop page sorts programs: sections, search, filters and counts.
 import { expect, test } from "@playwright/test";
-import { categories, counts, filterPrograms, isInstalled, sections, withUpdate } from "../src/shop/filter";
+import { categories, categoryLabel, counts, filterPrograms, isInstalled, sections, withUpdate } from "../src/shop/filter";
 import type { Instance, Program } from "../src/shop/types";
 
 const inst = (over: Partial<Instance> = {}): Instance => ({
@@ -49,4 +49,8 @@ test("filters and category combine; counts ignore the segment but follow search 
 
 test("categories list only those that occur, with counts, most frequent first then by name", () => {
   expect(categories(all)).toEqual([{ name: "Tools", count: 2 }, { name: "Media", count: 1 }, { name: "Security", count: 1 }]);
+});
+
+test("category ids of the catalog get readable names", () => {
+  expect(["ai", "iot", "office", "Media"].map(categoryLabel)).toEqual(["AI", "IoT", "Office", "Media"]);
 });

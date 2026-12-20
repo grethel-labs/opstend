@@ -115,3 +115,11 @@ test("a waiting version is a mark on the tile, once", async ({ page }) => {
   await expect(page.locator('[data-program="jellyfin"]').getByTestId("waiting-mark")).toHaveText("Version 1.3.0 published");
   await expect(page.getByTestId("waiting-mark")).toHaveCount(2);
 });
+
+test("category ids of the catalog are shown with readable names", async ({ page }) => {
+  const programs = overview.programs.map((p) => ({ ...p, category: p.category.toLowerCase() }));
+  await page.route("**/api/apps/overview", (route) => route.fulfill({ json: { ...overview, programs } }));
+  await page.goto("/#/apps/shop");
+  await expect(page.getByRole("button", { name: "AI", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Security", exact: true })).toBeVisible();
+});

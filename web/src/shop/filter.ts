@@ -44,3 +44,7 @@ export function categories(all: Program[]) {
   for (const p of all) n.set(p.category, (n.get(p.category) ?? 0) + 1);
   return [...n].map(([name, count]) => ({ name, count })).sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
 }
+
+const SPECIAL: Record<string, string> = { ai: "AI", iot: "IoT" };
+/** The English name of a category id from the catalog ("ai" -> "AI", "office" -> "Office"). */
+export const categoryLabel = (id: string) => SPECIAL[id.toLowerCase()] ?? id.charAt(0).toUpperCase() + id.slice(1);

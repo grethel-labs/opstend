@@ -4,6 +4,7 @@ import { AppVersions } from "../components/AppVersions";
 import { Card, Empty, Loading, Pill, useJobFlow } from "../components/ui";
 import { RolePill } from "../components/ServiceRole";
 import { go, href, useCan, useData, useT } from "../lib";
+import { categoryLabel } from "./filter";
 import { installPath, shopPath } from "./routes";
 import { UpdateBand } from "./UpdateBand";
 import type { ProgramDetail } from "./types";
@@ -42,7 +43,7 @@ export function ProgramPage({ id }: { id: string }) {
           <div className="row small">
             {data.system && <RolePill role="system" />}
             <span className={`pill plain ${PILL[data.status] ?? ""}`}>{status(data.status)}</span>
-            <span className="muted">{[t(data.category), data.publisher, origin, `v${data.version}`].filter(Boolean).join(" · ")}</span>
+            <span className="muted">{[t(categoryLabel(data.category)), data.publisher, origin, `v${data.version}`].filter(Boolean).join(" · ")}</span>
             {data.repository && <a href={data.repository} target="_blank" rel="noreferrer">{data.repository.replace("https://github.com/", "")}</a>}
           </div>
         </div>
@@ -119,8 +120,11 @@ export function ProgramPage({ id }: { id: string }) {
         </Card>
       )}
 
-      {data.instances.filter((i) => i.environment === "production").map((i) => (
-        <AppVersions key={i.workload} workload={i.workload} canAct={canAct} onAction={(action, extra) => flow.start(() => api.post<Job>(`/api/workloads/${i.workload}/actions`, { action, ...extra }))} />
+      {data.instances.filter((i) => i.environment === "production").map((i, _, all) => (
+        <div key={i.workload} className="stack">
+        {all.length > 1 && <h3>{i.name}</h3>}
+        <AppVersions workload={i.workload} canAct={canAct} onAction={(action, extra) => flow.start(() => api.post<Job>(`/api/workloads/${i.workload}/actions`, { action, ...extra }))} />
+        </div>
       ))}
     </>
   );

@@ -3,7 +3,7 @@ import { api, type Job } from "../api";
 import { Icon } from "../components/Icon";
 import { Loading, useJobFlow } from "../components/ui";
 import { go, href, useCan, useData, useLang, useT, useTn, when } from "../lib";
-import { categories, counts, filterPrograms, sections } from "./filter";
+import { categories, categoryLabel, counts, filterPrograms, sections } from "./filter";
 import { ProgramTile } from "./ProgramTile";
 import { installPath, shopPath } from "./routes";
 import { UpdateRuleChoice } from "./UpdateRule";
@@ -82,7 +82,7 @@ export function ShopPage() {
       </div>
 
       <div className="shop-bar" data-zorec="apps-search">
-        <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder={t("Search applications")} aria-label={t("Search applications")} />
+        <input className="field" type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder={t("Search applications")} aria-label={t("Search applications")} />
         <div className="seg" role="group" aria-label={t("Show")}>
           {segments.map((s) => (
             <button key={s.id} aria-pressed={seg === s.id} data-testid={`filter-${s.id}`} onClick={() => setSeg(s.id)}>{s.label} <span className="muted">{n[s.id]}</span></button>
@@ -93,7 +93,7 @@ export function ShopPage() {
       {cats.length > 1 && (
         <div className="chips" role="group" aria-label={t("Categories")}>
           <button aria-pressed={cat === "all"} onClick={() => setCat("all")}>{t("All categories")}</button>
-          {cats.map((c) => <button key={c.name} aria-pressed={cat === c.name} onClick={() => setCat(c.name)}>{t(c.name)}</button>)}
+          {cats.map((c) => <button key={c.name} aria-pressed={cat === c.name} onClick={() => setCat(c.name)}>{t(categoryLabel(c.name))}</button>)}
         </div>
       )}
 
