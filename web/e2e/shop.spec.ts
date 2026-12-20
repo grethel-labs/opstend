@@ -124,13 +124,16 @@ test("category ids of the catalog are shown with readable names", async ({ page 
   await expect(page.getByRole("button", { name: "Security", exact: true })).toBeVisible();
 });
 
-test("the band has its title on a line of its own and leaves out a sentence that repeats it", async ({ page }) => {
+test("the band's second line holds only data of its own: reasons, progress, time; without them there is none", async ({ page }) => {
   const programs = overview.programs.map((p) => p.id === "jellyfin"
-    ? { ...p, instances: p.instances.map((i) => ({ ...i, update: { ...i.update!, version: "1.2.0", text: "Version 1.2.0 is available." } })) } : p);
+    ? { ...p, instances: p.instances.map((i) => ({ ...i, update: { ...i.update!, version: "1.2.0", text: "Version 1.2.0 is available." } })) }
+    : p.id === "paperless" ? { ...p, instances: p.instances.map((i) => ({ ...i, update: { ...i.update!, reasons: [{ text: "The probe on /health failed.", kind: "probe" }] } })) } : p);
   await page.route("**/api/apps/overview", (route) => route.fulfill({ json: { ...overview, programs } }));
   await page.goto("/#/apps/shop");
-  const band = page.locator('[data-program="jellyfin"]').getByTestId("update-band");
-  await expect(band).toContainText("Update 1.2.0 available");
-  await expect(band).not.toContainText("Version 1.2.0 is available");
-  await expect(page.locator('[data-program="inference"]').getByTestId("update-band")).toContainText("Zorec checked it");
+  const none = page.locator('[data-program="jellyfin"]').getByTestId("update-band");
+  await expect(none).toContainText("Update 1.2.0 available");
+  await expect(none.locator(".band-detail")).toHaveCount(0);
+  await expect(none).not.toContainText("is available");
+  await expect(page.locator('[data-program="paperless"]').getByTestId("update-band").locator(".band-detail")).toHaveText("The probe on /health failed.");
+  await expect(page.locator('[data-program="vaultwarden"]').getByTestId("update-band").locator(".band-detail")).toHaveText("Step 3 of 6");
 });
