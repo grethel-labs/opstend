@@ -77,7 +77,8 @@ class Reviews:
         """Store a review of the offered version and run it. `resume` (the review job run
         again after a change of leader): a review of it under way goes on."""
         images = dict(p.get("images") or {})
-        if not images:
+        # An adapter update may change no image (only ports, the way out, checks).
+        if not images and not p.get("adapter"):
             raise NothingOffered(tr("No newer version is offered for this application."))
         rid = review_id(p["workload"], images, p.get("adapter") or "")
         known = store.get(self.rt.store, rid)

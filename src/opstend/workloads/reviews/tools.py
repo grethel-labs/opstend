@@ -89,6 +89,8 @@ class LiveTools:
         if service is None or runner is None:
             return None
         offered = self.review.images
+        if not offered:
+            return []  # no new image: nothing new to find
         running = {s.name: (self.w.pins.get(s.name) or s.image or "") for s in self.w.services}
         # The running images are scanned beside the new ones: what is new is what they do
         # not have, also where nothing of the running version was scanned yet.

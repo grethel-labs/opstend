@@ -311,3 +311,12 @@ async def test_an_adapter_update_that_only_fixes_is_followed_by_its_true_categor
     r = store.get(rt.store, rid)
     assert r.category == "patch"
     assert r.state == ReviewState.WAITS and [x.kind for x in r.reasons] == ["observe"]
+
+
+async def test_an_adapter_update_that_changes_no_image_is_reviewed(rt):
+    # Found live: version 1.1.0 of an adapter only changed ports and the way out.
+    reviews = reviews_of(rt, Tools())
+    p = params(kind="adapter", adapter="1.1.0", images={}, category="upgrade")
+    rid = await reviews.begin(p, "policy")
+    r = await finished(reviews, rid)
+    assert r.state == ReviewState.PASSED and r.images == {}
