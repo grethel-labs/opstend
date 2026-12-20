@@ -170,6 +170,7 @@ export function InstallWizard({ adapterId, shop }: { adapterId: string; shop?: S
   const steps = [...(shop?.hasVariant ? [t("Variant")] : []), ...ids.map((x) => names[x])];
   const lead = shop?.hasVariant ? 1 : 0;
   const missingSecret = adapter.settings.some((s) => s.type === "secret" && s.required && !s.generate && !s.template && !secrets[s.name]);
+  const missingValue = adapter.settings.some((s) => s.type !== "secret" && s.type !== "boolean" && s.required && !s.generate && !s.template && String(settings[s.name] ?? "").trim() === "");
   const idOk = /^[a-z0-9][a-z0-9-]{0,30}$/.test(id) && !(existing ?? []).some((w) => w.id === id);
   const sandboxTaken = (existing ?? []).some((w) => w.id === `${id}-sbx`);
 
@@ -212,6 +213,7 @@ export function InstallWizard({ adapterId, shop }: { adapterId: string; shop?: S
               </label>
             ))}
           </div>
+          {(missingSecret || missingValue) && <p className="small muted" data-testid="required-hint">{t("Fill in the fields marked * to go on.")}</p>}
         </Card>
       )}
 
@@ -302,7 +304,7 @@ export function InstallWizard({ adapterId, shop }: { adapterId: string; shop?: S
       <div className="row between">
         <button className="btn" disabled={step === 0 && !shop?.hasVariant} onClick={() => (step === 0 ? shop?.onVariant() : setStep((s) => Math.max(0, s - 1)))}>{t("Back")}</button>
         {step < steps.length - 1 ? (
-          <button className="btn primary" disabled={(cur === "settings" && (!idOk || missingSecret || !name)) || (cur === "where" && environment === "sandbox" && sandboxTaken)} onClick={() => setStep((s) => Math.min(steps.length - 1, s + 1))}>{t("Next")}</button>
+          <button className="btn primary" disabled={(cur === "settings" && (!idOk || missingSecret || missingValue || !name)) || (cur === "where" && environment === "sandbox" && sandboxTaken)} onClick={() => setStep((s) => Math.min(steps.length - 1, s + 1))}>{t("Next")}</button>
         ) : (
           <button className="btn primary" disabled={!preview?.host} onClick={() => flow.start(() => api.post<Job>("/api/workloads", request))}>
             {environment === "sandbox" ? t("Start the sandbox") : t("Install")}

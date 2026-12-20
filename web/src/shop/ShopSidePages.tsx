@@ -43,7 +43,7 @@ function LookSchedule() {
     } catch (e) { setState((e as Error).message); }
   }
   return (
-    <div className="stack" data-testid="look-schedule">
+    <div className="stack look-schedule" data-testid="look-schedule">
       <h3>{t("How often to look")}</h3>
       <label className="row"><input type="checkbox" checked={onlyOnAsk} onChange={(e) => setManual(e.target.checked)} /> {t("Only when I ask")}</label>
       <label className="row">{t("Look every")} <input className="field" type="number" min={1} max={24} step={1} style={{ width: "5em" }} value={shown} disabled={onlyOnAsk} aria-invalid={!valid} onChange={(e) => setHours(e.target.value)} /> {t("hours (1 to 24)")}</label>
@@ -63,6 +63,7 @@ export function SourcesPage() {
   const canAct = useCan("operator");
   const isAdmin = useCan("admin");
   const { data, reload } = useData<{ checked_at: string | null; gaps: { source: string; subject: string; text: string }[]; looking: boolean }>("/api/catalog/published", []);
+  const { data: shop } = useData<{ interval_hours: number | null; next_check_at: string | null }>("/api/apps/overview", []);
   const [error, setError] = useState("");
   async function look() {
     setError("");
@@ -71,7 +72,10 @@ export function SourcesPage() {
   return (
     <>
       <Head title={t("Sources")} sub={t("Where OpsTend looks for new services and versions. Nothing is installed from them without your approval.")} />
-      <Card title={t("Look")} sub={data?.checked_at ? t("Looked {time}", { time: when(data.checked_at, lang) }) : t("Not looked yet.")}
+      <Card title={t("Look")} sub={!data?.checked_at ? t("Not looked yet.")
+        : shop && shop.interval_hours === null ? t("Looked {time} · looks only when you ask", { time: when(data.checked_at, lang) })
+        : shop?.next_check_at ? t("Looked {time} · next look at {at}", { time: when(data.checked_at, lang), at: new Date(shop.next_check_at).toLocaleTimeString(lang, { hour: "2-digit", minute: "2-digit" }) })
+        : t("Looked {time}", { time: when(data.checked_at, lang) })}
         action={canAct ? <button className="btn small" disabled={data?.looking} onClick={() => void look()}>{data?.looking ? t("Looking …") : t("Look now")}</button> : undefined}>
         {error && <p className="banner warn">{error}</p>}
         {data && data.gaps.length > 0 && (

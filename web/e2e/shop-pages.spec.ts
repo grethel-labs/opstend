@@ -132,3 +132,28 @@ test("the hidden prefix of the building time still leads to the pages", async ({
   await page.goto("/#/apps/shop/program/whoami");
   await expect(page).toHaveURL(/#\/apps\/program\/whoami$/);
 });
+
+test("the install does not go on while a required setting is empty, and says so", async ({ page }) => {
+  await page.route("**/api/catalog/whoami", async (route) => {
+    const response = await route.fetch();
+    const data = await response.json();
+    await route.fulfill({ response, json: { ...data, settings: [...data.settings, { name: "names", label: "Address or name clients use", type: "string", default: "", required: true, help: "", options: [] }] } });
+  });
+  await page.goto("/#/apps/install/whoami");
+  const next = page.getByRole("button", { name: "Next" });
+  await expect(next).toBeDisabled();
+  await expect(page.getByTestId("required-hint")).toBeVisible();
+  await page.locator('input[name="setting-names"]').fill("10.0.0.1");
+  await expect(next).toBeEnabled();
+  await expect(page.getByTestId("required-hint")).toHaveCount(0);
+});
+
+test("the sources page says when OpsTend looks next, and keeps its parts apart", async ({ page }) => {
+  await page.goto("/#/apps/sources");
+  await expect(page.getByText(/next look at|looks only when you ask/)).toBeVisible();
+  const box = page.getByTestId("look-schedule");
+  const sources = page.getByTestId("catalog-sources");
+  const a = await box.boundingBox();
+  const b = await sources.boundingBox();
+  expect(b!.y - (a!.y + a!.height)).toBeGreaterThanOrEqual(12);
+});

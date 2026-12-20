@@ -43,7 +43,7 @@ export function SourceSettings({ open = false }: { open?: boolean }) {
       <p className="muted">{t("GitHub: repositories with the topic, read at their latest release. Container images: the adapter their labels point at (label {label}, or integration/opstend/adapter.yaml in the commit they were built from). Docker Hub: every image of the namespace that points at an adapter.", { label: data.label })}</p>
       <p className="muted">{t("Looking connects to {hosts} and to the registries the images name. A GitHub token is optional: it raises GitHub's limit and is sent only to api.github.com.", { hosts: data.hosts.join(", ") })}</p>
       {sources.map((source, index) => (
-        <fieldset key={index} className="stack" disabled={!isAdmin}>
+        <fieldset key={index} className="stack source-box" disabled={!isAdmin}>
           <div className="row">
             <label className="row"><input type="checkbox" checked={source.enabled} onChange={(e) => change(index, { enabled: e.target.checked })} />{source.id}</label>
             <span className="muted">{kinds[source.kind]}</span>
