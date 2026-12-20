@@ -1148,6 +1148,7 @@
  "any": "beliebig",
  "approved by": "freigegeben von",
  "moved by": "verlegt von",
+ "The policy approved this job, so the kill switch holds it. Approve it yourself to let it run anyway.": "Die Richtlinie hat diesen Auftrag freigegeben, deshalb hält ihn der Not-Aus an. Geben Sie ihn selbst frei, damit er trotzdem läuft.",
  "backed up": "gesichert",
  "bad variable {e_name}": "ungültige Variable {e_name}",
  "best": "beste",

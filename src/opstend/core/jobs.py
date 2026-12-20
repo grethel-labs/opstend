@@ -339,8 +339,13 @@ class Engine:
         """`in_person`: a person approves while signed in to OpsTend (see `PERSON`)."""
         async with self._locks.setdefault(job_id, asyncio.Lock()):
             job = self.get(job_id)
-            if job.state != JobState.AWAITING_APPROVAL:
+            # A person may also take over a job only the policy approved: the kill switch
+            # holds policy jobs, and one a person approved expressly runs as approved.
+            takeover = job.state == JobState.SCHEDULED and job.approved_by == "policy"
+            if job.state != JobState.AWAITING_APPROVAL and not takeover:
                 raise JobError(f"job is {job.state}, not awaiting approval")
+            if takeover and actor == "policy":
+                raise JobError("the policy has approved this job already")
             await self._check_approval(job, actor, fingerprint, in_person=in_person)
             job.state = JobState.SCHEDULED
             job.approved_by = actor

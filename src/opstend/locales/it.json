@@ -2267,6 +2267,7 @@
  "approved": "approvato",
  "approved by": "approvato da",
  "moved by": "spostato da",
+ "The policy approved this job, so the kill switch holds it. Approve it yourself to let it run anyway.": "La policy ha approvato questo lavoro, quindi l'interruttore di emergenza lo trattiene. Approvalo tu stesso per farlo eseguire comunque.",
  "backed up": "salvato",
  "bad variable {e_name}": "variabile errata {e_name}",
  "best": "il migliore",

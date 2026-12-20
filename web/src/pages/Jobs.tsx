@@ -153,6 +153,16 @@ export function JobDetail({ id }: { id: string }) {
           </div>
         </Card>
       )}
+      {j.state === "scheduled" && j.approved_by === "policy" && canAct && (
+        <Card>
+          <div className="row between">
+            <span>{blocked ?? t("The policy approved this job, so the kill switch holds it. Approve it yourself to let it run anyway.")}</span>
+            <fieldset className="row bare" disabled={blocked !== null} title={blocked ?? undefined}>
+              <button className="btn" onClick={() => act("approve")}><Icon name="check" />{t("Approve")}</button>
+            </fieldset>
+          </div>
+        </Card>
+      )}
       <div className="grid split">
         <Card title={t("Steps")}>
           <ol className="steps">

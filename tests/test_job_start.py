@@ -275,3 +275,25 @@ def test_moving_a_job_the_policy_approved_keeps_who_approved_it(client):
     assert any(e["action"] == "job.start_at" for e in after["events"])
     approvals = [e["actor"] for e in after["events"] if e["action"] == "job.approve"]
     assert approvals == ["policy"]  # moving approved nothing
+
+
+def test_the_kill_switch_holds_a_policy_job_a_person_only_moved(client):
+    """Moving chooses the time, not the content: under the kill switch a job the policy
+    approved waits, also when a person moved it. A person who approves it expressly
+    becomes its approver, and then it runs."""
+    rt = client.rt
+    (prepared,) = _prepare(client, "photos")
+    job = asyncio.run(rt.engine.approve(prepared["id"], "policy", prepared["fingerprint"]))
+    asyncio.run(rt.engine.retime(job.id, datetime.now(UTC) + timedelta(days=2)))
+    rt.policy.kill_switch = True
+    moved = client.post(f"/api/jobs/{job.id}/start",
+                        json={"when": "now", "fingerprint": job.fingerprint})  # fmt: skip
+    assert moved.status_code == 200, moved.text
+    client.portal.call(rt.dispatch)
+    held = rt.engine.get(job.id)
+    assert held.state == JobState.SCHEDULED and held.approved_by == "policy"
+    ok = client.post(f"/api/jobs/{job.id}/approve", json={"fingerprint": job.fingerprint})
+    assert ok.status_code == 200, ok.text
+    assert rt.engine.get(job.id).approved_by not in (None, "policy")
+    client.portal.call(rt.dispatch)
+    assert rt.engine.get(job.id).state != JobState.SCHEDULED  # it runs

@@ -1726,7 +1726,7 @@ class Runtime:
             return
         await self._follow_policy()
         for job in reversed(self.engine.due()):  # the oldest first
-            if self.policy.kill_switch and job.by_policy:
+            if self.policy.kill_switch and job.approved_by == "policy":
                 continue
             if job.id in self._active:
                 continue

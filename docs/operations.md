@@ -24,6 +24,10 @@ set time** in the time zone of the maintenance window. A time in the past is ref
   changes, or changes only a person signed in may approve) is skipped with the reason.
 - Your choice is yours: the rules that put automatic jobs into the window leave a job you
   moved where you put it. The audit log records who chose what (`job.start_at`).
+- Moving changes the time, not who approved the job. A job the policy approved stays the
+  policy's, and the page shows who moved it ("moved by"). The kill switch holds such a job
+  even after you moved it. To run it anyway, open it and approve it yourself: you become its
+  approver (`job.approve`) and it runs.
 - Jobs run in their usual order, one after another where they touch the same target.
 
 API: `GET /api/jobs/waiting` (the list with fingerprints), `POST /api/jobs/{id}/start` and

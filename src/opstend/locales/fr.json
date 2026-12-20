@@ -2267,6 +2267,7 @@
  "approved": "approuvé",
  "approved by": "approuvé par",
  "moved by": "déplacé par",
+ "The policy approved this job, so the kill switch holds it. Approve it yourself to let it run anyway.": "La politique a approuvé cette tâche, donc l'arrêt d'urgence la retient. Approuvez-la vous-même pour qu'elle s'exécute quand même.",
  "backed up": "sauvegardé",
  "bad variable {e_name}": "variable incorrecte {e_name}",
  "best": "le meilleur",
