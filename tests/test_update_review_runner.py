@@ -148,6 +148,20 @@ async def test_switching_the_rule_away_cancels_the_open_review_and_its_job(rt):
     assert rt.store.get("job", "j1")["state"] == "cancelled"
 
 
+async def test_switching_the_rule_away_keeps_a_takeover_a_person_moved(rt):
+    # Moving makes the time the person's: the policy's job is not withdrawn behind their back.
+    reviews, rid = await _passed(rt)
+    _job(rt, "scheduled", f"app-update-review:{rid}", "2026-12-20T02:00:00+00:00")
+    moved = {"approved_by": "policy", "moved_by": "olga", "moved_at": "2026-12-19T20:00:00+00:00"}
+    rt.store.put("job", "j1", {**rt.store.get("job", "j1"), **moved})
+    await reviews.follow()
+    doc = rt.store.get("workload", "kuma")
+    rt.store.put("workload", "kuma", {**doc, "updates": "ask"})
+    await reviews.follow()
+    assert rt.store.get("job", "j1")["state"] == "scheduled"
+    assert store.get(rt.store, rid).state == ReviewState.PASSED
+
+
 def test_tools_try_result_shape():
     # The real tools give the steps what the fakes give them.
     assert TrialResult(Outcome(ok=True)).copy == []
