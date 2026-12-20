@@ -122,6 +122,7 @@ test("no variant is called recommended when the API found no host that fits", as
   await expect(page.getByTestId("variant-choice").first()).toBeVisible();
   await expect(page.getByTestId("variant-choice").filter({ hasText: "Recommended" })).toHaveCount(0);
   await expect(page.getByTestId("variant-choice").filter({ hasText: "vm-1: no GPU" })).toHaveCount(1);
+  await expect(page.getByTestId("no-fit")).toContainText("No variant fits a host of this fleet yet");
 });
 
 test("the hidden prefix of the building time still leads to the pages", async ({ page }) => {

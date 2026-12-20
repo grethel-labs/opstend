@@ -69,6 +69,7 @@ export function ShopInstall({ id }: { id: string }) {
       </div>
       <Card title={t("Variant")} sub={t("Each variant says which hosts it fits and what it needs.")}>
         <div className="stack" data-testid="variant-step">
+          {fit && !fit.recommended && fit.variants.every((v) => v.fits.length === 0) && <div className="banner warn" data-testid="no-fit">{t("No variant fits a host of this fleet yet. Each line says why.")}</div>}
           {variants.filter((v) => !v.part).map(row)}
           {variants.some((v) => v.part) && <h3>{t("Only a part")}</h3>}
           {variants.filter((v) => v.part).map(row)}
