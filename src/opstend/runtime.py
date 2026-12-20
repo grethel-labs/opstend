@@ -153,6 +153,7 @@ from opstend.workloads import (
     emergency,
     engines,
     fence,
+    guests,
     holdback,
     ingress,
     locations,
@@ -432,6 +433,7 @@ class Runtime:
         if isinstance(self.backend, actions.LiveBackend):
             self.backend.node_update = self._node_update
             self.backend.uses = partial(uses.action, self)
+            self.backend.guests = partial(guests.action, self)
             self.backend.voters = lambda: list(self.raft.voters)
             self.backend.consensus = self.raft
             self.backend.pull = self.pull_volume

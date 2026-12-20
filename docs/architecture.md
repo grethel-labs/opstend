@@ -82,9 +82,20 @@ is the only one so far: it owns every Podman argument list for applications, and
 `plan.py` builds its create and remove plans. A test (`tests/test_backend_boundary.py`)
 keeps new Podman argument lists out of the other modules.
 
-Planned backends are Proxmox LXC containers made from OCI images, libvirt and Proxmox
-QEMU virtual machines (`Kind.VM`). Root-side preparation on a host (`hostprep`,
-`isolation`, `ingress`, `transfer` of volumes) is still Podman's alone.
+Planned backends are Proxmox LXC containers made from OCI images. The two VM backends
+(`Kind.VM`) exist: `proxmox_vm` (Proxmox QEMU) and `libvirt_vm` (libvirt/KVM on a plain
+Linux host; a host without KVM offers containers only). An application of a VM runtime has
+a guest of its own: a Debian 13 VM from a pinned cloud image (checked against the checksum
+Debian publishes; a mismatch is refused), small by default and adjustable, with the
+application's data on a second disk so that snapshots and backups hold it. cloud-init
+installs the guest agent and Podman, and the guest joins the fleet as a managed node
+without a vote. The application's containers then run inside it through the Podman backend
+of that node, so a VM backend is that backend plus making, running, backing up and
+removing the guest (`workloads/backends/vm.py`). Proxmox is reached through its API; the
+two things the API cannot do for a token (import the image into a VM, write the cloud-init
+snippet) are the fixed root command `opstend guest-vm`, which only touches VMs it made
+(`libvirt-vm` is its counterpart for libvirt). Root-side preparation on a host
+(`hostprep`, `isolation`, `ingress`, `transfer` of volumes) is still Podman's alone.
 
 ## Integrations
 

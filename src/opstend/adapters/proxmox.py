@@ -43,6 +43,21 @@ MB = 1024 * 1024
 GB = 1024 * MB
 
 
+def agent_addresses(interfaces: Any) -> dict[str, list[str]]:
+    """IPv4 addresses (address/prefix) by MAC in lower case, from what a VM's guest agent
+    answers to `network-get-interfaces` (its `result`)."""
+    found: dict[str, list[str]] = {}
+    for iface in interfaces or []:
+        mac = str(iface.get("hardware-address") or "").lower()
+        for a in iface.get("ip-addresses") or []:
+            if a.get("ip-address-type") != "ipv4" or not a.get("ip-address"):
+                continue
+            if a["ip-address"].startswith("127."):
+                continue
+            found.setdefault(mac, []).append(f"{a['ip-address']}/{a.get('prefix', 32)}")
+    return found
+
+
 class ProxmoxError(RuntimeError):
     def __init__(self, message: str, status: int | None = None) -> None:
         super().__init__(message)
@@ -299,16 +314,7 @@ class Proxmox:
             return {}
         if resp.status_code >= 400:
             return {}
-        found: dict[str, list[str]] = {}
-        for iface in ((resp.json().get("data") or {}).get("result")) or []:
-            mac = str(iface.get("hardware-address") or "").lower()
-            for a in iface.get("ip-addresses") or []:
-                if a.get("ip-address-type") != "ipv4" or not a.get("ip-address"):
-                    continue
-                if a["ip-address"].startswith("127."):
-                    continue
-                found.setdefault(mac, []).append(f"{a['ip-address']}/{a.get('prefix', 32)}")
-        return found
+        return agent_addresses((resp.json().get("data") or {}).get("result"))
 
     async def _guest(self, r: dict[str, Any]) -> Guest:
         kind = GuestKind.VM if r["type"] == "qemu" else GuestKind.LXC
