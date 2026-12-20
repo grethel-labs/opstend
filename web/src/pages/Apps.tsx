@@ -303,8 +303,8 @@ export function InstallWizard({ adapterId, shop }: { adapterId: string; shop?: S
       {error && <div className="banner warn">{error}</div>}
       <div className="row between">
         <button className="btn" disabled={step === 0 && !shop?.hasVariant} onClick={() => (step === 0 ? shop?.onVariant() : setStep((s) => Math.max(0, s - 1)))}>{t("Back")}</button>
-        {step < steps.length - 1 ? (
-          <button className="btn primary" disabled={(cur === "settings" && (!idOk || missingSecret || missingValue || !name)) || (cur === "where" && environment === "sandbox" && sandboxTaken)} onClick={() => setStep((s) => Math.min(steps.length - 1, s + 1))}>{t("Next")}</button>
+        {step < ids.length - 1 ? (
+          <button className="btn primary" disabled={(cur === "settings" && (!idOk || missingSecret || missingValue || !name)) || (cur === "where" && environment === "sandbox" && sandboxTaken)} onClick={() => setStep((s) => Math.min(ids.length - 1, s + 1))}>{t("Next")}</button>
         ) : (
           <button className="btn primary" disabled={!preview?.host} onClick={() => flow.start(() => api.post<Job>("/api/workloads", request))}>
             {environment === "sandbox" ? t("Start the sandbox") : t("Install")}

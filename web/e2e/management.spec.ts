@@ -927,3 +927,15 @@ test("an administrator sets how often OpsTend looks, and the status line follows
   await box.getByRole("button", { name: "Save" }).click();
   await expect(box.getByText("Saved.")).toBeVisible();
 });
+
+test("an install with a variant step ends in its start button, not in one more Next", async ({ page }) => {
+  await page.goto("/#/apps/install/inference");
+  const next = page.getByRole("button", { name: "Next" });
+  await next.click();
+  await page.locator('input[name="setting-names"]').fill("10.0.0.1");
+  await next.click();
+  await next.click();
+  await expect(page.getByRole("listitem").filter({ hasText: "4. Check" })).toHaveAttribute("aria-current", "step");
+  await expect(page.getByRole("button", { name: /^(Start the sandbox|Install)$/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Next" })).toHaveCount(0);
+});
