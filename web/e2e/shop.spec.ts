@@ -137,3 +137,21 @@ test("the band's second line holds only data of its own: reasons, progress, time
   await expect(page.locator('[data-program="paperless"]').getByTestId("update-band").locator(".band-detail")).toHaveText("The probe on /health failed.");
   await expect(page.locator('[data-program="vaultwarden"]').getByTestId("update-band").locator(".band-detail")).toHaveText("Step 3 of 6");
 });
+
+test("what an adapter fills decides the setup button, from one table of slots, never from an id", async ({ page }) => {
+  const withSlot = (id: string, slot: string) => overview.programs.map((p) => p.id === id ? { ...p, variants: p.variants.map((v) => ({ ...v, provides: [slot] })) } : p);
+  const programs = withSlot("kuma", "public-entry").map((p) => p.id === "speech" ? { ...p, variants: p.variants.map((v) => ({ ...v, provides: ["ai-model"] })) } : p);
+  await page.route("**/api/apps/overview", (route) => route.fulfill({ json: { ...overview, programs } }));
+  await page.goto("/#/apps");
+  const kuma = page.locator('[data-testid="program-tile"][data-program="kuma"]');
+  await expect(kuma.getByRole("link", { name: "Set up public access" })).toHaveAttribute("href", "#/settings?tab=entry");
+  await expect(kuma.getByRole("link", { name: "Install" })).toHaveCount(0);
+  const speech = page.locator('[data-testid="program-tile"][data-program="speech"]');
+  await expect(speech.getByRole("link", { name: "Set up Inference" })).toHaveAttribute("href", "#/settings?tab=inference");
+  await expect(speech.getByRole("link", { name: "Install" })).toBeVisible();
+});
+
+test("a program whose variants all need no internet says so on its tile", async ({ page }) => {
+  await page.goto("/#/apps");
+  await expect(page.locator('[data-testid="program-tile"][data-program="kuma"]')).toContainText("No internet");
+});

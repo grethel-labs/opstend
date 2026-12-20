@@ -28,6 +28,8 @@ export type Variant = {
   version: string;
   status: ProgramStatus;
   devices: string[];
+  // The slots the adapter fills ("public-entry", "ai-model"); the page maps them to setup pages (slots.ts).
+  provides?: string[];
   egress: "none" | "allowlist" | "internet";
   resources: { cpus: number; memory_mb: number; storage_gb: number };
 };
@@ -130,4 +132,11 @@ export type Review = {
   scheduled_for: string | null;
   created_at: string;
   updated_at: string;
+};
+
+/** One found service as `GET /api/catalog/published` gives it: what the tile's single signature sums up. */
+export type FoundDetail = {
+  key: string; description: string; builtin_version: string | null; newer: boolean;
+  images: { service: string; image: string; pinned: string | null; signature: "verified" | "unsigned" | "failed" | "not_checked"; signer: string; detail: string }[];
+  notes: { text: string }[]; problems: { text: string }[];
 };

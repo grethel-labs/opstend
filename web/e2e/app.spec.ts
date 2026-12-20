@@ -1550,11 +1550,9 @@ test("Caddy runs from an image of one's own, named by its digest, and from OpsTe
   await page.goto("/#/settings?tab=entry");
   await expect(page.getByTestId("entry-image-edge-01")).toContainText("the image OpsTend provides");
 
-  // The entry is a system service on its host: its tile is not offered for installing again.
+  // The shop sends people here instead of installing the entry like an application.
   await page.goto("/#/apps");
   const caddy = page.getByTestId("program-tile").filter({ hasText: "Caddy" });
-  await expect(caddy.getByRole("link", { name: "Install" })).toHaveCount(0);
-});
   await expect(caddy.getByRole("link", { name: "Set up public access" })).toBeVisible();
   await expect(caddy.getByRole("link", { name: "Install" })).toHaveCount(0);
 });

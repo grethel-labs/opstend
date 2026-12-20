@@ -1,7 +1,8 @@
 import { RolePill } from "../components/ServiceRole";
 import { Pill } from "../components/ui";
-import { href, useLang, useT, useTn } from "../lib";
+import { href, useCan, useLang, useT, useTn } from "../lib";
 import { useCategoryName } from "./categories";
+import { useSlotSetups } from "./slots";
 import { installPath, programPath } from "./routes";
 import { UpdateBand } from "./UpdateBand";
 import type { Instance, Program } from "./types";
@@ -23,6 +24,10 @@ export function ProgramTile({ program: p, canAct, onPromote, onTake }: { program
   const t = useT();
   const tn = useTn();
   const categoryName = useCategoryName();
+  const setups = useSlotSetups()(p);
+  const isAdmin = useCan("admin");
+  const noInternet = p.variants.length > 0 && p.variants.every((v) => v.egress === "none");
+  const entry = setups.some((x) => x.replacesInstall);
   const signatureText = useSignatureText();
   const lang = useLang();
   const inst = mainInstance(p);
@@ -59,17 +64,19 @@ export function ProgramTile({ program: p, canAct, onPromote, onTake }: { program
           <div className="row">
             <a className="btn small" href={href(more > 0 ? programPath(p.id) : `/apps/${encodeURIComponent(inst.workload)}`)}>{t("Open")}</a>
             {canAct && sandbox && inst.checks_passed && onPromote && <button className="btn small primary" onClick={() => onPromote(inst.workload)}>{t("Take into operation")}</button>}
+            {setups.filter((x) => !x.admin || isAdmin).slice(0, 1).map((x) => <a key={x.slot} className="btn small" href={href(x.path)}>{x.label}</a>)}
           </div>
         </>
       ) : (
         <>
-          <div className="small muted">{p.publisher ? `${p.publisher} · ` : ""}{p.found ? p.found.release.replace(/^v?/, "v") : `v${p.version}`}{p.found && ` · ${signatureText(p.found.signature)}`}</div>
+          <div className="small muted">{p.publisher ? `${p.publisher} · ` : ""}{noInternet && !p.found ? `${t("No internet")} · ` : ""}{p.found ? p.found.release.replace(/^v?/, "v") : `v${p.version}`}{p.found && ` · ${signatureText(p.found.signature)}`}</div>
           {waiting && !mark && <div><span className="pill plain info" data-testid="waiting-mark">{waiting}</span></div>}
           {mark && <div><span className={`pill plain ${p.mark === "new" ? "info" : p.mark === "draft" ? "warn" : "info"}`}>{mark}</span></div>}
           <div className="row">
             {canAct && p.found && p.found.problems.length === 0 && onTake && <button className="btn small primary" onClick={() => onTake(p)}>{t("Try it in a sandbox")}</button>}
-            {canAct && !p.found && <a className="btn small primary" href={href(installPath(p.id))}>{p.status === "draft" || p.status === "tested" ? t("Try it in a sandbox") : t("Install")}</a>}
-            <a className="btn small" href={programHref}>{t("Details")}</a>
+            {canAct && !p.found && !entry && <a className="btn small primary" href={href(installPath(p.id))}>{p.status === "draft" || p.status === "tested" ? t("Try it in a sandbox") : t("Install")}</a>}
+            {setups.filter((x) => !x.admin || isAdmin).map((x) => <a key={x.slot} className={`btn small${entry ? " primary" : ""}`} href={href(x.path)}>{x.label}</a>)}
+            {!setups.some((x) => !x.admin || isAdmin) && <a className="btn small" href={programHref}>{t("Details")}</a>}
           </div>
         </>
       )}

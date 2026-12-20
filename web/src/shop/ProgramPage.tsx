@@ -5,6 +5,8 @@ import { Card, Empty, Loading, Pill, useJobFlow } from "../components/ui";
 import { RolePill } from "../components/ServiceRole";
 import { go, href, useCan, useData, useT } from "../lib";
 import { useCategoryName } from "./categories";
+import { FoundFacts } from "./FoundFacts";
+import { useSlotSetups } from "./slots";
 import { useSignatureText } from "./ProgramTile";
 import { installPath, shopPath } from "./routes";
 import { UpdateBand } from "./UpdateBand";
@@ -21,6 +23,7 @@ export function ProgramPage({ id }: { id: string }) {
   const flow = useJobFlow();
   const { data, error, reload } = useData<ProgramDetail>(`/api/apps/programs/${encodeURIComponent(id)}`, ["job", "workload", "adapter_build"]);
   const signatureText = useSignatureText();
+  const slotSetups = useSlotSetups();
   const [problem, setProblem] = useState<string | null>(null);
   const [chosen, setChosen] = useState<string | null>(null);
   if (!data) return error ? <Card><Empty>{/404|unknown/i.test(error) ? t("This program does not exist.") : error}</Empty></Card> : <Loading />;
@@ -50,7 +53,10 @@ export function ProgramPage({ id }: { id: string }) {
             {data.repository && <a href={data.repository} target="_blank" rel="noreferrer">{data.repository.replace("https://github.com/", "")}</a>}
           </div>
         </div>
-        {canAct && fallback && !data.found && <a className="btn primary" href={href(installPath(data.id))}>{data.instances.length ? t("Install another") : t("Install")}</a>}
+        <div className="row">
+        {slotSetups(data).filter((x) => !x.admin || isAdmin).map((x) => <a key={x.slot} className="btn" href={href(x.path)}>{x.label}</a>)}
+        {canAct && fallback && !data.found && !slotSetups(data).some((x) => x.replacesInstall) && <a className="btn primary" href={href(installPath(data.id))}>{data.instances.length ? t("Install another") : t("Install")}</a>}
+        </div>
       </div>
       {data.problems.map((p) => <div key={p.text} className="banner warn small">{p.text}</div>)}
       {problem && <div className="banner warn small">{problem}</div>}
@@ -61,7 +67,7 @@ export function ProgramPage({ id }: { id: string }) {
           <b>{t("Version {version} waits", { version: waiting.version })}</b>
           {waiting.reasons.map((r) => <div key={r.text} className="small">{r.text}</div>)}
           {(waiting.items ?? []).map((w) => (
-            <div key={w.adapter} className="row between small" data-testid="waiting-item">
+            <div key={w.adapter} className="stack"><div className="row between small" data-testid="waiting-item">
               <span>{waiting.items!.length > 1 && <b>{data.variants.find((v) => v.adapter === w.adapter)?.label ?? w.adapter} · </b>}{t("Version {version} waits", { version: w.version })}</span>
               <span className="row">
                 {canAct && (w.key
@@ -75,6 +81,8 @@ export function ProgramPage({ id }: { id: string }) {
                   : api.post(`/api/catalog/${encodeURIComponent(w.adapter)}/approve`, {}))}>{t("Approve version {version}", { version: w.version })}</button>}
               </span>
             </div>
+            {w.key && <FoundFacts id={w.key} />}
+            </div>
           ))}
         </div>
       )}
@@ -84,6 +92,7 @@ export function ProgramPage({ id }: { id: string }) {
           <div className="stack small" data-testid="found-card">
             <div className="row"><span className={`pill plain ${data.found.signature === "verified" ? "ok" : data.found.signature === "failed" ? "bad" : "warn"}`}>{signatureText(data.found.signature)}</span>
               <a href={data.found.file_url} target="_blank" rel="noreferrer">{t("Read the adapter")}</a></div>
+            <FoundFacts id={data.found.key} />
             {data.found.problems.length > 0 && <ul className="checklist">{data.found.problems.map((x) => <li key={x.text}><span className="attn">!</span><span>{x.text}</span></li>)}</ul>}
             {canAct && data.found.problems.length === 0 && <div><button className="btn primary small" onClick={() => void attempt(async () => {
               const r = await api.post<{ saved: string }>("/api/catalog/published/take", { key: data.found!.key });
