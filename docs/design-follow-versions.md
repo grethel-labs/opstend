@@ -169,7 +169,7 @@ Three gaps in the service releases also show up:
 | `POST /api/catalog/published/approve` | body `{key}`, administrators only; answers `{saved: <id>}`. Errors: `404` (no such item), `409` (it is not waiting, or its source no longer offers it), `403` (not an administrator) |
 | `POST /api/catalog/published/take` | unchanged for new services; for an item whose `follow.state` is `followed` or `current` it answers `409`; for one that `waits` it keeps the way of #371 (the newer version waits beside the approved one as `adapter_pending`, to be tried in a sandbox), while `approve` replaces the version in use directly (coordinator's decision, 2026-12-19) |
 
-**Audit actions:** `adapter.follow`, `adapter.follow.approve`, `adapter.superseded`.
+**Audit actions:** `adapter.follow`, `adapter.follow.approve`, `adapter.superseded`, `adapter.source` (actor `opstend`: an approved entry taken before OpsTend noted its repository is recognised as the repository's own adapter, with repository, release and SHA-256; added 2026-12-19 by the coordinator).
 
 **Order:** B (advisories 1.1.1 released with its asset) before A's final live test. A
 builds and runs its tests against the contract without waiting for B.
