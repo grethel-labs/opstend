@@ -62,7 +62,8 @@ est la seule source qui fait foi, et elle ne compte que ce qui tourne sur de vra
 - Analyses de sécurité des hôtes Linux, classées selon ce qui est activement exploité ; les mises à jour de sécurité s'exécutent comme tâches dans la fenêtre de maintenance. Les mises à jour sont recherchées et installées sur Debian, Ubuntu, AlmaLinux, Fedora, openSUSE, Alpine et Arch, testées avec de vraies mises à jour sur des machines de laboratoire.
 - OpsTend se met à jour depuis l'application, un contrôleur à la fois et le dirigeant en dernier, avec vérification de signature et retour en arrière si la nouvelle version ne répond pas. Testé sur des machines de laboratoire avec deux versions publiées.
 - La sauvegarde la plus récente de chaque application est copiée vers un stockage hors du parc (S3 ou SFTP), chiffrée, en n'envoyant que ce qui a changé, et peut être récupérée. Testé avec S3 et SFTP sur des machines de laboratoire.
-- OpsTend enregistre son propre état, chiffré pour un code de récupération que vous seul détenez, sur chaque nœud et, si un stockage hors site est configuré, hors du parc. Avec un seul contrôleur restant, il continue ; sans aucun, il est restauré sur une nouvelle machine. Les applications dont les données ont disparu ne sont jamais démarrées à vide. Les deux voies ont été testées sur des machines de laboratoire, y compris après la perte d'un site entier.
+- Les copies hors de la flotte sont relues et comparées à ce qui a été enregistré à l'envoi (après chaque copie, chaque semaine ou à la demande) ; la copie vérifiée la plus récente de chaque application et de l'état d'OpsTend est conservée quand les anciennes copies sont éclaircies, et une copie qui échoue à la vérification est signalée. Les restaurations désignent leur copie par le nom complet de l'instantané. Les exercices de reprise sont enregistrés avec le point et la durée de reprise atteints. Testé en direct avec S3 (Garage) sur une machine de laboratoire, y compris un objet endommagé.
+- OpsTend enregistre son propre état, chiffré pour un code de récupération que vous seul détenez, sur chaque nœud et, si un stockage hors du parc est configuré, hors du parc. Avec un seul contrôleur restant, il continue ; sans aucun, il est restauré sur une nouvelle machine. Les applications dont les données ont disparu ne sont jamais démarrées à vide. Les deux voies ont été testées sur des machines de laboratoire, y compris après la perte d'un site entier.
 - Les applications sont sauvegardées chaque nuit vers un autre hôte, avec un arrêt de quelques secondes au plus pour de petites données ; OpsTend restaure la sauvegarde la plus récente dans un bac à sable isolé pour prouver qu'elle fonctionne, et peut ramener une application à n'importe quelle sauvegarde.
 - Sur vos propres machines aussi, chaque sauvegarde n'enregistre que ce qui a changé, chiffrée avec restic sur l'hôte qui la conserve, et seul ce qui a changé passe par le réseau.
 - Les applications se mettent à jour d'elles-mêmes - images reconstruites et versions correctives dans la fenêtre de maintenance, versions plus récentes après demande. Chaque version doit d'abord fonctionner sur une copie des données ; si elle échoue en réel, les données et l'ancienne version exacte reviennent. Testé en réel, y compris une migration de base de données.
@@ -78,9 +79,12 @@ est la seule source qui fait foi, et elle ne compte que ce qui tourne sur de vra
 **Pas encore**
 
 - Les hôtes sans Proxmox géré, Snapper ou la configuration ZFSBootMenu prise en charge restent sans retour. Si l’agent ZFSBootMenu reste injoignable, il faut passer par la console. L’essai sur matériel physique reste à faire.
-- Arch Linux ARM n'a pas de source de données de vulnérabilités : ses mises à jour de sécurité ne sont pas distinguées.
+- Les emplacements de stockage (plusieurs cibles de sauvegarde de type S3, SFTP, WebDAV, rclone, Internxt et serveur REST de restic, chacune avec sa voie de récupération) ont fonctionné le 13 décembre 2026 sur des machines de laboratoire avec SFTP, WebDAV, un remote rclone et un serveur REST de restic, y compris la récupération sur une nouvelle machine. Internxt n’a pas encore été essayé avec un vrai compte et demande une offre Internxt qui autorise rclone.
+- Sur Arch Linux ARM, les paquets que lui seul construit (noyaux, paquets de cartes et de ses propres dépôts) n'ont pas de données de vulnérabilités : ils sont signalés comme non couverts et leurs mises à jour de sécurité ne sont pas distinguées.
 - Les avis nécessitent une version exacte fournie par l’image ou sa révision GitHub vérifiée.
 - Publier une application par un nœud d'entrée a tourné sur les machines du labo, avec une autorité de certification propre au labo, pas avec Let's Encrypt ni un DNS public.
+- Publier une machine virtuelle, un hôte ou une adresse privée, et rediriger des ports TCP et UDP depuis l'entrée, n'est testé qu'avec des substituts, pas encore sur de vrais hôtes.
+- Les vérifications de Proxmox VE lui-même (pare-feu, seconds facteurs, jetons d’API, sauvegardes et rôle d’OpsTend) et son pare-feu comme source réseau en lecture seule ont tourné sur un Proxmox VE 9.2.2 de laboratoire (14 décembre 2026) et sont testés contre des réponses enregistrées là. Le pare-feu du laboratoire n’avait pas encore de règles, et la mise à jour du rôle d’OpsTend n’a pas encore tourné après approbation.
 
 <a id="adapters"></a>
 
@@ -102,7 +106,7 @@ est la seule source qui fait foi, et elle ne compte que ce qui tourne sur de vra
 
 **Pas encore**
 
-- Les images construites depuis les sources ne viennent que de dépôts publics sur GitHub, GitLab.com et Codeberg.
+- Les images construites depuis les sources viennent de GitHub, GitLab.com, Codeberg et des forges que vous déclarez (Forgejo, Gitea, GitLab), aussi depuis des dépôts privés avec un jeton en lecture seule que seul l'hôte qui construit lit. Les mises à jour d'une telle source ne sont pas encore recherchées.
 
 <a id="isolation"></a>
 
@@ -134,6 +138,7 @@ est la seule source qui fait foi, et elle ne compte que ce qui tourne sur de vra
 - Règles d'automatisation avec budgets, pauses, fenêtres de maintenance et arrêt d'urgence.
 - Zorec explique, montre, remplit et prépare des tâches, avec des modèles locaux ou des fournisseurs cloud, et avec les autorisations que vous choisissez. Les modèles capables d'appeler des outils consultent eux-mêmes les faits, par les mêmes outils que les autres programmes d'IA. Zorec guide les administrateurs pour ajouter, modifier et retirer des hôtes.
 - D'autres programmes d'IA se connectent par le Model Context Protocol, versions actuelle et précédentes, pour consulter, interroger Zorec et préparer des tâches ; ils ne peuvent pas en approuver une ni voir un secret. En automatisation complète, la politique du serveur peut autoriser des modifications d’hôte via HTTP ou MCP avec une autorisation pour l’opération et l’hôte concernés.
+- Les entreprises Paperclip peuvent confier des tâches à Zorec par un connecteur sur l'adaptateur process de Paperclip (testé avec Paperclip 2026.1207.0). Les réponses de Zorec, les tâches préparées et leur résultat reviennent dans le ticket ; l'approbation reste dans OpsTend.
 - La connexion peut exiger un second facteur d'une application d'authentification, avec des codes de récupération.
 - Votre téléphone est averti des problèmes et des décisions en attente - dans le navigateur (Web Push), par ntfy, par e-mail ou par un webhook ; une modification en attente peut être approuvée directement depuis le message, une fois, par un lien signé.
 - Chacun a son propre compte (lecteur, opérateur ou administrateur) ; les modifications d'un compte valent immédiatement sur chaque nœud.

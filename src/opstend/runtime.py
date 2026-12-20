@@ -27,14 +27,21 @@ from opstend import (
     __version__,
     accounts,
     actions,
+    ai_keys,
     approval_links,
     directory,
+    directory_backup,
     directory_dns,
+    directory_groups,
+    directory_hosts,
     directory_reach,
+    directory_realm,
     directory_resolver,
     directory_setup,
+    directory_vm,
     i18n,
     model_service,
+    model_table,
     notify,
     secretstore,
     setup,
@@ -42,8 +49,8 @@ from opstend import (
     vulndata,
     webpush,
 )
-from opstend.adapters.runner import Runner
-from opstend.builder import built, published, sources, webdocs
+from opstend.adapters.runner import Result, Runner
+from opstend.builder import built, forges, published, sources, webdocs
 from opstend.builder.catalog_trials import ACTION as CATALOG_TRIAL
 from opstend.builder.catalog_trials import CatalogTrials
 from opstend.builder.service import MIN_CONTEXT, Builder
@@ -53,6 +60,7 @@ from opstend.cluster import (
     discovery,
     lent_votes,
     placement,
+    quorum,
     retire,
     views,
     wire,
@@ -72,7 +80,16 @@ from opstend.cluster.remote import Machines
 from opstend.cluster.transport import HttpTransport, LocalTransport
 from opstend.config import Config, read_secret
 from opstend.core.audit import AuditLog
-from opstend.core.jobs import ActionRegistry, Engine, Job, JobError, JobState, Step, StepState
+from opstend.core.jobs import (
+    ActionRegistry,
+    Engine,
+    Job,
+    JobError,
+    JobState,
+    Step,
+    StepState,
+    survives_restart,
+)
 from opstend.core.models import (
     DOWN_AFTER,
     SUSPECT_AFTER,
@@ -99,11 +116,14 @@ from opstend.core.policy import (
 from opstend.core.policy import stored as stored_policy
 from opstend.core.store import StaleKey, Store
 from opstend.disaster import copies as state_copies
+from opstend.entry import forward as entry_forward
+from opstend.entry import guard as entry_guard
 from opstend.entry import service as entry_service
 from opstend.i18n import tr, trn
 from opstend.integrations import Integrations
 from opstend.network import modules as network_modules
 from opstend.onboarding.host_changes import HOST_OPERATIONS, HostChanges
+from opstend.proxmox import firewall_job as pve_firewall_job
 from opstend.proxmox import on_node as pve_on_node
 from opstend.secrets import DataKey, MissingKey, Vault
 from opstend.security import fleet as security_scan
@@ -134,6 +154,8 @@ from opstend.workloads import (
     engines,
     fence,
     holdback,
+    ingress,
+    locations,
     operations,
     outside,
     panel_run,
@@ -165,15 +187,21 @@ FEATURES = [
     PSK_FEATURE,
     REACH_FEATURE,
     directory_resolver.FEATURE,
+    directory_resolver.CONTAINERS_FEATURE,
     uses.FEATURE,
+    uses.DIRECTORY_FEATURE,
     webdocs.FEATURE,
     built.FEATURE,
     built.FORGES_FEATURE,
+    built.PRIVATE_FEATURE,
     requirements.FEATURE,
     emergency.FEATURE,
     engines.FEATURE,
     selfupdate.RUNTIME_FEATURE,
     secretstore.FEATURE,
+    entry_forward.FEATURE,
+    entry_guard.FEATURE,
+    quorum.FEATURE,
 ]
 if tlsgroups.hybrid_available():
     FEATURES.append(tlsgroups.FEATURE)
@@ -182,7 +210,13 @@ SOON_SECONDS = 2.0  # when a background task could not run yet
 VIEW_TIMEOUT = 5.0  # for a view to arrive, plus time for its size
 TICKET_SECONDS = 600  # how long a granted volume copy may take to start
 # Actions that only copy and check data: they run beside the other jobs.
-DATA_ACTIONS = ("workload.backup", "workload.verify_backup", "workload.offsite_push")
+DATA_ACTIONS = (
+    "workload.backup",
+    "workload.verify_backup",
+    "workload.offsite_push",
+    "storage.check",
+    "workload.offsite_verify",
+)
 MAX_COPIES = 2
 FIREWALL_RETRY = 10.0  # seconds between tries to rebuild the firewall after a start
 FIREWALL_TRIES = 60
@@ -274,6 +308,7 @@ class Runtime:
             setup.apply_pending_join(data)
             setup.apply_node_name(data, config)
         self.store = Store(":memory:" if demo else data / "state.db")
+        model_table.bind(self.store)
         self.identity: Identity | None = (
             None if demo else Identity(data, config.cluster.post_quantum == "required")
         )
@@ -309,6 +344,14 @@ class Runtime:
         # Set by the server: stops it so the service manager starts it again.
         self.restart_hook: Callable[[], None] | None = None
         self.restart_requested = False
+        # A self-update of this machine that is about to restart the service: its version
+        # and when (see selfupdate.announce). The web app shows it.
+        self.restart_announced: dict[str, Any] | None = None
+        # This process is that restart, and the update still restarts the agent: jobs
+        # that need the agent wait a moment longer.
+        self.restart_finishing = False
+        # Machine -> whether its Podman updates health checks in place, and when asked.
+        self._podman_health: dict[str, tuple[bool, float]] = {}
         self.demo_copies: dict[str, bytes] = {}  # the demo writes no files
         self.removed = False  # the cluster told this node that it was removed
         self._exports: dict[str, tuple[str, str, float]] = {}  # ticket -> volume, node, until
@@ -344,10 +387,17 @@ class Runtime:
         actions.register(self.registry, self.store, self.backend)
         self.registry.register(directory_setup.Setup(self))
         self.registry.register(pve_on_node.AdoptOnNode(self))
+        self.registry.register(pve_firewall_job.FirewallWrite(self))
         self.registry.register(directory_reach.Reachable(self))
         self.registry.register(directory_dns.Names(self))
+        self.registry.register(directory_groups.Groups(self))
         self.registry.register(directory_resolver.Resolvers(self))
         proxmox_repos.register(self)
+        self.registry.register(directory_vm.MakeVm(self))
+        self.registry.register(directory_realm.MakeRealm(self))
+        self.registry.register(directory_backup.BackUp(self))
+        self.registry.register(directory_hosts.Enroll(self))
+        self.registry.register(directory_hosts.Unenroll(self))
         self.registry.register(panel_run.PanelAction(self))
         self.images = self._images()
         self.builds = self._builder()
@@ -474,6 +524,47 @@ class Runtime:
         setup.mark_ready(self.data_dir)
         self.audit.record("setup", "cluster.join", f"node/{node_id}")
 
+    async def _watch_restart(self) -> None:
+        """Tell the web app at once when a self-update is about to restart this service.
+
+        Leading, list the running jobs that the restart would cut off (`selfupdate.hold`):
+        the update lets them finish first, for a while. New ones wait (see `dispatch`).
+        """
+        found = self._read_restart()
+        holds = self.data_dir / selfupdate.HOLDS
+        try:
+            if found is not None and self.raft.role == Role.LEADER:
+                held = self._cut_off_by_restart()
+                selfupdate.hold(holds, held)
+                if held:
+                    found = {**found, "jobs": len(held)}
+            else:
+                holds.unlink(missing_ok=True)
+        except OSError as exc:
+            log.warning("could not list the jobs a restart would cut off: %s", exc)
+        if found != self.restart_announced:
+            self.restart_announced = found
+            if found is not None:
+                self.publish({"type": "restart", **found})
+
+    def _read_restart(self) -> dict[str, Any] | None:
+        """The restart announced, unless this process is that restart: then the update
+        only confirms it and restarts the agent, and new jobs still wait for that."""
+        found: dict[str, Any] | None = selfupdate.announced()
+        self.restart_finishing = (
+            found is not None and datetime.fromisoformat(found["at"]) < self.started_at
+        )
+        return None if self.restart_finishing else found
+
+    def _cut_off_by_restart(self) -> list[dict[str, str]]:
+        """The jobs running here that would not carry on after a restart."""
+        out = []
+        for job_id in self._active:
+            job = self.engine.get(job_id)
+            if not survives_restart(job):
+                out.append({"id": job.id, "title": str(job.title)})
+        return out
+
     def request_restart(self) -> None:
         self.restart_requested = True
         if self.restart_hook is not None:
@@ -497,15 +588,35 @@ class Runtime:
 
     # -- adapters built with AI --------------------------------------------
 
+    def forge_of(self, repository: str) -> forges.Source | None:
+        """The registered forge of a repository (its token, certificate), or None for a
+        public one on GitHub, GitLab.com or Codeberg. A forge of your own that was not
+        registered raises RuntimeError with what to do."""
+        try:
+            return forges.resolve(self.store, repository)[1]
+        except ValueError as exc:
+            raise RuntimeError(str(exc)) from exc
+
     def _images(self) -> built.Images:
         """Images built from source, and carrying them to the hosts that need them."""
         from opstend.builder import image
 
         async def build(
-            runner: Runner, request: image.Request, containerfile: str, host_id: str
+            runner: Runner, request: image.Request, containerfile: str | None, host_id: str
         ) -> image.Outcome:
+            async def fetch_source(
+                on: Runner, host: str, body: str, source: forges.Source
+            ) -> Result:
+                return await forges.fetch(self, on, host, body, source)
+
             return await image.build(
-                runner, request, containerfile, host_id, service=vulndata.client(self)
+                runner,
+                request,
+                containerfile,
+                host_id,
+                service=vulndata.client(self),
+                fetch_source=fetch_source,
+                dns=directory_resolver.container_dns(self.store, host_id),
             )
 
         extra: dict[str, Any] = {"build": build}
@@ -531,6 +642,8 @@ class Runtime:
             pull=None if self.demo else self.pull_volume,
             readiness=lambda: built.readiness(self),
             forge_readiness=lambda: built.readiness(self, built.FORGES_FEATURE),
+            private_readiness=lambda: built.readiness(self, built.PRIVATE_FEATURE),
+            forge_of=self.forge_of,
             hosts=None if self.demo else (lambda: self.fleet().hosts()),
             **{"fetch_file": sources.fetch_file, **extra},
         )
@@ -588,7 +701,7 @@ class Runtime:
         out = dict(self.catalog)
         for doc in self.store.list("adapter"):
             out[doc["id"]] = Adapter.model_validate(doc, extra="ignore")
-        return out
+        return model_service.live_options(out)
 
     def fleet(self) -> Fleet:
         return Fleet(self.store)
@@ -670,6 +783,7 @@ class Runtime:
             events=self.audit.entries(limit=40),
             run_mode=ai.execution.chat,
             kill_switch=self.policy.kill_switch,
+            restart=self.restart_announced,
         )
 
     async def run_selection(self, user: str = "opstend") -> dict[str, Any]:
@@ -814,6 +928,8 @@ class Runtime:
     # -- loops -----------------------------------------------------------
 
     async def start(self) -> None:
+        if not self.demo:
+            self.restart_announced = self._read_restart()  # before any job starts
         if not self.demo and self.fresh():
             setup.ensure_code(self.data_dir)
             log.info("not set up yet; `sudo opstend setup-code` shows the setup code")
@@ -844,8 +960,14 @@ class Runtime:
             asyncio.create_task(self._loop(self._follow_data_key, 3.0, leader_only=False))
         )
         if not self.demo:
+            self._tasks.append(
+                asyncio.create_task(
+                    self._loop(self._watch_restart, 2.0, leader_only=False, without_leader=True)
+                )
+            )
             self._tasks.append(asyncio.create_task(self._loop(self._watch_entry, 60.0)))
             self._tasks.append(asyncio.create_task(self._loop(self._send_views, 2.0)))
+        self._tasks.append(asyncio.create_task(self._loop(self._watch_model_table, 600.0)))
         self._tasks.append(asyncio.create_task(self._loop(self.builds.recover, 15.0)))
         self._tasks.append(asyncio.create_task(self._loop(self.catalog_trials.recover, 15.0)))
         if not self.demo:
@@ -863,6 +985,7 @@ class Runtime:
                 )
             )
             self._tasks.append(asyncio.create_task(self._loop(self._keep_emergency, 30.0)))
+            self._tasks.append(asyncio.create_task(self._loop(self._keep_ai_keys, 10.0)))
             self._tasks.append(asyncio.create_task(self._loop(self._check_app_updates, 120.0)))
             self._tasks.append(asyncio.create_task(self._loop(self._collect, 60.0)))
             self._tasks.append(
@@ -910,6 +1033,8 @@ class Runtime:
             if token_file.exists():
                 data = await self.identity.join(token_file.read_text().strip(), cfg.node.id, info)
                 self.raft.voters = list(data["voters"])
+                weak = data.get("weak")
+                self.raft.weak = weak if weak in self.raft.voters else None
                 self.vault.reset(_data_key(self.data_dir), self.identity.path("data.key"))
                 self.store.set_meta("peers", json.dumps(data["peers"]))
                 with contextlib.suppress(OSError):  # /etc is read-only for the service
@@ -1286,6 +1411,8 @@ class Runtime:
                 log.warning("checking %s failed: %s", w.id, exc)
                 continue
             self._restarts[w.id] = counts
+            if found.unchecked and await self._podman_updates_health(w.host_id or ""):
+                found.unchecked = []  # its agent does that in place when it starts
             previous = self.store.get("service", sid)
             data = app_health.record(w, found, previous).model_dump(mode="json")
             if data != previous:
@@ -1294,6 +1421,19 @@ class Runtime:
             # Stopped, removed or moved away: no stale alarms from this node.
             if old.get("workload_id") and old.get("host_id") in mine and old["id"] not in wanted:
                 await self.write({"op": "delete", "kind": "service", "id": old["id"]})
+
+    async def _podman_updates_health(self, host_id: str) -> bool:
+        """Whether Podman on this machine changes a health check interval in place (5.3
+        or newer); asked once an hour at most, and only when it matters."""
+        known = self._podman_health.get(host_id)
+        if known is not None and time.monotonic() - known[1] < 3600:
+            return known[0]
+        result = await self.machines[host_id].runner.run(
+            ["podman", "--version"], check=False, timeout=30
+        )
+        can = ingress.updates_health(result.stdout) if result.code == 0 else True
+        self._podman_health[host_id] = (can, time.monotonic())
+        return can
 
     async def _stopped_but_running(self, doc: dict[str, Any]) -> None:
         """An application stored as stopped whose containers run: record the truth. It is
@@ -1542,6 +1682,9 @@ class Runtime:
                 doc = self.store.get("service", str(service)) or {}
                 if doc.get("workload_id"):  # repairing a service of an application
                     found.add(f"workload/{doc['workload_id']}")
+            # Internxt rotates its token with every call: one operation at a time there.
+            if lane := locations.lane(self.store, step.action, step.params):
+                found.add(lane)
         return frozenset(found)
 
     def _busy(self) -> set[str]:
@@ -1561,6 +1704,8 @@ class Runtime:
                 continue
             if job.id in self._active:
                 continue
+            if (self.restart_announced or self.restart_finishing) and not survives_restart(job):
+                continue  # the restart would cut it off: it starts afterwards
             step = job.steps[0] if len(job.steps) == 1 else None
             if step and step.action in HOST_OPERATIONS and step.params.get("request_token"):
                 operation = HOST_OPERATIONS[step.action]
@@ -1570,6 +1715,13 @@ class Runtime:
                     continue
             touched = self._touches(job)
             if touched & self._busy():
+                continue
+            # An operation of the web app (on any controller) holds the location's lease.
+            if any(
+                locations.lane_taken(self.store, lane.removeprefix("storage:"))
+                for lane in touched
+                if lane.startswith("storage:")
+            ):
                 continue
             if (
                 step
@@ -1752,6 +1904,8 @@ class Runtime:
         """The adapter update the catalog offers for an application, and the steps of the
         job that installs it (see `workloads.redefine`)."""
         found = self.adapters().get(w.adapter or "")
+        if found is None or not redefine.is_newer(w, found):
+            return None, []
         doc = self.store.get("app_update", w.id) or {}
         offered = redefine.offer(
             w, found, doc.get("adapter_digests") or {}, *redefine.fleet_of(self.store)
@@ -1761,7 +1915,13 @@ class Runtime:
         own = vulndata.adapter_update_steps(self, w.id)
         if own:
             return offered, own
-        params = {"workload": w.id, "adapter": offered.version, "images": offered.images}
+        params: dict[str, Any] = {
+            "workload": w.id,
+            "adapter": offered.version,
+            "images": offered.images,
+        }
+        if offered.source:  # for the preview: what is built, from where
+            params["source"] = offered.source
         return offered, [Step(action="workload.update", params=params)]
 
     def adapter_updates(self) -> list[dict[str, Any]]:
@@ -1796,7 +1956,9 @@ class Runtime:
             return
 
     def removal_plan(self, node_id: str) -> dict[str, list[str]]:
-        return retire.plan(self.store, node_id, self.raft.voters, self.raft.leader_id)
+        return retire.plan(
+            self.store, node_id, self.raft.voters, self.raft.leader_id, self.raft.weak
+        )
 
     async def remove_node(self, node_id: str) -> dict[str, Any]:
         """Revoke first, so that nothing the node says counts from now on."""
@@ -1804,8 +1966,20 @@ class Runtime:
         if found["blockers"]:
             raise RuntimeError(" ".join(found["blockers"]))
         await retire.revoke(self.store, self.write, node_id)
-        if node_id in self.raft.voters and not self.demo:
-            await self.raft.change_voters([v for v in self.raft.voters if v != node_id])
+        if not self.demo:
+            # At most two steps: a half vote becomes a full one before a full voter
+            # leaves an even set (see cluster.quorum).
+            for _ in range(3):
+                if node_id not in self.raft.voters:
+                    break
+                for _ in range(50):  # the last change of voters may still be under way
+                    if self.raft.may_change_voters:
+                        break
+                    await asyncio.sleep(0.2)
+                step = self._voter_step([v for v in self.raft.voters if v != node_id])
+                if step is None:
+                    break
+                await self.raft.change_voters(list(step.voters), step.weak)
         vpn = self.load_vpn()
         if vpn is not None and not self.demo:
             for peer in [p for p in vpn.peers if p.node_id == node_id]:
@@ -1858,6 +2032,13 @@ class Runtime:
                 if host_id in self.machines:
                     runner = self.machines[host_id].runner
                     await fence.fence(self.store, self.write, host_id, runner)
+
+    async def _keep_ai_keys(self) -> None:
+        """API keys of people live only as long as their membership (see ai_keys)."""
+        from opstend import ai_keys
+
+        if not self.island.active:
+            await ai_keys.keep(self)
 
     async def _keep_emergency(self) -> None:
         """Exactly one local administrator is the emergency account (see accounts)."""
@@ -2161,6 +2342,7 @@ class Runtime:
             vpn=self.vpn if self.load_vpn() is not None else None,
             live=not self.demo,
             use_image=use_image,
+            ask=lambda action, args: entry_guard.ask(self, action, args),
         )
 
     async def entry_action(
@@ -2178,9 +2360,22 @@ class Runtime:
             return await entry_service.follow(ctx, p["workload"])
         raise RuntimeError(f"unknown request {what}")
 
+    async def _watch_model_table(self) -> None:
+        """Bring the model table of this release into the live one (`model_table`)."""
+        await model_table.import_suggested(self)
+
     async def _watch_entry(self) -> None:
         if self.store.list("publication"):
             await entry_service.observe(self.entry_ctx())
+
+    async def _watch_guards(self) -> None:
+        """What the sign-in service protects, for the reconciler (`entry.guard`)."""
+        if self.demo:
+            return
+        try:
+            await entry_service.look_at_guards(self.entry_ctx())
+        except Exception:
+            log.warning("the names the sign-in service protects could not be read", exc_info=True)
 
     async def _secrets_follow_job(self, job: Job) -> None:
         """A node that starts an application gets to read its secrets as the step begins,
@@ -2264,6 +2459,30 @@ class Runtime:
             for w, use, exc in uses.waiting(self)
         ]
 
+    def _storage_incidents(self) -> list[Incident]:
+        """Storage locations a person must sign in to again; the others go on."""
+        found = []
+        for doc in self.store.list(locations.SIGN_IN):
+            loc = locations.get(self.store, str(doc.get("id")))
+            if loc is None:
+                continue
+            found.append(
+                Incident(
+                    f"storage-sign-in:{loc.id}",
+                    f"storage/{loc.id}",
+                    tr("Sign in to Internxt again"),
+                    tr(
+                        "Internxt asks for a two-factor code, or the password was changed. "
+                        "Until someone signs in again, no copies go to {name}; the other "
+                        "storage locations go on.",
+                        name=loc.name,
+                    ),
+                    Severity.HIGH,
+                    "needs_operator",
+                )
+            )
+        return found
+
     async def _observe_directory(self) -> None:
         if not self.island.active:
             await directory.refresh(self)
@@ -2272,6 +2491,8 @@ class Runtime:
         _ = self.policy  # pick up policy changes committed by other nodes
         if self.island.active or self.joining():
             return
+        for op in locations.migration(self.store):  # the single storage becomes a location
+            await self.write(op)
         # A fresh host can still join a fleet whose provider is already running.
         configured = self.demo or not self.fresh()
         if configured:
@@ -2279,6 +2500,10 @@ class Runtime:
             await vulndata.learn(self)
         fleet = self.fleet()
         rewires = await self._service_uses()
+        await self._watch_guards()
+        backup_targets = locations.push_targets(
+            self.store, {n.id for n in fleet.nodes() if outside.may_copy(n)}
+        )
         obs = Observations(
             services=fleet.services(),
             probes={
@@ -2286,12 +2511,22 @@ class Runtime:
                 **self.probes,
             },
             nodes=fleet.nodes(),
-            copy_to_outside=(
-                outside.describe(stored["target"]),
-                {n.id for n in fleet.nodes() if outside.may_copy(n)},
-            )
-            if (stored := outside.settings(self.store))
-            else None,
+            backup_targets=backup_targets or None,
+            legacy_target=locations.legacy(self.store),
+            storage_locations=locations.list_locations(self.store),
+            copy_nodes={n.id for n in fleet.nodes() if outside.may_copy(n)},
+            data_changed={
+                d["id"]: changed
+                for d in self.store.list("workload")
+                if d.get("adapter") == entry_service.ADAPTER
+                and (changed := entry_service.certificates_changed(self.store))
+            },
+            state_to_verify=state_copies.outside_copies(self.store),
+            state_to_outside={
+                location_id: state
+                for location_id, _, _ in backup_targets
+                if (state := state_copies.unsent_outside(self.store, location_id))
+            },
             findings=fleet.findings(),
             updates=fleet.updates(),
             publications={p.service_id: p.id for p in fleet.publications()},
@@ -2320,8 +2555,12 @@ class Runtime:
             + pve_on_node.wanted(self)
             + directory_reach.wanted(self)
             + directory_dns.wanted(self)
+            + directory_groups.wanted(self)
             + directory_resolver.wanted(self)
             + proxmox_repos.wanted(self.engine.list(), {h.id: h.name for h in fleet.hosts()})
+            + directory_hosts.wanted(self)
+            + entry_guard.proposal(self.store, dict(self.adapters()))
+            + directory_backup.wanted(self)
             if configured
             else [],
             vulnerability_gap=str(vulndata.gap_sentence(self)),
@@ -2387,6 +2626,9 @@ class Runtime:
                 )
             )
         found += self._uses_incidents()
+        found += self._storage_incidents()
+        if (unchecked := ai_keys.incident(self)) is not None:
+            found.append(unchecked)
         if not self.demo:
             found += await emergency.look(self)
         setting_up = any(i.id == vulndata.INSTALL_KEY for i in found)
@@ -2519,30 +2761,37 @@ class Runtime:
         for node_id in lent_votes.ended(self.store, list(self.raft.voters)):
             await self.write({"op": "delete", "kind": lent_votes.KIND, "id": node_id})
 
+    def _voter_step(self, desired: list[str]) -> quorum.Votes | None:
+        """The next safe step toward these voters (see cluster.quorum), or None."""
+        return quorum.next_step(
+            self.raft.votes,
+            desired,
+            may_add=set(json.loads(self.store.meta("peers") or "{}")),
+            keep_last=self.config.node.id,
+            newest=quorum.newest_by_arrival(self.store),
+            weighted=quorum.understood_by(self.store),
+        )
+
     async def _adjust_voters(self, desired: list[str]) -> None:
-        """Move the Raft voter set toward the planned controllers, one member per step."""
+        """Move the Raft voter set toward the planned controllers: one member, or who has
+        the half vote, per step, each one agreed on before the next (see cluster.quorum).
+        """
         if self.demo or not desired:
             return
-        voters = set(self.raft.voters)
-        want = set(desired)
-        peers = json.loads(self.store.meta("peers") or "{}")
-        add = sorted(n for n in want - voters if n in peers)
-        # Others first; the leader gives up its own vote last, and only once someone
-        # else who is meant to have one does.
-        remove = sorted(voters - want, key=lambda n: (n == self.config.node.id, n))
-        if add:
-            await self.raft.change_voters(sorted(voters | {add[0]}))
-        elif remove and len(voters) > 1:
-            if remove[0] == self.config.node.id and not (voters & want):
-                return
-            await self.raft.change_voters(sorted(voters - {remove[0]}))
-        else:
-            return
-        log.info("voters are now %s", ", ".join(self.raft.voters))
+        step = self._voter_step(desired) if self.raft.may_change_voters else None
+        if step is not None:
+            await self.raft.change_voters(list(step.voters), step.weak)
+            log.info("voters are now %s%s", ", ".join(self.raft.voters),
+                     f" ({self.raft.weak} with half a vote)" if self.raft.weak else "")  # fmt: skip
+        await self._mark_voters()
+
+    async def _mark_voters(self) -> None:
+        """Keep the voter flags on the nodes in line with the Raft voters."""
+        votes = self.raft.votes
         for doc in self.store.list("node"):
-            flag = doc["id"] in self.raft.voters
-            if doc.get("voter") != flag:
-                doc["voter"] = flag
+            flag, half = doc["id"] in votes.voters, doc["id"] == votes.weak
+            if doc.get("voter") != flag or bool(doc.get("half_vote")) != half:
+                doc["voter"], doc["half_vote"] = flag, half
                 await self.write({"op": "put", "kind": "node", "id": doc["id"], "data": doc})
 
     def vulnerability_data_incident(self) -> Incident | None:

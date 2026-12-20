@@ -539,3 +539,56 @@ def test_zorec_submits_host_requests_with_scoped_rest_and_mcp_access(client):
         (job,) = result["jobs"]
         assert job["state"] == "awaiting_approval"
         assert jobs(client)[job["id"]]["steps"][0]["action"] == "cluster.edit_node"
+
+
+# -- request_id: asking again never prepares a second job ----------------------------
+
+
+def test_the_same_request_id_returns_the_same_answer_and_no_second_job(client):
+    token = access(client)
+    model = Model(shutdown(client), Reply("Prepared.", "m"))
+    client.use(model)
+    ask = {"question": "Shut photos down", "prepare": True, "request_id": "paperclip-abc-0001"}
+    before = set(jobs(client))
+    first = mcp(client, token, "ask_zorec", **ask)[2]["result"]
+    again = mcp(client, token, "ask_zorec", **ask)[2]["result"]
+    assert again["replayed"] is True and "replayed" not in first
+    assert again["jobs"] == first["jobs"] and again["text"] == first["text"]
+    assert len(set(jobs(client)) - before) == 1
+    assert len(model.chats) == 2  # one question: the model was not asked a second time
+
+
+def test_a_request_id_belongs_to_one_question(client):
+    token = access(client)
+    client.use(Model(Reply("Fine.", "m")))
+    ask = {"request_id": "paperclip-abc-0002"}
+    assert not mcp(client, token, "ask_zorec", question="One?", **ask)[0]
+    failed, text, _ = mcp(client, token, "ask_zorec", question="Another?", **ask)
+    assert failed and "already belongs to a different question" in text
+
+
+def test_a_cut_off_request_reports_its_jobs_and_does_not_ask_again(client):
+    token = access(client)
+    model = Model(shutdown(client), Reply("Prepared.", "m"))
+    client.use(model)
+
+    # The answer is lost after Zorec prepared the job: the stored result is gone.
+    ask = {"question": "Shut photos down", "prepare": True, "request_id": "paperclip-abc-0003"}
+    first = mcp(client, token, "ask_zorec", **ask)[2]["result"]
+    (kept,) = client.rt.store.list(agents.ASKS)
+    client.rt.store.put(agents.ASKS, kept["key"], {**kept, "result": None})
+    before = set(jobs(client))
+    again = mcp(client, token, "ask_zorec", **ask)[2]["result"]
+    assert again["interrupted"] is True
+    assert [j["id"] for j in again["jobs"]] == [j["id"] for j in first["jobs"]]
+    assert set(jobs(client)) == before
+    assert len(model.chats) == 2
+
+
+def test_an_answer_is_kept_under_its_request_id(client):
+    token = access(client)
+    client.use(Model(Reply("Nothing to do.", "m")))
+    ask = {"question": "Is it fine?", "request_id": "paperclip-abc-0004"}
+    assert not mcp(client, token, "ask_zorec", **ask)[0]
+    (kept,) = client.rt.store.list(agents.ASKS)
+    assert kept["result"] is not None

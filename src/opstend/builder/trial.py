@@ -11,13 +11,15 @@ import asyncio
 import contextlib
 import re
 import secrets as pysecrets
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+from opstend import i18n
 from opstend.adapters.runner import Runner
 from opstend.deploy.spec import Exposure
-from opstend.i18n import tr, trn
+from opstend.i18n import I18nStr, tr, trn
 from opstend.workloads import manager, uses
 from opstend.workloads.catalog import Adapter, SettingType, secret_values
 from opstend.workloads.models import Egress, Environment, NetworkPolicy, Workload
@@ -90,6 +92,11 @@ def seal(w: Workload, way_out: NetworkPolicy | None = None) -> Workload:
         for port in service.ports:
             port.exposure = Exposure.INTERNAL
             port.hostname = None
+        for env in service.env:
+            # The software's own trial mode, as its adapter says (an AI engine loads
+            # no model then: never a second large model beside the one in operation).
+            if env.trial is not None:
+                env.value = env.trial
     return Workload.model_validate(w.model_dump())
 
 
@@ -170,7 +177,7 @@ async def observe(
 ) -> Outcome:
     """Check running containers, wait, and check again. `hidden` values never leave in logs."""
     outcome = Outcome()
-    outcome.checks = await manager.smoke_tests(w, runner)
+    outcome.checks = await manager.smoke_tests(w, runner, hidden=hidden)
     passed = all(c["ok"] for c in outcome.checks)
     before = await _states(w, runner)
     if passed:
@@ -180,7 +187,7 @@ async def observe(
     outcome.containers = after
     failing = _unstable(before, after)
     if passed and not failing:
-        outcome.checks = await manager.smoke_tests(w, runner)
+        outcome.checks = await manager.smoke_tests(w, runner, hidden=hidden)
         passed = all(c["ok"] for c in outcome.checks)
     outcome.ok = passed and not failing
     outcome.failing = [n.removeprefix(f"{w.id}-") for n in failing]
@@ -201,7 +208,8 @@ async def observe(
 
 async def failed(w: Workload, runner: Runner, hidden: list[str], error: str) -> Outcome:
     """What there is to report when the sandbox did not even start."""
-    outcome = Outcome(error=error[:1500])
+    # Our own text keeps its template (see i18n.said); any other is cut short.
+    outcome = Outcome(error=error if isinstance(error, I18nStr) else error[:1500])
     outcome.containers = await _states(w, runner)
     outcome.failing = [
         c["service"]
@@ -253,15 +261,17 @@ async def run(
     secrets: dict[str, str],
     runner: Runner,
     settle: float = SETTLE_SECONDS,
+    dns: Sequence[str] = (),
 ) -> Outcome:
-    """Deploy, check, wait, check again. Removes everything afterwards."""
+    """Deploy, check, wait, check again. Removes everything afterwards. `dns`: the
+    servers the trial's networks ask for other names (`directory_resolver.container_dns`)."""
     hidden = list(secrets.values())
     try:
-        plan = podman_plan(w, "127.0.0.1", [])
+        plan = podman_plan(w, "127.0.0.1", [], dns=dns)
         try:
             await manager.execute(plan, runner, _Throwaway(secrets))  # type: ignore[arg-type]
         except Exception as exc:
-            return await failed(w, runner, hidden, str(exc))
+            return await failed(w, runner, hidden, i18n.said(exc))
         return await observe(w, runner, hidden, settle)
     finally:
         # Also when the build is cancelled: nothing of a trial stays behind.

@@ -2,9 +2,14 @@ import { useState } from "react";
 import { api } from "../api";
 import { Card, Empty, Pill } from "./ui";
 import { Icon } from "./Icon";
-import { useData, useLang, useT, when, useTn } from "../lib";
+import { useCan, useData, useLang, useT, when, useTn } from "../lib";
 
-type Policy = { enabled: boolean; every_hours: number; keep: number; test_every_days: number };
+/** Which storage locations get a copy: all backup targets, none, or the chosen ones. */
+type Outside = "all" | "none" | string[];
+type Policy = { enabled: boolean; every_hours: number; keep: number; test_every_days: number; outside: Outside };
+type Place = { id: string; name: string; where: string };
+/** `{location id: {state, at, error}}`; older records hold one flat `{to, state, error}`. */
+type CopyRecord = { state?: string; error?: string; to?: string } & Record<string, unknown>;
 type Backup = {
   id: string; kind: "manual" | "scheduled" | "before-update" | "before-restore" | "fetched" | "found"; state: "running" | "complete" | "failed" | "found";
   created_at: string; bytes: number; stored_name: string; same_host: boolean; downtime_s: number; error: string;
@@ -12,7 +17,7 @@ type Backup = {
   added_bytes?: number | null;
   /** `not_staged`: volumes with downloads that could not be staged; the application was not started then, only its data restored. */
   restore_test: { at: string; ok: boolean; detail: string; not_staged?: string[] } | null; versions: Record<string, string | null>;
- outside?: { state: string; error?: string } | null;
+ outside?: CopyRecord | null;
 };
 type Data = { policy: Policy; volumes: string[]; keeps_next: string | null; same_host: boolean; backups: Backup[] };
 
@@ -29,6 +34,9 @@ export function Backups({ workload, canAct, onAction }: { workload: string; canA
   const tn = useTn();
   const lang = useLang();
   const { data, reload } = useData<Data>(`/api/workloads/${workload}/backups`);
+  // The list of storage locations is for administrators; others see what is set without names.
+  const isAdmin = useCan("admin");
+  const places = useData<{ locations: Place[] }>(isAdmin ? "/api/storage" : null, ["job", "tick"]).data?.locations ?? null;
   const [error, setError] = useState<string | null>(null);
   if (!data || data.volumes.length === 0) return null;
   const p = data.policy;
@@ -61,6 +69,7 @@ export function Backups({ workload, canAct, onAction }: { workload: string; canA
             <select className="field" style={{ width: "auto" }} disabled={!p.enabled} value={p.keep} onChange={(e) => change({ ...p, keep: Number(e.target.value) })}>
               {[...new Set([1, 3, 7, 14, 30, p.keep])].sort((a, b) => a - b).map((n) => <option key={n} value={n}>{n}</option>)}
             </select></label>
+          {(places === null || places.length > 0) && <OutsideChoice policy={p} places={places} onChange={(outside) => change({ ...p, outside })} />}
           <label className="row">{t("Restore test")}
             <select className="field" style={{ width: "auto" }} disabled={!p.enabled} value={p.test_every_days} onChange={(e) => change({ ...p, test_every_days: Number(e.target.value) })}>
               <option value={1}>{t("every day")}</option><option value={7}>{t("every week")}</option><option value={30}>{t("every month")}</option><option value={0}>{t("never")}</option>
@@ -84,8 +93,9 @@ export function Backups({ workload, canAct, onAction }: { workload: string; canA
               <span className="muted">{b.state !== "complete" ? b.error
                 : b.added_bytes != null ? t("{size} on {host}, {added} of it stored for the first time", { size: size(b.bytes), host: b.stored_name, added: size(b.added_bytes) })
                 : t("{size} on {host}", { size: size(b.bytes), host: b.stored_name })}{b.same_host ? ` · ${t("same machine")}` : ""}{b.state === "complete" && b.downtime_s ? ` · ${t("stopped for {seconds} s", { seconds: b.downtime_s })}` : ""}</span>
-              {b.outside?.state === "copied" && <span className="muted">{t("Also outside the fleet")}</span>}
-              {b.outside?.state === "failed" && <span>{t("Not outside the fleet: {error}", { error: b.outside.error ?? "" })}</span>}
+              {copiesOf(b.outside, places).map((c) => c.state === "copied"
+                ? <span key={c.key} className="muted">{c.name ? t("Also copied to {name}", { name: c.name }) : t("Also outside the fleet")}</span>
+                : c.state === "failed" ? <span key={c.key}>{c.name ? t("Not copied to {name}: {error}", { name: c.name, error: c.error }) : t("Not outside the fleet: {error}", { error: c.error })}</span> : null)}
               {b.restore_test && (!b.restore_test.ok || !!b.restore_test.not_staged?.length) && <span>{b.restore_test.detail}</span>}
               {canAct && b.state !== "running" && (
                 <div className="row">
@@ -99,5 +109,45 @@ export function Backups({ workload, canAct, onAction }: { workload: string; canA
         </div>
       )}
     </Card>
+  );
+}
+
+/** The copies of one backup outside the fleet, per location. The old flat record belongs to
+ * the location it names (`to`), if that is known. */
+function copiesOf(outside: CopyRecord | null | undefined, places: Place[] | null) {
+  if (!outside) return [];
+  if (typeof outside.state === "string") {
+    const place = places?.find((p) => p.where === outside.to);
+    return [{ key: "old", name: place?.name ?? "", state: outside.state, error: outside.error ?? "" }];
+  }
+  return Object.entries(outside).flatMap(([id, c]) => {
+    const copy = c as { state?: string; error?: string } | null;
+    return copy && typeof copy === "object" ? [{ key: id, name: places?.find((p) => p.id === id)?.name ?? "", state: copy.state ?? "", error: copy.error ?? "" }] : [];
+  });
+}
+
+/** Whether the application's backups go to all backup targets, none or chosen locations. */
+function OutsideChoice({ policy, places, onChange }: { policy: Policy; places: Place[] | null; onChange: (outside: Outside) => void }) {
+  const t = useT();
+  const mode = Array.isArray(policy.outside) ? "chosen" : policy.outside;
+  const chosen = Array.isArray(policy.outside) ? policy.outside : [];
+  return (
+    <>
+      <label className="row">{t("Copies outside the fleet")}
+        <select className="field" style={{ width: "auto" }} name="backup-outside" disabled={!policy.enabled} value={mode}
+          onChange={(e) => onChange(e.target.value === "chosen" ? (chosen.length ? chosen : places?.slice(0, 1).map((p) => p.id) ?? []) : (e.target.value as "all" | "none"))}>
+          <option value="all">{t("to all backup targets")}</option>
+          <option value="none">{t("none")}</option>
+          <option value="chosen" disabled={places === null && mode !== "chosen"}>{t("to chosen storage only")}</option>
+        </select></label>
+      {mode === "chosen" && places && (
+        <span className="row" role="group" aria-label={t("Copies outside the fleet")}>
+          {places.map((p) => (
+            <label key={p.id} className="row"><input type="checkbox" name={`backup-outside-${p.id}`} checked={chosen.includes(p.id)}
+              onChange={(e) => onChange(e.target.checked ? [...chosen, p.id] : chosen.filter((x) => x !== p.id))} />{p.name}</label>
+          ))}
+        </span>
+      )}
+    </>
   );
 }

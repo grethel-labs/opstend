@@ -9,13 +9,11 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import time
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.exception_handlers import request_validation_exception_handler
-from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
 from pydantic import Field
 
 from opstend import i18n
@@ -24,7 +22,7 @@ from opstend.core.models import Model
 from opstend.disaster import archive, rebuild
 from opstend.disaster import outside as from_outside
 from opstend.i18n import tr
-from opstend.workloads import outside
+from opstend.workloads import locations, outside
 
 if TYPE_CHECKING:
     from opstend.runtime import Runtime
@@ -36,13 +34,67 @@ RESTORE = "/api/setup/outside"
 PATHS = (COPIES, RESTORE)
 
 
+SIGN_IN_KEPT = 600.0  # seconds a signed-in Internxt remote stays in memory
+_signed_in: dict[tuple[str, str], tuple[str, float]] = {}  # (email, path) -> (remote, expires)
+now = time.monotonic  # replaced in tests
+
+
+def _kept(key: tuple[str, str]) -> str:
+    """The remote signed in to recently, or "". Memory only: never stored, shown or logged."""
+    found = _signed_in.get(key)
+    if found and found[1] > now():
+        return found[0]
+    _signed_in.pop(key, None)
+    return ""
+
+
+def _keep(key: tuple[str, str], remote: str) -> None:
+    for old in [k for k, (_, until) in _signed_in.items() if until <= now()]:
+        del _signed_in[old]
+    _signed_in[key] = (remote, now() + SIGN_IN_KEPT)
+
+
+class Place(Model):
+    """Where the copies are: the settings of one storage location of any kind."""
+
+    kind: str = Field(pattern="^(s3|sftp|webdav|rclone|internxt|rest)$")
+    endpoint: str = Field(default="", max_length=300, description="S3")
+    bucket: str = Field(default="", max_length=63, description="S3")
+    prefix: str = Field(default="", max_length=200, description="S3")
+    region: str = Field(default="", max_length=40, description="S3")
+    host: str = Field(default="", max_length=253, description="SFTP")
+    port: int = Field(default=22, ge=1, le=65535, description="SFTP")
+    host_key: str = Field(default="", max_length=1300, description="SFTP: ssh-ed25519 AAAA…")
+    url: str = Field(default="", max_length=300, description="WebDAV or REST server address")
+    vendor: str = Field(default="", max_length=20, description="WebDAV: the server's kind")
+    email: str = Field(default="", max_length=100, description="Internxt: the account")
+    user: str = Field(default="", max_length=128, description="SFTP, WebDAV or REST user")
+    path: str = Field(default="", max_length=300, description="The folder")
+    cacert: str = Field(default="", max_length=8192, description="REST server: a PEM CA")
+
+    def given(self) -> dict[str, Any]:
+        """The settings the kind uses, as the node-side operation reads them."""
+        dumped = self.model_dump()
+        keys = ("kind", *locations.TARGET_KEYS[self.kind])
+        return {k: dumped[k] for k in keys if dumped[k] not in ("", None)}
+
+
 class Storage(Model):
     code: str = Field(default="", max_length=40, description="The setup code of this installation")
-    target: outside.Target = Field(description="Where the copies are, as in the off-site settings")
+    target: Place = Field(description="Where the copies are, as in the storage locations")
     password: str = Field(default="", max_length=200, description="The repository password")
     access_key: str = Field(default="", max_length=200, description="S3 only")
     secret_key: str = Field(default="", max_length=200, description="S3 only")
     ssh_key: str = Field(default="", max_length=8000, description="SFTP only: the private key")
+    login: str = Field(
+        default="", max_length=500, description="WebDAV, REST or Internxt: the server's password"
+    )
+    remote: str = Field(
+        default="", max_length=8000, description="rclone only: the one remote section"
+    )
+    login_code: str = Field(
+        default="", max_length=40, description="Internxt only: the two-factor code, when asked for"
+    )
 
 
 class FromOutside(Storage):
@@ -71,6 +123,11 @@ def refusal(exc: outside.Refused) -> HTTPException:
         )
     if exc.kind == "large":
         return too_large()
+    if exc.kind == "signin":
+        return HTTPException(
+            422,
+            tr("Internxt did not accept the sign-in. Check the email, the password and the code."),
+        )
     return HTTPException(404, tr("That copy is not there any more. Look for copies again."))
 
 
@@ -93,22 +150,16 @@ def reason(exc: Exception) -> Any:
 def routes(app: FastAPI, rt: Runtime, claim: Callable[[Request, str], None]) -> None:
     busy = asyncio.Lock()
 
-    @app.exception_handler(RequestValidationError)
-    async def unusable(request: Request, exc: RequestValidationError) -> JSONResponse:
-        # Never send back what was given here: it holds passwords and keys.
-        if request.url.path in PATHS:
-            fields = sorted({str(e["loc"][-1]) for e in exc.errors() if e.get("loc")})
-            text = tr("Check these fields: {fields}", fields=", ".join(fields))
-            return JSONResponse({"detail": text}, status_code=422)
-        return await request_validation_exception_handler(request, exc)
-
     def secrets(body: Storage) -> dict[str, str]:
         if not body.password:
             raise HTTPException(
                 422,
                 tr("Enter the repository password. OpsTend showed it when the storage was set up."),
             )
-        return {name: getattr(body, name) for name in outside.SECRETS if getattr(body, name)}
+        names = ("password", *locations.SECRET_KEYS[body.target.kind])
+        if body.target.kind == "internxt":  # the sign-in gives `remote`, the login is not kept
+            names = ("password",)
+        return {name: getattr(body, name) for name in names if getattr(body, name)}
 
     def ready(request: Request, body: Storage) -> dict[str, str]:
         claim(request, body.code)
@@ -120,6 +171,26 @@ def routes(app: FastAPI, rt: Runtime, claim: Callable[[Request, str], None]) -> 
             )
         return secrets(body)
 
+    async def sign_in(body: Storage) -> str:
+        """Sign in to Internxt on this machine and return the remote that gives. A missing
+        two-factor code answers 409 with `need: code` so that the page can ask for it."""
+        if not body.login:
+            raise HTTPException(422, tr("Enter the password of the Internxt account."))
+        runner = rt.runner_for(rt.config.node.id)
+        try:
+            return await locations.sign_in_internxt(
+                runner, body.target.given(), body.login, body.login_code
+            )
+        except locations.Conflict as exc:
+            raise HTTPException(409, {"need": exc.need, "detail": str(exc)}) from exc
+        except (outside.Refused, RuntimeError) as exc:
+            raise HTTPException(
+                422,
+                tr(
+                    "Internxt did not accept the sign-in. Check the email, the password and the code."
+                ),
+            ) from exc
+
     async def storage(work: Any) -> Any:
         try:
             return await work
@@ -128,6 +199,41 @@ def routes(app: FastAPI, rt: Runtime, claim: Callable[[Request, str], None]) -> 
         except (RuntimeError, OSError) as exc:
             raise HTTPException(502, str(exc)) from exc
 
+    async def using(body: Storage, given: dict[str, str], work: Callable[..., Any]) -> Any:
+        """Run `work(secrets, keep)` against the storage. For Internxt the signed-in remote
+        is kept in memory for ten minutes, so that one two-factor code serves the listing
+        and the restore; a rotated one replaces it, and one that no longer works is dropped
+        and signed in to again."""
+        if body.target.kind != "internxt":
+            return await storage(work(given, None))
+        key = (body.target.email, body.target.path)
+
+        def keep(remote: str) -> None:
+            _keep(key, remote)
+
+        async def attempt(remote: str, reused: bool) -> Any:
+            try:
+                return await work({**given, "remote": remote}, keep)
+            except outside.Refused as exc:
+                if exc.remote:
+                    keep(exc.remote)
+                if exc.kind == "signin" and reused:
+                    _signed_in.pop(key, None)
+                    return None
+                raise refusal(exc) from exc
+            except (RuntimeError, OSError) as exc:
+                if isinstance(exc, outside.Failed) and exc.remote:
+                    keep(exc.remote)
+                raise HTTPException(502, str(exc)) from exc
+
+        held = _kept(key)
+        found = await attempt(held, True) if held else None
+        if found is None:
+            remote = await sign_in(body)
+            keep(remote)
+            found = await attempt(remote, False)
+        return found
+
     @app.post(COPIES, tags=["Disaster recovery"])
     async def copies_outside(body: Storage, request: Request) -> list[dict[str, Any]]:
         """On a fresh machine, with its setup code: the copies of OpsTend's state in the
@@ -135,8 +241,12 @@ def routes(app: FastAPI, rt: Runtime, claim: Callable[[Request, str], None]) -> 
         The storage's details and password are used for this answer only.
         """
         given = ready(request, body)
-        found: list[dict[str, Any]] = await storage(
-            from_outside.find(rt.runner_for(rt.config.node.id), body.target.model_dump(), given)
+        found: list[dict[str, Any]] = await using(
+            body,
+            given,
+            lambda values, keep: from_outside.find(
+                rt.runner_for(rt.config.node.id), body.target.given(), values, keep
+            ),
         )
         if not found:
             raise HTTPException(
@@ -155,17 +265,20 @@ def routes(app: FastAPI, rt: Runtime, claim: Callable[[Request, str], None]) -> 
         one); sign in with your account as before. Nothing given here is stored: the
         storage's settings come back with the state.
         """
-        given = ready(request, body)
+        ready(request, body)
         async with busy:
             try:
-                blob: bytes = await storage(
-                    from_outside.fetch(
+                blob: bytes = await using(
+                    body,
+                    secrets(body),
+                    lambda values, keep: from_outside.fetch(
                         rt.runner_for(rt.config.node.id),
-                        body.target.model_dump(),
-                        given,
+                        body.target.given(),
+                        values,
                         body.snapshot,
                         rt.data_dir,
-                    )
+                        keep,
+                    ),
                 )
             except from_outside.TooLarge as exc:
                 raise too_large() from exc
@@ -204,6 +317,7 @@ def routes(app: FastAPI, rt: Runtime, claim: Callable[[Request, str], None]) -> 
                 raise HTTPException(
                     409, tr("This copy cannot be restored here: {reason}", reason=reason(exc))
                 ) from exc
+        _signed_in.pop((body.target.email, body.target.path), None)
         rt.audit.record(
             "setup",
             "setup.restore",

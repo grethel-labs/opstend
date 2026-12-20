@@ -8,7 +8,7 @@ import pytest
 from opstend import directory, directory_resolver
 from opstend.adapters.runner import Result
 from opstend.config import Config
-from opstend.core.jobs import Job, JobState
+from opstend.core.jobs import Job, JobError, JobState
 from opstend.runtime import Runtime
 from opstend.vpn import manager
 
@@ -18,10 +18,14 @@ ON = {"zone": "ipa.home.arpa", "servers": ["10.96.0.10"], "name": "ipa01.ipa.hom
 
 
 class Agent:
-    def __init__(self, resolved=("10.96.0.10",), code=0):
+    def __init__(self, resolved=("10.96.0.10",), code=0, probes=None, containers=None,
+                 view=None):  # fmt: skip
         self.calls: list[dict] = []
         self.resolved = list(resolved)
         self.code = code
+        self.probes = probes
+        self.containers = containers  # what a node of this version says; None: older
+        self.view = view  # what systemd-resolved says on the node
 
     async def run(self, argv, **kw):
         assert argv == [directory_resolver.OPSTEND, "resolver-apply"]
@@ -31,6 +35,13 @@ class Agent:
             return Result(argv, self.code, "", "/etc/resolv.conf is managed by another program")
         out = {"backend": "resolv.conf", "zone": asked["zone"],
                "resolved": self.resolved if asked["zone"] else []}  # fmt: skip
+        if asked["zone"] and not self.resolved and self.probes is not None:
+            out["probes"] = self.probes
+        if self.view is not None:
+            out["backend"] = "resolved"
+            out["resolvectl"] = self.view
+        if self.containers is not None:
+            out["containers"] = self.containers if asked["zone"] else {"servers": [], "networks": 1}
         return Result(argv, 0, json.dumps(out), "")
 
 
@@ -46,6 +57,7 @@ async def node(rt, node_id, features=(directory_resolver.FEATURE,)):
     await rt.write({"op": "put", "kind": "node", "id": node_id,
                     "data": {"id": node_id, "name": node_id.removeprefix("node-"),
                              "state": "healthy", "address": "10.10.1.9:8443",
+                             "host_id": node_id.replace("node-", "host-"),
                              "features": list(features)}})  # fmt: skip
 
 
@@ -109,6 +121,59 @@ async def test_a_node_that_cannot_resolve_the_name_is_put_back(rt, monkeypatch):
     assert agent.calls == [ON, directory_resolver.OFF]
     assert "node-b" not in directory_resolver.applied(rt)
     assert directory_resolver.wanted(rt)[0]["ask"] is True  # waits for a person now
+
+
+@pytest.mark.parametrize(
+    ("probes", "reason"),
+    [
+        ([{"server": "10.96.0.10", "answer": "silent"}], "check the node's route"),
+        (
+            [{"server": "10.96.0.10", "answer": "unreachable", "error": "Network is unreachable"}],
+            "check the node's route",
+        ),
+        ([{"server": "10.96.0.10", "answer": "refused"}], "among its clients"),
+        ([{"server": "10.96.0.10", "answer": "nxdomain"}], "does not know that name"),
+        (
+            [{"server": "10.96.0.10", "answer": "addresses", "addresses": ["10.96.0.10"]}],
+            "own resolver (resolv.conf) did not ask it",
+        ),
+        ([{"server": "10.96.0.10", "answer": "garbled"}], "no usable answer"),
+        ([], None),  # an agent from before the probe
+    ],
+)
+async def test_the_failure_says_why_the_node_found_nothing(rt, monkeypatch, probes, reason):
+    monkeypatch.setattr(rt, "runner_for", lambda _node: Agent(resolved=(), probes=probes))
+    await node(rt, "node-b")
+    await rt.write({"op": "put", "kind": directory.KIND, "id": directory.SETTINGS,
+                    "data": SETTINGS})  # fmt: skip
+    steps = [s for s in directory_resolver.wanted(rt)[0]["steps"] if s.params["node"] == "node-b"]
+    error = (await run(rt, steps)).steps[0].error or ""
+    assert error.startswith("node-b could not resolve ipa01.ipa.home.arpa")
+    if reason is None:
+        assert error.endswith("as it was.")
+    else:
+        assert reason in error
+
+
+async def test_the_failure_quotes_what_systemd_resolved_says(rt, monkeypatch):
+    view = {"query": "ipa01.ipa.home.arpa: resolve call failed: All attempts to contact name "
+                     "servers or networks failed",
+            "status": ["Global: Protocols: -LLMNR -mDNS +DNSOverTLS DNSSEC=no/unsupported",
+                       "Global: DNS Servers: 10.96.0.10",
+                       "Link 2 (eth0): DNS Domain: ~."]}  # fmt: skip
+    probes = [{"server": "10.96.0.10", "answer": "addresses", "addresses": ["10.96.0.10"]}]
+    agent = Agent(resolved=(), probes=probes, view=view)
+    monkeypatch.setattr(rt, "runner_for", lambda _node: agent)
+    await node(rt, "node-b")
+    await rt.write({"op": "put", "kind": directory.KIND, "id": directory.SETTINGS,
+                    "data": SETTINGS})  # fmt: skip
+    steps = [s for s in directory_resolver.wanted(rt)[0]["steps"] if s.params["node"] == "node-b"]
+    error = (await run(rt, steps)).steps[0].error or ""
+    assert "own resolver (resolved) did not ask it" in error
+    assert "All attempts to contact name servers or networks failed" in error
+    assert "+DNSOverTLS" in error
+    assert "global servers: 10.96.0.10" in error
+    assert "Link 2 (eth0): DNS Domain: ~." not in error  # the whole view stays in the output
 
 
 async def test_a_refusal_on_the_node_is_shown(rt, monkeypatch):
@@ -191,3 +256,102 @@ async def test_other_failures_still_wait_for_a_person(rt, monkeypatch):
                     "data": SETTINGS})  # fmt: skip
     await run(rt, directory_resolver.wanted(rt)[0]["steps"])
     assert directory_resolver.wanted(rt)[0]["ask"] is True
+
+
+async def _on(rt, monkeypatch, agent):
+    monkeypatch.setattr(rt, "runner_for", lambda _node: agent)
+    await node(rt, "node-b")
+    await rt.write({"op": "put", "kind": directory.KIND, "id": directory.SETTINGS,
+                    "data": SETTINGS})  # fmt: skip
+    return [s for s in directory_resolver.wanted(rt)[0]["steps"] if s.params["node"] == "node-b"]
+
+
+async def test_the_servers_containers_keep_are_shown_and_kept_for_the_host(rt, monkeypatch):
+    kept = {"servers": ["192.0.2.1", "2001:db8::53"], "networks": 3}
+    steps = await _on(rt, monkeypatch, Agent(containers=kept))
+    done = await run(rt, steps)
+    assert done.state == JobState.SUCCEEDED
+    assert done.steps[0].output["containers"] == kept
+    assert directory_resolver.container_dns(rt.store, "host-b") == ["192.0.2.1", "2001:db8::53"]
+    assert directory_resolver.container_dns(rt.store, "host-other") == []
+    assert directory_resolver.applied(rt)["node-b"] == ON  # what is compared stays the same
+    assert directory_resolver.wanted(rt) == []
+
+    await directory.select(rt, "disabled")
+    assert (await run(rt, directory_resolver.wanted(rt)[0]["steps"])).state == JobState.SUCCEEDED
+    assert directory_resolver.container_dns(rt.store, "host-b") == []
+
+
+async def test_a_node_with_no_other_server_says_its_containers_lack_public_names(rt, monkeypatch):
+    steps = await _on(rt, monkeypatch, Agent(containers={"servers": [], "networks": 0}))
+    done = await run(rt, steps)
+    assert done.state == JobState.SUCCEEDED
+    assert "cannot resolve public names" in done.message
+    assert directory_resolver.container_dns(rt.store, "host-b") == []
+
+
+async def test_networks_that_did_not_take_the_servers_are_named(rt, monkeypatch):
+    kept = {"servers": ["192.0.2.1"], "networks": 1, "failed": ["opstend-wl-app"]}
+    done = await run(rt, await _on(rt, monkeypatch, Agent(containers=kept)))
+    assert done.state == JobState.SUCCEEDED
+    assert "opstend-wl-app" in done.message
+
+
+async def test_only_addresses_are_kept_and_an_older_node_gets_none(rt, monkeypatch):
+    odd = {"servers": ["192.0.2.1", "--privileged", "not an address"], "networks": 0}
+    await run(rt, await _on(rt, monkeypatch, Agent(containers=odd)))
+    assert directory_resolver.container_dns(rt.store, "host-b") == ["192.0.2.1"]
+    rt2_agent = Agent()  # a node from before: its output has no `containers`
+    monkeypatch.setattr(rt, "runner_for", lambda _node: rt2_agent)
+    await directory.select(rt, "disabled")
+    await run(rt, directory_resolver.wanted(rt)[0]["steps"])
+    await rt.write({"op": "put", "kind": directory.KIND, "id": directory.SETTINGS,
+                    "data": SETTINGS})  # fmt: skip
+    done = await run(rt, directory_resolver.wanted(rt)[0]["steps"])
+    assert done.state == JobState.SUCCEEDED
+    assert "containers" not in done.steps[0].output
+    assert directory_resolver.container_dns(rt.store, "host-b") == []
+
+
+async def test_a_node_set_before_this_version_is_set_once_more_for_its_containers(rt, monkeypatch):
+    """A node that resolved the zone before containers kept their servers: once it can
+    say which, it is asked once; a node that cannot, or already did, is left alone."""
+    agent = Agent(containers={"servers": ["192.0.2.1"], "networks": 2})
+    monkeypatch.setattr(rt, "runner_for", lambda _node: agent)
+    both = (directory_resolver.FEATURE, directory_resolver.CONTAINERS_FEATURE)
+    await node(rt, "node-new", features=both)
+    await node(rt, "node-old")
+    await rt.write({"op": "put", "kind": directory.KIND, "id": directory.SETTINGS,
+                    "data": SETTINGS})  # fmt: skip
+    await rt.write({"op": "put", "kind": directory.KIND, "id": directory_resolver.APPLIED,
+                    "data": {"nodes": {"node-new": ON, "node-old": ON}}})  # fmt: skip
+    (proposal,) = directory_resolver.wanted(rt)
+    assert [s.params for s in proposal["steps"]] == [{"node": "node-new", **ON}]
+    assert (await run(rt, proposal["steps"])).state == JobState.SUCCEEDED
+    assert directory_resolver.container_dns(rt.store, "host-new") == ["192.0.2.1"]
+    assert directory_resolver.wanted(rt) == []
+    agent.containers = None  # a node with systemd-resolved says nothing about containers
+    await rt.write({"op": "put", "kind": directory.KIND, "id": directory_resolver.APPLIED,
+                    "data": {"nodes": {"node-new": ON, "node-old": ON}}})  # fmt: skip
+    assert (await run(rt, directory_resolver.wanted(rt)[0]["steps"])).state == JobState.SUCCEEDED
+    assert directory_resolver.container_dns(rt.store, "host-new") == []
+    assert directory_resolver.wanted(rt) == []  # asked once, not again
+
+
+async def test_a_stale_preview_after_a_failure_still_waits_for_a_person(rt, monkeypatch):
+    monkeypatch.setattr(rt, "runner_for", lambda _node: Agent(resolved=()))
+    await node(rt, "node-b")
+    await rt.write({"op": "put", "kind": directory.KIND, "id": directory.SETTINGS,
+                    "data": SETTINGS})  # fmt: skip
+    steps = [s for s in directory_resolver.wanted(rt)[0]["steps"] if s.params["node"] == "node-b"]
+    assert (await run(rt, steps)).state == JobState.FAILED
+    proposal = directory_resolver.wanted(rt)[0]
+    assert proposal["ask"] is True
+    job = await rt.engine.preview(Job(title="t", category="system", target=proposal["target"],
+                                      steps=proposal["steps"]))  # fmt: skip
+    monkeypatch.setattr(rt.engine, "preview_matches", lambda _job: False)
+    with pytest.raises(JobError):
+        await rt.engine.approve(job.id, "alice", job.fingerprint)
+    assert rt.engine.get(job.id).state == JobState.CANCELLED
+    again = directory_resolver.wanted(rt)
+    assert again and again[0]["ask"] is True  # proposed again, still for a person

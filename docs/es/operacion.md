@@ -10,6 +10,17 @@ comprobar sus aplicaciones hasta que se actualice. Desde la 0.13, los nodos igno
 campos guardados que no conocen. OpsTend solo arranca aplicaciones en otro sitio por sí
 solo cuando su host ejecuta una versión capaz de detener su copia antigua.
 
+## Ejecutar las tareas pendientes ahora, esta noche o a una hora determinada
+
+En la página **Tareas**, una tarea que espera una aprobación o la ventana de mantenimiento tiene un botón **Ejecutar …**, y **Ejecutar todas las tareas pendientes …** inicia todas esas tareas en un bloque. Ambos preguntan cuándo: **ahora**, **en la próxima ventana de mantenimiento** (con su hora real) o **a una hora determinada** en la zona horaria de la ventana de mantenimiento. Una hora pasada se rechaza.
+
+- Primero ve cada tarea con su destino y su efecto. La confirmación lleva exactamente esas tareas y sus huellas: una tarea que cambió o apareció entretanto se omite, y la respuesta dice por qué. Las tareas fallidas, en curso o terminadas no se tocan.
+- Cada tarea conserva sus propios derechos de aprobación: lo que usted no puede aprobar (cambios solo para administradores o solo para personas con sesión iniciada) se omite con el motivo.
+- Su elección manda: las reglas que colocan las tareas automáticas en la ventana dejan una tarea que usted movió donde la puso. El registro de auditoría anota quién eligió qué (`job.start_at`).
+- Las tareas se ejecutan en el orden habitual, una tras otra cuando tocan el mismo destino.
+
+API: `GET /api/jobs/waiting` (la lista con huellas), `POST /api/jobs/{id}/start` y `POST /api/jobs/start` con `{"when": "now" | "window" | "at", "at": "2026-12-20T02:30"}`. `POST /api/jobs/{id}/approve` funciona como antes.
+
 ## Certificados
 
 Los nodos renuevan sus certificados por sí mismos (ver [seguridad](seguridad.md#certificados-del-cluster-y-retirada-de-maquinas)).
@@ -104,6 +115,16 @@ nuevo. Deja de existir en cuanto la máquina está configurada.
   - *Linux:* OpsTend se instala por SSH y une el nodo al clúster.
   - *Proxmox VE:* introduce una vez la contraseña de root. OpsTend crea el rol `OpsTend`,
     el usuario `opstend@pve` y un token de API, y solo guarda el token (cifrado).
+    El rol tiene todos los privilegios de Proxmox VE 9.2 (los mismos que el rol integrado
+    `Administrator`), como se decidió, para que OpsTend pueda gestionar Proxmox en su
+    conjunto. Un rol creado por una versión anterior tiene menos: el análisis de
+    seguridad dice cuáles faltan y, en un servidor Proxmox VE en el que se ejecuta
+    OpsTend, la autogestión ofrece una tarea que da al rol todos los privilegios con el
+    mismo comando root fijo, una tarea por sistema Proxmox. El comando crea un nuevo token
+    para OpsTend y conserva el anterior; OpsTend guarda el nuevo, comprueba el rol con él
+    y solo entonces elimina el anterior (`opstend proxmox-token --prune`). Esa tarea siempre
+    espera a una persona, digan lo que digan los ajustes de automatización, y su vista
+    previa nombra los privilegios que añade.
   - *Proxmox VE bajo un nodo OpsTend* (OpsTend instalado en el propio servidor Proxmox) no
     pide contraseña: OpsTend detecta allí Proxmox VE y propone usarlo como sistema
     Proxmox, como trabajo de servicio del sistema (**Ajustes → Automatización → Instalar y
@@ -240,6 +261,50 @@ que dice qué falta antes de poder activarla:
   `pvecm qdevice`),
 - sus discos en **almacenamiento compartido** o en **ZFS con replicación**.
 
+## Reemplazar el modelo de IA local
+
+Los modelos que un motor puede cargar son una tabla de la instalación en marcha, guardada
+en el almacén replicado y no en una versión. **Ajustes, Inference, Modelos** la muestra:
+el origen (sugerido por la versión o añadido), el tamaño, qué modelo ejecuta el motor con
+qué perfil y qué está descargado. Tras una actualización de OpsTend, los modelos de la
+nueva versión se añaden como sugerencias. No se quita nada.
+
+**Añadir desde Hugging Face**: introduce un repositorio; **Consultar** muestra el commit,
+la licencia, cada archivo GGUF con tamaño, SHA-256 y cuantización, las cabezas MTP y la
+memoria que cada perfil necesitaría en el host. Para un finetune, elige su modelo base en
+**Misma arquitectura que**: se toman sus opciones y su plantilla de chat revisada, nunca la
+del archivo. **Preparar** crea un trabajo: el motor fija los archivos en el Hub, los
+descarga en cuarentena y los comprueba mientras el modelo en marcha sigue respondiendo.
+Solo entonces el modelo está en la tabla.
+
+**Reemplazar el modelo** es un trabajo de pasos fijos que aprueba una persona y en el que
+ninguna IA decide:
+
+1. **Preparar**: descargar y comprobar; el modelo antiguo sigue respondiendo.
+2. **Cambiar**: el modelo antiguo se descarga de la memoria y luego se carga el nuevo. La
+   IA se detiene uno o dos minutos. Nunca hay dos modelos en memoria a la vez.
+3. **Batería estándar** con umbrales fijos: el modelo se ofrece, una pregunta en alemán
+   obtiene su respuesta conocida, una llamada a herramienta está bien formada, la respuesta
+   JSON es válida y se encuentra un dato en medio de un prompt de unos 32.000 tokens; la
+   velocidad de escritura alcanza al menos el 80 % de la del modelo antiguo (al menos 20
+   tokens/s sin valor recordado), el primer token llega en menos de 3 s y el host conserva
+   más de 12 GiB de memoria libre.
+4. **Conservar o volver**: si todo se supera, Zorec usa el nuevo modelo y se borran los
+   archivos del antiguo. Si una comprobación falla, el modelo antiguo se vuelve a cargar con
+   su perfil anterior; Zorec sigue con él y los archivos nuevos quedan para revisarlos.
+
+**Cambiar a fast/long** solo cambia el perfil: **fast** (cabeza MTP, 262.144 tokens de
+contexto, por defecto) o **long** (sin MTP, hasta el máximo del modelo, 1.048.576 tokens
+para Qwen4). No se descarga ni se borra nada.
+
+El ajuste `model` de un motor solo vale para la primera instalación. Después,
+**Cambiar ajustes** rechaza otro valor: el modelo solo cambia con este trabajo.
+
+Zorec puede proponer el mismo trabajo. Si faltan datos, hace como mucho tres preguntas en
+un solo mensaje: para qué es el modelo, si importa más la velocidad o el contexto y qué
+preferencias hay de tamaño o cuantización. Una persona aprueba siempre el trabajo (un
+administrador), nunca Zorec.
+
 ## La configuración como archivo
 
 `opstend apply -f cluster.yaml` describe nodos, hosts, Proxmox, clústeres HA y
@@ -252,6 +317,14 @@ Los secretos vienen de variables de entorno o de archivos, nunca del propio YAML
 Crea tokens en **Ajustes → Acceso a la API** y envíalos como
 `Authorization: Bearer <token>`. Ver [reference/api.md](../reference/api.md).
 
+## Claves de API de IA personales
+
+Las personas del grupo `ai` del Directory (o de un grupo de administradores) crean sus
+propias claves para los modelos de IA locales de la flota en la página **Mis claves de
+API**; una clave deja de funcionar a los pocos minutos de que su dueño salga del grupo.
+Un administrador publica el puerto del gateway para estas claves como `ai.example.org`,
+sin página de inicio de sesión. Ver [People's own AI API keys](../ai-keys.md).
+
 ## Conectar sistemas mediante un archivo
 
 La aplicación web basta para la mayoría de las instalaciones. Para la gestión de la
@@ -262,6 +335,9 @@ configuración puedes, en su lugar, editar `/etc/opstend/opstend.yaml` (ver
 - **Proxmox:** crea un usuario `opstend@pve` y un token de API; concede `PVEAuditor` para
   solo lectura, añade `PVEVMAdmin` para las acciones de encendido, instantánea y clonado,
   y `PVEDatastoreUser` para las copias de seguridad.
+  Con `PVEAuditor` (`Sys.Audit` y `VM.Audit`) OpsTend también lee el cortafuegos de
+  Proxmox (solo lectura) y comprueba Proxmox en sí: cortafuegos, segundos factores,
+  tokens de API y tareas de copia de seguridad ([seguridad](seguridad.md#proxmox-ve)).
 - **Fuentes de red** (UniFi, SNMP, OPNsense, OpenWrt, MikroTik): bajo
   `integrations.network`; lo que cada una necesita en el dispositivo está en
   [fuentes de red](../network-sources.md#what-each-kind-needs-on-the-device).
@@ -309,7 +385,17 @@ la máquina pide añadir la línea `DisableSandbox` a `/etc/pacman.conf`. Si fal
 | openSUSE Tumbleweed | sí | sí, a partir de los datos de vulnerabilidades de OpsTend | actualizaciones de seguridad; todas las actualizaciones mientras falten esos datos |
 | Alpine | sí | sí, a partir de los datos de vulnerabilidades de OpsTend | actualizaciones de seguridad; todas las actualizaciones mientras falten esos datos |
 | Arch (necesita `pacman-contrib` y `fakeroot`; el instalador los trae) | sí | sí, a partir del rastreador de seguridad de Arch Linux | nada; inicia las actualizaciones en **Actualizaciones** |
-| Arch Linux ARM | sí | no | nada; inicia las actualizaciones en **Actualizaciones** |
+| Arch Linux ARM | sí | sí para los paquetes que Arch Linux también construye (según el rastreador de seguridad de Arch Linux); no para sus paquetes propios | nada; inicia las actualizaciones en **Actualizaciones** |
+
+**Debian, Ubuntu y Proxmox VE** instalan con `apt-get full-upgrade`, como exige Proxmox
+VE. Un simple `apt-get upgrade` retiene toda actualización que necesita un paquete nuevo
+(un kernel nuevo, una dependencia nueva de `pve-manager`) y deja la máquina actualizada a
+medias; esas actualizaciones también se listan e instalan, y los paquetes nuevos que
+traen aparecen como *nuevo*. Una actualización así también puede eliminar paquetes:
+**Actualizaciones** los nombra, la vista previa del trabajo los enumera, y solo una
+persona con sesión en OpsTend puede aprobarla, nunca las reglas de la automatización. Si
+apt eliminara un paquete no aprobado, la actualización se detiene antes de cambiar nada;
+sin eliminaciones aprobadas, a apt mismo se le prohíbe eliminar nada.
 
 Cada máquina se puede configurar de otro modo en su página (**Sistemas → la máquina →
 Actualizaciones**): *automático* (lo indicado arriba), *actualizaciones de seguridad*,
@@ -347,9 +433,11 @@ seguridad sigue trayendo todas las demás.
 Qué **fallos conocidos** tienen los paquetes instalados lo responde el análisis de
 seguridad (ver [datos de vulnerabilidades](datos-de-vulnerabilidades.md)): para Debian,
 Ubuntu, Alpine, AlmaLinux, Rocky Linux, Red Hat Enterprise Linux, SUSE, openSUSE y,
-mediante su propio rastreador, Arch Linux. Para **Fedora** y **Arch Linux ARM** nadie
+mediante su propio rastreador, Arch Linux. Para **Fedora** nadie
 publica datos que se puedan comprobar paquete por paquete; estas máquinas reciben sus
 actualizaciones, y la página Seguridad las muestra como no comprobadas.
+
+En **Arch Linux ARM**, los paquetes que solo él construye (los kernels llamados linux-aarch64 y similares, los archivos de arranque de las placas, sus repositorios alarm y aur, y todo lo que no tenga repositorio) aparecen en una nota de la página Seguridad: *Paquetes que ningún dato de vulnerabilidades cubre*. Sus actualizaciones nunca se tratan como de seguridad; el resto del equipo se clasifica como en Arch Linux, porque Arch Linux ARM construye la misma versión de la mayoría de los paquetes.
 
 ### La vía de vuelta de una actualización
 
@@ -466,8 +554,8 @@ siguiente ronda de la autogestión.
 
 ### Reiniciar una máquina
 
-Cuando una actualización instalada solo surte efecto tras un reinicio (apt, dnf, zypper
-lo indican), OpsTend propone reiniciar la máquina; por defecto lo aprueba una persona.
+Cuando una actualización instalada solo surte efecto tras un reinicio (apt en Ubuntu y
+Proxmox VE, dnf, zypper lo indican; en Debian, un kernel instalado desde el arranque), OpsTend propone reiniciar la máquina; por defecto lo aprueba una persona.
 Un reinicio también se puede iniciar en la página de la máquina. Termina cuando la
 máquina informa de un nuevo arranque y su nodo OpsTend ha vuelto a informar desde
 entonces. OpsTend rechaza, ya en la vista previa, un reinicio que dejaría demasiado pocos
@@ -490,6 +578,14 @@ En Ubuntu y Debian, OpsTend indica a
 (`/etc/needrestart/conf.d/opstend.conf`); las bibliotecas del sistema actualizadas llegan
 a OpsTend en su próximo reinicio.
 
+Ubuntu 26.04 confina `who` con un perfil de AppArmor que no le deja leer la base de
+usuarios. El mensaje de inicio de sesión de Ubuntu y `needrestart` ejecutan `who`, así que
+cada inicio de sesión SSH y cada instalación de paquetes dejaban denegaciones en el
+registro del kernel. El agente de OpsTend añade la única regla de lectura que falta
+(`include <abstractions/nameservice-strict>`) en `/etc/apparmor.d/local/who`, el lugar que
+AppArmor prevé para añadidos, y vuelve a cargar el perfil. El perfil sigue en vigor; un
+perfil que ya lo permite no se toca.
+
 Probado el 30 de noviembre de 2026 en máquinas virtuales del laboratorio con Debian 13,
 Ubuntu 24.04, AlmaLinux 10.3, Fedora 43, openSUSE Tumbleweed, Alpine 3.22 y Arch: las
 cifras coincidían con cada gestor de paquetes, y todas las actualizaciones pendientes se
@@ -509,7 +605,9 @@ dirige al final. En cada nodo, OpsTend
 
 1. comprueba la firma de Sigstore de la versión frente al flujo de publicación de
    OpsTend, y el paquete frente a la suma de verificación firmada;
-2. lo instala junto a la versión en marcha, cambia a la nueva y reinicia;
+2. lo instala junto a la versión en marcha, anuncia el reinicio cinco minutos antes (ver
+   abajo), cambia a la nueva y reinicia. La aplicación web se vuelve a conectar sola y
+   nadie pierde la sesión: las sesiones sobreviven al reinicio;
 3. espera a que la versión nueva responda; si no, vuelve atrás;
 4. reinicia el agente del host e informa de cómo ha ido.
 
@@ -518,6 +616,26 @@ actualizar, se detiene y muestra el motivo; ese nodo sigue con la versión antig
 el nodo que dirige se reinicia, el nuevo líder continúa el despliegue. En el propio nodo,
 `sudo opstend self-update` hace lo mismo, y `journalctl -u opstend-self-update` muestra
 lo que hizo una actualización iniciada desde la aplicación.
+
+**Los cinco minutos antes de un reinicio.** La aplicación web muestra a quien tenga la
+sesión iniciada en ese nodo "OpsTend se actualiza a … en 4 min 59 s", y Zorec lo sabe.
+Mientras tanto, el nodo que dirige no inicia ninguna tarea que un reinicio
+interrumpiría; esas empiezan después. Las tareas que sigan en curso cuando se acaba el
+tiempo pueden terminar primero, hasta 30 minutos, y la aplicación web dice hasta cuándo.
+Una tarea que siga en curso después se interrumpe: termina como fallida y dice que su
+nodo se detuvo, salvo que continúe sola (como la actualización de una máquina). Solo
+para pruebas, `updates.announce_seconds` en `/etc/opstend/opstend.yaml` acorta el
+anuncio (10 segundos como mínimo); en los demás casos deja 300.
+
+**Los contenedores auxiliares de OpsTend cambian en la ventana de mantenimiento.** Los
+reenviadores de puertos que OpsTend ejecuta junto a las aplicaciones comprueban su
+estado cada minuto. Cuando su agente arranca tras una actualización, una máquina con
+Podman 5.3 o más reciente da ese intervalo en el sitio a los reenviadores creados por
+versiones anteriores. Un Podman más antiguo no puede: OpsTend crea entonces esos
+reenviadores de nuevo, como tarea en la próxima ventana de mantenimiento (área de
+automatización *Mantener los contenedores auxiliares de OpsTend*; por defecto se ejecuta
+sola allí). Cada puerto desaparece un momento. Estos cambios nunca ocurren en silencio
+al arrancar un agente.
 
 **Las versiones hasta la 0.21 no podían actualizarse desde la aplicación.** Actualiza
 cada nodo una vez volviendo a ejecutar el instalador (ver [Instalar](#instalar)).

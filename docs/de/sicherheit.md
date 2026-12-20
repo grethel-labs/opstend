@@ -10,7 +10,7 @@ Wer angreifen könnte und was übrig bleibt: [Bedrohungsmodell](bedrohungsmodell
 | --- | --- |
 | Browser → API | HTTPS, scrypt-Passwörter, HttpOnly-Sitzung mit SameSite=Strict, CSRF-Header, Rollenprüfungen (Betrachter, Bediener, Administrator), Ratenbegrenzung der Anmeldung, strenge CSP |
 | Erster Start | Ein frischer Knoten lässt sich nur mit seinem Einrichtungscode einrichten oder verbinden (mit Ratenbegrenzung, danach gelöscht) |
-| Skripte → API | API-Tokens: einmal angezeigt; das Geheimnis ist die private Hälfte eines Schlüsselpaars, gespeichert wird nur die öffentliche Hälfte; nie mehr Rechte, als ihr Ersteller jetzt hat, können keine Tokens verwalten und keine Konsolen öffnen; auf jedem Knoten auf einmal widerrufen |
+| Skripte → API | API-Tokens: einmal angezeigt; das Geheimnis ist die private Hälfte eines Schlüsselpaars, gespeichert wird nur die öffentliche Hälfte; nie mehr Rechte, als ihr Ersteller jetzt hat, können keine Tokens verwalten, keine Konsolen öffnen und nicht ändern, wo Geheimnisse liegen; Verbindungscodes für neue Knoten erstellen oder die Automatisierungsregeln ändern nur, wo ein Administrator es erlaubt hat (Einstellungen, API-Zugang); auf jedem Knoten auf einmal widerrufen |
 | API → Host | Dienst ohne Vorrechte; root-Arbeit nur über den Agenten, der jedes Programm nur in den Formen erlaubt, die OpsTend nutzt ([Bedrohungsmodell](bedrohungsmodell.md#die-regeln-des-agenten)); keine Shell-Zeichenketten. Der Socket des Agenten gehört allein dem Dienstbenutzer, und der Agent prüft die Benutzer-ID des Aufrufers |
 | Knoten ↔ Knoten | Gegenseitiges TLS 1.3 mit der Cluster-CA; wer eine Stimme bekommt, wird nie über das Netz entschieden; ein Volume oder Backup verlässt einen Rechner nur mit einem einmaligen Ticket des Leaders; Beitritts-Tokens gelten einmal, laufen nach 30 Minuten ab und sind an die Zertifikatsanfrage gebunden und an das, was der Knoten über sich sagt. Ein beitretender Knoten sendet seine Anfrage nur über eine Verbindung, die an das Web-Zertifikat des Ausstellers gebunden ist, nachdem die CA aus dem Token für dieses Zertifikat unterschrieben hat. Der Cluster signiert seine Antwort (Zertifikat, Peers, Datenschlüssel) für diese Anfrage, sodass nichts zwischen den beiden Rechnern sie ändern kann |
 | OpsTend → Proxmox und Netzwerkquellen | Konten mit den geringsten Rechten (nur lesend, wo eine Quelle nur liest); HTTPS-Zertifikat beim Hinzufügen festgelegt; SNMPv3 signiert und verschlüsselt, SNMPv2c nur, wo eine Person es gewählt hat |
@@ -123,7 +123,14 @@ oder ändern.
 ## Anmelden
 
 Passwörter werden als scrypt-Hashes gespeichert; Sitzungen sind HttpOnly-Cookies mit
-CSRF-Schutz, und Anmeldeversuche sind begrenzt. Unter **Einstellungen →
+CSRF-Schutz, und Anmeldeversuche sind begrenzt. Damit ein Neustart oder ein
+Update niemanden abmeldet, hält jeder Knoten seine Sitzungen in einer eigenen Datei
+(`sessions.db` im Datenverzeichnis, Modus 0600, nie im replizierten Speicher und nie in
+einem Backup): nur einen SHA-256-Hash jedes Sitzungstokens, das Konto, seinen Stand bei
+der Anmeldung und das Ablaufdatum. Das CSRF-Token wird aus dem Sitzungstoken abgeleitet
+und gar nicht gespeichert. Abmelden, ein geändertes Passwort oder eine geänderte Rolle,
+ein zweiter Faktor und das Entfernen des Kontos beenden gespeicherte Sitzungen wie
+bisher; der Beitritt zu einem anderen Cluster oder eine Wiederherstellung verwirft sie. Unter **Einstellungen →
 Anmeldesicherheit** kannst du einen **zweiten Faktor** hinzufügen: einen zeitbasierten
 Code aus einer Authenticator-App (RFC 6238), eingerichtet mit einem QR-Code.
 
@@ -219,7 +226,7 @@ Wie geprüft wird:
 Was sich für Personen ändert, die sich so anmelden:
 
 - Sie haben kein Passwort in OpsTend. Wo eine Aktion dein Passwort braucht (Konten,
-  Wiederherstellungscode, Datenschlüssel, Speicher außer Haus), zählt stattdessen eine
+  Wiederherstellungscode, Datenschlüssel, Speicher außerhalb der Flotte), zählt stattdessen eine
   Anmeldung in den **letzten zehn Minuten**; sonst melde dich ab und wieder an.
 - Ihr zweiter Faktor ist Sache des Anbieters.
 - **Lokale Konten funktionieren weiter**, und den letzten lokalen Administrator kann
@@ -293,6 +300,31 @@ startet einmal neu, ohne veröffentlichten Port, und behält ihre Daten. *Wieder
 stellt genau die Ports wieder her, die sie hatte. Das alles sind gewöhnliche Aufträge mit
 Vorschau und Zurücksetzen.
 
+### Proxmox VE
+
+Der volle Scan prüft auch jedes Proxmox-System, das OpsTend nutzt, über seine API mit dem
+Token von OpsTend (nur lesend):
+
+| Befund | Schwere | Wann |
+| --- | --- | --- |
+| Die Proxmox-Firewall ist aus | hoch | die Firewall des Rechenzentrums ist aus: keine Regel eines Knotens oder Gasts wird angewendet |
+| Die Firewall eines Gasts ist aus | niedrig | die Firewall des Rechenzentrums ist an, die des Gasts nicht, oder keine seiner Netzwerkkarten nutzt sie |
+| root kann sich ohne zweiten Faktor anmelden | hoch | `root@pam` hat keinen TOTP-, WebAuthn-, U2F- oder Yubico-Faktor (Wiederherstellungsschlüssel allein zählen nicht) |
+| Ein Benutzer kann sich ohne zweiten Faktor anmelden | mittel | jeder andere aktive Benutzer außer `opstend@pve` (der sich nur mit seinem Token anmeldet) |
+| Ein API-Token hat alle Rechte von root | hoch | ein Token von `root@pam` ohne Rechtetrennung |
+| Ein API-Token hat alle Rechte seines Benutzers | mittel | jedes andere Token ohne Rechtetrennung außer dem von OpsTend |
+| Proxmox sichert nichts | mittel | kein Sicherungsauftrag ist eingeschaltet |
+| Ein Gast ist in keinem Sicherungsauftrag | niedrig | Sicherungsaufträge sind eingeschaltet, aber keiner wählt den Gast aus (ein ausgeschalteter Auftrag zählt nicht, auch wenn die eigene Liste von Proxmox ihn mitzählt) |
+| Der Rolle von OpsTend in Proxmox fehlen Rechte | mittel (Konfiguration) | die Rolle `OpsTend` hat weniger Rechte, als sie bekommt ([Betrieb](betrieb.md#hosts-in-der-web-app-hinzufugen)); nur für ein Proxmox-System, das in der Web-App mit dem eigenen Token von OpsTend hinzugefügt wurde, nie für eines aus der Konfigurationsdatei |
+
+Befunde zum ganzen Cluster stehen einmal, an seinem ersten Knoten. Proxmox beantwortet die
+Listen der Benutzer und zweiten Faktoren nur mit dem eigenen Benutzer, wenn dem Konto
+`Sys.Audit` oder `User.Modify` auf `/access/groups` fehlt; OpsTend prüft das zuerst, und
+ohne diese Rechte ist die Prüfung „unvollständig“, nicht „in Ordnung“. Ein Proxmox-System,
+das nicht antwortet, behält seine Befunde. Die Regeln der Firewall stehen unter
+**Netzwerk → Quellen**
+([Netzquellen](../network-sources.md#the-firewall-of-a-proxmox-system)).
+
 ## Der öffentliche Eingang
 
 Der Eingang ist die eine Stelle einer Flotte, die zum Internet offen sein soll; deshalb
@@ -346,11 +378,24 @@ hast oder dem du vertraust. Sein Digest legt fest, was läuft; OpsTend scannt es
 laufende Image auf bekannte Schwachstellen und bietet keine Updates dafür an. Mit einem
 eigenen Reverse-Proxy gilt nichts aus diesem Abschnitt: OpsTend kapselt dort nichts ab.
 
-**Was es nicht gibt.** Der Eingang verlangt von niemandem eine Anmeldung, filtert keine
+**Was es nicht gibt.** Der Eingang verlangt eine Anmeldung nur vor Namen, die sie
+fordern, über den Systemdienst Benutzer und Anmeldung; er filtert keine
 Anfragen (keine Web Application Firewall) und begrenzt nicht, wie oft eine Adresse fragen
 darf. Die eigenen Metriken von Caddy sind aus: Sie führen Zähler je Schreibweise des
 angefragten Namens, mit denen ein Fremder den Speicher füllen könnte. OpsTend zählt
 Anfragen stattdessen aus dem Zugriffslog.
+
+**OpsTend selbst unter einem öffentlichen Namen.** Die Web-App von OpsTend lässt sich
+wie jeder Port eines Hosts veröffentlichen (Ziel: der Controller, Port 8443, das Ziel
+spricht HTTPS). Port 8443 gilt als Verwaltungsport, die Anmeldung davor ist deshalb
+voreingestellt. Ist die Anmeldung von OpsTend auf denselben Anmeldedienst eingestellt
+(*Anmelden mit deinem Identitätsanbieter*, mit der Rücksprungadresse des öffentlichen
+Namens), trägt die Anmeldung am Eingang weiter: Die Schaltfläche meldet an, ohne noch
+einmal zu fragen. Lokale Konten funktionieren hinter dem Eingang und unter der eigenen
+Adresse des Controllers weiter. OpsTend sieht in `Host` den öffentlichen Namen, auch wenn
+das Ziel HTTPS spricht, und übernimmt die Adresse der Person aus `X-Forwarded-For` nur bei
+Anfragen von der Tunneladresse eines Eingangs, damit Sperren nach Fehlversuchen und das
+Protokoll die Person nennen und nicht den Eingang.
 
 ## Geheimnisse
 

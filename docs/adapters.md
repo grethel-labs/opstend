@@ -9,7 +9,8 @@ settings and secrets, data to keep, resources, network access and the checks tha
 prove it works. OpsTend's catalog ships a few. For everything else a language model
 writes one – or you write it yourself (**Add any software → Write the adapter
 yourself**). Your own file follows the same rules, runs in sandboxes until its checks
-passed and an administrator approved it, and cannot replace a built-in or approved one.
+passed and an administrator approved it, and cannot replace a built-in one. A changed
+version of one that is approved waits beside it ([below](#a-new-version-of-your-own-adapter)).
 
 ## Using the services of the fleet
 
@@ -80,6 +81,27 @@ preview and a person's approval, by the role the adapter names. Values the servi
 for one look, such as a first password, are shown once and kept nowhere. The standard for
 service builders, with the JSON envelope the commands print and `opstend panel check`, is
 [Panels](reference/panels.md).
+
+## A new version of your own adapter
+
+An approved adapter is in use, so a changed file never replaces it unnoticed. Import the
+new version with the same `id` and a **higher `version`** (for a service that ships its own
+adapter: the version of its new release). It is checked like the first one and then
+**waits beside the approved version**:
+
+1. The catalog shows *Version 1.1.0 waits for its sandbox*. New installations and running
+   applications keep the approved version.
+2. **Try version 1.1.0 in a sandbox** (`POST /api/workloads` with `pending: true`). When its
+   checks pass, it is *tested*. Only a sandbox of exactly this file counts.
+3. An administrator chooses **Approve version 1.1.0**. It becomes the catalog's adapter, and
+   the applications that run the older version are offered the
+   [adapter update](app-updates.md#adapter-updates). Each keeps running its version until
+   it is updated.
+
+An equal or lower version is refused, also with other content. Until it is approved, a
+waiting version can be replaced by another import, which starts again as a draft. A newer
+release of a [found service](#services-their-projects-publish) that was approved waits the
+same way.
 
 ## Newer versions of an adapter
 
@@ -290,6 +312,20 @@ version, within the adapter's `update` setting. It never installs itself: approv
 builds the new commit on the application's host, sealed in as above, and then tries it
 on a copy of the application's data before it replaces the running one.
 
+## Private repositories and your own forge
+
+A repository on a Forgejo, Gitea or GitLab of your own, or a private one on GitHub,
+GitLab.com or Codeberg, is built from after you name its forge once
+(`POST /api/build-sources`: address, kind `gitea` (also Forgejo), `gitlab` or `github`, a
+read-only token, and the certificate authority if the forge uses your own certificate).
+The token is held in OpenBao like any secret of a service. For the fetch only, the host
+that builds reads it (a grant for that one area, taken away when the fetch is over) and
+sends it in one header to that forge over https; a redirect never carries it along.
+It does not reach the build container, the logs or the jobs, and the Containerfile is read
+from the fetched source on that host, not by the node that leads. A refused token ends
+the build with a sentence that says so. Updates of such a source are not looked up yet,
+and the AI does not read private repositories.
+
 ## Which model
 
 Any model set up under **Settings → AI** with a window of at least 16,000 tokens, with
@@ -300,7 +336,8 @@ container files.
 
 ## Limits today
 
-- Images are built from public GitHub, GitLab.com and Codeberg repositories. Cross-platform builds require a
+- Images are built from GitHub, GitLab.com and Codeberg, and from forges you name
+  ([private repositories](#private-repositories-and-your-own-forge)). Cross-platform builds require a
   preconfigured QEMU user-mode emulator for the target architecture. The build receives
   the approved proxy settings as its only build arguments.
 - Pages behind a sign-in, or that build their text with JavaScript, cannot be read;

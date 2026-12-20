@@ -525,7 +525,7 @@ def test_the_preview_names_the_digest_and_a_tag_that_moved_makes_it_stale():
         late = client.post(f"/api/jobs/{job['id']}/approve",
                            json={"fingerprint": job["fingerprint"]})  # fmt: skip
         assert late.status_code == 409 and "changed after the preview" in late.text
-        assert client.get(f"/api/jobs/{job['id']}").json()["job"]["state"] == "rejected"
+        assert client.get(f"/api/jobs/{job['id']}").json()["job"]["state"] == "cancelled"
 
 
 def test_a_failed_check_is_named_with_what_it_said():

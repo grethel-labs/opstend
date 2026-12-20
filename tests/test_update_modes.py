@@ -128,9 +128,6 @@ def test_the_app_shows_and_changes_the_mode(client):
     assert changed.status_code == 200 and changed.json()["effective"] == "manual"
     assert client.get(path).json()["update_mode"]["chosen"] == "manual"
     assert client.put(f"{path}/update-mode", json={"updates": "often"}).status_code == 422
-    proxmox = next(h for h in client.get("/api/hosts").json() if h["platform"] == "proxmox")
-    assert client.get(f"/api/hosts/{proxmox['id']}").json()["update_mode"] is None
-    assert (
-        client.put(f"/api/hosts/{proxmox['id']}/update-mode", json={"updates": "all"}).status_code
-        == 404
-    )
+    # A Proxmox server OpsTend runs on is one Linux machine: its old Proxmox id leads to it.
+    old = client.get("/api/hosts/pve:home:node:nuc-a").json()
+    assert old["host"]["id"] == "linux:nuc-a" and old["update_mode"] is not None

@@ -10,7 +10,7 @@ type AppGrant = { operation: "start" | "stop" | "restart" | "backup" | "configur
 type InstalledApp = { id: string; name: string; environment: string; state: string };
 type Token = { host_grants?: HostGrant[]; application_grants?: AppGrant[]; id: string; name: string; role: string; kind?: "api" | "ai"; created_by: string; created_at: number; expires: number | null; expired: boolean };
 type Certificate = { pem: string; fingerprint: string; names: string[]; address: string; covers: boolean };
-type Made = { token: string; kind: "api" | "ai"; hermes?: boolean };
+type Made = { token: string; kind: "api" | "ai"; hermes?: boolean; paperclip?: boolean };
 
 /** What Hermes Agent's ~/.hermes/config.yaml needs: OpsTend over MCP and Zorec over A2A.
  * The token stays in ~/.hermes/.env; Hermes fills in ${OPSTEND_TOKEN}. */
@@ -38,6 +38,22 @@ export function hermesConfig(origin: string, certificate: boolean): string {
 export function hermesPlugin(version: string): string {
   const url = `https://github.com/grethel-labs/opstend/releases/download/v${version}/opstend-hermes-plugin.tar.gz`;
   return `mkdir -p ~/.hermes/plugins && curl -fsSL ${url} | tar -xz -C ~/.hermes/plugins && hermes plugins enable opstend`;
+}
+
+/** The files and settings Paperclip's process adapter needs for the Zorec connector. */
+export function paperclipEnv(origin: string, certificate: boolean): string {
+  return [
+    `OPSTEND_URL=${origin}`,
+    "OPSTEND_TOKEN_FILE=/etc/opstend-paperclip/token",
+    ...(certificate ? ["OPSTEND_CA_FILE=/etc/opstend-paperclip/opstend.crt"] : []),
+    "OPSTEND_PREPARE=1",
+  ].join("\n");
+}
+
+/** Download the connector from this version's release. */
+export function paperclipConnector(version: string): string {
+  const url = `https://github.com/grethel-labs/opstend/releases/download/v${version}/opstend-paperclip-connector.tar.gz`;
+  return `sudo mkdir -p /opt/opstend-paperclip && curl -fsSL ${url} | sudo tar -xz -C /opt/opstend-paperclip`;
 }
 
 /** Access for programs: API tokens for scripts, and AI access over MCP. */
@@ -168,7 +184,8 @@ export function ApiAccess() {
         {error && <div className="banner warn">{error}</div>}
       </Card>
       <McpCard origin={origin} />
-      <AgentsCard taken={data.map((x) => x.name)} onCreated={(token) => { setCreated({ token, kind: "ai", hermes: true }); reload(); }} />
+      <AgentsCard taken={data.map((x) => x.name)} onCreated={(token, system) => { setCreated({ token, kind: "ai", hermes: system === "hermes", paperclip: system === "paperclip" }); reload(); }} />
+      <TokenReach />
       <Card title={t("Use the API")}>
         <div className="stack small">
           <Copy value={`curl -H "Authorization: Bearer $OPSTEND_TOKEN" ${origin}/api/hosts`} label="curl" />
@@ -181,7 +198,8 @@ export function ApiAccess() {
           <p className="small">{t("Copy it now. It cannot be shown again.")}</p>
           {created && <Copy value={created.token} label={created.kind === "ai" ? t("AI access") : t("API token")} />}
           {created?.hermes && <HermesSteps origin={origin} token={created.token} />}
-          {created?.kind === "ai" && !created.hermes && (
+          {created?.paperclip && <PaperclipSteps origin={origin} token={created.token} />}
+          {created?.kind === "ai" && !created.hermes && !created.paperclip && (
             <>
               <p className="small">{t("Give your AI program this address and the token. For Claude Code, one command does it:")}</p>
               <Copy value={`claude mcp add --transport http opstend ${origin}/mcp --header "Authorization: Bearer ${created.token}"`} label="Claude Code" />
@@ -195,30 +213,50 @@ export function ApiAccess() {
   );
 }
 
+/** Whether administrator tokens may also make connection codes and change the automation.
+ * Only a person in the web app can change this, so a token never allows itself. */
+function TokenReach() {
+  const t = useT();
+  const { data, reload } = useData<{ connection_codes_and_automation: boolean }>("/api/tokens/settings", []);
+  const [error, setError] = useState<string | null>(null);
+  if (!data) return null;
+  const change = (allowed: boolean) => {
+    setError(null);
+    api.put("/api/tokens/settings", { connection_codes_and_automation: allowed }).then(reload, (e) => setError(String(e.message)));
+  };
+  return (
+    <Card title={t("What tokens may do")} sub={t("Connection codes for new nodes and the automation policy are changed in the web app. Allow it for scripts that add nodes or switch automation.")}>
+      <label className="chk"><input type="checkbox" name="tokens-join-and-automation" checked={data.connection_codes_and_automation} onChange={(e) => change(e.target.checked)} />{t("Administrator tokens may make connection codes and change the automation policy")}</label>
+      {error && <div className="banner warn">{error}</div>}
+    </Card>
+  );
+}
+
 /** Agent systems such as Hermes Agent: one click makes their access, with least rights. */
-function AgentsCard({ taken, onCreated }: { taken: string[]; onCreated: (token: string) => void }) {
+function AgentsCard({ taken, onCreated }: { taken: string[]; onCreated: (token: string, system: "hermes" | "paperclip") => void }) {
   const t = useT();
   const [role, setRole] = useState("viewer");
   const [error, setError] = useState<string | null>(null);
-  async function connect() {
+  async function connect(system: "hermes" | "paperclip") {
     setError(null);
-    let name = "hermes";
-    for (let n = 2; taken.includes(name); n++) name = `hermes-${n}`;
+    let name: string = system;
+    for (let n = 2; taken.includes(name); n++) name = `${system}-${n}`;
     try {
       const r = await api.post<{ token: string }>("/api/tokens", { name, role, days: 90, kind: "ai" });
-      onCreated(r.token);
+      onCreated(r.token, system);
     } catch (e) {
       setError(String((e as Error).message));
     }
   }
   return (
-    <Card title={t("Agent systems: Hermes Agent and others")} sub={t("Zorec works as an infrastructure agent inside other agent systems. They ask it questions or hand it tasks over MCP or A2A; changes become jobs that you approve here.")}>
+    <Card title={t("Agent systems: Hermes Agent, Paperclip and others")} sub={t("Zorec works as an infrastructure agent inside other agent systems. They ask it questions or hand it tasks over MCP or A2A; changes become jobs that you approve here.")}>
       <div className="stack small" data-testid="agent-systems">
         <div className="row wrap">
           <label className="lbl">{t("Rights")}<select className="field" name="agent-role" value={role} onChange={(e) => setRole(e.target.value)}>
             <option value="viewer">{t("Look only")}</option><option value="operator">{t("Look and prepare changes (you approve them)")}</option>
           </select></label>
-          <button className="btn primary" onClick={connect}><Icon name="plus" size={14} />{t("Connect Hermes Agent")}</button>
+          <button className="btn primary" onClick={() => connect("hermes")}><Icon name="plus" size={14} />{t("Connect Hermes Agent")}</button>
+          <button className="btn" onClick={() => connect("paperclip")}><Icon name="plus" size={14} />{t("Connect Paperclip")}</button>
         </div>
         <p className="muted">{t("This creates an AI access for 90 days and shows what to paste into Hermes. Other agent systems use the same access: Claude Code, Codex and any program that speaks MCP or A2A.")}</p>
         {error && <div className="banner warn">{error}</div>}
@@ -251,6 +289,35 @@ function HermesSteps({ origin, token }: { origin: string; token: string }) {
       <Copy value={hermesPlugin(session.version)} label={t("Command")} />
       <p className="small muted">{t("Zorec as an A2A agent also needs Hermes's a2a tools: hermes tools enable a2a --platform cli")}</p>
       {cert && <p className="small muted">{t("Over A2A, Hermes trusts only the certificates of its system: add opstend.crt to them (Debian and Ubuntu: copy it to /usr/local/share/ca-certificates/ and run sudo update-ca-certificates).")}</p>}
+    </div>
+  );
+}
+
+/** The steps for Paperclip, with the new access filled in. */
+function PaperclipSteps({ origin, token }: { origin: string; token: string }) {
+  const t = useT();
+  const { session } = useSession();
+  const { data: cert } = useData<Certificate>("/api/web-certificate");
+  const download = cert ? `data:application/x-pem-file;charset=utf-8,${encodeURIComponent(cert.pem)}` : "";
+  let shown = 0;
+  const step = () => `${++shown}. `;
+  return (
+    <div className="stack" data-testid="paperclip-steps">
+      <p className="small">{step()}{t("On the machine that runs Paperclip, put the token into a file only the Paperclip user can read:")}</p>
+      <Copy value={`sudo install -d -m 700 -o paperclip /etc/opstend-paperclip && echo '${token}' | sudo -u paperclip tee /etc/opstend-paperclip/token >/dev/null && sudo chmod 600 /etc/opstend-paperclip/token`} label={t("Command")} />
+      {cert && (
+        <>
+          <p className="small">{step()}{t("Save OpsTend's certificate as /etc/opstend-paperclip/opstend.crt:")}</p>
+          <div className="row wrap"><a className="btn small" download="opstend.crt" href={download}>{t("Download certificate")}</a></div>
+        </>
+      )}
+      <p className="small">{step()}{t("Install the connector:")}</p>
+      <Copy value={paperclipConnector(session.version)} label={t("Command")} />
+      <p className="small">{step()}{t("Create an agent in Paperclip with the process adapter, command python3 /opt/opstend-paperclip/opstend_paperclip.py, and these settings as its environment:")}</p>
+      <Copy value={paperclipEnv(origin, !!cert)} label="env" block />
+      <p className="small">{step()}{t("Check the connection and see what Zorec can do with this access:")}</p>
+      <Copy value={`sudo -u paperclip env ${paperclipEnv(origin, !!cert).split("\n").filter((l) => !l.startsWith("OPSTEND_PREPARE")).join(" ")} python3 /opt/opstend-paperclip/opstend_paperclip.py check`} label={t("Command")} />
+      <p className="small muted">{t("You approve every change in OpsTend. Paperclip only receives the findings and the links.")}</p>
     </div>
   );
 }

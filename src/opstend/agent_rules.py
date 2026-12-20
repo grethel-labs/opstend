@@ -15,8 +15,10 @@ its own firewall, network and VPN through its own validated commands.
 
 from __future__ import annotations
 
+import json
 import os
 import re
+import stat
 from collections.abc import Callable
 
 Rule = Callable[[list[str]], None]
@@ -33,10 +35,12 @@ READABLE = {
     "/proc/sys/kernel/random/boot_id",
     "/var/run/reboot-required",
     "/run/reboot-required",
+    "/proc/stat",  # when the machine started: a kernel installed since waits for a reboot
     "/var/lib/misc/dnsmasq.leases",  # the clients of a router (network.router)
     "/run/systemd/container",  # which container this machine is, if any
     "/etc/pacman.conf",  # whether pacman's download sandbox is turned off (Arch Linux)
     "/proc/cpuinfo",  # the instruction sets of the processor, for placement
+    "/etc/opstend/role",  # what the machine is reserved for (the Directory's own VM)
 }
 # Variables a caller may set for a command, with the values they may have (None: any).
 ENVIRONMENT: dict[str, frozenset[str] | None] = {
@@ -183,7 +187,12 @@ def _ss(args: list[str]) -> None:
 
 # --- package managers -------------------------------------------------------------------
 
-APT_SETTINGS = {"APT::Update::Error-Mode=any", "Dpkg::Options::=--force-confold"}
+# The last one only forbids: apt removes nothing for an update nobody approved removals of.
+APT_SETTINGS = {
+    "APT::Update::Error-Mode=any",
+    "Dpkg::Options::=--force-confold",
+    "APT::Get::Remove=false",
+}
 APT_VERBS = {"update", "upgrade", "install", "dist-upgrade", "full-upgrade", "check"}
 
 
@@ -201,6 +210,18 @@ def _apt(args: list[str]) -> None:
     _verb("apt-get", _parse(args, "apt-get", options, _apt_setting), APT_VERBS)
 
 
+DPKG_QUERY_OPTIONS = {**FLAGS(["-W", "--show", "-l", "--list", "-s", "--status"], False),
+                      **FLAGS(["-f", "--showformat"], True)}  # fmt: skip
+# The only patterns: the kernels installed (adapters.linux.KERNEL_QUERY).
+KERNEL_PATTERNS = {"linux-image-*", "proxmox-kernel-*", "pve-kernel-*"}
+
+
+def _dpkg_query(args: list[str]) -> None:
+    for a in _parse(args, "dpkg-query", DPKG_QUERY_OPTIONS, names=False):
+        if a not in KERNEL_PATTERNS and not NAME.fullmatch(a):
+            raise refuse("dpkg-query may only ask for packages by name")
+
+
 def _rpm_value(name: str, value: str) -> None:
     if "%(" in value or "%{lua" in value:
         raise refuse("rpm query formats may not run commands")
@@ -216,7 +237,8 @@ def _rpm(args: list[str]) -> None:
 
 def _pacman(args: list[str]) -> None:
     for a in args:
-        if re.fullmatch(r"-[SQyuq]+", a) or a in ("--noconfirm", "--needed"):
+        # -Qm: what no repository has; -Sl: what a repository holds (both only read)
+        if re.fullmatch(r"-[SQyuq]+", a) or a in ("--noconfirm", "--needed", "-Qm", "-Sl"):
             continue
         if a.startswith("-") or not NAME.fullmatch(a):
             raise refuse(f"pacman {a[:40]} is not allowed through the agent")
@@ -358,7 +380,7 @@ PODMAN = {
     "image": {"inspect", "exists", "ls", "list", "rm", "prune", "save"},
     "images": set(),
     "network": {"create", "rm", "connect", "disconnect", "inspect", "ls", "exists", "reload"},
-    "volume": {"create", "rm", "exists", "inspect", "ls"},
+    "volume": {"create", "rm", "exists", "inspect", "ls", "import"},
     "secret": {"create", "rm", "exists", "inspect", "ls"},
     "container": {"clone", "exists", "inspect", "ls", "list", "rm", "start", "stop",
                   "restart"},
@@ -385,7 +407,7 @@ RUN_OPTIONS = {
 # The one masked-path change: see `_nested_stays_sealed` and `plan.NESTED_CONTAINERS`.
 NESTED_UNMASK = "unmask=/proc/*"
 NESTED_MODULE = "opstend-nested.conf"  # `hostprep.NESTED_MODULE`
-SAFE_CAPS = {"CHOWN", "SETUID", "SETGID", "FOWNER", "DAC_OVERRIDE", "NET_BIND_SERVICE"}
+SAFE_CAPS = {"CHOWN", "SETUID", "SETGID", "FOWNER", "DAC_OVERRIDE", "KILL", "NET_BIND_SERVICE"}
 VOLUME_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*")
 DISKS = re.compile(
     r"/dev/(sd|vd|hd|xvd|nvme|mmcblk|dm-|md|loop|nbd|rbd|zd|sg|mapper/|disk/|mem$|kmem$|port$|"
@@ -393,12 +415,220 @@ DISKS = re.compile(
 )
 
 
+# Devices never given to a container, whatever the path to them: disks, input (also a
+# way to type into the host's consoles), the host's consoles, NVMe and SCSI passthrough.
+DEVICE_NAMES = re.compile(
+    r"/dev/(block/|char/|disk/|mapper/|bsg/|input/|input$|uinput$|uhid$|hidraw|ng[0-9]|"
+    r"tty[0-9]*$|console$|vcs|vhci$)"
+)
+# Character devices by (major, minor): memory, ports, uinput, device-mapper and loop
+# control, KVM, FUSE, uhid, /dev/tty, /dev/console.
+CHAR_REFUSED = {
+    *((1, minor) for minor in (1, 2, 4)),
+    *((10, minor) for minor in (223, 229, 232, 236, 237, 239)),
+    *((5, minor) for minor in (0, 1)),
+}
+# Character devices by their driver (/proc/devices): raw disks and input of any kind.
+DRIVERS_REFUSED = {
+    "mem",
+    "nvme-generic",
+    "nvme",
+    "hidraw",
+    "bsg",
+    "sg",
+    "input",
+    "vcs",
+    "ubi",
+    "mtd",
+    "watchdog",
+}
+
+
+class Devices:
+    """The host's devices as the rules look at them (a test gives others)."""
+
+    def realpath(self, path: str) -> str:
+        return os.path.realpath(path)
+
+    def lstat(self, path: str) -> os.stat_result:
+        return os.lstat(path)
+
+    def stat(self, path: str) -> os.stat_result:
+        return os.stat(path)
+
+    def rdev(self, path: str) -> tuple[int, int]:
+        found = os.stat(path).st_rdev
+        return os.major(found), os.minor(found)
+
+    def listdir(self, path: str) -> list[str]:
+        return os.listdir(path)
+
+    def char_drivers(self) -> dict[int, str]:
+        drivers: dict[int, str] = {}
+        try:
+            with open("/proc/devices") as listed:
+                lines = listed.read().splitlines()
+        except OSError:
+            return drivers
+        for line in lines[1:]:
+            if not line.strip():
+                break  # the block devices follow
+            major, _, name = line.strip().partition(" ")
+            if major.isdigit():
+                drivers[int(major)] = name.strip()
+        return drivers
+
+
+DEVICES = Devices()
+
+
+def _named_safely(path: str) -> None:
+    if (
+        not path.startswith("/dev/")
+        or os.path.normpath(path) != path
+        or DISKS.match(path)
+        or DEVICE_NAMES.match(path)
+    ):
+        raise refuse(f"the device {path[:40]} may not be given to a container")
+
+
+def _sealed_folders(path: str) -> None:
+    """Every folder from /dev down to `path` is root's alone: nobody else can put a link
+    there, or swap one after it was looked at."""
+    folder = os.path.dirname(path)
+    while folder.startswith("/dev"):
+        try:
+            found = DEVICES.lstat(folder)
+        except FileNotFoundError:
+            found = None
+        if found is not None and (
+            not stat.S_ISDIR(found.st_mode) or found.st_uid != 0 or found.st_mode & 0o022
+        ):
+            raise refuse(f"the device {path[:40]} lies in a folder others may change")
+        if folder == "/dev":
+            return
+        folder = os.path.dirname(folder)
+
+
+def _device_node(path: str, depth: int = 0) -> None:
+    """The device itself, after all links: never a block device or a refused character
+    device; a folder of devices is looked at device by device."""
+    try:
+        found = DEVICES.stat(path)
+    except FileNotFoundError:
+        return  # podman refuses it itself
+    mode = found.st_mode
+    if stat.S_ISBLK(mode):
+        raise refuse(f"the disk {path[:40]} may not be given to a container")
+    if stat.S_ISCHR(mode):
+        major, minor = DEVICES.rdev(path)
+        if (
+            (major, minor) in CHAR_REFUSED
+            or (major == 4 and minor < 64)  # the host's virtual consoles; serial ports follow
+            or major in (7, 13, 21)  # vcs, input, sg
+            or DEVICES.char_drivers().get(major) in DRIVERS_REFUSED
+        ):
+            raise refuse(f"the device {path[:40]} may not be given to a container")
+        return
+    if not stat.S_ISDIR(mode) or depth > 3:
+        raise refuse(f"{path[:40]} is not a device")
+    for name in DEVICES.listdir(path):
+        entry = f"{path}/{name}"
+        _named_safely(entry)
+        real = DEVICES.realpath(entry)
+        _named_safely(real)
+        _device_node(real, depth + 1)
+
+
+def _device(value: str) -> None:
+    if re.fullmatch(r"[a-z0-9.-]+/[a-z0-9-]+=[A-Za-z0-9_.-]+", value):
+        return  # a CDI device (nvidia.com/gpu=all): its runtime describes it
+    source = value.split(":", 1)[0]
+    _named_safely(source)
+    _sealed_folders(source)
+    real = DEVICES.realpath(source)
+    if real != source:
+        _named_safely(real)
+        _sealed_folders(real)
+    _device_node(real)
+
+
+NETWORK_OPTIONS = {"alias", "ip", "ip6", "mac", "interface_name"}
+
+
+def _network(value: str) -> None:
+    """A network of podman, none, or another container's: never the host's, and no mode
+    (pasta, slirp4netns) whose options go to a program on the host."""
+    mode, colon, rest = value.partition(":")
+    lowered = mode.lower()
+    if lowered in ("none", "private") and not colon:
+        return
+    if lowered == "container" and VOLUME_NAME.fullmatch(rest):
+        return
+    if lowered in ("host", "ns", "pasta", "slirp4netns", "container", "none", "private"):
+        raise refuse("containers may not use the host's network or pass options to its programs")
+    if not VOLUME_NAME.fullmatch(mode):
+        raise refuse(f"the network {mode[:40]} is not allowed through the agent")
+    for item in rest.split(",") if colon else []:
+        key, eq, given = item.partition("=")
+        if key not in NETWORK_OPTIONS or not eq or not re.fullmatch(r"[A-Za-z0-9_.:-]+", given):
+            raise refuse(f"the network option {key[:40]} is not allowed through the agent")
+
+
+def _volumes_from(value: str) -> None:
+    name, colon, options = value.partition(":")
+    if not VOLUME_NAME.fullmatch(name) or (
+        colon and not set(options.split(",")) <= {"ro", "rw", "z", "Z"}
+    ):
+        raise refuse("--volumes-from names a container")
+
+
+def volume_sources(argv: list[str]) -> list[str]:
+    """The containers a `podman run` or `create` takes volumes from. The agent looks at
+    each before running it (`check_volume_source`): only named volumes may come along."""
+    args = argv[1:]
+    if args[:2] == ["--module", NESTED_MODULE]:
+        args = args[2:]
+    elif args[:1] == [f"--module={NESTED_MODULE}"]:
+        args = args[1:]
+    if not args or args[0] not in ("run", "create"):
+        return []
+    found = []
+    i = 1
+    while i < len(args) and args[i].startswith("-"):
+        name, value = _option(args[i])
+        if RUN_OPTIONS.get(name) and value is None:
+            i += 1
+            value = args[i] if i < len(args) else None
+        if name == "--volumes-from" and value:
+            found.append(value.split(":", 1)[0])
+        i += 1
+    return found
+
+
+def check_volume_source(name: str, code: int, mounts: str) -> None:
+    """`podman container inspect --format '{{json .Mounts}}'` of a container whose volumes
+    a new one takes: a container someone made by hand with folders of the host lends none."""
+    if code != 0:
+        raise refuse(f"the container {name[:60]} could not be looked at")
+    try:
+        found = json.loads(mounts or "null")
+    except ValueError as exc:
+        raise refuse(f"the container {name[:60]} could not be looked at") from exc
+    if found is None:
+        return
+    if not isinstance(found, list) or not all(
+        isinstance(m, dict) and m.get("Type") in ("volume", "tmpfs", "image") for m in found
+    ):
+        raise refuse(f"the container {name[:60]} has folders of the host; it lends no volumes")
+
+
 def _run_value(name: str, value: str) -> None:
     lowered = value.lower()
-    if name in ("--network", "--net") and (
-        lowered == "host" or lowered.startswith(("ns:", "host:"))
-    ):
-        raise refuse("containers may not use the host's network")
+    if name in ("--network", "--net"):
+        _network(value)
+    if name == "--volumes-from":
+        _volumes_from(value)
     if name == "--cap-add":
         caps = {c.strip().upper().removeprefix("CAP_") for c in value.split(",")}
         if not caps <= SAFE_CAPS:
@@ -431,14 +661,7 @@ def _run_value(name: str, value: str) -> None:
         if kind not in ("volume", "tmpfs") or (source and not VOLUME_NAME.fullmatch(source)):
             raise refuse("containers may use named volumes, not folders of the host")
     if name == "--device":
-        source = value.split(":", 1)[0]
-        cdi = re.fullmatch(r"[a-z0-9.-]+/[a-z0-9-]+=[A-Za-z0-9_.-]+", value)
-        if not cdi and (
-            os.path.normpath(source) != source
-            or not source.startswith("/dev/")
-            or DISKS.match(source)
-        ):
-            raise refuse(f"the device {source[:40]} may not be given to a container")
+        _device(value)
     if name == "--log-opt" and lowered.startswith("path"):
         raise refuse("container logs stay where podman keeps them")
     if name == "--log-driver" and value not in ("journald", "k8s-file", "none", "passthrough"):
@@ -560,6 +783,7 @@ SCAN_FLAGS = {"--quiet", "--skip-version-check", "--offline-scan", "--skip-db-up
 SCAN_VALUES = {
     "--format": {"cyclonedx", "json"},
     "--scanners": {"secret", "license", "misconfig", "secret,misconfig", "misconfig,secret"},
+    "--misconfig-scanners": {"dockerfile"},
     "--image-config-scanners": {"secret", "misconfig", "secret,misconfig", "misconfig,secret"},
 }  # fmt: skip
 
@@ -596,6 +820,10 @@ def _scanner_run(args: list[str]) -> None:
             raise refuse("the scanner reads the mounted image only")
     elif tool[:1] == ["image"] and "--volume" in given:
         rest, target = tool[1:], []
+    elif tool[:1] == ["config"] and "--volume" in given:
+        rest, target = tool[1:-1], tool[-1:]
+        if target != ["/scan"]:
+            raise refuse("the scanner reads the files of its volume only")
     else:
         raise refuse("the scanner reads a mounted image or an archive of one")
     seen: set[str] = set()
@@ -617,7 +845,9 @@ def _scanner_run(args: list[str]) -> None:
         if name == "--input" and value and SCAN_ARCHIVE.fullmatch(value) and not target:
             continue
         raise refuse(f"the scanner is not run with {name[:40]}")
-    if ("--input" in seen) != (not target):
+    if tool[:1] == ["config"] and "--misconfig-scanners" not in seen:
+        raise refuse("the scanner is told what kind of file to check")
+    if ("--input" in seen) != (not target and tool[:1] == ["image"]):
         raise refuse("the scanner reads an archive only through --input")
 
 
@@ -627,7 +857,7 @@ def _save(args: list[str]) -> None:
     found = SAVED_ARCHIVE.fullmatch(_option(args[1])[1] or "") if len(args) == 3 else None
     if (
         len(args) != 3
-        or args[0] != "--format=oci-archive"
+        or args[0] != "--format=docker-archive"
         or not args[1].startswith("--output=")
         or not found
         or args[2] != found.group(2)
@@ -764,6 +994,11 @@ def _podman(args: list[str]) -> None:
             sub = (rest or ["?"])[0][:40]
             raise refuse(f"podman {command} {sub} is not allowed through the agent")
         key, rest = f"{command} {rest[0]}", rest[1:]
+    if key == "volume import":
+        # Files for one scan, from standard input into the volume made for it.
+        if len(rest) != 2 or rest[1] != "-" or not SCAN_VOLUME.fullmatch(rest[0]):
+            raise refuse("podman volume import fills the volume of one scan from standard input")
+        return
     if key == "image save":
         _save(rest)
         return
@@ -875,9 +1110,7 @@ RULES: dict[str, Rule] = {
     "cat": _cat,
     "apt-get": _apt,
     "apt": _apt,
-    "dpkg-query": _rule("dpkg-query", {**FLAGS(["-W", "--show", "-l", "--list", "-s",
-                                                "--status"], False),
-                                       **FLAGS(["-f", "--showformat"], True)}),
+    "dpkg-query": _dpkg_query,
     "dnf": _rule("dnf", DNF_OPTIONS, DNF_VERBS),
     "yum": _rule("yum", DNF_OPTIONS, DNF_VERBS),
     "needs-restarting": _rule("needs-restarting", FLAGS(["-r"], False)),

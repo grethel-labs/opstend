@@ -1,5 +1,5 @@
-# Vendored unchanged from https://github.com/grethel-labs/inference, release 1.5.0 (asset opstend-inference-gateway-remote.yaml),
-# integration/opstend/inference-gateway-remote.yaml at commit 7f166e0cc2ad75533bd6070ac8447cb8da435050.
+# Vendored unchanged from https://github.com/grethel-labs/inference, release 1.6.0 (asset opstend-inference-gateway-remote.yaml),
+# integration/opstend/inference-gateway-remote.yaml at commit 078ebaf0576106c2dd3fff09187224ac3bbcc2b2.
 # Replace it as a whole with the copy of a later release; do not edit it here.
 # yaml-language-server: $schema=./adapter.schema.json
 # OpsTend adapter for the AI gateway alone: subscriptions, cloud APIs, and engines of the fleet. See README.md beside
@@ -7,7 +7,7 @@
 # published; this file names what the next release builds.
 id: inference-gateway-remote
 name: AI gateway (engines elsewhere)
-version: "1.5.0"
+version: "1.6.0"
 description: One OpenAI-compatible API for your own subscriptions (ChatGPT through Codex, Gemini, Ollama) and cloud APIs with a key, with a management page.
 category: ai
 homepage: https://github.com/grethel-labs/inference
@@ -20,14 +20,19 @@ prefers:
   apart_from: [{slot: ai-engine}]
 services:
   - name: gateway
-    image: ghcr.io/grethel-labs/inference-gateway:1.5.0@sha256:5daf1d1d1249f7bcd6a66106935024499167743090a6bcd438258da7788ea334
-    ports: [{container: 9445, exposure: lan}]
+    image: ghcr.io/grethel-labs/inference-gateway:1.6.0@sha256:83a8d936ad6cf8f8bb566dc5b422e506e78b38dd6dba447c1acac158a354a26c
+    ports:
+      - {container: 9445, exposure: lan}
+      # Person keys, local models only: OpsTend publishes it on the public entry when asked (no hostname here).
+      - {container: 9447, exposure: public}
     volumes:
       - {name: gateway-state, path: /data/state, backup: true}
       - {name: gateway-tools, path: /data/tools, backup: false}
     health: {kind: tcp, port: 9445}
     cpus: 2
     memory_mb: 1024
+    env:
+      - {name: GATEWAY_PUBLIC_PORT, value: "9447"}
     read_only: true
 settings:
   - name: names
@@ -60,6 +65,20 @@ settings:
     env: GATEWAY_BACKENDS
     service: gateway
     help: Which of codex, gemini and ollama are offered for signing in, separated by commas; empty for none.
+  - name: person_rate
+    label: Requests a minute per person key
+    type: number
+    default: "30"
+    env: GATEWAY_PERSON_RATE
+    service: gateway
+    help: The public port (9447, person keys, local models only) answers 429 to a key past this many requests in a minute.
+  - name: person_tokens_day
+    label: Tokens a day per person key
+    type: number
+    default: "2000000"
+    env: GATEWAY_PERSON_TOKENS_DAY
+    service: gateway
+    help: Past this many tokens in a UTC day a person key is answered with 429 until midnight.
   - name: api_key
     label: API key for clients
     type: secret
@@ -105,6 +124,7 @@ network:
     - openrouter.ai
 tests:
   - {name: The API port accepts connections, service: gateway, port: 9445, path: tcp}
+  - {name: The public port accepts connections, service: gateway, port: 9447, path: tcp}
 actions:
   - id: connection
     label: Show the connection data

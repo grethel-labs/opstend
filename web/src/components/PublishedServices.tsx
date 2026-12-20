@@ -13,7 +13,7 @@ export type FoundService = {
   key: string; source: string; kind: Kind; adapter: string; name: string; version: string; description: string;
   provides: string[]; repository: string | null; release: string | null; file: string; file_url: string; sha256: string;
   images: ImageCheck[]; problems: Note[]; notes: Note[]; builtin_version: string | null; newer: boolean;
-  in_catalog: { id: string; status: string } | null;
+  in_catalog: { id: string; status: string; pending?: boolean } | null;
 };
 export type Published = { checked_at: string | null; found: FoundService[]; gaps: { source: string; subject: string; text: string }[]; looking: boolean; enabled: boolean };
 
@@ -97,7 +97,7 @@ export function PublishedServices({ onTaken }: { onTaken: () => void }) {
           )}
           <div className="row">
             {item.in_catalog
-              ? <a className="btn small" href={href(`/apps/install/${encodeURIComponent(item.in_catalog.id)}`)}>{t("In the catalog as a draft: try it in a sandbox")}</a>
+              ? <a className="btn small" href={href(`/apps/install/${encodeURIComponent(item.in_catalog.id)}${item.in_catalog.pending ? "?pending=1" : ""}`)}>{t("In the catalog as a draft: try it in a sandbox")}</a>
               : canAct && item.problems.length === 0 && (
                 <button className="btn small primary" disabled={busy === item.key} onClick={() => void take(item)}>{t("Add to the catalog as a draft")}</button>
               )}

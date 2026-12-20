@@ -205,6 +205,17 @@ configurazione. La chiave che OpsTend invia è conservata in OpenBao con i segre
 altri servizi, la legge solo OpsTend, e non compare in nessuna operazione, nessun log e
 nessuna risposta dell'API.
 
+## Lo scanner
+
+Trivy elenca soltanto il contenuto di un'immagine; gira come container con digest fisso. Questo scanner è controllato come ogni software da cui OpsTend dipende, e non da Trivy stesso:
+
+- **Approvato per digest esatto.** Le versioni che OpsTend può eseguire sono elencate con il digest dell'indice multi-architettura e di ogni manifesto di piattaforma (amd64, arm64, ppc64le, s390x). Il pin di un host deve farne parte; ogni altro digest viene rifiutato.
+- **Firmato dall'upstream.** Ogni indice approvato ha la firma Sigstore di Trivy, dell'identità del workflow di rilascio di Trivy per quella precisa versione (emittente GitHub Actions). Le firme sono incluse in OpsTend: una flotta senza internet o con un mirror del registry verifica allo stesso modo, perché conta solo il digest, mai il registry. `opstend verify-scanner` controlla il pin; con `--version 0.77.0 --index sha256:…` (e `--registry` per un mirror) controlla un candidato su un nodo di laboratorio e mostra la voce da approvare.
+- **Revocabile subito.** Un amministratore può revocare un digest su un host senza attendere una versione: `/etc/opstend/scanner-policy.json` con `{"revoked": {"sha256:…": "why"}}`.
+- **Cosa succede.** Uno scanner non approvato, revocato o non verificato non viene eseguito: le immagini restano come erano note, con un rilievo per applicazione (non pulite) e un rilievo sullo scanner sotto **scanner/trivy**. Se fallisce solo il rinnovo della prova (nessuna strada verso la radice di fiducia di Sigstore), la scansione continua per 14 giorni, con un rilievo *La prova non ha potuto essere rinnovata*. Host, altre scansioni e tutti i controlli restano invariati.
+- **Inventario senza Trivy.** L'indice firmato indica per digest l'inventario SPDX dell'immagine prodotto dalla build: i suoi pacchetti Alpine e i moduli Go del binario di Trivy. OpsTend lo sottopone al servizio dei dati di vulnerabilità, come per ogni immagine, e legge gli avvisi di sicurezza di `aquasecurity/trivy` (avvisi sulla catena di fornitura inclusi). La pagina Sicurezza mostra cosa ha coperto (componenti, tipi, età dei dati).
+- **Identità osservata.** Ogni esecuzione registra il digest dell'immagine dello scanner come lo hanno le macchine; un nodo con un altro digest è un rilievo.
+
 ## Senza dati
 
 Quando non ci sono dati sulle vulnerabilità utilizzabili (nessun servizio, un servizio
@@ -311,7 +322,7 @@ il servizio solo su un host con questo spazio. In una piccola installazione:
 
 ## Che cosa nessuna fonte copre
 
-Nessuno pubblica per **Fedora** e **Arch Linux ARM** dati verificabili pacchetto per
+Nessuno pubblica per **Fedora** dati verificabili pacchetto per
 pacchetto: OSV non ha dati del genere. OpsTend installa i loro aggiornamenti, ma non può
 dire quali falle note abbiano i loro pacchetti. Un host del genere mostra *Scansione di
 sicurezza incompleta* con questo motivo, qualunque cosa riempia questo slot.
@@ -325,6 +336,8 @@ incompleta*. OpsTend non scarica il tracker da sé.
 Gli stessi rilievi dicono quali aggiornamenti in attesa di Alpine, openSUSE Tumbleweed e
 Arch Linux correggono un problema di sicurezza (i loro gestori di pacchetti non lo
 dicono): vedi [Aggiornamenti delle macchine Linux](gestione.md#aggiornamenti-delle-macchine-linux).
+
+Su **Arch Linux ARM** i pacchetti che costruisce solo lui (i kernel chiamati linux-aarch64 e simili, i file di avvio delle schede, i suoi repository alarm e aur e tutto ciò che non ha un repository) compaiono in una nota della pagina Sicurezza: *Pacchetti che nessun dato sulle vulnerabilità copre*. I loro aggiornamenti non sono mai indicati come di sicurezza; il resto della macchina è classificato come su Arch Linux, perché Arch Linux ARM costruisce la stessa versione della maggior parte dei pacchetti.
 
 ## Release di una distribuzione
 
@@ -355,6 +368,7 @@ un'altra release quindi non dice nulla dei pacchetti di un host.
 - **Risolti negli ultimi 30 giorni**: rilievi che una scansione successiva non ha più
   trovato, con il giorno in cui sono stati visti per la prima volta. Un host viene
   riesaminato appena un'operazione ha installato i suoi aggiornamenti.
+- **Copertura della versione in esecuzione**: per ogni versione di OpsTend che i nodi eseguono (versioni miste durante un rollout o dopo un rollback incluse), se gli SBOM firmati della versione sono stati trovati e verificati (*prova verificata*), differiscono da ciò che è installato su questo nodo (*la prova non corrisponde*) o mancano (*nessuna prova*: una lacuna, mai pulito), con i nodi interessati; e i servizi di sicurezza (OpenBao, il servizio dei dati di vulnerabilità) con il digest esatto dell'immagine che ciascuno esegue e se la sua immagine è stata scansionata. Gli SBOM vanno al servizio a ogni scansione; un nuovo avviso per una versione invariata viene quindi trovato alla scansione successiva; se il servizio non è raggiungibile, i rilievi precedenti restano.
 
 Zorec risponde a «Da dove vengono i dati sulle vulnerabilità?» e a «Quanto sono vecchi i
 dati sulle vulnerabilità?» dagli stessi fatti, in ogni lingua dell'app e senza un modello

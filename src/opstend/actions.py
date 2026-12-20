@@ -20,7 +20,7 @@ from typing import Any, Protocol
 
 import httpx
 
-from opstend import hostpower, i18n
+from opstend import directory_resolver, hostpower, i18n
 from opstend.adapters.base import Compute, GuestAction
 from opstend.adapters.runner import Runner
 from opstend.builder.catalog_trials import ACTION as CATALOG_TRIAL
@@ -32,13 +32,14 @@ from opstend.core.jobs import (
     JobError,
     StepFailed,
 )
-from opstend.core.models import Guest, GuestKind, GuestState, Health
+from opstend.core.models import Guest, GuestKind, GuestState, Health, Node, NodeState, utcnow
 from opstend.core.policy import Category
 from opstend.core.store import Store
 from opstend.i18n import tr, trn
 from opstend.network.sources import Action
 from opstend.security.catalog import ACTION as CATALOG_ASSESSMENT
-from opstend.workloads import closeoff, requirements
+from opstend.workloads import closeoff, locations, outside, requirements
+from opstend.workloads.backends import backend_for
 from opstend.workloads.operations import ACTION as SCOPED_OPERATION
 
 log = logging.getLogger("opstend.actions")
@@ -79,6 +80,7 @@ BACKUP_ACTIONS = (
     "workload.run_action",
     "workload.recover",
     "workload.offsite_push",
+    "workload.offsite_verify",
     "workload.offsite_fetch",
 )
 # The other actions on an application that real systems carry out. Anything else is an
@@ -92,6 +94,7 @@ WORKLOAD_ACTIONS = (
     "workload.power",
     "workload.test",
     "workload.remove",
+    "workload.forwarders",
 )
 
 
@@ -159,6 +162,9 @@ WITH_JOB = frozenset(
         "host.update_check",
         "host.update_keep",
         "model_service.start",
+        "model_service.add",
+        "model_service.prepare",
+        "model_service.switch",
         "vulnerability_data.load",
         "workload.first_start",
         "workload.update",
@@ -190,10 +196,18 @@ ENTRY_ACTIONS = frozenset(
         "publication.publish",
         "publication.withdraw",
         "publication.remove",
+        "publication.sign_in",
+        "entry.guards",
     }
 )
 ENTRY_REVERSIBLE = frozenset(
-    {"entry.image", "publication.publish", "publication.withdraw", "publication.remove"}
+    {
+        "entry.image",
+        "publication.publish",
+        "publication.withdraw",
+        "publication.remove",
+        "publication.sign_in",
+    }
 )
 # After these the public entry looks again at where the application is.
 ENTRY_FOLLOWS = REBUILDS | {"workload.remove"}
@@ -219,18 +233,29 @@ OWN_ENDPOINT = frozenset(
         "cluster.edit_node",
         "cluster.remove_node",
         "cluster.replace_node",
+        "directory.vm",
         "emergency.approve",
         "emergency.grant",
         "emergency.revoke",
         "emergency.switch",
+        "model_service.add",
         "model_service.connect",
         "model_service.forget",
+        "model_service.keep",
+        "model_service.prepare",
+        "model_service.prove",
         "model_service.start",
+        "model_service.switch",
         "opstend.self_update",
         "panel.action",
+        "proxmox.firewall",
         "entry.image",
+        "entry.guards",
         "entry.release",
         "publication.publish",
+        "publication.sign_in",
+        "secrets.initialize",
+        "secrets.move",
         "vpn.access",
         "vpn.move",
         "vulnerability_data.connect",
@@ -246,12 +271,14 @@ OWN_ENDPOINT = frozenset(
         "workload.move",
         "workload.offsite_fetch",
         "workload.offsite_push",
+        "workload.offsite_verify",
         "workload.recover",
         "workload.rewire",
         "workload.restore",
         "workload.run_action",
         "workload.update",
         "workload.verify_backup",
+        "storage.check",
     }
 )
 # Only administrators may approve these, whoever prepared them.
@@ -261,14 +288,26 @@ ADMIN_ONLY = frozenset(
         "cluster.edit_node",
         "cluster.remove_node",
         "directory.dns",
+        "directory.enroll",
         "directory.reach",
         "directory.resolver",
+        "directory.unenroll",
         "directory.setup",
+        "directory.vm",
+        "directory.realm",
         "proxmox.adopt_on_node",
+        "proxmox.firewall",
         "emergency.approve",
         "emergency.grant",
+        "model_service.add",
         "model_service.connect",
         "model_service.forget",
+        "model_service.keep",
+        "model_service.prepare",
+        "model_service.prove",
+        "model_service.switch",
+        "secrets.initialize",
+        "secrets.move",
         "vpn.access",
         "vpn.move",
         "vulnerability_data.connect",
@@ -276,6 +315,76 @@ ADMIN_ONLY = frozenset(
         "vulnerability_data.install",
         "vulnerability_data.load",
         "vulnerability_data.use",
+    }
+)
+# Steps OpsTend adds by itself around another one: the way back of a host update, and
+# reading the secrets' address again after an application moved. Never a job of their own.
+INTERNAL = frozenset(
+    {
+        "directory.backup",
+        "directory.groups",
+        "directory.realm",
+        "workload.forwarders",
+        "host.update_apps_start",
+        "host.update_apps_stop",
+        "host.update_check",
+        "host.update_keep",
+        "host.update_snapshot",
+        "host.update_vote",
+        "host.update_vote_back",
+        "secrets.follow",
+    }
+)
+# What `POST /api/jobs` prepares from the steps it is given. Every registered action is
+# in exactly one of OWN_ENDPOINT, INTERNAL and FREEFORM (tests/test_access_matrix.py), so
+# a new action is refused there until it is placed on purpose.
+FREEFORM = frozenset(
+    {
+        "directory.dns",
+        "directory.enroll",
+        "directory.reach",
+        "directory.resolver",
+        "directory.setup",
+        "directory.unenroll",
+        "entry.apply",
+        "guest.backup",
+        "guest.clone",
+        "guest.migrate",
+        "guest.power",
+        "guest.snapshot",
+        "guest.snapshot_delete",
+        "guest.snapshot_rollback",
+        "host.bridge_vlan_aware",
+        "host.patch",
+        "host.proxmox_no_subscription",
+        "host.reboot",
+        "network.client_block",
+        "network.device_restart",
+        "network.device_upgrade",
+        "network.firewall_block",
+        "network.poe_cycle",
+        "network.port_profile",
+        "network.port_vlans",
+        "proxmox.adopt_on_node",
+        "publication.remove",
+        "publication.withdraw",
+        "pve.ha_disable",
+        "pve.ha_enable",
+        "router.block",
+        "router.unblock",
+        "service.restart",
+        "unifi.client_block",
+        "unifi.device_restart",
+        "unifi.device_upgrade",
+        "unifi.firewall_block",
+        "unifi.poe_cycle",
+        "unifi.port_profile",
+        "unifi.port_vlans",
+        "workload.close",
+        "workload.power",
+        "workload.remove",
+        "workload.reopen",
+        "workload.test",
     }
 )
 
@@ -374,7 +483,47 @@ def _image_effect(store: Store, p: dict[str, Any]) -> str:
 
 def _publish_effect(store: Store, p: dict[str, Any]) -> str:
     doc = p.get("document") or store.get("publication", p["publication"]) or {}
-    app = _name(store, "workload", doc.get("workload_id"))
+    if doc.get("workload_id") or not doc:
+        app = _name(store, "workload", doc.get("workload_id"))
+    else:
+        from opstend.core.models import Publication
+        from opstend.entry.service import target_name
+
+        app = target_name(store, Publication.model_validate(doc))
+    if doc.get("protocol") in ("tcp", "udp"):
+        protocol, port = str(doc["protocol"]).upper(), doc.get("public_port")
+        if doc.get("access"):
+            return tr(
+                "Forward {protocol} port {port} of the entry to {app} - only for {ranges}",
+                protocol=protocol,
+                port=port,
+                app=app,
+                ranges=", ".join(doc["access"]),
+            )
+        return tr(
+            "Forward {protocol} port {port} of the entry to {app} - open to everyone",
+            protocol=protocol,
+            port=port,
+            app=app,
+        )
+    sign_in = doc.get("sign_in") or {}
+    if sign_in.get("mode") == "required":
+        said = tr(
+            "Publish {app} under https://{hostname} - people sign in first",
+            app=app,
+            hostname=doc.get("hostname"),
+        )
+        if sign_in.get("groups"):
+            said = tr(
+                "Publish {app} under https://{hostname} - people sign in first, only "
+                "members of {groups} pass",
+                app=app,
+                hostname=doc.get("hostname"),
+                groups=", ".join(sign_in["groups"]),
+            )
+        if doc.get("access"):
+            return tr("{said}, and only from {ranges}", said=said, ranges=", ".join(doc["access"]))
+        return said
     if doc.get("access"):
         return tr(
             "Publish {app} under https://{hostname} - only for {ranges}",
@@ -387,6 +536,28 @@ def _publish_effect(store: Store, p: dict[str, Any]) -> str:
         app=app,
         hostname=doc.get("hostname"),
     )
+
+
+def _sign_in_effect(store: Store, p: dict[str, Any]) -> str:
+    hostname = (store.get("publication", p["publication"]) or {}).get("hostname")
+    wanted = p.get("sign_in") or {}
+    if wanted.get("mode") != "required":
+        return tr(
+            "Let everyone who may open {hostname} through without signing in", hostname=hostname
+        )
+    if wanted.get("groups"):
+        return tr(
+            "Require sign-in for {hostname}: only for the groups {groups}",
+            hostname=hostname,
+            groups=", ".join(wanted["groups"]),
+        )
+    return tr("Require sign-in for {hostname}: anyone who can sign in", hostname=hostname)
+
+
+def _guards_effect(p: dict[str, Any]) -> str:
+    from opstend.entry import guard
+
+    return str(guard.describe(p))
 
 
 def _version(image: str) -> str:
@@ -417,6 +588,22 @@ def _untried_text(p: dict[str, Any], text: str) -> str:
 def _adapter_update_text(p: dict[str, Any], workload: str) -> str:
     """The step of an adapter update: the version and the exact images it runs."""
     images = p.get("images") or {}
+    source = p.get("source") or {}
+    if source:
+        return tr(
+            "Update {workload} to version {version} of its adapter: {versions}. The image of "
+            "{services} is built from source at commit {commit} of {repository}; the image "
+            "that build made is carried to its host, or it is built there first. First tried "
+            "on a copy of its data",
+            workload=workload,
+            version=p["adapter"],
+            versions=", ".join(
+                f"{name} {_version(image)}" for name, image in sorted(images.items())
+            ),
+            services=", ".join(source.get("services") or []),
+            commit=str(source.get("commit", ""))[:12],
+            repository=source.get("repository", "?"),
+        )
     if not images:
         return tr(
             "Update {workload} to version {version} of its adapter; its images stay. First "
@@ -466,6 +653,12 @@ def _patch_effect(store: Store, p: dict[str, Any], host: str) -> str:
         )
     else:
         text = tr("Install security updates on {host}", host=host)
+    if p.get("removes"):
+        text = tr(
+            "{text}. This removes {packages}",
+            text=text,
+            packages=", ".join(str(name) for name in p["removes"]),
+        )
     if p.get("way_back") == "zfsbootmenu":
         return tr(
             "{text}. If the update fails and its agent answers, OpsTend boots the saved "
@@ -723,6 +916,8 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
                 hostname=(store.get("publication", p["publication"]) or {}).get("hostname"),
             ),
         ),
+        "publication.sign_in": (Category.NETWORK, lambda p: _sign_in_effect(store, p)),
+        "entry.guards": (Category.SYSTEM, lambda p: _guards_effect(p)),
         "entry.apply": (
             Category.RESTART,
             lambda p: tr(
@@ -834,8 +1029,28 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
         ),
         "workload.offsite_push": (
             Category.BACKUP,
+            lambda p: (
+                tr("Copy OpsTend's own state to the storage outside")
+                if p.get("state_only")
+                else tr(
+                    "Copy the backup of {workload} from {when:%Y-%m-%d %H:%M} to {location}",
+                    workload=w(p),
+                    when=_backup_time(store, p),
+                    location=_location(store, p).name,
+                )
+            ),
+        ),
+        "storage.check": (
+            Category.BACKUP,
             lambda p: tr(
-                "Copy the backup of {workload} from {when:%Y-%m-%d %H:%M} to the storage outside",
+                "Test the storage {name} from every machine that may copy",
+                name=_location(store, p).name,
+            ),
+        ),
+        "workload.offsite_verify": (
+            Category.BACKUP,
+            lambda p: tr(
+                "Check the copy of {workload} from {when:%Y-%m-%d %H:%M} in the storage outside",
                 workload=w(p),
                 when=_backup_time(store, p),
             ),
@@ -982,6 +1197,69 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
                 workload=w(p),
             ),
         ),
+        "model_service.add": (
+            Category.DEPLOY,
+            lambda p: tr(
+                "{workload} downloads {model} ({size}) pinned to {repository}@{revision} and "
+                "checks it; the model it runs keeps answering. Only then is {model} kept in "
+                "the model table",
+                workload=w(p),
+                model=p["entry"].get("id"),
+                size=p.get("size") or "?",
+                repository=p["entry"].get("repository"),
+                revision=str(p["entry"].get("revision") or "")[:12],
+            ),
+        ),
+        "model_service.prepare": (
+            Category.DEPLOY,
+            lambda p: tr(
+                "{workload} downloads and checks {model} ({size}) unless it has it; {old} keeps "
+                "answering. Nothing else changes",
+                workload=w(p),
+                model=p["to"],
+                size=p.get("size") or "?",
+                old=p["from"],
+            ),
+        ),
+        "model_service.switch": (
+            Category.DEPLOY,
+            lambda p: tr(
+                "{workload} unloads {old}, then loads {new} with the profile {profile}. The AI "
+                "does not answer for about one to two minutes. If {new} does not load, {old} "
+                "is loaded again",
+                workload=w(p),
+                old=p["from"],
+                new=p["to"],
+                profile=p["profile"],
+            ),
+        ),
+        "model_service.prove": (
+            Category.DEPLOY,
+            lambda p: tr(
+                "Run the standard battery against {model}: a German question, a tool call, "
+                "JSON, a long prompt, speed and the host's free memory. If a check fails, "
+                "{old} is loaded again with its previous profile and Zorec stays on it",
+                model=p["to"],
+                old=p["from"],
+            ),
+        ),
+        "model_service.keep": (
+            Category.DEPLOY,
+            lambda p: (
+                tr(
+                    "Zorec uses {model} with the profile {profile}",
+                    model=p["to"],
+                    profile=p["profile"],
+                )
+                if p["from"] == p["to"]
+                else tr(
+                    "Zorec uses {new}; the files of {old} are deleted from {workload}",
+                    new=p["to"],
+                    old=p["from"],
+                    workload=w(p),
+                )
+            ),
+        ),
         "vulnerability_data.https": (
             Category.DEPLOY,
             lambda p: tr(
@@ -1079,6 +1357,14 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
                 )
                 if p.get("later")
                 else tr("Deploy {workload} on {host}", workload=w(p), host=wh(p))
+            ),
+        ),
+        "workload.forwarders": (
+            Category.MAINTENANCE,
+            lambda p: tr(
+                "Make the port forwarders of {workload} anew, so that Podman checks their "
+                "health every minute; each port is away for a moment",
+                workload=w(p),
             ),
         ),
         "workload.power": (
@@ -1211,9 +1497,17 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
     }
 
 
+def _built_kind(p: dict[str, Any]) -> str:
+    """Where the adapter whose images are built is kept: the catalog, or beside it the new
+    version that waits for approval (`workloads.pending`)."""
+    from opstend.workloads import pending
+
+    return pending.KIND if p.get("pending") else "adapter"
+
+
 def _image_build_effect(store: Store, p: dict[str, Any]) -> str:
     """What building an adapter's images from source does, with what it may reach."""
-    doc = store.get("adapter", p["adapter"]) or {}
+    doc = store.get(_built_kind(p), p["adapter"]) or {}
     build = doc.get("build") or {}
     hosts = ", ".join(build.get("egress_hosts") or []) or tr("Nothing")
     return tr(
@@ -1229,7 +1523,7 @@ def _image_build_effect(store: Store, p: dict[str, Any]) -> str:
 
 def _image_facts(p: dict[str, Any], s: Store) -> Any:
     """A changed source or allowlist makes the preview stale."""
-    doc = s.get("adapter", p["adapter"]) or {}
+    doc = s.get(_built_kind(p), p["adapter"]) or {}
     return [doc.get("build"), doc.get("status")]
 
 
@@ -1249,7 +1543,8 @@ async def build_images(
     application goes to, and name them in the adapter and in that application."""
     from opstend.workloads.catalog import Adapter
 
-    doc = store.get("adapter", p["adapter"])
+    kind = _built_kind(p)
+    doc = store.get(kind, p["adapter"])
     if doc is None:
         raise RuntimeError(tr("Adapter not found"))
     adapter = Adapter.model_validate(doc)
@@ -1271,7 +1566,7 @@ async def build_images(
         else:
             await write({"op": "put", "kind": kind, "id": oid, "data": data})
 
-    await save("adapter", adapter.id, doc)
+    await save(kind, adapter.id, doc)
     if p.get("workload") and (wdoc := store.get("workload", p["workload"])) is not None:
         for service in wdoc["services"]:
             if service["name"] in made:
@@ -1284,8 +1579,14 @@ async def build_images(
 async def mark_tested(
     store: Store, workload_id: str, write: Callable[[dict[str, Any]], Any]
 ) -> None:
-    """A drafted adapter whose sandbox passes its checks may now be approved."""
+    """A drafted adapter whose sandbox passes its checks may now be approved; so may the
+    new version of an approved one, when the sandbox ran exactly that version."""
+    from opstend.workloads import pending
+
     doc = store.get("workload", workload_id) or {}
+    if (tested := pending.passed(store, doc)) is not None:
+        await write({"op": "put", "kind": pending.KIND, "id": tested["id"], "data": tested})
+        return
     adapter = store.get("adapter", str(doc.get("adapter"))) if doc.get("adapter") else None
     tests = doc.get("tests") or []
     if (
@@ -1316,6 +1617,26 @@ def _adapter_facts(p: dict[str, Any], s: Store) -> Any:
     ]
 
 
+def _location(store: Store, p: dict[str, Any]) -> locations.Location:
+    """The storage location of a copy; a job from before locations has none and means
+    the first backup target."""
+    found = locations.chosen(store, p.get("location"))
+    if found is None:
+        raise JobError(
+            tr("This storage location no longer exists.")
+            if p.get("location")
+            else tr("No storage outside the fleet is set up.")
+        )
+    return found
+
+
+def _offsite_facts(p: dict[str, Any], s: Store) -> Any:
+    """As `_backup_facts`, and the location named; a job from before locations keeps
+    the facts it was approved with."""
+    facts = _backup_facts(p, s)
+    return [facts, p["location"]] if p.get("location") else facts
+
+
 def _backup_facts(p: dict[str, Any], s: Store) -> Any:
     """A restore replaces data: it must still mean the backup and application it showed."""
     record = s.get("backup", str(p.get("backup"))) or {}
@@ -1329,6 +1650,13 @@ def _publication_facts(p: dict[str, Any], s: Store) -> Any:
     if doc is None:
         return None
     return {k: v for k, v in doc.items() if k not in ("status", "hsts", "i18n")}
+
+
+def _guards_facts(s: Store) -> Any:
+    """The identity service that was asked, and what the publications need of it."""
+    from opstend.entry import guard
+
+    return [guard.seen(s).get("provider"), guard.wanted(s, {})]
 
 
 def _removal_facts(p: dict[str, Any], s: Store) -> Any:
@@ -1419,8 +1747,22 @@ FACTS: dict[str, Callable[[dict[str, Any], Store], Any]] = {
     # Zorec's model sources as they were previewed: what the step changes.
     "model_service.connect": lambda p, s: _ai_facts(s),
     "model_service.forget": lambda p, s: _ai_facts(s),
-    "workload.offsite_push": _backup_facts,
-    "workload.offsite_fetch": lambda p, s: [p.get("snapshot"), s.get("node", p["node"]) and True],
+    # The model an engine runs and the table entry as they were previewed.
+    "model_service.switch": lambda p, s: [
+        (json.loads(s.meta("model-service.active") or "{}") or {}).get(p["workload"]),
+        ((s.get("workload", p["workload"]) or {}).get("settings") or {}).get("model"),
+        s.get("model_table", p["to"]),
+    ],
+    "model_service.keep": lambda p, s: _ai_facts(s),
+    "workload.offsite_push": _offsite_facts,
+    # The place as it was previewed: another address or kind makes it stale.
+    "storage.check": lambda p, s: (s.get(locations.KIND, str(p["location"])) or {}).get("target"),
+    "workload.offsite_fetch": lambda p, s: [
+        p.get("snapshot"),
+        s.get("node", p["node"]) and True,
+        *([p["location"]] if p.get("location") else []),
+    ],
+    "workload.offsite_verify": _offsite_facts,
     # Where the service goes, and that the name is still free.
     "vulnerability_data.install": lambda p, s: [
         (s.get("host", p["host"]) or {}).get("address"),
@@ -1454,13 +1796,24 @@ FACTS: dict[str, Callable[[dict[str, Any], Store], Any]] = {
     "publication.withdraw": lambda p, s: _publication_facts(p, s),
     "publication.publish": lambda p, s: _publication_facts(p, s),
     "publication.remove": lambda p, s: _publication_facts(p, s),
-    "host.patch": lambda p, s: sorted(
-        u["id"] for u in s.list("update") if u["target"] == p["host"]
-    ),
+    "publication.sign_in": lambda p, s: _publication_facts(p, s),
+    # Another identity service, or another answer of it since the preview: ask again.
+    "entry.guards": lambda p, s: _guards_facts(s),
+    # Other updates, or other packages they would remove (apt), since the preview.
+    "host.patch": lambda p, s: [
+        *sorted(u["id"] for u in s.list("update") if u["target"] == p["host"]),
+        *(f"remove:{name}" for name in _update_removes(p, s)),
+    ],
     # Another way back since the preview (a guest moved, snapper went away, another node
     # or other applications on the machine): ask again.
     "host.update_snapshot": lambda p, s: _way_facts(p, s),
 }
+
+
+def _update_removes(p: dict[str, Any], s: Store) -> list[str]:
+    """What the update of a host would remove, as last listed (apt)."""
+    key = "security_update_removes" if p.get("security_only") else "update_removes"
+    return [str(name) for name in (s.get("host", p["host"]) or {}).get(key) or []]
 
 
 def _way_facts(p: dict[str, Any], s: Store) -> Any:
@@ -1750,6 +2103,8 @@ class DemoBackend:
                 if u["target"] == p["device"]:
                     s.delete("update", u["id"])
             return {}
+        if action == "storage.check":
+            return await self._check_storage(p)
         if action in BACKUP_ACTIONS:
             return await self._backup(action, p)
         if action.startswith("workload."):
@@ -1771,6 +2126,18 @@ class DemoBackend:
             return {}
         return {}
 
+    async def _check_storage(self, p: dict[str, Any]) -> dict[str, Any]:
+        """The demo reaches every location from every machine that may copy."""
+        loc = _location(self.store, p)
+        await self._wait(2)
+        nodes = [
+            n["id"] for n in self.store.list("node") if outside.may_copy(Node.model_validate(n))
+        ]
+        checked = {"ok": True, "at": utcnow().isoformat(), "reachable_from": nodes, "errors": {}}
+        data = {**loc.model_dump(mode="json"), "checked": checked}
+        self.store.put(locations.KIND, loc.id, data)
+        return {"ok": True, "reachable_from": len(nodes)}
+
     async def _backup(self, action: str, p: dict[str, Any]) -> dict[str, Any]:
         from opstend.demo.backups import carry_out
 
@@ -1782,6 +2149,9 @@ class DemoBackend:
         doc = s.get("workload", p["workload"])
         if doc is None:
             raise RuntimeError(f"workload {p['workload']} not found")
+        if action == "workload.forwarders":
+            await self._wait()
+            return {"recreated": list(p.get("names") or [])}
         if action == "workload.close":
             before = closeoff.close(doc)
             s.put("workload", doc["id"], doc)
@@ -1904,6 +2274,8 @@ class DemoBackend:
             "workload.close",
             "model_service.connect",
             "model_service.forget",
+            "model_service.prepare",
+            "model_service.switch",
             "vulnerability_data.connect",
             "vulnerability_data.https",
             "vulnerability_data.use",
@@ -1914,6 +2286,9 @@ class DemoBackend:
     async def undo(self, action: str, p: dict[str, Any], result: dict[str, Any]) -> None:
         if action in ("model_service.connect", "model_service.forget") and "before" in result:
             await self.model_service("undo:" + action, result)
+            return
+        if action in ("model_service.prepare", "model_service.switch"):
+            await self.model_service("undo:" + action, {**p, **result})
             return
         if (
             action in ("vulnerability_data.use", "vulnerability_data.https",
@@ -2137,6 +2512,8 @@ class LiveBackend:
             guest, adapter = self._guest(p["guest"])
             await adapter.migrate(guest, p["host"].rsplit(":", 1)[-1])
             return {"before": guest.host_id}
+        if action == "storage.check":
+            return await self._check_storage(p)
         if action in BACKUP_ACTIONS:
             return await self._backup(action, p)
         if action.startswith("workload."):
@@ -2346,7 +2723,7 @@ class LiveBackend:
         from opstend.workloads import manager
         from opstend.workloads.backups import data_is_gone, missing_data
         from opstend.workloads.models import Workload
-        from opstend.workloads.plan import match_devices, podman_plan
+        from opstend.workloads.plan import match_devices
 
         if action not in WORKLOAD_ACTIONS:
             raise RuntimeError(f"nothing on this system carries out {action}")
@@ -2354,6 +2731,22 @@ class LiveBackend:
         if doc is None:
             raise RuntimeError(f"workload {p['workload']} not found")
         wl = Workload.model_validate(doc)
+        if action == "workload.forwarders":  # leaves the application and its message be
+            if not wl.host_id or wl.host_id not in self.linux:
+                raise RuntimeError(tr("No managed Linux host for this workload"))
+            machine = self.store.get("host", wl.host_id) or {}
+            made = await manager.renew_forwarders(
+                wl, self.linux[wl.host_id].runner, wl.bind(machine.get("address", "")), p["names"]
+            )
+            # Done: the reconciler must not see the old finding again before the next check.
+            from opstend.selfmanage.workloads import service_id
+
+            sid = service_id(wl.id)
+            service = self.store.get("service", sid)
+            if service and service.get("unchecked_forwarders"):
+                cleared = {**service, "unchecked_forwarders": []}
+                await self.write({"op": "put", "kind": "service", "id": sid, "data": cleared})
+            return {"recreated": made}
         manager.restore_checks(wl, self._adapters())
         doc["tests"] = wl.tests
         # A new action replaces the last message, including its translation template.
@@ -2368,7 +2761,7 @@ class LiveBackend:
             if action == "workload.reopen":
                 closeoff.reopen(doc)
             await self._save_workload(doc)
-            await manager.remove(wl, runner, False)
+            await backend_for(wl).remove(wl, runner, False)
             await self._workload("workload.deploy", {"workload": wl.id, "host": host_id})
             return {"previous": before}
         if action == "workload.first_start":
@@ -2430,10 +2823,12 @@ class LiveBackend:
                 if self.images is not None:  # images built from source come along first
                     await self.images.ensure_workload(wl, host_id)
                 bind = wl.bind(host.address)
-                plan = podman_plan(wl, bind, devices, peers)
-                await manager.execute(plan, runner, self.vault, host_name=host.name)
+                dns = directory_resolver.container_dns(self.store, host_id)
+                backend = backend_for(wl, host)
+                plan = backend.create_plan(wl, bind, devices, peers, dns=dns)
+                await backend.execute(plan, runner, self.vault, host_name=host.name)
                 checked = wl.model_copy(update={"tests": []}) if later else wl
-                doc["tests"] = await manager.smoke_tests(checked, runner)
+                doc["tests"] = await manager.smoke_tests(checked, runner, vault=self.vault)
                 await manager.verify_ingress(wl, runner, bind, backend_ready=not later)
             except Exception as exc:
                 message = exc.args[0] if isinstance(exc, manager.IngressError) else str(exc)[:500]
@@ -2487,9 +2882,9 @@ class LiveBackend:
             doc["state"] = "stopped" if p["action"] == "stop" else "running"
             doc["keep_stopped"] = p["action"] == "stop"
         elif action == "workload.test":
-            doc["tests"] = await manager.smoke_tests(wl, runner)
+            doc["tests"] = await manager.smoke_tests(wl, runner, vault=self.vault)
         elif action == "workload.remove":
-            await manager.remove(wl, runner, bool(p.get("purge")))
+            await backend_for(wl).remove(wl, runner, bool(p.get("purge")))
             doc["state"] = "removed"
             if wl.wiring and self.uses is not None:
                 # Its keys are switched off at the services and their secrets deleted,
@@ -2507,7 +2902,6 @@ class LiveBackend:
         self, workload: Any, runner: Runner, params: dict[str, Any]
     ) -> dict[str, Any]:
         """Release the sandbox's ports for production and put it back if starting fails."""
-        from opstend.workloads import manager
         from opstend.workloads.models import Environment, Workload, WorkloadState
 
         sandbox_id = str(params["from_sandbox"])
@@ -2530,7 +2924,7 @@ class LiveBackend:
         except Exception:
             # A failed check can leave the production containers running. Keep any
             # volumes and remove its containers before putting the sandbox back.
-            await manager.remove(workload, runner, False)
+            await backend_for(workload).remove(workload, runner, False)
             await self._power(sandbox, runner, "start")
             raise
 
@@ -2558,7 +2952,7 @@ class LiveBackend:
 
         try:
             seconds = await first_start.follow(wl, runner, seen_by, say)
-            doc["tests"] = await manager.smoke_tests(wl, runner)
+            doc["tests"] = await manager.smoke_tests(wl, runner, vault=self.vault)
             await manager.verify_ingress(wl, runner, bind)
         except Exception as exc:
             message = exc.args[0] if isinstance(exc, manager.IngressError) else str(exc)[:500]
@@ -2604,31 +2998,33 @@ class LiveBackend:
         containers lose the restart policy `always`, with which podman-restart.service
         would start them at boot (also after a stop by hand); a start gives it back.
         """
-        from opstend.workloads.move import start_all
-        from opstend.workloads.plan import container_names
 
-        names = container_names(wl)
+        backend = backend_for(wl)
+        names = backend.units(wl)
         if what == "stop":
-            await runner.run(["podman", "stop", *reversed(names)], timeout=300)
+            # One by one in reverse start order (several names in one `podman stop` stop
+            # at once: the application after its database), each with the grace time a
+            # backup gives.
+            for name in reversed(names):
+                await backend.stop(runner, [name], grace=30, timeout=90, check=True)
             await self._restart_policy(wl, runner, names, "no")
             return
         await self._restart_policy(wl, runner, names, "always")
         if what == "restart":
-            await runner.run(["podman", "restart", *names], timeout=300)
+            await backend.restart(runner, names)
         else:
-            await start_all(runner, names, wl.network_name)
+            await backend.start_all(runner, names, wl.network_name)
 
     async def _restart_policy(self, wl: Any, runner: Any, names: list[str], policy: str) -> None:
         """Podman 5.1 and later change it in place. Before (Ubuntu 24.04, Debian 12), or
         where the host's agent is older and refuses `podman update`, the containers are
         created again from the application's definition, with the same volumes: stopped
         ones only created, with `always` started."""
+
+        backend = backend_for(wl)
         for name in names:
             try:
-                changed = await runner.run(
-                    ["podman", "update", f"--restart={policy}", name], check=False, timeout=60
-                )
-                done = changed.code == 0
+                done = await backend.set_restart_policy(runner, name, policy) == 0
             except PermissionError:
                 done = False
             if not done:
@@ -2652,47 +3048,44 @@ class LiveBackend:
         which may be down meanwhile.
         """
         from opstend.core.models import Host
-        from opstend.workloads import manager
         from opstend.workloads.models import Workload
-        from opstend.workloads.plan import match_devices, podman_plan
+        from opstend.workloads.plan import match_devices
 
         host = Host.model_validate(self.store.get("host", wl.host_id))
         devices, missing = match_devices(wl.devices, host.devices, wl.id)
         if missing:
             raise RuntimeError("; ".join(missing))
         peers = {x["id"]: Workload.model_validate(x) for x in self.store.list("workload")}
-        plan = podman_plan(wl, wl.bind(host.address), devices, peers, start, restart)
+        dns = directory_resolver.container_dns(self.store, wl.host_id or "")
+        backend = backend_for(wl, host)
+        plan = backend.create_plan(wl, wl.bind(host.address), devices, peers, start, restart, dns)
         if keep_secrets:
             kept = []
             for cmd in plan:
-                if cmd.stdin_secret and cmd.secret:
-                    there = await runner.run(
-                        ["podman", "secret", "exists", cmd.secret], check=False
-                    )
-                    if there.code == 0:
+                if cmd.stdin_secret and cmd.creates:
+                    if await backend.secret_exists(runner, cmd.creates):
                         continue
                 kept.append(cmd)
             plan = kept
-        await manager.execute(plan, runner, self.vault, host_name=host.name)
+        await backend.execute(plan, runner, self.vault, host_name=host.name)
 
     async def _start_app(self, wl: Any) -> bool:
         """Start an application again, or deploy it again where its containers are gone
         (its volumes stay). Then check it. Says whether it was deployed again."""
         from opstend.workloads import manager
         from opstend.workloads.backups import data_is_gone, missing_data
-        from opstend.workloads.plan import container_names
 
         if not wl.host_id or wl.host_id not in self.linux:
             raise RuntimeError(tr("No managed Linux host for this workload"))
         runner = self.linux[wl.host_id].runner
-        names = container_names(wl)
-        result = await runner.run(["podman", "restart", *names], check=False, timeout=300)
+        backend = backend_for(wl)
+        result = await backend.restart(runner, backend.units(wl), check=False)
         redeployed = result.code != 0
         if redeployed:
             if gone := await missing_data(wl, runner):
                 raise RuntimeError(data_is_gone(gone))
             await self._recreate(wl, runner)
-        failed = [t for t in await manager.smoke_tests(wl, runner) if not t["ok"]]
+        failed = [t for t in await manager.smoke_tests(wl, runner, vault=self.vault) if not t["ok"]]
         if failed:
             raise RuntimeError(manager.checks_failed(failed))
         return redeployed
@@ -2708,7 +3101,8 @@ class LiveBackend:
                 tr("This needs hosts that run OpsTend themselves (add them as hosts).")
             )
         host = Host.model_validate(self.store.get("host", host_id))
-        return Side(host_id, node["id"], host.address, self.linux[host_id].runner), host
+        dns = tuple(directory_resolver.container_dns(self.store, host_id))
+        return Side(host_id, node["id"], host.address, self.linux[host_id].runner, dns), host
 
     def backup_ops(self, job_id: str | None = None) -> Any:
         """The careful operations on applications; `job_id` names the job they tell how far
@@ -2733,6 +3127,27 @@ class LiveBackend:
         )
         ops.built = self.images
         return ops
+
+    def storage_nodes(self) -> dict[str, Any]:
+        """Every machine of yours that may copy to storage outside the fleet (node id ->
+        its runner, or None when it cannot be reached right now)."""
+        nodes: dict[str, Any] = {}
+        for doc in self.store.list("node"):
+            if not outside.may_copy(Node.model_validate(doc)):
+                continue
+            host = str(doc.get("host_id") or "")
+            healthy = doc.get("state") == NodeState.HEALTHY
+            nodes[doc["id"]] = self.linux[host].runner if healthy and host in self.linux else None
+        return nodes
+
+    async def _check_storage(self, p: dict[str, Any]) -> dict[str, Any]:
+        """Test a storage location from every machine that may copy to it."""
+        loc = _location(self.store, p)
+        nodes = self.storage_nodes()
+        if not nodes:
+            raise RuntimeError(tr("None of your machines may copy to storage outside the fleet."))
+        found = await self.backup_ops(p.get("job")).check_location(loc.id, nodes)
+        return {"ok": found["ok"], "reachable_from": len(found["reachable_from"])}
 
     async def _backup(self, action: str, p: dict[str, Any]) -> dict[str, Any]:
         from opstend.workloads import configure
@@ -2776,9 +3191,20 @@ class LiveBackend:
         if action == "workload.restore":
             return await ops.restore(p["backup"])
         if action == "workload.offsite_push":
-            return dict(await ops.push_outside(p["backup"]))
+            location_id = _location(self.store, p).id
+            if p.get("state_only"):
+                return dict(await ops.push_outside(p["backup"], location_id, state_only=True))
+            return dict(await ops.push_outside(p["backup"], location_id))
+        if action == "workload.offsite_verify":
+            return await ops.verify_outside(
+                p["backup"],
+                _location(self.store, p).id,
+                thorough=bool(p.get("thorough")),
+                state_only=bool(p.get("state_only")),
+            )
         if action == "workload.offsite_fetch":
-            return dict(await ops.fetch_outside(p["workload"], p["snapshot"], p["node"]))
+            where = _location(self.store, p).id
+            return dict(await ops.fetch_outside(p["workload"], p["snapshot"], p["node"], where))
         await ops.delete(p["backup"])
         return {}
 
@@ -2994,6 +3420,7 @@ class LiveBackend:
         {"adapter.build", "vpn.access", "network.port_profile", "workload.close", "secrets.move",
          "secrets.initialize",
          "router.block", "router.unblock", "model_service.connect", "model_service.forget",
+         "model_service.prepare", "model_service.switch",
          "vulnerability_data.connect", "vulnerability_data.https", "vulnerability_data.use",
          "host.update_snapshot", "host.patch", "host.update_vote", "host.update_apps_stop",
          *ENTRY_REVERSIBLE}
@@ -3013,6 +3440,9 @@ class LiveBackend:
         if action in ("model_service.connect", "model_service.forget") and "before" in result:
             await self.model_service("undo:" + action, result)
             return
+        if action in ("model_service.prepare", "model_service.switch"):
+            await self.model_service("undo:" + action, {**p, **result})
+            return
         if (
             action in ("vulnerability_data.use", "vulnerability_data.https",
                        "vulnerability_data.connect")
@@ -3028,7 +3458,8 @@ class LiveBackend:
             await self.secrets("undo:secrets.initialize", result)
             return
         if action in (
-            "entry.image", "publication.publish", "publication.withdraw", "publication.remove"
+            "entry.image", "publication.publish", "publication.withdraw", "publication.remove",
+            "publication.sign_in",
         ):  # fmt: skip
             await self.entry("undo", action, p, result)
             return
@@ -3041,7 +3472,6 @@ class LiveBackend:
             await self._router_rules(p["host"])
             return
         if action == "workload.close" and "previous" in result:
-            from opstend.workloads import manager
             from opstend.workloads.models import Workload
 
             await self._secrets_first(p["workload"])
@@ -3050,7 +3480,7 @@ class LiveBackend:
             await self._save_workload(doc)
             wl = Workload.model_validate(doc)
             if wl.host_id in self.linux:
-                await manager.remove(wl, self.linux[wl.host_id].runner, False)
+                await backend_for(wl).remove(wl, self.linux[wl.host_id].runner, False)
             await self._workload("workload.deploy", {"workload": wl.id, "host": wl.host_id})
             return
         if action == "adapter.build":

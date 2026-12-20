@@ -33,20 +33,17 @@ from typing import Any
 
 from pydantic import Field
 
+from opstend import i18n
 from opstend.adapters.runner import Runner
 from opstend.builder import trial
 from opstend.core.models import Localized, Stored, utcnow
 from opstend.i18n import tr, trn
 from opstend.secrets import Vault
-from opstend.workloads import first_start, manager, transfer
+from opstend.workloads import first_start, transfer
+from opstend.workloads.backends import Unknown, backend_for
 from opstend.workloads.models import NetworkPolicy, Workload, WorkloadState
-from opstend.workloads.move import Pull, Side, _idmap, _running, start_all
-from opstend.workloads.plan import (
-    OPSTEND,
-    container_names,
-    podman_plan,
-    volume_owners,
-)
+from opstend.workloads.move import Pull, Side, _running
+from opstend.workloads.plan import OPSTEND, Command, volume_owners
 
 log = logging.getLogger("opstend.backups")
 
@@ -125,7 +122,9 @@ class Backup(Localized):
     error: str = ""
     restore_test: RestoreTest | None = None
     sandbox: dict[str, Any] | None = None  # a restore test running on a host right now
-    # The copy outside the fleet: {"state": "copied"|"failed", "snapshot", "at", "error"}
+    # The copies outside the fleet by storage location: {location id: {"state": "copied" |
+    # "failed", "at", "snapshot", "added_bytes"?, "error"?}}. A record from before storage
+    # locations has one flat dict with "to" (`locations.copy_state` reads both).
     outside: dict[str, Any] | None = None
     format: Format = Format.TREE
     repo_snapshot: str = ""  # its snapshot in the repository on the keeping host
@@ -221,8 +220,7 @@ async def missing_data(w: Workload, runner: Runner, volumes: list[str] | None = 
     named = {f"opstend-{w.id}-{v.name}": v.name for s in w.services for v in s.volumes}
     gone = []
     for full in volumes if volumes is not None else sorted(named):
-        found = await runner.run(["podman", "volume", "exists", full], check=False)
-        if found.code != 0:
+        if not await backend_for(w).volume_exists(runner, full):
             gone.append(named.get(full, full))
     return gone
 
@@ -241,17 +239,23 @@ def data_is_gone(names: list[str]) -> str:
 async def _stop(runner: Runner, names: list[str]) -> None:
     # Entry points first, so nothing new arrives while the services stop.
     for name in reversed(names):
-        await runner.run(["podman", "stop", "--time", "30", name], check=False, timeout=90)
+        await backend_for().stop(runner, [name], grace=30, timeout=90)
     if await _still_running(runner, names):
         raise RuntimeError(tr("The application did not stop."))
 
 
 async def _still_running(runner: Runner, names: list[str]) -> bool:
-    return len(await _running(runner, names)) < len(names)
+    """Whether any of them still runs. Unknown counts as running: copying volumes an
+    application still writes would give a broken backup."""
+    try:
+        return len(await _running(runner, names, strict=True)) < len(names)
+    except Unknown:
+        return True
 
 
 async def _start(runner: Runner, w: Workload, check: bool = True) -> None:
-    await start_all(runner, container_names(w), w.network_name, check)
+    backend = backend_for(w)
+    await backend.start_all(runner, backend.units(w), w.network_name, check)
 
 
 async def _begin(record: Backup, storage: Side, key: str) -> str:
@@ -293,9 +297,11 @@ async def create(
     volumes = data_volumes(w)
     if not volumes:
         raise RuntimeError(tr("This application has no data to back up."))
-    names = container_names(w)
+    names = backend_for(w).units(w)
     was_running = w.state != WorkloadState.STOPPED
-    maps = {v: await _idmap(source.runner, owner) for v, (_, owner) in volumes.items()}
+    maps = {
+        v: await backend_for(w).id_map(source.runner, owner) for v, (_, owner) in volumes.items()
+    }
     passes: dict[str, dict[str, Any]] = {}
     copies = {v: VolumeCopy(volume=v, name=name) for v, (name, _) in volumes.items()}
     base = await _begin(record, storage, key)
@@ -411,7 +417,10 @@ async def _fill(
                 record.reference(copy.volume),
                 storage.node_id,
                 {"idmap": []},
-                {"into": volume, "idmap": await _idmap(side.runner, owners[volume])},
+                {
+                    "into": volume,
+                    "idmap": await backend_for(target).id_map(side.runner, owners[volume]),
+                },
             )
             restored.append(
                 {
@@ -433,7 +442,7 @@ async def restore(
     key: str = "",
 ) -> None:
     """Put the backup's data back into a deployed application and start it."""
-    names = container_names(w)
+    names = backend_for(w).units(w)
     await _stop(side.runner, names)
     await _fill(record, w, side, storage, pull, key)
     await _start(side.runner, w)
@@ -512,15 +521,20 @@ async def copy_caches(copy: Workload, production: Workload, side: Side, pull: Pu
     whether the sandbox may start without it (it would download it again).
     """
     theirs, ours = volume_owners(production), volume_owners(copy)
+    backend = backend_for(copy)
     staging = Staging()
+    # A cache the software's trial mode does not need stays empty (`VolumeSpec.trial`).
+    empty = {v.name for s in copy.services for v in s.volumes if v.trial == "empty"}
     for name in caches(copy):
+        if name in empty:
+            continue
         source, target = f"opstend-{production.id}-{name}", f"opstend-{copy.id}-{name}"
         if source not in theirs or target not in ours:
             continue
-        if (await side.runner.run(["podman", "volume", "exists", source], check=False)).code:
+        if not await backend.volume_exists(side.runner, source):
             continue
         try:
-            source_map = await _idmap(side.runner, theirs[source])
+            source_map = await backend.id_map(side.runner, theirs[source])
         except Exception as exc:  # its container is gone: then the sandbox downloads
             log.info("cache %s is not copied: %s", source, exc)
             continue
@@ -547,7 +561,7 @@ async def copy_caches(copy: Workload, production: Workload, side: Side, pull: Pu
                 source,
                 side.node_id,
                 {"idmap": source_map},
-                {"into": target, "idmap": await _idmap(side.runner, ours[target]),
+                {"into": target, "idmap": await backend.id_map(side.runner, ours[target]),
                  "keep_free": True},
             )  # fmt: skip
         except Exception as exc:
@@ -593,6 +607,36 @@ def partly(outcome: trial.Outcome) -> str:
     )  # fmt: skip
 
 
+LOST_SECRETS = "no secret with name or id"
+
+
+def secrets_lost() -> str:
+    return tr(
+        "The trial copy's secrets were lost when another node took over the job. "
+        "Nothing was changed; try the whole job again."
+    )
+
+
+async def keep_secrets(plan: list[Command], runner: Runner, vault: Vault) -> None:
+    """Before the copy starts: every secret its plan stored is still on the host. Podman
+    reads them at each start, and a copy a new leader tidied away (after a change of
+    leader, see `Jobs.adopt`) has none. A missing one is stored again from the vault;
+    when that cannot be done the try fails with a sentence that says what happened.
+    """
+    backend = backend_for()
+    gone = []
+    for cmd in plan:
+        if cmd.creates and not await backend.secret_exists(runner, cmd.creates):
+            gone.append(cmd)
+    if not gone:
+        return
+    log.warning("secrets of a trial copy were gone; storing them again")
+    try:
+        await backend.execute(gone, runner, vault)
+    except Exception as exc:
+        raise RuntimeError(secrets_lost()) from exc
+
+
 async def try_out(
     copy: Workload,
     side: Side,
@@ -629,8 +673,16 @@ async def try_out(
         restored: list[dict[str, Any]] = []
         staging = Staging()
         try:
-            plan = podman_plan(copy, "127.0.0.1", [], start=False)
-            await manager.execute(plan, side.runner, vault)
+            backend = backend_for(copy)
+            plan = backend.create_plan(copy, "127.0.0.1", [], start=False, dns=side.dns)
+            try:
+                await backend.execute(plan, side.runner, vault)
+            except RuntimeError as exc:
+                if LOST_SECRETS not in str(exc):
+                    raise
+                log.warning("a secret of a trial copy was gone while it was made")
+                await backend.execute(plan, side.runner, vault)
+            await keep_secrets(plan, side.runner, vault)
             if record is not None and storage is not None:
                 restored = await _fill(record, copy, side, storage, pull, key)
             if production is not None:
@@ -641,11 +693,13 @@ async def try_out(
                 return trial.Outcome(
                     ok=True, restored=restored, staged=staging.copied, not_staged=staging.left
                 )
+            await keep_secrets(plan, side.runner, vault)  # the copy may have waited long
             await _start(side.runner, copy)
             if seen_by is not None:
                 await first_start.follow(copy, side.runner, seen_by, say)
         except Exception as exc:
-            return await trial.failed(copy, side.runner, hidden, str(exc))
+            said = secrets_lost() if LOST_SECRETS in str(exc) else i18n.said(exc)
+            return await trial.failed(copy, side.runner, hidden, said)
         outcome = await trial.observe(copy, side.runner, hidden, settle)
         outcome.restored, outcome.staged = restored, staging.copied
         return outcome

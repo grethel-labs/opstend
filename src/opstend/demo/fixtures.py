@@ -50,6 +50,7 @@ from opstend.core.models import (
     Usage,
 )
 from opstend.core.store import Store
+from opstend.entry.endpoint import Endpoint
 from opstend.workloads.backups import RestoreTest
 from opstend.workloads.models import UpdatePolicy, Workload
 
@@ -290,6 +291,29 @@ HOSTS = [
         capacity=Resources(cpu_cores=12, memory_mb=65536, disk_gb=1900),
         usage=Usage(cpu_pct=23.5, memory_mb=29800, disk_gb=640),
         observed=_obs("proxmox-api"),
+    ),
+    # The same machine as pve:home:node:nuc-a: the Proxmox server OpsTend runs on. The
+    # agent reports it as a Linux host; people see both as one (`core.machines`).
+    Host(
+        id="linux:nuc-a",
+        name="nuc-a",
+        platform=Platform.LINUX,
+        address="10.20.10.11",
+        site="Workshop",
+        os="Debian GNU/Linux 13 (amd64)",
+        version="6.17.2-1-pve",
+        health=Health.OK,
+        capacity=Resources(cpu_cores=12, memory_mb=65536, disk_gb=480),
+        usage=Usage(cpu_pct=23.5, memory_mb=29800, disk_gb=212),
+        observed=_obs("linux-agent"),
+        facts=Facts(
+            cpu_features=["aes", "avx", "avx2", "f16c", "fma", "sse4_2"],
+            podman="5.4.2",
+            storage_free_gb=268,
+            labels={},
+            proxmox="9.3.1",
+        ),
+        tags=["arch=amd64", "pkg=apt", "init=systemd", "podman"],
     ),
     Host(
         id="linux:host-b",
@@ -800,9 +824,7 @@ PUBLICATIONS = [
         target="10.20.10.13:3001",
         tunnel_id="wg-edge",
         public=True,
-        workload_id="kuma",
-        service="app",
-        port=3001,
+        endpoint=Endpoint(kind="workload", workload="kuma", service="app", port=3001),
         hsts=True,
         created_by="anna",
         created_at=NOW - timedelta(days=40),
@@ -824,9 +846,7 @@ PUBLICATIONS = [
         target="10.20.10.12:80",
         tunnel_id="wg-edge",
         public=False,
-        workload_id="push",
-        service="ntfy",
-        port=80,
+        endpoint=Endpoint(kind="workload", workload="push", service="ntfy", port=80),
         access=["10.20.0.0/16", "10.31.0.0/24"],
         certificate="internal",
         created_by="anna",
@@ -852,7 +872,7 @@ NODES = [
         state=NodeState.HEALTHY,
         voter=True,
         site="Workshop",
-        host_id="pve:home:node:nuc-a",
+        host_id="linux:nuc-a",
         capacity=Resources(cpu_cores=12, memory_mb=65536),
         usage=Usage(cpu_pct=23, memory_mb=29800),
         labels={"arch": "amd64", "storage": "yes"},
@@ -906,6 +926,7 @@ NODES = [
         capacity=Resources(cpu_cores=2, memory_mb=4096),
         usage=Usage(cpu_pct=4, memory_mb=900),
         labels={"arch": "arm64", "voter": "no"},
+        features=["entry-l4"],  # the entry's host forwards TCP and UDP
     ),
 ]
 
@@ -1056,8 +1077,39 @@ SOURCES: list[dict[str, Any]] = [
 ]  # fmt: skip
 
 
+def proxmox_firewall() -> Any:
+    """The firewall of the demo's Proxmox system, as `proxmox.firewall` reads it: on, the
+    web interface and SSH only from the management network, the media VM a web server."""
+    from opstend.proxmox.firewall import FirewallView, scope
+
+    def rule(pos: int, kind: str, action: str, **kw: Any) -> dict[str, Any]:
+        return {"pos": pos, "type": kind, "action": action, "enable": 1, **kw}
+
+    return FirewallView(
+        cluster="home",
+        scopes=[
+            scope("cluster", "", {"enable": 1}, [
+                rule(0, "in", "ACCEPT", macro="SSH", source="+management",
+                     comment="SSH from the management network"),
+                rule(1, "in", "ACCEPT", proto="tcp", dport="8006", source="+management",
+                     comment="Web interface from the management network"),
+            ]),
+            scope("node", "nuc-a", {"enable": 1}),
+            scope("guest", "pve:home:101", {"enable": 1}, [
+                rule(0, "group", "web"),
+                rule(1, "out", "DROP", macro="SMTP", comment="No mail from the media server"),
+            ]),
+            scope("guest", "pve:home:102", {"enable": 0}),
+        ],
+        groups={"web": [rule(0, "in", "ACCEPT", proto="tcp", dport="80,443", comment="Web")]},
+        aliases={},
+        ipsets={"management": ["10.20.10.0/24"]},
+        gaps=[],
+    )  # fmt: skip
+
+
 def network() -> tuple[Any, dict[str, dict[str, Any]]]:
-    """What the two sources report, merged as on real systems, and how each read went."""
+    """What the sources report, merged as on real systems, and how each read went."""
     from pathlib import Path
 
     from opstend.network.sources import SourceSnapshot
@@ -1070,17 +1122,23 @@ def network() -> tuple[Any, dict[str, dict[str, Any]]]:
         tree = next(t for t in _snmp_trees() if oid == t or oid.startswith(t + "."))
         walks.rows.setdefault(tree, []).append((oid, value))
     basement = parse(walks, "snmp-basement", "10.20.10.5", "Workshop")
+    from opstend.proxmox.firewall import rules
+
     unifi = SourceSnapshot(devices=DEVICES, networks=NETWORKS, clients=CLIENTS, firewall=FIREWALL)
+    pve = SourceSnapshot(firewall=rules(proxmox_firewall(), "proxmox-firewall:home")[0])
     reports = [
         Report("unifi-workshop", "unifi", "Workshop", unifi),
         Report("snmp-basement", "snmp", "Workshop", basement),
+        Report("proxmox-firewall:home", "proxmox-firewall", "Workshop", pve),
     ]
+    names = {x["id"]: x["name"] for x in SOURCES} | {"proxmox-firewall:home": "home"}
     since = (datetime.now(UTC) - timedelta(days=3)).isoformat()
     status = {
         r.source_id: {
             "id": r.source_id, "type": r.source_type,
-            "name": next(x["name"] for x in SOURCES if x["id"] == r.source_id),
-            "site": r.site, "origin": "app", "ok": True, "problem": None, "gaps": [],
+            "name": names[r.source_id], "site": r.site,
+            "origin": "proxmox" if r.source_type == "proxmox-firewall" else "app",
+            "ok": True, "problem": None, "gaps": [],
             "counts": {"devices": len(r.snapshot.devices), "networks": len(r.snapshot.networks),
                        "clients": len(r.snapshot.clients), "leases": 0,
                        "firewall": len(r.snapshot.firewall), "forwards": 0},
@@ -1088,6 +1146,7 @@ def network() -> tuple[Any, dict[str, dict[str, Any]]]:
         }
         for r in reports
     }  # fmt: skip
+    status["proxmox-firewall:home"]["cluster"] = "home"
     return merge(reports), status
 
 
@@ -1219,6 +1278,20 @@ def load(store: Store) -> None:
     )
     bao.host_id, bao.state, bao.created_by = "linux:nuc-c", WorkloadState.RUNNING, "opstend"
     _containers(store, bao)  # the slot's settings: see secretstore.DEMO
+    # An application outside OpsTend reads its passwords from OpenBao (opstend.appaccess);
+    # the demo keeps no values, only what OpsTend records about them.
+    made = (NOW - timedelta(days=20)).timestamp()
+    store.put("app_access", "workstation", {
+        "id": "workstation", "name": "workstation", "prefixes": ["apps/workstation/"],
+        "secret_id_days": 365, "secret_id_uses": 0, "cidrs": [], "token_ttl": "15m",
+        "token_max_ttl": "1h", "by": "admin", "at": made, "renewed_by": "admin",
+        "renewed_at": made, "expires_at": made + 365 * 86400,
+    })  # fmt: skip
+    for rel in ("ws-main/anna", "ws-tv/tv"):
+        store.put("app_value", f"workstation:{rel}", {
+            "id": f"workstation:{rel}", "access": "workstation", "path": rel,
+            "fields": ["password"], "by": "admin", "at": made,
+        })  # fmt: skip
     for wl in (kuma, mqtt, sandbox, push, entry, advisories, bao):
         wl.tests = [{**t, "ok": True, "detail": "200"} for t in wl.tests]
         store.put("workload", wl.id, wl.model_dump(mode="json"))
@@ -1245,6 +1318,7 @@ def load(store: Store) -> None:
             ok=True, at=night.created_at + timedelta(minutes=2), host_id=night.host_id
         )
         store.put("backup", night.id, night.model_dump(mode="json"))
+    _storage(store, [kuma, mqtt])
     from opstend.workloads.updates import AppUpdates, ImageUpdate, UpdateKind
 
     store.replace_kind("app_update", {})
@@ -1434,3 +1508,49 @@ def _ai(store: Store) -> None:
             ]
         ),
     )
+
+
+def _storage(store: Store, apps: list[Workload]) -> None:
+    """Two storage locations that are backup targets, and where the newest backups went:
+    most are copied, one failed. No secrets: the demo never calls a node."""
+    from opstend.core.models import utcnow
+    from opstend.workloads import locations
+
+    now = utcnow()
+    nodes = [str(n["id"]) for n in store.list("node")]
+    place = {"ok": True, "at": now.isoformat(), "reachable_from": nodes, "errors": {}}
+    made = [
+        locations.Location(
+            id="nas",
+            name="NAS",
+            kind="webdav",
+            target={
+                "url": "https://nas.example.com/remote.php/dav/files/backup",
+                "vendor": "nextcloud",
+                "user": "backup",
+                "path": "opstend",
+            },
+            checked={**place, "free_bytes": 3_200_000_000_000, "total_bytes": 8_000_000_000_000},
+        ),
+        locations.Location(
+            id="internxt",
+            name="Internxt",
+            kind="internxt",
+            target={"email": "backup@example.com", "path": "opstend"},
+            checked={**place, "free_bytes": 5_000_000_000_000, "total_bytes": 5_000_000_000_000},
+        ),
+    ]
+    store.replace_kind(locations.KIND, {})
+    for loc in made:
+        store.put(locations.KIND, loc.id, loc.model_dump(mode="json"))
+    rules = [locations.BackupTarget(location=loc.id) for loc in made]
+    store.set_meta(
+        locations.RULES,
+        json.dumps({"backup": {"targets": [t.model_dump() for t in rules]}}),
+    )
+    for doc in store.list("backup"):
+        copied = {"state": "copied", "at": doc["created_at"], "snapshot": "0" * 64}
+        failed = {"state": "failed", "at": now.isoformat(), "error": "The server did not answer."}
+        later = doc["workload_id"] == apps[-1].id
+        doc["outside"] = {"nas": copied, "internxt": failed if later else copied}
+        store.put("backup", doc["id"], doc)

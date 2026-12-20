@@ -10,7 +10,7 @@ Qui pourrait attaquer et ce qui reste : [modèle de menace](modele-de-menace.md)
 | --- | --- |
 | Navigateur → API | HTTPS, mots de passe scrypt, session HttpOnly SameSite=Strict, en-tête CSRF, vérification des rôles (lecteur, opérateur, administrateur), limite de débit de la connexion, CSP stricte |
 | Premier démarrage | Un nœud neuf ne peut être configuré ou connecté qu'avec son code de configuration (avec limite de débit, supprimé ensuite) |
-| Scripts → API | Jetons d'API : affichés une fois ; le secret est la moitié privée d'une paire de clés et seule la moitié publique est enregistrée ; jamais plus de droits que leur créateur n'en a maintenant, ne peuvent pas gérer de jetons ni ouvrir de consoles ; révoqués sur chaque nœud à la fois |
+| Scripts → API | Jetons d'API : affichés une fois ; le secret est la moitié privée d'une paire de clés et seule la moitié publique est enregistrée ; jamais plus de droits que leur créateur n'en a maintenant, ne peuvent pas gérer de jetons, ouvrir de consoles ni changer l'endroit où sont gardés les secrets ; ne créent des codes de connexion pour de nouveaux nœuds ou ne modifient la politique d'automatisation que là où un administrateur l'a autorisé (Paramètres, Accès API) ; révoqués sur chaque nœud à la fois |
 | API → hôte | Service non privilégié ; le travail root seulement par l'agent, qui n'autorise chaque programme que sous les formes qu'OpsTend utilise ([modèle de menace](modele-de-menace.md#les-regles-de-lagent)) ; aucune chaîne de shell. Le socket de l'agent appartient au seul utilisateur du service, et l'agent vérifie l'identifiant d'utilisateur de l'appelant |
 | Nœud ↔ nœud | TLS 1.3 mutuel avec l'autorité du cluster ; qui reçoit une voix n'est jamais décidé par le réseau ; un volume ou une sauvegarde ne quitte une machine qu'avec un ticket à usage unique du leader ; les jetons d'adhésion sont à usage unique, expirent après 30 min et sont liés à la demande de certificat et à ce que le nœud dit de lui-même. Un nœud qui rejoint n'envoie sa demande que sur une connexion épinglée au certificat web de l'émetteur, après que l'autorité du jeton a signé pour ce certificat. Le cluster signe sa réponse (certificat, pairs, clé de données) pour cette demande, si bien que rien entre les deux machines ne peut la modifier |
 | OpsTend → Proxmox et sources réseau | Comptes aux droits minimaux (lecture seule là où une source ne fait que lire) ; certificat HTTPS épinglé à l'ajout ; SNMPv3 signé et chiffré, SNMPv2c seulement là où une personne l'a choisi |
@@ -123,7 +123,15 @@ ni modifier d'autre par OpsTend.
 ## Connexion
 
 Les mots de passe sont enregistrés sous forme de hachages scrypt ; les sessions sont des
-cookies HttpOnly avec protection CSRF, et les tentatives de connexion sont limitées. Sous
+cookies HttpOnly avec protection CSRF, et les tentatives de connexion sont limitées. Pour
+qu'un redémarrage ou une mise à jour ne déconnecte personne, chaque nœud garde ses
+sessions dans un fichier à lui (`sessions.db` dans le répertoire de données, mode 0600,
+jamais dans le stockage répliqué ni dans une sauvegarde) : seulement un hachage SHA-256
+de chaque jeton de session, le compte, son état à la connexion et l'expiration. Le jeton
+CSRF est dérivé du jeton de session et n'est pas conservé du tout. La déconnexion, un mot
+de passe ou un rôle modifié, un second facteur et la suppression du compte mettent fin
+aux sessions conservées comme avant ; rejoindre un autre cluster ou une restauration les
+oublie. Sous
 **Paramètres → Sécurité de connexion**, vous pouvez ajouter un **second facteur** : un
 code temporel d'une application d'authentification (RFC 6238), configuré avec un code
 QR.
@@ -219,7 +227,7 @@ Comment c'est vérifié :
 Ce qui change pour les personnes qui se connectent ainsi :
 
 - Elles n'ont pas de mot de passe dans OpsTend. Là où une action demande votre mot de
-  passe (comptes, code de récupération, clé de données, stockage hors site), une
+  passe (comptes, code de récupération, clé de données, stockage hors du parc), une
   connexion des **dix dernières minutes** compte à la place ; sinon, déconnectez-vous et
   reconnectez-vous.
 - Leur second facteur est l'affaire du fournisseur.
@@ -294,6 +302,31 @@ l'application continue de tourner à l'intérieur) et de l'**isoler** : elle red
 fois sans port publié et garde ses données. *Rouvrir* rétablit exactement les ports
 qu'elle avait. Ce sont toutes des tâches ordinaires avec aperçu et retour en arrière.
 
+### Proxmox VE
+
+L’analyse complète vérifie aussi chaque système Proxmox qu’utilise OpsTend, par son API
+et avec le jeton d’OpsTend (en lecture seule) :
+
+| Constat | Gravité | Quand |
+| --- | --- | --- |
+| Le pare-feu Proxmox est désactivé | élevée | le pare-feu du centre de données est désactivé : aucune règle d’un nœud ou d’un invité n’est appliquée |
+| Le pare-feu d’un invité est désactivé | faible | le pare-feu du centre de données est activé, mais pas celui de l’invité, ou aucune de ses cartes réseau ne l’utilise |
+| root peut se connecter sans second facteur | élevée | `root@pam` n’a aucun facteur TOTP, WebAuthn, U2F ou Yubico (les clés de récupération seules ne comptent pas) |
+| Un utilisateur peut se connecter sans second facteur | moyenne | tout autre utilisateur actif, sauf `opstend@pve` (qui ne se connecte qu’avec son jeton) |
+| Un jeton d’API a tous les droits de root | élevée | un jeton de `root@pam` sans séparation des privilèges |
+| Un jeton d’API a tous les droits de son utilisateur | moyenne | tout autre jeton sans séparation des privilèges, sauf celui d’OpsTend |
+| Proxmox ne sauvegarde rien | moyenne | aucune tâche de sauvegarde n’est activée |
+| Un invité ne fait partie d’aucune tâche de sauvegarde | faible | des tâches de sauvegarde sont activées, mais aucune ne sélectionne l’invité (une tâche désactivée ne compte pas, même si la liste de Proxmox la compte) |
+| Il manque des privilèges au rôle d’OpsTend dans Proxmox | moyenne (configuration) | le rôle `OpsTend` a moins de privilèges qu’il n’en reçoit ([exploitation](exploitation.md#ajouter-des-hotes-dans-lapplication-web)) ; seulement pour un système Proxmox ajouté dans l’application web avec le propre jeton d’OpsTend, jamais pour un système du fichier de configuration |
+
+Les constats sur tout le cluster apparaissent une fois, sur son premier nœud. Proxmox ne
+répond aux listes des utilisateurs et des seconds facteurs qu’avec l’utilisateur du compte
+lorsque celui-ci n’a ni `Sys.Audit` ni `User.Modify` sur `/access/groups` ; OpsTend le
+vérifie d’abord, et sans ces droits la vérification est « incomplète », pas « en ordre ».
+Un système Proxmox qui ne répond pas garde ses constats. Les règles du pare-feu se trouvent
+sous **Réseau → Sources**
+([sources réseau](../network-sources.md#the-firewall-of-a-proxmox-system)).
+
 ## L'entrée publique
 
 L'entrée est le seul endroit d'un parc destiné à être ouvert sur internet ; elle est donc
@@ -349,11 +382,24 @@ vulnérabilités connues comme toute image en cours et ne propose pas de mises �
 elle. Avec votre propre proxy inverse, rien de cette section ne vaut : OpsTend n'y isole
 rien.
 
-**Ce qui n'y est pas.** L'entrée ne demande à personne de se connecter, ne filtre pas les
+**Ce qui n'y est pas.** L'entrée ne demande une connexion que devant les noms qui
+l'exigent, par le service système Utilisateurs et connexion ; elle ne filtre pas les
 requêtes (pas de pare-feu applicatif web) et ne limite pas la fréquence à laquelle une
 adresse peut demander. Les métriques propres de Caddy sont désactivées : elles tiennent
 des compteurs par graphie du nom demandé, qu'un inconnu pourrait utiliser pour remplir la
 mémoire. OpsTend compte les requêtes à partir du journal d'accès à la place.
+
+**OpsTend lui-même sous un nom public.** L'application web d'OpsTend se publie comme
+n'importe quel port d'un hôte (cible : le contrôleur, port 8443, la cible parle HTTPS).
+Le port 8443 compte comme port d'administration, la connexion devant lui est donc le
+réglage par défaut. Si la connexion d'OpsTend utilise le même service d'identité
+(*Se connecter avec votre fournisseur d'identité*, avec l'adresse de retour du nom
+public), la connexion à l'entrée est reprise : le bouton connecte sans redemander. Les
+comptes locaux restent utilisables derrière l'entrée et à l'adresse propre du
+contrôleur. OpsTend voit le nom public dans `Host`, même quand la cible parle HTTPS, et
+ne prend l'adresse de la personne dans `X-Forwarded-For` que pour les requêtes venant
+de l'adresse de tunnel d'une entrée : les limites de tentatives et le journal nomment
+ainsi la personne, et non l'entrée.
 
 ## Secrets
 

@@ -32,8 +32,10 @@ class Podman(Runner):
         self.calls.append(argv)
         if argv[:2] == ["podman", "inspect"]:
             lines = [
-                f"{n}\t{str(self.running).lower()}\t{self.restarts}\t"
+                f"{n}\t{str(self.running).lower()}\t{'running' if self.running else 'exited'}"
+                + f"\t{self.restarts}\t"
                 + json.dumps({self.w.network_name: {"IPAddress": "10.89.0.2"}})
+                + "\t"
                 for n in container_names(self.w)
                 if n not in self.missing
             ]
@@ -131,7 +133,7 @@ async def test_repair_restarts_or_deploys_again_when_containers_are_gone(monkeyp
     from opstend.core.store import Store
     from opstend.workloads import manager
 
-    async def checks(wl, runner, *a):
+    async def checks(wl, runner, *a, **kw):
         return [{"ok": True}]
 
     monkeypatch.setattr(manager, "smoke_tests", checks)
@@ -230,3 +232,143 @@ def test_a_prepared_host_can_resolve_container_names(monkeypatch, podman, dns, i
         assert ran == []
     else:
         assert ran[-1] == ["apt-get", "install", "-y", "--no-install-recommends", *installed]
+
+
+class OldPodman(Podman):
+    """Podman of a given version whose forwarders have the given health check interval."""
+
+    def __init__(self, w, version, interval):
+        super().__init__(w)
+        self.version, self.interval = version, interval
+
+    async def run(self, argv, **kw):
+        from opstend.workloads import ingress
+        from opstend.workloads.plan import container_names
+
+        self.calls.append(argv)
+        forwarders = {
+            ingress.container_name(self.w.id, p.container) for _, p in ingress.ports(self.w)
+        }
+        if argv == ["podman", "--version"]:
+            return Result(argv, 0, f"podman version {self.version}\n", "")
+        if argv[:2] == ["podman", "inspect"]:
+            lines = [
+                f"{n}\ttrue\trunning\t0\t"
+                + json.dumps({self.w.network_name: {"IPAddress": "10.89.0.2"}})
+                + f"\t{self.interval if n in forwarders else ''}"
+                for n in container_names(self.w)
+            ]
+            return Result(argv, 0, "\n".join(lines), "")
+        if argv[:3] == ["podman", "container", "inspect"]:
+            return Result(argv, 0, f"{self.interval}\n", "")
+        if argv[:2] == ["podman", "run"]:
+            self.interval = "1m0s"
+        return Result(argv, 0, "", "")
+
+
+def forwarder_of(w):
+    from opstend.workloads import ingress
+
+    (found,) = [ingress.container_name(w.id, p.container) for _, p in ingress.ports(w)]
+    return found
+
+
+@pytest.mark.parametrize(
+    ("version", "flagged"), [("5.2.5", True), ("5.4.2", False), ("4.9.3", True)]
+)
+async def test_forwarders_podman_cannot_update_get_a_job_in_the_maintenance_window(
+    monkeypatch, version, flagged
+):
+    """A forwarder made before it had a health check interval shows "starting" for good.
+    Podman 5.3 and newer change that at the agent's start; older Podman cannot, so the
+    forwarder is made anew - by a job in the maintenance window, not silently."""
+    from datetime import UTC, datetime, time
+
+    from opstend.core.policy import Category, Governor, Policy, Verdict
+    from opstend.core.windows import DAYS, Window
+    from opstend.selfmanage.reconciler import Observations
+
+    rt = Runtime(Config(), demo=True, demo_delay=0.0)
+    for kind in ("service", "workload", "finding", "update", "node", "publication"):
+        rt.store.replace_kind(kind, {})
+    w = whoami()
+    rt.store.put("workload", w.id, w.model_dump(mode="json"))
+    rt.machines = {"linux:a": type("M", (), {"runner": OldPodman(w, version, "0s")})()}
+    monkeypatch.setattr(rt, "own_hosts", lambda: ["linux:a"])
+
+    async def write(entry):
+        rt.store.put(entry["kind"], entry["id"], entry["data"])
+
+    monkeypatch.setattr(rt, "write", write)
+    await rt._watch_workloads()
+    name = forwarder_of(w)
+    service = rt.store.get("service", "wl-who")
+    assert service["unchecked_forwarders"] == ([name] if flagged else [])
+    proposals = [
+        p
+        for p in rt.reconciler.propose(Observations(services=rt.fleet().services()))
+        if p.key == "forwarders:who"
+    ]
+    if not flagged:
+        assert not proposals, "Podman 5.3 or newer: the agent changes it in place"
+        return
+    (p,) = proposals
+    assert p.category == Category.MAINTENANCE and p.target == "workload/who"
+    assert [(s.action, s.params) for s in p.steps] == [
+        ("workload.forwarders", {"workload": "who", "names": [name]})
+    ]
+    later = datetime.now(UTC).hour
+    closed = Window(
+        days=list(DAYS), start=time((later + 6) % 24, 0), duration_minutes=60, timezone="UTC"
+    )
+    verdict = Governor(Policy(window=closed)).decide(p.category, p.target).verdict
+    assert verdict == Verdict.WAIT_WINDOW, "runs on its own, but in the maintenance window"
+
+
+async def test_the_forwarder_job_makes_them_anew_with_a_health_check_and_checks_the_port():
+    from opstend import actions
+    from opstend.core.store import Store
+
+    w = whoami()
+    name = forwarder_of(w)
+    for interval, made in (("0s", True), ("1m0s", False)):
+        store = Store()
+        store.put("workload", w.id, w.model_dump(mode="json"))
+        host = Host(
+            id="linux:a", name="a", platform=Platform.LINUX, address="10.0.0.2",
+            capacity=Resources(),
+        )  # fmt: skip
+        store.put("host", host.id, host.model_dump(mode="json"))
+        flagged = health.record(w, health.Check(ProbeResult.HEALTHY, unchecked=[name]), None)
+        store.put("service", flagged.id, flagged.model_dump(mode="json"))
+        podman = OldPodman(w, "5.2.5", interval)
+        backend = actions.LiveBackend(
+            store, {}, {}, {"linux:a": type("M", (), {"runner": podman})()}
+        )
+
+        async def write(entry, store=store):
+            store.put(entry["kind"], entry["id"], entry["data"])
+
+        backend.write = write
+        result = await backend.call("workload.forwarders", {"workload": "who", "names": [name]})
+        assert result == {"recreated": [name] if made else []}
+        runs = [argv for argv in podman.calls if argv[:2] == ["podman", "run"]]
+        if made:
+            (run,) = runs
+            assert "--replace" in run and name in run and "--health-interval=60s" in run
+            assert any("ingress-probe" in " ".join(argv) for argv in podman.calls)
+        else:
+            assert not runs, "already checked: nothing to do"
+        # Regression (lab): the flag stayed until the next check, and a second job followed.
+        assert store.get("service", "wl-who")["unchecked_forwarders"] == []
+
+
+def test_the_maintenance_category_waits_for_the_window_and_runs_by_itself():
+    from opstend.core.policy import DISRUPTIVE, PRESETS, Autonomy, Category, Policy
+
+    assert Category.MAINTENANCE in DISRUPTIVE
+    assert Policy().autonomy[Category.MAINTENANCE] == Autonomy.AUTO
+    assert PRESETS["careful"][Category.MAINTENANCE] == Autonomy.PROPOSE
+    # A policy stored before the category existed follows self-healing (restarts).
+    stored = Policy(autonomy={"restart": "propose", "patch": "auto"})
+    assert stored.autonomy[Category.MAINTENANCE] == Autonomy.PROPOSE

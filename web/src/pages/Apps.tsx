@@ -6,7 +6,7 @@ import { api, type Guest, type Job, type Service } from "../api";
 import { Diagram } from "../components/Diagram";
 import { ConsolePanel } from "../components/ConsolePanel";
 import { Icon } from "../components/Icon";
-import { AppCommands, AppSettings, GeneratedSecrets, inPanel, type ActionSpec } from "../components/AppControls";
+import { AppCommands, AppSettings, checkTarget, GeneratedSecrets, inPanel, type ActionSpec, type CheckSpec } from "../components/AppControls";
 import { AppVersions } from "../components/AppVersions";
 import { Backups } from "../components/Backups";
 import { EmergencyPath } from "../components/EmergencyPath";
@@ -37,6 +37,9 @@ type Adapter = {
   tests?: unknown[];
   build?: SourceBuildSpec | null; built?: BuiltRecord[];
   requires?: { devices?: DeviceReq[] };
+  // A new version of an approved adapter that waits for its sandbox and approval: its
+  // version and state in the catalog list, the whole adapter in the catalog entry.
+  pending?: (Partial<Adapter> & { version: string; status: string }) | null;
 };
 
 /** Every device an adapter names: its own, and what it or one of its parts requires. */
@@ -45,7 +48,7 @@ function devicesOf(a: Adapter): DeviceReq[] {
   return [...a.devices, ...(a.requires?.devices ?? []), ...parts.flatMap((p) => p.requires?.devices ?? [])]
     .map((d) => ({ kind: d.kind, selector: d.selector ?? "", optional: d.optional ?? false, reason: d.reason ?? "" }));
 }
-type Test = { name: string; ok?: boolean; detail?: string };
+type Test = CheckSpec & { ok?: boolean; detail?: string };
 type Workload = {
   closed_off?: Record<string, unknown> | null;
   host_ports?: Record<string, number>; // beside the public entry: "80/tcp" -> the port on the host
@@ -56,7 +59,10 @@ type Workload = {
 };
 type Line = { ok: boolean; text: string };
 type Candidate = { host_id: string; name: string; fits: boolean; reasons: string[]; free_cpu: number; free_memory_mb: number; devices: string[]; checks?: { outcome: string }[] };
-type Preview = { workload: Workload; candidates: Candidate[]; host: string | null; isolation: Line[]; steps: string[]; problems: string[] };
+type Preview = { workload: Workload; candidates: Candidate[]; host: string | null; isolation: Line[]; steps: string[]; problems: string[]; runtimes?: Record<string, string>; runtime?: string };
+
+const RUNTIME_NAMES: Record<string, string> = { podman: "Container on the host (Podman)", "proxmox-lxc": "Proxmox container" };
+const RUNTIME_HELP: Record<string, string> = { podman: "Runs next to the other applications on the host.", "proxmox-lxc": "Its own Proxmox container for each part, with its own network address." };
 
 const STATE: Record<string, string> = { "backing-up": "verifying", restoring: "verifying", updating: "verifying", moving: "verifying", running: "ok", testing: "scheduled", deploying: "verifying", failed: "failed", stopped: "stopped", draft: "previewed", expired: "unknown" };
 
@@ -182,10 +188,13 @@ export function Apps() {
                   {devicesOf(a).length > 0 && <span className="pill plain">{[...new Set(devicesOf(a).map((d) => d.kind.toUpperCase()))].join(", ")}</span>}
                   {a.installed && <span className="pill ok">{t("Installed")}</span>}
                   {newer.has(a.id) && <span className="pill info plain">{t("Version {version} published", { version: newer.get(a.id) })}</span>}
+                  {a.pending && <span className={`pill ${a.pending.status === "tested" ? "info" : "warn"} plain`}>{a.pending.status === "tested" ? t("Version {version} tested, waits for approval", { version: a.pending.version }) : t("Version {version} waits for its sandbox", { version: a.pending.version })}</span>}
                 </div>
                 {canAct && !a.provides?.includes("public-entry") && <a className="btn primary small" href={href(`/apps/install/${a.id}`)}>{a.status === "draft" || a.status === "tested" ? t("Try it in a sandbox") : t("Install")}</a>}
                 {a.provides?.includes("public-entry") && <a className="btn small" href={href("/settings?tab=entry")}>{t("Set up public access")}</a>}
                 {isAdmin && a.status === "tested" && <button className="btn small" onClick={() => api.post(`/api/catalog/${a.id}/approve`, {}).then(reloadCatalog)}><Icon name="check" size={14} />{t("Approve the adapter")}</button>}
+                {canAct && a.pending && <a className="btn small" href={href(`/apps/install/${a.id}?pending=1`)}>{t("Try version {version} in a sandbox", { version: a.pending.version })}</a>}
+                {isAdmin && a.pending?.status === "tested" && <button className="btn small" onClick={() => api.post(`/api/catalog/${a.id}/approve`, {}).then(reloadCatalog)}><Icon name="check" size={14} />{t("Approve version {version}", { version: a.pending.version })}</button>}
               </div>
             ))}
           </div>
@@ -239,7 +248,10 @@ export function InstallWizard({ adapterId }: { adapterId: string }) {
   const { params } = useRoute();
   const assessment = params.get("assessment");
   const assessedHost = assessment ? params.get("host") : null;
-  const { data: adapter, reload: reloadAdapter } = useData<Adapter>(`/api/catalog/${encodeURIComponent(adapterId)}`, []);
+  // `?pending=1`: the new version that waits beside the approved one, in a sandbox.
+  const wantsPending = params.get("pending") === "1";
+  const { data: entry, reload: reloadAdapter } = useData<Adapter>(`/api/catalog/${encodeURIComponent(adapterId)}`, []);
+  const adapter = (wantsPending ? entry?.pending : entry) as Adapter | null | undefined;
   const { data: existing } = useData<Workload[]>("/api/workloads", []);
   const [step, setStep] = useState(0);
   const [id, setId] = useState(adapterId);
@@ -252,6 +264,7 @@ export function InstallWizard({ adapterId }: { adapterId: string }) {
   const [connections, setConnections] = useState<Connection[]>([]);
   const [environment, setEnvironment] = useState<"sandbox" | "production">("sandbox");
   const [host, setHost] = useState<string | null>(assessedHost);
+  const [runtime, setRuntime] = useState<string | null>(null);
   const [preview, setPreview] = useState<Preview | null>(null);
   const [read, setRead] = useState(0);
   const [error, setError] = useState<string | null>(null);
@@ -267,8 +280,8 @@ export function InstallWizard({ adapterId }: { adapterId: string }) {
     if (!["curated", "approved"].includes(adapter.status)) setEnvironment("sandbox");
   }, [adapter]);
 
-  const request = useMemo(() => ({ adapter: adapterId, id, name, settings, secrets, resources, devices, network, connections, environment, host, assessment }),
-    [adapterId, id, name, settings, secrets, resources, devices, network, connections, environment, host, assessment]);
+  const request = useMemo(() => ({ adapter: adapterId, id, name, settings, secrets, resources, devices, network, connections, environment, host, assessment, pending: wantsPending, runtime }),
+    [adapterId, id, name, settings, secrets, resources, devices, network, connections, environment, host, assessment, wantsPending, runtime]);
 
   useEffect(() => {
     if (step < 3) return;
@@ -278,6 +291,7 @@ export function InstallWizard({ adapterId }: { adapterId: string }) {
     return () => window.clearTimeout(timer);
   }, [request, step, read]);
 
+  if (entry && wantsPending && !entry.pending) return <Card><Empty>{t("No new version of this adapter waits for approval.")}</Empty></Card>;
   if (!adapter) return <Loading />;
   const ready = ["curated", "approved"].includes(adapter.status);
   const steps = [t("Settings"), t("Resources and devices"), t("Network"), t("Where and how"), t("Check")];
@@ -298,6 +312,7 @@ export function InstallWizard({ adapterId }: { adapterId: string }) {
       <div className="steps-bar" role="list">
         {steps.map((s, i) => <span key={s} role="listitem" aria-current={i === step ? "step" : undefined} className={i < step ? "done" : ""}>{i + 1}. {s}</span>)}
       </div>
+      {wantsPending && entry && <div className="banner">{t("Version {version} waits for approval and runs only in a sandbox. Applications keep version {approved} until it is approved and they are updated.", { version: adapter.version, approved: entry.version })}</div>}
       {adapter.notes.map((n) => <div key={n} className="banner">{n}</div>)}
       {assessment && <div className="banner"><a href={href(`/jobs/${encodeURIComponent(assessment)}`)}>{t("Install the exact images from assessment {id}.", { id: assessment })}</a></div>}
 
@@ -369,6 +384,16 @@ export function InstallWizard({ adapterId }: { adapterId: string }) {
                 <span><b>{t("Install for operation")}</b><span className="small muted">{ready ? t("Uses the network rules from the previous step.") : t("Available after the adapter passed a sandbox and an administrator approved it.")}</span></span></label>
             </div>
           </Card>
+          {preview?.runtimes && Object.keys(preview.runtimes).length > 1 && (
+            <Card title={t("Runs as")}>
+              <div className="stack">
+                {Object.entries(preview.runtimes).map(([key, why]) => (
+                  <label key={key} className="choice"><input type="radio" name="runtime" disabled={!!why} checked={(runtime ?? (preview.runtime || "podman")) === key} onChange={() => setRuntime(key)} />
+                    <span><b>{RUNTIME_NAMES[key] ? t(RUNTIME_NAMES[key]) : key}</b><span className="small muted">{why || (RUNTIME_HELP[key] ? t(RUNTIME_HELP[key]) : "")}</span></span></label>
+                ))}
+              </div>
+            </Card>
+          )}
           <Card title={t("Where")} sub={t("Hosts are ranked by free resources and requested devices.")} flush>
             {!preview ? <Loading /> : preview.candidates.map((c) => (
               <label key={c.host_id} className="item" style={{ cursor: c.fits ? "pointer" : "default", opacity: c.fits ? 1 : 0.6 }}>
@@ -551,7 +576,7 @@ export function WorkloadDetail({ id }: { id: string }) {
         </fieldset>
       )}
       {!sandbox && isAdmin && data.adapter && <GeneratedSecrets workload={w.id} specs={data.adapter.settings} />}
-      {!sandbox && canAct && w.state === "running" && data.adapter && <AppSettings key={JSON.stringify(w.settings)} workload={w.id} specs={data.adapter.settings} values={w.settings} onStart={flow.start} />}
+      {!sandbox && canAct && w.state === "running" && data.adapter && <AppSettings key={JSON.stringify(w.settings)} workload={w.id} engine={(data.adapter.provides ?? []).includes("ai-engine")} specs={data.adapter.settings} values={w.settings} onStart={flow.start} />}
       {canAct && ["running", "testing"].includes(w.state) && data.adapter && <AppCommands actions={(data.adapter.actions ?? []).filter((a) => !inPanel(a))} onAction={act} />}
       {!sandbox && <AppPublicEntries workload={w.id} canAct={canAct} start={flow.start} />}
       {!sandbox && <Recovery workload={w.id} canAct={canAct} onAction={act} />}
@@ -562,7 +587,7 @@ export function WorkloadDetail({ id }: { id: string }) {
         <div className="grid">
             <Card title={t("Checks")} flush>
               {w.tests.length === 0 ? <Empty>{t("This application has no checks.")}</Empty> : w.tests.map((x) => (
-                <div key={x.name} className="item small"><div className="row between"><span>{x.name}</span>{x.ok === undefined ? <span className="pill plain">–</span> : <Pill state={x.ok ? "ok" : "failed"}>{x.ok ? t("passed") : t("failed")}</Pill>}</div>{x.detail && <span className="muted">{x.detail}</span>}</div>
+                <div key={x.name} className="item small"><div className="row between"><span>{x.name}{x.service && <span className="muted"> · {checkTarget(t, x)}</span>}</span>{x.ok === undefined ? <span className="pill plain">–</span> : <Pill state={x.ok ? "ok" : "failed"}>{x.ok ? t("passed") : t("failed")}</Pill>}</div>{x.detail && <span className="muted">{x.detail}</span>}</div>
               ))}
             </Card>
             <Card title={t("Resources")}>

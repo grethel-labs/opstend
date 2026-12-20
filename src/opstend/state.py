@@ -13,6 +13,7 @@ from typing import Any, TypeVar
 from pydantic import BaseModel
 
 from opstend.adapters.base import Bridge
+from opstend.core import machines
 from opstend.core.host_names import named
 from opstend.core.models import (
     Client,
@@ -46,12 +47,23 @@ class Fleet:
     def nodes(self) -> list[Node]:
         return self._all("node", Node)
 
+    @cached_property
+    def same(self) -> dict[str, str]:
+        """Proxmox node id -> Linux host id where one machine is known twice."""
+        return machines.pairs(self.store.list("host"))
+
+    def host_id(self, wanted: str) -> str:
+        """The id a host is known under now (an old Proxmox node id leads to its machine)."""
+        return machines.resolve(wanted, self.same)
+
     def hosts(self) -> list[Host]:
-        """Every host, a node's host under the node's name (`core.host_names`)."""
-        return named(self._all("host", Host), self.store.list("node"))
+        """Every machine once, a node's host under the node's name (`core.host_names`). A
+        Proxmox server OpsTend runs on is one machine (`core.machines`)."""
+        found = machines.merge(self._all("host", Host), self.same)
+        return named(found, self.store.list("node"))
 
     def guests(self) -> list[Guest]:
-        return self._all("guest", Guest)
+        return machines.regroup(self._all("guest", Guest), self.same)
 
     def devices(self) -> list[Device]:
         return self._all("device", Device)
@@ -70,22 +82,28 @@ class Fleet:
 
     def findings(self) -> list[Finding]:
         """The open findings: what is there now."""
-        return [f for f in self._all("finding", Finding) if f.resolved_at is None]
+        return [self._retarget(f) for f in self._all("finding", Finding) if f.resolved_at is None]
+
+    def _retarget(self, f: Finding) -> Finding:
+        return (
+            f.model_copy(update={"target": self.host_id(f.target)}) if f.target in self.same else f
+        )
 
     def resolved_findings(self) -> list[Finding]:
         """Findings a scan no longer found (fixed); kept for 30 days, newest first."""
         gone = [f for f in self._all("finding", Finding) if f.resolved_at is not None]
-        return sorted(gone, key=lambda f: f.resolved_at or f.first_seen, reverse=True)
+        return sorted(
+            (self._retarget(f) for f in gone),
+            key=lambda f: f.resolved_at or f.first_seen,
+            reverse=True,
+        )
 
     def updates(self) -> list[Update]:
         """Every pending update. Where the package manager does not mark security
         updates, OpsTend's vulnerability data does (see `updates.host_security`)."""
-        from opstend.proxmox.on_node import twins
-
         # A Proxmox node that is a Linux host as well: its packages count once, where
         # OpsTend installs them (the agent's list).
-        same = twins(self.store)
-        found = [u for u in self._all("update", Update) if u.target not in same]
+        found = [u for u in self._all("update", Update) if u.target not in self.same]
         host_security.mark(self.store, found, self.store.list("host"), self.findings())
         return found + releases.offers(self.store.meta(releases.META), self.nodes())
 
@@ -96,7 +114,15 @@ class Fleet:
         return self._all("publication", Publication)
 
     def bridges(self) -> list[Bridge]:
-        return [Bridge(**d) for d in self.store.list("bridge")]
+        seen: set[tuple[str, str]] = set()
+        out = []
+        for d in self.store.list("bridge"):
+            b = Bridge(**d)
+            b.host_id = self.host_id(b.host_id)
+            if (b.host_id, b.name) not in seen:  # the agent and Proxmox both report vmbr0
+                seen.add((b.host_id, b.name))
+                out.append(b)
+        return out
 
     def voters(self) -> list[str]:
         return [n.host_id for n in self.nodes() if n.voter and n.host_id]

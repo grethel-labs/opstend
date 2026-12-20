@@ -8,8 +8,9 @@ same lifecycle:
 
 A preview records a fingerprint of the state it was computed from. Approving
 a stale preview is refused, so nobody approves a change against facts that no
-longer hold. Each job carries the leader term that admitted it; a deposed
-leader cannot execute steps (fencing).
+longer hold; the job is withdrawn (cancelled, not rejected: nobody said no).
+Each job carries the leader term that admitted it; a deposed leader cannot
+execute steps (fencing).
 """
 
 from __future__ import annotations
@@ -71,6 +72,11 @@ RESUMABLE = frozenset(
     }
 )
 
+# Steps that try a change on a sealed copy of the application first. The copy and its
+# secrets belong to the node that ran them; another node taking over has neither, and
+# these steps are not run again from the middle: a whole new job tries again.
+TRIALS = frozenset({"workload.update", "workload.configure"})
+
 TERMINAL = {
     JobState.SUCCEEDED,
     JobState.FAILED,
@@ -99,6 +105,11 @@ def needs_a_person(job: Job) -> bool:
 
 def _not_by_a_person() -> str:
     return tr("Only a person signed in to OpsTend can approve this change.")
+
+
+def survives_restart(job: Job) -> bool:
+    """Whether the job carries on by itself when the leader restarts (see `adopt`)."""
+    return all(s.action in RESUMABLE for s in job.steps if s.state != StepState.DONE)
 
 
 class StepState(StrEnum):
@@ -316,25 +327,33 @@ class Engine:
         self, job_id: str, actor: str, fingerprint: str | None = None, *, in_person: bool = False
     ) -> Job:
         """`in_person`: a person approves while signed in to OpsTend (see `PERSON`)."""
-        job = self.get(job_id)
-        if job.state != JobState.AWAITING_APPROVAL:
-            raise JobError(f"job is {job.state}, not awaiting approval")
+        async with self._locks.setdefault(job_id, asyncio.Lock()):
+            job = self.get(job_id)
+            if job.state != JobState.AWAITING_APPROVAL:
+                raise JobError(f"job is {job.state}, not awaiting approval")
+            await self._check_approval(job, actor, fingerprint, in_person=in_person)
+            job.state = JobState.SCHEDULED
+            job.approved_by = actor
+            await self._save(job)
+            self.audit.record(actor, "job.approve", job.target, job_id=job_id)
+            return job
+
+    async def _check_approval(
+        self, job: Job, actor: str, fingerprint: str | None, *, in_person: bool
+    ) -> None:
         if needs_a_person(job) and not in_person:
             self.audit.record(actor, "job.approve", job.target, "refused", job.id)
             raise NeedsAPerson(_not_by_a_person())
         if fingerprint is not None and fingerprint != job.fingerprint:
             raise JobError("approval refers to a different preview")
         if not self.preview_matches(job):
-            job.state = JobState.REJECTED
+            # Withdrawn, not declined: nobody said no, so the same change may be proposed
+            # again from a fresh preview.
+            job.state = JobState.CANCELLED
             job.message = tr("The target changed after the preview. Create a new preview.")
             await self._save(job)
             self.audit.record(actor, "job.stale", job.target, "refused", job.id)
             raise JobError(job.message)
-        job.state = JobState.SCHEDULED
-        job.approved_by = actor
-        await self._save(job)
-        self.audit.record(actor, "job.approve", job.target, job_id=job.id)
-        return job
 
     async def reject(self, job_id: str, actor: str, reason: str = "") -> Job:
         job = self.get(job_id)
@@ -395,6 +414,56 @@ class Engine:
         await self._save(job)
         return job
 
+    async def start_at(
+        self,
+        job_id: str,
+        actor: str,
+        not_before: datetime | None,
+        fingerprint: str | None = None,
+        *,
+        in_person: bool = False,
+    ) -> Job:
+        """A person decides when a job starts: approves one that awaits approval, or moves
+        one that is already approved (also one that waits for the maintenance window). The
+        job is then the person's own: the rules that put policy jobs in the window leave it
+        where it is. `not_before` None: now. Refused: a time in the past, a job that is not
+        waiting, a preview that is not the one the person saw."""
+        async with self._locks.setdefault(job_id, asyncio.Lock()):
+            if not_before is not None and not_before <= datetime.now(UTC):
+                raise JobError(tr("The start time is in the past."))
+            job = self.get(job_id)
+            approving = job.state == JobState.AWAITING_APPROVAL
+            if not approving and job.state != JobState.SCHEDULED:
+                raise JobError(f"job is {job.state}, not waiting")
+            await self._check_approval(job, actor, fingerprint, in_person=in_person)
+            job.state = JobState.SCHEDULED
+            job.not_before, job.message, job.approved_by = not_before, "", actor
+            await self._save(job)
+            if approving:
+                self.audit.record(actor, "job.approve", job.target, job_id=job_id)
+            self.audit.record(
+                actor,
+                "job.start_at",
+                job.target,
+                job_id=job.id,
+                detail={
+                    "title": job.title,
+                    "start": not_before.isoformat() if not_before else "now",
+                },
+            )
+            return job
+
+    def waiting(self, now: datetime | None = None) -> builtins.list[Job]:
+        """Jobs a person can start in one go: those that await approval and those that are
+        approved but wait for a time (the maintenance window)."""
+        now = now or datetime.now(UTC)
+        return [
+            job
+            for job in self.list(open_only=True)
+            if job.state == JobState.AWAITING_APPROVAL
+            or (job.state == JobState.SCHEDULED and job.not_before and job.not_before > now)
+        ]
+
     async def adopt(self, job_id: str) -> Job:
         """Deal with a job whose runner is gone (the leader stopped or lost the lead)."""
         async with self._locks.setdefault(job_id, asyncio.Lock()):
@@ -405,7 +474,7 @@ class Engine:
 
     async def _abandoned(self, job: Job) -> None:
         open_steps = [s for s in job.steps if s.state != StepState.DONE]
-        if all(s.action in RESUMABLE for s in open_steps):
+        if survives_restart(job):
             for step in open_steps:
                 step.state = StepState.PENDING
             job.state = JobState.SCHEDULED
@@ -416,17 +485,25 @@ class Engine:
                 running = step.state == StepState.RUNNING
                 step.state = StepState.FAILED if running else StepState.SKIPPED
             job.state = JobState.FAILED
-            job.message = tr(
-                "The node that ran this job stopped before it finished. Check the target."
-            )
+            if any(s.action in TRIALS for s in open_steps):
+                job.message = tr(
+                    "The trial copy's secrets were lost when another node took over the job. "
+                    "Check the target, then try the whole job again."
+                )
+            else:
+                job.message = tr(
+                    "The node that ran this job stopped before it finished. Check the target."
+                )
         await self._save(job)
         self.audit.record("opstend", "job.adopt", job.target, job_id=job.id)
 
-    async def run(self, job_id: str) -> Job:
+    async def run(self, job_id: str, *, now: datetime | None = None) -> Job:
         lock = self._locks.setdefault(job_id, asyncio.Lock())
         async with lock:
             job = self.get(job_id)
-            if job.state != JobState.SCHEDULED:
+            if job.state != JobState.SCHEDULED or (
+                job.not_before is not None and job.not_before > (now or utcnow())
+            ):
                 return job
             if not self._is_leader():
                 raise JobError("only the leader runs jobs")
@@ -577,7 +654,7 @@ class Engine:
         ]
 
     async def run_due(self, now: datetime | None = None) -> builtins.list[Job]:
-        return [await self.run(job.id) for job in self.due(now)]
+        return [await self.run(job.id, now=now) for job in self.due(now)]
 
 
 class FunctionAction:

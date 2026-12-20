@@ -10,11 +10,12 @@ from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from opstend import i18n
+from opstend.entry.endpoint import Endpoint, SignIn, endpoint_of
 
 
 def utcnow() -> datetime:
@@ -143,6 +144,9 @@ class Node(Stored):
     version: str = ""
     state: NodeState = NodeState.JOINING
     voter: bool = False
+    # In a voter set of even size, the voter that got its vote last counts half (see
+    # cluster.quorum): the others decide without it, it never decides alone.
+    half_vote: bool = False
     capacity: Resources = Field(default_factory=Resources)
     usage: Usage = Field(default_factory=Usage)
     labels: dict[str, str] = Field(default_factory=dict)
@@ -208,6 +212,20 @@ class Facts(Stored):
     proxmox: str | None = None
 
 
+class ProxmoxSide(Stored):
+    """What Proxmox itself reports about a machine that is also a Linux host OpsTend runs
+    on (`core.machines`): shown next to what the agent reports, nothing is dropped."""
+
+    id: str
+    cluster: str | None = None
+    version: str = ""
+    health: Health = Health.UNKNOWN
+    capacity: Resources = Field(default_factory=Resources)
+    usage: Usage = Field(default_factory=Usage)
+    managed_by: str | None = None
+    observed: Observed | None = None
+
+
 class Host(Stored):
     """A managed system: a Proxmox node or a Linux server."""
 
@@ -233,6 +251,11 @@ class Host(Stored):
     # can be trusted.
     update_problem: str = ""
     needs_reboot: bool = False  # an installed update takes effect only after a reboot
+    # apt: the packages installing all waiting updates, or only the security updates,
+    # would remove. Such an update waits for a person to approve, and the preview names
+    # them.
+    update_removes: list[str] = Field(default_factory=list)
+    security_update_removes: list[str] = Field(default_factory=list)
     # The MAC addresses of its network cards: a VM or container that has one of them is
     # this machine (the way back of its updates, updates.host_way_back).
     macs: list[str] = Field(default_factory=list)
@@ -240,6 +263,10 @@ class Host(Stored):
     # The machine's own name, when the host is shown under the name of the OpsTend node
     # that runs on it (see `core.host_names`). Empty otherwise: then `name` is that name.
     hostname: str = ""
+    # Set where one machine is known twice (a Linux host that is a Proxmox node as well,
+    # `core.machines`): the other ids that lead here, and what Proxmox reports.
+    aliases: list[str] = Field(default_factory=list)
+    proxmox: ProxmoxSide | None = None
 
 
 class GuestKind(StrEnum):
@@ -288,6 +315,9 @@ class Guest(Stored):
     image: str | None = None
     uptime_s: int | None = None
     observed: Observed | None = None
+    # Set when `host_id` was replaced by the id of the machine that is both the Linux host
+    # and the Proxmox node (`core.machines`): the id of the Proxmox node it runs on.
+    hypervisor: str | None = None
 
 
 # --- Network ---------------------------------------------------------------
@@ -451,17 +481,28 @@ class PublicationStatus(Localized):
 
 
 class Publication(Stored):
-    """An application made reachable under a host name through the public entry."""
+    """A port in the fleet made reachable under a host name through the public entry:
+    of an application, a hypervisor guest, a host or a private address (`endpoint`)."""
 
     id: str
     hostname: str
     service_id: str
     proxy_host: str  # host id of the (first) entry node
-    target: str  # where the entry sends requests: address:port
+    target: str  # where the entry sends requests: address:port, worked out from `endpoint`
     tunnel_id: str | None = None
     tls: bool = True
     public: bool = False  # anyone may open it; False: only `access`
-    # The application and its port.
+    # What it leads to. Read from `workload_id`/`service`/`port` where it is not stored.
+    endpoint: Endpoint
+    # http: through the entry's reverse proxy, with a certificate. tcp/udp: the entry's
+    # host forwards `public_port` to the target as it is (no certificate, no sign-in).
+    protocol: Literal["http", "tcp", "udp"] = "http"
+    public_port: int | None = Field(default=None, ge=1, le=65535)
+    # http only: the target itself speaks HTTPS (its own certificate is not checked).
+    upstream_https: bool = False
+    sign_in: SignIn = Field(default_factory=SignIn)
+    # The application and its port (kind=workload only; kept for readers that know no
+    # endpoint).
     workload_id: str | None = None
     service: str | None = None
     port: int | None = None
@@ -476,6 +517,22 @@ class Publication(Stored):
     status: PublicationStatus = Field(default_factory=PublicationStatus)
     created_by: str = "system"
     created_at: datetime = Field(default_factory=utcnow)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _endpoint(cls, data: Any) -> Any:
+        if isinstance(data, dict) and not data.get("endpoint"):
+            data = {**data, "endpoint": endpoint_of(data)}
+        return data
+
+    @model_validator(mode="after")
+    def _application_fields(self) -> Publication:
+        e = self.endpoint
+        if e.kind == "workload":
+            self.workload_id, self.service, self.port = e.workload, e.service, e.port
+        else:
+            self.workload_id = self.service = self.port = None
+        return self
 
 
 # --- Services and deployment ----------------------------------------------
@@ -497,6 +554,9 @@ class Service(Localized):
     workload_id: str | None = None
     checks: list[str] = Field(default_factory=list)
     detail: str = ""
+    # Its port forwarders without a health check interval, on a Podman that cannot give
+    # them one in place: they are made anew in the maintenance window.
+    unchecked_forwarders: list[str] = Field(default_factory=list)
 
 
 # --- Security ---------------------------------------------------------------

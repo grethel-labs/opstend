@@ -118,6 +118,77 @@ def test_a_limited_publication_refuses_other_addresses_before_anything_is_forwar
     assert len(open_steps) == 1, "an open publication has no such step"
 
 
+SIGN_IN = caddy.Guard(
+    dial="192.168.1.30:9000",
+    path="/outpost.goauthentik.io/auth/caddy",
+    prefix="/outpost.goauthentik.io/",
+    copy_headers=("X-Authentik-Username", "X-Authentik-Groups"),
+)
+GUARDED = caddy.Route(
+    "games.example.org", "192.168.1.21:30000", ranges=("192.168.1.0/24",), guard=SIGN_IN
+)
+
+
+def test_a_guarded_route_checks_sign_in_before_the_application():
+    golden("guarded.json", caddy.config([GUARDED, MEDIA]))
+    refuse, strip, service, main = routes_of(caddy.config([GUARDED]))[0]["handle"][0]["routes"]
+    # Address ranges still come first: nothing is asked of anyone outside them.
+    assert refuse["handle"][0]["status_code"] == 403
+    # What only the identity service may say is never taken from the client.
+    assert strip["handle"] == [{"handler": "headers", "request": {
+        "delete": ["X-Authentik-Username", "X-Authentik-Groups"]}}]  # fmt: skip
+    # (1) Its own paths go to the identity service.
+    assert service["match"] == [{"path": ["/outpost.goauthentik.io/*"]}] and service["terminal"]
+    inner = service["handle"][0]
+    assert inner["routes"][0]["handle"][0]["upstreams"] == [{"dial": "192.168.1.30:9000"}]
+    # (2) Every other request is checked first: as GET, its method and address in headers.
+    check = main["handle"][-1]["routes"][0]["handle"][0]
+    assert check["upstreams"] == [{"dial": "192.168.1.30:9000"}]
+    assert check["rewrite"] == {"method": "GET", "uri": "/outpost.goauthentik.io/auth/caddy"}
+    assert check["headers"]["request"]["set"] == {
+        "X-Forwarded-Method": ["{http.request.method}"],
+        "X-Forwarded-Uri": ["{http.request.uri}"],
+    }
+    # A 2xx answer: the named headers go to the application, then the request goes on.
+    [allowed] = check["handle_response"]
+    assert allowed["match"] == {"status_code": [2]}
+    copy, then = allowed["routes"][:-1], allowed["routes"][-1]
+    assert [list(r["handle"][0]["request"]["set"]) for r in copy] == [
+        ["X-Authentik-Username"], ["X-Authentik-Groups"]
+    ]  # fmt: skip
+    # (3) The application's proxy is the one of an unguarded name: the request itself is
+    # not rewritten, so a WebSocket upgrade reaches it as it was sent.
+    application = then["handle"][0]["routes"][0]["handle"][0]
+    plain = caddy.Route("games.example.org", "192.168.1.21:30000")
+    unguarded = routes_of(caddy.config([plain]))[0]["handle"][0]["routes"][-1]["handle"][-1]
+    assert application == unguarded and "rewrite" not in application
+    assert "headers" not in application
+    # Any other answer (the sign-in page, 401, 403) is what the person gets: no route for it.
+    assert len(check["handle_response"]) == 1
+    # Size limits and security headers hold for guarded names too.
+    kinds = [h["handler"] for h in main["handle"][:-1]]
+    assert kinds.count("headers") == 3 and "request_body" in kinds
+
+
+def test_a_guard_that_does_not_answer_gives_503_not_the_application():
+    _refuse, _strip, service, main = routes_of(caddy.config([GUARDED]))[0]["handle"][0]["routes"]
+    closed = {"routes": [{"handle": [{"handler": "static_response", "status_code": 503,
+                                     "body": caddy.NO_SIGN_IN_TEXT}]}]}  # fmt: skip
+    assert main["handle"][-1]["errors"] == closed
+    assert service["handle"][0]["errors"] == closed
+    # A failing application stays the application's failure, not "sign-in unavailable".
+    check = main["handle"][-1]["routes"][0]["handle"][0]
+    inner = check["handle_response"][0]["routes"][-1]["handle"][0]
+    assert inner["errors"]["routes"][0]["handle"][0]["status_code"] == "{http.error.status_code}"
+    # No identity service at all: the name answers 503 and leads nowhere.
+    nobody = caddy.Route("games.example.org", "192.168.1.21:30000", guard=caddy.Guard(
+        dial="", path=SIGN_IN.path, prefix=SIGN_IN.prefix))  # fmt: skip
+    steps = routes_of(caddy.config([nobody]))[0]["handle"][0]["routes"]
+    assert steps == [{"handle": [{"handler": "static_response", "status_code": 503,
+                                  "body": caddy.NO_SIGN_IN_TEXT}], "terminal": True}]  # fmt: skip
+    assert "192.168.1.21:30000" not in caddy.text(caddy.config([nobody]))
+
+
 def test_hsts_only_for_a_name_whose_certificate_was_seen_working():
     def headers(route):
         handlers = routes_of(caddy.config([route]))[0]["handle"][0]["routes"][-1]["handle"]

@@ -10,7 +10,7 @@ Chi potrebbe attaccare e che cosa resta scoperto: [modello delle minacce](modell
 | --- | --- |
 | Browser → API | HTTPS, password scrypt, sessione HttpOnly SameSite=Strict, header CSRF, controlli dei ruoli (osservatore, operatore, amministratore), limite di frequenza dell'accesso, CSP rigorosa |
 | Primo avvio | Un nodo nuovo si può configurare o collegare solo con il suo codice di configurazione (con limite di frequenza, eliminato dopo) |
-| Script → API | Token API: mostrati una volta; il segreto è la metà privata di una coppia di chiavi e viene salvata solo la metà pubblica; mai più diritti di quelli che il loro creatore ha ora, non possono gestire token né aprire console; revocati su ogni nodo contemporaneamente |
+| Script → API | Token API: mostrati una volta; il segreto è la metà privata di una coppia di chiavi e viene salvata solo la metà pubblica; mai più diritti di quelli che il loro creatore ha ora, non possono gestire token, aprire console né cambiare dove sono custoditi i segreti; creano codici di connessione per nuovi nodi o cambiano la politica di automazione solo dove un amministratore lo ha consentito (Impostazioni, Accesso API); revocati su ogni nodo contemporaneamente |
 | API → host | Servizio non privilegiato; il lavoro da root solo tramite l'agente, che consente ogni programma solo nelle forme che OpsTend usa ([modello delle minacce](modello-delle-minacce.md#le-regole-dellagente)); nessuna stringa di shell. Il socket dell'agente appartiene solo all'utente del servizio, e l'agente controlla l'id utente di chi chiama |
 | Nodo ↔ nodo | TLS 1.3 reciproco con la CA del cluster; chi riceve un voto non viene mai deciso attraverso la rete; un volume o un backup lascia una macchina solo con un ticket monouso del leader; i token di adesione sono monouso, scadono dopo 30 min e sono legati alla richiesta di certificato e a ciò che il nodo dice di sé. Un nodo che entra invia la sua richiesta solo su una connessione fissata al certificato web dell'emittente, dopo che la CA del token ha firmato per quel certificato. Il cluster firma la sua risposta (certificato, peer, chiave dei dati) per quella richiesta, così niente tra le due macchine può modificarla |
 | OpsTend → Proxmox e sorgenti di rete | Account con i privilegi minimi (sola lettura dove una sorgente si limita a leggere); certificato HTTPS fissato all'aggiunta; SNMPv3 firmato e cifrato, SNMPv2c solo dove una persona lo ha scelto |
@@ -116,7 +116,14 @@ OpsTend.
 ## Accesso
 
 Le password sono salvate come hash scrypt; le sessioni sono cookie HttpOnly con
-protezione CSRF, e i tentativi di accesso sono limitati. In **Impostazioni → Sicurezza
+protezione CSRF, e i tentativi di accesso sono limitati. Perché un riavvio o un
+aggiornamento non disconnetta nessuno, ogni nodo tiene le sue sessioni in un file proprio
+(`sessions.db` nella directory dei dati, modalità 0600, mai nell'archivio replicato e mai
+in un backup): solo un hash SHA-256 di ogni token di sessione, l'account, il suo stato
+all'accesso e la scadenza. Il token CSRF è derivato dal token di sessione e non viene
+salvato affatto. Uscire, una password o un ruolo cambiati, un secondo fattore e la
+rimozione dell'account chiudono le sessioni salvate come prima; l'adesione a un altro
+cluster o un ripristino le dimenticano. In **Impostazioni → Sicurezza
 dell'accesso** puoi aggiungere un **secondo fattore**: un codice a tempo da un'app di
 autenticazione (RFC 6238), configurato con un codice QR.
 
@@ -210,7 +217,7 @@ Come viene controllato:
 Cosa cambia per chi accede in questo modo:
 
 - Non ha una password in OpsTend. Dove un'azione richiede la tua password (account,
-  codice di ripristino, chiave dei dati, storage fuori sede), conta invece un accesso
+  codice di ripristino, chiave dei dati, storage fuori dalla flotta), conta invece un accesso
   degli **ultimi dieci minuti**; altrimenti esci e accedi di nuovo.
 - Il suo secondo fattore è compito del provider.
 - **Gli account locali continuano a funzionare**, e l'ultimo amministratore locale non
@@ -283,6 +290,30 @@ continua a girare all'interno) e di **isolarla**: si riavvia una volta senza por
 pubblicate e mantiene i suoi dati. *Riapri* ripristina esattamente le porte che aveva.
 Sono tutte operazioni normali con anteprima e ritorno indietro.
 
+### Proxmox VE
+
+La scansione completa controlla anche ogni sistema Proxmox che OpsTend usa, tramite la sua
+API e con il token di OpsTend (in sola lettura):
+
+| Rilievo | Gravità | Quando |
+| --- | --- | --- |
+| Il firewall di Proxmox è disattivato | alta | il firewall del datacenter è disattivato: nessuna regola di un nodo o di un guest viene applicata |
+| Il firewall di un guest è disattivato | bassa | il firewall del datacenter è attivo, ma non quello del guest, oppure nessuna delle sue schede di rete lo usa |
+| root può accedere senza secondo fattore | alta | `root@pam` non ha alcun fattore TOTP, WebAuthn, U2F o Yubico (le chiavi di recupero da sole non contano) |
+| Un utente può accedere senza secondo fattore | media | ogni altro utente attivo, tranne `opstend@pve` (che accede solo con il suo token) |
+| Un token API ha tutti i diritti di root | alta | un token di `root@pam` senza separazione dei privilegi |
+| Un token API ha tutti i diritti del suo utente | media | ogni altro token senza separazione dei privilegi, tranne quello di OpsTend |
+| Proxmox non esegue il backup di nulla | media | nessun job di backup è attivo |
+| Un guest non è in alcun job di backup | bassa | ci sono job di backup attivi, ma nessuno seleziona il guest (un job disattivato non conta, anche se l’elenco di Proxmox lo conta) |
+| Al ruolo di OpsTend in Proxmox mancano dei privilegi | media (configurazione) | il ruolo `OpsTend` ha meno privilegi di quelli che riceve ([gestione](gestione.md#aggiungere-host-nellapp-web)); solo per un sistema Proxmox aggiunto nell’app web con il token di OpsTend, mai per uno del file di configurazione |
+
+I rilievi sull’intero cluster compaiono una volta, sul suo primo nodo. Proxmox risponde
+agli elenchi degli utenti e dei secondi fattori solo con l’utente dell’account quando a
+questo mancano `Sys.Audit` e `User.Modify` su `/access/groups`; OpsTend lo controlla prima,
+e senza questi diritti il controllo è «incompleto», non «a posto». Un sistema Proxmox che
+non risponde conserva i suoi rilievi. Le regole del firewall sono in **Rete → Sorgenti**
+([sorgenti di rete](../network-sources.md#the-firewall-of-a-proxmox-system)).
+
 ## L'ingresso pubblico
 
 L'ingresso è l'unico punto di una flotta pensato per essere aperto a internet; per questo
@@ -337,11 +368,24 @@ fissa ciò che gira; OpsTend la analizza per vulnerabilità note come ogni immag
 esecuzione e non offre aggiornamenti per essa. Con un tuo reverse proxy non vale nulla di
 questa sezione: OpsTend lì non isola niente.
 
-**Che cosa non c'è.** L'ingresso non chiede a nessuno di accedere, non filtra le
+**Che cosa non c'è.** L'ingresso chiede l'accesso solo davanti ai nomi che lo
+richiedono, tramite il servizio di sistema Utenti e accesso; non filtra le
 richieste (nessun web application firewall) e non limita quanto spesso un indirizzo può
 chiedere. Le metriche proprie di Caddy sono disattivate: tengono contatori per ogni
 grafia del nome richiesto, che un estraneo potrebbe usare per riempire la memoria.
 OpsTend conta invece le richieste dal log degli accessi.
+
+**OpsTend stesso sotto un nome pubblico.** L'app web di OpsTend si pubblica come
+qualsiasi porta di un host (destinazione: il controller, porta 8443, la destinazione
+parla HTTPS). La porta 8443 conta come porta di amministrazione, quindi l'accesso
+davanti a essa è predefinito. Se l'accesso di OpsTend usa lo stesso servizio di identità
+(*Accedere con il tuo provider di identità*, con l'indirizzo di ritorno del nome
+pubblico), l'accesso all'ingresso viene ripreso: il pulsante accede senza chiedere di
+nuovo. Gli account locali continuano a funzionare dietro l'ingresso e all'indirizzo
+proprio del controller. OpsTend vede il nome pubblico in `Host`, anche quando la
+destinazione parla HTTPS, e prende l'indirizzo della persona da `X-Forwarded-For` solo
+nelle richieste dall'indirizzo di tunnel di un ingresso, così i limiti dei tentativi e
+il registro nominano la persona e non l'ingresso.
 
 ## Segreti
 

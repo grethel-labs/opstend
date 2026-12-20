@@ -9,7 +9,8 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import re
-from collections.abc import Awaitable, Callable
+from collections.abc import Sequence
+from typing import TYPE_CHECKING
 
 from opstend.adapters.runner import Runner
 from opstend.builder import image
@@ -17,6 +18,9 @@ from opstend.builder.trial import Outcome
 from opstend.i18n import trn
 from opstend.workloads.models import Workload
 from opstend.zorec.providers import Kind, ProviderConfig, Reply
+
+if TYPE_CHECKING:
+    from opstend.builder.service import Trial
 
 DRAFT = """\
 name: {name}
@@ -75,8 +79,10 @@ class DemoWriter:
         return Reply(f"{summary}\n```yaml\n{draft}```", "demo")
 
 
-def demo_trial(delay: float) -> Callable[[Workload, dict[str, str], Runner], Awaitable[Outcome]]:
-    async def run(w: Workload, _secrets: dict[str, str], _runner: Runner) -> Outcome:
+def demo_trial(delay: float) -> Trial:
+    async def run(
+        w: Workload, _secrets: dict[str, str], _runner: Runner, *, dns: Sequence[str] = ()
+    ) -> Outcome:
         await asyncio.sleep(delay * 5)
         ok = all(t.get("path") != "/healthz" for t in w.tests)
         outcome = Outcome(

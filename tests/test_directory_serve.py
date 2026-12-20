@@ -1,0 +1,155 @@
+"""Part 8b on the Directory's VM: `opstend directory-serve` installs FreeIPA in the pinned
+container, opens its ports to the fleet only and never shows a password."""
+
+import io
+import json
+import subprocess
+
+import pytest
+from pydantic import ValidationError
+
+from opstend import agent, directory_serve
+from opstend.directory_serve import Request
+
+ADMIN = "A" * 30
+MANAGER = "M" * 30
+INSTALL = {"action": "install", "fqdn": "ipa01.ipa.home.arpa", "address": "10.0.0.20",
+           "forwarders": ["10.0.0.1"], "clients": ["10.0.0.0/24", "10.213.0.0/24"],
+           "admin_password": ADMIN, "manager_password": MANAGER}  # fmt: skip
+PEM = "-----BEGIN CERTIFICATE-----\nY2E=\n-----END CERTIFICATE-----\n"
+
+
+@pytest.fixture
+def vm(tmp_path, monkeypatch):
+    for name in ("QUADLET", "FIREWALL", "SYSCTL", "INSTALLED"):
+        monkeypatch.setattr(directory_serve, name, tmp_path / name.lower())
+    monkeypatch.setattr("opstend.workloads.hostprep.prepare", lambda: None)
+    return tmp_path
+
+
+class Host:
+    """systemctl, podman and nft as the VM answers them."""
+
+    def __init__(self, healthy=True, volume=False):
+        self.calls: list[list[str]] = []
+        self.inputs: list[str] = []
+        self.healthy = healthy
+        self.volume = volume
+
+    def __call__(self, argv, **kw):
+        self.calls.append(argv)
+        if "input" in kw:
+            self.inputs.append(kw["input"])
+        code, out = 0, ""
+        if argv[:3] == ["podman", "healthcheck", "run"]:
+            code = 0 if self.healthy else 1
+        elif argv[:3] == ["podman", "volume", "exists"]:
+            code = 0 if self.volume else 1
+        elif argv[:2] == ["systemctl", "is-active"]:
+            out = "active\n"
+        elif argv[:2] == ["podman", "exec"]:
+            out = PEM
+        return subprocess.CompletedProcess(argv, code, out, "")
+
+
+def test_the_container_pins_its_name_to_its_address_and_mounts_options_only_to_install():
+    req = Request.model_validate(INSTALL).checked()
+    first = directory_serve.quadlet(req, bootstrap=True)
+    steady = directory_serve.quadlet(req, bootstrap=False)
+    assert "AddHost=ipa01.ipa.home.arpa:10.0.0.20" in first
+    assert directory_serve.IMAGE in first and "Network=host" in first and "ReadOnly=true" in first
+    assert "Secret=directory-ipa-bootstrap" in first and "Secret=" not in steady
+    assert ADMIN not in first + steady and MANAGER not in first + steady
+    assert "Restart=on-failure" in steady and "podman volume exists" in steady
+
+
+def test_install_options_name_the_realm_and_the_forwarders():
+    options = directory_serve.install_options(Request.model_validate(INSTALL).checked())
+    lines = options.splitlines()
+    assert "--realm=IPA.HOME.ARPA" in lines and "--domain=ipa.home.arpa" in lines
+    assert "--ip-address=10.0.0.20" in lines and "--reverse-zone=0.0.10.in-addr.arpa." in lines
+    assert "--forwarder=10.0.0.1" in lines and "--forward-policy=only" in lines
+    assert f"--admin-password={ADMIN}" in lines and f"--ds-password={MANAGER}" in lines
+
+
+def test_the_firewall_opens_the_ports_to_the_fleet_only():
+    rules = directory_serve.firewall(Request.model_validate(INSTALL).checked())
+    assert "ip saddr { 10.0.0.0/24, 10.213.0.0/24 } tcp dport" in rules
+    assert "tcp dport { 53, 80, 88, 389, 443, 464, 636 } drop" in rules
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        {**INSTALL, "admin_password": "short"},
+        {**INSTALL, "manager_password": ADMIN},
+        {**INSTALL, "admin_password": "A" * 29 + ";"},
+        {**INSTALL, "clients": []},
+        {**INSTALL, "fqdn": "ipa01"},
+    ],
+)
+def test_requests_it_should_not_carry_out_are_refused(bad, vm):
+    with pytest.raises((ValueError, ValidationError)):
+        Request.model_validate(bad).checked()
+    with pytest.raises(ValidationError):
+        Request.model_validate({**INSTALL, "address": "8.8.8.8"})
+    with pytest.raises(ValidationError):
+        Request.model_validate({**INSTALL, "clients": ["0.0.0.0/0"]})
+
+
+def test_install_passes_the_options_on_stdin_then_drops_them(vm):
+    host = Host()
+    out = directory_serve.handle(Request.model_validate(INSTALL), host, lambda s: None)
+    assert out == {"state": "healthy", "installed": True, "ca_pem": PEM}
+    assert host.inputs == [directory_serve.install_options(Request.model_validate(INSTALL))]
+    assert not any(ADMIN in " ".join(c) or MANAGER in " ".join(c) for c in host.calls)
+    dropped = max(i for i, c in enumerate(host.calls) if c[:3] == ["podman", "secret", "rm"])
+    steady = host.calls.index(["systemctl", "restart", directory_serve.UNIT])
+    assert dropped > steady  # the options go once the steady unit runs
+    assert "Secret=" not in directory_serve.QUADLET.read_text()
+    assert directory_serve.INSTALLED.exists()
+    for path in (directory_serve.QUADLET, directory_serve.FIREWALL, directory_serve.SYSCTL):
+        assert path.stat().st_mode & 0o077 == 0
+
+
+def test_an_installed_realm_is_never_installed_again(vm):
+    directory_serve.INSTALLED.write_text("{}\n")
+    host = Host()
+    req = Request.model_validate({**INSTALL, "admin_password": "", "manager_password": ""})
+    out = directory_serve.handle(req, host, lambda s: None)
+    assert out["installed"] is False and host.inputs == []
+    assert not any(c[:2] == ["podman", "secret"] for c in host.calls)
+
+
+def test_a_half_finished_install_starts_again_from_an_empty_volume(vm):
+    host = Host(volume=True)
+    directory_serve.handle(Request.model_validate(INSTALL), host, lambda s: None)
+    assert ["podman", "volume", "rm", directory_serve.VOLUME] in host.calls
+
+
+def test_an_unhealthy_directory_fails_and_the_options_are_still_dropped(vm, monkeypatch):
+    host = Host(healthy=False)
+    monkeypatch.setattr(directory_serve, "HEALTHY_WITHIN_S", 0)
+    with pytest.raises(RuntimeError, match="did not become healthy"):
+        directory_serve.handle(Request.model_validate(INSTALL), host, lambda s: None)
+    assert host.calls[-1] == ["podman", "secret", "rm", directory_serve.SECRET]
+    assert not directory_serve.INSTALLED.exists()
+
+
+def test_the_command_never_shows_a_password(vm, monkeypatch, capsys):
+    def leak(req, run=None, sleep=None):
+        raise RuntimeError(f"ipa-server-install --admin-password={ADMIN} failed")
+
+    monkeypatch.setattr(directory_serve, "handle", leak)
+    monkeypatch.setattr("sys.stdin", io.StringIO(json.dumps(INSTALL)))
+    assert directory_serve.cli() == 1
+    err = capsys.readouterr().err
+    assert ADMIN not in err and "***" in err
+    monkeypatch.setattr("sys.stdin", io.StringIO(json.dumps({**INSTALL, "fqdn": "x y"})))
+    assert directory_serve.cli() == 2
+    err = capsys.readouterr().err
+    assert err.startswith("invalid request: fqdn") and ADMIN not in err
+
+
+def test_the_agent_runs_it_as_root():
+    assert "directory-serve" in agent.OPSTEND_COMMANDS

@@ -170,7 +170,8 @@ async def test_stale_preview_is_refused():
     store.put("guest", "g1", {"state": "running"})
     with pytest.raises(JobError):
         await engine.approve(job.id, "alice")
-    assert engine.get(job.id).state == JobState.REJECTED
+    # Nobody declined it: it is withdrawn, so a proposal of the same change comes again.
+    assert engine.get(job.id).state == JobState.CANCELLED
 
 
 async def test_failure_rolls_back_completed_steps():

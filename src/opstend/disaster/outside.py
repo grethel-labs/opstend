@@ -19,6 +19,7 @@ import base64
 import binascii
 import os
 import shutil
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -44,16 +45,24 @@ def listed(found: dict[str, Any]) -> list[dict[str, Any]]:
                 "time": str(item["time"]),
                 "name": str(item["name"]),
                 "bytes": int(item["bytes"]),
+                # Read back and checked since it went there (see `offsite.verify`).
+                "verified": bool(item.get("verified")),
             }
         )
     return sorted(out, key=lambda c: c["time"], reverse=True)
 
 
 async def find(
-    runner: Any, target: dict[str, Any], secrets: dict[str, str]
+    runner: Any,
+    target: dict[str, Any],
+    secrets: dict[str, str],
+    keep: Callable[[str], None] | None = None,
 ) -> list[dict[str, Any]]:
-    """The copies of OpsTend's state in this storage, newest first."""
+    """The copies of OpsTend's state in this storage, newest first. `keep` is told the
+    rclone remote when the operation changed it (a rotated token)."""
     answer = await outside.call(runner, outside.request("states", target, secrets), TIMEOUT)
+    if keep and answer.get("remote"):
+        keep(str(answer["remote"]))
     return listed(answer)
 
 
@@ -89,12 +98,15 @@ async def fetch(
     secrets: dict[str, str],
     snapshot: str,
     data_dir: Path,
+    keep: Callable[[str], None] | None = None,
 ) -> bytes:
     """One copy, checked like a file: bounded in size and in the format of a copy."""
     body = outside.request(
         "state-fetch", target, secrets, snapshot=snapshot, limit=archive.MAX_ARCHIVE, deliver=True
     )
-    await outside.call(runner, body, TIMEOUT)
+    answer = await outside.call(runner, body, TIMEOUT)
+    if keep and answer.get("remote"):
+        keep(str(answer["remote"]))
     return delivered(data_dir)
 
 

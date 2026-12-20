@@ -89,8 +89,9 @@ class Podman(Runner):
             c.policy, c.running = _value(args, "--restart") or "no", cmd == "run"
         elif cmd == "inspect":
             lines = [
-                f"{n}\t{str(c.running).lower()}\t0\t"
+                f"{n}\t{str(c.running).lower()}\t{'running' if c.running else 'exited'}\t0\t"
                 + json.dumps({self.w.network_name: {"IPAddress": "10.89.0.2"}})
+                + "\t"
                 for n, c in self.containers.items()
                 if n in names
             ]

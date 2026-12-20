@@ -59,7 +59,7 @@
         },
         "label": {
           "description": "The button, in English",
-          "maxLength": 40,
+          "maxLength": 80,
           "minLength": 1,
           "title": "Label",
           "type": "string"
@@ -345,6 +345,18 @@
           "default": false,
           "title": "Required",
           "type": "boolean"
+        },
+        "trial": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Trial"
         }
       },
       "required": [
@@ -469,6 +481,55 @@
         "submit"
       ],
       "title": "Form",
+      "type": "object"
+    },
+    "ForwardAuth": {
+      "additionalProperties": false,
+      "description": "How the public entry asks an identity service whether a request may pass (only an\nadapter that provides the slot `identity` says this; see `opstend.entry.guard`). The\nentry sends every request to a guarded name first to `path` of `service:port`; a 2xx\nanswer lets it through with `copy_headers` added, any other answer goes back to the\nperson (the sign-in page). Requests under `prefix` go to the identity service itself.",
+      "properties": {
+        "service": {
+          "description": "The service that answers",
+          "maxLength": 60,
+          "minLength": 1,
+          "title": "Service",
+          "type": "string"
+        },
+        "port": {
+          "description": "Its container port, plain HTTP",
+          "maximum": 65535,
+          "minimum": 1,
+          "title": "Port",
+          "type": "integer"
+        },
+        "path": {
+          "description": "The check: 2xx means allowed",
+          "pattern": "^/[A-Za-z0-9._~/-]{0,200}$",
+          "title": "Path",
+          "type": "string"
+        },
+        "prefix": {
+          "description": "Paths on a guarded name that belong to the identity service",
+          "pattern": "^/[A-Za-z0-9._~/-]{0,200}/$",
+          "title": "Prefix",
+          "type": "string"
+        },
+        "copy_headers": {
+          "description": "Headers of an allowing answer given to the application",
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 20,
+          "title": "Copy Headers",
+          "type": "array"
+        }
+      },
+      "required": [
+        "service",
+        "port",
+        "path",
+        "prefix"
+      ],
+      "title": "ForwardAuth",
       "type": "object"
     },
     "HealthSpec": {
@@ -943,7 +1004,7 @@
         },
         "label": {
           "description": "The button, in English",
-          "maxLength": 40,
+          "maxLength": 80,
           "minLength": 1,
           "title": "Label",
           "type": "string"
@@ -1281,6 +1342,7 @@
     },
     "SmokeTest": {
       "additionalProperties": false,
+      "description": "A check that the software works: its answer on a port (HTTP, or `path: tcp` for an\nopen port), or, for a service without a port, a command run in its running container\nthat ends with exit code 0 (see `opstend.workloads.manager.smoke_tests`).",
       "properties": {
         "name": {
           "title": "Name",
@@ -1291,8 +1353,16 @@
           "type": "string"
         },
         "port": {
-          "title": "Port",
-          "type": "integer"
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Port"
         },
         "path": {
           "default": "/",
@@ -1317,12 +1387,29 @@
           ],
           "default": null,
           "title": "Expect Text"
+        },
+        "command": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 8,
+              "minItems": 1,
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Instead of a port: run in the service's running container, as its Podman health check; passes when it ends with exit code 0 within 30 seconds (and prints `expect_text`, if set)",
+          "title": "Command"
         }
       },
       "required": [
         "name",
-        "service",
-        "port"
+        "service"
       ],
       "title": "SmokeTest",
       "type": "object"
@@ -1332,7 +1419,7 @@
       "description": "Images OpsTend builds itself from the project's source, for software that publishes\nnone: from the repository's Containerfile at one exact commit, sealed in on one of\nthe fleet's hosts (see `opstend.builder.image`).",
       "properties": {
         "repository": {
-          "pattern": "^https://(?:(?:github\\.com|codeberg\\.org)/[A-Za-z0-9][A-Za-z0-9_.-]{0,99}/[A-Za-z0-9][A-Za-z0-9_.-]{0,99}|gitlab\\.com/[A-Za-z0-9][A-Za-z0-9_.-]{0,99}(?:/[A-Za-z0-9][A-Za-z0-9_.-]{0,99}){1,7})$",
+          "pattern": "^https://(?:(?:github\\.com|codeberg\\.org)/[A-Za-z0-9][A-Za-z0-9_.-]{0,99}/[A-Za-z0-9][A-Za-z0-9_.-]{0,99}|gitlab\\.com/[A-Za-z0-9][A-Za-z0-9_.-]{0,99}(?:/[A-Za-z0-9][A-Za-z0-9_.-]{0,99}){1,7}|(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,62}[A-Za-z0-9])?)(?:\\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,62}[A-Za-z0-9])?){0,8}(?::[0-9]{1,5})?/[A-Za-z0-9][A-Za-z0-9_.-]{0,99}(?:/[A-Za-z0-9][A-Za-z0-9_.-]{0,99}){1,7})$",
           "title": "Repository",
           "type": "string"
         },
@@ -1463,7 +1550,8 @@
           "enum": [
             "ai-model",
             "vulnerability-data",
-            "ai-engine"
+            "ai-engine",
+            "directory"
           ],
           "title": "Slot",
           "type": "string"
@@ -1491,7 +1579,9 @@
               "enum": [
                 "local",
                 "subscription",
-                "cloud"
+                "cloud",
+                "read",
+                "manage"
               ],
               "type": "string"
             },
@@ -1529,6 +1619,19 @@
           "default": true,
           "title": "Backup",
           "type": "boolean"
+        },
+        "trial": {
+          "anyOf": [
+            {
+              "const": "empty",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Trial"
         }
       },
       "required": [
@@ -1726,6 +1829,17 @@
       "anyOf": [
         {
           "$ref": "#/$defs/Panel"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "forward_auth": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ForwardAuth"
         },
         {
           "type": "null"

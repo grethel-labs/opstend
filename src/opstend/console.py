@@ -55,17 +55,9 @@ def command_for(target: str) -> list[str]:
         name = target.removeprefix("container:")
         if not CONTAINER.fullmatch(name):
             raise ValueError("invalid container name")
-        return [
-            "podman",
-            "exec",
-            "-it",
-            "--env",
-            "TERM=xterm-256color",
-            name,
-            "sh",
-            "-c",
-            "command -v bash >/dev/null 2>&1 && exec bash -l || exec sh -l",
-        ]
+        from opstend.workloads.backends import backend_for  # the root agent imports this module
+
+        return backend_for().console_argv(name, None)
     raise ValueError("unknown console target")
 
 
@@ -170,7 +162,9 @@ def shell_argv(target: str, command: str) -> list[str]:
         name = target.removeprefix("container:")
         if not CONTAINER.fullmatch(name):
             raise ValueError("invalid container name")
-        return ["podman", "exec", name, "sh", "-c", command]
+        from opstend.workloads.backends import backend_for
+
+        return backend_for().console_argv(name, command)
     raise ValueError("unknown command target")
 
 

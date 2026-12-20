@@ -440,3 +440,68 @@ def describe(rt: Runtime) -> tuple[str, str]:
     if current["state"] == "waiting":
         return "none", tr("FreeIPA was selected. Waiting for a verified private connection.")
     return "none", tr("FreeIPA is turned off for this fleet.")
+
+
+# -- accounts of applications (`uses: directory`) ------------------------------------------------
+
+APPS = "integration:directory"  # the provider of what applications are given of the Directory
+APP_NAME_LENGTH = 32  # FreeIPA's longest user name by default
+APP_RENEW = timedelta(days=60)  # a user's password runs out after 90 days by default
+
+
+def app_account_name(workload_id: str) -> str:
+    """A new name for an application's account: never used before, so that a new account
+    never meets the one it replaces (`opstend-<application>-<8 hex digits>`)."""
+    import secrets
+
+    stem = f"opstend-{workload_id}"[: APP_NAME_LENGTH - 9].rstrip("-")
+    return f"{stem}-{secrets.token_hex(4)}"
+
+
+def _apps_ipa(rt: Runtime, login: tuple[str, str] | None = None) -> freeipa.FreeIPA:
+    connection = _connection(rt)
+    login = login or account_login(rt)
+    if connection is None or login is None:
+        raise RuntimeError(tr("OpsTend has no account in the Directory yet."))
+    return freeipa.FreeIPA(connection.config(), ca_pem=connection.ca_pem, login=login)
+
+
+async def app_account(rt: Runtime, name: str, scope: str) -> tuple[str, str, str]:
+    """Make an application's account: (its password, its DN, the base DN). With `manage`
+    the password FreeIPA marks as expired is replaced at once, so the account can sign in.
+    The password is returned to the caller and nowhere else."""
+    if rt.demo:
+        base = "dc=example,dc=org"
+        where = "cn=users,cn=accounts" if scope == "manage" else "cn=sysaccounts,cn=etc"
+        return freeipa.new_password(), f"uid={name},{where},{base}", base
+    ipa = _apps_ipa(rt)
+    async with asyncio.timeout(60), ipa.signed_in() as call:
+        base = await freeipa.base_dn(call)
+        dn, password = await freeipa.app_account_add(call, name, scope, base)
+    if scope == "manage":
+        final = freeipa.new_password()
+        await ipa.change_password(name, password, final)
+        password = final
+    return password, dn, base
+
+
+async def app_account_remove(rt: Runtime, name: str) -> None:
+    """Remove an application's account; raises when the Directory cannot be asked now."""
+    if rt.demo:
+        return
+    async with asyncio.timeout(60), _apps_ipa(rt).signed_in() as call:
+        await freeipa.app_account_remove(call, name)
+
+
+async def app_account_works(rt: Runtime, name: str, password: str) -> bool | None:
+    """Whether a `manage` account can still sign in: False when FreeIPA refuses it (also
+    for a password that ran out), None when the Directory did not answer."""
+    if rt.demo:
+        return True
+    try:
+        async with asyncio.timeout(30), _apps_ipa(rt, (name, password)).signed_in():
+            return True
+    except freeipa.Refused:
+        return False
+    except (freeipa.Unavailable, httpx.HTTPError, OSError, TimeoutError, RuntimeError):
+        return None

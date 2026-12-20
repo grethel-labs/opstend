@@ -169,7 +169,7 @@ pourquoi.
 | --- | --- | --- |
 | Ajouter vos autres hôtes | **Systèmes → Ajouter un hôte** | la flotte a plus d'un hôte |
 | Sauvegarder OpsTend lui-même | **Paramètres → Sauvegarde OpsTend** | un kit de récupération existe et une copie à jour est sur un nœud |
-| Copier les sauvegardes hors de la flotte | **Paramètres → Hors site** | une copie est vraiment arrivée dans le stockage extérieur |
+| Copier les sauvegardes hors de la flotte | **Paramètres → Stockage** | une copie est vraiment arrivée dans le stockage extérieur |
 | Être prévenu quand OpsTend a besoin de vous | **Paramètres → Notifications** | un canal fonctionne, ou un navigateur reçoit les notifications |
 | Vérifier la fenêtre de maintenance | **Paramètres → Automatisation** | vous avez enregistré une fois les réglages d'automatisation |
 | Choisir ce qu'OpsTend fait seul | **Paramètres → Automatisation** | vous avez choisi **Attention**, **Équilibré** ou **Automatisation complète**, ou enregistré les réglages |

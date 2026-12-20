@@ -128,6 +128,8 @@ def apply_pending_join(data_dir: Path) -> bool:
             (data_dir / f"{name}{suffix}").unlink(missing_ok=True)
             if staged and (staging / f"{name}{suffix}").exists():
                 (staging / f"{name}{suffix}").rename(data_dir / f"{name}{suffix}")
+    # Sessions of the cluster left behind: its account names may repeat in the new one.
+    (data_dir / "sessions.db").unlink(missing_ok=True)  # auth.SESSIONS_FILE
     (data_dir / NODE_FILE).unlink(missing_ok=True)
     if (staging / NODE_FILE).exists():
         (staging / NODE_FILE).rename(data_dir / NODE_FILE)

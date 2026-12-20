@@ -170,7 +170,11 @@ nav:
       - Aufbau-Szenarien / setups: reference/scenarios.md
       - Target architecture: target-architecture.md
       - "Design: requirements and emergency path": design-requirements.md
+      - "Design: storage locations": design-storage.md
       - "Design: publish any service, sign-in, panels": design-publishing-and-panels.md
+      - "Design: Trivy against the Advisories service": design-trivy-vs-advisories.md
+      - "Design: the applications page as a shop": design-app-shop.md
+      - "Design: autonomous updates, reviewed by Zorec": design-autonomous-updates.md
       - Architecture today: architecture.md
       - Security: security.md
       - Threat model: threat-model.md
@@ -184,6 +188,7 @@ nav:
       - AI programs (MCP): mcp.md
       - Zorec in other agent systems: agents.md
       - Zorec's model, run by OpsTend: model-service.md
+      - People's own AI API keys: ai-keys.md
       - Disaster recovery: disaster-recovery.md
       - Recovery inventory: recovery-inventory.md
       - Backups: backups.md

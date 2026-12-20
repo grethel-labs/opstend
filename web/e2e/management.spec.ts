@@ -71,7 +71,7 @@ test("OpsTend runs the model service for Zorec in one job, and goes back in one"
   // The GPU image needs a GPU nuc-c does not have: each of its models says why.
   await card.getByRole("combobox", { name: "Service" }).selectOption("inference-vulkan");
   await expect(card).toContainText("No model of the service fits on this host.");
-  await card.getByText(/Not possible on this host: 5/).click();
+  await card.getByText(/Not possible on this host: 6/).click();
   await expect(card).toContainText("no free gpu device");
   await card.getByRole("combobox", { name: "Service" }).selectOption("inference");
   await expect(chosen).toBeChecked();
@@ -178,6 +178,20 @@ test("two quick changes of the rules are stored in the order they were made", as
   await epss.selectOption("");
   await expect.poll(() => stored).toBe(4);
   expect(await rules()).toEqual({ timing: "exploited_at_once", min_severity: null, min_epss: null });
+});
+
+test("a Proxmox server that OpsTend runs on is one machine, with its VMs and containers together", async ({ page }) => {
+  await page.goto("/#/infra");
+  const rows = page.locator("tr.link", { hasText: "nuc-a" });
+  await expect(rows).toHaveCount(1);
+  await expect(rows.first()).toContainText("Proxmox VE 9.3.1");
+  await expect(page.getByRole("link", { name: "Proxmox clusters" })).toBeVisible();
+  // The old link by the Proxmox node's id leads to the same machine.
+  await page.goto("/#/hosts/pve%3Ahome%3Anode%3Anuc-a");
+  await expect(page.getByTestId("host-kind")).toContainText("Proxmox VE 9.3.1");
+  await expect(page).toHaveURL(/hosts\/linux%3Anuc-a/);
+  await expect(page.getByText("Proxmox cluster")).toBeVisible();
+  await expect(page.locator("tr.link", { hasText: "Proxmox" }).first()).toBeVisible();
 });
 
 test("a host console opens beside the host details, grows and keeps its session", async ({ page }) => {
@@ -440,16 +454,16 @@ test.describe("first start", () => {
     });
     await page.goto("/#/setup?code=ABCD-EFGH-JKMN");
     await page.getByRole("button", { name: /Restore my OpsTend/ }).click();
-    await page.locator('input[name="offsite-endpoint"]').fill("https://s3.example.com");
-    await page.locator('input[name="offsite-bucket"]').fill("copies");
-    await page.locator('input[name="offsite-access_key"]').fill("AKEY");
-    await page.locator('input[name="offsite-secret_key"]').fill("SKEY");
+    await page.locator('input[name="storage-endpoint"]').fill("https://s3.example.com");
+    await page.locator('input[name="storage-bucket"]').fill("copies");
+    await page.locator('input[name="storage-access_key"]').fill("AKEY");
+    await page.locator('input[name="storage-secret_key"]').fill("SKEY");
     const look = page.getByRole("button", { name: "Look for copies" });
     await expect(look).toBeDisabled();
-    await page.locator('input[name="offsite-password"]').fill("wrong");
+    await page.locator('input[name="storage-password"]').fill("wrong");
     await look.click();
     await expect(page.getByText("The repository password is wrong")).toBeVisible();
-    await page.locator('input[name="offsite-password"]').fill("repo-pass");
+    await page.locator('input[name="storage-password"]').fill("repo-pass");
     await look.click();
     const copies = page.getByTestId("restore-copies");
     await expect(copies.getByRole("radio")).toHaveCount(2);
@@ -535,6 +549,21 @@ test("Hermes Agent gets an AI access that looks, and the steps to paste", async 
   await expect(row).toHaveCount(0);
 });
 
+test("Paperclip gets an AI access that looks, and the steps for the connector", async ({ page }) => {
+  await page.goto("/#/settings?tab=api");
+  const card = page.getByTestId("agent-systems");
+  await card.getByRole("button", { name: "Connect Paperclip" }).click();
+  const steps = page.getByTestId("paperclip-steps");
+  await expect(steps).toContainText("1. On the machine that runs Paperclip");
+  await expect(steps).toContainText("OPSTEND_TOKEN_FILE=/etc/opstend-paperclip/token");
+  await expect(steps).toContainText("opstend_paperclip.py");
+  await page.getByRole("button", { name: "I saved it" }).click();
+  const row = page.locator(".item", { hasText: "paperclip" });
+  await expect(row).toContainText("Look only");
+  await row.getByRole("button", { name: "Revoke" }).click();
+  await expect(row).toHaveCount(0);
+});
+
 test("an external host can use your own VPN instead", async ({ page }) => {
   await page.goto("/#/infra/add");
   await page.getByRole("button", { name: /External host/ }).click();
@@ -566,7 +595,7 @@ test("local network access for an application is an explicit choice", async ({ p
 test("public access shows what is published, who may open it and what OpsTend last saw", async ({ page }) => {
   await page.goto("/#/settings?tab=entry");
   await expect(page.getByTestId("entry-provider")).toHaveText("Caddy, run by OpsTend");
-  await expect(page.getByText("It does not ask people to sign in", { exact: false }).first()).toBeVisible();
+  await expect(page.getByText("asks people to sign in first at the service Users and sign-in", { exact: false }).first()).toBeVisible();
   await expect(page.getByTestId("entry-node-edge-01")).toContainText("Let's Encrypt");
   const open = page.getByTestId("entry-status.workshop.example");
   await expect(open).toContainText("open to everyone");
@@ -580,6 +609,37 @@ test("public access shows what is published, who may open it and what OpsTend la
   const card = page.locator("section", { has: page.getByRole("heading", { name: "Public entries" }) });
   await expect(card.getByTestId("entry-push.workshop.example")).toBeVisible();
   await expect(card.getByRole("button", { name: "Withdraw" })).toHaveCount(0);
+});
+
+test("a port of a virtual machine is published from its page, and a TCP port is forwarded", async ({ page }) => {
+  await page.goto("/#/guests/pve%3Ahome%3A101");
+  await page.getByTestId("publish-port").click();
+  const form = page.getByTestId("publish-form");
+  await expect(form.locator('select[name="publish-target"]')).toHaveValue("pve:home:101");
+  await form.locator('input[name="publish-target-port"]').fill("8096");
+  await form.locator('input[name="publish-hostname"]').fill("media.workshop.example");
+  // Without a sign-in service, the form says what would ask people to sign in first.
+  await expect(form).toContainText("no sign-in service runs");
+  await form.getByRole("button", { name: "Prepare" }).click();
+  await expect(page.getByRole("dialog")).toContainText("Publish media (VM 101), port 8096 under media.workshop.example");
+  await page.getByRole("button", { name: "Approve and run" }).click();
+  await expect(page).toHaveURL(/#\/jobs\//);
+  await expect(page.locator(".pill", { hasText: "Done" }).first()).toBeVisible({ timeout: 20_000 });
+  await page.goto("/#/settings?tab=entry");
+  await expect(page.getByTestId("entry-media.workshop.example")).toContainText("media (VM 101), port 8096");
+
+  // TCP: no certificate and no sign-in, so it is opened to everyone only knowingly.
+  await page.getByTestId("publish").click();
+  const tcp = page.getByTestId("publish-form");
+  await tcp.locator('select[name="publish-kind"]').selectOption("guest");
+  await tcp.locator('select[name="publish-target"]').selectOption("pve:home:104");
+  await tcp.getByText("TCP port, forwarded as it is").click();
+  await tcp.locator('input[name="publish-target-port"]').fill("25565");
+  await tcp.locator('input[name="publish-hostname"]').fill("game.workshop.example");
+  await expect(tcp.locator('input[name="publish-open"]')).toBeVisible();
+  await tcp.locator('input[name="publish-open"]').check();
+  await tcp.getByRole("button", { name: "Prepare" }).click();
+  await expect(page.getByRole("dialog")).toContainText("Forward TCP port 25565 of the entry to control-a (container 104), port 25565 - open to everyone");
 });
 
 test("an application is published under a name after its checks, withdrawn and published again", async ({ page }) => {
@@ -790,6 +850,12 @@ test("Settings, Inference: one choice installs an engine and the gateway, and th
   await expect(card.getByTestId("gateway-card")).toContainText("AI gateway (engines elsewhere)");
   await expect(card).toContainText("Zorec would use this model; AI is off.");
   await expect(card.getByRole("heading", { name: "Add a model" })).toBeVisible();
+  // The live model table: every model of it, and the way to add one from Hugging Face.
+  const models = card.getByTestId("model-table");
+  await expect(models.getByTestId("model-row").filter({ hasText: "qwen4-35b-a3b" }).first()).toBeVisible();
+  await expect(models).toContainText("suggested by the release");
+  await models.getByRole("button", { name: "Add from Hugging Face" }).click();
+  await expect(models.getByTestId("model-add").getByRole("textbox", { name: "Hugging Face repository" })).toBeVisible();
 });
 
 test("the catalog groups Inference and opens its gateway setup", async ({ page }) => {

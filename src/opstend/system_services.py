@@ -286,7 +286,7 @@ def _ai_engine(f: _Fleet) -> Filled:
 
 
 def _backups(f: _Fleet) -> Filled:
-    from opstend.workloads import outside
+    from opstend.workloads import locations
 
     linux = {
         n.get("host_id")
@@ -301,25 +301,18 @@ def _backups(f: _Fleet) -> Filled:
             "second host to copy to."
         )
     ]
-    stored = outside.settings(f.rt.store)
-    target = (stored or {}).get("target") or {}
-    if target.get("kind") == "s3":
+    found = locations.targets(f.rt.store)
+    for place, _keep in found:
         sentences.append(
             tr(
-                "A copy goes outside the fleet, encrypted, to S3 storage at {server}.",
-                server=_server(str(target.get("endpoint") or "")),
+                "A copy goes outside the fleet, encrypted, to {name} ({kind}).",
+                name=place.name,
+                kind=place.kind,
             )
         )
-    elif target.get("kind") == "sftp":
-        sentences.append(
-            tr(
-                "A copy goes outside the fleet, encrypted, to the SFTP server {server}.",
-                server=str(target.get("host") or ""),
-            )
-        )
-    else:
+    if not found:
         sentences.append(tr("No copy outside the fleet yet."))
-    return Filled(Provider.BUILTIN, sentences, "/settings?tab=offsite")
+    return Filled(Provider.BUILTIN, sentences, "/settings?tab=storage")
 
 
 def _vulnerability_data(f: _Fleet) -> Filled:

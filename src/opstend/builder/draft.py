@@ -96,6 +96,8 @@ network: {egress: none}  # or {egress: allowlist, egress_hosts: [api.example.org
 tests:                   # prove that it works, run from inside the sandbox network
   - {name: Web interface answers, service: web, port: 8000, path: /, expect_status: [200, 302]}
   - {name: Database accepts connections, service: db, port: 5432, path: tcp}
+  # a service without any port: a command in its running container, exit code 0 passes
+  # - {name: Worker is ready, service: worker, command: [/app/bin/tool, ready]}
 actions:                 # optional: maintenance commands the project documents
   - {id: reindex, label: Rebuild the search index, service: web, command: [/app/bin/tool, reindex]}
 backup_paths: [/var/lib/postgresql/data, /app/data]
@@ -129,7 +131,8 @@ Rules:
 - Every setting needs a `label`. `options` are strings: quote words like "true" or numbers.
 - Settings that are required and not secret need a default.
 - Every service people open needs an HTTP test that proves the software itself answers.
-  Never accept status 404 or 5xx.
+  Never accept status 404 or 5xx. Software without any port gets a command check instead:
+  a cheap command the project documents that ends with exit code 0 when it works.
 - network: egress none unless the software cannot work without reaching hosts you can name.
   Never use placeholder names. You cannot grant full internet or local network access: if
   the software needs it (feed readers, monitors, downloaders), use none and say so in notes.
@@ -405,8 +408,13 @@ def _check_actions(adapter: Adapter, draft: Draft, published: bool = False) -> N
             draft.problems.append(
                 tr("An action names the unknown service {service}", service=action.service)
             )
-        if any(len(a) > 300 or any(ord(c) < 32 for c in a) for a in action.command):
+        if not _short_lines(action.command):
             draft.problems.append(tr("Action {id}: each part is one short line", id=action.id))
+
+
+def _short_lines(command: list[str]) -> bool:
+    """Each part of a command is one short line: at most 300 characters, no control ones."""
+    return all(len(a) <= 300 and not any(ord(c) < 32 or ord(c) == 127 for c in a) for a in command)
 
 
 def _check_tests(adapter: Adapter, draft: Draft) -> None:
@@ -420,9 +428,17 @@ def _check_tests(adapter: Adapter, draft: Draft) -> None:
                 tr("A test names the unknown service {service}", service=test.service)
             )
             continue
+        if test.command is not None:
+            # Run in the service's own running container (`manager.smoke_tests`): it can
+            # do nothing the service itself could not.
+            if not _short_lines(test.command):
+                draft.problems.append(
+                    tr("Check {name}: each part is one short line", name=test.name)
+                )
+            continue
         if test.path != "tcp" and not re.fullmatch(r"/[A-Za-z0-9._~!$&'()*+,;=:@%/?-]*", test.path):
             draft.problems.append(tr("A test path must be tcp or start with /"))
-        if not 1 <= test.port <= 65535:
+        if test.port is None or not 1 <= test.port <= 65535:
             draft.problems.append(tr("invalid port {container}", container=test.port))
         bad = [c for c in test.expect_status if not (200 <= c < 400 or c in (401, 403))]
         if bad or not test.expect_status:
@@ -434,7 +450,8 @@ def _check_tests(adapter: Adapter, draft: Draft) -> None:
             )
     for service in adapter.services:
         if any(p.exposure != Exposure.INTERNAL for p in service.ports):
-            if not any(t.service == service.name for t in adapter.tests):
+            # What people open is checked where they open it: a command is not enough.
+            if not any(t.service == service.name and t.port for t in adapter.tests):
                 draft.problems.append(
                     tr("{service} is opened by people and needs a test", service=service.name)
                 )
@@ -521,7 +538,7 @@ def check(
     the adapter's `build`. Image IDs are always OpsTend's to set, after building.
 
     `published`: an adapter a project publishes itself, which a person takes into the
-    catalog (`opstend.builder.published`). Every safety rule applies; the limits that keep
+    catalog (`opstend.builder.published`), or one a person writes in. Every safety rule applies; the limits that keep
     a draft small enough to test without anybody (resources, number of commands, a default
     for every required setting) do not: the person sees what it asks for before it runs,
     and enters the values its sandbox needs.

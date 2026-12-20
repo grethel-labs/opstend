@@ -1,0 +1,105 @@
+{
+  "schemaVersion": 2,
+  "mediaType": "application/vnd.oci.image.index.v1+json",
+  "manifests": [
+    {
+      "mediaType": "application/vnd.oci.image.manifest.v1+json",
+      "digest": "sha256:6fa071ef8daa2e58b90cbf1710bedca91adbb3bf98693533226f442035b836a6",
+      "size": 1055,
+      "platform": {
+        "architecture": "amd64",
+        "os": "linux"
+      }
+    },
+    {
+      "mediaType": "application/vnd.oci.image.manifest.v1+json",
+      "digest": "sha256:6e878e5168fe4b209103047f6f4cc5805c3d500f12b417a28e25fa1fbdebd3ad",
+      "size": 1055,
+      "platform": {
+        "architecture": "arm64",
+        "os": "linux"
+      }
+    },
+    {
+      "mediaType": "application/vnd.oci.image.manifest.v1+json",
+      "digest": "sha256:00745cb8cfc3261e67d1fd12b043c9ab70ba6764414f4817e2f5b31f9bfa8b95",
+      "size": 1055,
+      "platform": {
+        "architecture": "s390x",
+        "os": "linux"
+      }
+    },
+    {
+      "mediaType": "application/vnd.oci.image.manifest.v1+json",
+      "digest": "sha256:3c9345075278bb2083ef09ab7ecf5406f626f6d2cd9d2d908dfeec35ee4a9205",
+      "size": 1055,
+      "platform": {
+        "architecture": "ppc64le",
+        "os": "linux"
+      }
+    },
+    {
+      "mediaType": "application/vnd.oci.image.manifest.v1+json",
+      "digest": "sha256:1cab3d305abdce20a566ec00e2770a97f2e359acbc0cf3a6a9b2f3a2796ddb95",
+      "size": 1111,
+      "annotations": {
+        "vnd.docker.reference.digest": "sha256:6fa071ef8daa2e58b90cbf1710bedca91adbb3bf98693533226f442035b836a6",
+        "vnd.docker.reference.type": "attestation-manifest"
+      },
+      "platform": {
+        "architecture": "unknown",
+        "os": "unknown"
+      }
+    },
+    {
+      "mediaType": "application/vnd.oci.image.manifest.v1+json",
+      "digest": "sha256:1dc5463c9047099c8c17a67171d8f9099e26e6bfc79c72f1e073d9aebd9821dc",
+      "size": 1111,
+      "annotations": {
+        "vnd.docker.reference.digest": "sha256:6e878e5168fe4b209103047f6f4cc5805c3d500f12b417a28e25fa1fbdebd3ad",
+        "vnd.docker.reference.type": "attestation-manifest"
+      },
+      "platform": {
+        "architecture": "unknown",
+        "os": "unknown"
+      }
+    },
+    {
+      "mediaType": "application/vnd.oci.image.manifest.v1+json",
+      "digest": "sha256:e245182ac3d453f0b313df24ded82d65d87f97e7fc112b6f2f8c4cee7eade12f",
+      "size": 1111,
+      "annotations": {
+        "vnd.docker.reference.digest": "sha256:00745cb8cfc3261e67d1fd12b043c9ab70ba6764414f4817e2f5b31f9bfa8b95",
+        "vnd.docker.reference.type": "attestation-manifest"
+      },
+      "platform": {
+        "architecture": "unknown",
+        "os": "unknown"
+      }
+    },
+    {
+      "mediaType": "application/vnd.oci.image.manifest.v1+json",
+      "digest": "sha256:6de8cab4203b682ff92d33ce947054682a32aece4e3bb64a189ba3851c885bbb",
+      "size": 1111,
+      "annotations": {
+        "vnd.docker.reference.digest": "sha256:3c9345075278bb2083ef09ab7ecf5406f626f6d2cd9d2d908dfeec35ee4a9205",
+        "vnd.docker.reference.type": "attestation-manifest"
+      },
+      "platform": {
+        "architecture": "unknown",
+        "os": "unknown"
+      }
+    }
+  ],
+  "annotations": {
+    "org.opencontainers.image.created": "2026-11-05T12:11:39Z",
+    "org.opencontainers.image.description": "A Fast Vulnerability Scanner for Containers",
+    "org.opencontainers.image.documentation": "https://trivy.dev/v0.76.2/",
+    "org.opencontainers.image.revision": "3f6334d223b52188324af3b9923b4249cd206652",
+    "org.opencontainers.image.source": "https://github.com/aquasecurity/trivy",
+    "org.opencontainers.image.title": "trivy",
+    "org.opencontainers.image.url": "https://www.aquasec.com/products/trivy/",
+    "org.opencontainers.image.vendor": "Aqua Security",
+    "org.opencontainers.image.version": "0.76.2"
+  }
+}

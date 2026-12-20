@@ -58,6 +58,30 @@ def test_catalog_adapters_instantiate():
     assert "allow_anonymous false" in mq.files[0]["content"]
 
 
+def test_vaultwarden_signs_in_through_the_identity_service_only_when_asked():
+    plain = CATALOG["vaultwarden"].instantiate("vault", "Safe", {}, {"admin_token": "s1"})
+    env = {e.name: e for e in plain.services[0].env}
+    assert env["SSO_ENABLED"].value == "false" and env["SIGNUPS_ALLOWED"].value == "false"
+    w = CATALOG["vaultwarden"].instantiate(
+        "vault",
+        "Safe",
+        {
+            "domain": "https://vault.example.org",
+            "sso": True,
+            "sso_authority": "https://auth.example.org/application/o/opstend-client-vault",
+            "sso_client_id": "abc",
+        },
+        {"admin_token": "s1", "sso_client_secret": "s3"},
+    )
+    env = {e.name: e for e in w.services[0].env}
+    assert env["SSO_ENABLED"].value == "true" and env["SSO_ONLY"].value == "true"
+    assert env["SSO_SIGNUPS_ALLOWED"].value == "true" and env["SIGNUPS_ALLOWED"].value == "false"
+    assert env["SSO_AUTH_ONLY_NOT_SESSION"].value == "true"
+    assert env["SSO_CLIENT_SECRET"].secret and "s3" not in str(env["SSO_CLIENT_ID"])
+    assert w.secrets["SSO_CLIENT_SECRET"] == "s3"
+    assert "@sha256:" in w.services[0].image  # pinned by digest
+
+
 def test_internal_workload_gets_internal_network_and_ingress_forwarder():
     w = CATALOG["vaultwarden"].instantiate("vault", "Safe", {}, {"admin_token": "s1"})
     plan = podman_plan(w, "10.0.0.5", [])
@@ -76,9 +100,9 @@ def test_internal_workload_gets_internal_network_and_ingress_forwarder():
     assert any("ADMIN_TOKEN" in x for x in run)
     forwarder = next(a for a in argvs if "vault-in-80" in a)
     assert "10.0.0.5:80:80/tcp" in forwarder
-    config = next(step for step in plan if step.secret == "opstend-vault-in-80-config")
+    config = next(step for step in plan if step.creates == "opstend-vault-in-80-config")
     assert "server app app:80" in config.stdin_text
-    assert any(arg.startswith(f"{config.secret},type=mount,") for arg in forwarder)
+    assert any(arg.startswith(f"{config.creates},type=mount,") for arg in forwarder)
     secret = next(c for c in plan if c.stdin_secret)
     assert secret.stdin_secret == "s1" and "s1" not in " ".join(secret.argv)
 
@@ -834,3 +858,31 @@ async def test_container_preparation_reports_repository_access_and_can_be_retrie
     allowed = True
     assert await manager.execute(plan, agent, None, host_name="cn-test") == [argv]
     assert len(package_calls) == 3 and package_calls[-1][-1] == "aardvark-dns"
+
+
+def _every_network_created(plan):
+    return [c.argv for c in plan if c.argv[:3] == ["podman", "network", "create"]]
+
+
+def test_networks_on_a_host_behind_the_directory_name_its_dns_servers(monkeypatch):
+    """On a host whose resolv.conf has the Directory first, every network OpsTend makes
+    forwards other names to the servers the host had: internal ones too (an egress proxy
+    asks its internal network first) and the way to the Directory."""
+    from opstend import agent
+    from opstend.workloads.models import Connection, Workload
+
+    w = _with_allowlist_secret()
+    w.connections = [Connection(to_workload="db", to_service="sql", port=5432)]
+    monkeypatch.setattr(Workload, "direct_ways", lambda self: [("10.96.0.10", 636)])
+    dns = ["192.0.2.1", "2001:db8::53"]
+    plain = _every_network_created(podman_plan(w, "10.0.0.5", []))
+    made = _every_network_created(podman_plan(w, "10.0.0.5", [], dns=dns))
+    names = [argv[-1] for argv in made]
+    assert names == [argv[-1] for argv in plain]
+    assert {"opstend-wl-jf", "opstend-wl-jf-out", "opstend-wl-jf-dir",
+            "opstend-link-jf-db"} <= set(names)  # fmt: skip
+    assert "--internal" in made[names.index("opstend-wl-jf")]
+    for before, argv in zip(plain, made, strict=True):
+        assert argv == [*before[:-1], "--dns", "192.0.2.1", "--dns", "2001:db8::53", before[-1]]
+        assert "--dns" not in before  # a host without the Directory first: as ever
+        agent.check(argv)

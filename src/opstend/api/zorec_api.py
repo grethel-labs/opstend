@@ -18,7 +18,7 @@ from opstend.core.policy import preset as policy_preset
 from opstend.i18n import tr, trn
 from opstend.zorec import agents
 from opstend.zorec.assistant import console_help
-from opstend.zorec.commands import Decision, classify, decide
+from opstend.zorec.commands import Decision, classify, decide, redact
 from opstend.zorec.providers import (
     PRESETS,
     ModelInfo,
@@ -77,6 +77,12 @@ class AgentAsk(BaseModel):
     history: list[Turn] = Field(
         default_factory=list, max_length=20, description="Earlier turns of this conversation"
     )
+    request_id: str | None = Field(
+        default=None,
+        pattern=r"^[A-Za-z0-9_-]{12,80}$",
+        description="Durable ID of this question. Asking again with the same ID returns the "
+        "same answer and never prepares a second job.",
+    )
 
 
 def describe_target(rt: Runtime, target: str) -> str:
@@ -113,12 +119,23 @@ def public(ai: AISettings) -> dict[str, Any]:
     return data
 
 
+def same_server(stored: ProviderConfig | None, given: ProviderConfig) -> bool:
+    """Whether a provider is still the server its stored key was given for."""
+    if stored is None:
+        return False
+    return (stored.kind, (stored.url or "").rstrip("/")) == (
+        given.kind,
+        (given.url or "").rstrip("/"),
+    )
+
+
 def routes(
     app: FastAPI,
     rt: Runtime,
     viewer: Callable[..., Any],
     admin: Callable[..., Any],
     dump: Callable[[Any], Any],
+    automation: Callable[..., Any],
 ) -> None:
     @app.get("/api/zorec/status")
     async def zorec_status(_: Any = Depends(viewer)) -> dict[str, Any]:
@@ -171,8 +188,9 @@ def routes(
         old = rt.ai
         stored = {p.id: p.secret_id for p in old.providers}
         for p in new.providers:
-            # The client never sees secret ids; keep the stored one unless a new key arrives.
-            p.secret_id = stored.get(p.id)
+            # The client never sees secret ids; keep the stored one unless a new key
+            # arrives. A stored key belongs to one server: it never follows to another.
+            p.secret_id = stored.get(p.id) if same_server(old.provider(p.id), p) else None
             key = body.api_keys.get(p.id)
             if key:
                 p.secret_id = f"zorec-{p.id}"
@@ -180,9 +198,10 @@ def routes(
                     p.secret_id, key, label=f"Zorec: {p.label}", owner=f"zorec/{p.id}"
                 )
                 await rt.write({"op": "put", "kind": "secret", "id": p.secret_id, "data": doc})
-        for gone in set(stored) - set(ids):
-            if stored[gone]:
-                await rt.write({"op": "delete", "kind": "secret", "id": stored[gone]})
+        kept = {p.secret_id for p in new.providers}
+        for secret_id in set(stored.values()) - kept:
+            if secret_id:
+                await rt.write({"op": "delete", "kind": "secret", "id": secret_id})
         await rt.save_ai(new)
         before = {c.value for c in Capability if old.allowed(c)}
         after = {c.value for c in Capability if new.allowed(c)}
@@ -207,7 +226,9 @@ def routes(
         key = body.api_key
         if not key:
             stored = rt.ai.provider(cfg.id)
-            if stored and stored.secret_id:
+            # The stored key only for the server it was given for; for another address
+            # the person enters the key again.
+            if stored and stored.secret_id and same_server(stored, cfg):
                 key = rt.vault.reveal(stored.secret_id)
         try:
             provider = build(cfg, key)
@@ -310,30 +331,36 @@ def routes(
                 403,
                 tr("Zorec does not answer other AI programs. Allow it in Settings → Zorec & AI."),
             )
-        if not limiter.allow(s.name):
-            raise HTTPException(
-                429,
-                tr(
-                    "Zorec answers at most {questions} in {minutes} for one AI access. Wait a "
-                    "moment.",
-                    questions=trn("{count} question", "{count} questions", count=limiter.limit),
-                    minutes=trn(
-                        "{minutes} minute",
-                        "{minutes} minutes",
-                        minutes=round(limiter.window / 60),
-                        by="minutes",
+
+        async def run() -> Any:
+            if not limiter.allow(s.name):
+                raise HTTPException(
+                    429,
+                    tr(
+                        "Zorec answers at most {questions} in {minutes} for one AI access. Wait a "
+                        "moment.",
+                        questions=trn("{count} question", "{count} questions", count=limiter.limit),
+                        minutes=trn(
+                            "{minutes} minute",
+                            "{minutes} minutes",
+                            minutes=round(limiter.window / 60),
+                            by="minutes",
+                        ),
                     ),
-                ),
+                )
+            return await agents.delegate(
+                app,
+                rt,
+                s,
+                body.question,
+                prepare=body.prepare,
+                history=[t.model_dump() for t in body.history],
+                dump=dump,
             )
-        return await agents.delegate(
-            app,
-            rt,
-            s,
-            body.question,
-            prepare=body.prepare,
-            history=[t.model_dump() for t in body.history],
-            dump=dump,
-        )
+
+        if body.request_id:
+            return await agents.once(rt, s, body.request_id, body.question, body.prepare, run)
+        return await run()
 
     @app.post("/api/zorec/console")
     async def console_question(body: ConsoleQuestion, s: Any = Depends(admin)) -> Any:
@@ -346,11 +373,11 @@ def routes(
             )
         answer = await console_help(
             rt.provider,
-            body.question,
+            redact(body.question),
             describe_target(rt, body.target),
-            body.output,
+            redact(body.output),
             s.lang,
-            body.history,
+            [{**turn, "content": redact(turn.get("content", ""))} for turn in body.history],
             mode=rt.ai.execution.console,
             kill_switch=rt.policy.kill_switch,
         )
@@ -386,6 +413,12 @@ def routes(
             out = await shell_on(rt, body.target, body.command)
         except (ValueError, LookupError, PermissionError, OSError) as exc:
             raise HTTPException(409, str(exc)) from exc
+        # The chat shows the output and sends it back to the model: keys stay out.
+        out = {
+            **out,
+            "stdout": redact(out.get("stdout", "")),
+            "stderr": redact(out.get("stderr", "")),
+        }
         rt.audit.record(
             s.user,
             "zorec.run",
@@ -400,8 +433,9 @@ def routes(
         return {**out, "kind": kind}
 
     @app.post("/api/policy/preset")
-    async def apply_preset(body: PresetChoice, s: Any = Depends(admin)) -> Any:
-        """Apply an automation preset: `careful`, `balanced` or `full`."""
+    async def apply_preset(body: PresetChoice, s: Any = Depends(automation)) -> Any:
+        """Apply an automation preset: `careful`, `balanced` or `full`. With an API token
+        only when an administrator allowed it (`PUT /api/tokens/settings`)."""
         if body.preset not in POLICY_PRESETS:
             raise HTTPException(422, tr("Unknown preset"))
         policy = policy_preset(body.preset, rt.policy)

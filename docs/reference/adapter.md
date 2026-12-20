@@ -62,6 +62,32 @@ actions:                                         # commands a person can run
     command: [nginx, -t]
 ```
 
+## Checks
+
+Every adapter proves that its software works with at least one check, in the sandbox
+before anyone approves it, after installing, updating or moving it, and again and again
+while it runs. A check asks a port of a service (HTTP, or `path: tcp` to only open it).
+A service without any port, such as one that only waits for its actions, runs a cheap
+command in its running container instead; exit code 0 passes:
+
+```yaml
+tests:
+  - {name: Web interface answers, service: web, port: 8080, path: /, expect_status: [200]}
+  - {name: The worker is ready, service: worker, command: [worker, ready]}
+```
+
+The command becomes the Podman health check of the service's container, so a service
+has at most one; OpsTend asks Podman to run it, Podman never runs it by itself. What it
+prints is kept short (160 characters), without the application's secrets; the health
+shown for a running application keeps only how it ended. A service that people open
+still needs a check on its port.
+
+A check that fails is tried again for about a minute. While a port gives no answer at
+all and its service is still starting (its container runs and has not restarted), it
+is waited for longer, up to about ten minutes: software that prepares its database on
+the first start passes. A wrong answer, or a service that stops or restarts, ends the
+wait.
+
 ## What is refused
 
 The same rules apply whether a model or a person wrote the file:
@@ -71,7 +97,8 @@ The same rules apply whether a model or a person wrote the file:
   path that leaves the repository,
 - `exposure: public`, full internet access (`egress: internet`) or `lan: true`,
 - a secret with a value or a default,
-- a test that accepts an error page, or no test at all,
+- a test that accepts an error page, or no test at all, and a check command with a part
+  that is longer than one short line,
 - more than 6 services, 4 CPUs, 8 GB memory or 200 GB storage,
 - placeholder hosts such as `example.com` in `egress_hosts`,
 - YAML anchors and aliases, and files in system paths.
@@ -121,7 +148,7 @@ fleet, an adapter that says any of this is not stored; update that node first.
 | `homepage` | string |  | The software's website |
 | `status` | AdapterStatus | `"curated"` | Set by OpsTend: `curated` (built in), `draft`, `tested` (passed its sandbox) or `approved`. Ignored when you import a file. |
 | `provides` | list of Slot |  | Slots this software fills for the whole system; then it counts as a **system service**. Only a person can set it; a model's value is dropped. `public-entry` cannot be claimed by an adapter of your own; see the [slot contract](interfaces.md#public-entry). |
-| `uses` | list of Use |  | Services of the fleet this software uses: `ai-model` (the AI model service) or `vulnerability-data` (the advisories service). OpsTend gives it each one's address and a key of its own as environment variables, and keeps them right; see [Services an application uses](interfaces.md#services-an-application-uses). |
+| `uses` | list of Use |  | Services of the fleet this software uses: `ai-model` (the AI model service), `vulnerability-data` (the advisories service), `ai-engine` (every AI engine) or `directory` (the Directory, an account of its own to read or to manage people and groups). OpsTend gives it each one's address and a key of its own as environment variables, and keeps them right; see [Services an application uses](interfaces.md#services-an-application-uses). |
 | `services` | list of ServiceSpec | **required** | The containers, 1 to 6. Their names must be unique; `egress` is reserved. |
 | `settings` | list of Setting |  | What a person chooses when installing, and the secrets the software needs |
 | `files` | list of ConfigFile |  | Small configuration files written into a container before it starts |
@@ -140,6 +167,7 @@ fleet, an adapter that says any of this is not stored; update that node first.
 | `requires` | Requires |  | What a host **must** offer; applies to all parts, and each part may add to it. A host that does not meet it, or whose answer is not read yet, is never offered. See [Requirements](#requirements-of-a-host). |
 | `prefers` | Prefers |  | What is nicer: changes the order of the hosts that fit, excludes none |
 | `panel` | Panel |  | Pages the application brings into the web app: facts, tables, forms, buttons and a link to its own interface. See [panels](panels.md). |
+| `forward_auth` | ForwardAuth |  | Only with `provides: [identity]`: how the public entry checks sign-in in front of a published name. `service` and `port` (offered with exposure `lan` or `public`, plain HTTP) answer; every request to a guarded name goes to `path` first, a 2xx answer lets it through with `copy_headers` added, any other answer goes back to the person; requests under `prefix` go to the identity service. The adapter also needs the actions `guard-add`, `guard-remove` and `guard-list`; see [Sign-in in front of publications](interfaces.md#sign-in-in-front-of-publications). |
 
 ### Actions
 
@@ -208,6 +236,7 @@ fleet, an adapter that says any of this is not stored; update that node first.
 | `value` | string |  | Its value. A secret never carries one. |
 | `secret` | boolean | `false` | Filled from the encrypted secret store; normally created by a setting of type `secret` |
 | `required` | boolean | `false` | Kept from a repository analysis; settings decide what is required |
+| `trial` | string |  | Its value in a copy on trial (an update, a restore test, a draft), for example the switch of the software's own trial mode; the application in operation keeps `value`. Not for a secret. |
 
 ### Facts
 
@@ -232,6 +261,16 @@ fleet, an adapter that says any of this is not stored; update that node first.
 | `title` | string |  | A heading above the section, in English |
 | `source` | string |  | A read action whose object fills the fields |
 | `submit` | string | **required** | The changing action that takes the values |
+
+### ForwardAuth
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `service` | string | **required** | The service that answers |
+| `port` | integer | **required** | Its container port, plain HTTP |
+| `path` | string | **required** | The check: 2xx means allowed |
+| `prefix` | string | **required** | Paths on a guarded name that belong to the identity service |
+| `copy_headers` | list of string |  | Headers of an allowing answer given to the application |
 
 ### HealthSpec
 
@@ -396,10 +435,11 @@ fleet, an adapter that says any of this is not stored; update that node first.
 | --- | --- | --- | --- |
 | `name` | string | **required** | What the check proves, in plain words |
 | `service` | string | **required** | Which service is asked |
-| `port` | integer | **required** | On which container port |
+| `port` | integer |  | On which container port; a check has a `port` or a `command` |
 | `path` | string | `"/"` | An HTTP path such as `/health`, or `tcp` to only open the port |
 | `expect_status` | list of integer |  | HTTP status codes that count as success: 2xx, 3xx, 401 or 403. Error pages are refused. |
-| `expect_text` | string |  | Text the answer must contain |
+| `expect_text` | string |  | Text the answer (or what the command prints) must contain |
+| `command` | list of string |  | Instead of a port: run in the service's running container, as its Podman health check; passes when it ends with exit code 0 within 30 seconds (and prints `expect_text`, if set) |
 
 ### SourceBuild
 
@@ -432,10 +472,10 @@ fleet, an adapter that says any of this is not stored; update that node first.
 
 | Field | Type | Default | Meaning |
 | --- | --- | --- | --- |
-| `slot` | `ai-model` \\| `vulnerability-data` \\| `ai-engine` | **required** | `ai-model`, `vulnerability-data` or `ai-engine`. Any other slot is refused. |
+| `slot` | `ai-model` \\| `vulnerability-data` \\| `ai-engine` \\| `directory` | **required** | `ai-model`, `vulnerability-data` or `ai-engine`. Any other slot is refused. |
 | `required` | boolean | `false` | `true`: the application is not installed or started while the fleet has no such service. `false` (default): it starts without and is connected as soon as the service is there. |
 | `service` | string |  | Which service of this application receives the variables; all services when empty. Name the one that needs them: the key is then in no other container. |
-| `scope` | `local` \\| `subscription` \\| `cloud` |  | `ai-model` only: how far the application's key reaches. `local` (default): the models of this machine. `subscription`: also the AI subscriptions signed in to the gateway. `cloud`: also cloud models. Anything above `local` is shown in plain words when the application is installed, needs a person's approval each time it is first given, and is shown on the application's page. Refused for `vulnerability-data`, whose key can only read. |
+| `scope` | `local` \\| `subscription` \\| `cloud` \\| `read` \\| `manage` |  | `ai-model` only: how far the application's key reaches. `local` (default): the models of this machine. `subscription`: also the AI subscriptions signed in to the gateway. `cloud`: also cloud models. Anything above `local` is shown in plain words when the application is installed, needs a person's approval each time it is first given, and is shown on the application's page. Refused for `vulnerability-data`, whose key can only read. |
 | `many` | boolean | `false` | `ai-engine` only, where it is required: the application is given every AI engine of the fleet, numbered: `OPSTEND_AI_ENGINE_<n>_URL`, `_TOKEN`, `_CA_FILE`, `_NAME` and `_CONTROL_PORT`. An engine keeps its number while the application is connected to it. An engine adapter says `provides: [ai-engine]`, publishes its API port first and its control port, if any, second, and has the actions `connection`, `client-key-add` and `client-key-revoke`; its host lets only the hosts that use it, and OpsTend's controllers, open those ports. |
 
 ### VolumeSpec
@@ -445,3 +485,4 @@ fleet, an adapter that says any of this is not stored; update that node first.
 | `name` | string | **required** | A plain name; the volume is called `<application>-<name>` |
 | `path` | string | **required** | Where it appears in the container. System paths are refused. |
 | `backup` | boolean | `true` | Whether backups contain it. Set `false` only for caches. |
+| `trial` | `empty` |  | `empty`: a copy on trial (an update, a restore test) gets an empty volume instead of a copy of the application's, because the software's trial mode needs none of it (an AI engine's models). Only with `backup: false`. |

@@ -64,15 +64,23 @@ async def _with_service(
     osv_eco = scanner.osv_ecosystem(ecosystem, os_release)
     if not osv_eco or not packages:
         return HostScan(host.host_id, [scanner.no_source(host.host_id, os_release)], False)
+    name = os_release.get("PRETTY_NAME") or osv_eco
+    notes: list[Finding] = []
+    # Arch Linux ARM: the packages the Arch Linux security tracker cannot speak for are
+    # not asked about (the tracker would say "no flaw", which is not what is known).
+    uncovered = await host.uncovered()
+    if uncovered:
+        packages = [(n, v) for n, v in packages if n not in uncovered]
+        notes = [advisories.no_coverage(host.host_id, name, uncovered)]
+    if not packages:
+        return HostScan(host.host_id, notes, True)
     report = await service.report(
         [{"ecosystem": osv_eco, "name": name, "version": version} for name, version in packages]
     )
-    name = os_release.get("PRETTY_NAME") or osv_eco
-    notes: list[Finding] = []
     own = scanner.own_release(os_release)
     if own is not None:
         report.findings, unknown = await own_release_only(service, report.findings, own)
-        notes = scanner.other_releases(host.host_id, unknown, name)
+        notes += scanner.other_releases(host.host_id, unknown, name)
     gaps = advisories.gaps(report, host.host_id, name)
     return HostScan(
         host.host_id,
