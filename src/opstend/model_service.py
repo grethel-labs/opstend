@@ -927,7 +927,8 @@ def valid_names(names: str) -> list[str]:
 
 _DOWNLOADING = re.compile(r"^downloading https?://\S+ \((\d+(?:\.\d+)?) GB\)$")
 _SHARE = re.compile(r"^(\S+\.gguf): (\d+(?:\.\d+)?) of (\d+(?:\.\d+)?) GB$")
-_SERVING = re.compile(r"^serving (.+) on port (\d+)$")
+# No models in its trial mode (`INFERENCE_TRIAL`): "serving  on port 9444".
+_SERVING = re.compile(r"^serving +(?:(.+?) +)?on port (\d+)$")
 _FAILED = re.compile(r"^(?:failed|invalid configuration): (.+)$")
 # Said once the model files are there: keys and certificate come next.
 _PREPARED = re.compile(
