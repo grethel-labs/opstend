@@ -322,26 +322,92 @@ async def test_an_adapter_update_that_changes_no_image_is_reviewed(rt):
     assert r.state == ReviewState.PASSED and r.images == {}
 
 
+async def _policy_job(rt, key, steps):
+    from opstend.core.jobs import Job
+
+    job = Job(title="t", category="upgrade", target="workload/kuma", reason="r", steps=steps,
+              idempotency_key=key, requested_by="system")  # fmt: skip
+    return await rt.engine.preview(job, auto_approve=True)
+
+
+def _upgrade_proposes(rt, level=None):
+    from opstend.core.policy import Autonomy, Category
+
+    for policy in (rt.governor.policy, rt.policy):
+        policy.autonomy[Category.UPGRADE] = level or Autonomy.PROPOSE
+
+
 async def test_the_rules_look_keeps_a_reviewed_job_the_policy_approved(rt):
     # Found live: a review job of a newer version was asked again at once ("the
     # automation rules changed"), since its category only proposes.
-    from opstend.core.jobs import Job, JobState, Step
-    from opstend.core.policy import Autonomy, Category
+    from opstend.core.jobs import JobState, Step
+    from opstend.core.policy import Autonomy
+    from opstend.workloads.reviews.model import review_id
 
-    rt.governor.policy.autonomy[Category.UPGRADE] = Autonomy.PROPOSE
-    rt.policy.autonomy[Category.UPGRADE] = Autonomy.PROPOSE
-    rid = "kuma:" + "a" * 12
-
-    async def made(key):
-        job = Job(title="t", category="upgrade", target="workload/kuma", reason="r",
-                  steps=[Step(action="app.update.review", params=params(review=rid))],
-                  idempotency_key=key, requested_by="system")  # fmt: skip
-        return await rt.engine.preview(job, auto_approve=True)
-
-    reviewed = await made(f"app-update-review-start:{rid}")
+    _upgrade_proposes(rt)
+    rid = review_id("kuma", {"app": NEW}, "")
+    reviewed = await _policy_job(
+        rt, f"app-update-review-start:{rid}",
+        [Step(action="app.update.review", params=params(review=rid))],
+    )  # fmt: skip
     assert reviewed.state == JobState.SCHEDULED
     await rt._follow_policy()
     assert rt.engine.get(reviewed.id).state == JobState.SCHEDULED
-    rt.policy.autonomy[Category.UPGRADE] = Autonomy.OBSERVE
+    _upgrade_proposes(rt, Autonomy.OBSERVE)
     await rt._follow_policy()
     assert rt.engine.get(reviewed.id).state == JobState.AWAITING_APPROVAL
+
+
+async def test_the_rules_look_keeps_a_takeover_only_of_a_stored_passed_review(rt):
+    """Nothing runs by the rule for reviewed jobs without a stored, passed review of
+    exactly the job's images."""
+    from opstend.core.jobs import JobState, Step
+
+    _, rid = await _passed(rt)
+    _upgrade_proposes(rt)
+
+    def update(images, review=rid):
+        return [Step(action="workload.update",
+                     params={"workload": "kuma", "images": images, "review": review})]  # fmt: skip
+
+    key = f"app-update-review:{rid}"
+    other = "ghcr.io/acme/kuma:2.1@sha256:" + "d" * 64
+    cases = {
+        "exact": (key, update({"app": NEW})),
+        "other bytes": (key, update({"app": other})),
+        "another review named": (key, update({"app": NEW}, review="kuma:" + "0" * 12)),
+        "another action": (key, [Step(action="workload.remove", params={"workload": "kuma"})]),
+        "no key": ("app-update:kuma:x", update({"app": NEW})),
+        "a look-alike key": (f"app-update-reviewer:{rid}", update({"app": NEW})),
+    }
+    made = {}
+    for name, (k, steps) in cases.items():
+        made[name] = await _policy_job(rt, k, steps)
+        await rt._follow_policy()
+        expected = JobState.SCHEDULED if name == "exact" else JobState.AWAITING_APPROVAL
+        assert rt.engine.get(made[name].id).state == expected, name
+        if name == "exact":
+            await rt.engine.withdraw(made[name].id, "next case")
+    # The review is cancelled (or was never stored): its takeover asks a person.
+    exact = await _policy_job(rt, key, update({"app": NEW}))
+    r = store.get(rt.store, rid)
+    r.state = ReviewState.CANCELLED
+    await store.save(rt, r)
+    await rt._follow_policy()
+    assert rt.engine.get(exact.id).state == JobState.AWAITING_APPROVAL
+
+
+async def test_the_kill_switch_pauses_a_reviewed_job(rt):
+    from opstend.core.jobs import JobState, Step
+    from opstend.workloads.reviews.model import review_id
+
+    _upgrade_proposes(rt)
+    rid = review_id("kuma", {"app": NEW}, "")
+    job = await _policy_job(
+        rt, f"app-update-review-start:{rid}",
+        [Step(action="app.update.review", params=params(review=rid))],
+    )  # fmt: skip
+    rt.policy.kill_switch = True
+    await rt._follow_policy()
+    after = rt.engine.get(job.id)
+    assert after.state == JobState.SCHEDULED and "kill switch" in after.message

@@ -172,6 +172,7 @@ from opstend.workloads.models import Workload, WorkloadState
 from opstend.workloads.registry import Registry
 from opstend.workloads.reviews import demo as review_demo
 from opstend.workloads.reviews import runner as review_runner
+from opstend.workloads.reviews import store as review_store
 from opstend.zorec import selection
 from opstend.zorec.assistant import Zorec
 from opstend.zorec.providers import Kind, Provider, ProviderConfig, ProviderError
@@ -1814,11 +1815,11 @@ class Runtime:
                 for step in job.steps
             )
             app_job = any(step.action == operations.ACTION for step in job.steps)
-            # A review of the rule `autonomous` and the takeover of a passed one: the
-            # policy approved them by its narrow rule, which holds unless the category
-            # only reports (core.policy, `reviewed`). Only the policy approves jobs with
-            # these keys (a job from outside cannot name a review).
-            reviewed = (job.idempotency_key or "").startswith("app-update-review")
+            # A review of the rule `autonomous` and the takeover of a review stored as
+            # passed, with exactly its images: the policy approved them by its narrow
+            # rule, which holds unless the category only reports (core.policy,
+            # `reviewed`). Anything else asks a person again.
+            reviewed = review_store.vouches(self.store, job)
             allowed = Autonomy(level) == Autonomy.AUTO or (
                 reviewed and Autonomy(level) != Autonomy.OBSERVE
             )

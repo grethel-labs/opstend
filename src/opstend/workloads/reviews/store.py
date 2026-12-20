@@ -110,3 +110,41 @@ def update_state(store: Any, workload_id: str) -> dict[str, Any] | None:
         ReviewState.FAILED: first or tr("The review failed."),
     }
     return {**out, "state": str(newest.state), "job": newest.job, "text": texts[newest.state]}
+
+
+REVIEW_START = "app-update-review-start:"
+TAKEOVER = "app-update-review:"
+
+
+def vouches(store: Any, job: Any) -> bool:
+    """Whether a job is what the rule for reviewed jobs approves: the review of an offer
+    (it changes nothing but makes a backup), or the takeover of a review stored as passed,
+    with exactly the images and adapter version that review tried. Anything else, also a
+    job with such a key, is not."""
+    from opstend.workloads.reviews.model import review_id
+
+    key = str(job.idempotency_key or "")
+    start = key.startswith(REVIEW_START)
+    if not start and not key.startswith(TAKEOVER):
+        return False
+    rid = key.removeprefix(REVIEW_START if start else TAKEOVER)
+    action = "app.update.review" if start else "workload.update"
+    if not job.steps:
+        return False
+    for step in job.steps:
+        p = step.params
+        images = dict(p.get("images") or {})
+        if step.action != action or p.get("review") != rid:
+            return False
+        if review_id(str(p.get("workload") or ""), images, str(p.get("adapter") or "")) != rid:
+            return False
+        if job.target != f"workload/{p.get('workload')}":
+            return False
+    if start:
+        return True
+    found = get(store, rid)
+    return (
+        found is not None
+        and found.state == ReviewState.PASSED
+        and all(dict(s.params.get("images") or {}) == found.images for s in job.steps)
+    )
