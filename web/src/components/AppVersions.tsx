@@ -17,12 +17,14 @@ export type Advisory = {
 };
 export type VersionItem = {
   service: string; current: string; candidate: string; kind: "rebuild" | "patch" | "minor" | "major";
-  failed: { reason: string; at: string } | null; notes?: Notes | null;
+  failed: Failed | null; notes?: Notes | null;
 };
+/** `no_trial`: no trial on a copy was possible (its downloads do not fit beside it); a person may update without one. */
+type Failed = { reason: string; at: string; no_trial?: boolean };
 /** A newer version of the application's adapter: what it changes, in plain words. */
 export type AdapterOffer = {
   current: string | null; version: string; images: Record<string, string>; changes: string[];
-  asks: boolean; fixes_only: boolean; blocked: string; failed: { reason: string; at: string } | null;
+  asks: boolean; fixes_only: boolean; blocked: string; failed: Failed | null;
 };
 export type Versions = {
   workload: string; name: string; policy: "automatic" | "ask" | "off"; checked_at: string | null; error: string; items: VersionItem[]; adapter: AdapterOffer | null;
@@ -86,7 +88,7 @@ export function AppVersions({ workload, canAct, onAction }: { workload: string; 
   // Everything that is not a major version installs together.
   const together = data.items.filter((i) => i.kind !== "major" && !i.failed);
   const single = data.items.filter((i) => i.kind === "major" || i.failed);
-  const update = (items: VersionItem[]) => onAction("update", { images: Object.fromEntries(items.map((i) => [i.service, i.candidate])) });
+  const update = (items: VersionItem[], untried = false) => onAction("update", { images: Object.fromEntries(items.map((i) => [i.service, i.candidate])), ...(untried ? { allow_without_trial: true } : {}) });
 
   return (
     <Card title={t("Versions")} sub={t("A new version first has to work on a copy of your data. If it fails afterwards, data and version go back.")}
@@ -102,7 +104,7 @@ export function AppVersions({ workload, canAct, onAction }: { workload: string; 
       {error && <div className="banner warn small">{error}</div>}
       {data.error && <div className="banner warn small">{t("Not every version could be looked up: {error}", { error: data.error })}</div>}
       <Advisories data={data} />
-      {data.adapter && <AdapterUpdate offer={data.adapter} canAct={canAct} onUpdate={() => onAction("update", { adapter: data.adapter?.version })} />}
+      {data.adapter && <AdapterUpdate offer={data.adapter} canAct={canAct} onUpdate={(untried) => onAction("update", { adapter: data.adapter?.version, ...(untried ? { allow_without_trial: true } : {}) })} />}
       {data.items.length === 0 && !data.adapter && <Empty>{data.checked_at ? t("Up to date, checked {when}.", { when: when(data.checked_at, lang) }) : t("Not checked yet.")}</Empty>}
       {together.length > 0 && (
         <div className="item small">
@@ -112,11 +114,13 @@ export function AppVersions({ workload, canAct, onAction }: { workload: string; 
       )}
       {single.map((i) => (
         <div key={i.service + i.candidate} className="item small">
-          <div className="row between"><VersionLine item={i} />{i.failed && <Pill state="failed">{t("Did not work")}</Pill>}</div>
+          <div className="row between"><VersionLine item={i} />{i.failed && (i.failed.no_trial ? <Pill state="warning">{t("No trial possible")}</Pill> : <Pill state="failed">{t("Did not work")}</Pill>)}</div>
           {i.failed && <span>{i.failed.reason}</span>}
           {i.kind === "major" && !i.failed && <span className="muted">{beyondLevel(i) ? t("This application installs only fix releases by itself. Read the release notes first.") : t("Major versions often change how data is stored. Read the release notes first.")}</span>}
           <ReleaseNotes notes={i.notes} />
-          {canAct && <div><button className="btn small" onClick={() => update([i])}>{i.failed ? t("Try again") : t("Update")}</button></div>}
+          {i.failed?.no_trial && <WithoutTrial />}
+          {canAct && <div className="row"><button className="btn small" onClick={() => update([i])}>{i.failed ? t("Try again") : t("Update")}</button>
+            {i.failed?.no_trial && <button className="btn small" onClick={() => update([i], true)}>{t("Update without a trial")}</button>}</div>}
         </div>
       ))}
     </Card>
@@ -246,18 +250,26 @@ function Advisories({ data }: { data: Versions }) {
   );
 }
 
+/** Why an update can go without its trial on a copy, and what still protects it. */
+function WithoutTrial() {
+  const t = useT();
+  return <span className="banner warn small">{t("No trial on a copy was possible: the application's downloads do not fit on its host a second time. You can update without the trial. A backup is made right before and is the way back; only a person signed in to OpsTend can approve it.")}</span>;
+}
+
 /** A newer version of the application's adapter, with what it changes and updating to it. */
-function AdapterUpdate({ offer, canAct, onUpdate }: { offer: AdapterOffer; canAct: boolean; onUpdate: () => void }) {
+function AdapterUpdate({ offer, canAct, onUpdate }: { offer: AdapterOffer; canAct: boolean; onUpdate: (untried: boolean) => void }) {
   const t = useT();
   return (
     <div className="item small" data-testid="adapter-update">
-      <div className="row between"><b>{t("Adapter {before} → {after}", { before: offer.current ?? "–", after: offer.version })}</b>{offer.failed && <Pill state="failed">{t("Did not work")}</Pill>}</div>
+      <div className="row between"><b>{t("Adapter {before} → {after}", { before: offer.current ?? "–", after: offer.version })}</b>{offer.failed && (offer.failed.no_trial ? <Pill state="warning">{t("No trial possible")}</Pill> : <Pill state="failed">{t("Did not work")}</Pill>)}</div>
       <span className="muted">{t("A newer version of the description OpsTend runs this application from. It is built again from it; settings, secrets and data stay.")}</span>
       {offer.changes.length > 0 ? <ul className="small">{offer.changes.map((c) => <li key={c}>{c}</li>)}</ul> : <span>{t("Nothing changes that runs.")}</span>}
       {offer.asks && !offer.blocked && <span className="muted">{t("It may reach more than before, so it never installs by itself.")}</span>}
       {offer.failed && <span>{offer.failed.reason}</span>}
       {offer.blocked && <div className="banner warn small">{offer.blocked}</div>}
-      {canAct && !offer.blocked && <div><button className="btn small primary" onClick={onUpdate}>{offer.failed ? t("Try again") : t("Update")}</button></div>}
+      {offer.failed?.no_trial && !offer.blocked && <WithoutTrial />}
+      {canAct && !offer.blocked && <div className="row"><button className="btn small primary" onClick={() => onUpdate(false)}>{offer.failed ? t("Try again") : t("Update")}</button>
+        {offer.failed?.no_trial && <button className="btn small" onClick={() => onUpdate(true)}>{t("Update without a trial")}</button>}</div>}
     </div>
   );
 }

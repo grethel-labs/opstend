@@ -6,7 +6,7 @@ import { useCan, useData, useLang, useRoute, useT, when, useTn } from "../lib";
 
 type About = { label?: string; standard?: string; reads?: string[]; actions?: string[]; tested?: string; official?: boolean };
 export type SourceInfo = {
-  id: string; type: string; name: string; site: string | null; origin: "app" | "file" | "router";
+  id: string; type: string; name: string; site: string | null; origin: "app" | "file" | "router" | "proxmox";
   ok: boolean | null; problem: string | null; gaps: string[]; counts: Record<string, number>;
   since?: string; kept?: boolean; deprecated_key?: string | null; host_id?: string; address?: string | null;
   capabilities: string[]; about: About;
@@ -25,7 +25,7 @@ export function useSourceWords() {
   const reads: Record<string, string> = {
     devices: t("Devices"), ports: t("Ports"), links: t("Neighbours (LLDP)"), clients: t("Clients"),
     networks: t("Networks and VLANs"), firewall: t("Firewall rules"), port_forwards: t("Port forwards"),
-    dhcp_leases: t("DHCP leases"),
+    dhcp_leases: t("DHCP leases"), tunnels: t("VPN tunnels"),
   };
   const actions: Record<string, string> = {
     device_restart: t("Restart a device"), device_upgrade: t("Install firmware"), poe_cycle: t("Restart PoE on a port"),
@@ -52,7 +52,7 @@ export function NetworkSources() {
   const words = useSourceWords();
   const [adding, setAdding] = useState(useRoute().params.has("type"));
   if (!data) return <Loading />;
-  const origin = { app: t("added in the app"), file: t("from the configuration file"), router: t("a Linux machine OpsTend manages") };
+  const origin = { app: t("added in the app"), file: t("from the configuration file"), router: t("a Linux machine OpsTend manages"), proxmox: t("a Proxmox system OpsTend uses") };
   return (
     <>
       <Card title={t("Network sources")} sub={t("Everything OpsTend knows about your network comes from these. Several sources are joined by MAC address, LLDP and address.")}

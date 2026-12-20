@@ -34,16 +34,20 @@ def test_the_image_that_runs_is_scanned_once_and_trivy_is_pinned():
     found = images.images([APP, other, {**APP, "id": "gone", "state": "removed"}])
     assert found["docker.io/library/ghost@sha256:" + "a" * 64] == ["blog"]
     assert found["docker.io/library/mysql:8"] == ["blog", "blog2"]
-    assert "@sha256:" in images.TRIVY and images.bom_command("x")[:3] == ["podman", "run", "--rm"]
+    assert "@sha256:" in images.TRIVY
 
 
 def test_findings_land_on_each_application_and_a_failed_scan_says_so():
     class Runner:
         async def run(self, argv, **_):
-            ok = "mysql" not in argv[-1]
-            return Result(
-                argv, 0 if ok else 1, json.dumps(BOM) if ok else "", "" if ok else "pull failed"
-            )
+            missing = "mysql" in argv[-1]
+            if argv[:3] == ["podman", "image", "exists"]:
+                return Result(argv, 1 if missing else 0, "", "")
+            if argv[:2] == ["podman", "pull"] and missing:
+                return Result(argv, 1, "", "pull failed")
+            if argv[:3] == ["podman", "image", "inspect"]:
+                return Result(argv, 0, "a" * 64 + " linux/amd64", "")
+            return Result(argv, 0, json.dumps(BOM), "")
 
     service = advisories.Client(
         "https://advisories.example", KEY, transport=httpx.MockTransport(FakeAdvisories())

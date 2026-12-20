@@ -10,11 +10,12 @@ anyone can use them in production.
 
 from __future__ import annotations
 
+import functools
 import re
 import secrets as pysecrets
 from enum import StrEnum
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import yaml
 from pydantic import (
@@ -38,6 +39,8 @@ from opstend.workloads.models import (
     Use,
     Workload,
 )
+from opstend.workloads.panel import Panel
+from opstend.workloads.panel import validate as panel_problems
 
 CATALOG_DIR = Path(__file__).resolve().parent.parent / "catalog"
 
@@ -112,12 +115,37 @@ class ConfigFile(Model):
 
 
 class SmokeTest(Model):
+    """A check that the software works: its answer on a port (HTTP, or `path: tcp` for an
+    open port), or, for a service without a port, a command run in its running container
+    that ends with exit code 0 (see `opstend.workloads.manager.smoke_tests`).
+    """
+
     name: str
     service: str
-    port: int
+    port: int | None = Field(default=None, exclude_if=lambda value: value is None)
     path: str = "/"
     expect_status: list[int] = Field(default_factory=lambda: [200])
     expect_text: str | None = None
+    command: list[str] | None = Field(
+        default=None,
+        min_length=1,
+        max_length=8,
+        exclude_if=lambda value: value is None,
+        description="Instead of a port: run in the service's running container, as its "
+        "Podman health check; passes when it ends with exit code 0 within 30 seconds (and "
+        "prints `expect_text`, if set)",
+    )
+
+    @model_validator(mode="after")
+    def _port_or_command(self) -> SmokeTest:
+        if (self.port is None) == (self.command is None):
+            raise ValueError(f"check {self.name}: give either a port or a command")
+        if self.command is not None and (self.path != "/" or self.expect_status != [200]):
+            raise ValueError(
+                f"check {self.name}: a command check has no path or expect_status; its "
+                "exit code counts"
+            )
+        return self
 
 
 class ControlAction(Model):
@@ -130,6 +158,88 @@ class ControlAction(Model):
     help: str = Field(default="", max_length=300)
     service: str
     command: list[str] = Field(min_length=1, max_length=20)
+    # Panel v1 (see `opstend.workloads.panel` and docs/reference/panels.md).
+    read: bool = Field(
+        default=False,
+        description="Only reads: runs for viewers directly, without a job, and may be a "
+        "panel's `source`",
+    )
+    input: dict[str, Any] | None = Field(
+        default=None,
+        description="A JSON Schema (2020-12) of an object: the input, given as JSON on stdin. "
+        "OpsTend checks it before anything runs.",
+    )
+    role: Literal["operator", "admin"] = Field(
+        default="operator",
+        description="Who may run and approve a changing action: `operator` or `admin`. Read "
+        "actions are for viewers.",
+    )
+    preview: bool = Field(
+        default=False,
+        description="OpsTend first runs the command with `OPSTEND_PREVIEW=1`; the `effect` it "
+        "prints is shown in the job's preview",
+    )
+    secret: list[str] = Field(
+        default_factory=list,
+        max_length=20,
+        description="Keys of the result that are shown once, and never stored or logged",
+    )
+
+    @property
+    def in_panel(self) -> bool:
+        """Whether it is made for a panel: it reads, takes input, asks for an administrator,
+        previews or shows values once. Such an action runs only through the panel, which
+        keeps those promises (see `opstend.workloads.panel_run`)."""
+        return bool(
+            self.read
+            or self.input is not None
+            or self.role != "operator"
+            or self.preview
+            or self.secret
+        )
+
+    @field_validator("input")
+    @classmethod
+    def _input_is_a_schema(cls, value: dict[str, Any] | None) -> dict[str, Any] | None:
+        if value is None:
+            return None
+        import json
+
+        import jsonschema
+
+        try:
+            jsonschema.Draft202012Validator.check_schema(value)
+        except jsonschema.SchemaError:
+            value = {}
+        if value.get("type") != "object" or len(json.dumps(value)) > 16384:
+            raise ValueError("input must be a JSON Schema (2020-12) of an object, at most 16 KB")
+        return value
+
+    @model_validator(mode="after")
+    def _read_shows_nothing_once(self) -> ControlAction:
+        if self.read and self.secret:
+            raise ValueError(
+                f"action {self.id}: a read action shows nothing once; secret is for changing "
+                "actions"
+            )
+        return self
+
+    @model_serializer(mode="wrap")
+    def _as_before_unless_used(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        """Written as before panels existed unless it uses them: a node of an earlier
+        version reads stored adapters strictly."""
+        data: dict[str, Any] = handler(self)
+        unused: dict[str, Any] = {
+            "read": False,
+            "input": None,
+            "role": "operator",
+            "preview": False,
+            "secret": [],
+        }
+        for key, value in unused.items():
+            if key in data and data[key] == value:
+                del data[key]
+        return data
 
 
 class FirstStart(Model):
@@ -164,6 +274,38 @@ class SourceBuild(Model):
     @classmethod
     def _hosts(cls, value: list[str]) -> list[str]:
         return NetworkPolicy(egress=Egress.ALLOWLIST, egress_hosts=value).egress_hosts
+
+
+class ForwardAuth(Model):
+    """How the public entry asks an identity service whether a request may pass (only an
+    adapter that provides the slot `identity` says this; see `opstend.entry.guard`). The
+    entry sends every request to a guarded name first to `path` of `service:port`; a 2xx
+    answer lets it through with `copy_headers` added, any other answer goes back to the
+    person (the sign-in page). Requests under `prefix` go to the identity service itself.
+    """
+
+    service: str = Field(min_length=1, max_length=60, description="The service that answers")
+    port: int = Field(ge=1, le=65535, description="Its container port, plain HTTP")
+    path: str = Field(
+        pattern=r"^/[A-Za-z0-9._~/-]{0,200}$", description="The check: 2xx means allowed"
+    )
+    prefix: str = Field(
+        pattern=r"^/[A-Za-z0-9._~/-]{0,200}/$",
+        description="Paths on a guarded name that belong to the identity service",
+    )
+    copy_headers: list[str] = Field(
+        default_factory=list,
+        max_length=20,
+        description="Headers of an allowing answer given to the application",
+    )
+
+    @field_validator("copy_headers")
+    @classmethod
+    def _headers(cls, value: list[str]) -> list[str]:
+        for name in value:
+            if not re.fullmatch(r"X-[A-Za-z0-9-]{1,60}", name):
+                raise ValueError(f"{name!r} is not a header an identity service may set (X-...)")
+        return value
 
 
 class AdapterStatus(StrEnum):
@@ -206,6 +348,10 @@ class Adapter(Model):
     # add to it (`services[].requires`). See `opstend.deploy.needs`.
     requires: Requires | None = None
     prefers: Prefers | None = None
+    # Pages the application brings into the web app (see `opstend.workloads.panel`).
+    panel: Panel | None = None
+    # `identity` only: how the public entry checks sign-in in front of a published name.
+    forward_auth: ForwardAuth | None = None
 
     @model_serializer(mode="wrap")
     def _leave_out_what_is_unused(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
@@ -215,10 +361,42 @@ class Adapter(Model):
         data: dict[str, Any] = handler(self)
         if not data.get("uses"):
             data.pop("uses", None)
-        for name in ("requires", "prefers"):  # the same for requirements
+        for name in ("requires", "prefers", "panel", "forward_auth"):  # the same for these
             if data.get(name) is None:
                 data.pop(name, None)
         return data
+
+    @model_validator(mode="after")
+    def _panel_is_sound(self) -> Adapter:
+        if problems := panel_problems(self):
+            raise ValueError("panel: " + "; ".join(problems))
+        return self
+
+    @model_validator(mode="after")
+    def _forward_auth_is_sound(self) -> Adapter:
+        found = self.forward_auth
+        if found is None:
+            return self
+        if Slot.IDENTITY not in self.provides:
+            raise ValueError("forward_auth: only an adapter that provides identity checks sign-in")
+        service = next((s for s in self.services if s.name == found.service), None)
+        if service is None:
+            raise ValueError(f"forward_auth: the adapter has no service {found.service}")
+        port = next((p for p in service.ports if p.container == found.port), None)
+        if port is None or port.exposure == Exposure.INTERNAL:
+            raise ValueError(
+                f"forward_auth: the service {found.service} must offer port {found.port} "
+                "beyond its own network (exposure lan or public)"
+            )
+        return self
+
+    @model_validator(mode="after")
+    def _one_check_command_per_service(self) -> Adapter:
+        # It becomes the Podman health check of the service's container (plan.service_args).
+        checked = [t.service for t in self.tests if t.command is not None]
+        if len(set(checked)) != len(checked):
+            raise ValueError("tests: a service has at most one check with a command")
+        return self
 
     @model_validator(mode="after")
     def _uses_are_sound(self) -> Adapter:
@@ -363,6 +541,12 @@ def load_builtin() -> dict[str, Adapter]:
     return out
 
 
+@functools.cache
+def builtin_names() -> dict[str, str]:
+    """The English name of each catalog adapter, by id (they ship with the release)."""
+    return {a.id: a.name for a in load_builtin().values()}
+
+
 def adapter_from_spec(spec: Any, origin: str | None) -> Adapter:
     """Draft an adapter from an analyzed repository (deploy.analyzer.WorkloadSpec). A
     service without a published image is built from the repository at the commit that
@@ -427,6 +611,7 @@ __all__ = [
     "ControlAction",
     "Exposure",
     "FirstStart",
+    "ForwardAuth",
     "HealthSpec",
     "PortSpec",
     "Setting",
@@ -443,7 +628,7 @@ __all__ = [
 
 def texts(adapter: dict[str, Any]) -> list[str]:
     """Human-facing English texts of an adapter, for the language catalogs."""
-    out = [adapter.get("description") or ""]
+    out = [adapter.get("name") or "", adapter.get("description") or ""]
     for s in adapter.get("settings") or []:
         out += [s.get("label") or "", s.get("help") or ""]
     out += [d.get("reason") or "" for d in _devices(adapter)]
@@ -467,8 +652,9 @@ def localized(adapter: dict[str, Any]) -> dict[str, Any]:
     from opstend.i18n import translate as lookup
 
     data = dict(adapter)
-    if data.get("description"):
-        data["description"] = lookup(data["description"])
+    for key in ("name", "description"):
+        if data.get(key):
+            data[key] = lookup(data[key])
     data["settings"] = [
         {**s, **{k: lookup(s[k]) for k in ("label", "help") if s.get(k)}}
         for s in data.get("settings") or []

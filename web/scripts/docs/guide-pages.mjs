@@ -79,8 +79,8 @@ export const views = [
     title: { en: "Restore from the storage outside the fleet" },
     intro: { en: "You need the storage's details, the repository password and the recovery code. They are used for this restore only." },
     marks: [
-      { find: css(".seg"), en: "S3 or SFTP, as in **Settings → Off-site**." },
-      { find: field("offsite-password"), en: "The repository password OpsTend showed when the storage was set up." },
+      { find: css(".seg"), en: "S3, SFTP, WebDAV, Internxt, rclone or REST, as in **Settings → Storage**." },
+      { find: field("storage-password"), en: "The repository password OpsTend showed when the storage was set up." },
       { find: button("Look for copies"), en: "Lists the copies there, newest first. Then enter the recovery code and restore." },
     ],
   },
@@ -247,14 +247,14 @@ export const views = [
     ],
   },
   {
-    id: "offsite", area: "settings", url: "/#/settings?tab=offsite", steps: async (page, t) => button("Set up storage")(page, t).click(),
+    id: "offsite", area: "settings", url: "/#/settings?tab=storage", steps: async (page, t) => button("Add storage")(page, t).click(),
     title: { en: "Backups outside the fleet" },
     intro: {
-      en: "An encrypted copy of every newest backup in S3 or on an SFTP server elsewhere. More: [backups](../../backups.md#outside-the-fleet).",
+      en: "An encrypted copy of every newest backup in S3, on an SFTP, WebDAV or REST server, in Internxt or in any rclone storage, elsewhere. More: [backups](../../backups.md#outside-the-fleet).",
     },
     marks: [
-      { find: (page, t) => page.getByRole("group", { name: t("Kind of storage") }), en: "S3 storage, or a server of yours over SFTP." },
-      { find: field("offsite-keep-daily"), en: "How many daily, weekly and monthly copies stay." },
+      { find: (page, t) => page.getByRole("group", { name: t("Kind of storage") }), en: "S3, SFTP, WebDAV, Internxt, rclone or a REST server." },
+      { find: field("storage-append_only"), en: "Tick it if the server refuses deleting: OpsTend then never thins out its copies there." },
       { find: button("Check and save"), en: "OpsTend tries the storage before it keeps it. A new repository gets a password that appears only once." },
     ],
   },

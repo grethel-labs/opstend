@@ -241,3 +241,30 @@ async def test_a_move_carries_the_keys_to_the_new_hub():
     vpn = found.load()
     standby = found.hub(vpn, found.private_key(), vip=False, standby=True)
     assert standby.peers[0].preshared_key == psk
+
+
+async def test_a_peer_that_lost_its_node_is_linked_to_it_again_and_gets_its_keys():
+    # Found live on an owner's cluster: the peer of the node outside had no node_id, so
+    # its preshared key was never renewed and its public entry got no passage.
+    found, store, tunnel = site()
+    await an_existing_peer(found, store)
+    vpn = found.load()
+    vpn.peers[0].node_id = None
+    await found.save(vpn)
+    assert await found.link_nodes() == ["node-e"]
+    assert found.load().peers[0].node_id == "node-e"
+    assert await found.link_nodes() == [], "nothing to do the second time"
+    done = await found.keep_keys()
+    assert done is not None and tunnel.hub_psk == tunnel.peer_psk
+
+
+async def test_a_peer_is_never_linked_to_a_node_it_cannot_be():
+    found, store, _ = site()
+    await an_existing_peer(found, store)
+    vpn = found.load()
+    # Another address than any node's, and a node that already has its peer.
+    vpn.peers[0].node_id = None
+    vpn.peers[0].address = "10.213.0.9"
+    await found.save(vpn)
+    assert await found.link_nodes() == []
+    assert found.load().peers[0].node_id is None

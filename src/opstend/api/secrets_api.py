@@ -10,10 +10,10 @@ import time
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any, Literal
 
-from fastapi import Depends, FastAPI, HTTPException
+from fastapi import Depends, FastAPI, HTTPException, Response
 from pydantic import BaseModel, ConfigDict, Field
 
-from opstend import openbao, secretstore
+from opstend import appaccess, openbao, secretstore
 from opstend.core.jobs import Job, Step
 from opstend.i18n import tr, trn
 
@@ -67,6 +67,57 @@ class Mode(BaseModel):
     unseal: Literal["auto", "manual"]
     # Going to automatic: the shares, which OpsTend then keeps.
     shares: list[str] = Field(default_factory=list, max_length=10)
+
+
+class Writer(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    enabled: bool = Field(
+        description="true: switch the writer on (or get a new secret ID); false: off"
+    )
+
+
+class Renew(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    keep_old: bool = Field(default=False, description="earlier secret IDs stay valid")
+
+
+class NewValue(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    path: str = Field(max_length=500, description="below `apps/<name>/`, e.g. `ws-main/anna`")
+    field: str = Field(default="password", max_length=64)
+    value: str | None = Field(default=None, max_length=4096, description="empty: generate")
+    generate: bool = False
+    length: int = Field(default=appaccess.LENGTH, ge=16, le=128)
+
+
+class ValueRef(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    path: str = Field(max_length=500)
+    field: str = Field(default="password", max_length=64)
+
+
+class EntryRef(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    path: str = Field(max_length=500)
+
+
+class Rights(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    # Manual mode: the unseal key shares, passed on to OpenBao and kept nowhere.
+    shares: list[str] = Field(default_factory=list, max_length=10)
+    restart: bool = Field(default=False, description="cancel a root generation under way")
+
+
+def refused(exc: Exception) -> HTTPException:
+    """The answer for what `opstend.appaccess` refused, with its reason."""
+    if isinstance(exc, LookupError):
+        return HTTPException(404, str(exc))
+    if isinstance(exc, (appaccess.Conflict, openbao.Unavailable)):
+        return HTTPException(409, str(exc))
+    return HTTPException(422, str(exc))
+
+
+FAILS = (LookupError, ValueError, appaccess.Conflict, openbao.Unavailable)
 
 
 def routes(
@@ -179,7 +230,7 @@ def routes(
         raise no_way_back()
 
     @app.post("/api/secrets/move")
-    async def move(body: Move, s: Any = Depends(admin)) -> Any:
+    async def move(body: Move, s: Any = Depends(interactive)) -> Any:
         """Move what is still in the built-in store (an updated fleet) into OpenBao, as a
         job with a preview, a check and a way back. `to: builtin` is refused.
         """
@@ -306,3 +357,162 @@ def routes(
         rt.audit.record(s.user, "secrets.revoke", f"node/{body.node}", detail={"area": body.area})
         await secretstore.keep_nodes(rt)
         return await node_access(s)
+
+    # -- access for applications outside OpsTend (opstend.appaccess) -------------------
+
+    @app.get("/api/secrets/apps")
+    async def app_accesses(_: Any = Depends(admin)) -> dict[str, Any]:
+        """Whether OpsTend may manage the access of applications outside it in OpenBao
+        (`rights.state`: ok, missing, unknown, none; `lines`: what your own OpenBao's
+        policy for OpsTend needs), and every access: name, read prefixes, secret ID
+        settings and expiry, whether OpenBao still has it. Never a role ID or secret ID.
+        """
+        return await appaccess.overview(rt)
+
+    @app.post("/api/secrets/apps")
+    async def make_app_access(
+        body: appaccess.AccessRequest, response: Response, s: Any = Depends(interactive)
+    ) -> dict[str, Any]:
+        """Give an application outside OpsTend read access below `apps/<name>/`: policy
+        and AppRole `opstend-app-<name>` in OpenBao, tokens for 15 minutes. The answer
+        carries the role ID and a secret ID once; OpsTend keeps neither.
+        """
+        response.headers["Cache-Control"] = "no-store"
+        try:
+            return await appaccess.create(rt, body, s.user)
+        except FAILS as exc:
+            raise refused(exc) from exc
+
+    @app.post("/api/secrets/apps/{name}/secret-id")
+    async def renew_app_access(
+        name: str, body: Renew, response: Response, s: Any = Depends(interactive)
+    ) -> dict[str, Any]:
+        """A new secret ID for an access, shown once with its role ID. The earlier ones
+        stop working unless `keep_old` (to hand over without a gap).
+        """
+        response.headers["Cache-Control"] = "no-store"
+        try:
+            return await appaccess.renew(rt, name, body.keep_old, s.user)
+        except FAILS as exc:
+            raise refused(exc) from exc
+
+    @app.post("/api/secrets/apps/{name}/writer")
+    async def set_app_writer(
+        name: str, body: Writer, response: Response, s: Any = Depends(interactive)
+    ) -> dict[str, Any]:
+        """Switch the optional writer of an access on or off (off by default). The writer
+        is a second AppRole `opstend-app-<name>.writer` that can only create and update
+        below the access's prefixes: it cannot read, list or delete. Switching on again
+        issues a new secret ID and ends the old ones; the answer carries the writer's
+        role ID and secret ID once.
+        """
+        response.headers["Cache-Control"] = "no-store"
+        try:
+            return await appaccess.set_writer(rt, name, body.enabled, s.user)
+        except FAILS as exc:
+            raise refused(exc) from exc
+
+    @app.delete("/api/secrets/apps/{name}")
+    async def remove_app_access(name: str, s: Any = Depends(interactive)) -> dict[str, Any]:
+        """End an access: its AppRole and policy go from OpenBao at once. Its values stay
+        until they are removed one by one.
+        """
+        try:
+            await appaccess.remove(rt, name, s.user)
+        except FAILS as exc:
+            raise refused(exc) from exc
+        return await appaccess.overview(rt)
+
+    @app.get("/api/secrets/apps/{name}/values")
+    async def app_values(name: str, _: Any = Depends(admin)) -> list[dict[str, Any]]:
+        """The entries below `apps/<name>/`: path, and the fields OpsTend stored there
+        (`known: false` for an entry made elsewhere). Never a value.
+        """
+        try:
+            return await appaccess.values(rt, name)
+        except FAILS as exc:
+            raise refused(exc) from exc
+
+    @app.post("/api/secrets/apps/{name}/values")
+    async def put_app_value(
+        name: str, body: NewValue, response: Response, s: Any = Depends(interactive)
+    ) -> dict[str, Any]:
+        """Store one field of an entry below `apps/<name>/`: the `value` given, or with
+        `generate` a random one of `length` letters and digits, which the answer carries
+        once. Other fields of the entry stay.
+        """
+        response.headers["Cache-Control"] = "no-store"
+        if body.generate == bool(body.value):
+            raise HTTPException(422, tr("Give a value, or let OpsTend make one."))
+        try:
+            return await appaccess.put_value(rt, name, body.path, body.field,
+                                             None if body.generate else body.value,
+                                             body.length, s.user)  # fmt: skip
+        except FAILS as exc:
+            raise refused(exc) from exc
+
+    @app.post("/api/secrets/apps/{name}/values/reveal")
+    async def reveal_app_value(
+        name: str, body: ValueRef, response: Response, s: Any = Depends(interactive)
+    ) -> dict[str, str]:
+        """One value, for a person in the web app; each time is recorded with access,
+        path and field.
+        """
+        response.headers["Cache-Control"] = "no-store"
+        try:
+            value = await appaccess.reveal(rt, name, body.path, body.field, s.user)
+        except FAILS as exc:
+            raise refused(exc) from exc
+        return {"path": body.path, "field": body.field, "value": value}
+
+    @app.post("/api/secrets/apps/{name}/values/remove")
+    async def remove_app_value(
+        name: str, body: EntryRef, s: Any = Depends(interactive)
+    ) -> dict[str, bool]:
+        """Delete an entry below `apps/<name>/` with every version of it."""
+        try:
+            await appaccess.remove_value(rt, name, body.path, s.user)
+        except FAILS as exc:
+            raise refused(exc) from exc
+        return {"ok": True}
+
+    @app.post("/api/secrets/rights")
+    async def upgrade_rights(body: Rights, s: Any = Depends(interactive)) -> Any:
+        """Once, for an OpenBao OpsTend runs that was set up before application accesses
+        existed: the host agent where OpenBao runs makes a one-time root token over
+        OpenBao's local socket with generate-root and the unseal key shares (kept ones in
+        automatic mode, `shares` in manual mode), writes OpsTend's compiled policy and
+        revokes the token at once, also on failure. The token never leaves the agent;
+        nothing of the shares or the token is kept. 409 while OpenBao must be updated to
+        the adapter with that socket first. Poll the task under
+        `/api/onboarding/tasks/{id}`.
+        """
+        from opstend.api.app import dump
+
+        settings = secretstore.load(rt)
+        if settings.provider != "managed":
+            raise HTTPException(409, tr("OpsTend gets its rights in your own OpenBao or Vault "
+                                        "from you: add the lines shown to its policy."))  # fmt: skip
+        shares = [x.strip() for x in body.shares if x.strip()]
+        if settings.unseal == "manual" and len(shares) < settings.threshold:
+            raise HTTPException(422, trn("Give {count} unseal key share.",
+                                         "Give {count} unseal key shares.",
+                                         count=settings.threshold))  # fmt: skip
+        if rt.demo:
+            raise HTTPException(409, tr("The demo has no OpenBao; this works on real systems."))
+        if not appaccess.has_socket(rt, settings.workload):
+            raise HTTPException(409, tr("Update OpenBao first: the newer version of its "
+                                        "adapter has the local socket OpsTend needs for "
+                                        "this. OpenBao restarts once."))  # fmt: skip
+
+        async def work(progress: Any) -> dict[str, Any]:
+            try:
+                result = await appaccess.upgrade(rt, shares, body.restart, progress)
+            except Exception:
+                rt.audit.record(s.user, "secrets.rights", secretstore.TARGET, outcome="failed")
+                raise
+            rt.audit.record(s.user, "secrets.rights", secretstore.TARGET)
+            return result
+
+        return dump(rt.tasks.start("secrets-rights",
+                                   tr("Give OpsTend more rights in OpenBao"), work))  # fmt: skip

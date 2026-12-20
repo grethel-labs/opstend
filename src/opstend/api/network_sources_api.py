@@ -74,8 +74,9 @@ def routes(
 ) -> None:
     @app.get("/api/network/sources")
     async def list_sources(_: Any = Depends(viewer)) -> list[dict[str, Any]]:
-        """Every network source (UniFi, SNMP, OPNsense, OpenWrt, MikroTik, Linux routers):
-        where it comes from (`origin`: `app`, `file` or `router`), what it reads and can
+        """Every network source (UniFi, SNMP, OPNsense, OpenWrt, MikroTik, Linux routers, the
+        firewall of each Proxmox system): where it comes from (`origin`: `app`, `file`,
+        `router` or `proxmox`), what it reads and can
         change, and how its last read went (`ok`, `problem`, `gaps`, `counts`, `since`).
         Secrets are never part of the answer."""
         return network_modules.overview(rt)

@@ -165,6 +165,9 @@ class Application(BaseHTTPRequestHandler):
             except OSError:
                 pass
             return
+        if self.path == "/who":
+            said = f"user={self.headers.get('X-Authentik-Username')}"
+            return self.answer(said.encode())
         if self.path == "/slow":
             time.sleep(2)
         seen = (
@@ -178,6 +181,36 @@ class Application(BaseHTTPRequestHandler):
         while left > 0:
             left -= len(self.rfile.read(min(left, 65536)))
         self.answer(b"taken")
+
+
+class SignIn(BaseHTTPRequestHandler):
+    """An identity service as the entry asks it (contract C2): a person with the cookie
+    may pass and is named in a header; anyone else is sent to its sign-in page."""
+
+    protocol_version = "HTTP/1.1"
+    asked: list[tuple[str, str, str, int]] = []  # method, path, forwarded uri, body bytes
+
+    def log_message(self, *_):
+        pass
+
+    def answer(self, status: int, body: bytes, *headers: tuple[str, str]) -> None:
+        self.send_response(status)
+        self.send_header("Content-Length", str(len(body)))
+        for name, value in headers:
+            self.send_header(name, value)
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_GET(self):
+        length = int(self.headers.get("Content-Length") or 0)
+        SignIn.asked.append(
+            (self.command, self.path, self.headers.get("X-Forwarded-Uri", ""), length)
+        )
+        if self.path.startswith("/outpost.goauthentik.io/start"):
+            return self.answer(200, b"the sign-in page")
+        if "signed-in=anna" in self.headers.get("Cookie", ""):
+            return self.answer(200, b"", ("X-Authentik-Username", "anna"))
+        return self.answer(302, b"", ("Location", "/outpost.goauthentik.io/start"))
 
 
 class Local(Runner):
@@ -207,6 +240,13 @@ class Local(Runner):
             return Result(list(argv), 0, json.dumps(hostside.count(asked, str(lab.folder))), "")
         if argv[:3] == ["podman", "exec", "-i"]:
             real = [CADDY, *argv[5:]]
+        elif (
+            argv[:2] == ["podman", "run"]
+            and "--connect-to" not in argv
+            and argv[-1].startswith(("http://", "https://"))
+        ):
+            # The target asked directly, from the entry's network: here, from this host.
+            real = [CURL, *argv[argv.index("--cap-drop=ALL") + 2 :]]
         elif argv[:2] == ["podman", "run"] and "--connect-to" not in argv:
             # The check of an image of one's own: what would run in a container of it.
             real = [CADDY, *argv[argv.index("caddy") + 1 :]]
@@ -243,6 +283,8 @@ class Lab:
         self.caddy: subprocess.Popen | None = None
         self.app = ThreadingHTTPServer(("127.0.0.1", 0), Application)
         threading.Thread(target=self.app.serve_forever, daemon=True).start()
+        self.sign_in = ThreadingHTTPServer(("127.0.0.1", 0), SignIn)
+        threading.Thread(target=self.sign_in.serve_forever, daemon=True).start()
         self.hosts = Local(self)
         self.store = Store()
         for host_id in (EDGE, HOME):
@@ -329,6 +371,7 @@ class Lab:
         for process in self.processes:
             process.wait(20)
         self.app.shutdown()
+        self.sign_in.shutdown()
 
     def options(self) -> caddy.Options:
         w = Workload.model_validate(self.store.get("workload", "entry"))
@@ -533,6 +576,79 @@ def websocket(lab) -> ssl.SSLSocket:
 
 async def test_websockets_pass(lab):
     websocket(lab).close()
+
+
+def guarded_config(lab, sign_in: int, application: int) -> dict:
+    guard = caddy.Guard(
+        dial=f"127.0.0.1:{sign_in}",
+        path="/outpost.goauthentik.io/auth/caddy",
+        prefix="/outpost.goauthentik.io/",
+        copy_headers=("X-Authentik-Username",),
+    )
+    routes = [
+        caddy.Route("media.test.example", f"127.0.0.1:{application}", guard=guard),
+        caddy.Route("inside.test.example", f"127.0.0.1:{application}", certificate="internal"),
+    ]
+    return caddy.config(routes, lab.options())
+
+
+async def test_a_guarded_name_asks_the_identity_service_before_the_application(lab):
+    entry = service.entries(lab.store, CATALOG)[0]
+    sign_in, application = lab.sign_in.server_address[1], lab.app.server_address[1]
+    await service._load(lab.ctx, entry, guarded_config(lab, sign_in, application))
+    try:
+        SignIn.asked.clear()
+        # Not signed in: the identity service's answer, nothing of the application.
+        code, headers, body, _ = lab.curl("media.test.example", "/secret?x=1")
+        assert code == 302 and headers["location"] == "/outpost.goauthentik.io/start", body
+        # As Caddy's own forward_auth: the query stays, the address is in a header.
+        assert SignIn.asked == [("GET", "/outpost.goauthentik.io/auth/caddy?x=1", "/secret?x=1", 0)]
+        # Its own paths reach it.
+        assert lab.curl("media.test.example", "/outpost.goauthentik.io/start")[2] == (
+            "the sign-in page"
+        )
+        # Signed in: the application, told who it is; a name a client sends is not taken.
+        code, _, body, _ = lab.curl(
+            "media.test.example", "/who", "-H", "Cookie: signed-in=anna",
+            "-H", "X-Authentik-Username: admin",
+        )  # fmt: skip
+        assert (code, body) == (200, "user=anna")
+        code, _, body, _ = lab.curl(
+            "media.test.example", "/who", "-H", "X-Authentik-Username: admin"
+        )
+        assert code == 302 and "user=" not in body
+        # An upload is checked without its body, and then reaches the application whole.
+        SignIn.asked.clear()
+        code, _, body, _ = lab.curl(
+            "media.test.example", "/", "-H", "Cookie: signed-in=anna", "--data-binary", "x" * 5000
+        )
+        assert (code, body) == (200, "taken") and SignIn.asked[0][0] == "GET"
+        assert SignIn.asked[0][3] == 0, "the body never goes to the identity service"
+        # A WebSocket passes once the identity service said yes.
+        context = ssl.create_default_context(cafile=str(lab.trusted))
+        context.minimum_version = ssl.TLSVersion.TLSv1_2
+        raw = socket.create_connection(("127.0.0.1", lab.https), timeout=10)
+        tls = context.wrap_socket(raw, server_hostname="media.test.example")
+        tls.sendall(WEBSOCKET_ASK.replace(b"\r\n\r\n", b"\r\nCookie: signed-in=anna\r\n\r\n"))
+        got = b""
+        while not got.endswith(b"\x81\x02hi"):
+            part = tls.recv(4096)
+            assert part, got
+            got += part
+        tls.close()
+        assert got.startswith(b"HTTP/1.1 101")
+        # The identity service does not answer: 503 and never the application.
+        await service._load(lab.ctx, entry, guarded_config(lab, free_port(), application))
+        code, _, body, _ = lab.curl("media.test.example", "/who", "-H", "Cookie: signed-in=anna")
+        assert (code, body) == (503, caddy.NO_SIGN_IN_TEXT)
+        assert lab.curl("media.test.example", "/outpost.goauthentik.io/start")[0] == 503
+        # The application does not answer: its own failure, not a sign-in problem.
+        await service._load(lab.ctx, entry, guarded_config(lab, sign_in, free_port()))
+        code, _, body, _ = lab.curl("media.test.example", "/", "-H", "Cookie: signed-in=anna")
+        assert code == 502 and caddy.NO_SIGN_IN_TEXT.strip() not in body
+    finally:
+        await service.sync(lab.ctx)
+    assert lab.curl("media.test.example", "/who")[2] == "user=None", "unguarded again"
 
 
 async def test_a_request_in_flight_survives_loading_a_new_configuration(lab):

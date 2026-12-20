@@ -1,7 +1,8 @@
 """Proxmox VE through its native REST API.
 
-Authentication uses an API token with the least privileges the enabled
-features need. Proxmox stays the authority for its resources; every action is
+Authentication uses an API token: OpsTend's own (the role `OpsTend` with every
+privilege, as the owner decided; `onboarding.proxmox`) or one a person made for the
+configuration file with the privileges the features they use need. Proxmox stays the authority for its resources; every action is
 a native task that OpsTend follows until it finishes and then reads back.
 """
 
@@ -43,7 +44,9 @@ GB = 1024 * MB
 
 
 class ProxmoxError(RuntimeError):
-    pass
+    def __init__(self, message: str, status: int | None = None) -> None:
+        super().__init__(message)
+        self.status = status  # the HTTP status of the answer, when there was one
 
 
 def parse_net(value: str) -> dict[str, str]:
@@ -84,9 +87,13 @@ class Proxmox:
         # Other members of the same cluster, used when the current node stops answering.
         self.urls = [self.url, *(u.rstrip("/") for u in fallback_urls or [])]
         self.cluster = cluster
+        self.token_id = token_id  # user@realm!name, never the secret
         self.task_poll = task_poll
         self.task_timeout = task_timeout
         self._auth = f"PVEAPIToken={token_id}={token_secret}"
+        self._secret = token_secret
+        self._cert_pem = cert_pem
+        self._transport = transport
         self._tls = pinned_context(cert_pem)
         self._client = httpx.AsyncClient(
             base_url=f"{self.url}/api2/json",
@@ -98,6 +105,21 @@ class Proxmox:
 
     async def close(self) -> None:
         await self._client.aclose()
+
+    def fresh(self, url: str | None = None) -> Proxmox:
+        """A new client for the same system, with the same token and its own connections:
+        a way to see whether new connections still get through (an open one would carry
+        on through a firewall that drops new ones). Close it when done."""
+        return Proxmox(
+            url or self.url,
+            self.token_id,
+            self._secret,
+            cluster=self.cluster,
+            cert_pem=self._cert_pem,
+            transport=self._transport,
+            task_poll=self.task_poll,
+            task_timeout=self.task_timeout,
+        )
 
     async def _send(self, method: str, path: str, **kw: Any) -> httpx.Response:
         # Requests that never reached a node are safe to repeat on another member. Reads
@@ -125,7 +147,8 @@ class Proxmox:
                 else resp.text[:200]
             )
             raise ProxmoxError(
-                f"{method} {path}: {resp.status_code} {reason or resp.reason_phrase}"
+                f"{method} {path}: {resp.status_code} {reason or resp.reason_phrase}",
+                status=resp.status_code,
             )
         return resp.json().get("data")
 
@@ -135,8 +158,11 @@ class Proxmox:
     async def post(self, path: str, **data: Any) -> Any:
         return await self._req("POST", path, data=data)
 
-    async def delete(self, path: str) -> Any:
-        return await self._req("DELETE", path)
+    async def put(self, path: str, **data: Any) -> Any:
+        return await self._req("PUT", path, data=data)
+
+    async def delete(self, path: str, **params: Any) -> Any:
+        return await self._req("DELETE", path, params=params or None)
 
     async def wait_task(self, node: str, upid: str) -> None:
         loop = asyncio.get_running_loop()
@@ -256,23 +282,62 @@ class Proxmox:
             observed=Observed(source="proxmox-api"),
         )
 
+    async def _agent_addresses(
+        self, node: str, vmid: int, config: dict[str, Any]
+    ) -> dict[str, list[str]]:
+        """IPv4 addresses (address/prefix) a running VM's guest agent reports, by MAC in
+        lower case. Empty when the agent is off in the VM's options or does not answer."""
+        if not {"1", "enabled=1"} & set(str(config.get("agent", "0")).split(",")):
+            return {}
+        try:
+            resp = await self._send(
+                "GET",
+                f"/nodes/{node}/qemu/{vmid}/agent/network-get-interfaces",
+                timeout=httpx.Timeout(5.0, connect=4.0),
+            )
+        except httpx.HTTPError:
+            return {}
+        if resp.status_code >= 400:
+            return {}
+        found: dict[str, list[str]] = {}
+        for iface in ((resp.json().get("data") or {}).get("result")) or []:
+            mac = str(iface.get("hardware-address") or "").lower()
+            for a in iface.get("ip-addresses") or []:
+                if a.get("ip-address-type") != "ipv4" or not a.get("ip-address"):
+                    continue
+                if a["ip-address"].startswith("127."):
+                    continue
+                found.setdefault(mac, []).append(f"{a['ip-address']}/{a.get('prefix', 32)}")
+        return found
+
     async def _guest(self, r: dict[str, Any]) -> Guest:
         kind = GuestKind.VM if r["type"] == "qemu" else GuestKind.LXC
         node, vmid = r["node"], r["vmid"]
         config = await self.get(f"/nodes/{node}/{r['type']}/{vmid}/config")
+        running = r.get("status") == "running"
+        seen = await self._agent_addresses(node, vmid, config) if kind == GuestKind.VM else {}
         nics = []
         for key, value in sorted(config.items()):
             if not re.fullmatch(r"net\d+", key):
                 continue
             parsed = parse_net(value)
+            mac = parsed.get("hwaddr")
             ip = parsed.get("ip")
+            if kind == GuestKind.VM:
+                # A VM's address is what its guest agent reports for that card; without
+                # an answer, the fixed address cloud-init gave it. None while stopped.
+                ip = parse_net(config.get(f"ipconfig{key[3:]}", "")).get("ip")
+                ips = seen.get((mac or "").lower()) or ([ip] if ip else [])
+                ips = ips if running else []
+            else:
+                ips = [ip] if ip else []
             nics.append(
                 Nic(
                     name=parsed.get("name", key),
-                    mac=parsed.get("hwaddr"),
+                    mac=mac,
                     bridge=parsed.get("bridge"),
                     vlan=int(parsed["tag"]) if parsed.get("tag", "").isdigit() else None,
-                    ips=[ip] if ip and ip not in ("dhcp", "manual") else [],
+                    ips=[i for i in ips if i not in ("dhcp", "manual")],
                     firewall=parsed.get("firewall") == "1",
                 )
             )

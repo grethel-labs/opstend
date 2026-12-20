@@ -37,9 +37,18 @@ class Category(StrEnum):
     SANDBOX = "sandbox"  # remove expired sandboxes
     # Install and repair OpsTend's own system services (the vulnerability data service).
     SYSTEM = "system"
+    # Settings of the containers OpsTend runs beside applications (such as the port
+    # forwarders) that cannot change in place: made anew, in the maintenance window.
+    MAINTENANCE = "maintenance"
 
 
-DISRUPTIVE = {Category.PATCH, Category.UPGRADE, Category.POWER, Category.NETWORK}
+DISRUPTIVE = {
+    Category.PATCH,
+    Category.UPGRADE,
+    Category.POWER,
+    Category.NETWORK,
+    Category.MAINTENANCE,
+}
 
 
 class Budget(Model):
@@ -108,6 +117,7 @@ class Policy(Model):
             Category.POWER: Autonomy.PROPOSE,
             Category.SANDBOX: Autonomy.AUTO,
             Category.SYSTEM: Autonomy.AUTO,
+            Category.MAINTENANCE: Autonomy.AUTO,
         }
     )
     budget: Budget = Field(default_factory=Budget)
@@ -123,6 +133,13 @@ class Policy(Model):
             autonomy = {
                 **autonomy,
                 Category.SYSTEM.value: autonomy.get(Category.RESCHEDULE.value, Autonomy.PROPOSE),
+            }
+        # One stored before `maintenance` existed: OpsTend's own helper containers are
+        # kept up as freely as services are restarted.
+        if Category.MAINTENANCE.value not in autonomy and autonomy:
+            autonomy = {
+                **autonomy,
+                Category.MAINTENANCE.value: autonomy.get(Category.RESTART.value, Autonomy.PROPOSE),
             }
         return autonomy
 
@@ -207,12 +224,12 @@ class Governor:
         if history and now - history[-1] < timedelta(minutes=budget.cooldown_minutes):
             return Decision(
                 verdict=Verdict.BLOCKED,
-                reason=tr("Cooldown active; needs you."),
+                reason=tr("Cooldown active."),
             )
         if len(history) >= budget.max_actions:
             return Decision(
                 verdict=Verdict.BLOCKED,
-                reason=tr("Retry budget used up; needs you."),
+                reason=tr("Retry budget used up."),
             )
         if category in DISRUPTIVE and not urgent and not self.policy.window.is_open(now):
             start, _ = self.policy.window.next_open(now)

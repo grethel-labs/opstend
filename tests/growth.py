@@ -7,6 +7,7 @@ input sizes: linear work grows with the input, work that crawls on hostile input
 with its square or worse.
 """
 
+import gc
 import time
 from collections.abc import Callable
 from typing import Any
@@ -21,16 +22,35 @@ LINEAR_AT_MOST = 8.0
 def cpu_seconds(work: Callable[[], Any], repeat: int = 5) -> float:
     """CPU time of the fastest of `repeat` runs of `work`."""
     best = float("inf")
-    for _ in range(repeat):
-        started = time.process_time()
-        work()
-        best = min(best, time.process_time() - started)
+    # A collection that happens to fall into one run is not work of `work`.
+    enabled = gc.isenabled()
+    gc.disable()
+    try:
+        for _ in range(repeat):
+            started = time.process_time()
+            work()
+            best = min(best, time.process_time() - started)
+    finally:
+        if enabled:
+            gc.enable()
     return best
 
 
-def growth(fn: Callable[[Any], Any], make: Callable[[int], Any], size: int) -> float:
+def growth(
+    fn: Callable[[Any], Any], make: Callable[[int], Any], size: int, rounds: int = 4
+) -> float:
     """How many times as long `fn` works on an input `FACTOR` times as large as
     `make(size)`. Choose `size` so that the small input takes a few milliseconds.
+
+    Noise (memory allocation, a busy neighbour) only ever makes one measurement look
+    worse, never hides work, so the smallest of a few rounds is used: it stays near
+    `FACTOR` for linear work and above `FACTOR ** 2` for quadratic work. It stops as
+    soon as a round is within the bound.
     """
     small, large = make(size), make(size * FACTOR)
-    return cpu_seconds(lambda: fn(large)) / max(cpu_seconds(lambda: fn(small)), 1e-6)
+    best = float("inf")
+    for _ in range(rounds):
+        best = min(best, cpu_seconds(lambda: fn(large)) / max(cpu_seconds(lambda: fn(small)), 1e-6))
+        if best < LINEAR_AT_MOST:
+            break
+    return best

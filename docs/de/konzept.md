@@ -62,7 +62,8 @@ die einzige verbindliche Quelle, und sie zählt nur, was auf echten Systemen lä
 - Sicherheitsscans der Linux-Hosts, sortiert danach, was gerade ausgenutzt wird; Sicherheitsupdates laufen als Aufträge im Wartungsfenster. Updates werden unter Debian, Ubuntu, AlmaLinux, Fedora, openSUSE, Alpine und Arch gefunden und installiert, mit echten Updates auf Lab-Maschinen erprobt.
 - OpsTend aktualisiert sich selbst aus der App, einen Controller nach dem anderen und den führenden zuletzt, mit Signaturprüfung und Zurückgehen, wenn die neue Version nicht antwortet. Auf Lab-Maschinen mit zwei veröffentlichten Releases erprobt.
 - Das neueste Backup jeder Anwendung wird verschlüsselt in einen Speicher außer Haus kopiert (S3 oder SFTP), übertragen wird nur Geändertes, und es lässt sich zurückholen. Mit S3 und SFTP auf Lab-Maschinen erprobt.
-- OpsTend sichert seinen eigenen Stand auf jeden Knoten und, wenn ein Speicher außer Haus eingerichtet ist, außerhalb der Flotte, verschlüsselt für einen Wiederherstellungscode, den nur du hast. Mit einem verbliebenen Controller arbeitet es weiter; ohne einen wird es auf einer neuen Maschine wiederhergestellt. Anwendungen, deren Daten weg sind, startet es nie leer. Beide Wege auf Lab-Maschinen erprobt, auch nach dem Verlust eines ganzen Standorts.
+- Kopien außerhalb der Flotte werden zurückgelesen und mit dem verglichen, was beim Senden festgehalten wurde (nach jeder Kopie, jede Woche oder auf Wunsch); die neueste geprüfte Kopie jeder Anwendung und von OpsTends eigenem Stand bleibt beim Ausdünnen alter Kopien erhalten, und eine Kopie, die die Prüfung nicht besteht, wird gemeldet. Wiederherstellungen nennen ihre Kopie mit dem vollen Namen des Snapshots. Wiederherstellungsübungen werden mit erreichtem Wiederherstellungspunkt und -zeit festgehalten. Live getestet mit S3 (Garage) auf einer Labormaschine, auch mit einem beschädigten Objekt.
+- OpsTend sichert seinen eigenen Stand auf jeden Knoten und, wenn ein Speicher außerhalb der Flotte eingerichtet ist, außerhalb der Flotte, verschlüsselt für einen Wiederherstellungscode, den nur du hast. Mit einem verbliebenen Controller arbeitet es weiter; ohne einen wird es auf einer neuen Maschine wiederhergestellt. Anwendungen, deren Daten weg sind, startet es nie leer. Beide Wege auf Lab-Maschinen erprobt, auch nach dem Verlust eines ganzen Standorts.
 - Anwendungen werden jede Nacht auf einen anderen Host gesichert, bei kleinen Datenmengen mit höchstens wenigen Sekunden Unterbrechung. Das neueste Backup stellt OpsTend zum Beweis in einer abgeschotteten Sandbox wieder her; jede Anwendung lässt sich auf jedes Backup zurücksetzen.
 - Auch auf deinen eigenen Rechnern speichert jedes Backup nur, was sich geändert hat, verschlüsselt mit restic auf dem Host, der es aufbewahrt, und nur Geändertes geht über das Netz.
 - Anwendungen aktualisieren sich selbst - neu gebaute Images und Fehlerkorrekturen im Wartungsfenster, neuere Versionen nach Rückfrage. Jede Version muss zuerst an einer Datenkopie laufen; scheitert sie im Betrieb, kommen Daten und exakt die alte Version zurück. Auf echten Systemen erprobt, einschließlich einer Datenbankmigration.
@@ -78,9 +79,12 @@ die einzige verbindliche Quelle, und sie zählt nur, was auf echten Systemen lä
 **Noch nicht**
 
 - Hosts ohne verwaltetes Proxmox, Snapper oder das unterstützte ZFSBootMenu-Layout haben keinen Weg zurück. Bleibt der Agent auf einem ZFSBootMenu-Host unerreichbar, ist die Konsole nötig. Der Test auf physischer Hardware steht aus.
-- Für Arch Linux ARM gibt es keine Quelle für Schwachstellendaten: seine Sicherheitsupdates werden nicht unterschieden.
+- Speicherorte (mehrere Backup-Ziele der Arten S3, SFTP, WebDAV, rclone, Internxt und restic-REST-Server, jedes mit Weg zur Wiederherstellung) liefen am 13. Dezember 2026 auf Lab-Maschinen mit SFTP, WebDAV, einem rclone-Remote und einem restic-REST-Server, samt Wiederherstellung auf einer neuen Maschine. Internxt ist noch nicht mit einem echten Konto ausprobiert und braucht einen Internxt-Tarif, der rclone erlaubt.
+- Für Arch Linux ARM gibt es zu Paketen, die nur dort gebaut werden (Kernel, Board- und eigene Repository-Pakete), keine Schwachstellendaten: Sie werden als nicht abgedeckt aufgeführt, ihre Sicherheitsupdates werden nicht unterschieden.
 - Sicherheitsmeldungen brauchen eine genaue Version aus dem Image oder seiner verifizierten GitHub-Revision.
 - Eine Anwendung über einen Eingangsknoten veröffentlichen ist auf Lab-Maschinen gelaufen, mit einer eigenen Zertifizierungsstelle des Labs, nicht mit Let's Encrypt und öffentlichem DNS.
+- Eine virtuelle Maschine, einen Host oder eine private Adresse veröffentlichen und TCP- und UDP-Ports vom Eingang weiterleiten ist nur mit Stellvertretern erprobt, noch nicht auf echten Hosts.
+- Die Prüfungen von Proxmox VE selbst (Firewall, zweite Faktoren, API-Token, Sicherungen und die Rolle von OpsTend) und seine Firewall als nur lesende Netzquelle liefen auf einem Labor-Proxmox VE 9.2.2 (14. Dezember 2026) und sind gegen dort aufgezeichnete Antworten getestet. Die Firewall im Labor hatte noch keine Regeln, und die Aktualisierung der Rolle von OpsTend ist noch nicht freigegeben gelaufen.
 
 <a id="adapters"></a>
 
@@ -102,7 +106,7 @@ die einzige verbindliche Quelle, und sie zählt nur, was auf echten Systemen lä
 
 **Noch nicht**
 
-- Aus Quellcode gebaute Images kommen nur aus öffentlichen Repositorys auf GitHub, GitLab.com und Codeberg.
+- Aus Quellcode gebaute Images kommen von GitHub, GitLab.com, Codeberg und von Forges, die du einträgst (Forgejo, Gitea, GitLab), auch aus privaten Repositorys mit einem schreibgeschützten Token, das nur der bauende Host liest. Updates einer solchen Quelle werden noch nicht gesucht.
 
 <a id="isolation"></a>
 
@@ -137,6 +141,7 @@ die einzige verbindliche Quelle, und sie zählt nur, was auf echten Systemen lä
 - Dein Handy erfährt von Störungen und offenen Entscheidungen - im Browser (Web Push), über ntfy, per E-Mail oder Webhook; eine wartende Änderung lässt sich direkt aus der Nachricht freigeben, einmal, über einen signierten Link.
 - Jede Person hat ein eigenes Konto (Betrachter, Bediener oder Administrator); Änderungen an einem Konto gelten sofort auf jedem Knoten.
 - Andere KI-Programme verbinden sich über das Model Context Protocol, in der aktuellen und den früheren Versionen. Sie können lesen, Zorec fragen und Aufträge vorbereiten; freigeben oder Geheimnisse sehen können sie nicht. Bei Vollautomatisierung kann die Serverrichtlinie Host-Änderungen über HTTP oder MCP ausführen lassen, wenn der Zugang für genau diese Aktion und diesen Host berechtigt ist.
+- Paperclip-Firmen können Zorec Aufgaben über einen Connector am Process-Adapter von Paperclip zuweisen (getestet mit Paperclip 2026.1207.0). Zorecs Antworten, die vorbereiteten Aufträge und ihr Ergebnis kommen ins Ticket zurück; freigegeben wird weiterhin in OpsTend.
 - Ein Administrator legt je Anwendung und Modell fest, ob ein Gateway beim Ausfall des lokalen Modells einen Ersatzanbieter nutzen darf. Der flottenweite Schalter wurde an einem laufenden Gateway getestet.
 - Ein Gateway kann eine KI-Engine auf einem anderen Host über TLS mit eigenem Schlüssel und eingeschränkten Engine-Ports nutzen. Ein lokales Modell antwortete mit diesem Aufbau auf zwei Linux-Knoten.
 - Neue Flotten wählen bei der Einrichtung Grethel Labs Directory für private Linux-Identitäten, DNS und Zertifikate. Eine vorbereitete Installation lässt sich als OpsTend-Systemdienst aktivieren. Du kannst einen eigenen FreeIPA-Server wählen oder ohne FreeIPA fortfahren.

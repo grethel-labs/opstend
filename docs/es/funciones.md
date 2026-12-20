@@ -55,13 +55,15 @@ primero en un sandbox.
 | [Inference (GPU)](https://github.com/grethel-labs/inference) | Modelos de lenguaje en tu propio hardware tras una API compatible con OpenAI (llama.cpp). Se ejecuta en una GPU mediante Vulkan. |
 | [Inference engine (CPU)](https://github.com/grethel-labs/inference) | Un modelo de lenguaje local como servicio independiente (llama.cpp en la CPU), disponible para la pasarela de IA en cualquier host de la flota. |
 | [Inference engine (GPU)](https://github.com/grethel-labs/inference) | Un modelo de lenguaje local como servicio independiente (llama.cpp en una GPU con Vulkan), disponible para la pasarela de IA en cualquier host de la flota. |
+| [Internxt WebDAV](https://github.com/internxt/cli) | El servidor WebDAV propio de Internxt. Inicia sesión en tu cuenta de Internxt y ofrece el almacenamiento como ubicación WebDAV dentro de la flota, como alternativa a la vía directa en Ajustes, Almacenamiento. |
 | [Jellyfin](https://jellyfin.org) | Servidor multimedia para películas, series, música y fotos. |
 | [Mosquitto MQTT](https://mosquitto.org) | Broker MQTT para sensores y domótica. |
 | [OpenBao](https://openbao.org) | Almacén de secretos (la bifurcación libre de Vault) que guarda los secretos de tus aplicaciones y servicios. OpsTend lo ejecuta como servicio del sistema. |
 | [Paperless-ngx](https://docs.paperless-ngx.com) | Escanea, reconoce y archiva documentos. |
 | [Public entry (Caddy)](https://caddyserver.com) | La única puerta desde fuera. Sirve tus aplicaciones con sus nombres de host por HTTPS y obtiene sus certificados. |
+| [quality-guard](https://github.com/grethel-labs/quality-guard) | Comprueba cada repositorio con un mismo estándar de la casa: linters, comprobadores de tipos, pruebas y reglas de estructura para cada lenguaje, ejecutados aislados tras cada push, con los resultados como estados de commit y comprobaciones de pull request en GitHub, GitLab o Forgejo. |
 | [Uptime Kuma](https://github.com/louislam/uptime-kuma) | Supervisa sitios web y servicios y te avisa cuando fallan. |
-| [Vaultwarden](https://github.com/dani-garcia/vaultwarden) | Gestor de contraseñas compatible con las aplicaciones de Bitwarden. |
+| [Vaultwarden](https://github.com/dani-garcia/vaultwarden) | Gestor de contraseñas compatible con las aplicaciones de Bitwarden, con inicio de sesión mediante la cuenta del Directory (OpenID Connect). |
 | [Whoami test service](https://github.com/traefik/whoami) | Pequeño servicio web que muestra los detalles de las peticiones. Útil para probar redes y publicación. |
 
 <!-- /generated:catalog -->

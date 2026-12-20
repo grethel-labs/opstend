@@ -41,7 +41,12 @@ pinned host key (Linux); network devices are read through network sources.
 
 - **Raft** (`cluster/consensus.py`): leader election, log replication, snapshots,
   single-member voter changes, non-voting learners.
-- **Placement** (`cluster/placement.py`): 1, 3 or 5 voters spread across sites;
+- **Votes** (`cluster/quorum.py`): in an even voter set the voter that got its vote
+  last has half a vote, so a split never ties; a group decides with more than half of
+  the weight. Every change of voters, or of who has the half vote, is checked so that
+  the groups that decide before and after it always share a voter.
+- **Placement** (`cluster/placement.py`): 1, 2 (the newer with half a vote), 3 or 5
+  voters spread across sites;
   web (2), collector and discovery (one per site), scanner, backup and Zorec
   (prefers GPU) on the nodes with room. Existing placements stay where possible.
 - **Membership** (`runtime.py`): heartbeats; nodes silent for 30 s are suspect,
@@ -64,6 +69,22 @@ Both prepare the new host first, switch in one short step and go back on failure
 replicated, expiring marker keeps the VPN's own repair loop out of a running move.
 Application data travels directly between the two nodes (`/cluster/volume/*`), as a tar
 stream with container user IDs, translated into the target's user namespace.
+
+## Runtime backends
+
+Everything the controller does with an application's units goes through one interface,
+`Backend` in `workloads/backends`: create and remove them from a plan, start (its
+outbound proxy first), stop, restart and change their restart policy, read their state
+and logs, check ports and run health checks from inside the application's network, run
+one-off commands, open consoles, and look at secrets, volumes, user ID mappings and image
+digests. `backend_for(workload, host)` picks the backend. Podman (`backends/podman.py`)
+is the only one so far: it owns every Podman argument list for applications, and
+`plan.py` builds its create and remove plans. A test (`tests/test_backend_boundary.py`)
+keeps new Podman argument lists out of the other modules.
+
+Planned backends are Proxmox LXC containers made from OCI images, libvirt and Proxmox
+QEMU virtual machines (`Kind.VM`). Root-side preparation on a host (`hostprep`,
+`isolation`, `ingress`, `transfer` of volumes) is still Podman's alone.
 
 ## Integrations
 

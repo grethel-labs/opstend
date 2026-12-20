@@ -16,6 +16,7 @@ from opstend.builder.sources import MAX_NOTES, SourceError
 from opstend.core.jobs import Job, Step
 from opstend.core.models import NodeState, Platform
 from opstend.i18n import tr
+from opstend.security.images import built_ref as images_ref
 from opstend.workloads.catalog import AdapterStatus, localized
 
 if TYPE_CHECKING:
@@ -36,6 +37,13 @@ class NewBuild(BaseModel):
     pages: list[str] = Field(default_factory=list, max_length=webdocs.MAX_PAGES)
     # Also read installation and configuration pages the repository's README links to.
     readme_links: bool = True
+
+
+class LicenseReport(BaseModel):
+    # Also look at loose files (slower); the report says which scope it has.
+    extended: bool = False
+    # A policy for this report only: categories whose licenses count as violations.
+    deny: list[str] = Field(default_factory=list, max_length=10)
 
 
 class ContinueBuild(BaseModel):
@@ -334,3 +342,39 @@ def routes(
         await rt.write({"op": "delete", "kind": "adapter_build", "id": build.id})
         rt.audit.record(s.user, "adapter.build.delete", f"adapter/{build.adapter_id}")
         return {"deleted": True}
+
+    @app.get("/api/images/{image_id}/licenses")
+    async def show_licenses(image_id: str, _: Any = Depends(viewer)) -> dict[str, Any]:
+        """The license report of an image OpsTend built, if one was asked for: bound to
+        the image ID, with its scope and whether the scan finished."""
+        record = rt.images.get(image_id)
+        if record is None:
+            raise HTTPException(404, tr("This image is not known."))
+        return {"image_id": record.image_id, "report": record.licenses}
+
+    @app.post("/api/images/{image_id}/licenses")
+    async def make_licenses(
+        image_id: str, body: LicenseReport, s: Any = Depends(operator)
+    ) -> dict[str, Any]:
+        """Ask for the license report of an image OpsTend built (opt-in). It lists the
+        licenses found in its packages, which package each comes from and what could not
+        be classified; `extended` looks at loose files too. Nothing is blocked unless
+        `deny` names license categories, and then only this report says what violates
+        them. A scan that fails or is cut short is stored as incomplete.
+        """
+        from opstend.security import licenses
+
+        record = rt.images.get(image_id)
+        if record is None:
+            raise HTTPException(404, tr("This image is not known."))
+        if bad := licenses.invalid(body.deny):
+            raise HTTPException(422, bad)
+        runner = next((r for h in record.hosts if (r := rt.images.runner(h)) is not None), None)
+        if runner is None:
+            raise HTTPException(409, tr("No machine that has this image can be reached."))
+        record.licenses = await licenses.report(
+            runner, images_ref(record.image_id), body.extended, body.deny
+        )
+        await rt.images.save(record)
+        rt.audit.record(s.user, "image.licenses", f"image/{record.id}")
+        return {"image_id": record.image_id, "report": record.licenses}

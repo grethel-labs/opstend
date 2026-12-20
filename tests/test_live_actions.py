@@ -135,11 +135,14 @@ async def test_copying_outside_reaches_the_storage_code_and_unknown_actions_fail
         def record(self, backup):
             return type("B", (), {"workload_id": "notes"})()
 
-        async def push_outside(self, backup):
-            called.append(backup)
+        async def push_outside(self, backup, location, state_only=False):
+            called.append((backup, location, state_only) if state_only else (backup, location))
             return {"snapshot": "x"}
 
-    backend = actions.LiveBackend(Store(), {}, {}, {})
+    store = Store()
+    store.put("storage_location", "l1", {"id": "l1", "name": "NAS", "kind": "s3"})
+    store.set_meta("storage_rules", json.dumps({"backup": {"targets": [{"location": "l1"}]}}))
+    backend = actions.LiveBackend(store, {}, {}, {})
     monkeypatch.setattr(backend, "backup_ops", lambda: Ops())
 
     async def tested(*a):
@@ -148,7 +151,10 @@ async def test_copying_outside_reaches_the_storage_code_and_unknown_actions_fail
     monkeypatch.setattr(actions, "mark_tested", tested)
     params = {"workload": "notes", "backup": "b1"}
     assert await backend.call("workload.offsite_push", params) == {"snapshot": "x"}
-    assert called == ["b1"]
+    assert called == [("b1", "l1")], "a job from before locations: the first target"
+    # OpsTend's own state alone: the backup is outside already
+    await backend.call("workload.offsite_push", {**params, "state_only": True})
+    assert called[-1] == ("b1", "l1", True)
     with pytest.raises(RuntimeError, match="nothing on this system"):
         await backend.call("workload.something_new", {"workload": "notes"})
 

@@ -196,7 +196,7 @@ répond en une requête par hôte ou par image. OpsTend lui envoie :
 - pour un **hôte** : la liste des paquets installés avec leurs versions et le nom OSV de
   la distribution (par exemple `Debian:12`) ;
 - pour une **image** : la liste de son contenu sous forme de document **CycloneDX**.
-  Trivy écrit cette liste (`trivy image --format cyclonedx`) sans analyser et sans
+  Trivy écrit cette liste (`trivy rootfs --format cyclonedx`) sans analyser et sans
   télécharger de base de vulnérabilités ; il tourne comme conteneur d'un digest fixe là
   où tourne l'image ;
 - pour les **avis d'une application** (la carte des versions, voir
@@ -210,6 +210,17 @@ Rien d'autre n'est envoyé : aucun nom d'hôte, aucune adresse, aucune configura
 clé qu'envoie OpsTend est gardée dans OpenBao avec les secrets des autres services, seul
 OpsTend la lit, et elle n'apparaît dans aucune tâche, aucun journal ni aucune réponse de
 l'API.
+
+## Le scanner
+
+Trivy se contente de lister le contenu d'une image ; il s'exécute comme un conteneur d'un digest fixe. Ce scanner est contrôlé comme tout logiciel dont OpsTend dépend, et non par Trivy :
+
+- **Approuvé par digest exact.** Les versions que OpsTend peut exécuter sont listées avec le digest de l'index multi-architecture et de chaque manifeste de plateforme (amd64, arm64, ppc64le, s390x). L'épinglage d'un hôte doit en faire partie ; tout autre digest est refusé.
+- **Signé par l'amont.** Chaque index approuvé porte la signature Sigstore de Trivy, de l'identité du workflow de publication de Trivy pour cette version précise (émetteur GitHub Actions). Les signatures sont livrées avec OpsTend : une flotte sans internet ou avec un miroir de registre vérifie de la même façon, car seul le digest compte, jamais le registre. `opstend verify-scanner` contrôle l'épinglage ; avec `--version 0.77.0 --index sha256:…` (et `--registry` pour un miroir) il contrôle un candidat sur un nœud de laboratoire et affiche l'entrée à approuver.
+- **Révocable immédiatement.** Un administrateur peut révoquer un digest sur un hôte sans attendre une version : `/etc/opstend/scanner-policy.json` avec `{"revoked": {"sha256:…": "why"}}`.
+- **Ce qui se passe.** Un scanner non approuvé, révoqué ou non vérifié ne s'exécute pas : les images restent comme elles étaient connues, avec un constat par application (non sain) et un constat sur le scanner sous **scanner/trivy**. Si seul le renouvellement de la preuve échoue (pas de route vers la racine de confiance de Sigstore), l'analyse continue 14 jours, avec un constat *La preuve n'a pas pu être renouvelée*. Les hôtes, les autres analyses et toutes les commandes restent inchangés.
+- **Inventaire sans Trivy.** L'index signé désigne par digest l'inventaire SPDX de l'image issu de la construction : ses paquets Alpine et les modules Go du binaire de Trivy. OpsTend interroge le service de données de vulnérabilités à ce sujet, comme pour toute image, et lit les avis de sécurité de `aquasecurity/trivy` (alertes de chaîne d'approvisionnement comprises). La page Sécurité montre ce que cela couvre (composants, types, âge des données).
+- **Identité observée.** Chaque exécution consigne le digest de l'image du scanner tel que les machines l'ont ; un nœud qui en a un autre est un constat.
 
 ## Sans données
 
@@ -310,13 +321,17 @@ place le service que sur un hôte qui a cette place. Sur une petite installation
 - juste avant l'installation, OpsTend demande à l'hôte combien de disque est libre sous
   `/var/lib`, où Podman garde les données des applications. Avec moins des 8 Go que
   demande l'adaptateur, ou si l'hôte ne peut pas le dire, rien n'est installé et la
-  tâche dit pourquoi ;
+  tâche dit pourquoi. Si un disque de données monté (sous `/srv`, `/mnt`, `/media`,
+  `/data`, `/opt` ou `/home`) a assez de place, la tâche le nomme. Une configuration
+  qui a échoué est réessayée d'elle-même après 10 et 30 minutes ; après le troisième
+  échec, un incident nomme l'étape et la dernière erreur, et l'essai suivant attend votre
+  approbation ;
 - si un Raspberry Pi ou équivalent est le seul hôte, donnez au service un disque USB ou
   laissez un autre hôte le faire tourner.
 
 ## Ce qu'aucune source ne couvre
 
-Personne ne publie, pour **Fedora** et **Arch Linux ARM**, de données vérifiables paquet par
+Personne ne publie, pour **Fedora**, de données vérifiables paquet par
 paquet : OSV n'en a pas. OpsTend installe leurs mises à jour, mais ne peut pas dire
 quelles failles connues ont leurs paquets. Un tel hôte affiche *Analyse de sécurité
 incomplète* avec cette raison, quoi qui remplisse cet emplacement.
@@ -329,6 +344,8 @@ vulnérabilités qui le copie répond pour les hôtes Arch Linux comme pour les 
 Les mêmes constats disent quelles mises à jour en attente d'Alpine, d'openSUSE Tumbleweed
 et d'Arch Linux corrigent un problème de sécurité (leurs gestionnaires de paquets ne le
 disent pas) : voir [Mises à jour des machines Linux](exploitation.md#mises-a-jour-des-machines-linux).
+
+Sur **Arch Linux ARM**, les paquets que lui seul construit (les noyaux nommés linux-aarch64 et semblables, les fichiers de démarrage des cartes, ses propres dépôts alarm et aur, et tout paquet sans dépôt) apparaissent dans une note de la page Sécurité : *Paquets qu'aucune donnée de vulnérabilités ne couvre*. Leurs mises à jour ne sont jamais présentées comme mises à jour de sécurité ; le reste de la machine est classé comme sur Arch Linux, car Arch Linux ARM construit la même version de la plupart des paquets.
 
 ## Versions d'une distribution
 
@@ -359,6 +376,7 @@ une autre version ne dit donc rien des paquets d'un hôte.
 - **Corrigé au cours des 30 derniers jours** : les constats qu'une analyse ultérieure n'a
   plus trouvés, avec le jour où ils ont été vus pour la première fois. Un hôte est
   réexaminé dès qu'une tâche a installé ses mises à jour.
+- **Couverture de la version en cours** : pour chaque version d'OpsTend que les nœuds exécutent (versions mélangées pendant un déploiement ou après un retour en arrière comprises), si les SBOM signés de la version ont été trouvés et vérifiés (*preuve vérifiée*), diffèrent de ce qui est installé sur ce nœud (*la preuve ne correspond pas*) ou manquent (*aucune preuve* : une lacune, jamais sain), avec les nœuds concernés ; et les services de sécurité (OpenBao, le service de données de vulnérabilités) avec le digest exact de l'image que chacun exécute et si son image a été analysée. Les SBOM vont au service à chaque analyse ; un nouvel avis pour une version inchangée est donc trouvé à l'analyse suivante ; si le service est hors service, les constats précédents restent.
 
 Zorec répond à « D'où viennent les données de vulnérabilités ? » et à « Quel âge ont les
 données de vulnérabilités ? » à partir des mêmes faits, dans chaque langue de

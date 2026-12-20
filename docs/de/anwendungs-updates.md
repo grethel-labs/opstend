@@ -158,6 +158,16 @@ Es läuft [wie jedes Update](#wie-ein-update-ablauft): ein Backup, zuerst die ne
 Definition auf einer Kopie der Daten, dann das Umschalten, die Prüfungen und bei einem
 Fehler die Rückkehr zur alten Definition, ihren Images und den Daten von kurz davor.
 
+**Aus dem Quellcode gebaute Images.** Ein Dienst, den der Adapter aus dem Quellcode baut,
+hat keinen Digest in einer Registry: Das Angebot nennt sein Image mit der ID, die der Build
+erzeugt hat (`name:tag@sha256:…`, der Build in der Sandbox der neuen Version), und sagt,
+aus welchem Commit welches Repositorys es gebaut wird. Bevor die Kopie erprobt wird, wird
+genau dieses Image von einem Host, der es hat, auf den Host der Anwendung gebracht. Hat es
+kein Host mehr oder wurde die Version nie gebaut, wird der Commit des Adapters zuerst auf
+dem Host der Anwendung gebaut (ein Build derselben Quelle, der dort schon liegt, wird
+wiederverwendet). Ein Image aus einer Registry im selben Adapter braucht weiterhin seinen
+Digest, wie bisher.
+
 **Was die Kopie erreichen darf.** Die Kopie der neuen Definition bekommt den Weg nach
 außen, den **die neue Definition** beschreibt, nicht die alte: Software, die einen Host
 braucht, den nur die neue Version nennt (der Modelldienst lädt ClamAV-Signaturen von
@@ -228,6 +238,19 @@ derselbe Auftrag, der auch seine Verbindung einliest und den Scan darauf umstell
 
 Geänderte [Einstellungen](../adapters.md#commands-and-settings) und ein eigenes Image für
 den öffentlichen Eingang werden genauso erprobt.
+
+**Wenn keine Erprobung möglich ist.** Eine Anwendung, deren Downloads (Volumes mit
+`backup: false`, etwa die Modelle einer KI-Engine) kein zweites Mal auf ihren Host passen,
+lässt sich nicht an einer Kopie erproben: Die Kopie müsste sie noch einmal auf dieselbe
+Platte herunterladen. Dann ändert sich nichts, und das Update sagt *Eine Erprobung an einer
+Kopie war nicht möglich* und warum (zum Beispiel *Eine Kopie braucht 36.0 GB; der Host hat
+20.0 GB frei und hält 2.0 GB davon für seine Anwendungen frei.*). Es bietet **Ohne
+Erprobung aktualisieren** an. Dieser Auftrag sagt das in seiner Vorschau, wartet auf eine
+Person und wird nie von der Richtlinie, von Zorec oder einer anderen KI, von einem
+API-Token oder über einen Link in einer Nachricht freigegeben: Nur eine bei OpsTend
+angemeldete Person kann ihn freigeben. Die Backups vor dem Update (Schritt 1 und 3) und
+das Zurückgehen bei einem Fehler (Schritt 5) bleiben, wie sie sind. Passen die Downloads,
+wenn er läuft, wird trotzdem erprobt.
 
 ## Was die Kopie erreichen darf
 

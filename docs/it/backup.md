@@ -94,6 +94,23 @@ devono restare attivi. Un test fallito mostra cosa diceva il log dell'applicazio
 resta in **Operatività → Serve il tuo intervento** finché un test più recente non passa o
 finché non elimini quel backup.
 
+I download vengono misurati prima di essere copiati. Se una copia lasciasse all'host meno
+spazio libero di quello che riserva alle sue applicazioni (2 GB, o un decimo del file
+system se è di più), o se la copia si interrompe, i download **non vengono predisposti**:
+il test ripristina i dati del backup e verifica che siano tornati completi, ma non avvia
+l'applicazione, che scaricherebbe di nuovo tutto sullo stesso host. Il backup mostra
+allora **Dati ripristinati, non avviata**, e l'operazione dice quali volumi sono tornati,
+quanto sono grandi, quali download sono stati lasciati fuori e perché (per esempio *Una
+copia richiede 36.0 GB; l’host ha 20.0 GB liberi e ne riserva 2.0 GB alle sue
+applicazioni.*). Non è un errore: il backup non ha nulla che non va, ma la sua
+applicazione non è stata provata. La sandbox non riceve mai il volume dell'applicazione
+stessa, nemmeno in lettura: l'applicazione in funzione continua a servire e nulla di essa
+viene modificato. Per avere di nuovo il test completo, dai all'host spazio per una seconda
+copia dei download. Neanche un [aggiornamento](aggiornamenti-applicazioni.md#come-si-svolge-un-aggiornamento)
+può essere provato senza i suoi download; una persona può approvarlo senza la prova. Finché
+un test successivo non avvia di nuovo l'applicazione, il backup compare anche in
+**Operatività → Analisi**: non è un'anomalia, niente di urgente.
+
 Il test pianificato prende il backup più recente dell'applicazione così come gira ora,
 mai uno che un aggiornamento ha fatto per sé. Non gira mai insieme a un'altra operazione
 sulla stessa applicazione: un test che cade durante un aggiornamento o uno spostamento lo
@@ -124,42 +141,97 @@ l'etichetta `opstend-state`.
 ## Fuori dalla flotta
 
 I backup sulle tue macchine non servono quando vanno tutte perse, bruciano o vengono
-rubate. In **Impostazioni → Fuori sede** OpsTend copia il backup più recente di ogni
-applicazione in uno storage altrove, con [restic](https://restic.net):
+rubate. In **Impostazioni → Storage** tieni un elenco di **posizioni di storage**, e il
+backup più recente di ogni applicazione viene copiato in ciascuna delle posizioni che
+scegli come **destinazioni di backup**, con [restic](https://restic.net):
 
-- **Cifrato prima di partire.** Un nuovo repository riceve una password creata da OpsTend
-  e mostrata una volta; conservala con il tuo [codice di
-  ripristino](ripristino-dopo-disastro.md). Con essa restic legge le copie anche senza
-  OpsTend. OpsTend la tiene con i propri dati di accesso, per poter ripristinare da lì anche OpenBao.
+- **Cifrato prima di partire.** La prima posizione riceve una password del repository
+  creata da OpsTend e mostrata una volta; conservala con il tuo [codice di
+  ripristino](ripristino-dopo-disastro.md). Tutte le posizioni condividono questa
+  password, quindi ne basta una accanto al codice di ripristino. Con essa restic legge le
+  copie anche senza OpsTend. OpsTend la tiene con i propri dati di accesso, per poter
+  ripristinare da lì anche OpenBao. Una posizione che contiene già un repository chiede
+  invece la password di quel repository.
 - **Viene inviato solo ciò che è nuovo**, e i dati identici vengono salvati una volta
   sola.
-- **S3** (AWS e servizi compatibili come Garage; indica una regione solo se il tuo
-  fornitore la chiede) oppure **SFTP**. Per SFTP inserisci la chiave host del server
-  (`/etc/ssh/ssh_host_ed25519_key.pub` sul server): OpsTend si collega solo a un server
-  con esattamente quella chiave.
-- **Per quanto:** per ogni applicazione un numero di copie giornaliere, settimanali e
-  mensili (7, 4, 6 per impostazione predefinita), indipendentemente da ciò che resta
-  sulle tue macchine; le due più recenti restano sempre.
+- **Sei tipi di posizione:**
+  - **S3**: AWS e servizi compatibili come Garage; indica una regione solo se il tuo
+    fornitore la chiede.
+  - **SFTP**: inserisci la chiave host del server (`/etc/ssh/ssh_host_ed25519_key.pub`
+    sul server); OpsTend si collega solo a un server con esattamente quella chiave.
+  - **WebDAV**: un server come Nextcloud o ownCloud; usa una password per app se il
+    server ne offre una. Senza https il modulo avverte che la password viaggia in chiaro.
+  - **rclone**: incolla un remote come lo stampa `rclone config show`, per ogni cloud che
+    rclone raggiunge. Le opzioni che avviano programmi o leggono file della macchina, e i
+    tipi che portano al disco della macchina (`local`, `alias`, `union` e simili), sono
+    rifiutati; il messaggio nomina la chiave o il tipo.
+  - **Internxt**: l'indirizzo e-mail dell'account, la sua password e una cartella. Se
+    l'account usa l'accesso a due fattori, OpsTend chiede un codice una volta. Serve un
+    piano Internxt che consenta rclone. **Internxt è costruito e provato con test
+    unitari, ma non è ancora stato provato con un account reale.** Internxt rilascia un
+    nuovo token a ogni chiamata; OpsTend esegue quindi una sola operazione alla volta su
+    una tale posizione e tiene il token più recente. Se va perso, si ricollega da solo, o
+    chiede il codice a due fattori in **Accedi di nuovo** mentre le altre destinazioni
+    proseguono.
+    Un'altra via è il server WebDAV di Internxt, un'applicazione del catalogo («Internxt
+    WebDAV»): aggiungila, poi inseriscila come posizione **WebDAV** con la porta e
+    l'indirizzo che dà la sua azione «Mostra i dati di connessione», e il nome utente e la
+    password dalla sua pagina sotto «Segreti generati» (pulsante «Mostra»; la
+    visualizzazione è registrata nel registro di audit). Tutte le copie passano allora
+    dalla macchina che la esegue, e l'immagine mette la password Internxt su una riga di
+    comando nel proprio container. La via diretta qui sopra resta quella consigliata.
+  - **Server REST**: un server REST di restic (`rest-server`) raggiunto in https, con
+    utente e password, e il certificato del server se non proviene da un'autorità nota. Il
+    più sicuro è `--append-only` sul server: allora nessuno che si impadronisce di una
+    macchina può eliminare le copie più vecchie.
+- **Provata prima di essere tenuta.** Aggiungendo o modificando una posizione, la si prova
+  da ognuna delle tue macchine che possono copiare, e la si tiene se almeno una la
+  raggiunge. L'elenco mostra per posizione se è stata raggiunta, quante macchine la
+  raggiungono, quando è stata provata l'ultima volta e, dove lo storage può dirlo, lo
+  spazio libero. **Prova ora** ripete la prova; ogni posizione viene provata anche una
+  volta al giorno. Un backup viene conservato su una macchina che raggiunge tutte le
+  destinazioni dell'applicazione, dove ce n'è una.
+- **Destinazioni di backup, ciascuna con la propria conservazione.** Le destinazioni di
+  backup sono un elenco ordinato; ognuna tiene il proprio numero di copie giornaliere,
+  settimanali e mensili (7, 4, 6 per impostazione predefinita), indipendentemente da ciò
+  che resta sulle tue macchine; le due più recenti restano sempre. Una destinazione
+  ferma non trattiene le altre e viene ritentata dopo sei ore. Una posizione che rifiuta
+  l'eliminazione (**Questo storage rifiuta l'eliminazione**, per un server in sola
+  aggiunta o una chiave che non può eliminare) non viene mai sfoltita da OpsTend; è il
+  server a decidere per quanto restano le copie. Una posizione che è una destinazione di
+  backup si può rimuovere solo dopo averla tolta dalle regole.
+- **Per applicazione:** nella pagina dell'applicazione, sotto **Backup**, **Copie fuori
+  dalla flotta** è *verso tutte le destinazioni di backup*, *nessuna* o *solo verso lo
+  storage scelto*.
 - **Quali macchine:** solo le tue copiano i backup fuori. Una [macchina
   gestita](sicurezza.md#che-cosa-conserva-una-macchina-gestita) non riceve mai le
   credenziali dello storage, quindi i backup vengono conservati sulle tue macchine
   finché è configurato uno storage esterno.
+- **Avvisi:** la pagina lo dice quando le copie verso una destinazione non funzionano da
+  un giorno, e quando è libero meno di un decimo di una posizione.
+- **Prima di questa pagina:** una flotta con una destinazione S3 o SFTP la tiene da sola
+  come prima posizione e prima destinazione di backup; nulla viene ricopiato.
+  `/api/offsite` risponde come prima per quella destinazione.
 
 Ogni copia è un'operazione come le altre, gira da sola secondo la regola *backup*, e una
-copia fallita viene ritentata dopo sei ore e mostrata in **Operatività**.
+copia fallita viene mostrata in **Operatività**. Anche lo stato di OpsTend va a ogni
+destinazione di backup.
 
-**Riportare indietro i dati:** **Impostazioni → Fuori sede → Cosa c'è → Consulta** elenca
-ogni copia, anche quelle che OpsTend non elenca più. **Recupera** ne mette una su una
-delle tue macchine; poi **Ripristina** nella pagina dell'applicazione. Se
-un'applicazione non c'è più, installala di nuovo prima. Una copia riportata è un backup a
-sé (*Riportato dall'esterno*), accanto al backup da cui è stata fatta se questo è ancora
-conservato, che resta com'è.
+**Riportare indietro i dati:** **Impostazioni → Storage → Cosa c'è**: scegli la posizione,
+poi **Consulta** elenca ogni copia, anche quelle che OpsTend non elenca più. **Recupera**
+ne mette una su una delle tue macchine; poi **Ripristina** nella pagina
+dell'applicazione. Se un'applicazione non c'è più, installala di nuovo prima. Una copia
+riportata è un backup a sé (*Riportato dall'esterno*), accanto al backup da cui è stata
+fatta se questo è ancora conservato, che resta com'è. Su una macchina nuova senza OpsTend,
+il [ripristino dopo un disastro](ripristino-dopo-disastro.md) legge ogni tipo di
+posizione.
 
 **Configurazione più sicura:** dai a OpsTend una chiave che può scrivere ma non
-eliminare, e attiva l'object lock per il bucket. Allora nemmeno chi si impadronisce di
-una delle tue macchine può distruggere le copie più vecchie. Lo sfoltimento allora
-fallisce (e lo dice nel log); lascia invece che sia lo storage a far scadere gli oggetti
-vecchi.
+eliminare, e attiva l'object lock per il bucket (oppure fai girare il server REST in sola
+aggiunta). Allora nemmeno chi si impadronisce di una delle tue macchine può distruggere le
+copie più vecchie. Lo sfoltimento allora fallisce (e lo dice nel log), a meno che tu non
+segni la posizione come rifiutante l'eliminazione; lascia invece che sia lo storage a far
+scadere gli oggetti vecchi.
 
 ## Dove si trovano i file
 

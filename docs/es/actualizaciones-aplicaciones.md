@@ -160,6 +160,16 @@ seguridad, primero la definición nueva sobre una copia de los datos, luego el c
 comprobaciones y, si falla, la vuelta a la definición antigua, a sus imágenes y a los
 datos de justo antes.
 
+**Imágenes construidas desde el código fuente.** Un servicio que el adaptador construye
+desde el código fuente no tiene digest en un registro: la oferta nombra su imagen por el
+ID que produjo la construcción (`name:tag@sha256:…`, la construcción en el sandbox de la
+versión nueva) y dice desde qué commit de qué repositorio se construye. Antes de probar
+la copia, exactamente esa imagen se lleva al host de la aplicación desde un host que la
+tiene. Si ya ningún host la tiene, o la versión nunca se construyó, el commit del
+adaptador se construye primero en el host de la aplicación (se reutiliza una construcción
+de la misma fuente que ya esté allí). Una imagen de un registro en el mismo adaptador
+sigue necesitando su digest, como antes.
+
 **Lo que puede alcanzar la copia.** La copia de la definición nueva recibe la salida que
 describe **la definición nueva**, no la antigua: un software que necesita un host que
 solo nombra la versión nueva (el servicio de modelos descarga las firmas de ClamAV de
@@ -232,6 +242,18 @@ análisis a ella.
 
 Los [ajustes](../adapters.md#commands-and-settings) cambiados y una imagen tuya para la
 entrada pública se prueban de la misma manera.
+
+**Cuando no es posible probarla.** Una aplicación cuyas descargas (volúmenes con
+`backup: false`, como los modelos de un motor de IA) no caben una segunda vez en su host no
+se puede probar en una copia: la copia tendría que volver a descargarlas en el mismo disco.
+Entonces no cambia nada, y la actualización dice *No fue posible probarla en una copia* y
+por qué (por ejemplo *Una copia necesita 36.0 GB; el host tiene 20.0 GB libres y reserva
+2.0 GB de ellos para sus aplicaciones.*). Ofrece **Actualizar sin prueba**. Esa tarea lo dice
+en su vista previa, espera a una persona y nunca la aprueba la política, Zorec u otra IA, un
+token de API ni un enlace en un mensaje: solo una persona que haya iniciado sesión en
+OpsTend puede aprobarla. Las copias de seguridad antes de la actualización (pasos 1 y 3) y
+la vuelta atrás si falla (paso 5) siguen igual. Si las descargas caben cuando se ejecuta, la
+prueba se hace de todos modos.
 
 ## Lo que puede alcanzar la copia
 

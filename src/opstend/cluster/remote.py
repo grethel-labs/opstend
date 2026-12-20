@@ -67,11 +67,20 @@ class ClusterRunner(Runner):
     # passes through the node that leads.
     reads_secrets = True
 
-    async def run_with_secret(self, argv: list[str], path: str, timeout: float = 900) -> Result:
+    async def run_with_secret(
+        self,
+        argv: list[str],
+        path: str,
+        timeout: float = 900,
+        input_data: bytes | None = None,
+    ) -> Result:
+        """`input_data` (never a secret) goes first on standard input, the value after."""
         url = self._url()
         if not url:
             raise ConnectionError("the node is not reachable")
-        body = {"argv": argv, "env": {}, "timeout": timeout, "stdin_openbao": path}
+        body: dict[str, Any] = {"argv": argv, "env": {}, "timeout": timeout, "stdin_openbao": path}
+        if input_data is not None:
+            body["stdin"] = base64.b64encode(input_data).decode()
         async with httpx.AsyncClient(verify=self._context(), timeout=timeout + 15) as client:
             resp = await client.post(f"{url}/cluster/exec", json=body)
         if resp.status_code == 503:

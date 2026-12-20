@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import contextlib
 import json
 import logging
 import os
@@ -23,7 +24,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from opstend import agent_rules
+from opstend import agent_rules, distro_profiles
 from opstend.adapters.runner import ALLOWED, CommandError, Result, Runner
 
 log = logging.getLogger("opstend.agent")
@@ -34,9 +35,11 @@ LISTEN = Path("/run/opstend/agent.sock")  # where the agent listens, always
 SOCKET = Path(os.environ.get("OPSTEND_AGENT_SOCKET") or LISTEN)
 MAX_REQUEST = 1024 * 1024
 MAX_ANSWER = 64 * 1024 * 1024
+IMPORT_LINGER = 10.0  # seconds a failed import waits for its sender to stop
 # Fixed `opstend` subcommands that run as root; their input is validated there.
 OPSTEND_COMMANDS = (
     "prepare-containers",
+    "proxmox-repositories",
     "vpn-apply",
     "vpn-status",
     "vpn-keygen",
@@ -44,16 +47,40 @@ OPSTEND_COMMANDS = (
     "isolate",
     "router-apply",
     "entry-apply",
+    "entry-forward-apply",
     "uses-apply",
     "reach-probe",
     "ingress-probe",
     "entry-requests",
     "backup-delete",
     "backup-store",
+    "volume-room",
     "offsite",
     "build-source",
     "host-zfs-boot",
+    "proxmox-token",
+    "proxmox-firewall",
+    "resolver-apply",
+    "directory-vm",
+    "lxc-guest",
+    "directory-serve",
+    "realm-apply",
+    "openbao-rights",
 )
+
+# OpsTend's Proxmox API token names (onboarding.proxmox.TOKEN_NAMES; the agent stays free
+# of the onboarding code).
+PROXMOX_TOKEN_NAME = re.compile(r"opstend(-[0-9]{14})?")
+
+
+async def _discard(reader: asyncio.StreamReader, seconds: float) -> None:
+    """Read and drop what still arrives, until the sender closes or `seconds` passed."""
+    try:
+        async with asyncio.timeout(seconds):
+            while await reader.read(256 * 1024):
+                pass
+    except (TimeoutError, OSError):
+        pass
 
 
 def check(argv: list[str]) -> None:
@@ -80,6 +107,11 @@ def check(argv: list[str]) -> None:
         return
     if prog == "opstend" and len(argv) == 2 and argv[1] in OPSTEND_COMMANDS:
         return
+    if prog == "opstend" and argv[1:3] == ["proxmox-token", "--prune"]:
+        # The one input: which of OpsTend's own token names to keep (`proxmox.hostside`).
+        if len(argv) == 4 and PROXMOX_TOKEN_NAME.fullmatch(argv[3]):
+            return
+        raise PermissionError("proxmox-token accepts only --prune <one of OpsTend's token names>")
     if prog not in ALLOWED or prog == "opstend":
         raise PermissionError(f"{prog} is not allowed through the agent")
     agent_rules.check(prog, argv[1:])
@@ -105,6 +137,16 @@ def keep_running_through_updates(path: Path = NEEDRESTART) -> None:
         path.chmod(0o644)
     except OSError as exc:
         log.warning("could not tell needrestart to leave OpsTend running: %s", exc)
+
+
+def complete_distro_profiles() -> None:
+    """Let the distribution's own tools do their work under its AppArmor profiles
+    (`distro_profiles`); a failure never stops the agent."""
+    try:
+        for line in distro_profiles.complete_profiles():
+            log.info("%s", line)
+    except Exception as exc:  # the agent must start regardless
+        log.warning("could not complete the distribution's AppArmor profiles: %s", exc)
 
 
 def peer_uid(sock: socket.socket) -> int:
@@ -167,6 +209,14 @@ class Agent:
             env = agent_rules.allowed_env(req.get("env") or {})
             env.update(agent_rules.build_environment(argv))
             runner = self.runner or Runner()
+            # A container takes volumes only from one that has no folders of the host.
+            for source in agent_rules.volume_sources(argv):
+                seen = await runner.run(
+                    [argv[0], "container", "inspect", "--format", "{{json .Mounts}}", source],
+                    check=False,
+                    timeout=30,
+                )
+                agent_rules.check_volume_source(source, seen.code, seen.stdout)
             stdin = base64.b64decode(req["stdin"]) if req.get("stdin") else None
             result = await runner.run(
                 argv,
@@ -256,9 +306,18 @@ class Agent:
                     reply = json.loads(await answer)
                 writer.write(json.dumps(reply).encode() + b"\n")
                 await writer.drain()
+                if code:
+                    # The sender may still be sending: it reads the answer and stops. Closed
+                    # at once, its connection would be reset before it could read why.
+                    await _discard(reader, IMPORT_LINGER)
         finally:
             if proc.returncode is None:
                 proc.kill()
+                if direction == "export":
+                    # Stopped by its reader: what the process still wrote is read to the
+                    # end, or Python 3.12 waits for the pipe and never reaps it.
+                    with contextlib.suppress(Exception):
+                        await proc.stdout.read()
                 await proc.wait()
         log.info("agent volume %s %s -> %s", direction, volume, proc.returncode)
 
@@ -284,9 +343,13 @@ class Agent:
         os.replace(made, self.path)
         if os.geteuid() == 0:
             keep_running_through_updates()
+            await asyncio.to_thread(complete_distro_profiles)
         log.info("agent listening on %s", self.path)
         watchers = (
-            [asyncio.create_task(w()) for w in (self._vpn_watchdog, self._isolation_watchdog)]
+            [
+                asyncio.create_task(w())
+                for w in (self._vpn_watchdog, self._isolation_watchdog, self._forwarder_health)
+            ]
             if os.geteuid() == 0
             else []
         )
@@ -321,6 +384,19 @@ class Agent:
             except Exception:
                 log.exception("could not check the workload firewall")
             await asyncio.sleep(every)
+
+    async def _forwarder_health(self) -> None:
+        """Once at start (after every update): forwarders made by earlier versions get
+        their health checked now and then, like new ones (see ingress)."""
+        from opstend.workloads import ingress
+
+        try:
+            changed = await asyncio.to_thread(ingress.schedule_health_checks)
+        except Exception:
+            log.exception("could not check the health check of the forwarders")
+            return
+        if changed:
+            log.info("forwarders now checked every %s: %s", ingress.HEALTH_EVERY, changed)
 
     async def _vpn_watchdog(self) -> None:
         """On external hosts: keep the VPN pointed at a live endpoint (see vpn.system)."""

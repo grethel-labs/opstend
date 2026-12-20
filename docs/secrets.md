@@ -52,7 +52,11 @@ starts it on another host from its backup by itself.
 
 Until it is ready, installing an application that needs a secret says that OpenBao is
 being set up. If no host can run it, **System services** and **Settings → Secrets** say
-why; OpsTend tries again every 15 minutes.
+why. When setting it up fails, OpsTend tries again by itself after 10 and then 30
+minutes. After the third failed try it stops: one incident under **Operations** names the
+step that failed and its last error, and one job waits for you; approving it tries
+again. A Proxmox VE without a subscription is recognised: OpsTend proposes switching it to
+Proxmox's no-subscription repository as a job with a preview, never silently.
 
 ## An updated fleet
 
@@ -145,6 +149,56 @@ path "sys/policies/acl"               { capabilities = ["list"] }
 
 and the certificate auth method enabled at `cert/`. Without them, Settings say so, and
 the leading node passes the secrets on.
+
+## Applications outside OpsTend
+
+A service that runs elsewhere - the workstation service on a Proxmox host, say - can read
+its secrets from OpsTend's OpenBao with an AppRole of its own. **Settings → Secrets →
+Access for applications outside OpsTend**:
+
+- **Create access**: a name (`workstation`) and what it may read, each below
+  `apps/<name>/`. OpsTend checks every path in code and writes policy and AppRole
+  `opstend-app-<name>`: read and list below those prefixes, nothing else, never write.
+  Tokens last 15 minutes, at most an hour; the secret ID 365 days unless you choose
+  otherwise (0: no expiry), with as many sign-ins as you allow and, if you like, only
+  from certain networks.
+- The **role ID and secret ID are shown once**. OpsTend keeps neither; the audit log
+  names only the access and what was done. **New secret ID** gives another one and ends
+  the earlier ones (or keeps them for a hand-over); the page warns 30 days before one
+  expires. **Remove** ends the access at once; its values stay.
+- **Values**: an entry below `apps/<name>/` with a field, for example
+  `ws-main/anna` with field `password`. OpsTend makes a strong value (32 letters and
+  digits, shown once) or you type one. Values are listed by path and field, never by
+  value; **Reveal** shows one in the web app and is recorded.
+- The name of an application OpsTend runs cannot be used, and the other way round: both
+  would share `apps/<name>/`.
+
+OpenBao set up before this existed needs **more rights for OpsTend once**: the page says
+so. OpenBao 2.5.3 and newer make a root token without signing in (generate-root) only
+where it is allowed explicitly, so version 1.1.0 of OpenBao's adapter adds a **local
+socket** in OpenBao's data volume: it belongs to OpenBao's own user (mode 0600), only root
+on OpenBao's host reaches it, and only there is generate-root allowed. The network
+listener keeps refusing it.
+
+1. **Update OpenBao** to that adapter version on its page (Versions, an ordinary adapter
+   update with a backup and a trial on a copy). OpenBao restarts once and is sealed
+   afterwards: in automatic mode OpsTend unseals it; in manual mode you unseal it on
+   Settings → Secrets. A new installation has the socket from the start.
+2. **Give OpsTend the rights**: OpsTend's host agent on OpenBao's host
+   (`opstend openbao-rights`, root) makes a one-time root token over the socket with the
+   unseal keys (those OpsTend keeps in automatic mode; you type them in manual mode),
+   writes OpsTend's own policy as compiled into this version - nothing else, and the
+   request cannot name another text - reads it back and revokes the token at once, also
+   when a step fails. The token never leaves the agent; nothing of the keys or the token
+   is kept.
+
+For your own OpenBao or Vault, add to OpsTend's policy:
+
+```hcl
+path "sys/policies/acl/opstend-app-*"  { capabilities = ["create", "read", "update", "delete"] }
+path "auth/approle/role/opstend-app-*" { capabilities = ["create", "read", "update", "delete", "list"] }
+path "auth/approle/role"               { capabilities = ["list"] }
+```
 
 ## Your own OpenBao or Vault
 

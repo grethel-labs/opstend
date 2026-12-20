@@ -101,6 +101,25 @@ montre ce qu'a dit le journal de l'application et reste sous **Exploitation → 
 votre intervention** jusqu'à ce qu'un test plus récent réussisse ou que vous supprimiez
 cette sauvegarde.
 
+Les téléchargements sont mesurés avant d'être copiés. Si une copie laissait à l'hôte
+moins d'espace libre qu'il n'en garde pour ses applications (2 Go, ou un dixième du
+système de fichiers si c'est plus), ou si la copie s'interrompt, les téléchargements ne
+sont **pas mis à disposition** : le test restaure les données de la sauvegarde et vérifie
+qu'elles sont revenues complètes, mais ne démarre pas l'application, qui ne ferait que
+tout retélécharger sur le même hôte. La sauvegarde affiche alors **Données restaurées, non
+démarrée**, et la tâche indique quels volumes sont revenus, leur taille, quels
+téléchargements ont été laissés de côté et pourquoi (par exemple *Une copie nécessite
+36.0 GB ; l’hôte a 20.0 GB de libre et en réserve 2.0 GB pour ses applications.*). Ce
+n'est pas un échec : la sauvegarde n'a aucun défaut, mais son application n'a pas été
+essayée. Le bac à sable ne reçoit jamais le volume de l'application elle-même, pas même en
+lecture : l'application en service continue de servir et rien d'elle n'est modifié. Pour
+retrouver le test complet, donnez à l'hôte la place d'une seconde copie des
+téléchargements. Une [mise à jour](mises-a-jour-applications.md#comment-se-deroule-une-mise-a-jour)
+ne peut pas non plus être essayée sans ses téléchargements ; une personne peut l'approuver
+sans l'essai. Jusqu'à ce qu'un test ultérieur démarre de nouveau l'application, la
+sauvegarde figure aussi sous **Exploitation → Analyses** : pas une perturbation, rien
+d'urgent.
+
 Le test planifié prend la sauvegarde la plus récente de l'application telle qu'elle
 tourne maintenant, jamais une sauvegarde qu'une mise à jour a faite pour elle-même. Il ne
 tourne jamais en même temps qu'une autre tâche sur la même application : un test qui
@@ -131,44 +150,103 @@ plus récente – chiffrée pour le code de récupération – y part aussi, mar
 
 ## Hors du parc
 
-Les sauvegardes sur vos propres machines n'aident pas quand toutes sont perdues, brûlent
-ou sont volées. Sous **Paramètres → Hors site**, OpsTend copie la sauvegarde la plus
-récente de chaque application vers un stockage ailleurs, avec [restic](https://restic.net) :
+Les sauvegardes sur vos propres machines ne servent à rien quand elles sont toutes perdues,
+brûlent ou sont volées. Sous **Paramètres → Stockage**, vous tenez une liste
+d'**emplacements de stockage**, et la sauvegarde la plus récente de chaque application est
+copiée vers chacun des emplacements que vous choisissez comme **cibles de sauvegarde**,
+avec [restic](https://restic.net) :
 
-- **Chiffrée avant de partir.** Un nouveau dépôt reçoit un mot de passe créé par OpsTend
-  et affiché une fois ; gardez-le avec votre [code de
-  récupération](reprise-apres-sinistre.md). Avec lui, restic lit les copies même sans
-  OpsTend. OpsTend le garde avec ses propres données d'accès, pour pouvoir aussi restaurer OpenBao depuis là.
-- **Seul ce qui est nouveau est envoyé**, et les données identiques sont stockées une
-  seule fois.
-- **S3** (AWS et services compatibles comme Garage ; n'indiquez une région que si votre
-  fournisseur en demande une) ou **SFTP**. Pour SFTP, vous saisissez la clé d'hôte du
-  serveur (`/etc/ssh/ssh_host_ed25519_key.pub` sur le serveur) : OpsTend ne se connecte
-  qu'à un serveur qui a exactement cette clé.
-- **Combien de temps :** par application, un nombre de copies quotidiennes,
-  hebdomadaires et mensuelles (7, 4, 6 par défaut), indépendamment de ce qui reste sur
-  vos machines ; les deux plus récentes restent toujours.
+- **Chiffrée avant de partir.** Le premier emplacement reçoit un mot de passe de dépôt
+  créé par OpsTend et affiché une seule fois ; conservez-le avec votre [code de
+  récupération](reprise-apres-sinistre.md). Tous les emplacements partagent ce mot de
+  passe : un seul, à côté du code de récupération, suffit. Avec lui, restic lit les
+  copies même sans OpsTend. OpsTend le garde avec ses propres données d'accès, pour
+  pouvoir aussi restaurer OpenBao à partir de là. Un emplacement qui contient déjà un
+  dépôt demande à la place le mot de passe de ce dépôt.
+- **Seul ce qui est nouveau est envoyé**, et les données identiques ne sont stockées
+  qu'une fois.
+- **Six types d'emplacement :**
+  - **S3** : AWS et services compatibles comme Garage ; indiquez une région seulement si
+    votre fournisseur en demande une.
+  - **SFTP** : vous saisissez la clé d'hôte du serveur
+    (`/etc/ssh/ssh_host_ed25519_key.pub` sur le serveur) ; OpsTend ne se connecte qu'à un
+    serveur qui a exactement cette clé.
+  - **WebDAV** : un serveur comme Nextcloud ou ownCloud ; utilisez un mot de passe
+    d'application si le serveur en propose un. Sans https, le formulaire avertit que le
+    mot de passe circule en clair.
+  - **rclone** : collez un remote tel que `rclone config show` l'affiche, pour tout
+    stockage en ligne que rclone atteint. Les options qui lancent des programmes ou lisent
+    des fichiers de la machine, et les types qui mènent au disque de la machine
+    (`local`, `alias`, `union` et semblables), sont refusés ; le message nomme la clé ou le
+    type.
+  - **Internxt** : l'adresse e-mail du compte, son mot de passe et un dossier. Si le
+    compte utilise la connexion en deux étapes, OpsTend demande un code une fois. Il faut
+    une offre Internxt qui autorise rclone. **Internxt est construit et testé par des
+    tests unitaires, mais il n'a pas encore été essayé avec un vrai compte.** Internxt
+    délivre un nouveau jeton à chaque appel ; OpsTend n'exécute donc qu'une opération à la
+    fois sur un tel emplacement et garde le jeton le plus récent. S'il est perdu, OpsTend
+    se reconnecte de lui-même, ou demande le code de la connexion en deux étapes sous
+    **Se reconnecter** pendant que les autres cibles continuent.
+    Une autre voie est le serveur WebDAV propre à Internxt, une application du catalogue
+    (« Internxt WebDAV ») : ajoutez-la, puis saisissez-la comme emplacement **WebDAV** avec
+    le port et l'adresse que donne son action « Afficher les données de connexion », et le
+    nom d'utilisateur et le mot de passe de sa page sous « Secrets générés » (bouton
+    « Afficher » ; l'affichage est consigné dans le journal d'audit). Toutes les copies
+    passent alors par la machine qui l'exécute, et l'image place le mot de passe Internxt
+    sur une ligne de commande dans son propre conteneur. La voie directe ci-dessus reste
+    la recommandée.
+  - **Serveur REST** : un serveur REST de restic (`rest-server`) joint en https, avec un
+    utilisateur et un mot de passe, et le certificat du serveur s'il ne vient pas d'une
+    autorité connue. Le plus sûr : `--append-only` sur le serveur ; alors personne qui
+    prend le contrôle d'une machine ne peut supprimer les copies plus anciennes.
+- **Testé avant d'être gardé.** Quand vous ajoutez ou modifiez un emplacement, il est
+  testé depuis chacune de vos machines qui peuvent copier, et gardé si au moins une
+  l'atteint. La liste indique par emplacement s'il a été atteint, combien de machines
+  l'atteignent, quand il a été essayé la dernière fois et, là où le stockage peut le dire,
+  la place libre. **Tester maintenant** répète le test ; chaque emplacement est aussi
+  testé une fois par jour. Une sauvegarde est gardée sur une machine qui atteint toutes
+  les cibles de l'application, quand il y en a une.
+- **Cibles de sauvegarde, chacune avec sa propre conservation.** Les cibles de sauvegarde
+  forment une liste ordonnée ; chacune garde son propre nombre de copies quotidiennes,
+  hebdomadaires et mensuelles (7, 4, 6 par défaut), indépendamment de ce qui reste sur vos
+  machines ; les deux plus récentes restent toujours. Une cible en panne ne retient pas
+  les autres et est retentée après six heures. Un emplacement qui refuse la suppression
+  (**Ce stockage refuse la suppression**, pour un serveur en ajout seul ou une clé qui ne
+  peut pas supprimer) n'est jamais éclairci par OpsTend ; c'est le serveur qui décide
+  combien de temps les copies restent. Un emplacement qui est une cible de sauvegarde ne
+  peut être retiré qu'une fois sorti des règles.
+- **Par application :** sur la page de l'application, sous **Sauvegardes**, **Copies hors
+  du parc** vaut *vers toutes les cibles de sauvegarde*, *aucune* ou *seulement vers le
+  stockage choisi*.
 - **Quelles machines :** seules les vôtres copient les sauvegardes vers l'extérieur. Une
   [machine gérée](securite.md#ce-que-detient-une-machine-geree) ne reçoit jamais les
   identifiants du stockage ; les sauvegardes sont donc gardées sur vos propres machines
-  tant qu'un stockage extérieur est configuré.
+  tant qu'un stockage externe est configuré.
+- **Avertissements :** la page le dit quand les copies vers une cible n'ont pas
+  fonctionné pendant un jour, et quand moins d'un dixième d'un emplacement est libre.
+- **Avant cette page :** un parc qui avait une cible S3 ou SFTP la garde de lui-même comme
+  premier emplacement et première cible de sauvegarde ; rien n'est recopié. `/api/offsite`
+  répond comme avant pour cette cible.
 
-Chaque copie est une tâche comme une autre, s'exécute d'elle-même sous la règle
-*backup*, et une copie échouée est réessayée après six heures et affichée sous
-**Exploitation**.
+Chaque copie est une tâche comme les autres, s'exécute d'elle-même selon la règle
+*backup*, et une copie échouée est affichée sous **Opérations**. L'état propre d'OpsTend
+va aussi vers chaque cible de sauvegarde.
 
-**Récupérer des données :** **Paramètres → Hors site → Ce qui existe → Consulter** liste
-chaque copie, aussi celles qu'OpsTend ne liste plus. **Récupérer** en place une sur l'une
-de vos machines ; ensuite **Restaurer** sur la page de l'application. Si une application
-a disparu, installez-la d'abord à nouveau. Une copie ramenée est une sauvegarde à part
-entière (*Ramenée de l'extérieur*), à côté de la sauvegarde dont elle a été faite si
-celle-ci est encore gardée ; cette dernière reste telle quelle.
+**Récupérer des données :** **Paramètres → Stockage → Ce qui existe** : choisissez
+l'emplacement, puis **Consulter** liste chaque copie, même celles qu'OpsTend ne liste plus.
+**Récupérer** en place une sur l'une de vos machines ; ensuite **Restaurer** sur la page de
+l'application. Si une application a disparu, réinstallez-la d'abord. Une copie ramenée est
+une sauvegarde à part entière (*Ramenée de l'extérieur*), à côté de la sauvegarde dont elle
+provient si celle-ci est encore conservée, qui reste telle quelle. Sur une machine neuve
+sans OpsTend, la [reprise après sinistre](reprise-apres-sinistre.md) lit chaque type
+d'emplacement.
 
 **Configuration la plus sûre :** donnez à OpsTend une clé qui peut écrire mais pas
-supprimer, et activez le verrouillage d'objets (object lock) pour le bucket. Alors même
-quelqu'un qui prend le contrôle de l'une de vos machines ne peut pas détruire les copies
-plus anciennes. L'élagage échoue alors (et le dit dans le journal) ; laissez plutôt le
-stockage faire expirer les anciens objets.
+supprimer, et activez le verrouillage d'objets (object lock) du bucket (ou lancez le
+serveur REST en ajout seul). Alors même quelqu'un qui prend le contrôle d'une de vos
+machines ne peut pas détruire les copies plus anciennes. L'éclaircissement échoue alors
+(et le dit dans le journal) tant que vous ne marquez pas l'emplacement comme refusant la
+suppression ; laissez plutôt le stockage faire expirer les anciens objets.
 
 ## Où sont les fichiers
 

@@ -30,6 +30,7 @@ import hashlib
 import json
 import logging
 import re
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
@@ -37,12 +38,13 @@ from urllib.parse import urlsplit
 
 from pydantic import Field
 
-from opstend.adapters.runner import Runner
+from opstend.adapters.runner import Result, Runner
 from opstend.agent_rules import BUILD_CAPS, BUILD_EMULATORS, BUILD_IDS, BUILD_ROOT
+from opstend.builder import forges
 from opstend.core.models import Localized, utcnow
 from opstend.forge import Repository
 from opstend.i18n import tr, trn
-from opstend.security import advisories, images
+from opstend.security import advisories, imagechecks, images, isolated
 from opstend.workloads import manager
 from opstend.workloads.models import Egress, Environment, NetworkPolicy, Workload
 from opstend.workloads.plan import OPSTEND, Command, podman_plan
@@ -246,6 +248,9 @@ def proxy_log(text: str) -> tuple[list[str], list[str]]:
 # -- the commands ------------------------------------------------------------------------
 
 
+FetchSource = Callable[[Runner, str, str, forges.Source], Awaitable[Result]]
+
+
 @dataclass
 class Request:
     """One image to build."""
@@ -262,6 +267,9 @@ class Request:
     memory_mb: int = MEMORY_MB
     cpus: float = CPUS
     architecture: str = ""  # optional cross-build target, otherwise native
+    # The forge of this repository when it is one of your own or needs a token. The token
+    # itself is never part of a request: the host that fetches reads it itself.
+    forge: forges.Source | None = None
 
 
 def check_request(req: Request) -> None:
@@ -272,7 +280,7 @@ def check_request(req: Request) -> None:
     if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,40}", req.build_id):
         raise BuildError(tr("Invalid build id."))
     try:
-        Repository.parse(req.repository)
+        Repository.parse(req.repository, req.forge.kind if req.forge else "")
     except ValueError as exc:
         raise BuildError(
             tr("Use a public GitHub, GitLab.com, or Codeberg repository URL.")
@@ -368,12 +376,14 @@ def build_command(
 def source_request(action: str, req: Request) -> str:
     body: dict[str, Any] = {"action": action, "build": req.build_id}
     if action == "fetch":
-        source = Repository.parse(req.repository)
-        if source.host == "github.com":
+        source = Repository.parse(req.repository, req.forge.kind if req.forge else "")
+        if source.host == "github.com" and not (req.forge and req.forge.secret):
             owner, repo = source.path.split("/")
             body |= {"owner": owner, "repo": repo, "commit": req.commit}
         else:
-            body |= {"repository": source.url, "commit": req.commit}
+            body |= {"repository": source.url, "commit": req.commit, "kind": source.kind}
+            if req.forge and req.forge.ca_pem:
+                body["ca"] = req.forge.ca_pem
     return json.dumps(body)
 
 
@@ -400,6 +410,20 @@ class BuiltImage(Localized):
     allowed: list[str] = Field(default_factory=list)
     reached: list[str] = Field(default_factory=list)
     components: int | None = None  # in its SBOM
+    # What is embedded in the image (sanitized: rule, place and severity, never a value),
+    # and why that could not be checked. `secrets` is None until a check completed.
+    secrets: list[dict[str, str]] | None = None
+    checks_error: str = ""
+    # The image's own settings that a check dislikes, each with what the deployment does
+    # about it (`deployment`: overridden | limited | empty), and the same for the exact
+    # Containerfile before it was built. None: not checked (`config_error` says why).
+    config: list[dict[str, str]] | None = None
+    config_error: str = ""
+    containerfile_checks: list[dict[str, str]] | None = None
+    containerfile_error: str = ""
+    # The license report, when a person asked for one (security.licenses): bound to this
+    # image's ID, with its scope and whether the scan finished.
+    licenses: dict[str, Any] | None = None
     vulnerabilities: dict[str, int] = Field(default_factory=dict)  # by severity
     scan_error: str = ""
     built_at: datetime = Field(default_factory=utcnow)
@@ -520,12 +544,45 @@ async def _cross_bases(
     return digests, {name: ids[ref] for name, ref in bases.items()}
 
 
+async def check(runner: Runner, record: BuiltImage, ref: str) -> None:
+    """Look for secrets in the image's files and configuration, before anyone approves
+    the image for production. Needs no vulnerability data."""
+    done = await images.scan_image([runner], ref, imagechecks.CHECKS)
+    if done.report is None:
+        record.secrets, record.checks_error = None, done.reason
+        record.config, record.config_error = None, done.reason
+        return
+    checks = imagechecks.from_report(done.report)
+    imagechecks.remember(checks)
+    record.secrets, record.checks_error = checks.secrets, ""
+    if checks.history:
+        record.config = [imagechecks.describe(i) for i in checks.config]
+        record.config_error = ""
+    else:
+        record.config = None
+        record.config_error = tr("the image carries no build history to read its settings from")
+
+
+async def check_containerfile(runner: Runner, text: str) -> tuple[list[dict[str, str]] | None, str]:
+    """The exact Containerfile of the build, checked before anything is built from it."""
+    data = text.encode()
+    if len(data) > imagechecks.MAX_CONTAINERFILE:
+        return None, tr("the Containerfile is too large to check")
+    done = await isolated.scan_files(
+        runner, images.TRIVY, {"Containerfile": data}, imagechecks.CONTAINERFILE, "Containerfile"
+    )
+    if done.report is None:
+        return None, done.reason
+    return list(done.report.get("config") or []), ""
+
+
 async def scan(runner: Runner, record: BuiltImage, service: advisories.Client | None) -> None:
     """List the image's contents and check them with the fleet's advisories service."""
     ref = images.built_ref(record.image_id)
-    doc, reason = await images._trivy(runner, images.bom_command(ref), ref)
-    if doc is None or doc.get("bomFormat") != "CycloneDX":
-        record.scan_error = tr("Not scanned: {reason}", reason=reason or "not a CycloneDX document")
+    await check(runner, record, ref)
+    doc, reason = await images.image_bom(runner, ref)
+    if doc is None:
+        record.scan_error = tr("Not scanned: {reason}", reason=reason)
         return
     record.components = len(doc.get("components") or [])
     if service is None:
@@ -545,26 +602,47 @@ async def scan(runner: Runner, record: BuiltImage, service: advisories.Client | 
         record.scan_error = gaps[0].detail
 
 
+async def _read_containerfile(runner: Runner, req: Request) -> str:
+    """The Containerfile of a source that only the building host may read (a private
+    repository): read from what that host fetched, so the token never needs to leave it."""
+    answer = await runner.run(
+        [OPSTEND, "build-source"],
+        input_data=json.dumps(
+            {"action": "read", "build": req.build_id, "path": req.containerfile}
+        ).encode(),
+        check=False,
+        timeout=120,
+    )
+    if answer.code != 0:
+        raise BuildError(tr("{path} is not in the repository.", path=req.containerfile[:80]))
+    return str(json.loads(answer.stdout or "{}").get("text", ""))
+
+
 async def build(
     runner: Runner,
     req: Request,
-    containerfile: str,
+    containerfile: str | None,
     host_id: str,
     *,
     service: advisories.Client | None = None,
+    fetch_source: FetchSource | None = None,
+    dns: Sequence[str] = (),
 ) -> Outcome:
     """Build one image on the host of `runner`. Never raises for what the build did;
-    everything it set up is removed again."""
+    everything it set up is removed again. `containerfile` is None when the repository is
+    private: it is then read on the host after that fetched the source. `dns`: the servers
+    the build's networks ask for other names, on a host that has the Directory first
+    (`directory_resolver.container_dns`)."""
     outcome = Outcome()
     try:
         check_request(req)
-        bases = _base_references(containerfile, req.target)
+        bases = _base_references(containerfile, req.target) if containerfile is not None else {}
     except BuildError as exc:
         outcome.error = str(exc)
         return outcome
     w = sandbox(req)
     try:
-        await manager.execute(podman_plan(w, "127.0.0.1", []), runner, None)  # type: ignore[arg-type]
+        await manager.execute(podman_plan(w, "127.0.0.1", [], dns=dns), runner, None)  # type: ignore[arg-type]
         await manager.execute(
             [
                 Command(
@@ -583,13 +661,20 @@ async def build(
         if not NETNS.fullmatch(netns):
             raise BuildError(tr("The build's network could not be opened."))
         proxy = await _proxy_address(runner, w) if req.hosts else None
-        fetched = await runner.run(
-            [OPSTEND, "build-source"],
-            input_data=source_request("fetch", req).encode(),
-            check=False,
-            timeout=900,
-        )
+        if req.forge is not None and req.forge.secret and fetch_source is None:
+            raise BuildError(tr("This host cannot read a private repository."))
+        if req.forge is not None and fetch_source is not None:
+            fetched = await fetch_source(runner, host_id, source_request("fetch", req), req.forge)
+        else:
+            fetched = await runner.run(
+                [OPSTEND, "build-source"],
+                input_data=source_request("fetch", req).encode(),
+                check=False,
+                timeout=900,
+            )
         if fetched.code != 0:
+            if req.forge is not None:
+                raise BuildError(forges.refusal(fetched.stderr, req.forge, req.forge.host))
             raise BuildError(
                 tr(
                     "The source could not be fetched: {error}",
@@ -597,10 +682,14 @@ async def build(
                 )
             )
         source = json.loads(fetched.stdout or "{}")
+        if containerfile is None:
+            containerfile = await _read_containerfile(runner, req)
+            bases = _base_references(containerfile, req.target)
         if req.architecture:
             digests, contexts = await _cross_bases(runner, bases, req.architecture)
         else:
             digests, contexts = await _pull_bases(runner, list(dict.fromkeys(bases.values()))), {}
+        containerfile_checks, containerfile_error = await check_containerfile(runner, containerfile)
         built = await runner.run(
             build_command(req, netns, proxy, contexts), check=False, timeout=TIMEOUT
         )
@@ -657,6 +746,8 @@ async def build(
             allowed=list(req.hosts),
             reached=outcome.reached,
         )
+        record.containerfile_checks = containerfile_checks
+        record.containerfile_error = containerfile_error
         await scan(runner, record, service)
         outcome.ok, outcome.image = True, record
         return outcome

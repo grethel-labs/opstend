@@ -10,11 +10,12 @@ Who might attack and what is left over: [threat model](threat-model.md).
 | --- | --- |
 | Browser → API | HTTPS, scrypt passwords, HttpOnly SameSite=Strict session, CSRF header, role checks (viewer, operator, admin), login rate limit, strict CSP |
 | First start | A fresh node can only be set up or connected with its setup code (rate limited, deleted afterwards) |
-| Scripts → API | API tokens: shown once; the secret is the private half of a key pair and only the public half is stored; never more rights than their creator has now, cannot manage tokens or open consoles; revoked on every node at once |
+| Scripts → API | API tokens: shown once; the secret is the private half of a key pair and only the public half is stored; never more rights than their creator has now, cannot manage tokens, open consoles or change where secrets are kept; make connection codes for new nodes or change the automation policy only where an administrator allowed it (Settings, API access); revoked on every node at once |
 | API → host | Unprivileged service; root work only through the agent, which allows each program only in the forms OpsTend uses ([threat model](threat-model.md#the-agents-rules)); no shell strings. The agent's socket belongs to the service user alone, and the agent checks the caller's user id |
 | Node ↔ node | Mutual TLS 1.3 with the cluster CA; who gets a vote is never decided over the network; a volume or backup leaves a machine only with a one-time ticket from the leader; join tokens are single-use, expire after 30 min and are bound to the certificate request and to what the node says about itself. A joining node sends its request only over a connection pinned to the issuer's web certificate, after the CA from the token has signed for that certificate. The cluster signs its answer (certificate, peers, data key) for that request, so nothing between the two machines can change it |
 | OpsTend → Proxmox and network sources | Least-privilege accounts (read-only where a source only reads); HTTPS certificate pinned when added; SNMPv3 signed and encrypted, SNMPv2c only where a person chose it |
 | OpsTend → Linux | SSH keys, `StrictHostKeyChecking=yes` with a pinned known_hosts |
+| Sources of new services → catalog | A found adapter is untrusted data: read with the rules for your own adapters, images pinned by digest, signed build records verified and shown, only fixed hosts asked with size and time limits, a GitHub token sent only to `api.github.com`. Nothing is installed; a person adds it as a draft, which runs in sandboxes until an administrator approves it ([details](adapters.md#services-their-projects-publish)) |
 | Adding a host | The person confirms the SSH host key or certificate fingerprint first; the password or key is used once, kept in memory only and never replicated |
 | External host → your network | The VPN hub's firewall lets it reach only OpsTend's two ports unless you allow your whole network for it; a taken-over VPS does not open your LAN |
 | VPN configuration (root) | A validated schema without hooks or free text; applied with `ip`, `wg` and `nft` argument lists |
@@ -22,7 +23,7 @@ Who might attack and what is left over: [threat model](threat-model.md).
 | Fixed addresses | Only private addresses; an address in use elsewhere is not claimed, and only addresses OpsTend added are removed |
 | Copy of an application (update, settings, restore test) → network | A sealed sandbox on the application's host: no open port, no device, no fixed address, no path to other applications. It gets the same way out as the application in operation and nothing more (none, its allowlist through an outbound proxy of its own, or the internet), never the local network or the host, whatever the application may reach there ([what the copy may reach](app-updates.md#what-the-copy-may-reach)). Its caches are a copy of the application's, which never flows back. Everything of it is removed afterwards. Sandboxes for adapters a model wrote reach nothing |
 | Adapter build → image built from source | Only when the project publishes no image or a person chooses to build. Root fetches the source of one commit from GitHub into a folder of its own and records its SHA-256. `podman build` runs in a user namespace of its own with all capabilities dropped but five for unpacking files, with `--pull=never`, at most 2 CPUs, 4 GB memory and one hour, in the network of a sealed sandbox: no host, no local network, no other application, the internet only through an outbound proxy to the hosts a person approved. Build arguments carry only the proxy's address, never a secret. The proxy's log says which hosts the build reached and which it was refused. Containers run the image by its ID and never pull it; it travels between hosts only as an OCI archive over the nodes' mutual TLS with a one-time ticket ([building from source](adapters.md#building-from-source)) |
-| Application → host and network | A host firewall (`opstend isolate`) closes every workload network: towards its own host only DNS; no private networks (LAN, VPNs, other applications) unless a person allows “May reach devices in your local network” for it, and then still not its own host. It is set before the first container starts, restored at boot before containers return, built anew whenever the agent or the node starts (also after an update to a new release, whose rules may differ) and by the agent if removed. Containers also run in their own user namespace with all capabilities dropped. |
+| Application → host and network | A host firewall (`opstend isolate`) closes every workload network: towards its own host only DNS; no private networks (LAN, VPNs, other applications) unless a person allows “May reach devices in your local network” for it, and then still not its own host. It is set before the first container starts, restored at boot before containers return, built anew whenever the agent or the node starts (also after an update to a new release, whose rules may differ) and by the agent if removed. Containers also run in their own user namespace with all capabilities dropped. On hosts with AppArmor they run under OpsTend's profile `opstend-containers`. Before containers start, OpsTend checks under the label they will carry that they may open network sockets, keeps the form of the profile this kernel allows them under (with or without ABI 4.0), and starts nothing if AppArmor refuses them under every form; AppArmor is never switched off. A part that starts containers of its own (a CI runner, a checker with sandboxes; adapter field `nested_containers`, which only a person can grant) additionally sees the paths under `/proc` that Podman masks, so its own containers can mount `/proc`, and on hosts with AppArmor runs under the profile `opstend-nested`: that of every container, plus user namespaces and the mounts of a container (proc, sysfs, tmpfs, devpts, mqueue, bind) inside them, which the kernel allows only there. It keeps its user namespace and gets no capability or device; the agent refuses that option, and the Podman module that selects the profile, in any other form or without both. |
 | Internet → published application | Only the public entry is open to the internet (TCP 80 and 443). Its container is sealed in like an application, with one extra capability to hold these ports; it reaches exactly the address and port of each published service and nothing else on its host, your local network or the VPN. Its admin interface is a Unix socket inside the container. A configuration is checked before it is loaded, and a name that does not answer is taken back ([Publishing an application](publishing.md)) |
 | Notification → approval | Off by default. A link is signed by a key of the cluster (HMAC-SHA256), names one job as previewed and one account, lasts four hours and works once (remembered on every node); opening it decides nothing; the account's role is checked when it is used; changes that need an administrator are never approved this way; turning the feature off deletes the key. Web Push messages are encrypted for the browser (RFC 8291); push services must be public HTTPS addresses |
 | Releases → nodes | Sigstore signature of SHA256SUMS bound to the release workflow identity; checksum of the wheel; every dependency installed at the version the release was tested with (its `uv.lock` travels in the wheel); fail closed; automatic rollback when the new version is unhealthy |
@@ -109,7 +110,13 @@ OpsTend.
 ## Signing in
 
 Passwords are stored as scrypt hashes; sessions are HttpOnly cookies with CSRF
-protection, and sign-in attempts are limited. Under **Settings → Sign-in security** you
+protection, and sign-in attempts are limited. So that a restart or an update signs nobody
+out, each node keeps its sessions in a file of its own (`sessions.db` in the data
+directory, mode 0600, never in the replicated store and never in a backup): only a
+SHA-256 hash of each session token, the account, its state at sign-in and the expiry.
+The CSRF token is derived from the session token and not kept at all. Signing out, a
+changed password or role, a second factor and removing the account end kept sessions
+as before; joining another cluster or a restore forgets them. Under **Settings → Sign-in security** you
 can add a **second factor**: a time-based code from an authenticator app (RFC 6238),
 set up with a QR code.
 
@@ -195,7 +202,7 @@ How it is checked:
 What changes for people who sign in this way:
 
 - They have no password in OpsTend. Where an action needs your password (accounts,
-  recovery code, data key, off-site storage), a sign-in of the **last ten minutes** counts
+  recovery code, data key, storage outside the fleet), a sign-in of the **last ten minutes** counts
   instead; otherwise sign out and in again.
 - Their second factor is the provider's business.
 - **Local accounts keep working**, and the last local administrator cannot be removed or
@@ -231,6 +238,55 @@ Where the knowledge about flaws comes from is a system service, described in
   actually runs; it downloads no database. Nothing of the scan leaves your network; a
   fleet without internet can be scanned as long as the service has its data.
 
+**The scanner on a host.**
+
+Images are untrusted input, so the scanner (Trivy, by digest) never runs with more than it
+needs. OpsTend first **acquires** what the scan needs, by immutable identity: the scanner's
+image and the image to look at are pulled by digest (an image OpsTend built from source is
+named by its ID and never pulled). Then it **scans with the network off**: a container without
+network, without the Podman or Docker socket, without folders of the host or credentials,
+with a read-only root, no capabilities but one to read files of other owners, limits on
+memory, processes, time and scratch space (memory only, no execution). The image is mounted
+read-only by its ID; where an image's configuration is read too, it is an archive in a
+volume made for that scan alone and removed after it. The root agent accepts the scanner only
+in exactly this form: any other argument, mount, option or program is refused. Scans of
+images that are present run on a machine without internet access.
+
+Every way a check can fail is told apart in the coverage gap of that image: an input the
+scanner does not read (not a Linux image), an artifact that is not there (image not
+downloadable, built image gone), a timeout, a failed scanner, a refusal by the agent. The
+scanner's own messages are never copied into a gap, because they may quote what it read.
+
+**Secrets inside images.** The same constrained scanner reads the files and the configuration
+(environment, labels, history) of every image that runs, and of every image OpsTend builds
+from source before anyone approves it. It needs no vulnerability data, so it works with the
+Advisories service offline. A finding names the rule, where in the image it is and the image
+by its ID, never the value: the scanner's report is reduced to those fields at once, before
+anything else sees it, so no log, job, API answer, AI context or replicated store holds a
+matched value, a snippet or the raw report. A check that did not complete is its own
+*Security scan incomplete* finding, so a clean image and a failed scan look different. The
+result of one image ID is reused for the same ID on other applications and machines for a
+day. Findings are for review; nothing is blocked yet.
+
+**Containerfiles and image settings.** The exact Containerfile of a source build is checked
+before the build (the scanner reads it from a volume made for that scan, without network), and the configuration of the
+finished or pulled image (user, health check, environment) after it, including what a
+mounted file system does not show. Each finding names the rule, where it applies (a line, an
+instruction, the image configuration) and the remedy for the person who writes the adapter or
+the image. Where OpsTend's own deployment does not use or contains an image's default, the
+finding says so and is only low: the image's HEALTHCHECK is *overridden* (OpsTend checks
+health from outside), and a root user is *limited* (own user namespace, dropped capabilities).
+These notes change no runtime rule: OpsTend's isolation stays as it is. An image without
+build history cannot have its settings checked and is shown as a gap.
+
+**License reports.** For an image OpsTend built, a person can ask for a license report (on the
+build card, or POST /api/images/{id}/licenses). It is bound to the image ID, lists the
+licenses Trivy found with the package each comes from and the ones it could not classify
+("unknown"), and says its scope: packages only, or also loose files (slower, only when
+asked). A scan that fails or is cut short is stored as an incomplete report, not an empty
+one. Nothing is blocked: only when a person names license categories for one request does the
+report say which licenses violate that policy.
+
 What cannot be checked is never shown as clean: an image that cannot be scanned, a host
 that does not answer, a distribution the service has no data for (Fedora and Arch Linux
 ARM have none anywhere; Arch Linux only in a service that mirrors its own security tracker) each show up as *Security scan incomplete* with the reason and what
@@ -262,6 +318,30 @@ public entries** (the name stops answering, the application keeps running inside
 to **close it off**: it restarts once with no port published and keeps its data. *Open
 again* restores exactly the ports it had. All of these are ordinary jobs with a preview
 and a rollback.
+
+### Proxmox VE
+
+The full scan also checks each Proxmox system OpsTend uses, over its API and with
+OpsTend's token (reading only):
+
+| Finding | Severity | When |
+| --- | --- | --- |
+| The Proxmox firewall is off | high | the datacenter firewall is off: no rule of any node or guest is applied |
+| The firewall of a guest is off | low | the datacenter firewall is on, but not the guest's, or none of its network cards uses it |
+| root can sign in without a second factor | high | `root@pam` has no TOTP, WebAuthn, U2F or Yubico factor (recovery keys alone do not count) |
+| A user can sign in without a second factor | medium | any other enabled user, but `opstend@pve` (it signs in with its token only) |
+| An API token has all of root's rights | high | a token of `root@pam` without privilege separation |
+| An API token has all of its user's rights | medium | any other token without privilege separation, but OpsTend's own |
+| Proxmox backs up nothing | medium | no backup job is turned on |
+| A guest is in no backup job | low | backup jobs are turned on, but none of them selects the guest (a job that is turned off does not count, though Proxmox's own list counts it) |
+| OpsTend's role in Proxmox lacks privileges | medium (configuration) | the role `OpsTend` has fewer privileges than it is given ([operations](operations.md#add-hosts-in-the-web-app)); only for a Proxmox system added in the web app with OpsTend's own token, never for one from the configuration file |
+
+Findings about the whole cluster are given once, on its first node. Proxmox answers the
+lists of users and second factors only with the account's own user when the account
+lacks `Sys.Audit` or `User.Modify` on `/access/groups`; OpsTend checks that first, and
+without it the check is "incomplete", not "fine". A Proxmox system that does not answer
+keeps its findings open. The rules of the firewall are shown under **Network → Sources**
+([network sources](network-sources.md#the-firewall-of-a-proxmox-system)).
 
 ## The public entry
 
@@ -311,11 +391,23 @@ keys. Use an image you built or trust. Its digest fixes what runs; OpsTend scans
 known vulnerabilities like every running image and offers no updates for it. With a
 reverse proxy of your own, none of this section holds: OpsTend seals nothing there.
 
-**What is not there.** The entry does not ask anyone to sign in, does not filter
+**What is not there.** The entry asks people to sign in only in front of names that
+require it, through the system service Users and sign-in; it does not filter
 requests (no web application firewall) and does not limit how often an address may ask.
 Caddy's own metrics are off: they keep counters per spelling of the requested name,
 which a stranger could use to fill the memory. OpsTend counts requests from the access
 log instead.
+
+**OpsTend itself under a public name.** OpsTend's web app can be published like any
+host port (target: the controller, port 8443, the target speaks HTTPS). Port 8443 counts
+as an administration port, so sign-in in front of it is the default. With OpsTend's own
+sign-in set to the same identity service (*Signing in with your identity provider*,
+registering the public name's callback address), the sign-in at the entry carries over:
+the button signs in without asking again. Local accounts still work behind the entry and
+on the controller's own address. OpsTend sees the public name in `Host`, also when the
+target speaks HTTPS, and takes the person's address from `X-Forwarded-For` only on
+requests from an entry's tunnel address, so rate limits and the audit name the person,
+not the entry.
 
 ## Secrets
 

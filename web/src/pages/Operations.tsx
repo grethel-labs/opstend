@@ -2,6 +2,7 @@ import { useContext } from "react";
 import { asset } from "../mode";
 import { api, type AuditEntry, type Insight, type Job, type Service } from "../api";
 import { Icon } from "../components/Icon";
+import { FirstSteps } from "../components/FirstSteps";
 import { Card, Empty, Kpi, Loading, Meter, Pill, useJobFlow } from "../components/ui";
 import type { OwnBackupState } from "./OwnBackup";
 import { clock, gb, go, href, OverviewContext, useCan, useData, useLang, useSession, useT, useTn } from "../lib";
@@ -13,6 +14,8 @@ type Overview = {
   capacity: { cpu_cores: number; memory_mb: number; memory_used_mb: number; disk_gb: number; disk_used_gb: number; measured: number };
   sites: { name: string; hosts: number; ok: number; workloads: number; stale: number }[];
   insights: Insight[]; activity: AuditEntry[];
+  /** Applications to look at without hurry: a restore test that restored the data but did not start the application. */
+  app_insights?: { id: string; workload: string; title: string; detail: string; severity: string }[];
   cluster: { role: string; term: number; leader: string | null; voters: string[]; nodes: number; quorum?: boolean };
 };
 
@@ -51,6 +54,8 @@ export function Operations() {
         </div>
       )}
 
+      <FirstSteps />
+
       <div className="grid cols-2">
         <Card title={<span className="row"><Icon name="alert" />{t("Incidents")}</span>} action={<span className="pill plain">{incidents.length + data.unhealthy.length}</span>} flush>
           {incidents.length === 0 && data.unhealthy.length === 0 && <Empty>{t("No incidents. Everything runs.")}</Empty>}
@@ -61,7 +66,7 @@ export function Operations() {
                 <Pill state={i.state} />
               </div>
               <div className="muted small">{i.detail}</div>
-              {i.job_id && <div><a className="btn small" href={href(`/jobs/${i.job_id}`)}>{t("Follow the check")}<Icon name="arrow" size={14} /></a></div>}
+              {i.job_id && <div><a className={`btn small${i.state === "waiting" ? " primary" : ""}`} href={href(`/jobs/${i.job_id}`)}>{i.state === "waiting" ? t("Review details") : t("Follow the check")}<Icon name="arrow" size={14} /></a></div>}
             </div>
           ))}
           {data.unhealthy.filter((s) => !incidents.some((i) => i.target === `service/${s.id}`)).map((s) => (
@@ -93,6 +98,17 @@ export function Operations() {
           ))}
         </Card>
       </div>
+
+      {(data.app_insights?.length ?? 0) > 0 && (
+        <Card title={<span className="row"><Icon name="info" />{t("Insights")}</span>} sub={t("Nothing to do right away")} flush>
+          {data.app_insights!.map((i) => (
+            <div key={i.id} className={`item sev-stripe ${i.severity}`} data-testid="app-insight">
+              <span className="title"><a href={href(`/apps/${i.workload}`)}>{i.title}</a></span>
+              <div className="muted small">{i.detail}</div>
+            </div>
+          ))}
+        </Card>
+      )}
 
       {data.working.length > 0 && (
         <Card title={<span className="row"><img src={asset("brand/zorec.svg")} alt="" width={22} />{t("Zorec is working on")}</span>} flush>

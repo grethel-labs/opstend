@@ -2,13 +2,30 @@ import { useState } from "react";
 import { api, type Job } from "../api";
 import { Card } from "./ui";
 import { Icon } from "./Icon";
-import { useT } from "../lib";
+import { href, useT } from "../lib";
 
 export type SettingSpec = {
   name: string; label: string; type: "string" | "number" | "boolean" | "secret" | "select"; help: string; options: string[];
   required: boolean; default: unknown; generate?: boolean; template?: string | null;
 };
-export type ActionSpec = { id: string; label: string; help: string; service: string; command: string[] };
+export type ActionSpec = {
+  id: string; label: string; help: string; service: string; command: string[];
+  // Panel v1: such an action runs on the application's own pages, never as a plain command.
+  read?: boolean; input?: unknown; role?: string; preview?: boolean; secret?: string[];
+};
+
+/** Whether an action belongs to the application's pages (panel) rather than its commands. */
+export const inPanel = (a: ActionSpec) => !!(a.read || a.input || (a.role && a.role !== "operator") || a.preview || a.secret?.length);
+
+/** An adapter's check: on a port of a service, or a command run in its container. */
+export type CheckSpec = { name: string; service?: string; port?: number | null; path?: string; command?: string[] | null };
+
+/** Where a check looks, in a few words. */
+export function checkTarget(t: ReturnType<typeof useT>, c: CheckSpec): string {
+  if (c.command?.length) return t("{service}: command {command}", { service: c.service ?? "", command: c.command.join(" ") });
+  if (c.port) return t("{service}: port {port}", { service: c.service ?? "", port: c.port });
+  return c.service ?? "";
+}
 
 /** Secrets OpsTend generated, such as the password of an application's own page: shown to
  * an administrator on request, one at a time; each time is recorded. */
@@ -54,11 +71,12 @@ export function GeneratedSecrets({ workload, specs }: { workload: string; specs:
 }
 
 /** Change what a person set when installing. Generated and composed secrets are not shown. */
-export function AppSettings({ workload, specs, values, onStart }: {
+export function AppSettings({ workload, specs, values, onStart, engine = false }: {
   workload: string; specs: SettingSpec[]; values: Record<string, unknown>; onStart: (create: () => Promise<Job>) => void;
+  engine?: boolean; // an AI engine: its model changes through the job Replace the model
 }) {
   const t = useT();
-  const editable = specs.filter((s) => !s.template && !(s.type === "secret" && s.generate));
+  const editable = specs.filter((s) => !s.template && !(s.type === "secret" && s.generate) && !(engine && s.name === "model"));
   const [changed, setChanged] = useState<Record<string, unknown>>({});
   const [secrets, setSecrets] = useState<Record<string, string>>({});
   if (editable.length === 0) return null;
@@ -69,6 +87,12 @@ export function AppSettings({ workload, specs, values, onStart }: {
   return (
     <Card title={<span data-zorec="application-settings">{t("Settings")}</span>} sub={t("Changes are first tried on a copy of the data. If they fail, the application stays as it is.")}>
       <form className="grid" onSubmit={(e) => { e.preventDefault(); onStart(() => api.post<Job>(`/api/workloads/${workload}/settings`, { settings: changed, secrets: Object.fromEntries(Object.entries(secrets).filter(([, v]) => v)) })); }}>
+        {engine && (
+          <p className="small" data-testid="engine-model-note">
+            {t("The model runs as {model}. It changes through the job Replace the model, which keeps the old model answering until the new one passed its checks.", { model: String(values.model ?? "–") })}
+            {" "}<a href={href("/settings?tab=inference")}>{t("Replace the model")}</a>
+          </p>
+        )}
         <div className="grid cols-2">
           {editable.map((s) => (
             <label key={s.name} className="lbl">{s.label}

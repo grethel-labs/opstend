@@ -270,6 +270,25 @@ async def test_a_good_version_is_switched_with_nothing_written_in_between(monkey
     assert not any("podman start notes-" in x for x in log[final:switch])
 
 
+async def test_after_a_change_the_checks_say_how_they_went(monkeypatch):
+    """Seen live: after new settings the AI gateway showed its checks as 0/1, because the
+    checks of the new definition were stored without having run."""
+    _log, store, ops = setup(monkeypatch)
+    from opstend.workloads.models import Workload
+
+    current = ops.running("notes")
+    assert current.tests
+    target = current.model_copy(deep=True)
+    target.settings = {**target.settings, "note": "changed"}
+    await ops.configure(current, target)
+    after = store.get("workload", "notes")
+    assert after["message"] == "The new settings are in use."
+    assert after["tests"] and all(t.get("ok") is True for t in after["tests"]), after["tests"]
+    await ops.update("notes", {"web": NEW})
+    assert all(t.get("ok") is True for t in store.get("workload", "notes")["tests"])
+    assert Workload.model_validate(store.get("workload", "notes")).state == "running"
+
+
 async def test_a_version_that_fails_for_real_goes_back_with_its_data(monkeypatch):
     log, store, ops = setup(monkeypatch, bad_live=NEW)
     with pytest.raises(RuntimeError, match="old version again"):
@@ -506,7 +525,7 @@ def test_the_preview_names_the_digest_and_a_tag_that_moved_makes_it_stale():
         late = client.post(f"/api/jobs/{job['id']}/approve",
                            json={"fingerprint": job["fingerprint"]})  # fmt: skip
         assert late.status_code == 409 and "changed after the preview" in late.text
-        assert client.get(f"/api/jobs/{job['id']}").json()["job"]["state"] == "rejected"
+        assert client.get(f"/api/jobs/{job['id']}").json()["job"]["state"] == "cancelled"
 
 
 def test_a_failed_check_is_named_with_what_it_said():

@@ -11,7 +11,13 @@ import re
 from enum import StrEnum
 from typing import Any, Literal
 
-from pydantic import Field, SerializerFunctionWrapHandler, field_validator, model_serializer
+from pydantic import (
+    Field,
+    SerializerFunctionWrapHandler,
+    field_validator,
+    model_serializer,
+    model_validator,
+)
 
 from opstend.core.models import Model
 from opstend.deploy.needs import Prefers, Requires
@@ -37,6 +43,16 @@ class VolumeSpec(Model):
     name: str
     path: str
     backup: bool = True
+    # A copy on trial (an update, a restore test, a draft) leaves it empty instead of
+    # getting the application's: the software's trial mode needs none of it (an AI
+    # engine's models). Only for a volume backups leave out.
+    trial: Literal["empty"] | None = Field(default=None, exclude_if=lambda value: value is None)
+
+    @model_validator(mode="after")
+    def _only_a_cache_stays_empty(self) -> VolumeSpec:
+        if self.trial and self.backup:
+            raise ValueError(tr("Only a volume without backups can stay empty in a trial."))
+        return self
 
 
 class EnvVar(Model):
@@ -44,6 +60,15 @@ class EnvVar(Model):
     value: str | None = None
     secret: bool = False  # stored in the secret store, injected at start
     required: bool = False
+    # Its value in a copy on trial (`trial.seal`): the switch of the software's own trial
+    # mode, for example. The application in operation keeps `value`.
+    trial: str | None = Field(default=None, exclude_if=lambda value: value is None)
+
+    @model_validator(mode="after")
+    def _no_trial_value_for_a_secret(self) -> EnvVar:
+        if self.trial is not None and self.secret:
+            raise ValueError(tr("A secret has no value of its own in a trial."))
+        return self
 
 
 class HealthSpec(Model):
@@ -81,6 +106,12 @@ class ServiceSpec(Model):
     # program bind ports below 1024 inside its own network: some images mark their
     # program as needing it and do not start without.
     capabilities: list[Literal["NET_BIND_SERVICE"]] = Field(default_factory=list)
+    # The part starts containers of its own inside its container (a CI runner, a
+    # sandbox for code it checks), with rootless Podman. That needs the paths under /proc
+    # that Podman masks, so its containers can mount their own /proc. Nothing else
+    # changes: the same user namespace, no capabilities beyond the floor, no devices.
+    # Only a person grants it; a model's draft is refused.
+    nested_containers: bool = False
     # What this part needs of a host beyond `cpus` and `memory_mb` (see `deploy.needs`).
     # In adapters only: an application keeps them in its `needs`.
     requires: Requires | None = None
@@ -94,6 +125,8 @@ class ServiceSpec(Model):
         for name in ("requires", "prefers"):
             if data.get(name) is None:
                 data.pop(name, None)
+        if not data.get("nested_containers"):
+            data.pop("nested_containers", None)
         return data
 
     @field_validator("name")

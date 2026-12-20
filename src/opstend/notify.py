@@ -29,7 +29,7 @@ import ssl
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from email.message import EmailMessage
 from email.utils import formatdate, make_msgid
 from typing import Any
@@ -46,6 +46,8 @@ log = logging.getLogger("opstend.notify")
 
 CONFIG = "notifications"  # store meta
 SENT = "notifications.sent"  # store meta: item id -> {"since": …, "sent": bool}
+# store meta: how the last message over the channel went: {"ok", "at", "error", "to"}
+DELIVERY = "notifications.delivery"
 TOKEN_SECRET = "notifications-token"  # noqa: S105 - the id of a secret
 # Short-lived states (a restart that works, a node that reboots) stay quiet.
 SETTLE = timedelta(minutes=2)
@@ -351,3 +353,21 @@ async def mail(channel: Channel, message: dict[str, Any], password: str | None) 
         raise RuntimeError(
             tr("The mail server cannot be reached ({kind}).", kind=type(exc).__name__)
         ) from exc
+
+
+def delivery(ok: bool, channel: Channel, error: str = "") -> str:
+    """The value of `DELIVERY` after sending over `channel`."""
+    return json.dumps(
+        {
+            "ok": ok,
+            "at": datetime.now(UTC).isoformat(),
+            "error": error[:300],
+            "to": f"{channel.kind}:{channel.url}:{channel.smtp_host}",
+        }
+    )
+
+
+def delivered_to(stored: str | None, channel: Channel) -> dict[str, Any] | None:
+    """The last delivery over this channel as it is set up now, if there was one."""
+    found = json.loads(stored or "{}")
+    return found if found.get("to") == f"{channel.kind}:{channel.url}:{channel.smtp_host}" else None

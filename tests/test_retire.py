@@ -127,6 +127,41 @@ def test_removal_waits_for_what_would_break():
     )
 
 
+def test_removal_counts_half_votes_and_says_who_decides_afterwards():
+    store = fleet()
+    for name in ("a", "b", "c"):
+        store.put("node", name, {**store.get("node", name), "features": ["half-vote"]})
+    store.set_meta("arrivals", '{"b": {"at": "2026-01-01T00:00:00+00:00"}, '
+                   '"c": {"at": "2026-02-01T00:00:00+00:00"}}')  # fmt: skip
+    found = retire.plan(store, "c", ["a", "b", "c"], "a")
+    # Two are left: b joined later and gets half a vote; a decides alone.
+    assert found["warnings"] == [
+        "After c is removed:",
+        "If a fails, the cluster stops until it is back, or until you confirm that b may "
+        "continue without it.",
+    ]
+    # On the way, a and b both vote fully for a moment: b must be healthy too.
+    store.put("node", "b", {**store.get("node", "b"), "state": NodeState.DOWN})
+    assert "too few voting nodes" in blockers(store)
+    # The voter with half a vote leaves at once; the full one first gets a full partner.
+    two = fleet(b=NodeState.DOWN)
+    assert not retire.plan(two, "b", ["a", "b"], "a", weak="b")["blockers"]
+    assert "too few voting nodes" in " ".join(
+        retire.plan(fleet(a=NodeState.DOWN), "a", ["a", "b"], "b", weak="b")["blockers"]
+    )
+    # The leader of two is not taken over by the other: a person confirms that first.
+    (blocker,) = retire.plan(fleet(), "a", ["a", "b"], "a", weak="b")["blockers"][:1]
+    assert "the others cannot decide without it" in blocker and "on b " in blocker
+    # Without half votes (an older version) two voters must both agree, as before.
+    assert retire.plan(fleet(), "c", ["a", "b", "c"], "a")["warnings"] == [
+        "After c is removed:",
+        "If a fails, the cluster stops until it is back, or until you confirm that b may "
+        "continue without it.",
+        "If b fails, the cluster stops until it is back, or until you confirm that a may "
+        "continue without it.",
+    ]
+
+
 async def test_forgetting_a_node_leaves_nothing_of_it_behind():
     store = fleet(c=NodeState.DOWN)
 

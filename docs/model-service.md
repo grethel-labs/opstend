@@ -17,15 +17,47 @@ with OpsTend. Any adapter that meets the
 [ai-model contract](reference/interfaces.md#ai-model-run-by-opstend) can take its place;
 see [your own model server](#your-own-model-server).
 
-## Set up the Inference gateway
+## Set up Inference in one step
 
-Open **Applications → Catalog → Inference → Set up Inference**. Choose a host
-and where the models will run. A local engine can use CPU or Vulkan GPU, subject
-to the host's available resources. For engines on other hosts, subscriptions or
-cloud APIs, install the gateway without a local engine. Add the source in the
-gateway before connecting it to Zorec. A gateway with a local engine can also
-use additional providers. Use **Install individual components** for standalone
-model servers and separate engines.
+Open **Settings → Inference** (or **Applications → Catalog → Inference → Set up
+Inference**). Choose a host: OpsTend lists the models that fit it, each on the GPU or
+the CPU, with about how fast it writes, the context it gets and what it reserves. One
+choice prepares one job with a preview that
+
+1. installs an **engine** for the model on that host (`inference-engine` on the CPU,
+   `inference-engine-vulkan` on a GPU), sized to the host (below), and waits for its
+   download and its checks;
+2. installs the **AI gateway** beside it, or connects the gateway there already is to
+   the new engine;
+3. asks the gateway for one real answer with the model (`local:<model>`) and lets
+   Zorec use it, with the context the engine serves and room to reply.
+
+The Inference tab then shows each engine (host, GPU, GPU memory in use, the memory it
+reserves, the model, its context, its checks and how fast the last answer was written)
+and the gateway with the engines it connects. **Add a model** runs the same step for
+another model or host: the new engine joins the same gateway.
+
+**How a model is sized.** OpsTend estimates what the model needs as the model service
+does: its files (with a draft model and an embedding table), the key and value cache
+for every token of the context, and buffers; never less than the model table says. On
+the GPU this must stay below **85 % of the GPU's free memory**: VRAM on a card of its
+own, GTT (shared system memory) on an APU. GTT is not counted against a container's
+memory limit, so an engine that took more would stop the whole host. On the CPU the
+same 85 % applies to the host's free memory as placement counts it. OpsTend reads the
+GPU's memory from its driver (amdgpu: `mem_info_vram_*`, `mem_info_gtt_*`); a GPU whose
+driver does not say is sized against the system memory. The context chosen is the
+longest that fits, up to 262144 tokens on a GPU and 32768 on a CPU (a CPU reads some 40
+tokens a second, so a longer window would take minutes to fill). The disk must hold the
+download plus 2 GB.
+
+**What Zorec is told.** `model_service.connect` takes the context the engine serves and
+caps it at the longest that fits the engine's host (as if the engine itself were not
+there, since it runs), and gives Zorec a reply budget of an eighth of it: at least
+4096 tokens, at most 16384.
+
+The gateway alone (**Other ways** on the same tab, "Another host or an external
+provider") stays possible for subscriptions and cloud APIs. It connects every engine of
+the fleet; when there is none yet, the form says so and points to the step above.
 
 Under **Applications → System services**, read who runs the service. Under
 **Settings → Zorec & AI**, review which model sources Zorec may use and the
@@ -33,15 +65,23 @@ permissions for sending fleet data to external providers.
 
 ## What ships with OpsTend
 
-Release **1.3.0** of the service, vendored unchanged into `src/opstend/catalog/`:
+The four engine adapters in `src/opstend/catalog/` come from Inference **1.8.1**:
 
 - `inference.yaml`: the CPU image, amd64 and arm64.
 - `inference-vulkan.yaml`: the Vulkan image, for a GPU passed in as a render node (AMD or
   Intel through Mesa).
-- `inference-models.json`: the model table of the same release - which models exist,
-  their size, SHA-256 and the memory they need.
+- `inference-engine.yaml` and `inference-engine-vulkan.yaml`: CPU and Vulkan engines
+  for use with a separate gateway.
 
-The same release supplies these AI gateway adapters:
+`inference-models.json` holds the bundled model table, with each model's size, SHA-256
+and estimated memory needs.
+
+When updating an existing engine, choose the **adapter version** update to take its new
+trial settings along with the image. The test copy starts without loading or downloading
+a model and leaves the model cache empty. The running engine keeps its model and cache
+until the copy has passed and OpsTend switches the application.
+
+The catalog also includes these AI gateway adapters:
 
 - `inference-gateway.yaml`: the gateway with an engine on the CPU.
 - `inference-gateway-vulkan.yaml`: the gateway with an engine on a GPU through Vulkan.
@@ -270,6 +310,94 @@ On a live Inference 1.2.0 CPU gateway, OpsTend switched the path off and on thro
 approved jobs and read back both settings. A deployed application acquired its own key.
 A grant that named an unconfigured provider was refused. The gateway's own tests use
 HTTPS stand-ins to exercise an outage, fallback and return to the local model.
+
+## API keys for people
+
+People in the Directory group `ai` (or an administrators' group) make their own keys for
+the local models on the page **My API keys**, and an administrator can publish the
+gateway's port for those keys as `ai.<domain>`. See
+[People's own AI API keys](ai-keys.md).
+
+## The model table
+
+The models an engine can load are a table of the live instance, kept in OpsTend's
+replicated store (kind `model_table`), not in a release. Each entry has the model service's
+own schema (`id`, `repository`, `revision`, `file`, `size`, `sha256`, `template`,
+`draft`, `artifacts`, `embedding_table`, `options`, …) and three fields of OpsTend's:
+
+- `profiles`: **fast** (the MTP draft head, 262,144 tokens of context) and **long** (no
+  draft, up to the model's most, 1,048,576 for Qwen4). Fast is the default.
+- `origin`: `suggested` (from the table this release ships, `catalog/inference-models.json`)
+  or `added` (by a person or Zorec), with who and when.
+- `checks`: what the engine found when it downloaded the files.
+
+When OpsTend is updated, the entries of the new release are added as suggestions. Nothing
+is removed, so a model in use stays choosable after a later release drops it. An entry
+added by hand is never overwritten.
+
+**Settings, Inference, Models** lists the table, which model each engine runs with which
+profile, and which are downloaded. **Add from Hugging Face** takes a repository, looks it
+up (commit, license, each GGUF file with size, SHA-256 and quantization, the MTP draft
+heads, and the memory each profile would need on the engine's host) and prepares one job:
+the engine pins the files against the Hub, downloads them into quarantine and checks them
+(structure, a reviewed chat template, size, memory) while the model it runs keeps
+answering. Only then is the entry kept. A finetune names the model it shares its
+architecture with (**Same architecture as**): its options, context and reviewed template
+are taken. The template in the file is never used.
+
+The engine's setting `model` is only the model of a fresh installation. Once an engine
+has switched models, it keeps the active model itself (`state/active.json`), and
+**Change settings** refuses another `model`: the model changes through the job below.
+
+API: `GET /api/model-table`, `GET /api/model-table/inspect`, `POST /api/model-table`,
+`DELETE /api/model-table/{id}` (refused while an engine runs the model or keeps its files),
+`POST /api/model-service/replace`.
+
+## Replacing the model
+
+**Replace the model** (or **Switch to fast/long** for the model that runs) prepares one
+job with fixed steps. A person approves it, and no AI decides anything in it:
+
+1. **Prepare.** The engine downloads and checks the new model unless it has it. The old
+   one keeps answering. If a check fails, nothing has changed.
+2. **Switch.** The engine unloads the old model, then loads the new one with the chosen
+   profile (`POST /control/v1/active`). The AI pauses for about one to two minutes. Two
+   models are never in memory at once. There is no trial on a copy: the generic change on
+   a copy would load the second model beside the first. If the new one does not load, the
+   old one is loaded again.
+3. **Standard battery.** This is fixed code with fixed thresholds, run against the new
+   model through the client and key Zorec uses:
+   - the engine (through the gateway) offers the model by its id;
+   - a short German question with a known answer (7 days a week);
+   - a tool call: given OpsTend's tool `get_system`, a well-formed call with an `id`;
+   - a reply in JSON that parses;
+   - a prompt of about 32,000 tokens with one fact in the middle, which the answer names;
+   - writing speed at least 80 % of the old model's remembered speed, or 20 tokens a
+     second when none is remembered; the first token of a short prompt within 3 seconds;
+   - the host keeps more than 12 GiB of memory available throughout (as its last report
+     says; no report fails the check).
+4. **Keep or go back.** If every check passed, Zorec uses the new model (by its explicit
+   id, `local:<id>` through the gateway, with the profile's context) and the old model's
+   files are deleted. If any check failed, the switch is undone: the new model is
+   unloaded and the old one loaded with its previous profile. Zorec never left it. The new
+   files stay for inspection until a person deletes them or the next replacement.
+
+The last battery, with each value and limit, is shown under **Models**.
+
+Switching only the profile is the same job without step 1 and without deleting anything.
+
+### Through Zorec
+
+Zorec has the same steps as tools (one registry, so external MCP clients get them too):
+`model_table_list`, `model_table_inspect`, `prepare_model_table_add` and
+`prepare_model_replacement`. If a request names repository, quantization and speed or
+context, Zorec takes them. Otherwise it asks, in one message, at most three questions:
+what the model is for (chat, voice, code), whether speed or context matters more, and
+any preference on size or quantization. Then it picks by fixed rules: the largest
+quantization that fits the profile, with the MTP head of the same quantization for fast.
+Its proposal is a job waiting for a person. The approval card shows the files, sizes,
+SHA-256, license, template, profile, the expected pause and which model is deleted on
+success. Zorec never approves it; only an administrator can.
 
 ## Going back
 

@@ -159,6 +159,16 @@ Si svolge [come ogni aggiornamento](#come-si-svolge-un-aggiornamento): un backup
 nuova definizione su una copia dei dati, poi il passaggio, i controlli e, in caso di
 errore, il ritorno alla vecchia definizione, alle sue immagini e ai dati di subito prima.
 
+**Immagini compilate dal sorgente.** Un servizio che l'adattatore compila dal sorgente non
+ha un digest in un registro: l'offerta nomina la sua immagine con l'ID prodotto dalla
+compilazione (`name:tag@sha256:…`, la compilazione nella sandbox della nuova versione) e
+dice da quale commit di quale repository viene compilata. Prima della prova sulla copia,
+proprio questa immagine viene portata sull'host dell'applicazione da un host che la ha.
+Se nessun host la ha più, o la versione non è mai stata compilata, il commit
+dell'adattatore viene prima compilato sull'host dell'applicazione (una compilazione della
+stessa sorgente già presente lì viene riutilizzata). Un'immagine da un registro nello
+stesso adattatore ha ancora bisogno del suo digest, come prima.
+
 **Che cosa può raggiungere la copia.** La copia della nuova definizione riceve la via
 d'uscita descritta dalla **nuova definizione**, non dalla vecchia: un software che ha
 bisogno di un host che solo la nuova versione nomina (il servizio del modello scarica le
@@ -231,6 +241,18 @@ connessione e vi sposta la scansione.
 
 Le [impostazioni](../adapters.md#commands-and-settings) modificate e una tua immagine per
 l'ingresso pubblico vengono provate allo stesso modo.
+
+**Quando nessuna prova è possibile.** Un'applicazione i cui download (volumi con
+`backup: false`, come i modelli di un motore di IA) non entrano una seconda volta sul suo
+host non può essere provata su una copia: la copia dovrebbe scaricarli di nuovo sullo stesso
+disco. Allora non cambia nulla, e l'aggiornamento dice *Non è stato possibile provarla su
+una copia* e perché (per esempio *Una copia richiede 36.0 GB; l'host ha 20.0 GB liberi e ne
+riserva 2.0 GB alle sue applicazioni.*). Offre **Aggiorna senza prova**. Quell'operazione lo
+dice nella sua anteprima, attende una persona e non viene mai approvata dalla policy, da
+Zorec o da un'altra IA, da un token API o da un link in un messaggio: può approvarla solo
+una persona che ha effettuato l'accesso a OpsTend. I backup prima dell'aggiornamento
+(passi 1 e 3) e il ritorno indietro in caso di errore (passo 5) restano come sono. Se al
+momento dell'esecuzione i download entrano, la prova si fa comunque.
 
 ## Che cosa può raggiungere la copia
 

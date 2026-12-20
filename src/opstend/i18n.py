@@ -16,10 +16,11 @@ from __future__ import annotations
 
 import json
 import re
+import string
 from collections.abc import Iterable
 from contextvars import ContextVar
 from datetime import datetime
-from functools import cache
+from functools import cache, lru_cache
 from pathlib import Path
 from typing import Any
 
@@ -27,6 +28,12 @@ DEFAULT = "en"
 _PLACEHOLDER = re.compile(r"\{(?P<name>\w+)(![rsa])?(:[^{}]*)?\}")
 _ISO_TIME = re.compile(r"^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}")
 LOCALES = Path(__file__).parent / "locales"
+# A stored text map can come from a request, so rendering one is bounded: at most this
+# many characters, and no width or precision above _WIDEST.
+LONGEST = 65_536
+_WIDEST = 100
+_NUMBER = re.compile(r"\d+")
+_FIELDS = string.Formatter()
 current: ContextVar[str] = ContextVar("opstend_lang", default=DEFAULT)
 
 
@@ -156,15 +163,91 @@ def render(meta: dict[str, Any], lang: str | None = None) -> str:
     if one and is_one(lang, params.get(str(by or "count"))):
         template = str(one)  # this language says it of one thing
     for candidate in (translate(template, lang), template):
+        candidate = _one_full_stop(candidate, params)
         for values in (params, {k: _revive(v) for k, v in params.items()}):
             try:
-                return candidate.format(**values)
+                return _format(candidate, values)
             except (KeyError, IndexError, ValueError, TypeError, AttributeError):
                 continue
     # Still not possible: show the sentence with the plain values.
-    return _PLACEHOLDER.sub(
-        lambda m: str(params[m["name"]]) if m["name"] in params else m[0], translate(template, lang)
-    )
+    return _fill(translate(template, lang), params)
+
+
+@lru_cache(maxsize=8192)
+def _pieces(template: str) -> tuple[tuple[str, str | None, str, str | None], ...]:
+    """The parts of a template, once it is known to ask only for named fields with
+    widths and precisions up to _WIDEST and no nested field in a format."""
+    found = []
+    for literal, field, spec, conversion in _FIELDS.parse(template):
+        if field is not None:
+            if not field.isidentifier():
+                raise KeyError(field)
+            spec = spec or ""
+            if "{" in spec or any(int(n) > _WIDEST for n in _NUMBER.findall(spec)):
+                raise ValueError(spec)
+        found.append((literal, field, spec or "", conversion))
+    return tuple(found)
+
+
+def _format(template: str, values: dict[str, Any]) -> str:
+    """`template.format(**values)` for named fields only (see `_pieces`), at most LONGEST
+    characters. Anything else raises ValueError or KeyError."""
+    out: list[str] = []
+    size = 0
+    for literal, field, spec, conversion in _pieces(template):
+        piece = literal
+        if field is not None:
+            value = values[field]
+            if conversion:
+                value = _FIELDS.convert_field(value, conversion)
+            piece += format(value, spec)
+        size += len(piece)
+        if size > LONGEST:
+            raise ValueError("the text is too long")
+        out.append(piece)
+    return "".join(out)
+
+
+def _fill(template: str, params: dict[str, Any]) -> str:
+    """The sentence with the plain values put in, at most LONGEST characters."""
+    out: list[str] = []
+    size, last = 0, 0
+    for m in _PLACEHOLDER.finditer(template):
+        value = str(params[m["name"]]) if m["name"] in params else m[0]
+        out += [template[last : m.start()], value]
+        size += m.start() - last + len(value)
+        last = m.end()
+        if size > LONGEST:
+            return "".join(out)[:LONGEST]
+    out.append(template[last:])
+    return "".join(out)[:LONGEST]
+
+
+_ENDS_SENTENCE = (".", "!", "?", "…", "。", ":")
+_FULL_STOP_AFTER = re.compile(r"\{(\w+)\}\.(?!\.)")
+
+
+def _one_full_stop(template: str, params: dict[str, Any]) -> str:
+    """`{reason}. Then …` with a reason that ends its own sentence: without the second
+    full stop (no "..")."""
+    if "}." not in template:  # most texts: nothing to look at (renders are many)
+        return template
+
+    def keep(m: re.Match[str]) -> str:
+        value = params.get(m[1])
+        if isinstance(value, str) and value.rstrip().endswith(_ENDS_SENTENCE):
+            return "{" + m[1] + "}"
+        return m[0]
+
+    return _FULL_STOP_AFTER.sub(keep, template)
+
+
+def said(exc: BaseException, limit: int = 1500) -> str:
+    """The message of an exception to show or store. Our own text (`tr`) keeps its
+    template, so it is told in each reader's language; any other is cut to `limit`."""
+    if len(exc.args) == 1 and isinstance(exc.args[0], I18nStr):
+        return exc.args[0]
+    return str(exc)[:limit]
 
 
 def _revive(value: Any) -> Any:
@@ -252,8 +335,28 @@ def with_text(doc: dict[str, Any], field: str, text: str) -> dict[str, Any]:
     return {**doc, field: str(text), "i18n": texts}
 
 
+@cache
+def _templates() -> frozenset[str]:
+    """Every template OpsTend writes: the keys of the catalogs and both forms of each
+    text with a number."""
+    found = set(plurals())
+    found.update(str(forms[0]) for forms in plurals().values() if forms)
+    for lang in _files():
+        found.update(catalog(lang))
+    return frozenset(found)
+
+
+def ours(meta: Any) -> bool:
+    """Whether a stored text map names a template of OpsTend's own (and so may be
+    rendered): anyone can store a map next to data they send."""
+    if not isinstance(meta, dict):
+        return False
+    return all(meta.get(k) is None or meta.get(k) in _templates() for k in ("t", "one"))
+
+
 def localize(data: Any, lang: str | None = None) -> Any:
-    """Render stored texts (objects with an `i18n` map) in the reader's language."""
+    """Render stored texts (objects with an `i18n` map) in the reader's language. A map
+    whose template is not one of OpsTend's leaves the stored text as it is."""
     lang = lang or current.get()
     if isinstance(data, list):
         return [localize(x, lang) for x in data]
@@ -261,8 +364,9 @@ def localize(data: Any, lang: str | None = None) -> Any:
         return render(data.meta(), lang)
     if isinstance(data, dict):
         out = {k: localize(v, lang) for k, v in data.items() if k != "i18n"}
-        for field, meta in (data.get("i18n") or {}).items():
-            if field in out:
+        texts = data.get("i18n")
+        for field, meta in texts.items() if isinstance(texts, dict) else ():
+            if field in out and ours(meta):
                 out[field] = render(meta, lang)
         return out
     return data

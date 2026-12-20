@@ -5,23 +5,40 @@ from __future__ import annotations
 import json
 import logging
 from collections.abc import Callable
+from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
 import httpx
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
+from pydantic import BaseModel, ConfigDict, Field
 
 from opstend.api.auth import Session, Sessions
 from opstend.api.confirm import confirm as confirm_identity
 from opstend.api.users import Confirmed
 from opstend.cluster import datakey
 from opstend.core.models import utcnow
-from opstend.disaster import archive, copies
+from opstend.disaster import archive, copies, drills, inventory
 from opstend.i18n import tr
 
 if TYPE_CHECKING:
     from opstend.runtime import Runtime
 
 log = logging.getLogger("opstend.disaster")
+
+
+class Drill(BaseModel):
+    """The result of a recovery drill, as a person records it."""
+
+    model_config = ConfigDict(extra="forbid")
+    scope: str = Field(max_length=41)  # "fleet", "controller" or an application's id
+    what: str = Field(min_length=1, max_length=200)  # what was restored
+    ok: bool
+    from_offsite: bool  # from the storage outside the fleet, not from a local copy
+    failure_at: datetime  # when the site's data was taken as lost
+    recovery_point: datetime  # how old the restored data was: the time of the copy
+    recovered_at: datetime  # when the service worked again
+    snapshot: str = Field(default="", max_length=64, pattern="^[0-9a-f]*$")
+    note: str = Field(default="", max_length=500)
 
 
 def routes(
@@ -67,6 +84,39 @@ def routes(
     async def state(_: Session = Depends(admin)) -> dict[str, Any]:
         """Whether OpsTend's own state is saved, and which nodes hold a current copy."""
         return copies.overview(rt)
+
+    @app.get("/api/disaster/inventory", tags=["Disaster recovery"])
+    async def recovery_inventory(_: Session = Depends(admin)) -> list[dict[str, Any]]:
+        """For every system-service slot: the durable state of its provider, how it is
+        backed up, where it goes, what is made again and who owns backup and restore;
+        and for what is backed up, the newest backup, copy outside the fleet and restore
+        test, each apart, with the steps that are overdue or failed."""
+        return inventory.overview(rt)
+
+    @app.get("/api/disaster/drills", tags=["Disaster recovery"])
+    async def recorded_drills(_: Session = Depends(admin)) -> list[dict[str, Any]]:
+        """The recorded recovery drills, newest first, with the recovery point and the
+        recovery time each reached."""
+        return drills.history(rt)
+
+    @app.post("/api/disaster/drills", tags=["Disaster recovery"])
+    async def record_drill(body: Drill, s: Session = Depends(admin)) -> dict[str, Any]:
+        """Record the result of a recovery drill: what was restored, from where, and the
+        recovery point (RPO) and recovery time (RTO) it reached. Both are worked out from
+        the three moments given."""
+        known = {d["id"] for d in rt.store.list("workload")}
+        if body.scope not in (drills.FLEET, drills.CONTROLLER) and body.scope not in known:
+            raise HTTPException(404, tr("There is no application of that name."))
+        try:
+            entry = await drills.record(
+                rt, **body.model_dump(exclude={"scope"}), scope=body.scope, by=s.user
+            )
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        rt.audit.record(
+            s.user, "disaster.drill", body.scope, detail={"ok": body.ok, "from": entry["from"]}
+        )
+        return entry
 
     @app.post("/api/disaster/kit", tags=["Disaster recovery"])
     async def new_kit(

@@ -61,7 +61,8 @@ elenco è l'unica fonte valida e conta solo ciò che gira su sistemi reali.
 - Scansioni di sicurezza degli host Linux, ordinate per ciò che viene sfruttato attivamente; gli aggiornamenti di sicurezza girano come operazioni nella finestra di manutenzione. Gli aggiornamenti vengono cercati e installati su Debian, Ubuntu, AlmaLinux, Fedora, openSUSE, Alpine e Arch, provati con aggiornamenti reali su macchine di laboratorio.
 - OpsTend si aggiorna dall'app, un controller alla volta e il leader per ultimo, con verifica della firma e ritorno indietro quando la nuova versione non risponde. Provato su macchine di laboratorio con due versioni pubblicate.
 - Il backup più recente di ogni applicazione viene copiato su uno storage fuori dalla flotta (S3 o SFTP), cifrato, inviando solo ciò che è cambiato, e può essere recuperato. Provato con S3 e SFTP su macchine di laboratorio.
-- OpsTend salva il proprio stato, cifrato per un codice di ripristino che hai solo tu, su ogni nodo e, con uno storage fuori sede configurato, fuori dalla flotta. Con un solo controller rimasto continua; senza nessuno viene ripristinato su una nuova macchina. Le applicazioni i cui dati sono spariti non vengono mai avviate vuote. Entrambe le vie provate su macchine di laboratorio, anche dopo la perdita di un'intera sede.
+- Le copie fuori dalla flotta vengono rilette e confrontate con quanto registrato all'invio (dopo ogni copia, ogni settimana o su richiesta); la copia verificata più recente di ogni applicazione e dello stato di OpsTend viene mantenuta quando si sfoltiscono le copie vecchie, e una copia che non supera il controllo viene segnalata. I ripristini indicano la copia con il nome completo dell'istantanea. Le esercitazioni di ripristino vengono registrate con il punto e il tempo di ripristino raggiunti. Provato dal vivo con S3 (Garage) su una macchina di laboratorio, compreso un oggetto danneggiato.
+- OpsTend salva il proprio stato, cifrato per un codice di ripristino che hai solo tu, su ogni nodo e, con uno storage fuori dalla flotta configurato, fuori dalla flotta. Con un solo controller rimasto continua; senza nessuno viene ripristinato su una nuova macchina. Le applicazioni i cui dati sono spariti non vengono mai avviate vuote. Entrambe le vie provate su macchine di laboratorio, anche dopo la perdita di un'intera sede.
 - Le applicazioni vengono salvate ogni notte su un altro host, con una pausa di pochi secondi al massimo per dati piccoli; OpsTend ripristina il backup più recente in una sandbox isolata per dimostrare che funziona, e può riportare un'applicazione a qualsiasi backup.
 - Anche sulle tue macchine ogni backup salva solo ciò che è cambiato, cifrato con restic sull'host che lo conserva, e solo ciò che è cambiato passa in rete.
 - Le applicazioni si aggiornano da sole - immagini ricostruite e versioni correttive nella finestra di manutenzione, versioni più recenti dopo aver chiesto. Ogni versione deve prima funzionare su una copia dei dati; se fallisce sul serio, tornano i dati e l'esatta versione precedente. Provato dal vivo, inclusa una migrazione del database.
@@ -77,9 +78,12 @@ elenco è l'unica fonte valida e conta solo ciò che gira su sistemi reali.
 **Non ancora**
 
 - Gli host senza Proxmox gestito, Snapper o la configurazione ZFSBootMenu supportata non hanno una via di ritorno. Se l’agente ZFSBootMenu resta irraggiungibile, serve la console. Resta da provare su hardware fisico.
-- Arch Linux ARM non ha una fonte di dati sulle vulnerabilità: i suoi aggiornamenti di sicurezza non vengono distinti.
+- I luoghi di archiviazione (più destinazioni di backup di tipo S3, SFTP, WebDAV, rclone, Internxt e server REST di restic, ciascuna con la sua via di recupero) hanno funzionato il 13 dicembre 2026 su macchine di laboratorio con SFTP, WebDAV, un remote rclone e un server REST di restic, compreso il recupero su una nuova macchina. Internxt non è ancora stato provato con un account reale e richiede un piano Internxt che consenta rclone.
+- Su Arch Linux ARM i pacchetti che costruisce solo lui (kernel, pacchetti delle schede e dei suoi repository) non hanno dati sulle vulnerabilità: sono indicati come non coperti e i loro aggiornamenti di sicurezza non vengono distinti.
 - Gli avvisi richiedono una versione esatta dall’immagine o dalla sua revisione GitHub verificata.
 - Pubblicare un'applicazione tramite un nodo d'ingresso ha girato sulle macchine del laboratorio, con un'autorità di certificazione propria del laboratorio, non con Let's Encrypt e un DNS pubblico.
+- Pubblicare una macchina virtuale, un host o un indirizzo privato e inoltrare porte TCP e UDP dall'ingresso è provato solo con sostituti, non ancora su host reali.
+- I controlli di Proxmox VE stesso (firewall, secondi fattori, token API, backup e ruolo di OpsTend) e il suo firewall come sorgente di rete in sola lettura sono stati eseguiti su un Proxmox VE 9.2.2 di laboratorio (14 dicembre 2026) e sono provati con risposte registrate lì. Il firewall del laboratorio non aveva ancora regole, e l’aggiornamento del ruolo di OpsTend non è ancora stato eseguito dopo un’approvazione.
 
 <a id="adapters"></a>
 
@@ -101,7 +105,7 @@ elenco è l'unica fonte valida e conta solo ciò che gira su sistemi reali.
 
 **Non ancora**
 
-- Le immagini compilate dai sorgenti provengono solo da repository pubblici su GitHub, GitLab.com e Codeberg.
+- Le immagini compilate dai sorgenti provengono da GitHub, GitLab.com, Codeberg e da forge che indicate (Forgejo, Gitea, GitLab), anche da repository privati con un token in sola lettura che legge solo l'host che compila. Gli aggiornamenti di tale fonte non sono ancora cercati.
 
 <a id="isolation"></a>
 
@@ -133,6 +137,7 @@ elenco è l'unica fonte valida e conta solo ciò che gira su sistemi reali.
 - Regole di automazione con budget, pause, finestre di manutenzione e un interruttore di emergenza.
 - Zorec spiega, mostra, compila e prepara operazioni, con modelli locali o provider cloud, e con le autorizzazioni che scegli tu. I modelli che possono chiamare strumenti consultano da sé i fatti, tramite gli stessi strumenti che ricevono gli altri programmi di IA. Zorec aiuta gli amministratori ad aggiungere, modificare e rimuovere gli host.
 - Altri programmi di IA si collegano tramite il Model Context Protocol, versione attuale e precedenti, per consultare, chiedere a Zorec e preparare operazioni; non possono approvarne una né vedere un segreto. Con l’automazione completa, la politica del server può autorizzare modifiche agli host via HTTP o MCP con un’autorizzazione per l’operazione e l’host specifici.
+- Le aziende Paperclip possono assegnare lavoro a Zorec tramite un connettore sull'adattatore process di Paperclip (provato con Paperclip 2026.1207.0). Le risposte di Zorec, le operazioni preparate e il loro esito tornano nel ticket; l'approvazione resta in OpsTend.
 - L'accesso può richiedere un secondo fattore da un'app di autenticazione, con codici di ripristino.
 - Il tuo telefono viene avvisato di problemi e decisioni in sospeso - nel browser (Web Push), tramite ntfy, per e-mail o con un webhook; una modifica in attesa può essere approvata direttamente dal messaggio, una volta, tramite un link firmato.
 - Ognuno ha il proprio account (osservatore, operatore o amministratore); le modifiche a un account valgono subito su ogni nodo.

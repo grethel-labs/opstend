@@ -54,16 +54,22 @@ Each runs sealed in, with the devices and network access you allow – try it in
 | [Inference (GPU)](https://github.com/grethel-labs/inference) | Language models on your own hardware behind an OpenAI-compatible API (llama.cpp). Runs on a GPU through Vulkan. |
 | [Inference engine (CPU)](https://github.com/grethel-labs/inference) | A local language model as a service of its own (llama.cpp on the CPU), used by the AI gateway on any host of the fleet. |
 | [Inference engine (GPU)](https://github.com/grethel-labs/inference) | A local language model as a service of its own (llama.cpp on a GPU through Vulkan), used by the AI gateway on any host of the fleet. |
+| [Internxt WebDAV](https://github.com/internxt/cli) | Internxt's own WebDAV server. It signs in to your Internxt account and offers the storage as a WebDAV location inside the fleet, as an alternative to the direct way under Settings, Storage. |
 | [Jellyfin](https://jellyfin.org) | Media server for films, series, music and photos. |
 | [Mosquitto MQTT](https://mosquitto.org) | MQTT broker for sensors and home automation. |
 | [OpenBao](https://openbao.org) | Secrets store (the open fork of Vault) that holds the secrets of your applications and services. OpsTend runs it as a system service. |
 | [Paperless-ngx](https://docs.paperless-ngx.com) | Scans, recognizes and archives documents. |
 | [Public entry (Caddy)](https://caddyserver.com) | The one door from outside. Serves your applications under their host names over HTTPS and gets their certificates. |
+| [quality-guard](https://github.com/grethel-labs/quality-guard) | Checks every repository against one house standard: linters, type checkers, tests and structure rules for each language, run sealed in after each push, with the results as commit statuses and pull request checks on GitHub, GitLab or Forgejo. |
 | [Uptime Kuma](https://github.com/louislam/uptime-kuma) | Monitors websites and services and notifies you when they fail. |
-| [Vaultwarden](https://github.com/dani-garcia/vaultwarden) | Password manager compatible with Bitwarden apps. |
+| [Vaultwarden](https://github.com/dani-garcia/vaultwarden) | Password manager compatible with Bitwarden apps, with sign-in through the Directory account (OpenID Connect). |
 | [Whoami test service](https://github.com/traefik/whoami) | Tiny web service that shows request details. Useful to test networks and publishing. |
 
 <!-- /generated:catalog -->
+
+New services that projects publish for OpsTend – by default those of grethel-labs on
+GitHub – appear apart from these, with their signatures checked and their images pinned;
+you add one as a draft and try it in a sandbox first ([how](adapters.md#services-their-projects-publish)).
 
 ## Why OpsTend?
 

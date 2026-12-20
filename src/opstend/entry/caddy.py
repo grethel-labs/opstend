@@ -15,6 +15,16 @@ What it sets, and why:
   answers ACME's HTTP-01 challenge; Caddy creates that server itself.
 * **A route per host name** to exactly one address and port. Limited publications
   refuse every address outside their ranges with 403 before anything is forwarded.
+  The application sees the name the person asked for in `Host`, also over HTTPS
+  (where Caddy would put the target's address there by itself), so that addresses it
+  builds, such as a sign-in callback, are its public ones.
+* **Sign-in in front of a name** (`Route.guard`): every request first goes to the
+  identity service's check (Caddy's `forward_auth`: the request's method and address in
+  headers, no body); a 2xx answer lets it through to the application with the headers
+  the service names, any other answer goes back to the person (its sign-in page). Paths
+  under the service's prefix go to the service itself. When the service does not answer,
+  the name answers 503 and never the application. Headers of those names sent by a
+  client are removed first.
 * **A last route that answers 421** for every other name, so that a name that was
   withdrawn serves nothing of any application.
 * **Certificates** per name: from the ACME CA of the entry (RFC 8555, HTTP-01 and
@@ -43,6 +53,9 @@ SERVER = "entry"
 NO_ROUTE = 421  # Misdirected Request: this server does not answer for the name
 NO_ROUTE_TEXT = "No application is published under this name.\n"
 DENIED_TEXT = "This address may not open this application.\n"
+NO_SIGN_IN = 503
+NO_SIGN_IN_TEXT = "Sign-in is not available right now.\n"
+CHECK_TIMEOUT = "10s"  # for the identity service to say whether a request may pass
 HSTS = "max-age=15552000"  # 180 days, for the one name only
 # Set only where the application does not send the header itself.
 DEFAULT_HEADERS = {
@@ -61,15 +74,30 @@ LOG_KEEP_DAYS = 30
 
 
 @dataclass(frozen=True)
+class Guard:
+    """Sign-in in front of a name: how the entry asks the identity service."""
+
+    dial: str  # its address:port, plain HTTP; empty: there is none now, nothing passes
+    path: str  # the check
+    prefix: str  # paths that belong to the identity service itself
+    copy_headers: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
 class Route:
     """One publication as the entry serves it."""
 
     hostname: str
-    upstream: str  # address:port or name:port, plain HTTP
+    upstream: str  # address:port or name:port, plain HTTP unless `upstream_tls`
     ranges: tuple[str, ...] = ()  # who may open it; empty: anyone
     certificate: str = "acme"  # acme | internal
     hsts: bool = False  # only once a certificate was seen working
     max_upload_mb: int = 1024
+    # The target speaks HTTPS with a certificate of its own (a hypervisor's web interface,
+    # for instance), which nobody outside the target's network can check: the connection
+    # is encrypted, its certificate is not checked.
+    upstream_tls: bool = False
+    guard: Guard | None = None  # sign-in in front of it
 
 
 @dataclass(frozen=True)
@@ -115,23 +143,123 @@ def _host_route(route: Route) -> dict[str, Any]:
             }
         )
     handlers.append({"handler": "request_body", "max_size": route.max_upload_mb * 1024 * 1024})
-    handlers.append(
-        {
-            "handler": "reverse_proxy",
-            "upstreams": [{"dial": route.upstream}],
-            "transport": {
-                "protocol": "http",
-                "dial_timeout": DIAL_TIMEOUT,
-                "response_header_timeout": RESPONSE_HEADER_TIMEOUT,
-            },
-        }
-    )
-    steps.append({"handle": handlers})
+    transport: dict[str, Any] = {
+        "protocol": "http",
+        "dial_timeout": DIAL_TIMEOUT,
+        "response_header_timeout": RESPONSE_HEADER_TIMEOUT,
+    }
+    application: dict[str, Any] = {
+        "handler": "reverse_proxy",
+        "upstreams": [{"dial": route.upstream}],
+        "transport": transport,
+    }
+    if route.upstream_tls:
+        transport["tls"] = {"insecure_skip_verify": True}
+        # Over HTTPS Caddy sends the target's address as Host; the application must see
+        # the public name, as it does over plain HTTP.
+        application["headers"] = {"request": {"set": {"Host": ["{http.request.host}"]}}}
+    if route.guard is None:
+        steps.append({"handle": [*handlers, application]})
+    else:
+        steps += _guarded(route.guard, handlers, application)
     return {
         "match": [{"host": [route.hostname]}],
         "handle": [{"handler": "subroute", "routes": steps}],
         "terminal": True,
     }
+
+
+def _no_sign_in() -> dict[str, Any]:
+    return _static(NO_SIGN_IN, NO_SIGN_IN_TEXT)
+
+
+def _closed_on_error(routes: list[dict[str, Any]]) -> dict[str, Any]:
+    """These routes; when one of them fails (the identity service does not answer), 503."""
+    return {
+        "handler": "subroute",
+        "routes": routes,
+        "errors": {"routes": [{"handle": [_no_sign_in()]}]},
+    }
+
+
+def _guarded(
+    guard: Guard, handlers: list[dict[str, Any]], application: dict[str, Any]
+) -> list[dict[str, Any]]:
+    """The steps of a name with sign-in in front, after its address ranges."""
+    if not guard.dial:
+        return [{"handle": [_no_sign_in()], "terminal": True}]
+    service = {
+        "handler": "reverse_proxy",
+        "upstreams": [{"dial": guard.dial}],
+        "transport": {
+            "protocol": "http",
+            "dial_timeout": DIAL_TIMEOUT,
+            "response_header_timeout": CHECK_TIMEOUT,
+        },
+    }
+    allowed: list[dict[str, Any]] = []
+    for name in guard.copy_headers:
+        said = "{http.reverse_proxy.header." + name + "}"
+        allowed.append(
+            {
+                "match": [{"not": [{"vars": {said: [""]}}]}],
+                "handle": [{"handler": "headers", "request": {"set": {name: [said]}}}],
+            }
+        )
+    # The application runs inside the check's answer: its own failures must not read as
+    # "sign-in is not available", so they end here, as Caddy answers them by itself.
+    allowed.append(
+        {
+            "handle": [
+                {
+                    "handler": "subroute",
+                    "routes": [{"handle": [application]}],
+                    "errors": {
+                        "routes": [
+                            {
+                                "handle": [
+                                    {
+                                        "handler": "static_response",
+                                        "status_code": "{http.error.status_code}",
+                                    }
+                                ]
+                            }
+                        ]
+                    },
+                }
+            ]
+        }
+    )
+    check = {
+        **service,
+        # The method and address of the request in headers; GET carries no body.
+        "rewrite": {"method": "GET", "uri": guard.path},
+        "headers": {
+            "request": {
+                "set": {
+                    "X-Forwarded-Method": ["{http.request.method}"],
+                    "X-Forwarded-Uri": ["{http.request.uri}"],
+                }
+            }
+        },
+        # 2xx: on to the application. Anything else is the service's answer to the person.
+        "handle_response": [{"match": {"status_code": [2]}, "routes": allowed}],
+    }
+    steps: list[dict[str, Any]] = []
+    if guard.copy_headers:
+        # What only the identity service may say is never taken from the client.
+        steps.append(
+            {"handle": [{"handler": "headers", "request": {"delete": list(guard.copy_headers)}}]}
+        )
+    steps.append(
+        {
+            "match": [{"path": [guard.prefix + "*"]}],
+            "handle": [_closed_on_error([{"handle": [service]}])],
+            "terminal": True,
+        }
+    )
+    steps.append({"handle": [*handlers, _closed_on_error([{"handle": [check]}])]})
+    return steps
 
 
 def _issuer(options: Options) -> dict[str, Any]:

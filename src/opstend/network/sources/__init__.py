@@ -27,7 +27,7 @@ from datetime import datetime
 from enum import StrEnum
 from typing import Any, Protocol, runtime_checkable
 
-from opstend.core.models import Client, Device, FirewallRule, Network, PortForward
+from opstend.core.models import Client, Device, FirewallRule, Network, PortForward, Tunnel
 
 _MAC = re.compile(
     r"(?<![0-9a-f])(?:[0-9a-f]{2}(?:[:-][0-9a-f]{2}){5}|[0-9a-f]{4}(?:\.[0-9a-f]{4}){2}|[0-9a-f]{12})(?![0-9a-f])"
@@ -45,6 +45,7 @@ class Read(StrEnum):
     FIREWALL = "firewall"  # firewall rules between networks
     PORT_FORWARDS = "port_forwards"  # traffic sent from the gateway to machines inside
     DHCP_LEASES = "dhcp_leases"  # addresses a DHCP server handed out
+    TUNNELS = "tunnels"  # site-to-site VPNs from this site to others
 
 
 class Action(StrEnum):
@@ -83,6 +84,7 @@ class SourceSnapshot:
     leases: list[Lease] = field(default_factory=list)
     firewall: list[FirewallRule] = field(default_factory=list)
     forwards: list[PortForward] = field(default_factory=list)
+    tunnels: list[Tunnel] = field(default_factory=list)  # site-to-site VPNs
     # Parts the source offers but could not be read this time (values of `Read`), for
     # example DHCP leases the account may not see. The rest of the snapshot is valid.
     gaps: list[str] = field(default_factory=list)

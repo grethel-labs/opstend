@@ -42,6 +42,9 @@ class Hosts(Runner):
         self.asked: list[dict] = []  # what was to be counted
         self.counts = True
         self.version = "2.11.9"  # what Caddy in the entry's container reports
+        self.unreached: set[str] = set()  # names whose application the entry cannot reach
+        self.limited: set[str] = set()  # names Caddy refuses outside their ranges (403)
+        self.down: set[str] = set()  # address:port the entry's network does not reach
 
     def on(self, host_id: str) -> "Hosts":
         self.host = host_id
@@ -76,16 +79,29 @@ class Hosts(Runner):
                 served = self.loaded["apps"]["http"]["servers"]["entry"]["routes"]
                 names = {r["match"][0]["host"][0] for r in served if "match" in r}
                 self.serving = names if self.issues else set()
+                self.limited = {
+                    r["match"][0]["host"][0]
+                    for r in served
+                    if "match" in r and len(r["handle"][0]["routes"]) > 1
+                }
             return answer()
         if argv[:3] == ["podman", "network", "connect"] and self.refuse == "connect":
             return answer(125, err="Error: no container with name")
         if argv[:2] == ["podman", "run"] and "--connect-to" in argv:
             name = argv[-1].removeprefix("https://").strip("/")
+            if name in self.serving and name in self.limited:
+                # The probe is outside the ranges: Caddy's range check answers.
+                return answer(out="\n403", err=CERT)
             if name in self.serving:
-                return answer(out="\n200", err=CERT)
+                return answer(out="\n502" if name in self.unreached else "\n200", err=CERT)
             if self.loaded is not None and not self.issues:
                 return answer(35, out="\n000", err="curl: (35) TLS alert, internal error (592)")
             return answer(out="\n421", err=CERT)
+        if argv[:2] == ["podman", "run"] and argv[-1].startswith(("http://", "https://")):
+            target = argv[-1].split("://")[1].strip("/")
+            if target in self.down:
+                return answer(28, out="\n000", err="curl: (28) Connection timed out after 10002 ms")
+            return answer(out="\n200")
         if argv[:2] == ["podman", "logs"]:
             return answer(
                 out='{"level":"error","msg":"could not get certificate","identifier":'
@@ -255,6 +271,17 @@ def with_vpn(world: World, access="cluster"):
     })  # fmt: skip
 
 
+def test_opstend_believes_forwarded_addresses_only_from_entry_tunnels():
+    world = World(
+        entry(), app("media", HOME),
+        hosts=((EDGE, "203.0.113.7"), (HOME, "192.168.1.21"), ("linux:hub", "192.168.1.11")),
+    )  # fmt: skip
+    assert service.tunnel_addresses(world.store) == frozenset()  # no VPN: nobody
+    with_vpn(world)
+    # The entry's tunnel address only; never the hub's own address.
+    assert service.tunnel_addresses(world.store) == frozenset({"10.213.0.2"})
+
+
 async def test_an_entry_outside_reaches_the_application_at_home_through_the_vpn():
     world = World(
         entry(), app("media", HOME),
@@ -274,6 +301,22 @@ async def test_an_entry_outside_reaches_the_application_at_home_through_the_vpn(
     # Withdrawn: the passage and the guard go away again.
     await service.run(world.ctx, "publication.withdraw", {"publication": "pub-media-example-org"})
     assert world.passages == [] and world.desired().rules == {}
+
+
+async def test_a_peer_whose_node_was_not_recorded_still_gets_its_passage():
+    # Found live: an external node whose VPN peer had no node_id got no passage, so the
+    # hub dropped every request of its entry and each name answered 502.
+    world = World(
+        entry(), app("media", HOME),
+        hosts=((EDGE, "10.213.0.2"), (HOME, "192.168.1.21"), ("linux:hub", "192.168.1.11")),
+    )  # fmt: skip
+    with_vpn(world)
+    vpn = world.store.get("vpn", "site")
+    vpn["peers"][0]["node_id"] = None
+    world.store.put("vpn", "site", vpn)
+    world.store.put("node", "n-edge", {"id": "n-edge", "host_id": EDGE, "address": "10.213.0.2"})
+    await world.publish()
+    assert world.desired().passages == [("10.213.0.2", "192.168.1.21", 80)]
 
 
 async def test_a_peer_with_access_to_the_network_needs_no_passage():
@@ -619,6 +662,28 @@ async def test_what_the_watch_sees_when_a_name_stops_answering():
     assert world.stored()["hsts"] is False
 
 
+async def test_a_name_whose_application_the_entry_cannot_reach_is_not_published():
+    # Found live: the certificate arrived, the job said "done and confirmed", and every
+    # request got 502 because the way from the entry to the application was closed.
+    world = World(entry(), app("media", HOME))
+    world.hosts.unreached = {"media.example.org"}
+    p = world.new()
+    await service.run(world.ctx, "publication.publish", p)
+    with pytest.raises(service.EntryError, match="does not reach the application"):
+        await service.verify(world.ctx, "publication.publish", p, {})
+    assert world.stored() is None, "taken back, nothing half done stays"
+
+
+async def test_the_watch_says_when_the_entry_no_longer_reaches_the_application():
+    world = World(entry(), app("media", HOME))
+    await world.publish()
+    world.hosts.unreached = {"media.example.org"}
+    await service.observe(world.ctx, force=True)
+    seen = world.stored()["status"]
+    assert seen["serving"] is True, "the name is still served, with its certificate"
+    assert "does not reach the application" in seen["error"] and "502" in seen["error"]
+
+
 # --- reading what curl saw --------------------------------------------------------------
 
 
@@ -629,6 +694,10 @@ def test_the_probe_reads_status_certificate_and_errors():
     assert seen.issuer == "C=US; O=Let's Encrypt; CN=E7"
     assert not service.parse_probe("\n421", CERT, 0).serving, "no application under the name"
     assert service.parse_probe("\n502", CERT, 0).serving, "the entry answers for the name"
+    assert not service.parse_probe("\n502", CERT, 0).reached, "but not the application"
+    assert not service.parse_probe("\n504", CERT, 0).reached
+    assert service.parse_probe("\n200", CERT, 0).reached
+    assert service.parse_probe("\n503", CERT, 0).reached, "the application's own answer"
     failed = service.parse_probe("\n000", "* connect\ncurl: (35) TLS alert, internal error", 35)
     assert not failed.serving and failed.error.startswith("curl: (35)")
     assert service.parse_probe("", "", 7).error == "curl exit 7"
@@ -696,3 +765,19 @@ async def test_when_the_last_entry_goes_no_name_is_shown_as_answering():
     assert await service.observe(world.ctx) == 1
     assert world.stored()["status"]["serving"] is True
     assert await service.observe(world.ctx) == 0
+
+
+async def test_the_path_to_an_application_names_the_dns_servers_of_a_host_behind_the_directory():
+    """A host whose resolv.conf asks the Directory first: the entry's network to the
+    application forwards other names to the servers the host had (`resolver`)."""
+    from opstend import agent, directory_resolver
+
+    world = World(entry(host_id=HOME), app("media", HOME))
+    world.store.put("node", "node-home", {"id": "node-home", "host_id": HOME})
+    world.store.put("directory", directory_resolver.APPLIED,
+                    {"nodes": {}, "containers": {"node-home": ["192.0.2.1"]}})  # fmt: skip
+    await world.publish()
+    (argv,) = world.hosts.did("network", "create", "opstend-link-entry-media")
+    assert argv[-3:] == ["--dns", "192.0.2.1", "opstend-link-entry-media"]
+    assert "--internal" in argv
+    agent.check(argv)

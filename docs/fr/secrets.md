@@ -58,8 +58,12 @@ OpsTend le démarre de lui-même sur un autre hôte depuis sa sauvegarde.
 
 Tant qu'il n'est pas prêt, installer une application qui a besoin d'un secret indique
 qu'OpenBao est en cours de configuration. Si aucun hôte ne peut le faire tourner,
-**Services système** et **Paramètres → Secrets** disent pourquoi ; OpsTend réessaie
-toutes les 15 minutes.
+**Services système** et **Paramètres → Secrets** disent pourquoi. Quand la configuration
+échoue, OpsTend réessaie de lui-même après 10 puis 30 minutes. Après le troisième échec,
+il s'arrête : un incident sous **Exploitation** nomme l'étape qui a échoué et la dernière
+erreur, et une tâche attend votre approbation ; l'approuver réessaie. Un Proxmox VE sans
+abonnement est reconnu : OpsTend propose, comme tâche avec aperçu, de passer au dépôt sans
+abonnement de Proxmox, jamais en silence.
 
 ## Une flotte mise à jour
 
@@ -155,6 +159,60 @@ path "sys/policies/acl"               { capabilities = ["list"] }
 
 et de la méthode d'authentification par certificat activée sous `cert/`. Sans elles, les
 paramètres le disent, et le nœud qui mène transmet les secrets.
+
+## Applications hors d'OpsTend
+
+Un service qui tourne ailleurs - le service workstation sur un hôte Proxmox, par
+exemple - peut lire ses secrets dans l'OpenBao d'OpsTend avec son propre AppRole.
+**Paramètres → Secrets → Accès pour les applications hors d'OpsTend** :
+
+- **Créer l'accès** : un nom (`workstation`) et ce qu'il peut lire, toujours sous
+  `apps/<name>/`. OpsTend vérifie chaque chemin dans le code et écrit la politique et
+  l'AppRole `opstend-app-<name>` : lire et lister sous ces préfixes, rien d'autre, jamais
+  écrire. Les jetons durent 15 minutes, une heure au plus ; le secret ID 365 jours sauf
+  autre choix (0 : sans expiration), avec autant de connexions que vous le permettez et,
+  si vous le souhaitez, seulement depuis certains réseaux.
+- **Le role ID et le secret ID ne sont affichés qu'une fois.** OpsTend ne garde ni l'un
+  ni l'autre ; le journal d'audit ne nomme que l'accès et l'action. **Nouveau secret ID**
+  en crée un autre et met fin aux précédents (ou les garde pour une transition) ; la page
+  avertit 30 jours avant une expiration. **Supprimer** met fin à l'accès aussitôt ; ses
+  valeurs restent.
+- **Valeurs** : une entrée sous `apps/<name>/` avec un champ, par exemple
+  `ws-main/anna` avec le champ `password`. OpsTend crée une valeur forte (32 lettres et
+  chiffres, affichée une fois) ou vous la saisissez. Les valeurs sont listées par chemin
+  et champ, jamais par valeur ; **Révéler** en montre une dans l'application web et est
+  consigné.
+- Le nom d'une application qu'OpsTend exécute est refusé, et inversement : les deux
+  partageraient `apps/<name>/`.
+
+Un OpenBao configuré avant cette fonction a besoin **une fois de plus de droits pour
+OpsTend** : la page le dit. OpenBao 2.5.3 et plus récent ne crée un jeton root sans
+connexion (generate-root) que là où c'est permis explicitement ; la version 1.1.0 de
+l'adaptateur d'OpenBao ajoute donc un **socket local** dans le volume de données
+d'OpenBao : il appartient à l'utilisateur propre d'OpenBao (mode 0600), seul root sur
+l'hôte d'OpenBao l'atteint, et generate-root n'est permis que là. L'écoute réseau
+continue de le refuser.
+
+1. **Mettez OpenBao à jour** vers cette version de l'adaptateur sur sa page (Versions,
+   une mise à jour d'adaptateur ordinaire avec sauvegarde et essai sur une copie).
+   OpenBao redémarre une fois et est scellé ensuite : en mode automatique, OpsTend le
+   descelle ; en mode manuel, vous le descellez dans Paramètres → Secrets. Une nouvelle
+   installation a le socket dès le départ.
+2. **Donnez les droits à OpsTend** : l'agent d'hôte d'OpsTend sur l'hôte d'OpenBao
+   (`opstend openbao-rights`, root) crée via le socket un jeton root unique avec les
+   clés de déverrouillage (celles qu'OpsTend garde en mode automatique ; vous les
+   saisissez en mode manuel), écrit la politique propre d'OpsTend telle qu'elle est
+   compilée dans cette version - rien d'autre, et la demande ne peut nommer aucun autre
+   texte -, la relit et révoque aussitôt le jeton, même si une étape échoue. Le jeton ne
+   quitte jamais l'agent ; rien des clés ni du jeton n'est conservé.
+
+Pour votre propre OpenBao ou Vault, ajoutez à la politique d'OpsTend :
+
+```hcl
+path "sys/policies/acl/opstend-app-*"  { capabilities = ["create", "read", "update", "delete"] }
+path "auth/approle/role/opstend-app-*" { capabilities = ["create", "read", "update", "delete", "list"] }
+path "auth/approle/role"               { capabilities = ["list"] }
+```
 
 ## Votre propre OpenBao ou Vault
 

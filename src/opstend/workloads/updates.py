@@ -22,6 +22,7 @@ from pydantic import Field
 
 from opstend.adapters.runner import Runner
 from opstend.core.models import Localized, Stored, utcnow
+from opstend.workloads.backends import backend_for
 from opstend.workloads.models import Workload
 from opstend.workloads.registry import (
     Registry,
@@ -63,6 +64,9 @@ class ImageUpdate(Stored):
 class Failure(Localized):
     reason: str
     at: datetime = Field(default_factory=utcnow)
+    # No trial on a copy was possible: the application's downloads could not be copied
+    # beside it. A person may then update without the trial (`jobs.PERSON`).
+    no_trial: bool = False
 
 
 class AppUpdates(Localized):
@@ -143,36 +147,14 @@ def newer(tag: str, tags: list[str], level: str = "minor") -> list[tuple[UpdateK
     return out
 
 
-async def local_digests(runner: Runner, image: str) -> list[str]:
-    """Every digest the host knows the image it runs by."""
-    result = await runner.run(
-        [
-            "podman",
-            "image",
-            "inspect",
-            "--format",
-            "{{range .RepoDigests}}{{println .}}{{end}}",
-            image,
-        ],
-        check=False,
-        timeout=60,
-    )
-    return [line.rpartition("@")[2] for line in result.stdout.split() if "@sha256:" in line]
-
-
 async def pins(w: Workload, runner: Runner) -> dict[str, str]:
     """The exact image of every container, as references that can be pulled again."""
     out: dict[str, str] = {}
     for service in w.services:
         if not service.image or service.image_id:
             continue  # a built image is named by its ID already
-        result = await runner.run(
-            ["podman", "inspect", "--format", "{{.ImageDigest}}", w.container(service.name)],
-            check=False,
-            timeout=60,
-        )
-        digest = result.stdout.strip()
-        if result.code == 0 and re.fullmatch(r"sha256:[0-9a-f]{64}", digest):
+        digest = await backend_for(w).image_digest(runner, w.container(service.name))
+        if re.fullmatch(r"sha256:[0-9a-f]{64}", digest):
             out[service.name] = f"{reference(service.image)[0]}@{digest}"
     return out
 
@@ -221,7 +203,7 @@ async def find(
                 and not pinned(service.image)
             ):
                 running = w.pins.get(service.name) or service.image
-                known = await local_digests(runner, running)
+                known = await backend_for(w).local_digests(runner, running)
                 latest = await registry.digest(service.image)
                 if known and latest not in known:
                     found.items.append(
@@ -311,11 +293,13 @@ async def moved(images: dict[str, str], registry: Registry) -> list[str]:
     the preview showed other bytes than the tag means now. One the registry cannot be
     asked about is not counted: the digest still names exactly what was approved.
     """
+    from opstend.builder.image import BUILT
+
     out = []
     for service, image in sorted(images.items()):
         tag, digest = tag_and_digest(image_parts(image)[2])
-        if not tag or not digest:
-            continue
+        if not tag or not digest or image.startswith(BUILT):
+            continue  # a built image is named by its image ID, which no registry knows
         try:
             now = await registry.digest(image)
         except RegistryError as exc:

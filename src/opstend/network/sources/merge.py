@@ -16,7 +16,7 @@ Rules, in this order:
 - **DHCP leases** give clients their address and name when no other source does; a
   lease without a client becomes one. A client then belongs to the network whose subnet
   holds its address, or else to the network of its VLAN.
-- Firewall rules and port forwards are kept as each source reports them.
+- Firewall rules, port forwards and VPN tunnels are kept as each source reports them.
 """
 
 from __future__ import annotations
@@ -32,6 +32,7 @@ from opstend.core.models import (
     Health,
     Network,
     PortForward,
+    Tunnel,
 )
 from opstend.network.sources import SourceSnapshot, norm_mac
 
@@ -53,6 +54,7 @@ class Merged:
     clients: list[Client] = field(default_factory=list)
     firewall: list[FirewallRule] = field(default_factory=list)
     forwards: list[PortForward] = field(default_factory=list)
+    tunnels: list[Tunnel] = field(default_factory=list)
 
     def docs(self) -> dict[str, dict[str, dict[str, object]]]:
         """The store kinds this replaces, by id."""
@@ -62,6 +64,7 @@ class Merged:
             "client": {c.mac: c.model_dump(mode="json") for c in self.clients},
             "firewall": {r.id: r.model_dump(mode="json") for r in self.firewall},
             "forward": {f.id: f.model_dump(mode="json") for f in self.forwards},
+            "tunnel": {t.id: t.model_dump(mode="json") for t in self.tunnels},
         }
 
 
@@ -297,6 +300,7 @@ def merge(reports: list[Report]) -> Merged:
     clients = _merge_clients(reports, devices, networks, renamed)
     firewall: list[FirewallRule] = []
     forwards: list[PortForward] = []
+    tunnels: list[Tunnel] = []
     for r in reports:
         for rule in r.snapshot.firewall:
             rule = rule.model_copy()
@@ -310,4 +314,9 @@ def merge(reports: list[Report]) -> Merged:
             fwd.source = fwd.source or r.source_type
             fwd.source_id = fwd.source_id or r.source_id
             forwards.append(fwd)
-    return Merged(devices, networks, clients, firewall, forwards)
+        for tunnel in r.snapshot.tunnels:
+            tunnel = tunnel.model_copy()
+            tunnel.source = tunnel.source or r.source_type
+            tunnel.source_id = tunnel.source_id or r.source_id
+            tunnels.append(tunnel)
+    return Merged(devices, networks, clients, firewall, forwards, tunnels)

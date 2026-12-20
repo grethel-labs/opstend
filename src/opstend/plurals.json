@@ -7,6 +7,9 @@
   "A security update that was installed at once takes effect only after a reboot. Rebooting now would leave {left} of {needed} needed controller, so the reboot waits for the maintenance window",
   "needed"
  ],
+ "An AI program used {count} tools": [
+  "An AI program used {count} tool"
+ ],
  "An adapter has 1 to {max} services.": [
   "An adapter has 1 service.",
   "max"
@@ -54,6 +57,9 @@
   "Loading vulnerability data ({minutes} minute so far)",
   "minutes"
  ],
+ "Make {count} Proxmox containers": [
+  "Make {count} Proxmox container"
+ ],
  "No draft passed within {count} attempts. The last results show what is missing.": [
   "No draft passed within {count} attempt. The last results show what is missing."
  ],
@@ -68,9 +74,15 @@
   "OpsTend runs OpenBao for the secrets of applications and services, sealed and backed up like any application. {n} secret moves into it; it is read back before it leaves the built-in store, and the way back restores it.",
   "n"
  ],
+ "Podman on its machine is older than 5.3 and cannot give its {count} running forwarders ({names}) a health check interval, so they show as starting for good. Making them anew interrupts their ports for a moment": [
+  "Podman on its machine is older than 5.3 and cannot give its running forwarder ({names}) a health check interval, so it shows as starting for good. Making it anew interrupts its port for a moment"
+ ],
  "Rebooting it now would leave {left} of {needed} needed controllers. Wait until the others are healthy.": [
   "Rebooting it now would leave {left} of {needed} needed controller. Wait until the others are healthy.",
   "needed"
+ ],
+ "Remove {count} names: {names}.": [
+  "Remove {count} name: {names}."
  ],
  "Resources: {cpus} CPUs, {memory} MB memory, {storage} GB storage": [
   "Resources: {cpus} CPU, {memory} MB memory, {storage} GB storage",
@@ -79,6 +91,12 @@
  "Set up OpenBao: {shares} unseal key shares, {threshold} needed; OpsTend gets an AppRole of its own and gives the root token up": [
   "Set up OpenBao: {shares} unseal key share, {threshold} needed; OpsTend gets an AppRole of its own and gives the root token up",
   "shares"
+ ],
+ "Set {count} names in {zone}: {names}.": [
+  "Set {count} name in {zone}: {names}."
+ ],
+ "Setting up {service} failed {count} times in a row. The step that failed: {step}. The last error: {error}": [
+  "Setting up {service} failed {count} time. The step that failed: {step}. The last error: {error}"
  ],
  "Since {time:%H:%M} UTC the AI gateway has answered {count} requests through {provider}, only those marked shareable. Everything else gets an error. Change this under Applications, {gateway}, Emergency path.": [
   "Since {time:%H:%M} UTC the AI gateway has answered {count} request through {provider}, only those marked shareable. Everything else gets an error. Change this under Applications, {gateway}, Emergency path."
@@ -150,6 +168,9 @@
  "Your own reverse proxy; OpsTend lists {count} routes for it.": [
   "Your own reverse proxy; OpsTend lists {count} route for it."
  ],
+ "Zorec used {count} tools": [
+  "Zorec used {count} tool"
+ ],
  "cluster {name} with {n} nodes": [
   "cluster {name} with {n} node",
   "n"
@@ -170,8 +191,14 @@
  "{count} entries of {what} cannot be looked up: there is no vulnerability data for contents of this kind ({kind}).": [
   "{count} entry of {what} cannot be looked up: there is no vulnerability data for contents of this kind ({kind})."
  ],
+ "{count} guests that OpsTend manages rely on firewall rules that Proxmox does not apply while the datacenter firewall is off.": [
+  "{count} guest that OpsTend manages relies on firewall rules that Proxmox does not apply while the datacenter firewall is off."
+ ],
  "{count} network devices have new firmware.": [
   "{count} network device has new firmware."
+ ],
+ "{count} packages of {what} are not covered by any vulnerability data: {names}. Nobody publishes advisories for packages that only Arch Linux ARM builds, so nothing is known about their flaws, and their updates are not marked as security updates.": [
+  "{count} package of {what} is not covered by any vulnerability data: {names}. Nobody publishes advisories for packages that only Arch Linux ARM builds, so nothing is known about their flaws, and their updates are not marked as security updates."
  ],
  "{count} questions": [
   "{count} question"
@@ -259,5 +286,9 @@
  "{text}. They start again after the check; at the last update of this machine they were stopped for {minutes} minutes": [
   "{text}. They start again after the check; at the last update of this machine they were stopped for {minutes} minute",
   "minutes"
+ ],
+ "{users} people": [
+  "{users} person",
+  "users"
  ]
 }

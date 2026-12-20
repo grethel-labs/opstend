@@ -10,6 +10,26 @@ it is updated. From 0.13 on, nodes ignore stored fields they do not know. OpsTen
 starts applications elsewhere by itself when their host runs a version that can stop its
 old copy.
 
+## Run waiting jobs now, tonight or at a set time
+
+On the **Jobs** page, a job that waits for an approval or for the maintenance window has a
+**Run …** button, and **Run all waiting jobs …** starts every such job in one block. Both
+ask when: **now**, **in the next maintenance window** (shown with its real time) or **at a
+set time** in the time zone of the maintenance window. A time in the past is refused.
+
+- You first see each job with its target and what it does. The confirmation carries exactly
+  those jobs and their fingerprints: a job that changed or appeared in between is skipped,
+  and the answer says why. Failed, running and finished jobs are never touched.
+- Each job keeps its own approval rights: a job you may not approve (administrator-only
+  changes, or changes only a person signed in may approve) is skipped with the reason.
+- Your choice is yours: the rules that put automatic jobs into the window leave a job you
+  moved where you put it. The audit log records who chose what (`job.start_at`).
+- Jobs run in their usual order, one after another where they touch the same target.
+
+API: `GET /api/jobs/waiting` (the list with fingerprints), `POST /api/jobs/{id}/start` and
+`POST /api/jobs/start` with `{"when": "now" | "window" | "at", "at": "2026-12-20T02:30"}`.
+`POST /api/jobs/{id}/approve` works as before.
+
 ## Certificates
 
 Nodes renew their certificates themselves (see [security](security.md#cluster-certificates-and-removing-machines)).
@@ -98,7 +118,22 @@ existing once the machine is set up.
   the fingerprint it shows (compare it with the host's console), enter a login once.
   - *Linux:* OpsTend installs itself over SSH and joins the node to the cluster.
   - *Proxmox VE:* enter the root password once. OpsTend creates the role `OpsTend`, the
-    user `opstend@pve` and an API token, and keeps only the token (encrypted).
+    user `opstend@pve` and an API token, and keeps only the token (encrypted). The role
+    has every privilege of Proxmox VE 9.2 (the same as the built-in `Administrator`), as
+    decided, so OpsTend can manage Proxmox as a whole. A role made by an earlier version
+    has fewer: the security scan says which are missing, and on a Proxmox VE server
+    OpsTend runs on, self-management offers a job that gives the role all of them
+    through the same fixed root command, one job per Proxmox system. The command makes
+    OpsTend a new token and keeps the earlier one; OpsTend stores the new one, checks the
+    role with it, and only then removes the earlier one (`opstend proxmox-token --prune`).
+    That job always waits for a person, whatever the automation settings say, and its
+    preview names the privileges it adds.
+  - *Proxmox VE under an OpsTend node* (OpsTend installed on the Proxmox server itself)
+    needs no password: OpsTend notices Proxmox VE there and proposes to use it as a
+    Proxmox system, as a system service job (**Settings → Automation → Set up and repair
+    system services**). The fixed root command `opstend proxmox-token` creates the same
+    role, user and token; the pinned certificate comes from `/etc/pve`. Its packages
+    count once, where OpsTend installs them.
 - **External host** (a VPS, a server at another site): OpsTend first looks for its VPN
   service. If there is none, it creates one on the best-placed node (wired, fast link,
   free capacity; the reasons are shown) and then connects the new host to it.
@@ -132,6 +167,16 @@ forward. If both sides are behind NAT, use a VPS as the hub or one of the option
 and the cluster port 47471 of your nodes). Nothing else in your network, not even other
 services on the VPN node. Allow **My whole network** per host only for hosts you trust like
 your own, such as a second site. Change it under **Network → VPN** (a previewed job).
+
+So SSH, OpenBao and the vulnerability data service on your nodes stay closed to such a
+host, on purpose. A *managed* host never needs them: SSH goes from your network to the
+host, never back; vulnerability data is looked up by the leading node; and a secret the
+host cannot read from OpenBao itself is passed on by the leading node for that one step.
+
+On the host, OpsTend hands the WireGuard settings to `wg` through a short-lived file that
+only root can read, in `/etc/wireguard`. That is the folder Ubuntu's AppArmor profile for
+`wg` allows, so the profile stays enforced. If WireGuard refuses the settings, the step
+shows what `wg` said (keys are never repeated).
 
 ### Your own VPN instead
 
@@ -208,6 +253,49 @@ card that says what is missing before you can turn it on:
 - **3 votes** (three nodes, or two plus a QDevice – set up the QDevice with `pvecm qdevice`),
 - its disks on **shared storage** or on **ZFS with replication**.
 
+## Replacing the local AI model
+
+The models an engine can load are a table of the running installation, kept in the
+replicated store rather than in a release. **Settings, Inference, Models** shows it: the
+origin (suggested by the release or added), the size, which model the engine runs with
+which profile, and what is downloaded. After an OpsTend update, the models of the new
+release are added as suggestions. Nothing is removed.
+
+**Add from Hugging Face**: enter a repository, and **Look up** shows the commit, the
+license, each GGUF file with size, SHA-256 and quantization, the MTP heads, and the memory
+each profile would need on the host. For a finetune, choose its base model under **Same
+architecture as**. Its options and reviewed chat template are taken; the template in the
+file never is. **Prepare** creates a job: the engine pins the files to the Hub, downloads
+them into quarantine and checks them while the running model keeps answering. Only then
+is the model in the table.
+
+**Replace the model** is a job with fixed steps. A person approves it, and no AI decides
+anything in it:
+
+1. **Prepare**: download and check. The old model keeps answering.
+2. **Switch**: the old model is unloaded, then the new one is loaded. The AI pauses for
+   about one to two minutes. Two models are never in memory at once.
+3. **Standard battery** with fixed thresholds: the model is offered, a German question
+   gets its known answer, a tool call is well formed, the JSON reply parses, and a fact
+   in the middle of a prompt of about 32,000 tokens is found. Writing speed reaches at
+   least 80 % of the old model's (at least 20 tokens/s when none is remembered), the
+   first token comes within 3 s, and the host keeps more than 12 GiB of memory free.
+4. **Keep or go back**: if everything passed, Zorec uses the new model and the old
+   model's files are deleted. If a check fails, the old model is loaded again with its
+   previous profile. Zorec stays on it, and the new files stay for inspection.
+
+**Switch to fast/long** changes only the profile: **fast** (MTP head, 262,144 tokens of
+context, the default) or **long** (no MTP, up to the model's maximum, 1,048,576 tokens
+for Qwen4). Nothing is downloaded and nothing is deleted.
+
+An engine's setting `model` applies only to the first installation. After that,
+**Change settings** refuses another value: the model changes only through this job.
+
+Zorec can propose the same job. If details are missing, it asks at most three questions
+in one message: what the model is for, whether speed or context matters more, and any
+wishes on size or quantization. A person always approves the job (an administrator),
+never Zorec itself.
+
 ## Configuration as a file
 
 `opstend apply -f cluster.yaml` describes nodes, hosts, Proxmox, HA clusters and
@@ -220,6 +308,14 @@ Secrets come from environment variables or files, never from the YAML itself. Se
 Create tokens under **Settings → API access** and send them as
 `Authorization: Bearer <token>`. See [reference/api.md](reference/api.md).
 
+## People's own AI API keys
+
+People in the Directory group `ai` (or an administrators' group) make their own keys for
+the fleet's local AI models on the page **My API keys**; a key stops working within
+minutes after its owner leaves the group. An administrator publishes the gateway's port
+for these keys as `ai.example.org`, without a sign-in page. See
+[People's own AI API keys](ai-keys.md).
+
 ## Connect systems by file
 
 The web app is enough for most setups. For configuration management you can instead edit `/etc/opstend/opstend.yaml` (see `packaging/opstend.example.yaml`) and put each
@@ -228,6 +324,9 @@ secret in its own file under `/etc/opstend/secrets/` with mode 0600:
 - **Proxmox:** create a user `opstend@pve` and an API token; grant `PVEAuditor` for
   read-only, add `PVEVMAdmin` for power, snapshot and clone actions, `PVEDatastoreUser`
   for backups.
+  With `PVEAuditor` (`Sys.Audit` and `VM.Audit`) OpsTend also reads the Proxmox firewall
+  (read only) and checks Proxmox itself: firewall, second factors, API
+  tokens and backup jobs ([security](security.md#proxmox-ve)).
 - **Network sources** (UniFi, SNMP, OPNsense, OpenWrt, MikroTik): under
   `integrations.network`; what each needs on the device is in
   [network sources](network-sources.md#what-each-kind-needs-on-the-device).
@@ -270,7 +369,16 @@ A missing `fakeroot` is said the same way.
 | openSUSE Tumbleweed | yes | yes, from OpsTend's vulnerability data | security updates; all updates while that data is missing |
 | Alpine | yes | yes, from OpsTend's vulnerability data | security updates; all updates while that data is missing |
 | Arch (needs `pacman-contrib` and `fakeroot`; the installer brings them) | yes | yes, from the Arch Linux security tracker | nothing; start updates under **Updates** |
-| Arch Linux ARM | yes | no | nothing; start updates under **Updates** |
+| Arch Linux ARM | yes | yes for packages Arch Linux also builds (from the Arch Linux security tracker); not for its own packages | nothing; start updates under **Updates** |
+
+**Debian, Ubuntu and Proxmox VE** install with `apt-get full-upgrade`, as Proxmox VE
+requires. A plain `apt-get upgrade` holds back every update that needs a new package (a
+new kernel, a new dependency of `pve-manager`) and leaves the machine partly updated;
+those updates are listed and installed too, and new packages they bring show as *new*.
+Such an update may also remove packages: **Updates** names them, the job's preview lists
+them, and only a person signed in to OpsTend can approve it, never the automation rules.
+The update stops before it changes anything if apt would remove a package that was not
+approved; without approved removals, apt itself is told to remove nothing.
 
 Each machine can be set otherwise on its page (**Systems → the machine → Updates**):
 *automatic* (the default above), *security updates*, *all updates* or *only when I start
@@ -303,9 +411,13 @@ there still brings every other update.
 Which **known flaws** the installed packages have is answered by the security scan (see
 [Vulnerability data](vulnerability-data.md)): for Debian, Ubuntu, Alpine, AlmaLinux,
 Rocky Linux, Red Hat Enterprise Linux, SUSE, openSUSE and, through its own tracker,
-Arch Linux. For **Fedora** and **Arch Linux ARM** nobody publishes data that can be
-checked package by package; these machines get their updates, and the Security page
-shows them as not checked.
+Arch Linux and, package by package, Arch Linux ARM. For **Fedora** nobody publishes data
+that can be checked package by package; these machines get their updates, and the
+Security page shows them as not checked. On **Arch Linux ARM** the packages that only it
+builds (the kernels called linux-aarch64 and the like, the boot files of the boards, its
+own repositories alarm and aur, and anything no repository has) are listed in a note
+on the Security page, *Packages that no vulnerability data covers*; their updates are
+never called security updates, and the rest of the machine is classified as on Arch Linux.
 
 ### The way back of an update
 
@@ -412,7 +524,8 @@ next round of self-management.
 
 ### Rebooting a machine
 
-When an installed update takes effect only after a reboot (apt, dnf, zypper say so),
+When an installed update takes effect only after a reboot (apt on Ubuntu and Proxmox VE,
+dnf, zypper say so; on Debian, a kernel installed since the machine started),
 OpsTend proposes rebooting the machine; by default a person approves it. A reboot can
 also be started on the machine's page. It is done when the machine reports a new boot
 and its OpsTend node has reported again since. OpsTend refuses, already in the preview,
@@ -434,6 +547,13 @@ not to restart it in the middle of an update
 (`/etc/needrestart/conf.d/opstend.conf`); updated system libraries reach OpsTend at its
 next restart.
 
+Ubuntu 26.04 confines `who` with an AppArmor profile that does not let it read the user
+database. Ubuntu's login message and `needrestart` run `who`, so every SSH login and every
+package installation left denials in the kernel log. OpsTend's agent adds the one missing
+read rule (`include <abstractions/nameservice-strict>`) to `/etc/apparmor.d/local/who`,
+the place AppArmor provides for additions, and loads the profile again. The profile stays
+in force; a profile that already allows it is left alone.
+
 Tested on 30 November 2026 on virtual machines of the lab with Debian 13, Ubuntu 24.04,
 AlmaLinux 10.3, Fedora 43, openSUSE Tumbleweed, Alpine 3.22 and Arch: the numbers
 matched each package manager, and all waiting updates were installed through the app.
@@ -452,7 +572,9 @@ node last. On each node OpsTend
 
 1. checks the Sigstore signature of the release against OpsTend's release workflow, and
    the package against the signed checksum;
-2. installs it beside the running version, switches, and restarts;
+2. installs it beside the running version, announces the restart five minutes ahead (see
+   below), switches, and restarts. The web app connects again by itself, and nobody is
+   signed out: sessions survive the restart;
 3. waits until the new version answers, otherwise switches back;
 4. restarts the host agent, and reports how it went.
 
@@ -460,6 +582,23 @@ The rollout waits for each node to report the new version. If one cannot be upda
 stops and shows why; that node runs the old version. When the leading node restarts, the
 new leader carries the rollout on. On a node itself, `sudo opstend self-update` does the
 same, and `journalctl -u opstend-self-update` shows what an update from the app did.
+
+**The five minutes before a restart.** The web app shows "OpsTend updates to … in 4 min
+59 s" to everyone signed in on that node, and Zorec knows of it. Meanwhile the leading
+node starts no job that a restart would interrupt; those start after it. Jobs still
+running when the time is up may finish first, for up to 30 minutes, and the web app says
+until when. A job still running then is interrupted: it ends as failed and says that its
+node stopped, unless it carries on by itself (as the update of a machine does). Only for
+tests, `updates.announce_seconds` in `/etc/opstend/opstend.yaml` shortens the
+announcement (10 seconds at least); leave it at 300 everywhere else.
+
+**OpsTend's helper containers change in the maintenance window.** The port forwarders
+OpsTend runs beside applications have their health checked every minute. When its agent
+starts after an update, a machine with Podman 5.3 or newer gives forwarders made by
+earlier versions that interval in place. Older Podman cannot: OpsTend then makes those
+forwarders anew, as a job in the next maintenance window (automation area *Maintain
+OpsTend's helper containers*; by default it runs by itself there). Each port is away for
+a moment. Such changes never happen silently at an agent's start.
 
 **Versions up to 0.21 could not update themselves from the app.** Update each node once
 by running the installer again (see [Install](#install)).

@@ -9,7 +9,8 @@ settings and secrets, data to keep, resources, network access and the checks tha
 prove it works. OpsTend's catalog ships a few. For everything else a language model
 writes one – or you write it yourself (**Add any software → Write the adapter
 yourself**). Your own file follows the same rules, runs in sandboxes until its checks
-passed and an administrator approved it, and cannot replace a built-in or approved one.
+passed and an administrator approved it, and cannot replace a built-in one. A changed
+version of one that is approved waits beside it ([below](#a-new-version-of-your-own-adapter)).
 
 ## Using the services of the fleet
 
@@ -71,6 +72,37 @@ as it is. Passwords OpsTend generated cannot be changed (a database keeps the pa
 its data was created with), and values composed from your settings are recomposed. Some
 software reads a password only at its first start; then change it in the software.
 
+## Pages of its own (panels)
+
+An adapter can also bring **pages** into the web app: facts, tables, forms, buttons and a
+link to the software's own interface, rendered by OpsTend in its look and languages. Their
+data comes from commands that only read; what they change is a job with the service's own
+preview and a person's approval, by the role the adapter names. Values the service makes
+for one look, such as a first password, are shown once and kept nowhere. The standard for
+service builders, with the JSON envelope the commands print and `opstend panel check`, is
+[Panels](reference/panels.md).
+
+## A new version of your own adapter
+
+An approved adapter is in use, so a changed file never replaces it unnoticed. Import the
+new version with the same `id` and a **higher `version`** (for a service that ships its own
+adapter: the version of its new release). It is checked like the first one and then
+**waits beside the approved version**:
+
+1. The catalog shows *Version 1.1.0 waits for its sandbox*. New installations and running
+   applications keep the approved version.
+2. **Try version 1.1.0 in a sandbox** (`POST /api/workloads` with `pending: true`). When its
+   checks pass, it is *tested*. Only a sandbox of exactly this file counts.
+3. An administrator chooses **Approve version 1.1.0**. It becomes the catalog's adapter, and
+   the applications that run the older version are offered the
+   [adapter update](app-updates.md#adapter-updates). Each keeps running its version until
+   it is updated.
+
+An equal or lower version is refused, also with other content. Until it is approved, a
+waiting version can be replaced by another import, which starts again as a draft. A newer
+release of a [found service](#services-their-projects-publish) that was approved waits the
+same way.
+
 ## Newer versions of an adapter
 
 An installed application keeps the definition it was installed with. When a newer version
@@ -95,6 +127,58 @@ a new version of an adapter must keep:
 Everything else may change: images, variables, ports, the hosts it may reach, resources,
 checks and commands. What lets the application reach more than before (another host, a
 port reachable from outside, a device, a capability) always waits for a person.
+
+## Services their projects publish
+
+Projects that are made to run under OpsTend publish their adapter themselves, next to
+their code. The catalog shows them under **New services from your sources**, apart from
+the built-in applications, and marks a built-in one when a source publishes a later
+version. **Look for new services** asks the sources now; the leader also asks once a day.
+Administrators choose the sources under **Sources** in the same card:
+
+| Source | What it finds | What it cannot find |
+| --- | --- | --- |
+| **GitHub** organisation or user (default: `grethel-labs`) | Public repositories with the topic `opstend-service`, at their latest release (no drafts or pre-releases): the release files named `opstend-*.yaml`, or else the YAML files in `integration/opstend/` at the commit of the release tag, never a branch | Repositories without a release or without the topic; private repositories |
+| **Container images** on any public registry (ghcr.io, Docker Hub, ...) | For each named image repository, its newest version tag. Its labels say the repository and commit it was built from (`org.opencontainers.image.source`, `org.opencontainers.image.revision`); the adapter is the file the label `opstend.adapter` names there, or `integration/opstend/adapter.yaml` | Images without these labels, adapters outside GitHub, images it is not told about (a ghcr.io organisation's list needs a token and is not read yet) |
+| **Docker Hub** namespace | The ten image repositories changed last, each read as above; images that point at no adapter are left out without a word | More than ten repositories; private ones |
+
+A GitHub source can have a token (any read-only token): it raises GitHub's limit of 60
+requests an hour, is stored in OpenBao like other secrets, is never shown again and is
+sent only to `api.github.com`.
+
+What a source offers is untrusted, and nothing is installed:
+
+- **Read like your own adapter.** The file goes through the same rules as an adapter you
+  write yourself. Its resources, number of commands and settings without a default are not
+  limited as for a model's draft: you see them before anything runs. A service that builds
+  its images from source is not offered here; use **Add any software**.
+- **Pinned.** Every image is resolved to the digest its tag points to and runs by that
+  digest; one the adapter pins already is kept.
+- **Signatures checked and shown.** For an image built on GitHub, OpsTend fetches its
+  signed build record (a Sigstore build provenance attestation, as grethel-labs' release
+  workflows make next to their cosign signatures) and checks that GitHub Actions of the
+  image's repository signed it, about exactly this digest. Each image shows *signature
+  verified* with the workflow that built it, *not signed*, *does not verify* or *not
+  checked* (an image from elsewhere, or a node without the `sigstore` package).
+- **A draft first.** **Add to the catalog as a draft** keeps the file's release, commit
+  and checksum and the signature results in the adapter's notes. The draft runs in
+  sandboxes only until its checks passed there and an administrator approved it. A
+  built-in adapter with the same id stays as it is; the found one gets its version added
+  to its id (`advisories-1-2-0`).
+
+Looking connects to `api.github.com`, `raw.githubusercontent.com`, `github.com` with its
+release downloads (`release-assets.githubusercontent.com`, `objects.githubusercontent.com`),
+`hub.docker.com`, Sigstore's trust root (`tuf-repo-cdn.sigstore.dev`) and the public
+registries the images name, and nowhere else. Every answer has a size limit (an adapter at
+most 48 KiB) and every request a time limit; redirects are followed only from GitHub's
+release downloads to the hosts that serve them.
+
+**For a project:** give the repository the topic `opstend-service`, keep the adapter in
+`integration/opstend/`, and let the release workflow attach it as `opstend-adapter.yaml`
+with the released image pinned by tag and digest (as grethel-labs/inference does), so that
+the release and its adapter name the same image. Label the image with
+`org.opencontainers.image.source` and `org.opencontainers.image.revision`, and with
+`opstend.adapter` when the adapter is elsewhere, and attest its build provenance.
 
 ## A first start that takes long
 
@@ -228,6 +312,20 @@ version, within the adapter's `update` setting. It never installs itself: approv
 builds the new commit on the application's host, sealed in as above, and then tries it
 on a copy of the application's data before it replaces the running one.
 
+## Private repositories and your own forge
+
+A repository on a Forgejo, Gitea or GitLab of your own, or a private one on GitHub,
+GitLab.com or Codeberg, is built from after you name its forge once
+(`POST /api/build-sources`: address, kind `gitea` (also Forgejo), `gitlab` or `github`, a
+read-only token, and the certificate authority if the forge uses your own certificate).
+The token is held in OpenBao like any secret of a service. For the fetch only, the host
+that builds reads it (a grant for that one area, taken away when the fetch is over) and
+sends it in one header to that forge over https; a redirect never carries it along.
+It does not reach the build container, the logs or the jobs, and the Containerfile is read
+from the fetched source on that host, not by the node that leads. A refused token ends
+the build with a sentence that says so. Updates of such a source are not looked up yet,
+and the AI does not read private repositories.
+
 ## Which model
 
 Any model set up under **Settings → AI** with a window of at least 16,000 tokens, with
@@ -238,7 +336,8 @@ container files.
 
 ## Limits today
 
-- Images are built from public GitHub, GitLab.com and Codeberg repositories. Cross-platform builds require a
+- Images are built from GitHub, GitLab.com and Codeberg, and from forges you name
+  ([private repositories](#private-repositories-and-your-own-forge)). Cross-platform builds require a
   preconfigured QEMU user-mode emulator for the target architecture. The build receives
   the approved proxy settings as its only build arguments.
 - Pages behind a sign-in, or that build their text with JavaScript, cannot be read;

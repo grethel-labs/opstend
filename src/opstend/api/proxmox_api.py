@@ -7,16 +7,18 @@ import logging
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
-from fastapi import Depends, FastAPI, HTTPException
+from fastapi import Depends, FastAPI, HTTPException, Request
 from pydantic import BaseModel, Field, SecretStr
 
-from opstend.core.jobs import Job, Step
+from opstend.adapters.proxmox import Proxmox, ProxmoxError
+from opstend.core.jobs import Job, JobError, Step
 from opstend.core.models import Guest
 from opstend.demo import proxmox as demo
 from opstend.i18n import tr, trn
 from opstend.onboarding.proxmox import Admin, Facts, ProxmoxAdminError
 from opstend.onboarding.tasks import Progress
-from opstend.proxmox import cluster
+from opstend.proxmox import cluster, firewall, firewall_job
+from opstend.proxmox.firewall_write import Change, ChangeError
 
 if TYPE_CHECKING:
     from opstend.runtime import Runtime
@@ -67,7 +69,7 @@ def routes(
                     entry["guests"] = sum(
                         1
                         for g in rt.fleet().guests()
-                        if g.host_id.startswith(f"pve:{doc['cluster']}:")
+                        if (g.hypervisor or g.host_id).startswith(f"pve:{doc['cluster']}:")
                     )
                 except TimeoutError:
                     entry["error"] = tr("The cluster did not answer in time.")
@@ -250,6 +252,63 @@ def routes(
         created.title = created.steps[0].effect
         await rt.engine._save(created)
         return dump(created)
+
+    def firewall_client(cluster_id: str) -> Proxmox:
+        found = rt.proxmox_adapter(cluster_id)
+        if rt.demo or not isinstance(found, Proxmox):
+            raise HTTPException(404, tr("OpsTend has no connection to this Proxmox system."))
+        return found
+
+    @app.get("/api/proxmox/firewall/{cluster_id}")
+    async def firewall_of(cluster_id: str, _: Any = Depends(viewer)) -> Any:
+        """The Proxmox firewall of one system: every level with what it holds, as read now."""
+        pve = firewall_client(cluster_id)
+        try:
+            view = await firewall.read(pve)
+        except (ProxmoxError, OSError) as exc:
+            raise HTTPException(
+                502, tr("The Proxmox firewall could not be read: {reason}", reason=str(exc)[:200])
+            ) from exc
+        names = {g.id: g.name for g in rt.fleet().guests()}
+        return dump(
+            {
+                "cluster": cluster_id,
+                "scopes": [
+                    {
+                        "kind": s.kind,
+                        "name": s.name,
+                        "label": names.get(s.name, s.name),
+                        "enabled": s.enabled,
+                        "policy_in": s.policy_in,
+                        "policy_out": s.policy_out,
+                        "nic": s.nic,
+                        "rules": [firewall.normal_rule(r) for r in s.rules],
+                    }
+                    for s in view.scopes
+                ],
+                "aliases": view.aliases,
+                "ipsets": view.ipsets,
+                "groups": sorted(view.groups),
+                "gaps": view.gaps,
+            }
+        )
+
+    @app.post("/api/proxmox/firewall/{cluster_id}/jobs")
+    async def firewall_job_of(
+        cluster_id: str, body: Change, request: Request, s: Any = Depends(operator)
+    ) -> Any:
+        """Prepare a change of the Proxmox firewall at one level (the datacenter, a node, a
+        guest - also one OpsTend did not create). It does NOT run: the preview shows what
+        changes rule by rule, and a person approves it. Turning a firewall on for the first
+        time keeps the web interface and OpsTend reachable and is taken back by the host
+        itself unless OpsTend confirms it."""
+        firewall_client(cluster_id)
+        person = [request.client.host] if request.client else []
+        try:
+            job = firewall_job.build(rt, cluster_id, body, s.user, person)
+            return dump(await rt.engine.preview(job))
+        except (ChangeError, JobError) as exc:
+            raise HTTPException(422, str(exc)) from exc
 
 
 async def _form(

@@ -10,11 +10,12 @@ Chi potrebbe attaccare e che cosa resta scoperto: [modello delle minacce](modell
 | --- | --- |
 | Browser → API | HTTPS, password scrypt, sessione HttpOnly SameSite=Strict, header CSRF, controlli dei ruoli (osservatore, operatore, amministratore), limite di frequenza dell'accesso, CSP rigorosa |
 | Primo avvio | Un nodo nuovo si può configurare o collegare solo con il suo codice di configurazione (con limite di frequenza, eliminato dopo) |
-| Script → API | Token API: mostrati una volta; il segreto è la metà privata di una coppia di chiavi e viene salvata solo la metà pubblica; mai più diritti di quelli che il loro creatore ha ora, non possono gestire token né aprire console; revocati su ogni nodo contemporaneamente |
+| Script → API | Token API: mostrati una volta; il segreto è la metà privata di una coppia di chiavi e viene salvata solo la metà pubblica; mai più diritti di quelli che il loro creatore ha ora, non possono gestire token, aprire console né cambiare dove sono custoditi i segreti; creano codici di connessione per nuovi nodi o cambiano la politica di automazione solo dove un amministratore lo ha consentito (Impostazioni, Accesso API); revocati su ogni nodo contemporaneamente |
 | API → host | Servizio non privilegiato; il lavoro da root solo tramite l'agente, che consente ogni programma solo nelle forme che OpsTend usa ([modello delle minacce](modello-delle-minacce.md#le-regole-dellagente)); nessuna stringa di shell. Il socket dell'agente appartiene solo all'utente del servizio, e l'agente controlla l'id utente di chi chiama |
 | Nodo ↔ nodo | TLS 1.3 reciproco con la CA del cluster; chi riceve un voto non viene mai deciso attraverso la rete; un volume o un backup lascia una macchina solo con un ticket monouso del leader; i token di adesione sono monouso, scadono dopo 30 min e sono legati alla richiesta di certificato e a ciò che il nodo dice di sé. Un nodo che entra invia la sua richiesta solo su una connessione fissata al certificato web dell'emittente, dopo che la CA del token ha firmato per quel certificato. Il cluster firma la sua risposta (certificato, peer, chiave dei dati) per quella richiesta, così niente tra le due macchine può modificarla |
 | OpsTend → Proxmox e sorgenti di rete | Account con i privilegi minimi (sola lettura dove una sorgente si limita a leggere); certificato HTTPS fissato all'aggiunta; SNMPv3 firmato e cifrato, SNMPv2c solo dove una persona lo ha scelto |
 | OpsTend → Linux | Chiavi SSH, `StrictHostKeyChecking=yes` con un known_hosts fissato |
+| Sorgenti di nuovi servizi → catalogo | Un adattatore trovato è un dato non fidato: letto con le regole dei tuoi adattatori, immagini fissate per digest, attestazioni di build firmate verificate e mostrate, solo host fissi interrogati con limiti di dimensione e di tempo, un token GitHub inviato solo ad `api.github.com`. Non viene installato nulla; una persona lo aggiunge come bozza, che gira in sandbox finché un amministratore non lo approva ([dettagli](../adapters.md#services-their-projects-publish)) |
 | Aggiunta di un host | La persona conferma prima la chiave host SSH o l'impronta del certificato; la password o la chiave viene usata una volta, tenuta solo in memoria e mai replicata |
 | Host esterno → la tua rete | Il firewall dell'hub VPN gli lascia raggiungere solo le due porte di OpsTend, a meno che tu non gli consenta tutta la tua rete; un VPS preso non apre la tua LAN |
 | Configurazione della VPN (root) | Uno schema verificato senza hook né testo libero; applicato con elenchi di argomenti per `ip`, `wg` e `nft` |
@@ -22,7 +23,7 @@ Chi potrebbe attaccare e che cosa resta scoperto: [modello delle minacce](modell
 | Indirizzi fissi | Solo indirizzi privati; un indirizzo in uso altrove non viene preso, e vengono rimossi solo gli indirizzi aggiunti da OpsTend |
 | Copia di un'applicazione (aggiornamento, impostazioni, test di ripristino) → rete | Una sandbox isolata sull'host dell'applicazione: nessuna porta aperta, nessun dispositivo, nessun indirizzo fisso, nessun percorso verso altre applicazioni. Riceve la stessa via d'uscita dell'applicazione in esercizio e niente di più (nessuna, il suo elenco consentito tramite un proxy in uscita tutto suo, o internet), mai la rete locale o l'host, qualunque cosa l'applicazione possa raggiungere lì ([che cosa può raggiungere la copia](aggiornamenti-applicazioni.md#che-cosa-puo-raggiungere-la-copia)). Le sue cache sono una copia di quelle dell'applicazione, che non torna mai indietro. Tutto ciò che la riguarda viene rimosso dopo. Le sandbox per gli adattatori scritti da un modello non raggiungono nulla |
 | Build di un adattatore → immagine compilata dai sorgenti | Solo quando il progetto non pubblica un'immagine o una persona sceglie di compilare. Root scarica i sorgenti di un commit da GitHub in una cartella a sé e ne registra lo SHA-256. `podman build` gira in un proprio namespace utente senza alcuna capability tranne cinque per estrarre file, con `--pull=never`, al massimo 2 CPU, 4 GB di memoria e un'ora, nella rete di una sandbox isolata: nessun host, nessuna rete locale, nessun'altra applicazione, Internet solo tramite un proxy in uscita verso gli host che una persona ha consentito. Gli argomenti della build portano solo l'indirizzo del proxy, mai un segreto. Il log del proxy dice quali host la build ha raggiunto e quali le sono stati rifiutati. I container avviano l'immagine tramite il suo ID e non la scaricano mai; tra host viaggia solo come archivio OCI tramite il TLS reciproco dei nodi con un ticket monouso ([compilare dai sorgenti](../adapters.md#building-from-source)) |
-| Applicazione → host e rete | Un firewall dell'host (`opstend isolate`) chiude ogni rete dei workload: verso il proprio host solo DNS; nessuna rete privata (LAN, VPN, altre applicazioni) a meno che una persona non le consenta «Può raggiungere dispositivi nella tua rete locale», e anche allora non il proprio host. Viene impostato prima che parta il primo container, ripristinato all'avvio prima che i container tornino, ricostruito ogni volta che l'agente o il nodo si avvia (anche dopo un aggiornamento a una nuova versione, le cui regole possono essere diverse) e dall'agente se è stato rimosso. I container girano inoltre nel proprio user namespace, con tutte le capability rimosse. |
+| Applicazione → host e rete | Un firewall dell'host (`opstend isolate`) chiude ogni rete dei workload: verso il proprio host solo DNS; nessuna rete privata (LAN, VPN, altre applicazioni) a meno che una persona non le consenta «Può raggiungere dispositivi nella tua rete locale», e anche allora non il proprio host. Viene impostato prima che parta il primo container, ripristinato all'avvio prima che i container tornino, ricostruito ogni volta che l'agente o il nodo si avvia (anche dopo un aggiornamento a una nuova versione, le cui regole possono essere diverse) e dall'agente se è stato rimosso. I container girano inoltre nel proprio user namespace, con tutte le capability rimosse. Sugli host con AppArmor girano con il profilo `opstend-containers` di OpsTend. Prima che i container partano, OpsTend verifica con l'etichetta che avranno che possano aprire socket di rete, mantiene la forma del profilo con cui questo kernel li consente (con o senza ABI 4.0) e non avvia nulla se AppArmor li rifiuta con ogni forma; AppArmor non viene mai disattivato. Una parte che avvia container propri (un runner CI, un verificatore con sandbox; campo dell'adattatore `nested_containers`, che solo una persona può concedere) vede in più i percorsi sotto `/proc` che Podman maschera, così i suoi container possono montare un proprio `/proc`. Sugli host con AppArmor gira con il profilo `opstend-nested`: quello di ogni container, più gli user namespace e i mount di un container (proc, sysfs, tmpfs, devpts, mqueue, bind) al loro interno, che il kernel consente solo lì. Mantiene il suo user namespace e non riceve capability né dispositivi; l'agente rifiuta l'opzione in ogni altra forma o senza entrambe le cose. |
 | Internet → applicazione pubblicata | Solo l'ingresso pubblico è aperto a internet (TCP 80 e 443). Il suo container è isolato come un'applicazione, con una capability in più per tenere queste porte; raggiunge esattamente l'indirizzo e la porta di ogni servizio pubblicato e nient'altro sul suo host, nella tua rete locale o nella VPN. La sua interfaccia di amministrazione è un socket Unix nel container. Una configurazione viene controllata prima di essere caricata, e un nome che non risponde viene ritirato ([Pubblicare un'applicazione](../publishing.md)) |
 | Notifica → approvazione | Disattivata per impostazione predefinita. Un link è firmato con una chiave del cluster (HMAC-SHA256), nomina un'operazione così come è stata vista in anteprima e un account, dura quattro ore e funziona una volta (ricordato su ogni nodo); aprirlo non decide nulla; il ruolo dell'account viene controllato all'uso; le modifiche che richiedono un amministratore non vengono mai approvate così; disattivare la funzione elimina la chiave. I messaggi Web Push sono cifrati per il browser (RFC 8291); i servizi push devono essere indirizzi HTTPS pubblici |
 | Versioni → nodi | Firma Sigstore di SHA256SUMS legata all'identità del workflow di rilascio; checksum del wheel; ogni dipendenza installata nella versione con cui la release è stata testata (il suo `uv.lock` viaggia nel wheel); nel dubbio chiuso; ritorno automatico alla versione precedente quando la nuova non è sana |
@@ -115,7 +116,14 @@ OpsTend.
 ## Accesso
 
 Le password sono salvate come hash scrypt; le sessioni sono cookie HttpOnly con
-protezione CSRF, e i tentativi di accesso sono limitati. In **Impostazioni → Sicurezza
+protezione CSRF, e i tentativi di accesso sono limitati. Perché un riavvio o un
+aggiornamento non disconnetta nessuno, ogni nodo tiene le sue sessioni in un file proprio
+(`sessions.db` nella directory dei dati, modalità 0600, mai nell'archivio replicato e mai
+in un backup): solo un hash SHA-256 di ogni token di sessione, l'account, il suo stato
+all'accesso e la scadenza. Il token CSRF è derivato dal token di sessione e non viene
+salvato affatto. Uscire, una password o un ruolo cambiati, un secondo fattore e la
+rimozione dell'account chiudono le sessioni salvate come prima; l'adesione a un altro
+cluster o un ripristino le dimenticano. In **Impostazioni → Sicurezza
 dell'accesso** puoi aggiungere un **secondo fattore**: un codice a tempo da un'app di
 autenticazione (RFC 6238), configurato con un codice QR.
 
@@ -209,7 +217,7 @@ Come viene controllato:
 Cosa cambia per chi accede in questo modo:
 
 - Non ha una password in OpsTend. Dove un'azione richiede la tua password (account,
-  codice di ripristino, chiave dei dati, storage fuori sede), conta invece un accesso
+  codice di ripristino, chiave dei dati, storage fuori dalla flotta), conta invece un accesso
   degli **ultimi dieci minuti**; altrimenti esci e accedi di nuovo.
 - Il suo secondo fattore è compito del provider.
 - **Gli account locali continuano a funzionare**, e l'ultimo amministratore locale non
@@ -282,6 +290,30 @@ continua a girare all'interno) e di **isolarla**: si riavvia una volta senza por
 pubblicate e mantiene i suoi dati. *Riapri* ripristina esattamente le porte che aveva.
 Sono tutte operazioni normali con anteprima e ritorno indietro.
 
+### Proxmox VE
+
+La scansione completa controlla anche ogni sistema Proxmox che OpsTend usa, tramite la sua
+API e con il token di OpsTend (in sola lettura):
+
+| Rilievo | Gravità | Quando |
+| --- | --- | --- |
+| Il firewall di Proxmox è disattivato | alta | il firewall del datacenter è disattivato: nessuna regola di un nodo o di un guest viene applicata |
+| Il firewall di un guest è disattivato | bassa | il firewall del datacenter è attivo, ma non quello del guest, oppure nessuna delle sue schede di rete lo usa |
+| root può accedere senza secondo fattore | alta | `root@pam` non ha alcun fattore TOTP, WebAuthn, U2F o Yubico (le chiavi di recupero da sole non contano) |
+| Un utente può accedere senza secondo fattore | media | ogni altro utente attivo, tranne `opstend@pve` (che accede solo con il suo token) |
+| Un token API ha tutti i diritti di root | alta | un token di `root@pam` senza separazione dei privilegi |
+| Un token API ha tutti i diritti del suo utente | media | ogni altro token senza separazione dei privilegi, tranne quello di OpsTend |
+| Proxmox non esegue il backup di nulla | media | nessun job di backup è attivo |
+| Un guest non è in alcun job di backup | bassa | ci sono job di backup attivi, ma nessuno seleziona il guest (un job disattivato non conta, anche se l’elenco di Proxmox lo conta) |
+| Al ruolo di OpsTend in Proxmox mancano dei privilegi | media (configurazione) | il ruolo `OpsTend` ha meno privilegi di quelli che riceve ([gestione](gestione.md#aggiungere-host-nellapp-web)); solo per un sistema Proxmox aggiunto nell’app web con il token di OpsTend, mai per uno del file di configurazione |
+
+I rilievi sull’intero cluster compaiono una volta, sul suo primo nodo. Proxmox risponde
+agli elenchi degli utenti e dei secondi fattori solo con l’utente dell’account quando a
+questo mancano `Sys.Audit` e `User.Modify` su `/access/groups`; OpsTend lo controlla prima,
+e senza questi diritti il controllo è «incompleto», non «a posto». Un sistema Proxmox che
+non risponde conserva i suoi rilievi. Le regole del firewall sono in **Rete → Sorgenti**
+([sorgenti di rete](../network-sources.md#the-firewall-of-a-proxmox-system)).
+
 ## L'ingresso pubblico
 
 L'ingresso è l'unico punto di una flotta pensato per essere aperto a internet; per questo
@@ -336,11 +368,24 @@ fissa ciò che gira; OpsTend la analizza per vulnerabilità note come ogni immag
 esecuzione e non offre aggiornamenti per essa. Con un tuo reverse proxy non vale nulla di
 questa sezione: OpsTend lì non isola niente.
 
-**Che cosa non c'è.** L'ingresso non chiede a nessuno di accedere, non filtra le
+**Che cosa non c'è.** L'ingresso chiede l'accesso solo davanti ai nomi che lo
+richiedono, tramite il servizio di sistema Utenti e accesso; non filtra le
 richieste (nessun web application firewall) e non limita quanto spesso un indirizzo può
 chiedere. Le metriche proprie di Caddy sono disattivate: tengono contatori per ogni
 grafia del nome richiesto, che un estraneo potrebbe usare per riempire la memoria.
 OpsTend conta invece le richieste dal log degli accessi.
+
+**OpsTend stesso sotto un nome pubblico.** L'app web di OpsTend si pubblica come
+qualsiasi porta di un host (destinazione: il controller, porta 8443, la destinazione
+parla HTTPS). La porta 8443 conta come porta di amministrazione, quindi l'accesso
+davanti a essa è predefinito. Se l'accesso di OpsTend usa lo stesso servizio di identità
+(*Accedere con il tuo provider di identità*, con l'indirizzo di ritorno del nome
+pubblico), l'accesso all'ingresso viene ripreso: il pulsante accede senza chiedere di
+nuovo. Gli account locali continuano a funzionare dietro l'ingresso e all'indirizzo
+proprio del controller. OpsTend vede il nome pubblico in `Host`, anche quando la
+destinazione parla HTTPS, e prende l'indirizzo della persona da `X-Forwarded-For` solo
+nelle richieste dall'indirizzo di tunnel di un ingresso, così i limiti dei tentativi e
+il registro nominano la persona e non l'ingresso.
 
 ## Segreti
 

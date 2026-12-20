@@ -76,7 +76,7 @@ def test_the_vendored_release_is_pinned_and_its_table_fits_the_adapters():
         found = adapters[name]
         assert ms.contract(found).ok and ms.contract(found).model_kind == "table"
         assert ms.pinned(found), "a system service runs only from an image named by digest"
-        assert ":1.5.0" in found.services[0].image, "the tag stays beside the digest"
+        assert ":1.8.1" in found.services[0].image, "the tag stays beside the digest"
         assert "ai-model" in found.provides
         assert any(a.id == ms.CONNECTION for a in found.actions)
         options = ms.model_setting(found).options
@@ -89,7 +89,18 @@ def test_the_vendored_release_is_pinned_and_its_table_fits_the_adapters():
         "qwen3.6-35b-a3b",
         "qwen4-35b-a3b",
         "qwen4-35b-a3b-q8-ple",
+        "qwen4-35b-a3b-uncensored",
     }
+
+
+def test_vendored_inference_engines_start_their_trial_without_models():
+    adapters = load_builtin()
+    for name in ("inference", "inference-vulkan", "inference-engine", "inference-engine-vulkan"):
+        service = adapters[name].services[0]
+        models = next(volume for volume in service.volumes if volume.name == "models")
+        mode = next(env for env in service.env if env.name == "INFERENCE_TRIAL")
+        assert not models.backup and models.trial == "empty", name
+        assert (mode.value, mode.trial) == ("0", "1"), name
 
 
 def test_a_first_start_may_take_as_long_as_the_download_needs():
@@ -245,7 +256,7 @@ def test_one_job_runs_the_service_and_zorec_uses_it_and_one_job_goes_back():
         web.headers["x-csrf-token"] = web.get("/api/session").json()["csrf"]
         state = web.get("/api/model-service").json()
         assert state["application"] is None and not state["connected"]
-        assert state["not_installable"] == "" and state["release"] == "1.5.0"
+        assert state["not_installable"] == "" and state["release"] == "1.8.1"
         assert {h["id"] for h in state["hosts"]} >= {"linux:host-b", "linux:nuc-c"}
 
         offered = web.get("/api/model-service/choices", params={"host": "linux:nuc-c"}).json()
@@ -344,7 +355,8 @@ class Logs:
         if argv[:2] == ["podman", "inspect"]:
             if self.running is None:
                 return Result(argv, 125, "", "no such container")
-            return Result(argv, 0, "true\n" if self.running else "false\n", "")
+            state = "true\trunning" if self.running else "false\texited"
+            return Result(argv, 0, f"{argv[4]}\t{state}\t0\t{{}}\t\n", "")
         if argv[:2] == ["podman", "logs"]:
             log = self.logs.pop(0) if len(self.logs) > 1 else self.logs[0]
             return Result(argv, 0, "", log)
@@ -468,6 +480,36 @@ async def test_the_service_is_connected_only_after_a_real_answer(monkeypatch):
     with pytest.raises(RuntimeError, match=re.escape("does not offer qwen3.5-4b; it offers other")):
         await ms.connect(rt, {"workload": "inference", "model": "qwen3.5-4b"})
     assert ms.load(rt) is None, "nothing is saved for a service that does not answer"
+
+
+async def test_zorec_gets_the_engine_s_context_capped_by_memory_and_room_to_reply(monkeypatch):
+    """Seen live: Zorec was told 32768 tokens while the engine served 1048576, and its
+    answers stopped mid-word at 800 tokens."""
+    rt, _ = _live(monkeypatch, Logs([""]))
+    doc = rt.store.get("workload", "inference")
+    rt.store.put("workload", "inference", {**doc, "state": "running"})
+    printed = json.dumps({"api": "openai", "url": "https://10.0.0.5:9444/v1", "ca_pem": CA,
+                          "models": [{"id": "qwen3.5-4b", "context_tokens": 1048576,
+                                      "default": True}]})  # fmt: skip
+
+    class Ops:
+        async def run_command(self, workload, command, service):
+            return f"{printed}\n"
+
+    rt.backend.backup_ops = Ops
+    monkeypatch.setattr(ms, "transport", _service([]))
+    result = await ms.connect(rt, {"workload": "inference", "model": "qwen3.5-4b"})
+    cfg = rt.ai.provider(result["provider"])
+    # nuc-c has 7.8 GB free besides the engine: 65536 tokens fit, 131072 do not.
+    assert cfg.context_tokens == 65536
+    assert cfg.max_reply_tokens >= 4096 and cfg.max_reply_tokens == 8192
+
+    # What the engine serves counts when it is less than what fits.
+    printed = printed.replace("1048576", "16384")
+    await ms.action(rt, "undo:model_service.connect", result)
+    result = await ms.connect(rt, {"workload": "inference", "model": "qwen3.5-4b"})
+    cfg = rt.ai.provider(result["provider"])
+    assert cfg.context_tokens == 16384 and cfg.max_reply_tokens == 4096
 
 
 def test_zorec_says_which_model_it_uses_and_where_it_runs():
@@ -830,3 +872,109 @@ def test_gateway_without_engine_can_be_prepared_before_connecting_zorec():
             "workload.deploy",
             "model_service.start",
         ]
+
+
+# -- one step: an engine, the gateway, and Zorec ---------------------------------------------
+
+
+def test_one_step_installs_the_engine_and_the_gateway_and_zorec_uses_the_model():
+    """Seen live: the gateway went in first, and Zorec failed five times in three hours
+    because nothing said an engine was needed too."""
+    rt = Runtime(Config(), demo=True, demo_delay=0.0)
+    with TestClient(build_app(rt)) as web:
+        web.headers["x-csrf-token"] = web.get("/api/session").json()["csrf"]
+        offered = web.get("/api/model-service/choices", params={"host": "linux:host-b"}).json()
+        engines = {(c["adapter"], c["model"]): c for c in offered["engines"]}
+        chosen = next(c for c in offered["engines"] if c["preselected"])
+        assert (chosen["adapter"], chosen["model"]) == ("inference-engine", "qwen3.5-4b")
+        assert chosen["fits"] and chosen["context"] >= 32768 and chosen["speed"]
+        assert chosen["memory_mb"] == chosen["need_mb"] + ms.MARGIN_MB
+        gpu = engines[("inference-engine-vulkan", "qwen4-35b-a3b")]
+        assert not gpu["fits"] and "85 %" in gpu["reasons"][0]
+        # The gateway comes along: its memory is kept free beside the engine.
+        assert (
+            chosen["budget_mb"]
+            < 0.85 * ms.hardware(rt, rt.store.get("host", "linux:host-b")).ram_free_mb
+        )
+        assert offered["gateway"] is None, "there is no gateway yet: one is installed with it"
+
+        too_big = web.post("/api/model-service/setup",
+                           json={"host": "linux:host-b", "adapter": "inference-engine-vulkan",
+                                 "model": "qwen4-35b-a3b"})  # fmt: skip
+        assert too_big.status_code == 409, too_big.text
+        job = web.post("/api/model-service/setup",
+                       json={"host": "linux:host-b", "model": "qwen3.5-4b"}).json()  # fmt: skip
+        assert [s["action"] for s in job["steps"]] == [
+            "workload.deploy", "model_service.start",
+            "workload.deploy", "model_service.start", "model_service.connect",
+        ]  # fmt: skip
+        engine = rt.store.get("workload", job["steps"][0]["params"]["workload"])
+        gateway = rt.store.get("workload", job["steps"][2]["params"]["workload"])
+        assert engine["adapter"] == "inference-engine" and gateway["adapter"] == ms.GATEWAY_REMOTE
+        assert engine["settings"]["model"] == "qwen3.5-4b"
+        assert engine["settings"]["context"] == chosen["context"]
+        assert engine["resources"]["memory_mb"] == chosen["memory_mb"]
+        assert gateway["host_id"] == engine["host_id"] == "linux:host-b"
+        assert job["steps"][4]["params"]["model"] == "local:qwen3.5-4b"
+        assert job["steps"][4]["params"]["workload"] == gateway["id"]
+        _approve(web, job)
+        _wait_job(web, job["id"])
+
+        state = web.get("/api/model-service").json()
+        assert state["connected"] and state["active"]
+        assert state["managed"]["workload"] == gateway["id"]
+        [shown] = state["engines"]
+        assert shown["id"] == engine["id"] and shown["model"] == "qwen3.5-4b"
+        assert shown["host_name"] == "host-b" and shown["context"] == chosen["context"]
+        assert shown["checks"]["all"] and shown["checks"]["ok"] == shown["checks"]["all"]
+        assert state["gateway"]["id"] == gateway["id"]
+        assert state["gateway"]["state"] == "running"
+
+        # Another model on another host joins the same gateway.
+        offered = web.get("/api/model-service/choices", params={"host": "linux:nuc-c"}).json()
+        assert offered["gateway"]["id"] == gateway["id"]
+        job = web.post("/api/model-service/setup",
+                       json={"host": "linux:nuc-c", "adapter": "inference-engine",
+                             "model": "qwen3-0.6b", "use": False}).json()  # fmt: skip
+        assert [s["action"] for s in job["steps"]] == [
+            "workload.deploy", "model_service.start", "workload.rewire",
+        ], "Zorec keeps its model: the new one is only offered by the gateway"  # fmt: skip
+        assert job["steps"][2]["params"]["workload"] == gateway["id"]
+
+
+def test_through_the_gateway_zorec_gets_the_context_the_engine_serves():
+    """Seen live: the gateway lists a local model with the table's context (4096) while
+    its engine serves what OpsTend set (16384)."""
+    rt = Runtime(Config(), demo=True, demo_delay=0.0)
+    adapters = load_builtin()
+    engine = adapters["inference-engine"].instantiate(
+        "inference-engine", "Inference engine (CPU)",
+        {"model": "qwen3-0.6b", "names": "10.20.10.13", "context": 16384}, {"api_key": "k"},
+    )  # fmt: skip
+    engine.host_id, engine.state = "linux:nuc-c", "running"
+    rt.store.put("workload", engine.id, engine.model_dump(mode="json"))
+    gateway = adapters[ms.GATEWAY_REMOTE].instantiate(
+        "gw", "AI gateway (engines elsewhere)", {"names": "10.20.10.13"}, {}
+    )
+    gateway.host_id, gateway.state = "linux:nuc-c", "running"
+    doc = gateway.model_dump(mode="json")
+    doc["wiring"] = [{"slot": "ai-engine", "provider": "inference-engine", "index": 1}]
+    assert ms.engine_of(rt, doc, "local:qwen3-0.6b")["id"] == "inference-engine"
+    assert ms.context_for(rt, doc, "local:qwen3-0.6b", 4096) == 16384
+    # Without a wired engine what the gateway says counts.
+    assert ms.context_for(rt, {**doc, "wiring": []}, "local:qwen3-0.6b", 4096) == 4096
+
+
+def test_a_gateway_may_have_one_port_for_person_keys_that_it_names():
+    image = "r.example/a@sha256:" + "1" * 64
+    ports = [{"container": 8080, "exposure": "lan"}, {"container": 9447, "exposure": "public"}]
+    named = {"services": [{"name": "server", "image": image, "ports": ports,
+                           "env": [{"name": "GATEWAY_PUBLIC_PORT", "value": "9447"}]}]}  # fmt: skip
+    fit = ms.contract(_own(**named))
+    assert fit.ok, fit.missing
+    assert (fit.service, fit.port) == ("server", 8080)
+    other = {"services": [{"name": "server", "image": image, "ports": ports,
+                           "env": [{"name": "GATEWAY_PUBLIC_PORT", "value": "9448"}]}]}  # fmt: skip
+    assert not ms.contract(_own(**other)).ok
+    unnamed = {"services": [{"name": "server", "image": image, "ports": ports}]}
+    assert not ms.contract(_own(**unnamed)).ok

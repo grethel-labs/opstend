@@ -373,15 +373,39 @@ def _parent_of(root: int, parts: list[str]) -> int:
     return current
 
 
+def _free_and_reserve(info: os.statvfs_result) -> tuple[int, int]:
+    """Free bytes of a file system, and how many of them a copy that may be left out
+    leaves for the applications."""
+    free = info.f_bavail * info.f_frsize
+    return free, max(KEEP_FREE_BYTES, int(info.f_blocks * info.f_frsize * KEEP_FREE_SHARE))
+
+
 def _room(directory: int, wanted: int) -> None:
     """Refuse to write `wanted` bytes when less than the reserve would stay free."""
-    info = os.fstatvfs(directory)
-    free = info.f_bavail * info.f_frsize
-    keep = max(KEEP_FREE_BYTES, int(info.f_blocks * info.f_frsize * KEEP_FREE_SHARE))
+    free, keep = _free_and_reserve(os.fstatvfs(directory))
     if free - wanted < keep:
         raise ValueError(
             f"not enough free space: {free / 1e9:.1f} GB free, {keep / 1e9:.1f} GB must stay free"
         )
+
+
+def room(source: str, target: str) -> dict[str, int]:
+    """What a copy of the directory `source` into `target` needs and has: the size of the
+    regular files in `source` (symbolic links are neither followed nor counted), the free
+    space where `target` lies and the reserve `_room` keeps there. Asked before a copy that
+    may be left out, so that one that cannot fit is not started at all.
+    """
+    size = files = 0
+    for _path, info in _walk(source):
+        if stat.S_ISREG(info.st_mode):
+            size += info.st_size
+            files += 1
+    top = os.open(target, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        free, keep = _free_and_reserve(os.fstatvfs(top))
+    finally:
+        os.close(top)
+    return {"bytes": size, "files": files, "free": free, "keep": keep}
 
 
 def receive(
@@ -533,6 +557,17 @@ def cli_import(volume: str) -> int:
     while sys.stdin.buffer.read(1024 * 1024):
         pass
     print(json.dumps(result))
+    return 0
+
+
+def cli_room() -> int:
+    """`opstend volume-room`: {"source", "target"} on standard input, both volumes of
+    OpsTend on this host (never a backup, never a path); answers `room` as JSON."""
+    request = json.loads(sys.stdin.readline() or "{}")
+    source, target = str(request.get("source", "")), str(request.get("target", ""))
+    if not (VOLUME.fullmatch(source) and VOLUME.fullmatch(target)):
+        raise ValueError("not an OpsTend volume")
+    print(json.dumps(room(volume_path(source), volume_path(target))))
     return 0
 
 

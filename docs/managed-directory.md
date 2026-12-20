@@ -23,8 +23,7 @@ Set up the root-owned `opstend-directory.service` systemd unit on that controlle
 When started, the unit must start or reconcile the already prepared deployment and return
 success only after its DNS, time and authenticated FreeIPA checks pass. Use a fixed
 deployment and keep hypervisor, SSH and FreeIPA administrator credentials in protected
-host files. Configure a separate read-only FreeIPA account through `username` and
-`password_file` if you want OpsTend to report inventory counts.
+host files.
 
 Reload OpsTend's configuration by restarting its service. A fleet that selected Directory
 gets a proposed setup job when the controller has the configuration above. For an existing
@@ -32,6 +31,199 @@ fleet, open **Applications → System services → Set up Grethel Labs Directory
 controller. Review the endpoint, realm and node and approve the job. OpsTend starts the
 fixed unit, verifies the private HTTPS connection and reports Directory under
 **Run by OpsTend**. The first bootstrap and CA handoff are host preparation steps.
+
+## The Directory in its own VM
+
+OpsTend can also run the Directory itself, in a VM on a Proxmox VE server that is a node of
+the fleet. Open **Applications → System services → Linux directory, DNS and certificates
+→ Run the Directory in its own VM**, choose the server, its bridge, the VM's address with
+prefix, the gateway and, if wanted, name servers (empty: the server's own). The default
+name is `ipa01.ipa.home.arpa`. Review the preview and approve the job. It has two steps:
+
+1. **The VM** (`directory.vm`): the server's agent makes a Rocky Linux 9 VM with the next
+   free id from 9300 (`opstend directory-vm`). OpsTend adds it as a node without a vote
+   and marked `role=directory`, so no application is ever placed there.
+2. **FreeIPA** (`directory.realm`): OpsTend makes the administrator and Directory Manager
+   passwords and seals them at once (`directory-admin`, `directory-manager`). The VM's
+   agent runs `opstend directory-serve`: it installs the realm in the FreeIPA container
+   the Directory project pins, with the host network, a read-only root and a data
+   volume. The install options travel on stdin into a Podman secret that is removed once
+   the realm runs. The VM's firewall opens HTTPS, LDAP(S), Kerberos, kpasswd and DNS only
+   to the VM's own network, the VPN, the local networks it reaches and the fleet's nodes.
+   OpsTend pins the CA certificate the VM returns over the node's own channel, selects
+   the Directory and makes its own account `opstend` there.
+
+When the second step fails, the job takes the VM and both passwords away again, so a
+new try starts clean.
+
+Every night self-management backs the Directory up with the job **Back up the
+Directory** (`directory.backup`). FreeIPA keeps running: the VM runs `ipa-backup --data
+--online` in the container (`opstend directory-serve` with `backup`) and moves the result
+into the volume `opstend-directory-realm-backup`. Another healthy Linux node copies that
+volume into its backups like an application's, as `directory-realm`: a restic repository
+whose password OpsTend keeps sealed, so each night adds only what changed. The newest
+seven are kept. After a failed backup the next try waits six hours; without any backup,
+or after two days without one, it runs at once and not only at night. An application
+named `directory-realm` stops the job instead of mixing its backups with the Directory's.
+
+To restore, put a backup's `ipa-data/` files back into the data volume as
+`/var/lib/ipa/backup/<name>/`, owned like `/var/lib/ipa`, and run `podman exec -i
+directory-ipa ipa-restore --data --online /var/lib/ipa/backup/<name>`. It reads the
+Directory Manager password and then `yes` from standard input; with `--unattended` it
+refuses to run without the password as an argument. FreeIPA keeps running. This was
+tried in the lab: a person deleted after the backup was there again. The page then shows the VM, and **Show the administrator password**
+shows the password of `admin` for the FreeIPA web interface. Only an administrator can do
+that, in the web app and not with an API token, and every time is recorded in the audit
+log.
+
+## OpsTend's own account
+
+OpsTend reads and changes the Directory with an account of its own. Under
+**Applications → System services → Linux directory, DNS and certificates**, enter a
+Directory administrator's name and password once and choose **Make OpsTend's account**.
+OpsTend signs in with that login, makes the role `OpsTend` with the privileges *DNS
+Administrators*, *Host Administrators*, *Host Enrollment*, *Group Administrators* and
+*User Administrators*, makes the user `opstend` and gives it a password only OpsTend
+knows. The administrator's login is used for this task only and kept nowhere. The
+account's password is sealed with the cluster key like a Proxmox token, so OpsTend can
+use it while OpenBao is down. OpsTend replaces it every 30 days by itself. The page then
+shows the numbers of people, groups, DNS zones, hosts and certificates.
+
+The account belongs to the Directory it was made in. After switching to another
+Directory, make it again there. Making it again in the same Directory gives the account
+a new password. A controller configuration with `username` and `password_file` still
+takes precedence for reading.
+
+## Nodes elsewhere
+
+A node outside the local network (a VPS, the public entry) reaches only OpsTend through
+the site VPN. When a Directory is selected, OpsTend runs the job **Let every node reach
+the Directory**: the VPN hub lets those nodes through to the Directory's address on TCP
+53, 88, 389, 443, 464 and 636 and UDP 53, 88 and 464, and nothing else, and the nodes
+route that one address into the tunnel. The job follows the Directory: a new address
+replaces the old one, and turning the Directory off removes it. A node that was down
+gets its routes when it is back. The hub must itself reach the Directory's address, and
+the Directory must accept requests from the hub's address.
+
+## Names in the Directory's DNS
+
+With OpsTend's account in place, the job **Update the names in the Directory's DNS**
+gives every node, host and application with a port in the local network a name in the
+Directory's zone, the domain of its host name: with `ipa01.ipa.home.arpa` that is
+`cn-0001.ipa.home.arpa` or `jellyfin.ipa.home.arpa`. Only private addresses
+(10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 100.64.0.0/10) get a name; a name is the
+thing's name in lowercase, letters with marks spelled in ASCII (`Öffentlicher Eingang`:
+`oeffentlicher-eingang`, `Café`: `cafe`), other characters as dashes. The job reads every
+record back.
+
+OpsTend changes only the records it made itself and keeps a list of them in its store.
+A name that already has records OpsTend did not make (the Directory's own names, a record
+a person added) is left alone and shown as taken; so is a name two things of the fleet
+want, such as a host and an application of the same name. Renaming or removing a thing
+moves or removes its name with the next job. After switching to another Directory, the
+names are made in the new zone and removed from the old one.
+
+## Nodes resolve the Directory's zone
+
+The job **Let the nodes resolve the Directory's names** makes every node ask the
+Directory for the names in its zone, and only those (`opstend resolver-apply`, run by
+the agent as root):
+
+- With systemd-resolved, a drop-in `/etc/systemd/resolved.conf.d/opstend-directory.conf`
+  sets the Directory as server for the zone only (`Domains=~ipa.home.arpa`).
+  systemd-resolved reads it as its own user: a directory the agent makes for it gets the
+  permissions of the one above (not the agent's umask 0077), and a `resolved.conf.d` that
+  only root can read (left by earlier versions) is opened the same way; the job's
+  output lists it under `repaired`. The containers' drop-in directory is handled alike.
+- Otherwise the Directory goes first in `/etc/resolv.conf`, inside a block marked
+  `# OpsTend Directory`, with a one-second timeout; the servers the node had stay behind
+  it, so other names still resolve when the Directory is down.
+- A `/etc/resolv.conf` that another program links (NetworkManager, resolvconf,
+  netconfig) is left alone, and the job says so.
+
+Containers keep the servers the node had before the Directory. Podman's DNS
+(aardvark-dns) forwards a name it does not know to the node's first server and passes on
+its answer, and the Directory refuses every name outside its zone; without this, no
+container on the node could resolve a public name. So, on a node without
+systemd-resolved, the job also:
+
+- gives every Podman network with DNS on the node the servers of `/etc/resolv.conf`
+  outside OpsTend's block, in order, at most three (`podman network update --dns-add`,
+  live, without restarting a container). Internal networks and an application's way to
+  the Directory get them too: a network's servers only tell aardvark-dns, which runs on
+  the host, where to forward. They open no way out of the network, and aardvark-dns
+  forwards nothing for a container that is only on internal networks. Loopback
+  addresses and IPv6 link-local addresses are not given to containers.
+- writes `/etc/containers/containers.conf.d/50-opstend-directory-dns.conf`
+  (`[containers]` `dns_servers = [...]`, mode 0644) for containers created later;
+- keeps those servers for the node, so that the networks OpsTend creates there later
+  get them too (`podman network create --dns`). The job's result shows them
+  (`containers`: the servers and how many networks it changed).
+
+What it added to which network is recorded in `/etc/opstend/directory-dns.json`; turning
+the Directory off (or a server the node no longer has) drops exactly that, and the
+drop-in goes. Running the job again changes nothing. Names of the Directory's zone are
+not resolved inside containers: applications that use the Directory get its address as
+a hosts entry (`--add-host`). A node whose `/etc/resolv.conf` has no server besides the
+Directory has nothing to give: the job says that its containers cannot resolve public
+names. With systemd-resolved nothing of this is needed, and nothing is written.
+
+After setting it, the node looks up the Directory's own name. When that fails, the node
+is put back as it was at once and the job waits for a person. The node then also asks the
+Directory directly, and the job's error says which case it is: no answer reached the node
+(its route through the VPN hub, or a firewall on the way), the Directory refused it (the
+node's address is not among the Directory's clients), the Directory does not know the
+name, or the Directory answers but the node's own resolver did not ask it. With
+systemd-resolved the error also quotes its own answer for the name and its protocols (DNS
+over TLS, DNSSEC); the job's output keeps where it sends names (global and per link). A
+node elsewhere gets it
+only once the VPN lets it reach the Directory's DNS over UDP and TCP. Turning the
+Directory off takes the setting out of every node again.
+
+## Hosts in the realm
+
+For every Linux host that is a node's machine and already resolves the Directory's zone,
+OpsTend proposes **Enroll {host} in the Directory**. The proposal waits for a person,
+because it changes who can sign in on the host. The job:
+
+1. asks the host for its own fully qualified name (`hostname -f`). A host without one is
+   refused with that message; OpsTend never renames a machine, so a Proxmox VE server
+   keeps its name.
+2. makes the host entry through OpsTend's account, with a one-time password and without
+   a DNS record (names come from the DNS job). A host the Directory knew before loses
+   its old key first.
+3. runs `opstend realm-apply` on the host through the agent: it installs the FreeIPA
+   client from the system's packages when it is missing (Debian, Ubuntu, Fedora, RHEL
+   and its rebuilds) and enrolls with `ipa-client-install --no-ntp --no-dns-sshfp
+   --mkhomedir`. Time keeping stays as it is; people of the Directory get a home
+   directory at their first login.
+4. reads back a Kerberos ticket with the new host key. When that fails, the host leaves
+   the realm again and the entry the job made is removed.
+
+A host that is already in the Directory's realm is only checked and keeps its key; a
+host in another realm is left alone. OpsTend never makes a host leave a realm it did not
+join. When a host is removed from OpsTend, the job **Remove {host} from the Directory**
+deletes its entry and key.
+
+The one-time password reaches the host on stdin and is in no job, log or result.
+FreeIPA's own `ipa-join` takes it as an argument, so local users of that host could see
+it in the process list for the seconds of the enrollment; it is valid once, for this
+host only, and only until the enrollment uses it.
+
+## When the Directory does not answer
+
+OpsTend looks at the selected Directory every few minutes. Once it has not answered
+three times in a row, the incident **The Directory does not answer** opens with the
+time it stopped. Sign-ins with Directory accounts, names in its zone and joining hosts
+may fail meanwhile; signing in to OpsTend itself does not depend on it, and nodes still
+resolve other names. The incident closes by itself when the Directory answers again.
+`/api/directory` shows the same time as `unavailable_since`.
+
+Zorec reads the Directory with the tool `directory_overview`: whether it answers, its
+counts, the names OpsTend keeps in its zone, the nodes that ask it for names and the
+hosts enrolled in its realm. It never sees a password.
+
+## Switching providers
 
 To change providers, use **Connect external FreeIPA** and provide its independently
 verified CA. The original managed realm remains on its host. Clients and identities

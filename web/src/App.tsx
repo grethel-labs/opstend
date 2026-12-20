@@ -4,6 +4,7 @@ import { api, offline, onLive, setCsrf, type Device, type Guest, type Host, type
 import { Icon } from "./components/Icon";
 import { pickLang } from "./languages";
 import { Zorec } from "./components/Zorec";
+import { RestartNotice } from "./components/RestartNotice";
 import type { FleetState } from "./components/mascot/status";
 import { useSession, applyTheme, go, href, IslandContext, LangContext, loadCatalog, OverviewContext, type Catalog, type Island, SessionContext, storedTheme, useData, useRoute, useT, type Lang, type Theme } from "./lib";
 import { IslandBanner, IslandPage } from "./pages/Island";
@@ -27,6 +28,9 @@ import { AddHost } from "./pages/AddHost";
 import { ProxmoxClusters } from "./pages/ProxmoxClusters";
 import { Screen } from "./pages/Screen";
 import { Updates } from "./pages/Updates";
+import { AiKeys } from "./pages/AiKeys";
+import { ChangePassword, SignInSecurity } from "./pages/SignInSecurity";
+import { LANGUAGES } from "./languages";
 
 export function App() {
   const [session, setSession] = useState<Session | null>(null);
@@ -54,7 +58,7 @@ export function App() {
   return (
     <LangContext.Provider value={{ lang, catalog }}>
       <SessionContext.Provider value={{ session, refresh }}>
-        {session.managed_by ? <Managed session={session} /> : session.user ? <Shell /> : session.setup || session.joining ? <Setup session={session} onDone={refresh} /> : <Login onDone={refresh} removed={session.removed} oidc={session.oidc ?? null} island={session.island ?? null} />}
+        {session.managed_by ? <Managed session={session} /> : session.user ? (session.role === "ai" ? <AiShell /> : <Shell />) : session.setup || session.joining ? <Setup session={session} onDone={refresh} /> : <Login onDone={refresh} removed={session.removed} oidc={session.oidc ?? null} island={session.island ?? null} />}
       </SessionContext.Provider>
     </LangContext.Provider>
   );
@@ -100,6 +104,7 @@ function Shell() {
     { path: "/jobs", icon: "list", label: t("Jobs and log") },
     { group: "OpsTend", path: "/cluster", icon: "cluster", label: t("Cluster and roles") },
     { path: "/settings", icon: "settings", label: t("Settings") },
+    { path: "/keys", icon: "link", label: t("My API keys") },
   ];
 
   function cycleTheme() {
@@ -133,6 +138,7 @@ function Shell() {
     if (p === "/island") return <IslandPage />;
     if (p === "/console") return <Console />;
     if (p === "/screen") return <Screen />;
+    if (p === "/keys") return <AiKeys />;
     if (p === "/settings") return <Settings theme={theme} setTheme={(x) => { applyTheme(x); setTheme(x); }} />;
     return <Operations />;
   }, [route.path, route.params.toString(), theme, visit]);
@@ -171,6 +177,7 @@ function Shell() {
           </button>
         </header>
         <main className="content" id="main">
+          <RestartNotice />
           {session.removed && <div className="banner warn">{t("This machine was removed from its cluster. What you see here no longer changes. Reinstall it to use it again.")}</div>}
           {island && <IslandBanner island={island} />}
           {!island && ov?.cluster?.quorum === false && (
@@ -235,6 +242,56 @@ function Search() {
           ))}
         </div>
       )}
+    </div>
+  );
+}
+
+/** A person who only makes API keys for the AI models: their keys and their account,
+ * nothing of the fleet (the server refuses the rest too). */
+function AiShell() {
+  const t = useT();
+  const { session, refresh } = useSession();
+  const route = useRoute();
+  const [menu, setMenu] = useState(false);
+  const account = route.path === "/account";
+  const nav = [
+    { path: "/", icon: "link", label: t("My API keys") },
+    { path: "/account", icon: "settings", label: t("Account") },
+  ];
+  return (
+    <div className="shell">
+      <nav className={`nav${menu ? " open" : ""}`} aria-label={t("Main navigation")}>
+        <a className="brand" href={href("/")}>
+          <img src={asset("brand/opstend-dark.svg")} alt="" />
+          <span><b>OpsTend</b><small>by Grethel Labs</small></span>
+        </a>
+        {nav.map((n) => (
+          <a key={n.path} href={href(n.path)} aria-current={(n.path === "/account") === account ? "page" : undefined}><Icon name={n.icon} />{n.label}</a>
+        ))}
+      </nav>
+      <div className="main">
+        <header className="top">
+          <button className="icon-btn menu-btn" onClick={() => setMenu((m) => !m)} aria-label={t("Menu")}><Icon name="menu" /></button>
+          <div className="spacer" />
+        </header>
+        <main className="content" id="main">
+          {account ? (
+            <>
+              <div className="page-head"><div><h1>{t("Account")}</h1><p className="muted">{session.name}</p></div></div>
+              {session.source !== "oidc" && <><ChangePassword /><SignInSecurity /></>}
+              <div className="row">
+                <label className="row small">
+                  <span className="muted">{t("Language")}</span>
+                  <select className="field" name="language" value={session.lang} onChange={(e) => api.put<Session>("/api/session/lang", { lang: e.target.value }).then(refresh)}>
+                    {LANGUAGES.map((l) => <option key={l.code} value={l.code} lang={l.code}>{l.name}</option>)}
+                  </select>
+                </label>
+                <button className="btn ghost" onClick={() => api.del("/api/session").then(refresh)}>{t("Sign out")}</button>
+              </div>
+            </>
+          ) : <AiKeys />}
+        </main>
+      </div>
     </div>
   );
 }

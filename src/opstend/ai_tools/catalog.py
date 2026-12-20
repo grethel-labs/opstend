@@ -225,6 +225,15 @@ TOOLS: tuple[Tool, ...] = (
     ),
     _read("list_updates", "Updates", "Waiting updates and the rollout plan.", "/api/updates"),
     _read(
+        "directory_overview",
+        "Directory",
+        "The fleet's Directory (FreeIPA): whether it answers and since when not, its host "
+        "name, OpsTend's own account there, counts of people, groups, DNS zones, hosts and "
+        "certificates, the names OpsTend keeps in its DNS zone and those taken by others, "
+        "the nodes that ask it for names, and the hosts enrolled in its realm.",
+        "/api/directory",
+    ),
+    _read(
         "list_jobs",
         "Jobs",
         "Jobs: what was done, what runs and what waits for approval.",
@@ -242,12 +251,119 @@ TOOLS: tuple[Tool, ...] = (
         shown=30,
     ),
     _read(
+        "search_docs",
+        "Search OpsTend's guide",
+        "Search OpsTend's own documentation of this version: how to install, add hosts "
+        "(Debian, Ubuntu, RHEL family, Alpine, openSUSE, Arch, Proxmox, external over "
+        "WireGuard), set up Zorec and AI, backups, off-site copies, notifications, "
+        "maintenance window, automation, security, secrets, troubleshooting. Use it before "
+        "explaining how OpsTend works or how to do something in it, and cite the `url` of "
+        "the result. Lexical search: use the words the guide would use, in the person's "
+        "language or in English.",
+        "/api/docs/search",
+        params={
+            "q": _text("What to look for.", minLength=1, maxLength=300),
+            "lang": _text(
+                "Language of the pages that come first (default: the person's).",
+                enum=["en", "de", "fr", "it", "es"],
+            ),
+        },
+        required=("q",),
+    ),
+    _read(
         "cluster_status",
         "OpsTend cluster",
         "The machines running OpsTend, which of them decide, and which one leads.",
         "/api/cluster",
     ),
+    _read(
+        "model_table_list",
+        "Model table",
+        "The local models engines can load (the live model table): id, size, origin "
+        "(suggested by a release or added), profiles (fast: MTP draft head, 262,144 tokens; "
+        "long: no draft, up to the model's most), and per engine which models are downloaded, "
+        "which one is active with which profile, what fits, and the last standard battery.",
+        "/api/model-table",
+        items="models",
+    ),
+    _read(
+        "model_table_inspect",
+        "Inspect a Hugging Face model",
+        "What a Hugging Face repository holds: commit, license, each GGUF file with size, "
+        "SHA-256 and quantization, the MTP draft heads, and per model file the memory each "
+        "profile would need on the engine's host and whether it fits. Downloads nothing. Use "
+        "`like` with a model of the table of the same architecture (e.g. qwen4-35b-a3b for a "
+        "Qwen4 35B-A3B finetune). Choose by fixed rules: the largest quantization that fits "
+        "the profile, with the draft head of the same quantization for fast.",
+        "/api/model-table/inspect",
+        params={
+            "repository": _text("OWNER/NAME of the Hugging Face repository.", maxLength=200),
+            "revision": _text("A commit id or branch; empty: the newest commit.", maxLength=64),
+            "like": _text("A model id of the table with the same architecture.", maxLength=64),
+            "engine": _text(
+                "The engine's application id; empty: the one Zorec uses.", maxLength=60
+            ),
+        },
+        required=("repository",),
+        role=Role.OPERATOR,
+    ),
     # -- preparing changes: each result is a job that waits for a person ------
+    Tool(
+        "prepare_model_table_add",
+        "Add a model to the model table",
+        "Prepare a job that adds a GGUF model of Hugging Face to the model table: the engine "
+        "pins, downloads and checks the files (structure, reviewed chat template, size, "
+        "memory) while the model it runs keeps answering. It does NOT run: a person approves "
+        "it. Call model_table_inspect first and take its file names.",
+        "POST",
+        "/api/model-table",
+        params={
+            "repository": _text("OWNER/NAME of the repository.", maxLength=200),
+            "file": _text("The model's GGUF file, as model_table_inspect lists it.", maxLength=250),
+            "revision": _text("The commit model_table_inspect returned.", maxLength=64),
+            "draft": _text(
+                "The MTP draft head of the same quantization (profile fast).", maxLength=250
+            ),
+            "template": _text(
+                "A reviewed chat template, e.g. qwen4; empty: the one of `like`.", maxLength=40
+            ),
+            "id": _text("The model id, lowercase, e.g. qwen4-35b-a3b-uncensored.", maxLength=64),
+            "name": _text("A readable name.", maxLength=120),
+            "like": _text("A model of the table with the same architecture.", maxLength=64),
+            "engine": _text(
+                "The engine's application id; empty: the one Zorec uses.", maxLength=60
+            ),
+        },
+        required=("repository", "file"),
+        role=Role.OPERATOR,
+        changes=True,
+    ),
+    Tool(
+        "prepare_model_replacement",
+        "Propose replacing the local model",
+        "Prepare the job that replaces the model of an engine, or only switches its profile. "
+        "It does NOT run: a person approves it; you never approve it. The job downloads and "
+        "checks the new model while the old one answers, unloads the old one and loads the new "
+        "one (the AI pauses for one to two minutes), runs the fixed standard battery, and only "
+        "if all checks pass lets Zorec use the new model and deletes the old files; otherwise "
+        "it goes back to the old model. If the person did not say what the model is for, "
+        "whether speed or context matters more, or any preference on size or quantization, "
+        "ask them first, all in one message, at most three questions.",
+        "POST",
+        "/api/model-service/replace",
+        params={
+            "to": _text("A model id of the model table.", maxLength=64),
+            "profile": _text(
+                "fast (MTP, 262,144 tokens) or long (no MTP, up to 1M).", enum=["fast", "long"]
+            ),
+            "engine": _text(
+                "The engine's application id; empty: the one Zorec uses.", maxLength=60
+            ),
+        },
+        required=("to",),
+        role=Role.OPERATOR,
+        changes=True,
+    ),
     Tool(
         "prepare_application_assessment",
         "Assess the images of a catalog application",
@@ -357,6 +473,63 @@ TOOLS: tuple[Tool, ...] = (
         role=Role.OPERATOR,
         changes=True,
     ),
+    _read(
+        "get_proxmox_firewall",
+        "Proxmox firewall",
+        "The firewall of one Proxmox system, level by level (datacenter, nodes, guests): "
+        "whether it is on, its policies and rules, aliases and IP sets. A level that is "
+        "off applies none of its rules; with the datacenter off, no rule of any level "
+        "applies.",
+        "/api/proxmox/firewall/{cluster}",
+        params={"cluster": _id("Proxmox system (its cluster name)")},
+        required=("cluster",),
+    ),
+    Tool(
+        "prepare_proxmox_firewall_change",
+        "Prepare a Proxmox firewall change",
+        "Prepare a job that sets options, rules, aliases or IP sets on one level of the "
+        "Proxmox firewall: the datacenter, a node or a guest, also one OpsTend did not "
+        "create. It does NOT run: the preview shows the difference rule by rule, and a "
+        "person approves it. Turning a firewall on for the first time keeps the web "
+        "interface and OpsTend reachable, and the host takes it back by itself unless "
+        "OpsTend confirms within `deadline` seconds. `rules` replaces all rules of the "
+        "level (in order); `add_rules` only adds. A rule: type in/out, action "
+        "ACCEPT/DROP/REJECT, optional source, dest, proto, dport, comment.",
+        "POST",
+        "/api/proxmox/firewall/{cluster}/jobs",
+        params={
+            "cluster": _id("Proxmox system (its cluster name)"),
+            "scope": _text("The level.", enum=["cluster", "node", "guest"]),
+            "name": _text(
+                "A node: its name. A guest: its id from list_vms_and_containers. The "
+                "datacenter: leave empty.",
+                maxLength=120,
+            ),
+            "options": {
+                "type": "object",
+                "description": 'Option -> value, such as {"enable": 1, "policy_in": "DROP"}; '
+                "null removes it.",
+            },
+            "rules": {"type": "array", "items": {"type": "object"}, "maxItems": 300},
+            "add_rules": {"type": "array", "items": {"type": "object"}, "maxItems": 100},
+            "aliases": {"type": "object", "description": "Name -> address or network."},
+            "ipsets": {"type": "object", "description": "Name -> list of addresses."},
+            "deadline": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 3600,
+                "description": "Seconds to confirm the first enabling (default 300).",
+            },
+            "management": {
+                "type": "array",
+                "items": {"type": "string"},
+                "description": "More addresses or networks that must keep reaching the hosts.",
+            },
+        },
+        required=("cluster", "scope"),
+        role=Role.OPERATOR,
+        changes=True,
+    ),
     Tool(
         "prepare_update_rollout",
         "Prepare updates",
@@ -427,6 +600,11 @@ TOOLS: tuple[Tool, ...] = (
                 "description": "Prepare the jobs Zorec proposes, for a person to approve "
                 "(default false: only propose).",
             },
+            "request_id": _text(
+                "Durable ID of this question. Retry a question whose answer was lost with the "
+                "same ID: it returns the same answer and never prepares a second job.",
+                pattern="^[A-Za-z0-9_-]{12,80}$",
+            ),
         },
         required=("question",),
         may_prepare=True,

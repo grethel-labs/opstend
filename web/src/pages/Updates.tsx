@@ -20,6 +20,7 @@ export function Updates() {
   const { data: hosts } = useData<Host[]>("/api/hosts");
   if (!data) return <Loading />;
   const unsure = (hosts ?? []).filter((h) => h.update_problem);
+  const removes = Object.fromEntries((hosts ?? []).map((h) => [h.id, h.update_removes ?? []]));
   const groups: Record<string, Update[]> = {};
   data.updates.forEach((u) => (groups[u.target] ??= []).push(u));
   const kind: Record<string, string> = { package: t("Packages"), firmware: "Firmware", opstend: "OpsTend", app: t("Application") };
@@ -48,10 +49,13 @@ export function Updates() {
           {Object.entries(groups).map(([target, ups]) => (
             <div key={target} className="item">
               <div className="row between"><b>{data.names[target] ?? target}</b><span className="muted small">{kind[ups[0].kind] ?? ups[0].kind}</span></div>
+              {(removes[target] ?? []).length > 0 && (
+                <div className="banner warn small">{t("Installing all updates removes {packages}. A person has to approve that.", { packages: removes[target].join(", ") })}</div>
+              )}
               {ups.map((u) => (
                 <div key={u.id} className="row small">
                   <span style={{ minWidth: 160 }}>{u.notes || (u.kind === "opstend" ? "OpsTend" : u.id)}</span>
-                  <span className="mono muted">{u.current} → {u.available}</span>
+                  <span className="mono muted">{u.current || t("new")} → {u.available}</span>
                   {u.security && <span className="pill bad plain">{t("Security")}</span>}
                   {u.reboot && <span className="pill warn plain">{t("Reboot")}</span>}
                 </div>

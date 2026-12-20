@@ -26,17 +26,20 @@ import json
 import logging
 import re
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
-from typing import Any
+from typing import Any, Literal
 from urllib.parse import urlsplit
 
+from opstend import directory_resolver
 from opstend.adapters.runner import Runner
+from opstend.core.host_names import named
 from opstend.core.models import Host, Publication, PublicationState, PublicationStatus
 from opstend.core.store import Store
 from opstend.deploy.spec import Exposure
-from opstend.entry import caddy, preflight
+from opstend.entry import caddy, forward, guard, preflight
 from opstend.entry import image as own_image
+from opstend.entry.endpoint import Endpoint, Problem, SignIn, resolve
 from opstend.entry.hostside import Guard, HostRules, Reach
 from opstend.i18n import tr, trn
 from opstend.system_services import Slot
@@ -53,6 +56,8 @@ COUNTED = "entry.counted"  # store meta: per entry, where the last count of its 
 # store meta: the private addresses a certificate authority's host name leads to
 AUTHORITY = "entry.authority"
 VERSIONS = "entry.versions"  # store meta: per entry, the version Caddy in it reports
+# store meta: per host, the TCP and UDP forwards its table held when it was last given them
+FORWARDED = "entry.forwarded"
 ADAPTER = "caddy"
 SERVICE = "server"
 MAX_ENTRIES = 2
@@ -81,6 +86,8 @@ class Ctx:
     # (entry, image) -> switch the entry to this image on the careful path of an update:
     # tried on a copy of its data first, the old image again if the new one fails.
     use_image: Callable[[str, str], Awaitable[Any]] | None = None
+    # (action, arguments) -> what the guard provider's action answered (see entry.guard).
+    ask: Callable[[str, list[str]], Awaitable[Any]] | None = None
 
 
 # --- what is stored ---------------------------------------------------------------------
@@ -137,6 +144,14 @@ def live_by_workload(store: Store) -> dict[str, list[str]]:
     return out
 
 
+def certificates_changed(store: Store) -> datetime | None:
+    """When the newest name went live: the entries' certificates (their data) changed then.
+    Their backup is due again at once, not at the next night, because a replacement host
+    can then use the certificates instead of asking the authority again."""
+    times = [p.created_at for p in publications(store) if p.state == PublicationState.LIVE]
+    return max(times) if times else None
+
+
 def options_of(entry: Workload) -> caddy.Options:
     s = entry.settings
     return caddy.Options(
@@ -157,14 +172,16 @@ def public_addresses(entry: Workload) -> list[str]:
 
 
 def _hosts(store: Store) -> dict[str, Host]:
-    return {d["id"]: Host.model_validate(d) for d in store.list("host")}
+    """Hosts by id, a node's host under the node's name."""
+    found = named([Host.model_validate(d) for d in store.list("host")], store.list("node"))
+    return {h.id: h for h in found}
 
 
-def _port(w: Workload, service: str | None, port: int | None) -> Any:
+def _port(w: Workload, service: str | None, port: int | None, protocol: str = "tcp") -> Any:
     for s in w.services:
         if s.name == service:
             for p in s.ports:
-                if p.container == port and p.protocol == "tcp":
+                if p.container == port and p.protocol == protocol:
                     return p
     return None
 
@@ -185,8 +202,9 @@ def offered(w: Workload) -> list[dict[str, Any]]:
 
 
 def target_of(w: Workload, host: Host | None, port: int) -> str:
-    """Where a reverse proxy sends requests for this port."""
-    return f"{w.bind(host.address) if host else '?'}:{port}"
+    """Where a reverse proxy sends requests for this port: the port it is published on
+    at its host, which beside the public entry is not its own (`Workload.host_ports`)."""
+    return f"{w.bind(host.address) if host else '?'}:{w.host_port(port)}"
 
 
 def new_id(store: Store, hostname: str) -> str:
@@ -196,16 +214,33 @@ def new_id(store: Store, hostname: str) -> str:
 
 
 async def checks(
-    ctx: Ctx, hostname: str, certificate: str = "acme", exclude: str | None = None
+    ctx: Ctx,
+    hostname: str,
+    certificate: str = "acme",
+    exclude: str | None = None,
+    protocol: str = "http",
 ) -> list[preflight.Check]:
-    """The preflight for a host name, with what this installation knows."""
-    adapters = ctx.adapters()
+    """The preflight for a host name, with what this installation knows. For a TCP or
+    UDP publication the name is for people only: it may also lead to a web application,
+    and no certificate depends on it, so its DNS record is a warning, not a condition."""
     names = {d["id"]: d.get("name", d["id"]) for d in ctx.store.list("workload")}
+    layer4 = protocol != "http"
     taken = {
-        p.hostname: names.get(p.workload_id or "", p.workload_id or p.service_id)
+        p.hostname: names.get(p.workload_id or "", p.workload_id or "") or target_name(ctx.store, p)
         for p in publications(ctx.store)
-        if p.id != exclude
+        if p.id != exclude and p.protocol == "http" and not layer4
     }
+    if layer4:
+        certificate = "internal"
+        found_checks = await _checks(ctx, hostname, certificate, taken)
+        return [c for c in found_checks if c.id != "ports"]
+    return await _checks(ctx, hostname, certificate, taken)
+
+
+async def _checks(
+    ctx: Ctx, hostname: str, certificate: str, taken: dict[str, str]
+) -> list[preflight.Check]:
+    adapters = ctx.adapters()
     found = entries(ctx.store, adapters)
     if not found and provider(ctx.store, adapters) == "external":
         # A reverse proxy of your own: only what OpsTend can know is checked.
@@ -260,44 +295,113 @@ async def checks(
     )
 
 
+def service_id(endpoint: Endpoint) -> str:
+    """The id that names what a publication leads to (for audit and job targets)."""
+    if endpoint.kind == "workload":
+        return f"wl-{endpoint.workload}"
+    return f"{endpoint.kind}-{getattr(endpoint, endpoint.kind)}"
+
+
+def job_target(pub: Publication) -> str:
+    """What a job about a publication is about: its application, guest or host."""
+    e = pub.endpoint
+    if e.kind == "workload":
+        return f"workload/{e.workload}"
+    if e.kind in ("guest", "host"):
+        return f"{e.kind}/{getattr(e, e.kind)}"
+    return "entry/public"
+
+
 def document(
     store: Store,
-    workload: Workload,
+    target: Workload | Endpoint,
     *,
-    service: str,
-    port: int,
+    service: str | None = None,
+    port: int | None = None,
     hostname: str,
     access: list[str],
     certificate: str,
     max_upload_mb: int,
     user: str,
+    upstream_https: bool = False,
+    protocol: Literal["http", "tcp", "udp"] = "http",
+    public_port: int | None = None,
+    sign_in: SignIn | None = None,
 ) -> dict[str, Any]:
-    """A new publication as it is stored, or ValueError with what is wrong."""
-    if _port(workload, service, port) is None:
-        raise ValueError(tr("The application does not offer this port."))
-    if workload.environment == "sandbox":
-        raise ValueError(tr("A sandbox is never published. Take it into operation first."))
-    if workload.listen_all:
-        raise ValueError(tr("The public entry itself cannot be published."))
+    """A new publication as it is stored, or ValueError with what is wrong. `target` is
+    an endpoint, or an application with `service` and `port` (as before endpoints).
+    `protocol` tcp or udp: the entry's host forwards `public_port` to it as it is."""
+    layer4 = protocol in ("tcp", "udp")
+    sign_in = sign_in or SignIn()
+    if isinstance(target, Workload):
+        if port is None:
+            raise ValueError(tr("The application does not offer this port."))
+        endpoint = Endpoint(kind="workload", workload=target.id, service=service, port=port)
+        workload: Workload | None = target
+    else:
+        endpoint = target
+        workload = None
+        if endpoint.kind == "workload":
+            doc = store.get("workload", endpoint.workload or "")
+            if doc is None or doc.get("state") in GONE:
+                raise ValueError(tr("Application not found"))
+            workload = Workload.model_validate(doc)
+    if workload is not None:
+        offered_as = protocol if layer4 else "tcp"
+        if _port(workload, endpoint.service, endpoint.port, offered_as) is None:
+            raise ValueError(tr("The application does not offer this port."))
+        if workload.environment == "sandbox":
+            raise ValueError(tr("A sandbox is never published. Take it into operation first."))
+        if workload.listen_all:
+            raise ValueError(tr("The public entry itself cannot be published."))
     if problem := preflight.ranges_problem(access):
         raise ValueError(problem)
-    host = _hosts(store).get(workload.host_id or "")
+    if layer4:
+        if sign_in.mode != "none":
+            raise ValueError(
+                tr(
+                    "Nobody can be asked to sign in in front of a TCP or UDP port. Limit it "
+                    "to address ranges instead."
+                )
+            )
+        if any(ipaddress.ip_network(r, strict=False).version != 4 for r in access):
+            raise ValueError(tr("A TCP or UDP port can be limited to IPv4 address ranges only."))
+        if public_port is None:
+            raise ValueError(tr("A TCP or UDP publication needs a public port."))
+        upstream_https = False
+    else:
+        public_port = None
+    if workload is not None:
+        # Where an application's port is reached from another host; on the entry's own
+        # host the entry reaches it over a network of their own.
+        host = _hosts(store).get(workload.host_id or "")
+        target_text = target_of(workload, host, endpoint.port)
+    else:
+        found = resolve(store, endpoint)
+        if isinstance(found, Problem):
+            raise ValueError(found.text)
+        target_text = f"{found.address}:{found.port}"
     ranges = preflight.normal_ranges(access)
-    return Publication(
+    pub = Publication(
         id=new_id(store, hostname),
         hostname=hostname,
-        service_id=f"wl-{workload.id}",
+        service_id=service_id(endpoint),
         proxy_host="",
-        target=target_of(workload, host, port),
+        target=target_text,
         public=not ranges,
-        workload_id=workload.id,
-        service=service,
-        port=port,
+        endpoint=endpoint,
+        protocol=protocol,
+        public_port=public_port,
+        upstream_https=upstream_https,
+        sign_in=sign_in,
         access=ranges,
         certificate=certificate,
         max_upload_mb=max_upload_mb,
         created_by=user,
-    ).model_dump(mode="json")
+    )
+    if layer4 and (problem := taken_problem(store, pub)):
+        raise ValueError(problem)
+    return pub.model_dump(mode="json")
 
 
 async def steps_for(
@@ -366,8 +470,29 @@ class Desired:
     links: dict[str, list[Connection]] = field(default_factory=dict)  # entry id -> paths
     passages: list[tuple[str, str, int]] = field(default_factory=list)  # peer, target, port
     problems: dict[str, str] = field(default_factory=dict)  # publication id -> why not
+    # publication id -> address:port it leads to now (guests, hosts, addresses)
+    targets: dict[str, str] = field(default_factory=dict)
+    udp_passages: list[tuple[str, str, int]] = field(default_factory=list)  # peer, target, port
+    forwards: dict[str, list[forward.Forward]] = field(default_factory=dict)  # host id -> L4
+    # entry id -> what it serves (not part of the digests: `configs` holds the same)
+    routes: dict[str, list[caddy.Route]] = field(default_factory=dict)
 
     def digests(self) -> dict[str, Any]:
+        # Named only where there are any, so that what was applied before TCP and UDP
+        # publications existed still counts as up to date.
+        passages: list[Any] = sorted(self.passages)
+        passages += [("udp", *p) for p in sorted(self.udp_passages)]
+        out = self._digests(passages)
+        if self.forwards:
+            out["forwards"] = {
+                k: caddy.digest(
+                    [f.model_dump(mode="json") for f in sorted(v, key=forward.Forward.key)]
+                )
+                for k, v in sorted(self.forwards.items())
+            }
+        return out
+
+    def _digests(self, passages: list[Any]) -> dict[str, Any]:
         return {
             "configs": {k: caddy.digest(v) for k, v in sorted(self.configs.items())},
             "hosts": {
@@ -380,8 +505,15 @@ class Desired:
                 for k, v in sorted(self.links.items())
                 if v
             },
-            "passages": caddy.digest(sorted(self.passages)) if self.passages else "",
+            "passages": caddy.digest(passages) if passages else "",
         }
+
+
+def _compared(digests: dict[str, Any]) -> dict[str, Any]:
+    out = {k: digests.get(k) for k in ("configs", "hosts", "links", "passages")}
+    if digests.get("forwards"):
+        out["forwards"] = digests["forwards"]
+    return out
 
 
 def _private(address: str) -> bool:
@@ -456,7 +588,17 @@ def _tunnel_sources(store: Store, entry_host: str, app_host: str) -> tuple[str |
         return None, []
     nodes = {n["id"]: n for n in store.list("node")}
     node = next((n for n in nodes.values() if n.get("host_id") == entry_host), None)
-    peer = next((p for p in vpn.get("peers", []) if node and p.get("node_id") == node["id"]), None)
+    if node is None:
+        return None, []
+    peers = vpn.get("peers", [])
+    peer = next((p for p in peers if p.get("node_id") == node["id"]), None)
+    if peer is None:
+        # A node outside is known by its tunnel address, also where its peer lost the
+        # node it belongs to (the VPN heals that, see `SiteVpn.link_nodes`).
+        peer = next(
+            (p for p in peers if not p.get("node_id") and p.get("address") == node.get("address")),
+            None,
+        )
     if peer is None:
         return None, []
     sources = [str(peer["address"])]
@@ -468,10 +610,276 @@ def _tunnel_sources(store: Store, entry_host: str, app_host: str) -> tuple[str |
     return str(peer["address"]), sources
 
 
+def tunnel_addresses(store: Store) -> frozenset[str]:
+    """The tunnel addresses requests of the public entries arrive from, at OpsTend
+    itself: the people's own addresses are in X-Forwarded-For only on those.
+    """
+    found = set()
+    for e in store_entries(store):
+        tunnel, _ = _tunnel_sources(store, e.host_id or "", "")
+        if tunnel:
+            found.add(tunnel)
+    return frozenset(found)
+
+
 def _restricted(store: Store, tunnel: str) -> bool:
     vpn = store.get("vpn", "site") or {}
     peer = next((p for p in vpn.get("peers", []) if p.get("address") == tunnel), None)
     return peer is not None and peer.get("access", "cluster") == "cluster"
+
+
+def _in_vpn(store: Store, address: str) -> bool:
+    """Whether the VPN leads to this address: its own network or a local network of the
+    hub that peers route into the tunnel."""
+    vpn = store.get("vpn", "site") or {}
+    try:
+        ip = ipaddress.IPv4Address(address)
+    except ValueError:
+        return False
+    for net in [vpn.get("subnet"), *(vpn.get("networks") or [])]:
+        with contextlib.suppress(ValueError, TypeError):
+            if ip in ipaddress.IPv4Network(str(net), strict=False):
+                return True
+    return False
+
+
+def _hub_routes(store: Store, address: str) -> bool:
+    """Whether the VPN hub reaches this address itself, without the tunnel: a network of
+    one of its interfaces (an internal bridge it is the gateway of) or a route it has, as
+    the hub last said (`Vpn.hub_routes`; unknown counts as no)."""
+    vpn = store.get("vpn", "site") or {}
+    try:
+        ip = ipaddress.IPv4Address(address)
+    except ValueError:
+        return False
+    for net in vpn.get("hub_routes") or []:
+        with contextlib.suppress(ValueError, TypeError):
+            if ip in ipaddress.IPv4Network(str(net), strict=False):
+                return True
+    return False
+
+
+def _beyond_vpn(store: Store, tunnel: str, address: str) -> str | None:
+    """Why an entry at another site (its peer: `tunnel`) cannot reach `address`, or None.
+    A peer limited to OpsTend is also led to an address the hub reaches itself: exactly
+    that address, through the passage of the publication (`manager.routed`). A peer with
+    access to the local networks is never widened."""
+    if _in_vpn(store, address):
+        return None
+    if _restricted(store, tunnel) and _hub_routes(store, address):
+        return None
+    return str(
+        tr(
+            "The entry is at another site, and OpsTend's VPN does not lead to "
+            "{address}. Add its network to the networks of the VPN, or run the "
+            "entry where it reaches {address}.",
+            address=address,
+        )
+    )
+
+
+def _toward(
+    store: Store,
+    p: Publication,
+    found: list[Workload],
+    hosts: dict[str, Host],
+    out: Desired,
+    routes: dict[str, list[caddy.Route]],
+    reach: dict[str, set[Reach]],
+    passages: set[tuple[str, str, int]],
+    guards: dict[str, caddy.Guard | None] | None = None,
+) -> None:
+    """A publication of a guest, a host or an address: every entry reaches the address
+    through one way out of its network, through the VPN hub where the entry is at
+    another site. OpsTend does not manage the target's firewall, so nothing is guarded
+    there."""
+    target = resolve(store, p.endpoint)
+    if isinstance(target, Problem):
+        out.problems[p.id] = target.text
+        return
+    ways: list[tuple[str, Reach, tuple[str, str, int] | None]] = []
+    for e in found:
+        entry_host = hosts.get(e.host_id or "")
+        if entry_host is None:
+            continue
+        passage = None
+        tunnel, _ = _tunnel_sources(store, entry_host.id, target.node_host or "")
+        if tunnel and target.node_host != entry_host.id:
+            if why := _beyond_vpn(store, tunnel, target.address):
+                out.problems[p.id] = why
+                return
+            if _restricted(store, tunnel):
+                passage = (tunnel, target.address, target.port)
+        ways.append(
+            (e.id, Reach(network=e.network_name, address=target.address, port=target.port), passage)
+        )
+    out.targets[p.id] = f"{target.address}:{target.port}"
+    for entry_id, way, passage in ways:
+        entry = next(e for e in found if e.id == entry_id)
+        reach.setdefault(str(entry.host_id), set()).add(way)
+        if passage:
+            passages.add(passage)
+        routes[entry_id].append(
+            caddy.Route(
+                hostname=p.hostname,
+                upstream=f"{target.address}:{target.port}",
+                ranges=tuple(p.access),
+                certificate=p.certificate,
+                hsts=p.hsts and p.certificate != "internal",
+                max_upload_mb=p.max_upload_mb,
+                upstream_tls=p.upstream_https,
+                guard=(guards or {}).get(entry_id),
+            )
+        )
+
+
+def _guard_sources(addresses: set[str]) -> set[str]:
+    valid = set()
+    for a in addresses:
+        with contextlib.suppress(ValueError):
+            valid.add(str(ipaddress.IPv4Address(a)))
+    return valid
+
+
+def reserved_ports(store: Store) -> set[int]:
+    """Public ports of the entry's host that are never forwarded."""
+    vpn = store.get("vpn", "site") or {}
+    return set(forward.RESERVED) | {int(vpn.get("listen_port") or 51820)}
+
+
+def _forward(
+    store: Store,
+    p: Publication,
+    found: list[Workload],
+    hosts: dict[str, Host],
+    out: Desired,
+    guards: dict[str, dict[tuple[str, int], set[str]]],
+    passages: set[tuple[str, str, int]],
+    udp: set[tuple[str, str, int]],
+) -> None:
+    """A TCP or UDP publication: every entry's host forwards its public port to the
+    target, through the VPN hub where the entry is at another site."""
+    target = resolve(store, p.endpoint, p.protocol)
+    if isinstance(target, Problem):
+        out.problems[p.id] = target.text
+        return
+    nodes = {n.get("host_id"): n for n in store.list("node")}
+    plans = []
+    for e in found:
+        entry_host = hosts.get(e.host_id or "")
+        if entry_host is None or p.public_port is None:
+            continue
+        if forward.FEATURE not in (nodes.get(entry_host.id) or {}).get("features", []):
+            out.problems[p.id] = str(
+                tr(
+                    "OpsTend on {node} cannot forward TCP or UDP yet. It can once it runs "
+                    "the current version.",
+                    node=entry_host.name,
+                )
+            )
+            return
+        if p.endpoint.kind == "workload" and target.node_host == entry_host.id:
+            out.problems[p.id] = str(
+                tr(
+                    "The entry cannot forward TCP or UDP to an application on its own host. "
+                    "Run the application on another host."
+                )
+            )
+            return
+        passage = None
+        tunnel, arriving = _tunnel_sources(store, entry_host.id, target.node_host or "")
+        if tunnel and target.node_host != entry_host.id:
+            if why := _beyond_vpn(store, tunnel, target.address):
+                out.problems[p.id] = why
+                return
+            if _restricted(store, tunnel):
+                passage = (tunnel, target.address, target.port)
+        if passage and p.protocol == "udp" and not _all_read_udp(store):
+            out.problems[p.id] = str(
+                tr(
+                    "Not every node of OpsTend can pass UDP through the VPN yet. It works "
+                    "once every node runs the current version."
+                )
+            )
+            return
+        plans.append((entry_host, passage, {entry_host.address, *arriving}))
+    ranges = []
+    for r in p.access:
+        with contextlib.suppress(ValueError):
+            ranges.append(str(ipaddress.IPv4Network(r, strict=False)))
+    out.targets[p.id] = f"{target.address}:{target.port}"
+    for entry_host, passage, sources in plans:
+        out.forwards.setdefault(entry_host.id, []).append(
+            forward.Forward(
+                protocol="udp" if p.protocol == "udp" else "tcp",
+                public_port=int(p.public_port or 0),
+                target=target.address,
+                port=target.port,
+                sources=tuple(ranges),
+            )
+        )
+        if passage:
+            (udp if p.protocol == "udp" else passages).add(passage)
+        if p.endpoint.kind == "workload" and p.protocol == "tcp" and target.node_host:
+            w = Workload.model_validate(store.get("workload", p.endpoint.workload or ""))
+            port = _port(w, p.endpoint.service, p.endpoint.port)
+            if port is not None and port.exposure == Exposure.PUBLIC:
+                # Meant for the entry: nobody else opens this port while it is forwarded.
+                guards.setdefault(target.node_host, {}).setdefault(
+                    (target.address, target.port), set()
+                ).update(_guard_sources(sources))
+
+
+def _guard_of(
+    store: Store,
+    e: Workload,
+    found: guard.GuardProvider | None,
+    hosts: dict[str, Host],
+    out: Desired,
+    reach: dict[str, set[Reach]],
+    passages: set[tuple[str, str, int]],
+) -> caddy.Guard:
+    """How entry `e` asks the guard provider: over a network of their own on one host,
+    else one way out to its published port (through the VPN hub where needed). Without
+    a provider it can reach, nothing passes (`dial` empty)."""
+    if found is None:
+        return caddy.Guard(dial="", path="/", prefix="/")
+    w, fa = found.workload, found.forward_auth
+    closed = caddy.Guard(dial="", path=fa.path, prefix=fa.prefix)
+    port = _port(w, fa.service, fa.port)
+    host = hosts.get(w.host_id or "")
+    entry_host = hosts.get(e.host_id or "")
+    if port is None or host is None or entry_host is None or w.closed_off:
+        return closed
+    if e.host_id == w.host_id:
+        dial = f"{w.container(fa.service)}:{fa.port}"
+        out.links[e.id].append(
+            Connection(to_workload=w.id, to_service=fa.service, port=fa.port, reason=LINK_REASON)
+        )
+    elif port.exposure == Exposure.INTERNAL:
+        return closed
+    else:
+        bind, outside = w.bind(host.address), w.host_port(fa.port)
+        dial = f"{bind}:{outside}"
+        reach.setdefault(entry_host.id, set()).add(
+            Reach(network=e.network_name, address=bind, port=outside)
+        )
+        tunnel, _ = _tunnel_sources(store, entry_host.id, host.id)
+        if tunnel and _restricted(store, tunnel):
+            passages.add((tunnel, bind, outside))
+    return caddy.Guard(
+        dial=dial, path=fa.path, prefix=fa.prefix, copy_headers=tuple(fa.copy_headers)
+    )
+
+
+def _all_read_udp(store: Store) -> bool:
+    from opstend.vpn.manager import REACH_FEATURE
+
+    return all(
+        REACH_FEATURE in (n.get("features") or [])
+        for n in store.list("node")
+        if n.get("state") != "left"
+    )
 
 
 def desired(
@@ -479,9 +887,11 @@ def desired(
     adapters: dict[str, Any],
     without: str | None = None,
     extra: Workload | None = None,
+    adding: Publication | None = None,
 ) -> Desired:
     """What every entry serves and what the hosts must allow for it. `extra` is an
     entry that is not stored yet: what it would serve is worked out before it exists.
+    `adding` is a publication that is not stored yet, planned as if it were live.
     """
     out = Desired()
     found = [e for e in entries(store, adapters, without) if e.host_id]
@@ -493,7 +903,23 @@ def desired(
     reach: dict[str, set[Reach]] = {}
     guards: dict[str, dict[tuple[str, int], set[str]]] = {}
     passages: set[tuple[str, str, int]] = set()
+    udp: set[tuple[str, str, int]] = set()
     looked_up = authority_addresses(store)
+    provider = guard.provider(store, adapters, running=False)
+    signs_in: dict[str, caddy.Guard] = {}  # entry -> how it asks the provider, once needed
+
+    def guards_for(p: Publication) -> dict[str, caddy.Guard | None]:
+        if not guard.guarded(p) or (
+            provider is not None
+            and p.endpoint.kind == "workload"
+            and p.endpoint.workload == provider.workload.id
+        ):
+            return {}  # the identity service's own names never ask it: nobody could sign in
+        for e in found:
+            if e.id not in signs_in:
+                signs_in[e.id] = _guard_of(store, e, provider, hosts, out, reach, passages)
+        return {e.id: signs_in[e.id] for e in found}
+
     for e in found:
         out.links[e.id] = []
         # A certificate authority in a private network is a single way out as well:
@@ -509,8 +935,18 @@ def desired(
             tunnel, _ = _tunnel_sources(store, e.host_id, "")
             if tunnel and _restricted(store, tunnel):
                 passages.add((tunnel, address, url.port or 443))
-    for p in publications(store):
+    every = publications(store)
+    if adding is not None:
+        live = adding.model_copy(update={"state": PublicationState.LIVE})
+        every = [x for x in every if x.id != adding.id] + [live]
+    for p in every:
         if p.state != PublicationState.LIVE or not found:
+            continue
+        if p.protocol != "http":
+            _forward(store, p, found, hosts, out, guards, passages, udp)
+            continue
+        if p.endpoint.kind != "workload":
+            _toward(store, p, found, hosts, out, routes, reach, passages, guards_for(p))
             continue
         w = workloads.get(p.workload_id or "")
         port = _port(w, p.service, p.port) if w else None
@@ -522,7 +958,9 @@ def desired(
             out.problems[p.id] = str(tr("The application is closed off."))
             continue
         bind = w.bind(host.address)
+        outside = w.host_port(int(p.port or 0))  # where it is published on its host
         sources: set[str] = set()
+        signs = guards_for(p)
         for e in found:
             entry_host = hosts.get(e.host_id or "")
             if entry_host is None:
@@ -539,15 +977,15 @@ def desired(
                     )
                 )
             else:
-                upstream = f"{bind}:{p.port}"
+                upstream = f"{bind}:{outside}"
                 reach.setdefault(entry_host.id, set()).add(
-                    Reach(network=e.network_name, address=bind, port=int(p.port or 0))
+                    Reach(network=e.network_name, address=bind, port=outside)
                 )
                 sources.add(entry_host.address)
                 tunnel, arriving = _tunnel_sources(store, entry_host.id, host.id)
                 sources.update(arriving)
                 if tunnel and _restricted(store, tunnel):
-                    passages.add((tunnel, bind, int(p.port or 0)))
+                    passages.add((tunnel, bind, outside))
             routes[e.id].append(
                 caddy.Route(
                     hostname=p.hostname,
@@ -556,6 +994,8 @@ def desired(
                     certificate=p.certificate,
                     hsts=p.hsts and p.certificate != "internal",
                     max_upload_mb=p.max_upload_mb,
+                    upstream_tls=p.upstream_https,
+                    guard=signs.get(e.id),
                 )
             )
         if port.exposure == Exposure.PUBLIC:
@@ -566,7 +1006,7 @@ def desired(
                     valid.add(str(ipaddress.IPv4Address(s)))
                 except ValueError:
                     continue
-            guards.setdefault(host.id, {}).setdefault((bind, int(p.port or 0)), set()).update(valid)
+            guards.setdefault(host.id, {}).setdefault((bind, outside), set()).update(valid)
     for e in found:
         # Unique per (application, service): one path carries every port of it.
         seen: set[tuple[str, str]] = set()
@@ -586,7 +1026,15 @@ def desired(
             ],
         )
     out.passages = sorted(passages)
+    out.udp_passages = sorted(udp)
+    out.routes = routes
     return out
+
+
+def plan_problem(store: Store, adapters: dict[str, Any], pub: Publication) -> str | None:
+    """Why the entries could not serve this publication, as planning finds it (the VPN
+    does not lead to its target, the target is gone, ...), before anything is stored."""
+    return desired(store, adapters, adding=pub).problems.get(pub.id)
 
 
 def applied(store: Store) -> dict[str, Any]:
@@ -600,9 +1048,7 @@ def stale(store: Store, adapters: dict[str, Any]) -> bool:
     """Whether the hosts were given something else than what is stored now."""
     if not entries(store, adapters) and not applied(store):
         return False
-    return desired(store, adapters).digests() != {
-        k: applied(store).get(k) for k in ("configs", "hosts", "links", "passages")
-    }
+    return _compared(desired(store, adapters).digests()) != _compared(applied(store))
 
 
 def due(store: Store, adapters: dict[str, Any]) -> bool:
@@ -670,10 +1116,13 @@ async def _attach(ctx: Ctx, entry: Workload, links: list[Connection]) -> None:
     if not entry.host_id:
         return
     runner = ctx.runner(entry.host_id)
+    # A host that asks the Directory first: Podman's DNS forwards to the servers it had.
+    dns = [x for s in directory_resolver.container_dns(ctx.store, entry.host_id)
+           for x in ("--dns", s)]  # fmt: skip
     for c in links:
         await runner.run(
             ["podman", "network", "create", "--internal", "--label",
-             f"opstend.workload={entry.id}", "--ignore", _link(entry, c)],
+             f"opstend.workload={entry.id}", "--ignore", *dns, _link(entry, c)],
             check=False, timeout=60,
         )  # fmt: skip
     if links:
@@ -737,6 +1186,66 @@ async def _host_rules(ctx: Ctx, host_id: str, rules: HostRules) -> None:
         raise EntryError((res.stderr or res.stdout).strip()[-300:] or "entry-apply failed")
 
 
+def held(store: Store) -> dict[str, list[dict[str, Any]]]:
+    """Host -> the TCP and UDP forwards its table held when it was last given them."""
+    try:
+        return {str(k): list(v) for k, v in json.loads(store.meta(FORWARDED) or "{}").items()}
+    except (ValueError, AttributeError, TypeError):
+        return {}
+
+
+def is_forwarded(store: Store, pub: Publication) -> bool:
+    """Whether every entry's host forwards this publication's public port, as read back
+    from its table last time."""
+    hosts = [e.host_id for e in store_entries(store) if e.host_id]
+    if not hosts or pub.public_port is None:
+        return False
+    tables = held(store)
+    return all(
+        any(
+            f.get("protocol") == pub.protocol and f.get("public_port") == pub.public_port
+            for f in tables.get(h, [])
+        )
+        for h in hosts
+    )
+
+
+def store_entries(store: Store) -> list[Workload]:
+    """The entries, from what is stored alone (the adapter is OpsTend's own)."""
+    return [
+        Workload.model_validate(d)
+        for d in store.list("workload")
+        if d.get("adapter") == ADAPTER and d.get("state") not in GONE
+        and d.get("environment") != "sandbox"
+    ]  # fmt: skip
+
+
+async def _forwards(ctx: Ctx, host_id: str, wanted: list[forward.Forward]) -> list[dict[str, Any]]:
+    """Give a host its TCP and UDP forwards and read back what its table holds."""
+    res = await ctx.runner(host_id).run(
+        [OPSTEND, "entry-forward-apply"],
+        input_data=forward.Forwards(forwards=wanted).model_dump_json().encode(),
+        check=False,
+        timeout=120,
+    )
+    if res.code != 0:
+        raise EntryError((res.stderr or res.stdout).strip()[-300:] or "entry-forward-apply failed")
+    try:
+        holds = list(json.loads(res.stdout)["forwards"])
+    except (ValueError, KeyError, TypeError) as exc:
+        raise EntryError(tr("The host gave no readable answer.")) from exc
+    expected = [f.applied() for f in sorted(wanted, key=forward.Forward.key)]
+    if holds != expected:
+        raise EntryError(
+            tr(
+                "The table of {host} holds other forwards than it was given: {held}",
+                host=host_id,
+                held=json.dumps(holds)[:200],
+            )
+        )
+    return holds
+
+
 async def sync(ctx: Ctx, strict: bool = True, without: str | None = None) -> dict[str, Any]:
     """Make the hosts match what is stored. With `strict` off, a host that cannot be
     given its firewall rules does not stop the entry from loading its configuration
@@ -749,6 +1258,12 @@ async def sync(ctx: Ctx, strict: bool = True, without: str | None = None) -> dic
     was = applied(ctx.store)
     found = {e.id: e for e in entries(ctx.store, adapters, without)}
     failed: dict[str, str] = {}
+    # What each host's table holds now; the demo has no hosts and holds what it is given.
+    forwarded = {
+        h: [f.applied() for f in sorted(v, key=forward.Forward.key)]
+        for h, v in want.forwards.items()
+        if not ctx.live
+    }
     if ctx.live:
         for host_id in sorted(set(want.rules) | set(was.get("hosts", {}))):
             rules = want.rules.get(host_id, HostRules())
@@ -769,10 +1284,31 @@ async def sync(ctx: Ctx, strict: bool = True, without: str | None = None) -> dic
                 digests["hosts"].pop(host_id, None)
                 if host_id in was.get("hosts", {}):
                     digests["hosts"][host_id] = was["hosts"][host_id]
-        if ctx.vpn is not None and (want.passages or was.get("passages")):
+        for host_id in sorted(set(want.forwards) | set(was.get("forwards") or {})):
+            try:
+                forwarded[host_id] = await _forwards(ctx, host_id, want.forwards.get(host_id, []))
+            except Exception as exc:
+                if strict:
+                    raise EntryError(
+                        tr(
+                            "The forwarding on {host} could not be set: {reason}",
+                            host=host_id,
+                            reason=str(exc)[:300],
+                        )
+                    ) from exc
+                failed[host_id] = str(exc)[:300]
+                if host_id in held(ctx.store):
+                    forwarded[host_id] = held(ctx.store)[host_id]
+                digests.setdefault("forwards", {}).pop(host_id, None)
+                if host_id in (was.get("forwards") or {}):
+                    digests["forwards"][host_id] = was["forwards"][host_id]
+        if ctx.vpn is not None and (want.passages or want.udp_passages or was.get("passages")):
             from opstend.vpn.manager import Passage
 
             wanted = [Passage(peer=a, target=b, port=c) for a, b, c in want.passages]
+            wanted += [
+                Passage(peer=a, target=b, port=c, protocol="udp") for a, b, c in want.udp_passages
+            ]
             try:
                 await ctx.vpn().set_passages(wanted)
             except Exception as exc:
@@ -798,8 +1334,17 @@ async def sync(ctx: Ctx, strict: bool = True, without: str | None = None) -> dic
                 others = [c for c in entry.connections if c.reason != LINK_REASON]
                 doc["connections"] = [c.model_dump(mode="json") for c in [*others, *now]]
                 await ctx.write({"op": "put", "kind": "workload", "id": entry.id, "data": doc})
-    if digests != {k: was.get(k) for k in digests}:
+    if digests.get("forwards") == {}:
+        del digests["forwards"]
+    if _compared(digests) != _compared(was):
         await ctx.write({"op": "meta", "key": APPLIED, "value": json.dumps(digests)})
+    if forwarded != held(ctx.store):
+        await ctx.write({"op": "meta", "key": FORWARDED, "value": json.dumps(forwarded)})
+    for pub_id, target in want.targets.items():
+        # A guest that got another address: what is shown is where it leads now.
+        doc = ctx.store.get("publication", pub_id)
+        if doc is not None and doc.get("target") != target:
+            await _put(ctx, {**doc, "target": target})
     await note_versions(ctx, list(found.values()))
     return {"entries": sorted(found), "failed": failed, "problems": want.problems}
 
@@ -889,6 +1434,23 @@ def external_routes(store: Store, adapters: dict[str, Any]) -> list[dict[str, An
     workloads = {d["id"]: Workload.model_validate(d) for d in store.list("workload")}
     out = []
     for p in sorted(publications(store), key=lambda p: p.hostname):
+        if p.state != PublicationState.LIVE or p.protocol != "http":
+            continue  # forwarding TCP and UDP needs the entry OpsTend runs
+        if p.endpoint.kind != "workload":
+            target = resolve(store, p.endpoint)
+            if isinstance(target, Problem):
+                continue
+            out.append(
+                {
+                    "hostname": p.hostname,
+                    "upstream": f"{target.address}:{target.port}",
+                    "scheme": "https" if p.upstream_https else "http",
+                    "application": None,
+                    "access": list(p.access),
+                    "max_upload_mb": p.max_upload_mb,
+                }
+            )
+            continue
         w = workloads.get(p.workload_id or "")
         port = _port(w, p.service, p.port) if w else None
         host = hosts.get((w.host_id if w else None) or "")
@@ -919,6 +1481,24 @@ class Probe:
     until: datetime | None = None
     issuer: str = ""
     error: str = ""
+
+    @property
+    def reached(self) -> bool:
+        """Whether the entry got an answer from the application: Caddy answers 502 when
+        it cannot connect to it and 504 when it waits for it in vain."""
+        return self.serving and self.code not in UNREACHED
+
+
+UNREACHED = (502, 504)
+
+
+def _unreached(code: int) -> str:
+    return str(
+        tr(
+            "The entry does not reach the application behind it (HTTP {code}): the way from the entry's host to the application is closed, or the application does not answer on its port.",
+            code=code,
+        )
+    )
 
 
 def parse_probe(stdout: str, stderr: str, exit_code: int) -> Probe:
@@ -954,6 +1534,17 @@ def _probe_argv(entry: Workload, image: str, hostname: str) -> list[str]:
     ]  # fmt: skip
 
 
+def _upstream_argv(entry: Workload, image: str, route: caddy.Route) -> list[str]:
+    """Ask the target itself, from a container in the entry's own network: the way Caddy
+    takes to it, through the same rules, with nothing opened for the probe."""
+    scheme = "https" if route.upstream_tls else "http"
+    return [
+        "podman", "run", "--rm", "--network", entry.network_name, "--cap-drop=ALL", image,
+        "-sS", "-k", "--max-time", "10", "-o", "/dev/null", "-w", "\n%{http_code}",
+        f"{scheme}://{route.upstream}/",
+    ]  # fmt: skip
+
+
 def _image(ctx: Ctx) -> str:
     if ctx.probe_image:
         return ctx.probe_image
@@ -980,7 +1571,23 @@ async def probe(ctx: Ctx, entry: Workload, hostname: str) -> Probe:
     res = await ctx.runner(entry.host_id).run(
         _probe_argv(entry, _image(ctx), hostname), check=False, timeout=90
     )
-    return parse_probe(res.stdout, res.stderr, res.code)
+    seen = parse_probe(res.stdout, res.stderr, res.code)
+    if not seen.serving:
+        return seen
+    served = desired(ctx.store, ctx.adapters()).routes.get(entry.id, [])
+    route = next((r for r in served if r.hostname == hostname), None)
+    if route is None or not route.ranges:
+        return seen
+    # Limited to address ranges: the probe is outside them, and what it gets is the range
+    # check's 403, which says nothing about the target. The way to the target is asked
+    # directly; Caddy's range check stays without an exception for anyone.
+    way = await ctx.runner(entry.host_id).run(
+        _upstream_argv(entry, _image(ctx), route), check=False, timeout=90
+    )
+    behind = parse_probe(way.stdout, way.stderr, way.code)
+    if behind.code == 0:  # no answer of the target at all: Caddy answers 502 then
+        return replace(seen, code=502, error=behind.error)
+    return seen
 
 
 async def new_requests(ctx: Ctx) -> dict[str, int]:
@@ -988,7 +1595,13 @@ async def new_requests(ctx: Ctx) -> dict[str, int]:
     entry by its host. Where each count stopped is kept, so nothing is counted twice.
     """
     found = [e for e in entries(ctx.store, ctx.adapters()) if e.host_id]
-    names = sorted(p.hostname for p in publications(ctx.store) if p.state == PublicationState.LIVE)
+    names = sorted(
+        {
+            p.hostname
+            for p in publications(ctx.store)
+            if p.state == PublicationState.LIVE and p.protocol == "http"
+        }
+    )
     if not ctx.live or not found or not names:
         return {}
     try:
@@ -1052,15 +1665,22 @@ async def _serving(ctx: Ctx, hostname: str, want: bool, wait: float) -> tuple[bo
         return True, ""
     last = ""
     deadline = asyncio.get_running_loop().time() + (wait if ctx.live else 0)
+    unreached = False
     while True:
         results = [await probe(ctx, e, hostname) for e in found]
-        if all(r.serving == want for r in results):
+        if all(r.serving == want and (r.reached or not want) for r in results):
             return True, ""
-        last = next((r.error for r in results if r.error), "")
+        # Served with its certificate, but without the application behind it: the way
+        # from the entry to the application is what is missing.
+        unreached = want and all(r.serving for r in results)
+        if unreached:
+            last = _unreached(next(r.code for r in results if not r.reached))
+        else:
+            last = next((r.error for r in results if r.error), "")
         if asyncio.get_running_loop().time() >= deadline:
             break
         await asyncio.sleep(3)
-    if want:
+    if want and not unreached:
         last = await _why_no_certificate(ctx, found[0], hostname) or last
     return False, last
 
@@ -1089,16 +1709,23 @@ async def _restore(ctx: Ctx, pub_id: str, before: dict[str, Any] | None) -> None
 def _fill(ctx: Ctx, doc: dict[str, Any]) -> dict[str, Any]:
     """Where a publication leads, from where its application is now."""
     adapters = ctx.adapters()
-    w_doc = ctx.store.get("workload", doc.get("workload_id") or "")
-    if w_doc is None:
-        raise EntryError(tr("The application no longer exists."))
-    w = Workload.model_validate(w_doc)
-    if _port(w, doc.get("service"), doc.get("port")) is None:
-        raise EntryError(tr("The application does not offer this port."))
-    host = _hosts(ctx.store).get(w.host_id or "")
     found = entries(ctx.store, adapters)
-    doc["service_id"] = f"wl-{w.id}"
-    doc["target"] = target_of(w, host, int(doc["port"]))
+    endpoint = Publication.model_validate(doc).endpoint
+    if endpoint.kind == "workload":
+        w_doc = ctx.store.get("workload", endpoint.workload or "")
+        if w_doc is None:
+            raise EntryError(tr("The application no longer exists."))
+        w = Workload.model_validate(w_doc)
+        if _port(w, endpoint.service, endpoint.port) is None:
+            raise EntryError(tr("The application does not offer this port."))
+        host = _hosts(ctx.store).get(w.host_id or "")
+        doc["target"] = target_of(w, host, endpoint.port)
+    else:
+        target = resolve(ctx.store, endpoint)
+        if isinstance(target, Problem):
+            raise EntryError(target.text)
+        doc["target"] = f"{target.address}:{target.port}"
+    doc["service_id"] = service_id(endpoint)
     doc["proxy_host"] = (found[0].host_id if found else None) or ""
     doc["public"] = not doc.get("access")
     doc["tls"] = True
@@ -1120,11 +1747,213 @@ async def _nothing_serves(ctx: Ctx) -> None:
         await _put(ctx, doc)
 
 
+def taken_problem(store: Store, pub: Publication) -> str | None:
+    """Whether another live publication has this one's host name (web) or public port
+    (TCP, UDP). A name can lead to a web application and to forwarded ports at once."""
+    others = [x for x in publications(store) if x.id != pub.id and x.state == PublicationState.LIVE]
+    if pub.protocol == "http":
+        if pub.hostname in {x.hostname for x in others if x.protocol == "http"}:
+            return str(tr("{name} is used by another entry.", name=pub.hostname))
+        return None
+    if pub.public_port is None:
+        return str(tr("A TCP or UDP publication needs a public port."))
+    return forward.problem(
+        (pub.protocol, pub.public_port),
+        [(x.protocol, x.public_port) for x in others if x.public_port is not None],
+        reserved_ports(store),
+    )
+
+
+# --- sign-in in front of names (see opstend.entry.guard) -------------------------------
+
+
+def _guard_of_pub(ctx: Ctx, doc: dict[str, Any] | None) -> tuple[str, list[str]] | None:
+    """(host name, groups) of the guard a stored publication needs; None for none."""
+    if not doc:
+        return None
+    pub = Publication.model_validate(doc)
+    if pub.state != PublicationState.LIVE or not guard.guarded(pub):
+        return None
+    if guard.is_provider_target(ctx.store, ctx.adapters(), pub):
+        return None
+    return pub.hostname, sorted(set(pub.sign_in.groups))
+
+
+def sign_in_problem(store: Store, adapters: dict[str, Any], pub: Publication) -> str | None:
+    """Why this publication cannot require sign-in, or None."""
+    if pub.sign_in.mode != "required":
+        return None
+    if pub.protocol != "http":
+        return str(
+            tr(
+                "Nobody can be asked to sign in in front of a TCP or UDP port. Limit it "
+                "to address ranges instead."
+            )
+        )
+    found = guard.provider(store, adapters, running=False)
+    if found is None:
+        return str(
+            tr(
+                "Sign-in needs the service Users and sign-in: an application that checks "
+                "sign-in for the public entry, such as authentik (identity). Install it "
+                "under System services, then ask for sign-in here."
+            )
+        )
+    if pub.endpoint.kind == "workload" and pub.endpoint.workload == found.workload.id:
+        return str(
+            tr(
+                "{name} is where people sign in; it is published without sign-in in front, "
+                "or nobody could reach it.",
+                name=found.workload.name,
+            )
+        )
+    if not guard.can_guard(found.adapter):
+        return str(
+            tr(
+                "{name} needs an update before it can protect published names: its adapter "
+                "lacks the actions guard-add, guard-remove and guard-list.",
+                name=found.workload.name,
+            )
+        )
+    return None
+
+
+async def _ask(ctx: Ctx, action: str, args: list[str]) -> Any:
+    if ctx.ask is None:
+        raise EntryError(tr("Sign-in in front of names cannot be changed on this node."))
+    try:
+        return await ctx.ask(action, args)
+    except EntryError:
+        raise
+    except Exception as exc:
+        raise EntryError(
+            tr(
+                "The sign-in service did not take the change: {reason}",
+                reason=" ".join(str(exc).split())[:300],
+            )
+        ) from exc
+
+
+async def _noted(ctx: Ctx, hostname: str, groups: list[str] | None) -> None:
+    """What the provider holds now, after a guard was added (`groups`) or removed (None),
+    so that the reconciler does not propose it again."""
+    found = guard.seen(ctx.store)
+    if not found:
+        return
+    held = dict(found.get("guards") or {})
+    if groups is None:
+        held.pop(hostname, None)
+    else:
+        held[hostname] = groups
+    await ctx.write(
+        {"op": "meta", "key": guard.SEEN, "value": json.dumps({**found, "guards": held})}
+    )
+
+
+async def guard_add(ctx: Ctx, hostname: str, groups: list[str]) -> None:
+    """The provider protects `hostname`; a failure stops the job."""
+    await _ask(ctx, guard.ADD, guard.arguments(guard.ADD, hostname, groups))
+    await _noted(ctx, hostname, sorted(set(groups)))
+
+
+async def guard_remove(ctx: Ctx, hostname: str, strict: bool = False) -> str:
+    """The provider no longer protects `hostname`. A failure is said and left to the
+    reconciler unless `strict`: the name no longer leads anywhere through the entry."""
+    try:
+        await _ask(ctx, guard.REMOVE, guard.arguments(guard.REMOVE, hostname))
+    except EntryError as exc:
+        if strict:
+            raise
+        log.warning("the guard of %s stays for now: %s", hostname, exc)
+        return str(exc)
+    await _noted(ctx, hostname, None)
+    return ""
+
+
+async def _guards_before(ctx: Ctx, old: dict[str, Any] | None, new: dict[str, Any] | None) -> bool:
+    """Before the entry changes: the guard the new state needs is there. Returns whether
+    one was added that the old state did not have (to take it back on failure)."""
+    wanted = _guard_of_pub(ctx, new)
+    if wanted is None:
+        return False
+    if wanted == _guard_of_pub(ctx, old):
+        return False
+    await guard_add(ctx, *wanted)
+    return True
+
+
+async def _guards_after(ctx: Ctx, old: dict[str, Any] | None, new: dict[str, Any] | None) -> str:
+    """After the entry changed: a guard the new state no longer needs goes."""
+    had, wanted = _guard_of_pub(ctx, old), _guard_of_pub(ctx, new)
+    if had is None or (wanted is not None and wanted[0] == had[0]):
+        return ""
+    return await guard_remove(ctx, had[0])
+
+
+async def _apply_guards(ctx: Ctx, p: dict[str, Any]) -> dict[str, Any]:
+    """`entry.guards`: the provider's guards as the publications need them."""
+    add = {guard.check_hostname(str(n)): guard.check_groups(list(g)) for n, g in
+           dict(p.get("add") or {}).items()}  # fmt: skip
+    remove = [guard.check_hostname(str(n)) for n in p.get("remove") or []]
+    for hostname, groups in sorted(add.items()):
+        await guard_add(ctx, hostname, groups)
+    for hostname in remove:
+        await guard_remove(ctx, hostname, strict=True)
+    return {"added": sorted(add), "removed": remove}
+
+
+async def look_at_guards(ctx: Ctx, force: bool = False) -> bool:
+    """Ask the provider which names it protects (`guard-list`), at most every ten
+    minutes, and keep the answer for the reconciler. False when it could not be asked."""
+    found = guard.provider(ctx.store, ctx.adapters())
+    if found is None or not guard.can_guard(found.adapter) or ctx.ask is None:
+        return False
+    if not force and not guard.due_to_look(ctx.store, found.workload.id):
+        return True
+    try:
+        held = guard.listed(await ctx.ask(guard.LIST, []))
+    except Exception as exc:
+        log.info("the guards of %s could not be read: %s", found.workload.name, exc)
+        return False
+    value = {"provider": found.workload.id, "at": datetime.now(UTC).isoformat(), "guards": held}
+    await ctx.write({"op": "meta", "key": guard.SEEN, "value": json.dumps(value, sort_keys=True)})
+    return True
+
+
+async def _sign_in(ctx: Ctx, p: dict[str, Any]) -> dict[str, Any]:
+    """`publication.sign_in`: another sign-in in front of a live web publication."""
+    from opstend.entry.endpoint import SignIn
+
+    before = dict(_doc(ctx, p["publication"]))
+    doc = {**before, "sign_in": SignIn.model_validate(p["sign_in"]).model_dump(mode="json")}
+    pub = Publication.model_validate(doc)
+    if problem := sign_in_problem(ctx.store, ctx.adapters(), pub):
+        raise EntryError(problem)
+    added = await _guards_before(ctx, before, doc)
+    await _put(ctx, doc)
+    if entries(ctx.store, ctx.adapters()):
+        try:
+            await sync(ctx)
+        except Exception:
+            await _put(ctx, before)
+            if added:
+                await guard_remove(ctx, pub.hostname)
+            raise
+    note = await _guards_after(ctx, before, doc)
+    return {"before": before, "hostname": pub.hostname, "added": added, "note": note}
+
+
 async def run(ctx: Ctx, action: str, p: dict[str, Any]) -> dict[str, Any]:
     """Carry out one step of a job. Each change is: store it, then sync."""
     managed = bool(entries(ctx.store, ctx.adapters()))
     if action == "entry.apply":
         return await sync(ctx)
+    if action == "entry.guards":
+        result = await _apply_guards(ctx, p)
+        await look_at_guards(ctx, force=True)
+        return result
+    if action == "publication.sign_in":
+        return await _sign_in(ctx, p)
     if action == "entry.release":
         # Before an entry is removed: nothing on the hosts keeps pointing at it.
         result = await sync(ctx, strict=False, without=p["workload"])
@@ -1135,6 +1964,7 @@ async def run(ctx: Ctx, action: str, p: dict[str, Any]) -> dict[str, Any]:
         return await _use_image(ctx, p["workload"], str(p.get("image") or ""))
     pub_id = p["publication"]
     before = ctx.store.get("publication", pub_id)
+    added = False
     if action == "publication.publish":
         doc = dict(p["document"]) if p.get("document") else dict(_doc(ctx, pub_id))
         doc["id"] = pub_id
@@ -1146,9 +1976,18 @@ async def run(ctx: Ctx, action: str, p: dict[str, Any]) -> dict[str, Any]:
             raise EntryError(
                 tr("There is no public entry. Set one up under Settings, Public access.")
             )
-        taken = {x.hostname for x in publications(ctx.store) if x.id != pub_id}
-        if doc["hostname"] in taken:
-            raise EntryError(tr("{name} is used by another entry.", name=doc["hostname"]))
+        if problem := taken_problem(ctx.store, Publication.model_validate(doc)):
+            raise EntryError(problem)
+        if problem := sign_in_problem(ctx.store, ctx.adapters(), Publication.model_validate(doc)):
+            raise EntryError(problem)
+        if managed and (
+            problem := plan_problem(ctx.store, ctx.adapters(), Publication.model_validate(doc))
+        ):
+            # Planning knows why the entries cannot serve it: say that, not what a probe
+            # of a name that was never served would find.
+            raise EntryError(problem)
+        # The guard comes first: a name that requires sign-in is never served without.
+        added = await _guards_before(ctx, before, doc)
         await _put(ctx, doc)
     elif action == "publication.withdraw":
         doc = dict(_doc(ctx, pub_id))
@@ -1165,8 +2004,18 @@ async def run(ctx: Ctx, action: str, p: dict[str, Any]) -> dict[str, Any]:
         except Exception:
             # Nothing half done: what was stored before counts again.
             await _restore(ctx, pub_id, before)
+            if added:
+                await guard_remove(ctx, str(doc["hostname"]))
             raise
-    return {"before": before, "hostname": (before or {}).get("hostname") or p.get("hostname")}
+    after = ctx.store.get("publication", pub_id)
+    out = {"before": before, "hostname": (before or {}).get("hostname") or p.get("hostname")}
+    if note := await _guards_after(ctx, before, after):
+        out["note"] = tr(
+            "The sign-in service still protects {name}; OpsTend removes that later: {reason}",
+            name=out["hostname"],
+            reason=note,
+        )
+    return out
 
 
 async def _use_image(ctx: Ctx, workload_id: str, image: str) -> dict[str, Any]:
@@ -1195,15 +2044,55 @@ async def verify(ctx: Ctx, action: str, p: dict[str, Any], result: dict[str, Any
         doc = ctx.store.get("workload", p["workload"]) or {}
         services = doc.get("services") or [{}]
         return bool(services[0].get("image") == result.get("image"))
-    if action in ("entry.apply", "entry.release"):
+    if action in ("entry.apply", "entry.release", "publication.sign_in"):
         return action == "entry.release" or not stale(ctx.store, adapters)
+    if action == "entry.guards":
+        held = dict(guard.seen(ctx.store).get("guards") or {})
+        added = dict(p.get("add") or {})
+        return all(held.get(n) == sorted(set(g)) for n, g in added.items()) and not (
+            set(p.get("remove") or []) & set(held)
+        )
     doc = ctx.store.get("publication", p["publication"]) or result.get("before") or {}
     hostname = str(doc.get("hostname") or "")
     if not entries(ctx.store, adapters):
         # A reverse proxy of your own: OpsTend only keeps the list.
         return True
     want = action == "publication.publish"
-    ok, why = await _serving(ctx, hostname, want, ctx.wait if want else 20.0)
+    pub = Publication.model_validate(doc) if doc else None
+    if pub is not None and pub.protocol != "http":
+        # Forwarded by the entry's host: its table was read back when it was given it.
+        ok = action == "publication.remove" or is_forwarded(ctx.store, pub) == want
+        if not ok and want:
+            with contextlib.suppress(Exception):
+                await undo(ctx, action, p, result)
+            raise EntryError(
+                tr(
+                    "{protocol} port {port} is not forwarded by the entry's host and was "
+                    "taken back: {reason}",
+                    protocol=pub.protocol.upper(),
+                    port=pub.public_port,
+                    reason=desired(ctx.store, adapters).problems.get(pub.id)
+                    or tr("its table does not hold it"),
+                )
+            )
+        if not ok:
+            raise EntryError(
+                tr(
+                    "{protocol} port {port} is still forwarded by the entry's host.",
+                    protocol=pub.protocol.upper(),
+                    port=pub.public_port,
+                )
+            )
+        if want:
+            await observe(ctx, only=p["publication"])
+        return ok
+    problem = desired(ctx.store, adapters).problems.get(pub.id) if want and pub else None
+    if problem:
+        # Planning knows why the entries cannot serve it: no probe is waited for, and
+        # what it would find (a name without a route) is not what is wrong.
+        ok, why = False, problem
+    else:
+        ok, why = await _serving(ctx, hostname, want, ctx.wait if want else 20.0)
     if not ok and want:
         # The job engine takes back the steps before a failed one, not the failed one:
         # a name that does not answer is taken back here, so nothing half done stays.
@@ -1240,9 +2129,14 @@ async def undo(ctx: Ctx, action: str, p: dict[str, Any], result: dict[str, Any])
         return
     if not action.startswith("publication."):
         return
-    await _restore(ctx, p["publication"], result.get("before"))
+    now = ctx.store.get("publication", p["publication"])
+    was: dict[str, Any] | None = result.get("before")
+    with contextlib.suppress(EntryError):
+        await _guards_before(ctx, now, was)
+    await _restore(ctx, p["publication"], was)
     if entries(ctx.store, ctx.adapters()):
         await sync(ctx, strict=False)
+    await _guards_after(ctx, now, was)
 
 
 async def follow(ctx: Ctx, workload_id: str) -> dict[str, Any]:
@@ -1325,6 +2219,21 @@ async def observe(ctx: Ctx, only: str | None = None, force: bool = False) -> int
                 )
             else:
                 status.dns_ok = False
+            if pub.protocol != "http":
+                # Forwarded by the entry's host as it is: what its table held when it was
+                # read back is what is known (no certificate, no requests counted).
+                status.serving = is_forwarded(ctx.store, pub)
+                if not status.serving:
+                    status.error = str(tr("The entry's host does not forward this port."))
+                problem = desired(ctx.store, adapters).problems.get(pub.id)
+                if problem:
+                    status.error = problem
+                doc = ctx.store.get("publication", pub.id)
+                if doc is not None:
+                    doc["status"] = status.model_dump(mode="json")
+                    await _put(ctx, doc)
+                    changed += 1
+                continue
             seen = await probe(ctx, entry, pub.hostname)
             status.serving = seen.serving
             status.certificate_until = seen.until
@@ -1333,6 +2242,8 @@ async def observe(ctx: Ctx, only: str | None = None, force: bool = False) -> int
                 # What the certificate authority said tells more than a failed connection.
                 why = await _why_no_certificate(ctx, entry, pub.hostname) or seen.error
                 status.error = why or str(tr("The entry does not answer for this name."))
+            elif not seen.reached:
+                status.error = _unreached(seen.code)
             status.requests = counted if ctx.live else pub.status.requests
         problem = desired(ctx.store, adapters).problems.get(pub.id)
         if problem:
@@ -1429,8 +2340,18 @@ def slot_state(store: Store, adapters: dict[str, Any]) -> tuple[Any, str, str]:
     )
 
 
+def target_name(store: Store, pub: Publication) -> str:
+    """What a publication leads to, for people: e.g. "office-pc (VM 4242), port 8080"."""
+    found = resolve(store, pub.endpoint, "udp" if pub.protocol == "udp" else "tcp")
+    if not isinstance(found, Problem):
+        return found.name
+    e = pub.endpoint
+    return f"{getattr(e, e.kind) or '?'}:{e.port}"
+
+
 def shown(store: Store, pub: Publication, names: dict[str, str]) -> dict[str, Any]:
     out = pub.model_dump(mode="json")
-    out["url"] = f"https://{pub.hostname}"
+    out["url"] = f"https://{pub.hostname}" if pub.protocol == "http" else ""
     out["workload_name"] = names.get(pub.workload_id or "", pub.workload_id or pub.service_id)
+    out["target_name"] = target_name(store, pub)
     return out

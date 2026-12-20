@@ -25,6 +25,7 @@ from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+from opstend.builder.causes import Cause
 from opstend.core.jobs import Engine, Job, JobError, JobState, Step
 from opstend.core.models import (
     Finding,
@@ -37,19 +38,22 @@ from opstend.core.models import (
     Update,
 )
 from opstend.core.policy import Category, Decision, Governor, SecurityTiming, Verdict
-from opstend.i18n import tr, trn
+from opstend.i18n import I18nStr, tr, trn
 from opstend.selfmanage import (
     app_updates,
     backups,
+    known_causes,
     recovery,
     security_timing,
     service_uses,
+    storage,
     system_services,
 )
 from opstend.selfmanage.health import ProbeResult
 from opstend.selfmanage.proposal import Proposal
 from opstend.updates.host_way_back import Way
 from opstend.updates.host_way_back import steps as update_steps
+from opstend.workloads.locations import Location
 
 # Renewal starts at least 30 days before the end; this late something is wrong.
 CERT_WARNING = timedelta(days=14)
@@ -72,8 +76,20 @@ class Observations:
     services: list[Service] = field(default_factory=list)
     probes: dict[str, list[ProbeResult]] = field(default_factory=dict)  # newest last
     nodes: list[Node] = field(default_factory=list)
-    # With storage outside the fleet: where it is and which nodes may copy there.
-    copy_to_outside: tuple[str, set[str]] | None = None
+    # The storage locations backups go to: (id, name, the nodes that may copy there and
+    # reach it); None without storage outside the fleet.
+    backup_targets: list[tuple[str, str, set[str]]] | None = None
+    # The location the single storage of earlier versions became: (id, description).
+    legacy_target: tuple[str, str] | None = None
+    # Every storage location and the machines that may copy to them, to test them.
+    storage_locations: list[Location] = field(default_factory=list)
+    copy_nodes: set[str] = field(default_factory=set)
+    # Application -> when its data last changed in a way its next backup should not wait for
+    # (a public entry: a certificate was obtained).
+    data_changed: dict[str, datetime] = field(default_factory=dict)
+    # Name of OpsTend's own newest state copy when it is not in that storage yet.
+    state_to_outside: dict[str, str] | None = None
+    state_to_verify: dict[str, dict[str, Any]] | None = None
     findings: list[Finding] = field(default_factory=list)
     updates: list[Update] = field(default_factory=list)
     backups: list[dict[str, Any]] = field(default_factory=list)
@@ -113,14 +129,37 @@ def both(what: str, then: str) -> str:
     return tr("{what}. {then}", what=what, then=then)
 
 
+def _removing(reason: str, removes: list[str]) -> str:
+    """The reason of an update that would remove packages: which, and who decides."""
+    if not removes:
+        return reason
+    return both(
+        reason,
+        tr(
+            "The update would remove {packages}: a person has to approve that",
+            packages=", ".join(removes),
+        ),
+    )
+
+
+def _ours(text: str) -> str:
+    """A text of OpsTend's own, in each reader's language; a raw message (an error from
+    elsewhere) becomes the details of one."""
+    if isinstance(text, I18nStr) or not text:
+        return text
+    return tr("Details: {details}", details=text)
+
+
 def _incident(
     p: Proposal, ident: str, then: str, state: str, urgent_only: bool = False
 ) -> Incident:
+    """An incident for a proposal; `then` says what happens now. That it needs a person
+    is the incident's state, shown beside it, not part of the text."""
     return Incident(
         id=ident,
         target=p.target,
         title=p.title,
-        detail=both(p.reason, then),
+        detail=both(p.reason, then) if then else _ours(p.reason),
         severity=Severity.MEDIUM if urgent_only else Severity.HIGH,
         state=state,
     )
@@ -250,6 +289,35 @@ class Reconciler:
             key=f"reboot:{h.id}",
         )
 
+    @staticmethod
+    def _forwarders(svc: Service) -> Proposal:
+        """Forwarders made before they had a health check interval, on a Podman that
+        cannot give them one in place (older than 5.3): made anew, as a job in the
+        maintenance window - their ports are away for a moment."""
+        names = sorted(svc.unchecked_forwarders)
+        return Proposal(
+            Category.MAINTENANCE,
+            f"workload/{svc.workload_id}",
+            tr("Make the port forwarders of {name} anew with a health check", name=svc.name),
+            trn(
+                "Podman on its machine is older than 5.3 and cannot give its running "
+                "forwarder ({names}) a health check interval, so it shows as starting "
+                "for good. Making it anew interrupts its port for a moment",
+                "Podman on its machine is older than 5.3 and cannot give its {count} running "
+                "forwarders ({names}) a health check interval, so they show as starting "
+                "for good. Making them anew interrupts their ports for a moment",
+                count=len(names),
+                names=", ".join(names),
+            ),
+            [
+                Step(
+                    action="workload.forwarders",
+                    params={"workload": svc.workload_id, "names": names},
+                )
+            ],
+            key=f"forwarders:{svc.workload_id}",
+        )
+
     def propose(self, obs: Observations, now: datetime | None = None) -> list[Proposal]:
         now = now or datetime.now(UTC)
         out: list[Proposal] = []
@@ -267,6 +335,8 @@ class Reconciler:
                         key=f"restart:{svc.id}",
                     )
                 )
+            if svc.unchecked_forwarders and svc.workload_id:
+                out.append(self._forwarders(svc))
         for node in obs.nodes:
             if NodeState(node.state) == NodeState.DOWN and not _holds_roles(obs, node.id):
                 # Nothing left to move: it is simply down, until it returns or goes.
@@ -395,7 +465,9 @@ class Reconciler:
                 all_by_target[u.target].append(u)
             elif mode == "security" and u.security:
                 security_by_target[u.target].append(u)
+        hosts = {h.id: h for h in obs.hosts}
         for target, ups in all_by_target.items():
+            removes = hosts[target].update_removes if target in hosts else []
             out.append(
                 Proposal(
                     Category.PATCH,
@@ -406,15 +478,17 @@ class Reconciler:
                         count=len(ups),
                         name=obs.name(target),
                     ),
-                    tr("This machine installs all updates by itself"),
-                    update_steps(target, False, obs.way_backs.get(target, Way())),
+                    _removing(tr("This machine installs all updates by itself"), removes),
+                    update_steps(target, False, obs.way_backs.get(target, Way()), removes),
                     key=f"patch:{target}",
+                    ask=bool(removes),
                     security=any(u.security for u in ups) or bool(_fixes(obs, target)),
                     fixes=_fixes(obs, target),
                     note=self._reboot_note(obs.way_backs.get(target, Way())),
                 )
             )
         for target, ups in security_by_target.items():
+            removes = hosts[target].security_update_removes if target in hosts else []
             out.append(
                 Proposal(
                     Category.PATCH,
@@ -426,9 +500,10 @@ class Reconciler:
                         obs_name_target=obs.name(target),
                         by="len_ups",
                     ),
-                    tr("Security updates are available"),
-                    update_steps(target, True, obs.way_backs.get(target, Way())),
+                    _removing(tr("Security updates are available"), removes),
+                    update_steps(target, True, obs.way_backs.get(target, Way()), removes),
                     key=f"patch:{target}",
+                    ask=bool(removes),
                     security=True,
                     fixes=_fixes(obs, target),
                     note=self._reboot_note(obs.way_backs.get(target, Way())),
@@ -520,7 +595,19 @@ class Reconciler:
             now,
             self.governor.policy.window.timezone,
             obs.name,
-            obs.copy_to_outside,
+            obs.backup_targets,
+            obs.legacy_target,
+            data_changed=obs.data_changed,
+            state_to_outside=obs.state_to_outside,
+            state_to_verify=obs.state_to_verify,
+        )
+        out += storage.propose(
+            obs.storage_locations,
+            obs.copy_nodes,
+            now,
+            {t[0] for t in obs.backup_targets or []},
+            obs.backups,
+            obs.legacy_target,
         )
         out += system_services.propose(obs.system_services)
         if obs.vulnerability_gap:
@@ -594,6 +681,24 @@ class Reconciler:
             return []
         return [job for job in self.engine.list(open_only=True) if job.idempotency_key == p.key]
 
+    def _known_cause(self, p: Proposal, now: datetime) -> tuple[Job, Cause] | None:
+        """The last job for the same thing, if it failed for a cause that has not changed
+        since (`known_causes`)."""
+        if not p.key:
+            return None
+        earlier = [job for job in self.engine.list() if job.idempotency_key == p.key]
+        if not earlier:
+            return None
+        last = max(earlier, key=lambda job: job.created_at)
+        if last.state not in (JobState.FAILED, JobState.ROLLED_BACK):
+            return None
+        cause = known_causes.last_cause(last)
+        if cause is None or not known_causes.unchanged(
+            cause, self.engine.store, last.updated_at, now
+        ):
+            return None
+        return last, cause
+
     def _asked(self, p: Proposal) -> bool:
         """Whether a job for the same thing already waits for a person's approval."""
         return any(job.state == JobState.AWAITING_APPROVAL for job in self._open(p))
@@ -628,7 +733,7 @@ class Reconciler:
 
     async def _act_on(self, p: Proposal, now: datetime) -> Incident:
         if not p.steps:  # something only a person can sort out
-            return _incident(p, p.key or p.target, tr("Needs you."), "needs_operator")
+            return _incident(p, p.key or p.target, "", "needs_operator")
         budget = p.budget or p.target
         under_way = self._under_way(p, now)
         if under_way is not None:
@@ -643,10 +748,31 @@ class Reconciler:
                 state="handling",
                 job_id=under_way.id,
             )
+        if (known := self._known_cause(p, now)) is not None:
+            # The last attempt failed for a reason that still holds: another one would
+            # fail the same way. Name the reason and what helps, and wait for a change.
+            failed, cause = known
+            return Incident(
+                id=p.key or failed.id,
+                target=p.target,
+                title=p.title,
+                detail=tr(
+                    "The last attempt did not work, and its cause has not changed: {cause}. "
+                    "{next}.",
+                    cause=cause.text(),
+                    next=cause.next_step(),
+                ),
+                severity=Severity.HIGH,
+                state="needs_operator",
+                job_id=failed.id,
+            )
         decision = self.governor.decide(p.category, budget, urgent=p.urgent, now=now)
         verdict = Verdict(decision.verdict)
-        if p.ask and verdict in (Verdict.RUN, Verdict.WAIT_WINDOW):
+        if p.ask and verdict in (Verdict.RUN, Verdict.WAIT_WINDOW, Verdict.BLOCKED):
+            # Cooldown and budget bound what runs by itself; a job that waits for a
+            # person spends nothing, so a spent budget does not hold the question back.
             verdict = Verdict.WAIT_APPROVAL
+            decision = Decision(verdict=verdict, reason=tr("Policy: needs approval."))
         if verdict in (Verdict.RUN, Verdict.WAIT_WINDOW) and self._asked(p):
             # It waits for a person already: the rules neither start it nor spend for it.
             verdict = Verdict.WAIT_APPROVAL

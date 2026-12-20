@@ -56,6 +56,7 @@ from opstend.disaster import copies as state_copies
 from opstend.disaster import guard as restore_guard
 from opstend.disaster.copies import NAME
 from opstend.i18n import tr
+from opstend.logtext import one_line as _one_line
 from opstend.secrets import KEY_ID, DataKey, offer, open_sealed, seal_for
 from opstend.updates import selfupdate
 
@@ -275,11 +276,6 @@ class PeerGate:
         await self.app(scope, receive, send)
 
 
-def _one_line(value: object) -> str:
-    """What another machine sent, fit for the log: one line, so it cannot fake others."""
-    return str(value).replace("\r", " ").replace("\n", " ")[:300]
-
-
 class JoinRequest(BaseModel):
     csr: str
     proof: str
@@ -401,7 +397,7 @@ def web_routes(app: FastAPI, rt: Runtime) -> None:
                     "site": str(info.get("site", "default"))[:64],
                     "labels": labels,
                     "capacity": info.get("capacity") or {},
-                    "features": [str(f)[:32] for f in list(info.get("features") or [])[:16]],
+                    "features": features_of(list(info.get("features") or [])),
                 }
             ).model_dump(mode="json")
         except ValidationError as exc:
@@ -429,6 +425,7 @@ def web_routes(app: FastAPI, rt: Runtime) -> None:
             "cert": cert.decode(),
             "peers": peers,
             "voters": list(rt.raft.voters),
+            "weak": rt.raft.weak,
             "node_id": node_id,
         }
         if views.lives_from_views(joining, list(rt.raft.voters)):
@@ -443,6 +440,18 @@ def web_routes(app: FastAPI, rt: Runtime) -> None:
 STALE_KEY = "stale data key"
 # The longest a command the leader runs on this node's machine may take.
 EXEC_LIMIT = 6 * 3600.0
+
+
+# What a node says it can do. Bounded, but with room: a feature cut off here silently
+# turns it off for that node (see tests/test_node_features.py).
+MAX_FEATURES = 64
+
+
+def features_of(found: Any) -> list[str]:
+    """The features a node reports, as names of at most 32 characters."""
+    if not isinstance(found, list):
+        return []
+    return [str(f)[:32] for f in found[:MAX_FEATURES]]
 
 
 def _python_of(found: Any) -> dict[str, Any] | None:
@@ -707,7 +716,8 @@ def cluster_app(rt: Runtime, connections: Connections) -> FastAPI:
                 raise HTTPException(503, f"OpenBao: {exc}") from exc
             except (openbao.Unavailable, KeyError, OSError) as exc:
                 raise HTTPException(409, f"OpenBao: {exc}") from exc
-            data = value.encode()
+            # Anything sent as stdin comes first (a request on one line), the secret after it.
+            data = (data or b"") + value.encode()
         try:
             result = await AgentRunner(timeout=timeout).run(
                 argv,
@@ -848,10 +858,7 @@ def cluster_app(rt: Runtime, connections: Connections) -> FastAPI:
                 who, what = _one_line(node["id"]), _one_line(claimed)
                 log.warning("%s may not report the machine %s", who, what)
         # A node says what it can do now; an older version says nothing.
-        features = body.get("features")
-        node["features"] = (
-            [str(f)[:32] for f in features[:16]] if isinstance(features, list) else []
-        )
+        node["features"] = features_of(body.get("features"))
         node["update_result"] = _update_result(body.get("update_result"))
         node["python"] = _python_of(body.get("python"))
         held = body.get("data_keys")

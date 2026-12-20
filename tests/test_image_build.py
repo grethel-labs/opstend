@@ -22,7 +22,7 @@ from opstend.builder.built import Images, containerfile_path, needs_build
 from opstend.builder.draft import check
 from opstend.builder.image import BuildError, Request, base_images, proposed_hosts, proxy_log
 from opstend.core.store import Store
-from opstend.security import advisories
+from opstend.security import advisories, isolated
 from opstend.security import images as scans
 from opstend.workloads import updates
 from opstend.workloads.catalog import Adapter
@@ -228,21 +228,21 @@ def test_a_build_without_its_seal_is_refused():
 
 
 def test_the_scanner_may_mount_a_built_image_and_nothing_else():
-    ref = scans.built_ref(IMAGE_ID)
-    argv = scans.bom_command(ref)
+    argv = isolated.scan_command(
+        scans.TRIVY, isolated.SBOM, image_id=IMAGE_ID.removeprefix("sha256:")
+    )
     agent.check(argv)
-    assert f"type=image,source={'c' * 64},target=/opstend-image" in argv
-    assert argv[-1] == "/opstend-image" and "rootfs" in argv
-    plain = scans.bom_command("docker.io/library/nginx:1@sha256:" + "d" * 64)
-    assert "image" in plain and "--mount" not in plain
+    assert f"--mount=type=image,source={'c' * 64},target=/opstend-image" in argv
+    assert argv[-1] == "/opstend-image" and "rootfs" in argv and "--network=none" in argv
     for mount in (
         "type=image,source=docker.io/library/alpine:3,target=/opstend-image",
         f"type=image,source={'c' * 64},target=/etc",
         f"type=image,source={'c' * 64},target=/opstend-image,rw=true",
         "type=bind,source=/,target=/host",
     ):
+        bad = [f"--mount={mount}" if a.startswith("--mount=") else a for a in argv]
         with pytest.raises(PermissionError):
-            agent.check(["podman", "run", "--rm", "--mount", mount, scans.TRIVY, "rootfs", "/"])
+            agent.check(bad)
 
 
 def test_only_opstends_own_source_command_and_image_streams_reach_root():
@@ -282,6 +282,8 @@ class FakeHost:
             out = json.dumps({"sha256": "e" * 64, "bytes": 1234})
         elif argv[:3] == ["podman", "image", "inspect"] and "Digest" in text:
             out = "sha256:" + "f" * 64
+        elif argv[:3] == ["podman", "image", "inspect"] and "{{.Os}}" in text and "{{.Id}}" in text:
+            out = "c" * 64 + " linux/amd64"
         elif argv[:3] == ["podman", "image", "inspect"] and "{{.Id}}" in text:
             out = "c" * 64
         elif argv[:2] == ["podman", "build"]:
@@ -525,7 +527,7 @@ def test_a_built_image_travels_as_an_oci_archive_and_only_the_asked_one_stays(po
     answer = hostside.receive(f"image:{ident}", {"image": tag}, io.BytesIO(sent))
     assert answer == {"image_id": IMAGE_ID}
     log = podman.read_text()
-    assert f"save --format oci-archive {ident}" in log and f"tag {ident} {tag}" in log
+    assert f"save --format docker-archive {ident}" in log and f"tag {ident} {tag}" in log
     other = "d" * 64
     with pytest.raises(RuntimeError, match="not the one"):
         hostside.receive(f"image:{ident}", {}, io.BytesIO(other.encode()))
@@ -935,8 +937,65 @@ def test_a_person_allows_build_hosts_and_an_install_builds_first(client):
     assert w["services"][0]["image_id"] == adapter["services"][0]["image_id"]
 
 
+def test_the_new_version_of_an_approved_adapter_is_built_on_its_own(client):
+    """A service's own adapter whose build commit moved: its waiting version is built
+    and tried in a sandbox, without touching the approved one."""
+    from opstend.workloads import pending
+    from test_builder import approve, wait
+
+    data = source_adapter() | {"status": "approved"}
+    client.rt.store.put("adapter", "notes", Adapter.model_validate(data).model_dump(mode="json"))
+    before = client.rt.store.get("adapter", "notes")
+    waits = source_adapter(commit=OTHER) | {"version": "1.1.0", "status": "draft"}
+    client.rt.store.put(
+        pending.KIND, "notes", Adapter.model_validate(waits).model_dump(mode="json")
+    )
+    path = "/api/catalog/notes/build-hosts?pending_version=true"
+    hosts = client.put(path, json={"hosts": ["pypi.org", "github.com"]})
+    assert hosts.status_code == 200, hosts.text
+    assert client.rt.store.get(pending.KIND, "notes")["build"]["egress_hosts"] == [
+        "pypi.org",
+        "github.com",
+    ]
+    body = {"adapter": "notes", "id": "next", "name": "Next", "pending": True}
+    job = client.post("/api/workloads", json=body).json()
+    step = job["steps"][0]
+    assert step["action"] == "adapter.image" and step["params"]["pending"] is True
+    assert OTHER[:12] in step["effect"] and step["effect"].endswith("pypi.org, github.com")
+    approve(client, job)
+    done = wait(
+        client,
+        f"/api/jobs/{job['id']}",
+        lambda d: d["job"]["state"] in ("succeeded", "failed", "rolled_back"),
+    )
+    assert done["job"]["state"] == "succeeded", done
+    built = client.rt.store.get(pending.KIND, "notes")
+    assert built["services"][0]["image_id"].startswith("sha256:")
+    assert built["status"] == "tested"
+    assert client.rt.store.get("adapter", "notes") == before
+
+
 @pytest.fixture
 def client():
     from test_builder import client as make
 
     yield from make.__wrapped__()
+
+
+async def test_a_build_on_a_host_behind_the_directory_names_its_dns_servers():
+    """The build's networks ask the servers the host had before the Directory, which
+    answers only its own zone: otherwise the build's proxy reaches no host at all."""
+    host = FakeHost()
+    outcome = await image.build(  # type: ignore[arg-type]
+        host, request(), CONTAINERFILE, "linux:a", dns=["192.0.2.53"]
+    )
+    assert outcome.ok, outcome.error
+    created = [c for c in host.calls if c[:3] == ["podman", "network", "create"]]
+    assert created and all(c[c.index("--dns") + 1] == "192.0.2.53" for c in created)
+
+
+async def test_a_build_elsewhere_names_no_dns_servers():
+    host = FakeHost()
+    await image.build(host, request(), CONTAINERFILE, "linux:a")  # type: ignore[arg-type]
+    created = [c for c in host.calls if c[:3] == ["podman", "network", "create"]]
+    assert created and not any("--dns" in c for c in created)

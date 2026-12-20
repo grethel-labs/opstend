@@ -3,6 +3,7 @@ import { api } from "../api";
 import { Icon } from "../components/Icon";
 import { Card, Empty, Loading } from "../components/ui";
 import { href, useCan, useData, useT, useTn } from "../lib";
+import { ProxmoxFirewall } from "../components/ProxmoxFirewall";
 import { TaskSteps, useTask, type Task } from "./AddHost";
 
 type Cluster = {
@@ -56,6 +57,7 @@ export function ProxmoxClusters() {
           </Card>
         ))}
       </div>
+      {data.filter((c) => !c.error).map((c) => <ProxmoxFirewall key={c.id} cluster={c.cluster} />)}
     </>
   );
 }

@@ -96,6 +96,8 @@ network: {egress: none}  # or {egress: allowlist, egress_hosts: [api.example.org
 tests:                   # prove that it works, run from inside the sandbox network
   - {name: Web interface answers, service: web, port: 8000, path: /, expect_status: [200, 302]}
   - {name: Database accepts connections, service: db, port: 5432, path: tcp}
+  # a service without any port: a command in its running container, exit code 0 passes
+  # - {name: Worker is ready, service: worker, command: [/app/bin/tool, ready]}
 actions:                 # optional: maintenance commands the project documents
   - {id: reindex, label: Rebuild the search index, service: web, command: [/app/bin/tool, reindex]}
 backup_paths: [/var/lib/postgresql/data, /app/data]
@@ -129,7 +131,8 @@ Rules:
 - Every setting needs a `label`. `options` are strings: quote words like "true" or numbers.
 - Settings that are required and not secret need a default.
 - Every service people open needs an HTTP test that proves the software itself answers.
-  Never accept status 404 or 5xx.
+  Never accept status 404 or 5xx. Software without any port gets a command check instead:
+  a cheap command the project documents that ends with exit code 0 when it works.
 - network: egress none unless the software cannot work without reaching hosts you can name.
   Never use placeholder names. You cannot grant full internet or local network access: if
   the software needs it (feed readers, monitors, downloaders), use none and say so in notes.
@@ -301,7 +304,7 @@ def _tidy_env(adapter: Adapter) -> None:
         ]
 
 
-def _check_settings(adapter: Adapter, draft: Draft) -> None:
+def _check_settings(adapter: Adapter, draft: Draft, published: bool = False) -> None:
     services = {s.name for s in adapter.services}
     names = [s.name for s in adapter.settings]
     if len(set(names)) != len(names):
@@ -359,7 +362,7 @@ def _check_settings(adapter: Adapter, draft: Draft) -> None:
             draft.problems.append(
                 tr("{setting}: only secrets are generated or composed", setting=setting.name)
             )
-        elif setting.required and setting.default is None:
+        elif setting.required and setting.default is None and not published:
             draft.problems.append(
                 tr("{setting}: a required setting needs a default", setting=setting.name)
             )
@@ -391,11 +394,12 @@ def _check_settings(adapter: Adapter, draft: Draft) -> None:
                     )
 
 
-def _check_actions(adapter: Adapter, draft: Draft) -> None:
+def _check_actions(adapter: Adapter, draft: Draft, published: bool = False) -> None:
     services = {s.name for s in adapter.services}
-    if len(adapter.actions) > 8:
+    most = 20 if published else 8
+    if len(adapter.actions) > most:
         draft.problems.append(
-            trn("At most {max} action.", "At most {max} actions.", max=8, by="max")
+            trn("At most {max} action.", "At most {max} actions.", max=most, by="max")
         )
     if len({a.id for a in adapter.actions}) != len(adapter.actions):
         draft.problems.append(tr("Action ids must be unique."))
@@ -404,8 +408,13 @@ def _check_actions(adapter: Adapter, draft: Draft) -> None:
             draft.problems.append(
                 tr("An action names the unknown service {service}", service=action.service)
             )
-        if any(len(a) > 300 or any(ord(c) < 32 for c in a) for a in action.command):
+        if not _short_lines(action.command):
             draft.problems.append(tr("Action {id}: each part is one short line", id=action.id))
+
+
+def _short_lines(command: list[str]) -> bool:
+    """Each part of a command is one short line: at most 300 characters, no control ones."""
+    return all(len(a) <= 300 and not any(ord(c) < 32 or ord(c) == 127 for c in a) for a in command)
 
 
 def _check_tests(adapter: Adapter, draft: Draft) -> None:
@@ -419,9 +428,17 @@ def _check_tests(adapter: Adapter, draft: Draft) -> None:
                 tr("A test names the unknown service {service}", service=test.service)
             )
             continue
+        if test.command is not None:
+            # Run in the service's own running container (`manager.smoke_tests`): it can
+            # do nothing the service itself could not.
+            if not _short_lines(test.command):
+                draft.problems.append(
+                    tr("Check {name}: each part is one short line", name=test.name)
+                )
+            continue
         if test.path != "tcp" and not re.fullmatch(r"/[A-Za-z0-9._~!$&'()*+,;=:@%/?-]*", test.path):
             draft.problems.append(tr("A test path must be tcp or start with /"))
-        if not 1 <= test.port <= 65535:
+        if test.port is None or not 1 <= test.port <= 65535:
             draft.problems.append(tr("invalid port {container}", container=test.port))
         bad = [c for c in test.expect_status if not (200 <= c < 400 or c in (401, 403))]
         if bad or not test.expect_status:
@@ -433,7 +450,8 @@ def _check_tests(adapter: Adapter, draft: Draft) -> None:
             )
     for service in adapter.services:
         if any(p.exposure != Exposure.INTERNAL for p in service.ports):
-            if not any(t.service == service.name for t in adapter.tests):
+            # What people open is checked where they open it: a command is not enough.
+            if not any(t.service == service.name and t.port for t in adapter.tests):
                 draft.problems.append(
                     tr("{service} is opened by people and needs a test", service=service.name)
                 )
@@ -511,12 +529,19 @@ def check(
     origin: str | None,
     by_person: bool = False,
     source: tuple[str, str, str | None] | None = None,
+    published: bool = False,
 ) -> Draft:
     """Read a draft: a model's reply, or (`by_person`) an adapter somebody wrote. The same
     rules apply to both. `adapter_id` is chosen by OpsTend, never by a model, and only a
     person can declare that software is a system service (`provides`). What is built from
     source is `source` (repository, commit, version) for a model; a person names it in
     the adapter's `build`. Image IDs are always OpsTend's to set, after building.
+
+    `published`: an adapter a project publishes itself, which a person takes into the
+    catalog (`opstend.builder.published`), or one a person writes in. Every safety rule applies; the limits that keep
+    a draft small enough to test without anybody (resources, number of commands, a default
+    for every required setting) do not: the person sees what it asks for before it runs,
+    and enters the values its sandbox needs.
     """
     # What a person wrote is the file itself: nothing is cut out of it.
     summary, text = ("", reply) if by_person else split_reply(reply)
@@ -581,6 +606,13 @@ def check(
         if violation.blocking and violation.rule not in ignored:
             draft.problems.append(f"{violation.service}: {violation.message}")
     for service in adapter.services:
+        if service.nested_containers and not by_person:
+            draft.problems.append(
+                tr(
+                    "{service}: only a person can let a part start containers of its own",
+                    service=service.name,
+                )
+            )
         if any(p.exposure == Exposure.PUBLIC for p in service.ports):
             draft.problems.append(
                 tr(
@@ -602,10 +634,13 @@ def check(
         )
     res = adapter.resources
     asked = [adapter.requires, *(s.requires for s in adapter.services)]
-    if sum(r.storage_gb for r in asked if r) > MAX_STORAGE_GB or not (
-        0.05 <= res.cpus <= MAX_CPUS
-        and 32 <= res.memory_mb <= MAX_MEMORY_MB
-        and 1 <= res.storage_gb <= MAX_STORAGE_GB
+    if not published and (
+        sum(r.storage_gb for r in asked if r) > MAX_STORAGE_GB
+        or not (
+            0.05 <= res.cpus <= MAX_CPUS
+            and 32 <= res.memory_mb <= MAX_MEMORY_MB
+            and 1 <= res.storage_gb <= MAX_STORAGE_GB
+        )
     ):
         draft.problems.append(
             tr(
@@ -640,9 +675,9 @@ def check(
             or len(config.content) > MAX_CONFIG
         ):
             draft.problems.append(tr("Configuration file {path} is not allowed", path=config.path))
-    _check_actions(adapter, draft)
+    _check_actions(adapter, draft, published)
     _check_images(adapter, material, allowed_images, draft)
     _tidy_env(adapter)
-    _check_settings(adapter, draft)
+    _check_settings(adapter, draft, published)
     _check_tests(adapter, draft)
     return draft

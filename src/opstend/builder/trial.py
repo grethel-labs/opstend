@@ -11,21 +11,26 @@ import asyncio
 import contextlib
 import re
 import secrets as pysecrets
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+from opstend import i18n
 from opstend.adapters.runner import Runner
 from opstend.deploy.spec import Exposure
-from opstend.i18n import tr, trn
+from opstend.i18n import I18nStr, tr, trn
 from opstend.workloads import manager, uses
 from opstend.workloads.catalog import Adapter, SettingType, secret_values
 from opstend.workloads.models import Egress, Environment, NetworkPolicy, Workload
 from opstend.workloads.plan import container_names, podman_plan
 
 SETTLE_SECONDS = 20.0
-LOG_LINES = 60
-LOG_CHARS = 3000
+# What a failed trial keeps of each container's log: enough to see why it stopped.
+LOG_LINES = 200
+LOG_CHARS = 20000
+# What of each log goes to the model that writes an adapter.
+REPORT_CHARS = 3000
 _ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
 
 
@@ -36,6 +41,15 @@ class Outcome:
     checks: list[dict[str, Any]] = field(default_factory=list)
     containers: list[dict[str, Any]] = field(default_factory=list)
     logs: dict[str, str] = field(default_factory=dict)
+    # A restore test (`workloads.backups.try_out`): the backup's data volumes it was filled
+    # with ({"volume", "files", "bytes"}), the volumes with downloads copied from the
+    # application, and those that were not ({"volume", "bytes", "reason"}). With any of
+    # the last the application was not started: `ok` then says only that the data came back.
+    restored: list[dict[str, Any]] = field(default_factory=list)
+    staged: list[str] = field(default_factory=list)
+    not_staged: list[dict[str, Any]] = field(default_factory=list)
+    # The services whose container stopped or restarted, in start order.
+    failing: list[str] = field(default_factory=list)
 
 
 class _Throwaway:
@@ -78,6 +92,11 @@ def seal(w: Workload, way_out: NetworkPolicy | None = None) -> Workload:
         for port in service.ports:
             port.exposure = Exposure.INTERNAL
             port.hostname = None
+        for env in service.env:
+            # The software's own trial mode, as its adapter says (an AI engine loads
+            # no model then: never a second large model beside the one in operation).
+            if env.trial is not None:
+                env.value = env.trial
     return Workload.model_validate(w.model_dump())
 
 
@@ -97,7 +116,9 @@ def trial_workload(adapter: Adapter, trial_id: str) -> tuple[Workload, dict[str,
 
 async def _states(w: Workload, runner: Runner) -> list[dict[str, Any]]:
     out = []
+    limits = {w.container(s.name): s.memory_mb for s in w.services}
     for name in container_names(w):
+        known = {"service": name.removeprefix(f"{w.id}-"), "memory_mb": limits.get(name)}
         result = await runner.run(
             [
                 "podman",
@@ -111,10 +132,13 @@ async def _states(w: Workload, runner: Runner) -> list[dict[str, Any]]:
         )
         parts = result.stdout.strip().split("|")
         if result.code != 0 or len(parts) != 4:
-            out.append({"name": name, "status": "missing", "exit": 0, "restarts": 0, "oom": False})
+            out.append(
+                {"name": name, "status": "missing", "exit": 0, "restarts": 0, "oom": False, **known}
+            )
             continue
         out.append(
             {
+                **known,
                 "name": name,
                 "status": parts[0],
                 "exit": int(parts[1] or 0),
@@ -153,7 +177,7 @@ async def observe(
 ) -> Outcome:
     """Check running containers, wait, and check again. `hidden` values never leave in logs."""
     outcome = Outcome()
-    outcome.checks = await manager.smoke_tests(w, runner)
+    outcome.checks = await manager.smoke_tests(w, runner, hidden=hidden)
     passed = all(c["ok"] for c in outcome.checks)
     before = await _states(w, runner)
     if passed:
@@ -163,9 +187,10 @@ async def observe(
     outcome.containers = after
     failing = _unstable(before, after)
     if passed and not failing:
-        outcome.checks = await manager.smoke_tests(w, runner)
+        outcome.checks = await manager.smoke_tests(w, runner, hidden=hidden)
         passed = all(c["ok"] for c in outcome.checks)
     outcome.ok = passed and not failing
+    outcome.failing = [n.removeprefix(f"{w.id}-") for n in failing]
     if failing:
         outcome.error = tr(
             "Not stable: {containers} stopped or restarted.",
@@ -183,10 +208,46 @@ async def observe(
 
 async def failed(w: Workload, runner: Runner, hidden: list[str], error: str) -> Outcome:
     """What there is to report when the sandbox did not even start."""
-    outcome = Outcome(error=error[:1500])
+    # Our own text keeps its template (see i18n.said); any other is cut short.
+    outcome = Outcome(error=error if isinstance(error, I18nStr) else error[:1500])
     outcome.containers = await _states(w, runner)
+    outcome.failing = [
+        c["service"]
+        for c in outcome.containers
+        if c["status"] in ("exited", "stopped", "dead") or c["restarts"] or c["oom"]
+    ]
     outcome.logs = await _logs(w, runner, hidden)
     return outcome
+
+
+def attachment(outcome: Outcome) -> dict[str, Any]:
+    """What a job keeps of a sandbox that did not work: the state, exit code and memory
+    flag of every container that stopped or restarted, the last lines of its log, and
+    the cause in plain words (`builder.causes`). Secrets are hidden in the logs already.
+    """
+    from opstend.builder import causes
+
+    def entry(c: dict[str, Any]) -> dict[str, Any]:
+        return {
+            "service": c["service"],
+            "status": c["status"],
+            "exit": c["exit"],
+            "restarts": c["restarts"],
+            "oom": c["oom"],
+            "memory_mb": c.get("memory_mb"),
+            "log": outcome.logs.get(c["service"], ""),
+        }
+
+    cause = causes.classify(outcome)
+    shown = set(outcome.failing)
+    if cause is not None and cause.kind == causes.Kind.HOST_REFUSED:
+        shown.add("egress")  # what the way out refused is in its log
+    out: dict[str, Any] = {
+        "containers": [entry(c) for c in outcome.containers if c["service"] in shown or c["oom"]]
+    }
+    if cause is not None:
+        out["cause"] = cause.as_dict()
+    return out
 
 
 async def discard(w: Workload, runner: Runner) -> None:
@@ -200,15 +261,17 @@ async def run(
     secrets: dict[str, str],
     runner: Runner,
     settle: float = SETTLE_SECONDS,
+    dns: Sequence[str] = (),
 ) -> Outcome:
-    """Deploy, check, wait, check again. Removes everything afterwards."""
+    """Deploy, check, wait, check again. Removes everything afterwards. `dns`: the
+    servers the trial's networks ask for other names (`directory_resolver.container_dns`)."""
     hidden = list(secrets.values())
     try:
-        plan = podman_plan(w, "127.0.0.1", [])
+        plan = podman_plan(w, "127.0.0.1", [], dns=dns)
         try:
             await manager.execute(plan, runner, _Throwaway(secrets))  # type: ignore[arg-type]
         except Exception as exc:
-            return await failed(w, runner, hidden, str(exc))
+            return await failed(w, runner, hidden, i18n.said(exc))
         return await observe(w, runner, hidden, settle)
     finally:
         # Also when the build is cancelled: nothing of a trial stays behind.
@@ -232,5 +295,5 @@ def report(outcome: Outcome) -> str:
             f"restarts {c['restarts']}{extra}"
         )
     for name, text in outcome.logs.items():
-        lines.append(f"--- last log lines of {name} ---\n{text}")
+        lines.append(f"--- last log lines of {name} ---\n{text[-REPORT_CHARS:]}")
     return "\n".join(lines)

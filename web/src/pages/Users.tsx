@@ -4,13 +4,14 @@ import { Card, Dialog, Loading, Pill } from "../components/ui";
 import { Icon } from "../components/Icon";
 import { useCan, useData, useSession, useT, useTn } from "../lib";
 
-type Role = "viewer" | "operator" | "admin";
+type Role = "ai" | "viewer" | "operator" | "admin";
 type User = { id: string; name: string; role: Role; second_factor: boolean; created_at: string | null; source?: "local" | "oidc"; emergency?: boolean };
 type Edit = { user: User | null; username: string; password: string; role: Role; removeFactor: boolean; remove: boolean; makeEmergency: boolean };
 
 export function useRoleWords() {
   const t = useT();
   return {
+    ai: { name: t("AI user"), help: t("Only makes their own API keys for the AI models; sees nothing of the fleet.") },
     viewer: { name: t("Viewer"), help: t("Sees everything, changes nothing.") },
     operator: { name: t("Operator"), help: t("Also changes systems and approves jobs.") },
     admin: { name: t("Administrator"), help: t("Also manages accounts, the cluster, settings and consoles.") },
@@ -84,7 +85,7 @@ export function Users() {
                 <label className="lbl">{t("May")}
                   {edit.user?.emergency && <span className="help">{t("The emergency account stays an administrator. To change that, make another account the emergency account first.")}</span>}
                   <select className="field" name="new-user-role" disabled={!!edit.user?.emergency} value={edit.role} onChange={(e) => setEdit({ ...edit, role: e.target.value as Role })}>
-                    {(["viewer", "operator", "admin"] as const).map((r) => <option key={r} value={r}>{words[r].name}: {words[r].help}</option>)}
+                    {(["ai", "viewer", "operator", "admin"] as const).map((r) => <option key={r} value={r}>{words[r].name}: {words[r].help}</option>)}
                   </select></label>
                 {edit.user && !edit.user.emergency && edit.user.source !== "oidc" && edit.role === "admin" && <label className="chk"><input type="checkbox" name="make-emergency" checked={edit.makeEmergency} onChange={(e) => setEdit({ ...edit, makeEmergency: e.target.checked })} />{t("Make this the emergency account (the current one becomes an ordinary account)")}</label>}
                 {edit.user?.second_factor && <label className="chk"><input type="checkbox" checked={edit.removeFactor} onChange={(e) => setEdit({ ...edit, removeFactor: e.target.checked })} />{t("Remove their second factor (phone lost)")}</label>}
@@ -107,7 +108,7 @@ export function ConfirmYourself({ value, onChange, name = "admin-password", labe
   return <label className="lbl">{label ?? t("Your own password, to confirm")}<input className="field" type="password" name={name} autoComplete="current-password" value={value} onChange={(e) => onChange(e.target.value)} /></label>;
 }
 
-type Oidc = { enabled: boolean; issuer: string; client_id: string; scopes: string[]; groups_claim: string; admins: string[]; operators: string[]; viewers: string[]; label: string; ca_pem: string | null; has_secret: boolean; callbacks: string[] };
+type Oidc = { enabled: boolean; issuer: string; client_id: string; scopes: string[]; groups_claim: string; admins: string[]; operators: string[]; viewers: string[]; ai?: string[]; label: string; ca_pem: string | null; has_secret: boolean; callbacks: string[] };
 const list = (text: string) => text.split(/[,\n]/).map((x) => x.trim()).filter(Boolean);
 
 /** Signing in with an identity provider (OpenID Connect). */
@@ -131,7 +132,7 @@ function OidcSettings() {
       const draft = await api.post<Pick<Oidc, "issuer" | "client_id" | "scopes">>("/api/identity/oidc/handoff", { plan_json: plan });
       const changed = draft.issuer !== f.issuer || draft.client_id !== f.client_id;
       if (changed) {
-        set({ ...draft, enabled: false, admins: [], operators: [], viewers: [], groups_claim: "groups", ca_pem: draft.issuer === f.issuer ? f.ca_pem : null });
+        set({ ...draft, enabled: false, admins: [], operators: [], viewers: [], ai: [], groups_claim: "groups", ca_pem: draft.issuer === f.issuer ? f.ca_pem : null });
         setSecret("");
         setClearSecret(false);
       } else set(draft);
@@ -184,6 +185,7 @@ function OidcSettings() {
         <label className="lbl">{t("Groups that become administrators")}<input className="field" name="oidc-admins" value={f.admins.join(", ")} onChange={(e) => set({ admins: list(e.target.value) })} /></label>
         <label className="lbl">{t("Groups that become operators")}<input className="field" name="oidc-operators" value={f.operators.join(", ")} onChange={(e) => set({ operators: list(e.target.value) })} /></label>
         <label className="lbl">{t("Groups that may look")}<input className="field" name="oidc-viewers" value={f.viewers.join(", ")} onChange={(e) => set({ viewers: list(e.target.value) })} /></label>
+        <label className="lbl">{t("Groups that only make AI keys")}<input className="field" name="oidc-ai" value={(f.ai ?? []).join(", ")} onChange={(e) => set({ ai: list(e.target.value) })} placeholder="ai" /></label>
         <details>
           <summary className="small">{t("More")}</summary>
           <div className="stack">

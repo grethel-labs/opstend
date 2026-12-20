@@ -14,7 +14,7 @@ export function WriteAdapter() {
   const from = params.get("from");
   const { data: catalog } = useData<Entry[]>("/api/catalog", []);
   const [text, setText] = useState<string | null>(null);
-  const [result, setResult] = useState<{ saved: string | null; problems: string[] } | null>(null);
+  const [result, setResult] = useState<{ saved: string | null; problems: string[]; pending?: string | null } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -70,10 +70,16 @@ export function WriteAdapter() {
               <div><b>{t("Not saved yet. Fix these points:")}</b><ul>{result.problems.map((p) => <li key={p}>{p}</li>)}</ul></div>
             </div>
           )}
-          {result?.saved && (
+          {result?.saved && !result.pending && (
             <div className="banner info" data-zorec="adapter-saved">
               <span><b>{t("Saved as a draft.")}</b> {t("It runs in sandboxes only until its checks passed and it was approved.")}{" "}
                 <a className="btn small primary" href={href(`/apps/install/${result.saved}`)}>{t("Try it in a sandbox")}</a></span>
+            </div>
+          )}
+          {result?.saved && result.pending && (
+            <div className="banner info" data-zorec="adapter-saved">
+              <span><b>{t("Saved as version {version}, beside the approved one.", { version: result.pending })}</b> {t("Applications keep the approved version until this one passed its sandbox, was approved, and they are updated.")}{" "}
+                <a className="btn small primary" href={href(`/apps/install/${result.saved}?pending=1`)}>{t("Try it in a sandbox")}</a></span>
             </div>
           )}
         </div>

@@ -34,11 +34,14 @@ from opstend.i18n import tr, trn
 from opstend.workloads import requirements, uses
 from opstend.workloads.catalog import Adapter, AdapterStatus, Setting, SettingType
 from opstend.workloads.models import (
+    DIRECTORY_SCOPES,
+    SCOPES,
     DeviceRequest,
     Egress,
     NetworkPolicy,
     Resources,
     Workload,
+    scope_text,
 )
 from opstend.workloads.plan import candidates, match_devices, reservations
 from opstend.workloads.registry import image_parts, parse_version, tag_and_digest
@@ -62,11 +65,16 @@ class AdapterUpdate(Model):
     # Every service whose image changes, to exactly this image.
     images: dict[str, str] = Field(default_factory=dict)
     changes: list[str] = Field(default_factory=list)  # in plain words
-    # More than before: way out, ports, devices or capabilities. Always a person.
+    # More than before: way out, ports, devices, capabilities or containers of its
+    # own. Always a person.
     asks: bool = False
     # Only images within fix releases or the checks change: the rule for fixes applies.
     fixes_only: bool = False
     blocked: str = ""  # why it cannot be installed; empty when it can
+    # Services whose new image is built from source: the `repository` and `commit` they
+    # are built from, and the `services`. The update brings the image the build made to
+    # the application's host, or builds that commit there. None: nothing is built.
+    source: dict[str, Any] | None = None
 
 
 @dataclass
@@ -82,6 +90,11 @@ class Notes:
 
 
 # -- the definition an application runs --------------------------------------------------
+
+
+def from_source(service: ServiceSpec) -> bool:
+    """Whether OpsTend builds the service's image from source (`builder.built`)."""
+    return bool(service.build_context or service.dockerfile)
 
 
 def stored(w: Workload) -> Adapter | None:
@@ -324,6 +337,17 @@ def rebuilt(
     running = {s.name: s for s in current.services}
     for service in target.services:
         prev = running.get(service.name)
+        if from_source(service):
+            # Named by what the build made (its image ID), never by a registry digest;
+            # one not built yet gets the name the build of the adapter's commit gives it.
+            target.pins.pop(service.name, None)
+            if not service.image_id and new.build is not None:
+                from opstend.builder.image import image_name
+
+                service.image = image_name(
+                    new.id, service.name, new.build.commit, new.build.version
+                )
+            continue
         if not service.image:
             continue
         if prev is not None and prev.image and prev.image == service.image:
@@ -388,8 +412,11 @@ def _list(items: Any) -> str:
 
 
 def _exact(target: Workload, service: ServiceSpec) -> str:
-    """The image a service runs after the update, by digest where one is known."""
+    """The image a service runs after the update, by digest where one is known, and by
+    the image ID the build made for one built from source."""
     image = service.image or ""
+    if service.image_id and from_source(service):
+        return f"{image}@{service.image_id}"
     pin = target.pins.get(service.name)
     if pin and not pinned(image):
         return f"{image}@{pin.rpartition('@')[2]}"
@@ -441,6 +468,10 @@ def describe(
     for name in sorted(set(before) - set(after)):
         lines.append(tr("The service {service} is removed", service=name))
         fixes = False
+    if (source := built_from(current, target, new)) is not None:
+        lines.append(tr("Builds {services} from source at commit {commit} of {repository}",
+                        services=", ".join(source["services"]), commit=source["commit"][:12],
+                        repository=source["repository"]))  # fmt: skip
     for name, image in sorted(notes.kept_images.items()):
         lines.append(tr("{service} keeps {running}, newer than the adapter's {image}",
                         service=name, running=_version(after[name].image or ""),
@@ -550,6 +581,10 @@ def describe(
                             capability=_list(extra)))  # fmt: skip
             grows = True
             fixes = False
+        if service.nested_containers and not (prev and prev.nested_containers):
+            lines.append(tr("{service} starts containers of its own", service=name))
+            grows = True
+            fixes = False
         if prev is not None and prev.read_only and not service.read_only:
             lines.append(tr("{service} may write to its own image", service=name))
             grows = True
@@ -590,8 +625,81 @@ def describe(
     return lines, grows, fixes
 
 
+def built_from(current: Workload, target: Workload, new: Adapter) -> dict[str, Any] | None:
+    """The source the update builds new images from: the adapter's repository and commit,
+    and the services whose built image changes; None when no built image changes."""
+    before = {s.name: (s.image, s.image_id) for s in current.services}
+    services = [
+        s.name
+        for s in target.services
+        if from_source(s) and before.get(s.name) != (s.image, s.image_id)
+    ]
+    if not services or new.build is None:
+        return None
+    return {"repository": new.build.repository, "commit": new.build.commit, "services": services}
+
+
 def _plain_test(t: dict[str, Any]) -> dict[str, Any]:
     return {k: v for k, v in t.items() if k not in ("ok", "detail")}
+
+
+def _scope_rank(scope: str | None) -> int:
+    for order in (SCOPES, DIRECTORY_SCOPES):
+        if scope in order:
+            return order.index(scope)
+    return 0
+
+
+def widens(old: Adapter, new: Adapter) -> list[str]:
+    """What a newer version of an adapter may reach or do that the older one may not, in
+    plain words; empty when it gets no wider rights. The rules by which `describe` lets a
+    person decide an update, read from the two definitions instead of an application, plus
+    the services of the fleet a version fills (`provides`) or uses (`uses`), and a wider key
+    for one it uses already. What it gives up is never a reason."""
+    lines: list[str] = []
+    mine, theirs = old.network, new.network
+    if WIDTH[Egress(theirs.egress)] > WIDTH[Egress(mine.egress)] and (
+        theirs.egress == Egress.INTERNET
+    ):
+        lines.append(tr("May reach the internet"))
+    elif theirs.egress == Egress.ALLOWLIST and mine.egress != Egress.INTERNET:
+        if added := _hosts(theirs) - _hosts(mine):
+            lines.append(tr("May also reach {hosts}", hosts=_list(added)))
+    if theirs.lan and not mine.lan:
+        lines.append(tr("May reach devices in your local network"))
+    before = {s.name: s for s in old.services}
+    was = {_port_key(n, p): p for n, s in before.items() for p in s.ports}
+    for service in new.services:
+        for port in service.ports:
+            key = _port_key(service.name, port)
+            reach, had = str(port.exposure), was.get(key)
+            if had is None and reach != "internal":
+                lines.append(_new_port(reach, key[1], key[0]))
+            elif had is not None and REACH.get(reach, 0) > REACH.get(str(had.exposure), 0):
+                lines.append(_wider_port(reach, key[1], key[0]))
+    known = {(d.kind, d.selector) for d in old.devices}
+    for d in new.devices:
+        if (d.kind, d.selector) not in known:
+            lines.append(tr("Asks for a device: {device}", device=f"{d.kind} {d.selector}".strip()))
+    for service in new.services:
+        prev = before.get(service.name)
+        if extra := set(service.capabilities) - set(prev.capabilities if prev else []):
+            lines.append(tr("{service} gets the capability {capability}",
+                            service=service.name, capability=_list(extra)))  # fmt: skip
+        if service.nested_containers and not (prev and prev.nested_containers):
+            lines.append(tr("{service} starts containers of its own", service=service.name))
+        if prev is not None and prev.read_only and not service.read_only:
+            lines.append(tr("{service} may write to its own image", service=service.name))
+    if filled := {str(s) for s in new.provides} - {str(s) for s in old.provides}:
+        lines.append(tr("Fills {slots} for the whole fleet", slots=_list(filled)))
+    used = {str(u.slot): u for u in old.uses}
+    if added := {str(u.slot) for u in new.uses} - set(used):
+        lines.append(tr("Uses {slots} of the fleet, with a key of its own", slots=_list(added)))
+    for u in new.uses:
+        prev_use = used.get(str(u.slot))
+        if prev_use is not None and _scope_rank(u.scope) > _scope_rank(prev_use.scope):
+            lines.append(str(scope_text(u.scope)))
+    return lines
 
 
 def fleet_of(store: Store) -> tuple[list[Host], list[Workload]]:
@@ -705,6 +813,7 @@ def offer(
         asks=grows,
         fixes_only=fixes and not grows,
         blocked=blocked,
+        source=built_from(w, target, found),
     )
 
 
@@ -725,5 +834,8 @@ def covered(
 
 def unpinned_images(found: Adapter) -> list[str]:
     """Images of an adapter named by their tag alone: their digest comes from the
-    registry, so that the offer names exact bytes."""
-    return [s.image for s in found.services if s.image and not pinned(s.image)]
+    registry, so that the offer names exact bytes. An image built from source is in no
+    registry: it is named by the image ID its build made."""
+    return [
+        s.image for s in found.services if s.image and not pinned(s.image) and not from_source(s)
+    ]

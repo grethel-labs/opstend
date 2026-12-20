@@ -30,15 +30,19 @@ LISTS = (
     "/api/session", "/api/overview", "/api/hosts", "/api/guests", "/api/services", "/api/network",
     "/api/security", "/api/updates", "/api/app-updates", "/api/jobs", "/api/events?limit=200",
     "/api/island", "/api/catalog", "/api/workloads", "/api/adapter-builds", "/api/cluster", "/api/vpn",
+    "/api/catalog/sources", "/api/catalog/published",
     "/api/policy", "/api/integrations", "/api/notifications", "/api/users", "/api/identity/oidc",
     "/api/tokens", "/api/web-certificate", "/api/account/security", "/api/system-services",
-    "/api/directory",
-    "/api/disaster", "/api/offsite", "/api/data-key", "/api/onboarding",
+    "/api/directory", "/api/directory/vm",
+    "/api/disaster", "/api/offsite", "/api/storage", "/api/data-key", "/api/onboarding",
+    "/api/tokens/settings",
     "/api/onboarding/vpn-plan", "/api/proxmox", "/api/zorec/status", "/api/zorec/settings",
-    "/api/zorec/selection", "/api/push", "/api/secrets", "/api/secrets/access",
+    "/api/zorec/selection", "/api/push", "/api/secrets", "/api/secrets/access", "/api/secrets/apps",
+    "/api/secrets/apps/workstation/values",
     "/api/model-service", "/api/vulnerability-data", "/api/network/sources",
     "/api/network/source-types",
-    "/api/public-entry", "/api/publications",
+    "/api/public-entry", "/api/publications", "/api/first-steps",
+    "/api/disaster/inventory", "/api/disaster/drills",
 )  # fmt: skip
 
 
@@ -155,6 +159,11 @@ class Recorder:
         for i in ids(lists["/api/workloads"]):
             for part in ("", "/backups", "/recovery", "/updates", "/move-targets", "/publications", "/emergency"):
                 self.read(f"/api/workloads/{i}{part}")
+            # The pages the application brings, and what their read commands answer.
+            shown = self.read(f"/api/workloads/{i}/panel") or {}
+            for action, about in (shown.get("actions") or {}).items():
+                if about.get("read"):
+                    self.read(f"/api/workloads/{i}/panel/data/{action}")
         # Every way the network map can be asked for.
         layers = ["access", "network", "physical"]
         for mask in range(1, 8):

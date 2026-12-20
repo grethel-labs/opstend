@@ -93,7 +93,10 @@ def _self_update(args: argparse.Namespace) -> int:
     if args.check:
         print(f"update available: {__version__} -> {rel.version}")
         return 0
-    port = Config.load("/etc/opstend/opstend.yaml").listen.web.rpartition(":")[2]
+    config = Config.load("/etc/opstend/opstend.yaml")
+    port = config.listen.web.rpartition(":")[2]
+    updater.announce_seconds = config.updates.announce_seconds
+    updater.holds = Path(config.data_dir) / selfupdate.HOLDS
     health_url = args.health_url or f"https://127.0.0.1:{port}/api/session"
     try:
         print(f"updated to {updater.apply(rel, health_url)}")
@@ -107,8 +110,31 @@ def _check(args: argparse.Namespace) -> int:
     from opstend.config import Config
 
     config = Config.load(args.config)
-    print(json.dumps(config.model_dump(), indent=2))
+    print(json.dumps(config.model_dump(mode="json"), indent=2))
     return 0
+
+
+def _verify_scanner(args: argparse.Namespace) -> int:
+    import asyncio
+    from dataclasses import asdict
+
+    from opstend.security import images, scanner_trust
+
+    if args.version or args.index:
+        try:
+            entry = asyncio.run(
+                scanner_trust.candidate(
+                    args.version or "", args.index or "", args.registry or scanner_trust.REGISTRY
+                )
+            )
+        except Exception as exc:
+            print(json.dumps({"verified": False, "reason": f"{type(exc).__name__}: {exc}"[:300]}))
+            return 1
+        print(json.dumps({"verified": True, "approve": entry}, indent=2))
+        return 0
+    status = scanner_trust.assess(images.TRIVY)
+    print(json.dumps(asdict(status), indent=2))
+    return 0 if status.state == "verified" else 1
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -164,6 +190,10 @@ def build_parser() -> argparse.ArgumentParser:
         help="set the firewall rules of the public entry on this host (JSON on stdin, root)",
     )
     sub.add_parser(
+        "entry-forward-apply",
+        help="set the TCP and UDP ports the public entry forwards on this host (JSON on stdin, root)",
+    )
+    sub.add_parser(
         "uses-apply",
         help="set the ways of applications to the services they use on this host (JSON on stdin, root)",
     )
@@ -189,6 +219,53 @@ def build_parser() -> argparse.ArgumentParser:
         help="fetch the source of one commit for an image build, or remove it (JSON on stdin, root)",
     )
     sub.add_parser("host-zfs-boot", help="manage update boot environments (JSON on stdin, root)")
+    pve_token = sub.add_parser(
+        "proxmox-token",
+        help="create OpsTend's role, user and API token on this Proxmox VE server and print them (root)",
+    )
+    pve_token.add_argument(
+        "--prune",
+        metavar="NAME",
+        help="remove OpsTend's other API tokens and keep this one (after it was stored)",
+    )
+    pve_firewall = sub.add_parser(
+        "proxmox-firewall",
+        help="arm, confirm or take back the way back of a firewall change on this Proxmox VE "
+        "server (JSON on stdin, root)",
+    )
+    pve_firewall.add_argument("--rollback", metavar="ID", help=argparse.SUPPRESS)
+    sub.add_parser(
+        "openbao-rights",
+        help="give OpsTend's policy in the OpenBao on this host its rights, over OpenBao's "
+        "local socket (JSON on stdin, root)",
+    )
+    sub.add_parser(
+        "resolver-apply",
+        help="ask the Directory for the names of its zone on this host (JSON on stdin, root)",
+    )
+    sub.add_parser(
+        "proxmox-repositories",
+        help="switch APT between Proxmox's enterprise and no-subscription repositories "
+        "(JSON on stdin, root)",
+    )
+    sub.add_parser(
+        "directory-vm",
+        help="create, finish or remove the Directory's own VM on this Proxmox VE server "
+        "(JSON on stdin, root)",
+    )
+    sub.add_parser(
+        "lxc-guest",
+        help="containers of applications on this Proxmox VE server: make, start, stop, "
+        "check and remove them (JSON on stdin, root)",
+    )
+    sub.add_parser(
+        "directory-serve",
+        help="install or check FreeIPA in the Directory's own VM (JSON on stdin, root)",
+    )
+    sub.add_parser(
+        "realm-apply",
+        help="enroll this host in the Directory's realm, or leave it (JSON on stdin, root)",
+    )
     sub.add_parser("backup-delete", help="delete one backup from this host (JSON on stdin, root)")
     sub.add_parser(
         "backup-store",
@@ -196,6 +273,10 @@ def build_parser() -> argparse.ArgumentParser:
     )
     sub.add_parser(
         "offsite", help="copy backups to storage outside the fleet and back (JSON on stdin, root)"
+    )
+    sub.add_parser(
+        "volume-room",
+        help="measure a volume and the free space beside another (JSON on stdin, root)",
     )
     for name, text in (("volume-export", "write"), ("volume-import", "read")):
         volume = sub.add_parser(name, help=f"{text} a workload volume as a stream (root)")
@@ -244,8 +325,27 @@ def build_parser() -> argparse.ArgumentParser:
 
     add_commands(sub)
 
+    verify = sub.add_parser(
+        "verify-scanner",
+        help="check the pinned vulnerability scanner (Trivy) against upstream's signature, "
+        "or a candidate release before it is approved",
+    )
+    verify.add_argument("--version", help="candidate: the release, like 0.77.0")
+    verify.add_argument("--index", help="candidate: digest of its multi-architecture index")
+    verify.add_argument("--registry", help="read the evidence from this registry or mirror")
+
     check = sub.add_parser("check-config", help="validate the configuration file")
     check.add_argument("--config", default="/etc/opstend/opstend.yaml")
+
+    panel = sub.add_parser("panel", help="tools for service builders: the pages an adapter brings")
+    panel_sub = panel.add_subparsers(dest="panel_command", required=True)
+    panel_check = panel_sub.add_parser(
+        "check",
+        help="check the panel of an adapter file (exit 0 valid, 1 with one line per problem)",
+    )
+    panel_check.add_argument(
+        "adapter", help="the adapter file, e.g. integration/opstend/adapter.yaml"
+    )
     return parser
 
 
@@ -266,6 +366,17 @@ def main(argv: list[str] | None = None) -> int:
         return agent_main()
     if args.command == "check-config":
         return _check(args)
+    if args.command == "panel":
+        from opstend.workloads import panel
+
+        problems = panel.check_file(Path(args.adapter))
+        for problem in problems:
+            print(problem)
+        if not problems:
+            print("The panel is valid.")
+        return 1 if problems else 0
+    if args.command == "verify-scanner":
+        return _verify_scanner(args)
     if args.command == "setup-code":
         return _setup_code(args)
     if args.command == "web-certificate":
@@ -291,9 +402,21 @@ def main(argv: list[str] | None = None) -> int:
     if args.command.startswith("vpn-"):
         return _vpn(args.command)
     if args.command == "isolate":
-        from opstend.workloads import isolation
+        import socket
+        import subprocess
 
-        print(isolation.apply())
+        from opstend.workloads import hostprep, isolation, prep_diagnostics
+
+        try:
+            print(isolation.apply())
+        except hostprep.PackagePreparationError as exc:
+            # What is missing in plain words; the job shows it, not a traceback.
+            print(prep_diagnostics.message(exc.failure, socket.gethostname()), file=sys.stderr)
+            return int(exc.failure)
+        except subprocess.CalledProcessError as exc:
+            said = (exc.stderr or "").strip() if isinstance(exc.stderr, str) else ""
+            print(f"{exc.cmd[0]}: {said[-600:] or exc.returncode}", file=sys.stderr)
+            return 1
         return 0
     if args.command == "router-apply":
         from opstend.network import router
@@ -304,6 +427,20 @@ def main(argv: list[str] | None = None) -> int:
         from opstend.entry import hostside
 
         print(hostside.apply(hostside.HostRules.model_validate_json(sys.stdin.read(256 * 1024))))
+        return 0
+    if args.command == "entry-forward-apply":
+        import json
+        import subprocess
+
+        from opstend.entry import forward, hostside
+
+        forwards = forward.Forwards.model_validate_json(sys.stdin.read(256 * 1024))
+        try:
+            applied = hostside.apply_forwards(forwards)
+        except (subprocess.CalledProcessError, RuntimeError, OSError) as exc:
+            print(getattr(exc, "stderr", None) or exc, file=sys.stderr)
+            return 1
+        print(json.dumps({"forwards": applied}))
         return 0
     if args.command == "uses-apply":
         from opstend.entry import hostside
@@ -347,10 +484,46 @@ def main(argv: list[str] | None = None) -> int:
         from opstend.workloads import offsite
 
         return offsite.cli()
+    if args.command == "proxmox-repositories":
+        from opstend.workloads import proxmox_repos
+
+        return proxmox_repos.cli()
     if args.command == "host-zfs-boot":
         from opstend.updates import zfs_boot
 
         return zfs_boot.cli()
+    if args.command == "proxmox-token":
+        from opstend.proxmox import hostside as pve_host
+
+        return pve_host.cli(prune_keep=args.prune)
+    if args.command == "proxmox-firewall":
+        from opstend.proxmox import firewall_guard
+
+        return firewall_guard.cli(rollback=args.rollback)
+    if args.command == "realm-apply":
+        from opstend import realm
+
+        return realm.cli()
+    if args.command == "openbao-rights":
+        from opstend import openbao_rights
+
+        return openbao_rights.cli()
+    if args.command == "resolver-apply":
+        from opstend import resolver
+
+        return resolver.cli()
+    if args.command == "directory-vm":
+        from opstend.proxmox import directory_vm
+
+        return directory_vm.cli()
+    if args.command == "lxc-guest":
+        from opstend.proxmox import lxc_guest
+
+        return lxc_guest.cli()
+    if args.command == "directory-serve":
+        from opstend import directory_serve
+
+        return directory_serve.cli()
     if args.command == "build-source":
         from opstend.builder import hostside as build_host
 
@@ -363,6 +536,10 @@ def main(argv: list[str] | None = None) -> int:
         from opstend.workloads import transfer
 
         return transfer.cli_delete_backup()
+    if args.command == "volume-room":
+        from opstend.workloads import transfer
+
+        return transfer.cli_room()
     if args.command in ("volume-export", "volume-import"):
         from opstend.workloads import transfer
 
@@ -470,24 +647,22 @@ def _island(args: argparse.Namespace) -> int:
 
 
 def _second_factor_off(args: argparse.Namespace) -> int:
-    import os
-    from pathlib import Path
-
+    from opstend import service_folder
+    from opstend.api.account import REQUEST
     from opstend.config import Config
 
-    data = Path(Config.load(args.config).data_dir)
-    folder = data / "requests"
+    data = Config.load(args.config).data_dir
     try:
         if os.geteuid() != 0:
             raise PermissionError
-        owner = data.stat()
-        folder.mkdir(mode=0o700, exist_ok=True)
-        os.chown(folder, owner.st_uid, owner.st_gid)
-        request = folder / "second-factor-off"
-        request.write_text(args.user + "\n")
-        os.chown(request, owner.st_uid, owner.st_gid)
+        # The data directory is the service's: nothing in it is followed (see service_folder).
+        with service_folder.Folder.data_dir(data) as top, top.folder("requests") as folder:
+            folder.put(REQUEST, (args.user + "\n").encode())
     except PermissionError:
         print("Run this with sudo.", file=sys.stderr)
+        return 1
+    except service_folder.Unsafe as exc:
+        print(f"Nothing was changed: {exc}.", file=sys.stderr)
         return 1
     print(f"The running service turns it off for {args.user} within a few seconds.")
     return 0
@@ -526,8 +701,7 @@ def _emergency_reset(args: argparse.Namespace) -> int:
     clear text, and the clear text is printed on the terminal and nowhere else.
     """
 
-    from opstend import accounts, i18n
-    from opstend.api.account import RESET, RESET_ANSWER
+    from opstend import accounts, i18n, service_folder
     from opstend.api.auth import hash_password
     from opstend.config import Config
     from opstend.i18n import tr
@@ -578,36 +752,50 @@ def _emergency_reset(args: argparse.Namespace) -> int:
         return 1
 
     password = accounts.new_password()
-    folder = data / "requests"
     request = {
         "id": secrets.token_hex(8),
         "user": args.user,
         "password_hash": hash_password(password),
     }
-    owner = data.stat()
-    folder.mkdir(mode=0o700, exist_ok=True)
-    os.chown(folder, owner.st_uid, owner.st_gid)
-    (folder / RESET_ANSWER).unlink(missing_ok=True)
-    scratch = folder / f"{RESET}.{secrets.token_hex(4)}.new"
-    fd = os.open(scratch, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
-    with os.fdopen(fd, "w") as out:
-        out.write(json.dumps(request))
-    os.chown(scratch, owner.st_uid, owner.st_gid)
-    pending = folder / RESET
-    scratch.replace(pending)
+    # The data directory is the service's: nothing in it is followed (see service_folder).
+    try:
+        top = service_folder.Folder.data_dir(data)
+        with top:
+            folder = top.folder("requests")
+    except service_folder.Unsafe as exc:
+        say(f"{exc}.", sys.stderr)
+        say(tr("Nothing was changed."), sys.stderr)
+        return 1
+    with folder:
+        return _reset_through(folder, request, password, bool(args.user), say)
+
+
+def _reset_through(
+    folder: Any,
+    request: dict[str, Any],
+    password: str,
+    named: bool,
+    say: Callable[..., None],
+) -> int:
+    """Leave the reset request in `folder` and wait for the service's answer."""
+    from opstend.api.account import RESET, RESET_ANSWER
+    from opstend.i18n import tr
+
+    folder.unlink(RESET_ANSWER, missing_ok=True)
+    folder.put(RESET, json.dumps(request).encode())
     say(tr("Waiting for the OpsTend service on this machine to carry it out ..."))
 
     def answer() -> dict[str, Any] | None:
         try:
-            found = json.loads((folder / RESET_ANSWER).read_text())
-        except (OSError, ValueError):
+            found = json.loads(folder.read(RESET_ANSWER) or b"")
+        except ValueError:
             return None
         return found if isinstance(found, dict) and found.get("id") == request["id"] else None
 
-    result = _wait(answer, RESET_WAIT, lambda: not pending.exists())
+    result = _wait(answer, RESET_WAIT, lambda: not folder.exists(RESET))
     if result is None:
         try:
-            pending.unlink()  # still untouched: withdraw it, so that it cannot happen later
+            folder.unlink(RESET)  # still untouched: withdraw it, so that it cannot happen later
         except FileNotFoundError:  # the service took it just now: wait for what it did
             result = _wait(answer, RESET_TAKEN_WAIT)
         else:
@@ -624,10 +812,10 @@ def _emergency_reset(args: argparse.Namespace) -> int:
             )
         )
         return 1
-    (folder / RESET_ANSWER).unlink(missing_ok=True)
+    folder.unlink(RESET_ANSWER, missing_ok=True)
     status, user = result.get("status"), str(result.get("user", ""))
     if status != "done":
-        say(_reset_refusal(str(status), user, bool(args.user)))
+        say(_reset_refusal(str(status), user, named))
         return 1
     say(tr("Done. The new password of {user} is:", user=user))
     _show_secret(f"\n    {password}\n\n")
@@ -692,8 +880,17 @@ def _vpn(command: str) -> int:
     from opstend.vpn import system
 
     if command == "vpn-apply":
+        import subprocess
+
         wanted = system.SystemConfig.model_validate_json(sys.stdin.read(256 * 1024))
-        print("; ".join(system.apply(wanted)))
+        try:
+            done = system.apply(wanted)
+        except (subprocess.CalledProcessError, RuntimeError, OSError) as exc:
+            # The caller (an onboarding task, a job) shows these words: say what failed,
+            # e.g. WireGuard's own message, not a traceback.
+            print(exc, file=sys.stderr)
+            return 1
+        print("; ".join(done))
     elif command == "vpn-up":
         from opstend.workloads import address, isolation
 
@@ -702,6 +899,9 @@ def _vpn(command: str) -> int:
         from opstend.network import router
 
         print(router.restore())
+        from opstend.entry import hostside
+
+        print(hostside.restore_forwards())
 
         stored = system.read_config()
         if stored is not None:

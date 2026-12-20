@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ipaddress
+import re
 import shutil
 import socket
 import subprocess
@@ -16,6 +17,11 @@ from opstend.workloads.models import ID, Egress, Workload
 
 IMAGE = "docker.io/library/haproxy:3.2.28-alpine"
 CONFIG_PATH = "/usr/local/etc/haproxy/haproxy.cfg"
+# How often Podman checks that the forwarder reaches its service. Without an interval
+# the status stayed "starting" after every restart of the container; with it, `podman
+# ps` shows the truth within a minute. (Podman built without systemd, as on Alpine,
+# does not schedule it; `probe` still runs the check itself.)
+HEALTH_EVERY = "60s"
 
 
 def ports(w: Workload) -> list[tuple[ServiceSpec, PortSpec]]:
@@ -72,6 +78,9 @@ class Probe(Model):
     address: IPvAnyAddress
     port: int = Field(ge=1, le=65535)
     backend_ready: bool = True
+    # The port on the host when it is not `port` (beside the public entry). Left out
+    # otherwise, so that an agent of an earlier version reads the probe as before.
+    outside: int | None = Field(default=None, ge=1, le=65535)
 
 
 def _podman(*args: str) -> subprocess.CompletedProcess[str]:
@@ -79,6 +88,56 @@ def _podman(*args: str) -> subprocess.CompletedProcess[str]:
     if podman is None:
         raise FileNotFoundError("podman")
     return subprocess.run([podman, *args], capture_output=True, text=True, timeout=10)
+
+
+# `podman update --health-interval` exists from Podman 5.3 on. Older Podman keeps a
+# forwarder made without an interval that way until it is made anew (see
+# selfmanage.reconciler: a job in the maintenance window).
+UPDATES_HEALTH_FROM = (5, 3)
+
+
+def updates_health(version: str) -> bool:
+    """Whether the Podman that answered `podman --version` like this changes a running
+    container's health check interval in place."""
+    found = re.search(r"(\d+)\.(\d+)", version)
+    return found is not None and (int(found[1]), int(found[2])) >= UPDATES_HEALTH_FROM
+
+
+_FORWARDER = re.compile(r"^[a-z0-9][a-z0-9-]*-in-\d{1,5}$")
+
+
+def schedule_health_checks() -> list[str]:
+    """Forwarders made by earlier versions had no health check interval: after any
+    restart of the container Podman showed them as "starting" for good. Give them the
+    interval of new ones (run as root by the agent when it starts). Only Podman 5.3 or
+    newer changes it in place; for older Podman the leader makes them anew in the
+    maintenance window. Returns the forwarders changed."""
+    try:
+        if not updates_health(_podman("--version").stdout):
+            return []
+        listed = _podman(
+            "ps", "--all", "--filter", "label=opstend.workload", "--format", "{{.Names}}"
+        )
+    except (OSError, subprocess.SubprocessError):
+        return []
+    changed = []
+    for name in listed.stdout.split():
+        if not _FORWARDER.match(name):
+            continue
+        found = _podman(
+            "container", "inspect", "--format",
+            '{{.Name}} {{.Config.Healthcheck.Interval}} {{index .Config.Labels "opstend.workload"}}',
+            name,
+        )  # fmt: skip
+        parts = found.stdout.split()
+        if found.returncode or len(parts) != 3 or parts[0] != name:
+            continue  # gone meanwhile, or without any health check
+        _, interval, workload = parts
+        if interval != "0s" or name.rpartition("-in-")[0] != workload:
+            continue
+        if not _podman("update", f"--health-interval={HEALTH_EVERY}", name).returncode:
+            changed.append(name)
+    return changed
 
 
 def probe(wanted: Probe) -> str:
@@ -95,15 +154,16 @@ def probe(wanted: Probe) -> str:
     if running != "true":
         return tr("Forwarder {name} stopped (exit code {code})", name=name, code=code or "?")
     published = _podman("port", name, f"{wanted.port}/tcp")
+    outside = wanted.outside or wanted.port
     addresses = []
     for line in published.stdout.splitlines():
         try:
             host, port = line.rsplit(":", 1)
-            if int(port) == wanted.port:
+            if int(port) == outside:
                 addresses.append(ipaddress.ip_address(host.strip("[]")))
         except ValueError:
             continue
-    shown = endpoint(str(wanted.address), wanted.port)
+    shown = endpoint(str(wanted.address), outside)
     if published.returncode or wanted.address not in addresses:
         return tr(
             "Forwarder {name} has no published TCP port at {endpoint}", name=name, endpoint=shown
@@ -113,7 +173,7 @@ def probe(wanted: Probe) -> str:
         address = ipaddress.ip_address("127.0.0.1" if address.version == 4 else "::1")
     try:
         # Podman's publication can fail even with a running forwarder.
-        with socket.create_connection((str(address), wanted.port), timeout=3):
+        with socket.create_connection((str(address), outside), timeout=3):
             pass
     except OSError:
         return tr("Published TCP port {endpoint} does not answer", endpoint=shown)

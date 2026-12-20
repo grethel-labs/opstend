@@ -162,6 +162,16 @@ sauvegarde, la nouvelle définition d'abord sur une copie des données, puis la 
 les vérifications, et en cas d'échec le retour à l'ancienne définition, à ses images et
 aux données de juste avant.
 
+**Images construites à partir des sources.** Un service que l'adaptateur construit à partir
+des sources n'a pas de digest dans un registre : l'offre nomme son image par l'ID que la
+construction a produit (`name:tag@sha256:…`, la construction dans le bac à sable de la
+nouvelle version) et dit à partir de quel commit de quel dépôt elle est construite. Avant
+l'essai sur la copie, exactement cette image est apportée sur l'hôte de l'application
+depuis un hôte qui l'a. Si plus aucun hôte ne l'a, ou si la version n'a jamais été
+construite, le commit de l'adaptateur est d'abord construit sur l'hôte de l'application
+(une construction de la même source déjà présente y est réutilisée). Une image d'un
+registre dans le même adaptateur a toujours besoin de son digest, comme avant.
+
 **Ce que la copie peut atteindre.** La copie de la nouvelle définition reçoit la voie de
 sortie que décrit **la nouvelle définition**, pas l'ancienne : un logiciel qui a besoin
 d'un hôte que seule la nouvelle version nomme (le service de modèles télécharge les
@@ -235,6 +245,19 @@ déplace l'analyse.
 
 Les [paramètres](../adapters.md#commands-and-settings) modifiés et une image à vous pour
 l'entrée publique sont essayés de la même façon.
+
+**Quand aucun essai n'est possible.** Une application dont les téléchargements (volumes
+avec `backup: false`, comme les modèles d'un moteur d'IA) ne tiennent pas une seconde fois
+sur son hôte ne peut pas être essayée sur une copie : la copie devrait les retélécharger
+sur le même disque. Rien ne change alors, et la mise à jour indique *Aucun essai sur une
+copie n'a été possible* et pourquoi (par exemple *Une copie nécessite 36.0 GB ; l'hôte a
+20.0 GB de libre et en réserve 2.0 GB pour ses applications.*). Elle propose **Mettre à
+jour sans essai**. Cette tâche le dit dans son aperçu, attend une personne et n'est jamais
+approuvée par la politique, par Zorec ou une autre IA, par un jeton d'API ni par un lien
+dans un message : seule une personne connectée à OpsTend peut l'approuver. Les sauvegardes
+avant la mise à jour (étapes 1 et 3) et le retour en arrière en cas d'échec (étape 5)
+restent inchangés. Si les téléchargements tiennent au moment où elle s'exécute, l'essai a
+lieu quand même.
 
 ## Ce que la copie peut atteindre
 

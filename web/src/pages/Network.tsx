@@ -15,7 +15,7 @@ type Rule = { id: string; name: string; action: string; src: string; dst: string
 type Forward = { id: string; name: string; protocol: string; interface: string; external_port: string; target: string; target_port: string | null; enabled: boolean; source: string; source_id: string };
 type NetworkData = {
   devices: Device[]; clients: Client[]; networks: Net[]; firewall: Rule[]; forwards?: Forward[]; insights: Insight[];
-  tunnels: { id: string; name: string; a_host: string; b_host: string; up: boolean }[];
+  tunnels: { id: string; name: string; kind: string; a_host: string; b_host: string; a_name: string; b_name: string; up: boolean | null; source: string; remote: string | null; networks: string[] }[];
 };
 
 export function Network() {
@@ -88,7 +88,23 @@ function NetOverview({ data }: { data: NetworkData }) {
       <div className="grid cols-2">
         <Card title={t("VPN tunnels")} flush>
           {data.tunnels.length === 0 && <Empty>–</Empty>}
-          {data.tunnels.map((tn) => <div key={tn.id} className="item small"><div className="row between"><b>{tn.name}</b><Pill state={tn.up ? "ok" : "critical"}>{tn.up ? t("up") : t("down")}</Pill></div><span className="muted mono">{tn.a_host} ⇄ {tn.b_host}</span></div>)}
+          {data.tunnels.map((tn) => (
+            <div key={tn.id} className="item small" data-testid="vpn-tunnel">
+              <div className="row between">
+                <b>{tn.name}</b>
+                {tn.up === null
+                  ? <Pill state="unknown" />
+                  : <Pill state={tn.up ? "ok" : "critical"}>{tn.up ? t("up") : t("down")}</Pill>}
+              </div>
+              <span className="muted mono">{tn.a_name} ⇄ {tn.b_name}</span>
+              <span className="muted small">
+                {tn.source === "vpn" ? t("OpsTend VPN") : tn.source === "unifi" ? "UniFi" : tn.source}
+                {tn.remote ? ` · ${tn.remote}` : ""}
+                {tn.networks.length > 0 ? ` · ${tn.networks.join(", ")}` : ""}
+              </span>
+            </div>
+          ))}
+          {data.tunnels.some((tn) => tn.source === "vpn") && <div className="item small"><a href={href("/network/vpn")}>{t("Show the VPN")}</a></div>}
         </Card>
         <PublicEntries />
       </div>

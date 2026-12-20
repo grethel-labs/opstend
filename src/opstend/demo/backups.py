@@ -9,7 +9,7 @@ from typing import Any
 from opstend.core.models import NodeState, utcnow
 from opstend.core.store import Store
 from opstend.i18n import tr
-from opstend.workloads import configure, updates
+from opstend.workloads import configure, locations, updates
 from opstend.workloads.backups import (
     KIND,
     Backup,
@@ -139,8 +139,20 @@ def carry_out(store: Store, action: str, p: dict[str, Any]) -> dict[str, Any]:
     if action == "workload.delete_backup":
         store.delete(KIND, record.id)
     elif action == "workload.offsite_push":
-        record.outside = {"state": "copied", "at": utcnow().isoformat(), "snapshot": "0" * 64}
-        store.put(KIND, record.id, record.model_dump(mode="json"))
+        if loc := locations.chosen(store, p.get("location")):
+            copied = {"state": "copied", "at": utcnow().isoformat(), "snapshot": "0" * 64}
+            record.outside = {**(record.outside or {}), loc.id: copied}
+            store.put(KIND, record.id, record.model_dump(mode="json"))
+    elif action == "workload.offsite_verify":
+        loc = locations.chosen(store, p.get("location"))
+        if loc and not p.get("state_only"):
+            outside = dict(record.outside or {})
+            verified_copy: dict[str, Any] = dict(outside.get(loc.id, {}))
+            if verified_copy.get("state") == "copied":
+                verified_copy["verified"] = {"at": utcnow().isoformat(), "checked": ["demo"]}
+                verified_copy.pop("verify_failed", None)
+                record.outside = {**outside, loc.id: verified_copy}
+                store.put(KIND, record.id, record.model_dump(mode="json"))
     elif action == "workload.verify_backup":
         record.restore_test = RestoreTest(ok=True, host_id=record.host_id)
         store.put(KIND, record.id, record.model_dump(mode="json"))

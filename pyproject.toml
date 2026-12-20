@@ -11,10 +11,12 @@ dependencies = [
     "cryptography>=48",  # ML-KEM (join handover), see opstend.secrets
     "fastapi>=0.115",
     "httpx>=0.28",
+    # Checks the input of panel actions against the service's schema (opstend.workloads.panel).
+    "jsonschema>=4.23",
     "mcp>=2.3,<3",
     # 1.46.0 breaks FastAPI's built-in telemetry (every request fails). Earlier versions
     # install their updates without the tested versions, so the package itself says it.
-    "opentelemetry-api<1.46",
+    "opentelemetry-api<1.47",
     "pydantic>=2.12",
     "pyjwt[crypto]>=2.10",
     # SNMP v2c and v3 for network sources (opstend.network.sources.snmp); pure Python.
@@ -46,6 +48,7 @@ dev = [
     "pytest>=8.3",
     "pytest-asyncio>=0.24",
     "pytest-xdist>=3.8.0",
+    "sigstore>=3.6",  # the scanner proof (security/scanner_trust.py) is checked in tests
     # A real SNMP agent for the tests, answering from a recorded walk.
     "snmpsim>=1.2.2,<2",
     "pysmi>=2.0.0,<3",  # snmpsim imports it without declaring it
@@ -61,7 +64,9 @@ build-backend = "hatchling.build"
 path = "src/opstend/__init__.py"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/opstend"]
+# The package, and the documentation as text: Zorec searches it (opstend.docs_search).
+include = ["/src/opstend", "/docs/**/*.md"]
+sources = { "src" = "", "docs" = "opstend/docs" }
 artifacts = ["src/opstend/api/static/**"]
 
 [tool.hatch.build.targets.wheel.force-include]
@@ -71,7 +76,7 @@ artifacts = ["src/opstend/api/static/**"]
 "pyproject.toml" = "opstend/service/locked/pyproject.toml"
 
 [tool.hatch.build.targets.sdist]
-include = ["src/opstend", "packaging/install.sh", "README.md", "LICENSE"]
+include = ["src/opstend", "docs/**/*.md", "packaging/install.sh", "README.md", "LICENSE"]
 artifacts = ["src/opstend/api/static/**"]
 
 [tool.pytest.ini_options]

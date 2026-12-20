@@ -7,3 +7,18 @@ def test_linear_work_passes_and_quadratic_work_fails():
     assert growth(lambda n: sum(range(n)), lambda n: n, 200_000) < LINEAR_AT_MOST
     quadratic = growth(lambda n: sum(i ^ j for i in range(n) for j in range(n)), lambda n: n, 150)
     assert quadratic > LINEAR_AT_MOST, quadratic
+
+
+def test_a_noisy_round_does_not_fail_linear_work():
+    """Regression (#265): the linear reply parser measured 8.98 once on Python 3.15 in CI."""
+    calls = {"large": 0}
+
+    def work(n):
+        extra = 1
+        if n > 100_000:
+            calls["large"] += 1
+            # The first round of large runs is disturbed, as by a busy neighbour.
+            extra = 20 if calls["large"] <= 5 else 1
+        return sum(range(n * extra))
+
+    assert growth(work, lambda n: n, 50_000) < LINEAR_AT_MOST
