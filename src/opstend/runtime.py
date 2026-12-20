@@ -1814,8 +1814,16 @@ class Runtime:
                 for step in job.steps
             )
             app_job = any(step.action == operations.ACTION for step in job.steps)
+            # A review of the rule `autonomous` and the takeover of a passed one: the
+            # policy approved them by its narrow rule, which holds unless the category
+            # only reports (core.policy, `reviewed`). Only the policy approves jobs with
+            # these keys (a job from outside cannot name a review).
+            reviewed = (job.idempotency_key or "").startswith("app-update-review")
+            allowed = Autonomy(level) == Autonomy.AUTO or (
+                reviewed and Autonomy(level) != Autonomy.OBSERVE
+            )
             if (
-                Autonomy(level) != Autonomy.AUTO
+                not allowed
                 or (host_job and not self.host_changes.full_automation)
                 or (app_job and not self.application_operations.full_automation)
             ):

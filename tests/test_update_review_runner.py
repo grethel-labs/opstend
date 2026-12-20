@@ -320,3 +320,28 @@ async def test_an_adapter_update_that_changes_no_image_is_reviewed(rt):
     rid = await reviews.begin(p, "policy")
     r = await finished(reviews, rid)
     assert r.state == ReviewState.PASSED and r.images == {}
+
+
+async def test_the_rules_look_keeps_a_reviewed_job_the_policy_approved(rt):
+    # Found live: a review job of a newer version was asked again at once ("the
+    # automation rules changed"), since its category only proposes.
+    from opstend.core.jobs import Job, JobState, Step
+    from opstend.core.policy import Autonomy, Category
+
+    rt.governor.policy.autonomy[Category.UPGRADE] = Autonomy.PROPOSE
+    rt.policy.autonomy[Category.UPGRADE] = Autonomy.PROPOSE
+    rid = "kuma:" + "a" * 12
+
+    async def made(key):
+        job = Job(title="t", category="upgrade", target="workload/kuma", reason="r",
+                  steps=[Step(action="app.update.review", params=params(review=rid))],
+                  idempotency_key=key, requested_by="system")  # fmt: skip
+        return await rt.engine.preview(job, auto_approve=True)
+
+    reviewed = await made(f"app-update-review-start:{rid}")
+    assert reviewed.state == JobState.SCHEDULED
+    await rt._follow_policy()
+    assert rt.engine.get(reviewed.id).state == JobState.SCHEDULED
+    rt.policy.autonomy[Category.UPGRADE] = Autonomy.OBSERVE
+    await rt._follow_policy()
+    assert rt.engine.get(reviewed.id).state == JobState.AWAITING_APPROVAL
