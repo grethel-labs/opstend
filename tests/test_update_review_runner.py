@@ -4,9 +4,7 @@ takeover job (docs/design-autonomous-updates.md, "The review", "The plan and the
 import asyncio
 
 import pytest
-from fastapi.testclient import TestClient
 
-from opstend.api.app import build_app
 from opstend.builder.trial import Outcome
 from opstend.config import Config
 from opstend.runtime import Runtime
@@ -20,12 +18,16 @@ NEW = "ghcr.io/acme/kuma:2.1@sha256:" + "c" * 64
 
 
 @pytest.fixture
-def rt():
+async def rt():
+    # Started on the test's own loop, not in a TestClient thread (see the first test).
     runtime = Runtime(Config(), demo=True, demo_delay=0.0)
-    with TestClient(build_app(runtime)):
+    await runtime.start()
+    try:
         doc = runtime.store.get("workload", "kuma")
         runtime.store.put("workload", "kuma", {**doc, "updates": "autonomous"})
         yield runtime
+    finally:
+        await runtime.stop()
 
 
 def params(**more):
@@ -40,6 +42,14 @@ def reviews_of(rt, tools):
 async def finished(reviews, rid):
     await asyncio.wait_for(reviews.tasks[rid], 5)
     return store.get(reviews.rt.store, rid)
+
+
+async def test_the_runtime_runs_on_the_tests_own_loop(rt):
+    # One loop, one thread, as in production: the raft heartbeat in a second thread can
+    # apply an entry before its writer registered to hear of it, and the write then waits
+    # out its whole timeout (a flaky TimeoutError under load).
+    loop = asyncio.get_running_loop()
+    assert rt._tasks and all(task.get_loop() is loop for task in rt._tasks)
 
 
 async def test_a_review_job_stores_the_review_and_runs_it(rt):
@@ -268,7 +278,7 @@ async def test_a_trial_that_cannot_be_made_now_is_made_again_later(rt):
     assert any(e["action"] == "update.review.not_now" for e in rt.audit.entries(limit=50))
 
 
-def test_live_tools_tell_a_trial_that_could_not_be_made_from_a_failed_one(rt, monkeypatch):
+async def test_live_tools_tell_a_trial_that_could_not_be_made_from_a_failed_one(rt, monkeypatch):
     from opstend.workloads.models import Workload
     from opstend.workloads.reviews.model import new_review
     from opstend.workloads.reviews.steps import NotNow
@@ -282,7 +292,7 @@ def test_live_tools_tell_a_trial_that_could_not_be_made_from_a_failed_one(rt, mo
     w = Workload.model_validate(rt.store.get("workload", "kuma"))
     tools = LiveTools(rt, new_review("kuma", "patch", "2.0.1", "2.1", {"app": NEW}), w)
     with pytest.raises(NotNow):
-        asyncio.run(tools.try_copy([]))
+        await tools.try_copy([])
 
 
 async def test_a_cancel_another_node_stored_is_not_overwritten(rt):
@@ -492,7 +502,7 @@ async def test_the_rules_look_asks_again_when_what_the_pass_rested_on_changed(rt
     assert not await asked()
 
 
-def test_a_trial_of_an_adapter_the_catalog_moved_on_from_is_not_made(rt, monkeypatch):
+async def test_a_trial_of_an_adapter_the_catalog_moved_on_from_is_not_made(rt, monkeypatch):
     from opstend.workloads.models import Workload
     from opstend.workloads.reviews.model import new_review
     from opstend.workloads.reviews.steps import NotNow
@@ -512,7 +522,7 @@ def test_a_trial_of_an_adapter_the_catalog_moved_on_from_is_not_made(rt, monkeyp
 
     monkeypatch.setattr(rt.backend, "backup_ops", lambda: Ops(), raising=False)
     with pytest.raises(NotNow):
-        asyncio.run(tools.try_copy([]))
+        await tools.try_copy([])
 
 
 async def test_a_review_without_new_images_says_nothing_was_scanned(rt):
