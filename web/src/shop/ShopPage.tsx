@@ -68,7 +68,7 @@ export function ShopPage() {
   }
 
   const status = data.checked_at
-    ? (data.next_check_at
+    ? (data.next_check_at && data.interval_hours !== null
       ? t("Catalog and updates are fetched automatically. Last checked {when} in {sources}, next check at {time}.", {
         when: when(data.checked_at, lang), sources: tn("{count} source", "{count} sources", data.sources),
         time: new Date(data.next_check_at).toLocaleTimeString(lang, { hour: "2-digit", minute: "2-digit" }),
