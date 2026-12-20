@@ -60,6 +60,7 @@ from opstend.api import (
     secrets_api,
     setup_restore,
     token_settings,
+    update_reviews_api,
     validation,
     vulnerability_api,
     zorec_api,
@@ -922,6 +923,7 @@ def build_app(rt: Runtime, sessions: Sessions | None = None) -> FastAPI:
     secrets_api.routes(app, rt, admin, interactive)
     build_sources_api.routes(app, rt, viewer, interactive)
     entry_api.routes(app, rt, viewer, operator, admin)
+    update_reviews_api.routes(app, rt, viewer, operator, admin)
     model_service_api.routes(app, rt, admin, operator, viewer)
     vulnerability_api.routes(app, rt, viewer, operator, admin)
     identity_api.routes(app, rt, sessions, admin, interactive, set_cookie)

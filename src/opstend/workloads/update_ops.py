@@ -142,9 +142,16 @@ class UpdateOps(BackupOps):
         return target, {n: i for n, i in images.items() if n not in built}
 
     async def update(
-        self, workload_id: str, images: dict[str, str], untried: bool = False
+        self,
+        workload_id: str,
+        images: dict[str, str],
+        untried: bool = False,
+        *,
+        only_try: bool = False,
+        inspect: trials.Inspect | None = None,
     ) -> dict[str, Any]:
-        """Update to `images`, tried on a copy first. `untried`: see `change`."""
+        """Update to `images`, tried on a copy first. `untried`: see `change`. `only_try`:
+        a review (`workloads.reviews`): only the copy, see `change`."""
         current = self.running(workload_id)
         built, pulled = await self._from_source(current, images)
         try:
@@ -179,8 +186,11 @@ class UpdateOps(BackupOps):
             ),
             failed=failed,
             untried=untried,
+            only_try=only_try,
+            inspect=inspect,
         )
-        await self._installed(current.id, images)
+        if not only_try:
+            await self._installed(current.id, images)
         return result
 
     async def update_adapter(
@@ -191,6 +201,9 @@ class UpdateOps(BackupOps):
         images: dict[str, str] | None,
         values: dict[str, Any] | None = None,
         untried: bool = False,
+        *,
+        only_try: bool = False,
+        inspect: trials.Inspect | None = None,
     ) -> dict[str, Any]:
         """Build the application again from a newer version of its adapter, on the same
         careful path as an update: tried on a copy of the data first, with the way out
@@ -270,11 +283,19 @@ class UpdateOps(BackupOps):
                 failed=failed,
                 way_out=target.network,
                 untried=untried,
+                only_try=only_try,
+                inspect=inspect,
             )
         except Exception:
             for secret_id in made.values():
                 await self.write({"op": "delete", "kind": "secret", "id": secret_id})
             raise
+        if only_try:
+            # The copy is gone; secrets made for the new version are made again when it
+            # is taken over.
+            for secret_id in made.values():
+                await self.write({"op": "delete", "kind": "secret", "id": secret_id})
+            return result
         await self._installed(current.id, offered.images, adapter=found.version)
         return {**result, "adapter": found.version, **({"built": built} if built else {})}
 
@@ -430,6 +451,8 @@ class UpdateOps(BackupOps):
         failed: Callable[[str, bool], Awaitable[None]],
         way_out: NetworkPolicy | None = None,
         untried: bool = False,
+        only_try: bool = False,
+        inspect: trials.Inspect | None = None,
     ) -> dict[str, Any]:
         """Prove `target` on a copy of the data, switch to it, or go back to `current`.
         The copy reaches what `current` may reach, or `way_out` when given: the network
@@ -439,6 +462,10 @@ class UpdateOps(BackupOps):
         a second time) cannot be tried. Then nothing changes, and `failed` hears that no
         trial was possible, unless `untried`: a person approved the change without its
         trial (`jobs.PERSON`). The backup right before the switch stays the way back.
+
+        `only_try` (a review): the copy only, and nothing else changes. `inspect` runs
+        while the copy is up (probes). Returns `{"outcome", "no_trial"}`; `failed` is not
+        called, since nothing was attempted on the application.
         """
         side, _host = self.side(current.host_id or "")
         # Going back means these exact images, not whatever their tags point to later.
@@ -463,10 +490,16 @@ class UpdateOps(BackupOps):
         proof: Backup | None = None
         if has_data:
             proof = await self.backup(current.id, BackupKind.BEFORE_UPDATE)
-            outcome = await self.rehearse(proof, target, way_out, partial=True)
+            try:
+                outcome = await self.rehearse(proof, target, way_out, partial=True, inspect=inspect)
+            finally:
+                if only_try:
+                    await self.delete(proof.id)
         else:
-            outcome = await self._try_without_data(current, target, side, way_out)
+            outcome = await self._try_without_data(current, target, side, way_out, inspect)
         no_trial = backups.not_staged(outcome.not_staged) if outcome.not_staged else ""
+        if only_try:
+            return {"outcome": outcome, "no_trial": no_trial}
         if no_trial and not untried:
             await failed(no_trial, True)
             raise RuntimeError(
@@ -601,7 +634,12 @@ class UpdateOps(BackupOps):
         return result.code, result.stdout
 
     async def _try_without_data(
-        self, current: Workload, target: Workload, side: Side, way_out: NetworkPolicy | None = None
+        self,
+        current: Workload,
+        target: Workload,
+        side: Side,
+        way_out: NetworkPolicy | None = None,
+        inspect: trials.Inspect | None = None,
     ) -> trials.Outcome:
         """Try `target` in an empty sandbox, with the way out (or `way_out`) and the
         caches of `current`."""
@@ -625,7 +663,7 @@ class UpdateOps(BackupOps):
             await self.follow_secrets()
             return await backups.try_out(
                 sandbox, side, self.vault, self.pull, production=current,
-                seen_by=self.watch_start(sandbox), say=self.say, partial=True,
+                seen_by=self.watch_start(sandbox), say=self.say, partial=True, inspect=inspect,
             )  # fmt: skip
         finally:
             await self.write({"op": "delete", "kind": backups.SANDBOX, "id": sandbox.id})

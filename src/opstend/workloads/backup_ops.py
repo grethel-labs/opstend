@@ -618,6 +618,7 @@ class BackupOps:
         snapshot: Workload,
         way_out: NetworkPolicy | None = None,
         partial: bool = False,
+        inspect: trials.Inspect | None = None,
     ) -> trials.Outcome:
         """Run `snapshot` on the backup's data in a sealed sandbox on the application's host.
         It reaches what the application in operation may reach (or `way_out`, the network
@@ -636,7 +637,7 @@ class BackupOps:
         outcome = await backups.rehearse(
             record, snapshot, side, storage, self.pull, self.vault, production=production,
             seen_by=self.watch_start(snapshot), say=self.say, way_out=way_out,
-            key=await self.key(record.workload_id), partial=partial,
+            key=await self.key(record.workload_id), partial=partial, inspect=inspect,
         )  # fmt: skip
         record.sandbox = None
         await self.save(record)

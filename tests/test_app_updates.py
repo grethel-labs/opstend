@@ -545,3 +545,34 @@ def test_a_failed_check_is_named_with_what_it_said():
         "Failed checks: The API port accepts connections: curl: (7) refused; "
         "The outbound proxy answers"
     )
+
+
+# --- a review only tries (workloads.reviews) ------------------------------------------
+
+
+async def test_a_review_tries_the_copy_and_changes_nothing(monkeypatch):
+    log, store, ops = setup(monkeypatch)
+    seen = []
+
+    async def inspect(copy, runner):
+        seen.append(copy.id)
+        return ["probed"]
+
+    before = store.get("workload", "notes")
+    tried = await ops.update("notes", {"web": NEW}, only_try=True, inspect=inspect)
+    assert tried["outcome"].ok and tried["no_trial"] == ""
+    assert tried["outcome"].inspected == ["probed"]
+    assert seen and seen[0] != "notes"
+    # Only the exact digests of what runs are recorded, as before any update.
+    after = store.get("workload", "notes")
+    assert {**after, "pins": {}} == {**before, "pins": {}}
+    assert not any("rm -f --time 10 --depend notes-web" in x for x in log)
+    assert not store.list("backup")  # the copy's backup is gone again
+
+
+async def test_a_review_that_fails_on_the_copy_reports_and_marks_nothing(monkeypatch):
+    _log, store, ops = setup(monkeypatch, bad=NEW)
+    tried = await ops.update("notes", {"web": NEW}, only_try=True)
+    assert not tried["outcome"].ok
+    assert not store.get("app_update", "notes")["failed"]
+    assert store.get("workload", "notes")["state"] == "running"

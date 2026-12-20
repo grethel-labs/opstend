@@ -94,6 +94,9 @@ class Observations:
     updates: list[Update] = field(default_factory=list)
     backups: list[dict[str, Any]] = field(default_factory=list)
     app_updates: list[dict[str, Any]] = field(default_factory=list)
+    # Reviews of the update rule `autonomous`, and whether every node can read them.
+    update_reviews: list[dict[str, Any]] = field(default_factory=list)
+    reviews_ok: bool = False
     # Release notes and advisories of applications (see workloads.upstream).
     app_notes: list[dict[str, Any]] = field(default_factory=list)
     # Newer adapter versions: {"workload", "offer" (AdapterUpdate), "steps", "curated"}.
@@ -584,7 +587,7 @@ class Reconciler:
         out += recovery.propose(obs.workloads, obs.backups, obs.nodes, obs.hosts, now, obs.name)
         out += app_updates.propose(
             obs.workloads, obs.app_updates, obs.name, obs.adapter_updates,
-            obs.app_notes, obs.findings,
+            obs.app_notes, obs.findings, obs.update_reviews, obs.reviews_ok,
         )  # fmt: skip
         # The setting for security updates decides which of them run at once.
         out += service_uses.propose(obs.rewires, obs.name)
@@ -766,7 +769,9 @@ class Reconciler:
                 state="needs_operator",
                 job_id=failed.id,
             )
-        decision = self.governor.decide(p.category, budget, urgent=p.urgent, now=now)
+        decision = self.governor.decide(
+            p.category, budget, urgent=p.urgent, now=now, reviewed=p.reviewed
+        )
         verdict = Verdict(decision.verdict)
         if p.ask and verdict in (Verdict.RUN, Verdict.WAIT_WINDOW, Verdict.BLOCKED):
             # Cooldown and budget bound what runs by itself; a job that waits for a
