@@ -902,3 +902,28 @@ test.describe(() => {
     await expect(kept.locator("pre")).toContainText("line 0");
   });
 });
+
+// Changes the look schedule of the demo, so it runs here with the tests that change it.
+test("an administrator sets how often OpsTend looks, and the status line follows", async ({ page }) => {
+  await page.goto("/#/apps/sources");
+  const box = page.getByTestId("look-schedule");
+  await expect(box).toBeVisible();
+  const hours = box.getByRole("spinbutton");
+  await hours.fill("12");
+  await box.getByRole("button", { name: "Save" }).click();
+  await expect(box.getByText("Saved.")).toBeVisible();
+  await expect.poll(async () => (await page.request.get("/api/catalog/look")).json()).toEqual({ interval_hours: 12 });
+  await hours.fill("30");
+  await expect(box.getByRole("button", { name: "Save" })).toBeDisabled();
+  await box.getByLabel("Only when I ask").check();
+  await box.getByRole("button", { name: "Save" }).click();
+  await expect.poll(async () => (await page.request.get("/api/catalog/look")).json()).toEqual({ interval_hours: null });
+  await page.goto("/#/apps");
+  await expect(page.getByTestId("shop-status")).toContainText("Checks run when you ask");
+  // Put it back for the tests that follow.
+  await page.goto("/#/apps/sources");
+  await box.getByLabel("Only when I ask").uncheck();
+  await hours.fill("6");
+  await box.getByRole("button", { name: "Save" }).click();
+  await expect(box.getByText("Saved.")).toBeVisible();
+});
