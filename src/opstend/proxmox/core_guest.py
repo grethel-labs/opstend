@@ -1335,7 +1335,7 @@ def _drop_login(ctx: Ctx, st: dict[str, Any]) -> None:
     with contextlib.suppress(Exception):
         gexec(
             ctx, st,
-            ["sh", "-c", f"rm -f /home/{SETUP_USER}/.ssh/authorized_keys /etc/sudoers.d/90-*"],
+            ["sh", "-c", f"rm -f /home/{SETUP_USER}/.ssh/authorized_keys /etc/sudoers.d/90-cloud-init-users"],
             timeout=60,
         )  # fmt: skip
     forget_login(ctx, str(st["id"]))
