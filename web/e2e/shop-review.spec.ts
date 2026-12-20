@@ -27,14 +27,17 @@ test("Zorec's report shows the six steps, the probes and the plan with its butto
   await expect.poll(() => asked).toEqual([{ action: "now" }]);
 });
 
-test("a held review is resumed by a person; other reasons wait for an administrator", async ({ page }) => {
+test("a held review is resumed by a person", async ({ page }) => {
   await api(page, review({ state: "waits", reasons: [{ text: "You held the takeover.", kind: "held" }], scheduled_for: null }));
   await page.goto("/#/apps/ai/updates/ai%3A1.7.0");
   await expect(page.getByRole("button", { name: "Take over now" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Move" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Approve the takeover" })).toHaveCount(0);
+});
+
+test("other reasons of a waiting review wait for an administrator", async ({ page }) => {
   await api(page, review({ state: "waits", reasons: [{ text: "It may reach more than the running version.", kind: "wider_rights" }], scheduled_for: null }));
-  await page.goto("/#/apps/ai/updates/ai%3A1.7.0?x=1");
+  await page.goto("/#/apps/ai/updates/ai%3A1.7.0");
   await expect(page.getByText("It may reach more than the running version.")).toBeVisible();
   await expect(page.getByRole("button", { name: "Approve the takeover" })).toBeVisible();
 });
