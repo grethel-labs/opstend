@@ -1,0 +1,271 @@
+"""A service's own VM on a Proxmox VE server (run as root: `opstend guest-vm`).
+
+The VM backend of applications (`workloads.backends.proxmox_vm`). Everything that only
+root can do is here, validated, and nothing else: downloading the pinned Debian image into
+the `import` storage (checked against its checksum first), writing the cloud-init snippet
+and creating the VM from it with `qm`. Starting, stopping, backing up and the address are
+done through the Proxmox API (`adapters.proxmox`). Input is JSON on stdin, `action`:
+
+- `create`: make and start a VM with a system disk and a second disk for the data.
+  Prints `{"vmid": …, "mac": …, "storage": …}`.
+- `finish`: after the first boot, take the snippet away (it holds a private key).
+- `remove`: stop and destroy a VM this command made (tag `opstend-vm`), with the snippet.
+
+The snippet lives in the `snippets` storage with mode 0600, only until `finish`.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import ipaddress
+import json
+import re
+import subprocess
+import sys
+import time
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any, Literal
+
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, ValidationError, field_validator
+
+from opstend.proxmox import directory_vm as shared
+from opstend.workloads.backends import vm
+
+TAG = "opstend-vm"
+Run = shared.Run
+# A VM id range an operator may keep these VMs in (the lab does).
+MIN_ID = 100
+
+
+class Request(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    action: Literal["create", "finish", "remove"]
+    vmid: int | None = Field(default=None, ge=MIN_ID)
+    name: str = ""
+    bridge: str = Field(default="", max_length=15)
+    address: str = ""  # with its prefix; empty: the network's DHCP gives one
+    gateway: str = ""
+    nameservers: list[str] = Field(default_factory=list, max_length=3)
+    storage: str = Field(default="", max_length=64)  # "" = chosen here
+    memory_mb: int = Field(default=vm.Size.memory_mb, ge=512, le=65536)
+    cores: int = Field(default=vm.Size.cores, ge=1, le=32)
+    disk_gb: int = Field(default=vm.Size.disk_gb, ge=4, le=1024)
+    data_gb: int = Field(default=vm.Size.data_gb, ge=1, le=8192)
+    id_from: int = Field(default=0, ge=0)  # keep the VM in this id range (0: any free id)
+    id_to: int = Field(default=0, ge=0)
+    host_key: SecretStr = SecretStr("")
+    host_key_public: str = ""
+    setup_key: str = ""
+
+    @field_validator("name")
+    @classmethod
+    def _name(cls, v: str) -> str:
+        if v and not vm.NAME.fullmatch(v):
+            raise ValueError("not a host name")
+        return v
+
+    @field_validator("bridge")
+    @classmethod
+    def _bridge(cls, v: str) -> str:
+        if v and not shared.BRIDGE.fullmatch(v):
+            raise ValueError("not a bridge name")
+        return v
+
+    @field_validator("storage")
+    @classmethod
+    def _storage(cls, v: str) -> str:
+        if v and not shared.STORAGE.fullmatch(v):
+            raise ValueError("not a storage name")
+        return v
+
+    @field_validator("address")
+    @classmethod
+    def _address(cls, v: str) -> str:
+        if v:
+            iface = ipaddress.IPv4Interface(v)
+            if not iface.ip.is_private or iface.network.prefixlen > 30:
+                raise ValueError("not a private address with its prefix")
+            v = str(iface)
+        return v
+
+    @field_validator("gateway")
+    @classmethod
+    def _gateway(cls, v: str) -> str:
+        return str(ipaddress.IPv4Address(v)) if v else v
+
+    @field_validator("nameservers")
+    @classmethod
+    def _nameservers(cls, v: list[str]) -> list[str]:
+        return [str(ipaddress.IPv4Address(s)) for s in v]
+
+    @field_validator("host_key_public", "setup_key")
+    @classmethod
+    def _public(cls, v: str) -> str:
+        v = " ".join(v.split()[:2])
+        if v and not shared.ED25519_PUBLIC.fullmatch(v):
+            raise ValueError("not a public ed25519 key")
+        return v
+
+    def checked(self) -> Request:
+        if self.action == "create":
+            missing = [n for n in ("name", "bridge", "host_key_public", "setup_key")
+                       if not getattr(self, n)]  # fmt: skip
+            if missing or not self.host_key.get_secret_value():
+                raise ValueError("create needs " + ", ".join(missing or ["host_key"]))
+            if bool(self.address) != bool(self.gateway):
+                raise ValueError("an address and a gateway go together")
+            if self.address and (
+                ipaddress.IPv4Address(self.gateway)
+                not in ipaddress.IPv4Interface(self.address).network
+            ):
+                raise ValueError("the gateway is not in the address's network")
+            if self.id_to < self.id_from:
+                raise ValueError("the id range is empty")
+            if self.id_from and self.id_from < MIN_ID:
+                raise ValueError("the id range starts too low")
+        elif self.vmid is None:
+            raise ValueError(f"{self.action} needs vmid")
+        return self
+
+
+def user_data(req: Request) -> str:
+    return vm.user_data(
+        req.name,
+        req.host_key.get_secret_value(),
+        req.host_key_public,
+        req.setup_key,
+        vm.PROXMOX_DATA_DEVICE,
+    )
+
+
+def snippet_path(folder: Path, vmid: int) -> Path:
+    return folder / "snippets" / f"opstend-vm-{vmid}.yaml"
+
+
+def ours(run: Run) -> set[int]:
+    return {
+        int(r["vmid"])
+        for r in shared._json(run, ["pvesh", "get", "/cluster/resources", "--type", "vm"]) or []
+        if TAG in str(r.get("tags") or "").split(";")
+    }
+
+
+def next_id(req: Request, run: Run) -> int:
+    if req.id_from:
+        return shared.free_vmid(run, req.id_from, req.id_to)
+    return int(str(run(["pvesh", "get", "/cluster/nextid"])).strip().strip('"'))
+
+
+def mac_of(run: Run, vmid: int) -> str:
+    node = run(["hostname"]).strip()
+    config = shared._json(run, ["pvesh", "get", f"/nodes/{node}/qemu/{vmid}/config"]) or {}
+    found = re.search(r"([0-9A-Fa-f]{2}(?::[0-9A-Fa-f]{2}){5})", str(config.get("net0") or ""))
+    return found.group(1).lower() if found else ""
+
+
+def create(req: Request, run: Run, read_meminfo: Callable[[], str],
+           read_resolv: Callable[[], str]) -> dict[str, Any]:  # fmt: skip
+    nameservers = req.nameservers or (shared.host_resolvers(read_resolv) if req.address else [])
+    if req.address and not nameservers:
+        raise RuntimeError("this server has no name server the VM could use; name one")
+    if shared.available_mb(read_meminfo) < req.memory_mb + shared.SPARE_MB:
+        raise RuntimeError(f"this server has less than {req.memory_mb + shared.SPARE_MB} MB free")
+    files, folder = shared.files_storage(run)
+    disks = shared.disk_storage(run, req.storage, req.disk_gb + req.data_gb)
+    image = vm.DEBIAN_13
+    shared.ensure_image(
+        run, folder, url=image.url, digest=image.digest, file=image.file, algo=image.algo
+    )
+    vmid = next_id(req, run)
+    snippet = snippet_path(folder, vmid)
+    shared._write_secret(snippet, user_data(req))
+    network = f"ip={req.address},gw={req.gateway}" if req.address else "ip=dhcp"
+    try:
+        run([
+            "qm", "create", str(vmid), "--name", req.name, "--tags", TAG,
+            "--description", "A service's own VM, made and run by OpsTend.",
+            "--memory", str(req.memory_mb), "--cores", str(req.cores), "--cpu", "host",
+            "--machine", "q35", "--bios", "ovmf",
+            "--efidisk0", f"{disks}:1,efitype=4m,pre-enrolled-keys=0",
+            "--scsihw", "virtio-scsi-pci",
+            "--scsi0", f"{disks}:0,import-from={files}:import/{image.file}",
+            "--scsi1", f"{disks}:{req.data_gb}",
+            "--boot", "order=scsi0", "--ide2", f"{disks}:cloudinit",
+            "--serial0", "socket", "--agent", "1", "--onboot", "1",
+            "--net0", f"virtio,bridge={req.bridge}",
+            "--ipconfig0", network,
+            *(["--nameserver", " ".join(nameservers)] if nameservers else []),
+            "--cicustom", f"user={files}:snippets/{snippet.name}",
+        ])  # fmt: skip
+        run(["qm", "resize", str(vmid), "scsi0", f"{req.disk_gb}G"])
+        run(["qm", "start", str(vmid)])
+    except BaseException:
+        snippet.unlink(missing_ok=True)
+        with contextlib.suppress(Exception):
+            if vmid in ours(run):
+                shared._destroy(run, vmid)
+        raise
+    return {"vmid": vmid, "mac": mac_of(run, vmid), "storage": disks}
+
+
+def finish(req: Request, run: Run) -> dict[str, Any]:
+    vmid = int(req.vmid or 0)
+    if vmid not in ours(run):
+        raise RuntimeError(f"VM {vmid} was not made by OpsTend for a service")
+    node = run(["hostname"]).strip()
+    config = shared._json(run, ["pvesh", "get", f"/nodes/{node}/qemu/{vmid}/config"]) or {}
+    if config.get("cicustom"):
+        run(["qm", "set", str(vmid), "--delete", "cicustom"])
+    _, folder = shared.files_storage(run)
+    snippet_path(folder, vmid).unlink(missing_ok=True)
+    return {"vmid": vmid}
+
+
+def remove(req: Request, run: Run) -> dict[str, Any]:
+    vmid = int(req.vmid or 0)
+    if vmid in ours(run):
+        shared._destroy(run, vmid)
+    _, folder = shared.files_storage(run)
+    snippet_path(folder, vmid).unlink(missing_ok=True)
+    return {"vmid": vmid, "removed": True}
+
+
+def handle(
+    req: Request,
+    run: Run = shared._run,
+    read_meminfo: Callable[[], str] = shared._meminfo,
+    read_resolv: Callable[[], str] = shared._resolv_conf,
+) -> dict[str, Any]:
+    req = req.checked()
+    if req.action == "create":
+        return create(req, run, read_meminfo, read_resolv)
+    if req.action == "finish":
+        return finish(req, run)
+    return remove(req, run)
+
+
+def cli(is_pve: Callable[[], bool] = lambda: shared.PVE.is_dir()) -> int:
+    if not is_pve():
+        print("this machine is not a Proxmox VE server (no /etc/pve)", file=sys.stderr)
+        return 2
+    try:
+        req = Request.model_validate_json(sys.stdin.read())
+    except ValidationError as exc:
+        # Field names only: the input holds a private key.
+        fields = sorted({".".join(map(str, e["loc"])) for e in exc.errors()})
+        print("invalid request: " + ", ".join(fields), file=sys.stderr)
+        return 2
+    started = time.monotonic()
+    try:
+        out = handle(req)
+    except subprocess.CalledProcessError as exc:
+        print(str(exc.stderr or exc).strip()[-300:], file=sys.stderr)
+        return 1
+    except (OSError, ValueError, RuntimeError, KeyError) as exc:
+        print(str(exc).strip()[-300:], file=sys.stderr)
+        return 1
+    out["seconds"] = round(time.monotonic() - started)
+    print(json.dumps(out))
+    return 0

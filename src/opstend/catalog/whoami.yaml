@@ -2,6 +2,7 @@ id: whoami
 name: Whoami test service
 version: "1.0.0"
 description: Tiny web service that shows request details. Useful to test networks and publishing.
+program: {variant: Standard}
 category: tools
 homepage: https://github.com/traefik/whoami
 services:
