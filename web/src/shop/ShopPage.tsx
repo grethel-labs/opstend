@@ -1,8 +1,9 @@
 import { useMemo, useState } from "react";
 import { api, type Job } from "../api";
 import { Icon } from "../components/Icon";
+import { RelocationOffers } from "../components/RelocationOffers";
 import { Loading, useJobFlow } from "../components/ui";
-import { go, href, useCan, useData, useLang, useT, useTn, when } from "../lib";
+import { go, href, useCan, useData, useLang, useRoute, useT, useTn, when } from "../lib";
 import { categories, counts, filterPrograms, sections } from "./filter";
 import { useCategoryName } from "./categories";
 import { ProgramTile } from "./ProgramTile";
@@ -20,7 +21,9 @@ export function ShopPage() {
   const flow = useJobFlow();
   const { data, error, reload } = useData<Overview>("/api/apps/overview", ["job", "workload", "adapter_build"]);
   const [q, setQ] = useState("");
-  const [seg, setSeg] = useState<Segment>("all");
+  const { params } = useRoute();
+  const start = params.get("filter");
+  const [seg, setSeg] = useState<Segment>(["installed", "available", "updates", "sandboxes"].includes(start ?? "") ? (start as Segment) : "all");
   const [cat, setCat] = useState("all");
   const [looking, setLooking] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
@@ -111,6 +114,7 @@ export function ShopPage() {
           ? <UpdateRuleChoice rule={fleet.policy} options={fleet.options} onChange={(policy, options) => void saveFleet(policy, options)} />
           : <span>{rules[fleet?.policy ?? data.update_default]}</span>}
       </div>
+      <RelocationOffers />
       {flow.dialog}
 
       {shown.length === 0 && (

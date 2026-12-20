@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { api } from "../api";
-import { SourceSettings } from "../components/PublishedServices";
+import { SourceSettings } from "../components/SourceSettings";
 import { SoftwareDiscovery } from "../components/SoftwareDiscovery";
 import { Card, HealthPill, Loading } from "../components/ui";
 import { href, useCan, useData, useLang, useT, when } from "../lib";

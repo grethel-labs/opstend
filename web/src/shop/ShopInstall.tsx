@@ -2,8 +2,9 @@ import { useState } from "react";
 import { Card, Loading } from "../components/ui";
 import { href, useCan, useData, useRoute, useT } from "../lib";
 import { InstallWizard } from "../pages/Apps";
-import { programPath, shopPath } from "./routes";
-import type { ProgramDetail } from "./types";
+import { installPath, programPath, shopPath } from "./routes";
+import { Redirect } from "./Redirect";
+import type { Overview, ProgramDetail } from "./types";
 
 type Fit = { variants: { adapter: string; fits: string[]; reasons: { host: string; text: string }[] }[]; recommended: string | null };
 
@@ -14,13 +15,20 @@ export function ShopInstall({ id }: { id: string }) {
   const { params } = useRoute();
   const direct = params.get("pending") === "1" || params.get("assessment") !== null;
   const { data: program, error } = useData<ProgramDetail>(direct ? null : `/api/apps/programs/${encodeURIComponent(id)}`, []);
+  // An old address names an adapter: it opens its program with that variant chosen.
+  const { data: overview } = useData<Overview>(!direct && error ? "/api/apps/overview" : null, []);
   const { data: fit } = useData<Fit>(canAct && !direct ? `/api/apps/programs/${encodeURIComponent(id)}/fit` : null, []);
   const [picked, setPicked] = useState<string | null>(params.get("variant"));
   const [confirmed, setConfirmed] = useState(params.get("variant") !== null);
 
   // An address with an adapter id (old links, a waiting version, an assessment) installs that adapter.
   if (direct) return <InstallWizard adapterId={params.get("variant") ?? id} />;
-  if (!program) return error ? <InstallWizard adapterId={params.get("variant") ?? id} /> : <Loading />;
+  if (!program) {
+    if (!error) return <Loading />;
+    if (!overview) return <Loading />;
+    const owner = overview.programs.find((p) => p.variants.some((v) => v.adapter === id));
+    return owner ? <Redirect to={installPath(owner.id, id)} /> : <InstallWizard adapterId={id} />;
+  }
 
   const variants = [...program.variants].sort((a, b) => a.order - b.order);
   if (variants.length <= 1) return <InstallWizard adapterId={variants[0]?.adapter ?? id} />;

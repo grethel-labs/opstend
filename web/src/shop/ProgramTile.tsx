@@ -12,7 +12,7 @@ const STATE: Record<string, string> = { "backing-up": "verifying", restoring: "v
 export const mainInstance = (p: Program): Instance | undefined =>
   p.instances.find((i) => i.environment === "production") ?? p.instances[0];
 
-function useSignatureText() {
+export function useSignatureText() {
   const t = useT();
   return (s: "verified" | "unsigned" | "failed" | "not_checked") =>
     ({ verified: t("Signature verified"), unsigned: t("Not signed"), failed: t("Signature failed"), not_checked: t("Signature not checked") })[s];

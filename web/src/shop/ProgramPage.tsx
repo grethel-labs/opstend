@@ -5,6 +5,7 @@ import { Card, Empty, Loading, Pill, useJobFlow } from "../components/ui";
 import { RolePill } from "../components/ServiceRole";
 import { go, href, useCan, useData, useT } from "../lib";
 import { useCategoryName } from "./categories";
+import { useSignatureText } from "./ProgramTile";
 import { installPath, shopPath } from "./routes";
 import { UpdateBand } from "./UpdateBand";
 import type { ProgramDetail } from "./types";
@@ -19,6 +20,7 @@ export function ProgramPage({ id }: { id: string }) {
   const isAdmin = useCan("admin");
   const flow = useJobFlow();
   const { data, error, reload } = useData<ProgramDetail>(`/api/apps/programs/${encodeURIComponent(id)}`, ["job", "workload", "adapter_build"]);
+  const signatureText = useSignatureText();
   const [problem, setProblem] = useState<string | null>(null);
   const [chosen, setChosen] = useState<string | null>(null);
   if (!data) return error ? <Card><Empty>{/404|unknown/i.test(error) ? t("This program does not exist.") : error}</Empty></Card> : <Loading />;
@@ -75,6 +77,20 @@ export function ProgramPage({ id }: { id: string }) {
             </div>
           ))}
         </div>
+      )}
+
+      {data.found && (
+        <Card title={t("Found in your sources")} sub={`${data.found.release}${data.publisher ? ` · ${data.publisher}` : ""}`}>
+          <div className="stack small" data-testid="found-card">
+            <div className="row"><span className={`pill plain ${data.found.signature === "verified" ? "ok" : data.found.signature === "failed" ? "bad" : "warn"}`}>{signatureText(data.found.signature)}</span>
+              <a href={data.found.file_url} target="_blank" rel="noreferrer">{t("Read the adapter")}</a></div>
+            {data.found.problems.length > 0 && <ul className="checklist">{data.found.problems.map((x) => <li key={x.text}><span className="attn">!</span><span>{x.text}</span></li>)}</ul>}
+            {canAct && data.found.problems.length === 0 && <div><button className="btn primary small" onClick={() => void attempt(async () => {
+              const r = await api.post<{ saved: string }>("/api/catalog/published/take", { key: data.found!.key });
+              go(installPath(r.saved));
+            })}>{t("Try it in a sandbox")}</button></div>}
+          </div>
+        </Card>
       )}
 
       {data.instances.length > 0 && (

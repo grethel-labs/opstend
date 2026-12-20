@@ -8,7 +8,7 @@ test.beforeEach(async ({ page }) => {
 });
 
 test("one tile per program in two sections, built from the overview alone", async ({ page }) => {
-  await page.goto("/#/apps/shop");
+  await page.goto("/#/apps");
   await expect(page.getByRole("heading", { name: "Applications", level: 1 })).toBeVisible();
   const installed = page.getByTestId("section-installed");
   const available = page.getByTestId("section-available");
@@ -22,7 +22,7 @@ test("one tile per program in two sections, built from the overview alone", asyn
 });
 
 test("the update band shows one state with its sentence", async ({ page }) => {
-  await page.goto("/#/apps/shop");
+  await page.goto("/#/apps");
   const band = (id: string) => page.locator(`[data-program="${id}"]`).getByTestId("update-band");
   await expect(band("inference")).toHaveAttribute("data-state", "scheduled");
   await expect(band("vaultwarden")).toContainText("Step 3 of 6");
@@ -32,7 +32,7 @@ test("the update band shows one state with its sentence", async ({ page }) => {
 });
 
 test("system services and sandboxes are marked; a sandbox whose checks passed can be taken into operation", async ({ page }) => {
-  await page.goto("/#/apps/shop");
+  await page.goto("/#/apps");
   await expect(page.locator('[data-program="postgres"]').getByText("System service")).toBeVisible();
   const sandbox = page.locator('[data-program="whoami"]');
   await expect(sandbox.getByText(/Sandbox until/)).toBeVisible();
@@ -40,7 +40,7 @@ test("system services and sandboxes are marked; a sandbox whose checks passed ca
 });
 
 test("search, filters with counts and categories narrow the tiles", async ({ page }) => {
-  await page.goto("/#/apps/shop");
+  await page.goto("/#/apps");
   await expect(page.getByTestId("filter-updates")).toContainText("4");
   await page.getByTestId("filter-updates").click();
   await expect(page.getByTestId("program-tile")).toHaveCount(4);
@@ -57,7 +57,7 @@ test("search, filters with counts and categories narrow the tiles", async ({ pag
 test("the status line says when it looked; Look now asks for a look", async ({ page }) => {
   const asked: string[] = [];
   await page.route("**/api/catalog/published/look", (route) => { asked.push("look"); return route.fulfill({ json: { looking: true } }); });
-  await page.goto("/#/apps/shop");
+  await page.goto("/#/apps");
   await expect(page.getByTestId("shop-status")).toContainText("3 sources");
   await page.getByRole("button", { name: "Look now" }).click();
   await expect.poll(() => asked).toEqual(["look"]);
@@ -67,7 +67,7 @@ test("the status line says when it looked; Look now asks for a look", async ({ p
 test("a found service is tried by taking it into the catalog first", async ({ page }) => {
   let key = "";
   await page.route("**/api/catalog/published/take", (route) => { key = route.request().postDataJSON().key; return route.fulfill({ json: { saved: "found-svc" } }); });
-  await page.goto("/#/apps/shop");
+  await page.goto("/#/apps");
   const tile = page.locator('[data-program="found-svc"]');
   await expect(tile.getByText("Signature verified")).toBeVisible();
   await tile.getByRole("button", { name: "Try it in a sandbox" }).click();
@@ -76,7 +76,7 @@ test("a found service is tried by taking it into the catalog first", async ({ pa
 
 test("the page has no list of program ids in it", async ({ page }) => {
   await page.route("**/api/apps/overview", (route) => route.fulfill({ json: { ...overview, programs: [{ ...overview.programs[7], id: "brand-new", name: "Brand new" }] } }));
-  await page.goto("/#/apps/shop");
+  await page.goto("/#/apps");
   await expect(page.locator('[data-program="brand-new"]')).toBeVisible();
 });
 
@@ -86,7 +86,7 @@ test("the fleet's rule is chosen on the page; the two switches belong to the aut
     if (route.request().method() === "PUT") { saved.push(route.request().postDataJSON()); return route.fulfill({ json: {} }); }
     return route.fulfill({ json: { policy: "automatic", options: { majors: false, wider_rights: false } } });
   });
-  await page.goto("/#/apps/shop");
+  await page.goto("/#/apps");
   const rule = page.getByTestId("update-default");
   await expect(rule.getByLabel("Also new major versions")).toHaveCount(0);
   await rule.getByRole("combobox").selectOption("autonomous");
@@ -99,7 +99,7 @@ test("an application's rule shows the switches, the report link and the note for
     review: "ai:1.7.0", review_note: "One node is older: autonomous works like automatic there.", checked_at: null, error: "", items: [], adapter: null } }));
   await page.route("**/api/workloads/ai/update-policy", (route) => { saved.push(route.request().postDataJSON()); return route.fulfill({ json: {} }); });
   await page.route("**/api/apps/programs/inference", (route) => route.fulfill({ json: { ...overview.programs[0], variants: [] } }));
-  await page.goto("/#/apps/shop/program/inference");
+  await page.goto("/#/apps/program/inference");
   await expect(page.getByLabel("Also new major versions")).toBeChecked();
   await expect(page.getByText("One node is older")).toBeVisible();
   await expect(page.getByRole("link", { name: "Zorec's report" })).toBeVisible();
@@ -110,7 +110,7 @@ test("an application's rule shows the switches, the report link and the note for
 test("a waiting version is a mark on the tile, once", async ({ page }) => {
   const programs = overview.programs.map((p) => p.id === "kuma" ? { ...p, waiting: { version: "2.1.0", status: "waits", reasons: [] } } : p.id === "jellyfin" ? { ...p, waiting: { version: "1.3.0", status: "found", reasons: [] } } : p);
   await page.route("**/api/apps/overview", (route) => route.fulfill({ json: { ...overview, programs } }));
-  await page.goto("/#/apps/shop");
+  await page.goto("/#/apps");
   await expect(page.locator('[data-program="kuma"]').getByTestId("waiting-mark")).toHaveText("Version 2.1.0 waits for an administrator");
   await expect(page.locator('[data-program="jellyfin"]').getByTestId("waiting-mark")).toHaveText("Version 1.3.0 published");
   await expect(page.getByTestId("waiting-mark")).toHaveCount(2);
@@ -119,7 +119,7 @@ test("a waiting version is a mark on the tile, once", async ({ page }) => {
 test("category ids of the catalog are shown with readable names", async ({ page }) => {
   const programs = overview.programs.map((p) => ({ ...p, category: p.category.toLowerCase() }));
   await page.route("**/api/apps/overview", (route) => route.fulfill({ json: { ...overview, programs } }));
-  await page.goto("/#/apps/shop");
+  await page.goto("/#/apps");
   await expect(page.getByRole("button", { name: "AI", exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "Security", exact: true })).toBeVisible();
 });
@@ -129,7 +129,7 @@ test("the band's second line holds only data of its own: reasons, progress, time
     ? { ...p, instances: p.instances.map((i) => ({ ...i, update: { ...i.update!, version: "1.2.0", text: "Version 1.2.0 is available." } })) }
     : p.id === "paperless" ? { ...p, instances: p.instances.map((i) => ({ ...i, update: { ...i.update!, reasons: [{ text: "The probe on /health failed.", kind: "probe" }] } })) } : p);
   await page.route("**/api/apps/overview", (route) => route.fulfill({ json: { ...overview, programs } }));
-  await page.goto("/#/apps/shop");
+  await page.goto("/#/apps");
   const none = page.locator('[data-program="jellyfin"]').getByTestId("update-band");
   await expect(none).toContainText("Update 1.2.0 available");
   await expect(none.locator(".band-detail")).toHaveCount(0);

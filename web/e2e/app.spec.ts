@@ -499,9 +499,11 @@ test.describe("storage locations", () => {
 
 test("system services and applications are told apart", async ({ page }) => {
   await page.goto("/#/apps");
-  await expect(page.locator("tr.role-system", { hasText: "ntfy" })).toContainText("System service");
-  await expect(page.locator("tr.role-app", { hasText: "Uptime Kuma" })).toBeVisible();
+  await expect(page.getByTestId("program-tile").filter({ hasText: "ntfy" })).toContainText("System service");
+  await expect(page.getByTestId("program-tile").filter({ hasText: "Uptime Kuma" })).not.toContainText("System service");
+  // The old address of the tab leads to the new page of system services.
   await page.goto("/#/apps?tab=system");
+  await expect(page).toHaveURL(/#\/apps\/system$/);
   await expect(page.locator('[data-zorec="slot-notifications"]')).toContainText("Run by OpsTend");
   await expect(page.locator('[data-zorec="slot-storage"]')).toContainText("Not possible yet");
   // The demo's ntfy server offers the slot, but no channel points at it; the entry is used.
@@ -717,13 +719,15 @@ test("whoever leaves while a job is approved stays where they went", async ({ pa
 });
 
 test("an application is installed into a sandbox with isolation preview", async ({ page }) => {
-  await page.goto("/#/apps?tab=catalog");
-  await page.locator(".app-card", { hasText: "Whoami" }).getByRole("link", { name: "Install" }).click();
+  await page.goto("/#/apps");
+  await page.getByTestId("program-tile").filter({ hasText: "Whoami test service" }).getByRole("link", { name: "Install" }).click();
   await expect(page.getByRole("heading", { name: "Install Whoami test service" })).toBeVisible();
-  for (let i = 0; i < 4; i++) {
+  // One variant: no variant step; settings (with Advanced), where and how, check.
+  await expect(page.getByRole("listitem").filter({ hasText: /^\d\. / })).toHaveCount(3);
+  for (let i = 0; i < 2; i++) {
     // The hosts arrive with the preview and move the buttons down; a click while they
-    // arrive can land beside "Next". Leave step 4 only once they are shown.
-    if (i === 3) await expect(page.locator('input[name="host"]').first()).toBeVisible({ timeout: 15_000 });
+    // arrive can land beside "Next". Leave step 2 only once they are shown.
+    if (i === 1) await expect(page.locator('input[name="host"]').first()).toBeVisible({ timeout: 15_000 });
     await page.getByRole("button", { name: "Next" }).click();
     // One step at a time: the next click only once the step it leads to is shown.
     await expect(page.locator('[aria-current="step"]')).toHaveText(new RegExp(`^${i + 2}\\. `));
@@ -736,7 +740,8 @@ test("an application is installed into a sandbox with isolation preview", async 
   await expect(page).toHaveURL(/#\/jobs\//);
   await expect(page.locator(".pill", { hasText: "Done" }).first()).toBeVisible({ timeout: 20_000 });
   await page.goto("/#/apps?tab=sandboxes");
-  await expect(page.getByRole("cell", { name: /Whoami test service \(Sandbox\)/ })).toBeVisible();
+  await expect(page).toHaveURL(/#\/apps\?filter=sandboxes$/);
+  await expect(page.getByTestId("program-tile").filter({ hasText: "Whoami test service" }).getByText(/Sandbox until/)).toBeVisible();
 });
 
 test("the security page says where its data comes from, scans when asked and shows what was fixed", async ({ page }) => {
@@ -745,7 +750,7 @@ test("the security page says where its data comes from, scans when asked and sho
   await expect(source).toContainText("Vulnerability data:");
   await expect(source).toContainText(/with the data of the service at https:\/\/[\d.]+:8444 \(\d+ hours old\)/);
   await expect(source).not.toContainText("osv.dev");
-  await expect(source.getByRole("link", { name: "Change the source" })).toHaveAttribute("href", "#/apps?tab=system");
+  await expect(source.getByRole("link", { name: "Change the source" })).toHaveAttribute("href", "#/apps/system");
   const fixed = page.locator("section.card", { has: page.getByRole("heading", { name: "Fixed in the last 30 days" }) });
   await expect(fixed).toContainText("CVE-2026-28190 in curl");
   await expect(fixed).toContainText("fixed");
@@ -1545,9 +1550,11 @@ test("Caddy runs from an image of one's own, named by its digest, and from OpsTe
   await page.goto("/#/settings?tab=entry");
   await expect(page.getByTestId("entry-image-edge-01")).toContainText("the image OpsTend provides");
 
-  // The catalog sends people here instead of installing the entry like an application.
-  await page.goto("/#/apps?tab=catalog");
-  const caddy = page.locator(".app-card", { hasText: "Caddy" });
+  // The entry is a system service on its host: its tile is not offered for installing again.
+  await page.goto("/#/apps");
+  const caddy = page.getByTestId("program-tile").filter({ hasText: "Caddy" });
+  await expect(caddy.getByRole("link", { name: "Install" })).toHaveCount(0);
+});
   await expect(caddy.getByRole("link", { name: "Set up public access" })).toBeVisible();
   await expect(caddy.getByRole("link", { name: "Install" })).toHaveCount(0);
 });
@@ -1683,16 +1690,14 @@ test("Settings, Inference: one choice installs an engine and the gateway, and th
   await expect(models.getByTestId("model-add").getByRole("textbox", { name: "Hugging Face repository" })).toBeVisible();
 });
 
-test("the catalog groups Inference and opens its gateway setup", async ({ page }) => {
-  await page.goto("/#/apps?tab=catalog");
-  const cards = page.locator(".app-card");
-  await expect(cards.filter({ hasText: "Local models, subscriptions and cloud providers" })).toHaveCount(1);
-  await expect(cards.getByText("AI gateway (GPU)", { exact: true })).toBeHidden();
-  await page.getByText("Install individual components").click();
-  await expect(cards.getByRole("link", { name: "AI gateway (GPU)", exact: true })).toBeVisible();
-  await page.getByRole("link", { name: "Set up Inference" }).click();
-  await expect(page).toHaveURL(/tab=inference/);
-  await expect(page.getByTestId("model-service")).toBeVisible();
+test("the shop shows Inference as one program and installs a variant of it", async ({ page }) => {
+  await page.goto("/#/apps");
+  const tiles = page.getByTestId("program-tile");
+  await expect(tiles.filter({ hasText: "Local models, subscriptions and cloud providers" })).toHaveCount(1);
+  await expect(page.locator('[data-program^="inference"]')).toHaveCount(1);
+  await page.locator('[data-program="inference"]').getByRole("link", { name: "Install" }).click();
+  await expect(page.getByTestId("variant-step")).toBeVisible();
+  await expect(page.getByTestId("variant-choice").filter({ hasText: "GPU" }).first()).toBeVisible();
 });
 
 test("a step whose copy did not work shows what stopped and the last lines of its log", async ({ page }) => {
