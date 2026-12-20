@@ -28,3 +28,75 @@ def no_release_downloads(request, monkeypatch):
         from opstend.security import release
 
         monkeypatch.setattr(release, "verified_sboms", lambda version, get: [])
+
+
+@pytest.fixture(autouse=True)
+def one_loop_per_node(monkeypatch):
+    """A node's writes come from the loop it runs on, as in OpsTend: one loop, one thread.
+    A test that writes from another loop while the node runs in a TestClient thread can
+    lose its write: the heartbeat there may apply the entry before the writer listens, and
+    the write waits out its timeout (#457). Such a test fails here at once instead."""
+    import asyncio
+
+    from opstend.cluster.consensus import RaftNode
+
+    run, propose = RaftNode.run, RaftNode.propose
+
+    async def running(self, *args, **kwargs):
+        self._test_loop = asyncio.get_running_loop()
+        return await run(self, *args, **kwargs)
+
+    async def proposing(self, *args, **kwargs):
+        own = getattr(self, "_test_loop", None)
+        here = asyncio.get_running_loop()
+        if own is not None and own is not here and own.is_running():
+            raise AssertionError(
+                "a write from another event loop than the node runs on: start the runtime "
+                "on the test's loop, or call through client.portal (#457)"
+            )
+        return await propose(self, *args, **kwargs)
+
+    monkeypatch.setattr(RaftNode, "run", running)
+    monkeypatch.setattr(RaftNode, "propose", proposing)
+
+
+@pytest.fixture(autouse=True)
+def one_portal_per_app(monkeypatch):
+    """A second TestClient on an app that already runs (another signed-in person, or the
+    service started again on the same node) sends its requests through the running
+    client's loop, not through a loop of its own per request: the node runs on one loop
+    (see `one_loop_per_node`)."""
+    import contextlib
+
+    from starlette.testclient import TestClient
+
+    live: dict[int, object] = {}
+    enter, leave, factory = TestClient.__enter__, TestClient.__exit__, TestClient._portal_factory
+
+    def entering(self):
+        client = enter(self)
+        live.setdefault(id(self.app), self.portal)
+        return client
+
+    def leaving(self, *exc):
+        if live.get(id(self.app)) is self.portal:
+            del live[id(self.app)]
+        return leave(self, *exc)
+
+    @contextlib.contextmanager
+    def portal_factory(self):
+        running = None
+        if self.portal is None:
+            # The same app, or else the one running app (a restarted service on its node).
+            running = live.get(id(self.app)) or (
+                next(iter(live.values())) if len(live) == 1 else None
+            )
+        if running is not None:
+            yield running
+        else:
+            with factory(self) as portal:
+                yield portal
+
+    monkeypatch.setattr(TestClient, "__enter__", entering)
+    monkeypatch.setattr(TestClient, "__exit__", leaving)
+    monkeypatch.setattr(TestClient, "_portal_factory", portal_factory)
