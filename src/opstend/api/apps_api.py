@@ -15,9 +15,29 @@ from opstend.workloads import manager, programs
 from opstend.workloads.catalog import Adapter, SettingType, localized
 from opstend.workloads.models import Environment, Workload, WorkloadState
 from opstend.workloads.plan import candidates, reservations
+from opstend.workloads.requirements import BLOCKING
 
 if TYPE_CHECKING:
     from opstend.runtime import Runtime
+
+
+# Which reason a host that does not fit names first: what no waiting changes (the kind of
+# machine, a device it lacks), then what its adapter requires, then room.
+WEIGHT = ("measured", "platform", "arch", "role", "health", "devices", "device_memory")
+LAST = ("memory", "cpu", "ports")
+
+
+def weightiest(checks: list[dict[str, Any]]) -> str | None:
+    """The text of the weightiest check that keeps an application off a host."""
+    blocking = [c for c in checks if c["outcome"] in BLOCKING]
+
+    def rank(c: dict[str, Any]) -> int:
+        kind = c["kind"]
+        if kind in WEIGHT:
+            return WEIGHT.index(kind)
+        return len(WEIGHT) + 1 + LAST.index(kind) if kind in LAST else len(WEIGHT)
+
+    return str(min(blocking, key=rank)["text"]) if blocking else None
 
 
 def fits(rt: Runtime, adapter: Adapter) -> tuple[list[str], list[dict[str, str]]]:
@@ -49,7 +69,7 @@ def fits(rt: Runtime, adapter: Adapter) -> tuple[list[str], list[dict[str, str]]
     )
     fit = [c.name for c in ranked if c.fits]
     why = [
-        {"host": c.name, "text": c.reasons[0] if c.reasons else tr("It does not fit there.")}
+        {"host": c.name, "text": weightiest(c.checks) or tr("It does not fit there.")}
         for c in ranked
         if not c.fits
     ]

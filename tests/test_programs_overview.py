@@ -514,3 +514,17 @@ def test_every_built_in_program_answers_in_every_language(demo, lang):
     english = demo.rt.catalog["inference-vulkan"].program.variant
     # In French this label is longer than the 40 characters an author may write.
     assert labels["inference-vulkan"] == i18n.catalog(lang).get(english, english)
+
+
+def test_fit_names_the_weightiest_reason_first(demo):
+    """On a small host without a GPU (2 CPU, 4 GB, like a lab VM) each variant says what
+    stops it there, the weightiest first: a missing device before too little memory
+    before too little CPU. The CPU needed is the same for every variant there, as an
+    application's CPU is a ceiling of at most what the machine may give (`cpu_need`)."""
+    fit = demo.get("/api/apps/programs/inference/fit").json()
+    why = {v["adapter"]: {r["host"]: r["text"] for r in v["reasons"]} for v in fit["variants"]}
+    for gpu in ("inference-gateway-vulkan", "inference-vulkan", "inference-engine-vulkan"):
+        assert "gpu" in why[gpu]["edge-01"], why[gpu]["edge-01"]
+        assert "gpu" in why[gpu]["nuc-a"], "no GPU there either, though room enough"
+    assert "MB memory" in why["inference-gateway"]["edge-01"]
+    assert why["inference-gateway-remote"]["edge-01"] == "only 0.8 CPU free, 1.8 needed"
