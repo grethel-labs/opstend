@@ -45,7 +45,10 @@ own, GTT (shared system memory) on an APU. GTT is not counted against a containe
 memory limit, so an engine that took more would stop the whole host. On the CPU the
 same 85 % applies to the host's free memory as placement counts it. OpsTend reads the
 GPU's memory from its driver (amdgpu: `mem_info_vram_*`, `mem_info_gtt_*`); a GPU whose
-driver does not say is sized against the system memory. The context chosen is the
+driver does not say is sized against the system memory. A GPU counts as sharing the
+system memory when it has less than 4 GiB of its own, or when its driver reports at
+least four times as much shared memory as its own (an APU whose firmware gives it 4 GiB
+or more). The context chosen is the
 longest that fits, up to 262144 tokens on a GPU and 32768 on a CPU (a CPU reads some 40
 tokens a second, so a longer window would take minutes to fill). The disk must hold the
 download plus 2 GB.

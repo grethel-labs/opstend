@@ -226,6 +226,7 @@ OWN_ENDPOINT = frozenset(
     {
         "adapter.build",
         "adapter.image",
+        "app.update.review",
         CATALOG_TRIAL,
         CATALOG_ASSESSMENT,
         SCOPED_OPERATION,
@@ -1493,6 +1494,15 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
             ),
         ),
         "adapter.image": (Category.DEPLOY, lambda p: _image_build_effect(store, p)),
+        "app.update.review": (
+            Category.UPGRADE,
+            lambda p: tr(
+                "Review the update of {name} to {version} on a copy of its data, without "
+                "changing the application",
+                name=_name(store, "workload", p["workload"]),
+                version=p.get("to") or "",
+            ),
+        ),
         "adapter.build": (
             Category.DEPLOY,
             lambda p: trn(
@@ -1961,6 +1971,7 @@ class DemoBackend:
         self.delay = delay
         self.vpn: Any = None  # set by the runtime: () -> SiteVpn
         self.builds: Any = None  # set by the runtime: the adapter builder
+        self.reviews: Any = None  # set by the runtime: update reviews (workloads.reviews)
         self.images: Any = None  # set by the runtime: images built from source
         self.remove_node: Any = None  # set by the runtime: (node id) -> what was lost
         self.secrets: Any = None  # set by the runtime: (action, params) -> result
@@ -2008,6 +2019,10 @@ class DemoBackend:
         if action == "adapter.build":
             await self.builds.start(p["build"])
             return {}
+        if action == "app.update.review":
+            rid = await self.reviews.begin(p, "opstend", resume=True)
+            await self.reviews.finish(rid)
+            return {"review": rid}
         if action == "adapter.image":
             return await build_images(self.store, self.images, p)
         if action in ("pve.ha_enable", "pve.ha_disable"):
@@ -2345,6 +2360,7 @@ class LiveBackend:
         self.vpn: Any = None  # set by the runtime: () -> SiteVpn
         self.pull: Any = None  # set by the runtime: copy a volume between nodes
         self.builds: Any = None  # set by the runtime: the adapter builder
+        self.reviews: Any = None  # set by the runtime: update reviews (workloads.reviews)
         self.images: Any = None  # set by the runtime: images built from source
         self.remove_node: Any = None  # set by the runtime: (node id) -> what was lost
         self.secrets: Any = None  # set by the runtime: (action, params) -> result
@@ -2475,6 +2491,10 @@ class LiveBackend:
         if action == "adapter.build":
             await self.builds.start(p["build"])
             return {}
+        if action == "app.update.review":
+            rid = await self.reviews.begin(p, "opstend", resume=True)
+            await self.reviews.finish(rid)
+            return {"review": rid}
         if action == "adapter.image":
             return await build_images(self.store, self.images, p, self.write)
         if action == "cluster.replace_node":

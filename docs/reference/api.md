@@ -140,6 +140,14 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `DELETE /api/publications/{pub_id}` | operator | Remove a public entry for good: a job |
 | `PUT /api/publications/{pub_id}/sign-in` | operator | Ask people to sign in before a web publication, or no longer: a job |
 | `GET /api/publications/sign-in-groups` | viewer | The groups people can be limited to, as the sign-in service lists them |
+| `GET /api/apps/update-default` | viewer | The update rule a new installation starts with, and its options |
+| `PUT /api/apps/update-default` | admin | Change the rule for new installations; applications keep their own |
+| `GET /api/workloads/{workload_id}/reviews` | viewer | The update reviews of an application, newest first, at most 20, without their probes |
+| `POST /api/workloads/{workload_id}/reviews` | operator | Review the version offered now, also under the rules `ask` and `automatic`: on a copy of the data, without changing the application |
+| `GET /api/workloads/{workload_id}/reviews/{review_id}` | viewer | One update review with everything it found: steps, probes, the adapter change, the reasons it waits or failed, and its takeover |
+| `POST /api/workloads/{workload_id}/reviews/{review_id}/cancel` | operator | Cancel a review, and its takeover if one is scheduled |
+| `POST /api/workloads/{workload_id}/reviews/{review_id}/plan` | operator | When a passed review is taken over: `now`, `move` to `at` (a later time; without an offset in the maintenance window's time zone), or `hold` (its job is cancelled and the review waits) |
+| `POST /api/workloads/{workload_id}/reviews/{review_id}/approve` | admin | Schedule the takeover of a review that waits for a person, in the next maintenance window |
 | `GET /api/model-table` | viewer | The live model table: every model engines can load, suggested by a release or added, with size, profiles and origin; per engine which are downloaded, which is active with which profile, and what fits (asked of each engine; an engine that does not answer is listed with `error`) |
 | `POST /api/model-table` | operator | Add a model of Hugging Face to the live table: one job a person approves |
 | `GET /api/model-table/inspect` | operator | What a Hugging Face repository holds: the commit, the license, each GGUF file with size, SHA-256 and quantization, which are MTP draft heads, and for each model file the memory every profile would need on the engine's host (with the draft head of the same quantization for fast) |
@@ -271,7 +279,7 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `GET /api/workloads/{workload_id}/updates` | viewer | Newer versions of one application, and when OpsTend last looked |
 | `POST /api/workloads/{workload_id}/check-updates` | operator | Look for newer versions now |
 | `POST /api/workloads/{workload_id}/rewire` | operator | Connect an application to the services it uses as they are now (the address, the certificate authority, a service installed since), or with `rotate` also give it new keys and switch the old ones off |
-| `PUT /api/workloads/{workload_id}/update-policy` | operator | `automatic` (fixes install themselves, newer versions ask), `ask` or `off` |
+| `PUT /api/workloads/{workload_id}/update-policy` | operator | `autonomous` (every offered version is reviewed and a passed one taken over in the maintenance window), `automatic` (fixes install themselves, newer versions ask), `ask` or `off` |
 | `PUT /api/workloads/{workload_id}/backup-policy` | operator | How often the application is backed up, how many are kept and how often one is test-restored |
 | `POST /api/workloads/{workload_id}/actions` | operator | Preview `start`, `stop`, `restart`, `close` (no port reachable any more), `test`, `remove`, `promote` (sandbox to production), `sandbox`, `move` (with `host` and optional fixed `address`), `backup`, or with a `backup` id: `restore`, `verify_backup` and `delete_backup`, or `update` with `images` (service to new image, as offered by `/updates`), or `command` with the id of one of the adapter's actions, or `recover` with `backup` and `host` when the application's host is gone |
 | `PUT /api/workloads/{workload_id}/network` | operator | Change an application's network rules and paths; returns the job that applies them |
@@ -2708,6 +2716,7 @@ Body (`opstend__proxmox__firewall_write__Change`):
 | `groups` | map to list of object |  |  |
 | `deadline` | integer |  |  |
 | `management` | list of string |  |  |
+| `services` | list of ServiceChoice |  |  |
 
 ## Applications
 
@@ -2721,6 +2730,106 @@ Role: **viewer**.
 | Parameter | In | Type | Required |
 | --- | --- | --- | --- |
 | `workload_id` | path | string | yes |
+
+### `GET /api/apps/update-default`
+
+The update rule a new installation starts with, and its options.
+
+Role: **viewer**.
+
+### `PUT /api/apps/update-default`
+
+Change the rule for new installations; applications keep their own.
+
+Role: **admin**.
+
+Body (`UpdateDefault`):
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `policy` | UpdatePolicy | **required** |  |
+| `options` | UpdateOptions |  |  |
+
+### `GET /api/workloads/{workload_id}/reviews`
+
+The update reviews of an application, newest first, at most 20, without their
+probes.
+
+Role: **viewer**.
+
+| Parameter | In | Type | Required |
+| --- | --- | --- | --- |
+| `workload_id` | path | string | yes |
+
+### `POST /api/workloads/{workload_id}/reviews`
+
+Review the version offered now, also under the rules `ask` and `automatic`: on a
+copy of the data, without changing the application. Returns the job. 409 when this
+version is reviewed already, 404 when nothing is offered.
+
+Role: **operator**.
+
+| Parameter | In | Type | Required |
+| --- | --- | --- | --- |
+| `workload_id` | path | string | yes |
+
+### `GET /api/workloads/{workload_id}/reviews/{review_id}`
+
+One update review with everything it found: steps, probes, the adapter change,
+the reasons it waits or failed, and its takeover.
+
+Role: **viewer**.
+
+| Parameter | In | Type | Required |
+| --- | --- | --- | --- |
+| `workload_id` | path | string | yes |
+| `review_id` | path | string | yes |
+
+### `POST /api/workloads/{workload_id}/reviews/{review_id}/cancel`
+
+Cancel a review, and its takeover if one is scheduled. 409 once taken over.
+
+Role: **operator**.
+
+| Parameter | In | Type | Required |
+| --- | --- | --- | --- |
+| `workload_id` | path | string | yes |
+| `review_id` | path | string | yes |
+
+### `POST /api/workloads/{workload_id}/reviews/{review_id}/plan`
+
+When a passed review is taken over: `now`, `move` to `at` (a later time; without
+an offset in the maintenance window's time zone), or `hold` (its job is cancelled and
+the review waits). A held review is resumed with `now` or `move`. 409 when there is
+nothing to plan or the review waits for an administrator, 422 for a time in the past.
+
+Role: **operator**.
+
+| Parameter | In | Type | Required |
+| --- | --- | --- | --- |
+| `workload_id` | path | string | yes |
+| `review_id` | path | string | yes |
+
+Body (`PlanChange`):
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `action` | `now` \\| `move` \\| `hold` | **required** |  |
+| `at` | string |  |  |
+
+### `POST /api/workloads/{workload_id}/reviews/{review_id}/approve`
+
+Schedule the takeover of a review that waits for a person, in the next
+maintenance window. 409 when it does not wait. A review that waits because no trial
+on a copy was possible is approved only by a person signed in to the web app, never
+by an API token, a link or an AI.
+
+Role: **admin**.
+
+| Parameter | In | Type | Required |
+| --- | --- | --- | --- |
+| `workload_id` | path | string | yes |
+| `review_id` | path | string | yes |
 
 ### `POST /api/application-operations`
 
@@ -3231,7 +3340,10 @@ Role: **operator**.
 
 ### `PUT /api/workloads/{workload_id}/update-policy`
 
-`automatic` (fixes install themselves, newer versions ask), `ask` or `off`.
+`autonomous` (every offered version is reviewed and a passed one taken over in
+the maintenance window), `automatic` (fixes install themselves, newer versions
+ask), `ask` or `off`. `options` belong to `autonomous`; taking over versions that
+may do more (`wider_rights`) is an administrator's decision.
 
 Role: **operator**.
 
@@ -3244,6 +3356,7 @@ Body (`UpdateRule`):
 | Field | Type | Default | Meaning |
 | --- | --- | --- | --- |
 | `updates` | UpdatePolicy | **required** |  |
+| `options` | UpdateOptions |  |  |
 
 ### `PUT /api/workloads/{workload_id}/backup-policy`
 

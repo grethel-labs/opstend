@@ -126,6 +126,10 @@
    ],
    "body": []
   },
+  "GET /api/apps/update-default": {
+   "required": [],
+   "body": []
+  },
   "GET /api/build-sources": {
    "required": [],
    "body": []
@@ -562,6 +566,19 @@
    ],
    "body": []
   },
+  "GET /api/workloads/{workload_id}/reviews": {
+   "required": [
+    "path:workload_id"
+   ],
+   "body": []
+  },
+  "GET /api/workloads/{workload_id}/reviews/{review_id}": {
+   "required": [
+    "path:review_id",
+    "path:workload_id"
+   ],
+   "body": []
+  },
   "GET /api/workloads/{workload_id}/updates": {
    "required": [
     "path:workload_id"
@@ -851,7 +868,8 @@
     "name",
     "options",
     "rules",
-    "scope"
+    "scope",
+    "services"
    ]
   },
   "MCP prepare_update_rollout": {
@@ -1651,7 +1669,8 @@
     "name",
     "options",
     "rules",
-    "scope"
+    "scope",
+    "services"
    ]
   },
   "POST /api/proxmox/guests/{guest_id}/ha": {
@@ -2207,6 +2226,37 @@
     "input"
    ]
   },
+  "POST /api/workloads/{workload_id}/reviews": {
+   "required": [
+    "path:workload_id"
+   ],
+   "body": []
+  },
+  "POST /api/workloads/{workload_id}/reviews/{review_id}/approve": {
+   "required": [
+    "path:review_id",
+    "path:workload_id"
+   ],
+   "body": []
+  },
+  "POST /api/workloads/{workload_id}/reviews/{review_id}/cancel": {
+   "required": [
+    "path:review_id",
+    "path:workload_id"
+   ],
+   "body": []
+  },
+  "POST /api/workloads/{workload_id}/reviews/{review_id}/plan": {
+   "required": [
+    "path:review_id",
+    "path:workload_id",
+    "body:action"
+   ],
+   "body": [
+    "action",
+    "at"
+   ]
+  },
   "POST /api/workloads/{workload_id}/rewire": {
    "required": [
     "path:workload_id"
@@ -2304,6 +2354,15 @@
    "body": [
     "current",
     "new"
+   ]
+  },
+  "PUT /api/apps/update-default": {
+   "required": [
+    "body:policy"
+   ],
+   "body": [
+    "options",
+    "policy"
    ]
   },
   "PUT /api/catalog/sources": {
@@ -2598,6 +2657,7 @@
     "body:updates"
    ],
    "body": [
+    "options",
     "updates"
    ]
   },
