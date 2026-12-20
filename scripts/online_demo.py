@@ -31,6 +31,7 @@ LISTS = (
     "/api/security", "/api/updates", "/api/app-updates", "/api/jobs", "/api/events?limit=200",
     "/api/island", "/api/catalog", "/api/workloads", "/api/adapter-builds", "/api/cluster", "/api/vpn",
     "/api/catalog/sources", "/api/catalog/published",
+    "/api/apps/overview", "/api/apps/update-default",
     "/api/policy", "/api/integrations", "/api/notifications", "/api/users", "/api/identity/oidc",
     "/api/tokens", "/api/web-certificate", "/api/account/security", "/api/system-services",
     "/api/directory", "/api/directory/vm",
@@ -156,6 +157,10 @@ class Recorder:
             self.read(f"/api/cluster/nodes/{enc(node['id'])}/removal")
             for may in ("true", "false"):
                 self.read(f"/api/cluster/nodes/{enc(node['id'])}/controller?may={may}")
+        # The pages of the Applications shop: each program and where it would fit.
+        for i in ids(of("/api/apps/overview", "programs")):
+            for part in ("", "/fit"):
+                self.read(f"/api/apps/programs/{enc(i)}{part}")
         for i in ids(lists["/api/workloads"]):
             for part in ("", "/backups", "/recovery", "/updates", "/move-targets", "/publications", "/emergency"):
                 self.read(f"/api/workloads/{i}{part}")

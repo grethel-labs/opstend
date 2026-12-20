@@ -120,7 +120,7 @@ with fixed checks and switches only to a better one; the previous model stays as
     <td width="50%"><img src="screenshots/console.png" alt="Host console" /><br /><sub><b>Consoles</b> for hosts and containers, with <code>@zorec</code> built in. Proxmox VMs open their screen through noVNC.</sub></td>
   </tr>
   <tr>
-    <td><img src="screenshots/install.png" alt="Install wizard with isolation preview" /><br /><sub><b>Applications</b> install in five steps: settings, resources and devices (GPU, USB, HDMI), network, host, and a review that draws the isolation.</sub></td>
+    <td><img src="screenshots/install.png" alt="Install wizard with isolation preview" /><br /><sub><b>Applications</b> install in three steps: settings, host, and a review that draws the isolation; resources, devices (GPU, USB, HDMI) and network are under **Advanced**.</sub></td>
     <td><img src="screenshots/ai.png" alt="AI settings" /><br /><sub><b>AI settings:</b> models, permissions with what they add, and the automatic model search.</sub></td>
   </tr>
   <tr>

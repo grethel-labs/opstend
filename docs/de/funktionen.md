@@ -125,7 +125,7 @@ bleibt als Rückfall.
     <td width="50%"><img src="../screenshots/console.png" alt="Konsole eines Rechners" /><br /><sub><b>Konsolen</b> für Rechner und Container, mit eingebautem <code>@zorec</code>. Proxmox-VMs öffnen ihren Bildschirm über noVNC.</sub></td>
   </tr>
   <tr>
-    <td><img src="../screenshots/install.png" alt="Installationsassistent mit Vorschau der Abkapselung" /><br /><sub><b>Anwendungen</b> installieren sich in fünf Schritten: Einstellungen, Ressourcen und Geräte (GPU, USB, HDMI), Netzwerk, Rechner und eine Prüfung, die die Abkapselung zeichnet.</sub></td>
+    <td><img src="../screenshots/install.png" alt="Installationsassistent mit Vorschau der Abkapselung" /><br /><sub><b>Anwendungen</b> installieren sich in drei Schritten: Einstellungen, Rechner und eine Prüfung, die die Abkapselung zeichnet; Ressourcen, Geräte (GPU, USB, HDMI) und Netzwerk stehen unter **Erweitert**.</sub></td>
     <td><img src="../screenshots/ai.png" alt="KI-Einstellungen" /><br /><sub><b>KI-Einstellungen:</b> Modelle, Berechtigungen mit dem, was sie hinzufügen, und die automatische Modellsuche.</sub></td>
   </tr>
   <tr>

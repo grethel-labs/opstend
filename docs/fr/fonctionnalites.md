@@ -119,7 +119,7 @@ vérifications fixes et ne change que pour un meilleur ; le précédent reste en
     <td width="50%"><img src="../screenshots/console.png" alt="Console d'hôte" /><br /><sub><b>Consoles</b> pour les hôtes et les conteneurs, avec <code>@zorec</code> intégré. Les VM Proxmox ouvrent leur écran par noVNC.</sub></td>
   </tr>
   <tr>
-    <td><img src="../screenshots/install.png" alt="Assistant d'installation avec aperçu de l'isolation" /><br /><sub><b>Les applications</b> s'installent en cinq étapes : paramètres, ressources et appareils (GPU, USB, HDMI), réseau, hôte, et une vérification qui dessine l'isolation.</sub></td>
+    <td><img src="../screenshots/install.png" alt="Assistant d'installation avec aperçu de l'isolation" /><br /><sub><b>Les applications</b> s'installent en trois étapes : paramètres, hôte, et une vérification qui dessine l'isolation ; ressources, appareils (GPU, USB, HDMI) et réseau sont sous **Avancé**.</sub></td>
     <td><img src="../screenshots/ai.png" alt="Paramètres d'IA" /><br /><sub><b>Paramètres d'IA :</b> modèles, autorisations avec ce qu'elles ajoutent, et la recherche automatique de modèle.</sub></td>
   </tr>
   <tr>

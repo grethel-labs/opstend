@@ -117,7 +117,7 @@ uno mejor; el anterior se queda como respaldo.
     <td width="50%"><img src="../screenshots/console.png" alt="Consola del host" /><br /><sub><b>Consolas</b> para hosts y contenedores, con <code>@zorec</code> integrado. Las VM de Proxmox abren su pantalla mediante noVNC.</sub></td>
   </tr>
   <tr>
-    <td><img src="../screenshots/install.png" alt="Asistente de instalación con vista previa del aislamiento" /><br /><sub><b>Las aplicaciones</b> se instalan en cinco pasos: ajustes, recursos y dispositivos (GPU, USB, HDMI), red, host y una revisión que dibuja el aislamiento.</sub></td>
+    <td><img src="../screenshots/install.png" alt="Asistente de instalación con vista previa del aislamiento" /><br /><sub><b>Las aplicaciones</b> se instalan en tres pasos: ajustes, host y una revisión que dibuja el aislamiento; recursos, dispositivos (GPU, USB, HDMI) y red están en **Avanzado**.</sub></td>
     <td><img src="../screenshots/ai.png" alt="Ajustes de IA" /><br /><sub><b>Ajustes de IA:</b> modelos, permisos con lo que añaden y la búsqueda automática de modelos.</sub></td>
   </tr>
   <tr>

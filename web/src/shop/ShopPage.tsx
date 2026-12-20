@@ -35,7 +35,7 @@ export function ShopPage() {
   const parts = sections(shown);
   const n = useMemo(() => counts(programs, { q, cat }), [programs, q, cat]);
   const cats = useMemo(() => categories(programs), [programs]);
-  if (!data) return error ? <div className="banner bad">{error}</div> : <Loading />;
+  if (!data) return error ? <div className="banner bad" data-testid="shop-error" role="alert">{error} <button className="btn small" onClick={reload}>{t("Try again")}</button></div> : <Loading />;
 
   const segments: { id: Segment; label: string }[] = [
     { id: "all", label: t("All") },

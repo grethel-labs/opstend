@@ -155,3 +155,15 @@ test("a program whose variants all need no internet says so on its tile", async 
   await page.goto("/#/apps");
   await expect(page.locator('[data-testid="program-tile"][data-program="kuma"]')).toContainText("No internet");
 });
+
+test("a failing overview shows the error and lets you try again", async ({ page }) => {
+  let failing = true;
+  await page.route("**/api/apps/overview", (route) =>
+    failing ? route.fulfill({ status: 500, json: { detail: "The overview could not be built." } }) : route.fulfill({ json: overview }));
+  await page.goto("/#/apps");
+  const error = page.getByTestId("shop-error");
+  await expect(error).toBeVisible();
+  failing = false;
+  await error.getByRole("button", { name: "Try again" }).click();
+  await expect(page.getByTestId("section-installed")).toBeVisible();
+});
