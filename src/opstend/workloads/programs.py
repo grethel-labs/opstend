@@ -395,11 +395,47 @@ def follow_waiting(rt: Runtime, adapter_id: str) -> dict[str, Any] | None:
     found = read(rt.store, adapter_id) if read else None
     if not isinstance(found, dict) or not found.get("version"):
         return None
+    key = found.get("key")
     return {
+        "adapter": adapter_id,
         "version": str(found["version"]),
         "status": str(found.get("status") or "waits"),
+        "key": str(key) if key else None,
         "reasons": texts(found.get("reasons") or []),
     }
+
+
+# Which waiting version the tile names first: an administrator's decision, then one
+# ready to approve, then one that waits for its sandbox, then one nobody took yet.
+WAITING = ("waits", "tested", "draft", "found")
+
+
+def waiting_of(items: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """`Program.waiting`: the most urgent waiting version, with every one under `items`."""
+    if not items:
+        return None
+    first = min(items, key=lambda i: WAITING.index(i["status"]) if i["status"] in WAITING else 99)
+    return {
+        "version": first["version"],
+        "status": first["status"],
+        "reasons": first["reasons"],
+        "items": items,
+    }
+
+
+def waiting_items(rt: Runtime, g: Group) -> list[dict[str, Any]]:
+    """A waiting version of each variant: one beside an approved adapter (`pending`,
+    taken by `key: null`), else a followed entry's newer release (`follow`)."""
+    from opstend.workloads import pending
+
+    out: list[dict[str, Any]] = []
+    for adapter in g.variants:
+        if summary := pending.summary(rt.store, adapter.id):
+            out.append({"adapter": adapter.id, "version": summary["version"],
+                        "status": summary["status"], "key": None, "reasons": []})  # fmt: skip
+        elif followed := follow_waiting(rt, adapter.id):
+            out.append(followed)
+    return out
 
 
 def _found(item: Any) -> dict[str, Any]:
@@ -414,24 +450,10 @@ def _found(item: Any) -> dict[str, Any]:
     }
 
 
-def _program(
-    rt: Runtime,
-    g: Group,
-    instances: list[dict[str, Any]],
-    waiting: dict[str, Any] | None,
-) -> dict[str, Any]:
-    from opstend.workloads import pending
-
+def _program(rt: Runtime, g: Group, instances: list[dict[str, Any]]) -> dict[str, Any]:
     first = g.variants[0]
     head = program_head(g)
-    if waiting is None:
-        for adapter in g.variants:
-            if summary := pending.summary(rt.store, adapter.id):
-                waiting = {**summary, "reasons": []}
-                break
-            if followed := follow_waiting(rt, adapter.id):
-                waiting = followed
-                break
+    waiting = waiting_of(waiting_items(rt, g))
     status = str(first.status)
     mark = None
     if not instances and status in (AdapterStatus.DRAFT, AdapterStatus.TESTED):
@@ -494,7 +516,7 @@ def build(rt: Runtime) -> list[dict[str, Any]]:
             instances.setdefault(by_adapter[w.adapter or ""], []).append(shown)
         else:
             orphans.setdefault(w.adapter or w.id, []).append((w, shown))
-    out = [_program(rt, g, instances.get(g.id, []), None) for g in groups]
+    out = [_program(rt, g, instances.get(g.id, [])) for g in groups]
     # Applications whose adapter is no longer in the catalog: a program of their own.
     for key, kept in sorted(orphans.items(), key=lambda item: item[0]):
         w = kept[0][0]
@@ -531,13 +553,15 @@ def build(rt: Runtime) -> list[dict[str, Any]]:
         known = item.adapter if item.builtin_version else wanted
         if known in taken:
             tile = by_id.get(by_adapter.get(known, ""))
-            if tile is not None and tile["waiting"] is None:
-                if pending.higher(item.version, adapters[known].version):
-                    tile["waiting"] = {
-                        "version": item.version,
-                        "status": "found",
-                        "reasons": texts(item.problems),
-                    }
+            items = (tile["waiting"] or {}).get("items", []) if tile else []
+            if (
+                tile is not None
+                and not any(i["adapter"] == known for i in items)
+                and pending.higher(item.version, adapters[known].version)
+            ):
+                found = {"adapter": known, "version": item.version, "status": "found",
+                         "key": item.key, "reasons": texts(item.problems)}  # fmt: skip
+                tile["waiting"] = waiting_of([*items, found])
             continue
         key = wanted if wanted not in ids else f"{wanted}@{item.source}"
         ids.add(key)

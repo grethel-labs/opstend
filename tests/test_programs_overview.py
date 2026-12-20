@@ -278,24 +278,41 @@ def test_one_program_and_its_fit(demo):
     assert demo.get("/api/apps/programs/nothing-here/fit").status_code == 404
 
 
-def test_a_followed_version_that_waits_is_the_programs_waiting(demo, monkeypatch):
+def test_every_waiting_version_of_a_program_is_listed(demo, monkeypatch):
     import sys
     from types import ModuleType
 
+    from opstend.workloads import pending
+
+    # speech-cpu: a newer release a followed entry waits with (F); speech-gpu: a version
+    # of one's own beside the approved one (the pending way, no key).
     follow = ModuleType("opstend.builder.follow")
     follow.waiting = lambda store, adapter_id: (  # type: ignore[attr-defined]
-        {"version": "1.3.0", "status": "waits", "reasons": [{"text": "New hosts to reach"}]}
+        {
+            "version": "1.3.0",
+            "status": "waits",
+            "key": "grethel-labs:speech-cpu",
+            "reasons": [{"text": "New hosts to reach"}],
+        }
         if adapter_id == "speech-cpu"
         else None
     )
     monkeypatch.setitem(sys.modules, "opstend.builder.follow", follow)
+    gpu = demo.rt.store.get("adapter", "speech-gpu")
+    demo.rt.store.put(pending.KIND, "speech-gpu", {**gpu, "version": "1.4.0", "status": "draft"})
     listed = demo.get("/api/apps/overview").json()["programs"]
     speech = next(p for p in listed if p["id"] == "speech")
     assert speech["waiting"] == {
         "version": "1.3.0",
         "status": "waits",
         "reasons": [{"text": "New hosts to reach"}],
-    }
+        "items": [
+            {"adapter": "speech-gpu", "version": "1.4.0", "status": "draft", "key": None,
+             "reasons": []},
+            {"adapter": "speech-cpu", "version": "1.3.0", "status": "waits",
+             "key": "grethel-labs:speech-cpu", "reasons": [{"text": "New hosts to reach"}]},
+        ],
+    }  # fmt: skip
 
 
 def test_a_newer_release_of_a_built_in_adapter_waits_on_its_tile(demo):
@@ -324,5 +341,13 @@ def test_a_newer_release_of_a_built_in_adapter_waits_on_its_tile(demo):
     listed = data["programs"]
     assert not [p for p in listed if p["id"].startswith("advisories-")]
     advisories = next(p for p in listed if p["id"] == "advisories")
-    assert advisories["waiting"] == {"version": "99.0.0", "status": "found", "reasons": []}
+    assert advisories["waiting"] == {
+        "version": "99.0.0",
+        "status": "found",
+        "reasons": [],
+        "items": [
+            {"adapter": "advisories", "version": "99.0.0", "status": "found",
+             "key": "grethel-labs:advisories", "reasons": []},
+        ],
+    }  # fmt: skip
     assert {"text": "x/y: No release."} in data["problems"]
