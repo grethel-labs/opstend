@@ -511,13 +511,32 @@ def _program(rt: Runtime, g: Group, instances: list[dict[str, Any]]) -> dict[str
     }
 
 
+def _texts_onto(model: Any, data: Any) -> None:
+    """Put the translated texts of `data` (a dump of `model`, localized) onto `model`.
+    Not validated again: the limits of the adapter format bind what an author writes, not
+    a translation, which may be longer."""
+    from pydantic import BaseModel
+
+    for name in type(model).model_fields:
+        mine, theirs = getattr(model, name), data.get(name) if isinstance(data, dict) else None
+        if isinstance(mine, str) and isinstance(theirs, str) and mine != theirs:
+            object.__setattr__(model, name, theirs)
+        elif isinstance(mine, BaseModel) and isinstance(theirs, dict):
+            _texts_onto(mine, theirs)
+        elif isinstance(mine, list) and isinstance(theirs, list):
+            for one, other in zip(mine, theirs, strict=False):
+                if isinstance(one, BaseModel) and isinstance(other, dict):
+                    _texts_onto(one, other)
+
+
 def _localized(adapters: dict[str, Adapter], builtin: set[str]) -> dict[str, Adapter]:
     """Catalog adapters with their texts in the reader's language."""
     out = {}
     for key, adapter in adapters.items():
         if key in builtin and adapter.status == AdapterStatus.CURATED:
-            data = localized(adapter.model_dump(mode="json"))
-            out[key] = Adapter.model_validate(data)
+            shown = adapter.model_copy(deep=True)
+            _texts_onto(shown, localized(adapter.model_dump(mode="json")))
+            out[key] = shown
         else:
             out[key] = adapter
     return out
