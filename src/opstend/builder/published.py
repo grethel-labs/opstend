@@ -49,7 +49,7 @@ import json
 import logging
 import os
 import re
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Collection, Iterable, Mapping
 from datetime import datetime, timedelta
 from enum import StrEnum
 from pathlib import Path
@@ -64,7 +64,7 @@ from opstend.builder import draft
 from opstend.core.models import Localized, Stored, utcnow
 from opstend.forge import Repository
 from opstend.i18n import tr
-from opstend.workloads.catalog import Adapter
+from opstend.workloads.catalog import Adapter, AdapterStatus
 from opstend.workloads.registry import (
     LABELS,
     REVISION,
@@ -556,10 +556,14 @@ class Finder:
         tokens: dict[str, str],
         shipped: dict[str, Adapter],
         earlier: Mapping[str, str] | None = None,
+        entries: Collection[str] = (),
     ) -> Report:
         """Ask every enabled source. A source that cannot be asked is a gap, not silence.
         `earlier` (adapter id -> version) names approved catalog entries whose own release
-        is fetched too, so that `builder.follow` can recognise them (`Finder.earlier`)."""
+        is fetched too, so that `builder.follow` can recognise them (`Finder.earlier`).
+        `entries`: ids of approved and built-in catalog entries; the images of a newer
+        version of one are pinned and checked even when it breaks a rule, because the
+        version in use may break it already (`builder.follow.forgiven`)."""
         async with self.lock:
             report = Report(checked_at=utcnow())
             texts: dict[str, str] = {}
@@ -586,7 +590,7 @@ class Finder:
                         else:
                             await self._hub(web, source, found, gaps)
                         for item, text in found:
-                            await self._check(web, item, text, shipped, images)
+                            await self._check(web, item, text, shipped, images, entries)
                         if earlier and source.kind == SourceKind.GITHUB:
                             await self._earlier(web, source, found, earlier, olds)
                 except TimeoutError:
@@ -929,8 +933,10 @@ class Finder:
         text: str,
         shipped: dict[str, Adapter],
         images: dict[str, ImageCheck],
+        entries: Collection[str] = (),
     ) -> None:
-        """Read the file as an adapter, pin its images and check their signatures."""
+        """Read the file as an adapter, pin its images and check their signatures. One
+        with problems is pinned only when it is a version of a catalog entry (`entries`)."""
         problems = [str(p) for p in readable(item, text)]
         adapter = None
         if not problems:
@@ -960,7 +966,9 @@ class Finder:
             item.builtin_version = builtin.version
             mine, theirs = parse_version(item.version), parse_version(builtin.version)
             item.newer = bool(mine and theirs and mine[0] > theirs[0])
-        if adapter is None or problems:
+        if adapter is None or (problems and item.adapter not in entries):
+            return
+        if adapter.build is not None or any(not s.image for s in adapter.services):
             return
         for service in adapter.services:
             assert service.image is not None  # noqa: S101 - checked above
@@ -1069,21 +1077,22 @@ class Refused(ValueError):
     """A found service that cannot become a catalog entry; the text says why."""
 
 
-def adapter_from(item: Found, text: str, adapter_id: str) -> Adapter:
+def adapter_from(item: Found, text: str, adapter_id: str, known: Collection[str] = ()) -> Adapter:
     """The catalog entry a found service becomes under `adapter_id`: read again with the
     rules for every adapter, its images pinned to the digests checked when it was found,
-    and notes that say where it came from and what its signatures said."""
-    if item.problems:
-        raise Refused(tr("This service cannot be added: {problem}", problem=item.problems[0].text))
+    and notes that say where it came from and what its signatures said. `known`: problems
+    the version in use has in the same words already (`builder.follow.known_problems`);
+    they do not stop a newer version of it."""
+    problems = [p.text for p in item.problems if p.text not in known]
+    if problems:
+        raise Refused(tr("This service cannot be added: {problem}", problem=problems[0]))
     checked = draft.check(
         text, text, set(), adapter_id, item.repository, by_person=True, published=True
     )
-    if checked.problems or checked.adapter is None:
+    left = [str(p) for p in checked.problems if str(p) not in known]
+    if left or checked.adapter is None:
         raise Refused(
-            tr(
-                "This service cannot be added: {problem}",
-                problem=str(checked.problems[0]) if checked.problems else "-",
-            )
+            tr("This service cannot be added: {problem}", problem=left[0] if left else "-")
         )
     adapter = checked.adapter
     pins = {c.service: c.pinned for c in item.images}
@@ -1146,7 +1155,12 @@ async def look_and_keep(rt: Runtime) -> Report:
     from opstend.builder import follow  # it reads this module's models
 
     earlier = follow.unrecognised(rt.store, rt.adapters())
-    report = await rt.published.look(sources, secrets, rt.catalog, earlier)
+    entries = {
+        a.id
+        for a in rt.adapters().values()
+        if a.status in (AdapterStatus.APPROVED, AdapterStatus.CURATED)
+    }
+    report = await rt.published.look(sources, secrets, rt.catalog, earlier, entries)
     report.gaps = gaps + report.gaps
     await follow.follow_all(rt, report, sources)
     await rt.write({"op": "meta", "key": REPORT, "value": report.model_dump_json()})
