@@ -22,6 +22,7 @@ import { Security } from "./pages/Security";
 import { Apps, InstallWizard, WorkloadDetail } from "./pages/Apps";
 import { ShopPage } from "./shop/ShopPage";
 import { shopPath } from "./shop/routes";
+import { ShopInstall } from "./shop/ShopInstall";
 import { ProgramPage } from "./shop/ProgramPage";
 import { AddPage, SourcesPage, SystemPage } from "./shop/ShopSidePages";
 import { AddSoftware, BuildDetail } from "./pages/AddSoftware";
@@ -135,6 +136,7 @@ function Shell() {
     if (p === shopPath("/sources")) return <SourcesPage />;
     if (p === shopPath("/system")) return <SystemPage />;
     if (p === shopPath("/add")) return <AddPage compare={route.params.get("tab") === "compare"} />;
+    if (p.startsWith(shopPath("/install/"))) return <ShopInstall key={p} id={decodeURIComponent(p.slice(shopPath("/install/").length))} />;
     if (p.startsWith(shopPath("/program/"))) return <ProgramPage key={p} id={decodeURIComponent(p.slice(shopPath("/program/").length))} />;
     if (p === "/apps" || p === "/services") return <Apps />;
     if (p.startsWith("/apps/")) return <WorkloadDetail key={p} id={decodeURIComponent(p.slice(6))} />;

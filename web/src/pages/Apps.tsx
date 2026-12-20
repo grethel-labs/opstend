@@ -16,6 +16,7 @@ import { PanelView, type Panel } from "../components/Panel";
 import { ReadAgain } from "../components/ReadAgain";
 import { RoleLegend, RolePill, type Role } from "../components/ServiceRole";
 import { SourceBuildCard, type BuiltRecord, type SourceBuildSpec } from "../components/SourceBuild";
+import { shopPath } from "../shop/routes";
 import { SystemServices } from "./SystemServices";
 import { AppPublicEntries } from "./PublicEntry";
 import { VulnerabilityData } from "./VulnerabilityData";
@@ -241,7 +242,11 @@ function WorkloadTable({ rows, empty, lang }: { rows: Workload[]; empty: string;
 
 // --- install wizard ---------------------------------------------------------------------------------
 
-export function InstallWizard({ adapterId }: { adapterId: string }) {
+/** In the shop the wizard has four steps (variant, settings, where and how, check): resources,
+ * devices and network sit under "Advanced" in the settings. `onVariant` goes back to the variant step. */
+export type ShopInstall = { hasVariant: boolean; onVariant: () => void };
+
+export function InstallWizard({ adapterId, shop }: { adapterId: string; shop?: ShopInstall }) {
   const t = useT();
   const { session } = useSession();
   const canAct = useCan("operator");
@@ -253,7 +258,9 @@ export function InstallWizard({ adapterId }: { adapterId: string }) {
   const { data: entry, reload: reloadAdapter } = useData<Adapter>(`/api/catalog/${encodeURIComponent(adapterId)}`, []);
   const adapter = (wantsPending ? entry?.pending : entry) as Adapter | null | undefined;
   const { data: existing } = useData<Workload[]>("/api/workloads", []);
+  const ids = shop ? ["settings", "where", "check"] : ["settings", "resources", "network", "where", "check"];
   const [step, setStep] = useState(0);
+  const cur = ids[step];
   const [id, setId] = useState(adapterId);
   const [name, setName] = useState("");
   const [settings, setSettings] = useState<Record<string, unknown>>({});
@@ -284,7 +291,7 @@ export function InstallWizard({ adapterId }: { adapterId: string }) {
     [adapterId, id, name, settings, secrets, resources, devices, network, connections, environment, host, assessment, wantsPending, runtime]);
 
   useEffect(() => {
-    if (step < 3) return;
+    if (step < ids.indexOf("where")) return;
     const timer = window.setTimeout(() => {
       api.post<Preview>("/api/workloads/preview", { ...request, secrets: {} }).then((p) => { setPreview(p); setError(null); }, (e) => { setPreview(null); setError(String(e.message)); });
     }, 250);
@@ -294,7 +301,9 @@ export function InstallWizard({ adapterId }: { adapterId: string }) {
   if (entry && wantsPending && !entry.pending) return <Card><Empty>{t("No new version of this adapter waits for approval.")}</Empty></Card>;
   if (!adapter) return <Loading />;
   const ready = ["curated", "approved"].includes(adapter.status);
-  const steps = [t("Settings"), t("Resources and devices"), t("Network"), t("Where and how"), t("Check")];
+  const names: Record<string, string> = { settings: t("Settings"), resources: t("Resources and devices"), network: t("Network"), where: t("Where and how"), check: t("Check") };
+  const steps = [...(shop?.hasVariant ? [t("Variant")] : []), ...ids.map((x) => names[x])];
+  const lead = shop?.hasVariant ? 1 : 0;
   const missingSecret = adapter.settings.some((s) => s.type === "secret" && s.required && !s.generate && !s.template && !secrets[s.name]);
   const idOk = /^[a-z0-9][a-z0-9-]{0,30}$/.test(id) && !(existing ?? []).some((w) => w.id === id);
   const sandboxTaken = (existing ?? []).some((w) => w.id === `${id}-sbx`);
@@ -303,20 +312,20 @@ export function InstallWizard({ adapterId }: { adapterId: string }) {
     <>
       <div className="page-head">
         <div>
-          <div className="eyebrow"><a href={href("/apps?tab=catalog")}>{t("Catalog")}</a></div>
+          <div className="eyebrow"><a href={href(shop ? shopPath() : "/apps?tab=catalog")}>{shop ? t("Applications") : t("Catalog")}</a></div>
           <h1>{t("Install {name}", { name: adapter.name })}</h1>
           <p className="muted">{adapter.description}</p>
         </div>
         {canAct && !session.demo && ready && !adapter.build && <RunCatalogTrial adapterId={adapterId} canTrial={!!adapter.tests?.length} />}
       </div>
       <div className="steps-bar" role="list">
-        {steps.map((s, i) => <span key={s} role="listitem" aria-current={i === step ? "step" : undefined} className={i < step ? "done" : ""}>{i + 1}. {s}</span>)}
+        {steps.map((s, i) => <span key={s} role="listitem" aria-current={i === step + lead ? "step" : undefined} className={i < step + lead ? "done" : ""}>{i + 1}. {s}</span>)}
       </div>
       {wantsPending && entry && <div className="banner">{t("Version {version} waits for approval and runs only in a sandbox. Applications keep version {approved} until it is approved and they are updated.", { version: adapter.version, approved: entry.version })}</div>}
       {adapter.notes.map((n) => <div key={n} className="banner">{n}</div>)}
       {assessment && <div className="banner"><a href={href(`/jobs/${encodeURIComponent(assessment)}`)}>{t("Install the exact images from assessment {id}.", { id: assessment })}</a></div>}
 
-      {step === 0 && (
+      {cur === "settings" && (
         <Card title={t("Settings")}>
           <div className="grid cols-2">
             <label className="lbl">{t("Name")}<input className="field" name="app-name" value={name} onChange={(e) => setName(e.target.value)} /></label>
@@ -341,7 +350,40 @@ export function InstallWizard({ adapterId }: { adapterId: string }) {
         </Card>
       )}
 
-      {step === 1 && (
+
+      {shop && cur === "settings" && (
+        <details className="card advanced" data-testid="advanced">
+          <summary><b>{t("Advanced")}</b> <span className="muted small">{t("Resources, devices and network are filled in from the adapter.")}</span></summary>
+          <Card title={t("Resources and devices")} sub={t("Limits protect the other applications on the same host.")}>
+          <div className="grid cols-3">
+            <label className="lbl">CPU<input className="field" name="cpus" type="number" min={0.1} step={0.25} value={resources.cpus} onChange={(e) => setResources({ ...resources, cpus: Number(e.target.value) })} /></label>
+            <label className="lbl">{t("Memory (MB)")}<input className="field" name="memory_mb" type="number" min={32} step={64} value={resources.memory_mb} onChange={(e) => setResources({ ...resources, memory_mb: Number(e.target.value) })} /></label>
+            <label className="lbl">{t("Storage (GB)")}<input className="field" name="storage_gb" type="number" min={1} value={resources.storage_gb} onChange={(e) => setResources({ ...resources, storage_gb: Number(e.target.value) })} /></label>
+          </div>
+          <h3 style={{ marginTop: 16 }}>{t("Devices")}</h3>
+          <p className="muted small">{t("A device gives the application direct hardware access. Only add what it needs.")}</p>
+          <div className="grid cols-2">
+            {(["gpu", "usb", "display", "serial", "audio"] as const).map((kind) => {
+              const offered = devicesOf(adapter).find((d) => d.kind === kind);
+              const on = devices.some((d) => d.kind === kind);
+              return (
+                <label key={kind} className="choice">
+                  <input type="checkbox" checked={on} onChange={(e) => setDevices(e.target.checked ? [...devices, { kind, selector: offered?.selector ?? "", optional: false, reason: offered?.reason ?? "" }] : devices.filter((d) => d.kind !== kind))} />
+                  <span><b>{{ gpu: t("Graphics card"), usb: t("USB device"), display: t("Display output (HDMI/DP)"), serial: t("Serial port"), audio: t("Audio") }[kind]}</b>
+                    <span className="small muted">{offered?.reason || { gpu: t("Video transcoding, AI models"), usb: t("Zigbee stick, scanner, dongle"), display: t("Show a dashboard on a screen"), serial: t("Meters and controllers"), audio: t("Speakers and microphones") }[kind]}</span>
+                    {on && kind === "usb" && <input className="field" style={{ marginTop: 6 }} placeholder={t("vendor:product, e.g. 10c4:ea60")} value={devices.find((d) => d.kind === "usb")?.selector ?? ""} onChange={(e) => setDevices(devices.map((d) => d.kind === "usb" ? { ...d, selector: e.target.value } : d))} />}
+                  </span>
+                </label>
+              );
+            })}
+          </div>
+        </Card>
+          <NetworkEditor network={network} setNetwork={setNetwork} connections={connections} setConnections={setConnections} self={id} />
+          {adapter.build && <SourceBuildCard adapterId={adapter.id} build={adapter.build} built={adapter.built ?? []} onSaved={reloadAdapter} />}
+        </details>
+      )}
+
+      {cur === "resources" && (
         <Card title={t("Resources and devices")} sub={t("Limits protect the other applications on the same host.")}>
           <div className="grid cols-3">
             <label className="lbl">CPU<input className="field" name="cpus" type="number" min={0.1} step={0.25} value={resources.cpus} onChange={(e) => setResources({ ...resources, cpus: Number(e.target.value) })} /></label>
@@ -368,12 +410,12 @@ export function InstallWizard({ adapterId }: { adapterId: string }) {
         </Card>
       )}
 
-      {step === 2 && (
+      {cur === "network" && (
         <NetworkEditor network={network} setNetwork={setNetwork} connections={connections} setConnections={setConnections} self={id} />
       )}
-      {step === 2 && adapter.build && <SourceBuildCard adapterId={adapter.id} build={adapter.build} built={adapter.built ?? []} onSaved={reloadAdapter} />}
+      {cur === "network" && adapter.build && <SourceBuildCard adapterId={adapter.id} build={adapter.build} built={adapter.built ?? []} onSaved={reloadAdapter} />}
 
-      {step === 3 && (
+      {cur === "where" && (
         <div className="grid cols-2">
           <Card title={t("How")}>
             <div className="stack">
@@ -410,7 +452,7 @@ export function InstallWizard({ adapterId }: { adapterId: string }) {
         </div>
       )}
 
-      {step === 4 && preview && (
+      {cur === "check" && preview && (
         <div className="grid split">
           <div className="grid">
             <Card title={t("Isolation")}><Diagram source={isolationSource(preview.workload, { internet: t("Internet"), lan: t("Local network"), you: t("You"), proxy: t("Outbound proxy") })} ratio={2} label={t("Network of {name}", { name })} /></Card>
@@ -425,9 +467,9 @@ export function InstallWizard({ adapterId }: { adapterId: string }) {
 
       {error && <div className="banner warn">{error}</div>}
       <div className="row between">
-        <button className="btn" disabled={step === 0} onClick={() => setStep((s) => Math.max(0, s - 1))}>{t("Back")}</button>
+        <button className="btn" disabled={step === 0 && !shop?.hasVariant} onClick={() => (step === 0 ? shop?.onVariant() : setStep((s) => Math.max(0, s - 1)))}>{t("Back")}</button>
         {step < steps.length - 1 ? (
-          <button className="btn primary" disabled={(step === 0 && (!idOk || missingSecret || !name)) || (step === 3 && environment === "sandbox" && sandboxTaken)} onClick={() => setStep((s) => Math.min(steps.length - 1, s + 1))}>{t("Next")}</button>
+          <button className="btn primary" disabled={(cur === "settings" && (!idOk || missingSecret || !name)) || (cur === "where" && environment === "sandbox" && sandboxTaken)} onClick={() => setStep((s) => Math.min(steps.length - 1, s + 1))}>{t("Next")}</button>
         ) : (
           <button className="btn primary" disabled={!preview?.host} onClick={() => flow.start(() => api.post<Job>("/api/workloads", request))}>
             {environment === "sandbox" ? t("Start the sandbox") : t("Install")}

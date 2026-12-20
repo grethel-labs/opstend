@@ -68,3 +68,25 @@ test("a waiting version is tried or approved per adapter that has one", async ({
   await expect.poll(() => asked).toEqual(["approve grethel-labs/inference@a", "approve vulkan"]);
   await expect(items.nth(1).getByRole("link", { name: "Try version 1.8.0 in a sandbox" })).toHaveAttribute("href", /install\/inference-gateway-vulkan\?pending=1$/);
 });
+
+test("installing a program with several variants starts with the variant, then four steps", async ({ page }) => {
+  await page.route("**/api/apps/programs/inference/fit", (route) => route.fulfill({ json: { recommended: "inference-gateway-vulkan", variants: [
+    { adapter: "inference-gateway", fits: ["cn-0001"], reasons: [] },
+    { adapter: "inference-gateway-vulkan", fits: [], reasons: [{ host: "pve-lab-2", text: "no GPU" }] } ] } }));
+  await page.goto("/#/apps/shop/install/inference");
+  const choices = page.getByTestId("variant-choice");
+  await expect(choices).toHaveCount(2);
+  await expect(choices.filter({ hasText: "GPU (Vulkan)" })).toContainText("Recommended");
+  await expect(choices.filter({ hasText: "GPU (Vulkan)" })).toContainText("pve-lab-2: no GPU");
+  await choices.filter({ hasText: "Fits: cn-0001" }).locator("input").check();
+  await page.getByRole("button", { name: "Next" }).click();
+  await expect(page.getByRole("listitem").filter({ hasText: "2. Settings" })).toHaveAttribute("aria-current", "step");
+  await expect(page.getByTestId("advanced")).toBeVisible();
+  await expect(page.getByRole("listitem")).toHaveCount(4);
+});
+
+test("a program with one variant skips the variant step; an adapter id still installs", async ({ page }) => {
+  await page.goto("/#/apps/shop/install/whoami");
+  await expect(page.getByRole("heading", { name: /^Install /, level: 1 })).toBeVisible();
+  await expect(page.getByTestId("variant-step")).toHaveCount(0);
+});
