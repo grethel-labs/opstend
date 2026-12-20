@@ -1,8 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { RunCatalogTrial } from "../components/RunCatalogTrial";
-import { SoftwareDiscovery } from "../components/SoftwareDiscovery";
-import { PublishedServices, type Published } from "../components/PublishedServices";
-import { api, type Guest, type Job, type Service } from "../api";
+import { api, type Guest, type Job } from "../api";
 import { Diagram } from "../components/Diagram";
 import { ConsolePanel } from "../components/ConsolePanel";
 import { Icon } from "../components/Icon";
@@ -13,17 +11,14 @@ import { EmergencyPath } from "../components/EmergencyPath";
 import { Recovery } from "../components/Recovery";
 import { MoveDialog } from "../components/MoveDialog";
 import { RelocateDialog } from "../components/RelocateDialog";
-import { RelocationOffers } from "../components/RelocationOffers";
 import { PanelView, type Panel } from "../components/Panel";
 import { ReadAgain } from "../components/ReadAgain";
-import { RoleLegend, RolePill, type Role } from "../components/ServiceRole";
+import { type Role } from "../components/ServiceRole";
 import { SourceBuildCard, type BuiltRecord, type SourceBuildSpec } from "../components/SourceBuild";
 import { shopPath } from "../shop/routes";
-import { SystemServices } from "./SystemServices";
 import { AppPublicEntries } from "./PublicEntry";
-import { VulnerabilityData } from "./VulnerabilityData";
-import { Card, Dialog, Empty, HealthPill, Loading, Pill, Tabs, useJobFlow } from "../components/ui";
-import { go, href, useCan, useData, useRoute, useSession, useT, when, useLang, useTn } from "../lib";
+import { Card, Dialog, Empty, Loading, Pill, Tabs, useJobFlow } from "../components/ui";
+import { href, useCan, useData, useRoute, useSession, useT, when, useLang } from "../lib";
 
 // --- types --------------------------------------------------------------------------------
 
@@ -69,10 +64,6 @@ const RUNTIME_HELP: Record<string, string> = { podman: "Runs next to the other a
 
 const STATE: Record<string, string> = { "backing-up": "verifying", restoring: "verifying", updating: "verifying", moving: "verifying", running: "ok", testing: "scheduled", deploying: "verifying", failed: "failed", stopped: "stopped", draft: "previewed", expired: "unknown" };
 
-function Glyph({ name }: { name: string }) {
-  return <span className="glyph" aria-hidden="true">{name.slice(0, 2)}</span>;
-}
-
 function Checklist({ lines }: { lines: Line[] }) {
   return (
     <ul className="checklist">
@@ -113,140 +104,11 @@ function isolationSource(w: Workload, labels: { internet: string; lan: string; y
   return lines.join("\n");
 }
 
-// --- list -----------------------------------------------------------------------------------
-
-const inferenceAdapters = new Set([
-  "inference", "inference-vulkan", "inference-engine", "inference-engine-vulkan",
-  "inference-gateway", "inference-gateway-vulkan", "inference-gateway-remote",
-]);
-
-export function Apps() {
-  const t = useT();
-  const lang = useLang();
-  const { params } = useRoute();
-  const tab = params.get("tab") ?? "installed";
-  const canAct = useCan("operator");
-  const { data: workloads } = useData<Workload[]>("/api/workloads");
-  const { data: catalog, reload: reloadCatalog } = useData<Adapter[]>(tab === "catalog" ? "/api/catalog" : null, []);
-  const isAdmin = useCan("admin");
-  const { data: published } = useData<Published>(tab === "catalog" ? "/api/catalog/published" : null, []);
-  // Built-in adapters of which a source offers a later version.
-  const newer = new Map((published?.found ?? []).filter((f) => f.newer).map((f) => [f.adapter, f.version]));
-  const { data: services } = useData<Service[]>(tab === "installed" ? "/api/services" : null);
-  if (!workloads) return <Loading />;
-  const prod = workloads.filter((w) => w.environment === "production");
-  const sandboxes = workloads.filter((w) => w.environment === "sandbox");
-  const core = (services ?? []).filter((s) => s.core);
-  const inference = catalog?.find((adapter) => adapter.id === "inference-gateway");
-
-  return (
-    <>
-      <div className="page-head">
-        <div>
-          <h1>{t("Applications")}</h1>
-          <p className="muted">{t("Every application runs in its own isolated area and talks to others only through paths you set.")}</p>
-        </div>
-        {canAct && (
-          <div className="row">
-            <a className="btn" href={href("/apps/new")}><Icon name="link" />{t("Add any software")}</a>
-            <a className="btn primary" href={href("/apps?tab=catalog")}><Icon name="plus" />{t("Install an application")}</a>
-          </div>
-        )}
-      </div>
-      <Tabs current={`/apps${tab === "installed" ? "" : `?tab=${tab}`}`} items={[
-        { path: "/apps", label: t("Installed"), count: prod.length },
-        { path: "/apps?tab=catalog", label: t("Catalog") },
-        { path: "/apps?tab=discovery", label: t("Compare software") },
-        { path: "/apps?tab=sandboxes", label: t("Sandboxes"), count: sandboxes.length },
-        { path: "/apps?tab=system", label: t("System services") },
-      ]} />
-      {tab === "installed" && <RelocationOffers />}
-      {tab === "discovery" && <SoftwareDiscovery />}
-      {tab === "system" && <SystemServices />}
-      {tab === "system" && <VulnerabilityData />}
-      {tab === "catalog" && (
-        !catalog ? <Loading /> : (
-          <div className="app-grid">
-            {inference && (
-              <div className="card app-card">
-                <div className="head"><Glyph name="Inference" /><div><b>Inference</b><div className="small muted">{t(inference.category)} · v{inference.version}</div></div></div>
-                <p>{t("Local models, subscriptions and cloud providers through one AI gateway.")}</p>
-                {catalog.some((adapter) => inferenceAdapters.has(adapter.id) && adapter.installed) && <span className="pill ok">{t("Installed")}</span>}
-                {isAdmin && <a className="btn primary small" href={href("/settings?tab=inference")}>{t("Set up Inference")}</a>}
-                {canAct && <details className="small">
-                  <summary>{t("Install individual components")}</summary>
-                  <ul>{catalog.filter((adapter) => inferenceAdapters.has(adapter.id)).map((adapter) => (
-                    <li key={adapter.id}><a href={href(`/apps/install/${adapter.id}`)}>{adapter.name}</a></li>
-                  ))}</ul>
-                </details>}
-              </div>
-            )}
-            {catalog.filter((adapter) => !inference || !inferenceAdapters.has(adapter.id)).map((a) => (
-              <div key={a.id} className="card app-card">
-                <div className="head"><Glyph name={a.name} /><div><b>{a.name}</b><div className="small muted">{t(a.category)} · v{a.version}</div></div></div>
-                <p>{a.description}</p>
-                <div className="row small">
-                  {a.status === "draft" && <span className="pill warn plain">{t("Draft: sandbox only")}</span>}
-                  {a.status === "tested" && <span className="pill info plain">{t("Tested")}</span>}
-                  {a.network.egress === "none" ? <span className="pill ok plain">{t("No internet")}</span> : <span className="pill plain">{a.network.egress === "internet" ? t("Internet") : t("Selected hosts")}</span>}
-                  {devicesOf(a).length > 0 && <span className="pill plain">{[...new Set(devicesOf(a).map((d) => d.kind.toUpperCase()))].join(", ")}</span>}
-                  {a.installed && <span className="pill ok">{t("Installed")}</span>}
-                  {newer.has(a.id) && <span className="pill info plain">{t("Version {version} published", { version: newer.get(a.id) })}</span>}
-                  {a.pending && <span className={`pill ${a.pending.status === "tested" ? "info" : "warn"} plain`}>{a.pending.status === "tested" ? t("Version {version} tested, waits for approval", { version: a.pending.version }) : t("Version {version} waits for its sandbox", { version: a.pending.version })}</span>}
-                </div>
-                {canAct && !a.provides?.includes("public-entry") && <a className="btn primary small" href={href(`/apps/install/${a.id}`)}>{a.status === "draft" || a.status === "tested" ? t("Try it in a sandbox") : t("Install")}</a>}
-                {a.provides?.includes("public-entry") && <a className="btn small" href={href("/settings?tab=entry")}>{t("Set up public access")}</a>}
-                {isAdmin && a.status === "tested" && <button className="btn small" onClick={() => api.post(`/api/catalog/${a.id}/approve`, {}).then(reloadCatalog)}><Icon name="check" size={14} />{t("Approve the adapter")}</button>}
-                {canAct && a.pending && <a className="btn small" href={href(`/apps/install/${a.id}?pending=1`)}>{t("Try version {version} in a sandbox", { version: a.pending.version })}</a>}
-                {isAdmin && a.pending?.status === "tested" && <button className="btn small" onClick={() => api.post(`/api/catalog/${a.id}/approve`, {}).then(reloadCatalog)}><Icon name="check" size={14} />{t("Approve version {version}", { version: a.pending.version })}</button>}
-              </div>
-            ))}
-          </div>
-        )
-      )}
-      {tab === "catalog" && <PublishedServices onTaken={reloadCatalog} />}
-      {(tab === "installed" || tab === "sandboxes") && <RoleLegend />}
-      {(tab === "installed" || tab === "sandboxes") && (
-        <WorkloadTable rows={tab === "sandboxes" ? sandboxes : prod} lang={lang}
-          empty={tab === "sandboxes" ? t("No sandboxes. New applications start in a sandbox by default.") : t("No applications installed yet.")} />
-      )}
-      {tab === "installed" && core.length > 0 && (
-        <Card title={t("Core services")} sub={t("Run by OpsTend itself")} flush>
-          <div className="table-wrap" tabIndex={0}><table><tbody>{core.map((s) => (
-            <tr key={s.id} className="role-system"><td><b>{s.name}</b><span className="sub">{s.description}</span></td><td>{s.host_name ?? "–"}</td><td><HealthPill health={s.health} /></td></tr>
-          ))}</tbody></table></div>
-        </Card>
-      )}
-    </>
-  );
-}
-
-function WorkloadTable({ rows, empty, lang }: { rows: Workload[]; empty: string; lang: string }) {
-  const t = useT();
-  const tn = useTn();
-  if (rows.length === 0) return <Card><Empty>{empty}</Empty></Card>;
-  return (
-    <Card flush>
-      <div className="table-wrap" tabIndex={0}><table>
-        <thead><tr><th>{t("Application")}</th><th>{t("Runs on")}</th><th className="hide-sm">{t("Network")}</th><th className="hide-sm">{t("Checks")}</th><th>{t("State")}</th></tr></thead>
-        <tbody>{rows.map((w) => (
-          <tr key={w.id} className={`link role-${w.role ?? "app"}`} data-zorec={`app-${w.id}`} onClick={() => go(`/apps/${w.id}`)}>
-            <td><b>{w.name}</b> {w.role === "system" && <RolePill role="system" />}<span className="sub">{w.adapter ?? w.id}{w.expires_at ? ` · ${t("until {time}", { time: new Date(w.expires_at).toLocaleTimeString(lang, { hour: "2-digit", minute: "2-digit" }) })}` : ""}</span></td>
-            <td>{w.host_name ?? "–"}</td>
-            <td className="hide-sm small">{w.network.egress === "none" ? t("No internet") : w.network.egress === "internet" ? t("Internet") : tn("{count} allowed host", "{count} allowed hosts", w.network.egress_hosts.length)}{w.connections.length ? ` · ${tn("{count} path", "{count} paths", w.connections.length)}` : ""}</td>
-            <td className="hide-sm">{w.tests.length ? `${w.tests.filter((x) => x.ok).length}/${w.tests.length}` : "–"}</td>
-            <td>{w.host_down ? <Pill state="failed">{t("Host is down")}</Pill> : <Pill state={STATE[w.state] ?? w.state}>{t(w.state)}</Pill>}</td>
-          </tr>
-        ))}</tbody>
-      </table></div>
-    </Card>
-  );
-}
-
 // --- install wizard ---------------------------------------------------------------------------------
 
-/** In the shop the wizard has four steps (variant, settings, where and how, check): resources,
- * devices and network sit under "Advanced" in the settings. `onVariant` goes back to the variant step. */
+/** The wizard has the steps settings, where and how, check (and the variant step before them when the
+ * program has several variants): resources, devices and network sit under "Advanced" in the settings.
+ * `onVariant` goes back to the variant step. */
 export type ShopInstall = { hasVariant: boolean; onVariant: () => void };
 
 export function InstallWizard({ adapterId, shop }: { adapterId: string; shop?: ShopInstall }) {
@@ -261,7 +123,7 @@ export function InstallWizard({ adapterId, shop }: { adapterId: string; shop?: S
   const { data: entry, reload: reloadAdapter } = useData<Adapter>(`/api/catalog/${encodeURIComponent(adapterId)}`, []);
   const adapter = (wantsPending ? entry?.pending : entry) as Adapter | null | undefined;
   const { data: existing } = useData<Workload[]>("/api/workloads", []);
-  const ids = shop ? ["settings", "where", "check"] : ["settings", "resources", "network", "where", "check"];
+  const ids = ["settings", "where", "check"];
   const [step, setStep] = useState(0);
   const cur = ids[step];
   const [id, setId] = useState(adapterId);
@@ -304,7 +166,7 @@ export function InstallWizard({ adapterId, shop }: { adapterId: string; shop?: S
   if (entry && wantsPending && !entry.pending) return <Card><Empty>{t("No new version of this adapter waits for approval.")}</Empty></Card>;
   if (!adapter) return <Loading />;
   const ready = ["curated", "approved"].includes(adapter.status);
-  const names: Record<string, string> = { settings: t("Settings"), resources: t("Resources and devices"), network: t("Network"), where: t("Where and how"), check: t("Check") };
+  const names: Record<string, string> = { settings: t("Settings"), where: t("Where and how"), check: t("Check") };
   const steps = [...(shop?.hasVariant ? [t("Variant")] : []), ...ids.map((x) => names[x])];
   const lead = shop?.hasVariant ? 1 : 0;
   const missingSecret = adapter.settings.some((s) => s.type === "secret" && s.required && !s.generate && !s.template && !secrets[s.name]);
@@ -315,7 +177,7 @@ export function InstallWizard({ adapterId, shop }: { adapterId: string; shop?: S
     <>
       <div className="page-head">
         <div>
-          <div className="eyebrow"><a href={href(shop ? shopPath() : "/apps?tab=catalog")}>{shop ? t("Applications") : t("Catalog")}</a></div>
+          <div className="eyebrow"><a href={href(shopPath())}>{t("Applications")}</a></div>
           <h1>{t("Install {name}", { name: adapter.name })}</h1>
           <p className="muted">{adapter.description}</p>
         </div>
@@ -354,7 +216,7 @@ export function InstallWizard({ adapterId, shop }: { adapterId: string; shop?: S
       )}
 
 
-      {shop && cur === "settings" && (
+      {cur === "settings" && (
         <details className="card advanced" data-testid="advanced">
           <summary><b>{t("Advanced")}</b> <span className="muted small">{t("Resources, devices and network are filled in from the adapter.")}</span></summary>
           <Card title={t("Resources and devices")} sub={t("Limits protect the other applications on the same host.")}>
@@ -385,38 +247,6 @@ export function InstallWizard({ adapterId, shop }: { adapterId: string; shop?: S
           {adapter.build && <SourceBuildCard adapterId={adapter.id} build={adapter.build} built={adapter.built ?? []} onSaved={reloadAdapter} />}
         </details>
       )}
-
-      {cur === "resources" && (
-        <Card title={t("Resources and devices")} sub={t("Limits protect the other applications on the same host.")}>
-          <div className="grid cols-3">
-            <label className="lbl">CPU<input className="field" name="cpus" type="number" min={0.1} step={0.25} value={resources.cpus} onChange={(e) => setResources({ ...resources, cpus: Number(e.target.value) })} /></label>
-            <label className="lbl">{t("Memory (MB)")}<input className="field" name="memory_mb" type="number" min={32} step={64} value={resources.memory_mb} onChange={(e) => setResources({ ...resources, memory_mb: Number(e.target.value) })} /></label>
-            <label className="lbl">{t("Storage (GB)")}<input className="field" name="storage_gb" type="number" min={1} value={resources.storage_gb} onChange={(e) => setResources({ ...resources, storage_gb: Number(e.target.value) })} /></label>
-          </div>
-          <h3 style={{ marginTop: 16 }}>{t("Devices")}</h3>
-          <p className="muted small">{t("A device gives the application direct hardware access. Only add what it needs.")}</p>
-          <div className="grid cols-2">
-            {(["gpu", "usb", "display", "serial", "audio"] as const).map((kind) => {
-              const offered = devicesOf(adapter).find((d) => d.kind === kind);
-              const on = devices.some((d) => d.kind === kind);
-              return (
-                <label key={kind} className="choice">
-                  <input type="checkbox" checked={on} onChange={(e) => setDevices(e.target.checked ? [...devices, { kind, selector: offered?.selector ?? "", optional: false, reason: offered?.reason ?? "" }] : devices.filter((d) => d.kind !== kind))} />
-                  <span><b>{{ gpu: t("Graphics card"), usb: t("USB device"), display: t("Display output (HDMI/DP)"), serial: t("Serial port"), audio: t("Audio") }[kind]}</b>
-                    <span className="small muted">{offered?.reason || { gpu: t("Video transcoding, AI models"), usb: t("Zigbee stick, scanner, dongle"), display: t("Show a dashboard on a screen"), serial: t("Meters and controllers"), audio: t("Speakers and microphones") }[kind]}</span>
-                    {on && kind === "usb" && <input className="field" style={{ marginTop: 6 }} placeholder={t("vendor:product, e.g. 10c4:ea60")} value={devices.find((d) => d.kind === "usb")?.selector ?? ""} onChange={(e) => setDevices(devices.map((d) => d.kind === "usb" ? { ...d, selector: e.target.value } : d))} />}
-                  </span>
-                </label>
-              );
-            })}
-          </div>
-        </Card>
-      )}
-
-      {cur === "network" && (
-        <NetworkEditor network={network} setNetwork={setNetwork} connections={connections} setConnections={setConnections} self={id} />
-      )}
-      {cur === "network" && adapter.build && <SourceBuildCard adapterId={adapter.id} build={adapter.build} built={adapter.built ?? []} onSaved={reloadAdapter} />}
 
       {cur === "where" && (
         <div className="grid cols-2">
@@ -580,7 +410,7 @@ export function WorkloadDetail({ id }: { id: string }) {
     <>
       <div className="page-head">
         <div>
-          <div className="eyebrow"><a href={href(sandbox ? "/apps?tab=sandboxes" : "/apps")}>{t("Applications")}</a>{data.host ? ` · ${data.host.name}` : ""}</div>
+          <div className="eyebrow"><a href={href(sandbox ? shopPath("?filter=sandboxes") : shopPath())}>{t("Applications")}</a>{data.host ? ` · ${data.host.name}` : ""}</div>
           <h1>{w.name} {sandbox && <span className="env-badge">{t("Sandbox")}</span>}</h1>
           <p className="muted">{data.adapter?.description ?? w.adapter}</p>
         </div>

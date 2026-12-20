@@ -1,9 +1,19 @@
-// Where the shop page lives. It sits under /apps/shop until the release that also carries the
-// inference adapters with a `program` block; then PREFIX becomes "" and /apps is the shop.
-export const PREFIX = "/apps/shop";
+// Where the shop lives: /apps, /apps/program/{id}, /apps/install/{program}, /apps/add, /apps/sources, /apps/system.
+export const PREFIX = "/apps";
 
-/** An address of the shop: `shopPath("/program/x y")` -> "/apps/shop/program/x%20y" (ids go through encodeURIComponent). */
+/** An address of the shop. Ids go through encodeURIComponent (a program id may hold an "@"). */
 export const shopPath = (rest = "") => `${PREFIX}${rest}`;
 export const programPath = (id: string) => shopPath(`/program/${encodeURIComponent(id)}`);
 export const installPath = (id: string, variant?: string) =>
   shopPath(`/install/${encodeURIComponent(id)}${variant ? `?variant=${encodeURIComponent(variant)}` : ""}`);
+
+/** The new place of an address of the old five-tab page (`/apps?tab=…`), or null when it is the page itself. */
+export function oldTabTarget(tab: string | null): string | null {
+  switch (tab) {
+    case "catalog": return shopPath("?filter=available");
+    case "sandboxes": return shopPath("?filter=sandboxes");
+    case "system": return shopPath("/system");
+    case "discovery": return shopPath("/add?tab=compare");
+    default: return null; // "installed" and no tab: the page
+  }
+}

@@ -1837,6 +1837,7 @@
  "Fix release": "Fehlerkorrektur",
  "A backup first; the new version must pass on a copy of the data before anything changes. If it fails afterwards, data and version go back.": "Zuerst ein Backup; die neue Version muss an einer Datenkopie bestehen, bevor sich etwas ändert. Scheitert sie danach, werden Daten und Version zurückgesetzt.",
  "Update": "Aktualisieren",
+ "Found in your sources": "In deinen Quellen gefunden",
  "AI": "KI",
  "IoT": "IoT",
  "Communication": "Kommunikation",

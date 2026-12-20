@@ -726,9 +726,9 @@ test("Caddy runs from an image of one's own, named by its digest, and from OpsTe
   await page.goto("/#/settings?tab=entry");
   await expect(page.getByTestId("entry-image-edge-01")).toContainText("the image OpsTend provides");
 
-  // The catalog sends people here instead of installing the entry like an application.
-  await page.goto("/#/apps?tab=catalog");
-  const caddy = page.locator(".app-card", { hasText: "Caddy" });
+  // The shop sends people here instead of installing the entry like an application.
+  await page.goto("/#/apps");
+  const caddy = page.getByTestId("program-tile").filter({ hasText: "Caddy" });
   await expect(caddy.getByRole("link", { name: "Set up public access" })).toBeVisible();
   await expect(caddy.getByRole("link", { name: "Install" })).toHaveCount(0);
 });
@@ -864,16 +864,15 @@ test("Settings, Inference: one choice installs an engine and the gateway, and th
   await expect(models.getByTestId("model-add").getByRole("textbox", { name: "Hugging Face repository" })).toBeVisible();
 });
 
-test("the catalog groups Inference and opens its gateway setup", async ({ page }) => {
-  await page.goto("/#/apps?tab=catalog");
-  const cards = page.locator(".app-card");
-  await expect(cards.filter({ hasText: "Local models, subscriptions and cloud providers" })).toHaveCount(1);
-  await expect(cards.getByText("AI gateway (GPU)", { exact: true })).toBeHidden();
-  await page.getByText("Install individual components").click();
-  await expect(cards.getByRole("link", { name: "AI gateway (GPU)", exact: true })).toBeVisible();
-  await page.getByRole("link", { name: "Set up Inference" }).click();
-  await expect(page).toHaveURL(/tab=inference/);
-  await expect(page.getByTestId("model-service")).toBeVisible();
+test("the shop shows Inference as one program and installs a variant of it", async ({ page }) => {
+  await page.goto("/#/apps");
+  const tiles = page.getByTestId("program-tile");
+  await expect(tiles.filter({ hasText: "Local models, subscriptions and cloud providers" })).toHaveCount(1);
+  await expect(page.locator('[data-program^="inference"]')).toHaveCount(1);
+  // Whether it is installed depends on the tests before this one: the way in is the address.
+  await page.goto("/#/apps/install/inference");
+  await expect(page.getByTestId("variant-step")).toBeVisible();
+  await expect(page.getByTestId("variant-choice").filter({ hasText: "GPU" }).first()).toBeVisible();
 });
 
 test.describe(() => {

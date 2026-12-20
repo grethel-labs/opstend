@@ -62,7 +62,7 @@ All rules and fields: [adapter format](../../reference/adapter.md). Background a
       title: { en: "1. Where you start" },
       intro: { en: "**Applications** shows what runs. Every way starts here." },
       marks: [
-        { find: link("Install an application"), en: "From the catalog: ready adapters. If your software is there, skip to [step 8](#8-install-settings)." },
+        { find: css('[data-testid="section-available"] h2'), en: "From the catalog: ready adapters. If your software is there, skip to [step 8](#8-install-settings)." },
         { find: link("Add any software"), en: "**Add any software:** where both ways of your own start." },
       ],
     },
@@ -135,19 +135,19 @@ All rules and fields: [adapter format](../../reference/adapter.md). Background a
       ],
     },
     {
-      id: "svc-catalog", url: "/#/apps?tab=catalog",
+      id: "svc-catalog", url: "/#/apps?filter=available",
       title: { en: "7. In the catalog" },
       intro: { en: "Approved and built-in adapters are in the catalog. Drafts are marked and can only be tried in a sandbox." },
       marks: [
         { find: css(".app-card"), en: "One card per software: category, version, network access and devices." },
-        { find: (page) => page.locator(".app-card").first().getByRole("link").first(), en: "**Install** opens the wizard." },
+        { find: css('[data-testid="program-tile"] a.btn.primary'), en: "**Install** opens the wizard." },
       ],
     },
     {
       id: "svc-wizard", url: "/#/apps/new",
       steps: async (page, t) => { await buildExample(page, t); await wizard(page, t, 0); },
       title: { en: "8. Install: settings" },
-      intro: { en: "The wizard has five steps: settings, resources and devices, network, where and how, check. The fields come from the adapter." },
+      intro: { en: "The wizard has three steps: settings, where and how, check. The fields come from the adapter; resources, devices and network are under **Advanced**." },
       marks: [
         { find: css(".steps-bar"), en: "Where you are." },
         { find: field("app-name"), en: "The name shown in the app." },
@@ -157,9 +157,9 @@ All rules and fields: [adapter format](../../reference/adapter.md). Background a
     },
     {
       id: "svc-where", url: "/#/apps/new",
-      steps: async (page, t) => { await buildExample(page, t); await wizard(page, t, 3); await page.locator('input[name="host"]').first().waitFor(); },
+      steps: async (page, t) => { await buildExample(page, t); await wizard(page, t, 1); await page.locator('input[name="host"]').first().waitFor(); },
       title: { en: "9. Where and how" },
-      intro: { en: "Before this you can adjust CPU and memory limits, devices and network access. Then choose how and where it runs." },
+      intro: { en: "CPU and memory limits, devices and network access are under **Advanced** on the first step. Here you choose how and where it runs." },
       marks: [
         { find: css('label.choice:has(input[name="env"])'), en: "**Sandbox:** no internet, no real data, removed by itself after a few hours." },
         { find: (page) => page.locator('label.choice:has(input[name="env"])').nth(1), en: "**For operation:** only once the adapter is approved." },
@@ -168,7 +168,7 @@ All rules and fields: [adapter format](../../reference/adapter.md). Background a
     },
     {
       id: "svc-check", url: "/#/apps/new",
-      steps: async (page, t) => { await buildExample(page, t); await wizard(page, t, 4); await page.waitForTimeout(3000); },
+      steps: async (page, t) => { await buildExample(page, t); await wizard(page, t, 2); await page.waitForTimeout(3000); },
       title: { en: "10. Check and start" },
       intro: { en: "Last you see the isolation as a picture and every step OpsTend will take. Then, as always, you approve." },
       marks: [

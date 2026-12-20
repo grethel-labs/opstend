@@ -45,7 +45,7 @@ export function Security() {
         )}
       </div>
       <div className="stack" data-testid="scan-source">
-        <p className="small"><b>{t("Vulnerability data")}:</b> {line(source)} <a href={href("/apps?tab=system")}>{t("Change the source")}</a></p>
+        <p className="small"><b>{t("Vulnerability data")}:</b> {line(source)} <a href={href("/apps/system")}>{t("Change the source")}</a></p>
         {source.incomplete > 0 && <p className="small muted">{tn("{count} host or application could not be checked completely; it is listed below as incomplete.", "{count} hosts or applications could not be checked completely; they are listed below as incomplete.", source.incomplete)}</p>}
         {source.unreachable_since
           ? <div className="banner warn small" data-testid="vulnerability-unavailable">{unavailable(source.unreachable_since, source.problem)}</div>

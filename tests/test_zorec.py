@@ -205,7 +205,7 @@ async def test_rules_say_where_vulnerability_data_comes_from_and_how_old_it_is(
     fleet, engine = zorec_parts
     a = await Zorec(fleet, engine).ask(QUESTIONS[question][lang])
     assert a.source == "rules" and "OpsTend runs at https://" in a.text, a.text
-    assert [link.href for link in a.links] == ["#/security", "#/apps?tab=system"]
+    assert [link.href for link in a.links] == ["#/security", "#/apps/system"]
     # With a service: its address and the age of its data; never a key.
     now = datetime.now(UTC)
     settings = vulndata.Settings(provider="external", address="https://advisories.example")

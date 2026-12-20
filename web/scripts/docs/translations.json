@@ -245,11 +245,11 @@
   "it": "8. Installare: impostazioni",
   "es": "8. Instalar: ajustes"
  },
- "The wizard has five steps: settings, resources and devices, network, where and how, check. The fields come from the adapter.": {
-  "de": "Der Assistent hat fünf Schritte: Einstellungen, Ressourcen und Geräte, Netzwerk, Wo und wie, Prüfen. Die Felder kommen aus dem Adapter.",
-  "fr": "L'assistant a cinq étapes : paramètres, ressources et appareils, réseau, où et comment, vérification. Les champs viennent de l'adaptateur.",
-  "it": "La procedura ha cinque passaggi: impostazioni, risorse e dispositivi, rete, dove e come, verifica. I campi vengono dall'adattatore.",
-  "es": "El asistente tiene cinco pasos: ajustes, recursos y dispositivos, red, dónde y cómo, revisión. Los campos vienen del adaptador."
+ "The wizard has three steps: settings, where and how, check. The fields come from the adapter; resources, devices and network are under **Advanced**.": {
+  "de": "Der Assistent hat drei Schritte: Einstellungen, Wo und wie, Prüfen. Die Felder kommen aus dem Adapter; Ressourcen, Geräte und Netzwerk stehen unter **Erweitert**.",
+  "fr": "L'assistant a trois étapes : paramètres, où et comment, vérification. Les champs viennent de l'adaptateur ; ressources, appareils et réseau sont sous **Avancé**.",
+  "it": "La procedura ha tre passaggi: impostazioni, dove e come, verifica. I campi vengono dall'adattatore; risorse, dispositivi e rete sono sotto **Avanzate**.",
+  "es": "El asistente tiene tres pasos: ajustes, dónde y cómo, revisión. Los campos vienen del adaptador; recursos, dispositivos y red están en **Avanzado**."
  },
  "Where you are.": {
   "de": "Wo du bist.",
@@ -281,11 +281,11 @@
   "it": "9. Dove e come",
   "es": "9. Dónde y cómo"
  },
- "Before this you can adjust CPU and memory limits, devices and network access. Then choose how and where it runs.": {
-  "de": "Vorher lassen sich Grenzen für CPU und Speicher, Geräte und der Netzwerkzugriff anpassen. Dann wählst du Betriebsart und Host.",
-  "fr": "Avant cela, vous pouvez ajuster les limites de processeur et de mémoire, les appareils et l'accès réseau. Ensuite, choisissez comment et où il tourne.",
-  "it": "Prima puoi regolare i limiti di CPU e memoria, i dispositivi e l'accesso alla rete. Poi scegli come e dove gira.",
-  "es": "Antes puedes ajustar los límites de CPU y memoria, los dispositivos y el acceso a la red. Luego eliges cómo y dónde se ejecuta."
+ "CPU and memory limits, devices and network access are under **Advanced** on the first step. Here you choose how and where it runs.": {
+  "de": "Grenzen für CPU und Speicher, Geräte und der Netzwerkzugriff stehen im ersten Schritt unter **Erweitert**. Hier wählst du Betriebsart und Host.",
+  "fr": "Les limites de processeur et de mémoire, les appareils et l'accès réseau sont sous **Avancé** à la première étape. Ici, choisissez comment et où il tourne.",
+  "it": "I limiti di CPU e memoria, i dispositivi e l'accesso alla rete sono sotto **Avanzate** nel primo passaggio. Qui scegli come e dove gira.",
+  "es": "Los límites de CPU y memoria, los dispositivos y el acceso a la red están en **Avanzado** en el primer paso. Aquí eliges cómo y dónde se ejecuta."
  },
  "**Sandbox:** no internet, no real data, removed by itself after a few hours.": {
   "de": "**Sandbox:** kein Internet, keine echten Daten, nach einigen Stunden automatisch weg.",
