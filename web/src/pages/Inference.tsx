@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { api, type Job } from "../api";
 import { Loading } from "../components/ui";
-import { href, useData, useT, useTn } from "../lib";
+import { href, useCan, useData, useT, useTn } from "../lib";
 
 export type EngineCard = {
   id: string; name: string; adapter: string; state: string; host: string | null; host_name: string | null;
@@ -148,8 +148,19 @@ type TableModel = {
   draft: boolean; origin: { kind: string; by?: string; at?: string } | null;
   profiles: Record<string, { context: number; draft: boolean }> | null;
 };
+type Scan = { state?: string; scanner?: string | null; rules_version?: string; reason?: string };
+type Candidate = {
+  repository: string; revision: string | null; publisher: string | null; license: string | null;
+  checked_at: string | null; state: string; error: string | null; admission: string; admission_reason: string | null;
+  artifacts: { file: string; size_bytes: number | null; sha256: string | null; pin_state: string; malware_scan: Scan }[];
+};
+type Verification = {
+  state: "checking" | "done"; repository: string; revision: string; files: string[]; verified: boolean;
+  error: string | null; artifacts: { sha256: string; state: string; reason: string | null; malware_scan: Scan }[];
+};
+type Discovery = { approved: string[]; scanner_ready: boolean; candidates: Candidate[]; verification: Verification | null };
 type TableEngine = {
-  id: string; name: string; active: { id: string; profile: string }; error?: string;
+  id: string; name: string; active: { id: string; profile: string }; error?: string; discovery?: Discovery;
   models?: Record<string, { downloaded: boolean; download?: { bytes?: number; total?: number } | null }>;
 };
 type BatteryCheck = { name: string; ok: boolean; value: string; limit: string };
@@ -165,8 +176,15 @@ type HubFile = {
 /** The live model table: what engines can load, which runs, switching and replacing it. */
 export function ModelTable({ start }: { start: (create: () => Promise<Job>) => void }) {
   const t = useT();
-  const { data } = useData<ModelTableData>("/api/model-table", ["job"]);
+  const { data, reload } = useData<ModelTableData>("/api/model-table", ["job"]);
   const [adding, setAdding] = useState(false);
+  // A verification has no job of its own: read again while an engine says it is checking.
+  const checking = !!data?.engines.some((e) => e.discovery?.verification?.state === "checking");
+  useEffect(() => {
+    if (!checking) return;
+    const timer = setInterval(reload, 4000);
+    return () => clearInterval(timer);
+  }, [checking, reload]);
   if (!data) return <Loading />;
   const engine = data.engines[0];
   const profileName = (p: string) => (p === "fast" ? t("fast (MTP, 262,144 tokens)") : p === "long" ? t("long (no MTP, up to the model's most)") : p);
@@ -217,13 +235,154 @@ export function ModelTable({ start }: { start: (create: () => Promise<Job>) => v
       {adding ? <AddModel start={start} engine={engine?.id ?? ""} models={data.models} /> : (
         <div><button className="btn" onClick={() => setAdding(true)}>{t("Add from Hugging Face")}</button></div>
       )}
+      {data.engines.map((e) => e.discovery && (
+        <Discovered key={e.id} engine={e} discovery={e.discovery} models={data.models} start={start} reload={reload} />
+      ))}
     </div>
   );
 }
 
-function AddModel({ start, engine, models }: { start: (create: () => Promise<Job>) => void; engine: string; models: TableModel[] }) {
+/** The candidates one engine found in its approved repositories (docs/design-model-candidates.md).
+ *  Names and licenses are the registry's words: shown, never acted on. */
+function Discovered({ engine, discovery, models, start, reload }: {
+  engine: TableEngine; discovery: Discovery; models: TableModel[];
+  start: (create: () => Promise<Job>) => void; reload: () => void;
+}) {
   const t = useT();
-  const [repository, setRepository] = useState("");
+  const admin = useCan("admin");
+  const [error, setError] = useState("");
+  const ask = async (path: string, body: object) => {
+    setError("");
+    try {
+      await api.post(path, body);
+      reload();
+    } catch (e) { setError(String((e as Error).message ?? e)); }
+  };
+  const refresh = async () => {
+    await ask("/api/model-table/refresh", { engine: engine.id });
+    setTimeout(reload, 5000); // the engine reads in the background
+  };
+  return (
+    <section className="stack" data-testid="model-candidates">
+      <h3 className="lbl">{t("Discovered models on {engine}", { engine: engine.name })}</h3>
+      {discovery.approved.length === 0 ? (
+        <p className="small muted">
+          {t("No repository is approved: name some in the setting “Approved Hugging Face model repositories” of the engine.")}{" "}
+          <a href={href(`/apps/${engine.id}`)}>{engine.name}</a>
+        </p>
+      ) : (
+        <>
+          {!discovery.scanner_ready && (
+            <div className="banner warn small" role="note">
+              {t("This engine has no scanner rules (YARA-X), so it cannot verify files. Adding a discovered model stays closed until it does. Adding from Hugging Face by hand works as before, without this scan.")}
+            </div>
+          )}
+          {admin && <div><button className="btn" onClick={refresh}>{t("Read the repositories again")}</button></div>}
+          {error && <div className="banner warn small" role="alert">{error}</div>}
+          {discovery.candidates.map((c) => (
+            <CandidateCard key={`${c.repository}@${c.revision}`} candidate={c} engine={engine.id} discovery={discovery}
+              models={models} start={start} admit={(files) => ask("/api/model-table/admit", { engine: engine.id, repository: c.repository, revision: c.revision, files })} />
+          ))}
+        </>
+      )}
+    </section>
+  );
+}
+
+function CandidateCard({ candidate: c, engine, discovery, models, start, admit }: {
+  candidate: Candidate; engine: string; discovery: Discovery; models: TableModel[];
+  start: (create: () => Promise<Job>) => void; admit: (files: string[]) => void;
+}) {
+  const t = useT();
+  const tn = useTn();
+  const admin = useCan("admin");
+  const operator = useCan("operator");
+  const [picked, setPicked] = useState<string[]>([]);
+  const [adding, setAdding] = useState(false);
+  const v = discovery.verification;
+  const mine = v && v.repository === c.repository && v.revision === c.revision ? v : null;
+  const listing: Record<string, string> = {
+    fresh: t("listing is current"), stale: t("listing is old: the last read failed"),
+    unavailable: t("could not be read"), pending: t("not read yet"),
+  };
+  const admission: Record<string, string> = {
+    pending: t("not verified"), checking: t("being verified"), verified: t("verified"), blocked: t("blocked"),
+  };
+  const nameOf = (sha: string) => c.artifacts.find((a) => a.sha256 === sha)?.file ?? sha.slice(0, 12);
+  const bytes = c.artifacts.filter((a) => picked.includes(a.file)).reduce((sum, a) => sum + (a.size_bytes ?? 0), 0);
+  return (
+    <div className="slot stack" data-testid="model-candidate">
+      <div className="row between">
+        <b className="mono">{c.repository}</b>
+        <span className="small">{admission[c.admission] ?? c.admission}</span>
+      </div>
+      <span className="small muted">
+        {t("Commit {commit}, license {license}", { commit: c.revision?.slice(0, 12) || "–", license: c.license || "–" })}
+        {" · "}{listing[c.state] ?? c.state}
+        {c.checked_at && ` · ${t("last check {time}", { time: new Date(c.checked_at).toLocaleString() })}`}
+      </span>
+      {c.error && <span className="small">{c.error}</span>}
+      {c.admission !== "pending" && c.admission_reason && <span className="small muted">{c.admission_reason}</span>}
+      <fieldset className="stack" style={{ border: "none", padding: 0, margin: 0, gap: 4 }}>
+        <legend className="small">{t("Files")}</legend>
+        {c.artifacts.map((a) => (
+          <label key={a.file} className="chk" style={{ alignItems: "flex-start" }}>
+            <input type="checkbox" checked={picked.includes(a.file)} disabled={!admin || a.pin_state !== "pinned"}
+              onChange={(e) => setPicked(e.target.checked ? [...picked, a.file] : picked.filter((f) => f !== a.file))} />
+            <span className="stack" style={{ gap: 2 }}>
+              <span className="mono">{a.file}</span>
+              <span className="small muted">
+                {a.size_bytes != null ? `${gb(a.size_bytes)} GB` : "–"}
+                {a.pin_state !== "pinned" && ` · ${t("the registry gives no size and SHA-256")}`}
+                {` · ${t("ClamAV: {state}", { state: a.malware_scan.state ?? "–" })}`}
+              </span>
+            </span>
+          </label>
+        ))}
+      </fieldset>
+      {mine && (
+        <div className="small" data-testid="model-verification">
+          <span>{mine.state === "checking" ? t("The engine is verifying these files in quarantine.") : mine.verified ? t("The engine verified these files.") : t("The verification did not pass.")}</span>
+          {mine.error && <span> {mine.error}</span>}
+          <ul>
+            {mine.state === "checking"
+              ? mine.files.map((f) => <li key={f} className="mono">{f}</li>)
+              : mine.artifacts.map((a) => (
+                <li key={a.sha256}>
+                  <span className="mono">{nameOf(a.sha256)}</span>: {t("YARA-X: {state}", { state: a.malware_scan.state ?? a.state })}
+                  {a.malware_scan.rules_version && `, ${t("rules {version}", { version: a.malware_scan.rules_version })}`}
+                  {(a.reason ?? a.malware_scan.reason) && ` (${a.reason ?? a.malware_scan.reason})`}
+                </li>
+              ))}
+          </ul>
+        </div>
+      )}
+      {admin && (
+        <div>
+          <button className="btn" disabled={!discovery.scanner_ready || c.state !== "fresh" || v?.state === "checking" || picked.length < 1 || picked.length > 16}
+            onClick={() => admit(picked)}>{t("Verify the files")}</button>
+        </div>
+      )}
+      {picked.length > 0 && discovery.scanner_ready && (
+        <span className="small muted">
+          {tn("The engine downloads {count} file ({size} GB) into quarantine and keeps it; adding the model downloads it again.", "The engine downloads {count} files ({size} GB) into quarantine and keeps them; adding the model downloads them again.", picked.length, { count: picked.length, size: gb(bytes) })}
+        </span>
+      )}
+      {mine?.state === "done" && mine.verified && operator && (adding
+        ? <AddModel start={start} engine={engine} models={models} verified={{ repository: mine.repository, revision: mine.revision, files: mine.files }} />
+        : <div><button className="btn primary" onClick={() => setAdding(true)}>{t("Add to the model table")}</button></div>)}
+    </div>
+  );
+}
+
+/** `verified`: a discovered candidate the engine verified; only those files are offered, and
+ *  the server checks the verification again. */
+function AddModel({ start, engine, models, verified }: {
+  start: (create: () => Promise<Job>) => void; engine: string; models: TableModel[];
+  verified?: { repository: string; revision: string; files: string[] };
+}) {
+  const t = useT();
+  const [repository, setRepository] = useState(verified?.repository ?? "");
   const [like, setLike] = useState(models.find((m) => m.id === "qwen4-35b-a3b")?.id ?? "");
   const [found, setFound] = useState<{ revision: string; license: string; files: HubFile[] } | null>(null);
   const [file, setFile] = useState("");
@@ -232,19 +391,22 @@ function AddModel({ start, engine, models }: { start: (create: () => Promise<Job
   const look = async () => {
     setError(""); setFound(null);
     try {
-      const q = new URLSearchParams({ repository, like, engine });
+      const q = new URLSearchParams({ repository, like, engine, revision: verified?.revision ?? "" });
       setFound(await api.get(`/api/model-table/inspect?${q}`));
     } catch (e) { setError(String((e as Error).message ?? e)); }
   };
+  const offered = (name: string) => !verified || verified.files.includes(name);
   const chosen = found?.files.find((f) => f.file === file);
+  // A draft head the engine did not verify is left out.
+  const head = (f: HubFile) => (f.draft && offered(f.draft) ? f.draft : "");
   return (
     <form className="stack" data-testid="model-add" onSubmit={(e) => {
       e.preventDefault();
       if (!found || !chosen) return;
-      start(() => api.post<Job>("/api/model-table", { repository, revision: found.revision, file, draft: chosen.draft ?? "", like, id, engine }));
+      start(() => api.post<Job>("/api/model-table", { repository, revision: found.revision, file, draft: head(chosen), like, id, engine, discovered: !!verified }));
     }}>
       <label className="lbl">{t("Hugging Face repository")}
-        <input className="field mono" name="hub-repository" placeholder="owner/name" value={repository} onChange={(e) => setRepository(e.target.value)} /></label>
+        <input className="field mono" name="hub-repository" placeholder="owner/name" readOnly={!!verified} value={repository} onChange={(e) => setRepository(e.target.value)} /></label>
       <label className="lbl">{t("Same architecture as")}
         <select className="field" name="hub-like" value={like} onChange={(e) => setLike(e.target.value)}>
           <option value="">–</option>
@@ -256,13 +418,13 @@ function AddModel({ start, engine, models }: { start: (create: () => Promise<Job
       {found && (
         <fieldset className="stack" style={{ border: "none", padding: 0, margin: 0 }}>
           <legend className="small muted">{t("Commit {commit}, license {license}", { commit: found.revision.slice(0, 12), license: found.license || "–" })}</legend>
-          {found.files.filter((f) => f.kind === "model").map((f) => (
+          {found.files.filter((f) => f.kind === "model" && offered(f.file)).map((f) => (
             <label key={f.file} className="chk" style={{ alignItems: "flex-start" }}>
               <input type="radio" name="hub-file" value={f.file} checked={file === f.file} onChange={() => setFile(f.file)} />
               <span className="stack" style={{ gap: 2 }}>
                 <span className="mono">{f.file}</span>
                 <span className="small muted">
-                  {gb(f.size)} GB · {f.quantization || "–"}{f.draft ? ` · ${t("MTP head {file}", { file: f.draft })}` : ""}
+                  {gb(f.size)} GB · {f.quantization || "–"}{head(f) ? ` · ${t("MTP head {file}", { file: head(f) })}` : ""}
                   {f.profiles && Object.entries(f.profiles).map(([name, p]) => ` · ${name}: ${p.fits ? t("fits ({need} MB)", { need: p.need_mb }) : t("does not fit ({need} of {budget} MB)", { need: p.need_mb, budget: p.budget_mb })}`).join("")}
                 </span>
               </span>

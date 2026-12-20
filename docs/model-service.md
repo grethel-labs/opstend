@@ -356,6 +356,32 @@ API: `GET /api/model-table`, `GET /api/model-table/inspect`, `POST /api/model-ta
 `DELETE /api/model-table/{id}` (refused while an engine runs the model or keeps its files),
 `POST /api/model-service/replace`.
 
+## Discovered candidates
+
+An engine whose setting `hub_catalog` names Hugging Face repositories (at most ten) lists
+what it finds there. **Settings, Inference, Models** shows these candidates per engine:
+repository, commit, license, last check, files and the state of their verification. Names
+and licenses are the registry's words. An admin can have the engine read the repositories
+again, and have it verify chosen files: it downloads them into its admission quarantine and
+scans each whole file with YARA-X.
+
+A verified candidate is added with the same job as any model. OpsTend asks the engine
+again and refuses unless it reports, for this repository and commit, a passed verification
+of every file the entry pins. The entry keeps the record in `checks.admission`. This is a
+rule of the workflow, not a security boundary: the same files can still be added by hand,
+without the YARA-X scan.
+
+**Adding a discovered model is closed in every installation today.** Verification needs
+YARA-X rules (`INFERENCE_HUB_RULESET`), and no release delivers them. Candidates are listed
+and refreshed, and the page says why verification is unavailable.
+
+The engine keeps one verification in memory: verifying other files replaces it, and a
+restart forgets it. Verified files stay in the quarantine, and adding the model downloads
+them again, so the volume holds them twice.
+
+API: `POST /api/model-table/refresh`, `POST /api/model-table/admit`, and `discovered` of
+`POST /api/model-table`.
+
 ## Replacing the model
 
 **Replace the model** (or **Switch to fast/long** for the model that runs) prepares one

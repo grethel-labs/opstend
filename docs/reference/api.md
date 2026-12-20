@@ -148,9 +148,11 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `POST /api/workloads/{workload_id}/reviews/{review_id}/cancel` | operator | Cancel a review, and its takeover if one is scheduled |
 | `POST /api/workloads/{workload_id}/reviews/{review_id}/plan` | operator | When a passed review is taken over: `now`, `move` to `at` (a later time; without an offset in the maintenance window's time zone), or `hold` (its job is cancelled and the review waits) |
 | `POST /api/workloads/{workload_id}/reviews/{review_id}/approve` | admin | Schedule the takeover of a review that waits for a person, in the next maintenance window |
-| `GET /api/model-table` | viewer | The live model table: every model engines can load, suggested by a release or added, with size, profiles and origin; per engine which are downloaded, which is active with which profile, and what fits (asked of each engine; an engine that does not answer is listed with `error`) |
+| `GET /api/model-table` | viewer | The live model table: every model engines can load, suggested by a release or added, with size, profiles and origin; per engine which are downloaded, which is active with which profile, what fits, and in `discovery` the candidates it found in its approved repositories with the state of their verification (asked of each engine; an engine that does not answer is listed with `error`) |
 | `POST /api/model-table` | operator | Add a model of Hugging Face to the live table: one job a person approves |
 | `GET /api/model-table/inspect` | operator | What a Hugging Face repository holds: the commit, the license, each GGUF file with size, SHA-256 and quantization, which are MTP draft heads, and for each model file the memory every profile would need on the engine's host (with the draft head of the same quantization for fast) |
+| `POST /api/model-table/refresh` | admin | Have an engine read its approved repositories again |
+| `POST /api/model-table/admit` | admin | Have an engine verify files of a discovered candidate: it downloads them into its admission quarantine and scans them whole with YARA-X |
 | `DELETE /api/model-table/{model_id}` | admin | Take a model out of the live table |
 | `POST /api/model-service/replace` | operator | Replace the model an engine runs, or switch only its profile: one job a person approves, without AI |
 | `GET /api/model-service` | admin | The model service OpsTend runs for Zorec: the application, whether Zorec uses it, how far its first start is (`starting`: text and percent while the model downloads), the hosts that can run it and, if OpsTend cannot, why |
@@ -1507,8 +1509,9 @@ Role: **viewer**.
 
 The live model table: every model engines can load, suggested by a release or
 added, with size, profiles and origin; per engine which are downloaded, which is
-active with which profile, and what fits (asked of each engine; an engine that
-does not answer is listed with `error`).
+active with which profile, what fits, and in `discovery` the candidates it found in
+its approved repositories with the state of their verification (asked of each
+engine; an engine that does not answer is listed with `error`).
 
 Role: **viewer**.
 
@@ -1534,6 +1537,7 @@ Body (`TableAdd`):
 | `name` | string |  | A readable name |
 | `like` | string |  | A model of the table of the same architecture (a finetune of it): its options, context and memory profile are taken |
 | `engine` | string |  | The engine that downloads and checks it; empty: the one Zorec uses |
+| `discovered` | boolean | `false` | The files are a discovered candidate of this engine: refused unless it verified every file the entry pins, for this repository and revision |
 
 ### `GET /api/model-table/inspect`
 
@@ -1550,6 +1554,34 @@ Role: **operator**.
 | `revision` | query | string |  |
 | `engine` | query | string |  |
 | `like` | query | string |  |
+
+### `POST /api/model-table/refresh`
+
+Have an engine read its approved repositories again. Downloads no files.
+
+Role: **admin**.
+
+Body (`Refresh`):
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `engine` | string | **required** | The engine's application id |
+
+### `POST /api/model-table/admit`
+
+Have an engine verify files of a discovered candidate: it downloads them into
+its admission quarantine and scans them whole with YARA-X. Adds nothing.
+
+Role: **admin**.
+
+Body (`Admit`):
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `engine` | string | **required** | The engine's application id |
+| `repository` | string | **required** | A candidate's OWNER/NAME |
+| `revision` | string | **required** | Its full commit id (40 hex digits) |
+| `files` | list of string | **required** | 1 to 16 of its GGUF files |
 
 ### `DELETE /api/model-table/{model_id}`
 
