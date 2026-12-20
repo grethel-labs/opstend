@@ -5411,6 +5411,7 @@
  "no application fills this slot yet": "noch keine Anwendung füllt diesen Platz",
  "Only a volume without backups can stay empty in a trial.": "Nur ein Volume ohne Sicherung kann bei einem Test leer bleiben.",
  "A secret has no value of its own in a trial.": "Ein Geheimnis hat bei einem Test keinen eigenen Wert.",
+ "OpsTend's Proxmox VE role lacks {privileges}. Update the role first.": "Die Proxmox-VE-Rolle von OpsTend hat folgende Rechte nicht: {privileges}. Aktualisiere die Rolle zuerst.",
  "OpsTend needs the Proxmox API of this server to set the firewall of the containers. Add this Proxmox system first.": "OpsTend braucht die Proxmox-API dieses Servers, um die Firewall der Container zu setzen. Füge dieses Proxmox-System zuerst hinzu.",
  "OpsTend has no access to the Proxmox API of this server.": "OpsTend hat keinen Zugriff auf die Proxmox-API dieses Servers.",
  "The firewall of {unit} could not be set: {error}": "Die Firewall von {unit} konnte nicht gesetzt werden: {error}",
