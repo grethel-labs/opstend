@@ -47,10 +47,12 @@ import functools
 import hashlib
 import json
 import logging
+import os
 import re
 from collections.abc import Callable, Iterable
 from datetime import datetime
 from enum import StrEnum
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 from urllib.parse import quote, urljoin, urlsplit
 
@@ -424,6 +426,17 @@ Verify = Callable[[bytes, str], tuple[str, dict[str, Any]]]
 
 
 @functools.cache
+def keep_trust_root(data_dir: str | Path) -> None:
+    """Keep Sigstore's trust root (its TUF metadata and cache, in the user's data and cache
+    directories) under OpsTend's data directory, at the places a service user whose home is
+    that directory has them anyway. A home that is closed (`ProtectHome=yes`) or belongs to
+    another user of the same name made every signature check fail. Directories a person
+    chose with `XDG_DATA_HOME` or `XDG_CACHE_HOME` stay."""
+    base = Path(data_dir)
+    os.environ.setdefault("XDG_DATA_HOME", str(base / ".local" / "share"))
+    os.environ.setdefault("XDG_CACHE_HOME", str(base / ".cache"))
+
+
 def _verifier() -> Any:
     from sigstore.verify import Verifier
 
@@ -1092,6 +1105,7 @@ __all__ = [
     "Sources",
     "adapter_from",
     "default_sources",
+    "keep_trust_root",
     "kept",
     "load",
     "look_and_keep",

@@ -414,6 +414,8 @@ class Runtime:
         self.catalog_trials.register(self.registry)
         # Services projects publish for OpsTend, and the look running now (if any).
         self.published = published.Finder()
+        if not demo:
+            published.keep_trust_root(config.data_dir)
         self.published_look: asyncio.Task[Any] | None = None
         self.catalog_assessment = CatalogAssessment(self)
         self.backend.builds = self.builds
