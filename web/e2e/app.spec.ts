@@ -683,6 +683,9 @@ test("an application is backed up and shows that its backup restores", async ({ 
   await page.getByRole("button", { name: "Back up now" }).click();
   await expect(page.getByRole("dialog")).toContainText("Back up");
   await page.getByRole("button", { name: "Approve and run" }).click();
+  // Approving opens the job's page once the approval is answered; only then is its
+  // "Done" the backup's (the application's page has pills of its own).
+  await expect(page).toHaveURL(/#\/jobs\//, { timeout: 20_000 });
   await expect(page.locator(".pill", { hasText: "Done" }).first()).toBeVisible({ timeout: 20_000 });
   await page.goto("/#/apps/kuma");
   await expect(page.getByText("By hand").first()).toBeVisible();
