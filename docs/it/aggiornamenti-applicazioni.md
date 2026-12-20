@@ -325,7 +325,7 @@ scheda **Versioni** dell'applicazione:
 | 2 | Note | righe segnate dalle regole di parole chiave; per una versione più recente una riga segnata ti aspetta | le note vengono lette in un modulo: rotture, passi a mano, nuove impostazioni, migrazioni, ognuno con la sua riga citata |
 | 3 | Funzione | backup, la nuova versione su una copia, i controlli dell'adattatore, sonde contro la versione in esecuzione e la copia | in più sonde scelte da Zorec e un giudizio dei log della copia |
 | 4 | Sicurezza | diritti confrontati con la versione in esecuzione, scansione delle immagini, nuovi rilievi | lo stesso; decidono le regole |
-| 5 | Adattatore | saltato | se il passo 3 è fallito: fino a tre nuove versioni dell'adattatore (`<versione>+zorec.<n>`), i passi 3 e 4 di nuovo con ognuna |
+| 5 | Adattatore | saltato | se il passo 3 è fallito: fino a tre nuove versioni dell'adattatore (`<version>+zorec.<n>`), i passi 3 e 4 di nuovo con ognuna |
 | 6 | Piano | il verdetto secondo regole fisse | lo stesso |
 
 **Il verdetto** segue regole fisse, mai un modello da solo. *Superato*: prova, controlli e

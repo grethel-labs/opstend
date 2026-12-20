@@ -322,7 +322,7 @@ Prüfungen antworten mit `409`.
 | 2 | Hinweise | Zeilen nach den Stichwortregeln markiert; bei einer neueren Version wartet eine markierte Zeile auf dich | die Hinweise werden in ein Formular gelesen: Brüche, Schritte von Hand, neue Einstellungen, Migrationen, jeweils mit ihrer Zeile zitiert |
 | 3 | Funktion | Sicherung, die neue Version auf einer Kopie, die Prüfungen des Adapters, Proben gegen die laufende Version und die Kopie | dazu Proben, die Zorec wählt, und ein Urteil über die Protokolle der Kopie |
 | 4 | Sicherheit | Rechte mit der laufenden Version verglichen, Image-Scan, neue Befunde | dasselbe; die Regeln entscheiden |
-| 5 | Adapter | übersprungen | wenn Schritt 3 scheiterte: bis zu drei neue Versionen des Adapters (`<Version>+zorec.<n>`), Schritte 3 und 4 mit jeder erneut |
+| 5 | Adapter | übersprungen | wenn Schritt 3 scheiterte: bis zu drei neue Versionen des Adapters (`<version>+zorec.<n>`), Schritte 3 und 4 mit jeder erneut |
 | 6 | Plan | das Urteil nach festen Regeln | dasselbe |
 
 **Das Urteil** folgt festen Regeln, nie einem Modell allein. *Bestanden*: Versuch,

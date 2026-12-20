@@ -326,7 +326,7 @@ en la pestaña **Versiones** de la aplicación:
 | 2 | Notas | líneas marcadas por las reglas de palabras clave; en una versión más reciente una línea marcada te espera | las notas se leen en un formulario: rupturas, pasos a mano, ajustes nuevos, migraciones, cada uno citando su línea |
 | 3 | Función | copia de seguridad, la versión nueva en una copia, las comprobaciones del adaptador, sondas contra la versión en marcha y la copia | además sondas que elige Zorec y un juicio de los registros de la copia |
 | 4 | Seguridad | derechos comparados con la versión en marcha, análisis de imágenes, hallazgos nuevos | lo mismo; deciden las reglas |
-| 5 | Adaptador | se omite | si el paso 3 falló: hasta tres versiones nuevas del adaptador (`<versión>+zorec.<n>`), los pasos 3 y 4 otra vez con cada una |
+| 5 | Adaptador | se omite | si el paso 3 falló: hasta tres versiones nuevas del adaptador (`<version>+zorec.<n>`), los pasos 3 y 4 otra vez con cada una |
 | 6 | Plan | el veredicto según reglas fijas | lo mismo |
 
 **El veredicto** sigue reglas fijas, nunca un modelo solo. *Pasada*: prueba,
