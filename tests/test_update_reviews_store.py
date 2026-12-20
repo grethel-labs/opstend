@@ -1,9 +1,9 @@
 """The stored update review (docs/design-autonomous-updates.md, "Stored")."""
 
-import pytest
-from fastapi.testclient import TestClient
+import asyncio
 
-from opstend.api.app import build_app
+import pytest
+
 from opstend.config import Config
 from opstend.runtime import Runtime
 from opstend.workloads import reviews
@@ -76,10 +76,22 @@ def test_the_review_id_depends_on_the_exact_bytes_and_adapter_version():
 
 
 @pytest.fixture
-def rt():
+async def rt():
+    # Started on the test's own loop, not in a TestClient thread (see the test below).
     runtime = Runtime(Config(), demo=True, demo_delay=0.0)
-    with TestClient(build_app(runtime)):
+    await runtime.start()
+    try:
         yield runtime
+    finally:
+        await runtime.stop()
+
+
+async def test_the_runtime_runs_on_the_tests_own_loop(rt):
+    # One loop, one thread, as in production: the raft heartbeat in a second thread can
+    # apply an entry before its writer registered to hear of it, and the write then waits
+    # out its whole timeout (a flaky TimeoutError under load).
+    loop = asyncio.get_running_loop()
+    assert rt._tasks and all(task.get_loop() is loop for task in rt._tasks)
 
 
 def _put(rt, **changes):
