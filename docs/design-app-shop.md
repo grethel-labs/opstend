@@ -228,7 +228,7 @@ Program  { id, name, description, category, publisher: str|null, origin: "builti
            found: null|{key, release, file_url, signature: "verified"|"unsigned"|"failed"|"not_checked",
                         problems: [{text}]} }
 Variant  { adapter, label, summary, order, part: bool, version, status,
-           devices: [str], egress: "none"|"allowlist"|"internet", resources: {cpus, memory_mb, storage_gb} }
+           devices: [str], provides: [str], egress: "none"|"allowlist"|"internet", resources: {cpus, memory_mb, storage_gb} }
 Instance { workload, name, variant: adapter id|null, version, host_name: str|null,
            environment: "production"|"sandbox", state, role: "app"|"system", expires_at: str|null,
            checks_passed: bool|null, policy: "autonomous"|"automatic"|"ask"|"off", update: null|Update }
@@ -247,6 +247,9 @@ A service a source offers that is not taken into the catalog yet is a `Program` 
 `mark: "new"`, `variants: []` and `found` set: `key` for `POST /api/catalog/published/take`,
 the release and the file, `signature` the worst over its images, and its `problems` (with
 problems the page offers no taking). For every other program `found` is `null`.
+
+`Variant.provides` names the slots its adapter provides, as `GET /api/catalog/{id}` shows
+them (for example `public-entry`); `[]` for none.
 
 `waiting` is a higher version beside the program's: `status` `draft` or `tested` (a
 version that waits for its sandbox and approval), `waits` (a followed entry that waits

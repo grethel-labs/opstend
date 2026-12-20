@@ -124,6 +124,7 @@ def variant(adapter: Adapter) -> dict[str, Any]:
         "version": adapter.version,
         "status": str(adapter.status),
         "devices": devices,
+        "provides": [str(slot) for slot in adapter.provides],
         "egress": str(adapter.network.egress),
         "resources": {
             "cpus": adapter.resources.cpus,

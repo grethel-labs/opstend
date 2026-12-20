@@ -462,3 +462,15 @@ def test_a_failed_update_says_what_failed(demo):
 def test_an_update_without_reasons_has_an_empty_list():
     found = programs.update_of(workload(), OFFER, [], None)
     assert found is not None and found["reasons"] == []
+
+
+def test_a_variant_names_the_slots_its_adapter_provides(demo):
+    """`Variant.provides`: the slots as `/api/catalog/{id}` shows them, [] for none."""
+    listed = {p["id"]: p for p in demo.get("/api/apps/overview").json()["programs"]}
+    (caddy,) = listed["caddy"]["variants"]
+    assert caddy["provides"] == ["public-entry"]
+    assert caddy["provides"] == demo.get("/api/catalog/caddy").json()["provides"]
+    (whoami,) = listed["whoami"]["variants"]
+    assert whoami["provides"] == []
+    one = demo.get("/api/apps/programs/caddy").json()
+    assert one["variants"][0]["provides"] == ["public-entry"]
