@@ -1,9 +1,13 @@
 import { href, useT, when, useLang } from "../lib";
 import type { Instance, Update } from "./types";
 
-/** The update of one installed program on its tile: one state, one sentence, one button. */
-/** On a tile a long reason is cut after three lines (the whole text is its tooltip); `full` shows all of it. */
-export function UpdateBand({ instance, update, program, full }: { instance: Instance; update: Update; program: string; full?: boolean }) {
+/**
+ * The update of one installed program on its tile: one state, one sentence, one button.
+ * On a tile a long reason is cut after three lines (the whole text is its tooltip); `full` shows all of it.
+ * `noFallback`: without a report and without an update to start, the button would only lead where
+ * the tile's own button leads, so there is none.
+ */
+export function UpdateBand({ instance, update, program, full, noFallback }: { instance: Instance; update: Update; program: string; full?: boolean; noFallback?: boolean }) {
   const t = useT();
   const lang = useLang();
   const heads: Record<Update["state"], string> = {
@@ -18,7 +22,7 @@ export function UpdateBand({ instance, update, program, full }: { instance: Inst
   const tone = { available: "info", reviewing: "info", scheduled: "ok", running: "info", taken_back: "warn", waits: "warn", failed: "bad" }[update.state];
   const review = update.review ? `/apps/${encodeURIComponent(instance.workload)}/updates/${encodeURIComponent(update.review)}` : null;
   const target = review ?? `/apps/${encodeURIComponent(instance.workload)}`;
-  const button = update.state === "available" ? t("Update") : review ? (update.state === "reviewing" || update.state === "running" ? t("Follow") : t("Report")) : t("Open");
+  const button = update.state === "available" ? t("Update") : review ? (update.state === "reviewing" || update.state === "running" ? t("Follow") : t("Report")) : t("Details");
   const progress = update.step && update.steps ? t("Step {step} of {steps}", { step: update.step, steps: update.steps }) : null;
   // Only data of its own: the reasons, the progress and the time. The generic sentence (`text`) is never a second line.
   const detail = [...(update.reasons ?? []).map((r) => r.text), progress, update.scheduled_for ? when(update.scheduled_for, lang) : null].filter(Boolean).join(" · ");
@@ -28,7 +32,7 @@ export function UpdateBand({ instance, update, program, full }: { instance: Inst
         <b>{heads[update.state]}</b>
         {detail && <div className={`small band-detail${full ? "" : " clamp"}`} title={full ? undefined : detail}>{detail}</div>}
       </div>
-      <a className="btn small" href={href(target)}>{button}</a>
+      {!(noFallback && update.state !== "available" && !review) && <a className="btn small" href={href(target)}>{button}</a>}
     </div>
   );
 }

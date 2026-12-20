@@ -60,7 +60,7 @@ export function ProgramTile({ program: p, canAct, onPromote, onTake }: { program
         <>
           <div className="small muted">v{inst.version}{inst.host_name ? ` · ${inst.host_name}` : ""}{more > 0 ? ` · ${tn("{count} more instance", "{count} more instances", more)}` : ""}</div>
           {waiting && <div><span className="pill plain info" data-testid="waiting-mark">{waiting}</span></div>}
-          {update && update.u && <UpdateBand instance={update.i} update={update.u} program={p.id} />}
+          {update && update.u && <UpdateBand instance={update.i} update={update.u} program={p.id} noFallback={more === 0} />}
           <div className="row">
             <a className="btn small" href={href(more > 0 ? programPath(p.id) : `/apps/${encodeURIComponent(inst.workload)}`)}>{t("Open")}</a>
             {canAct && sandbox && inst.checks_passed && onPromote && <button className="btn small primary" onClick={() => onPromote(inst.workload)}>{t("Take into operation")}</button>}

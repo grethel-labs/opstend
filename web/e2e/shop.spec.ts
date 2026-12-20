@@ -191,3 +191,21 @@ for (const [name, size] of [["desktop", { width: 1440, height: 900 }], ["phone",
     expect(await band.evaluate((e) => e.scrollWidth <= e.clientWidth)).toBe(true);
   });
 }
+
+test("the band never repeats the tile's own link: one instance has one link to it, several keep the band's own as Details", async ({ page }) => {
+  const taken = (i: (typeof overview.programs)[number]["instances"][number]) => ({ ...i, update: { ...i.update!, state: "taken_back" as const, review: null, reasons: [{ text: "The probe failed." }] } });
+  const programs = overview.programs.map((p) => p.id === "paperless"
+    ? { ...p, instances: p.instances.map(taken) }
+    : p.id === "vaultwarden" ? { ...p, instances: [...p.instances.map(taken), { ...taken(p.instances[0]), workload: "vaultwarden-2", name: "Vaultwarden 2" }] } : p);
+  await page.route("**/api/apps/overview", (route) => route.fulfill({ json: { ...overview, programs } }));
+  await page.goto("/#/apps");
+  const paperless = overview.programs.find((p) => p.id === "paperless")!.instances[0].workload;
+  const vault = overview.programs.find((p) => p.id === "vaultwarden")!.instances[0].workload;
+  const one = page.getByTestId("program-tile").and(page.locator('[data-program="paperless"]'));
+  await expect(one.getByTestId("update-band")).toContainText("taken back");
+  await expect(one.locator(`a[href$="#/apps/${paperless}"]`)).toHaveCount(1);
+  await expect(one.getByTestId("update-band").getByRole("link")).toHaveCount(0);
+  const several = page.getByTestId("program-tile").and(page.locator('[data-program="vaultwarden"]'));
+  await expect(several.getByRole("link", { name: "Open", exact: true })).toHaveAttribute("href", /#\/apps\/program\/vaultwarden$/);
+  await expect(several.getByTestId("update-band").getByRole("link", { name: "Details", exact: true })).toHaveAttribute("href", new RegExp(`#/apps/${vault}$`));
+});
