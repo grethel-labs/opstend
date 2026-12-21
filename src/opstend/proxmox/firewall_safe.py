@@ -46,7 +46,9 @@ class Needs(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    people: list[str] = Field(default_factory=list, max_length=50)  # addresses or networks
+    people: list[str] = Field(default_factory=list, max_length=100)  # addresses or networks
+    # Why a network of `people` is there (`firewall_reach`): shown in the preview.
+    why: dict[str, str] = Field(default_factory=dict, max_length=100)
     nodes: list[str] = Field(default_factory=list, max_length=200)  # OpsTend's nodes
     members: list[str] = Field(default_factory=list, max_length=64)  # Proxmox cluster nodes
     web_ports: list[int] = Field(default_factory=list, max_length=10)  # OpsTend's web app here

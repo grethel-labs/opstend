@@ -784,7 +784,12 @@ def build_app(rt: Runtime, sessions: Sessions | None = None) -> FastAPI:
             int(user.get("epoch", 0)),
         )
         set_cookie(response, s, request)
-        rt.audit.record(s.user, "session.login", "user")
+        rt.audit.record(
+            s.user,
+            "session.login",
+            "user",
+            detail={"from": request.client.host if request.client else ""},
+        )
         return session_json(s)
 
     def claim(request: Request, code: str) -> None:

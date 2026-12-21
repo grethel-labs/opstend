@@ -194,6 +194,13 @@ class Change(BaseModel):
         return self
 
 
+def bare(cidr: str) -> str:
+    """An IP set member as Proxmox keeps it: a single address without its `/32` (`/128`).
+    Written with it, it reads back without, and the readback must still match."""
+    address, _, prefix = cidr.partition("/")
+    return address if prefix == ("128" if ":" in address else "32") else cidr
+
+
 def target_of(current: Level, change: Change) -> Level:
     """What the level holds once `change` is done. Pure."""
     options = dict(current.options)
@@ -224,11 +231,11 @@ def target_of(current: Level, change: Change) -> Level:
         if members is None:
             ipsets.pop(name, None)
             continue
-        have = {(m["cidr"], m["nomatch"]): m for m in ipsets.get(name, [])}
+        have = {(bare(m["cidr"]), m["nomatch"]): m for m in ipsets.get(name, [])}
         ipsets[name] = [
             have.get(
-                (m.lstrip("!"), m.startswith("!")),
-                {"cidr": m.lstrip("!"), "nomatch": m.startswith("!"), "comment": ""},
+                (bare(m.lstrip("!")), m.startswith("!")),
+                {"cidr": bare(m.lstrip("!")), "nomatch": m.startswith("!"), "comment": ""},
             )
             for m in members
         ]

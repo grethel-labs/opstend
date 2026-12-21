@@ -225,7 +225,11 @@ async def test_the_datacenter_preview_adds_the_management_rules_and_the_timer(tm
     _job, step, ctx = await propose(rt, action, change)
     effect = step.effect
     assert "IP sets:" in effect and "+ opstend-management" in effect
-    assert "198.51.100.7/32" in effect and "192.0.2.9" in effect and "192.0.2.2" in effect
+    assert (
+        "opstend-management: 198.51.100.7\n" in effect
+        and "192.0.2.9" in effect
+        and "192.0.2.2" in effect
+    )
     assert "ACCEPT tcp from +opstend-management port 22,3128,5900:5999,8006,8443,47471" in effect
     assert "keep the web interface (8006), SSH and its own ports open" in effect
     result = await action.run(step.params, ctx)
@@ -234,6 +238,35 @@ async def test_the_datacenter_preview_adds_the_management_rules_and_the_timer(tm
     assert result["guard"] == "confirmed"
     # Armed when only the management rules were in: the enabling is the last write.
     assert fake.writes[-1][1] == "/cluster/firewall/options"
+    # Proxmox reads 198.51.100.7/32 back as 198.51.100.7: still what was asked for.
+    assert await action.verify(step.params, ctx, result)
+
+
+async def test_an_enabling_the_readback_does_not_confirm_is_taken_back_before_confirming(
+    tmp_path, monkeypatch
+):
+    """Seen live: the host's timer was confirmed, then the readback failed and the
+    firewall stayed on. Now the readback comes before the confirmation."""
+    fake, agent, rt, action = world(tmp_path)
+    change = Change(scope="cluster", options={"enable": 1})
+    _job, step, ctx = await propose(rt, action, change)
+    real = firewall.read_level
+    lies = {"n": 0}
+
+    async def lost_a_rule(pve, place):
+        level = await real(pve, place)
+        if place.kind == "cluster" and level.options.get("enable") == "1" and lies["n"] < 2:
+            lies["n"] += 1
+            level.rules = level.rules[1:]  # the readbacks right after miss a written rule
+        return level
+
+    monkeypatch.setattr(firewall, "read_level", lost_a_rule)
+    with pytest.raises(JobError, match="taken back"):
+        await action.run(step.params, ctx)
+    assert [r["op"] for r in agent.requests] == ["arm", "restore"]
+    monkeypatch.setattr(firewall, "read_level", real)
+    level = await firewall.read_level(fake.client(), Place("cluster"))
+    assert level.options == {} and level.rules == []
 
 
 async def test_a_node_rule_that_cuts_management_access_is_refused_in_the_preview(tmp_path):

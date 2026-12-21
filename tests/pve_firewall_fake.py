@@ -29,6 +29,13 @@ class Level:
         self.groups: dict[str, list[dict[str, Any]]] = {}
 
 
+def bare(cidr: str) -> str:
+    """How Proxmox stores an address: `10.0.0.1/32` reads back as `10.0.0.1`."""
+    address, _, prefix = cidr.partition("/")
+    full = "128" if ":" in address else "32"
+    return address if prefix == full else cidr
+
+
 class FakePve:
     def __init__(self, nodes: tuple[str, ...] = ("cn-1",), guests: dict[int, str] | None = None):
         self.nodes = list(nodes)
@@ -156,7 +163,8 @@ class FakePve:
             if method == "GET":
                 return [dict(m) for m in level.ipsets[name]]
             if method == "POST":
-                level.ipsets[name].append(dict(data))
+                # Like Proxmox: a single address is kept without its /32 (or /128).
+                level.ipsets[name].append({**data, "cidr": bare(data["cidr"])})
             else:
                 del level.ipsets[name]
             return None
