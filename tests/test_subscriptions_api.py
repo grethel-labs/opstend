@@ -71,7 +71,7 @@ async def test_household_and_own_entries_from_set_to_reveal(rt, bao, caplog):
         "household": "openbao-household", "person:anna": "openbao-person"}  # fmt: skip
     assert spotify["holders"][0]["filled"] == {"username": True, "password": True}
     assert page.json()["categories"] == list(services.CATEGORIES)
-    assert page.json()["vault"] == {"connected": False, "last_sync": None}
+    assert page.json()["vault"] == {"connected": False, "state": "setup", "last_sync": None}
     # Mine: only Anna's own.
     mine = anna.get("/api/subscriptions/mine").json()
     assert mine["person"] == "anna"
@@ -276,7 +276,10 @@ async def test_the_vault_without_a_password_manager(rt, bao, caplog):
     state = carl.get("/api/subscriptions/vault")
     assert state.status_code == 200 and state.json()["connected"] is False
     assert anna.get("/api/subscriptions/vault").status_code == 403
-    assert carl.get("/api/subscriptions").json()["vault"] == {"connected": False, "last_sync": None}
+    assert state.json()["state"] == "setup"  # "pending" is for a connection not read yet
+    none = {"connected": False, "state": "setup", "last_sync": None}
+    assert carl.get("/api/subscriptions").json()["vault"] == none
+    assert anna.get("/api/subscriptions").json()["vault"] == none  # every role sees the state
     body = {"connected": True, "client_id": "user.made-up", "client_secret": MASTER + "-s",
             "password": MASTER}  # fmt: skip
     refused = carl.put("/api/subscriptions/vault", json=body)

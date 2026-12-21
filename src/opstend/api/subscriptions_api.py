@@ -146,7 +146,11 @@ def view(
             for s in sorted(services.known(rt.store).values(), key=lambda x: x.name.lower())
         ],
         "categories": list(services.CATEGORIES),
-        "vault": {"connected": vault_state.connected, "last_sync": vault_state.last_sync},
+        "vault": {
+            "connected": vault_state.connected,
+            "state": vault_state.state,
+            "last_sync": vault_state.last_sync,
+        },
     }
 
 
@@ -207,7 +211,8 @@ def routes(
         `person:<name>`, where they were found, which fields are filled, when changed,
         `mine` for your own; a holder can have a row from the password manager and one
         from OpenBao, in the order of the lookup) and which applications use it
-        (`used_by`). Other people's
+        (`used_by`); `vault` says whether the password manager is connected, its `state`
+        (as in `GET /api/subscriptions/vault`) and when it was read last. Other people's
         entries are shown to administrators only. Never a value. A service without
         domains is one people sign in to with an account of several services (Google,
         Apple, Amazon): its entry in a password manager is found by the custom field
@@ -299,9 +304,9 @@ def routes(
     @app.get("/api/subscriptions/vault", tags=["Subscriptions"])
     async def vault_status(s: Session = Depends(admin)) -> dict[str, Any]:
         """The password manager as a source: whether it is connected (`connected`), its
-        `state` (pending, ok, setup, sign_in_failed, wrong_role, unreachable,
-        unsupported), the organisation, the collections OpsTend sees, when it was read
-        last, and what `needs_you` (a collection missing, a name that fits no person, an
+        `state` (setup: not connected or something is missing; pending: connected, not
+        read yet; ok, sign_in_failed, wrong_role, unreachable, unsupported), the
+        organisation, the collections OpsTend sees, when it was read last, and what `needs_you` (a collection missing, a name that fits no person, an
         entry several services could be). Never a value."""
         return asdict(await vault.status(rt))
 
