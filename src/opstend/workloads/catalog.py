@@ -13,6 +13,7 @@ from __future__ import annotations
 import functools
 import re
 import secrets as pysecrets
+from collections.abc import Mapping
 from enum import StrEnum
 from pathlib import Path
 from typing import Any, Literal
@@ -60,6 +61,25 @@ class Target(Model):
     service: str | None = None
 
 
+APPLY_FEATURE = "adapter-setting-apply"  # in a node's feature list: it calls `apply`
+SUBSCRIPTION_FEATURE = "adapter-setting-subscription"  # it reads `subscription`
+
+
+class Apply(Model):
+    """An action of the adapter that passes the setting's value on to software that keeps
+    it in its own database. OpsTend calls it after the health checks at every start, move,
+    update and change, with `{"value": ...}` on stdin (docs/adapters.md)."""
+
+    action: str = Field(pattern=r"^[a-z0-9][a-z0-9-]{0,30}$")
+
+
+class Subscription(Model):
+    """The setting is one field of a subscription credential (docs/design-subscriptions.md)."""
+
+    service: str = Field(pattern=r"^[a-z0-9][a-z0-9-]{0,39}$")
+    field: str = Field(pattern=r"^[a-z][a-z0-9_]{0,39}$")
+
+
 class Setting(Model):
     name: str
     label: str
@@ -75,6 +95,35 @@ class Setting(Model):
     generate: bool = False
     # Secrets only: composed from other settings, e.g. "postgres://app:{db_password}@db/app".
     template: str | None = None
+    # How the value also reaches the application: an action of the adapter.
+    apply: Apply | None = None
+    # Filled from a subscription credential of the household or a person.
+    subscription: Subscription | None = None
+
+    @model_validator(mode="after")
+    def _new_keys_are_sound(self) -> Setting:
+        if self.apply is not None and self.template:
+            raise ValueError(f"setting {self.name}: apply is not allowed on a composed secret")
+        found = self.subscription
+        if found is not None:
+            if self.generate or self.template:
+                raise ValueError(
+                    f"setting {self.name}: a subscription is neither generated nor composed"
+                )
+            # Every field but the user name is secret, whatever the type says.
+            if found.field != "username":
+                self.type = SettingType.SECRET
+        return self
+
+    @model_serializer(mode="wrap")
+    def _as_before_unless_used(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        """Written as before the keys existed unless it uses them: a node of an earlier
+        version reads stored adapters strictly."""
+        data: dict[str, Any] = handler(self)
+        for key in ("apply", "subscription"):
+            if data.get(key) is None:
+                data.pop(key, None)
+        return data
 
     def targets(self) -> list[Target]:
         first = [Target(env=self.env, service=self.service)] if self.env else []
@@ -424,6 +473,25 @@ class Adapter(Model):
         return self
 
     @model_validator(mode="after")
+    def _apply_names_an_action(self) -> Adapter:
+        actions = {a.id: a for a in self.actions}
+        for setting in self.settings:
+            if setting.apply is None:
+                continue
+            found = actions.get(setting.apply.action)
+            if found is None:
+                raise ValueError(
+                    f"setting {setting.name}: the adapter has no action {setting.apply.action}"
+                )
+            # It reads the value as JSON on stdin, like a command of a panel.
+            if found.input is None or found.read:
+                raise ValueError(
+                    f"setting {setting.name}: action {found.id} must change something and take "
+                    "input (the value as JSON on stdin)"
+                )
+        return self
+
+    @model_validator(mode="after")
     def _one_check_command_per_service(self) -> Adapter:
         # It becomes the Podman health check of the service's container (plan.service_args).
         checked = [t.service for t in self.tests if t.command is not None]
@@ -568,6 +636,25 @@ class Adapter(Model):
         )
 
 
+def check_subscriptions(adapter: Adapter, services: Mapping[str, Any]) -> None:
+    """Refuse a setting bound to a service the list does not have, or to a field that
+    service has not (`opstend.subscriptions.services`)."""
+    for setting in adapter.settings:
+        found = setting.subscription
+        if found is None:
+            continue
+        service = services.get(found.service)
+        if service is None:
+            raise ValueError(
+                f"setting {setting.name}: {found.service} is not a known subscription service"
+            )
+        if found.field not in service.fields:
+            raise ValueError(
+                f"setting {setting.name}: {service.name} has no field {found.field} "
+                f"(it has {', '.join(service.fields)})"
+            )
+
+
 def load_builtin() -> dict[str, Adapter]:
     out = {}
     for path in sorted(CATALOG_DIR.glob("*.yaml")):
@@ -640,8 +727,11 @@ def _source_of(spec: Any, origin: str | None) -> SourceBuild | None:
 
 
 __all__ = [
+    "APPLY_FEATURE",
+    "SUBSCRIPTION_FEATURE",
     "Adapter",
     "AdapterStatus",
+    "Apply",
     "ConfigFile",
     "ControlAction",
     "Exposure",
@@ -653,9 +743,11 @@ __all__ = [
     "Setting",
     "SettingType",
     "SmokeTest",
+    "Subscription",
     "Target",
     "VolumeSpec",
     "adapter_from_spec",
+    "check_subscriptions",
     "fill",
     "load_builtin",
     "secret_values",

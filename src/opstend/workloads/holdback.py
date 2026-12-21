@@ -38,12 +38,34 @@ def _engine(data: dict[str, Any]) -> bool:
     )
 
 
+def _setting_says(data: dict[str, Any], key: str) -> bool:
+    return any(isinstance(s, dict) and s.get(key) for s in data.get("settings") or [])
+
+
 def _kept() -> list[tuple[Callable[[dict[str, Any]], bool], str, Callable[[str], Any]]]:
     """(whether the adapter says it, the node feature it needs, why not yet)."""
     from opstend.entry import guard
-    from opstend.workloads.catalog import PROGRAMS_FEATURE
+    from opstend.workloads.catalog import APPLY_FEATURE, PROGRAMS_FEATURE, SUBSCRIPTION_FEATURE
 
     return [
+        (
+            lambda data: _setting_says(data, "apply"),
+            APPLY_FEATURE,
+            lambda names: tr(
+                "Update OpsTend on these nodes first: {names}. An older version would not pass "
+                "a setting on to the application through its action.",
+                names=names,
+            ),
+        ),
+        (
+            lambda data: _setting_says(data, "subscription"),
+            SUBSCRIPTION_FEATURE,
+            lambda names: tr(
+                "Update OpsTend on these nodes first: {names}. An older version could not "
+                "read an adapter with subscription credentials.",
+                names=names,
+            ),
+        ),
         (
             lambda data: bool(data.get("program")),
             PROGRAMS_FEATURE,
@@ -115,16 +137,45 @@ def old_nodes(rt: Runtime, feature: str) -> list[str]:
     )
 
 
+def _setting_keys() -> list[tuple[str, str]]:
+    """(key of a setting, the node feature it needs). An installed application keeps the
+    keys in its definition (`Workload.definition`); a node that does not know them could
+    not read it, nor do what they ask."""
+    from opstend.workloads.catalog import APPLY_FEATURE, SUBSCRIPTION_FEATURE
+
+    return [("apply", APPLY_FEATURE), ("subscription", SUBSCRIPTION_FEATURE)]
+
+
 def hold_back(rt: Runtime, command: dict[str, Any]) -> None:
-    """Refuse to store an adapter that a node of the fleet could not keep (`Runtime.write`)."""
+    """Refuse to store an adapter that a node of the fleet could not keep (`Runtime.write`),
+    and an application whose definition says a key such a node does not know."""
     data = command.get("data")
     # A new version that waits beside an approved adapter is held back the same way.
     kind = command.get("kind")
-    if (
-        kind not in ("adapter", pending.KIND)
-        or command.get("op") != "put"
-        or not isinstance(data, dict)
-    ):
+    if command.get("op") != "put" or not isinstance(data, dict):
+        return
+    if kind == "workload":
+        definition = data.get("definition")
+        if not isinstance(definition, dict):
+            return
+        # Only where it comes in (installation, update, a new definition): the writes of an
+        # application that already says it (its state, its checks) must go on.
+        before = (rt.store.get("workload", str(command.get("id"))) or {}).get("definition")
+        for key, feature in _setting_keys():
+            if (
+                _setting_says(definition, key)
+                and not (isinstance(before, dict) and _setting_says(before, key))
+                and (old := old_nodes(rt, feature))
+            ):
+                raise HeldBack(
+                    tr(
+                        "Update OpsTend on these nodes first: {names}. An older version could "
+                        "not run this application as its adapter describes it.",
+                        names=", ".join(old),
+                    )
+                )
+        return
+    if kind not in ("adapter", pending.KIND):
         return
     for says, feature, why in _kept():
         if says(data) and (old := old_nodes(rt, feature)):

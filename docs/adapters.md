@@ -72,6 +72,70 @@ as it is. Passwords OpsTend generated cannot be changed (a database keeps the pa
 its data was created with), and values composed from your settings are recomposed. Some
 software reads a password only at its first start; then change it in the software.
 
+## How a value reaches the application
+
+A setting says where its value goes, and OpsTend passes it on at every start, move,
+update and change. An adapter needs no code of its own for it.
+
+| Way | Keys on the setting |
+| --- | --- |
+| environment variable | `env`, `service`, `also` |
+| file | `{setting}` placeholders in `files` |
+| Podman secret (as variable or file) | `type: secret` |
+| an action of the adapter | `apply: {action: <id>}` |
+
+**`apply`** is for software that keeps a setting in its own database, where a variable
+only counts at the first start:
+
+```yaml
+settings:
+  - name: library_language
+    label: Language of the library
+    type: select
+    options: [de, en]
+    apply: {action: set-language}
+actions:
+  - id: set-language
+    label: Set the language of the library
+    service: server
+    command: [/usr/local/bin/set-language]
+    input: {type: object, properties: {value: {type: string}}, required: [value]}
+```
+
+- The action is one of the adapter's own, changes something and takes `input`. OpsTend
+  calls it after the health checks with `{"value": "de"}` as JSON on stdin and reads the
+  answer like a [panel's](reference/panels.md) (`{"format": 1, "data": ...}`, or
+  `{"format": 1, "error": "..."}`). On a change it runs on the copy of the data first.
+  If it fails, the job fails and the application goes back to what it was.
+- **The value comes only on stdin.** The command never puts it on a command line (not
+  even inside its own container), never prints it and never writes it to a log.
+- `apply` may stand beside `env` or alone. It is not allowed on a composed secret.
+- OpsTend's value wins: whoever changes the value in the software itself gets OpsTend's
+  value back at the next start. Change it in OpsTend instead.
+- A node calls `apply` from the OpsTend version that announces the node feature
+  `adapter-setting-apply`. Until every node of the fleet has it, an adapter with `apply`
+  is held back, and so is an application installed from one.
+
+**`subscription`** binds a setting to one field of a subscription credential of the
+household or a person (Spotify, a film database, see
+[subscription credentials](design-subscriptions.md)):
+
+```yaml
+settings:
+  - {name: spotify_user, label: Spotify user name, subscription: {service: spotify, field: username}}
+  - {name: spotify_password, label: Spotify password, type: secret, env: SPOTIFY_PASSWORD,
+     subscription: {service: spotify, field: password}}
+```
+
+- `service` is an id of the list of services; `field` one of that service's fields. An
+  unknown service or field is refused when the adapter is read (the shipped list) or
+  stored (with the services the fleet added).
+- Every field but `username` makes the setting a secret, whatever its `type` says. A
+  setting bound to a subscription is neither generated nor composed.
+- The value is passed on as the setting says (variable, file, `apply`).
+- Node feature `adapter-setting-subscription`: an adapter with the key, and an
+  application installed from one, wait until every node has it.
+
 ## Programs and variants
 
 One program may come in several adapters, for example with and without a graphics card.
