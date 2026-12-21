@@ -152,6 +152,7 @@ def test_workload_sandbox_install_and_promotion(client):
         "name": "Safe",
         "secrets": {"admin_token": "correct horse"},
         "environment": "sandbox",
+        "network": {"egress": "allowlist", "egress_hosts": ["auth.example.org"]},
     }
     preview = client.post("/api/workloads/preview", json=request).json()
     assert preview["host"] and preview["workload"]["network"]["egress"] == "none"
@@ -171,6 +172,10 @@ def test_workload_sandbox_install_and_promotion(client):
     client.rt.store.put("workload", "safe-sbx", {**stored, "has_data": True})
     promo = client.post("/api/workloads/safe-sbx/actions", json={"action": "promote"}).json()
     assert not client.rt.store.get("workload", "safe")["has_data"]
+    assert client.rt.store.get("workload", "safe")["network"]["egress_hosts"] == [
+        "auth.example.org"
+    ]
+    assert "auth.example.org" in promo["reason"]
     assert promo["steps"][0]["params"]["from_sandbox"] == "safe-sbx"
     client.post(f"/api/jobs/{promo['id']}/approve", json={"fingerprint": promo["fingerprint"]})
     _wait_job(client, promo["id"])

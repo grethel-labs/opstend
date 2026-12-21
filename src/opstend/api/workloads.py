@@ -1610,7 +1610,13 @@ def routes(
                     *(Step(action="publication.publish", params=p) for p in publish),
                 ],
                 s.user,
-                reason=" ".join([str(tr("All checks passed in the sandbox.")), *notes]),
+                reason=sentences(
+                    [
+                        tr("All checks passed in the sandbox."),
+                        *(line["text"] for line in isolation_summary(prod)),
+                        *notes,
+                    ]
+                ),
             )
         if body.action == "sandbox":
             sbx = sandbox_from(w, body.hours)
