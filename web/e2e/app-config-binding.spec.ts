@@ -9,6 +9,11 @@ import type { Subscriptions } from "../src/subscriptions/model";
 const TAB = "/#/apps/mqtt-broker?tab=config";
 test.use({ serviceWorkers: "block" });
 
+// A page still loads while its test ends; the answers set up here must not outlive it.
+test.afterEach(async ({ page }) => {
+  await page.unrouteAll({ behavior: "ignoreErrors" });
+});
+
 const spotify = (over: Partial<NonNullable<ConfigItem["subscription"]>> = {}): ConfigItem => ({
   name: "spotify_password", label: "Spotify password", help: "", type: "secret", options: [], value: null, set: true, required: false,
   origin: "subscription", editable: true, why_not: null, revealable: false, changed_at: null,
@@ -27,8 +32,9 @@ async function mock(page: Page, role: string, cfg: AppConfig, subs: Subscription
   await page.route("**/api/subscriptions", (r) => r.fulfill({ json: subs }));
   await page.route("**/api/workloads/mqtt-broker", async (r) => {
     const res = await r.fetch();
+    if (!res.ok()) return r.fulfill({ response: res });
     const body = await res.json();
-    body.jobs = body.jobs.filter((j: { steps: { action: string }[] }) => !j.steps.some((s) => s.action === "workload.configure"));
+    body.jobs = (body.jobs ?? []).filter((j: { steps: { action: string }[] }) => !j.steps.some((s) => s.action === "workload.configure"));
     await r.fulfill({ response: res, json: body });
   });
   await page.route("**/api/workloads/mqtt-broker/settings", async (r) => {
