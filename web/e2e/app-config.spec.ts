@@ -32,10 +32,11 @@ async function mock(page: Page, over: Partial<Mock> = {}): Promise<Mock> {
   });
   await page.route("**/api/workloads/mqtt-broker", async (r) => {
     const res = await r.fetch();
+    if (!res.ok()) return r.fulfill({ response: res }); // the server's own refusal, unchanged
     const body = await res.json();
     // Only the jobs the test sets up: a settings job another test left on the shared demo server
     // (one waiting for approval) would lock the form and show the band here.
-    body.jobs = body.jobs.filter((j: Job) => !j.steps.some((s) => s.action === "workload.configure"));
+    body.jobs = (body.jobs ?? []).filter((j: Job) => !j.steps.some((s) => s.action === "workload.configure"));
     if (m.detailJob) body.jobs = [configJob(m.detailJob, { log_level: "debug" }, { ntfy_token: "secret-id-1" }), ...body.jobs];
     await r.fulfill({ response: res, json: body });
   });
