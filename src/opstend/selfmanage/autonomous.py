@@ -138,6 +138,8 @@ def _propose(
             )
         ]  # fmt: skip
     if review.state == ReviewState.PASSED:
+        # An adapter update may keep the images: then its versions say what changes.
+        versions = _versions(images) or f"{before} → {after}"
         for step in takeover:
             if step.action == "workload.update":
                 step.params = {**step.params, "review": rid}
@@ -150,9 +152,9 @@ def _propose(
                 target,
                 tr("Take over the reviewed update of {name} to {version}", name=name(w.id), version=after),
                 tr("The review passed: {versions}. Fixes the security advisories {advisories}.",
-                   versions=_versions(images), advisories=", ".join(fixed))
+                   versions=versions, advisories=", ".join(fixed))
                 if fixed
-                else tr("The review passed: {versions}.", versions=_versions(images)),
+                else tr("The review passed: {versions}.", versions=versions),
                 takeover,
                 key=f"app-update-review:{rid}",
                 budget=f"app-update:{w.id}",
