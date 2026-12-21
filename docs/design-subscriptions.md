@@ -76,10 +76,15 @@ Vaultwarden first and OpenBao when Vaultwarden has nothing.
 How OpsTend reads from Vaultwarden:
 
 1. **An account of OpsTend's own in an organisation, read through Bitwarden's
-   command-line client as a small service** (`bw serve`, the documented Vault Management
-   API) in a sealed container beside Vaultwarden (chosen). People share by putting an
-   entry into a collection; OpsTend sees exactly those collections; the client is the
-   one Bitwarden maintains.
+   command-line client in a sealed container beside Vaultwarden, one short run per
+   sync** (chosen). People share by putting an entry into a collection; OpsTend sees
+   exactly those collections; the client is the one Bitwarden maintains.
+
+   The first draft ran the client as a standing service (`bw serve`, the Vault Management
+   API). The proof showed that this service has no sign-in of its own: once unlocked,
+   every local user of the host and every container in its network reads all that is
+   shared. A run that signs in when needed, unlocks, reads, locks and ends opens no port
+   and keeps the vault unlocked for seconds; it took 2.5 to 3.6 seconds in the proof.
 2. **Bitwarden's protocol built into OpsTend** (key derivation, decryption of
    organisation keys and entries). No extra container, but an undocumented protocol to
    follow in OpsTend's core, and the account's master password inside the controller.
@@ -140,17 +145,28 @@ field: the page lists them under *Needs you* and uses none.
 - OpsTend has **one account of its own** in Vaultwarden and is a member of **one
   organisation** (name chosen at set-up, default *OpsTend*). In it: the collection
   *Household* and one collection per person, named after the Directory name.
-- The page leads through the set-up once: make the organisation in the web vault,
-  invite OpsTend's account, confirm it. From then on OpsTend makes the collections and
-  gives each person theirs. What Vaultwarden does not let an account do by itself stays
-  a step for a person, named on the page.
-- A new service **password manager bridge** runs Bitwarden's client as a local service
-  in its own sealed container: it reaches Vaultwarden and nothing else, and only
-  OpsTend reaches it. Its sign-in (API key and master password of OpsTend's account)
-  lies in OpenBao under `opstend/services/`, which only OpsTend reads.
-- OpsTend asks the bridge every 15 minutes and on *Sync now*. It keeps **metadata** in
-  its state (which service, which collection, which fields are filled, when changed),
-  never values.
+- OpsTend's account is a **plain member that may only view** the collections shared
+  with it. It creates no collections and invites nobody. The proof measured why: an
+  account that may create collections is handed every entry of the organisation by
+  Vaultwarden, also of collections not shared with it. OpsTend refuses to read when its
+  account has any other role.
+- The page leads through the set-up once and ticks off what it can check: make the
+  organisation in the web vault, invite OpsTend's account as a plain member, create its
+  account and confirm it, make the collection *Household* and one per person (named
+  after the Directory name), give OpsTend "can view" on them and each person theirs,
+  enter the account's API key and master password on the page.
+- The **client** is a second service of the `vaultwarden` adapter, a sealed container
+  that rests and listens on no port. For every sync OpsTend starts one run in it on the
+  node of Vaultwarden: the sign-in on standard input, the answer back sealed with a key
+  made for that run, over the node's existing connection. Its sign-in (API key and
+  master password of OpsTend's account) lies in OpenBao under
+  `opstend/services/password-manager`, which only OpsTend reads and which cannot be
+  granted to a node.
+- OpsTend syncs every 15 minutes and on *Sync now*. The values of a sync live only in the
+  memory of the leading node. In its state it keeps **metadata** (which service, which
+  collection, which fields are filled, when changed), never values.
+- Vaultwarden out of reach is not "nothing found": the lookup stops and says so, and
+  the applications keep the values they have.
 
 ### From the lookup to the application
 
@@ -227,14 +243,25 @@ settings:
 - Node feature `adapter-setting-subscription`; an adapter with the key is held back
   until every node has it.
 
-### Slot and bridge
+### Slot and client
 
 - New slot `password-manager`, provided by the `vaultwarden` adapter from the version
-  that brings the bridge as its second service. `uses` does not offer it to
+  that brings the client as its second service. `uses` does not offer it to
   applications.
-- OpsTend speaks the Vault Management API of the bridge (`/status`, `/sync`, `/unlock`,
-  `/list/object/items?organizationId=…&collectionId=…`, `/list/object/org-collections`,
-  `/object/org-collection`) over the fleet's internal network.
+- The image of the client is built in a repository of its own,
+  `grethel-labs/vault-client` (Bitwarden's command-line client with a fixed checksum
+  and one script), tested against a real Vaultwarden; an adapter version names one
+  pair of Vaultwarden and client that was tested together.
+- One run: standard input `{"format": 1, "client_id", "client_secret", "password",
+  "organisation", "key"}`, one line of output, `{"format": 1, "sealed": "…"}` (the
+  organisations, collections and entries, sealed with `key`) or
+  `{"format": 1, "error": "sign_in_failed" | "wrong_password" | "wrong_role" |
+  "rate_limited" | "unreachable"}`. Nothing else is printed or logged.
+- In OpsTend the module `opstend.subscriptions.vault` gives the lookup `find(collection,
+  service)`, `status()` and `sync()`. Matching a service to an entry (custom field
+  `opstend`, else the base domain of its address) is done in OpsTend, on entries of the
+  configured organisation and the named collection only. A person is matched to a
+  collection by its name.
 
 ### OpenBao
 
@@ -255,11 +282,11 @@ Nodes get no access to `opstend/subscriptions/`; only OpsTend reads it.
 | `PUT /api/subscriptions/household/{service}` | administrator | set fields in OpenBao |
 | `PUT /api/subscriptions/mine/{service}` | the person | set own fields in OpenBao |
 | `DELETE …/household/{service}`, `…/mine/{service}` | as above | remove the OpenBao entry |
-| `POST …/reveal` | owner of the entry, web app only | one field, recorded |
+| `POST …/household/{service}/reveal`, `…/mine/{service}/reveal` | administrator for the household, the person for their own; web app only | one field, recorded |
 | `POST /api/subscriptions/services` | administrator | add a service of the fleet's own |
 | `GET /api/subscriptions/vault` | administrator | state of the connection, organisation, collections, last sync, *needs you* |
 | `PUT /api/subscriptions/vault` | administrator | connect or disconnect Vaultwarden (a job) |
-| `POST /api/subscriptions/sync` | operator | ask the bridge now |
+| `POST /api/subscriptions/sync` | operator | sync with the password manager now |
 
 `POST /api/workloads` and `POST /api/workloads/{id}/settings` take
 `subscriptions: {"<service>": "household" | "person:<name>" | "typed"}`.
@@ -267,16 +294,18 @@ Nodes get no access to `opstend/subscriptions/`; only OpsTend reads it.
 In `GET /api/workloads/{id}/config` an item carries
 `subscription: {service, field, bound_to, found_in}` with `found_in` one of
 `vault-person`, `vault-household`, `openbao-person`, `openbao-household`, `typed`,
-`nowhere`, `gone`.
+`nowhere`, `gone`. While OpenBao or the password manager cannot be read the row says
+which of the two it waits for, not `nowhere`.
 
 ### Order
 
 1. **Proof first**: on a throwaway machine, OpsTend's account reads an entry of a shared
-   collection of a real Vaultwarden through the bridge, and nothing outside it. Without
-   this proof nothing else is built on Vaultwarden.
+   collection of a real Vaultwarden through Bitwarden's client, and nothing outside it.
+   Done on 2026-12-21 with Vaultwarden 1.37.5 and client 2026.11.2; what it changed is
+   marked in this document.
 2. The list, the OpenBao side, the page (works without Vaultwarden).
 3. The adapter key and the binding on the application's tab.
-4. The bridge, the set-up, the sync and the jobs on a change.
+4. The client, the set-up, the sync and the jobs on a change.
 
 ## Decided by the owner
 
@@ -286,10 +315,17 @@ In `GET /api/workloads/{id}/config` an item carries
 - OpsTend gets its own account in a Vaultwarden organisation with a collection for the
   household and one per person; it never sees a person's whole vault.
 - It works with OpenBao alone.
+- OpsTend's account in Vaultwarden only reads; a person makes the organisation and the
+  collections (2026-12-21, after the proof). A second, selectable way in which OpsTend
+  manages the collections of an organisation of its own is kept as issue #508 and not
+  built.
+- The image of the client gets a repository of its own, `grethel-labs/vault-client`
+  (2026-12-21).
 
 ## My calls (correct me)
 
-- Bitwarden's own client as a bridge in a container, not the protocol in OpsTend's core.
+- Bitwarden's own client in a container, not the protocol in OpsTend's core; one run
+  per sync instead of a standing service, and its answer sealed for that run.
 - Within OpenBao the person's entry comes before the household's.
 - A service is found in a collection by its address; a custom field `opstend` decides
   when that is not enough. Nobody has to rename entries.
@@ -308,12 +344,8 @@ In `GET /api/workloads/{id}/config` an item carries
 
 ## Left to the builder
 
-- The image of the bridge: an image Bitwarden publishes and signs if there is one,
-  otherwise built from source by OpsTend's builder.
-- Which steps of the set-up Vaultwarden lets OpsTend's account do itself (making
-  collections, giving people theirs), found in the proof.
-- How a person's membership in the organisation is matched to the Directory person
-  (mail address of the Directory).
+- How OpsTend's account comes to be when Vaultwarden only lets people sign in through
+  the Directory.
 - The matching of addresses to domains (base domain, as Bitwarden's default).
 - Paging and search of the list.
 
