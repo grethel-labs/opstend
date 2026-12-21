@@ -81,8 +81,10 @@ async def _say(rt: Runtime, p: dict[str, Any], text: Any) -> None:
 
 def engine_entry(entry: dict[str, Any]) -> dict[str, Any]:
     """The entry as the engine takes it: the table's schema plus `profiles`, without
-    OpsTend's own fields."""
-    return {k: v for k, v in entry.items() if k not in ("origin", "checks")}
+    OpsTend's own fields. The engine refuses a profile the model cannot run (more context
+    than it has, a draft head it lacks), so the default ones are capped here."""
+    out = {k: v for k, v in entry.items() if k not in ("origin", "checks")}
+    return {**out, "profiles": model_table.profiles(entry)}
 
 
 def _checks(doc: dict[str, Any], found: dict[str, Any] | None) -> dict[str, Any]:
@@ -162,9 +164,14 @@ async def _download(rt: Runtime, p: dict[str, Any], entry: dict[str, Any]) -> di
     if _engine_model(found)[0] and not p.get("refresh"):
         return found or {}
     said = await control.add(engine_entry(entry))
-    if said.get("state") == "updated":  # the same files with other options: nothing to fetch
-        await _say(rt, p, tr("{model} takes its new options at the next load.", model=entry["id"]))
-        return model_of(await control.models(), entry["id"]) or {}
+    if said.get("state") == "updated":  # the same files with other options
+        found = model_of(await control.models(), entry["id"])
+        if _engine_model(found)[0]:
+            told = tr("{model} takes its new options at the next load.", model=entry["id"])
+            await _say(rt, p, told)
+            return found or {}
+        # It only knew the entry, not the files: the same entry again fetches them.
+        await control.add(engine_entry(entry))
     size = sizing.files_bytes(entry)
     patience = first_start.patience(size)
     started = moved = time.monotonic()
