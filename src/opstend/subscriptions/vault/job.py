@@ -16,7 +16,7 @@ from pydantic import BaseModel, SecretStr
 
 from opstend.core.jobs import TERMINAL, Context, Job, JobError, Step
 from opstend.i18n import tr
-from opstend.subscriptions.vault import client, setup, snapshot
+from opstend.subscriptions.vault import client, setup
 from opstend.subscriptions.vault.setup import SetupFailed
 
 if TYPE_CHECKING:
@@ -182,8 +182,8 @@ def register(rt: Runtime) -> None:
 
 async def tick(rt: Runtime) -> None:
     """Every 15 minutes on the leader: clear a sign-in no job waits for (a leader that
-    stopped between the two writes), and read the password manager when connected. A young
-    one is left: `request` writes it before its job."""
+    stopped between the two writes). A young one is left: `request` writes it before its
+    job. The read of the password manager follows in `subscriptions.changes.tick`."""
     waiting = {
         str(step.params.get("staged"))
         for job in rt.engine.list(open_only=True)
@@ -194,5 +194,3 @@ async def tick(rt: Runtime) -> None:
         young = datetime.now(UTC) - datetime.fromisoformat(doc["updated_at"]) < BEING_MADE
         if doc["id"] not in waiting and not young:
             await _drop(rt, doc["id"])
-    if setup.connection(rt) is not None:
-        await snapshot.sync(rt)

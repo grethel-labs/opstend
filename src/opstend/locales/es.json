@@ -1342,6 +1342,8 @@
  "Give at least one field.": "Indica al menos un campo.",
  "There is no service {service}.": "El servicio {service} no existe.",
  "{service} has no field {field}.": "{service} no tiene el campo {field}.",
+ "The entry for {service} changed on the page Subscriptions.": "La entrada de {service} se cambió en la página Suscripciones.",
+ "The entry for {service} in the password manager changed.": "La entrada de {service} en el gestor de contraseñas cambió.",
  "Vaultwarden could not be read ({error}).": "No se pudo leer Vaultwarden ({error}).",
  "A service has a name of at most 80 characters.": "Un servicio tiene un nombre de como máximo 80 caracteres.",
  "A service has no {key}.": "Un servicio no tiene {key}.",

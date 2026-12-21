@@ -22,7 +22,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from opstend import ai_keys, openbao
 from opstend.api.auth import Role, Session
 from opstend.i18n import tr
-from opstend.subscriptions import services, store, vault
+from opstend.subscriptions import changes, services, store, vault
 from opstend.subscriptions.vault import job as vault_job
 from opstend.subscriptions.vault.setup import SetupFailed
 
@@ -181,6 +181,10 @@ def routes(
         except openbao.Unavailable as exc:
             raise HTTPException(503, str(exc)) from exc
 
+    async def follow(holder: str, service: str, s: Session) -> list[str]:
+        reason = tr("The entry for {service} changed on the page Subscriptions.", service=service)
+        return await changes.source_changed(rt, holder, service, s.user, reason)
+
     async def reveal(
         holder: str, service: str, field: str, s: Session, response: Response
     ) -> dict[str, str]:
@@ -225,16 +229,19 @@ def routes(
         service: str, body: Fields, s: Session = Depends(admin)
     ) -> dict[str, Any]:
         """Set fields of the household's credentials for a service, in OpenBao (only
-        OpsTend reads there). Fields not named stay. Answers which fields are filled."""
-        return await guarded(store.put(rt, store.HOUSEHOLD, service, body.fields, s.user))
+        OpsTend reads there). Fields not named stay. Answers which fields are filled, and
+        the `jobs` that bring the change to the applications whose values now differ."""
+        doc = await guarded(store.put(rt, store.HOUSEHOLD, service, body.fields, s.user))
+        return {**doc, "jobs": await follow(store.HOUSEHOLD, service, s)}
 
     @app.delete("/api/subscriptions/household/{service}", tags=["Subscriptions"])
-    async def delete_household(service: str, s: Session = Depends(admin)) -> dict[str, bool]:
+    async def delete_household(service: str, s: Session = Depends(admin)) -> dict[str, Any]:
         """Remove the household's credentials for a service from OpenBao. Applications
-        that use them keep the value they have."""
+        that use them keep the value they have; `jobs` are those for applications that
+        now find another entry (a person's in the password manager, say)."""
         if not await guarded(store.remove(rt, store.HOUSEHOLD, service, s.user)):
             raise HTTPException(404, tr("There are no credentials for this service."))
-        return {"removed": True}
+        return {"removed": True, "jobs": await follow(store.HOUSEHOLD, service, s)}
 
     @app.post("/api/subscriptions/household/{service}/reveal", tags=["Subscriptions"])
     async def reveal_household(
@@ -248,16 +255,19 @@ def routes(
     async def put_mine(service: str, body: Fields, s: Session = Depends(person)) -> dict[str, Any]:
         """Set fields of your own credentials for a service, in OpenBao. Administrators
         never see the values in OpsTend. An administrator can let an application use your
-        entry; `GET /api/subscriptions/mine` shows which applications do."""
-        return await guarded(store.put(rt, me(s), service, body.fields, s.user))
+        entry; `GET /api/subscriptions/mine` shows which applications do. `jobs` bring
+        the change to those whose values now differ."""
+        doc = await guarded(store.put(rt, me(s), service, body.fields, s.user))
+        return {**doc, "jobs": await follow(me(s), service, s)}
 
     @app.delete("/api/subscriptions/mine/{service}", tags=["Subscriptions"])
-    async def delete_mine(service: str, s: Session = Depends(person)) -> dict[str, bool]:
+    async def delete_mine(service: str, s: Session = Depends(person)) -> dict[str, Any]:
         """Remove your own credentials for a service. Applications that use them keep the
-        value they have."""
+        value they have; `jobs` are those for applications that now take the household's
+        entry instead."""
         if not await guarded(store.remove(rt, me(s), service, s.user)):
             raise HTTPException(404, tr("There are no credentials for this service."))
-        return {"removed": True}
+        return {"removed": True, "jobs": await follow(me(s), service, s)}
 
     @app.post("/api/subscriptions/mine/{service}/reveal", tags=["Subscriptions"])
     async def reveal_mine(
@@ -312,7 +322,8 @@ def routes(
     async def vault_sync(s: Session = Depends(operator)) -> dict[str, Any]:
         """Read the password manager now instead of at its next quarter hour. Answers its
         `state`, when it was read (`last_sync`) and how many entries changed; who has
-        which collection stays with `GET /api/subscriptions/vault` (administrators)."""
-        found = await vault.sync(rt)
+        which collection stays with `GET /api/subscriptions/vault` (administrators). The
+        applications whose values now differ get their jobs as after the regular read."""
+        found = await changes.synced(rt, s.user)
         return {"connected": found.status.connected, "state": found.status.state,
                 "last_sync": found.status.last_sync, "changed": len(found.changed)}  # fmt: skip

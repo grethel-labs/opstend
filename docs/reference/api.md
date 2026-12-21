@@ -1935,7 +1935,8 @@ Role: **signed-in person (web app only)**.
 ### `PUT /api/subscriptions/household/{service}`
 
 Set fields of the household's credentials for a service, in OpenBao (only
-OpsTend reads there). Fields not named stay. Answers which fields are filled.
+OpsTend reads there). Fields not named stay. Answers which fields are filled, and
+the `jobs` that bring the change to the applications whose values now differ.
 
 Role: **admin**.
 
@@ -1952,7 +1953,8 @@ Body (`Fields`):
 ### `DELETE /api/subscriptions/household/{service}`
 
 Remove the household's credentials for a service from OpenBao. Applications
-that use them keep the value they have.
+that use them keep the value they have; `jobs` are those for applications that
+now find another entry (a person's in the password manager, say).
 
 Role: **admin**.
 
@@ -1981,7 +1983,8 @@ Body (`Reveal`):
 
 Set fields of your own credentials for a service, in OpenBao. Administrators
 never see the values in OpsTend. An administrator can let an application use your
-entry; `GET /api/subscriptions/mine` shows which applications do.
+entry; `GET /api/subscriptions/mine` shows which applications do. `jobs` bring
+the change to those whose values now differ.
 
 Role: **signed-in person (web app only)**.
 
@@ -1998,7 +2001,8 @@ Body (`Fields`):
 ### `DELETE /api/subscriptions/mine/{service}`
 
 Remove your own credentials for a service. Applications that use them keep the
-value they have.
+value they have; `jobs` are those for applications that now take the household's
+entry instead.
 
 Role: **signed-in person (web app only)**.
 
@@ -2073,7 +2077,8 @@ Body (`opstend__subscriptions__vault__job__Connection`):
 
 Read the password manager now instead of at its next quarter hour. Answers its
 `state`, when it was read (`last_sync`) and how many entries changed; who has
-which collection stays with `GET /api/subscriptions/vault` (administrators).
+which collection stays with `GET /api/subscriptions/vault` (administrators). The
+applications whose values now differ get their jobs as after the regular read.
 
 Role: **operator**.
 
