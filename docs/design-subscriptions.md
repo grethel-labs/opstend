@@ -256,8 +256,12 @@ settings:
 - One run: standard input `{"format": 1, "client_id", "client_secret", "password",
   "organisation", "key"}`, one line of output, `{"format": 1, "sealed": "…"}` (the
   organisations, collections and entries, sealed with `key`) or
-  `{"format": 1, "error": "sign_in_failed" | "wrong_password" | "wrong_role" |
-  "rate_limited" | "unreachable"}`. Nothing else is printed or logged.
+  `{"format": 1, "error": "sign_in_failed" | "wrong_password" | "rate_limited" |
+  "unreachable"}`. Nothing else is printed or logged. `key` is 32 random bytes of
+  that run (base64); `sealed` is base64 of a 12-byte nonce and the AES-256-GCM text,
+  bound to the words `opstend-vault-read/1`. An account with the wrong role is not an
+  error of the run: it answers the organisations with the account's role and state and
+  no collection or entry, and OpsTend's module makes the state `wrong_role` of it.
 - In OpsTend the module `opstend.subscriptions.vault` gives the lookup `find(collection,
   service)`, `status()` and `sync()`. Matching a service to an entry (custom field
   `opstend`, else the base domain of its address) is done in OpsTend, on entries of the
