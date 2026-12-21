@@ -11,7 +11,9 @@ shows that person which applications do.
 from __future__ import annotations
 
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
+from dataclasses import asdict
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
@@ -20,12 +22,26 @@ from pydantic import BaseModel, ConfigDict, Field
 from opstend import ai_keys, openbao
 from opstend.api.auth import Role, Session
 from opstend.i18n import tr
-from opstend.subscriptions import lookup, services, store
+from opstend.subscriptions import services, store, vault
+from opstend.subscriptions.vault import job as vault_job
+from opstend.subscriptions.vault.setup import SetupFailed
 
 if TYPE_CHECKING:
     from opstend.runtime import Runtime
 
-FOUND_IN = {"household": "openbao-household", "person": "openbao-person"}
+ORDER = ("vault-person", "vault-household", "openbao-person", "openbao-household")
+STAMP = "%Y-%m-%dT%H:%M:%SZ"
+
+
+def _stamp(text: str) -> str:
+    """A time of the password manager in the form of the others (seconds, UTC, Z)."""
+    try:
+        moment = datetime.fromisoformat(text.replace("Z", "+00:00"))
+    except ValueError:
+        return text
+    if moment.tzinfo is None:
+        moment = moment.replace(tzinfo=UTC)
+    return moment.astimezone(UTC).strftime(STAMP)
 
 
 class Fields(BaseModel):
@@ -63,7 +79,11 @@ def person_of(rt: Runtime, s: Session) -> str | None:
 
 
 def view(
-    rt: Runtime, me: str | None, admin: bool = False, only_mine: bool = False
+    rt: Runtime,
+    vault_state: vault.VaultStatus,
+    me: str | None,
+    admin: bool = False,
+    only_mine: bool = False,
 ) -> dict[str, Any]:
     """Every service with who has it and which applications use it, as `me` (the
     caller's holder, `person:<name>`, or None) may see it: the household's and one's own;
@@ -76,21 +96,30 @@ def view(
             return False
         return holder == store.HOUSEHOLD or admin
 
+    known = services.known(rt.store)
     held: dict[str, list[dict[str, Any]]] = {}
-    for doc in store.entries(rt):
-        if not visible(str(doc["holder"])):
-            continue
-        service = services.known(rt.store).get(doc["service"])
-        if service is None:
-            continue
-        holder = str(doc["holder"])
-        held.setdefault(service.id, []).append({
-            "holder": holder,
-            "found_in": FOUND_IN["household" if holder == store.HOUSEHOLD else "person"],
-            "filled": {f: f in doc.get("fields", []) for f in service.fields},
-            "changed_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(doc.get("at", 0))),
-            "mine": holder == me,
+
+    def add(holder: str, service: str, where: str, filled: Iterable[str], at: str) -> None:
+        found = known.get(service)
+        if found is None or not visible(holder):
+            return
+        names = set(filled)
+        held.setdefault(service, []).append({
+            "holder": holder, "found_in": where,
+            "filled": {f: f in names for f in found.fields},
+            "changed_at": at, "mine": holder == me,
         })  # fmt: skip
+
+    for (holder, service), holding in vault.holdings(rt).items():
+        side = "household" if holder == store.HOUSEHOLD else "person"
+        add(holder, service, f"vault-{side}", holding.fields, _stamp(holding.changed_at))
+    for doc in store.entries(rt):
+        holder = str(doc["holder"])
+        side = "household" if holder == store.HOUSEHOLD else "person"
+        at = time.strftime(STAMP, time.gmtime(doc.get("at", 0)))
+        add(holder, str(doc["service"]), f"openbao-{side}", doc.get("fields", []), at)
+    for rows in held.values():  # in the order of the lookup
+        rows.sort(key=lambda r: (ORDER.index(r["found_in"]), r["holder"]))
     used: dict[str, list[dict[str, Any]]] = {}
     for w in rt.store.list("workload"):
         if w.get("state") == "removed":
@@ -116,7 +145,7 @@ def view(
             for s in sorted(services.known(rt.store).values(), key=lambda x: x.name.lower())
         ],
         "categories": list(services.CATEGORIES),
-        "vault": {"connected": lookup.vault_source(rt) is not None, "last_sync": None},
+        "vault": {"connected": vault_state.connected, "last_sync": vault_state.last_sync},
     }
 
 
@@ -124,6 +153,7 @@ def routes(
     app: FastAPI,
     rt: Runtime,
     viewer: Callable[[Request], Session],
+    operator: Callable[[Request], Session],
     admin: Callable[[Request], Session],
     interactive: Callable[[Request], Session],
     person: Callable[[Request], Session],
@@ -170,13 +200,16 @@ def routes(
         """Every service known (shipped and the fleet's own) with its category, domains and
         fields; per service who has credentials for it (`holders`: the household or
         `person:<name>`, where they were found, which fields are filled, when changed,
-        `mine` for your own) and which applications use it (`used_by`). Other people's
+        `mine` for your own; a holder can have a row from the password manager and one
+        from OpenBao, in the order of the lookup) and which applications use it
+        (`used_by`). Other people's
         entries are shown to administrators only. Never a value. A service without
         domains is one people sign in to with an account of several services (Google,
         Apple, Amazon): its entry in a password manager is found by the custom field
         `opstend` set to the service's id."""
         who = person_of(rt, s)
-        return view(rt, f"person:{who}" if who else None, admin=s.role == Role.ADMIN and not s.ai)
+        me = f"person:{who}" if who else None
+        return view(rt, await vault.status(rt), me, admin=s.role == Role.ADMIN and not s.ai)
 
     @app.get("/api/subscriptions/mine", tags=["Subscriptions"])
     async def mine(s: Session = Depends(person)) -> dict[str, Any]:
@@ -184,7 +217,8 @@ def routes(
         applications that use them. `person` is empty for an account that is not from
         the Directory: such an account has no subscriptions of its own."""
         who = person_of(rt, s)
-        return {**view(rt, f"person:{who}" if who else None, only_mine=True), "person": who}
+        me = f"person:{who}" if who else None
+        return {**view(rt, await vault.status(rt), me, only_mine=True), "person": who}
 
     @app.put("/api/subscriptions/household/{service}", tags=["Subscriptions"])
     async def put_household(
@@ -249,3 +283,36 @@ def routes(
         await rt.write({"op": "put", "kind": services.KIND, "id": service.id, "data": doc})
         rt.audit.record(s.user, "subscription.service.add", f"subscription_service/{service.id}")
         return {**doc, "own": True}
+
+    @app.get("/api/subscriptions/vault", tags=["Subscriptions"])
+    async def vault_status(s: Session = Depends(admin)) -> dict[str, Any]:
+        """The password manager as a source: whether it is connected (`connected`), its
+        `state` (pending, ok, setup, sign_in_failed, wrong_role, unreachable,
+        unsupported), the organisation, the collections OpsTend sees, when it was read
+        last, and what `needs_you` (a collection missing, a name that fits no person, an
+        entry several services could be). Never a value."""
+        return asdict(await vault.status(rt))
+
+    @app.put("/api/subscriptions/vault", tags=["Subscriptions"])
+    async def vault_connect(
+        body: vault_job.Connection, s: Session = Depends(admin)
+    ) -> dict[str, str]:
+        """Connect the password manager (`connected: true` with the organisation, the
+        personal API key of OpsTend's own account - `client_id`, `client_secret` - and its
+        master password), or disconnect it (`connected: false`). Answers the job that does
+        it, waiting for approval; the sign-in is kept sealed until then and is never
+        answered, logged or recorded."""
+        try:
+            made = await vault_job.request(rt, s.user, body)
+        except SetupFailed as failed:
+            raise HTTPException(422, vault_job.sentence(failed.code)) from None
+        return {"job": made.id}
+
+    @app.post("/api/subscriptions/sync", tags=["Subscriptions"])
+    async def vault_sync(s: Session = Depends(operator)) -> dict[str, Any]:
+        """Read the password manager now instead of at its next quarter hour. Answers its
+        `state`, when it was read (`last_sync`) and how many entries changed; who has
+        which collection stays with `GET /api/subscriptions/vault` (administrators)."""
+        found = await vault.sync(rt)
+        return {"connected": found.status.connected, "state": found.status.state,
+                "last_sync": found.status.last_sync, "changed": len(found.changed)}  # fmt: skip

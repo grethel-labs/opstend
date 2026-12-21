@@ -262,3 +262,111 @@ async def test_other_peoples_entries_are_for_administrators_only(rt, bao):
     holders, used = spotify(carl)
     assert holders == {"household": False, "person:anna": False, "person:ben": False}
     assert used == [{"workload": "jelly", "name": "Jellyfin", "holder": "person:ben"}]
+
+
+# -- the password manager -------------------------------------------------------------------
+
+MASTER = "made-up-master-password"  # a made-up test value
+
+
+async def test_the_vault_without_a_password_manager(rt, bao, caplog):
+    caplog.set_level(logging.DEBUG)
+    await in_use(rt, bao)
+    carl, anna = signed_in(rt, "carl", 1), signed_in(rt, "anna", 2)
+    state = carl.get("/api/subscriptions/vault")
+    assert state.status_code == 200 and state.json()["connected"] is False
+    assert anna.get("/api/subscriptions/vault").status_code == 403
+    assert carl.get("/api/subscriptions").json()["vault"] == {"connected": False, "last_sync": None}
+    body = {"connected": True, "client_id": "user.made-up", "client_secret": MASTER + "-s",
+            "password": MASTER}  # fmt: skip
+    refused = carl.put("/api/subscriptions/vault", json=body)
+    assert refused.status_code == 422 and "Vaultwarden" in refused.json()["detail"]
+    assert anna.put("/api/subscriptions/vault", json=body).status_code == 403
+    # A body that does not fit is refused without being repeated.
+    odd = carl.put("/api/subscriptions/vault", json={**body, "connected": "perhaps"})
+    assert odd.status_code == 422
+    for text in (refused.text, odd.text, caplog.text, json.dumps(rt.audit.entries(100), default=str),
+                 json.dumps(rt.store.dump(), default=str)):  # fmt: skip
+        assert MASTER not in text
+
+
+async def test_connecting_answers_a_job_and_nothing_of_the_sign_in(rt, bao, monkeypatch):
+    from opstend.subscriptions.vault import job as vault_job
+
+    await in_use(rt, bao)
+    asked = []
+
+    async def request(rt_, user, body):
+        asked.append((user, body.client_id, body.password.get_secret_value()))
+        return type("Made", (), {"id": "job-1"})()
+
+    monkeypatch.setattr(vault_job, "request", request)
+    carl = signed_in(rt, "carl", 1)
+    body = {"connected": True, "client_id": "user.made-up", "client_secret": "made-up-s",
+            "password": MASTER}  # fmt: skip
+    made = carl.put("/api/subscriptions/vault", json=body)
+    assert made.status_code == 200 and made.json() == {"job": "job-1"}
+    assert asked == [("carl", "user.made-up", MASTER)]
+
+
+async def test_sync_now_for_operators(rt, bao, monkeypatch):
+    from opstend.subscriptions import vault
+    from opstend.subscriptions.vault.snapshot import SyncResult, VaultStatus
+
+    await in_use(rt, bao)
+
+    async def sync(rt_):
+        status = VaultStatus(connected=True, state="ok", organisation="OpsTend",
+                             collections=["Household", "anna"], last_sync="2026-12-21T11:00:00Z")  # fmt: skip
+        return SyncResult(status, {("household", "spotify"), ("person:anna", "tmdb")})
+
+    monkeypatch.setattr(vault, "sync", sync)
+    rt.store.put("user", "olga", {"id": "olga", "name": "olga", "password": hash_password(PW),
+                                  "role": "operator"})  # fmt: skip
+    olga, anna = signed_in(rt, "olga", 1), signed_in(rt, "anna", 2)
+    done = olga.post("/api/subscriptions/sync")
+    assert done.status_code == 200, done.text
+    assert done.json()["state"] == "ok" and done.json()["changed"] == 2
+    assert "anna" not in done.text  # an operator learns no collection of a person
+    assert anna.post("/api/subscriptions/sync").status_code == 403
+
+
+async def test_entries_in_the_password_manager_show_without_values(rt, bao, monkeypatch):
+    from opstend.subscriptions import vault
+
+    await in_use(rt, bao)
+    anna, carl = signed_in(rt, "anna", 1), signed_in(rt, "carl", 2)
+    anna.put(
+        "/api/subscriptions/mine/spotify", json={"fields": {"username": "anna", "password": ANNA}}
+    )
+    held = {
+        ("household", "spotify"): vault.Holding(
+            ("password", "username"), "2026-12-21T10:00:00.123456Z"
+        ),
+        ("person:anna", "spotify"): vault.Holding(("username",), "2026-12-21T09:30:00Z"),
+        ("person:ben", "spotify"): vault.Holding(("password", "username"), "2026-12-20T08:00:00Z"),
+        ("person:anna", "no-such-service"): vault.Holding(("token",), "2026-12-20T08:00:00Z"),
+    }
+    monkeypatch.setattr(vault, "holdings", lambda rt_: held)
+
+    def rows(client, path="/api/subscriptions"):
+        found = next(s for s in client.get(path).json()["services"] if s["id"] == "spotify")
+        return [(h["holder"], h["found_in"], h["mine"]) for h in found["holders"]], found
+
+    # In the order of the lookup; a person's own twice (Vaultwarden and OpenBao).
+    seen, found = rows(anna)
+    assert seen == [("person:anna", "vault-person", True), ("household", "vault-household", False),
+                    ("person:anna", "openbao-person", True)]  # fmt: skip
+    first = found["holders"][0]
+    assert first["filled"] == {"username": True, "password": False}
+    assert first["changed_at"] == "2026-12-21T09:30:00Z"
+    assert found["holders"][1]["changed_at"] == "2026-12-21T10:00:00Z"
+    # Ben's only for an administrator; Mine only one's own.
+    assert ("person:ben", "vault-person", False) in rows(carl)[0]
+    assert [r[1] for r in rows(anna, "/api/subscriptions/mine")[0]] == [
+        "vault-person",
+        "openbao-person",
+    ]
+    # Nothing is revealed from the password manager.
+    r = carl.post("/api/subscriptions/household/spotify/reveal", json={"field": "password"})
+    assert r.status_code == 404
