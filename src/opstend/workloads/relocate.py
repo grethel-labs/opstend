@@ -33,7 +33,7 @@ from opstend.adapters.runner import Runner
 from opstend.core.models import HostDevice, Model
 from opstend.i18n import tr, trn
 from opstend.secrets import Vault
-from opstend.workloads import ingress, manager, plan
+from opstend.workloads import apply_settings, ingress, manager, plan
 from opstend.workloads.backends import Backend, Kind, runtime_of
 from opstend.workloads.models import Workload
 from opstend.workloads.move import Pull, Side, _address
@@ -415,6 +415,7 @@ async def relocate(
             failed = [t for t in moved.tests if not t["ok"]]
             if failed:
                 raise RuntimeError(manager.checks_failed(failed))
+            await apply_settings.apply_all(moved, target.side.runner, vault)
         if target.reach is not None:
             await tell(str(tr("Keeping the old address and giving the name")))
             undo_reach = await target.reach()
@@ -601,5 +602,6 @@ async def go_back(
         failed = [t for t in before.tests if not t["ok"]]
         if failed:
             raise RuntimeError(manager.checks_failed(failed))
+        await apply_settings.apply_all(before, old_side.runner, vault)
     record.state = State.BACK
     return before

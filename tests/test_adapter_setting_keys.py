@@ -136,9 +136,9 @@ def test_a_field_the_service_has_not_is_refused():
 
 def test_an_adapter_without_the_keys_is_written_as_before():
     for found in catalog.load_builtin().values():
-        for setting in found.definition()["settings"]:
-            assert "apply" not in setting
-            assert "subscription" not in setting
+        for setting, said in zip(found.settings, found.definition()["settings"], strict=True):
+            assert ("apply" in said) == (setting.apply is not None)
+            assert ("subscription" in said) == (setting.subscription is not None)
     data = adapter({"name": "x", "label": "X"}).model_dump(mode="json")
     assert set(data["settings"][0]) == {
         "name", "label", "type", "default", "required", "help", "options", "env",
@@ -189,12 +189,12 @@ def test_what_says_a_key_waits_until_every_node_knows_it(setting, feature, kind)
     holdback.hold_back(rt(), {**put, "data": data})
 
 
-def test_this_version_knows_subscriptions_but_does_not_apply_yet():
+def test_this_version_knows_both_keys():
     assert catalog.SUBSCRIPTION_FEATURE == "adapter-setting-subscription"
     assert catalog.APPLY_FEATURE == "adapter-setting-apply"
     assert catalog.SUBSCRIPTION_FEATURE in runtime.FEATURES
-    # Announced with the version that calls the action (docs/adapters.md).
-    assert catalog.APPLY_FEATURE not in runtime.FEATURES
+    # This version calls the action (opstend.workloads.apply_settings).
+    assert catalog.APPLY_FEATURE in runtime.FEATURES
 
 
 def test_an_application_that_says_it_already_goes_on_being_written():

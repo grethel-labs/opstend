@@ -113,7 +113,10 @@ actions:
   even inside its own container), never prints it and never writes it to a log.
 - `apply` may stand beside `env` or alone. It is not allowed on a composed secret.
 - OpsTend's value wins: whoever changes the value in the software itself gets OpsTend's
-  value back at the next start. Change it in OpsTend instead.
+  value back at the next installation, start after a repair, move, update or change.
+  Change it in OpsTend instead. A setting left empty is not passed on. Going back after
+  a failed change passes the value from before on again; where it goes back by restoring
+  the data, the value from before comes back with the data.
 - A node calls `apply` from the OpsTend version that announces the node feature
   `adapter-setting-apply`. Until every node of the fleet has it, an adapter with `apply`
   is held back, and so is an application installed from one.

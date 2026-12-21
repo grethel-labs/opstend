@@ -177,6 +177,7 @@ from opstend.workloads import (
 )
 from opstend.workloads import updates as app_versions
 from opstend.workloads.catalog import (
+    APPLY_FEATURE,
     PROGRAMS_FEATURE,
     SUBSCRIPTION_FEATURE,
     Adapter,
@@ -224,7 +225,8 @@ FEATURES = [
     entry_guard.FEATURE,
     quorum.FEATURE,
     PROGRAMS_FEATURE,
-    SUBSCRIPTION_FEATURE,  # adapter-setting-apply comes with the version that calls it
+    SUBSCRIPTION_FEATURE,
+    APPLY_FEATURE,
 ]
 if tlsgroups.hybrid_available():
     FEATURES.append(tlsgroups.FEATURE)
