@@ -457,6 +457,38 @@ TOOLS: tuple[Tool, ...] = (
         changes=True,
     ),
     Tool(
+        "prepare_publication_access",
+        "Prepare who may open a publication",
+        "Prepare limiting a live publication to other source address ranges, or opening it "
+        "to everyone (empty access). The preview shows who may open it before and after; "
+        "its sign-in stays as it is. Checked like publishing: TCP/UDP takes IPv4 ranges "
+        "and opens to everyone only with open_to_everyone; an administration port opened "
+        "to everyone without sign-in needs admin_port_ok. Set those only when the person "
+        "chose it. Approval is required.",
+        "PUT",
+        "/api/publications/{id}/access",
+        params={
+            "id": _id("publication"),
+            "access": {
+                "type": "array",
+                "items": _text("Allowed source CIDR or address."),
+                "maxItems": 32,
+                "description": "The complete new list; empty opens it to everyone.",
+            },
+            "open_to_everyone": {
+                "type": "boolean",
+                "description": "TCP/UDP only: the person chose to open the port to everyone.",
+            },
+            "admin_port_ok": {
+                "type": "boolean",
+                "description": "The person chose to open an administration port to everyone.",
+            },
+        },
+        required=("id", "access"),
+        role=Role.OPERATOR,
+        changes=True,
+    ),
+    Tool(
         "prepare_application_egress",
         "Prepare an outbound allowlist change",
         "Add exact hosts to a production application's allowlist. Inspect its current "

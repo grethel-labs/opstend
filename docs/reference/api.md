@@ -151,6 +151,7 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `POST /api/publications/{pub_id}/restore` | operator | Serve a withdrawn name again: the previewed job, which a person approves |
 | `DELETE /api/publications/{pub_id}` | operator | Remove a public entry for good: a job |
 | `PUT /api/publications/{pub_id}/sign-in` | operator | Ask people to sign in before a web publication, or no longer: a job |
+| `PUT /api/publications/{pub_id}/access` | operator | Limit a publication to other address ranges, or open it to everyone (`access` empty): a job whose preview shows who may open it before and after |
 | `GET /api/publications/sign-in-groups` | viewer | The groups people can be limited to, as the sign-in service lists them |
 | `GET /api/publications/sign-in-source` | viewer | Check the sign-in provider's Directory synchronization if its adapter reports it |
 | `GET /api/apps/update-default` | viewer | The update rule a new installation starts with, and its options |
@@ -1597,6 +1598,29 @@ Body (`SignInChoice`):
 | --- | --- | --- | --- |
 | `mode` | `none` \\| `required` | **required** |  |
 | `groups` | list of string |  |  |
+
+### `PUT /api/publications/{pub_id}/access`
+
+Limit a publication to other address ranges, or open it to everyone (`access`
+empty): a job whose preview shows who may open it before and after. Checked like
+publishing: a TCP or UDP port takes IPv4 ranges and opens to everyone only with
+`open_to_everyone`; an administration port open to everyone without sign-in needs
+`admin_port_ok`; of the AI gateway only the port for API keys may be open to
+everyone without sign-in. The sign-in in front stays as it is.
+
+Role: **operator**.
+
+| Parameter | In | Type | Required |
+| --- | --- | --- | --- |
+| `pub_id` | path | string | yes |
+
+Body (`AccessChoice`):
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `access` | list of string |  |  |
+| `open_to_everyone` | boolean | `false` |  |
+| `admin_port_ok` | boolean | `false` |  |
 
 ### `GET /api/publications/sign-in-groups`
 

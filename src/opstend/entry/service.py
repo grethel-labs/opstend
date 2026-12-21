@@ -1943,6 +1943,32 @@ async def _sign_in(ctx: Ctx, p: dict[str, Any]) -> dict[str, Any]:
     return {"before": before, "hostname": pub.hostname, "added": added, "note": note}
 
 
+async def _access(ctx: Ctx, p: dict[str, Any]) -> dict[str, Any]:
+    """`publication.access`: other address ranges that may open a publication (none:
+    everyone). The sign-in in front stays as it is."""
+    before = dict(_doc(ctx, p["publication"]))
+    wanted = list(p["access"])
+    if problem := preflight.ranges_problem(wanted):
+        raise EntryError(problem)
+    ranges = preflight.normal_ranges(wanted)
+    doc = {**before, "access": ranges, "public": not ranges}
+    pub = Publication.model_validate(doc)
+    if pub.protocol != "http" and any(
+        ipaddress.ip_network(r, strict=False).version != 4 for r in ranges
+    ):
+        raise EntryError(tr("A TCP or UDP port can be limited to IPv4 address ranges only."))
+    if why := plan_problem(ctx.store, ctx.adapters(), pub):
+        raise EntryError(why)
+    await _put(ctx, doc)
+    if entries(ctx.store, ctx.adapters()):
+        try:
+            await sync(ctx)
+        except Exception:
+            await _put(ctx, before)
+            raise
+    return {"before": before, "hostname": pub.hostname}
+
+
 async def run(ctx: Ctx, action: str, p: dict[str, Any]) -> dict[str, Any]:
     """Carry out one step of a job. Each change is: store it, then sync."""
     managed = bool(entries(ctx.store, ctx.adapters()))
@@ -1954,6 +1980,8 @@ async def run(ctx: Ctx, action: str, p: dict[str, Any]) -> dict[str, Any]:
         return result
     if action == "publication.sign_in":
         return await _sign_in(ctx, p)
+    if action == "publication.access":
+        return await _access(ctx, p)
     if action == "entry.release":
         # Before an entry is removed: nothing on the hosts keeps pointing at it.
         result = await sync(ctx, strict=False, without=p["workload"])
@@ -2044,7 +2072,7 @@ async def verify(ctx: Ctx, action: str, p: dict[str, Any], result: dict[str, Any
         doc = ctx.store.get("workload", p["workload"]) or {}
         services = doc.get("services") or [{}]
         return bool(services[0].get("image") == result.get("image"))
-    if action in ("entry.apply", "entry.release", "publication.sign_in"):
+    if action in ("entry.apply", "entry.release", "publication.sign_in", "publication.access"):
         return action == "entry.release" or not stale(ctx.store, adapters)
     if action == "entry.guards":
         held = dict(guard.seen(ctx.store).get("guards") or {})

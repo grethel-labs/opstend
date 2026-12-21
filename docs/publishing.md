@@ -125,7 +125,12 @@ and part of its [backup](backups.md).
 ## What each public entry sets
 
 - **Who may open it**: everyone, or only the address ranges you name. Other addresses
-  get the answer 403 before anything reaches the application.
+  get the answer 403 before anything reaches the application. **Change it** on the
+  entry's line, under **Access**: a job whose preview shows who may open the name
+  before and after. It asks the same as publishing (IPv4 ranges for a TCP or UDP port,
+  an explicit choice to open such a port or an administration port to everyone) and
+  leaves the sign-in in front as it is. Zorec prepares the same job with
+  `prepare_publication_access`.
 - **Sign-in first**, if chosen: the sign-in service is asked about each request before
   the application sees it (see below).
 - **Security headers**, where the application does not send its own:

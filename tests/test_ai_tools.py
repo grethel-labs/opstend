@@ -109,6 +109,8 @@ def test_no_tool_leads_to_an_approval_or_a_secret():
                 "/api/publications/preflight",
                 "/api/publications/protected-application",
                 "/api/publications/jobs/{id}/retry",
+                # Only prepares a job; the preview shows who may open the name before/after.
+                "/api/publications/{id}/access",
                 "/api/directory/groups",
                 "/api/zorec/agent",
                 "/api/workloads/{id}/actions",

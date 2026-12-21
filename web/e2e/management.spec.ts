@@ -617,6 +617,24 @@ test("public access shows what is published, who may open it and what OpsTend la
   await expect(card.getByRole("button", { name: "Withdraw" })).toHaveCount(0);
 });
 
+test("who may open a published name changes through a job that shows before and after", async ({ page }) => {
+  await page.goto("/#/settings?tab=entry");
+  const limited = page.getByTestId("entry-push.workshop.example");
+  await limited.getByRole("button", { name: "Access" }).click();
+  const form = limited.getByTestId("change-access");
+  const shown = form.getByTestId("access-before-after");
+  await expect(shown).toContainText("Before: only ");
+  await expect(shown).toContainText("After: only ");
+  await form.getByText("Everyone who knows the name").click();
+  await expect(shown).toContainText("After: everyone");
+  await form.getByRole("button", { name: "Prepare" }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toContainText("Change who may open push.workshop.example: before only ");
+  await expect(dialog).toContainText(", after everyone");
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(limited).toContainText("only for");
+});
+
 test("a port of a virtual machine is published from its page, and a TCP port is forwarded", async ({ page }) => {
   await page.goto("/#/guests/pve%3Ahome%3A101");
   await page.getByTestId("publish-port").click();

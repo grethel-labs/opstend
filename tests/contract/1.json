@@ -1065,6 +1065,18 @@
     "services"
    ]
   },
+  "MCP prepare_publication_access": {
+   "required": [
+    "body:access",
+    "body:id"
+   ],
+   "body": [
+    "access",
+    "admin_port_ok",
+    "id",
+    "open_to_everyone"
+   ]
+  },
   "MCP prepare_publication_retry": {
    "required": [
     "body:id"
@@ -2901,6 +2913,16 @@
    ],
    "body": [
     "image"
+   ]
+  },
+  "PUT /api/publications/{pub_id}/access": {
+   "required": [
+    "path:pub_id"
+   ],
+   "body": [
+    "access",
+    "admin_port_ok",
+    "open_to_everyone"
    ]
   },
   "PUT /api/publications/{pub_id}/sign-in": {

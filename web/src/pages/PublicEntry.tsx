@@ -53,6 +53,7 @@ export function PublicEntryLine({ row, external, start }: { row: PublicEntryRow;
   const layer4 = row.protocol === "tcp" || row.protocol === "udp";
   const signedIn = !layer4 && row.sign_in?.mode === "required";
   const [changing, setChanging] = useState(false);
+  const [limiting, setLimiting] = useState(false);
   const where = row.endpoint?.kind === "guest" ? `/guests/${encodeURIComponent(row.endpoint.guest ?? "")}`
     : row.endpoint?.kind === "host" ? `/hosts/${encodeURIComponent(row.endpoint.host ?? "")}` : null;
   return (
@@ -94,10 +95,12 @@ export function PublicEntryLine({ row, external, start }: { row: PublicEntryRow;
             ? <button className="btn small" onClick={() => start(() => api.post<Job>(`/api/publications/${row.id}/withdraw`))} title={t("The name stops answering; the entry is kept and can be published again.")}>{t("Withdraw")}</button>
             : <button className="btn small" onClick={() => start(() => api.post<Job>(`/api/publications/${row.id}/restore`))}>{t("Publish again")}</button>}
           {live && !layer4 && !external && <button className="btn small" onClick={() => setChanging(!changing)}>{t("Sign-in")}</button>}
+          {!external && <button className="btn small" onClick={() => setLimiting(!limiting)}>{t("Access")}</button>}
           <button className="btn small danger" onClick={() => start(() => api.del<Job>(`/api/publications/${row.id}`))}>{t("Remove")}</button>
         </div>
       )}
       {start && changing && <ChangeSignIn row={row} start={start} onDone={() => setChanging(false)} />}
+      {start && limiting && <ChangeAccess row={row} start={start} onDone={() => setLimiting(false)} />}
     </div>
   );
 }
@@ -113,6 +116,50 @@ function ChangeSignIn({ row, start, onDone }: { row: PublicEntryRow; start: Star
       start(() => api.put<Job>(`/api/publications/${row.id}/sign-in`, choice));
     }}>
       <SignInChoice value={choice} onChange={setChoice} name={`sign-in-${row.id}`} />
+      <div className="row">
+        <button className="btn primary small">{t("Prepare")}</button>
+        <button type="button" className="btn small" onClick={onDone}>{t("Cancel")}</button>
+      </div>
+    </form>
+  );
+}
+
+/** Other address ranges that may open a published name, or everyone: a job. Shows who may
+ * open it before and after; the same choices as publishing are asked again. */
+function ChangeAccess({ row, start, onDone }: { row: PublicEntryRow; start: Start; onDone: () => void }) {
+  const t = useT();
+  const layer4 = row.protocol === "tcp" || row.protocol === "udp";
+  const guarded = !layer4 && row.sign_in?.mode === "required";
+  const [limited, setLimited] = useState(row.access.length > 0);
+  const [ranges, setRanges] = useState(row.access.join(", "));
+  const [openChoice, setOpenChoice] = useState(false);
+  const [adminChoice, setAdminChoice] = useState(false);
+  const after = limited ? ranges.split(/[\s,]+/).filter(Boolean) : [];
+  const port = row.endpoint?.port ?? row.port ?? 0;
+  const admin = ADMIN_PORTS.includes(port) && !limited && !guarded;
+  const who = (list: string[]) => list.length ? t("only {ranges}", { ranges: list.join(", ") }) : t("everyone");
+  const name = `access-${row.id}`;
+  return (
+    <form className="stack" data-testid="change-access" onSubmit={(e) => {
+      e.preventDefault();
+      onDone();
+      start(() => api.put<Job>(`/api/publications/${row.id}/access`, {
+        access: after, open_to_everyone: layer4 && !limited && openChoice, admin_port_ok: admin && adminChoice,
+      }));
+    }}>
+      <fieldset className="stack" style={{ border: "none", padding: 0, margin: 0 }}>
+        <legend className="lbl">{t("Who may open it?")}</legend>
+        <label className="chk"><input type="radio" name={`${name}-mode`} checked={!limited} onChange={() => setLimited(false)} />{t("Everyone who knows the name")}</label>
+        <label className="chk"><input type="radio" name={`${name}-mode`} checked={limited} onChange={() => setLimited(true)} />{t("Only these address ranges")}</label>
+        {limited && <input className="field mono" name={`${name}-ranges`} placeholder="198.51.100.0/24, 10.213.0.0/24" value={ranges} onChange={(e) => setRanges(e.target.value)} required />}
+        {layer4 && !limited && <label className="chk"><input type="checkbox" name={`${name}-open`} checked={openChoice} onChange={(e) => setOpenChoice(e.target.checked)} required />{t("Yes, this port is open to everyone on the internet.")}</label>}
+        {admin && <label className="chk"><input type="checkbox" name={`${name}-admin`} checked={adminChoice} onChange={(e) => setAdminChoice(e.target.checked)} required />{t("Port {port} administers a machine. Yes, publish it to everyone without a sign-in in front.", { port })}</label>}
+      </fieldset>
+      <div className="stack small" data-testid="access-before-after">
+        <span>{t("Before: {who}", { who: who(row.access) })}</span>
+        <span>{t("After: {who}", { who: who(after) })}</span>
+        {!limited && !layer4 && !guarded && <span className="muted">{t("Nobody is asked to sign in in front of it.")}</span>}
+      </div>
       <div className="row">
         <button className="btn primary small">{t("Prepare")}</button>
         <button type="button" className="btn small" onClick={onDone}>{t("Cancel")}</button>
