@@ -37,7 +37,10 @@ def test_every_application_answers_without_a_secret_value(client):
         r = client.get(f"/api/workloads/{doc['id']}/config")
         assert r.status_code == 200, (doc["id"], r.text)
         found = r.json()
-        assert found["openbao"] == {"path": f"opstend/apps/{doc['id']}/", "state": "ready"}
+        where = {"path": f"opstend/apps/{doc['id']}/", "state": "ready"}
+        if doc["id"] == "openbao":  # its own key cannot lie in it
+            where = {"path": "", "state": "none"}
+        assert found["openbao"] == where
         text = json.dumps(found)
         for value in hidden:
             assert value not in text, doc["id"]
@@ -121,11 +124,24 @@ def test_the_overview_lists_every_application_those_that_need_a_person_first(cli
     assert {r["id"] for r in rows} == {d["id"] for d in live}
     assert rows[0]["id"] == "media-library" and rows[0]["state"] == "needs_you"
     assert rows[0]["needs"][0]["name"] == "mail_password"
-    # As the tab shows them, with the one the newer version brings.
-    assert (rows[0]["settings"], rows[0]["secrets"], rows[0]["subscriptions"]) == (6, 4, 1)
+    # Settings as the tab shows them, with the one the newer version brings. Secrets as
+    # they are held: four of its own (the mail password is lost) and the key of the
+    # vulnerability data service.
+    assert (rows[0]["settings"], rows[0]["secrets"], rows[0]["subscriptions"]) == (6, 5, 1)
     order = [config_view.ORDER[r["state"]] for r in rows]
     assert order == sorted(order)
-    assert {r["state"] for r in rows} <= {"needs_you", "complete"}
+    # Needing a person is rare and true: only the lost password.
+    assert [r["id"] for r in rows if r["state"] == "needs_you"] == ["media-library"]
+    assert {r["state"] for r in rows} == {"needs_you", "complete"}
+
+
+def test_the_overview_counts_what_the_secrets_page_counts(client):
+    rows = client.get("/api/secrets/applications").json()["applications"]
+    page = client.get("/api/secrets").json()["secrets"]
+    # OpenBao's own key is OpsTend's access data: never in OpenBao, nothing to wait for.
+    own = next(r for r in rows if r["id"] == "openbao")
+    assert (own["path"], own["secrets"]) == ("", 1)
+    assert sum(r["secrets"] for r in rows if r["id"] != "openbao") == page["total"]
 
 
 def test_the_overview_says_what_waits_while_openbao_is_down(client, monkeypatch):

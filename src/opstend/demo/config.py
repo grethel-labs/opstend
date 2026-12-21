@@ -90,10 +90,28 @@ def _advisories(store: Store, vault: Any, now: datetime) -> Wired:
     )  # fmt: skip
 
 
+def _held_for_the_fleet(store: Store, vault: Any, now: datetime) -> None:
+    """The other demo applications name their secrets but the fixtures keep none; in a
+    real fleet every one is stored at installation. Made-up values, so that only the
+    media library needs a person."""
+    for doc in store.list("workload"):
+        if doc["id"] == ID:
+            continue
+        for env, secret_id in (doc.get("secrets") or {}).items():
+            if store.get("secret", secret_id) is not None:
+                continue
+            label = f"{doc.get('name', doc['id'])}: {env.lower()}"
+            sealed = vault.seal(secret_id, f"demo-{env.lower()}-not-real", label=label,
+                                owner=f"workload/{doc['id']}")  # fmt: skip
+            sealed["updated_at"] = (now - timedelta(days=60)).isoformat()
+            store.put("secret", secret_id, sealed)
+
+
 def load(store: Store, vault: Any, now: datetime | None = None) -> None:
     """Store the adapter (1.3.0), the application installed from 1.2.0, its secrets and
     three changes of its settings."""
     now = now or datetime.now(UTC)
+    _held_for_the_fleet(store, vault, now)
     newer = Adapter.model_validate(ADAPTER)
     store.put("adapter", newer.id, newer.model_dump(mode="json"))
     running = newer.model_copy(

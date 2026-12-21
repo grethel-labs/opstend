@@ -366,6 +366,16 @@ def _localized(adapter: Adapter | None) -> Adapter | None:
     return Adapter.model_validate(localized(adapter.model_dump(mode="json")))
 
 
+def _where(rt: Any, w: Workload, state: str) -> dict[str, str]:
+    """Where the application's secrets lie. OpenBao's own are OpsTend's access data and
+    never in OpenBao, so OpenBao can always start again: no path, and nothing to wait for."""
+    from opstend import secretstore
+
+    if f"workload/{w.id}" in secretstore.providers(rt):
+        return {"path": "", "state": "none"}
+    return {"path": path_of(w), "state": state}
+
+
 def compose(rt: Any, w: Workload, state: str, jobs: Iterable[Any]) -> dict[str, Any]:
     """`view` from what the fleet holds: the definition the application runs, the
     metadata of its secrets (when each changed; never a value), the services it uses and
@@ -383,7 +393,7 @@ def compose(rt: Any, w: Workload, state: str, jobs: Iterable[Any]) -> dict[str, 
         secrets=secrets,
         services=uses.status(rt, w),
         history=history_of(mine, w.id),
-        openbao={"path": path_of(w), "state": state},
+        openbao=_where(rt, w, state),
         providers={
             x.provider: (rt.store.get("workload", x.provider) or {}).get("name", x.provider)
             for x in w.wiring
@@ -391,16 +401,19 @@ def compose(rt: Any, w: Workload, state: str, jobs: Iterable[Any]) -> dict[str, 
     )
 
 
-def summary(w: Workload, found: dict[str, Any]) -> dict[str, Any]:
-    """One row of the overview under Settings, Secrets (`GET /api/secrets/applications`)."""
+def summary(w: Workload, found: dict[str, Any], held: Mapping[str, int]) -> dict[str, Any]:
+    """One row of the overview under Settings, Secrets (`GET /api/secrets/applications`).
+    `held`: stored secrets per owner (`held_by`). The row counts the values the
+    application holds, from the same records as the count of the page above it, with the
+    keys of the services it uses; one that is declared but missing is under `needs`."""
     count = {b["kind"]: len(b["items"]) for b in found["blocks"]}
-    secrets = count.get("secrets", 0) + count.get("subscriptions", 0)
+    secrets = held.get(f"workload/{w.id}", 0)
     waits = found["openbao"]["state"] in ("sealed", "down") and secrets > 0
     return {
         "id": w.id,
         "name": w.name,
         "settings": count.get("settings", 0),
-        "secrets": count.get("secrets", 0),
+        "secrets": secrets,
         "subscriptions": count.get("subscriptions", 0),
         "state": "waits" if waits else "needs_you" if found["needs"] else "complete",
         "path": found["openbao"]["path"],
@@ -409,6 +422,15 @@ def summary(w: Workload, found: dict[str, Any]) -> dict[str, Any]:
 
 
 ORDER = {"needs_you": 0, "waits": 1, "complete": 2}
+
+
+def held_by(store: Any) -> dict[str, int]:
+    """How many stored secrets each owner has (`secretstore.overview` counts the same)."""
+    out: dict[str, int] = {}
+    for doc in store.list("secret"):
+        owner = str(doc.get("owner", ""))
+        out[owner] = out.get(owner, 0) + 1
+    return out
 
 
 def export(w: Workload, adapter: Adapter | None) -> dict[str, Any]:
