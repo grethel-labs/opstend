@@ -196,6 +196,46 @@ async def test_failure_rolls_back_completed_steps():
     ]
 
 
+async def test_a_step_whose_readback_fails_is_taken_back_too():
+    """Seen live (2026-12-21): the Proxmox firewall step made its change, its readback
+    did not confirm it, and the change stayed - half made and cutting people off."""
+    state: dict = {}
+    engine, _ = _engine(state)
+
+    async def made(params, ctx):
+        state["d"] = True
+        return {"before": None}
+
+    async def gone(params, ctx, result):
+        state.pop("d", None)
+
+    async def unconfirmed(params, ctx, result):
+        return False
+
+    action = FunctionAction("d", "power", describe=lambda p: "set d", execute=made,
+                            check=unconfirmed, undo=gone)  # fmt: skip
+    action.take_back_unconfirmed = True  # type: ignore[attr-defined]
+    engine.registry.register(action)
+    job = await engine.preview(
+        Job(title="t", category="power", target="g1", steps=[Step(action="a"), Step(action="d")]),
+        auto_approve=True,
+    )
+    done = await engine.run(job.id)
+    assert state == {}
+    assert done.state == JobState.ROLLED_BACK
+    assert [s.state for s in done.steps] == [StepState.ROLLED_BACK, StepState.FAILED]
+    assert "readback" in (done.steps[1].error or "")
+    # An action that does not say so keeps what it made (a withdrawal stays withdrawn).
+    state.clear()
+    action.take_back_unconfirmed = False  # type: ignore[attr-defined]
+    job = await engine.preview(
+        Job(title="t", category="power", target="g1", steps=[Step(action="d")]),
+        auto_approve=True,
+    )
+    done = await engine.run(job.id)
+    assert state == {"d": True} and done.state == JobState.FAILED
+
+
 async def test_why_a_step_failed_is_shown_in_the_readers_language():
     """Seen in the lab: a German page said "After the update these services failed"."""
     from opstend import i18n

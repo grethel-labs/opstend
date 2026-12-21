@@ -1,0 +1,203 @@
+"""Who reaches a Proxmox host today, so that turning its firewall on does not cut them off.
+
+Before the first enabling of a datacenter or node firewall, management access (SSH, the
+web interface, VNC, OpsTend's own ports) must stay open for everybody who uses it - not
+only for the network the person approving the job happens to sit in. Seen live: the
+owner, working from another VLAN, was cut off; so were the lab and guest networks behind
+the host. This module finds them from what OpsTend knows itself, read-only:
+
+* the addresses people signed in to OpsTend from (`session.login` in the audit log);
+* the peers connected to a management port of the hosts right now (`ss -Htn`);
+* the networks the hosts are attached to, and what they route through them (guest, lab
+  and container bridges, OpsTend's VPN, a Directory behind a guest router).
+
+An address inside a network a network source knows (a UniFi VLAN, say) stands for that
+network, unless the network is isolated (a guest network): there only the address. Each
+`Reach` says why it is there; the preview shows it.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import ipaddress
+import json
+import logging
+from collections.abc import Iterable
+from dataclasses import dataclass
+from typing import Any
+
+from opstend.i18n import tr
+
+log = logging.getLogger("opstend.proxmox.firewall.reach")
+
+CONNECTIONS = ["ss", "-Htn"]
+INTERFACES = ["ip", "-j", "-4", "addr"]
+ROUTES = ["ip", "-j", "-4", "route"]
+# What Proxmox and OpsTend's people use on a host: SSH, the web interface, its proxy, VNC.
+MANAGEMENT = ((22, 22), (8006, 8006), (3128, 3128), (5900, 5999))
+LOGINS = 2000  # how many audit entries about users are looked at
+TIMEOUT = 20.0
+
+Net = ipaddress.IPv4Network | ipaddress.IPv6Network
+
+
+@dataclass(frozen=True)
+class Reach:
+    network: str
+    why: str
+
+
+def ports(own: Iterable[int]) -> list[tuple[int, int]]:
+    """The management ports: Proxmox's and OpsTend's own (`own`)."""
+    return sorted({*MANAGEMENT, *((p, p) for p in own)})
+
+
+def known_networks(docs: Iterable[dict[str, Any]]) -> list[tuple[Net, str, bool]]:
+    """(network, name, isolated) of what network sources report (`network` documents);
+    UniFi gives a subnet as the gateway's address with the prefix."""
+    out = []
+    for doc in docs:
+        try:
+            net = ipaddress.ip_network(str(doc.get("subnet") or ""), strict=False)
+        except ValueError:
+            continue
+        out.append((net, str(doc.get("name") or net), bool(doc.get("isolated"))))
+    return sorted(out, key=lambda n: -n[0].prefixlen)  # the narrowest first
+
+
+def _address(text: str) -> ipaddress.IPv4Address | ipaddress.IPv6Address | None:
+    text = text.strip().strip("[]")
+    try:
+        found = ipaddress.ip_address(text)
+    except ValueError:
+        return None
+    if isinstance(found, ipaddress.IPv6Address) and found.ipv4_mapped:
+        found = found.ipv4_mapped
+    return found
+
+
+def widen(address: str, networks: list[tuple[Net, str, bool]]) -> tuple[str, str] | None:
+    """The network that stays open for `address`, and its name ("" for the address alone).
+    None for what is no source (loopback, unspecified)."""
+    found = _address(address)
+    if found is None or found.is_loopback or found.is_unspecified:
+        return None
+    for net, name, isolated in networks:
+        if found.version == net.version and found in net and not isolated:
+            return str(net), name
+    return str(ipaddress.ip_network(found)), ""
+
+
+def _split(endpoint: str) -> tuple[str, int] | None:
+    host, _, port = endpoint.rpartition(":")
+    try:
+        return host, int(port)
+    except ValueError:
+        return None
+
+
+def management_peers(text: str, management: list[tuple[int, int]]) -> list[str]:
+    """The addresses connected to a management port (`ss -Htn`), in order, once each."""
+    out: list[str] = []
+    for line in text.splitlines():
+        cols = line.split()
+        if len(cols) < 5:
+            continue
+        local, peer = _split(cols[3]), _split(cols[4])
+        if local is None or peer is None or not any(a <= local[1] <= b for a, b in management):
+            continue
+        found = _address(peer[0])
+        if found is not None and not found.is_loopback and str(found) not in out:
+            out.append(str(found))
+    return out
+
+
+def attached(links: str, routes: str) -> list[str]:
+    """The networks of the host's interfaces (not loopback), and the networks it routes
+    through them to a gateway in one of them - collapsed."""
+    nets: list[ipaddress.IPv4Network] = []
+    try:
+        for link in json.loads(links or "[]"):
+            for a in link.get("addr_info") or []:
+                iface = ipaddress.ip_interface(f"{a['local']}/{a.get('prefixlen', 32)}")
+                if not iface.ip.is_loopback and iface.version == 4:
+                    nets.append(iface.network)
+        for route in json.loads(routes or "[]"):
+            dst, via = route.get("dst"), route.get("gateway")
+            if not dst or dst == "default" or not via:
+                continue
+            gateway = ipaddress.ip_address(via)
+            if any(gateway in n for n in nets):
+                nets.append(ipaddress.ip_network(dst, strict=False))  # type: ignore[arg-type]
+    except (ValueError, KeyError, TypeError, AttributeError) as exc:
+        log.info("could not read the host's networks: %s", exc)
+    return [str(n) for n in ipaddress.collapse_addresses(nets)]
+
+
+async def _ask(runner: Any, argv: list[str]) -> str:
+    seen = await asyncio.wait_for(runner.run(argv, check=False, timeout=TIMEOUT), TIMEOUT)
+    if seen.code != 0:
+        raise OSError(f"{argv[0]} failed")
+    return str(seen.stdout)
+
+
+async def _host(runner: Any, management: list[tuple[int, int]]) -> tuple[list[str], list[str]]:
+    """(peers of management ports, attached networks) of one host; nothing if it cannot
+    be asked."""
+    try:
+        connected, links, routes = await asyncio.gather(
+            _ask(runner, CONNECTIONS), _ask(runner, INTERFACES), _ask(runner, ROUTES)
+        )
+    except (OSError, TimeoutError) as exc:
+        log.info("could not ask a host who reaches it: %s", exc)
+        return [], []
+    return management_peers(connected, management), attached(links, routes)
+
+
+def signed_in_from(audit: Any) -> list[str]:
+    """The addresses people signed in to OpsTend from (newest first)."""
+    out: list[str] = []
+    try:
+        entries = audit.entries(limit=LOGINS, target="user")
+    except Exception as exc:  # the audit log is a help here, never a reason to fail
+        log.info("could not read the sign-ins: %s", exc)
+        return out
+    for entry in entries:
+        if entry.get("action") != "session.login" or entry.get("outcome") != "ok":
+            continue
+        address = str((entry.get("detail") or {}).get("from") or "")
+        if address and address not in out:
+            out.append(address)
+    return out
+
+
+async def reaching(
+    rt: Any, runners: list[Any], *, web_ports: Iterable[int], cluster_port: int | None
+) -> list[Reach]:
+    """Everybody who reaches the hosts behind `runners` (their agents) today, as networks
+    with the reason, sorted."""
+    management = ports([*web_ports, *([cluster_port] if cluster_port else [])])
+    networks = known_networks(rt.store.list("network"))
+    why: dict[str, list[str]] = {}
+
+    def add(network: str, reason: str) -> None:
+        have = why.setdefault(network, [])
+        if reason not in have:
+            have.append(reason)
+
+    def person(address: str, how: str) -> None:
+        found = widen(address, networks)
+        if found is not None:
+            add(found[0], f"{found[1]}: {how}" if found[1] else how)
+
+    for address in signed_in_from(rt.audit):
+        person(address, tr("signed in to OpsTend"))
+    for peers, nets in await asyncio.gather(*(_host(r, management) for r in runners)):
+        for address in peers:
+            person(address, tr("connected to a management port"))
+        for net in nets:
+            add(net, tr("a network of the host"))
+    return sorted(
+        (Reach(n, ", ".join(w)) for n, w in why.items()),
+        key=lambda r: (ipaddress.ip_network(r.network).version, ipaddress.ip_network(r.network)),
+    )

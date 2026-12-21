@@ -36,7 +36,7 @@ from opstend.core.jobs import PERSON, Context, Job, JobError, Step
 from opstend.core.models import Platform
 from opstend.core.store import Store
 from opstend.i18n import tr
-from opstend.proxmox import firewall
+from opstend.proxmox import firewall, firewall_reach
 from opstend.proxmox import firewall_services as services
 from opstend.proxmox.firewall import Level, Place
 from opstend.proxmox.firewall_safe import Blocked, Needs, blocked_text, management_change, prove
@@ -80,10 +80,12 @@ def _ip(value: str) -> str | None:
     return None if found.is_loopback or found.is_unspecified else str(found)
 
 
-def needs_for(rt: Runtime, cluster: str, people: list[str]) -> Needs:
+def needs_for(
+    rt: Runtime, cluster: str, people: list[str], why: dict[str, str] | None = None
+) -> Needs:
     """Who must keep reaching the Proxmox hosts of `cluster`: the people (the address
-    they work from now and what they named), OpsTend's own nodes, the Proxmox nodes
-    themselves, and OpsTend's ports."""
+    they work from now, what they named, and who reaches the hosts today - `why` says
+    how), OpsTend's own nodes, the Proxmox nodes themselves, and OpsTend's ports."""
     prefix = f"pve:{cluster}:node:"
     members = [
         h.get("address") for h in rt.store.list("host") if str(h.get("id")).startswith(prefix)
@@ -91,14 +93,39 @@ def needs_for(rt: Runtime, cluster: str, people: list[str]) -> Needs:
     nodes = [n.address for n in rt.fleet().nodes()]
     web = int(rt.config.listen.web.rpartition(":")[2] or 8443)
     vpn = rt.load_vpn()
+    found = sorted({p for p in (_net(x) for x in people) if p})
     return Needs(
-        people=sorted({p for p in (_net(x) for x in people) if p}),
+        people=found[:100],
+        why={k: v[:200] for k, v in (why or {}).items() if k in found[:100]},
         nodes=sorted({a for a in (_ip(str(x)) for x in nodes) if a}),
         members=sorted({a for a in (_ip(str(x)) for x in members) if a}),
         web_ports=sorted({web, 8443}),
         cluster_port=int(rt.config.listen.cluster.rpartition(":")[2]),
         vpn_port=(getattr(vpn, "listen_port", None) or 51820) if vpn is not None else None,
     )
+
+
+async def reaching(rt: Runtime, cluster: str) -> dict[str, str]:
+    """Who reaches the Proxmox hosts of `cluster` today (`firewall_reach`): network ->
+    why. Asked of the agents on its nodes; what they cannot say is left out."""
+    prefix = f"pve:{cluster}:node:"
+    runners = []
+    for doc in rt.store.list("host"):
+        node = str(doc.get("id", ""))
+        if not node.startswith(prefix):
+            continue
+        host = _host_of(rt.store, cluster, node.removeprefix(prefix))
+        runner = rt.host_runner(host) if host else None
+        if runner is not None:
+            runners.append(runner)
+    web = int(rt.config.listen.web.rpartition(":")[2] or 8443)
+    found = await firewall_reach.reaching(
+        rt,
+        runners,
+        web_ports={web, 8443},
+        cluster_port=int(rt.config.listen.cluster.rpartition(":")[2]),
+    )
+    return {r.network: r.why for r in found}
 
 
 def _net(value: str) -> str | None:
@@ -121,6 +148,7 @@ class Resolved:
     nodes: list[str]  # every node of the cluster
     served: list[services.Service] = field(default_factory=list)  # what the hosts serve
     unread: list[str] = field(default_factory=list)  # nodes whose services could not be read
+    reach: dict[str, str] = field(default_factory=dict)  # who reaches the hosts today, and how
 
 
 async def resources_of(pve: Proxmox) -> list[dict[str, Any]]:
@@ -178,7 +206,8 @@ async def resolve(
                     what=blocked_text(blocked),
                 )
             )
-    return Resolved(place, change, current, plan, added, nodes, served, unread or [])
+    reach = dict(needs.why) if needs is not None else {}
+    return Resolved(place, change, current, plan, added, nodes, served, unread or [], reach)
 
 
 async def _prove(
@@ -216,6 +245,9 @@ def describe(resolved: Resolved, cluster: str, deadline: int, guarded: bool) -> 
     if plan.empty:
         return tr("{where} holds this already; nothing changes.", where=where)
     lines = [f"{where}:", *plan.lines]
+    if resolved.added and resolved.reach:
+        lines.append(tr("Management access stays open for who reaches the hosts today:"))
+        lines += [f"  {net}: {why}" for net, why in resolved.reach.items()]
     if resolved.added:
         lines.append(
             tr(
@@ -321,6 +353,8 @@ class FirewallWrite:
 
     name = ACTION
     category = "network"
+    # Made but not confirmed by the readback: taken back by the engine (`Engine._steps`).
+    take_back_unconfirmed = True
 
     def __init__(self, rt: Runtime) -> None:
         self.rt = rt
@@ -459,6 +493,10 @@ class FirewallWrite:
                 )
             if not effective(place.kind, (await firewall.read_level(pve, place)).options):
                 raise JobError(tr("The firewall did not turn on."))
+            # The readback before the host's timer is let go: confirmed and then found
+            # half made, the firewall stayed on once and cut people off.
+            if not await self._holds(pve, params, resolved):
+                raise JobError(tr("Proxmox does not hold what was written."))
         except Exception:
             if runner is not None:
                 # If this fails too, the host's timer still takes it back.
@@ -557,6 +595,13 @@ class FirewallWrite:
         except Exception as exc:
             log.warning("the firewall could not be put back at once: %s", exc)
 
+    async def _holds(self, pve: Proxmox, params: dict[str, Any], resolved: Resolved) -> bool:
+        made = {
+            "cluster": params["cluster"],
+            "change": resolved.change.model_dump(mode="json", exclude_defaults=True),
+        }
+        return (await resolve(pve, made)).plan.empty
+
     async def verify(self, params: dict[str, Any], ctx: Context, result: dict[str, Any]) -> bool:
         """Read the level back: nothing is left to do for what was made."""
         made = {"cluster": params["cluster"], "change": result["change"]}
@@ -600,12 +645,23 @@ def step_for(cluster: str, change: Change, *, person: bool = True) -> Step:
     return Step(action=ACTION, params=params)
 
 
-def build(rt: Runtime, cluster: str, change: Change, user: str, people: list[str]) -> Job:
+def build(
+    rt: Runtime,
+    cluster: str,
+    change: Change,
+    user: str,
+    people: list[str],
+    reach: dict[str, str] | None = None,
+) -> Job:
     """The job for `change`, to be previewed. `people`: the addresses and networks of
-    the person (what must stay open when the firewall comes on)."""
+    the person (what must stay open when the firewall comes on); `reach`: who else
+    reaches the hosts today, and how (`reaching`)."""
     change = change.checked()
+    reach = reach or {}
     needs = (
-        needs_for(rt, cluster, [*people, *change.management]) if change.scope != "guest" else None
+        needs_for(rt, cluster, [*people, *change.management, *reach], reach)
+        if change.scope != "guest"
+        else None
     )
     choices = [c.model_dump(mode="json", exclude_defaults=True) for c in change.services]
     change = change.model_copy(update={"management": [], "services": []})

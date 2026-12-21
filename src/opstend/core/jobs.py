@@ -566,6 +566,7 @@ class Engine:
             step.state = StepState.RUNNING
             step.started_at = datetime.now(UTC)
             await self._save(job)
+            made: dict[str, Any] | None = None  # what this step's run made, not yet confirmed
             try:
                 if step.params.get(PERSON) is True and job.approved_by in (None, "policy"):
                     raise NeedsAPerson(_not_by_a_person())
@@ -590,6 +591,7 @@ class Engine:
                     continue
                 if isinstance(result, dict) and result.get(NOTE):
                     noted.append(result[NOTE])
+                made = result if isinstance(result, dict) else {}
                 job.state = JobState.VERIFYING
                 await self._save(job)
                 if not await action.verify(step.params, ctx, result):
@@ -618,7 +620,13 @@ class Engine:
                 self.audit.record(
                     "opstend", step.action, job.target, "failed", job.id, {"error": str(exc)}
                 )
-                await self._rollback(job, completed, ctx)
+                # An action that says so has a change it made but could not confirm taken
+                # back too: half a firewall must not stay (it cut people off once). Others
+                # keep theirs - a withdrawal that did not take stays withdrawn, say.
+                undo = made is not None and getattr(action, "take_back_unconfirmed", False)
+                await self._rollback(
+                    job, completed, ctx, failed=(step, made or {}) if undo else None
+                )
                 return job
             step.finished_at = datetime.now(UTC)
         job.state = JobState.SUCCEEDED
@@ -636,9 +644,23 @@ class Engine:
         return self._term() != job.term or not self._is_leader()
 
     async def _rollback(
-        self, job: Job, completed: builtins.list[tuple[Step, dict[str, Any]]], ctx: Context
+        self,
+        job: Job,
+        completed: builtins.list[tuple[Step, dict[str, Any]]],
+        ctx: Context,
+        failed: tuple[Step, dict[str, Any]] | None = None,
     ) -> None:
         rolled, kept = True, False
+        if failed is not None:
+            # The failed step's own change first, the newest; it stays FAILED.
+            step, result = failed
+            try:
+                await self.registry.get(step.action).rollback(step.params, ctx, result)
+            except Kept:
+                kept = True
+            except Exception as exc:
+                rolled = False
+                step.error = f"{step.error}; rollback failed: {exc}"
         for step, result in reversed(completed):
             try:
                 action = self.registry.get(step.action)
@@ -655,7 +677,8 @@ class Engine:
         for step in job.steps:
             if step.state == StepState.PENDING:
                 step.state = StepState.SKIPPED
-        job.state = JobState.ROLLED_BACK if completed and rolled and not kept else JobState.FAILED
+        undone = bool(completed) or failed is not None
+        job.state = JobState.ROLLED_BACK if undone and rolled and not kept else JobState.FAILED
         if job.state == JobState.ROLLED_BACK:
             job.message = tr("A step failed. Completed steps were rolled back.")
         elif kept:

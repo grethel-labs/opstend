@@ -1,0 +1,116 @@
+"""Who reaches a Proxmox host today, so that turning its firewall on does not cut them off.
+
+Seen live (2026-12-21): the datacenter firewall came on with management access only from
+the network OpsTend's own session came from. The owner works from another VLAN (UniFi
+"trusted") and was cut off; so were the lab and guest networks behind the host."""
+
+from __future__ import annotations
+
+import json
+from types import SimpleNamespace
+from typing import Any
+
+from opstend.adapters.runner import Result
+from opstend.proxmox import firewall_reach as reach
+
+NETWORKS = [
+    {"name": "trusted [managed]", "subnet": "10.80.255.254/16", "isolated": False},
+    {"name": "guest [managed]", "subnet": "10.70.255.254/16", "isolated": True},
+    {"name": "management [managed]", "subnet": "10.10.255.254/16", "isolated": False},
+]
+
+LINKS = json.dumps(
+    [
+        {"ifname": "lo", "addr_info": [{"local": "127.0.0.1", "prefixlen": 8}]},
+        {"ifname": "vmbr0", "addr_info": [{"local": "10.10.1.3", "prefixlen": 16}]},
+        {"ifname": "vmbr9500", "addr_info": [{"local": "10.95.0.1", "prefixlen": 24}]},
+        {"ifname": "podman1", "addr_info": [{"local": "10.89.0.1", "prefixlen": 24}]},
+        {"ifname": "podman2", "addr_info": [{"local": "10.89.1.1", "prefixlen": 24}]},
+        {"ifname": "opstend0", "addr_info": [{"local": "10.213.0.1", "prefixlen": 24}]},
+    ]
+)
+ROUTES = json.dumps(
+    [
+        {"dst": "default", "gateway": "10.10.255.254", "dev": "vmbr0"},
+        {"dst": "10.96.0.10", "gateway": "10.95.0.10", "dev": "vmbr9500"},
+        {"dst": "10.95.0.0/24", "dev": "vmbr9500", "prefsrc": "10.95.0.1"},
+    ]
+)
+# `ss -Htn`: State Recv-Q Send-Q Local Peer
+CONNECTED = "\n".join(
+    [
+        "ESTAB 0 0 10.10.1.3:22 10.80.1.1:57253",
+        "ESTAB 0 0 10.10.1.3:8006 10.70.4.4:41000",  # a guest network: only the address
+        "ESTAB 0 0 10.10.1.3:41994 192.168.1.1:443",  # OpsTend's own call out: not a person
+        "ESTAB 0 0 10.10.1.3:9444 10.60.1.9:5000",  # a service port, not management
+        "ESTAB 0 0 [::ffff:10.10.1.3]:8006 [::ffff:203.0.113.5]:4242",
+    ]
+)
+
+
+class Agent:
+    async def run(self, argv, check=True, timeout=None, **kw):
+        if argv[0] == "ss":
+            assert argv == ["ss", "-Htn"]
+            return Result(argv, 0, CONNECTED, "")
+        if argv[:4] == ["ip", "-j", "-4", "addr"]:
+            return Result(argv, 0, LINKS, "")
+        if argv[:4] == ["ip", "-j", "-4", "route"]:
+            return Result(argv, 0, ROUTES, "")
+        raise AssertionError(argv)
+
+
+class Audit:
+    def entries(self, limit: int = 200, target: str | None = None, job_id=None):
+        return [
+            {"action": "session.login", "outcome": "ok", "detail": {"from": "10.80.7.7"}},
+            {"action": "session.login", "outcome": "refused", "detail": {"from": "10.60.6.6"}},
+            {"action": "session.login", "outcome": "ok", "detail": {}},  # before addresses
+            {"action": "job.approve", "outcome": "ok", "detail": {"from": "10.40.0.1"}},
+        ]
+
+
+def runtime(agent: Any = None) -> SimpleNamespace:
+    store = SimpleNamespace(list=lambda kind: NETWORKS if kind == "network" else [])
+    return SimpleNamespace(store=store, audit=Audit())
+
+
+def test_an_address_is_widened_to_the_known_network_it_is_in_unless_that_is_isolated():
+    nets = reach.known_networks(NETWORKS)
+    assert reach.widen("10.80.1.1", nets) == ("10.80.0.0/16", "trusted [managed]")
+    assert reach.widen("10.70.4.4", nets) == ("10.70.4.4/32", "")
+    assert reach.widen("172.16.0.9", nets) == ("172.16.0.9/32", "")
+    assert reach.widen("127.0.0.1", nets) is None
+
+
+def test_the_peers_of_management_ports_are_read_from_the_connections():
+    peers = reach.management_peers(CONNECTED, management=reach.ports({8443, 47471}))
+    assert peers == ["10.80.1.1", "10.70.4.4", "203.0.113.5"]
+
+
+def test_the_networks_behind_the_host_are_its_bridges_and_what_it_routes_through_them():
+    nets = reach.attached(LINKS, ROUTES)
+    assert nets == [
+        "10.10.0.0/16", "10.89.0.0/23", "10.95.0.0/24", "10.96.0.10/32", "10.213.0.0/24",
+    ]  # fmt: skip
+
+
+async def test_everything_that_reaches_the_host_today_stays_open_and_says_why():
+    found = await reach.reaching(runtime(), [Agent()], web_ports={8443}, cluster_port=47471)
+    sources = {r.network: r.why for r in found}
+    assert sources["10.80.0.0/16"].startswith("trusted [managed]")  # SSH and a sign-in
+    assert "10.70.4.4/32" in sources and "203.0.113.5/32" in sources
+    assert "10.60.6.6/32" not in sources  # a refused sign-in is nobody's way in
+    assert "10.40.0.1/32" not in sources
+    for net in ("10.95.0.0/24", "10.96.0.10/32", "10.89.0.0/23", "10.213.0.0/24"):
+        assert net in sources
+    assert "192.168.1.1/32" not in sources and "10.60.1.9/32" not in sources
+
+
+async def test_a_host_that_cannot_be_asked_leaves_what_opstend_knows_itself():
+    class Down:
+        async def run(self, argv, **kw):
+            raise OSError("no route to host")
+
+    found = await reach.reaching(runtime(), [Down()], web_ports={8443}, cluster_port=47471)
+    assert [r.network for r in found] == ["10.80.0.0/16"]

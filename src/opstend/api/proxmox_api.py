@@ -304,8 +304,9 @@ def routes(
         itself unless OpsTend confirms it."""
         firewall_client(cluster_id)
         person = [request.client.host] if request.client else []
+        reach = await firewall_job.reaching(rt, cluster_id) if body.scope != "guest" else {}
         try:
-            job = firewall_job.build(rt, cluster_id, body, s.user, person)
+            job = firewall_job.build(rt, cluster_id, body, s.user, person, reach)
             return dump(await rt.engine.preview(job))
         except (ChangeError, JobError) as exc:
             raise HTTPException(422, str(exc)) from exc

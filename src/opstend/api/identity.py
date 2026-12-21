@@ -245,7 +245,16 @@ def routes(
         s = sessions.create(
             uid, name, Role(role), user.get("lang", "de"), int(user["epoch"]), source="oidc"
         )
-        rt.audit.record(uid, "session.login", "user", detail={"via": "oidc", "role": role})
+        rt.audit.record(
+            uid,
+            "session.login",
+            "user",
+            detail={
+                "via": "oidc",
+                "role": role,
+                "from": request.client.host if request.client else "",
+            },
+        )
         response = RedirectResponse("/#/", status_code=303)
         set_cookie(response, s, request)
         response.delete_cookie(COOKIE, path="/api/auth/oidc")
