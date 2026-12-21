@@ -30,6 +30,27 @@ l'état répliqué ([remplacer la clé de données](securite.md#remplacer-la-cle
 La page la montre sous **Données d'accès propres à OpsTend**, avec des nombres, jamais
 des valeurs.
 
+## Ce que chaque application détient
+
+`GET /api/workloads/{id}/config` liste tout ce qu'une application reçoit : ses
+réglages, ses secrets (saisis, générés, composés), les réglages liés aux identifiants
+d'un abonnement et les services qu'elle utilise, avec la provenance de chaque valeur,
+sa destination (variable, fichier, action) et les dernières modifications. La valeur
+d'un secret ne fait jamais partie de la réponse ; `set` indique s'il y en a une.
+`openbao.state` vaut `ready`, `sealed`, `down`, ou `none` tant que la flotte garde ses
+secrets en interne. Les lecteurs peuvent la consulter.
+
+`GET /api/secrets/applications` (administrateurs) donne une ligne par application :
+les nombres, le chemin dans OpenBao et son état : `needs_you` (une valeur requise
+manque, ou une version plus récente de l'adaptateur en demande une), `waits` (OpenBao
+est scellé ou injoignable et elle détient des secrets) ou `complete` ; celles qui ont
+besoin d'une personne d'abord.
+
+`GET /api/workloads/{id}/config/export` (opérateurs) donne les réglages simples sous
+forme de fichier ; chaque secret et chaque valeur d'un abonnement est seulement nommé
+dans `left_out`. Renvoyé à `POST /api/workloads/{id}/settings`, il ne change que ce qui
+diffère.
+
 ## Un nouvel OpsTend
 
 Juste après la création du premier compte, OpsTend configure OpenBao de lui-même - vous

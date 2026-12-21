@@ -145,6 +145,26 @@ def routes(
             await rt.engine._save(created)
         return dump(created)
 
+    @app.get("/api/secrets/applications")
+    async def applications(_: Any = Depends(admin)) -> dict[str, Any]:
+        """Every application with what it holds: counts of settings, secrets and
+        subscription credentials, where they lie in OpenBao, and what needs a person;
+        those that need one first (docs/design-app-config.md)."""
+        from opstend.api.app import dump
+        from opstend.workloads import config_view
+        from opstend.workloads.models import Workload, WorkloadState
+
+        state = await asyncio.to_thread(config_view.openbao_state, rt)
+        jobs = rt.engine.list()
+        rows = []
+        for doc in rt.store.list("workload"):
+            if doc.get("state") == WorkloadState.REMOVED:
+                continue
+            w = Workload.model_validate(doc)
+            rows.append(config_view.summary(w, config_view.compose(rt, w, state, jobs)))
+        rows.sort(key=lambda r: (config_view.ORDER[r["state"]], str(r["name"]).lower()))
+        return dump({"applications": rows})
+
     @app.get("/api/secrets")
     async def secrets_state(_: Any = Depends(admin)) -> dict[str, Any]:
         """Where the secrets of applications live, and how OpenBao is (never a value)."""

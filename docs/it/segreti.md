@@ -30,6 +30,26 @@ replicato ([sostituire la chiave dei dati](sicurezza.md#sostituire-la-chiave-dei
 La pagina la mostra in **Dati di accesso propri di OpsTend**, con dei conteggi, mai con i
 valori.
 
+## Che cosa tiene ogni applicazione
+
+`GET /api/workloads/{id}/config` elenca tutto ciò che un'applicazione riceve: le sue
+impostazioni, i suoi segreti (inseriti, generati, composti), le impostazioni legate alle
+credenziali di un abbonamento e i servizi che usa, con la provenienza di ogni valore, la
+sua destinazione (variabile, file, azione) e le ultime modifiche. Il valore di un segreto
+non fa mai parte della risposta; `set` dice se ce n'è uno. `openbao.state` è `ready`,
+`sealed`, `down`, oppure `none` finché la flotta tiene i segreti al proprio interno. Chi
+osserva può leggerla.
+
+`GET /api/secrets/applications` (amministratori) dà una riga per applicazione: i
+conteggi, il percorso in OpenBao e il suo stato: `needs_you` (manca un valore
+obbligatorio, o una versione più recente dell'adattatore ne richiede uno), `waits`
+(OpenBao è sigillato o non raggiungibile e lei tiene segreti) oppure `complete`; prima
+quelle che hanno bisogno di una persona.
+
+`GET /api/workloads/{id}/config/export` (operatori) dà le impostazioni semplici come
+file; ogni segreto e ogni valore di un abbonamento è solo nominato in `left_out`.
+Restituito a `POST /api/workloads/{id}/settings` cambia solo ciò che differisce.
+
 ## Un nuovo OpsTend
 
 Subito dopo la creazione del primo account, OpsTend configura OpenBao da solo - non devi

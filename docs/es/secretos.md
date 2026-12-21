@@ -30,6 +30,25 @@ estado replicado ([sustituir la clave de datos](seguridad.md#sustituir-la-clave-
 La página la muestra en **Datos de acceso propios de OpsTend**, con recuentos, nunca con
 valores.
 
+## Qué guarda cada aplicación
+
+`GET /api/workloads/{id}/config` lista todo lo que recibe una aplicación: sus ajustes,
+sus secretos (escritos, generados, compuestos), los ajustes ligados a las credenciales
+de una suscripción y los servicios que usa, con el origen de cada valor, su destino
+(variable, archivo, acción) y los últimos cambios. El valor de un secreto nunca forma
+parte de la respuesta; `set` dice si hay uno. `openbao.state` es `ready`, `sealed`,
+`down`, o `none` mientras la flota guarda sus secretos de forma integrada. Quien observa
+puede leerla.
+
+`GET /api/secrets/applications` (administradores) da una fila por aplicación: los
+recuentos, la ruta en OpenBao y su estado: `needs_you` (falta un valor obligatorio, o
+una versión más nueva del adaptador necesita uno), `waits` (OpenBao está sellado o no
+responde y guarda secretos) o `complete`; primero las que necesitan a una persona.
+
+`GET /api/workloads/{id}/config/export` (operadores) da los ajustes simples como
+archivo; cada secreto y cada valor de una suscripción solo se nombra en `left_out`.
+Devuelto a `POST /api/workloads/{id}/settings`, solo cambia lo que difiere.
+
 ## Un OpsTend nuevo
 
 Justo después de crear la primera cuenta, OpsTend configura OpenBao por sí solo - no
