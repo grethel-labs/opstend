@@ -47,14 +47,15 @@ class Found:
 
 
 class VaultSource(Protocol):
-    """Reads one service from one collection of OpsTend's organisation in Vaultwarden:
-    `collection` is `"household"` or a person's Directory name. Answers the service's
-    fields found (empty ones may be left out), None when the collection has no single
+    """Reads one service for one holder from OpsTend's organisation in Vaultwarden:
+    `holder` is `"household"` or `"person:<name>"`, as in `resolve`; the source maps it
+    to its collection. Answers the service's fields found (empty ones may be left out),
+    None when the collection has no single
     entry for it (or several). Raises `VaultUnavailable` (of opstend.subscriptions.vault)
     when Vaultwarden cannot be read: the lookup then stops with SourceUnavailable("vault")."""
 
     async def find(
-        self, rt: Runtime, collection: str, service: services.Service
+        self, rt: Runtime, holder: str, service: services.Service
     ) -> dict[str, str] | None: ...
 
 
@@ -97,11 +98,12 @@ async def resolve(
                             field=", ".join(sorted(set(wanted) - set(known.fields)))))  # fmt: skip
     vault = vault_source(rt)
     if vault is not None:
-        for collection, where in ((person, "vault-person"), (store.HOUSEHOLD, "vault-household")):
-            if collection is None:
-                continue
+        stages = [(store.HOUSEHOLD, "vault-household")]
+        if person is not None:
+            stages.insert(0, (holder, "vault-person"))
+        for asked, where in stages:
             try:
-                got = _complete(await vault.find(rt, collection, known), wanted)
+                got = _complete(await vault.find(rt, asked, known), wanted)
             except _vault_errors() as exc:
                 # Only the kind: the original's text may hold an entry of the vault.
                 said = tr("Vaultwarden could not be read ({error}).", error=type(exc).__name__)

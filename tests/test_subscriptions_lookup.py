@@ -185,9 +185,9 @@ class Vault:
         self.entries = entries
         self.asked = []
 
-    async def find(self, rt, collection, service):
-        self.asked.append((collection, service.id))
-        return self.entries.get((collection, service.id))
+    async def find(self, rt, holder, service):
+        self.asked.append((holder, service.id))
+        return self.entries.get((holder, service.id))
 
 
 async def test_the_vault_is_asked_first_person_then_household(rt, bao, monkeypatch):
@@ -197,10 +197,10 @@ async def test_the_vault_is_asked_first_person_then_household(rt, bao, monkeypat
     monkeypatch.setattr(lookup, "vault_source", lambda rt: vault)
     found = await lookup.resolve(rt, "spotify", "person:anna")
     assert found.found_in == "vault-household" and vault.asked == [
-        ("anna", "spotify"),
+        ("person:anna", "spotify"),
         ("household", "spotify"),
     ]
-    vault.entries[("anna", "spotify")] = {"username": "v-anna", "password": "made-up-va"}
+    vault.entries[("person:anna", "spotify")] = {"username": "v-anna", "password": "made-up-va"}
     assert (await lookup.resolve(rt, "spotify", "person:anna")).found_in == "vault-person"
     vault.asked.clear()
     assert (await lookup.resolve(rt, "spotify", "household")).found_in == "vault-household"
@@ -232,7 +232,7 @@ class Down(Vault):
         super().__init__({})
         self.error = error
 
-    async def find(self, rt, collection, service):
+    async def find(self, rt, holder, service):
         raise self.error
 
 
