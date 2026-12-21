@@ -24,7 +24,7 @@ test("the demo's application shows all four kinds of values and a change goes th
   await row(page, "admin_password").getByRole("button", { name: "Hide" }).click();
 
   const before = await page.locator('[name="cfg-language"]').inputValue();
-  const next = before === "en" ? "fr" : "en";
+  const next = before === "fr" ? "de" : "fr"; // never the default "en": that one is not stored as a change
   await page.locator('[name="cfg-language"]').selectOption(next);
   await expect(page.getByTestId("cfg-changes")).toContainText(`${before}`);
   await page.getByTestId("cfg-band").getByRole("button", { name: "Apply" }).click();
