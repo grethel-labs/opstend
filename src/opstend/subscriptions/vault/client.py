@@ -7,27 +7,37 @@ locks and ends. No port is opened and nothing stays unlocked.
 
 The script gets on stdin::
 
-    {"format": 1, "client_id": …, "client_secret": …, "password": …, "organisation": …}
+    {"format": 1, "client_id": …, "client_secret": …, "password": …, "organisation": …,
+     "key": …}
 
 and prints one of::
 
-    {"format": 1, "data": {"organisations": [{"id", "name", "type", "status"}],
-                           "collections": [{"id", "name", "organizationId"}],
-                           "items": [{"id", "organizationId", "collectionIds", "uris",
-                                      "username", "password", "totp",
-                                      "fields": [{"name", "value"}], "revisionDate"}]}}
+    {"format": 1, "sealed": …}
     {"format": 1, "error": "sign_in_failed" | "wrong_password" | "rate_limited" | "unreachable"}
 
-Everything it prints may hold credentials. So nothing of it, and nothing of what the run
-raised, is logged, put in an error or kept on an exception.
+`key` is made here for one run and `sealed` is AES-256-GCM under it (nonce first), of::
+
+    {"organisations": [{"id", "name", "type", "status"}],
+     "collections": [{"id", "name", "organizationId"}],
+     "items": [{"id", "organizationId", "collectionIds", "uris", "username", "password",
+                "totp", "fields": [{"name", "value"}], "revisionDate"}]}
+
+Whatever runs the container may write its output down, which is why the contents leave it
+sealed. The key stays in this process and goes to the script on stdin only. Nothing of what
+was printed or opened, and nothing of what the run raised, is logged, put in an error or
+kept on an exception.
 """
 
 from __future__ import annotations
 
 import asyncio
+import base64
 import json
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
+
+from cryptography.exceptions import InvalidTag
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 from opstend.system_services import provides
 from opstend.workloads.models import Workload, WorkloadState
@@ -39,7 +49,8 @@ SLOT = "password-manager"
 SERVICE = "vault-client"
 COMMAND = ["opstend-vault-read"]
 TIMEOUT = 90
-MAX_OUTPUT = 4 * 1024 * 1024
+MAX_OUTPUT = 6 * 1024 * 1024  # sealed and in base64, a third larger than what it holds
+SEALED_AS = b"opstend-vault-read/1"
 CODES = ("sign_in_failed", "wrong_password", "rate_limited", "unreachable")
 
 
@@ -111,6 +122,7 @@ def provider(rt: Runtime) -> str | None:
 async def read(rt: Runtime, workload: str, organisation: str, creds: Credentials) -> Contents:
     """What OpsTend's account sees now; `organisation` is its id, or its name while it
     is not connected. Raises `RunFailed`."""
+    key = AESGCM.generate_key(256)
     stdin = json.dumps(
         {
             "format": 1,
@@ -118,6 +130,7 @@ async def read(rt: Runtime, workload: str, organisation: str, creds: Credentials
             "client_secret": creds.client_secret,
             "password": creds.password,
             "organisation": organisation,
+            "key": base64.b64encode(key).decode(),
         }
     ).encode()
     try:
@@ -131,13 +144,13 @@ async def read(rt: Runtime, workload: str, organisation: str, creds: Credentials
         printed = None
     # Outside the handler on purpose: an error raised inside it would keep the first one,
     # and with it what was printed, as its context.
-    found = None if printed is None else _parse(printed)
+    found = None if printed is None else _parse(printed, key)
     if isinstance(found, Contents):
         return found
     raise RunFailed(found or "unreachable")
 
 
-def _parse(printed: str) -> Contents | str | None:
+def _parse(printed: str, key: bytes) -> Contents | str | None:
     """The contents, the code of a failure, or None for anything else."""
     if len(printed) > MAX_OUTPUT:
         return None
@@ -147,7 +160,8 @@ def _parse(printed: str) -> Contents | str | None:
             return None
         if "error" in doc:
             return str(doc["error"]) if doc["error"] in CODES else None
-        data = doc["data"]
+        token = base64.b64decode(doc["sealed"], validate=True)
+        data = json.loads(AESGCM(key).decrypt(token[:12], token[12:], SEALED_AS))
         return Contents(
             organisations=tuple(
                 Organisation(str(o["id"]), str(o["name"]), int(o["type"]), int(o["status"]))
@@ -159,7 +173,7 @@ def _parse(printed: str) -> Contents | str | None:
             ),
             items=tuple(_item(i) for i in data["items"]),
         )
-    except (ValueError, KeyError, TypeError, AttributeError):
+    except (InvalidTag, ValueError, KeyError, TypeError, AttributeError):
         return None
 
 

@@ -5,8 +5,12 @@ Every value here is made up.
 
 from __future__ import annotations
 
+import base64
 import json
+import os
 from typing import Any
+
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 ORG = "11111111-1111-1111-1111-111111111111"
 OTHER_ORG = "22222222-2222-2222-2222-222222222222"
@@ -54,6 +58,14 @@ def contents(*items: dict[str, Any], role: int = 2, status: int = 2) -> dict[str
     }
 
 
+def sealed(key: str, data: Any) -> str:
+    """The line the client prints: `data` under the key of this run."""
+    nonce = os.urandom(12)
+    opened = json.dumps(data).encode()
+    token = nonce + AESGCM(base64.b64decode(key)).encrypt(nonce, opened, b"opstend-vault-read/1")
+    return json.dumps({"format": 1, "sealed": base64.b64encode(token).decode()})
+
+
 class FakeRun:
     """What `update_ops.exchange` does for the client: one run per call."""
 
@@ -83,7 +95,7 @@ class FakeRun:
             return 1, self.printed
         if self.error is not None:
             return 1, json.dumps({"format": 1, "error": self.error})
-        return 0, json.dumps({"format": 1, "data": self.data})
+        return 0, sealed(self.calls[-1]["stdin"]["key"], self.data)
 
 
 class Backend:

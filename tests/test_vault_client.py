@@ -3,6 +3,7 @@
 # ruff: noqa: F811 - the fixtures imported from other tests are used as arguments
 
 import asyncio
+import base64
 import json
 import logging
 import traceback
@@ -22,6 +23,7 @@ from vaultfake import (
     SECRETS,
     contents,
     item,
+    sealed,
     with_vaultwarden,
 )
 
@@ -43,11 +45,38 @@ async def test_the_credentials_go_in_on_stdin_and_nowhere_else(rt):
     run = with_vaultwarden(rt)
     got = await client.read(rt, "vaultwarden", "OpsTend", CREDS)
     (call,) = run.calls
+    key = call["stdin"].pop("key")
+    assert len(base64.b64decode(key, validate=True)) == 32
     assert call["stdin"] == {"format": 1, "client_id": CLIENT_ID, "client_secret": CLIENT_SECRET,
                              "password": PASSWORD, "organisation": "OpsTend"}  # fmt: skip
     assert call["env"] == {} and call["service"] == client.SERVICE
     assert not any(s in " ".join(call["command"]) for s in SECRETS)
     assert [i.id for i in got.items] == ["i1"]
+
+
+async def test_each_run_has_a_key_of_its_own(rt):
+    run = with_vaultwarden(rt)
+    await client.read(rt, "vaultwarden", "OpsTend", CREDS)
+    await client.read(rt, "vaultwarden", "OpsTend", CREDS)
+    first, second = (call["stdin"]["key"] for call in run.calls)
+    assert first != second
+
+
+@pytest.mark.parametrize(
+    "printed",
+    [json.dumps({"format": 1, "data": contents(item(1))}),
+     sealed(base64.b64encode(bytes(32)).decode(), contents(item(1))),
+     '{"format": 1, "sealed": "bWFkZS11cA=="}', '{"format": 1, "sealed": "made-up-value!"}',
+     '{"format": 1, "sealed": 7}'],
+    ids=["in the clear", "another key", "too short", "not base64", "not a text"],
+)  # fmt: skip
+async def test_only_an_answer_sealed_with_this_runs_key_counts(rt, printed):
+    run = with_vaultwarden(rt)
+    run.printed = printed
+    with pytest.raises(RunFailed) as caught:
+        await client.read(rt, "vaultwarden", "OpsTend", CREDS)
+    assert caught.value.code == "unreachable"
+    assert "made-up-value" not in everything(caught.value)
 
 
 async def test_neither_credentials_nor_contents_show_their_values(rt):
@@ -123,12 +152,13 @@ async def test_over_the_real_exchange_nothing_is_argued_logged_or_stored(rt, cap
     service = {"name": client.SERVICE, "image": "example.org/vault-client:1"}
     rt.store.put("workload", "vaultwarden", {**doc, "services": [service]})
     seen: list[tuple[list[str], bytes | None]] = []
-    answer = json.dumps({"format": 1, "data": contents(item(1))})
 
     class Node(Runner):
         async def run(self, argv, *, check=True, input_data=None, timeout=None, env=None):
             seen.append((argv, input_data))
-            return Result(argv, 0, answer if input_data else "", "")
+            if not input_data:
+                return Result(argv, 0, "", "")
+            return Result(argv, 0, sealed(json.loads(input_data)["key"], contents(item(1))), "")
 
     ops = UpdateOps(
         store=rt.store, write=rt.write, vault=rt.vault, pull=None,
