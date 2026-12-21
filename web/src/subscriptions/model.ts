@@ -1,6 +1,8 @@
 // The page Subscriptions without React: the answer's shape (docs/design-subscriptions.md, "API"),
 // initials of a tile, filtering and counting.
 
+/** The password manager as a source, as `GET /api/subscriptions/vault` says it. */
+export type VaultState = "pending" | "ok" | "setup" | "sign_in_failed" | "wrong_role" | "unreachable" | "unsupported";
 export type FoundIn = "vault-person" | "vault-household" | "openbao-person" | "openbao-household" | "typed" | "nowhere" | "gone";
 export type Holder = { holder: string; found_in: FoundIn; filled: Record<string, boolean>; changed_at: string; mine: boolean };
 export type Use = { workload: string; name: string; holder: string };
@@ -9,7 +11,7 @@ export type Service = {
   holders: Holder[]; used_by: Use[];
 };
 export type Subscriptions = {
-  services: Service[]; categories: string[]; vault: { connected: boolean; last_sync: string | null };
+  services: Service[]; categories: string[]; vault: { connected: boolean; last_sync: string | null; state?: VaultState };
   person?: string | null; // only in /mine: the Directory person, empty for an account outside the Directory
 };
 

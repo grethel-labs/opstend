@@ -2,6 +2,8 @@ import { useState } from "react";
 import { api } from "../api";
 import { Icon } from "../components/Icon";
 import { href, useLang, useT, when } from "../lib";
+import { BindingValue, TYPED } from "./Binding";
+import type { Service } from "../subscriptions/model";
 import type { ConfigItem, Origin, Target } from "./types";
 
 /** Where a connected service is set up, by its slot. */
@@ -49,6 +51,8 @@ type Props = {
   workload: string; item: ConfigItem; marked: boolean; canAct: boolean; isAdmin: boolean; vaultOpen: boolean; locked: boolean;
   withService: boolean; value: unknown; typed: string | undefined;
   onValue: (v: unknown) => void; onTyped: (v: string | undefined) => void;
+  /** Only for a subscription credential: its service on the page Subscriptions, the binding chosen (or the one there is). */
+  service?: Service; bound?: string; onBind?: (holder: string) => void;
 };
 
 /** One value: label and help, the value (a secret as dots with its age), where it comes from, where it goes. */
@@ -60,8 +64,10 @@ export function ConfigRow(p: Props) {
   const [shown, setShown] = useState<string | null>(null);
   const [error, setError] = useState("");
   const secret = item.type === "secret";
-  // A subscription credential is chosen with the binding to the subscription (it comes with the page Subscriptions), not typed here.
-  const mayEdit = p.canAct && item.editable && !p.locked && item.origin !== "service" && item.origin !== "subscription" && !item.subscription;
+  // A subscription credential takes its value from the entry it is bound to; it is typed here only after "Type it instead".
+  const bound = item.subscription ? (p.bound ?? item.subscription.bound_to) : null;
+  const typedNow = bound === TYPED;
+  const mayEdit = p.canAct && item.editable && !p.locked && item.origin !== "service" && (item.subscription ? typedNow : item.origin !== "subscription");
   const slot = item.origin === "service" ? slotPage(item.name) : undefined;
 
   async function reveal() {
@@ -74,7 +80,10 @@ export function ConfigRow(p: Props) {
   }
 
   let value;
-  if (secret) {
+  if (item.subscription && !typedNow) {
+    value = <BindingValue item={item} service={p.service} bound={bound ?? ""} changed={bound !== item.subscription.bound_to}
+      mayBind={p.canAct && item.editable && !p.locked} onBind={(h) => p.onBind?.(h)} />;
+  } else if (secret) {
     value = (
       <div className="stack small">
         {p.typed !== undefined ? (
@@ -83,6 +92,8 @@ export function ConfigRow(p: Props) {
           <span><span className="cfg-dots" aria-label={t("hidden")}>••••••••</span>{item.changed_at && <span className="muted"> · {t("changed {when}", { when: when(item.changed_at, lang) })}</span>}</span>
         ) : <span className="muted">{t("not set")}</span>}
         {shown !== null && <code className="secret-value">{shown}</code>}
+        {item.subscription && <BindingValue item={item} service={p.service} bound={TYPED} changed={item.subscription.bound_to !== TYPED}
+          mayBind={p.canAct && item.editable && !p.locked} onBind={(h) => p.onBind?.(h)} />}
       </div>
     );
   } else if (mayEdit) {
@@ -115,7 +126,7 @@ export function ConfigRow(p: Props) {
         {secret && mayEdit && p.typed === undefined && (
           <button type="button" className="btn small" disabled={!p.vaultOpen} title={p.vaultOpen ? undefined : vaultWhy} onClick={() => p.onTyped("")}>{item.set ? t("Change") : t("Set")}</button>
         )}
-        {secret && p.typed !== undefined && <button type="button" className="btn small ghost" onClick={() => p.onTyped(undefined)}>{t("Cancel")}</button>}
+        {secret && p.typed !== undefined && !item.subscription && <button type="button" className="btn small ghost" onClick={() => p.onTyped(undefined)}>{t("Cancel")}</button>}
         {secret && item.revealable && p.isAdmin && (shown === null
           ? <button type="button" className="btn small" disabled={!p.vaultOpen} title={p.vaultOpen ? undefined : vaultWhy} onClick={() => void reveal()}>{t("Show")}</button>
           : <button type="button" className="btn small ghost" onClick={() => setShown(null)}>{t("Hide")}</button>)}

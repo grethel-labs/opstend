@@ -126,6 +126,7 @@ code, .mono { font-family: var(--mono); font-size: 0.88em; }
 .pill { display: inline-flex; align-items: center; gap: 6px; padding: 2px 9px; border-radius: 99px; font-size: 0.78rem; font-weight: 600; white-space: nowrap; background: var(--idle-soft); color: var(--idle); }
 .pill::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
 .pill.plain::before { display: none; }
+.pill.signed::before { display: none; }
 .pill.ok { background: var(--ok-soft); color: var(--ok); }
 .pill.warn { background: var(--warn-soft); color: var(--warn); }
 .pill.bad { background: var(--bad-soft); color: var(--bad); }
@@ -652,3 +653,10 @@ section[data-testid^="section-"] .app-grid { margin-top: 10px; }
   .apps-row { grid-template-columns: 40px minmax(0, 1fr); }
   .apps-row > :nth-child(n+3) { grid-column: 2; justify-self: start; }
 }
+/* Subscriptions bound on the tab, the password manager's card. */
+.cfg-binding select { max-width: 100%; }
+.cfg-note { display: inline; overflow-wrap: anywhere; }
+.sub-setup { margin: 0; padding-left: 22px; display: grid; gap: 8px; }
+.sub-setup .sub-form { margin-top: 8px; max-width: 520px; }
+.secret-field { display: flex; gap: 6px; align-items: center; min-width: 0; }
+.secret-field .field { flex: 1; min-width: 0; }

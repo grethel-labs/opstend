@@ -3,7 +3,9 @@
 export type Origin = "default" | "person" | "generated" | "composed" | "service" | "subscription";
 export type Target = { kind: "env" | "file" | "action"; name: string; service?: string | null };
 export type FoundIn = "vault-person" | "vault-household" | "openbao-person" | "openbao-household" | "typed" | "nowhere" | "gone";
-export type Binding = { service: string; field: string; bound_to: string; found_in: FoundIn };
+export type SourceState = "changed" | "gone" | "waits" | "unreadable";
+/** `bound_to`: "household" | "person:<name>" | "typed"; `note`: one sentence in the reader's language, null when `state` is null. */
+export type Binding = { service: string; field: string; bound_to: string; found_in: FoundIn; state: SourceState | null; note: string | null };
 
 export type ConfigItem = {
   name: string; label: string; help: string;

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { api, type Job } from "../api";
+import { api, ApiError, type Job } from "../api";
 import { Card, useJobFlow } from "../components/ui";
 import { useCan, useData, useT } from "../lib";
 import { ChangeBand } from "./ChangeBand";
@@ -8,6 +8,8 @@ import { ConfigRow } from "./ConfigRow";
 import { activeJob, body, ended, NOTHING, pendingCount, pendingFromJob, visibleBlocks, type Pending } from "./model";
 import type { ConfigState } from "./useConfig";
 import type { BlockKind } from "./types";
+import type { Subscriptions } from "../subscriptions/model";
+import { TYPED, useHolderLabel } from "./Binding";
 
 /** The tab Settings and secrets of an application (docs/design-app-config.md). */
 export function ConfigTab({ workload, adapter, jobs, state }: { workload: string; adapter: string; jobs: Job[]; state: ConfigState }) {
@@ -25,6 +27,10 @@ export function ConfigTab({ workload, adapter, jobs, state }: { workload: string
   const job = read?.job ?? null; // GET /api/jobs/{id} answers { job, events }
   const shownJob = job && job.id === jobId && jobId !== closed ? job : null;
   const settled = useRef<string | null>(null);
+  const holderLabel = useHolderLabel();
+  const bindsAny = !!state.data?.blocks.some((b) => b.items.some((i) => i.subscription));
+  // Who has an entry for each service, as far as this person may see (household and themselves, an administrator everybody).
+  const { data: subs } = useData<Subscriptions>(bindsAny ? "/api/subscriptions" : null, []);
 
   // Events can be missed; while the job is under way it is also looked at every three seconds.
   useEffect(() => {
@@ -51,6 +57,7 @@ export function ConfigTab({ workload, adapter, jobs, state }: { workload: string
     });
   }, [state.data]);
 
+  const serviceOf = (id: string) => subs?.services.find((x) => x.id === id);
   const config = state.data;
   if (state.status === "error" && !config) return <div className="banner warn" role="alert">{state.error}</div>;
   if (!config) return null;
@@ -62,7 +69,9 @@ export function ConfigTab({ workload, adapter, jobs, state }: { workload: string
   const titles: Record<BlockKind, [string, string]> = {
     settings: [t("Settings"), t("Plain values. Everyone who may see the application sees them.")],
     secrets: [t("Secrets"), t("Kept in OpenBao. Their values never appear in jobs, logs or with Zorec. Showing one is recorded in the audit log.")],
-    subscriptions: [t("Subscription credentials"), t("From the page Subscriptions: the person's entry first, then the household's, then OpenBao.")],
+    subscriptions: [t("Subscription credentials"), subs && !subs.vault.connected
+      ? t("Looked up in OpenBao, the person's entry before the household's.")
+      : t("Looked up in the password manager first, then in OpenBao; in each, the person's entry before the household's.")],
     services: [t("Connected services"), t("OpsTend passes their address and key on itself; there is nothing to enter here.")],
   };
 
@@ -75,15 +84,40 @@ export function ConfigTab({ workload, adapter, jobs, state }: { workload: string
       return t("{name}: {new} instead of {old}", { name: it?.label ?? name, new: shown(v), old: shown(it?.value) });
     }),
     ...Object.entries(pending.secrets).filter(([, v]) => v).map(([name]) => t("{name}: a new value", { name: items.find((i) => i.name === name)?.label ?? name })),
+    ...Object.entries(pending.subscriptions).map(([service, holder]) => {
+      const was = items.find((i) => i.subscription?.service === service)?.subscription?.bound_to ?? TYPED;
+      const mine = (h: string) => !!serviceOf(service)?.holders.some((x) => x.holder === h && x.mine);
+      return t("{name}: {new} instead of {old}", { name: serviceOf(service)?.name ?? service, new: holderLabel(holder, mine(holder)), old: holderLabel(was, mine(was)) });
+    }),
   ];
 
   function apply() {
     const sent = body(pending);
     void flow.start(async () => {
-      const made = await api.post<Job>(`/api/workloads/${encodeURIComponent(workload)}/settings`, sent);
-      setMade(made.id);
-      setClosed(null);
-      return made;
+      try {
+        const made = await api.post<Job>(`/api/workloads/${encodeURIComponent(workload)}/settings`, sent);
+        setMade(made.id);
+        setClosed(null);
+        return made;
+      } catch (e) {
+        // 503: a source cannot be read now; 403: a person's entry that is not one's own; 422: typed for a bound setting.
+        if (e instanceof ApiError && [403, 422, 503].includes(e.status)) throw new Error(`${e.message} ${t("Nothing was changed.")}`);
+        throw e;
+      }
+    });
+  }
+  function bind(service: string, holder: string) {
+    const names = items.filter((i) => i.subscription?.service === service).map((i) => i.name);
+    const was = items.find((i) => i.subscription?.service === service)?.subscription?.bound_to;
+    setPending((p) => {
+      const subscriptions = { ...p.subscriptions };
+      if (holder === was) delete subscriptions[service]; else subscriptions[service] = holder;
+      const secrets = { ...p.secrets };
+      for (const n of names) {
+        if (holder === TYPED && was !== TYPED) secrets[n] = secrets[n] ?? "";
+        else if (holder !== TYPED) delete secrets[n];
+      }
+      return { ...p, subscriptions, secrets };
     });
   }
   function discard() {
@@ -115,7 +149,11 @@ export function ConfigTab({ workload, adapter, jobs, state }: { workload: string
                 {block.items.map((item) => (
                   <ConfigRow key={item.name} workload={workload} item={item} canAct={canAct} isAdmin={isAdmin} vaultOpen={vaultOpen} locked={!!under}
                     withService={services.size > 1}
-                    marked={item.name in pending.settings || pending.secrets[item.name] !== undefined || fromJob.includes(item.name)}
+                    marked={item.name in pending.settings || pending.secrets[item.name] !== undefined || fromJob.includes(item.name)
+                      || (!!item.subscription && item.subscription.service in pending.subscriptions)}
+                    service={item.subscription ? serviceOf(item.subscription.service) : undefined}
+                    bound={item.subscription ? pending.subscriptions[item.subscription.service] : undefined}
+                    onBind={item.subscription ? (h) => bind(item.subscription!.service, h) : undefined}
                     value={item.name in pending.settings ? pending.settings[item.name] : item.value}
                     typed={pending.secrets[item.name]}
                     onValue={(v) => setPending((p) => {

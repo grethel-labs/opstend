@@ -127,3 +127,16 @@ test.describe("applications in Settings → Secrets", () => {
     expect(out).toEqual([]);
   });
 });
+
+test.describe("the password manager's card on a phone", () => {
+  test.use({ serviceWorkers: "block" });
+  test("the steps and the sign-in form fit, nothing scrolls sideways", async ({ page }) => {
+    await page.route("**/api/subscriptions", (r) => r.fulfill({ json: all() }));
+    await page.route("**/api/subscriptions/vault", (r) => r.fulfill({ json: { connected: false, state: "wrong_role", organisation: "OpsTend", collections: [], last_sync: null, needs_you: [{ kind: "duplicate_collection", collection: "a-collection-with-a-rather-long-name-that-has-to-wrap", service: null }] } }));
+    await settled(page, "/subscriptions");
+    await expect(page.getByTestId("sub-vault-card")).toBeVisible();
+    const { overflow, out } = await sticksOut(page);
+    expect(overflow).toBeLessThanOrEqual(1);
+    expect(out).toEqual([]);
+  });
+});
