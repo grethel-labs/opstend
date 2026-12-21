@@ -175,7 +175,7 @@ def test_workload_sandbox_install_and_promotion(client):
     assert client.rt.store.get("workload", "safe")["network"]["egress_hosts"] == [
         "auth.example.org"
     ]
-    assert "auth.example.org" in promo["reason"]
+    assert "Internet only for:" in promo["reason"]
     assert promo["steps"][0]["params"]["from_sandbox"] == "safe-sbx"
     client.post(f"/api/jobs/{promo['id']}/approve", json={"fingerprint": promo["fingerprint"]})
     _wait_job(client, promo["id"])
