@@ -9,6 +9,7 @@ import { FoundFacts } from "./FoundFacts";
 import { useSlotSetups } from "./slots";
 import { useSignatureText } from "./ProgramTile";
 import { installPath, shopPath } from "./routes";
+import { useInstanceState } from "./instanceState";
 import { UpdateBand } from "./UpdateBand";
 import type { ProgramDetail } from "./types";
 
@@ -17,6 +18,7 @@ const PILL: Record<string, string> = { curated: "ok", approved: "ok", tested: "i
 /** One program: what it is, its variants, where it runs, its update, what it may reach. */
 export function ProgramPage({ id }: { id: string }) {
   const t = useT();
+  const instanceState = useInstanceState();
   const categoryName = useCategoryName();
   const canAct = useCan("operator");
   const isAdmin = useCan("admin");
@@ -109,7 +111,9 @@ export function ProgramPage({ id }: { id: string }) {
               <div key={i.workload} className="item stack" data-testid="instance-row">
                 <div className="row between">
                   <span><a href={href(`/apps/${encodeURIComponent(i.workload)}`)}><b>{i.name}</b></a> <span className="muted small">v{i.version}{i.host_name ? ` · ${i.host_name}` : ""}{i.environment === "sandbox" ? ` · ${t("Sandbox")}` : ""}</span></span>
-                  <Pill state={i.state === "running" ? "ok" : i.state}>{t(i.state)}</Pill>
+                  {(() => { const st = instanceState(i); return st.notRunning
+                    ? <span className="row"><Pill state="scheduled">{st.label}</Pill><a className="btn small" href={st.jobHref}>{st.jobLabel}</a></span>
+                    : <Pill state={i.state === "running" ? "ok" : i.state}>{t(i.state)}</Pill>; })()}
                 </div>
                 {i.update && <UpdateBand instance={i} update={i.update} program={data.id} full />}
               </div>
