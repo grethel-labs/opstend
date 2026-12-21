@@ -370,3 +370,61 @@ async def test_entries_in_the_password_manager_show_without_values(rt, bao, monk
     # Nothing is revealed from the password manager.
     r = carl.post("/api/subscriptions/household/spotify/reveal", json={"field": "password"})
     assert r.status_code == 404
+
+
+def following(monkeypatch, answers):
+    """`configure.follow_source` answering from `answers` per application, recorded."""
+    from opstend.workloads import configure
+
+    calls = []
+
+    async def follow(rt_, workload_id, by, reason):
+        if workload_id not in answers:  # an application of the seed, not of this test
+            return None
+        calls.append((workload_id, by, reason))
+        return answers[workload_id]
+
+    monkeypatch.setattr(configure, "follow_source", follow)
+    return calls
+
+
+async def test_setting_and_removing_an_entry_answers_the_jobs(rt, bao, monkeypatch):
+    await in_use(rt, bao)
+    rt.store.put("workload", "jelly", {"id": "jelly", "name": "Jellyfin", "state": "running",
+                                       "subscriptions": {"tmdb": "person:anna"}})  # fmt: skip
+    calls = following(monkeypatch, {"jelly": "job-1"})
+    carl, anna = signed_in(rt, "carl", 1), signed_in(rt, "anna", 2)
+    fields = {"fields": {"api_key": "made-up-tmdb-key"}}
+    r = carl.put("/api/subscriptions/household/tmdb", json=fields)
+    assert r.status_code == 200 and r.json()["jobs"] == ["job-1"], r.text
+    assert anna.put("/api/subscriptions/mine/tmdb", json=fields).json()["jobs"] == ["job-1"]
+    assert anna.delete("/api/subscriptions/mine/tmdb").json() == {"removed": True,
+                                                                  "jobs": ["job-1"]}  # fmt: skip
+    assert carl.delete("/api/subscriptions/household/tmdb").json()["jobs"] == ["job-1"]
+    assert [(w, by) for w, by, _ in calls] == [
+        ("jelly", u) for u in ("carl", "anna", "anna", "carl")
+    ]
+    assert "tmdb" in calls[0][2]
+    # Nobody bound to it: no job.
+    r = carl.put("/api/subscriptions/household/spotify",
+                 json={"fields": {"username": "home", "password": "made-up"}})  # fmt: skip
+    assert r.json()["jobs"] == []
+
+
+async def test_reading_now_follows_what_changed(rt, bao, monkeypatch):
+    from opstend.subscriptions import vault
+    from opstend.subscriptions.vault.snapshot import SyncResult, VaultStatus
+
+    await in_use(rt, bao)
+    rt.store.put("workload", "jelly", {"id": "jelly", "name": "Jellyfin", "state": "running",
+                                       "subscriptions": {"spotify": "household"}})  # fmt: skip
+    calls = following(monkeypatch, {"jelly": "job-1"})
+
+    async def sync(rt_):
+        return SyncResult(VaultStatus(connected=True, state="ok"), {("household", "spotify")})
+
+    monkeypatch.setattr(vault, "sync", sync)
+    carl = signed_in(rt, "carl", 1)
+    done = carl.post("/api/subscriptions/sync").json()
+    assert (done["changed"], done["jobs"]) == (1, ["job-1"])
+    assert [(w, by) for w, by, _ in calls] == [("jelly", "carl")]

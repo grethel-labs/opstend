@@ -138,7 +138,8 @@ async def test_disconnecting_is_a_job_too(ready):
     assert vault.vault_source(rt) is None and PATH not in bao.data
 
 
-async def test_the_run_reads_only_when_connected_and_clears_what_no_job_waits_for(ready):
+async def test_the_run_clears_what_no_job_waits_for_and_reads_nothing_itself(ready):
+    """The read of the regular run is `subscriptions.changes.tick` (test_subscriptions_changes)."""
     rt, run, _bao = ready
     await job.tick(rt)
     assert run.calls == []
@@ -149,7 +150,7 @@ async def test_the_run_reads_only_when_connected_and_clears_what_no_job_waits_fo
     await approved(rt, proposed)
     before = len(run.calls)
     await job.tick(rt)
-    assert len(run.calls) == before + 1
+    assert len(run.calls) == before
 
 
 async def leftover(rt, staged, age):

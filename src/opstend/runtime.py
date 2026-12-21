@@ -134,6 +134,7 @@ from opstend.selfmanage import workloads as app_health
 from opstend.selfmanage.health import ProbeResult
 from opstend.selfmanage.reconciler import Incident, Observations, Reconciler
 from opstend.state import Fleet
+from opstend.subscriptions import changes
 from opstend.subscriptions.vault import job as vault_job
 from opstend.updates import host_mode, host_way_back, releases, selfupdate
 from opstend.vpn import tunnels as vpn_tunnels
@@ -999,7 +1000,7 @@ class Runtime:
         self._tasks.append(asyncio.create_task(self._loop(self._adopt_jobs, 5.0)))
         self._tasks.append(asyncio.create_task(self._loop(self._watch_secrets, 15.0)))
         self._tasks.append(asyncio.create_task(self._loop(self._advance_data_key, 2.0)))
-        self._tasks.append(asyncio.create_task(self._loop(partial(vault_job.tick, self), 900.0)))
+        self._tasks.append(asyncio.create_task(self._loop(partial(changes.tick, self), 900.0)))
         self._tasks.append(
             asyncio.create_task(self._loop(self._follow_data_key, 3.0, leader_only=False))
         )
