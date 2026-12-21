@@ -287,6 +287,7 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `GET /api/workloads/{workload_id}/move-targets` | viewer | Hosts the application can move to, with free resources or the reason why not |
 | `GET /api/workloads/{workload_id}/backups` | viewer | The application's backups, newest first, what is backed up and where the next one would be kept |
 | `POST /api/workloads/{workload_id}/secrets/{name}/reveal` | admin (web app only) | A secret OpsTend generated for an application, for a person who needs it (the password of the application's own page) |
+| `GET /api/workloads/{workload_id}/config` | viewer | Everything the application is given, in four blocks (settings, secrets, subscription credentials, connected services), with where each value comes from and where it goes, what needs a person, and the last changes |
 | `POST /api/workloads/{workload_id}/settings` | operator | Change settings of an installed application |
 | `GET /api/workloads/{workload_id}/recovery` | viewer | Whether the application's host is gone, and from which backups it could start where |
 | `PUT /api/workloads/{workload_id}/recovery-policy` | operator | When the host is gone: `ask` (offer another host), `automatic` or `off` |
@@ -3507,6 +3508,19 @@ Role: **admin (web app only)**.
 | --- | --- | --- | --- |
 | `workload_id` | path | string | yes |
 | `name` | path | string | yes |
+
+### `GET /api/workloads/{workload_id}/config`
+
+Everything the application is given, in four blocks (settings, secrets,
+subscription credentials, connected services), with where each value comes from
+and where it goes, what needs a person, and the last changes. A secret's value is
+never part of it (docs/design-app-config.md).
+
+Role: **viewer**.
+
+| Parameter | In | Type | Required |
+| --- | --- | --- | --- |
+| `workload_id` | path | string | yes |
 
 ### `POST /api/workloads/{workload_id}/settings`
 

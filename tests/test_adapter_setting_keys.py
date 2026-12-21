@@ -11,8 +11,9 @@ from pydantic import ValidationError
 
 from opstend import runtime
 from opstend.core.models import Node
+from opstend.subscriptions import services
 from opstend.workloads import catalog, holdback, pending
-from opstend.workloads.catalog import Adapter, SettingType
+from opstend.workloads.catalog import Adapter, Setting, SettingType
 
 BASE = """
 id: notes
@@ -242,3 +243,16 @@ def test_an_existing_application_goes_on_being_written_in_a_mixed_fleet():
             holdback.hold_back(rt(), {"op": "put", "kind": "workload", "id": "w1", "data": data})
     finally:
         STORED.clear()
+
+
+def test_a_service_with_the_longest_id_of_the_list_can_be_named():
+    longest = "a" * 48
+    assert services.ID.fullmatch(longest)
+    setting = Setting.model_validate(
+        {
+            "name": "token",
+            "label": "Token",
+            "subscription": {"service": longest, "field": "api_key"},
+        }
+    )
+    assert setting.subscription is not None and setting.subscription.service == longest

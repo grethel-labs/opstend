@@ -573,6 +573,12 @@
    ],
    "body": []
   },
+  "GET /api/workloads/{workload_id}/config": {
+   "required": [
+    "path:workload_id"
+   ],
+   "body": []
+  },
   "GET /api/workloads/{workload_id}/egress-probe": {
    "required": [
     "path:workload_id",

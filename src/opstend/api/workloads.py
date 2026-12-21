@@ -32,6 +32,7 @@ from opstend.security.catalog import approved_images
 from opstend.selfmanage import recovery
 from opstend.system_services import role_of
 from opstend.workloads import (
+    config_view,
     configure,
     first_start,
     holdback,
@@ -1294,6 +1295,46 @@ def routes(
         )
         response.headers["Cache-Control"] = "no-store"
         return {"name": name, "value": value}
+
+    @app.get("/api/workloads/{workload_id}/config")
+    async def config(workload_id: str, _: Any = Depends(viewer)) -> dict[str, Any]:
+        """Everything the application is given, in four blocks (settings, secrets,
+        subscription credentials, connected services), with where each value comes from
+        and where it goes, what needs a person, and the last changes. A secret's value is
+        never part of it (docs/design-app-config.md)."""
+        w = get(workload_id)
+        found = rt.adapters().get(w.adapter or "")
+        running = redefine.definition(w, found)
+        stored = {sid: rt.store.get("secret", sid) for sid in w.secrets.values()}
+        # Metadata only: when it changed. A secret's value never leaves the vault here.
+        secrets = {sid: {"updated_at": doc.get("updated_at")} for sid, doc in stored.items() if doc}
+        jobs = [
+            j.model_dump(mode="json") for j in rt.engine.list() if j.target == f"workload/{w.id}"
+        ]
+        return dump(
+            config_view.view(
+                w,
+                _localized(running),
+                _localized(found),
+                secrets=secrets,
+                services=dump(uses.status(rt, w)),
+                providers={
+                    x.provider: (rt.store.get("workload", x.provider) or {}).get("name", x.provider)
+                    for x in w.wiring
+                },
+                history=config_view.history_of(jobs, w.id),
+                openbao={
+                    "path": config_view.path_of(w),
+                    "state": await asyncio.to_thread(config_view.openbao_state, rt, w),
+                },
+            )
+        )
+
+    def _localized(adapter: Adapter | None) -> Adapter | None:
+        """The adapter with labels and help in the request's language."""
+        if adapter is None:
+            return None
+        return Adapter.model_validate(localized(adapter.model_dump(mode="json")))
 
     @app.post("/api/workloads/{workload_id}/settings")
     async def change_settings(

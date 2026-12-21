@@ -374,6 +374,7 @@ class Runtime:
         self.removed = False  # the cluster told this node that it was removed
         self._exports: dict[str, tuple[str, str, float]] = {}  # ticket -> volume, node, until
         if demo:
+            from opstend.demo import config as demo_config
             from opstend.demo import fixtures
             from opstend.demo.onboarding import DemoRunner, no_ping
 
@@ -381,6 +382,7 @@ class Runtime:
             self._no_ping = no_ping
 
             fixtures.load(self.store)
+            demo_config.load(self.store, self.vault)  # the tab Settings and secrets
             if scale:
                 from opstend.demo import scale as large
 

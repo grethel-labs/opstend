@@ -31,6 +31,7 @@ from opstend.core.models import Model
 from opstend.deploy.needs import ARCHITECTURES, Needs, PartNeeds, Prefers, Requires
 from opstend.deploy.spec import EnvVar, Exposure, HealthSpec, PortSpec, ServiceSpec, VolumeSpec
 from opstend.forge import REPOSITORY, Repository
+from opstend.subscriptions.services import ID as SERVICE_ID
 from opstend.system_services import Slot
 from opstend.workloads.models import (
     DeviceRequest,
@@ -76,7 +77,9 @@ class Apply(Model):
 class Subscription(Model):
     """The setting is one field of a subscription credential (docs/design-subscriptions.md)."""
 
-    service: str = Field(pattern=r"^[a-z0-9][a-z0-9-]{0,39}$")
+    # The id rule of the list of services (`subscriptions.services.ID`): any service on
+    # it, also one the fleet added, can be named.
+    service: str = Field(pattern=rf"^{SERVICE_ID.pattern}$")
     field: str = Field(pattern=r"^[a-z][a-z0-9_]{0,39}$")
 
 

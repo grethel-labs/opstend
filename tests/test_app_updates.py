@@ -313,6 +313,7 @@ def test_only_offered_versions_can_be_installed():
         listed = client.get("/api/app-updates").json()
         assert {a["workload"] for a in listed} == {
             "kuma",
+            "media-library",  # a newer version of its adapter (demo of the tab Settings)
             "mqtt-broker",
             "push",
             "speech",
