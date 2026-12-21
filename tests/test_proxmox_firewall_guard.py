@@ -181,3 +181,50 @@ def test_the_command_started_by_the_timer_is_the_installed_one_unless_run_from_a
     assert guard.own_command() == str(copy)
     monkeypatch.setattr("sys.argv", ["/usr/bin/python3", "-c", "x"])
     assert guard.own_command() == guard.OWN
+
+
+# -- what the firewall dropped (the watch after the first enabling) -----------------------
+
+LOG = "\n".join(
+    [
+        "0 5 - 21/Dec/2026:05:41:53 +0100 starting pvefw logger",
+        "0 6 PVEFW-HOST-IN 21/Dec/2026:05:41:50 +0100 policy DROP: IN=vmbr0 PHYSIN=nic1 "
+        "MAC=aa SRC=10.80.1.1 DST=10.10.1.3 LEN=60 TOS=0x00 PREC=0x00 TTL=63 ID=1 DF "
+        "PROTO=TCP SPT=57927 DPT=22 SEQ=1 ACK=0 WINDOW=64240 SYN",
+        "0 6 PVEFW-HOST-IN 21/Dec/2026:05:42:10 +0100 policy DROP: IN=vmbr0 PHYSIN=nic1 "
+        "MAC=aa SRC=10.80.1.1 DST=10.10.1.3 LEN=60 PROTO=TCP SPT=57928 DPT=22 SYN",
+        "0 6 PVEFW-HOST-IN 21/Dec/2026:05:42:11 +0100 policy REJECT: IN=vmbr9400 "
+        "SRC=10.94.0.86 DST=10.94.0.1 LEN=60 PROTO=UDP SPT=5000 DPT=4048",
+        "0 6 PVEFW-HOST-IN 21/Dec/2026:05:42:12 +0100 ACCEPT: IN=vmbr0 SRC=10.80.1.1 "
+        "DST=10.10.1.3 PROTO=TCP SPT=1 DPT=8006",
+        "0 6 PVEFW-HOST-IN 21/Dec/2026:05:42:13 +0100 policy DROP: IN=vmbr0 SRC=x; DST=y",
+        "0 6 PVEFW-HOST-IN 21/Dec/2026:05:42:14 +0100 policy DROP: IN=vmbr0 "
+        "SRC=fe80::1 DST=fe80::2 PROTO=ICMPv6",
+    ]
+)
+SINCE = 1797828125.0  # 21/Dec/2026:05:42:05 +0100
+
+
+def test_the_drops_since_a_moment_are_read_from_the_firewall_log():
+    found = guard.parse_drops(LOG, SINCE)
+    assert found == [
+        {"at": SINCE + 5, "src": "10.80.1.1", "dst": "10.10.1.3", "proto": "tcp",
+         "dport": 22, "iface": "vmbr0"},
+        {"at": SINCE + 6, "src": "10.94.0.86", "dst": "10.94.0.1", "proto": "udp",
+         "dport": 4048, "iface": "vmbr9400"},
+        {"at": SINCE + 9, "src": "fe80::1", "dst": "fe80::2", "proto": "icmpv6",
+         "dport": 0, "iface": "vmbr0"},
+    ]  # fmt: skip
+    # An accepted packet, a line that is not well formed, and what came before: none.
+
+
+def test_the_drops_are_asked_for_with_the_fixed_request(tmp_path):
+    log = tmp_path / "pve-firewall.log"
+    log.write_text(LOG + "\n")
+    g, host = make(tmp_path)
+    g.log = log
+    answer = g.handle(guard.Request.model_validate({"op": "drops", "id": ID, "since": SINCE}))
+    assert [d["dport"] for d in answer["drops"]] == [22, 4048, 0]
+    assert host.calls == []  # reading changes nothing
+    g.log = tmp_path / "missing.log"
+    assert g.handle(guard.Request.model_validate({"op": "drops", "id": ID}))["drops"] == []

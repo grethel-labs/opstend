@@ -65,7 +65,7 @@ def known_networks(docs: Iterable[dict[str, Any]]) -> list[tuple[Net, str, bool]
     return sorted(out, key=lambda n: -n[0].prefixlen)  # the narrowest first
 
 
-def _address(text: str) -> ipaddress.IPv4Address | ipaddress.IPv6Address | None:
+def address_of(text: str) -> ipaddress.IPv4Address | ipaddress.IPv6Address | None:
     text = text.strip().strip("[]")
     try:
         found = ipaddress.ip_address(text)
@@ -79,7 +79,7 @@ def _address(text: str) -> ipaddress.IPv4Address | ipaddress.IPv6Address | None:
 def widen(address: str, networks: list[tuple[Net, str, bool]]) -> tuple[str, str] | None:
     """The network that stays open for `address`, and its name ("" for the address alone).
     None for what is no source (loopback, unspecified)."""
-    found = _address(address)
+    found = address_of(address)
     if found is None or found.is_loopback or found.is_unspecified:
         return None
     for net, name, isolated in networks:
@@ -88,8 +88,8 @@ def widen(address: str, networks: list[tuple[Net, str, bool]]) -> tuple[str, str
     return str(ipaddress.ip_network(found)), ""
 
 
-def _split(endpoint: str) -> tuple[str, int] | None:
-    host, _, port = endpoint.rpartition(":")
+def endpoint(text: str) -> tuple[str, int] | None:
+    host, _, port = text.rpartition(":")
     try:
         return host, int(port)
     except ValueError:
@@ -103,10 +103,10 @@ def management_peers(text: str, management: list[tuple[int, int]]) -> list[str]:
         cols = line.split()
         if len(cols) < 5:
             continue
-        local, peer = _split(cols[3]), _split(cols[4])
+        local, peer = endpoint(cols[3]), endpoint(cols[4])
         if local is None or peer is None or not any(a <= local[1] <= b for a, b in management):
             continue
-        found = _address(peer[0])
+        found = address_of(peer[0])
         if found is not None and not found.is_loopback and str(found) not in out:
             out.append(str(found))
     return out
