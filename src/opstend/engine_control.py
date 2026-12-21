@@ -23,6 +23,8 @@ module.
 
 from __future__ import annotations
 
+import hashlib
+import json
 import ssl
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
@@ -124,6 +126,30 @@ def active_of(listed: dict[str, Any]) -> tuple[str, str]:
     """(id, profile) the engine runs; ("", "") when it says none."""
     found = listed.get("active") or {}
     return str(found.get("id") or ""), str(found.get("profile") or "")
+
+
+# Not part of the digest: what the engine adds or keeps for itself.
+UNHASHED = ("checked", "needs", "note")
+
+
+def entry_sha256(entry: dict[str, Any]) -> str:
+    """The engine's digest of an entry (its docs/interfaces.md): canonical JSON without
+    `checked`, `needs` and `note`, UTF-8, SHA-256."""
+    kept = {k: v for k, v in entry.items() if k not in UNHASHED}
+    text = json.dumps(kept, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    return hashlib.sha256(text.encode()).hexdigest()
+
+
+def runs_other_entry(listed: dict[str, Any], wanted: dict[str, Any]) -> bool:
+    """Whether the engine runs `wanted`'s model with another entry than `wanted` (options
+    a release changed since): it stores and runs entries by digest. An engine that names
+    no digest (before inference 1.10) never counts as changed."""
+    found = listed.get("active") or {}
+    if found.get("id") != wanted.get("id") or "entry_sha256" not in found:
+        return False
+    if found.get("entry_changed"):
+        return True
+    return found.get("entry_sha256") != entry_sha256(wanted)
 
 
 def control_for(rt: Runtime, workload_id: str) -> Control:

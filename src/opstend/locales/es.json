@@ -5755,5 +5755,8 @@
  "Nobody is asked to sign in in front of it.": "Nadie tiene que iniciar sesión antes.",
  "Who may open this entry is like this already.": "Quién puede abrir esta entrada ya está así.",
  "everyone": "todos",
- "only {ranges}": "solo {ranges}"
+ "only {ranges}": "solo {ranges}",
+  "Apply the new options of {model}": "Aplicar las nuevas opciones de {model}",
+  "{model} takes its new options at the next load.": "{model} toma sus nuevas opciones en la próxima carga.",
+  "Apply the new options": "Aplicar las nuevas opciones"
 }

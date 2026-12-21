@@ -28,7 +28,9 @@ NEW = UNCENSORED["id"]
 class Engine:
     """An engine's control API: one model loaded at a time, downloads that finish."""
 
-    def __init__(self, active=(OLD, "long"), have=(OLD,), refuse: int = 0):
+    def __init__(self, active=(OLD, "long"), have=(OLD,), refuse: int = 0, digests=None):
+        self.digests = digests  # id -> entry_sha256 the engine stores (None: an older engine)
+        self.running = digests.get(active[0]) if digests else None
         self.active = list(active)
         self.have = set(have)
         self.refuse = refuse
@@ -40,21 +42,35 @@ class Engine:
         self.calls.append((request.method, request.url.path, body))
         path = request.url.path
         if request.method == "GET":
-            return httpx.Response(200, json={
+            listed = {
                 "active": {"id": self.active[0], "profile": self.active[1]},
                 "models": [{"id": m, "downloaded": m in self.have, "fits": True,
                             "profiles": {"fast": {"fits": True}, "long": {"fits": True}}}
                            for m in sorted(self.have | {NEW})],
-            })  # fmt: skip
+            }  # fmt: skip
+            if self.digests is not None:
+                listed["active"].update(entry_sha256=self.running, entry_changed=False)
+                for m in listed["models"]:
+                    m["entry_sha256"] = self.digests.get(m["id"])
+            return httpx.Response(200, json=listed)
         if path == "/control/v1/models" and request.method == "POST":
             if self.refuse:
                 return httpx.Response(self.refuse, json={"error": "not enough disk"})
+            if self.digests is not None and body["entry"]["id"] in self.have:
+                digest = engine_control.entry_sha256(body["entry"])
+                self.digests[body["entry"]["id"]] = digest
+                return httpx.Response(
+                    200,
+                    json={"id": body["entry"]["id"], "state": "updated", "entry_sha256": digest},
+                )
             self.have.add(body["entry"]["id"])
             return httpx.Response(
                 202, json={"id": body["entry"]["id"], "state": "downloading", "pinned": {}}
             )
         if path == "/control/v1/active":
             self.active = [body["id"], body["profile"]]  # the old one unloaded first
+            if self.digests is not None:
+                self.running = self.digests.get(body["id"])
             return httpx.Response(
                 200, json={"id": body["id"], "profile": body["profile"], "loaded_s": 70}
             )
@@ -362,3 +378,62 @@ def test_the_setting_model_of_an_engine_is_not_a_way_to_change_it(monkeypatch):
         w, rt.adapters()["inference-engine-vulkan"], {"parallel": 2}, {}
     )
     assert plain == {"parallel": 2}
+
+
+def test_new_options_of_the_running_model_are_applied_in_one_job(monkeypatch):
+    """The engine runs an entry OpsTend once posted; the live table has new options for it
+    (a release brought tuning). The same model and profile is then one job: post the entry
+    (the engine keeps answering), load it again, the battery, keep. Nothing is deleted."""
+    engine = Engine(active=(NEW, "fast"), have=(NEW,), digests={})
+    rt = _setup(monkeypatch, engine, Model(engine))
+    # Added by hand, so that the release's own import at the start leaves it as it is.
+    posted = mt.added(mt.check_entry(UNCENSORED), "owner")
+    engine.digests[NEW] = engine.running = engine_control.entry_sha256(mr.engine_entry(posted))
+    rt.store.put(mt.KIND, NEW, {**posted, "options": {"cache-ram": "8192"}})
+    rt.store.apply({"op": "meta", "key": ms.CONFIG, "value": ms.Managed(
+        workload="gw", provider="gw", model=f"local:{NEW}").model_dump_json()})  # fmt: skip
+    with TestClient(build_app(rt)) as web:
+        web.headers["x-csrf-token"] = web.get("/api/session").json()["csrf"]
+        row = web.get("/api/model-table").json()["engines"][0]
+        assert row["options_changed"] is True
+        job = web.post("/api/model-service/replace", json={"to": NEW, "profile": "fast"}).json()
+        assert [s["action"] for s in job["steps"]] == [
+            "model_service.prepare",
+            "model_service.switch",
+            "model_service.prove",
+            "model_service.keep",
+        ]
+        assert job["steps"][0]["params"]["refresh"] is True
+        web.post(f"/api/jobs/{job['id']}/approve", json={"fingerprint": job["fingerprint"]})
+        for _ in range(500):
+            job = web.get(f"/api/jobs/{job['id']}").json()["job"]
+            if job["state"] in ("succeeded", "failed", "rolled_back"):
+                break
+            asyncio.run(asyncio.sleep(0.02))
+        assert job["state"] == "succeeded", job
+        assert web.get("/api/model-table").json()["engines"][0]["options_changed"] is False
+    sent = [c[2]["entry"] for c in engine.calls if c[:2] == ("POST", "/control/v1/models")]
+    assert sent and sent[-1]["options"] == {"cache-ram": "8192"}
+    assert engine.active == [NEW, "fast"]
+    assert not any(c[0] == "DELETE" for c in engine.calls)
+
+
+def test_the_same_model_and_profile_without_new_options_is_still_refused(monkeypatch):
+    engine = Engine(active=(NEW, "fast"), have=(NEW,), digests={})
+    rt = _setup(monkeypatch, engine, Model(engine))
+    posted = mt.added(mt.check_entry(UNCENSORED), "owner")
+    rt.store.put(mt.KIND, NEW, posted)
+    engine.digests[NEW] = engine.running = engine_control.entry_sha256(mr.engine_entry(posted))
+    with TestClient(build_app(rt)) as web:
+        web.headers["x-csrf-token"] = web.get("/api/session").json()["csrf"]
+        assert web.get("/api/model-table").json()["engines"][0]["options_changed"] is False
+        answer = web.post("/api/model-service/replace", json={"to": NEW, "profile": "fast"})
+    assert answer.status_code == 409
+
+
+def test_the_entry_digest_follows_the_engines_rule():
+    """The test vector of the engine's docs/interfaces.md."""
+    entry = {"id": "x", "options": {"b": 1, "a": "\u00fc"}, "note": "n"}
+    assert engine_control.entry_sha256(entry) == (
+        "75396ce02f0280f1afe8aff01a0713471f57006ae9cb802e444e3e6db8957d66"
+    )

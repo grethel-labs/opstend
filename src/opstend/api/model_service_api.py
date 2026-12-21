@@ -572,6 +572,10 @@ def table_routes(app: FastAPI, rt: Runtime, admin: Callable[..., Any], operator:
                     for m in listed.get("models") or [] if m.get("id")
                 }  # fmt: skip
                 row["discovery"] = model_candidates.discovery(listed, _approved(w))
+                running = mt.get(said[0], rt.store) if said[0] else None
+                row["options_changed"] = running is not None and engine_control.runs_other_entry(
+                    listed, model_replace.engine_entry(running)
+                )
             except engine_control.ControlError as exc:  # said, not hidden; details in the log
                 log.warning("engine %s: %s", w.id, exc)
                 row["error"] = (
@@ -766,7 +770,11 @@ def table_routes(app: FastAPI, rt: Runtime, admin: Callable[..., Any], operator:
             raise HTTPException(
                 409, tr("OpsTend does not know which model {engine} runs.", engine=engine["id"])
             )
-        if old == body.to and previous == body.profile:
+        # The same model and profile again: only to apply the options the table has now.
+        refresh = old == body.to and engine_control.runs_other_entry(
+            listed, model_replace.engine_entry(entry)
+        )
+        if old == body.to and previous == body.profile and not refresh:
             raise HTTPException(409, tr("{engine} runs {model} with the profile {profile} already.",
                                         engine=engine["id"], model=old, profile=previous))  # fmt: skip
         # The engine's own estimate decides where it gives one; OpsTend's is the fallback.
@@ -788,9 +796,11 @@ def table_routes(app: FastAPI, rt: Runtime, admin: Callable[..., Any], operator:
         # A profile switch downloads nothing, unless the engine no longer has every file of
         # the model (seen live: an engine that had pruned the MTP head while on long).
         missing = not (engine_control.model_of(listed, body.to) or {}).get("downloaded")
-        if old != body.to or missing:
-            steps.append(Step(action="model_service.prepare",
-                              params={**common, "size": ms.gigabytes(ms.model_bytes(entry))}))  # fmt: skip
+        if old != body.to or missing or refresh:
+            prepare = {**common, "size": ms.gigabytes(ms.model_bytes(entry))}
+            if refresh:
+                prepare["refresh"] = True
+            steps.append(Step(action="model_service.prepare", params=prepare))
         steps += [
             Step(
                 action="model_service.switch",
@@ -799,6 +809,10 @@ def table_routes(app: FastAPI, rt: Runtime, admin: Callable[..., Any], operator:
             Step(action="model_service.prove", params=common),
             Step(action="model_service.keep", params=common),
         ]
-        title = (tr("Switch {model} to the profile {profile}", model=old, profile=body.profile)
-                 if old == body.to else tr("Replace {old} by {new}", old=old, new=body.to))  # fmt: skip
+        if old != body.to:
+            title = tr("Replace {old} by {new}", old=old, new=body.to)
+        elif refresh and previous == body.profile:
+            title = tr("Apply the new options of {model}", model=old)
+        else:
+            title = tr("Switch {model} to the profile {profile}", model=old, profile=body.profile)
         return await job(title, f"workload/{engine['id']}", steps, s.user)
