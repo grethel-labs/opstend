@@ -46,9 +46,10 @@ class Snapshot:
 
 @dataclass(frozen=True)
 class VaultStatus:
-    """No values. `state`: pending (nothing read since the start), ok, setup,
-    sign_in_failed, wrong_role, unreachable, or unsupported (where the password manager
-    runs, OpsTend cannot run its client)."""
+    """No values. `state`: setup (not connected, or the organisation still
+    lacks something: see `needs_you`), pending (connected, nothing read since
+    the start), ok, sign_in_failed, wrong_role, unreachable, or unsupported (where the
+    password manager runs, OpsTend cannot run its client)."""
 
     connected: bool
     state: str = "pending"
@@ -110,7 +111,7 @@ def forget(rt: Runtime) -> None:
 def status(rt: Runtime) -> VaultStatus:
     found = setup.connection(rt)
     if found is None:
-        return VaultStatus(connected=False)
+        return VaultStatus(connected=False, state="setup")
     state = _state(rt)
     return VaultStatus(
         connected=True,

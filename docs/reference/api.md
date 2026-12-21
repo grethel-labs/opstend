@@ -72,7 +72,7 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `POST /api/ai-keys` | signed-in person (web app only) | Make an API key for yourself |
 | `DELETE /api/ai-keys/{key_id}` | signed-in person (web app only) | Revoke a key: it is refused from the next request on |
 | `GET /api/ai-keys/publication` | signed-in person (web app only) | Administrators: the AI gateway's public port (it takes person keys only) and where it is published |
-| `GET /api/subscriptions` | viewer | Every service known (shipped and the fleet's own) with its category, domains and fields; per service who has credentials for it (`holders`: the household or `person:<name>`, where they were found, which fields are filled, when changed, `mine` for your own; a holder can have a row from the password manager and one from OpenBao, in the order of the lookup) and which applications use it (`used_by`) |
+| `GET /api/subscriptions` | viewer | Every service known (shipped and the fleet's own) with its category, domains and fields; per service who has credentials for it (`holders`: the household or `person:<name>`, where they were found, which fields are filled, when changed, `mine` for your own; a holder can have a row from the password manager and one from OpenBao, in the order of the lookup) and which applications use it (`used_by`); `vault` says whether the password manager is connected, its `state` (as in `GET /api/subscriptions/vault`) and when it was read last |
 | `GET /api/subscriptions/mine` | signed-in person (web app only) | The same as `GET /api/subscriptions`, with only your own entries and the applications that use them |
 | `PUT /api/subscriptions/household/{service}` | admin | Set fields of the household's credentials for a service, in OpenBao (only OpsTend reads there) |
 | `DELETE /api/subscriptions/household/{service}` | admin | Remove the household's credentials for a service from OpenBao |
@@ -81,7 +81,7 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `DELETE /api/subscriptions/mine/{service}` | signed-in person (web app only) | Remove your own credentials for a service |
 | `POST /api/subscriptions/mine/{service}/reveal` | signed-in person (web app only) | One field of your own credentials, in the web app |
 | `POST /api/subscriptions/services` | admin | Add a service of this fleet's own (one the shipped list lacks) |
-| `GET /api/subscriptions/vault` | admin | The password manager as a source: whether it is connected (`connected`), its `state` (pending, ok, setup, sign_in_failed, wrong_role, unreachable, unsupported), the organisation, the collections OpsTend sees, when it was read last, and what `needs_you` (a collection missing, a name that fits no person, an entry several services could be) |
+| `GET /api/subscriptions/vault` | admin | The password manager as a source: whether it is connected (`connected`), its `state` (setup: not connected or something is missing; pending: connected, not read yet; ok, sign_in_failed, wrong_role, unreachable, unsupported), the organisation, the collections OpsTend sees, when it was read last, and what `needs_you` (a collection missing, a name that fits no person, an entry several services could be) |
 | `PUT /api/subscriptions/vault` | admin | Connect the password manager (`connected: true` with the organisation, the personal API key of OpsTend's own account - `client_id`, `client_secret` - and its master password), or disconnect it (`connected: false`) |
 | `POST /api/subscriptions/sync` | operator | Read the password manager now instead of at its next quarter hour |
 | `GET /api/users` | admin (web app only) | The accounts, without anything secret |
@@ -1918,7 +1918,8 @@ fields; per service who has credentials for it (`holders`: the household or
 `person:<name>`, where they were found, which fields are filled, when changed,
 `mine` for your own; a holder can have a row from the password manager and one
 from OpenBao, in the order of the lookup) and which applications use it
-(`used_by`). Other people's
+(`used_by`); `vault` says whether the password manager is connected, its `state`
+(as in `GET /api/subscriptions/vault`) and when it was read last. Other people's
 entries are shown to administrators only. Never a value. A service without
 domains is one people sign in to with an account of several services (Google,
 Apple, Amazon): its entry in a password manager is found by the custom field
@@ -2049,9 +2050,9 @@ Body (`NewService`):
 ### `GET /api/subscriptions/vault`
 
 The password manager as a source: whether it is connected (`connected`), its
-`state` (pending, ok, setup, sign_in_failed, wrong_role, unreachable,
-unsupported), the organisation, the collections OpsTend sees, when it was read
-last, and what `needs_you` (a collection missing, a name that fits no person, an
+`state` (setup: not connected or something is missing; pending: connected, not
+read yet; ok, sign_in_failed, wrong_role, unreachable, unsupported), the
+organisation, the collections OpsTend sees, when it was read last, and what `needs_you` (a collection missing, a name that fits no person, an
 entry several services could be). Never a value.
 
 Role: **admin**.
