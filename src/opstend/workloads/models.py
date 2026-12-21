@@ -296,6 +296,13 @@ class Emergency(Stored):
     gateway: str  # the application that is the gateway
 
 
+class ProductionNetwork(Stored):
+    """Network rules chosen before sealing a sandbox, to show again on promotion."""
+
+    network: NetworkPolicy
+    connections: list[Connection]
+
+
 class Workload(Localized):
     id: str
     name: str
@@ -365,6 +372,9 @@ class Workload(Localized):
     # Closed off (see workloads.closeoff): what each port was, to open it again.
     closed_off: dict[str, dict[str, dict[str, Any]]] | None = None
     sandbox_of: str | None = None
+    production_network: ProductionNetwork | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     tests: list[dict[str, Any]] = Field(default_factory=list)
     created_by: str = "system"
     created_at: datetime = Field(default_factory=utcnow)
@@ -494,6 +504,9 @@ def sandbox_from(source: Workload, hours: int = 4) -> Workload:
         expires_at=datetime.now(UTC) + timedelta(hours=hours),
         sandbox_hours=hours,
         sandbox_of=source.id,
+        production_network=ProductionNetwork(
+            network=source.network, connections=source.connections
+        ).model_dump(),
         address=None,
         network=NetworkPolicy(egress=Egress.NONE).model_dump(),
         connections=[],
@@ -522,7 +535,10 @@ def promote(sandbox: Workload) -> Workload:
         has_data=False,
         expires_at=None,
         sandbox_of=None,
+        production_network=None,
         name=sandbox.name.replace(" (Sandbox)", ""),
         i18n={},
     )
+    if sandbox.production_network is not None:
+        data.update(sandbox.production_network.model_dump())
     return Workload.model_validate(data)
