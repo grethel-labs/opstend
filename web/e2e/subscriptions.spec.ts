@@ -121,7 +121,7 @@ test("an administrator reveals a household field, never a person's", async ({ pa
   await household.getByRole("button", { name: "Hide" }).click();
   await expect(household).not.toContainText("made-up-revealed-value");
   const anna = panel(page).getByTestId("sub-holder-person:anna");
-  await expect(anna).toContainText("Only anna sees the values.");
+  await expect(anna).toContainText("Only anna sees the values in OpsTend.");
   await expect(anna.getByRole("button")).toHaveCount(0);
   await expect(panel(page).getByTestId("sub-used")).toContainText("Music Assistant");
   await expect(panel(page).getByTestId("sub-used").getByRole("link")).toHaveAttribute("href", "#/apps/music-assistant?tab=config");
@@ -156,14 +156,14 @@ test("an administrator adds a service of the fleet's own; it is there at once", 
   await page.goto("/#/subscriptions");
   await page.getByRole("button", { name: "Add a service" }).click();
   const d = page.getByRole("dialog");
-  await d.getByLabel("Name", { exact: true }).fill("Ö1 Klassik");
+  await d.getByLabel("Name", { exact: true }).fill("\u00d61 Klassik");
   await expect(d.getByLabel("Id", { exact: true })).toHaveValue("o1-klassik");
   await d.getByLabel("Category").selectOption("music");
   await d.getByLabel("Addresses it signs in at").fill("oe1.orf.at, orf.at");
   await d.getByLabel("API key").check();
   await d.getByRole("button", { name: "Add" }).click();
   await expect(tile(page, "o1-klassik")).toContainText("added here");
-  expect(m.sent).toEqual([{ method: "POST", path: "/api/subscriptions/services", body: { id: "o1-klassik", name: "Ö1 Klassik", category: "music", domains: ["oe1.orf.at", "orf.at"], fields: ["username", "password", "api_key"] } }]);
+  expect(m.sent).toEqual([{ method: "POST", path: "/api/subscriptions/services", body: { id: "o1-klassik", name: "\u00d61 Klassik", category: "music", domains: ["oe1.orf.at", "orf.at"], fields: ["username", "password", "api_key"] } }]);
 });
 
 test("a viewer reads the household and themselves, nothing to change", async ({ page }) => {

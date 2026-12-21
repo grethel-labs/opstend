@@ -37,5 +37,5 @@ test("an entry is complete only with every field filled", () => {
 test("a new service's id is made from its name as the server wants it", () => {
   expect(slug("Radio Paradise")).toBe("radio-paradise");
   expect(slug("Disney+")).toBe("disney-plus");
-  expect(slug("Ö1 Ö-Klassik")).toBe("o1-o-klassik");
+  expect(slug("\u00d61 \u00d6-Klassik")).toBe("o1-o-klassik");
 });

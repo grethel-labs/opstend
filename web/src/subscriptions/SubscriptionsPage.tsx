@@ -98,7 +98,7 @@ function Head({ mine, action }: { mine: boolean; action?: React.ReactNode }) {
       <div>
         <h1>{mine ? t("My subscriptions") : t("Subscriptions")}</h1>
         <p className="muted">{mine
-          ? t("Your own credentials for streaming and other services, used by the applications that run for you. Nobody else sees their values, administrators neither.")
+          ? t("Your own credentials for streaming and other services. Administrators never see the values in OpsTend. An administrator can let an application use your entry; here you see which.")
           : t("Credentials for streaming and other services, kept once and used by several applications. For the whole household or for one person.")}</p>
       </div>
       {action}

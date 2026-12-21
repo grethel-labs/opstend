@@ -38,7 +38,7 @@ test("an administrator walks the demo's subscriptions: all services, set, reveal
   // A person's entry: the administrator sees that it is there, never its values.
   await page.getByRole("searchbox", { name: "Search services" }).fill("Spotify");
   await tile(page, "spotify").click();
-  await expect(panel(page).getByTestId("sub-holder-person:anna")).toContainText("Only anna sees the values.");
+  await expect(panel(page).getByTestId("sub-holder-person:anna")).toContainText("Only anna sees the values in OpsTend.");
   await expect(panel(page).getByTestId("sub-holder-person:anna").getByRole("button")).toHaveCount(0);
 });
 
@@ -46,6 +46,7 @@ test("My subscriptions on the demo: one's own entry is set, shown and removed", 
   test.setTimeout(60_000);
   await page.goto("/#/subscriptions/mine");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("My subscriptions");
+  await expect(page.locator("main")).toContainText("Administrators never see the values in OpsTend. An administrator can let an application use your entry; here you see which.");
   await expect(page.getByTestId("sub-no-person")).toHaveCount(0);
   await page.getByRole("searchbox", { name: "Search services" }).fill("Netflix");
   await tile(page, "netflix").click();
