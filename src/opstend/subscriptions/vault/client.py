@@ -40,6 +40,7 @@ from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 from opstend.system_services import provides
+from opstend.workloads.backends import Unsupported
 from opstend.workloads.models import Workload, WorkloadState
 
 if TYPE_CHECKING:
@@ -51,11 +52,12 @@ COMMAND = ["opstend-vault-read"]
 TIMEOUT = 90
 MAX_OUTPUT = 6 * 1024 * 1024  # sealed and in base64, a third larger than what it holds
 SEALED_AS = b"opstend-vault-read/1"
-CODES = ("sign_in_failed", "wrong_password", "rate_limited", "unreachable")
+CODES = ("sign_in_failed", "wrong_password", "rate_limited", "unreachable")  # the script's
+UNSUPPORTED = "unsupported"  # where the application runs, nothing can be run beside it
 
 
 class RunFailed(Exception):
-    """A run that brought nothing; `code` is one of `CODES`."""
+    """A run that brought nothing; `code` is one of `CODES`, or `UNSUPPORTED`."""
 
     def __init__(self, code: str) -> None:
         super().__init__(code)
@@ -133,6 +135,7 @@ async def read(rt: Runtime, workload: str, organisation: str, creds: Credentials
             "key": base64.b64encode(key).decode(),
         }
     ).encode()
+    failure = None
     try:
         ops: Any = rt.backend
         _code, printed = await ops.backup_ops().exchange(
@@ -140,6 +143,8 @@ async def read(rt: Runtime, workload: str, organisation: str, creds: Credentials
         )
     except asyncio.CancelledError:
         raise
+    except Unsupported:
+        printed, failure = None, UNSUPPORTED
     except Exception:
         printed = None
     # Outside the handler on purpose: an error raised inside it would keep the first one,
@@ -147,7 +152,7 @@ async def read(rt: Runtime, workload: str, organisation: str, creds: Credentials
     found = None if printed is None else _parse(printed, key)
     if isinstance(found, Contents):
         return found
-    raise RunFailed(found or "unreachable")
+    raise RunFailed(found or failure or "unreachable")
 
 
 def _parse(printed: str, key: bytes) -> Contents | str | None:

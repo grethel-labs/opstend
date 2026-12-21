@@ -4,8 +4,10 @@
 
 import pytest
 
-from opstend.subscriptions import vault
-from opstend.subscriptions.vault import setup, snapshot
+from opstend.subscriptions import services, vault
+from opstend.subscriptions.vault import VaultUnavailable, setup, snapshot
+from opstend.subscriptions.vault.setup import SetupFailed
+from opstend.workloads.backends import Unsupported
 from test_openbao import managed, rt  # noqa: F401 - the fixture
 from test_vault_snapshot import NETFLIX, bao  # noqa: F401 - the fixture
 from vaultfake import CLIENT_ID, CLIENT_SECRET, ORG, PASSWORD, contents, item, with_vaultwarden
@@ -107,3 +109,24 @@ async def test_two_confirmed_organisations_of_one_name_are_not_guessed(ready):
     with pytest.raises(setup.SetupFailed) as caught:
         await connect(rt)
     assert caught.value.code == "no_organisation"
+
+
+async def test_a_backend_that_cannot_run_the_client_is_named(rt, bao):
+    await managed(rt)
+    run = with_vaultwarden(rt)
+    run.raises = Unsupported("made-up: nothing runs there")
+    with pytest.raises(SetupFailed) as caught:
+        await setup.connect(rt, "OpsTend", CLIENT_ID, CLIENT_SECRET, PASSWORD, "ada")
+    assert caught.value.code == "unsupported"
+    assert setup.connection(rt) is None
+
+
+async def test_a_password_manager_moved_to_such_a_backend_is_said_as_that(rt, bao):
+    await managed(rt)
+    run = with_vaultwarden(rt)
+    await setup.connect(rt, "OpsTend", CLIENT_ID, CLIENT_SECRET, PASSWORD, "ada")
+    run.raises = Unsupported("made-up: nothing runs there")
+    result = await vault.sync(rt)
+    assert result.status.state == "unsupported" and result.changed == set()
+    with pytest.raises(VaultUnavailable):
+        await vault.find(rt, "household", services.load()["netflix"])

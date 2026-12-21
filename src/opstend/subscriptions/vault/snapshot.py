@@ -47,7 +47,8 @@ class Snapshot:
 @dataclass(frozen=True)
 class VaultStatus:
     """No values. `state`: pending (nothing read since the start), ok, setup,
-    sign_in_failed, wrong_role or unreachable."""
+    sign_in_failed, wrong_role, unreachable, or unsupported (where the password manager
+    runs, OpsTend cannot run its client)."""
 
     connected: bool
     state: str = "pending"
@@ -161,6 +162,8 @@ async def _read(rt: Runtime) -> set[tuple[str, str]]:
             state.not_before = _clock() + state.pause
         if failed.code in ("sign_in_failed", "wrong_password"):
             state.state, state.snapshot = "sign_in_failed", None
+        elif failed.code == client.UNSUPPORTED:  # moved there: nothing old stands in
+            state.state, state.snapshot = client.UNSUPPORTED, None
         else:
             state.state = "unreachable"
         return set()

@@ -177,3 +177,23 @@ async def test_over_the_real_exchange_nothing_is_argued_logged_or_stored(rt, cap
         assert not any(s in text for s in SECRETS)
     assert [i for _, i in seen if i] and CLIENT_SECRET.encode() in seen[0][1]
     assert len(rt.audit.entries()) == before
+
+
+async def test_a_password_manager_where_nothing_can_be_run_is_said_as_that(rt):
+    """The real `exchange` against an application on Proxmox LXC (#525): it cannot start a
+    one-off there. That is not "unreachable", which would send a person looking for a
+    fault in Vaultwarden or the network."""
+    with_vaultwarden(rt)
+    doc = rt.store.get("workload", "vaultwarden")
+    service = {"name": client.SERVICE, "image": "example.org/vault-client:1"}
+    on_lxc = {**doc, "services": [service], "runtime": "proxmox-lxc"}
+    rt.store.put("workload", "vaultwarden", on_lxc)
+    ops = UpdateOps(
+        store=rt.store, write=rt.write, vault=rt.vault, pull=None,
+        side=lambda _host: (SimpleNamespace(runner=Runner()), None), restore_checks=lambda _w: [],
+    )  # fmt: skip
+    rt.backend = SimpleNamespace(backup_ops=lambda: ops)
+    with pytest.raises(RunFailed) as caught:
+        await client.read(rt, "vaultwarden", "OpsTend", CREDS)
+    assert caught.value.code == "unsupported"
+    assert not any(s in everything(caught.value) for s in SECRETS)
