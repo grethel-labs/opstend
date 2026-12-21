@@ -9,7 +9,7 @@ from typing import Any
 from opstend.core.jobs import Job, JobState, Step, StepState
 from opstend.core.store import Store
 from opstend.workloads.catalog import Adapter
-from opstend.workloads.models import UpdatePolicy, Workload, WorkloadState
+from opstend.workloads.models import Environment, UpdatePolicy, Workload, WorkloadState
 from opstend.workloads.updates import AppUpdates
 
 REPOSITORY = "https://github.com/grethel-labs/speech"
@@ -76,6 +76,36 @@ def _update_job(workload_id: str, title: str, state: JobState, hours: int) -> Jo
     )
 
 
+def _sandbox(
+    store: Store, adapter: Adapter, base: str, name: str, state: JobState, hours: int
+) -> None:
+    """A sandbox that was asked for and not started: its job waits for approval, or was
+    rejected (`Instance.job`)."""
+    w = adapter.instantiate(f"{base}-sbx", f"{name} (sandbox)", {}, {})
+    w.environment, w.state = Environment.SANDBOX, WorkloadState.DRAFT
+    w.host_id, w.created_by = "linux:host-b", "anna"
+    store.put("workload", w.id, w.model_dump(mode="json"))
+    when = datetime.now(UTC) - timedelta(hours=hours)
+    job = Job(
+        id=f"demo-{w.id}-start",
+        title=f"{name} in a sandbox",
+        category="deploy",
+        target=f"workload/{w.id}",
+        state=state,
+        requested_by="anna",
+        created_at=when,
+        updated_at=when + timedelta(minutes=2),
+        steps=[
+            Step(
+                action="workload.deploy",
+                params={"workload": w.id, "host": "linux:host-b", "fresh": True},
+                title=f"{name} in a sandbox on host-b",
+            )
+        ],
+    )
+    store.put("job", job.id, job.model_dump(mode="json"))
+
+
 def _found(store: Store) -> None:
     """A service a source offers that nobody took yet."""
     from opstend.builder import published
@@ -133,6 +163,9 @@ def load(store: Store) -> None:
         store.put("adapter", adapter.id, adapter.model_dump(mode="json"))
     cpu = variants[1]
     _installed(store, cpu, "speech", "Speech")
+    # Two sandboxes that were asked for: one waits for approval, one was rejected.
+    _sandbox(store, cpu, "speech-try", "Speech try", JobState.AWAITING_APPROVAL, 1)
+    _sandbox(store, cpu, "speech-old", "Speech old", JobState.REJECTED, 50)
     # Its update was tried on a copy and taken back.
     _installed(store, cpu, "speech-lab", "Speech lab")
     back = _update_job("speech-lab", "Update Speech lab", JobState.ROLLED_BACK, 30)

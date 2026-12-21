@@ -231,7 +231,8 @@ Variant  { adapter, label, summary, order, part: bool, version, status,
            devices: [str], provides: [str], egress: "none"|"allowlist"|"internet", resources: {cpus, memory_mb, storage_gb} }
 Instance { workload, name, variant: adapter id|null, version, host_name: str|null,
            environment: "production"|"sandbox", state, role: "app"|"system", expires_at: str|null,
-           checks_passed: bool|null, policy: "autonomous"|"automatic"|"ask"|"off", update: null|Update }
+           checks_passed: bool|null, policy: "autonomous"|"automatic"|"ask"|"off", update: null|Update,
+           job: null|{id, state, title} }
 Update   { state: "available"|"reviewing"|"scheduled"|"running"|"taken_back"|"waits"|"failed",
            version, kind: "rebuild"|"patch"|"minor"|"major"|"adapter", text,
            step: int|null, steps: int|null, scheduled_for: str|null, job: str|null, review: str|null,
@@ -261,6 +262,13 @@ release; it is `null` for a version that waits in the adapter's own pending slot
 `update` is `null` when the instance runs the newest version it may get. `text` is one
 sentence in the reader's language. With several open updates of one instance the most
 urgent is shown: running, failed, taken back, waits, reviewing, scheduled, available.
+`job` is the instance's job as the job engine names its states (`awaiting_approval`,
+`scheduled`, `running`, `verifying`, `rejected`, `failed`, `rolled_back`, `cancelled`):
+the newest one that has not ended; else, while the instance does not run, the newest that
+ended without success. A job that succeeded is not shown (`null`): the instance's own
+state says what it did. Not the same as `update` (the update band) or `Program.waiting`
+(versions); both stay as they are.
+
 `reasons` says more than the title, in the same form as `Program.waiting.reasons`: for an
 update review that waits (also one a person held), was taken back or failed, its reasons
 with their `kind` (`reviews.model.ReasonKind`); for a failed update job one reason, the

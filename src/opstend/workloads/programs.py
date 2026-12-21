@@ -299,11 +299,31 @@ def update_of(
     return min(found, key=lambda u: URGENCY.index(u["state"]))
 
 
+def job_of(w: Workload, jobs: Iterable[Job]) -> dict[str, Any] | None:
+    """`Instance.job`: the newest job of the instance that has not ended; else, while the
+    instance does not run, the newest that ended without success (rejected, failed, taken
+    back, cancelled). A job that succeeded is no news: the instance's state says it. None
+    when there is neither. `jobs` newest first, as `Engine.list` gives them."""
+    from opstend.core.jobs import TERMINAL
+
+    mine = [j for j in jobs if j.target == f"workload/{w.id}" and j.state != JobState.PREVIEWED]
+    shown = next((j for j in mine if j.state not in TERMINAL), None)
+    if shown is None and w.state != WorkloadState.RUNNING:
+        shown = next((j for j in mine if j.state in TERMINAL), None)
+        if shown is not None and shown.state == JobState.SUCCEEDED:
+            shown = None
+    if shown is None:
+        return None
+    title = i18n.localize(shown.model_dump(mode="json")).get("title", shown.title)
+    return {"id": shown.id, "state": str(shown.state), "title": str(title)}
+
+
 def instance(
     w: Workload,
     adapters: dict[str, Adapter],
     host_names: dict[str, str],
     update: dict[str, Any] | None,
+    job: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     tests = w.tests or []
     return {
@@ -319,6 +339,7 @@ def instance(
         "checks_passed": all(t.get("ok") for t in tests) if tests else None,
         "policy": str(w.updates),
         "update": update,
+        "job": job,
     }
 
 
@@ -553,6 +574,9 @@ def build(rt: Runtime) -> list[dict[str, Any]]:
     by_adapter = {a.id: g.id for g in groups for a in g.variants}
     host_names = {h.id: h.name for h in rt.fleet().hosts()}
     jobs = rt.engine.list()
+    by_target: dict[str, list[Job]] = {}
+    for j in jobs:
+        by_target.setdefault(j.target, []).append(j)
     instances: dict[str, list[dict[str, Any]]] = {}
     orphans: dict[str, list[tuple[Workload, dict[str, Any]]]] = {}
     for doc in rt.store.list("workload"):
@@ -563,7 +587,9 @@ def build(rt: Runtime) -> list[dict[str, Any]]:
         if update and update["state"] == "scheduled" and not update["scheduled_for"]:
             # Approved, and waiting for the maintenance window.
             update["scheduled_for"] = rt.policy.window.next_open()[0].isoformat()
-        shown = instance(w, adapters, host_names, update)
+        shown = instance(
+            w, adapters, host_names, update, job_of(w, by_target.get(f"workload/{w.id}", []))
+        )
         if w.adapter in by_adapter:
             instances.setdefault(by_adapter[w.adapter or ""], []).append(shown)
         else:
