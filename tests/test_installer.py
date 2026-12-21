@@ -168,3 +168,127 @@ def test_a_new_install_on_proxmox_defaults_to_a_container_and_a_vm_can_be_chosen
     assert _core_choice("elsewhere").startswith("DIE --core takes guest, vm or host")
     # joining another OpsTend is never a new core
     assert _core_choice("guest", JOIN="x") == "no container"
+
+
+def _fetch(tmp_path: Path, answers: list[str], *args: str) -> tuple[int, str, list[str]]:
+    """Run the installer's `fetch` against a fake curl that gives one answer per attempt.
+
+    An answer is "CODE" or "CODE:RC"; every attempt first writes half a file, as a cut-off
+    download would.
+    """
+    text = INSTALLER.read_text()
+    start = text.index('FETCHED=""\nfetch() {')
+    block = text[start : text.index("\n}\n", start) + 3]
+    (tmp_path / "answers").write_text("\n".join(answers) + "\n")
+    script = (
+        'say() { echo "SAY $*"; }\ndie() { echo "DIE $*"; exit 3; }\n'
+        'sleep() { echo "SLEEP $1"; }\n'
+        "curl() {\n"
+        '  out=""; while [ $# -gt 0 ]; do case "$1" in -o) out="$2"; shift 2 ;; *) last="$1"; shift ;; esac; done\n'
+        '  answer="$(head -n1 "$ANSWERS")"; sed -i 1d "$ANSWERS"; echo "$last" >> "$CALLS"\n'
+        '  code="${answer%%:*}"; rc=0; case "$answer" in *:*) rc="${answer#*:}" ;; esac\n'
+        '  printf "half" > "$out"; [ "$code" = 200 ] && [ "$rc" = 0 ] && printf "whole" > "$out"\n'
+        '  printf "%s %s" "$code" "$last"; return "$rc"\n'
+        "}\n"
+        f'{block}\nfetch "$@"\necho "RETURNED $?"\n'
+    )
+    env = {
+        "ANSWERS": str(tmp_path / "answers"),
+        "CALLS": str(tmp_path / "calls"),
+        "PATH": "/usr/bin:/bin",
+    }
+    done = subprocess.run(
+        ["/bin/sh", "-c", script, "fetch", *args],
+        capture_output=True,
+        text=True,
+        check=False,
+        env=env,
+    )
+    calls = (tmp_path / "calls").read_text().split() if (tmp_path / "calls").exists() else []
+    return done.returncode, done.stdout + done.stderr, calls
+
+
+URL = "https://github.com/astral-sh/uv/releases/download/0.13.8/uv.tar.gz"
+
+
+@pytest.mark.skipif(not Path("/bin/sh").exists(), reason="needs a POSIX shell")
+def test_a_download_that_is_refused_for_a_while_is_tried_again(tmp_path):
+    """Regression (#492): one 403 for uv stopped the install with only "curl: (22)"."""
+    dest = tmp_path / "uv.tar.gz"
+    rc, out, calls = _fetch(tmp_path, ["403", "503", "200"], URL, str(dest))
+    assert rc == 0 and "RETURNED 0" in out
+    assert len(calls) == 3 and "SLEEP 5" in out and "SLEEP 15" in out
+    assert dest.read_text() == "whole"
+    assert not (tmp_path / "uv.tar.gz.part").exists()
+
+
+@pytest.mark.skipif(not Path("/bin/sh").exists(), reason="needs a POSIX shell")
+def test_a_missing_file_stops_at_once_and_says_where_and_why(tmp_path):
+    dest = tmp_path / "uv.tar.gz"
+    rc, out, calls = _fetch(tmp_path, ["404"], URL, str(dest))
+    assert rc == 3 and len(calls) == 1 and "SLEEP" not in out
+    assert f"DIE could not download {URL}: HTTP 404" in out
+    assert not dest.exists() and not (tmp_path / "uv.tar.gz.part").exists()
+
+
+@pytest.mark.skipif(not Path("/bin/sh").exists(), reason="needs a POSIX shell")
+def test_a_download_that_keeps_failing_gives_up_after_three_attempts(tmp_path):
+    dest = tmp_path / "uv.tar.gz"
+    rc, out, calls = _fetch(tmp_path, ["403", "403", "403"], URL, str(dest))
+    assert rc == 3 and len(calls) == 3
+    assert f"DIE could not download {URL}: HTTP 403 after 3 attempts" in out
+    # it does not claim to know the cause
+    assert "GitHub may limit downloads per address" in out
+    rc, out, _ = _fetch(tmp_path, ["503", "502", "500"], URL, str(dest))
+    assert rc == 3 and "HTTP 500 after 3 attempts" in out
+    assert not dest.exists()
+
+
+@pytest.mark.skipif(not Path("/bin/sh").exists(), reason="needs a POSIX shell")
+def test_no_connection_is_tried_again_and_named(tmp_path):
+    rc, out, calls = _fetch(tmp_path, ["000:6", "000:6", "000:7"], URL, str(tmp_path / "f"))
+    assert rc == 3 and len(calls) == 3
+    assert "no connection after 3 attempts (curl error 7" in out
+
+
+@pytest.mark.skipif(not Path("/bin/sh").exists(), reason="needs a POSIX shell")
+def test_a_cut_off_download_never_counts(tmp_path):
+    """A 200 whose transfer broke off (curl error 18) leaves half a file: it is tried again,
+    and if every attempt breaks off there is no file at all."""
+    dest = tmp_path / "uv.tar.gz"
+    rc, out, calls = _fetch(tmp_path, ["200:18", "200"], URL, str(dest))
+    assert rc == 0 and len(calls) == 2 and dest.read_text() == "whole"
+    dest.unlink()
+    rc, out, calls = _fetch(tmp_path, ["200:18", "200:18", "200:18"], URL, str(dest))
+    assert "the transfer broke off 3 times (curl error 18" in out
+    assert rc == 3 and not dest.exists() and not (tmp_path / "uv.tar.gz.part").exists()
+    dest.write_text("from an earlier run")
+    rc, _, _ = _fetch(tmp_path, ["404"], URL, str(dest))
+    assert rc == 3 and dest.read_text() == "from an earlier run"
+
+
+@pytest.mark.skipif(not Path("/bin/sh").exists(), reason="needs a POSIX shell")
+def test_an_optional_download_only_says_it_is_missing(tmp_path):
+    rc, out, _ = _fetch(tmp_path, ["404"], URL, str(tmp_path / "sig"), "optional")
+    assert rc == 0 and "RETURNED 1" in out and "DIE" not in out
+    assert "going on without it" in out
+
+
+@pytest.mark.skipif(not Path("/bin/sh").exists(), reason="needs a POSIX shell")
+def test_the_message_never_shows_the_query_of_an_address(tmp_path):
+    rc, out, _ = _fetch(tmp_path, ["404"], URL + "?token=s3cr3t", str(tmp_path / "f"))
+    assert rc == 3 and "s3cr3t" not in out and f"could not download {URL}:" in out
+
+
+def test_every_download_goes_through_fetch_and_nothing_is_checked_less():
+    text = INSTALLER.read_text()
+    body = text[text.index("\n}\n", text.index("fetch() {")) :]
+    curls = [x.strip() for x in body.splitlines() if re.search(r"\bcurl\b", x)]
+    # only the local health check calls curl itself
+    assert len(curls) == 1 and "https://127.0.0.1:8443" in curls[0], curls
+    for check in (
+        '|| die "uv does not match its checksum"',
+        'sha256sum -c - >/dev/null) || die "checksum mismatch for $WHEEL"',
+        '|| die "signature of SHA256SUMS is not valid"',
+    ):
+        assert check in text, check
