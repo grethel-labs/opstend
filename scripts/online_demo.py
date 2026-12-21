@@ -40,6 +40,7 @@ LISTS = (
     "/api/onboarding/vpn-plan", "/api/proxmox", "/api/zorec/status", "/api/zorec/settings",
     "/api/zorec/selection", "/api/push", "/api/secrets", "/api/secrets/access", "/api/secrets/apps",
     "/api/secrets/apps/workstation/values", "/api/subscriptions", "/api/subscriptions/mine",
+    "/api/secrets/applications",
     "/api/model-service", "/api/vulnerability-data", "/api/network/sources",
     "/api/network/source-types",
     "/api/public-entry", "/api/publications", "/api/first-steps",

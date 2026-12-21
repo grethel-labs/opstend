@@ -18,6 +18,8 @@ export function AppsOverview() {
   const apps = state.data.applications;
   const needing = apps.filter((a) => a.state === "needs_you");
   const sum = (key: "secrets" | "subscriptions") => apps.reduce((n, a) => n + a[key], 0);
+  // A row without a path keeps its secrets outside OpenBao (OpenBao's own access data); not counted as in OpenBao.
+  const inOpenbao = apps.reduce((n, a) => n + (a.path ? a.secrets : 0), 0);
   const shown = ordered(only ? needing : apps);
   const pill = (a: AppSecrets) => a.state === "complete" ? <Pill state="ok">{t("Complete")}</Pill>
     : a.state === "waits" ? <Pill state="scheduled">{t("Waits for OpenBao")}</Pill>
@@ -30,7 +32,7 @@ export function AppsOverview() {
         {apps.length === 0 ? <div className="empty">{t("No application keeps values here yet.")}</div> : <>
           <div className="apps-tiles">
             <div className="apps-tile" data-testid="tile-applications"><b>{apps.length}</b><span>{t("applications")}</span></div>
-            <div className="apps-tile" data-testid="tile-secrets"><b>{sum("secrets")}</b><span>{t("secrets in OpenBao")}</span></div>
+            <div className="apps-tile" data-testid="tile-secrets"><b>{inOpenbao}</b><span>{t("secrets in OpenBao")}</span></div>
             <div className="apps-tile" data-testid="tile-subscriptions"><b>{sum("subscriptions")}</b><span>{t("subscription credentials in use")}</span></div>
             <div className={`apps-tile${needing.length ? " warn" : ""}`} data-testid="tile-needs"><b>{needing.length}</b><span>{t("need you")}</span></div>
           </div>
@@ -56,7 +58,7 @@ export function AppsOverview() {
                   <span className="small muted">{tn("{count} setting", "{count} settings", a.settings)} · {tn("{count} secret", "{count} secrets", a.secrets)}{a.subscriptions > 0 && <> · {tn("{count} subscription credential", "{count} subscription credentials", a.subscriptions)}</>}</span>
                 </div>
                 <div>{pill(a)}</div>
-                <code className="apps-path" title={a.path}>{a.path}</code>
+                {a.path && <code className="apps-path" title={a.path}>{a.path}</code>}
               </div>
             ))}
           </div>

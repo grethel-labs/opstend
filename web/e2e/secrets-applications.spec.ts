@@ -32,6 +32,7 @@ test("tiles sum up, needs you comes first, each row leads to the application's t
   await expect(section(page).locator("[data-testid^=apps-row-]")).toHaveCount(4);
   await expect(section(page).locator("[data-testid^=apps-row-]").first()).toHaveAttribute("data-testid", "apps-row-paperless");
   // The section stands above Access per node, and what was there stays.
+  await expect(page.getByRole("heading", { name: "Access per node" })).toBeVisible();
   const order = await page.getByRole("heading", { level: 2 }).allTextContents();
   expect(order.indexOf("Applications")).toBeLessThan(order.indexOf("Access per node"));
   for (const kept of ["Where secrets are kept", "Access per node", "Access for applications outside OpsTend"]) expect(order).toContain(kept);
@@ -50,10 +51,26 @@ test("without the endpoint (404) the section is not there; another error is said
   await expect(section(page)).toHaveCount(0);
   await page.unrouteAll();
   await open(page, 500, { detail: "The state could not be read." });
+  await page.reload(); // the same address again does not load the page anew
   await expect(section(page).getByRole("alert")).toContainText("The state could not be read.");
 });
 
 test("no applications yet: the section says so", async ({ page }) => {
   await open(page, 200, { applications: [] });
   await expect(section(page)).toContainText("No application keeps values here yet.");
+});
+
+test("OpenBao sealed: rows with secrets wait; OpenBao's own row shows no path and is not counted as in OpenBao", async ({ page }) => {
+  const sealed = {
+    applications: [
+      { id: "jellyfin", name: "Jellyfin", settings: 6, secrets: 2, subscriptions: 0, state: "waits", path: "opstend/apps/jellyfin/", needs: [] },
+      { id: "push", name: "Push", settings: 0, secrets: 0, subscriptions: 0, state: "complete", path: "opstend/apps/push/", needs: [] },
+      { id: "openbao", name: "OpenBao", settings: 1, secrets: 1, subscriptions: 0, state: "complete", path: "", needs: [] },
+    ],
+  };
+  await open(page, 200, sealed);
+  await expect(section(page).getByTestId("tile-secrets")).toContainText("2");
+  await expect(section(page).getByTestId("apps-row-jellyfin")).toContainText("Waits for OpenBao");
+  await expect(section(page).getByTestId("apps-row-openbao").locator("code")).toHaveCount(0);
+  await expect(section(page).getByTestId("apps-row-push").locator("code")).toHaveText("opstend/apps/push/");
 });
