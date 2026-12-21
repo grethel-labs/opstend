@@ -1191,6 +1191,7 @@
  "No local network known yet; enter one like 192.168.1.0/24.": "Ancora nessuna rete locale nota; inseriscine una come 192.168.1.0/24.",
  "No longer needed.": "Non più necessario.",
  "The sandbox expired before it was approved.": "La sandbox è scaduta prima di essere approvata.",
+ "The time of the sandbox is over.": "Il tempo della sandbox è scaduto.",
  "The application was removed.": "L'applicazione è stata rimossa.",
  "The time of the sandbox {name} is over. To test it again, install it again.": "Il tempo della sandbox {name} è scaduto. Per provarla di nuovo, installala di nuovo.",
  "No managed Linux host for this workload": "Nessun host Linux gestito per questo carico di lavoro",

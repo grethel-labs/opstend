@@ -360,6 +360,8 @@ class Workload(Localized):
     expires_at: datetime | None = None
     # How long a sandbox runs, counted from its start (None: its end was fixed when asked).
     sandbox_hours: int | None = None
+    # When a sandbox first started (None: it never did).
+    started_at: datetime | None = None
     # Closed off (see workloads.closeoff): what each port was, to open it again.
     closed_off: dict[str, dict[str, dict[str, Any]]] | None = None
     sandbox_of: str | None = None
@@ -470,10 +472,12 @@ def sandbox_start(doc: dict[str, Any], now: datetime | None = None) -> bool:
             tr("The time of the sandbox {name} is over. To test it again, install it again.",
                name=doc.get("name") or doc.get("id"))
         )  # fmt: skip
-    if doc.get("state") == WorkloadState.DRAFT and doc.get("sandbox_hours"):
+    if doc.get("state") != WorkloadState.DRAFT:
+        return False
+    doc["started_at"] = now.isoformat()
+    if doc.get("sandbox_hours"):
         doc["expires_at"] = (now + timedelta(hours=int(doc["sandbox_hours"]))).isoformat()
-        return True
-    return False
+    return True
 
 
 def _when(value: datetime | str) -> datetime:

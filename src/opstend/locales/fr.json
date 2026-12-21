@@ -1191,6 +1191,7 @@
  "No local network known yet; enter one like 192.168.1.0/24.": "Aucun réseau local connu pour l'instant ; saisissez-en un comme 192.168.1.0/24.",
  "No longer needed.": "N'est plus nécessaire.",
  "The sandbox expired before it was approved.": "Le bac à sable a expiré avant d'être approuvé.",
+ "The time of the sandbox is over.": "Le temps du bac à sable est écoulé.",
  "The application was removed.": "L'application a été supprimée.",
  "The time of the sandbox {name} is over. To test it again, install it again.": "Le temps du bac à sable {name} est écoulé. Pour le tester à nouveau, installez-le à nouveau.",
  "No managed Linux host for this workload": "Aucun hôte Linux géré pour cette charge de travail",

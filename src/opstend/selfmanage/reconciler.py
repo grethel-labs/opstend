@@ -682,7 +682,8 @@ class Reconciler:
     @staticmethod
     def gone(obs: Observations, now: datetime) -> dict[str, str]:
         """The applications that were removed or ran out of time, with why their jobs
-        end: a sandbox past its time expired, anything else was removed."""
+        end: a sandbox past its time expired before its approval if it never started
+        (no `started_at`), else its time is over; anything else was removed."""
         out = {}
         for w in obs.workloads:
             if w.get("state") not in (WorkloadState.REMOVED, WorkloadState.EXPIRED):
@@ -693,11 +694,12 @@ class Reconciler:
                 and end is not None
                 and datetime.fromisoformat(str(end)) <= now
             )
-            out[f"workload/{w['id']}"] = (
-                tr("The sandbox expired before it was approved.")
-                if expired
-                else tr("The application was removed.")
-            )
+            if not expired:
+                out[f"workload/{w['id']}"] = tr("The application was removed.")
+            elif w.get("started_at") is None:
+                out[f"workload/{w['id']}"] = tr("The sandbox expired before it was approved.")
+            else:
+                out[f"workload/{w['id']}"] = tr("The time of the sandbox is over.")
         return out
 
     async def act(

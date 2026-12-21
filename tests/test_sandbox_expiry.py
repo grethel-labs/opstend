@@ -117,6 +117,12 @@ def test_gone_names_only_what_was_removed_or_expired():
     assert str(gone["workload/c"]) == "The application was removed."
 
 
+def test_a_sandbox_that_ran_ends_with_its_time_not_with_an_approval():
+    ran = {**_sandbox("removed"), "started_at": (NOW - timedelta(hours=2)).isoformat()}
+    gone = Reconciler.gone(_obs(ran), NOW)
+    assert str(gone["workload/whoami-sbx"]) == "The time of the sandbox is over."
+
+
 def test_a_sandbox_that_expired_unapproved_is_told_once_to_who_asked():
     from opstend.i18n import tr
 
@@ -159,6 +165,7 @@ async def test_a_sandbox_counts_its_time_from_its_start(rt):
     doc = rt.store.get("workload", sbx.id)
     left = datetime.fromisoformat(doc["expires_at"]) - datetime.now(UTC)
     assert doc["state"] == "testing" and timedelta(minutes=58) < left <= timedelta(hours=1)
+    assert doc["started_at"] is not None  # it ran: its end is not an unapproved draft's
 
 
 async def test_a_sandbox_started_again_keeps_its_end(rt):
