@@ -51,15 +51,45 @@ def people(rt: Runtime) -> set[str]:
     return {n for n in names if n}
 
 
-def check(rt: Runtime, adapter: Adapter, chosen: Mapping[str, str]) -> dict[str, str]:
+@dataclass(frozen=True)
+class Binder:
+    """Who asks to bind: an administrator, and the caller's own Directory name, if any."""
+
+    admin: bool
+    person: str | None
+
+
+def check(
+    rt: Runtime,
+    adapter: Adapter,
+    chosen: Mapping[str, str],
+    who: Binder,
+    before: Mapping[str, str] | None = None,
+) -> dict[str, str]:
     """`chosen` if every service is one the adapter uses and every holder exists:
-    "typed", the household or a person in the Directory. ValueError says what is wrong."""
+    "typed", the household or a person in the Directory. ValueError says what is wrong.
+
+    A person's entry is bound only by an administrator or by that person: PermissionError
+    otherwise, before anything is read. `before` is the application's binding so far; a
+    binding it has already is no new one."""
     uses = bound(adapter)
+    for service, holder in chosen.items():
+        if holder in (TYPED, store.HOUSEHOLD) or (before or {}).get(service) == holder:
+            continue
+        person = store.person_of(holder)
+        if person is not None and not who.admin and person != who.person:
+            raise PermissionError(
+                tr(
+                    "Only an administrator or {person} can let an application use {person}'s "
+                    "entry.",
+                    person=person,
+                )
+            )
     for service, holder in chosen.items():
         if service not in uses:
             raise ValueError(tr("This application takes nothing from {service}.", service=service))
-        if holder == TYPED:
-            continue
+        if holder == TYPED or (before or {}).get(service) == holder:
+            continue  # one it has already stays, also of a person who left the Directory
         person = store.person_of(holder)
         if person is not None and person not in people(rt):
             raise ValueError(tr("{person} is not in the Directory.", person=person))

@@ -824,7 +824,7 @@ def routes(
         return request.model_copy(update={"host": host}), images
 
     @app.post("/api/workloads/preview")
-    async def preview(req: manager.InstallRequest, _: Any = Depends(operator)) -> dict[str, Any]:
+    async def preview(req: manager.InstallRequest, s: Any = Depends(operator)) -> dict[str, Any]:
         """What installing would do: chosen host, other candidates with reasons, isolation and
         every step. Nothing changes. A host given in `host` gets every check a host OpsTend
         picks gets (ports, also those a program on the host itself holds, memory, devices,
@@ -834,6 +834,8 @@ def routes(
         and `problems` says why and what to do, and installing is refused the same way.
         """
         found = chosen(req)
+        if req.subscriptions:  # refused here as installing would refuse it; nothing is read
+            checked(found, req.subscriptions, s)
         req, images = assessed_request(req, found)
         w, adapter_def = resolve(req, manager.secret_placeholders(found))
         for service in w.services:
@@ -960,17 +962,32 @@ def routes(
                 rt.audit.record(user, "workload.subscription.bind", f"workload/{workload_id}",
                                 detail={"service": service, "holder": holder})  # fmt: skip
 
+    def binder(s: Any) -> subscribed.Binder:
+        """Who binds subscriptions: an administrator, and the caller's Directory name."""
+        from opstend.api.subscriptions_api import person_of
+
+        return subscribed.Binder(admin=s.role == "admin", person=person_of(rt, s))
+
+    def checked(
+        adapter: Adapter, chosen: dict[str, str], s: Any, before: dict[str, str] | None = None
+    ) -> dict[str, str]:
+        """`subscribed.check` for a request: the same rule on every way that takes
+        `subscriptions` (installation, its preview, a change on the tab)."""
+        try:
+            return subscribed.check(rt, adapter, chosen, binder(s), before)
+        except PermissionError as exc:
+            raise HTTPException(403, str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+
     async def subscription_values(
-        req: manager.InstallRequest, found: Adapter
+        req: manager.InstallRequest, found: Adapter, s: Any
     ) -> tuple[manager.InstallRequest, dict[str, dict[str, str]]]:
         """The request with the values of the subscriptions it binds, found by the lookup,
         and per secret where it was found (kept with the stored secret)."""
         if not req.subscriptions:
             return req, {}
-        try:
-            chosen = subscribed.check(rt, found, req.subscriptions)
-        except ValueError as exc:
-            raise HTTPException(422, str(exc)) from exc
+        chosen = checked(found, req.subscriptions, s)
         if typed := subscribed.typed_although_bound(found, chosen, [*req.settings, *req.secrets]):
             raise HTTPException(
                 422,
@@ -1005,7 +1022,7 @@ def routes(
         if req.assessment:
             images = assessed
             deploy = {**(deploy or {}), "assessment": req.assessment}
-        req, sources = await subscription_values(req, found)
+        req, sources = await subscription_values(req, found, s)
         try:
             values = secret_values(found, req.settings, req.secrets)
         except ValueError as exc:
@@ -1394,10 +1411,7 @@ def routes(
             raise HTTPException(
                 409, tr("Only a running application can be changed like this. Start it first.")
             )
-        try:
-            chosen = subscribed.check(rt, adapter, body.subscriptions)
-        except ValueError as exc:
-            raise HTTPException(422, str(exc)) from exc
+        chosen = checked(adapter, body.subscriptions, s, w.subscriptions)
         rebound = {k: v for k, v in chosen.items() if w.subscriptions.get(k, subscribed.TYPED) != v}
         binding = {**w.subscriptions, **chosen}
         typed = subscribed.typed_although_bound(adapter, binding, [*body.settings, *body.secrets])

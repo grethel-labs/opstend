@@ -1843,6 +1843,7 @@
  "The adapter needs at least one test.": "L'adaptateur a besoin d'au moins un test.",
  "The adapter of this application is gone.": "L'adaptateur de cette application a disparu.",
  "The adapter of this application is gone. Install it again from the catalog.": "L'adaptateur de cette application a disparu. Installez-la à nouveau depuis le catalogue.",
+ "Only an administrator or {person} can let an application use {person}'s entry.": "Seul un administrateur ou {person} peut permettre à une application d’utiliser l’entrée de {person}.",
  "A newer change of the subscription's entry replaces this job.": "Une modification plus récente de l’entrée de l’abonnement remplace cette tâche.",
  "Nothing is stored for {service} ({holder}). Add it under Subscriptions or type the value instead.": "Rien n’est enregistré pour {service} ({holder}). Ajoutez-le sous Abonnements ou saisissez la valeur vous-même.",
  "Source gone: the entry is no longer there; the application keeps its value.": "Source disparue : l’entrée n’existe plus ; l’application garde sa valeur.",

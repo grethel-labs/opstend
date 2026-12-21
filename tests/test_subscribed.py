@@ -219,10 +219,11 @@ def test_check_names_services_and_holders(client):
     from opstend.workloads import redefine
 
     found_adapter = redefine.definition(adapter, client.rt.adapters().get("media-library"))
-    assert subscribed.check(client.rt, found_adapter, {"tmdb": "typed"}) == {"tmdb": "typed"}
-    assert subscribed.check(client.rt, found_adapter, {"tmdb": "person:demo"})
+    admin = subscribed.Binder(admin=True, person=None)
+    assert subscribed.check(client.rt, found_adapter, {"tmdb": "typed"}, admin) == {"tmdb": "typed"}
+    assert subscribed.check(client.rt, found_adapter, {"tmdb": "person:demo"}, admin)
     with pytest.raises(ValueError):
-        subscribed.check(client.rt, found_adapter, {"tmdb": "anybody"})
+        subscribed.check(client.rt, found_adapter, {"tmdb": "anybody"}, admin)
 
 
 def test_a_persons_entry_bound_to_an_application_is_in_the_audit(client, monkeypatch):
@@ -307,3 +308,73 @@ def test_a_change_that_ended_without_its_secrets_leaves_none(client, state):
     ended = client.rt.engine.get(job["id"]).model_copy(update={"state": state})
     client.portal.call(sub.left_behind, client.rt, ended)
     assert client.rt.store.get("secret", secret_id) is not None
+
+
+def operator(client, name: str = "olga", directory: str | None = None):
+    """An operator signed in; with `directory`, the Directory name of the account."""
+    from test_users import PW, add, signed_in
+
+    add(client, name, "operator")
+    session = signed_in(client.app, name, PW)
+    if directory:
+        doc = client.rt.store.get("user", name)
+        client.rt.store.put("user", name, {**doc, "source": "oidc", "directory_name": directory})
+    return session
+
+
+def never_read(monkeypatch):
+    async def resolve(rt, service, holder, need=None):
+        raise AssertionError("the entry was read")
+
+    monkeypatch.setattr(lookup, "resolve", resolve)
+
+
+def test_only_an_administrator_or_the_person_binds_a_persons_entry(client, monkeypatch):
+    olga = operator(client, directory="olga")
+    never_read(monkeypatch)
+    jobs = len(client.rt.engine.list())
+    other = {"subscriptions": {"tmdb": "person:anna"}}
+    for r in (
+        olga.post("/api/workloads/media-library/settings", json=other),
+        olga.post(
+            "/api/workloads/preview",
+            json={"adapter": "media-library", "id": "films", "name": "Films", **other},
+        ),
+        olga.post(
+            "/api/workloads",
+            json={"adapter": "media-library", "id": "films", "name": "Films", **other},
+        ),
+    ):
+        assert r.status_code == 403, r.text
+        assert "Only an administrator or anna can let an application use anna's entry." in r.text
+    assert len(client.rt.engine.list()) == jobs  # no job, and nothing was read
+    # The household and a value typed instead stay an operator's to choose.
+    monkeypatch.setattr(lookup, "resolve", found())
+    household = olga.post("/api/workloads/media-library/settings",
+                          json={"subscriptions": {"tmdb": "typed"}})  # fmt: skip
+    assert household.status_code == 200, household.text
+
+
+def test_a_person_binds_their_own_entry(client, monkeypatch):
+    olga = operator(client, directory="olga")
+    monkeypatch.setattr(subscribed, "people", lambda rt: {"olga", "anna"})
+    monkeypatch.setattr(lookup, "resolve", found())
+    mine = olga.post("/api/workloads/media-library/settings",
+                     json={"subscriptions": {"tmdb": "person:olga"}})  # fmt: skip
+    assert mine.status_code == 200, mine.text
+
+
+def test_a_binding_sent_again_unchanged_is_no_new_one(client, monkeypatch):
+    w = client.rt.store.get("workload", "media-library")
+    client.rt.store.put(
+        "workload", "media-library", {**w, "subscriptions": {"tmdb": "person:anna"}}
+    )
+    olga = operator(client)
+    never_read(monkeypatch)
+    again = olga.post("/api/workloads/media-library/settings",
+                      json={"subscriptions": {"tmdb": "person:anna"},
+                            "settings": {"library_name": "Our films"}})  # fmt: skip
+    assert again.status_code == 200, again.text
+    other = olga.post("/api/workloads/media-library/settings",
+                      json={"subscriptions": {"tmdb": "person:ben"}})  # fmt: skip
+    assert other.status_code == 403
