@@ -129,6 +129,9 @@ method, bound to the node's id) and gets a policy of its own:
 - taking a grant away counts at once. What the node read before may still be on it -
   change those secrets if that matters;
 - the secrets of services (`services/`) are read only by OpsTend.
+- subscription credentials (`subscriptions/`) and the sign-in of OpsTend's account in
+  Vaultwarden (`services/password-manager`) are never given to a node, not even by a grant
+  of a wider area: only OpsTend reads them.
 
 When an application is built up on a node, **that node reads its secrets itself**; the
 leading node only checks that they are there (from their metadata) and never sees the
