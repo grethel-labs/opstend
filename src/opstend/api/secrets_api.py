@@ -11,7 +11,7 @@ from collections.abc import Callable
 from typing import TYPE_CHECKING, Any, Literal
 
 from fastapi import Depends, FastAPI, HTTPException, Response
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from opstend import appaccess, openbao, secretstore
 from opstend.core.jobs import Job, Step
@@ -54,6 +54,16 @@ class Grant(BaseModel):
     area: str = Field(pattern=f"^{secretstore.AREA}$")
     access: Literal["read", "write"] = "read"
     reason: str = Field(default="", max_length=200)
+
+    @field_validator("area")
+    @classmethod
+    def not_closed(cls, area: str) -> str:
+        if secretstore.closed(area):
+            raise ValueError(
+                "only OpsTend reads this area (subscription credentials, its own sign-in "
+                "to Vaultwarden); no node is given it"
+            )
+        return area
 
 
 class Revoke(BaseModel):

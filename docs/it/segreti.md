@@ -136,6 +136,9 @@ certificato di OpenBao, legato all'id del nodo) e riceve una politica propria:
 - togliere una concessione vale subito. Ciò che il nodo ha letto prima può essere ancora
   su di esso – cambia quei segreti se conta;
 - i segreti dei servizi (`services/`) li legge solo OpsTend.
+- le credenziali degli abbonamenti (`subscriptions/`) e l'accesso dell'account di OpsTend a
+  Vaultwarden (`services/password-manager`) non vanno a nessun nodo, nemmeno con il
+  permesso di un'area più ampia: le legge solo OpsTend.
 
 Quando un'applicazione viene costruita su un nodo, **quel nodo legge da sé i suoi
 segreti**; il nodo che guida controlla solo che ci siano (dai loro metadati) e non vede

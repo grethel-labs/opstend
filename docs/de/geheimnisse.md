@@ -142,6 +142,9 @@ Richtlinie:
 - eine Freigabe zu entziehen wirkt sofort. Was der Knoten vorher gelesen hat, kann noch
   auf ihm liegen – ändere diese Geheimnisse, wenn das wichtig ist;
 - die Geheimnisse von Diensten (`services/`) liest nur OpsTend.
+- Zugangsdaten von Abos (`subscriptions/`) und die Anmeldung von OpsTends Konto in
+  Vaultwarden (`services/password-manager`) bekommt kein Knoten, auch nicht durch die
+  Freigabe eines größeren Bereichs: nur OpsTend liest sie.
 
 Wird eine Anwendung auf einem Knoten aufgebaut, **liest dieser Knoten ihre Geheimnisse
 selbst**; der führende Knoten prüft nur, dass sie da sind (an ihren Metadaten), und sieht

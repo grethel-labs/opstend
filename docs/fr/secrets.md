@@ -139,6 +139,9 @@ certificat d'OpenBao, liée à l'identifiant du nœud) et reçoit une politique 
 - retirer un accord compte tout de suite. Ce que le nœud a lu avant peut encore s'y
   trouver – changez ces secrets si cela compte ;
 - les secrets des services (`services/`) ne sont lus que par OpsTend.
+- les identifiants d'abonnements (`subscriptions/`) et la connexion du compte d'OpsTend à
+  Vaultwarden (`services/password-manager`) ne sont donnés à aucun nœud, même par
+  l'autorisation d'une zone plus large : seul OpsTend les lit.
 
 Quand une application est construite sur un nœud, **ce nœud lit ses secrets lui-même** ;
 le nœud qui mène vérifie seulement qu'ils sont là (d'après leurs métadonnées) et ne voit

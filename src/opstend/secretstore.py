@@ -891,6 +891,15 @@ def where(rt: Runtime) -> str:
 GRANT = "secret_grant"  # store: what a person allowed a node beyond its applications
 NODES = "secrets.nodes"  # store meta: {"ready": bool, "problem": str, "at": …}
 AREA = r"[a-z0-9][a-z0-9_.-]{0,40}(/[a-z0-9][a-z0-9_.-]{0,40}){0,4}/?"
+# Areas no node is ever given, whatever a grant says: subscription credentials and the
+# sign-in of OpsTend's account in Vaultwarden, which only OpsTend reads
+# (docs/design-subscriptions.md). A grant of a wider area (`services/`) stays possible;
+# the node's policy denies these inside it.
+CLOSED_AREAS = ("subscriptions/", "services/password-manager/")
+
+
+def closed(area: str) -> bool:
+    return (area if area.endswith("/") else area + "/").startswith(CLOSED_AREAS)
 
 
 # Steps that start an application's containers on the host in their `host` parameter,
@@ -972,10 +981,10 @@ def access(rt: Runtime) -> list[dict[str, Any]]:
 
 
 def node_policy(rt: Runtime, node_id: str, started: set[tuple[str, str]] | None = None) -> str:
-    given = grants(rt, node_id)
+    given = [g for g in grants(rt, node_id) if not closed(g["area"])]
     read = automatic(rt, node_id, started) + [g["area"] for g in given if g["access"] == "read"]
     write = [g["area"] for g in given if g["access"] == "write"]
-    return openbao.node_rules(read, write)
+    return openbao.node_rules(read, write, deny=list(CLOSED_AREAS))
 
 
 def cluster_ca(rt: Runtime) -> str:

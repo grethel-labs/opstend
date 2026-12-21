@@ -122,11 +122,17 @@ class FakeBao:
             key = path.removeprefix("opstend/data/")
             rules = "".join(self.policies.get(p, "") for p in self.tokens[token])
             need = "read" if request.method == "GET" else "create"
-            allowed = any(
-                key.startswith(line.split('"')[1].removeprefix("opstend/data/").rstrip("*"))
-                and need in line
-                for line in rules.splitlines()
-                if line.startswith("path")
+
+            def matches(line):
+                pattern = line.split('"')[1].removeprefix("opstend/data/")
+                if pattern.endswith("*"):
+                    return key.startswith(pattern[:-1])
+                return key == pattern
+
+            lines = [line for line in rules.splitlines() if line.startswith("path")]
+            # As OpenBao: a deny wins over every other rule.
+            allowed = any(matches(line) and need in line for line in lines) and not any(
+                matches(line) and '"deny"' in line for line in lines
             )
             if not allowed:
                 return ok({"errors": ["permission denied"]}, 403)
@@ -1167,7 +1173,8 @@ async def test_services_secrets_move_too_but_access_data_stays(rt, bao):
     assert {"notify", "restore OpenBao", "reach hosts", "sign in", "open OpenBao"} <= titles
     # No node may read the secrets of services.
     rules = secretstore.node_policy(rt, "node-nuc-c")
-    assert "services/" not in rules
+    granted = [line for line in rules.splitlines() if '"deny"' not in line]
+    assert not any("services/" in line for line in granted)
 
 
 async def test_the_passwords_of_backups_stay_built_in_so_restoring_never_needs_openbao(rt, bao):

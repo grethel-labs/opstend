@@ -422,8 +422,11 @@ def as_node(
     return Client(address, ca_pem, cert=(cert, key), node_role=NODE_PREFIX + node_id, pinned=pinned)
 
 
-def node_rules(read: list[str], write: list[str]) -> str:
-    """The policy of a node: paths under the KV mount it may read, and read and change."""
+def node_rules(read: list[str], write: list[str], deny: list[str] | None = None) -> str:
+    """The policy of a node: paths under the KV mount it may read, and read and change.
+    `deny`: areas it never reaches, also inside a wider area it was given (OpenBao lets a
+    deny win over every other rule); an area `x/` denies the entry `x` and all below it.
+    """
     out = []
     for prefix in sorted(set(read) - set(write)):
         out.append(f'path "{MOUNT}/data/{prefix}*" {{ capabilities = ["read"] }}')
@@ -432,4 +435,8 @@ def node_rules(read: list[str], write: list[str]) -> str:
             f'path "{MOUNT}/data/{prefix}*" '
             '{ capabilities = ["create", "read", "update", "delete"] }'
         )
+    if out:
+        for area in sorted(set(deny or [])):
+            for path in (area.rstrip("/"), f"{area}*"):
+                out.append(f'path "{MOUNT}/data/{path}" {{ capabilities = ["deny"] }}')
     return "\n".join(out) or "# nothing"
