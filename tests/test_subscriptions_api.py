@@ -329,3 +329,44 @@ async def test_sync_now_for_operators(rt, bao, monkeypatch):
     assert done.json()["state"] == "ok" and done.json()["changed"] == 2
     assert "anna" not in done.text  # an operator learns no collection of a person
     assert anna.post("/api/subscriptions/sync").status_code == 403
+
+
+async def test_entries_in_the_password_manager_show_without_values(rt, bao, monkeypatch):
+    from opstend.subscriptions import vault
+
+    await in_use(rt, bao)
+    anna, carl = signed_in(rt, "anna", 1), signed_in(rt, "carl", 2)
+    anna.put(
+        "/api/subscriptions/mine/spotify", json={"fields": {"username": "anna", "password": ANNA}}
+    )
+    held = {
+        ("household", "spotify"): vault.Holding(
+            ("password", "username"), "2026-12-21T10:00:00.123456Z"
+        ),
+        ("person:anna", "spotify"): vault.Holding(("username",), "2026-12-21T09:30:00Z"),
+        ("person:ben", "spotify"): vault.Holding(("password", "username"), "2026-12-20T08:00:00Z"),
+        ("person:anna", "no-such-service"): vault.Holding(("token",), "2026-12-20T08:00:00Z"),
+    }
+    monkeypatch.setattr(vault, "holdings", lambda rt_: held)
+
+    def rows(client, path="/api/subscriptions"):
+        found = next(s for s in client.get(path).json()["services"] if s["id"] == "spotify")
+        return [(h["holder"], h["found_in"], h["mine"]) for h in found["holders"]], found
+
+    # In the order of the lookup; a person's own twice (Vaultwarden and OpenBao).
+    seen, found = rows(anna)
+    assert seen == [("person:anna", "vault-person", True), ("household", "vault-household", False),
+                    ("person:anna", "openbao-person", True)]  # fmt: skip
+    first = found["holders"][0]
+    assert first["filled"] == {"username": True, "password": False}
+    assert first["changed_at"] == "2026-12-21T09:30:00Z"
+    assert found["holders"][1]["changed_at"] == "2026-12-21T10:00:00Z"
+    # Ben's only for an administrator; Mine only one's own.
+    assert ("person:ben", "vault-person", False) in rows(carl)[0]
+    assert [r[1] for r in rows(anna, "/api/subscriptions/mine")[0]] == [
+        "vault-person",
+        "openbao-person",
+    ]
+    # Nothing is revealed from the password manager.
+    r = carl.post("/api/subscriptions/household/spotify/reveal", json={"field": "password"})
+    assert r.status_code == 404

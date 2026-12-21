@@ -11,8 +11,9 @@ shows that person which applications do.
 from __future__ import annotations
 
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import asdict
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
@@ -28,7 +29,19 @@ from opstend.subscriptions.vault.setup import SetupFailed
 if TYPE_CHECKING:
     from opstend.runtime import Runtime
 
-FOUND_IN = {"household": "openbao-household", "person": "openbao-person"}
+ORDER = ("vault-person", "vault-household", "openbao-person", "openbao-household")
+STAMP = "%Y-%m-%dT%H:%M:%SZ"
+
+
+def _stamp(text: str) -> str:
+    """A time of the password manager in the form of the others (seconds, UTC, Z)."""
+    try:
+        moment = datetime.fromisoformat(text.replace("Z", "+00:00"))
+    except ValueError:
+        return text
+    if moment.tzinfo is None:
+        moment = moment.replace(tzinfo=UTC)
+    return moment.astimezone(UTC).strftime(STAMP)
 
 
 class Fields(BaseModel):
@@ -83,21 +96,30 @@ def view(
             return False
         return holder == store.HOUSEHOLD or admin
 
+    known = services.known(rt.store)
     held: dict[str, list[dict[str, Any]]] = {}
-    for doc in store.entries(rt):
-        if not visible(str(doc["holder"])):
-            continue
-        service = services.known(rt.store).get(doc["service"])
-        if service is None:
-            continue
-        holder = str(doc["holder"])
-        held.setdefault(service.id, []).append({
-            "holder": holder,
-            "found_in": FOUND_IN["household" if holder == store.HOUSEHOLD else "person"],
-            "filled": {f: f in doc.get("fields", []) for f in service.fields},
-            "changed_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(doc.get("at", 0))),
-            "mine": holder == me,
+
+    def add(holder: str, service: str, where: str, filled: Iterable[str], at: str) -> None:
+        found = known.get(service)
+        if found is None or not visible(holder):
+            return
+        names = set(filled)
+        held.setdefault(service, []).append({
+            "holder": holder, "found_in": where,
+            "filled": {f: f in names for f in found.fields},
+            "changed_at": at, "mine": holder == me,
         })  # fmt: skip
+
+    for (holder, service), holding in vault.holdings(rt).items():
+        side = "household" if holder == store.HOUSEHOLD else "person"
+        add(holder, service, f"vault-{side}", holding.fields, _stamp(holding.changed_at))
+    for doc in store.entries(rt):
+        holder = str(doc["holder"])
+        side = "household" if holder == store.HOUSEHOLD else "person"
+        at = time.strftime(STAMP, time.gmtime(doc.get("at", 0)))
+        add(holder, str(doc["service"]), f"openbao-{side}", doc.get("fields", []), at)
+    for rows in held.values():  # in the order of the lookup
+        rows.sort(key=lambda r: (ORDER.index(r["found_in"]), r["holder"]))
     used: dict[str, list[dict[str, Any]]] = {}
     for w in rt.store.list("workload"):
         if w.get("state") == "removed":
@@ -178,7 +200,9 @@ def routes(
         """Every service known (shipped and the fleet's own) with its category, domains and
         fields; per service who has credentials for it (`holders`: the household or
         `person:<name>`, where they were found, which fields are filled, when changed,
-        `mine` for your own) and which applications use it (`used_by`). Other people's
+        `mine` for your own; a holder can have a row from the password manager and one
+        from OpenBao, in the order of the lookup) and which applications use it
+        (`used_by`). Other people's
         entries are shown to administrators only. Never a value. A service without
         domains is one people sign in to with an account of several services (Google,
         Apple, Amazon): its entry in a password manager is found by the custom field
