@@ -1,0 +1,250 @@
+"""What OpsTend holds of the password manager: in memory only, found by address or field."""
+
+# ruff: noqa: F811 - the fixtures imported from other tests are used as arguments
+
+import asyncio
+import json
+
+import pytest
+
+from appbao import AppBao
+from opstend.subscriptions import services, vault
+from opstend.subscriptions.vault import setup, snapshot
+from test_openbao import managed, rt  # noqa: F401 - the fixture
+from vaultfake import (
+    ANNA,
+    CLIENT_ID,
+    CLIENT_SECRET,
+    OTHER_ORG,
+    PASSWORD,
+    SECRETS,
+    contents,
+    item,
+    with_vaultwarden,
+)
+
+
+@pytest.fixture
+def bao(monkeypatch):
+    import httpx
+
+    from opstend import openbao, secretstore
+
+    fake = AppBao()
+    monkeypatch.setattr(openbao, "TRANSPORT", httpx.MockTransport(fake))
+    secretstore._clients.clear()
+    secretstore._synced.clear()
+    return fake
+
+
+@pytest.fixture
+async def fleet(rt, bao):
+    await managed(rt)
+    run = with_vaultwarden(rt)
+    await setup.connect(rt, "OpsTend", CLIENT_ID, CLIENT_SECRET, PASSWORD, "ada")
+    return rt, run
+
+
+NETFLIX = services.load()["netflix"]
+SPOTIFY = services.load()["spotify"]
+
+
+async def test_found_by_the_address_it_signs_in_at(fleet):
+    rt, _run = fleet
+    assert await vault.find(rt, "Household", NETFLIX) == {
+        "username": "made-up-value-user-1", "password": "made-up-value-pass-1"}  # fmt: skip
+    assert await vault.find(rt, "Household", SPOTIFY) is None
+    assert await vault.find(rt, "no such collection", NETFLIX) is None
+
+
+async def test_the_field_opstend_wins_over_the_address(fleet):
+    rt, run = fleet
+    run.data = contents(
+        item(1, uris=("open.spotify.com",)),
+        item(2, uris=("https://intranet.lab.test",), fields={"opstend": "spotify"}),
+        item(3, fields={"opstend": "spotify"}, collection=ANNA),
+    )
+    await vault.sync(rt)
+    assert (await vault.find(rt, "Household", SPOTIFY))["username"] == "made-up-value-user-2"
+    assert (await vault.find(rt, "anna", SPOTIFY))["username"] == "made-up-value-user-3"
+    assert await vault.find(rt, "anna", NETFLIX) is None, "tagged for another service"
+
+
+async def test_two_entries_without_the_field_are_none_and_named(fleet):
+    rt, run = fleet
+    run.data = contents(item(1), item(2))
+    result = await vault.sync(rt)
+    assert await vault.find(rt, "Household", NETFLIX) is None
+    assert {"kind": "ambiguous", "collection": "Household", "service": "netflix"} in (
+        result.status.needs_you)  # fmt: skip
+
+
+async def test_only_the_set_organisation_counts(fleet):
+    rt, run = fleet
+    run.data = contents(item(1, organisation=OTHER_ORG), item(2, collection="elsewhere"))
+    await vault.sync(rt)
+    assert await vault.find(rt, "Household", NETFLIX) is None
+
+
+async def test_two_collections_of_one_name_are_none_and_named(fleet):
+    rt, run = fleet
+    data = contents(item(1, collection=ANNA))
+    data["collections"].append(
+        {"id": "x", "name": "anna", "organizationId": data["organisations"][0]["id"]}
+    )
+    run.data = data
+    result = await vault.sync(rt)
+    assert await vault.find(rt, "anna", NETFLIX) is None
+    assert {"kind": "duplicate_collection", "collection": "anna", "service": None} in (
+        result.status.needs_you)  # fmt: skip
+
+
+async def test_fields_beyond_name_and_password_come_from_custom_fields(fleet):
+    rt, run = fleet
+    run.data = contents(item(1, uris=("themoviedb.org",), fields={"api_key": "made-up-value-key"}))
+    await vault.sync(rt)
+    assert await vault.find(rt, "Household", services.load()["tmdb"]) == {
+        "api_key": "made-up-value-key"
+    }
+
+
+async def test_a_change_is_named_by_collection_and_service(fleet):
+    rt, run = fleet
+    assert (await vault.sync(rt)).changed == {("Household", "netflix")}, "new since connecting"
+    assert (await vault.sync(rt)).changed == set()
+    run.data = contents(item(1, revision="2026-12-22T00:00:00Z"))
+    assert (await vault.sync(rt)).changed == {("Household", "netflix")}
+    run.data = contents()
+    assert (await vault.sync(rt)).changed == {("Household", "netflix")}
+    assert (await vault.sync(rt)).changed == set()
+
+
+async def test_changes_are_known_after_a_restart(fleet):
+    rt, _run = fleet
+    await vault.sync(rt)
+    snapshot.forget(rt)
+    assert (await vault.sync(rt)).changed == set()
+
+
+async def test_a_value_is_in_memory_only(fleet, bao):
+    rt, _run = fleet
+    await vault.sync(rt)
+    status = await vault.status(rt)
+    kinds = ["vault_entry", "workload", "job", "incident", "audit"]
+    stored = json.dumps([rt.store.list(k) for k in kinds], default=str)
+    stored += json.dumps([rt.store.meta(setup.META)], default=str)
+    audit = json.dumps(rt.audit.entries(), default=str)
+    for text in (stored, audit, repr(status), repr(snapshot.held(rt))):
+        assert not any(s in text for s in SECRETS)
+
+
+async def test_vaultwarden_away_keeps_what_was_read(fleet):
+    rt, run = fleet
+    await vault.sync(rt)
+    run.error = "unreachable"
+    result = await vault.sync(rt)
+    assert result.status.state == "unreachable" and result.changed == set()
+    assert (await vault.find(rt, "Household", NETFLIX))["username"] == "made-up-value-user-1"
+
+
+async def test_vaultwarden_away_with_nothing_read_is_not_nowhere(fleet):
+    rt, run = fleet
+    snapshot.forget(rt)
+    run.error = "unreachable"
+    with pytest.raises(vault.VaultUnavailable):
+        await vault.find(rt, "Household", NETFLIX)
+
+
+async def test_without_a_running_application_it_is_unreachable(fleet):
+    rt, _run = fleet
+    snapshot.forget(rt)
+    rt.store.delete("workload", "vaultwarden")
+    with pytest.raises(vault.VaultUnavailable):
+        await vault.find(rt, "Household", NETFLIX)
+
+
+@pytest.mark.parametrize("role", [0, 1, 3, 4])
+async def test_a_role_that_sees_more_than_was_shared_drops_everything(fleet, role):
+    rt, run = fleet
+    await vault.sync(rt)
+    run.data = contents(item(1), role=role)
+    result = await vault.sync(rt)
+    assert result.status.state == "wrong_role" and result.changed == set()
+    with pytest.raises(vault.VaultUnavailable):
+        await vault.find(rt, "Household", NETFLIX)
+
+
+async def test_an_unconfirmed_account_is_named(fleet):
+    rt, run = fleet
+    run.data = contents(status=1)
+    result = await vault.sync(rt)
+    assert result.status.state == "setup"
+    assert {"kind": "not_confirmed", "collection": None, "service": None} in result.status.needs_you
+    with pytest.raises(vault.VaultUnavailable):
+        await vault.find(rt, "Household", NETFLIX)
+
+
+async def test_a_failed_sign_in_pauses_before_the_next_try(fleet, monkeypatch):
+    rt, run = fleet
+    now = [1000.0]
+    monkeypatch.setattr(snapshot, "_clock", lambda: now[0])
+    snapshot.forget(rt)
+    run.error = "rate_limited"
+    await vault.sync(rt)
+    calls = len(run.calls)
+    await vault.sync(rt)
+    with pytest.raises(vault.VaultUnavailable):
+        await vault.find(rt, "Household", NETFLIX)
+    assert len(run.calls) == calls, "no run while the pause lasts"
+    now[0] += snapshot.PAUSE + 1
+    run.error = None
+    assert (await vault.sync(rt)).status.state == "ok"
+
+
+async def test_runs_go_one_after_another(fleet):
+    rt, run = fleet
+    snapshot.forget(rt)
+    await asyncio.gather(vault.sync(rt), vault.sync(rt), vault.find(rt, "Household", NETFLIX))
+    assert run.most_at_once == 1
+
+
+async def test_status_says_what_is_there(fleet):
+    rt, _run = fleet
+    await vault.sync(rt)
+    status = await vault.status(rt)
+    assert status.connected and status.state == "ok" and status.organisation == "OpsTend"
+    assert status.collections == ["Household", "anna"] and status.last_sync
+
+
+async def test_lookups_do_not_start_a_run_each_while_it_is_away(fleet, monkeypatch):
+    rt, run = fleet
+    now = [1000.0]
+    monkeypatch.setattr(snapshot, "_clock", lambda: now[0])
+    snapshot.forget(rt)
+    run.error = "unreachable"
+    calls = len(run.calls)
+    for _ in range(3):
+        with pytest.raises(vault.VaultUnavailable):
+            await vault.find(rt, "Household", NETFLIX)
+    assert len(run.calls) == calls + 1
+    run.error = None
+    assert (await vault.sync(rt)).status.state == "ok", "Sync now is not held back by this"
+    snapshot.forget(rt)
+    now[0] += snapshot.RETRY + 1
+    assert await vault.find(rt, "Household", NETFLIX)
+
+
+async def test_somebody_elses_organisation_of_the_same_name_changes_nothing(fleet):
+    rt, run = fleet
+    data = contents(item(1), item(2, organisation=OTHER_ORG))
+    data["organisations"][1]["name"] = "OpsTend"
+    run.data = data
+    assert (await vault.sync(rt)).status.state == "ok"
+    assert (await vault.find(rt, "Household", NETFLIX))["username"] == "made-up-value-user-1"
+
+
+async def test_the_tag_is_read_without_regard_to_case(fleet):
+    rt, run = fleet
+    run.data = contents(item(1, uris=(), fields={"opstend": "Spotify"}))
+    await vault.sync(rt)
+    assert await vault.find(rt, "Household", SPOTIFY)
