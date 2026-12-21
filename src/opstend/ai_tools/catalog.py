@@ -39,6 +39,9 @@ class Tool:
     fixed: dict[str, Any] = field(default_factory=dict)  # always sent in the body
     host_access: bool = False  # an explicitly scoped host management token
     application_access: bool = False  # an explicitly scoped application maintenance token
+    # A changing tool: the path (same arguments, POST) that checks a call without preparing
+    # anything and answers its preview; Zorec's button is offered only when it passes.
+    check: str | None = None
 
     def input_schema(self) -> dict[str, Any]:
         properties = dict(self.params)
@@ -735,7 +738,10 @@ TOOLS: tuple[Tool, ...] = (
         "POST",
         "/api/proxmox/firewall/{cluster}/jobs",
         params={
-            "cluster": _id("Proxmox system (its cluster name)"),
+            "cluster": _id(
+                "Proxmox system: its cluster name, a node's name, or anything when there is "
+                "only one"
+            ),
             "scope": _text("The level.", enum=["cluster", "node", "guest"]),
             "name": _text(
                 "A node: its name. A guest: its id from list_vms_and_containers. The "
@@ -774,6 +780,7 @@ TOOLS: tuple[Tool, ...] = (
         required=("cluster", "scope"),
         role=Role.OPERATOR,
         changes=True,
+        check="/api/proxmox/firewall/{cluster}/check",
     ),
     Tool(
         "prepare_update_rollout",

@@ -137,6 +137,7 @@ def test_a_change_is_only_a_button_and_pressing_it_prepares_the_persons_job(clie
             "action": "prepare_vm_or_container_action",
             "params": arguments,
             "tool": "prepare_vm_or_container_action",
+            "preview": "",  # this tool has no check before it is offered
         }
     ]
     assert {j["id"] for j in client.get("/api/jobs").json()} == before  # nothing yet

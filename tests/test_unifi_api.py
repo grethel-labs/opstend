@@ -261,3 +261,45 @@ async def test_a_controller_without_the_tunnel_list_reports_it_as_a_gap() -> Non
         assert snapshot.devices  # the rest is read as before
     finally:
         await source.close()
+
+
+async def test_what_the_controller_offers_for_its_firewall_is_read_from_its_own_api_spec():
+    """Whether OpsTend could change UniFi firewall policies: the controller's own OpenAPI
+    document says which methods it serves. Read only; nothing is changed."""
+    seen: list[tuple[str, str]] = []
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        seen.append((request.method, request.url.path))
+        assert request.headers["X-API-Key"] == "k"
+        if request.url.path == "/proxy/network/api-docs/integration.json":
+            return httpx.Response(200, json={"info": {"version": "10.1.68"}, "paths": {
+                "/v1/sites/{siteId}/firewall/policies": {"get": {}, "post": {}},
+                "/v1/sites/{siteId}/firewall/policies/{firewallPolicyId}": {
+                    "get": {}, "put": {}, "patch": {}, "delete": {}, "parameters": []},
+                "/v1/sites/{siteId}/firewall/zones": {"get": {}},
+                "/v1/sites/{siteId}/devices": {"get": {}},
+            }})  # fmt: skip
+        return httpx.Response(404)
+
+    source = UnifiApi("u", "UniFi", "https://192.0.2.1", "k",
+                      transport=httpx.MockTransport(handle))  # fmt: skip
+    found = await source.firewall_api()
+    assert found == {
+        "version": "10.1.68",
+        "paths": {
+            "/v1/sites/{siteId}/firewall/policies": ["GET", "POST"],
+            "/v1/sites/{siteId}/firewall/policies/{firewallPolicyId}": [
+                "DELETE", "GET", "PATCH", "PUT"],
+            "/v1/sites/{siteId}/firewall/zones": ["GET"],
+        },
+        "writes_policies": True,
+    }  # fmt: skip
+    assert all(method == "GET" for method, _ in seen)
+
+
+async def test_a_controller_without_the_spec_says_so():
+    source = UnifiApi("u", "UniFi", "https://192.0.2.1", "k",
+                      transport=httpx.MockTransport(lambda r: httpx.Response(404)))  # fmt: skip
+    found = await source.firewall_api()
+    assert found["writes_policies"] is False and found["paths"] == {}
+    assert "404" in found["problem"]

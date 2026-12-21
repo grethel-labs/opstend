@@ -68,6 +68,8 @@ class ProposedAction:
     # Set when it is one of OpsTend's tools: `params` are then its arguments, and the
     # button prepares it through /api/zorec/prepare.
     tool: str = ""
+    # What the button would prepare, checked when it was offered (`Tool.check`).
+    preview: str = ""
 
 
 UI_KINDS = ("navigate", "highlight", "fill", "diagram")
@@ -1155,7 +1157,13 @@ class Zorec:
             "model",
             ruled.links if ruled else [],
             [
-                ProposedAction(o["title"], o["tool"], o["arguments"], tool=o["tool"])
+                ProposedAction(
+                    o["title"],
+                    o["tool"],
+                    o["arguments"],
+                    tool=o["tool"],
+                    preview=o.get("preview", ""),
+                )
                 for o in found.offers
             ],
             reply.model,

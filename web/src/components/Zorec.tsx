@@ -16,7 +16,7 @@ type Ui = { kind: "navigate" | "highlight" | "fill" | "diagram"; target: string;
 type Answer = {
   text: string; source: "rules" | "model"; model: string | null; provider: string | null; seconds: number | null;
   links: { label: string; href: string }[];
-  actions: { title: string; action: string; params: Record<string, unknown>; tool?: string }[];
+  actions: { title: string; action: string; params: Record<string, unknown>; tool?: string; preview?: string }[];
   used?: string[];
   ui: Ui[];
   commands?: Cmd[];
@@ -615,11 +615,21 @@ export function Zorec({ fleet }: { fleet: FleetState | null }) {
                       else { setSketches((s) => [...s, { label: u.label, source: u.value }]); setSketch(sketches.length); }
                     }}><Icon name="diagram" size={14} />{u.label || t("Diagram")}</button>
                   ))}
-                  {m.answer.actions.map((a, j) => (
+                  {m.answer.actions.filter((a) => !a.preview).map((a, j) => (
                     <button key={j} className="btn small primary" onClick={() => act(m.id, a)}><Icon name="arrow" size={14} />{a.title}</button>
                   ))}
                 </div>
               )}
+              {m.answer?.actions.filter((a) => a.preview).map((a, j) => (
+                // A change Zorec checked already: what it would do, and one clear button.
+                <div key={`p${j}`} className="card offer" data-testid="zorec-offer">
+                  <b>{a.title}</b>
+                  <pre className="offer-preview">{a.preview}</pre>
+                  <button className="btn primary" onClick={() => act(m.id, a)}>
+                    <Icon name="arrow" size={14} />{t("Prepare for approval")}
+                  </button>
+                </div>
+              ))}
               {m.cmds?.map((c, i) => (
                 <CommandCard key={i} c={c}
                   onRun={() => runCmd(m.id, i, true).then(() => followUp(m.id))}

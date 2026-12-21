@@ -7,6 +7,7 @@ person presses one. And it has tools of its own for acting in the app.
 
 from __future__ import annotations
 
+import dataclasses
 import re
 import secrets
 from collections.abc import Awaitable, Callable, Sequence
@@ -153,9 +154,16 @@ def offers(toolbox: Toolbox, found: Collected, *, agent: bool = False) -> list[s
                 return await toolbox.prepare(tool, arguments, label or tool.title)
             if len(found.offers) >= 5:
                 raise bridge.ToolError("five buttons are enough for one answer")
-            found.offers.append(
-                {"title": label or tool.title, "tool": tool.name, "arguments": arguments}
-            )
+            preview = await _checked(toolbox, tool, arguments)
+            entry = {"title": label or tool.title, "tool": tool.name, "arguments": arguments}
+            if preview:
+                entry["preview"] = preview
+            found.offers.append(entry)
+            if preview:
+                return (
+                    "The person now has a button for this, with this preview. Nothing has "
+                    "happened yet.\n" + preview
+                )
             if agent:
                 return (
                     "Recorded as a proposal. Nothing was prepared: this access may only look. "
@@ -185,6 +193,23 @@ def offers(toolbox: Toolbox, found: Collected, *, agent: bool = False) -> list[s
         return server.Local(spec, offer)
 
     return [make(tool) for tool in toolbox.changing(human_admin_offer=not agent)]
+
+
+async def _checked(toolbox: Toolbox, tool: Tool, arguments: dict[str, Any]) -> str:
+    """Ask the tool's check whether its button would work: raises `ToolError` with the
+    reason when not, so that the model hears it now. The check may name the target as it
+    really is (a Proxmox system by its cluster name): the button then uses that."""
+    if tool.check is None:
+        return ""
+    found = await bridge.call(
+        toolbox.app, toolbox.session, dataclasses.replace(tool, path=tool.check), arguments
+    )
+    if not isinstance(found, dict):
+        return ""
+    for name in tool.params:
+        if name in found and name in arguments and f"{{{name}}}" in tool.path:
+            arguments[name] = found[name]
+    return str(found.get("effect") or "")[:4000]
 
 
 def app_tools(

@@ -370,6 +370,7 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `POST /api/network/sources` | admin | Add a network source |
 | `GET /api/network/source-types` | viewer | The kinds of network source that can be added, with the standard each uses, what it reads and changes, how it was tested and the fields to fill in |
 | `POST /api/network/sources/certificate` | admin | The SHA-256 fingerprint of the certificate at an `https://` address, for the person to compare with the one the device shows before anything is sent to it |
+| `GET /api/network/sources/{source_id}/firewall-api` | admin | What a network source's controller serves for its firewall (UniFi: from its own API document): which paths and methods, and whether OpsTend could change policies there |
 | `DELETE /api/network/sources/{source_id}` | admin | Remove a network source added in the web app, with its sealed secrets |
 | `GET /api/proxmox` | viewer | Connected Proxmox clusters: nodes, quorum, votes and highly available guests |
 | `POST /api/proxmox/preflight` | admin | Check whether standalone Proxmox nodes can form a cluster |
@@ -378,6 +379,7 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `POST /api/proxmox/guests/{guest_id}/ha` | operator | Preview turning high availability of a guest on or off |
 | `GET /api/proxmox/firewall/{cluster_id}` | viewer | The Proxmox firewall of one system: every level with what it holds, as read now |
 | `POST /api/proxmox/firewall/{cluster_id}/jobs` | operator | Prepare a change of the Proxmox firewall at one level (the datacenter, a node, a guest - also one OpsTend did not create) |
+| `POST /api/proxmox/firewall/{cluster_id}/check` | operator | Whether a firewall change could be prepared, and its preview - without preparing anything (for Zorec's button, before it is offered) |
 | `GET /api/hosts/{host_id}/containers` | viewer | What a Proxmox host last said about containers for applications |
 | `PUT /api/hosts/{host_id}/containers` | admin | Which bridge, addresses, storage and guest numbers OpsTend may use on this host |
 | `POST /api/hosts/{host_id}/containers/check` | operator | Ask a Proxmox host again what it offers for containers (programs, firewall, storage) |
@@ -3097,6 +3099,33 @@ Body (`opstend__proxmox__firewall_write__Change`):
 | `management` | list of string |  |  |
 | `services` | list of ServiceChoice |  |  |
 
+### `POST /api/proxmox/firewall/{cluster_id}/check`
+
+Whether a firewall change could be prepared, and its preview - without
+preparing anything (for Zorec's button, before it is offered).
+
+Role: **operator**.
+
+| Parameter | In | Type | Required |
+| --- | --- | --- | --- |
+| `cluster_id` | path | string | yes |
+
+Body (`opstend__proxmox__firewall_write__Change`):
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `scope` | `cluster` \\| `node` \\| `guest` | **required** |  |
+| `name` | string |  |  |
+| `options` | map to string \\| integer \\| boolean |  |  |
+| `rules` | list of object |  |  |
+| `add_rules` | list of object |  |  |
+| `aliases` | map to string |  |  |
+| `ipsets` | map to list of string |  |  |
+| `groups` | map to list of object |  |  |
+| `deadline` | integer |  |  |
+| `management` | list of string |  |  |
+| `services` | list of ServiceChoice |  |  |
+
 ## Applications
 
 ### `GET /api/workloads/{workload_id}/publications`
@@ -4418,6 +4447,18 @@ Body (`CertificateQuestion`):
 | Field | Type | Default | Meaning |
 | --- | --- | --- | --- |
 | `url` | string | **required** |  |
+
+### `GET /api/network/sources/{source_id}/firewall-api`
+
+What a network source's controller serves for its firewall (UniFi: from its own
+API document): which paths and methods, and whether OpsTend could change policies
+there. Reads only.
+
+Role: **admin**.
+
+| Parameter | In | Type | Required |
+| --- | --- | --- | --- |
+| `source_id` | path | string | yes |
 
 ### `DELETE /api/network/sources/{source_id}`
 

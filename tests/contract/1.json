@@ -407,6 +407,12 @@
    "required": [],
    "body": []
   },
+  "GET /api/network/sources/{source_id}/firewall-api": {
+   "required": [
+    "path:source_id"
+   ],
+   "body": []
+  },
   "GET /api/network/topology": {
    "required": [],
    "body": []
@@ -1949,6 +1955,25 @@
     "members",
     "name",
     "passwords"
+   ]
+  },
+  "POST /api/proxmox/firewall/{cluster_id}/check": {
+   "required": [
+    "path:cluster_id",
+    "body:scope"
+   ],
+   "body": [
+    "add_rules",
+    "aliases",
+    "deadline",
+    "groups",
+    "ipsets",
+    "management",
+    "name",
+    "options",
+    "rules",
+    "scope",
+    "services"
    ]
   },
   "POST /api/proxmox/firewall/{cluster_id}/jobs": {
