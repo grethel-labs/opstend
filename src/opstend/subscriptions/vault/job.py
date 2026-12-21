@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import secrets
+from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
 from pydantic import BaseModel, SecretStr
@@ -25,6 +26,7 @@ CONNECT = "subscriptions.vault.connect"
 DISCONNECT = "subscriptions.vault.disconnect"
 TARGET = "subscriptions:vault"
 STAGED = "vault_setup"  # store: the sign-in of a job that waits, sealed
+BEING_MADE = timedelta(minutes=5)  # a sign-in this young may not have its job yet
 CODES = (
     "not_an_api_key", "no_password_manager", "no_openbao", "no_organisation", "not_confirmed",
     "wrong_role", *client.CODES, client.UNSUPPORTED,
@@ -180,7 +182,8 @@ def register(rt: Runtime) -> None:
 
 async def tick(rt: Runtime) -> None:
     """Every 15 minutes on the leader: clear a sign-in no job waits for (a leader that
-    stopped between the two writes), and read the password manager when connected."""
+    stopped between the two writes), and read the password manager when connected. A young
+    one is left: `request` writes it before its job."""
     waiting = {
         str(step.params.get("staged"))
         for job in rt.engine.list(open_only=True)
@@ -188,7 +191,8 @@ async def tick(rt: Runtime) -> None:
         for step in job.steps
     }
     for doc in rt.store.list(STAGED):
-        if doc["id"] not in waiting:
+        young = datetime.now(UTC) - datetime.fromisoformat(doc["updated_at"]) < BEING_MADE
+        if doc["id"] not in waiting and not young:
             await _drop(rt, doc["id"])
     if setup.connection(rt) is not None:
         await snapshot.sync(rt)

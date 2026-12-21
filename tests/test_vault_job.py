@@ -3,6 +3,8 @@ whatever becomes of the job."""
 
 # ruff: noqa: F811 - the fixtures imported from other tests are used as arguments
 
+from datetime import UTC, datetime, timedelta
+
 import pytest
 
 from opstend.core.jobs import JobState
@@ -140,8 +142,7 @@ async def test_the_run_reads_only_when_connected_and_clears_what_no_job_waits_fo
     rt, run, _bao = ready
     await job.tick(rt)
     assert run.calls == []
-    orphan = {"id": "gone", "sealed": rt.vault.inside("gone", "x", "made-up", "made-up")["sealed"]}
-    await rt.write({"op": "put", "kind": job.STAGED, "id": "gone", "data": orphan})
+    await leftover(rt, "gone", age=timedelta(hours=1))
     proposed = await job.request(rt, "ada", body())
     await job.tick(rt)
     assert [d["id"] for d in staged(rt)] == [proposed.steps[0].params["staged"]]
@@ -149,6 +150,21 @@ async def test_the_run_reads_only_when_connected_and_clears_what_no_job_waits_fo
     before = len(run.calls)
     await job.tick(rt)
     assert len(run.calls) == before + 1
+
+
+async def leftover(rt, staged, age):
+    """A sign-in no job waits for, written `age` ago."""
+    doc = rt.vault.inside(staged, "x", "made-up", job.STAGED)
+    doc["updated_at"] = (datetime.now(UTC) - age).isoformat()
+    await rt.write({"op": "put", "kind": job.STAGED, "id": staged, "data": doc})
+
+
+async def test_the_run_leaves_a_sign_in_whose_job_is_only_about_to_be_made(ready):
+    """`request` writes the sign-in, then the job: the tick may fall between the two."""
+    rt, _run, _bao = ready
+    await leftover(rt, "young", age=timedelta(seconds=30))
+    await job.tick(rt)
+    assert [d["id"] for d in staged(rt)] == ["young"]
 
 
 def test_every_code_has_a_sentence():
