@@ -21,7 +21,8 @@ export function ConfigTab({ workload, adapter, jobs, state }: { workload: string
   const [closed, setClosed] = useState<string | null>(null);
   const waiting = activeJob(jobs);
   const jobId = made ?? waiting?.id ?? null;
-  const { data: job, reload: reloadJob } = useData<Job>(jobId && jobId !== closed ? `/api/jobs/${jobId}` : null, ["job"]);
+  const { data: read, reload: reloadJob } = useData<{ job: Job }>(jobId && jobId !== closed ? `/api/jobs/${jobId}` : null, ["job"]);
+  const job = read?.job ?? null; // GET /api/jobs/{id} answers { job, events }
   const shownJob = job && job.id === jobId && jobId !== closed ? job : null;
   const settled = useRef<string | null>(null);
 
@@ -40,6 +41,15 @@ export function ConfigTab({ workload, adapter, jobs, state }: { workload: string
     setPending((p) => (shownJob.state === "succeeded" ? NOTHING : { ...p, secrets: {} }));
     state.reload();
   }, [shownJob?.id, shownJob?.state]);
+
+  // A value that is now what runs is no longer a change (after a reload, or a change made elsewhere).
+  useEffect(() => {
+    const items = state.data?.blocks.flatMap((b) => b.items) ?? [];
+    setPending((p) => {
+      const settings = Object.fromEntries(Object.entries(p.settings).filter(([name, v]) => items.find((i) => i.name === name)?.value !== v));
+      return Object.keys(settings).length === Object.keys(p.settings).length ? p : { ...p, settings };
+    });
+  }, [state.data]);
 
   const config = state.data;
   if (state.status === "error" && !config) return <div className="banner warn" role="alert">{state.error}</div>;

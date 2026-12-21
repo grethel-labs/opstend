@@ -22,8 +22,9 @@ async function mock(page: Page, over: Partial<Mock> = {}): Promise<Mock> {
     await r.fulfill({ json: configJob("previewed") });
   });
   // A job read again carries what it changes: names of settings, ids of secrets, never values.
-  await page.route("**/api/jobs/job-config-1", (r) => r.fulfill({ json: m.detailJob
-    ? configJob(m.job ?? "previewed", { log_level: "debug" }, { ntfy_token: "secret-id-1" }) : configJob(m.job ?? "previewed") }));
+  // As the server answers it: the job with its events.
+  await page.route("**/api/jobs/job-config-1", (r) => r.fulfill({ json: { events: [], job: m.detailJob
+    ? configJob(m.job ?? "previewed", { log_level: "debug" }, { ntfy_token: "secret-id-1" }) : configJob(m.job ?? "previewed") } }));
   await page.route("**/api/jobs/job-config-1/approve", async (r) => {
     m.job = "running";
     await r.fulfill({ json: configJob("running") });
