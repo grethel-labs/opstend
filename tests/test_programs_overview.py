@@ -224,7 +224,7 @@ def test_an_instance_in_the_contracts_form():
     found = programs.instance(w, {"whoami": adapter("whoami")}, {"linux:a": "host-a"}, None)
     assert set(found) == {
         "workload", "name", "variant", "version", "host_name", "environment", "state",
-        "role", "expires_at", "checks_passed", "policy", "update",
+        "role", "expires_at", "checks_passed", "policy", "update", "job",
     }  # fmt: skip
     assert found["variant"] == "whoami" and found["host_name"] == "host-a"
     assert found["environment"] == "sandbox" and found["checks_passed"] is True
@@ -528,3 +528,90 @@ def test_fit_names_the_weightiest_reason_first(demo):
         assert "gpu" in why[gpu]["nuc-a"], "no GPU there either, though room enough"
     assert "MB memory" in why["inference-gateway"]["edge-01"]
     assert why["inference-gateway-remote"]["edge-01"] == "only 0.8 CPU free, 1.8 needed"
+
+
+# -- Instance.job ------------------------------------------------------------------------
+
+
+def titled(state, title, minutes=1):
+    return Job(title=title, category="workload", target="workload/who", state=state,
+               created_at=NOW - timedelta(minutes=minutes))  # fmt: skip
+
+
+def test_the_newest_open_job_of_an_instance_is_its_job():
+    found = programs.job_of(
+        workload(state=WorkloadState.DRAFT),
+        [titled(JobState.AWAITING_APPROVAL, "Start Who", 1),
+         titled(JobState.SCHEDULED, "Start Who later", 5),
+         titled(JobState.FAILED, "Start Who before", 9)],
+    )  # fmt: skip
+    assert found is not None
+    assert (found["state"], found["title"]) == ("awaiting_approval", "Start Who")
+    assert set(found) == {"id", "state", "title"}
+
+
+def test_an_instance_that_does_not_run_shows_the_job_that_ended_without_success():
+    w = workload(state=WorkloadState.DRAFT)
+    found = programs.job_of(w, [titled(JobState.REJECTED, "Start Who")])
+    assert found is not None and found["state"] == "rejected"
+
+
+def test_a_job_that_succeeded_is_no_news():
+    """A stopped instance whose last job (stopping it) succeeded: its own state says all;
+    the tile is only pointed at a job that waits or did not go through."""
+    stopped = workload(state=WorkloadState.STOPPED)
+    assert programs.job_of(stopped, [titled(JobState.SUCCEEDED, "Stop Who")]) is None
+
+
+def test_a_running_instance_shows_only_an_open_job():
+    running = workload()
+    assert programs.job_of(running, [titled(JobState.FAILED, "Update Who")]) is None
+    found = programs.job_of(running, [titled(JobState.RUNNING, "Back up Who")])
+    assert found is not None and found["state"] == "running"
+
+
+def test_a_previewed_job_or_one_of_another_instance_does_not_count():
+    other = titled(JobState.AWAITING_APPROVAL, "Start Other")
+    other.target = "workload/other"
+    shown = programs.job_of(workload(), [titled(JobState.PREVIEWED, "Start Who"), other])
+    assert shown is None
+
+
+def test_a_sandbox_waiting_for_approval_says_so_until_it_is_rejected(demo):
+    request = {"adapter": "whoami", "id": "try", "name": "Try", "environment": "sandbox"}
+    started = demo.post("/api/workloads", json=request).json()
+    assert started["state"] == "awaiting_approval"
+
+    def shown(path):
+        found = [i for p in demo.get(path).json().get("programs", [demo.get(path).json()])
+                 for i in p["instances"] if i["workload"] == "try-sbx"]  # fmt: skip
+        assert len(found) == 1
+        return found[0]
+
+    waiting = shown("/api/apps/overview")
+    assert waiting["state"] == "draft"
+    assert waiting["job"] == {"id": started["id"], "state": "awaiting_approval",
+                              "title": started["title"]}  # fmt: skip
+    assert shown("/api/apps/programs/whoami")["job"] == waiting["job"]
+    assert (
+        demo.post(f"/api/jobs/{started['id']}/reject", json={"reason": "Not now"}).status_code
+        == 200
+    )
+    assert shown("/api/apps/overview")["job"]["state"] == "rejected"
+
+
+def test_the_demo_shows_a_sandbox_waiting_for_approval_and_one_rejected(demo):
+    """The page's job states with real demo data (and so in the online demo too)."""
+    shown = {
+        i["workload"]: i
+        for p in demo.get("/api/apps/overview").json()["programs"]
+        for i in p["instances"]
+    }
+    waiting, rejected = shown["speech-try-sbx"], shown["speech-old-sbx"]
+    for one in (waiting, rejected):
+        assert (one["environment"], one["state"]) == ("sandbox", "draft")
+    assert waiting["job"]["state"] == "awaiting_approval"
+    assert rejected["job"]["state"] == "rejected"
+    assert (
+        demo.get(f"/api/jobs/{waiting['job']['id']}").json()["job"]["state"] == "awaiting_approval"
+    )
