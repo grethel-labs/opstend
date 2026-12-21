@@ -413,7 +413,9 @@ job with fixed steps. A person approves it, and no AI decides anything in it:
 
 The last battery, with each value and limit, is shown under **Models**.
 
-Switching only the profile is the same job without step 1 and without deleting anything.
+Switching only the profile is the same job without deleting anything, and without step 1
+unless the engine is missing a file of the model (seen live: an engine that had pruned the
+MTP head while it ran long); then step 1 fetches it first.
 
 ### Through Zorec
 
