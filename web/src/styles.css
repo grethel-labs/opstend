@@ -660,3 +660,5 @@ section[data-testid^="section-"] .app-grid { margin-top: 10px; }
 .sub-setup .sub-form { margin-top: 8px; max-width: 520px; }
 .secret-field { display: flex; gap: 6px; align-items: center; min-width: 0; }
 .secret-field .field { flex: 1; min-width: 0; }
+.install-bindings { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--line); }
+.install-bindings h3 { margin: 0; }

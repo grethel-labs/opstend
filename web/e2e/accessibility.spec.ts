@@ -94,6 +94,10 @@ for (const [lang, scheme] of [["de", "light"], ["en", "dark"]] as const) {
       await page.reload();
       await expect(page.getByTestId("sub-vault-state")).toHaveClass(/bad/);
       expect(await violations(page)).toEqual([]);
+      // The installation with its choice of entry.
+      await settled(page, "/apps/install/media-library");
+      await expect(page.getByTestId("install-bind-tmdb")).toBeVisible();
+      expect(await violations(page)).toEqual([]);
     });
   });
 }
