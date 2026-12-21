@@ -1,6 +1,7 @@
 // Answers of GET /api/workloads/{id}/config in the shape of the contract (docs/design-app-config.md),
 // for the tests until the demo server has its own. The server's demo data is written by its backend.
 import type { Job } from "../src/api";
+import type { AppsSecrets } from "../src/config/apps";
 import type { AppConfig, ConfigItem } from "../src/config/types";
 
 const item = (name: string, label: string, over: Partial<ConfigItem> = {}): ConfigItem => ({
@@ -57,3 +58,16 @@ export const configJob = (state: string, settings: Record<string, unknown> = { l
   steps: [{ action: "workload.configure", params: { workload: "mqtt-broker", settings, secrets }, title: "Change the settings on a copy first",
     state: "pending", effect: "", error: null, started_at: null, finished_at: null }],
 });
+
+// GET /api/secrets/applications: one application of each state.
+export const answer: AppsSecrets = {
+  applications: [
+    { id: "jellyfin", name: "Jellyfin", settings: 6, secrets: 2, subscriptions: 0, state: "complete", path: "opstend/apps/jellyfin/", needs: [] },
+    { id: "paperless", name: "Paperless", settings: 9, secrets: 5, subscriptions: 0, state: "needs_you", path: "opstend/apps/paperless/",
+      needs: [{ name: "mail_password", kind: "missing", text: "Password of the mail account is required and not set." }] },
+    { id: "mqtt-broker", name: "MQTT Broker", settings: 4, secrets: 3, subscriptions: 2, state: "needs_you", path: "opstend/apps/mqtt-broker/",
+      needs: [{ name: "spotify", kind: "unbound", text: "Spotify has no entry for the household." }, { name: "bridge", kind: "newer", text: "A secret of adapter version 1.3.0 waits." }] },
+    { id: "ws-tv", name: "Workstation ws-tv", settings: 11, secrets: 3, subscriptions: 4, state: "waits", path: "opstend/apps/ws-tv/", needs: [] },
+  ],
+};
+

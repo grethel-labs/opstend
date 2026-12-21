@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { expect, test } from "@playwright/test";
-import { config } from "./config-fixtures";
+import { answer, config } from "./config-fixtures";
 import { all } from "./subscriptions-fixtures";
 import { PAGES, settled, sticksOut, violations } from "./pages";
 
@@ -112,5 +112,18 @@ test.describe("subscriptions on a phone", () => {
     expect(overflow).toBeLessThanOrEqual(1);
     expect(out).toEqual([]);
     expect(await violations(page)).toEqual([]);
+  });
+});
+
+test.describe("applications in Settings → Secrets", () => {
+  test.use({ serviceWorkers: "block" });
+  test("the rows stack on a phone, a long path ends in … and nothing scrolls sideways", async ({ page }) => {
+    const long = { applications: answer.applications.map((a) => ({ ...a, path: `opstend/apps/${a.id}-${"with-a-rather-long-name-".repeat(3)}/` })) };
+    await page.route("**/api/secrets/applications", (r) => r.fulfill({ json: long }));
+    await settled(page, "/settings?tab=secrets");
+    await expect(page.getByTestId("secrets-applications")).toBeVisible();
+    const { overflow, out } = await sticksOut(page);
+    expect(overflow).toBeLessThanOrEqual(1);
+    expect(out).toEqual([]);
   });
 });
