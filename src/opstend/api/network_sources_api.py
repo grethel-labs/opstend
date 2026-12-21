@@ -187,6 +187,19 @@ def routes(
         rt.publish({"type": "tick"})
         return {"id": source_id, "counts": counts}
 
+    @app.get("/api/network/sources/{source_id}/firewall-api")
+    async def firewall_api(source_id: str, _: Any = Depends(admin)) -> dict[str, Any]:
+        """What a network source's controller serves for its firewall (UniFi: from its own
+        API document): which paths and methods, and whether OpsTend could change policies
+        there. Reads only."""
+        found = next((s for s in network_modules.sources(rt) if s.id == source_id), None)
+        if found is None:
+            raise HTTPException(404, tr("There is no such network source."))
+        probe = getattr(found, "firewall_api", None)
+        if probe is None:
+            raise HTTPException(409, tr("This source cannot say what its firewall offers."))
+        return dict(await probe())
+
     @app.delete("/api/network/sources/{source_id}")
     async def remove_source(source_id: str, s: Any = Depends(admin)) -> dict[str, bool]:
         """Remove a network source added in the web app, with its sealed secrets. What only it

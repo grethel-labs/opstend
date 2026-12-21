@@ -407,6 +407,12 @@
    "required": [],
    "body": []
   },
+  "GET /api/network/sources/{source_id}/firewall-api": {
+   "required": [
+    "path:source_id"
+   ],
+   "body": []
+  },
   "GET /api/network/topology": {
    "required": [],
    "body": []

@@ -240,6 +240,35 @@ class UnifiApi:
             self.actions = self.actions | self._private.actions
             self.reads = self.reads | self._private.reads
 
+    async def firewall_api(self) -> dict[str, Any]:
+        """What the controller serves for its firewall, from its own OpenAPI document
+        (`api-docs/integration.json`): path -> methods, and whether policies can be
+        created, changed and removed. Read only: it shows what OpsTend could do there."""
+        spec_path = self._prefix.removesuffix("/integration/v1") + "/api-docs/integration.json"
+        out: dict[str, Any] = {"version": "", "paths": {}, "writes_policies": False}
+        try:
+            response = await self._client.get(spec_path)
+        except httpx.HTTPError as exc:
+            return {**out, "problem": type(exc).__name__}
+        if response.status_code != 200:
+            return {**out, "problem": f"HTTP {response.status_code}"}
+        try:
+            spec = _object(response.json())
+        except ValueError:
+            return {**out, "problem": "not JSON"}
+        verbs = {"get", "post", "put", "patch", "delete"}
+        paths = {
+            str(path): sorted(m.upper() for m in _object(ops) if m in verbs)
+            for path, ops in _object(spec.get("paths")).items()
+            if "/firewall/" in str(path)
+        }
+        methods = {m for p, ms in paths.items() if "/firewall/policies" in p for m in ms}
+        return {
+            "version": str(_object(spec.get("info")).get("version") or "")[:40],
+            "paths": dict(sorted(paths.items())),
+            "writes_policies": {"POST", "DELETE"} <= methods and bool({"PUT", "PATCH"} & methods),
+        }
+
     async def _pages(self, path: str) -> list[dict[str, Any]]:
         rows: list[dict[str, Any]] = []
         while True:
