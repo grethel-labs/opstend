@@ -7,6 +7,8 @@ import { href, useT } from "../lib";
 export type SettingSpec = {
   name: string; label: string; type: "string" | "number" | "boolean" | "secret" | "select"; help: string; options: string[];
   required: boolean; default: unknown; generate?: boolean; template?: string | null;
+  // Filled from a subscription credential of the household or a person.
+  subscription?: { service: string; field: string } | null;
 };
 export type ActionSpec = {
   id: string; label: string; help: string; service: string; command: string[];

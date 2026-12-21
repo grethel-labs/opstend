@@ -140,3 +140,16 @@ test.describe("the password manager's card on a phone", () => {
     expect(out).toEqual([]);
   });
 });
+
+test.describe("the installation's choice of entry on a phone", () => {
+  test.use({ serviceWorkers: "block" });
+  test("the binding of the film database's key fits, nothing scrolls sideways", async ({ page }) => {
+    await page.route("**/api/subscriptions", (r) => r.fulfill({ json: all() }));
+    await settled(page, "/apps/install/media-library");
+    await expect(page.getByTestId("install-bind-tmdb")).toBeVisible();
+    const { overflow, out } = await sticksOut(page);
+    expect(overflow).toBeLessThanOrEqual(1);
+    expect(out).toEqual([]);
+    expect(await violations(page)).toEqual([]);
+  });
+});

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { RunCatalogTrial } from "../components/RunCatalogTrial";
-import { api, type Guest, type Job } from "../api";
+import { api, ApiError, type Guest, type Job } from "../api";
 import { Diagram } from "../components/Diagram";
 import { ConsolePanel } from "../components/ConsolePanel";
 import { Icon } from "../components/Icon";
@@ -18,6 +18,9 @@ import { SourceBuildCard, type BuiltRecord, type SourceBuildSpec } from "../comp
 import { shopPath } from "../shop/routes";
 import { AppPublicEntries } from "./PublicEntry";
 import { ConfigTab } from "../config/ConfigTab";
+import { defaultBindings, fromSubscription, InstallBindings, subscribedServices } from "../config/InstallBindings";
+import { InstallBindingsSummary } from "../config/InstallBindingsSummary";
+import type { Subscriptions } from "../subscriptions/model";
 import { useConfig } from "../config/useConfig";
 import { Card, Dialog, Empty, Loading, Pill, Tabs, useJobFlow } from "../components/ui";
 import { href, useCan, useData, useRoute, useSession, useT, when, useLang } from "../lib";
@@ -125,6 +128,10 @@ export function InstallWizard({ adapterId, shop }: { adapterId: string; shop?: S
   const { data: entry, reload: reloadAdapter } = useData<Adapter>(`/api/catalog/${encodeURIComponent(adapterId)}`, []);
   const adapter = (wantsPending ? entry?.pending : entry) as Adapter | null | undefined;
   const { data: existing } = useData<Workload[]>("/api/workloads", []);
+  // Settings taken from a subscription: which entry each service uses (`subscriptions` of the request).
+  const services = useMemo(() => subscribedServices(adapter?.settings ?? []), [adapter]);
+  const { data: subs, error: subsError } = useData<Subscriptions>(services.size ? "/api/subscriptions" : null, []);
+  const [bindings, setBindings] = useState<Record<string, string> | null>(null);
   const ids = ["settings", "where", "check"];
   const [step, setStep] = useState(0);
   const cur = ids[step];
@@ -153,9 +160,22 @@ export function InstallWizard({ adapterId, shop }: { adapterId: string; shop?: S
     setSettings(Object.fromEntries(adapter.settings.filter((s) => s.type !== "secret" && s.default != null).map((s) => [s.name, s.default])));
     if (!["curated", "approved"].includes(adapter.status)) setEnvironment("sandbox");
   }, [adapter]);
+  // The household's entry where there is one, else typed in; once the list is read. When it cannot
+  // be read, everything is typed in, and the page says why.
+  useEffect(() => {
+    if (bindings === null && services.size && (subs !== null || subsError !== null)) setBindings(defaultBindings([...services.keys()], subs));
+  }, [services, subs, subsError, bindings]);
+  const bound = useMemo(() => bindings ?? {}, [bindings]); // one object while unchanged: `request` feeds the preview
 
-  const request = useMemo(() => ({ adapter: adapterId, id, name, settings, secrets, resources, devices, network, connections, environment, host, assessment, pending: wantsPending, runtime }),
-    [adapterId, id, name, settings, secrets, resources, devices, network, connections, environment, host, assessment, wantsPending, runtime]);
+  const request = useMemo(() => {
+    // What comes from a subscription is not sent typed: the server refuses both at once.
+    const taken = new Set((adapter?.settings ?? []).filter((s) => fromSubscription(s, bound)).map((s) => s.name));
+    const keep = <V,>(values: Record<string, V>) => Object.fromEntries(Object.entries(values).filter(([k]) => !taken.has(k)));
+    return {
+      adapter: adapterId, id, name, settings: keep(settings), secrets: keep(secrets), resources, devices, network, connections, environment, host, assessment, pending: wantsPending, runtime,
+      ...(services.size && subs ? { subscriptions: bound } : {}),
+    };
+  }, [adapterId, adapter, id, name, settings, secrets, resources, devices, network, connections, environment, host, assessment, wantsPending, runtime, services, subs, bound]);
 
   useEffect(() => {
     if (step < ids.indexOf("where")) return;
@@ -171,8 +191,10 @@ export function InstallWizard({ adapterId, shop }: { adapterId: string; shop?: S
   const names: Record<string, string> = { settings: t("Settings"), where: t("Where and how"), check: t("Check") };
   const steps = [...(shop?.hasVariant ? [t("Variant")] : []), ...ids.map((x) => names[x])];
   const lead = shop?.hasVariant ? 1 : 0;
-  const missingSecret = adapter.settings.some((s) => s.type === "secret" && s.required && !s.generate && !s.template && !secrets[s.name]);
-  const missingValue = adapter.settings.some((s) => s.type !== "secret" && s.type !== "boolean" && s.required && !s.generate && !s.template && String(settings[s.name] ?? "").trim() === "");
+  const typed = adapter.settings.filter((s) => !fromSubscription(s, bound));
+  const missingSecret = typed.some((s) => s.type === "secret" && s.required && !s.generate && !s.template && !secrets[s.name]);
+  const missingValue = typed.some((s) => s.type !== "secret" && s.type !== "boolean" && s.required && !s.generate && !s.template && String(settings[s.name] ?? "").trim() === "");
+  const waitsForBindings = services.size > 0 && bindings === null;
   const idOk = /^[a-z0-9][a-z0-9-]{0,30}$/.test(id) && !(existing ?? []).some((w) => w.id === id);
   const sandboxTaken = (existing ?? []).some((w) => w.id === `${id}-sbx`);
 
@@ -199,7 +221,7 @@ export function InstallWizard({ adapterId, shop }: { adapterId: string; shop?: S
             <label className="lbl">{t("Name")}<input className="field" name="app-name" value={name} onChange={(e) => setName(e.target.value)} /></label>
             <label className="lbl">{t("Short name")}<span className="help">{t("Lowercase letters, digits and dashes; used for containers and networks.")}</span>
               <input className="field" name="app-id" value={id} onChange={(e) => setId(e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, "-"))} aria-invalid={!idOk} /></label>
-            {adapter.settings.filter((s) => !s.template).map((s) => (
+            {typed.filter((s) => !s.template).map((s) => (
               <label key={s.name} className="lbl">{s.label}{s.required && !s.generate && " *"}
                 {s.help && <span className="help">{s.help}</span>}
                 {s.type === "secret" ? (
@@ -215,6 +237,8 @@ export function InstallWizard({ adapterId, shop }: { adapterId: string; shop?: S
               </label>
             ))}
           </div>
+          {services.size > 0 && bindings && subs && <InstallBindings services={services} subs={subs} bindings={bindings} onBind={(service, holder) => setBindings({ ...bindings, [service]: holder })} />}
+          {services.size > 0 && subsError && <div className="banner warn small" data-testid="install-bindings-error">{t("The subscriptions cannot be read now ({error}); type the values in.", { error: subsError })}</div>}
           {(missingSecret || missingValue) && <p className="small muted" data-testid="required-hint">{t("Fill in the fields marked * to go on.")}</p>}
         </Card>
       )}
@@ -294,6 +318,7 @@ export function InstallWizard({ adapterId, shop }: { adapterId: string; shop?: S
           <div className="grid">
             <Card title={t("Isolation")}><Diagram source={isolationSource(preview.workload, { internet: t("Internet"), lan: t("Local network"), you: t("You"), proxy: t("Outbound proxy") })} ratio={2} label={t("Network of {name}", { name })} /></Card>
             <Card title={t("What OpsTend will do")}><ol className="steps">{preview.steps.map((s, i) => <li key={i}><span className="dot">{i + 1}</span><div>{s}</div></li>)}</ol></Card>
+            {services.size > 0 && <InstallBindingsSummary services={services} subs={subs ?? null} bindings={bound} />}
           </div>
           <Card title={t("Check")}>
             <Checklist lines={preview.isolation} />
@@ -306,9 +331,13 @@ export function InstallWizard({ adapterId, shop }: { adapterId: string; shop?: S
       <div className="row between">
         <button className="btn" disabled={step === 0 && !shop?.hasVariant} onClick={() => (step === 0 ? shop?.onVariant() : setStep((s) => Math.max(0, s - 1)))}>{t("Back")}</button>
         {step < ids.length - 1 ? (
-          <button className="btn primary" disabled={(cur === "settings" && (!idOk || missingSecret || missingValue || !name)) || (cur === "where" && environment === "sandbox" && sandboxTaken)} onClick={() => setStep((s) => Math.min(ids.length - 1, s + 1))}>{t("Next")}</button>
+          <button className="btn primary" disabled={(cur === "settings" && (!idOk || missingSecret || missingValue || !name || waitsForBindings)) || (cur === "where" && environment === "sandbox" && sandboxTaken)} onClick={() => setStep((s) => Math.min(ids.length - 1, s + 1))}>{t("Next")}</button>
         ) : (
-          <button className="btn primary" disabled={!preview?.host} onClick={() => flow.start(() => api.post<Job>("/api/workloads", request))}>
+          <button className="btn primary" disabled={!preview?.host} onClick={() => flow.start(() => api.post<Job>("/api/workloads", request).catch((e: unknown) => {
+            // A binding refused (403), a typed value for a bound setting (422), a source not readable (503).
+            if (e instanceof ApiError && [403, 422, 503].includes(e.status)) throw new Error(`${e.message} ${t("Nothing was installed.")}`);
+            throw e;
+          }))}>
             {environment === "sandbox" ? t("Start the sandbox") : t("Install")}
           </button>
         )}
