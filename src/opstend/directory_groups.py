@@ -14,20 +14,54 @@ import asyncio
 from typing import TYPE_CHECKING, Any
 
 import httpx
+from pydantic import BaseModel, ConfigDict, Field
 
 from opstend import directory
 from opstend.adapters import freeipa
 from opstend.core.jobs import TERMINAL, Context, Job, JobError, Step
 from opstend.core.store import Store
+from opstend.entry.endpoint import GROUP
 from opstend.i18n import tr
 
 if TYPE_CHECKING:
     from opstend.runtime import Runtime
 
 ACTION = "directory.groups"
+CREATE = "directory.group_add"
 TARGET = "system/directory-groups"
 GROUPS = "groups"  # directory/groups: {"binding": [...], "groups": [...]}
 WANTED = (freeipa.AI_GROUP,)
+
+
+class GroupInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    group: str = Field(pattern=GROUP)
+    description: str = Field(default="", max_length=200)
+
+
+async def has_group(rt: Runtime, group: str) -> bool:
+    """Distinguish a missing group from a Directory we could not ask."""
+    if rt.demo:
+        return group in WANTED or rt.store.get(directory.KIND, f"group/{group}") is not None
+    async with asyncio.timeout(30), directory._apps_ipa(rt).signed_in() as call:
+        try:
+            await call("group_show", [group], {})
+        except freeipa.Unavailable as exc:
+            if freeipa.not_found(exc):
+                return False
+            raise
+    return True
+
+
+def create_job(rt: Runtime, given: GroupInput, user: str) -> Job:
+    return Job(
+        title=tr("Create the Directory group {group}", group=given.group),
+        category="system",
+        target=f"directory/group/{given.group}",
+        requested_by=user,
+        steps=[Step(action=CREATE, params={**given.model_dump(), "binding": _bound(rt)})],
+    )
 
 
 def _bound(rt: Runtime) -> list[str] | None:
@@ -119,4 +153,53 @@ class Groups:
     async def rollback(self, params: dict[str, Any], ctx: Context, result: dict[str, Any]) -> None:
         # A group made now is empty and harmless; it stays, so a person's later use of it
         # is never removed by a retry.
+        return None
+
+
+class AddGroup:
+    """Create one empty FreeIPA group, by the same account that creates the ai group."""
+
+    name = CREATE
+    category = "system"
+    reversible = False  # deleting a group could remove memberships added after creation
+
+    def __init__(self, rt: Runtime) -> None:
+        self.rt = rt
+
+    def fingerprint(self, params: dict[str, Any], store: Store) -> Any:
+        return [params, _bound(self.rt), store.version(directory.KIND, directory.SETTINGS)]
+
+    async def preview(self, params: dict[str, Any], ctx: Context) -> str:
+        if not self.rt.demo and _bound(self.rt) is None:
+            raise JobError(tr("OpsTend has no account in the Directory yet."))
+        return tr(
+            "Create the empty Directory group {group} if it does not exist.",
+            group=params["group"],
+        )
+
+    async def run(self, params: dict[str, Any], ctx: Context) -> dict[str, Any]:
+        group = params["group"]
+        if params["binding"] != _bound(self.rt):
+            raise JobError(tr("The target changed after the preview. Create a new preview."))
+        if self.rt.demo:
+            made = not await has_group(self.rt, group)
+            if made:
+                await self.rt.write({
+                    "op": "put", "kind": directory.KIND, "id": f"group/{group}",
+                    "data": {"group": group},
+                })  # fmt: skip
+        else:
+            try:
+                async with asyncio.timeout(60), directory._apps_ipa(self.rt).signed_in() as call:
+                    made = await freeipa.ensure_group(call, group, params["description"])
+            except (TimeoutError, httpx.HTTPError, freeipa.Unavailable, RuntimeError) as exc:
+                raise JobError(
+                    tr("The Directory refused a change: {reason}", reason=str(exc)[:200])
+                ) from exc
+        return {"created": made}
+
+    async def verify(self, params: dict[str, Any], ctx: Context, result: dict[str, Any]) -> bool:
+        return await has_group(self.rt, params["group"])
+
+    async def rollback(self, params: dict[str, Any], ctx: Context, result: dict[str, Any]) -> None:
         return None

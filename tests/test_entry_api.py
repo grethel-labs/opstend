@@ -586,6 +586,9 @@ ROLES = {
     ("DELETE", "/api/publications/{pub_id}"): "operator",
     ("PUT", "/api/publications/{pub_id}/sign-in"): "operator",
     ("GET", "/api/publications/sign-in-groups"): "viewer",
+    ("GET", "/api/publications/sign-in-source"): "viewer",
+    ("POST", "/api/publications/protected-application"): "operator",
+    ("POST", "/api/publications/jobs/{job_id}/retry"): "operator",
 }
 
 
@@ -860,6 +863,28 @@ def test_sign_in_without_identity_explains_what_is_needed(client):
     tcp = {**asked, "protocol": "tcp", "public_port": 3001, "open_to_everyone": True}
     r = client.post("/api/publications", json=tcp)
     assert r.status_code == 422 and "TCP or UDP" in r.text
+
+
+def test_protected_application_job_cannot_publish_without_a_group(client):
+    with_identity(client)
+    path = "/api/publications/protected-application"
+    assert client.post(path, json={**KUMA, "groups": []}).status_code == 422
+    r = client.post(path, json={**KUMA, "groups": ["ops"], "access": ["192.168.1.0/24"]})
+    assert r.status_code == 200, r.text
+    assert "kuma.workshop.example" not in names(client)
+    original = r.json()
+    retry = f"/api/publications/jobs/{original['id']}/retry"
+    assert client.post(retry).status_code == 409
+    before = client.rt.store.get("job", original["id"])
+    client.rt.store.put("job", original["id"], {**before, "state": "failed"})
+    r = client.post(retry)
+    assert r.status_code == 200, r.text
+    assert r.json()["id"] != original["id"]
+    finish(client, r)
+    published = names(client)["kuma.workshop.example"]
+    assert published["sign_in"] == {"mode": "required", "groups": ["ops"]}
+    assert published["access"] == ["192.168.1.0/24"]
+    assert client.post(retry).status_code == 409
 
 
 def test_changing_sign_in_is_a_job(client):

@@ -106,8 +106,14 @@ def test_no_tool_leads_to_an_approval_or_a_secret():
         if tool.method != "GET":
             assert tool.path in (
                 "/api/network/explain",
+                "/api/publications/preflight",
+                "/api/publications/protected-application",
+                "/api/publications/jobs/{id}/retry",
+                "/api/directory/groups",
                 "/api/zorec/agent",
                 "/api/workloads/{id}/actions",
+                "/api/workloads/{id}/egress",
+                "/api/workloads/{id}/settings",
                 "/api/catalog/{id}/trial",
                 "/api/catalog/{id}/assessment",
                 "/api/application-operations",
@@ -127,6 +133,7 @@ def test_no_tool_leads_to_an_approval_or_a_secret():
 def test_only_an_ai_access_opens_mcp_and_it_opens_nothing_else(client):
     ai, api = access(client), access(client, "script", kind="api")
     assert Mcp(client, ai).send("tools/list").status_code == 200
+    assert "prepare_directory_group" not in Mcp(client, ai).tools()
     for wrong in (None, api, "ot_nope_nope"):
         refused = Mcp(client, wrong).send("tools/list")
         assert refused.status_code == 401, wrong

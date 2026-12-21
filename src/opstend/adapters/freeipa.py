@@ -350,7 +350,14 @@ async def ensure_group(call: Call, name: str, description: str) -> bool:
     except Unavailable as exc:
         if not not_found(exc):
             raise
-    await call("group_add", [name], {"description": description})
+    try:
+        await call("group_add", [name], {"description": description})
+    except Unavailable as exc:
+        if ": DuplicateEntry:" not in str(exc):
+            raise
+        # Another administrator may have made it after our first read.
+        await call("group_show", [name], {})
+        return False
     return True
 
 

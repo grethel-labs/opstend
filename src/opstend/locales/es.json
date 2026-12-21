@@ -5617,5 +5617,13 @@
  "Make the VM {name} on {node} (bridge {bridge}, {address}, {memory} MB memory, system disk and a second disk of {data} GB for OpsTend's data on {storage}) and install OpsTend {version} in it, the same version as here. Nothing changes for anybody yet.": "Crear la VM {name} en {node} (puente {bridge}, {address}, {memory} MB de memoria, disco del sistema y un segundo disco de {data} GB para los datos de OpsTend en {storage}) e instalar OpsTend {version}, la misma versión que aquí. Por ahora no cambia nada para nadie.",
  "Move OpsTend into the VM. OpsTend does not answer for a few minutes while its data are copied. Then the VM answers at this address too. If the new OpsTend does not confirm in time (minutes: {minutes}), this server stops the VM and starts the present OpsTend again, by itself. Everything done in the new OpsTend in the meantime is lost then.": "Mover OpsTend a la VM. OpsTend no responde durante unos minutos mientras se copian sus datos. Después la VM responde también en esta dirección. Si el nuevo OpsTend no confirma a tiempo (minutos: {minutes}), este servidor detiene la VM y vuelve a iniciar por sí mismo el OpsTend actual. Todo lo hecho mientras tanto en el nuevo OpsTend se pierde entonces.",
  "Run OpsTend in its own VM": "Ejecutar OpsTend en su propia VM",
- "OpsTend's controller has full rights in your fleet. In its own VM it is separated from the server, and the server only keeps the agent.": "El controlador de OpsTend tiene todos los derechos en tu flota. En su propia VM está separado del servidor, y el servidor solo conserva el agente."
+ "OpsTend's controller has full rights in your fleet. In its own VM it is separated from the server, and the server only keeps the agent.": "El controlador de OpsTend tiene todos los derechos en tu flota. En su propia VM está separado del servidor, y el servidor solo conserva el agente.",
+  "The Directory could not be queried.": "No se pudo consultar el Directorio.",
+  "Create the Directory group {group}": "Crear el grupo {group} en el Directorio",
+  "Create the empty Directory group {group} if it does not exist.": "Crear el grupo vacío {group} en el Directorio si aún no existe.",
+  "Enter exact host names for outbound access.": "Introduce nombres de host exactos para el acceso saliente.",
+  "Allow {workload} to reach these hosts: {hosts}": "Permitir que {workload} acceda a estos hosts: {hosts}",
+  "The outbound proxy did not answer.": "El proxy de salida no respondió.",
+  "The sign-in service does not see these groups yet: {groups}.": "El servicio de inicio de sesión aún no ve estos grupos: {groups}.",
+  "This job cannot be retried as a protected publication.": "Esta tarea no se puede repetir como publicación protegida."
 }

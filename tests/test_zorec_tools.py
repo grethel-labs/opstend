@@ -158,6 +158,60 @@ def test_read_mode_offers_no_change_and_a_forced_call_gets_nowhere(client):
     assert result["is_error"] and "no tool" in result["content"]
 
 
+def test_directory_repair_is_offered_to_an_admin_and_requires_approval(client):
+    group = {"group": "tabletop"}
+    model = Model(
+        asks(("check_directory_group", group)),
+        asks(("prepare_directory_group", group)),
+        Reply("Create the missing FreeIPA group.", "m"),
+    )
+    client.use(model)
+    got = ask(client, "Find the missing tabletop group and create it", mode="edit")
+    (result,) = last_results(model.chats[1])
+    assert json.loads(result["content"]) == {"group": "tabletop", "exists": False}
+    (offer,) = got["actions"]
+    job = client.post(
+        "/api/zorec/prepare", json={"tool": offer["tool"], "arguments": offer["params"]}
+    ).json()
+    assert job["state"] == "awaiting_approval"
+    assert not client.get("/api/directory/groups/tabletop").json()["exists"]
+    approved = client.post(
+        f"/api/jobs/{job['id']}/approve", json={"fingerprint": job["fingerprint"]}
+    )
+    assert approved.status_code == 200, approved.text
+    for _ in range(100):
+        if client.get(f"/api/jobs/{job['id']}").json()["job"]["state"] == "succeeded":
+            break
+        asyncio.run(asyncio.sleep(0.02))
+    assert client.get("/api/directory/groups/tabletop").json()["exists"]
+
+
+def test_zorec_egress_repair_keeps_existing_policy_until_approval(client):
+    app = next(w for w in client.get("/api/workloads").json() if w["state"] == "running")
+    id_ = app["id"]
+    app["network"] = {"egress": "allowlist", "egress_hosts": ["updates.example.org"], "lan": False}
+    stored = client.rt.store.get("workload", id_)
+    client.rt.store.put("workload", id_, {**stored, "network": app["network"]})
+    args = {"id": id_, "hosts": ["auth.example.org"]}
+    model = Model(
+        asks(("inspect_application_access", {"id": id_})),
+        asks(("prepare_application_egress", args)),
+        Reply("Allow the sign-in host.", "m"),
+    )
+    client.use(model)
+    got = ask(client, f"Allow auth.example.org for {id_}", mode="edit")
+    (offer,) = got["actions"]
+    current = client.get(f"/api/workloads/{id_}/egress-probe?host=auth.example.org")
+    assert current.json()["state"] == "blocked_by_policy"
+    job = client.post(
+        "/api/zorec/prepare", json={"tool": offer["tool"], "arguments": offer["params"]}
+    ).json()
+    assert job["state"] == "awaiting_approval"
+    (step,) = job["steps"]
+    assert step["params"]["network"]["egress_hosts"] == ["auth.example.org", "updates.example.org"]
+    assert client.rt.store.get("workload", id_)["network"] == app["network"]
+
+
 def test_wrong_arguments_come_back_to_the_model(client):
     broken = Reply("", "m", tool_calls=[ToolCall("c", "get_system", {}, "not valid JSON")])
     model = Model(broken, asks(("get_system", {"nope": 1})), Reply("Sorry.", "m"))

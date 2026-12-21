@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING, Any
 
 import httpx
 import yaml
-from fastapi import Depends, FastAPI, HTTPException, Response
+from fastapi import Depends, FastAPI, HTTPException, Query, Response
 from pydantic import BaseModel, ConfigDict, Field
 
 from opstend import appaccess, vulndata
@@ -25,6 +25,7 @@ from opstend.core.jobs import PERSON, Job, JobState, Step
 from opstend.core.models import Host, NodeState, Platform, Trust, trust_of, utcnow
 from opstend.deploy import analyzer
 from opstend.deploy.spec import WorkloadSpec, validate
+from opstend.entry import guard as entry_guard
 from opstend.entry import service as entry_service
 from opstend.i18n import tr, translate
 from opstend.security.catalog import approved_images
@@ -42,7 +43,8 @@ from opstend.workloads import (
     uses,
 )
 from opstend.workloads.address import lan_address
-from opstend.workloads.backends import proxmox_lxc
+from opstend.workloads.backends import backend_for, proxmox_lxc
+from opstend.workloads.backends.podman import PodmanBackend
 from opstend.workloads.backup_ops import PURGE, storage_node
 from opstend.workloads.backups import Backup, data_volumes
 from opstend.workloads.catalog import (
@@ -59,6 +61,7 @@ from opstend.workloads.models import (
     ENTRY_LINK,
     BackupPolicy,
     Connection,
+    Egress,
     Environment,
     NetworkPolicy,
     RecoveryPolicy,
@@ -130,6 +133,15 @@ class UpdateRule(BaseModel):
 class NetworkChange(BaseModel):
     network: NetworkPolicy
     connections: list[Connection] = Field(default_factory=list)
+
+
+HOSTNAME = entry_guard.HOSTNAME.pattern
+
+
+class AllowHosts(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    hosts: list[str] = Field(min_length=1, max_length=32)
 
 
 TEMPLATE = Path(draft_rules.__file__).with_name("template.yaml")
@@ -237,11 +249,19 @@ def routes(
             return Workload.model_validate(doc)
         return by_id_or_name(workloads(), workload_id, tr("Workload not found"))
 
-    async def job(title: str, target: str, steps: list[Step], user: str, reason: str = "") -> Any:
+    async def job(
+        title: str,
+        target: str,
+        steps: list[Step],
+        user: str,
+        reason: str = "",
+        *,
+        category: str = "deploy",
+    ) -> Any:
         created = await rt.engine.preview(
             Job(
                 title=title,
-                category="deploy",
+                category=category,
                 target=target,
                 steps=steps,
                 requested_by=user,
@@ -604,6 +624,124 @@ def routes(
             # The services it uses: whether it is connected, and if not, why.
             "uses": dump(uses.status(rt, w)),
         }
+
+    @app.get("/api/workloads/{workload_id}/access-diagnostics")
+    async def access_diagnostics(workload_id: str, _: Any = Depends(viewer)) -> dict[str, Any]:
+        """Current and adapter-default network rules, publication settings, the sign-in
+        provider, application OIDC setting presence and recent access-related failures.
+        No credential values, runtime environments or service logs are returned.
+        """
+        w = get(workload_id)
+        adapters = dict(rt.adapters())
+        definition = redefine.definition(w, adapters.get(w.adapter or ""))
+        provider = entry_guard.provider(rt.store, adapters, running=False)
+        publications = entry_service.publications(rt.store)
+        failures = [
+            {"job": j.id, "action": step.action, "error": step.error}
+            for j in rt.engine.list()
+            if j.target == f"workload/{w.id}"
+            for step in j.steps
+            if step.error is not None
+        ][:6]
+        oidc = {setting.name: setting for setting in (definition.settings if definition else [])}
+        secret = oidc.get("oidc_client_secret")
+        return {
+            "application": w.id,
+            "state": w.state,
+            "network": dump(w.network),
+            "adapter_network": dump(definition.network) if definition else None,
+            "uses": dump(uses.status(rt, w)),
+            "publications": [
+                {"hostname": p.hostname, "state": p.state, "sign_in": dump(p.sign_in)}
+                for p in publications if p.workload_id == w.id
+            ],
+            "sign_in": {
+                "provider": provider.workload.id,
+                "state": provider.workload.state,
+                "hostnames": [
+                    p.hostname for p in publications
+                    if p.workload_id == provider.workload.id and p.state == "live"
+                ],
+            } if provider else None,
+            "oidc": {
+                "settings_available": {"oidc_issuer", "oidc_client_id", "oidc_client_secret"}
+                <= oidc.keys(),
+                "issuer_set": bool(w.settings.get("oidc_issuer")),
+                "client_id_set": bool(w.settings.get("oidc_client_id")),
+                "client_secret_set": secret is not None
+                and any(env in w.secrets for env in ([t.env for t in secret.targets()] or [secret.name])),
+            },
+            "failures": dump(failures),
+        }  # fmt: skip
+
+    @app.get("/api/workloads/{workload_id}/egress-probe")
+    async def egress_probe(
+        workload_id: str,
+        host: str = Query(pattern=HOSTNAME, max_length=253),
+        _: Any = Depends(operator),
+    ) -> dict[str, Any]:
+        """Check HTTPS on one allowed host from a production Podman application's own
+        network. Reports direct and proxy status separately. Does not read response
+        bodies, follow redirects, or run the application's own client or credentials.
+        """
+        from opstend.actions import LiveBackend
+
+        w = get(workload_id)
+        policy = w.network
+        allowed = policy.egress == Egress.INTERNET or (
+            policy.egress == Egress.ALLOWLIST
+            and any(
+                host == name
+                or (name.startswith("*.") and (host == name[2:] or host.endswith(name[1:])))
+                for name in policy.egress_hosts
+            )
+        )
+        found: dict[str, Any] = {"host": host, "allowed": allowed, "direct": None, "proxy": None}
+        if not allowed:
+            return {**found, "state": "blocked_by_policy"}
+        backend = backend_for(w)
+        live = rt.backend
+        if (
+            w.state != WorkloadState.RUNNING
+            or w.environment != Environment.PRODUCTION
+            or not isinstance(backend, PodmanBackend)
+            or not isinstance(live, LiveBackend)
+            or w.host_id not in live.linux
+        ):
+            return {**found, "state": "unavailable"}
+        runner = live.linux[w.host_id].runner
+        try:
+            direct = await backend.probe_https_egress(runner, w.network_name, host, proxy=False)
+            through = (
+                await backend.probe_https_egress(runner, w.network_name, host, proxy=True)
+                if w.through_proxy()
+                else None
+            )
+        except (RuntimeError, OSError, TimeoutError):
+            return {**found, "state": "unavailable"}
+        return {**found, "state": "tested", "direct": direct, "proxy": through}
+
+    @app.post("/api/workloads/{workload_id}/egress")
+    async def allow_hosts(workload_id: str, body: AllowHosts, s: Any = Depends(operator)) -> Any:
+        """Preview adding exact host names to a running application's outbound
+        allowlist. Keeps its LAN and service connections. A Podman application with a
+        proxy keeps its containers while the proxy is replaced. Other changes are tried
+        on a copy first. Every change waits for approval.
+        """
+        w = get(workload_id)
+        if w.environment != Environment.PRODUCTION or w.state != WorkloadState.RUNNING:
+            raise HTTPException(409, tr("Only a running application can be changed like this."))
+        if any(len(host) > 253 or not re.fullmatch(HOSTNAME, host) for host in body.hosts):
+            raise HTTPException(422, tr("Enter exact host names for outbound access."))
+        existing = set(w.network.egress_hosts) if w.network.egress == Egress.ALLOWLIST else set()
+        hosts = sorted(existing | set(body.hosts))
+        network = NetworkPolicy(egress=Egress.ALLOWLIST, egress_hosts=hosts, lan=w.network.lan)
+        if w.network.egress == Egress.INTERNET or set(body.hosts) <= existing:
+            raise HTTPException(409, tr("Nothing would change."))
+        step = Step(action="workload.egress", params={
+            "workload": w.id, "network": network.model_dump(mode="json"),
+        })  # fmt: skip
+        return await job("", f"workload/{w.id}", [step], s.user, category="network")
 
     def during_removal(workload_id: str, existing: dict[str, Any] | None) -> None:
         if rt.store.get(PURGE, workload_id) or (

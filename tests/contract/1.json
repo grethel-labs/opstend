@@ -245,6 +245,12 @@
    "required": [],
    "body": []
   },
+  "GET /api/directory/groups/{group}": {
+   "required": [
+    "path:group"
+   ],
+   "body": []
+  },
   "GET /api/directory/vm": {
    "required": [],
    "body": []
@@ -459,6 +465,10 @@
    "required": [],
    "body": []
   },
+  "GET /api/publications/sign-in-source": {
+   "required": [],
+   "body": []
+  },
   "GET /api/publications/targets": {
    "required": [],
    "body": []
@@ -551,9 +561,22 @@
    ],
    "body": []
   },
+  "GET /api/workloads/{workload_id}/access-diagnostics": {
+   "required": [
+    "path:workload_id"
+   ],
+   "body": []
+  },
   "GET /api/workloads/{workload_id}/backups": {
    "required": [
     "path:workload_id"
+   ],
+   "body": []
+  },
+  "GET /api/workloads/{workload_id}/egress-probe": {
+   "required": [
+    "path:workload_id",
+    "query:host"
    ],
    "body": []
   },
@@ -645,6 +668,29 @@
     "request_id"
    ]
   },
+  "MCP check_directory_group": {
+   "required": [
+    "body:group"
+   ],
+   "body": [
+    "group"
+   ]
+  },
+  "MCP check_publication": {
+   "required": [
+    "body:hostname",
+    "body:port",
+    "body:service",
+    "body:workload"
+   ],
+   "body": [
+    "certificate",
+    "hostname",
+    "port",
+    "service",
+    "workload"
+   ]
+  },
   "MCP cluster_status": {
    "required": [],
    "body": []
@@ -720,6 +766,14 @@
    ]
   },
   "MCP get_vm_or_container": {
+   "required": [
+    "body:id"
+   ],
+   "body": [
+    "id"
+   ]
+  },
+  "MCP inspect_application_access": {
    "required": [
     "body:id"
    ],
@@ -849,6 +903,26 @@
     "id"
    ]
   },
+  "MCP prepare_application_egress": {
+   "required": [
+    "body:hosts",
+    "body:id"
+   ],
+   "body": [
+    "hosts",
+    "id"
+   ]
+  },
+  "MCP prepare_application_settings": {
+   "required": [
+    "body:id",
+    "body:settings"
+   ],
+   "body": [
+    "id",
+    "settings"
+   ]
+  },
   "MCP prepare_application_trial": {
    "required": [
     "body:host",
@@ -857,6 +931,15 @@
    "body": [
     "host",
     "id"
+   ]
+  },
+  "MCP prepare_directory_group": {
+   "required": [
+    "body:group"
+   ],
+   "body": [
+    "description",
+    "group"
    ]
   },
   "MCP prepare_host_change": {
@@ -907,6 +990,26 @@
     "id"
    ]
   },
+  "MCP prepare_protected_publication": {
+   "required": [
+    "body:groups",
+    "body:hostname",
+    "body:port",
+    "body:service",
+    "body:workload"
+   ],
+   "body": [
+    "access",
+    "certificate",
+    "groups",
+    "hostname",
+    "max_upload_mb",
+    "port",
+    "service",
+    "upstream_https",
+    "workload"
+   ]
+  },
   "MCP prepare_proxmox_firewall_change": {
    "required": [
     "body:cluster",
@@ -924,6 +1027,14 @@
     "rules",
     "scope",
     "services"
+   ]
+  },
+  "MCP prepare_publication_retry": {
+   "required": [
+    "body:id"
+   ],
+   "body": [
+    "id"
    ]
   },
   "MCP prepare_update_review": {
@@ -950,6 +1061,24 @@
     "id",
     "params"
    ]
+  },
+  "MCP probe_application_https": {
+   "required": [
+    "body:host",
+    "body:id"
+   ],
+   "body": [
+    "host",
+    "id"
+   ]
+  },
+  "MCP publication_sign_in_groups": {
+   "required": [],
+   "body": []
+  },
+  "MCP publication_sign_in_source": {
+   "required": [],
+   "body": []
   },
   "MCP recent_events": {
    "required": [],
@@ -1258,6 +1387,15 @@
   "POST /api/directory/admin-password": {
    "required": [],
    "body": []
+  },
+  "POST /api/directory/groups": {
+   "required": [
+    "body:group"
+   ],
+   "body": [
+    "description",
+    "group"
+   ]
   },
   "POST /api/directory/setup": {
    "required": [],
@@ -1848,6 +1986,12 @@
     "workload"
    ]
   },
+  "POST /api/publications/jobs/{job_id}/retry": {
+   "required": [
+    "path:job_id"
+   ],
+   "body": []
+  },
   "POST /api/publications/preflight": {
    "required": [
     "body:hostname"
@@ -1866,6 +2010,26 @@
     "service",
     "upstream_https",
     "via",
+    "workload"
+   ]
+  },
+  "POST /api/publications/protected-application": {
+   "required": [
+    "body:groups",
+    "body:hostname",
+    "body:port",
+    "body:service",
+    "body:workload"
+   ],
+   "body": [
+    "access",
+    "certificate",
+    "groups",
+    "hostname",
+    "max_upload_mb",
+    "port",
+    "service",
+    "upstream_https",
     "workload"
    ]
   },
@@ -2287,6 +2451,15 @@
     "path:workload_id"
    ],
    "body": []
+  },
+  "POST /api/workloads/{workload_id}/egress": {
+   "required": [
+    "path:workload_id",
+    "body:hosts"
+   ],
+   "body": [
+    "hosts"
+   ]
   },
   "POST /api/workloads/{workload_id}/emergency": {
    "required": [

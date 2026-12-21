@@ -76,14 +76,25 @@ class Toolbox:
     def looking(self) -> list[Tool]:
         return [tool for tool in server.allowed(self.session, FOR_ZOREC) if not tool.changes]
 
-    def changing(self) -> list[Tool]:
+    def changing(self, *, human_admin_offer: bool = False) -> list[Tool]:
         if self.propose_only:  # they only record a proposal, so the role does not matter
             return [
                 tool
                 for tool in FOR_ZOREC
-                if tool.changes and not (tool.host_access or tool.application_access)
+                if tool.changes
+                and tool.role != Role.ADMIN
+                and not (tool.host_access or tool.application_access)
             ]
-        return [tool for tool in server.allowed(self.session, FOR_ZOREC) if tool.changes]
+        found = [tool for tool in server.allowed(self.session, FOR_ZOREC) if tool.changes]
+        if human_admin_offer and self.is_admin:
+            found.extend(
+                tool
+                for tool in FOR_ZOREC
+                if tool.changes
+                and tool.role == Role.ADMIN
+                and not (tool.host_access or tool.application_access)
+            )
+        return found
 
     def client(self, local: Sequence[server.Local]) -> Client:
         return Client(
@@ -173,7 +184,7 @@ def offers(toolbox: Toolbox, found: Collected, *, agent: bool = False) -> list[s
         )
         return server.Local(spec, offer)
 
-    return [make(tool) for tool in toolbox.changing()]
+    return [make(tool) for tool in toolbox.changing(human_admin_offer=not agent)]
 
 
 def app_tools(

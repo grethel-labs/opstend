@@ -10,6 +10,7 @@ import json
 from collections.abc import Awaitable, Callable, Sequence
 from typing import TYPE_CHECKING, Any
 
+from opstend.i18n import tr
 from opstend.workloads import plan as podman_plans
 from opstend.workloads.backends import Kind, UnitState
 
@@ -310,6 +311,54 @@ class PodmanBackend:
     async def fetch_probe(self, runner: Runner) -> None:
         """Download the check image ahead, so that checks do not wait for it later."""
         await runner.run(["podman", "pull", "--quiet", PROBE_IMAGE], check=False, timeout=600)
+
+    async def replace_egress_proxy(self, runner: Runner, w: Workload, vault: Vault) -> None:
+        """Replace only the outbound proxy, keeping the application units and volumes."""
+        name = f"{w.id}-egress"
+        out = f"{w.network_name}-out"
+        plan = podman_plans.egress_proxy_plan(w)
+        plan.append(podman_plans.Command(
+            ["podman", "network", "connect", out, name],
+            tr("Let only the proxy reach the internet"),
+        ))  # fmt: skip
+        await self.execute(plan, runner, vault)
+        for _ in range(5):
+            probe = await self.probe_tcp(
+                runner, w.network_name, "egress", 3128, max_time=1, write_out="%{remote_ip}"
+            )
+            if probe.code in (0, 28, 49) and probe.stdout.strip():
+                return
+        raise RuntimeError(tr("The outbound proxy did not answer."))
+
+    async def probe_https_egress(
+        self, runner: Runner, network: str, host: str, *, proxy: bool
+    ) -> dict[str, int | None]:
+        """Check TLS and the HTTP status from the app's network with a fixed, local
+        probe image. No application files or credentials are mounted or read.
+        """
+        route = ["--proxy", "http://egress:3128", "--noproxy", ""] if proxy else ["--noproxy", "*"]
+        result = await runner.run(
+            [
+                "podman", "run", "--rm", "--pull=never", "--network", network,
+                "--cap-drop=ALL", "--security-opt=no-new-privileges",
+                "--userns=auto", "--read-only", PROBE_IMAGE, "-q", "-sS", "--head", "--max-time", "6",
+                "--proto", "=https", *route, "--output", "/dev/null",
+                "--write-out", "%{http_code} %{http_connect}", f"https://{host}/",
+            ],
+            check=False,
+            timeout=15,
+        )  # fmt: skip
+        codes = result.stdout.split()
+        http, tunnel = (
+            (int(s) for s in codes)
+            if len(codes) == 2 and all(len(s) == 3 and s.isascii() and s.isdecimal() for s in codes)
+            else (0, 0)
+        )
+        return {
+            "exit_code": result.code,
+            "http_status": http or None,
+            "proxy_status": tunnel or None,
+        }
 
     async def run_check(self, runner: Runner, name: str, *, timeout: float) -> Result:
         """Run a container's health check now (its command check)."""

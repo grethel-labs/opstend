@@ -77,6 +77,7 @@ BACKUP_ACTIONS = (
     "workload.delete_backup",
     "workload.update",
     "workload.configure",
+    "workload.egress",
     "workload.rewire",
     "workload.run_action",
     "workload.recover",
@@ -171,6 +172,7 @@ WITH_JOB = frozenset(
         "workload.update",
         "workload.configure",
         "workload.verify_backup",
+        "workload.egress",
     }
 )
 # Actions that take an application down and build it up again; they need its secrets.
@@ -186,6 +188,7 @@ REBUILDS = frozenset(
         "workload.recover",
         "workload.configure",
         "workload.rewire",
+        "workload.egress",
     }
 )
 # What the public entry carries out (see opstend.entry.service).
@@ -255,6 +258,7 @@ OWN_ENDPOINT = frozenset(
         "model_service.switch",
         "opstend.self_update",
         "panel.action",
+        "directory.group_add",
         "proxmox.firewall",
         "entry.image",
         "entry.guards",
@@ -272,6 +276,7 @@ OWN_ENDPOINT = frozenset(
         "vulnerability_data.use",
         "workload.backup",
         "workload.configure",
+        "workload.egress",
         "workload.delete_backup",
         "workload.deploy",
         "workload.first_start",
@@ -303,6 +308,7 @@ ADMIN_ONLY = frozenset(
         "core.move_prepare",
         "core.move_settle",
         "directory.dns",
+        "directory.group_add",
         "directory.enroll",
         "directory.reach",
         "directory.resolver",
@@ -1009,6 +1015,14 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
         "workload.configure": (
             Category.DEPLOY,
             lambda p: _configure_effect(store, p),
+        ),
+        "workload.egress": (
+            Category.NETWORK,
+            lambda p: tr(
+                "Allow {workload} to reach these hosts: {hosts}",
+                workload=w(p),
+                hosts=", ".join(p["network"]["egress_hosts"]),
+            ),
         ),
         "workload.rewire": (
             Category.DEPLOY,
@@ -1739,6 +1753,10 @@ FACTS: dict[str, Callable[[dict[str, Any], Store], Any]] = {
     "workload.configure": lambda p, s: {
         k: (s.get("workload", p["workload"]) or {}).get(k)
         for k in ("services", "settings", "secrets", "host_id")
+    },
+    "workload.egress": lambda p, s: {
+        k: (s.get("workload", p["workload"]) or {}).get(k)
+        for k in ("services", "network", "connections", "uses", "wiring", "state", "host_id")
     },
     "workload.rewire": lambda p, s: {
         k: (s.get("workload", p["workload"]) or {}).get(k)
@@ -3240,6 +3258,24 @@ class LiveBackend:
                 current, running_adapter(self.store, current.id), p["settings"], p["secrets"]
             )
             return dict(await ops.configure(current, target))
+        if action == "workload.egress":
+            from opstend.workloads.backends.podman import PodmanBackend
+            from opstend.workloads.models import NetworkPolicy
+
+            current = ops.running(p["workload"])
+            network = NetworkPolicy.model_validate(p["network"])
+            target = current.model_copy(deep=True, update={"network": network})
+            backend = backend_for(current)
+            if current.through_proxy() and isinstance(backend, PodmanBackend):
+                side, _ = ops.side(current.host_id or "")
+                try:
+                    await backend.replace_egress_proxy(side.runner, target, self.vault)
+                except Exception:
+                    await backend.replace_egress_proxy(side.runner, current, self.vault)
+                    raise
+                await self._save_workload(target.model_dump(mode="json"))
+                return {}
+            return dict(await ops.configure(current, target, way_out=network))
         if action == "workload.rewire":
             return await self._rewire(ops, p)
         if action == "workload.backup":
@@ -3449,6 +3485,9 @@ class LiveBackend:
         if action == "workload.close":
             doc = self.store.get("workload", p["workload"]) or {}
             return closeoff.is_closed(doc) and doc.get("state") in ("running", "testing")
+        if action == "workload.egress":
+            doc = self.store.get("workload", p["workload"]) or {}
+            return doc.get("network") == p["network"] and doc.get("state") == "running"
         if action == "workload.first_start":
             doc = self.store.get("workload", p["workload"]) or {}
             return doc.get("state") == "running" and all(
