@@ -123,8 +123,8 @@ test("an administrator reveals a household field, never a person's", async ({ pa
   const anna = panel(page).getByTestId("sub-holder-person:anna");
   await expect(anna).toContainText("Only anna sees the values.");
   await expect(anna.getByRole("button")).toHaveCount(0);
-  await expect(panel(page).getByTestId("sub-used")).toContainText("MQTT Broker");
-  await expect(panel(page).getByTestId("sub-used").getByRole("link")).toHaveAttribute("href", "#/apps/mqtt-broker?tab=config");
+  await expect(panel(page).getByTestId("sub-used")).toContainText("Music Assistant");
+  await expect(panel(page).getByTestId("sub-used").getByRole("link")).toHaveAttribute("href", "#/apps/music-assistant?tab=config");
   expect(m.sent).toEqual([{ method: "POST", path: "/api/subscriptions/household/spotify/reveal", body: { field: "password" } }]);
 });
 

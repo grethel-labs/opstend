@@ -25,7 +25,7 @@ export const all = (): Subscriptions => ({
     svc("radio-paradise", "Radio Paradise", "music", { own: true }),
     svc("spotify", "Spotify", "music", {
       holders: [holder("household", both), holder("person:anna", both)],
-      used_by: [{ workload: "mqtt-broker", name: "MQTT Broker", holder: "person:anna" }],
+      used_by: [{ workload: "music-assistant", name: "Music Assistant", holder: "person:anna" }],
     }),
     svc("tmdb", "The Movie Database (TMDB)", "media-data", { domains: ["themoviedb.org"], fields: ["api_key"], holders: [holder("household", { api_key: true })] }),
   ],
