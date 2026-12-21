@@ -47,6 +47,22 @@
       "title": "AdapterStatus",
       "type": "string"
     },
+    "Apply": {
+      "additionalProperties": false,
+      "description": "An action of the adapter that passes the setting's value on to software that keeps\nit in its own database. OpsTend calls it after the health checks at every start, move,\nupdate and change, with `{\"value\": ...}` on stdin (docs/adapters.md).",
+      "properties": {
+        "action": {
+          "pattern": "^[a-z0-9][a-z0-9-]{0,30}$",
+          "title": "Action",
+          "type": "string"
+        }
+      },
+      "required": [
+        "action"
+      ],
+      "title": "Apply",
+      "type": "object"
+    },
     "Button": {
       "additionalProperties": false,
       "description": "A button of an `actions` section.",
@@ -1380,6 +1396,28 @@
           ],
           "default": null,
           "title": "Template"
+        },
+        "apply": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Apply"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "subscription": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Subscription"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         }
       },
       "required": [
@@ -1535,6 +1573,28 @@
         "commit"
       ],
       "title": "SourceBuild",
+      "type": "object"
+    },
+    "Subscription": {
+      "additionalProperties": false,
+      "description": "The setting is one field of a subscription credential (docs/design-subscriptions.md).",
+      "properties": {
+        "service": {
+          "pattern": "^[a-z0-9][a-z0-9-]{0,39}$",
+          "title": "Service",
+          "type": "string"
+        },
+        "field": {
+          "pattern": "^[a-z][a-z0-9_]{0,39}$",
+          "title": "Field",
+          "type": "string"
+        }
+      },
+      "required": [
+        "service",
+        "field"
+      ],
+      "title": "Subscription",
       "type": "object"
     },
     "Table": {

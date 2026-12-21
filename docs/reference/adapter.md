@@ -178,6 +178,12 @@ fleet, an adapter that says any of this is not stored; update that node first.
 | `title` | string |  | A heading above the section, in English |
 | `actions` | list of Button | **required** | The buttons |
 
+### Apply
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `action` | string | **required** | The id of one of the adapter's actions; it changes something and takes `input` |
+
 ### Button
 
 | Field | Type | Default | Meaning |
@@ -441,6 +447,8 @@ fleet, an adapter that says any of this is not stored; update that node first.
 | `also` | list of Target |  | Further variables that receive the same value, e.g. the database's own name for the password |
 | `generate` | boolean | `false` | Secrets only: made up by OpsTend when left empty, and never shown. Use it for passwords programs use among themselves, never for one a person signs in with. |
 | `template` | string |  | Secrets only: composed from other settings, e.g. `postgres://app:{db_password}@db/app` |
+| `apply` | Apply |  | An action of the adapter that passes the value on to software that keeps it in its own database: called after the health checks with `{"value": ...}` on stdin (see *How a value reaches the application*). Not on a composed secret. Node feature `adapter-setting-apply` |
+| `subscription` | Subscription |  | Filled from a subscription credential of the household or a person. Every field but `username` makes the setting a secret. Node feature `adapter-setting-subscription` |
 
 ### SmokeTest
 
@@ -462,6 +470,13 @@ fleet, an adapter that says any of this is not stored; update that node first.
 | `commit` | string | **required** | The exact commit that is built (40 hex digits) |
 | `version` | string |  | The release tag of that commit, if it is one. Newer release tags are offered as updates. |
 | `egress_hosts` | list of string |  | Host names the build may download from through its outbound proxy (package mirrors, registries). A person approves them before the build runs. |
+
+### Subscription
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `service` | string | **required** | The id of a service in the list of subscription services |
+| `field` | string | **required** | One of the service's fields (`username`, `password`, `api_key`, ...) |
 
 ### Table
 
