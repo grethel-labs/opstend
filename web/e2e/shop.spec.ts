@@ -209,3 +209,44 @@ test("the band never repeats the tile's own link: one instance has one link to i
   await expect(several.getByRole("link", { name: "Open", exact: true })).toHaveAttribute("href", /#\/apps\/program\/vaultwarden$/);
   await expect(several.getByTestId("update-band").getByRole("link", { name: "Details", exact: true })).toHaveAttribute("href", new RegExp(`#/apps/${vault}$`));
 });
+
+const planned = (job: { id: string; state: string; title: string } | null | undefined) => {
+  const o = structuredClone(overview);
+  const i = o.programs.find((p) => p.id === "whoami")!.instances[0];
+  i.state = "draft";
+  i.checks_passed = false;
+  if (job !== undefined) i.job = job;
+  return o;
+};
+
+for (const c of [
+  { name: "waits for approval", job: { id: "j1", state: "awaiting_approval", title: "t" }, text: "Waits for approval", link: "Open the job", href: "#/jobs/j1" },
+  { name: "is on its way", job: { id: "j2", state: "running", title: "t" }, text: "Starting", link: "Open the job", href: "#/jobs/j2" },
+  { name: "was declined", job: { id: "j3", state: "rejected", title: "t" }, text: "Not started: declined", link: "Open the job", href: "#/jobs/j3" },
+  { name: "failed", job: { id: "j4", state: "failed", title: "t" }, text: "Not started: failed", link: "Open the job", href: "#/jobs/j4" },
+  { name: "has no job information (old node)", job: undefined, text: "Not started", link: "Open", href: "#/apps/who" },
+]) {
+  test(`a planned sandbox that ${c.name} never looks like a running one`, async ({ page }) => {
+    await page.route("**/api/apps/overview", (route) => route.fulfill({ json: planned(c.job) }));
+    await page.goto("/#/apps");
+    const tile = page.locator('[data-program="whoami"]');
+    await expect(tile.getByText(c.text, { exact: true })).toBeVisible();
+    await expect(tile.getByText(/Sandbox until/)).toBeVisible();
+    await expect(tile.getByRole("link", { name: c.link, exact: true })).toHaveAttribute("href", c.href);
+    await expect(tile.getByRole("button", { name: "Take into operation" })).toHaveCount(0);
+  });
+}
+
+test("the program page says the same for a planned instance", async ({ page }) => {
+  await page.route("**/api/apps/overview", (route) => route.fulfill({ json: planned({ id: "j1", state: "awaiting_approval", title: "t" }) }));
+  await page.route("**/api/apps/programs/whoami", async (route) => {
+    const res = await route.fetch();
+    const body = await res.json();
+    body.instances = planned({ id: "j1", state: "awaiting_approval", title: "t" }).programs.find((p) => p.id === "whoami")!.instances;
+    await route.fulfill({ json: body });
+  });
+  await page.goto("/#/apps/program/whoami");
+  const row = page.getByTestId("instance-row");
+  await expect(row.getByText("Waits for approval")).toBeVisible();
+  await expect(row.getByRole("link", { name: "Open the job" })).toHaveAttribute("href", "#/jobs/j1");
+});

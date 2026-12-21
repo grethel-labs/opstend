@@ -4,6 +4,7 @@ import { href, useCan, useLang, useT, useTn } from "../lib";
 import { useCategoryName } from "./categories";
 import { useSlotSetups } from "./slots";
 import { installPath, programPath } from "./routes";
+import { useInstanceState } from "./instanceState";
 import { UpdateBand } from "./UpdateBand";
 import type { Instance, Program } from "./types";
 
@@ -36,6 +37,9 @@ export function ProgramTile({ program: p, canAct, onPromote, onTake }: { program
   // Of the open updates the most urgent one shows (the server orders them, see the design).
   const update = p.instances.map((i) => ({ i, u: i.update })).find((x) => x.u !== null);
   const sandbox = inst?.environment === "sandbox";
+  const state = useInstanceState()(inst ?? ({ workload: "", state: "running" } as Instance));
+  const idle = inst !== undefined && state.notRunning;
+  const until = sandbox && inst?.expires_at ? t("Sandbox until {time}", { time: new Date(inst.expires_at).toLocaleTimeString(lang, { hour: "2-digit", minute: "2-digit" }) }) : null;
   const variant = inst?.variant ? p.variants.find((v) => v.adapter === inst.variant)?.label : null;
   const meta = [categoryName(p.category), variant].filter(Boolean).join(" · ");
   const w = p.waiting;
@@ -50,21 +54,23 @@ export function ProgramTile({ program: p, canAct, onPromote, onTake }: { program
           <b><a href={programHref}>{p.name}</a></b>
           <div className="small muted">{meta}</div>
         </div>
-        {inst && (sandbox
-          ? <Pill state="scheduled">{inst.expires_at ? t("Sandbox until {time}", { time: new Date(inst.expires_at).toLocaleTimeString(lang, { hour: "2-digit", minute: "2-digit" }) }) : t("Sandbox")}</Pill>
+        {inst && (idle
+          ? <Pill state="scheduled">{state.label}</Pill>
+          : sandbox
+          ? <Pill state="scheduled">{until ?? t("Sandbox")}</Pill>
           : <Pill state={STATE[inst.state] ?? inst.state}>{t(inst.state)}</Pill>)}
       </div>
       {inst && p.system && <div><RolePill role="system" /></div>}
       <p>{p.description}</p>
       {inst ? (
         <>
-          <div className="small muted">v{inst.version}{inst.host_name ? ` · ${inst.host_name}` : ""}{more > 0 ? ` · ${tn("{count} more instance", "{count} more instances", more)}` : ""}</div>
+          <div className="small muted">{idle && until ? `${until} · ` : ""}v{inst.version}{inst.host_name ? ` · ${inst.host_name}` : ""}{more > 0 ? ` · ${tn("{count} more instance", "{count} more instances", more)}` : ""}</div>
           {waiting && <div><span className="pill plain info" data-testid="waiting-mark">{waiting}</span></div>}
           {update && update.u && <UpdateBand instance={update.i} update={update.u} program={p.id} noFallback={more === 0} />}
           <div className="row">
-            <a className="btn small" href={href(more > 0 ? programPath(p.id) : `/apps/${encodeURIComponent(inst.workload)}`)}>{t("Open")}</a>
+            <a className="btn small" href={more > 0 ? programHref : idle ? state.jobHref : href(`/apps/${encodeURIComponent(inst.workload)}`)}>{idle && more === 0 ? state.jobLabel : t("Open")}</a>
             {canAct && sandbox && inst.checks_passed && onPromote && <button className="btn small primary" onClick={() => onPromote(inst.workload)}>{t("Take into operation")}</button>}
-            {setups.filter((x) => !x.admin || isAdmin).slice(0, 1).map((x) => <a key={x.slot} className="btn small" href={href(x.path)}>{x.label}</a>)}
+            {!idle && setups.filter((x) => !x.admin || isAdmin).slice(0, 1).map((x) => <a key={x.slot} className="btn small" href={href(x.path)}>{x.label}</a>)}
           </div>
         </>
       ) : (

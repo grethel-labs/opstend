@@ -47,6 +47,8 @@ export type Instance = {
   checks_passed: boolean | null;
   policy: UpdateRule;
   update: Update | null;
+  // The newest unfinished job of the instance, else the last one that ended while it does not run. Old nodes omit it.
+  job?: { id: string; state: string; title: string } | null;
 };
 
 // A service a source offers that is not taken over yet (mark "new"): no variants.
