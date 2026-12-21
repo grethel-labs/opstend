@@ -1580,7 +1580,7 @@
       "description": "The setting is one field of a subscription credential (docs/design-subscriptions.md).",
       "properties": {
         "service": {
-          "pattern": "^[a-z0-9][a-z0-9-]{0,39}$",
+          "pattern": "^[a-z0-9][a-z0-9-]{0,47}$",
           "title": "Service",
           "type": "string"
         },
