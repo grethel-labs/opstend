@@ -118,6 +118,8 @@ class Item:
     # A change waiting for approval that may be approved through a link.
     job: str = ""
     fingerprint: str = ""
+    # Told in the browser only to this person (who asked for it); empty: to everyone.
+    person: str = ""
 
 
 def waiting(
@@ -200,6 +202,27 @@ def review_items(
         out.append(
             Item(f"review:{r.id}:{kind}", title, detail, f"/apps/{r.workload}", urgent=False)
         )
+    return out
+
+
+# The reason a sandbox's start ends with when its draft ran out of time (selfmanage).
+SANDBOX_EXPIRED = "The sandbox expired before it was approved."
+
+
+def sandbox_items(jobs: list[Any], lang: str, now: datetime) -> list[Item]:
+    """The starts of sandboxes that expired before anybody approved them, told once to
+    the person who asked (and over the channel), for a few days."""
+    out = []
+    for job in jobs:
+        if (job.i18n.get("message") or {}).get("t") != SANDBOX_EXPIRED:
+            continue
+        if now - job.updated_at > RECENT:
+            continue
+        what = i18n.localize(job.model_dump(mode="json"), lang)["title"]
+        out.append(Item(
+            f"sandbox-expired:{job.id}", _in(lang, SANDBOX_EXPIRED),
+            what, f"/jobs/{job.id}", urgent=False, person=job.requested_by,
+        ))  # fmt: skip
     return out
 
 

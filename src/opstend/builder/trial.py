@@ -90,6 +90,7 @@ def seal(w: Workload, way_out: NetworkPolicy | None = None) -> Workload:
     w = uses.strip(w)  # no key and no way to a service: a copy gets throwaway secrets only
     w.environment = Environment.SANDBOX
     w.expires_at = datetime.now(UTC) + timedelta(hours=2)
+    w.sandbox_hours = 2  # counted again from its start
     w.devices = []
     w.connections = []
     w.address = None

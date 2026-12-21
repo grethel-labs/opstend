@@ -2174,6 +2174,7 @@ class Runtime:
             notify.waiting(self.incidents, jobs, channel.language, self.linkable),
             self._review_items(channel.language, channel.scheduled_updates),
         )
+        items += notify.sandbox_items(self._ended(), channel.language, datetime.now(UTC))
         state = json.loads(self.store.meta(notify.SENT) or "{}")
         ready, remembered = notify.due(items, state, datetime.now(UTC))
         delivered = True
@@ -2201,6 +2202,12 @@ class Runtime:
         if not key or not user:
             return None
         return lambda item: "/approve/" + approval_links.make(key, item.job, item.fingerprint, user)
+
+    def _ended(self) -> list[Job]:
+        """The withdrawn jobs: only they can tell of a sandbox that expired unapproved."""
+        return [
+            Job.model_validate(d) for d in self.store.list("job") if d.get("state") == "cancelled"
+        ]
 
     def _review_items(self, lang: str, scheduled: bool) -> list[notify.Item]:
         told = ("waits", "taken_over", "taken_back", "passed")
@@ -2233,7 +2240,9 @@ class Runtime:
                 notify.waiting(self.incidents, jobs, lang, self.linkable),
                 self._review_items(lang, channel.scheduled_updates),
             )
-            items = [i for i in everything if i.id in wanted]
+            everything += notify.sandbox_items(self._ended(), lang, datetime.now(UTC))
+            # What concerns one person is told only in that person's browser.
+            items = [i for i in everything if i.id in wanted and i.person in ("", sub.user)]
             approve = (
                 self._approver(key, sub.user) if (user or {}).get("role") != "viewer" else None
             )
@@ -2673,7 +2682,9 @@ class Runtime:
             },
         )
         found = await self.reconciler.act(
-            self.reconciler.propose(obs), busy=self.reconciler.busy(obs)
+            self.reconciler.propose(obs),
+            busy=self.reconciler.busy(obs),
+            gone=self.reconciler.gone(obs, datetime.now(UTC)),
         )
         if (apps := await asyncio.to_thread(secretstore.waits_for_a_person, self)) is not None:
             found.append(

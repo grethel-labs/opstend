@@ -21,7 +21,7 @@ or decision in the UI, with the reason in plain words.
 from __future__ import annotations
 
 from collections import defaultdict
-from collections.abc import Collection
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -76,6 +76,17 @@ class Incident:
 
 # Applications that do not run this moment only because OpsTend works on them.
 BUSY = frozenset(RUNNING_STATES - {WorkloadState.RUNNING})
+# What a job does that needs its application, or would make it again: such a job of an
+# application that is gone waits for nothing. Removing it, a restore or a recovery from a
+# backup, and the work on its backups and copies outside stay: they make sense for (or
+# are the way back of) an application that is gone.
+NEEDS_THE_APPLICATION = frozenset({
+    "workload.deploy", "workload.first_start", "workload.update", "workload.redefine",
+    "workload.configure", "workload.rewire", "workload.power", "workload.move",
+    "workload.relocate", "workload.relocate_back", "workload.test", "workload.run_action",
+    "workload.close", "workload.reopen", "workload.forwarders", "workload.backup",
+    "app.update.review",
+})  # fmt: skip
 
 
 @dataclass
@@ -668,12 +679,41 @@ class Reconciler:
         whether what waits for them is still needed."""
         return {f"workload/{w['id']}" for w in obs.workloads if w.get("state") in BUSY}
 
+    @staticmethod
+    def gone(obs: Observations, now: datetime) -> dict[str, str]:
+        """The applications that were removed or ran out of time, with why their jobs
+        end: a sandbox past its time expired before its approval if it never started
+        (no `started_at`), else its time is over; anything else was removed."""
+        out = {}
+        for w in obs.workloads:
+            if w.get("state") not in (WorkloadState.REMOVED, WorkloadState.EXPIRED):
+                continue
+            end = w.get("expires_at")
+            expired = (
+                w.get("environment") == "sandbox"
+                and end is not None
+                and datetime.fromisoformat(str(end)) <= now
+            )
+            if not expired:
+                out[f"workload/{w['id']}"] = tr("The application was removed.")
+            elif w.get("started_at") is None:
+                out[f"workload/{w['id']}"] = tr("The sandbox expired before it was approved.")
+            else:
+                out[f"workload/{w['id']}"] = tr("The time of the sandbox is over.")
+        return out
+
     async def act(
-        self, proposals: list[Proposal], now: datetime | None = None, busy: Collection[str] = ()
+        self,
+        proposals: list[Proposal],
+        now: datetime | None = None,
+        busy: Collection[str] = (),
+        gone: Mapping[str, str] | None = None,
     ) -> list[Incident]:
         """Turn proposals into jobs; one that cannot be previewed is left to a person.
-        `busy`: targets whose jobs stay as they are, whether proposed now or not."""
+        `busy`: targets whose jobs stay as they are, whether proposed now or not. `gone`:
+        applications that are gone, with why the jobs that need them end."""
         now = now or datetime.now(UTC)
+        await self._withdraw_for_gone(gone or {})
         await self._withdraw_outdated(proposals, now, busy)
         incidents: list[Incident] = []
         for p in proposals:
@@ -683,6 +723,17 @@ class Reconciler:
                 reason = str(exc.args[0]) if exc.args else ""
                 incidents.append(_incident(p, p.key or p.target, reason, "needs_operator"))
         return incidents
+
+    async def _withdraw_for_gone(self, gone: Mapping[str, str]) -> None:
+        """A job waiting to work on an application that is gone ends, whoever asked for
+        it: approved, it would make the application again or fail (a sandbox started for
+        a moment after its time). Removing it and the ways back stay."""
+        for job in self.engine.list(open_only=True):
+            why = gone.get(job.target)
+            if why is None or job.state not in (JobState.AWAITING_APPROVAL, JobState.SCHEDULED):
+                continue
+            if any(s.action in NEEDS_THE_APPLICATION for s in job.steps):
+                await self.engine.withdraw(job.id, why)
 
     async def _withdraw_outdated(
         self, proposals: list[Proposal], now: datetime, busy: Collection[str] = ()
