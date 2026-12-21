@@ -296,7 +296,8 @@ ninguna IA decide:
 
 **Cambiar a fast/long** solo cambia el perfil: **fast** (cabeza MTP, 262.144 tokens de
 contexto, por defecto) o **long** (sin MTP, hasta el máximo del modelo, 1.048.576 tokens
-para Qwen4). No se descarga ni se borra nada.
+para Qwen4). No se borra nada, y no se descarga nada salvo que al motor le falte un
+archivo del modelo (entonces el trabajo lo obtiene primero).
 
 El ajuste `model` de un motor solo vale para la primera instalación. Después,
 **Cambiar ajustes** rechaza otro valor: el modelo solo cambia con este trabajo.

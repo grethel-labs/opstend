@@ -258,6 +258,36 @@ def test_profile_switch_no_download_no_delete(monkeypatch):
     assert rt.ai.provider("gw").context_tokens == 1048576
 
 
+def test_a_profile_switch_fetches_what_the_engine_no_longer_has(monkeypatch):
+    """Seen live on cn-0001 (2026-12-21): after the switch to long the engine had pruned
+    the MTP head, and the switch back to fast was refused with 409 "not downloaded and
+    checked yet". The job then prepares first; nothing is deleted."""
+    engine = Engine(active=(NEW, "long"), have=())
+    model = Model(engine)
+    rt = _setup(monkeypatch, engine, model)
+    rt.store.apply({"op": "meta", "key": ms.CONFIG, "value": ms.Managed(
+        workload="gw", provider="gw", model=f"local:{NEW}").model_dump_json()})  # fmt: skip
+    with TestClient(build_app(rt)) as web:
+        web.headers["x-csrf-token"] = web.get("/api/session").json()["csrf"]
+        job = web.post("/api/model-service/replace", json={"to": NEW, "profile": "fast"}).json()
+        assert [s["action"] for s in job["steps"]] == [
+            "model_service.prepare",
+            "model_service.switch",
+            "model_service.prove",
+            "model_service.keep",
+        ]
+        web.post(f"/api/jobs/{job['id']}/approve", json={"fingerprint": job["fingerprint"]})
+        for _ in range(500):
+            job = web.get(f"/api/jobs/{job['id']}").json()["job"]
+            if job["state"] in ("succeeded", "failed", "rolled_back"):
+                break
+            asyncio.run(asyncio.sleep(0.02))
+    assert job["state"] == "succeeded", job
+    assert engine.active == [NEW, "fast"]
+    assert ("POST", "/control/v1/models") in [(c[0], c[1]) for c in engine.calls]
+    assert not any(c[0] == "DELETE" for c in engine.calls)
+
+
 def test_prepare_refusal_changes_nothing(monkeypatch):
     engine = Engine(refuse=507)
     _rt, job = _run(monkeypatch, engine, Model(engine))

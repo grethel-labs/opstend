@@ -290,7 +290,8 @@ anything in it:
 
 **Switch to fast/long** changes only the profile: **fast** (MTP head, 262,144 tokens of
 context, the default) or **long** (no MTP, up to the model's maximum, 1,048,576 tokens
-for Qwen4). Nothing is downloaded and nothing is deleted.
+for Qwen4). Nothing is deleted, and nothing is downloaded unless the engine is missing a file
+of the model (then the job fetches it first).
 
 An engine's setting `model` applies only to the first installation. After that,
 **Change settings** refuses another value: the model changes only through this job.

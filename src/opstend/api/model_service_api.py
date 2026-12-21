@@ -785,7 +785,10 @@ def table_routes(app: FastAPI, rt: Runtime, admin: Callable[..., Any], operator:
                 model=body.to, need=fits.get("need_mb"), profile=body.profile, budget=fits.get("budget_mb")))  # fmt: skip
         common = {"workload": engine["id"], "from": old, "to": body.to, "profile": body.profile}
         steps = []
-        if old != body.to:
+        # A profile switch downloads nothing, unless the engine no longer has every file of
+        # the model (seen live: an engine that had pruned the MTP head while on long).
+        missing = not (engine_control.model_of(listed, body.to) or {}).get("downloaded")
+        if old != body.to or missing:
             steps.append(Step(action="model_service.prepare",
                               params={**common, "size": ms.gigabytes(ms.model_bytes(entry))}))  # fmt: skip
         steps += [

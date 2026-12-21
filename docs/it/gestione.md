@@ -300,7 +300,8 @@ nessuna IA decide:
 
 **Passa a fast/long** cambia solo il profilo: **fast** (testa MTP, 262.144 token di
 contesto, predefinito) o **long** (senza MTP, fino al massimo del modello, 1.048.576 token
-per Qwen4). Nulla viene scaricato né eliminato.
+per Qwen4). Nulla viene eliminato, e nulla viene scaricato salvo che al motore manchi un
+file del modello (allora il job lo recupera prima).
 
 L'impostazione `model` di un motore vale solo per la prima installazione. Dopo,
 **Modifica impostazioni** rifiuta un altro valore: il modello cambia solo con questo job.

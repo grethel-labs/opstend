@@ -305,7 +305,8 @@ dem keine KI entscheidet:
 
 **Auf fast/long umschalten** wechselt nur das Profil: **fast** (MTP-Kopf, 262.144 Token
 Kontext, Standard) oder **long** (ohne MTP, bis zum Maximum des Modells, bei Qwen4
-1.048.576 Token). Dabei wird nichts heruntergeladen und nichts gelöscht.
+1.048.576 Token). Dabei wird nichts gelöscht, und heruntergeladen wird nur, wenn der Engine
+eine Datei des Modells fehlt (dann holt der Job sie zuerst).
 
 Die Einstellung `model` einer Engine gilt nur für die Erstinstallation. Danach lehnt
 **Einstellungen ändern** einen anderen Wert ab: Das Modell wechselt nur über diesen
