@@ -66,8 +66,8 @@ async def test_the_field_opstend_wins_over_the_address(fleet):
     )
     await vault.sync(rt)
     assert (await vault.find(rt, "household", SPOTIFY))["username"] == "made-up-value-user-2"
-    assert (await vault.find(rt, "anna", SPOTIFY))["username"] == "made-up-value-user-3"
-    assert await vault.find(rt, "anna", NETFLIX) is None, "tagged for another service"
+    assert (await vault.find(rt, "person:anna", SPOTIFY))["username"] == "made-up-value-user-3"
+    assert await vault.find(rt, "person:anna", NETFLIX) is None, "tagged for another service"
 
 
 async def test_two_entries_without_the_field_are_none_and_named(fleet):
@@ -94,7 +94,7 @@ async def test_two_collections_of_one_name_are_none_and_named(fleet):
     )
     run.data = data
     result = await vault.sync(rt)
-    assert await vault.find(rt, "anna", NETFLIX) is None
+    assert await vault.find(rt, "person:anna", NETFLIX) is None
     assert {"kind": "duplicate_collection", "collection": "anna", "service": None} in (
         result.status.needs_you)  # fmt: skip
 
