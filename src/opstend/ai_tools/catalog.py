@@ -6,8 +6,8 @@ no second way in. Two rules hold by construction:
 
 * **No tool approves anything.** A changing tool submits a job. A person approves
   ordinary requests, and server policy may authorize a scoped host change.
-* **No tool takes or returns a secret.** Installing applications and changing their
-  settings stay in the web app, where a person types the passwords.
+* **No tool takes or returns a secret.** Installing applications and entering
+  their credentials stay in the web app.
 
 Names and descriptions are for models, so they are in English and not translated.
 `tests/test_ai_tools.py` checks every entry against the API.
@@ -139,6 +139,73 @@ TOOLS: tuple[Tool, ...] = (
         "list_application_backups says.",
         "/api/workloads/{id}",
         "application",
+    ),
+    _one(
+        "inspect_application_access",
+        "Application access diagnostics",
+        "Inspect configured and adapter-default egress, live publications, the separate "
+        "sign-in provider and application OIDC setting presence, and relevant job failures. "
+        "Use first for access, OIDC, publication and deployment failures.",
+        "/api/workloads/{id}/access-diagnostics",
+        "application",
+    ),
+    _read(
+        "probe_application_https",
+        "Check HTTPS from an application's network",
+        "Probe one exact HTTPS host from the application's own Podman network. The "
+        "application's policy must already allow the host. Compare direct and proxy "
+        "results. If only the proxy works, check whether the application uses it. "
+        "This runs a separate probe and does not prove that the application uses the proxy.",
+        "/api/workloads/{id}/egress-probe",
+        params={"id": _id("application"), "host": _text("Exact HTTPS hostname.", maxLength=253)},
+        required=("id", "host"),
+        role=Role.OPERATOR,
+    ),
+    _read(
+        "publication_sign_in_groups",
+        "Public entry sign-in groups",
+        "Ask the sign-in provider which groups it sees for protected publications. "
+        "This is separate from checking a group in FreeIPA. When listed is false, "
+        "the provider could not list groups and an empty list does not prove absence.",
+        "/api/publications/sign-in-groups",
+    ),
+    _read(
+        "publication_sign_in_source",
+        "Directory sync of the sign-in provider",
+        "Check whether the sign-in service is connected to its Directory source and "
+        "when synchronization last succeeded. Use if a FreeIPA group is missing at "
+        "the public entry.",
+        "/api/publications/sign-in-source",
+    ),
+    _read(
+        "check_directory_group",
+        "Check a FreeIPA group",
+        "Check whether an exact group exists in FreeIPA. If it exists there but is "
+        "missing from publication_sign_in_groups, check synchronization instead of "
+        "creating a local group in the sign-in service.",
+        "/api/directory/groups/{group}",
+        params={
+            "group": _text("Exact FreeIPA group name.", pattern=r"^[a-z0-9][a-z0-9._-]{0,63}$")
+        },
+        required=("group",),
+    ),
+    Tool(
+        "check_publication",
+        "Check a public address before publishing",
+        "Check DNS and the entry's ports for one application hostname. Pass the "
+        "workload, service and port from get_application to also check its route.",
+        "POST",
+        "/api/publications/preflight",
+        params={
+            "hostname": _text("The requested publication hostname.", maxLength=253),
+            "workload": _id("application"),
+            "service": _text("Service id from the application.", maxLength=60),
+            "port": {"type": "integer", "minimum": 1, "maximum": 65535},
+            "certificate": _text("Certificate type.", enum=["acme", "internal"]),
+        },
+        required=("hostname", "workload", "service", "port"),
+        fixed={"kind": "workload"},
+        role=Role.OPERATOR,
     ),
     _one(
         "list_application_backups",
@@ -328,6 +395,110 @@ TOOLS: tuple[Tool, ...] = (
         role=Role.OPERATOR,
     ),
     # -- preparing changes: each result is a job that waits for a person ------
+    Tool(
+        "prepare_directory_group",
+        "Prepare creation of a FreeIPA group",
+        "Create an empty FreeIPA group if missing. Check it with check_directory_group "
+        "first. An administrator reviews and approves the job. No members are added.",
+        "POST",
+        "/api/directory/groups",
+        params={
+            "group": _text("Exact FreeIPA group name.", pattern=r"^[a-z0-9][a-z0-9._-]{0,63}$"),
+            "description": _text("Optional group description.", maxLength=200),
+        },
+        required=("group",),
+        role=Role.ADMIN,
+        changes=True,
+    ),
+    Tool(
+        "prepare_protected_publication",
+        "Prepare a group-protected HTTPS publication",
+        "Prepare publishing an existing application through the public entry, with "
+        "sign-in required and access limited to the groups specified by the person. "
+        "Check the publication and the sign-in groups first. Approval is required.",
+        "POST",
+        "/api/publications/protected-application",
+        params={
+            "workload": _id("application"),
+            "service": _text("Exact service id.", maxLength=60),
+            "port": {"type": "integer", "minimum": 1, "maximum": 65535},
+            "hostname": _text("Exact publication hostname.", maxLength=253),
+            "groups": {
+                "type": "array",
+                "items": _text("Group name at the sign-in provider."),
+                "minItems": 1,
+                "maxItems": 32,
+            },
+            "access": {
+                "type": "array",
+                "items": _text("Allowed source CIDR."),
+                "maxItems": 32,
+                "description": "Copy any existing source restrictions.",
+            },
+            "certificate": _text("Certificate type.", enum=["acme", "internal"]),
+            "upstream_https": {"type": "boolean", "description": "The application speaks HTTPS."},
+            "max_upload_mb": {"type": "integer", "minimum": 1, "maximum": 102400},
+        },
+        required=("workload", "service", "port", "hostname", "groups"),
+        role=Role.OPERATOR,
+        changes=True,
+    ),
+    Tool(
+        "prepare_publication_retry",
+        "Prepare retry of a protected publication",
+        "After fixing the cause, retry one failed group-protected HTTPS application "
+        "publication. Copies the original host, port, groups and address restrictions "
+        "from the job, checks them again and asks for fresh approval.",
+        "POST",
+        "/api/publications/jobs/{id}/retry",
+        params={"id": _id("failed publication job")},
+        required=("id",),
+        role=Role.OPERATOR,
+        changes=True,
+    ),
+    Tool(
+        "prepare_application_egress",
+        "Prepare an outbound allowlist change",
+        "Add exact hosts to a production application's allowlist. Inspect its current "
+        "policy and adapter defaults first. Use only hosts needed for the person's task. "
+        "Keeps LAN policy and service connections. An existing Podman proxy can be "
+        "updated without restarting the application. The job needs approval.",
+        "POST",
+        "/api/workloads/{id}/egress",
+        params={
+            "id": _id("application"),
+            "hosts": {
+                "type": "array",
+                "items": _text("Exact hostname.", maxLength=253),
+                "minItems": 1,
+                "maxItems": 32,
+            },
+        },
+        required=("id", "hosts"),
+        role=Role.OPERATOR,
+        changes=True,
+    ),
+    Tool(
+        "prepare_application_settings",
+        "Prepare non-secret application settings",
+        "Prepare a change to declared non-secret settings of a running application. "
+        "Look up the installed definition first and use its exact names. For OIDC, "
+        "use the issuer and client ID of a client already provisioned for this app. "
+        "The job tries the settings on a copy and waits for approval.",
+        "POST",
+        "/api/workloads/{id}/settings",
+        params={
+            "id": _id("application"),
+            "settings": {
+                "type": "object",
+                "description": "Declared non-secret setting names and their typed values.",
+            },
+        },
+        required=("id", "settings"),
+        fixed={"secrets": {}},
+        role=Role.OPERATOR,
+        changes=True,
+    ),
     Tool(
         "prepare_model_table_add",
         "Add a model to the model table",

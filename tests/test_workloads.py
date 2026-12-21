@@ -3,8 +3,11 @@ from datetime import UTC, datetime
 
 import pytest
 
+from opstend.adapters.runner import Result, Runner
+from opstend.agent_rules import check
 from opstend.core.models import Host, HostDevice, Platform, Resources, Usage
 from opstend.secrets import DataKey, open_sealed, seal_for
+from opstend.workloads.backends.podman import PodmanBackend
 from opstend.workloads.catalog import load_builtin
 from opstend.workloads.models import (
     Connection,
@@ -219,6 +222,32 @@ def test_network_policy_validates_hosts():
     NetworkPolicy(egress=Egress.ALLOWLIST, egress_hosts=["api.example.org", "*.cdn.example.org"])
     with pytest.raises(ValueError):
         NetworkPolicy(egress=Egress.ALLOWLIST, egress_hosts=["http://evil/"])
+
+
+async def test_https_probe_is_accepted_by_the_agent_and_only_returns_status():
+    class Probe(Runner):
+        async def run(self, argv, **kwargs):
+            check(argv[0], argv[1:])
+            assert "--pull=never" in argv and "--head" in argv
+            assert argv[-1] == "https://auth.example.org/"
+            assert argv[argv.index("--output") + 1] == "/dev/null"
+            via_proxy = "--proxy" in argv
+            assert argv[argv.index("--noproxy") + 1] == ("" if via_proxy else "*")
+            return (
+                Result(argv, 0, "302 200", "diagnostic output")
+                if via_proxy
+                else Result(argv, 6, "000 000", "diagnostic output")
+            )
+
+    backend = PodmanBackend()
+    direct = await backend.probe_https_egress(
+        Probe(), "opstend-wl-tabletop", "auth.example.org", proxy=False
+    )
+    via_proxy = await backend.probe_https_egress(
+        Probe(), "opstend-wl-tabletop", "auth.example.org", proxy=True
+    )
+    assert direct == {"exit_code": 6, "http_status": None, "proxy_status": None}
+    assert via_proxy == {"exit_code": 0, "http_status": 302, "proxy_status": 200}
 
 
 def test_data_key_and_sealed_transport():

@@ -135,11 +135,14 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `GET /api/workloads/{workload_id}/publications` | viewer | The public entries of one application, the ports that can get one, and whether there is an entry at all |
 | `POST /api/publications/preflight` | operator | Check a host name before publishing: is it valid and free, does it point to the entry, do ports 80 and 443 answer |
 | `GET /api/publications/targets` | viewer | What can be published: applications with the ports they offer outside, virtual machines and containers of the hypervisors with the address OpsTend knows (empty: none known, such a guest cannot be published now), and hosts with their address |
+| `POST /api/publications/protected-application` | operator | Preview an HTTPS publication restricted to the given groups at the sign-in service |
+| `POST /api/publications/jobs/{job_id}/retry` | operator | Preview a fresh protected application publication after a failed job |
 | `POST /api/publications/{pub_id}/withdraw` | operator | Stop serving a name without forgetting it: a job |
 | `POST /api/publications/{pub_id}/restore` | operator | Serve a withdrawn name again: the previewed job, which a person approves |
 | `DELETE /api/publications/{pub_id}` | operator | Remove a public entry for good: a job |
 | `PUT /api/publications/{pub_id}/sign-in` | operator | Ask people to sign in before a web publication, or no longer: a job |
 | `GET /api/publications/sign-in-groups` | viewer | The groups people can be limited to, as the sign-in service lists them |
+| `GET /api/publications/sign-in-source` | viewer | Check the sign-in provider's Directory synchronization if its adapter reports it |
 | `GET /api/apps/update-default` | viewer | The update rule a new installation starts with, and its options |
 | `PUT /api/apps/update-default` | admin | Change the rule for new installations; applications keep their own |
 | `GET /api/workloads/{workload_id}/reviews` | viewer | The update reviews of an application, newest first, at most 20, without their probes |
@@ -207,6 +210,8 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `POST /api/network/blocks` | operator | Prepare a job that blocks traffic from one network of a router to another |
 | `POST /api/network/blocks/remove` | operator | Prepare a job that allows traffic again that OpsTend blocked on a router |
 | `GET /api/directory` | viewer | Selected FreeIPA provider, last verified connection, and available inventory counts |
+| `GET /api/directory/groups/{group}` | viewer | Check whether an exact group exists in FreeIPA |
+| `POST /api/directory/groups` | admin | Prepare an administrator's job to create an empty FreeIPA group if missing |
 | `POST /api/directory/setup` | admin (web app only) | Preview a private Grethel Labs Directory deployment staged on the controller |
 | `GET /api/directory/vm` | admin | The Directory VM OpsTend runs, if any, and the Proxmox VE servers it can make one on, with their bridges |
 | `POST /api/directory/vm` | admin | Preview the job that makes the Directory's own VM on a Proxmox VE server and adds it as a node without a vote |
@@ -274,6 +279,9 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `GET /api/workloads` | viewer | Installed applications with their host and what isolates them |
 | `POST /api/workloads` | operator | Install an application |
 | `GET /api/workloads/{workload_id}` | viewer | One application with its containers, checks, jobs and isolation |
+| `GET /api/workloads/{workload_id}/access-diagnostics` | viewer | Current and adapter-default network rules, publication settings, the sign-in provider, application OIDC setting presence and recent access-related failures |
+| `GET /api/workloads/{workload_id}/egress-probe` | operator | Check HTTPS on one allowed host from a production Podman application's own network |
+| `POST /api/workloads/{workload_id}/egress` | operator | Preview adding exact host names to a running application's outbound allowlist |
 | `POST /api/workloads/preview` | operator | What installing would do: chosen host, other candidates with reasons, isolation and every step |
 | `POST /api/deploy` | operator | Deploy an analyzed application (see `/api/deploy/analyze`) |
 | `GET /api/workloads/{workload_id}/move-targets` | viewer | Hosts the application can move to, with free resources or the reason why not |
@@ -781,6 +789,31 @@ Role: **admin**.
 Selected FreeIPA provider, last verified connection, and available inventory counts.
 
 Role: **viewer**.
+
+### `GET /api/directory/groups/{group}`
+
+Check whether an exact group exists in FreeIPA. A failed lookup is unavailable,
+never evidence that a group does not exist. Returns no membership or credentials.
+
+Role: **viewer**.
+
+| Parameter | In | Type | Required |
+| --- | --- | --- | --- |
+| `group` | path | string | yes |
+
+### `POST /api/directory/groups`
+
+Prepare an administrator's job to create an empty FreeIPA group if missing.
+Existing groups are left as they are. It never grants anyone membership.
+
+Role: **admin**.
+
+Body (`GroupInput`):
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `group` | string | **required** |  |
+| `description` | string |  |  |
 
 ### `POST /api/directory/setup`
 
@@ -1460,6 +1493,40 @@ their address. A private address that a node reaches can be published as well
 
 Role: **viewer**.
 
+### `POST /api/publications/protected-application`
+
+Preview an HTTPS publication restricted to the given groups at the sign-in
+service. Uses the normal publication checks and approval. The workload must
+offer the requested port and cannot be the sign-in provider itself.
+
+Role: **operator**.
+
+Body (`ProtectedApplication`):
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `workload` | string | **required** |  |
+| `service` | string | **required** |  |
+| `port` | integer | **required** |  |
+| `hostname` | string | **required** |  |
+| `groups` | list of string | **required** |  |
+| `access` | list of string |  |  |
+| `certificate` | `acme` \\| `internal` | `"acme"` |  |
+| `upstream_https` | boolean | `false` |  |
+| `max_upload_mb` | integer | `1024` |  |
+
+### `POST /api/publications/jobs/{job_id}/retry`
+
+Preview a fresh protected application publication after a failed job.
+Copies its published address, port, groups and address restrictions from the
+job and checks them again. A new approval is required.
+
+Role: **operator**.
+
+| Parameter | In | Type | Required |
+| --- | --- | --- | --- |
+| `job_id` | path | string | yes |
+
 ### `POST /api/publications/{pub_id}/withdraw`
 
 Stop serving a name without forgetting it: a job. The entry is checked
@@ -1515,6 +1582,14 @@ Body (`SignInChoice`):
 
 The groups people can be limited to, as the sign-in service lists them.
 `listed` false: it cannot list them (or none runs); groups are typed by name.
+
+Role: **viewer**.
+
+### `GET /api/publications/sign-in-source`
+
+Check the sign-in provider's Directory synchronization if its adapter reports
+it. This status distinguishes an unsupported check from an unavailable provider.
+No people, credentials or provider logs are returned.
 
 Role: **viewer**.
 
@@ -3303,6 +3378,50 @@ Role: **viewer**.
 | Parameter | In | Type | Required |
 | --- | --- | --- | --- |
 | `workload_id` | path | string | yes |
+
+### `GET /api/workloads/{workload_id}/access-diagnostics`
+
+Current and adapter-default network rules, publication settings, the sign-in
+provider, application OIDC setting presence and recent access-related failures.
+No credential values, runtime environments or service logs are returned.
+
+Role: **viewer**.
+
+| Parameter | In | Type | Required |
+| --- | --- | --- | --- |
+| `workload_id` | path | string | yes |
+
+### `GET /api/workloads/{workload_id}/egress-probe`
+
+Check HTTPS on one allowed host from a production Podman application's own
+network. Reports direct and proxy status separately. Does not read response
+bodies, follow redirects, or run the application's own client or credentials.
+
+Role: **operator**.
+
+| Parameter | In | Type | Required |
+| --- | --- | --- | --- |
+| `workload_id` | path | string | yes |
+| `host` | query | string | yes |
+
+### `POST /api/workloads/{workload_id}/egress`
+
+Preview adding exact host names to a running application's outbound
+allowlist. Keeps its LAN and service connections. A Podman application with a
+proxy keeps its containers while the proxy is replaced. Other changes are tried
+on a copy first. Every change waits for approval.
+
+Role: **operator**.
+
+| Parameter | In | Type | Required |
+| --- | --- | --- | --- |
+| `workload_id` | path | string | yes |
+
+Body (`AllowHosts`):
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `hosts` | list of string | **required** |  |
 
 ### `POST /api/workloads/preview`
 

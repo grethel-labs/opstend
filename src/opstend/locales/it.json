@@ -5617,5 +5617,13 @@
  "Make the VM {name} on {node} (bridge {bridge}, {address}, {memory} MB memory, system disk and a second disk of {data} GB for OpsTend's data on {storage}) and install OpsTend {version} in it, the same version as here. Nothing changes for anybody yet.": "Creare la VM {name} su {node} (bridge {bridge}, {address}, {memory} MB di memoria, disco di sistema e un secondo disco da {data} GB per i dati di OpsTend su {storage}) e installarvi OpsTend {version}, la stessa versione di qui. Per ora non cambia nulla per nessuno.",
  "Move OpsTend into the VM. OpsTend does not answer for a few minutes while its data are copied. Then the VM answers at this address too. If the new OpsTend does not confirm in time (minutes: {minutes}), this server stops the VM and starts the present OpsTend again, by itself. Everything done in the new OpsTend in the meantime is lost then.": "Spostare OpsTend nella VM. OpsTend non risponde per alcuni minuti mentre i suoi dati vengono copiati. Poi la VM risponde anche a questo indirizzo. Se il nuovo OpsTend non conferma in tempo (minuti: {minutes}), questo server ferma la VM e riavvia da solo l'OpsTend attuale. Tutto ciò che nel frattempo è stato fatto nel nuovo OpsTend va perso.",
  "Run OpsTend in its own VM": "Eseguire OpsTend nella propria VM",
- "OpsTend's controller has full rights in your fleet. In its own VM it is separated from the server, and the server only keeps the agent.": "Il controller di OpsTend ha pieni diritti nella tua flotta. Nella propria VM è separato dal server, e il server conserva solo l'agente."
+ "OpsTend's controller has full rights in your fleet. In its own VM it is separated from the server, and the server only keeps the agent.": "Il controller di OpsTend ha pieni diritti nella tua flotta. Nella propria VM è separato dal server, e il server conserva solo l'agente.",
+  "The Directory could not be queried.": "Impossibile interrogare la Directory.",
+  "Create the Directory group {group}": "Crea il gruppo {group} nella Directory",
+  "Create the empty Directory group {group} if it does not exist.": "Crea il gruppo vuoto {group} nella Directory se non esiste.",
+  "Enter exact host names for outbound access.": "Inserisci i nomi host esatti per l’accesso in uscita.",
+  "Allow {workload} to reach these hosts: {hosts}": "Consenti a {workload} di raggiungere questi host: {hosts}",
+  "The outbound proxy did not answer.": "Il proxy in uscita non ha risposto.",
+  "The sign-in service does not see these groups yet: {groups}.": "Il servizio di accesso non vede ancora questi gruppi: {groups}.",
+  "This job cannot be retried as a protected publication.": "Questo lavoro non può essere ripetuto come pubblicazione protetta."
 }

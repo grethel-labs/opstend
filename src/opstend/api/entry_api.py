@@ -18,7 +18,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from opstend import ai_keys
 from opstend.core.host_names import node_names
-from opstend.core.jobs import Job, Step
+from opstend.core.jobs import Job, JobError, JobState, Step
 from opstend.core.models import Publication, PublicationState
 from opstend.entry import caddy, guard, preflight
 from opstend.entry import endpoint as endpoint_mod
@@ -116,6 +116,21 @@ class NewPublication(BaseModel):
     # Sign-in in front of a web publication. Unset: required for a name open to everyone
     # when a sign-in service runs (and the name does not lead to it), else none.
     sign_in: SignInChoice | None = None
+
+
+class ProtectedApplication(BaseModel):
+    """An HTTPS publication of one application port for named sign-in groups."""
+
+    model_config = ConfigDict(extra="forbid")
+    workload: str = Field(min_length=1, max_length=100)
+    service: str = Field(min_length=1, max_length=60)
+    port: int = Field(ge=1, le=65535)
+    hostname: str = Field(min_length=1, max_length=253)
+    groups: list[str] = Field(min_length=1, max_length=32)
+    access: list[str] = Field(default_factory=list, max_length=32)
+    certificate: Literal["acme", "internal"] = "acme"
+    upstream_https: bool = False
+    max_upload_mb: int = Field(default=1024, ge=1, le=102400)
 
 
 class Preflight(BaseModel):
@@ -685,6 +700,69 @@ def routes(
             reason=reason,
         )
 
+    @app.post("/api/publications/protected-application")
+    async def publish_protected_application(
+        body: ProtectedApplication, s: Any = Depends(operator)
+    ) -> Any:
+        """Preview an HTTPS publication restricted to the given groups at the sign-in
+        service. Uses the normal publication checks and approval. The workload must
+        offer the requested port and cannot be the sign-in provider itself.
+        """
+        choice = SignInChoice(mode="required", groups=body.groups)
+        wanted = chosen(choice)
+        available = await sign_in_groups()
+        missing = sorted(set(wanted.groups) - set(available["groups"]))
+        if available["listed"] and missing:
+            raise HTTPException(
+                409,
+                tr("The sign-in service does not see these groups yet: {groups}.",
+                   groups=", ".join(missing)),
+            )  # fmt: skip
+        data = body.model_dump(exclude={"groups"})
+        return await publish(NewPublication(**data, sign_in=choice), s)
+
+    @app.post("/api/publications/jobs/{job_id}/retry")
+    async def retry_protected_application(job_id: str, s: Any = Depends(operator)) -> Any:
+        """Preview a fresh protected application publication after a failed job.
+        Copies its published address, port, groups and address restrictions from the
+        job and checks them again. A new approval is required.
+        """
+        try:
+            previous = rt.engine.get(job_id)
+        except JobError as exc:
+            raise HTTPException(404, tr("This job does not exist.")) from exc
+        steps = previous.steps
+        if (
+            previous.state not in (JobState.FAILED, JobState.ROLLED_BACK)
+            or len(steps) != 1
+            or steps[0].action != "publication.publish"
+            or not steps[0].params.get("document")
+        ):
+            raise HTTPException(409, tr("This job cannot be retried as a protected publication."))
+        original = Publication.model_validate(steps[0].params["document"])
+        if (
+            original.endpoint.kind != "workload"
+            or original.protocol != "http"
+            or original.sign_in.mode != "required"
+            or not original.sign_in.groups
+            or original.workload_id is None
+            or original.service is None
+            or original.port is None
+            or original.certificate not in ("acme", "internal")
+        ):
+            raise HTTPException(409, tr("This job cannot be retried as a protected publication."))
+        existing = rt.store.get("publication", original.id)
+        if existing and existing.get("state") == PublicationState.LIVE:
+            raise HTTPException(409, tr("This entry is live already."))
+        body = ProtectedApplication(
+            workload=original.workload_id, service=original.service, port=original.port,
+            hostname=original.hostname, groups=original.sign_in.groups, access=original.access,
+            certificate="internal" if original.certificate == "internal" else "acme",
+            upstream_https=original.upstream_https,
+            max_upload_mb=original.max_upload_mb,
+        )  # fmt: skip
+        return await publish_protected_application(body, s)
+
     @app.post("/api/publications/{pub_id}/withdraw")
     async def withdraw(pub_id: str, s: Any = Depends(operator)) -> Any:
         """Stop serving a name without forgetting it: a job. The entry is checked
@@ -784,6 +862,34 @@ def routes(
             "groups": [g for g in names_ if re.fullmatch(GROUP, g)],
             "provider": found.workload.name,
         }
+
+    @app.get("/api/publications/sign-in-source")
+    async def sign_in_source(_: Any = Depends(viewer)) -> dict[str, Any]:
+        """Check the sign-in provider's Directory synchronization if its adapter reports
+        it. This status distinguishes an unsupported check from an unavailable provider.
+        No people, credentials or provider logs are returned.
+        """
+        found = guard.provider(rt.store, adapters(), running=False)
+        if found is None:
+            return {"state": "unavailable", "provider": None}
+        provider = found.workload.id
+        if not any(a.id == "source-status" and a.read for a in found.adapter.actions):
+            return {"state": "unsupported", "provider": provider}
+        try:
+            data = await guard.ask(rt, "source-status", [])
+        except Exception:
+            log.warning("the sign-in service could not report its Directory source", exc_info=True)
+            return {"state": "unavailable", "provider": provider}
+        if not isinstance(data, dict):
+            return {"state": "unavailable", "provider": provider}
+        return {
+            "state": "reported",
+            "provider": provider,
+            **{key: data.get(key) if isinstance(data.get(key), bool) else None
+               for key in ("configured", "enabled", "connected")},
+            "last_sync": str(data["last_sync"])[:40] if isinstance(data.get("last_sync"), str) else None,
+            "sync_error": bool(data.get("error")),
+        }  # fmt: skip
 
 
 def chosen(choice: SignInChoice) -> SignIn:

@@ -19,7 +19,7 @@ from opstend.workloads.backups import (
     VolumeCopy,
     data_volumes,
 )
-from opstend.workloads.models import Workload, WorkloadState
+from opstend.workloads.models import NetworkPolicy, Workload, WorkloadState
 
 
 def make(store: Store, w: Workload, kind: str, age: timedelta = timedelta(0)) -> Backup:
@@ -118,6 +118,10 @@ def carry_out(store: Store, action: str, p: dict[str, Any]) -> dict[str, Any]:
         return {"output": "Demo: the command is not run.\ndone"}
     if action == "workload.configure":
         return _configure(store, w, p)
+    if action == "workload.egress":
+        w.network = NetworkPolicy.model_validate(p["network"])
+        store.put("workload", w.id, w.model_dump(mode="json"))
+        return {}
     if action == "workload.rewire":
         return {}
     if action == "workload.recover":

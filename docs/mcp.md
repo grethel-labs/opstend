@@ -47,7 +47,7 @@ Browsers and programs that trusted the old certificate must then trust the new o
 | --- | --- |
 | Read the state of systems, VMs and containers, applications, backups, network, security findings, updates, jobs, events and the cluster | Approve or reject any job, its own included |
 | Ask Zorec, or hand it a task ([Zorec in other agent systems](agents.md)) | See or set a password, key or any other secret |
-| With *prepare*: prepare jobs for applications, VMs and containers, update rollouts and network fixes. They wait until a person approves them. A separate [host management grant](#manage-hosts) can authorize host changes | Install applications or change their settings (these take passwords), manage users or tokens, open consoles, change settings |
+| With *prepare*: prepare jobs for applications, including non-secret settings, outbound allowlists and group-protected HTTPS publications. Prepare jobs for VMs and containers, update rollouts and network fixes. They wait until a person approves them. A separate [host management grant](#manage-hosts) can authorize host changes | Install applications, enter application credentials, manage users or tokens, open consoles, change system settings |
 
 These rules do not depend on the model behaving well:
 
@@ -121,6 +121,17 @@ nor more than an operator.
 - Acting in the app (opening a page, pointing, filling a field, drawing) and proposing
   shell commands are tools of Zorec's own; which commands run without a click is still
   decided by your settings.
+
+For a failed publication, Zorec can compare the application's network policy with its
+adapter, look up the failed job, and check the same group in FreeIPA and at the sign-in
+provider. A proxy probe compares direct HTTPS and HTTPS through the outbound proxy
+from the application's Podman network. Whether the application uses the proxy depends
+on its client. Where the sign-in adapter reports Directory
+synchronization, Zorec can read its status.
+
+Zorec can offer an administrator a button to create a missing, empty FreeIPA group.
+It can also prepare an outbound allowlist change or retry a failed protected publication
+with its original group and address restrictions. The job still needs approval in OpsTend.
 
 This needs a model that supports tool calling, served over an OpenAI-compatible API,
 Ollama or the Claude API, with a context window of at least 16,000 tokens (set it in

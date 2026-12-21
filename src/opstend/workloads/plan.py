@@ -820,6 +820,57 @@ def _isolate_first(plan: list[Command]) -> list[Command]:
     return [*plan[:start], *networks, isolate, *others]
 
 
+def egress_proxy_plan(w: Workload) -> list[Command]:
+    """Store the outbound proxy's configuration and start its container."""
+    plan: list[Command] = []
+    cfg = f"opstend-{w.id}-egress-config"
+    plan.append(
+        Command(
+            ["podman", "secret", "create", cfg, "-"],
+            tr("Store the outbound allowlist"),
+            stdin_text=_squid_config(w.network.egress_hosts, w.ways()),
+            undo=["podman", "secret", "rm", cfg],
+            check=True,
+            creates=cfg,
+        )
+    )
+    plan.append(
+        Command(
+            [
+                "podman",
+                "run",
+                "--detach",
+                "--replace",
+                "--name",
+                f"{w.id}-egress",
+                "--label",
+                f"opstend.workload={w.id}",
+                "--network",
+                f"{w.network_name}:alias=egress",
+                "--cap-drop=ALL",
+                UNPRIVILEGED_PORTS,
+                "--cap-add=SETUID,SETGID",
+                "--security-opt=no-new-privileges",
+                f"--ulimit=nofile={PROXY_FILES}:{PROXY_FILES}",
+                "--memory=128m",
+                "--restart=always",
+                # The proxy looks up the names it is asked for: the Directory's, too.
+                *(f"--add-host={h}:{a}" for h, a in w.hosts_entries()),
+                "--secret",
+                f"{cfg},type=mount,target=/etc/squid/squid.conf,mode=0444",
+                EGRESS_PROXY_IMAGE,
+            ],
+            trn(
+                "Start the outbound proxy for {count} allowed host",
+                "Start the outbound proxy for {count} allowed hosts",
+                count=len(w.network.egress_hosts),
+            ),
+            undo=["podman", "rm", "-f", f"{w.id}-egress"],
+        )
+    )
+    return plan
+
+
 def podman_plan(
     w: Workload,
     bind: str,
@@ -872,51 +923,7 @@ def podman_plan(
     )
     proxy = w.through_proxy()
     if proxy:
-        cfg = f"opstend-{w.id}-egress-config"
-        plan.append(
-            Command(
-                ["podman", "secret", "create", cfg, "-"],
-                tr("Store the outbound allowlist"),
-                stdin_text=_squid_config(w.network.egress_hosts, w.ways()),
-                undo=["podman", "secret", "rm", cfg],
-                check=True,
-                creates=cfg,
-            )
-        )
-        plan.append(
-            Command(
-                [
-                    "podman",
-                    "run",
-                    "--detach",
-                    "--replace",
-                    "--name",
-                    f"{w.id}-egress",
-                    "--label",
-                    f"opstend.workload={w.id}",
-                    "--network",
-                    f"{w.network_name}:alias=egress",
-                    "--cap-drop=ALL",
-                    UNPRIVILEGED_PORTS,
-                    "--cap-add=SETUID,SETGID",
-                    "--security-opt=no-new-privileges",
-                    f"--ulimit=nofile={PROXY_FILES}:{PROXY_FILES}",
-                    "--memory=128m",
-                    "--restart=always",
-                    # The proxy looks up the names it is asked for: the Directory's, too.
-                    *(f"--add-host={h}:{a}" for h, a in w.hosts_entries()),
-                    "--secret",
-                    f"{cfg},type=mount,target=/etc/squid/squid.conf,mode=0444",
-                    EGRESS_PROXY_IMAGE,
-                ],
-                trn(
-                    "Start the outbound proxy for {count} allowed host",
-                    "Start the outbound proxy for {count} allowed hosts",
-                    count=len(w.network.egress_hosts),
-                ),
-                undo=["podman", "rm", "-f", f"{w.id}-egress"],
-            )
-        )
+        plan.extend(egress_proxy_plan(w))
         out_net = f"{w.network_name}-out"
         plan.append(
             Command(

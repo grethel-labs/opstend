@@ -15,6 +15,7 @@ from urllib.parse import urlsplit
 
 import httpx
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
+from fastapi import Path as ApiPath
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
 from starlette.routing import Route
@@ -24,6 +25,7 @@ from opstend import (
     accounts,
     actions,
     directory,
+    directory_groups,
     directory_realm,
     directory_setup,
     directory_vm,
@@ -1377,6 +1379,28 @@ def build_app(rt: Runtime, sessions: Sessions | None = None) -> FastAPI:
         """Selected FreeIPA provider, last verified connection, and available inventory counts."""
         return directory.overview(rt)
 
+    @app.get("/api/directory/groups/{group}", tags=["System services"])
+    async def directory_group(
+        group: str = ApiPath(pattern=directory_groups.GROUP), _: Session = Depends(viewer)
+    ) -> dict[str, Any]:
+        """Check whether an exact group exists in FreeIPA. A failed lookup is unavailable,
+        never evidence that a group does not exist. Returns no membership or credentials.
+        """
+        try:
+            exists = await directory_groups.has_group(rt, group)
+        except (TimeoutError, httpx.HTTPError, directory.freeipa.Unavailable, RuntimeError) as exc:
+            raise HTTPException(503, tr("The Directory could not be queried.")) from exc
+        return {"group": group, "exists": exists}
+
+    @app.post("/api/directory/groups", tags=["System services"])
+    async def directory_group_preview(
+        body: directory_groups.GroupInput, s: Session = Depends(admin)
+    ) -> Any:
+        """Prepare an administrator's job to create an empty FreeIPA group if missing.
+        Existing groups are left as they are. It never grants anyone membership.
+        """
+        return dump(await rt.engine.preview(directory_groups.create_job(rt, body, s.user)))
+
     @app.post("/api/directory/setup", tags=["System services"], status_code=202)
     async def directory_setup_preview(s: Session = Depends(interactive)) -> dict[str, Any]:
         """Preview a private Grethel Labs Directory deployment staged on the controller.
@@ -2189,6 +2213,8 @@ def build_app(rt: Runtime, sessions: Sessions | None = None) -> FastAPI:
         tool = tools_catalog.BY_NAME.get(body.tool)
         if tool is None or not tool.changes:
             raise HTTPException(422, "unknown tool")
+        if tool.role == Role.ADMIN and s.role != Role.ADMIN:
+            raise HTTPException(403, tr("Your role does not allow this. Ask an administrator."))
         try:
             return await bridge.call(app, s, tool, body.arguments, s.lang)
         except bridge.ToolError as exc:
