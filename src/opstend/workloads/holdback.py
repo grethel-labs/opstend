@@ -137,6 +137,18 @@ def old_nodes(rt: Runtime, feature: str) -> list[str]:
     )
 
 
+def _check_services(rt: Runtime, data: dict[str, Any]) -> None:
+    """A setting bound to a subscription names a service of the list, or one the fleet
+    added, and one of its fields (`opstend.subscriptions.services`)."""
+    from opstend.subscriptions import services
+    from opstend.workloads.catalog import Adapter, check_subscriptions
+
+    try:
+        check_subscriptions(Adapter.model_validate(data, extra="ignore"), services.known(rt.store))
+    except ValueError as exc:
+        raise HeldBack(str(exc)) from None
+
+
 def _setting_keys() -> list[tuple[str, str]]:
     """(key of a setting, the node feature it needs). An installed application keeps the
     keys in its definition (`Workload.definition`); a node that does not know them could
@@ -177,6 +189,8 @@ def hold_back(rt: Runtime, command: dict[str, Any]) -> None:
         return
     if kind not in ("adapter", pending.KIND):
         return
+    if _setting_says(data, "subscription"):
+        _check_services(rt, data)
     for says, feature, why in _kept():
         if says(data) and (old := old_nodes(rt, feature)):
             raise HeldBack(why(", ".join(old)))

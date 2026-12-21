@@ -656,9 +656,13 @@ def check_subscriptions(adapter: Adapter, services: Mapping[str, Any]) -> None:
 
 
 def load_builtin() -> dict[str, Adapter]:
+    from opstend.subscriptions import services
+
+    listed = services.load()
     out = {}
     for path in sorted(CATALOG_DIR.glob("*.yaml")):
         adapter = Adapter.model_validate(yaml.safe_load(path.read_text()))
+        check_subscriptions(adapter, listed)
         out[adapter.id] = adapter
     return out
 

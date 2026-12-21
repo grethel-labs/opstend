@@ -122,8 +122,8 @@ def test_known_services_and_fields_pass():
 
 
 def test_an_unknown_service_is_refused():
-    bad = user() | {"subscription": {"service": "napster", "field": "username"}}
-    with pytest.raises(ValueError, match="napster"):
+    bad = user() | {"subscription": {"service": "no-such-service", "field": "username"}}
+    with pytest.raises(ValueError, match="no-such-service"):
         catalog.check_subscriptions(adapter(bad), SERVICES)
 
 
@@ -156,7 +156,7 @@ def rt(*features):
     return SimpleNamespace(
         demo=False,
         fleet=lambda: SimpleNamespace(nodes=lambda: nodes),
-        store=SimpleNamespace(get=lambda kind, key: STORED.get((kind, key))),
+        store=SimpleNamespace(get=lambda kind, key: STORED.get((kind, key)), list=lambda kind: []),
     )
 
 
@@ -202,5 +202,43 @@ def test_an_application_that_says_it_already_goes_on_being_written():
     STORED[("workload", "w1")] = data
     try:
         holdback.hold_back(rt(), put)
+    finally:
+        STORED.clear()
+
+
+def test_every_catalog_adapter_names_known_services():
+    catalog.load_builtin()  # it checks them against the shipped list
+
+
+@pytest.mark.parametrize("kind", ["adapter", pending.KIND])
+def test_a_stored_adapter_names_a_service_of_the_list_or_of_the_fleet(kind):
+    from opstend.subscriptions import services
+
+    fleet = rt(catalog.SUBSCRIPTION_FEATURE)
+    own = {"id": "family-cloud", "name": "Family cloud", "category": "music",
+           "domains": ["cloud.example"], "fields": ["username", "password"]}  # fmt: skip
+    fleet.store.list = lambda k: [own] if k == services.KIND else []
+    put = {"op": "put", "kind": kind, "id": "notes"}
+    listed = user("password") | {"subscription": {"service": "tmdb", "field": "api_key"}}
+    holdback.hold_back(fleet, {**put, "data": adapter(listed).model_dump(mode="json")})
+    mine = user() | {"subscription": {"service": "family-cloud", "field": "username"}}
+    holdback.hold_back(fleet, {**put, "data": adapter(mine).model_dump(mode="json")})
+    unknown = user() | {"subscription": {"service": "no-such-service", "field": "username"}}
+    with pytest.raises(holdback.HeldBack, match="no-such-service"):
+        holdback.hold_back(fleet, {**put, "data": adapter(unknown).model_dump(mode="json")})
+    wrong = user() | {"subscription": {"service": "tmdb", "field": "password"}}
+    with pytest.raises(holdback.HeldBack, match="no field password"):
+        holdback.hold_back(fleet, {**put, "data": adapter(wrong).model_dump(mode="json")})
+
+
+def test_an_existing_application_goes_on_being_written_in_a_mixed_fleet():
+    """An application whose adapter says neither key changes settings, starts and stops
+    while a node of an earlier version is in the fleet."""
+    w = adapter().instantiate("w1", "notes", {}, {})
+    STORED[("workload", "w1")] = w.model_dump(mode="json")
+    try:
+        for change in ({"settings": {"title": "Mine"}}, {"state": "stopped"}, {"state": "running"}):
+            data = {**w.model_dump(mode="json"), **change}
+            holdback.hold_back(rt(), {"op": "put", "kind": "workload", "id": "w1", "data": data})
     finally:
         STORED.clear()
