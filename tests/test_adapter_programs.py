@@ -180,5 +180,5 @@ def test_inference_is_one_program_in_seven_variants():
         ("inference-engine-vulkan", 60, True),
         ("inference-engine", 70, True),
     ]
-    assert {a.version for a in inference.variants} == {"1.9.0"}
+    assert {a.version for a in inference.variants} == {"1.9.1"}
     assert programs.program_head(inference)["name"] == "Inference"
