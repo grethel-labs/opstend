@@ -313,7 +313,7 @@ async def test_access_per_node_refuses_the_area_of_subscriptions(rt, monkeypatch
     client.headers["x-csrf-token"] = r.json()["csrf"]
     refused = client.post("/api/secrets/grants", json={"node": "node-a", "area": area})
     assert refused.status_code == 422, refused.text
-    assert "never by a node" in refused.text
+    assert "no node is given it" in refused.text
     for near in ("subscriptionsx/", "services/", "services/password-managers/"):
         r = client.post("/api/secrets/grants", json={"node": "node-a", "area": near})
         assert r.status_code == 200, r.text

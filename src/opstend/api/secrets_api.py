@@ -59,7 +59,10 @@ class Grant(BaseModel):
     @classmethod
     def not_closed(cls, area: str) -> str:
         if secretstore.closed(area):
-            raise ValueError("subscription credentials are read only by OpsTend, never by a node")
+            raise ValueError(
+                "only OpsTend reads this area (subscription credentials, its own sign-in "
+                "to Vaultwarden); no node is given it"
+            )
         return area
 
 
