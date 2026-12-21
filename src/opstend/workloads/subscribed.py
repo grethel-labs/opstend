@@ -257,18 +257,37 @@ def followed_key(workload_id: str) -> str:
 
 
 async def left_behind(rt: Runtime, job: Any) -> None:
-    """The secrets stored for a job `follow` made, when that job was rejected or
-    withdrawn and so never used: removed, unless the application uses them after all."""
-    from opstend.core.jobs import JobState
+    """The secrets stored for a change of settings (`workload.configure`) that ended
+    without them: rejected, withdrawn, taken back or failed. Removed, unless the
+    application uses them (a change that failed after the switch may keep them) or another
+    job that is still open names them. Made for a job of `follow` or by a person on the
+    tab alike. A failed change is never run again (`jobs.TRIALS`): a new job stores its
+    own."""
+    from opstend.core.jobs import TERMINAL, JobState
 
-    key = str(getattr(job, "idempotency_key", "") or "")
-    if not key.startswith(FOLLOWED) or job.state not in (JobState.REJECTED, JobState.CANCELLED):
+    ended = (JobState.REJECTED, JobState.CANCELLED, JobState.ROLLED_BACK, JobState.FAILED)
+    if job.state not in ended:
         return
-    workload_id = key.removeprefix(FOLLOWED)
-    used = set(((rt.store.get("workload", workload_id) or {}).get("secrets") or {}).values())
-    for step in job.steps:
-        for secret_id in (step.params.get("secrets") or {}).values():
-            doc = rt.store.get("secret", str(secret_id))
-            if doc is None or secret_id in used or doc.get("owner") != f"workload/{workload_id}":
-                continue
-            await rt.write({"op": "delete", "kind": "secret", "id": str(secret_id)})
+    named = {
+        (str(step.params.get("workload", "")), str(secret_id))
+        for step in job.steps
+        if step.action == "workload.configure"
+        for secret_id in (step.params.get("secrets") or {}).values()
+    }
+    if not named:
+        return
+    still = {
+        str(secret_id)
+        for other in rt.engine.list()
+        if other.id != job.id and other.state not in TERMINAL
+        for step in other.steps
+        for secret_id in (step.params.get("secrets") or {}).values()
+    }
+    for workload_id, secret_id in sorted(named):
+        used = set(((rt.store.get("workload", workload_id) or {}).get("secrets") or {}).values())
+        doc = rt.store.get("secret", secret_id)
+        if doc is None or secret_id in used or secret_id in still:
+            continue
+        if doc.get("owner") != f"workload/{workload_id}":
+            continue
+        await rt.write({"op": "delete", "kind": "secret", "id": secret_id})

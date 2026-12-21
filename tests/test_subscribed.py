@@ -255,3 +255,55 @@ def test_a_newer_change_replaces_the_waiting_job_and_its_secrets(client, monkeyp
     assert client.post(f"/api/jobs/{second}/reject", json={"reason": "not now"}).status_code == 200
     assert all(client.rt.store.get("secret", i) is None for i in second_ids.values())
     assert held(client, "tmdb_key")[0] == "demo-value"  # the application keeps its value
+
+
+def test_a_rejected_change_by_a_person_leaves_no_secret_behind(client):
+    r = client.post("/api/workloads/media-library/settings",
+                    json={"secrets": {"mail_password": "demo-mail-new-not-real"}})  # fmt: skip
+    assert r.status_code == 200, r.text
+    job = r.json()
+    made = job["steps"][0]["params"]["secrets"]
+    assert all(client.rt.store.get("secret", i) for i in made.values())
+    used = set(media(client).secrets.values())
+    assert client.post(f"/api/jobs/{job['id']}/reject", json={"reason": "no"}).status_code == 200
+    assert all(client.rt.store.get("secret", i) is None for i in made.values())
+    assert set(media(client).secrets.values()) == used  # what the application uses stays
+
+
+def test_a_secret_another_open_job_names_stays(client):
+    from opstend.workloads import subscribed as sub
+
+    r = client.post("/api/workloads/media-library/settings",
+                    json={"secrets": {"mail_password": "demo-mail-new-not-real"}})  # fmt: skip
+    job = r.json()
+    secret_id = next(iter(job["steps"][0]["params"]["secrets"].values()))
+    other = client.rt.engine.get(job["id"]).model_copy(deep=True)
+    other.id = "other-open-job"
+    client.portal.call(client.rt.engine._save, other)
+    rejected = client.rt.engine.get(job["id"]).model_copy(update={"state": "rejected"})
+    client.portal.call(sub.left_behind, client.rt, rejected)
+    assert client.rt.store.get("secret", secret_id) is not None
+
+
+@pytest.mark.parametrize("state", ["rolled_back", "failed"])
+def test_a_change_that_ended_without_its_secrets_leaves_none(client, state):
+    from opstend.workloads import subscribed as sub
+
+    r = client.post("/api/workloads/media-library/settings",
+                    json={"secrets": {"mail_password": "demo-mail-new-not-real"}})  # fmt: skip
+    job = r.json()
+    secret_id = next(iter(job["steps"][0]["params"]["secrets"].values()))
+    ended = client.rt.engine.get(job["id"]).model_copy(update={"state": state})
+    client.portal.call(client.rt.engine._save, ended)
+    assert client.rt.store.get("secret", secret_id) is None
+    # A change that failed after the switch, whose application uses the secret, keeps it.
+    r = client.post("/api/workloads/media-library/settings",
+                    json={"secrets": {"mail_password": "demo-mail-other-not-real"}})  # fmt: skip
+    job = r.json()
+    secret_id = next(iter(job["steps"][0]["params"]["secrets"].values()))
+    w = client.rt.store.get("workload", "media-library")
+    w["secrets"]["MAIL_PASSWORD"] = secret_id
+    client.rt.store.put("workload", "media-library", w)
+    ended = client.rt.engine.get(job["id"]).model_copy(update={"state": state})
+    client.portal.call(sub.left_behind, client.rt, ended)
+    assert client.rt.store.get("secret", secret_id) is not None
