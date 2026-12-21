@@ -112,7 +112,9 @@ def _sha(path: Path) -> str:
 
 
 def _same(a: dict[str, Any], b: dict[str, Any]) -> bool:
-    keep = ("origin", "checks", "profiles")
+    """Whether the stored entry `a` already says what the release entry `b` says. Profiles
+    count only when the release brings its own."""
+    keep = ("origin", "checks") + (() if "profiles" in b else ("profiles",))
     return {k: v for k, v in a.items() if k not in keep} == {
         k: v for k, v in b.items() if k not in keep
     }
@@ -129,7 +131,11 @@ def suggested(store: Any, version: str) -> list[dict[str, Any]]:
         ):
             continue
         doc = {**copy.deepcopy(raw), "origin": {"kind": "suggested", "release": version}}
-        doc["profiles"] = (have or {}).get("profiles") or copy.deepcopy(PROFILES)
+        doc["profiles"] = (
+            copy.deepcopy(raw["profiles"])
+            if "profiles" in raw
+            else (have or {}).get("profiles") or copy.deepcopy(PROFILES)
+        )
         if have and have.get("checks"):
             doc["checks"] = have["checks"]
         out.append(doc)
