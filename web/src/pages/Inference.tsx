@@ -161,6 +161,7 @@ type Verification = {
 type Discovery = { approved: string[]; scanner_ready: boolean; candidates: Candidate[]; verification: Verification | null };
 type TableEngine = {
   id: string; name: string; active: { id: string; profile: string }; error?: string; discovery?: Discovery;
+  options_changed?: boolean;
   models?: Record<string, { downloaded: boolean; download?: { bytes?: number; total?: number } | null }>;
 };
 type BatteryCheck = { name: string; ok: boolean; value: string; limit: string };
@@ -215,6 +216,9 @@ export function ModelTable({ start }: { start: (create: () => Promise<Job>) => v
                   <td className="small">{m.origin?.kind === "added" ? t("added by {who}", { who: m.origin.by || "–" }) : t("suggested by the release")}</td>
                   <td className="small">{active ? t("active") : on?.downloaded ? t("downloaded") : t("not downloaded")}</td>
                   <td>
+                    {engine && !engine.error && active && engine.options_changed && (
+                      <button className="btn" data-testid="apply-options" onClick={() => replace(m.id, engine.active.profile)}>{t("Apply the new options")}</button>
+                    )}
                     {engine && !engine.error && (active
                       ? <button className="btn" onClick={() => replace(m.id, other)}>{t("Switch to {profile}", { profile: other })}</button>
                       : <button className="btn" onClick={() => replace(m.id, "fast")}>{t("Replace the model")}</button>)}

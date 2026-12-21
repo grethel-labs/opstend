@@ -159,9 +159,12 @@ async def _download(rt: Runtime, p: dict[str, Any], entry: dict[str, Any]) -> di
     control = control_for(rt, p["workload"])
     listed = await control.models()
     found = model_of(listed, entry["id"])
-    if _engine_model(found)[0]:
+    if _engine_model(found)[0] and not p.get("refresh"):
         return found or {}
-    await control.add(engine_entry(entry))
+    said = await control.add(engine_entry(entry))
+    if said.get("state") == "updated":  # the same files with other options: nothing to fetch
+        await _say(rt, p, tr("{model} takes its new options at the next load.", model=entry["id"]))
+        return model_of(await control.models(), entry["id"]) or {}
     size = sizing.files_bytes(entry)
     patience = first_start.patience(size)
     started = moved = time.monotonic()

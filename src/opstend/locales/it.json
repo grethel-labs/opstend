@@ -5740,5 +5740,8 @@
  "Nobody is asked to sign in in front of it.": "Nessuno deve accedere prima.",
  "Who may open this entry is like this already.": "Chi può aprire questa voce è già così.",
  "everyone": "tutti",
- "only {ranges}": "solo {ranges}"
+ "only {ranges}": "solo {ranges}",
+  "Apply the new options of {model}": "Applica le nuove opzioni di {model}",
+  "{model} takes its new options at the next load.": "{model} usa le nuove opzioni al prossimo caricamento.",
+  "Apply the new options": "Applica le nuove opzioni"
 }

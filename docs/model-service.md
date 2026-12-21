@@ -417,6 +417,15 @@ Switching only the profile is the same job without deleting anything, and withou
 unless the engine is missing a file of the model (seen live: an engine that had pruned the
 MTP head while it ran long); then step 1 fetches it first.
 
+**Apply the new options** shows for the model that runs when its table entry no longer
+matches what the engine loaded (OpsTend compares the engine's `entry_sha256` with the
+digest of the entry it would send). It is the same job with the same model and profile:
+step 1 sends the changed entry, the engine keeps the files and answers `updated` without a
+download, and step 2 loads the model again with the new options. The battery decides as
+for any replacement; nothing is deleted. Without new options, the same model and profile
+are refused as before. An engine older than this contract reports no digest, and the
+button does not show.
+
 ### Through Zorec
 
 Zorec has the same steps as tools (one registry, so external MCP clients get them too):
