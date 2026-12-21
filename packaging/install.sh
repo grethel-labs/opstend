@@ -116,6 +116,37 @@ pkg_install() {
   REFRESHED=yes
 }
 need curl || pkg_install curl
+# Downloads fail now and then. A passing failure (no connection, a transfer that broke off,
+# 403, 408, 429, 5xx) is tried again; anything else (404) stops at once. Each attempt loads
+# into DEST.part and only a complete answer 200 becomes DEST, so a cut-off download never
+# counts. With "optional" a failure only says so. Messages show the address without its
+# query part.
+FETCHED=""
+fetch() {
+  url="$1"; dest="$2"; shown="${url%%\?*}"
+  for pause in 5 15 0; do
+    rm -f "$dest.part"
+    answer="$(curl -sSL --connect-timeout 20 -o "$dest.part" -w '%{http_code} %{url_effective}' "$url" 2>/dev/null)" && rc=0 || rc=$?
+    code="${answer%% *}"; FETCHED="${answer#* }"
+    if [ "$rc" = 0 ] && [ "$code" = 200 ]; then mv -f "$dest.part" "$dest"; return 0; fi
+    rm -f "$dest.part"
+    case "$code" in
+      000|""|200|403|408|429|5??) [ "$pause" = 0 ] || { say "download of $shown failed (HTTP ${code:-000}, curl error $rc); trying again in ${pause}s"; sleep "$pause"; } ;;
+      *) break ;;
+    esac
+  done
+  case "$code" in
+    000|"") why="no connection after 3 attempts (curl error $rc; check DNS, proxy and firewall)" ;;
+    200) why="the transfer broke off 3 times (curl error $rc; check the connection and try again)" ;;
+    403|429) why="HTTP $code after 3 attempts (GitHub may limit downloads per address; try again in a few minutes)" ;;
+    408|5??) why="HTTP $code after 3 attempts (the server has trouble; try again in a few minutes)" ;;
+    404) why="HTTP 404, the file is not there (check the version)" ;;
+    *) why="HTTP $code" ;;
+  esac
+  [ "${3:-}" = "optional" ] || die "could not download $shown: $why"
+  say "could not download $shown: $why; going on without it"
+  return 1
+}
 # Arch cannot say which updates wait without these (checkupdates and what it needs).
 if need pacman && ! { need checkupdates && need fakeroot; }; then pkg_install pacman-contrib fakeroot; fi
 need tar || pkg_install tar
@@ -133,15 +164,16 @@ else
   if [ "$VERSION" = "latest" ]; then
     # The release page points to the newest release; unlike GitHub's API it has no
     # limit for addresses without an account (60 an hour, shared behind one router).
-    VERSION="$(curl -fsSLI -o /dev/null -w '%{url_effective}' "https://github.com/$REPO/releases/latest" | sed -n 's|.*/tag/v\{0,1\}\([^/]*\)$|\1|p')"
+    fetch "https://github.com/$REPO/releases/latest" "$TMP/latest.html"
+    VERSION="$(printf '%s' "$FETCHED" | sed -n 's|.*/tag/v\{0,1\}\([^/]*\)$|\1|p')"
     [ -n "$VERSION" ] || die "could not find the latest release"
   fi
   BASE="https://github.com/$REPO/releases/download/v$VERSION"
   WHEEL="opstend-$VERSION-py3-none-any.whl"
   say "downloading OpsTend $VERSION"
-  curl -fsSL -o "$TMP/$WHEEL" "$BASE/$WHEEL"
-  curl -fsSL -o "$TMP/SHA256SUMS" "$BASE/SHA256SUMS"
-  curl -fsSL -o "$TMP/SHA256SUMS.sigstore.json" "$BASE/SHA256SUMS.sigstore.json" || true
+  fetch "$BASE/$WHEEL" "$TMP/$WHEEL"
+  fetch "$BASE/SHA256SUMS" "$TMP/SHA256SUMS"
+  fetch "$BASE/SHA256SUMS.sigstore.json" "$TMP/SHA256SUMS.sigstore.json" optional || true
   if need cosign && [ -s "$TMP/SHA256SUMS.sigstore.json" ]; then
     cosign verify-blob --bundle "$TMP/SHA256SUMS.sigstore.json" \
       --certificate-identity "https://github.com/$REPO/.github/workflows/release.yml@refs/heads/main" \
@@ -176,7 +208,7 @@ chmod 0755 "$PREFIX" "$PREFIX/bin" "$PREFIX/releases"
 install -d -m 0700 "$PREFIX/cache"
 if [ ! -x "$PREFIX/bin/uv" ]; then
   # A fixed uv, checked against the checksums its makers published for it.
-  curl -fsSL -o "$TMP/uv.tar.gz" "https://github.com/astral-sh/uv/releases/download/$UV_VERSION/uv-$UVTRIPLE.tar.gz"
+  fetch "https://github.com/astral-sh/uv/releases/download/$UV_VERSION/uv-$UVTRIPLE.tar.gz" "$TMP/uv.tar.gz"
   # Plain shell: minimal images (openSUSE Tumbleweed) come without awk.
   want="$(printf '%s\n' "$UV_SHA256" | while read -r sum file; do
     if [ "$file" = "uv-$UVTRIPLE.tar.gz" ]; then echo "$sum"; fi
