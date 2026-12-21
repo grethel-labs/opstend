@@ -501,6 +501,10 @@
    "required": [],
    "body": []
   },
+  "GET /api/secrets/applications": {
+   "required": [],
+   "body": []
+  },
   "GET /api/secrets/apps": {
    "required": [],
    "body": []
@@ -594,6 +598,12 @@
    "body": []
   },
   "GET /api/workloads/{workload_id}/config": {
+   "required": [
+    "path:workload_id"
+   ],
+   "body": []
+  },
+  "GET /api/workloads/{workload_id}/config/export": {
    "required": [
     "path:workload_id"
    ],

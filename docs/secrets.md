@@ -27,6 +27,24 @@ The built-in part is encrypted with the cluster's data key (AES-256-GCM) in the
 replicated state ([replacing the data key](security.md#replacing-the-data-key)). The
 page lists it under **OpsTend's own access data**, with counts, never values.
 
+## What each application holds
+
+`GET /api/workloads/{id}/config` lists everything an application is given: its
+settings, its secrets (typed, generated, composed), the settings bound to a subscription
+credential and the services it uses, with where each value comes from, where it goes
+(variable, file, action) and the last changes. A secret's value is never part of the
+answer; `set` says whether one is held. `openbao.state` is `ready`, `sealed`, `down`, or
+`none` while the fleet keeps its secrets built in. Viewers may read it.
+
+`GET /api/secrets/applications` (administrators) gives one row per application:
+counts, the path in OpenBao and its state: `needs_you` (a required value is missing, or
+a newer adapter version needs one), `waits` (OpenBao is sealed or down and it holds
+secrets) or `complete`; those that need a person first.
+
+`GET /api/workloads/{id}/config/export` (operators) gives the plain settings as a file;
+every secret and every value of a subscription is only named in `left_out`. Given back
+to `POST /api/workloads/{id}/settings` it changes nothing but what differs.
+
 ## A new OpsTend
 
 Right after the first account is created, OpsTend sets OpenBao up by itself - there is

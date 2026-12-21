@@ -13,7 +13,7 @@ from typing import Any
 
 from opstend.i18n import tr
 from opstend.workloads import uses
-from opstend.workloads.catalog import Adapter, Setting, SettingType
+from opstend.workloads.catalog import Adapter, Setting, SettingType, localized
 from opstend.workloads.configure import editable
 from opstend.workloads.models import Workload
 
@@ -339,7 +339,7 @@ def path_of(w: Workload) -> str:
     return f"{openbao.MOUNT}/apps/{w.id}/"
 
 
-def openbao_state(rt: Any, w: Workload) -> str:
+def openbao_state(rt: Any) -> str:
     """`ready`, `sealed`, `down`, or `none` while the fleet keeps its secrets without
     OpenBao. The same for OpsTend's OpenBao and for your own OpenBao or Vault: one store
     for the whole fleet. Asks OpenBao (blocking)."""
@@ -357,3 +357,92 @@ def openbao_state(rt: Any, w: Workload) -> str:
         return "sealed" if bao.status().sealed else "ready"
     except openbao.Unavailable:
         return "down"
+
+
+def _localized(adapter: Adapter | None) -> Adapter | None:
+    """The adapter with labels and help in the request's language."""
+    if adapter is None:
+        return None
+    return Adapter.model_validate(localized(adapter.model_dump(mode="json")))
+
+
+def _where(rt: Any, w: Workload, state: str) -> dict[str, str]:
+    """Where the application's secrets lie. OpenBao's own are OpsTend's access data and
+    never in OpenBao, so OpenBao can always start again: no path, and nothing to wait for."""
+    from opstend import secretstore
+
+    if f"workload/{w.id}" in secretstore.providers(rt):
+        return {"path": "", "state": "none"}
+    return {"path": path_of(w), "state": state}
+
+
+def compose(rt: Any, w: Workload, state: str, jobs: Iterable[Any]) -> dict[str, Any]:
+    """`view` from what the fleet holds: the definition the application runs, the
+    metadata of its secrets (when each changed; never a value), the services it uses and
+    its jobs. `state`: `openbao_state`, asked once."""
+    from opstend.workloads import redefine
+
+    found = rt.adapters().get(w.adapter or "")
+    stored = {sid: rt.store.get("secret", sid) for sid in w.secrets.values()}
+    secrets = {sid: {"updated_at": doc.get("updated_at")} for sid, doc in stored.items() if doc}
+    mine = [j.model_dump(mode="json") for j in jobs if j.target == f"workload/{w.id}"]
+    return view(
+        w,
+        _localized(redefine.definition(w, found)),
+        _localized(found),
+        secrets=secrets,
+        services=uses.status(rt, w),
+        history=history_of(mine, w.id),
+        openbao=_where(rt, w, state),
+        providers={
+            x.provider: (rt.store.get("workload", x.provider) or {}).get("name", x.provider)
+            for x in w.wiring
+        },
+    )
+
+
+def summary(w: Workload, found: dict[str, Any], held: Mapping[str, int]) -> dict[str, Any]:
+    """One row of the overview under Settings, Secrets (`GET /api/secrets/applications`).
+    `held`: stored secrets per owner (`held_by`). The row counts the values the
+    application holds, from the same records as the count of the page above it, with the
+    keys of the services it uses; one that is declared but missing is under `needs`."""
+    count = {b["kind"]: len(b["items"]) for b in found["blocks"]}
+    secrets = held.get(f"workload/{w.id}", 0)
+    waits = found["openbao"]["state"] in ("sealed", "down") and secrets > 0
+    return {
+        "id": w.id,
+        "name": w.name,
+        "settings": count.get("settings", 0),
+        "secrets": secrets,
+        "subscriptions": count.get("subscriptions", 0),
+        "state": "waits" if waits else "needs_you" if found["needs"] else "complete",
+        "path": found["openbao"]["path"],
+        "needs": found["needs"],
+    }
+
+
+ORDER = {"needs_you": 0, "waits": 1, "complete": 2}
+
+
+def held_by(store: Any) -> dict[str, int]:
+    """How many stored secrets each owner has (`secretstore.overview` counts the same)."""
+    out: dict[str, int] = {}
+    for doc in store.list("secret"):
+        owner = str(doc.get("owner", ""))
+        out[owner] = out.get(owner, 0) + 1
+    return out
+
+
+def export(w: Workload, adapter: Adapter | None) -> dict[str, Any]:
+    """`GET /api/workloads/{id}/config/export`: the plain settings it holds; every secret
+    and every value of a subscription is only named in `left_out`."""
+    settings = adapter.settings if adapter else []
+    plain = [s for s in settings if s.type != SettingType.SECRET and s.subscription is None]
+    return {
+        "adapter": w.adapter,
+        "adapter_version": w.adapter_version,
+        "settings": {s.name: w.settings[s.name] for s in plain if s.name in w.settings},
+        "left_out": sorted(
+            s.name for s in settings if s.type == SettingType.SECRET or s.subscription is not None
+        ),
+    }

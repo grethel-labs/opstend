@@ -29,6 +29,26 @@ Der eingebaute Teil ist mit dem Datenschlüssel des Clusters (AES-256-GCM) im re
 Zustand verschlüsselt ([Datenschlüssel ersetzen](sicherheit.md#den-datenschlussel-ersetzen)).
 Die Seite zeigt ihn unter **OpsTends eigene Zugangsdaten**, mit Anzahlen, nie mit Werten.
 
+## Was jede Anwendung hält
+
+`GET /api/workloads/{id}/config` listet alles, was eine Anwendung bekommt: ihre
+Einstellungen, ihre Secrets (eingegeben, erzeugt, zusammengesetzt), die an Zugangsdaten
+eines Abos gebundenen Einstellungen und die Dienste, die sie nutzt, jeweils mit Herkunft,
+Ziel (Variable, Datei, Aktion) und den letzten Änderungen. Der Wert eines Secrets ist nie
+Teil der Antwort; `set` sagt, ob einer vorhanden ist. `openbao.state` ist `ready`,
+`sealed`, `down` oder `none`, solange die Flotte ihre Secrets eingebaut hält. Betrachter
+dürfen es lesen.
+
+`GET /api/secrets/applications` (Administratoren) gibt eine Zeile pro Anwendung:
+Anzahlen, den Pfad in OpenBao und ihren Zustand: `needs_you` (ein nötiger Wert fehlt
+oder eine neuere Adapter-Version braucht einen), `waits` (OpenBao ist versiegelt oder
+nicht erreichbar und sie hält Secrets) oder `complete`; die, die einen Menschen
+brauchen, zuerst.
+
+`GET /api/workloads/{id}/config/export` (Operatoren) gibt die einfachen Einstellungen als
+Datei; jedes Secret und jeder Wert eines Abos wird nur in `left_out` genannt. An
+`POST /api/workloads/{id}/settings` zurückgegeben ändert sie nur, was abweicht.
+
 ## Ein neues OpsTend
 
 Gleich nachdem das erste Konto angelegt ist, richtet OpsTend OpenBao selbst ein - du

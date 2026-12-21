@@ -1303,38 +1303,16 @@ def routes(
         and where it goes, what needs a person, and the last changes. A secret's value is
         never part of it (docs/design-app-config.md)."""
         w = get(workload_id)
-        found = rt.adapters().get(w.adapter or "")
-        running = redefine.definition(w, found)
-        stored = {sid: rt.store.get("secret", sid) for sid in w.secrets.values()}
-        # Metadata only: when it changed. A secret's value never leaves the vault here.
-        secrets = {sid: {"updated_at": doc.get("updated_at")} for sid, doc in stored.items() if doc}
-        jobs = [
-            j.model_dump(mode="json") for j in rt.engine.list() if j.target == f"workload/{w.id}"
-        ]
-        return dump(
-            config_view.view(
-                w,
-                _localized(running),
-                _localized(found),
-                secrets=secrets,
-                services=dump(uses.status(rt, w)),
-                providers={
-                    x.provider: (rt.store.get("workload", x.provider) or {}).get("name", x.provider)
-                    for x in w.wiring
-                },
-                history=config_view.history_of(jobs, w.id),
-                openbao={
-                    "path": config_view.path_of(w),
-                    "state": await asyncio.to_thread(config_view.openbao_state, rt, w),
-                },
-            )
-        )
+        state = await asyncio.to_thread(config_view.openbao_state, rt)
+        return dump(config_view.compose(rt, w, state, rt.engine.list()))
 
-    def _localized(adapter: Adapter | None) -> Adapter | None:
-        """The adapter with labels and help in the request's language."""
-        if adapter is None:
-            return None
-        return Adapter.model_validate(localized(adapter.model_dump(mode="json")))
+    @app.get("/api/workloads/{workload_id}/config/export")
+    async def config_export(workload_id: str, _: Any = Depends(operator)) -> dict[str, Any]:
+        """The plain settings of the application as a file to keep or to fill another
+        one's form with. Never a secret, nor a value from a subscription: `left_out` names
+        them."""
+        w = get(workload_id)
+        return config_view.export(w, redefine.definition(w, rt.adapters().get(w.adapter or "")))
 
     @app.post("/api/workloads/{workload_id}/settings")
     async def change_settings(

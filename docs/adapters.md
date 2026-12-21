@@ -45,11 +45,13 @@ A passed adapter is only **tested**. Read what it would get – images, open por
 internet, devices, data, passwords – and approve it. Only approved adapters and the
 catalog can be installed for operation; others run in sandboxes.
 
-!!! warning "Passwords you never see"
+!!! warning "Passwords OpsTend makes up"
     OpsTend makes up passwords that programs use among themselves, such as a database
-    password, and never shows them. A password you sign in with has to be asked from
-    you. The approval view lists both. If your sign-in password is among the made-up
-    ones, do not approve; give the model a hint instead.
+    password, and passwords an application's own page signs in with. They are in no
+    setting, job or log; an administrator signed in to the web app can show one under
+    **Generated secrets** on the application's page, and each time is recorded
+    ([Security](security.md#secrets)). A password that is yours already has to be asked
+    from you. The approval view lists both kinds; read which is which before you approve.
 
 ## What the sandbox cannot tell you
 

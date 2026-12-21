@@ -108,6 +108,7 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `POST /api/storage/locations/{location_id}/check` | admin (web app only) | Test a location now from every machine of yours; the answer is what each machine saw and, where the storage can tell, how much room is left |
 | `POST /api/storage/locations/{location_id}/sign-in` | admin (web app only) | Sign in to an Internxt location again (after a password change or when it asked for a two-factor code) |
 | `PUT /api/storage/rules` | admin (web app only) | Say which locations every backup is copied to (in this order) and how many copies each keeps |
+| `GET /api/secrets/applications` | admin | Every application with what it holds: counts of settings, secrets and subscription credentials, where they lie in OpenBao, and what needs a person; those that need one first (docs/design-app-config.md) |
 | `GET /api/secrets` | admin | Where the secrets of applications live, and how OpenBao is (never a value) |
 | `POST /api/secrets/openbao` | admin (web app only) | Run OpenBao as a system service and move every secret that belongs there into it: one job with a preview |
 | `DELETE /api/secrets/openbao` | admin (web app only) | Refused since OpenBao holds the secrets of applications and services: there is no built-in store for them to go back to |
@@ -297,6 +298,7 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `GET /api/workloads/{workload_id}/backups` | viewer | The application's backups, newest first, what is backed up and where the next one would be kept |
 | `POST /api/workloads/{workload_id}/secrets/{name}/reveal` | admin (web app only) | A secret OpsTend generated for an application, for a person who needs it (the password of the application's own page) |
 | `GET /api/workloads/{workload_id}/config` | viewer | Everything the application is given, in four blocks (settings, secrets, subscription credentials, connected services), with where each value comes from and where it goes, what needs a person, and the last changes |
+| `GET /api/workloads/{workload_id}/config/export` | operator | The plain settings of the application as a file to keep or to fill another one's form with |
 | `POST /api/workloads/{workload_id}/settings` | operator | Change settings of an installed application |
 | `GET /api/workloads/{workload_id}/recovery` | viewer | Whether the application's host is gone, and from which backups it could start where |
 | `PUT /api/workloads/{workload_id}/recovery-policy` | operator | When the host is gone: `ask` (offer another host), `automatic` or `off` |
@@ -1000,6 +1002,14 @@ Save OpsTend's state now.
 Role: **admin (web app only)**.
 
 ## Secrets and OpenBao
+
+### `GET /api/secrets/applications`
+
+Every application with what it holds: counts of settings, secrets and
+subscription credentials, where they lie in OpenBao, and what needs a person;
+those that need one first (docs/design-app-config.md).
+
+Role: **admin**.
 
 ### `GET /api/secrets`
 
@@ -3656,6 +3666,18 @@ and where it goes, what needs a person, and the last changes. A secret's value i
 never part of it (docs/design-app-config.md).
 
 Role: **viewer**.
+
+| Parameter | In | Type | Required |
+| --- | --- | --- | --- |
+| `workload_id` | path | string | yes |
+
+### `GET /api/workloads/{workload_id}/config/export`
+
+The plain settings of the application as a file to keep or to fill another
+one's form with. Never a secret, nor a value from a subscription: `left_out` names
+them.
+
+Role: **operator**.
 
 | Parameter | In | Type | Required |
 | --- | --- | --- | --- |
