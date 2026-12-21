@@ -47,6 +47,7 @@ class Slot(StrEnum):
     STORAGE = "storage"
     PUBLIC_ENTRY = "public-entry"
     AI_ENGINE = "ai-engine"
+    PEOPLE_VAULT = "password-manager"  # where people keep their passwords
 
 
 class Provider(StrEnum):
@@ -78,6 +79,7 @@ def titles() -> dict[Slot, str]:
         Slot.STORAGE: tr("Shared storage"),
         Slot.PUBLIC_ENTRY: tr("Public access"),
         Slot.AI_ENGINE: tr("AI engine"),
+        Slot.PEOPLE_VAULT: tr("Password manager"),
     }
 
 
@@ -285,6 +287,22 @@ def _ai_engine(f: _Fleet) -> Filled:
     )
 
 
+def _password_manager(f: _Fleet) -> Filled:
+    from opstend.subscriptions.vault import setup
+
+    offered = f.offering(Slot.PEOPLE_VAULT)
+    if setup.connection(f.rt) is None or not offered:
+        said = tr(
+            "OpsTend reads no password manager: credentials of subscriptions are entered in OpsTend."
+        )
+        return Filled(Provider.NONE, [said], "/apps", idle=bool(offered))
+    names = ", ".join(w.name for w in offered)
+    said = tr(
+        "OpsTend reads the subscription credentials shared with it from {names}.", names=names
+    )
+    return Filled(Provider.MANAGED, [said, *f.down(offered)], "/apps", offered)
+
+
 def _backups(f: _Fleet) -> Filled:
     from opstend.workloads import locations
 
@@ -448,6 +466,7 @@ def overview(rt: Runtime) -> list[dict[str, Any]]:
         Slot.NOTIFICATIONS: _notifications(f),
         Slot.AI_MODEL: _ai_model(f),
         Slot.AI_ENGINE: _ai_engine(f),
+        Slot.PEOPLE_VAULT: _password_manager(f),
         Slot.BACKUPS: _backups(f),
         Slot.VULNERABILITY_DATA: _vulnerability_data(f),
         Slot.PUBLIC_ENTRY: _public_entry(f),

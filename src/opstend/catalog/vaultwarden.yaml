@@ -1,10 +1,11 @@
 id: vaultwarden
 name: Vaultwarden
-version: "1.1.0"
+version: "1.2.0"
 description: Password manager compatible with Bitwarden apps, with sign-in through the Directory account (OpenID Connect).
 program: {variant: Standard}
 category: security
 homepage: https://github.com/dani-garcia/vaultwarden
+provides: [password-manager]
 services:
   - name: app
     # 1.37.5 has OpenID Connect sign-in built in (SSO_*); pinned by digest.
@@ -19,24 +20,37 @@ services:
     health: {kind: http, path: /alive, port: 80}
     memory_mb: 256
     read_only: false
+  # Bitwarden's command-line client and one script (grethel-labs/vault-client). It waits
+  # and listens on nothing; OpsTend runs each read in a one-off container beside it.
+  # A release of it names the Vaultwarden release it was tested with: update both together.
+  - name: vault-client
+    image: ghcr.io/grethel-labs/vault-client:0.1.0@sha256:00498849f33d0bc0f20feeb650ddbcccb6559198ea3c9ce9267d50a021fbd9e4
+    # Its own sign-in, with the API key's secret in the clear: never in a backup.
+    volumes: [{name: client, path: /data, backup: false}]
+    memory_mb: 512
+    read_only: true
 settings:
-  - {name: admin_token, label: Admin page password, type: secret, env: ADMIN_TOKEN, required: true, help: Protects the admin page.}
-  - {name: signups, label: Allow new sign-ups, type: boolean, default: false, env: SIGNUPS_ALLOWED, help: "Open sign-up with an e-mail address and a password. Leave off: people join through the sign-in service."}
-  - {name: domain, label: Public address (https://…), type: string, env: DOMAIN, help: "Needed for attachments, WebAuthn and the sign-in redirect. With SSO it is required."}
-  - {name: sso, label: Sign in through the sign-in service (OpenID Connect), type: boolean, default: false, env: SSO_ENABLED, help: "Needs the three settings below and the public address. The client is made by the sign-in service (action client-key-add of the identity service) for the redirect address <public address>/identity/connect/oidc-signin."}
-  - {name: sso_authority, label: Address of the sign-in service (issuer), type: string, env: SSO_AUTHORITY, help: "The issuer exactly as client-key-add printed it (authentik ends it with a slash), for example https://auth.example.org/application/o/opstend-client-vault/. The container may reach it only when its host is in the allowed hosts."}
-  - {name: sso_client_id, label: Client ID, type: string, env: SSO_CLIENT_ID}
-  - {name: sso_client_secret, label: Client secret, type: secret, env: SSO_CLIENT_SECRET, help: The secret client-key-add printed once.}
-  - {name: sso_only, label: Only sign-in through the sign-in service, type: boolean, default: true, env: SSO_ONLY, help: "Switches off the login with e-mail address and master password at the server (it applies only when SSO is on). The master password stays: it still encrypts the vault."}
-resources: {cpus: 0.5, memory_mb: 256, storage_gb: 2}
+  - {name: admin_token, service: app, label: Admin page password, type: secret, env: ADMIN_TOKEN, required: true, help: Protects the admin page.}
+  - {name: signups, service: app, label: Allow new sign-ups, type: boolean, default: false, env: SIGNUPS_ALLOWED, help: "Open sign-up with an e-mail address and a password. Leave off: people join through the sign-in service."}
+  - {name: domain, service: app, label: Public address (https://…), type: string, env: DOMAIN, help: "Needed for attachments, WebAuthn and the sign-in redirect. With SSO it is required."}
+  - {name: sso, service: app, label: Sign in through the sign-in service (OpenID Connect), type: boolean, default: false, env: SSO_ENABLED, help: "Needs the three settings below and the public address. The client is made by the sign-in service (action client-key-add of the identity service) for the redirect address <public address>/identity/connect/oidc-signin."}
+  - {name: sso_authority, service: app, label: Address of the sign-in service (issuer), type: string, env: SSO_AUTHORITY, help: "The issuer exactly as client-key-add printed it (authentik ends it with a slash), for example https://auth.example.org/application/o/opstend-client-vault/. The container may reach it only when its host is in the allowed hosts."}
+  - {name: sso_client_id, service: app, label: Client ID, type: string, env: SSO_CLIENT_ID}
+  - {name: sso_client_secret, service: app, label: Client secret, type: secret, env: SSO_CLIENT_SECRET, help: The secret client-key-add printed once.}
+  - {name: sso_only, service: app, label: Only sign-in through the sign-in service, type: boolean, default: true, env: SSO_ONLY, help: "Switches off the login with e-mail address and master password at the server (it applies only when SSO is on). The master password stays: it still encrypts the vault."}
+resources: {cpus: 0.5, memory_mb: 768, storage_gb: 2}
 network:
   egress: allowlist
   # Add the host of the sign-in service when installing (SSO needs it); no other access.
   egress_hosts: []
 tests:
   - {name: Server is alive, service: app, port: 80, path: /alive, expect_status: [200]}
+  - {name: The client for OpsTend runs, service: vault-client, command: [opstend-vault-read, --version]}
 backup_paths: [/data]
 notes:
+  - >-
+    The second service holds Bitwarden's command-line client for OpsTend. It opens no port,
+    and it signs in nowhere until OpsTend is given an account of its own.
   - >-
     Sign-in through the Directory account: make an OpenID Connect client in the identity
     service (action "Make an OpenID Connect client" with the name and the redirect address

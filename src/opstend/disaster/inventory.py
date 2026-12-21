@@ -227,6 +227,23 @@ SPECS: dict[Slot, dict[str, Spec]] = {
             "Install the adapter again",
         ),
     },
+    Slot.PEOPLE_VAULT: {
+        "managed": Spec(
+            STATEFUL,
+            (
+                "The password manager's data",
+                "OpsTend's sign-in to it (in the secrets service)",
+                "The client's own data: it signs in again",
+            ),
+            "The password manager is backed up as an application.",
+            f"{APP_BACKUP}.",
+            ("What was read from it is read again",),
+            "OpsTend",
+            "After the secrets service",
+            volumes=True,
+        ),
+        "*": _controller("Which password manager OpsTend is connected to"),
+    },
     Slot.CREDENTIAL_BROKER: {
         "*": Spec(
             PLANNED,

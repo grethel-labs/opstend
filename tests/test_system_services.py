@@ -452,3 +452,18 @@ def test_container_host_preparation_failure_is_shown_by_both_default_services(rt
     rt.store.put("job", retry.id, retry)
     detail = slot(rt, "vulnerability-data")["detail"]
     assert error in detail and "waits for your approval" in detail
+
+
+def test_the_password_manager_slot_counts_as_used_once_opstend_reads_from_it(rt):
+    assert slot(rt, "password-manager")["provider"] == "none"
+
+    install(rt, "vaultwarden", "safe")
+    found = slot(rt, "password-manager")
+    assert found["provider"] == "managed" and in_use(found) == {"safe": False}
+    assert "does not read" not in found["detail"] and "nothing uses it yet" in found["detail"]
+
+    pinned = {"organisation": "OpsTend", "organisation_id": "made-up"}
+    rt.store.apply({"op": "meta", "key": "subscriptions_vault", "value": json.dumps(pinned)})
+    found = slot(rt, "password-manager")
+    assert found["provider"] == "managed" and in_use(found) == {"safe": True}
+    assert "OpsTend" in found["detail"] and "safe" in found["detail"]
