@@ -169,6 +169,7 @@ from opstend.workloads import (
     relocate_job,
     requirements,
     reviews,
+    subscribed,
     upstream,
     uses,
 )
@@ -216,6 +217,7 @@ FEATURES = [
     selfupdate.RUNTIME_FEATURE,
     secretstore.FEATURE,
     reviews.FEATURE,
+    subscribed.BINDING_FEATURE,  # Workload.subscriptions
     entry_forward.FEATURE,
     entry_guard.FEATURE,
     quorum.FEATURE,
@@ -505,6 +507,7 @@ class Runtime:
             lambda job: self.publish({"type": "job", "id": job.id, "state": job.state})
         )
         self.engine.on_change(self._secrets_follow_job)
+        self.engine.on_change(self._secrets_left_behind)
         self.audit.subscribe(lambda e: self.publish({"type": "event", "entry": e}))
         # Cut off from every leader, this node looks after its own machine only.
         self.island = island_mode.for_runtime(self)
@@ -2503,6 +2506,15 @@ class Runtime:
             await secretstore.follow_job(self, job)
         except Exception:
             log.warning("the access of nodes to secrets could not follow a job", exc_info=True)
+
+    async def _secrets_left_behind(self, job: Job) -> None:
+        """Secrets stored for a job that was never run go (`subscribed.left_behind`)."""
+        if self.raft.role != Role.LEADER:
+            return
+        try:
+            await subscribed.left_behind(self, job)
+        except Exception:
+            log.warning("secrets of a withdrawn job could not be removed", exc_info=True)
 
     async def _watch_secrets(self) -> None:
         await asyncio.to_thread(secretstore.watch_sync, self)

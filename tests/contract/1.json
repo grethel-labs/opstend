@@ -2480,7 +2480,8 @@
     "runtime",
     "sandbox_hours",
     "secrets",
-    "settings"
+    "settings",
+    "subscriptions"
    ]
   },
   "POST /api/workloads/preview": {
@@ -2505,7 +2506,8 @@
     "runtime",
     "sandbox_hours",
     "secrets",
-    "settings"
+    "settings",
+    "subscriptions"
    ]
   },
   "POST /api/workloads/{workload_id}/actions": {
@@ -2666,7 +2668,8 @@
    ],
    "body": [
     "secrets",
-    "settings"
+    "settings",
+    "subscriptions"
    ]
   },
   "POST /api/zorec": {

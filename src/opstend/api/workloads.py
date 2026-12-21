@@ -30,6 +30,7 @@ from opstend.entry import service as entry_service
 from opstend.i18n import tr, translate
 from opstend.security.catalog import approved_images
 from opstend.selfmanage import recovery
+from opstend.subscriptions import lookup
 from opstend.system_services import role_of
 from opstend.workloads import (
     config_view,
@@ -40,6 +41,7 @@ from opstend.workloads import (
     pending,
     redefine,
     requirements,
+    subscribed,
     upstream,
     uses,
 )
@@ -110,6 +112,8 @@ class WorkloadAction(BaseModel):
 class NewSettings(BaseModel):
     settings: dict[str, Any] = Field(default_factory=dict)
     secrets: dict[str, str] = Field(default_factory=dict)  # setting name -> value (write-only)
+    # Per service of a subscription: "household", "person:<name>" or "typed".
+    subscriptions: dict[str, str] = Field(default_factory=dict)
 
 
 class Rewire(BaseModel):
@@ -948,6 +952,43 @@ def routes(
         return await job(title, f"workload/{first}", [*steps, *then], s.user,
                          reason=" ".join(r for r in reasons if r))  # fmt: skip
 
+    def record_bindings(user: str, workload_id: str, chosen: dict[str, str]) -> None:
+        """A person's entry bound to an application is in the audit log: whose, which
+        service, which application. Never a value."""
+        for service, holder in sorted(chosen.items()):
+            if holder.startswith("person:"):
+                rt.audit.record(user, "workload.subscription.bind", f"workload/{workload_id}",
+                                detail={"service": service, "holder": holder})  # fmt: skip
+
+    async def subscription_values(
+        req: manager.InstallRequest, found: Adapter
+    ) -> tuple[manager.InstallRequest, dict[str, dict[str, str]]]:
+        """The request with the values of the subscriptions it binds, found by the lookup,
+        and per secret where it was found (kept with the stored secret)."""
+        if not req.subscriptions:
+            return req, {}
+        try:
+            chosen = subscribed.check(rt, found, req.subscriptions)
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        if typed := subscribed.typed_although_bound(found, chosen, [*req.settings, *req.secrets]):
+            raise HTTPException(
+                422,
+                tr("{names}: the value comes from the subscription; choose Type it instead "
+                   "to set it here.", names=", ".join(typed)),
+            )  # fmt: skip
+        try:
+            taken = await subscribed.take(rt, found, chosen)
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        except lookup.SourceUnavailable as exc:
+            raise HTTPException(503, str(exc)) from exc
+        update = {
+            "settings": {**req.settings, **taken.plain},
+            "secrets": {**req.secrets, **taken.secrets},
+        }
+        return req.model_copy(update=update), taken.sources
+
     async def stage(
         req: manager.InstallRequest,
         s: Any,
@@ -964,6 +1005,7 @@ def routes(
         if req.assessment:
             images = assessed
             deploy = {**(deploy or {}), "assessment": req.assessment}
+        req, sources = await subscription_values(req, found)
         try:
             values = secret_values(found, req.settings, req.secrets)
         except ValueError as exc:
@@ -994,6 +1036,8 @@ def routes(
                     if images and service.name in images:
                         service.image = images[service.name]
         w.host_id = info["host"]
+        w.subscriptions = dict(req.subscriptions)
+        record_bindings(s.user, w.id, w.subscriptions)
         w.created_by = s.user
         await containers_api.fresh(rt, w.host_id)
         w.runtime = containers_api.chosen_runtime(
@@ -1008,6 +1052,8 @@ def routes(
                 label=f"{w.name}: {name}",
                 owner=f"workload/{w.id}",
             )
+            if name in sources:  # found by the lookup: where, never the value
+                doc["source"] = sources[name]
             await rt.write({"op": "put", "kind": "secret", "id": secret_ids[name], "data": doc})
         await rt.write(
             {"op": "put", "kind": "workload", "id": w.id, "data": w.model_dump(mode="json")}
@@ -1304,7 +1350,7 @@ def routes(
         never part of it (docs/design-app-config.md)."""
         w = get(workload_id)
         state = await asyncio.to_thread(config_view.openbao_state, rt)
-        return dump(config_view.compose(rt, w, state, rt.engine.list()))
+        return dump(await config_view.compose(rt, w, state, rt.engine.list()))
 
     @app.get("/api/workloads/{workload_id}/config/export")
     async def config_export(workload_id: str, _: Any = Depends(operator)) -> dict[str, Any]:
@@ -1349,14 +1395,34 @@ def routes(
                 409, tr("Only a running application can be changed like this. Start it first.")
             )
         try:
+            chosen = subscribed.check(rt, adapter, body.subscriptions)
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        rebound = {k: v for k, v in chosen.items() if w.subscriptions.get(k, subscribed.TYPED) != v}
+        binding = {**w.subscriptions, **chosen}
+        typed = subscribed.typed_although_bound(adapter, binding, [*body.settings, *body.secrets])
+        if typed:
+            raise HTTPException(
+                422,
+                tr("{names}: the value comes from the subscription; choose Type it instead "
+                   "to set it here.", names=", ".join(typed)),
+            )  # fmt: skip
+        try:
+            taken = await subscribed.take(rt, adapter, rebound)
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        except lookup.SourceUnavailable as exc:
+            raise HTTPException(503, str(exc)) from exc
+        try:
             plain, secret_names = configure.changed_settings(
-                w, adapter, body.settings, body.secrets
+                w, adapter, {**body.settings, **taken.plain}, {**body.secrets, **taken.secrets}
             )
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from exc
-        if not plain and not secret_names:
+        if not plain and not secret_names and not rebound:
             raise HTTPException(409, tr("Nothing would change."))
-        values: dict[str, str] = {name: body.secrets[name] for name in secret_names}
+        given = {**body.secrets, **taken.secrets}
+        values: dict[str, str] = {name: given[name] for name in secret_names}
         composed = configure.recomposed(adapter, {*plain, *secret_names})
         if composed:
             known: dict[str, Any] = {
@@ -1380,16 +1446,17 @@ def routes(
                 label=f"{w.name}: {name}",
                 owner=f"workload/{w.id}",
             )
+            if name in taken.sources:  # found by the lookup: where, never the value
+                doc["source"] = taken.sources[name]
             await rt.write({"op": "put", "kind": "secret", "id": secret_ids[name], "data": doc})
+        params: dict[str, Any] = {"workload": w.id, "settings": plain, "secrets": secret_ids}
+        if rebound:
+            params["subscriptions"] = rebound
+            record_bindings(s.user, w.id, rebound)
         return await job(
             "",
             f"workload/{w.id}",
-            [
-                Step(
-                    action="workload.configure",
-                    params={"workload": w.id, "settings": plain, "secrets": secret_ids},
-                )
-            ],
+            [Step(action="workload.configure", params=params)],
             s.user,
             reason=tr(
                 "A backup first; the settings must work on a copy of the data before anything changes. If they fail afterwards, it goes back."

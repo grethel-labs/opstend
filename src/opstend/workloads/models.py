@@ -326,6 +326,10 @@ class Workload(Localized):
     services: list[ServiceSpec] = Field(default_factory=list)
     settings: dict[str, Any] = Field(default_factory=dict)
     secrets: dict[str, str] = Field(default_factory=dict)  # env name -> secret id
+    # Per service of a subscription its settings take values from: "household",
+    # "person:<name>" or "typed" (`workloads.subscribed`). Left out while empty, so a node
+    # of an earlier version reads it.
+    subscriptions: dict[str, str] = Field(default_factory=dict, exclude_if=lambda value: not value)
     files: list[dict[str, str]] = Field(default_factory=list)  # service, path, content
     resources: Resources = Field(default_factory=Resources)
     backup: BackupPolicy = Field(default_factory=BackupPolicy)

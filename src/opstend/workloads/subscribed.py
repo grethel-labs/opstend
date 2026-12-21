@@ -1,0 +1,293 @@
+"""Subscription credentials an application uses (docs/design-subscriptions.md, "From the
+lookup to the application").
+
+A setting with the adapter key `subscription` takes its value from an entry of the
+household or of one person, found by `subscriptions.lookup`. The application binds each
+service it uses to a holder (`Workload.subscriptions`: service -> "household",
+"person:<name>" or "typed"). The value is looked up at installation and when the
+binding changes, then stored like every secret of the application, marked with its
+source; a start, a move or an update only uses what is stored. When the source changes
+later, `follow` makes one ordinary job; an entry that is gone changes nothing.
+
+No value leaves this module except into the application's own stored secrets.
+"""
+
+from __future__ import annotations
+
+import asyncio
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING, Any
+
+from opstend.ai_keys import person_of as directory_name
+from opstend.i18n import tr
+from opstend.subscriptions import lookup, store
+from opstend.workloads.catalog import Adapter, Setting, SettingType
+
+if TYPE_CHECKING:
+    from opstend.runtime import Runtime
+    from opstend.workloads.models import Workload
+
+TYPED = "typed"  # the binding of a value a person types instead
+# A node that knows `Workload.subscriptions`: an older one would drop it when it writes
+# the application.
+BINDING_FEATURE = "workload-subscriptions"
+
+
+def bound(adapter: Adapter) -> dict[str, list[Setting]]:
+    """The settings of each service the adapter takes from a subscription."""
+    out: dict[str, list[Setting]] = {}
+    for setting in adapter.settings:
+        if setting.subscription is not None:
+            out.setdefault(setting.subscription.service, []).append(setting)
+    return out
+
+
+def people(rt: Runtime) -> set[str]:
+    """The Directory names of the fleet's accounts (`ai_keys.person_of`)."""
+    names = {directory_name(doc) for doc in rt.store.list("user")}
+    if rt.demo:
+        names.add("demo")  # the demo's own account (`api.subscriptions_api.person_of`)
+    return {n for n in names if n}
+
+
+def check(rt: Runtime, adapter: Adapter, chosen: Mapping[str, str]) -> dict[str, str]:
+    """`chosen` if every service is one the adapter uses and every holder exists:
+    "typed", the household or a person in the Directory. ValueError says what is wrong."""
+    uses = bound(adapter)
+    for service, holder in chosen.items():
+        if service not in uses:
+            raise ValueError(tr("This application takes nothing from {service}.", service=service))
+        if holder == TYPED:
+            continue
+        person = store.person_of(holder)
+        if person is not None and person not in people(rt):
+            raise ValueError(tr("{person} is not in the Directory.", person=person))
+    return dict(chosen)
+
+
+def typed_although_bound(
+    adapter: Adapter, binding: Mapping[str, str], names: list[str]
+) -> list[str]:
+    """The names among `names` whose value comes from a subscription, not from a person."""
+    by_name = {s.name: s for s in adapter.settings}
+    out = []
+    for name in names:
+        setting = by_name.get(name)
+        if setting is not None and setting.subscription is not None:
+            if binding.get(setting.subscription.service, TYPED) != TYPED:
+                out.append(name)
+    return out
+
+
+@dataclass
+class Taken:
+    """Values found for the settings of an application, by setting name."""
+
+    plain: dict[str, str] = field(default_factory=dict)
+    secrets: dict[str, str] = field(default_factory=dict, repr=False)
+    # Per setting: {service, field, holder, found_in}, kept with the stored secret.
+    sources: dict[str, dict[str, str]] = field(default_factory=dict)
+
+
+def _need(settings: list[Setting]) -> list[str]:
+    return list(dict.fromkeys(s.subscription.field for s in settings if s.subscription))
+
+
+async def take(rt: Runtime, adapter: Adapter, chosen: Mapping[str, str]) -> Taken:
+    """The values of every service bound to a holder, from the lookup. ValueError when
+    nothing is stored for one; `lookup.SourceUnavailable` when a place cannot be read."""
+    out = Taken()
+    uses = bound(adapter)
+    for service, holder in chosen.items():
+        if holder == TYPED:
+            continue
+        settings = uses[service]
+        found = await lookup.resolve(rt, service, holder, _need(settings))
+        if found is None:
+            raise ValueError(
+                tr(
+                    "Nothing is stored for {service} ({holder}). Add it under Subscriptions "
+                    "or type the value instead.",
+                    service=store.service_of(rt, service).name,
+                    holder=holder,
+                )
+            )
+        for setting in settings:
+            if setting.subscription is None:  # `bound` chose only settings with one
+                continue
+            value = found.fields[setting.subscription.field]
+            if setting.type == SettingType.SECRET:
+                out.secrets[setting.name] = value
+                out.sources[setting.name] = {
+                    "service": service,
+                    "field": setting.subscription.field,
+                    "holder": holder,
+                    "found_in": found.found_in,
+                }
+            else:
+                out.plain[setting.name] = value
+    return out
+
+
+def _held_id(w: Workload, setting: Setting) -> str | None:
+    return next((w.secrets[t.env] for t in setting.targets() if t.env in w.secrets), None)
+
+
+async def _differs(rt: Runtime, w: Workload, setting: Setting, value: str) -> bool:
+    """Whether the application holds another value for `setting` (compared here, in
+    memory; neither value leaves this function)."""
+    if setting.type != SettingType.SECRET:
+        return str(w.settings.get(setting.name, "")) != value
+    held = _held_id(w, setting)
+    if not held or rt.store.get("secret", held) is None:
+        return True
+    return bool(await asyncio.to_thread(rt.vault.reveal, held) != value)
+
+
+def _source_of(rt: Runtime, w: Workload, setting: Setting) -> dict[str, Any] | None:
+    held = _held_id(w, setting)
+    doc = rt.store.get("secret", held) if held else None
+    source = (doc or {}).get("source")
+    return source if isinstance(source, dict) else None
+
+
+async def state(rt: Runtime, w: Workload, adapter: Adapter) -> dict[str, dict[str, Any]]:
+    """Per service: where the lookup finds it now (`found_in` of the contract) and a
+    sentence when the application should know more ("the source has changed", "source
+    gone", or what the lookup waits for). Never a value."""
+    out: dict[str, dict[str, Any]] = {}
+    for service, settings in bound(adapter).items():
+        holder = w.subscriptions.get(service, TYPED)
+        if holder == TYPED:
+            out[service] = {"bound_to": TYPED, "found_in": TYPED, "state": None, "note": None}
+            continue
+        marks = [m for s in settings if (m := _source_of(rt, w, s))]
+        held_in = str(marks[0]["found_in"]) if marks else "nowhere"
+        holds = bool(marks) or any(s.name in w.settings for s in settings)
+        try:
+            found = await lookup.resolve(rt, service, holder, _need(settings))
+        except lookup.SourceUnavailable as exc:
+            note: str | None
+            waits = "waits" if exc.source == "openbao" else "unreadable"
+            if exc.source == "openbao":
+                note = tr("Waits for OpenBao; the application keeps the value it has.")
+            else:
+                note = tr(
+                    "The password manager cannot be read now; the application keeps the "
+                    "value it has."
+                )
+            out[service] = {"bound_to": holder, "found_in": held_in, "state": waits, "note": note}
+            continue
+        if found is None:
+            out[service] = {
+                "bound_to": holder,
+                "found_in": "gone" if holds else "nowhere",
+                "state": "gone" if holds else None,
+                "note": tr("Source gone: the entry is no longer there; the application keeps "
+                           "its value.") if holds else None,
+            }  # fmt: skip
+            continue
+        changed = False
+        for setting in settings:
+            if setting.subscription is None:  # `bound` chose only settings with one
+                continue
+            if await _differs(rt, w, setting, found.fields[setting.subscription.field]):
+                changed = True
+                break
+        note = (
+            tr("The entry has changed; a job takes the new value over once it is approved.")
+            if changed
+            else None
+        )
+        out[service] = {
+            "bound_to": holder,
+            "found_in": found.found_in,
+            "state": "changed" if changed else None,
+            "note": note,
+        }
+    return out
+
+
+async def follow(rt: Runtime, w: Workload, adapter: Adapter) -> Taken | None:
+    """The values to take over because the source changed, or None: when nothing
+    differs, when an entry is gone (the application keeps its value) and when a place
+    of the lookup cannot be read."""
+    out = Taken()
+    for service, settings in bound(adapter).items():
+        holder = w.subscriptions.get(service, TYPED)
+        if holder == TYPED:
+            continue
+        try:
+            found = await lookup.resolve(rt, service, holder, _need(settings))
+        except lookup.SourceUnavailable:
+            return None
+        if found is None:
+            continue  # source gone: nothing changes
+        changed = False
+        for setting in settings:
+            if setting.subscription is None:  # `bound` chose only settings with one
+                continue
+            if await _differs(rt, w, setting, found.fields[setting.subscription.field]):
+                changed = True
+        if not changed:
+            continue
+        for setting in settings:
+            if setting.subscription is None:  # `bound` chose only settings with one
+                continue
+            value = found.fields[setting.subscription.field]
+            if setting.type == SettingType.SECRET:
+                out.secrets[setting.name] = value
+                out.sources[setting.name] = {
+                    "service": service,
+                    "field": setting.subscription.field,
+                    "holder": holder,
+                    "found_in": found.found_in,
+                }
+            elif str(w.settings.get(setting.name, "")) != value:
+                out.plain[setting.name] = value
+    return out if (out.plain or out.secrets) else None
+
+
+FOLLOWED = "subscriptions:"  # `Job.idempotency_key` of the jobs `follow` makes, + workload id
+
+
+def followed_key(workload_id: str) -> str:
+    return f"{FOLLOWED}{workload_id}"
+
+
+async def left_behind(rt: Runtime, job: Any) -> None:
+    """The secrets stored for a change of settings (`workload.configure`) that ended
+    without them: rejected, withdrawn, taken back or failed. Removed, unless the
+    application uses them (a change that failed after the switch may keep them) or another
+    job that is still open names them. Made for a job of `follow` or by a person on the
+    tab alike. A failed change is never run again (`jobs.TRIALS`): a new job stores its
+    own."""
+    from opstend.core.jobs import TERMINAL, JobState
+
+    ended = (JobState.REJECTED, JobState.CANCELLED, JobState.ROLLED_BACK, JobState.FAILED)
+    if job.state not in ended:
+        return
+    named = {
+        (str(step.params.get("workload", "")), str(secret_id))
+        for step in job.steps
+        if step.action == "workload.configure"
+        for secret_id in (step.params.get("secrets") or {}).values()
+    }
+    if not named:
+        return
+    still = {
+        str(secret_id)
+        for other in rt.engine.list()
+        if other.id != job.id and other.state not in TERMINAL
+        for step in other.steps
+        for secret_id in (step.params.get("secrets") or {}).values()
+    }
+    for workload_id, secret_id in sorted(named):
+        used = set(((rt.store.get("workload", workload_id) or {}).get("secrets") or {}).values())
+        doc = rt.store.get("secret", secret_id)
+        if doc is None or secret_id in used or secret_id in still:
+            continue
+        if doc.get("owner") != f"workload/{workload_id}":
+            continue
+        await rt.write({"op": "delete", "kind": "secret", "id": secret_id})

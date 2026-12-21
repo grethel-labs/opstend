@@ -3541,6 +3541,7 @@ Body (`InstallRequest`):
 | `address` | string |  |  |
 | `assessment` | string |  |  |
 | `pending` | boolean | `false` |  |
+| `subscriptions` | map to string |  |  |
 | `runtime` | string |  |  |
 
 ### `GET /api/workloads/{workload_id}`
@@ -3628,6 +3629,7 @@ Body (`InstallRequest`):
 | `address` | string |  |  |
 | `assessment` | string |  |  |
 | `pending` | boolean | `false` |  |
+| `subscriptions` | map to string |  |  |
 | `runtime` | string |  |  |
 
 ### `POST /api/deploy`
@@ -3726,6 +3728,7 @@ Body (`NewSettings`):
 | --- | --- | --- | --- |
 | `settings` | object |  |  |
 | `secrets` | map to string |  |  |
+| `subscriptions` | map to string |  |  |
 
 ### `GET /api/workloads/{workload_id}/recovery`
 

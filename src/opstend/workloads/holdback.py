@@ -167,12 +167,27 @@ def hold_back(rt: Runtime, command: dict[str, Any]) -> None:
     if command.get("op") != "put" or not isinstance(data, dict):
         return
     if kind == "workload":
+        from opstend.workloads.subscribed import BINDING_FEATURE
+
+        stored = rt.store.get("workload", str(command.get("id"))) or {}
+        if (
+            data.get("subscriptions")
+            and not stored.get("subscriptions")
+            and (old := old_nodes(rt, BINDING_FEATURE))
+        ):
+            raise HeldBack(
+                tr(
+                    "Update OpsTend on these nodes first: {names}. An older version could "
+                    "not run this application as its adapter describes it.",
+                    names=", ".join(old),
+                )
+            )
         definition = data.get("definition")
         if not isinstance(definition, dict):
             return
         # Only where it comes in (installation, update, a new definition): the writes of an
         # application that already says it (its state, its checks) must go on.
-        before = (rt.store.get("workload", str(command.get("id"))) or {}).get("definition")
+        before = stored.get("definition")
         for key, feature in _setting_keys():
             if (
                 _setting_says(definition, key)

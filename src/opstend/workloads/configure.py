@@ -7,12 +7,15 @@ was created with), and secrets composed from others are recomposed.
 
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from opstend.deploy.spec import EnvVar
 from opstend.i18n import tr
 from opstend.workloads.catalog import PLACEHOLDER, Adapter, Setting, SettingType, fill
 from opstend.workloads.models import Workload
+
+if TYPE_CHECKING:
+    from opstend.runtime import Runtime
 
 
 def editable(setting: Setting) -> bool:
@@ -68,10 +71,16 @@ def recomposed(adapter: Adapter, changed: set[str]) -> list[Setting]:
 
 
 def reconfigured(
-    w: Workload, adapter: Adapter, plain: dict[str, Any], secret_ids: dict[str, str]
+    w: Workload,
+    adapter: Adapter,
+    plain: dict[str, Any],
+    secret_ids: dict[str, str],
+    subscriptions: dict[str, str] | None = None,
 ) -> Workload:
-    """`w` with new settings. `secret_ids` names a new stored secret per changed setting."""
+    """`w` with new settings. `secret_ids` names a new stored secret per changed setting;
+    `subscriptions` the services bound anew (`workloads.subscribed`)."""
     out = w.model_copy(deep=True)
+    out.subscriptions = {**out.subscriptions, **(subscriptions or {})}
     services = {s.name: s for s in out.services}
     by_name = {s.name: s for s in adapter.settings}
     for name, value in plain.items():
@@ -102,3 +111,60 @@ def reconfigured(
             if file["service"] == spec.service and file["path"] == spec.path:
                 file["content"] = fill(spec.content, known)
     return Workload.model_validate(out.model_dump())
+
+
+async def follow_source(rt: Runtime, workload_id: str, by: str, reason: str) -> str | None:
+    """When an entry a subscription of the application takes values from has changed:
+    one ordinary `workload.configure` job that takes the new values over (tried on a copy,
+    with a way back, approved like a change by a person). Its id, or None when nothing
+    differs, when the entry is gone (the application keeps its value) and when a place
+    of the lookup cannot be read. Values are compared here and stored like every secret
+    of the application; none goes into the job."""
+    import asyncio
+
+    from opstend.core.jobs import Job, JobState, Step
+    from opstend.workloads import manager, redefine, subscribed
+
+    doc = rt.store.get("workload", workload_id)
+    if doc is None:
+        return None
+    w = Workload.model_validate(doc)
+    adapter = redefine.definition(w, rt.adapters().get(w.adapter or ""))
+    if adapter is None:
+        return None
+    key = subscribed.followed_key(w.id)
+    earlier = [j for j in rt.engine.list(open_only=True) if j.idempotency_key == key]
+    if any(j.state not in (JobState.AWAITING_APPROVAL, JobState.SCHEDULED) for j in earlier):
+        return None  # one runs: what it takes over is compared again once it is done
+    taken = await subscribed.follow(rt, w, adapter)
+    if taken is None:
+        return None
+    # Only the newest change waits for approval; the older job would set an older value.
+    # Its stored secrets go with it (`subscribed.left_behind`). A job a person made stays.
+    for job in earlier:
+        await rt.engine.withdraw(
+            job.id, tr("A newer change of the subscription's entry replaces this job.")
+        )
+    secret_ids = {name: manager.new_secret_id(w.id, name) for name in taken.secrets}
+    for name, value in taken.secrets.items():
+        sealed = await asyncio.to_thread(
+            rt.vault.seal, secret_ids[name], value, label=f"{w.name}: {name}",
+            owner=f"workload/{w.id}",
+        )  # fmt: skip
+        sealed["source"] = taken.sources[name]
+        await rt.write({"op": "put", "kind": "secret", "id": secret_ids[name], "data": sealed})
+    params = {"workload": w.id, "settings": dict(taken.plain), "secrets": secret_ids}
+    created = await rt.engine.preview(
+        Job(
+            title="",
+            category="deploy",
+            target=f"workload/{w.id}",
+            steps=[Step(action="workload.configure", params=params)],
+            requested_by=by,
+            reason=reason,
+            idempotency_key=key,
+        )
+    )
+    created.title = created.steps[0].effect
+    await rt.engine._save(created)
+    return str(created.id)
