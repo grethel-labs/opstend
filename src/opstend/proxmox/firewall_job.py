@@ -27,16 +27,17 @@ import ipaddress
 import json
 import logging
 import secrets
+import time
 from dataclasses import asdict, dataclass, field
 from typing import TYPE_CHECKING, Any
 
 from opstend.adapters.proxmox import Proxmox, ProxmoxError
 from opstend.core import machines
-from opstend.core.jobs import PERSON, Context, Job, JobError, Step
+from opstend.core.jobs import NOTE, PERSON, Context, Job, JobError, Step
 from opstend.core.models import Platform
 from opstend.core.store import Store
-from opstend.i18n import tr
-from opstend.proxmox import firewall, firewall_reach
+from opstend.i18n import tr, trn
+from opstend.proxmox import firewall, firewall_reach, firewall_watch
 from opstend.proxmox import firewall_services as services
 from opstend.proxmox.firewall import Level, Place
 from opstend.proxmox.firewall_safe import Blocked, Needs, blocked_text, management_change, prove
@@ -149,6 +150,7 @@ class Resolved:
     served: list[services.Service] = field(default_factory=list)  # what the hosts serve
     unread: list[str] = field(default_factory=list)  # nodes whose services could not be read
     reach: dict[str, str] = field(default_factory=dict)  # who reaches the hosts today, and how
+    needs: Needs | None = None  # what must stay reachable (a datacenter or node)
 
 
 async def resources_of(pve: Proxmox) -> list[dict[str, Any]]:
@@ -207,7 +209,7 @@ async def resolve(
                 )
             )
     reach = dict(needs.why) if needs is not None else {}
-    return Resolved(place, change, current, plan, added, nodes, served, unread or [], reach)
+    return Resolved(place, change, current, plan, added, nodes, served, unread or [], reach, needs)
 
 
 async def _prove(
@@ -265,6 +267,25 @@ def describe(resolved: Resolved, cluster: str, deadline: int, guarded: bool) -> 
                     nodes=", ".join(resolved.unread),
                 )
             )
+    if plan.enabling and place.kind != "guest":
+        lines.append(tr("Everything else to the hosts is dropped."))
+    if plan.enabling and place.kind != "guest" and guarded:
+        lines.append(
+            trn(
+                "After turning it on, OpsTend watches for {seconds} second what the firewall "
+                "drops (it logs dropped packets on the nodes for that time, then as before) "
+                "and takes it all back as soon as a packet from the networks above, to an "
+                "open service or to the VPN is dropped. No such drop only means that nobody "
+                "who tried was cut off; it does not prove that every network gets through.",
+                "After turning it on, OpsTend watches for {seconds} seconds what the firewall "
+                "drops (it logs dropped packets on the nodes for that time, then as before) "
+                "and takes it all back as soon as a packet from the networks above, to an "
+                "open service or to the VPN is dropped. No such drop only means that nobody "
+                "who tried was cut off; it does not prove that every network gets through.",
+                by="seconds",
+                seconds=firewall_watch.WATCH,
+            )
+        )
     if plan.enabling:
         lines.append(
             tr(
@@ -343,9 +364,11 @@ def _published(rt: Runtime, host_id: str) -> list[tuple[str, int, str]]:
 
 
 def deadline_of(params: dict[str, Any], kind: str) -> int:
+    """The host's timer: for a datacenter or node long enough for the watch as well."""
     asked = Change.model_validate(params["change"]).deadline
     seconds = DEADLINE if asked is None else asked
-    return max(seconds, FASTEST if kind != "guest" else 30) if seconds else 0
+    least = max(FASTEST, firewall_watch.WATCH + FASTEST) if kind != "guest" else 30
+    return max(seconds, least) if seconds else 0
 
 
 class FirewallWrite:
@@ -355,6 +378,8 @@ class FirewallWrite:
     category = "network"
     # Made but not confirmed by the readback: taken back by the engine (`Engine._steps`).
     take_back_unconfirmed = True
+    watch_seconds = firewall_watch.WATCH
+    poll_seconds = firewall_watch.POLL
 
     def __init__(self, rt: Runtime) -> None:
         self.rt = rt
@@ -459,7 +484,10 @@ class FirewallWrite:
         try:
             await apply(pve, plan.ops)
             if plan.enable:
-                result["guard"] = await self._enable(params, resolved, pve)
+                result["guard"], watched = await self._enable(params, resolved, pve)
+                if watched:
+                    result["watch"] = watched
+                    result[NOTE] = watched["note"]
         except Exception as exc:
             await self._undo(pve, resolved)
             raise JobError(
@@ -467,19 +495,60 @@ class FirewallWrite:
             ) from exc
         return result
 
-    async def _enable(self, params: dict[str, Any], resolved: Resolved, pve: Proxmox) -> str:
-        """The first enabling, with the host's timer armed first and OpsTend's check
-        after. Raises (and takes it back) when OpsTend lost anything."""
+    async def _enable(
+        self, params: dict[str, Any], resolved: Resolved, pve: Proxmox
+    ) -> tuple[str, dict[str, Any]]:
+        """The first enabling, with the host's timer armed first, OpsTend's check and the
+        watch of what the firewall drops after. Raises (and takes it back) when OpsTend
+        lost anything or somebody who must get through was dropped."""
+        place = resolved.place
+        watched = place.kind != "guest" and resolved.needs is not None
+        nodes = [place.node] if place.node else resolved.nodes
+        logs = await self._log_on(pve, nodes) if watched else {}
+        try:
+            return await self._enable_watched(params, resolved, pve, watched)
+        finally:
+            await self._log_back(pve, logs)
+
+    async def _log_on(self, pve: Proxmox, nodes: list[str]) -> dict[str, str | None]:
+        """Log what the nodes' firewalls drop, for the watch: node -> what it was."""
+        was: dict[str, str | None] = {}
+        for node in nodes:
+            options = (await firewall.read_level(pve, Place("node", node))).options
+            before = options.get("log_level_in")
+            if before in (None, "", "nolog"):
+                was[node] = before
+                await pve.put(f"/nodes/{node}/firewall/options", log_level_in="info")
+        return was
+
+    async def _log_back(self, pve: Proxmox, was: dict[str, str | None]) -> None:
+        """Put the nodes' logging back as it was, also when the job failed. A node that
+        cannot be reached keeps logging, which is harmless; it is said in OpsTend's log."""
+        for node, before in was.items():
+            try:
+                if before:
+                    await pve.put(f"/nodes/{node}/firewall/options", log_level_in=before)
+                else:
+                    await pve.put(f"/nodes/{node}/firewall/options", delete="log_level_in")
+            except Exception as exc:
+                log.warning("the firewall log of %s stays on: %s", node, exc)
+
+    async def _enable_watched(
+        self, params: dict[str, Any], resolved: Resolved, pve: Proxmox, watched: bool
+    ) -> tuple[str, dict[str, Any]]:
         plan, place = resolved.plan, resolved.place
         deadline = deadline_of(params, place.kind)
         runner = self._agent(params, resolved) if deadline else None
         if runner is None and place.kind != "guest":
             raise JobError(tr("OpsTend's agent on this Proxmox system does not answer."))
         before = await self._probe(pve, resolved.served)
+        connected = await self._connections(runner) if watched else ""
         guard_id = secrets.token_hex(6)
         restore = {k: was for k, (was, _now) in plan.options.items()}
         if runner is not None:
             await self._guard(runner, "arm", guard_id, deadline, resolved, restore)
+        since = time.time() - 1
+        seen: dict[str, Any] = {}
         try:
             await apply(pve, plan.enable)
             after = await self._probe(pve, resolved.served)
@@ -497,6 +566,8 @@ class FirewallWrite:
             # half made, the firewall stayed on once and cut people off.
             if not await self._holds(pve, params, resolved):
                 raise JobError(tr("Proxmox does not hold what was written."))
+            if watched and runner is not None and resolved.needs is not None:
+                seen = await self._watch(runner, guard_id, resolved, since, connected)
         except Exception:
             if runner is not None:
                 # If this fails too, the host's timer still takes it back.
@@ -511,7 +582,64 @@ class FirewallWrite:
                 raise JobError(
                     tr("The host had already taken the change back: {state}.", state=str(answer))
                 )
-        return "confirmed" if runner is not None else "unguarded"
+        return ("confirmed" if runner is not None else "unguarded"), seen
+
+    async def _connections(self, runner: Any) -> str:
+        try:
+            answer = await runner.run(firewall_reach.CONNECTIONS, check=False, timeout=20)
+        except (OSError, TimeoutError) as exc:
+            log.info("could not list the connections: %s", exc)
+            return ""
+        return str(answer.stdout) if answer.code == 0 else ""
+
+    async def _watch(
+        self, runner: Any, guard_id: str, resolved: Resolved, since: float, connected: str
+    ) -> dict[str, Any]:
+        """Watch what the firewall drops for `watch_seconds`; raise at the first drop of
+        what must get through. Returns what was seen, for the result."""
+        needs, served = resolved.needs or Needs(), resolved.served
+        end = time.monotonic() + self.watch_seconds
+        came: set[str] = set()
+        drops: list[dict[str, Any]] = []
+        while True:
+            answer = await self._guard(runner, "drops", guard_id, 0, resolved, {}, since=since)
+            drops = [d for d in answer.get("drops") or [] if isinstance(d, dict)]
+            cut = firewall_watch.unintended(drops, needs, served)
+            if cut:
+                raise JobError(
+                    tr(
+                        "The firewall dropped what must get through: {what}.",
+                        what=firewall_watch.drops_text(cut),
+                    )
+                )
+            came |= firewall_watch.came_from(
+                connected, await self._connections(runner), needs, served
+            )
+            left = end - time.monotonic()
+            if left <= 0:
+                break
+            await asyncio.sleep(min(self.poll_seconds, left))
+        networks = ", ".join(sorted(came)) or tr("none")
+        note = trn(
+            "Watched for {seconds} seconds: {count} packet dropped as the change wanted, "
+            "none that must get through. New connections came from: {networks}. This does "
+            "not prove that every network gets through, only that nobody who tried was cut "
+            "off.",
+            "Watched for {seconds} seconds: {count} packets dropped as the change wanted, "
+            "none that must get through. New connections came from: {networks}. This does "
+            "not prove that every network gets through, only that nobody who tried was cut "
+            "off.",
+            seconds=self.watch_seconds,
+            count=len(drops),
+            networks=networks,
+        )
+        return {
+            "seconds": self.watch_seconds,
+            "dropped": len(drops),
+            "cut_off": [],
+            "came_from": sorted(came),
+            "note": note,
+        }
 
     async def _guard(
         self,
@@ -521,9 +649,12 @@ class FirewallWrite:
         seconds: int,
         resolved: Resolved,
         restore: dict[str, str | None],
+        since: float = 0.0,
     ) -> dict[str, Any]:
         place = resolved.place
         body: dict[str, Any] = {"op": op, "id": id_}
+        if op == "drops":
+            body["since"] = since
         if op == "arm":
             body |= {
                 "seconds": seconds,

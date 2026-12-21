@@ -7,6 +7,10 @@
   "A security update that was installed at once takes effect only after a reboot. Rebooting now would leave {left} of {needed} needed controller, so the reboot waits for the maintenance window",
   "needed"
  ],
+ "After turning it on, OpsTend watches for {seconds} seconds what the firewall drops (it logs dropped packets on the nodes for that time, then as before) and takes it all back as soon as a packet from the networks above, to an open service or to the VPN is dropped. No such drop only means that nobody who tried was cut off; it does not prove that every network gets through.": [
+  "After turning it on, OpsTend watches for {seconds} second what the firewall drops (it logs dropped packets on the nodes for that time, then as before) and takes it all back as soon as a packet from the networks above, to an open service or to the VPN is dropped. No such drop only means that nobody who tried was cut off; it does not prove that every network gets through.",
+  "seconds"
+ ],
  "An AI program used {count} tools": [
   "An AI program used {count} tool"
  ],
@@ -176,6 +180,9 @@
  "Waiting for {workload} to answer on port {port} ({minutes} minutes so far)": [
   "Waiting for {workload} to answer on port {port} ({minutes} minute so far)",
   "minutes"
+ ],
+ "Watched for {seconds} seconds: {count} packets dropped as the change wanted, none that must get through. New connections came from: {networks}. This does not prove that every network gets through, only that nobody who tried was cut off.": [
+  "Watched for {seconds} seconds: {count} packet dropped as the change wanted, none that must get through. New connections came from: {networks}. This does not prove that every network gets through, only that nobody who tried was cut off."
  ],
  "Your own reverse proxy; OpsTend lists {count} routes for it.": [
   "Your own reverse proxy; OpsTend lists {count} route for it."

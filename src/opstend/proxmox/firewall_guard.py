@@ -14,6 +14,9 @@ command to arm a timer on the host. It works like "commit confirmed" on a router
 * `confirm`: OpsTend did reach everything. The timer is stopped and the state removed.
 * `restore`: OpsTend saw it did not, and takes the firewall back at once.
 * `status`: `armed`, `confirmed`, `rolled_back` or `unknown`.
+* `drops`: what the firewall dropped or rejected since a moment, read from its log
+  (`/var/log/pve-firewall.log`, root's to read): where from, to which port. OpsTend turns
+  logging on for the watch after an enabling and takes back what cut off somebody.
 
 The request is JSON on standard input, nothing else is read; what it may name is fixed
 here: an id, a level (the datacenter, a node, a guest), and for each option the earlier
@@ -32,6 +35,7 @@ import subprocess
 import sys
 import time
 from collections.abc import Callable
+from datetime import datetime
 from pathlib import Path
 from typing import Any, Literal
 
@@ -41,6 +45,22 @@ from opstend.proxmox.firewall import Place
 from opstend.proxmox.firewall_write import OPTIONS, ChangeError, clean_options
 
 STATE = Path("/var/lib/opstend/firewall-guard")
+LOG = Path("/var/log/pve-firewall.log")
+MAX_DROPS = 500
+LOG_TAIL = 4 * 1024 * 1024  # bytes of the log that are read, from its end
+# `0 6 PVEFW-HOST-IN 21/Dec/2026:05:42:10 +0100 policy DROP: IN=vmbr0 ... SRC=... DPT=22`
+_LINE = re.compile(
+    r"^\d+ \d+ \S+ (?P<at>\d{2}/[A-Z][a-z]{2}/\d{4}:\d{2}:\d{2}:\d{2} [+-]\d{4}) "
+    r"(?:policy )?(?:DROP|REJECT): (?P<packet>.*)$"
+)
+_FIELD = re.compile(r"\b(IN|SRC|DST|PROTO|DPT)=(\S*)")
+_VALUE = {
+    "IN": re.compile(r"[A-Za-z0-9_.@-]{1,32}"),
+    "SRC": re.compile(r"[0-9A-Fa-f.:]{2,45}"),
+    "DST": re.compile(r"[0-9A-Fa-f.:]{2,45}"),
+    "PROTO": re.compile(r"[A-Za-z0-9]{1,12}"),
+    "DPT": re.compile(r"\d{1,5}"),
+}
 OWN = "/opt/opstend/current/bin/opstend"
 UNIT = "opstend-firewall-guard-{id}"
 MAX_REQUEST = 16384
@@ -72,8 +92,9 @@ class Where(BaseModel):
 class Request(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    op: Literal["arm", "confirm", "restore", "status"]
+    op: Literal["arm", "confirm", "restore", "status", "drops"]
     id: str = Field(pattern=r"^[0-9a-f]{12}$")
+    since: float = Field(default=0.0, ge=0)  # `drops`: from this moment (seconds since 1970)
     seconds: int = Field(default=300, ge=MIN_SECONDS, le=MAX_SECONDS)
     where: Where | None = None
     # Option -> the value it had; null: it was not set (take it away again).
@@ -89,6 +110,36 @@ class Request(BaseModel):
             except ChangeError as exc:
                 raise ValueError("an option that cannot be restored") from exc
         return self
+
+
+def parse_drops(text: str, since: float) -> list[dict[str, Any]]:
+    """The dropped and rejected packets in the firewall log, from `since` on, oldest
+    first. A line that is not well formed is left out, never guessed at."""
+    out: list[dict[str, Any]] = []
+    for line in text.splitlines():
+        found = _LINE.match(line.strip())
+        if found is None:
+            continue
+        try:
+            at = datetime.strptime(found["at"], "%d/%b/%Y:%H:%M:%S %z").timestamp()
+        except ValueError:
+            continue
+        fields = dict(_FIELD.findall(found["packet"]))
+        if at < since or not all(k in fields for k in ("SRC", "DST", "PROTO")):
+            continue
+        if not all(_VALUE[k].fullmatch(v) for k, v in fields.items()):
+            continue
+        out.append(
+            {
+                "at": at,
+                "src": fields["SRC"],
+                "dst": fields["DST"],
+                "proto": fields["PROTO"].lower(),
+                "dport": int(fields.get("DPT", "0")),
+                "iface": fields.get("IN", ""),
+            }
+        )
+    return out[-MAX_DROPS:]
 
 
 def _run(argv: list[str]) -> str:
@@ -114,6 +165,7 @@ class Guard:
         self.state = state
         self.command = command
         self.now = now
+        self.log = LOG
 
     def _file(self, id_: str, name: str = "armed") -> Path:
         return self.state / f"{id_}.{name}"
@@ -145,7 +197,20 @@ class Guard:
             return {"state": self.confirm(req.id)}
         if req.op == "restore":
             return {"state": self.rollback(req.id, "restored")}
+        if req.op == "drops":
+            return {"drops": self.drops(req.since)}
         return {"state": self.status(req.id)}
+
+    def drops(self, since: float) -> list[dict[str, Any]]:
+        """What the firewall dropped since `since`; nothing when it keeps no log."""
+        try:
+            with self.log.open("rb") as handle:
+                handle.seek(0, os.SEEK_END)
+                handle.seek(max(0, handle.tell() - LOG_TAIL))
+                text = handle.read().decode("utf-8", "replace")
+        except FileNotFoundError:
+            return []
+        return parse_drops(text, since)
 
     def arm(self, req: Request) -> dict[str, Any]:
         if req.where is None:

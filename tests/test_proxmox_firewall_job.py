@@ -47,6 +47,7 @@ class Agent:
         self.links = "[]"  # `ip -j -4 addr`
         self.route = "[]"  # `ip -j -4 route show default`
         self.guard = firewall_guard.Guard(self.host, tmp_path / "guard", lambda: OPSTEND)
+        self.guard.log = tmp_path / "pve-firewall.log"  # what the firewall dropped
 
     def host(self, argv: list[str]) -> str:
         self.calls.append(argv)
@@ -79,6 +80,7 @@ def world(tmp_path, agent_on_node: bool = True):
         {"id": "linux:cn-1", "platform": "linux", "address": "192.0.2.2"},
     ]
     pve = fake.client()
+    fake.level("/nodes/cn-1/firewall").options["log_level_in"] = "nolog"
     rt = SimpleNamespace(
         demo=False,
         store=Store(hosts),
@@ -91,7 +93,19 @@ def world(tmp_path, agent_on_node: bool = True):
         fleet=lambda: SimpleNamespace(nodes=lambda: [SimpleNamespace(address="192.0.2.9")]),
         load_vpn=lambda: None,
     )
-    return fake, agent, rt, firewall_job.FirewallWrite(rt)
+    action = firewall_job.FirewallWrite(rt)
+    action.watch_seconds = action.poll_seconds = 0  # one look at the drops
+    return fake, agent, rt, action
+
+
+def dropped(agent: Agent, src: str, dport: int) -> None:
+    """The firewall logs a dropped packet (Proxmox's format), now."""
+    from datetime import datetime
+
+    at = datetime.now().astimezone().strftime("%d/%b/%Y:%H:%M:%S %z")
+    with agent.guard.log.open("a") as log:
+        log.write(f"0 6 PVEFW-HOST-IN {at} policy DROP: IN=vmbr0 SRC={src} "
+                  f"DST=192.0.2.2 LEN=60 PROTO=TCP SPT=40000 DPT={dport} SYN\n")  # fmt: skip
 
 
 async def propose(rt, action, change: Change, people=("198.51.100.7",)):
@@ -236,8 +250,12 @@ async def test_the_datacenter_preview_adds_the_management_rules_and_the_timer(tm
     level = await firewall.read_level(fake.client(), Place("cluster"))
     assert level.options == {"enable": "1"} and level.rules[0]["source"] == "+opstend-management"
     assert result["guard"] == "confirmed"
-    # Armed when only the management rules were in: the enabling is the last write.
-    assert fake.writes[-1][1] == "/cluster/firewall/options"
+    # Armed when only the management rules were in: the enabling is the last write
+    # before the node's log is put back as it was after the watch.
+    assert [w[1] for w in fake.writes[-2:]] == [
+        "/cluster/firewall/options", "/nodes/cn-1/firewall/options"
+    ]  # fmt: skip
+    assert fake.level("/nodes/cn-1/firewall").options == {"log_level_in": "nolog"}
     # Proxmox reads 198.51.100.7/32 back as 198.51.100.7: still what was asked for.
     assert await action.verify(step.params, ctx, result)
 
@@ -452,3 +470,49 @@ async def test_a_service_that_stops_answering_takes_the_enabling_back(tmp_path, 
         await action.run(step.params, ctx)
     level = await firewall.read_level(fake.client(), Place("cluster"))
     assert "enable" not in level.options or level.options["enable"] in ("0", 0)
+
+
+async def test_the_watch_takes_back_an_enabling_that_drops_somebody_who_must_get_through(
+    tmp_path,
+):
+    fake, agent, rt, action = world(tmp_path)
+    _job, step, ctx = await propose(rt, action, Change(scope="cluster", options={"enable": 1}))
+    logged: list[str] = []
+    real = agent.run
+
+    async def run(argv, **kw):
+        if argv == [OPSTEND, "proxmox-firewall"] and json.loads(kw["input_data"])["op"] == "drops":
+            logged.append(fake.level("/nodes/cn-1/firewall").options.get("log_level_in", ""))
+            dropped(agent, "198.51.100.7", 22)  # the person, on SSH
+        return await real(argv, **kw)
+
+    agent.run = run  # type: ignore[method-assign]
+    with pytest.raises(JobError, match=r"198\.51\.100\.7 → tcp/22"):
+        await action.run(step.params, ctx)
+    assert logged == ["info"]  # the drops were logged while watched
+    assert [r["op"] for r in agent.requests] == ["arm", "drops", "restore"]
+    level = await firewall.read_level(fake.client(), Place("cluster"))
+    assert level.options == {} and level.rules == []
+    # The node's log is as it was, although the job failed.
+    assert fake.level("/nodes/cn-1/firewall").options == {"log_level_in": "nolog"}
+
+
+async def test_a_drop_the_change_wanted_does_not_stop_it_and_the_result_says_what_was_seen(
+    tmp_path,
+):
+    _fake, agent, rt, action = world(tmp_path)
+    _job, step, ctx = await propose(rt, action, Change(scope="cluster", options={"enable": 1}))
+    dropped(agent, "203.0.113.50", 22)  # SSH from a network nobody named: blocked on purpose
+    result = await action.run(step.params, ctx)
+    assert result["guard"] == "confirmed"
+    assert result["watch"]["dropped"] == 1 and result["watch"]["cut_off"] == []
+    assert "does not prove" in result["note"]
+    assert "1 packet" in result["note"] and "none that must get through" in result["note"]
+
+
+async def test_the_preview_says_what_the_watch_does_and_what_it_cannot_prove(tmp_path):
+    _fake, _agent, rt, action = world(tmp_path)
+    _job, step, _ = await propose(rt, action, Change(scope="cluster", options={"enable": 1}))
+    assert "watches for 120 seconds" in step.effect
+    assert "does not prove" in step.effect
+    assert "Everything else to the hosts is dropped" in step.effect
