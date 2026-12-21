@@ -40,6 +40,7 @@ from opstend.network.sources import Action
 from opstend.security.catalog import ACTION as CATALOG_ASSESSMENT
 from opstend.workloads import closeoff, locations, outside, requirements
 from opstend.workloads.backends import VM_RUNTIMES, backend_for
+from opstend.workloads.models import sandbox_start
 from opstend.workloads.operations import ACTION as SCOPED_OPERATION
 
 log = logging.getLogger("opstend.actions")
@@ -2189,6 +2190,7 @@ class DemoBackend:
             s.put("workload", doc["id"], doc)
             return {}
         if action == "workload.deploy":
+            sandbox_start(doc)
             doc.update(state="deploying", host_id=p.get("host") or doc.get("host_id"))
             s.put("workload", doc["id"], doc)
             await self._wait(3)
@@ -2806,6 +2808,9 @@ class LiveBackend:
         if action == "workload.deploy":
             if p.get("from_sandbox"):
                 return await self._deploy_from_sandbox(wl, runner, p)
+            if sandbox_start(doc):
+                await self._save_workload(doc)
+                wl = Workload.model_validate(doc)
             if wl.runtime in VM_RUNTIMES and not wl.guest and self.guests is not None:
                 # A VM runtime: the application goes to a guest of its own, which is made
                 # first and joins the fleet; from here it is deployed there.

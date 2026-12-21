@@ -356,7 +356,10 @@ class Workload(Localized):
     # 20000): on the host of the public entry, which holds 80 and 443 itself. Chosen once
     # and kept (see `plan.host_ports_on`); inside, the application keeps its own port.
     host_ports: dict[str, int] = Field(default_factory=dict)
-    expires_at: datetime | None = None  # sandboxes only
+    # Sandboxes only. A draft is cleaned up then; a sandbox that started runs until then.
+    expires_at: datetime | None = None
+    # How long a sandbox runs, counted from its start (None: its end was fixed when asked).
+    sandbox_hours: int | None = None
     # Closed off (see workloads.closeoff): what each port was, to open it again.
     closed_off: dict[str, dict[str, dict[str, Any]]] | None = None
     sandbox_of: str | None = None
@@ -453,6 +456,30 @@ class Workload(Localized):
         return self.expires_at is not None and (now or datetime.now(UTC)) >= self.expires_at
 
 
+def sandbox_start(doc: dict[str, Any], now: datetime | None = None) -> bool:
+    """Before a sandbox is deployed: one whose time is over is not started again, and a
+    draft starts its time now (until then its end only says when the draft is cleaned
+    up). True when `doc` changed."""
+    if doc.get("environment") != Environment.SANDBOX:
+        return False
+    now = now or datetime.now(UTC)
+    end = doc.get("expires_at")
+    over = end is not None and _when(end) <= now
+    if doc.get("state") in (WorkloadState.REMOVED, WorkloadState.EXPIRED) and over:
+        raise RuntimeError(
+            tr("The time of the sandbox {name} is over. To test it again, install it again.",
+               name=doc.get("name") or doc.get("id"))
+        )  # fmt: skip
+    if doc.get("state") == WorkloadState.DRAFT and doc.get("sandbox_hours"):
+        doc["expires_at"] = (now + timedelta(hours=int(doc["sandbox_hours"]))).isoformat()
+        return True
+    return False
+
+
+def _when(value: datetime | str) -> datetime:
+    return value if isinstance(value, datetime) else datetime.fromisoformat(value)
+
+
 def sandbox_from(source: Workload, hours: int = 4) -> Workload:
     """A copy for testing: own id, no internet, no ingress beyond the LAN, time-limited."""
     data = source.model_dump()
@@ -461,6 +488,7 @@ def sandbox_from(source: Workload, hours: int = 4) -> Workload:
         environment=Environment.SANDBOX,
         state=WorkloadState.DRAFT,
         expires_at=datetime.now(UTC) + timedelta(hours=hours),
+        sandbox_hours=hours,
         sandbox_of=source.id,
         address=None,
         network=NetworkPolicy(egress=Egress.NONE).model_dump(),
