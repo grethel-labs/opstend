@@ -78,7 +78,7 @@ export function ServicePanel({ service, mine, person, isAdmin, who, reload }: Pr
                 ))}
                 {!removing && <button type="button" className="btn small danger" onClick={() => { setRemoving(true); setEditing(false); }}>{t("Remove")}</button>}
               </div>
-            ) : h.holder !== "household" && <span className="small muted">{t("Only {name} sees the values in OpsTend.", { name: who(h.holder) })}</span>}
+            ) : h.holder !== "household" && <span className="small muted">{t("Only {name} sees the values on OpsTend's pages.", { name: who(h.holder) })}</span>}
           </div>
         );
       })}

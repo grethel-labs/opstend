@@ -121,7 +121,7 @@ test("an administrator reveals a household field, never a person's", async ({ pa
   await household.getByRole("button", { name: "Hide" }).click();
   await expect(household).not.toContainText("made-up-revealed-value");
   const anna = panel(page).getByTestId("sub-holder-person:anna");
-  await expect(anna).toContainText("Only anna sees the values in OpsTend.");
+  await expect(anna).toContainText("Only anna sees the values on OpsTend's pages.");
   await expect(anna.getByRole("button")).toHaveCount(0);
   await expect(panel(page).getByTestId("sub-used")).toContainText("Music Assistant");
   await expect(panel(page).getByTestId("sub-used").getByRole("link")).toHaveAttribute("href", "#/apps/music-assistant?tab=config");
