@@ -224,6 +224,10 @@ for (const c of [
   { name: "is on its way", job: { id: "j2", state: "running", title: "t" }, text: "Starting", link: "Open the job", href: "#/jobs/j2" },
   { name: "was declined", job: { id: "j3", state: "rejected", title: "t" }, text: "Not started: declined", link: "Open the job", href: "#/jobs/j3" },
   { name: "failed", job: { id: "j4", state: "failed", title: "t" }, text: "Not started: failed", link: "Open the job", href: "#/jobs/j4" },
+  { name: "is being verified", job: { id: "j5", state: "verifying", title: "t" }, text: "Starting", link: "Open the job", href: "#/jobs/j5" },
+  { name: "was cancelled", job: { id: "j6", state: "cancelled", title: "t" }, text: "Not started: cancelled", link: "Open the job", href: "#/jobs/j6" },
+  { name: "was rolled back", job: { id: "j7", state: "rolled_back", title: "t" }, text: "Not started: rolled back", link: "Open the job", href: "#/jobs/j7" },
+  { name: "has a job in a state this page does not know", job: { id: "j8", state: "something_new", title: "t" }, text: "Not started", link: "Open the job", href: "#/jobs/j8" },
   { name: "has no job information (old node)", job: undefined, text: "Not started", link: "Open", href: "#/apps/who" },
 ]) {
   test(`a planned sandbox that ${c.name} never looks like a running one`, async ({ page }) => {

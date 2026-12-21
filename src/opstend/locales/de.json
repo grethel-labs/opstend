@@ -1630,6 +1630,8 @@
  "Not started": "Nicht gestartet",
  "Not started: declined": "Nicht gestartet: abgelehnt",
  "Not started: failed": "Nicht gestartet: fehlgeschlagen",
+ "Not started: cancelled": "Nicht gestartet: abgebrochen",
+ "Not started: rolled back": "Nicht gestartet: zurückgerollt",
  "Starting": "Startet",
  "Planned": "Geplant",
  "Without AI: draft with fixed rules": "Ohne KI: mit festen Regeln entwerfen",

@@ -2285,6 +2285,8 @@
  "Not started": "Pas démarré",
  "Not started: declined": "Pas démarré : refusé",
  "Not started: failed": "Pas démarré : échec",
+ "Not started: cancelled": "Pas démarré : annulé",
+ "Not started: rolled back": "Pas démarré : annulé (retour arrière)",
  "Starting": "Démarrage",
  "Planned": "Planifié",
  "Waits for the window on {start:%a %H:%M}.": "Attend la fenêtre du {start:%a %H:%M}.",

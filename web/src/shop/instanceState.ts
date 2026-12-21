@@ -17,8 +17,10 @@ export function useInstanceState() {
       : job.state === "awaiting_approval" ? t("Waits for approval")
       : job.state === "rejected" ? t("Not started: declined")
       : job.state === "failed" ? t("Not started: failed")
-      : job.state === "running" ? t("Starting")
-      : job.state === "scheduled" || job.state === "approved" ? t("Planned")
+      : job.state === "cancelled" ? t("Not started: cancelled")
+      : job.state === "rolled_back" ? t("Not started: rolled back")
+      : job.state === "running" || job.state === "verifying" ? t("Starting")
+      : job.state === "scheduled" ? t("Planned")
       : t("Not started");
     return { label, notRunning: true, jobHref, jobLabel };
   };

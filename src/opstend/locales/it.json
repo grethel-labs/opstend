@@ -2285,6 +2285,8 @@
  "Not started": "Non avviato",
  "Not started: declined": "Non avviato: rifiutato",
  "Not started: failed": "Non avviato: non riuscito",
+ "Not started: cancelled": "Non avviato: annullato",
+ "Not started: rolled back": "Non avviato: ripristinato",
  "Starting": "In avvio",
  "Planned": "Pianificato",
  "Waits for the window on {start:%a %H:%M}.": "Attende la finestra di {start:%a %H:%M}.",

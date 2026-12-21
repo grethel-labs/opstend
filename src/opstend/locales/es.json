@@ -2285,6 +2285,8 @@
  "Not started": "No iniciado",
  "Not started: declined": "No iniciado: rechazado",
  "Not started: failed": "No iniciado: falló",
+ "Not started: cancelled": "No iniciado: cancelado",
+ "Not started: rolled back": "No iniciado: revertido",
  "Starting": "Iniciando",
  "Planned": "Planificado",
  "Waits for the window on {start:%a %H:%M}.": "Espera a la ventana del {start:%a %H:%M}.",
