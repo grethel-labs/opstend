@@ -170,3 +170,24 @@ def test_a_review_passed_with_an_adapted_adapter_takes_over_that_version():
     [p] = plan(news("minor"), [passed])
     assert p.steps[0].params == {"workload": "notes", "images": {"web": NEW},
                                  "review": passed.id, "adapter": "1.4.0+zorec.1"}  # fmt: skip
+
+
+def test_a_passed_adapter_update_whose_images_stay_names_its_versions():
+    # Seen in the live test: "Reason: The review passed: ." for an adapter update that
+    # keeps the images; the reason names the adapter versions instead.
+    from opstend.core.jobs import Step
+    from opstend.workloads.redefine import AdapterUpdate
+
+    offer = AdapterUpdate(current="1.0.0", version="1.4.0", images={}, asks=True)
+    redefined = {
+        "workload": "notes",
+        "offer": offer,
+        "curated": False,
+        "steps": [Step(action="workload.redefine", params={"workload": "notes"})],
+    }
+    passed = new_review("notes", "adapter", "1.0.0", "1.4.0", {}, "1.4.0")
+    passed.state = "passed"
+    w = app(updates="autonomous")
+    [p] = autonomous.propose(w, None, redefined, [passed.model_dump(mode="json")], str)
+    assert p.key == f"app-update-review:{passed.id}"
+    assert str(p.reason) == "The review passed: 1.0.0 → 1.4.0."
