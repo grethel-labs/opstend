@@ -189,22 +189,49 @@ test("a model builds an adapter, a person approves it", async ({ page }, info) =
   await expect(page.getByRole("link", { name: "Install" })).toBeVisible();
 });
 
-test("a second factor is set up with a code from an authenticator app", async ({ page }) => {
-  await page.goto("/#/settings?tab=signin");
-  await page.getByLabel("Your password").fill("demo has no password");
-  await page.getByRole("button", { name: "Set up" }).click();
-  await expect(page.getByRole("img", { name: /QR code/ })).toBeVisible();
-  const key = await page.getByTestId("second-factor-key").innerText();
-  await page.getByLabel("Code", { exact: true }).fill(totp(key));
-  await page.getByRole("button", { name: "Turn on", exact: true }).click();
-  await expect(page.getByTestId("recovery-codes")).toContainText("-");
-  const recovery = (await page.getByTestId("recovery-codes").innerText()).split("\n")[0];
-  await page.getByRole("button", { name: "I have saved them" }).click();
-  await expect(page.getByText("10 recovery codes left")).toBeVisible();
-  await page.getByLabel("Your password").fill("demo has no password");
-  await page.getByLabel("Code", { exact: true }).fill(recovery);
-  await page.getByRole("button", { name: "Turn off", exact: true }).click();
-  await expect(page.getByRole("button", { name: "Set up" })).toBeVisible();
+// Turning a second factor on ends the account's other sessions (its epoch changes). All tests on the
+// shared demo server use the account "demo", so this test sets it up on an account of its own; the
+// sessions of the tests running next to it stay. The password is made up for the test.
+test("a second factor is set up with a code from an authenticator app", async ({ page, browser }) => {
+  const name = `factor${Date.now() % 1000000}`;
+  const password = "made-up test password (not real)";
+  await page.goto("/#/settings?tab=users");
+  await page.getByRole("button", { name: "Add an account" }).first().click();
+  await page.locator('input[name="new-user-name"]').fill(name);
+  await page.locator('input[name="new-user-password"]').fill(password);
+  await page.getByRole("dialog").getByRole("button", { name: "Save" }).click();
+  const row = page.locator(".item", { hasText: name });
+  await expect(row).toContainText("Viewer");
+
+  const own = await browser.newContext({ baseURL: test.info().project.use.baseURL, serviceWorkers: "block" });
+  try {
+    const signedIn = await own.request.post("/api/session", { data: { username: name, password } });
+    expect(signedIn.status()).toBe(200);
+    const mine = await own.newPage();
+    await mine.goto("/#/settings?tab=signin");
+    await mine.getByLabel("Your password").fill(password);
+    await mine.getByRole("button", { name: "Set up" }).click();
+    await expect(mine.getByRole("img", { name: /QR code/ })).toBeVisible();
+    const key = await mine.getByTestId("second-factor-key").innerText();
+    await mine.getByLabel("Code", { exact: true }).fill(totp(key));
+    await mine.getByRole("button", { name: "Turn on", exact: true }).click();
+    await expect(mine.getByTestId("recovery-codes")).toContainText("-");
+    const recovery = (await mine.getByTestId("recovery-codes").innerText()).split("\n")[0];
+    await mine.getByRole("button", { name: "I have saved them" }).click();
+    await expect(mine.getByText("10 recovery codes left")).toBeVisible();
+    await mine.getByLabel("Your password").fill(password);
+    await mine.getByLabel("Code", { exact: true }).fill(recovery);
+    await mine.getByRole("button", { name: "Turn off", exact: true }).click();
+    await expect(mine.getByRole("button", { name: "Set up" })).toBeVisible();
+  } finally {
+    await own.close();
+  }
+
+  // The demo's own session went on through all of it.
+  await page.reload();
+  await row.getByRole("button", { name: "Remove" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Remove" }).click();
+  await expect(row).toHaveCount(0);
 });
 
 test("an account for another person is added and removed", async ({ page }) => {
