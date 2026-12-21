@@ -8,7 +8,8 @@ The other part of the same order is in
 
 Lines marked **(coordinator)** are decisions the coordinating session made on
 2026-12-21 so that the design could be written. The owner approves them with this
-document.
+document. Lines marked **(proposal)** are the author's own choices that nobody has
+decided yet.
 
 ## Why
 
@@ -124,11 +125,11 @@ eight tabs. A person's own password and second factor stay under *Sign-in securi
 ### What a person sees
 
 - **Group *System services***: every running application that fills a slot OpsTend
-  uses, and declares `navigation`, on by default. At most six lines are shown, in the
+  uses, and declares `navigation`, on by default. At most six lines are shown **(proposal)**, in the
   fixed order of the slots; the rest is behind *more*.
 - **Group *Pinned***: other applications, off by default. A switch *Show in the
   navigation* on the application's page and one list under Settings → Appearance turn
-  them on. At most four are shown.
+  them on. At most four are shown **(proposal)**.
 - A line shows its pages while one of them is open, and closes when the person goes
   elsewhere. Nothing stays open by itself.
 - A sandbox never appears. An application that is stopped or has failed stays, marked,

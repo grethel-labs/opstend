@@ -8,7 +8,8 @@ The navigation part of the same order is in
 
 Lines marked **(coordinator)** are decisions the coordinating session made on
 2026-12-21 so that the design could be written. The owner approves them with this
-document. Lines marked **(open)** wait for the owner's answer.
+document. Lines marked **(open)** wait for the owner's answer. Lines marked
+**(proposal)** are the author's own choices that nobody has decided yet.
 
 ## Why
 
@@ -108,7 +109,7 @@ exactly the "next to it" the owner does not want: two passwords, two places to l
 ### Part 1: roles come from groups
 
 - OpsTend makes four groups in the Directory with its own account: `opstend-admins`,
-  `opstend-operators`, `opstend-viewers`, `opstend-ai`. They are the default mapping of
+  `opstend-operators`, `opstend-viewers`, `opstend-ai` (the names are a **proposal**). They are the default mapping of
   a new installation **(coordinator)**. The mapping stays editable (it is the existing
   setting of `identity/oidc.py`); an installation that has one keeps it.
 - The highest role among a person's groups counts, as today. No group, no way in.
@@ -167,7 +168,7 @@ setup pending).
   subject with another name. OpsTend then keeps the old name on its copy, refuses
   nothing, and opens a decision that says which keys and entries still carry the old
   name. Nothing is moved or deleted without a person.
-- A removed person's name is not given to a new person for 90 days, so that old
+- A removed person's name is not given to a new person for 90 days **(proposal)**, so that old
   entries and log lines cannot be mistaken for the new person's.
 - Consent for subscription bindings (#534): if the owner turns that on, it asks the
   person the entry belongs to. That is the same key, so the two fit without a change
@@ -211,7 +212,7 @@ removable, with its own password and second factor, reset on a controller with
   has signed in once through the sign-in service, OpsTend joins the two: language,
   navigation choices and **API tokens** move to the person's copy (a token keeps its
   key; its rights stay capped by the owner's role as today), and the local account is
-  switched off, not deleted, for 30 days.
+  switched off, not deleted, for 30 days **(proposal)**.
 - A local account that already has a twin among the people (same name) is offered
   *Join* instead of *Move*.
 - The emergency account never moves.
