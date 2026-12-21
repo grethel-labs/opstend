@@ -38,7 +38,7 @@ async def test_connecting_keeps_the_sign_in_in_openbao_only(ready):
         "client_id": CLIENT_ID, "client_secret": CLIENT_SECRET, "password": PASSWORD}  # fmt: skip
     entry = next(e for e in rt.audit.entries() if e["action"] == "subscriptions.vault.connect")
     assert CLIENT_SECRET not in str(entry) and PASSWORD not in str(entry)
-    found = await vault.vault_source(rt).find(rt, "Household", NETFLIX)
+    found = await vault.vault_source(rt).find(rt, "household", NETFLIX)
     assert found["username"] == "made-up-value-user-1"
 
 

@@ -51,10 +51,10 @@ SPOTIFY = services.load()["spotify"]
 
 async def test_found_by_the_address_it_signs_in_at(fleet):
     rt, _run = fleet
-    assert await vault.find(rt, "Household", NETFLIX) == {
+    assert await vault.find(rt, "household", NETFLIX) == {
         "username": "made-up-value-user-1", "password": "made-up-value-pass-1"}  # fmt: skip
-    assert await vault.find(rt, "Household", SPOTIFY) is None
-    assert await vault.find(rt, "no such collection", NETFLIX) is None
+    assert await vault.find(rt, "household", SPOTIFY) is None
+    assert await vault.find(rt, "person:nobody", NETFLIX) is None
 
 
 async def test_the_field_opstend_wins_over_the_address(fleet):
@@ -65,7 +65,7 @@ async def test_the_field_opstend_wins_over_the_address(fleet):
         item(3, fields={"opstend": "spotify"}, collection=ANNA),
     )
     await vault.sync(rt)
-    assert (await vault.find(rt, "Household", SPOTIFY))["username"] == "made-up-value-user-2"
+    assert (await vault.find(rt, "household", SPOTIFY))["username"] == "made-up-value-user-2"
     assert (await vault.find(rt, "anna", SPOTIFY))["username"] == "made-up-value-user-3"
     assert await vault.find(rt, "anna", NETFLIX) is None, "tagged for another service"
 
@@ -74,7 +74,7 @@ async def test_two_entries_without_the_field_are_none_and_named(fleet):
     rt, run = fleet
     run.data = contents(item(1), item(2))
     result = await vault.sync(rt)
-    assert await vault.find(rt, "Household", NETFLIX) is None
+    assert await vault.find(rt, "household", NETFLIX) is None
     assert {"kind": "ambiguous", "collection": "Household", "service": "netflix"} in (
         result.status.needs_you)  # fmt: skip
 
@@ -83,7 +83,7 @@ async def test_only_the_set_organisation_counts(fleet):
     rt, run = fleet
     run.data = contents(item(1, organisation=OTHER_ORG), item(2, collection="elsewhere"))
     await vault.sync(rt)
-    assert await vault.find(rt, "Household", NETFLIX) is None
+    assert await vault.find(rt, "household", NETFLIX) is None
 
 
 async def test_two_collections_of_one_name_are_none_and_named(fleet):
@@ -103,19 +103,19 @@ async def test_fields_beyond_name_and_password_come_from_custom_fields(fleet):
     rt, run = fleet
     run.data = contents(item(1, uris=("themoviedb.org",), fields={"api_key": "made-up-value-key"}))
     await vault.sync(rt)
-    assert await vault.find(rt, "Household", services.load()["tmdb"]) == {
+    assert await vault.find(rt, "household", services.load()["tmdb"]) == {
         "api_key": "made-up-value-key"
     }
 
 
 async def test_a_change_is_named_by_collection_and_service(fleet):
     rt, run = fleet
-    assert (await vault.sync(rt)).changed == {("Household", "netflix")}, "new since connecting"
+    assert (await vault.sync(rt)).changed == {("household", "netflix")}, "new since connecting"
     assert (await vault.sync(rt)).changed == set()
     run.data = contents(item(1, revision="2026-12-22T00:00:00Z"))
-    assert (await vault.sync(rt)).changed == {("Household", "netflix")}
+    assert (await vault.sync(rt)).changed == {("household", "netflix")}
     run.data = contents()
-    assert (await vault.sync(rt)).changed == {("Household", "netflix")}
+    assert (await vault.sync(rt)).changed == {("household", "netflix")}
     assert (await vault.sync(rt)).changed == set()
 
 
@@ -144,7 +144,7 @@ async def test_vaultwarden_away_keeps_what_was_read(fleet):
     run.error = "unreachable"
     result = await vault.sync(rt)
     assert result.status.state == "unreachable" and result.changed == set()
-    assert (await vault.find(rt, "Household", NETFLIX))["username"] == "made-up-value-user-1"
+    assert (await vault.find(rt, "household", NETFLIX))["username"] == "made-up-value-user-1"
 
 
 async def test_vaultwarden_away_with_nothing_read_is_not_nowhere(fleet):
@@ -152,7 +152,7 @@ async def test_vaultwarden_away_with_nothing_read_is_not_nowhere(fleet):
     snapshot.forget(rt)
     run.error = "unreachable"
     with pytest.raises(vault.VaultUnavailable):
-        await vault.find(rt, "Household", NETFLIX)
+        await vault.find(rt, "household", NETFLIX)
 
 
 async def test_without_a_running_application_it_is_unreachable(fleet):
@@ -160,7 +160,7 @@ async def test_without_a_running_application_it_is_unreachable(fleet):
     snapshot.forget(rt)
     rt.store.delete("workload", "vaultwarden")
     with pytest.raises(vault.VaultUnavailable):
-        await vault.find(rt, "Household", NETFLIX)
+        await vault.find(rt, "household", NETFLIX)
 
 
 @pytest.mark.parametrize("role", [0, 1, 3, 4])
@@ -171,7 +171,7 @@ async def test_a_role_that_sees_more_than_was_shared_drops_everything(fleet, rol
     result = await vault.sync(rt)
     assert result.status.state == "wrong_role" and result.changed == set()
     with pytest.raises(vault.VaultUnavailable):
-        await vault.find(rt, "Household", NETFLIX)
+        await vault.find(rt, "household", NETFLIX)
 
 
 async def test_an_unconfirmed_account_is_named(fleet):
@@ -181,7 +181,7 @@ async def test_an_unconfirmed_account_is_named(fleet):
     assert result.status.state == "setup"
     assert {"kind": "not_confirmed", "collection": None, "service": None} in result.status.needs_you
     with pytest.raises(vault.VaultUnavailable):
-        await vault.find(rt, "Household", NETFLIX)
+        await vault.find(rt, "household", NETFLIX)
 
 
 async def test_a_failed_sign_in_pauses_before_the_next_try(fleet, monkeypatch):
@@ -194,7 +194,7 @@ async def test_a_failed_sign_in_pauses_before_the_next_try(fleet, monkeypatch):
     calls = len(run.calls)
     await vault.sync(rt)
     with pytest.raises(vault.VaultUnavailable):
-        await vault.find(rt, "Household", NETFLIX)
+        await vault.find(rt, "household", NETFLIX)
     assert len(run.calls) == calls, "no run while the pause lasts"
     now[0] += snapshot.PAUSE + 1
     run.error = None
@@ -204,7 +204,7 @@ async def test_a_failed_sign_in_pauses_before_the_next_try(fleet, monkeypatch):
 async def test_runs_go_one_after_another(fleet):
     rt, run = fleet
     snapshot.forget(rt)
-    await asyncio.gather(vault.sync(rt), vault.sync(rt), vault.find(rt, "Household", NETFLIX))
+    await asyncio.gather(vault.sync(rt), vault.sync(rt), vault.find(rt, "household", NETFLIX))
     assert run.most_at_once == 1
 
 
@@ -225,13 +225,13 @@ async def test_lookups_do_not_start_a_run_each_while_it_is_away(fleet, monkeypat
     calls = len(run.calls)
     for _ in range(3):
         with pytest.raises(vault.VaultUnavailable):
-            await vault.find(rt, "Household", NETFLIX)
+            await vault.find(rt, "household", NETFLIX)
     assert len(run.calls) == calls + 1
     run.error = None
     assert (await vault.sync(rt)).status.state == "ok", "Sync now is not held back by this"
     snapshot.forget(rt)
     now[0] += snapshot.RETRY + 1
-    assert await vault.find(rt, "Household", NETFLIX)
+    assert await vault.find(rt, "household", NETFLIX)
 
 
 async def test_somebody_elses_organisation_of_the_same_name_changes_nothing(fleet):
@@ -240,11 +240,29 @@ async def test_somebody_elses_organisation_of_the_same_name_changes_nothing(flee
     data["organisations"][1]["name"] = "OpsTend"
     run.data = data
     assert (await vault.sync(rt)).status.state == "ok"
-    assert (await vault.find(rt, "Household", NETFLIX))["username"] == "made-up-value-user-1"
+    assert (await vault.find(rt, "household", NETFLIX))["username"] == "made-up-value-user-1"
 
 
 async def test_the_tag_is_read_without_regard_to_case(fleet):
     rt, run = fleet
     run.data = contents(item(1, uris=(), fields={"opstend": "Spotify"}))
     await vault.sync(rt)
-    assert await vault.find(rt, "Household", SPOTIFY)
+    assert await vault.find(rt, "household", SPOTIFY)
+
+
+async def test_a_holder_is_named_as_the_lookup_names_it(fleet):
+    """The literal words of the seam (common.md): "household" and "person:anna"."""
+    rt, run = fleet
+    run.data = contents(item(1), item(2, collection=ANNA))
+    assert (await vault.sync(rt)).changed == {("household", "netflix"), ("person:anna", "netflix")}
+    household = await vault.find(rt, "household", NETFLIX)
+    assert household["username"] == "made-up-value-user-1"
+    anna = await vault.Source().find(rt, "person:anna", NETFLIX)
+    assert anna["username"] == "made-up-value-user-2"
+
+
+@pytest.mark.parametrize("holder", ["Household", "anna", "person:", "typed", ""])
+async def test_anything_else_is_not_a_holder(fleet, holder):
+    rt, _run = fleet
+    with pytest.raises(ValueError, match="holder"):
+        await vault.find(rt, holder, NETFLIX)

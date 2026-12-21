@@ -25,6 +25,7 @@ if TYPE_CHECKING:
 
 KIND = "vault_entry"  # store: which entry stands for a service; never a value
 HOUSEHOLD = "Household"
+PERSON = "person:"
 USER = 2  # the only role that sees no more than what was shared with it
 CONFIRMED = 2
 PAUSE = 300.0
@@ -59,7 +60,7 @@ class VaultStatus:
 @dataclass(frozen=True)
 class SyncResult:
     status: VaultStatus
-    changed: set[tuple[str, str]] = field(default_factory=set)  # (collection, service)
+    changed: set[tuple[str, str]] = field(default_factory=set)  # (holder, service)
 
 
 @dataclass
@@ -79,6 +80,21 @@ _states: weakref.WeakKeyDictionary[Any, _Held] = weakref.WeakKeyDictionary()
 
 def _state(rt: Runtime) -> _Held:
     return _states.setdefault(rt, _Held())
+
+
+def collection_of(holder: str) -> str:
+    """The collection of a holder, "household" or "person:<name>" as the lookup and the
+    bindings name them. A bare name is not taken: a person may be called "household"."""
+    if holder == "household":
+        return HOUSEHOLD
+    name = holder.removeprefix(PERSON)
+    if not holder.startswith(PERSON) or not name:
+        raise ValueError("not a holder of subscriptions")
+    return name
+
+
+def holder_of(collection: str) -> str:
+    return "household" if collection == HOUSEHOLD else f"{PERSON}{collection}"
 
 
 def held(rt: Runtime) -> Snapshot | None:
@@ -227,7 +243,7 @@ async def _note(
         if now.get(key) == before.get(key):
             continue
         doc = now.get(key) or before[key]
-        changed.add((str(doc["collection"]), str(doc["service"])))
+        changed.add((holder_of(str(doc["collection"])), str(doc["service"])))
         if key in now:
             await rt.write({"op": "put", "kind": KIND, "id": key, "data": now[key]})
         else:

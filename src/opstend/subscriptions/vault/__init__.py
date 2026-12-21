@@ -25,10 +25,12 @@ __all__ = [
 ]
 
 
-async def find(rt: Runtime, collection: str, service: Service) -> dict[str, str] | None:
-    """The fields of the one entry for the service in the collection of that name, or
-    None when the collection has none, several, or is not there once. Raises
-    `VaultUnavailable` when OpsTend cannot know."""
+async def find(rt: Runtime, holder: str, service: Service) -> dict[str, str] | None:
+    """The fields of the one entry for the service in the holder's collection ("household"
+    or "person:<name>"), or None when the collection has none, several, or is not there
+    once. Raises `VaultUnavailable` when OpsTend cannot know, ValueError for a holder
+    that is neither."""
+    collection = snapshot.collection_of(holder)
     found = await snapshot.current(rt)
     those = found.entries.get((collection, service.id), [])
     if len(those) != 1:
@@ -39,8 +41,8 @@ async def find(rt: Runtime, collection: str, service: Service) -> dict[str, str]
 class Source:
     """The lookup's `VaultSource`."""
 
-    async def find(self, rt: Runtime, collection: str, service: Service) -> dict[str, str] | None:
-        return await find(rt, collection, service)
+    async def find(self, rt: Runtime, holder: str, service: Service) -> dict[str, str] | None:
+        return await find(rt, holder, service)
 
 
 def vault_source(rt: Runtime) -> Source | None:
