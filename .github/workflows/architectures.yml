@@ -67,12 +67,16 @@ jobs:
           path: wheel-cache
           key: wheels-${{ strategy.job-index }}-${{ hashFiles('uv.lock') }}
           restore-keys: wheels-${{ strategy.job-index }}-
+      - name: Fetch the container image
+        env:
+          PLATFORM: ${{ matrix.platform }}
+        run: scripts/ci/pull-image.sh debian:13 "$PLATFORM"
       - name: Install with the release wheel under emulation
         env:
           PLATFORM: ${{ matrix.platform }}
         run: |
           mkdir -p wheel-cache
-          docker run --rm --platform "$PLATFORM" -e PLATFORM -v "$PWD:/src:ro" \
+          docker run --rm --pull=never --platform "$PLATFORM" -e PLATFORM -v "$PWD:/src:ro" \
             -v "$PWD/wheel-cache:/opt/opstend/cache" debian:13 sh -c '
             set -e
             sh /src/release/install.sh --wheel /src/release/opstend-*-py3-none-any.whl --no-service
