@@ -326,9 +326,13 @@ jobs:
         with:
           name: dist
           path: dist
+      - name: Fetch the container image
+        env:
+          IMAGE: ${{ matrix.image }}
+        run: scripts/ci/pull-image.sh "$IMAGE"
       - name: Install and start the demo inside the container
         run: |
-          docker run --rm -v "$PWD:/src:ro" "${{ matrix.image }}" sh -c '
+          docker run --rm --pull=never -v "$PWD:/src:ro" "${{ matrix.image }}" sh -c '
             set -e
             umask 077
             sh /src/packaging/install.sh --wheel /src/dist/opstend-*-py3-none-any.whl --no-service
@@ -374,9 +378,11 @@ jobs:
       # 1.0.0 installs the next release on the Python it runs on; that release then moves
       # itself onto OpsTend's Python beside the old environment (updates/selfupdate.py),
       # and going back to the old environment still works.
+      - name: Fetch the container image
+        run: scripts/ci/pull-image.sh debian:13
       - name: Update the way 1.0.0 does, move, go back
         run: |
-          docker run --rm -v "$PWD:/src:ro" debian:13 sh -c '
+          docker run --rm --pull=never -v "$PWD:/src:ro" debian:13 sh -c '
             set -e
             sh /src/old/install.sh --wheel /src/old/opstend-1.0.0-py3-none-any.whl --no-service
             export UV_PYTHON_INSTALL_DIR=/opt/opstend/python UV_CACHE_DIR=/opt/opstend/cache

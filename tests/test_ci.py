@@ -58,3 +58,75 @@ def test_browser_installs_read_only_ubuntus_package_sources():
     assert turned_off < install
     assert steps[turned_off]["env"]["SOURCES"] == "/etc/apt"
     assert "Turned off for this job" in steps[turned_off]["run"]
+
+
+PULL = ROOT / "scripts/ci/pull-image.sh"
+
+
+def pulled(tmp_path, answers, *args):
+    """Run pull-image.sh with a stand-in `docker` that gives these answers in turn:
+    (exit code, output). Returns the run and how often docker was asked."""
+    import subprocess
+
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    for n, (code, said) in enumerate(answers, 1):
+        (tmp_path / f"answer{n}").write_text(f"{code}\n{said}\n")
+    (bin_dir / "docker").write_text(
+        "#!/bin/sh\n"
+        f"n=$(($(cat {tmp_path}/count 2>/dev/null || echo 0) + 1)); echo $n > {tmp_path}/count\n"
+        f'echo "$@" > {tmp_path}/args$n\n'
+        f"code=$(head -n1 {tmp_path}/answer$n); tail -n +2 {tmp_path}/answer$n >&2; exit $code\n"
+    )
+    (bin_dir / "docker").chmod(0o755)
+    env = {"PATH": f"{bin_dir}:/usr/bin:/bin", "PULL_PAUSE": "0"}
+    done = subprocess.run(["/bin/sh", str(PULL), "ubuntu:24.04", *args], env=env, capture_output=True,
+                          text=True, check=False)  # fmt: skip
+    asked = int((tmp_path / "count").read_text()) if (tmp_path / "count").exists() else 0
+    return done, asked
+
+
+BAD_GATEWAY = "docker: received unexpected HTTP status: 502 Bad Gateway"
+
+
+def test_a_passing_registry_error_is_tried_again(tmp_path):
+    done, asked = pulled(tmp_path, [(1, BAD_GATEWAY), (0, "Status: Downloaded newer image")])
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert asked == 2
+    assert "Attempt 1 of 3 to fetch ubuntu:24.04 failed" in done.stdout
+
+
+def test_an_image_for_another_platform_is_fetched_for_it(tmp_path):
+    done, _ = pulled(tmp_path, [(0, "ok")], "linux/riscv64")
+    assert done.returncode == 0
+    assert (tmp_path / "args1").read_text().split() == [
+        "pull",
+        "--platform",
+        "linux/riscv64",
+        "ubuntu:24.04",
+    ]
+
+
+def test_three_passing_errors_fail_loudly(tmp_path):
+    done, asked = pulled(tmp_path, [(1, BAD_GATEWAY)] * 3)
+    assert done.returncode != 0 and asked == 3
+    assert "::error::ubuntu:24.04 could not be fetched in 3 attempts" in done.stdout
+
+
+def test_a_real_error_is_not_tried_again(tmp_path):
+    done, asked = pulled(tmp_path, [(1, "Error response from daemon: manifest unknown")])
+    assert done.returncode != 0 and asked == 1
+    assert "::error::ubuntu:24.04 cannot be fetched" in done.stdout
+
+
+def test_jobs_that_start_a_distribution_image_fetch_it_first():
+    """`docker run` would pull by itself, without trying again; the jobs fetch the image
+    first (scripts/ci/pull-image.sh) and then run it without pulling."""
+    for workflow, name in (("ci.yml", "install"), ("ci.yml", "python-move"),
+                           ("architectures.yml", "install")):  # fmt: skip
+        steps = jobs(workflow)[name]["steps"]
+        runs = [s.get("run", "") for s in steps]
+        fetch = next(i for i, r in enumerate(runs) if "scripts/ci/pull-image.sh" in r)
+        start = next(i for i, r in enumerate(runs) if "docker run" in r)
+        assert fetch < start, (workflow, name)
+        assert "docker run --rm --pull=never" in runs[start], (workflow, name)
