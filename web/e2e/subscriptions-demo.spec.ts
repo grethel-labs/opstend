@@ -1,0 +1,63 @@
+// The pages Subscriptions and My subscriptions against the demo server itself, no answers set up by
+// the test. Every change is taken back at the end, so the test can run again on the same server.
+import { expect, test, type Page } from "@playwright/test";
+
+test.use({ serviceWorkers: "block" });
+
+const tile = (page: Page, id: string) => page.getByTestId(`sub-tile-${id}`);
+const panel = (page: Page) => page.getByRole("dialog");
+
+test("an administrator walks the demo's subscriptions: all services, set, reveal, remove, others' entries", async ({ page }) => {
+  test.setTimeout(90_000);
+  await page.goto("/#/subscriptions");
+  await expect(page.getByTestId("sub-steps")).toContainText("skipped: Vaultwarden is not connected");
+  const total = await page.getByTestId(/^sub-tile-/).count();
+  await page.getByRole("button", { name: /^Show \d+ more services$/ }).click();
+  expect(await page.getByTestId(/^sub-tile-/).count()).toBeGreaterThan(total);
+  await expect(page.getByRole("button", { name: /^All · \d+$/ })).toBeVisible();
+
+  // A service of the fleet's own, set for the household and removed again.
+  await page.getByRole("searchbox", { name: "Search services" }).fill("Radio Paradise");
+  await expect(tile(page, "radio-paradise")).toContainText("added here");
+  await tile(page, "radio-paradise").click();
+  await panel(page).getByRole("button", { name: "Set for the household" }).click();
+  await panel(page).getByLabel("User name").fill("lab-test-user (made up)");
+  await panel(page).getByLabel("Password").fill("made-up-lab-password");
+  await panel(page).getByRole("button", { name: "Save in OpenBao" }).click();
+  const holder = panel(page).getByTestId("sub-holder-household");
+  await expect(holder).toContainText("User name ✓");
+  await expect(holder).toContainText("Password ✓");
+  await holder.getByRole("button", { name: "Show User name" }).click();
+  await expect(holder.locator("code.secret-value")).toHaveText("lab-test-user (made up)");
+  await holder.getByRole("button", { name: "Remove" }).click();
+  await panel(page).getByRole("button", { name: "Remove for good" }).click();
+  await expect(panel(page)).toContainText("Nobody has an entry for Radio Paradise yet.");
+  await panel(page).getByRole("button", { name: "Close" }).click();
+  await expect(tile(page, "radio-paradise")).toContainText("not set");
+
+  // A person's entry: the administrator sees that it is there, never its values.
+  await page.getByRole("searchbox", { name: "Search services" }).fill("Spotify");
+  await tile(page, "spotify").click();
+  await expect(panel(page).getByTestId("sub-holder-person:anna")).toContainText("Only anna sees the values on OpsTend's pages.");
+  await expect(panel(page).getByTestId("sub-holder-person:anna").getByRole("button")).toHaveCount(0);
+});
+
+test("My subscriptions on the demo: one's own entry is set, shown and removed", async ({ page }) => {
+  test.setTimeout(60_000);
+  await page.goto("/#/subscriptions/mine");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("My subscriptions");
+  await expect(page.locator("main")).toContainText("Administrators do not see the values on OpsTend's pages. When an application uses your entry, the value lies with it, and whoever manages it can read it there.");
+  await expect(page.getByTestId("sub-no-person")).toHaveCount(0);
+  await page.getByRole("searchbox", { name: "Search services" }).fill("Netflix");
+  await tile(page, "netflix").click();
+  await expect(panel(page)).toContainText("You have no entry for Netflix yet.");
+  await panel(page).getByRole("button", { name: "Set for me" }).click();
+  await panel(page).getByLabel("Password").fill("made-up-lab-password");
+  await panel(page).getByRole("button", { name: "Save in OpenBao" }).click();
+  const mine = panel(page).getByTestId("sub-holder-person:demo");
+  await expect(mine).toContainText("User name missing");
+  await expect(mine).toContainText("Password ✓");
+  await mine.getByRole("button", { name: "Remove" }).click();
+  await panel(page).getByRole("button", { name: "Remove for good" }).click();
+  await expect(panel(page)).toContainText("You have no entry for Netflix yet.");
+});

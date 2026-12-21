@@ -36,6 +36,7 @@ import { ProxmoxClusters } from "./pages/ProxmoxClusters";
 import { Screen } from "./pages/Screen";
 import { Updates } from "./pages/Updates";
 import { AiKeys } from "./pages/AiKeys";
+import { SubscriptionsPage } from "./subscriptions/SubscriptionsPage";
 import { ChangePassword, SignInSecurity } from "./pages/SignInSecurity";
 import { LANGUAGES } from "./languages";
 
@@ -108,10 +109,12 @@ function Shell() {
     { path: "/network", icon: "network", label: t("Network") },
     { group: t("Care"), path: "/security", icon: "shield", label: t("Security") },
     { path: "/updates", icon: "refresh", label: t("Updates") },
+    ...(session.role === "admin" ? [{ path: "/subscriptions", icon: "card", label: t("Subscriptions") }] : []),
     { path: "/jobs", icon: "list", label: t("Jobs and log") },
     { group: "OpsTend", path: "/cluster", icon: "cluster", label: t("Cluster and roles") },
     { path: "/settings", icon: "settings", label: t("Settings") },
     { path: "/keys", icon: "link", label: t("My API keys") },
+    { path: "/subscriptions/mine", icon: "card", label: t("My subscriptions") },
   ];
 
   function cycleTheme() {
@@ -157,6 +160,8 @@ function Shell() {
     if (p === "/console") return <Console />;
     if (p === "/screen") return <Screen />;
     if (p === "/keys") return <AiKeys />;
+    if (p === "/subscriptions") return <SubscriptionsPage key="all" mine={false} />;
+    if (p === "/subscriptions/mine") return <SubscriptionsPage key="mine" mine />;
     if (p === "/settings") return <Settings theme={theme} setTheme={(x) => { applyTheme(x); setTheme(x); }} />;
     return <Operations />;
   }, [route.path, route.params.toString(), theme, visit]);
@@ -175,7 +180,7 @@ function Shell() {
         {nav.map((n) => (
           <div key={n.path} style={{ display: "contents" }}>
             {n.group && <h4>{n.group}</h4>}
-            <a href={href(n.path)} aria-current={section === n.path || (n.path === "/infra" && ["/hosts", "/guests", "/devices"].includes(section)) ? "page" : undefined}>
+            <a href={href(n.path)} aria-current={(route.path.startsWith("/subscriptions") ? route.path === n.path : section === n.path) || (n.path === "/infra" && ["/hosts", "/guests", "/devices"].includes(section)) ? "page" : undefined}>
               <Icon name={n.icon} />{n.label}
               {n.badge ? <span className="badge">{n.badge}</span> : null}
             </a>
@@ -272,8 +277,10 @@ function AiShell() {
   const route = useRoute();
   const [menu, setMenu] = useState(false);
   const account = route.path === "/account";
+  const subscriptions = route.path === "/subscriptions/mine";
   const nav = [
     { path: "/", icon: "link", label: t("My API keys") },
+    { path: "/subscriptions/mine", icon: "card", label: t("My subscriptions") },
     { path: "/account", icon: "settings", label: t("Account") },
   ];
   return (
@@ -284,7 +291,7 @@ function AiShell() {
           <span><b>OpsTend</b><small>by Grethel Labs</small></span>
         </a>
         {nav.map((n) => (
-          <a key={n.path} href={href(n.path)} aria-current={(n.path === "/account") === account ? "page" : undefined}><Icon name={n.icon} />{n.label}</a>
+          <a key={n.path} href={href(n.path)} aria-current={n.path === (account ? "/account" : subscriptions ? "/subscriptions/mine" : "/") ? "page" : undefined}><Icon name={n.icon} />{n.label}</a>
         ))}
       </nav>
       <div className="main">
@@ -307,7 +314,7 @@ function AiShell() {
                 <button className="btn ghost" onClick={() => api.del("/api/session").then(refresh)}>{t("Sign out")}</button>
               </div>
             </>
-          ) : <AiKeys />}
+          ) : subscriptions ? <SubscriptionsPage mine /> : <AiKeys />}
         </main>
       </div>
     </div>
