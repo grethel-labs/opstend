@@ -2077,8 +2077,8 @@ Body (`opstend__subscriptions__vault__job__Connection`):
 
 Read the password manager now instead of at its next quarter hour. Answers its
 `state`, when it was read (`last_sync`) and how many entries changed; who has
-which collection stays with `GET /api/subscriptions/vault` (administrators). The
-applications whose values now differ get their jobs as after the regular read.
+which collection stays with `GET /api/subscriptions/vault` (administrators), and
+the `jobs` for the applications whose values now differ.
 
 Role: **operator**.
 

@@ -322,8 +322,9 @@ def routes(
     async def vault_sync(s: Session = Depends(operator)) -> dict[str, Any]:
         """Read the password manager now instead of at its next quarter hour. Answers its
         `state`, when it was read (`last_sync`) and how many entries changed; who has
-        which collection stays with `GET /api/subscriptions/vault` (administrators). The
-        applications whose values now differ get their jobs as after the regular read."""
-        found = await changes.synced(rt, s.user)
+        which collection stays with `GET /api/subscriptions/vault` (administrators), and
+        the `jobs` for the applications whose values now differ."""
+        found, jobs = await changes.synced(rt, s.user)
         return {"connected": found.status.connected, "state": found.status.state,
-                "last_sync": found.status.last_sync, "changed": len(found.changed)}  # fmt: skip
+                "last_sync": found.status.last_sync, "changed": len(found.changed),
+                "jobs": jobs}  # fmt: skip

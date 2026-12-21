@@ -77,8 +77,8 @@ async def test_a_read_follows_every_entry_that_changed(monkeypatch):
         return SyncResult(status, {("household", "spotify"), ("person:anna", "tmdb")})
 
     monkeypatch.setattr(vault, "sync", sync)
-    found = await changes.synced(fleet(), "system")
-    assert found.status is status
+    found, jobs = await changes.synced(fleet(), "system")
+    assert found.status is status and jobs == ["job-1", "job-3"]
     assert [(w, by) for w, by, _ in calls] == [
         ("jelly", "system"),
         ("radio", "system"),

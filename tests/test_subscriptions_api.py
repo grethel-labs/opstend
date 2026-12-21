@@ -425,5 +425,6 @@ async def test_reading_now_follows_what_changed(rt, bao, monkeypatch):
 
     monkeypatch.setattr(vault, "sync", sync)
     carl = signed_in(rt, "carl", 1)
-    assert carl.post("/api/subscriptions/sync").json()["changed"] == 1
+    done = carl.post("/api/subscriptions/sync").json()
+    assert (done["changed"], done["jobs"]) == (1, ["job-1"])
     assert [(w, by) for w, by, _ in calls] == [("jelly", "carl")]

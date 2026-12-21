@@ -62,20 +62,23 @@ async def source_changed(rt: Runtime, holder: str, service: str, by: str, reason
     return jobs
 
 
-async def synced(rt: Runtime, by: str) -> vault.SyncResult:
-    """Read the password manager now, and follow every entry that changed."""
+async def synced(rt: Runtime, by: str) -> tuple[vault.SyncResult, list[str]]:
+    """Read the password manager now, and follow every entry that changed. Answers the
+    read and the ids of the jobs made."""
     found = await vault.sync(rt)
+    jobs = []
     for holder, service in sorted(found.changed):
-        await source_changed(
+        jobs += await source_changed(
             rt, holder, service, by,
             tr("The entry for {service} in the password manager changed.", service=service),
         )  # fmt: skip
-    return found
+    return found, jobs
 
 
 async def tick(rt: Runtime) -> None:
     """Every 15 minutes on the leader: what the job of the password manager keeps tidy,
-    then a read of it, when connected, with the jobs for what changed."""
+    then a read of it, when connected, with the jobs for what changed (they wait in the
+    list of jobs; nobody is answered here)."""
     await vault_job.tick(rt)
     if vault.vault_source(rt) is not None:
         await synced(rt, SYSTEM)
