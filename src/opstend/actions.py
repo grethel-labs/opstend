@@ -201,6 +201,7 @@ ENTRY_ACTIONS = frozenset(
         "publication.withdraw",
         "publication.remove",
         "publication.sign_in",
+        "publication.access",
         "entry.guards",
     }
 )
@@ -211,6 +212,7 @@ ENTRY_REVERSIBLE = frozenset(
         "publication.withdraw",
         "publication.remove",
         "publication.sign_in",
+        "publication.access",
     }
 )
 # After these the public entry looks again at where the application is.
@@ -265,6 +267,7 @@ OWN_ENDPOINT = frozenset(
         "entry.release",
         "publication.publish",
         "publication.sign_in",
+        "publication.access",
         "secrets.initialize",
         "secrets.move",
         "vpn.access",
@@ -573,6 +576,23 @@ def _sign_in_effect(store: Store, p: dict[str, Any]) -> str:
             groups=", ".join(wanted["groups"]),
         )
     return tr("Require sign-in for {hostname}: anyone who can sign in", hostname=hostname)
+
+
+def _access_effect(store: Store, p: dict[str, Any]) -> str:
+    """Who may open a published name, before and after."""
+    doc = store.get("publication", p["publication"]) or {}
+
+    def who(ranges: list[str]) -> str:
+        if not ranges:
+            return str(tr("everyone"))
+        return str(tr("only {ranges}", ranges=", ".join(ranges)))
+
+    return tr(
+        "Change who may open {hostname}: before {before}, after {after}",
+        hostname=doc.get("hostname"),
+        before=who(list(doc.get("access") or [])),
+        after=who(list(p.get("access") or [])),
+    )
 
 
 def _guards_effect(p: dict[str, Any]) -> str:
@@ -938,6 +958,7 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
             ),
         ),
         "publication.sign_in": (Category.NETWORK, lambda p: _sign_in_effect(store, p)),
+        "publication.access": (Category.NETWORK, lambda p: _access_effect(store, p)),
         "entry.guards": (Category.SYSTEM, lambda p: _guards_effect(p)),
         "entry.apply": (
             Category.RESTART,
@@ -1839,6 +1860,7 @@ FACTS: dict[str, Callable[[dict[str, Any], Store], Any]] = {
     "publication.publish": lambda p, s: _publication_facts(p, s),
     "publication.remove": lambda p, s: _publication_facts(p, s),
     "publication.sign_in": lambda p, s: _publication_facts(p, s),
+    "publication.access": lambda p, s: _publication_facts(p, s),
     # Another identity service, or another answer of it since the preview: ask again.
     "entry.guards": lambda p, s: _guards_facts(s),
     # Other updates, or other packages they would remove (apt), since the preview.
@@ -3555,7 +3577,7 @@ class LiveBackend:
             return
         if action in (
             "entry.image", "publication.publish", "publication.withdraw", "publication.remove",
-            "publication.sign_in",
+            "publication.sign_in", "publication.access",
         ):  # fmt: skip
             await self.entry("undo", action, p, result)
             return

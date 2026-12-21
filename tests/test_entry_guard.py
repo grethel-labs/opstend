@@ -2,6 +2,8 @@
 guards that follow the publications (contract C2).
 """
 
+import json
+
 import pytest
 from pydantic import ValidationError
 
@@ -282,3 +284,22 @@ async def test_the_identity_publication_is_never_guarded():
     steps = guard_of(world, "auth.example.org")
     assert steps[-1]["handle"][-1]["handler"] == "reverse_proxy"
     assert guard.wanted(world.store, CATALOG) == {}
+
+
+async def test_changing_who_may_open_a_publication():
+    world = World(entry(), app("media", HOME))
+    await world.publish(access=["192.168.1.0/24"])
+    p = {"publication": "pub-media-example-org", "access": []}
+    result = await service.run(world.ctx, "publication.access", p)
+    stored = world.stored()
+    assert stored["access"] == [] and stored["public"]
+    assert "remote_ip" not in json.dumps(world.desired().configs["entry"])
+    assert await service.verify(world.ctx, "publication.access", p, result)
+    await service.undo(world.ctx, "publication.access", p, result)
+    assert world.stored()["access"] == ["192.168.1.0/24"] and not world.stored()["public"]
+    assert "192.168.1.0/24" in json.dumps(world.desired().configs["entry"])
+    # Ranges are checked again when the step runs, and written in one form.
+    with pytest.raises(service.EntryError, match="not an address range"):
+        await service.run(world.ctx, "publication.access", {**p, "access": ["everyone"]})
+    await service.run(world.ctx, "publication.access", {**p, "access": ["10.8.0.5"]})
+    assert world.stored()["access"] == ["10.8.0.5/32"]

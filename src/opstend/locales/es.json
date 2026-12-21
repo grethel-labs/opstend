@@ -5643,5 +5643,13 @@
  "Proxmox does not hold what was written.": "Proxmox no conserva lo que se escribió.",
  "signed in to OpsTend": "inició sesión en OpsTend",
  "connected to a management port": "conectado a un puerto de administración",
- "a network of the host": "una red del host"
+ "a network of the host": "una red del host",
+ "Access": "Acceso",
+ "After: {who}": "Después: {who}",
+ "Before: {who}": "Antes: {who}",
+ "Change who may open {hostname}: before {before}, after {after}": "Cambiar quién puede abrir {hostname}: antes {before}, después {after}",
+ "Nobody is asked to sign in in front of it.": "Nadie tiene que iniciar sesión antes.",
+ "Who may open this entry is like this already.": "Quién puede abrir esta entrada ya está así.",
+ "everyone": "todos",
+ "only {ranges}": "solo {ranges}"
 }

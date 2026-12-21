@@ -8,6 +8,7 @@ container, a host or a private address, over HTTPS or as a forwarded TCP or UDP 
 
 from __future__ import annotations
 
+import ipaddress
 import logging
 import re
 from collections.abc import Callable
@@ -116,6 +117,17 @@ class NewPublication(BaseModel):
     # Sign-in in front of a web publication. Unset: required for a name open to everyone
     # when a sign-in service runs (and the name does not lead to it), else none.
     sign_in: SignInChoice | None = None
+
+
+class AccessChoice(BaseModel):
+    """Who may open a publication: address ranges, or nobody limited (empty)."""
+
+    model_config = ConfigDict(extra="forbid")
+    access: list[str] = Field(default_factory=list, max_length=32)
+    # As when publishing: a TCP or UDP port opened to everyone, an administration port
+    # opened to everyone without a sign-in in front, chosen knowingly.
+    open_to_everyone: bool = False
+    admin_port_ok: bool = False
 
 
 class ProtectedApplication(BaseModel):
@@ -833,6 +845,66 @@ def routes(
                     params={"publication": pub.id, "sign_in": wanted.model_dump(mode="json")},
                 )
             ],
+            s.user,
+        )
+
+    @app.put("/api/publications/{pub_id}/access")
+    async def change_access(pub_id: str, body: AccessChoice, s: Any = Depends(operator)) -> Any:
+        """Limit a publication to other address ranges, or open it to everyone (`access`
+        empty): a job whose preview shows who may open it before and after. Checked like
+        publishing: a TCP or UDP port takes IPv4 ranges and opens to everyone only with
+        `open_to_everyone`; an administration port open to everyone without sign-in needs
+        `admin_port_ok`; of the AI gateway only the port for API keys may be open to
+        everyone without sign-in. The sign-in in front stays as it is."""
+        pub = get(pub_id)
+        if problem := preflight.ranges_problem(body.access):
+            raise HTTPException(422, problem)
+        ranges = preflight.normal_ranges(body.access)
+        if ranges == preflight.normal_ranges(pub.access):
+            raise HTTPException(409, tr("Who may open this entry is like this already."))
+        layer4 = pub.protocol != "http"
+        if layer4 and any(ipaddress.ip_network(r, strict=False).version != 4 for r in ranges):
+            raise HTTPException(
+                422, tr("A TCP or UDP port can be limited to IPv4 address ranges only.")
+            )
+        if layer4 and not ranges and not body.open_to_everyone:
+            raise HTTPException(
+                422,
+                tr(
+                    "A TCP or UDP port has no sign-in and no certificate: limit it to address "
+                    "ranges, or choose explicitly to open it to everyone."
+                ),
+            )
+        changed = pub.model_copy(update={"access": ranges, "public": not ranges})
+        guarded = guard.guarded(changed)
+        target = pub.endpoint
+        if not layer4 and not ranges and not guarded and target.kind == "workload":
+            keys_port = ai_keys.public_port(rt, target.workload)
+            if keys_port is not None and (target.service, target.port) != keys_port[1:]:
+                raise HTTPException(
+                    422,
+                    tr(
+                        "Of the AI gateway only the port for API keys may be open to everyone "
+                        "without sign-in; its other ports lead to its management."
+                    ),
+                )
+        port = target.port
+        if port in ADMIN_PORTS and not ranges and not guarded and not body.admin_port_ok:
+            raise HTTPException(
+                422,
+                tr(
+                    "Port {port} is the way to administer a machine. Open to everyone and "
+                    "without a sign-in in front, anyone may try to log in. Limit it to "
+                    "address ranges, or choose explicitly to publish it like this.",
+                    port=port,
+                ),
+            )
+        if why := entry.plan_problem(rt.store, adapters(), changed):
+            raise HTTPException(422, why)
+        return await job(
+            "",
+            entry.job_target(pub),
+            [Step(action="publication.access", params={"publication": pub.id, "access": ranges})],
             s.user,
         )
 

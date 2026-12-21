@@ -5643,5 +5643,13 @@
  "Proxmox does not hold what was written.": "Proxmox hält nicht, was geschrieben wurde.",
  "signed in to OpsTend": "bei OpsTend angemeldet",
  "connected to a management port": "mit einem Verwaltungsport verbunden",
- "a network of the host": "ein Netz des Hosts"
+ "a network of the host": "ein Netz des Hosts",
+ "Access": "Zugang",
+ "After: {who}": "Nachher: {who}",
+ "Before: {who}": "Vorher: {who}",
+ "Change who may open {hostname}: before {before}, after {after}": "Ändern, wer {hostname} öffnen darf: vorher {before}, nachher {after}",
+ "Nobody is asked to sign in in front of it.": "Niemand wird davor nach einer Anmeldung gefragt.",
+ "Who may open this entry is like this already.": "Wer diesen Eintrag öffnen darf, ist bereits so eingestellt.",
+ "everyone": "alle",
+ "only {ranges}": "nur {ranges}"
 }

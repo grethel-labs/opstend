@@ -585,6 +585,7 @@ ROLES = {
     ("POST", "/api/publications/{pub_id}/restore"): "operator",
     ("DELETE", "/api/publications/{pub_id}"): "operator",
     ("PUT", "/api/publications/{pub_id}/sign-in"): "operator",
+    ("PUT", "/api/publications/{pub_id}/access"): "operator",
     ("GET", "/api/publications/sign-in-groups"): "viewer",
     ("GET", "/api/publications/sign-in-source"): "viewer",
     ("POST", "/api/publications/protected-application"): "operator",
@@ -935,3 +936,75 @@ def test_the_gateway_port_for_api_keys_opens_without_sign_in_and_nothing_else_do
     management = {**KUMA, "hostname": "gw.workshop.example", "sign_in": {"mode": "none"}}
     refused = client.post("/api/publications", json=management)
     assert refused.status_code == 422 and "only the port for API keys" in refused.json()["detail"]
+
+
+# --- who may open a published name ----------------------------------------------------------
+
+
+def test_changing_who_may_open_a_publication_is_a_job_with_before_and_after(client):
+    url = "/api/publications/pub-push-workshop-example/access"
+    before = names(client)["push.workshop.example"]["access"]
+    assert before, "the demo's push name is limited"
+    r = client.put(url, json={"access": []})
+    assert r.status_code == 200, r.text
+    [step] = r.json()["steps"]
+    assert step["action"] == "publication.access" and step["params"]["access"] == []
+    assert step["effect"] == (
+        f"Change who may open push.workshop.example: before only {', '.join(before)}, "
+        "after everyone"
+    )
+    assert names(client)["push.workshop.example"]["access"] == before, "only after approval"
+    finish(client, r)
+    opened = names(client)["push.workshop.example"]
+    assert opened["access"] == [] and opened["public"]
+    assert client.put(url, json={"access": []}).status_code == 409
+    r = client.put(url, json={"access": ["10.8.0.5", "192.168.1.0/24"]})
+    assert (
+        "before everyone, after only 10.8.0.5/32, 192.168.1.0/24" in r.json()["steps"][0]["effect"]
+    )
+    finish(client, r)
+    assert names(client)["push.workshop.example"]["access"] == ["10.8.0.5/32", "192.168.1.0/24"]
+    # The same order or form of the same ranges is no change.
+    same = client.put(url, json={"access": ["192.168.1.0/24", "10.8.0.5/32"]})
+    assert same.status_code == 409
+    bad = client.put(url, json={"access": ["everyone"]})
+    assert bad.status_code == 422 and "not an address range" in bad.text
+    assert client.put("/api/publications/nothing/access", json={"access": []}).status_code == 404
+
+
+def test_opening_a_publication_asks_the_same_as_publishing_it(client, monkeypatch):
+    from opstend import ai_keys
+
+    # A TCP port: IPv4 ranges only, and open to everyone only when chosen.
+    game = {**GUEST, "hostname": "game.workshop.example", "port": 25565, "protocol": "tcp",
+            "public_port": 25565, "access": ["198.51.100.0/24"]}  # fmt: skip
+    finish(client, client.post("/api/publications", json=game))
+    url = "/api/publications/pub-game-workshop-example/access"
+    r = client.put(url, json={"access": ["2001:db8::/32"]})
+    assert r.status_code == 422 and "IPv4" in r.text
+    r = client.put(url, json={"access": []})
+    assert r.status_code == 422 and "address ranges" in r.text
+    r = client.put(url, json={"access": [], "open_to_everyone": True})
+    assert r.status_code == 200 and "after everyone" in r.json()["steps"][0]["effect"]
+    # An administration port open to everyone without sign-in: chosen knowingly.
+    pve = {**GUEST, "hostname": "pve.workshop.example", "port": 8006,
+           "access": ["10.20.0.0/16"], "upstream_https": True}  # fmt: skip
+    finish(client, client.post("/api/publications", json=pve))
+    url = "/api/publications/pub-pve-workshop-example/access"
+    r = client.put(url, json={"access": []})
+    assert r.status_code == 422 and "administer" in r.text
+    assert client.put(url, json={"access": [], "admin_port_ok": True}).status_code == 200
+    # Of the AI gateway only the port for API keys opens to everyone without sign-in.
+    doc = client.rt.store.get("workload", "kuma")
+    doc["services"][0]["ports"].append({"container": 9447, "exposure": "public"})
+    client.rt.store.put("workload", "kuma", doc)
+    monkeypatch.setattr(ai_keys, "gateway", lambda _rt: "kuma")
+    keys = {**KUMA, "port": 9447, "hostname": "ai.workshop.example", "upstream_https": True,
+            "access": ["192.168.1.0/24"]}  # fmt: skip
+    finish(client, client.post("/api/publications", json=keys))
+    r = client.put("/api/publications/pub-ai-workshop-example/access", json={"access": []})
+    assert r.status_code == 200, r.text
+    management = {**KUMA, "hostname": "gw.workshop.example", "access": ["192.168.1.0/24"]}
+    finish(client, client.post("/api/publications", json=management))
+    r = client.put("/api/publications/pub-gw-workshop-example/access", json={"access": []})
+    assert r.status_code == 422 and "only the port for API keys" in r.text
