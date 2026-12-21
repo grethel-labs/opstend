@@ -235,7 +235,8 @@ for (const c of [
     await page.goto("/#/apps");
     const tile = page.locator('[data-program="whoami"]');
     await expect(tile.getByText(c.text, { exact: true })).toBeVisible();
-    await expect(tile.getByText(/Sandbox until/)).toBeVisible();
+    await expect(tile.getByText(/Cleared away at .* if not started/)).toBeVisible();
+    await expect(tile.getByText(/Sandbox until/)).toHaveCount(0);
     await expect(tile.getByRole("link", { name: c.link, exact: true })).toHaveAttribute("href", c.href);
     await expect(tile.getByRole("button", { name: "Take into operation" })).toHaveCount(0);
   });
@@ -253,4 +254,20 @@ test("the program page says the same for a planned instance", async ({ page }) =
   const row = page.getByTestId("instance-row");
   await expect(row.getByText("Waits for approval")).toBeVisible();
   await expect(row.getByRole("link", { name: "Open the job" })).toHaveAttribute("href", "#/jobs/j1");
+});
+
+test("a program with only a planned sandbox sits under not installed, with its tile and pill", async ({ page }) => {
+  const o = structuredClone(overview);
+  const i = o.programs.find((p) => p.id === "whoami")!.instances[0];
+  i.state = "draft";
+  i.checks_passed = false;
+  i.job = { id: "j1", state: "awaiting_approval", title: "t" };
+  await page.route("**/api/apps/overview", (route) => route.fulfill({ json: o }));
+  await page.goto("/#/apps");
+  const tile = page.locator('[data-program="whoami"]');
+  await expect(page.getByTestId("section-available").locator('[data-program="whoami"]')).toHaveCount(1);
+  await expect(page.getByTestId("section-installed").locator('[data-program="whoami"]')).toHaveCount(0);
+  await expect(tile.getByText("Waits for approval")).toBeVisible();
+  await page.goto("/#/apps?filter=sandboxes");
+  await expect(page.locator('[data-program="whoami"]')).toHaveCount(1);
 });

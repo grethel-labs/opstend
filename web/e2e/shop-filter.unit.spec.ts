@@ -19,7 +19,19 @@ const box = prog("sandboxed", { name: "Sandboxed", category: "Tools", instances:
 const free = prog("whoami", { name: "Whoami", category: "Tools", publisher: "grethel-labs" });
 const all = [jelly, vault, box, free];
 
-test("a program is installed when any instance exists, sandboxes included", () => {
+test("a program with only planned (draft) instances is not installed yet, but stays in its sandbox filter and keeps its tile", () => {
+  const planned = prog("planned", { name: "Planned", category: "Tools", instances: [inst({ environment: "sandbox", state: "draft" })] });
+  const mixed = prog("mixed", { name: "Mixed", instances: [inst({ state: "draft" }), inst({ state: "stopped" })] });
+  expect(isInstalled(planned)).toBe(false);
+  expect(isInstalled(mixed)).toBe(true);
+  const list = [...all, planned];
+  expect(sections(list).available.map((p) => p.id)).toEqual(["whoami", "planned"]);
+  expect(filterPrograms(list, { q: "", seg: "sandboxes", cat: "all" }).map((p) => p.id)).toEqual(["sandboxed", "planned"]);
+  expect(filterPrograms(list, { q: "", seg: "all", cat: "all" })).toHaveLength(5);
+  expect(counts(list, { q: "", cat: "all" })).toEqual({ all: 5, installed: 3, available: 2, updates: 1, sandboxes: 2 });
+});
+
+test("a program is installed when any instance is really there, sandboxes included", () => {
   expect(all.map(isInstalled)).toEqual([true, true, true, false]);
   expect(withUpdate(jelly)).toBe(true);
   expect(withUpdate(vault)).toBe(false);

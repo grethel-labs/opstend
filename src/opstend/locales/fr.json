@@ -2281,6 +2281,7 @@
  "Waiting for you": "Vous attend",
  "Waiting: {names}": "En attente : {names}",
  "Waits for approval": "En attente d'approbation",
+ "Cleared away at {time} if not started": "Supprimé à {time} s'il n'est pas démarré",
  "Open the job": "Ouvrir la tâche",
  "Not started": "Pas démarré",
  "Not started: declined": "Pas démarré : refusé",

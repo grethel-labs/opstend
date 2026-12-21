@@ -4,7 +4,8 @@ import type { Program, Segment } from "./types";
 export type Query = { q: string; cat: string };
 export type Filter = Query & { seg: Segment };
 
-export const isInstalled = (p: Program) => p.instances.length > 0;
+// A draft is only planned (its job waits or did not happen): a program with nothing but drafts is not installed yet.
+export const isInstalled = (p: Program) => p.instances.some((i) => i.state !== "draft");
 export const inSandbox = (p: Program) => p.instances.some((i) => i.environment === "sandbox");
 export const withUpdate = (p: Program) => p.instances.some((i) => i.update !== null);
 
