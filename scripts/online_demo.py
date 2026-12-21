@@ -162,7 +162,7 @@ class Recorder:
             for part in ("", "/fit"):
                 self.read(f"/api/apps/programs/{enc(i)}{part}")
         for i in ids(lists["/api/workloads"]):
-            for part in ("", "/backups", "/recovery", "/updates", "/move-targets", "/publications", "/emergency"):
+            for part in ("", "/backups", "/recovery", "/updates", "/move-targets", "/publications", "/emergency", "/config"):
                 self.read(f"/api/workloads/{i}{part}")
             # The pages the application brings, and what their read commands answer.
             shown = self.read(f"/api/workloads/{i}/panel") or {}

@@ -17,6 +17,8 @@ import { type Role } from "../components/ServiceRole";
 import { SourceBuildCard, type BuiltRecord, type SourceBuildSpec } from "../components/SourceBuild";
 import { shopPath } from "../shop/routes";
 import { AppPublicEntries } from "./PublicEntry";
+import { ConfigTab } from "../config/ConfigTab";
+import { useConfig } from "../config/useConfig";
 import { Card, Dialog, Empty, Loading, Pill, Tabs, useJobFlow } from "../components/ui";
 import { href, useCan, useData, useRoute, useSession, useT, when, useLang } from "../lib";
 
@@ -397,10 +399,14 @@ export function WorkloadDetail({ id }: { id: string }) {
   const { params } = useRoute();
   // The pages the application brings itself (panel): one tab each.
   const { data: panel } = useData<Panel>(`/api/workloads/${encodeURIComponent(id)}/panel`, []);
+  // Settings and secrets: offered when the server has the endpoint (a 404 means a release without it).
+  const config = useConfig(id);
   if (!data) return <Loading />;
   const w = data.workload;
   const pages = panel?.pages ?? [];
-  const page = pages.find((p) => p.id === params.get("tab"));
+  const hasConfig = config.status === "ok" || config.status === "error";
+  const onConfig = hasConfig && params.get("tab") === "config";
+  const page = onConfig ? undefined : pages.find((p) => p.id === params.get("tab"));
   const consoleTarget = isAdmin && w.host_id && w.state === "running" && w.services[0]
     ? `container:${w.host_id}:${w.id}-${w.services[0].name}` : null;
   const act = (action: string, extra: Record<string, unknown> = {}) => flow.start(() => api.post<Job>(`/api/workloads/${w.id}/actions`, { action, ...extra }));
@@ -419,13 +425,15 @@ export function WorkloadDetail({ id }: { id: string }) {
         {w.host_down ? <Pill state="failed">{t("Host is down")}</Pill> : <Pill state={STATE[w.state] ?? w.state}>{t(w.state)}</Pill>}
       </div>
       {w.message && <div className={["failed", "rolled_back"].includes(data.jobs[0]?.state ?? "") || w.state === "failed" ? "banner warn" : "banner"}>{w.message}</div>}
-      {pages.length > 0 && (
-        <Tabs current={page ? `/apps/${w.id}?tab=${page.id}` : `/apps/${w.id}`} items={[
+      {(pages.length > 0 || hasConfig) && (
+        <Tabs wrap current={onConfig ? `/apps/${w.id}?tab=config` : page ? `/apps/${w.id}?tab=${page.id}` : `/apps/${w.id}`} items={[
           { path: `/apps/${w.id}`, label: t("Overview") },
-          ...pages.map((p) => ({ path: `/apps/${w.id}?tab=${p.id}`, label: p.title })),
+          ...(hasConfig ? [{ path: `/apps/${w.id}?tab=config`, label: t("Settings and secrets") }] : []),
+          ...pages.filter((p) => !(hasConfig && p.id === "config")).map((p) => ({ path: `/apps/${w.id}?tab=${p.id}`, label: p.title })),
         ]} />
       )}
-      {page && panel ? <><PanelView workload={w.id} panel={panel} page={page} start={flow.start} />{flow.dialog}</> : <>
+      {onConfig ? <ConfigTab workload={w.id} adapter={w.adapter ?? ""} jobs={data.jobs} state={config} />
+        : page && panel ? <><PanelView workload={w.id} panel={panel} page={page} start={flow.start} />{flow.dialog}</> : <>
       {w.closed_off && <div className="banner warn" data-testid="closed-off">{t("This application is closed off: none of its ports can be reached. It keeps running and keeps its data. Update it, then open it again.")}</div>}
       {sandbox && w.expires_at && (
         <div className="banner">{t("This sandbox has no internet access and is removed automatically at {time}.", { time: new Date(w.expires_at).toLocaleString(lang) })}

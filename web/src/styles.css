@@ -169,6 +169,8 @@ label.lbl span.help { font-weight: 400; color: var(--muted); font-size: 0.82rem;
 /* On wide screens every tab is visible; narrow ones scroll sideways. */
 @media (min-width: 760px) { .tabs { flex-wrap: wrap; overflow-x: visible; } }
 .tabs a { padding: 10px 14px; color: var(--muted); font-weight: 600; border-bottom: 2px solid transparent; white-space: nowrap; }
+.tabs.wrap { flex-wrap: wrap; overflow-x: visible; }
+.tabs.wrap a { max-width: 100%; min-width: 0; white-space: normal; overflow-wrap: anywhere; }
 .tabs a[aria-current="page"] { color: var(--fg); border-bottom-color: var(--accent); }
 .tabs a:hover { text-decoration: none; color: var(--fg); }
 .seg { display: inline-flex; border: 1px solid var(--line-strong); border-radius: 8px; overflow: hidden; }
@@ -557,3 +559,48 @@ section[data-testid^="section-"] { margin-top: 20px; }
 section[data-testid^="section-"] h2 { margin-bottom: 2px; }
 section[data-testid^="section-"] .app-grid { margin-top: 10px; }
 .add-tile { border-style: dashed; }
+
+/* Settings and secrets of an application: rows, not a table of keys. */
+.cfg-layout { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr) minmax(260px, 340px); align-items: start; }
+@media (max-width: 1100px) { .cfg-layout { grid-template-columns: minmax(0, 1fr); } }
+.cfg-row, .cfg-head { display: grid; gap: 6px 16px; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1.6fr) 164px minmax(0, 1fr); align-items: start; padding: 14px 18px; border-top: 1px solid var(--line); border-left: 3px solid transparent; }
+.cfg-row:first-child { border-top: 0; }
+.cfg-row > * { min-width: 0; }
+.cfg-row.changed { border-left-color: var(--accent); background: var(--accent-soft); }
+.cfg-row.fixed .cfg-val > :not(.cfg-act), .cfg-row.fixed .cfg-label b { color: var(--muted); }
+.cfg-lock { display: inline-flex; gap: 4px; align-items: flex-start; }
+.cfg-lock svg { flex: none; margin-top: 2px; }
+.cfg-label { display: grid; gap: 2px; justify-items: start; }
+.cfg-label .pill { margin-top: 2px; }
+.cfg-val .field { width: 100%; max-width: none; }
+.cfg-head { padding: 8px 18px 8px 21px; border-bottom: 1px solid var(--line); font-size: 0.78rem; font-weight: 600; color: var(--muted); }
+.cfg-row { padding-left: 18px; }
+.cfg-value { overflow-wrap: anywhere; }
+.cfg-dots { letter-spacing: 2px; font-weight: 700; }
+.cfg-k { display: none; font-size: 0.78rem; color: var(--muted); }
+.cfg-targets { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; font-size: 0.85rem; }
+/* A name never breaks inside a word: a path breaks after "/", anything too long ends in "…" (the full name in its title). */
+.cfg-targets li { min-width: 0; }
+.cfg-name { display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; overflow-wrap: normal; word-break: normal; }
+.cfg-name.env { white-space: nowrap; }
+.cfg-name.path { white-space: normal; }
+.cfg-changes { margin: 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: 2px 14px; }
+.cfg-act { display: flex; gap: 6px; flex-wrap: wrap; }
+.cfg-act:empty { display: none; }
+.cfg-val { display: grid; gap: 6px; justify-items: start; }
+.cfg-val > .field, .cfg-val > .stack { width: 100%; }
+.cfg-origin { overflow-wrap: normal; word-break: normal; }
+.cfg-origin .pill { white-space: normal; overflow-wrap: normal; word-break: normal; hyphens: none; }
+.cfg-error { grid-column: 1 / -1; }
+.cfg-band { position: sticky; top: 8px; z-index: 5; justify-content: space-between; flex-wrap: wrap; box-shadow: var(--shadow); }
+.cfg-needs { margin: 0; padding-left: 18px; }
+.cfg-file { position: relative; cursor: pointer; }
+.cfg-file input { position: absolute; inset: 0; opacity: 0; cursor: pointer; width: 100%; }
+.pill.abo { background: var(--info-soft); color: var(--info); }
+@media (max-width: 860px) {
+  .cfg-head { display: none; }
+  .cfg-row { grid-template-columns: minmax(0, 1fr) auto; }
+  .cfg-label, .cfg-val, .cfg-goes { grid-column: 1 / -1; }
+  .cfg-origin { grid-column: 1 / -1; }
+  .cfg-k { display: block; }
+}
