@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { config } from "./config-fixtures";
 import { PAGES, settled, violations } from "./pages";
 
 for (const lang of ["de", "en"] as const) {
@@ -23,3 +24,18 @@ test.describe("accessibility (dark)", () => {
     });
   }
 });
+
+// The tab Settings and secrets, with the answer of its endpoint in the contract's shape and a
+// change marked, so that the band and a marked row are checked too.
+for (const [lang, scheme] of [["de", "light"], ["en", "light"], ["de", "dark"]] as const) {
+  test.describe(`accessibility of Settings and secrets (${lang}, ${scheme})`, () => {
+    test.use({ serviceWorkers: "block", locale: lang === "de" ? "de-DE" : "en-US", colorScheme: scheme });
+    test("the tab has no accessibility violations", async ({ page }) => {
+      await page.route("**/api/workloads/mqtt-broker/config", (r) => r.fulfill({ json: config }));
+      await settled(page, "/apps/mqtt-broker?tab=config");
+      await page.locator('[name="cfg-log_level"]').selectOption("debug");
+      await expect(page.getByTestId("cfg-band")).toBeVisible();
+      expect(await violations(page)).toEqual([]);
+    });
+  });
+}

@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { expect, test } from "@playwright/test";
+import { config } from "./config-fixtures";
 import { PAGES, settled, sticksOut, violations } from "./pages";
 
 const LANGUAGES: { code: string; locale: string }[] = JSON.parse(readFileSync(new URL("../src/languages.json", import.meta.url), "utf8"));
@@ -64,6 +65,22 @@ test.describe("storage locations", () => {
     }));
     await settled(page, "/settings?tab=storage");
     await expect(page.getByTestId("location-aa11")).toBeVisible();
+    const { overflow, out } = await sticksOut(page);
+    expect(overflow).toBeLessThanOrEqual(1);
+    expect(out).toEqual([]);
+    expect(await violations(page)).toEqual([]);
+  });
+});
+
+test.describe("settings and secrets", () => {
+  test.use({ serviceWorkers: "block" });
+  test("the tab becomes one column on a phone, with a long value and the band, and does not scroll sideways", async ({ page }) => {
+    const long = `https://${"a-very-long-host-name.".repeat(5)}example.com/path`;
+    const wide = { ...config, blocks: config.blocks.map((b) => ({ ...b, items: b.items.map((i) => i.name === "username" ? { ...i, value: long, label: "A label that is rather long for a phone screen" } : i) })) };
+    await page.route("**/api/workloads/mqtt-broker/config", (r) => r.fulfill({ json: wide }));
+    await settled(page, "/apps/mqtt-broker?tab=config");
+    await page.locator('[name="cfg-log_level"]').selectOption("debug");
+    await expect(page.getByTestId("cfg-band")).toBeVisible();
     const { overflow, out } = await sticksOut(page);
     expect(overflow).toBeLessThanOrEqual(1);
     expect(out).toEqual([]);
