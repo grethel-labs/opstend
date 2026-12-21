@@ -69,3 +69,31 @@ for (const [lang, scheme] of [["de", "light"], ["de", "dark"]] as const) {
     });
   });
 }
+
+// A bound subscription credential with what is off at the source, and the password manager's card.
+for (const [lang, scheme] of [["de", "light"], ["en", "dark"]] as const) {
+  test.describe(`accessibility of bindings and the password manager (${lang}, ${scheme})`, () => {
+    test.use({ serviceWorkers: "block", locale: lang === "de" ? "de-DE" : "en-US", colorScheme: scheme });
+    test("the bound row and the card have no accessibility violations", async ({ page }) => {
+      const gone = { ...config, blocks: config.blocks.map((b) => (b.kind === "subscriptions" ? { ...b, items: b.items.map((i) => (i.subscription ? { ...i, subscription: { ...i.subscription, state: "gone" as const, found_in: "gone" as const, note: "The household's entry is gone; the application keeps its value." } } : i)) } : b)) };
+      await page.route("**/api/workloads/mqtt-broker/config", (r) => r.fulfill({ json: gone }));
+      await page.route("**/api/subscriptions", (r) => r.fulfill({ json: all() }));
+      await settled(page, "/apps/mqtt-broker?tab=config");
+      await expect(page.locator('[name="cfg-bind-tmdb"]')).toBeVisible();
+      expect(await violations(page)).toEqual([]);
+      await page.route("**/api/subscriptions/vault", (r) => r.fulfill({ json: { connected: false, state: "setup", organisation: "", collections: [], last_sync: null, needs_you: [] } }));
+      await settled(page, "/subscriptions");
+      await expect(page.getByTestId("sub-vault-card")).toBeVisible();
+      expect(await violations(page)).toEqual([]);
+      // A refused sign-in in the card and the head: the warning colours with their sign.
+      await page.unroute("**/api/subscriptions/vault");
+      await page.unroute("**/api/subscriptions");
+      await page.route("**/api/subscriptions", (r) => r.fulfill({ json: { ...all(), vault: { connected: true, state: "wrong_role", last_sync: new Date().toISOString() } } }));
+      await page.route("**/api/subscriptions/vault", (r) => r.fulfill({ json: { connected: true, state: "wrong_role", organisation: "OpsTend", collections: [], last_sync: new Date().toISOString(), needs_you: [] } }));
+      await settled(page, "/subscriptions?s=wrong_role");
+      await page.reload();
+      await expect(page.getByTestId("sub-vault-state")).toHaveClass(/bad/);
+      expect(await violations(page)).toEqual([]);
+    });
+  });
+}

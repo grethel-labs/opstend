@@ -29,7 +29,7 @@ export const config: AppConfig = {
     ] },
     { kind: "subscriptions", items: [
       item("tmdb_key", "Key of the film database", { type: "secret", origin: "subscription", changed_at: daysAgo(5),
-        targets: [{ kind: "env", name: "TMDB_API_KEY", service: "broker" }], subscription: { service: "tmdb", field: "api_key", bound_to: "household", found_in: "openbao-household" } }),
+        targets: [{ kind: "env", name: "TMDB_API_KEY", service: "broker" }], subscription: { service: "tmdb", field: "api_key", bound_to: "household", found_in: "openbao-household", state: null, note: null } }),
     ] },
     { kind: "settings", items: [
       item("username", "User name", { value: "opstend", origin: "person", changed_at: daysAgo(3), targets: [{ kind: "env", name: "MQTT_USERNAME", service: null }] }),

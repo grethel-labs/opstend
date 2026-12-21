@@ -5,6 +5,7 @@ import { useCan, useLang, useT, useTn, when } from "../lib";
 import { AddService } from "./AddService";
 import { counts, filterServices, initials, isSet, complete, personOf, type Service, type Subscriptions } from "./model";
 import { ServicePanel } from "./ServicePanel";
+import { ReadNow, StatePill, useStateText, VaultCard, type VaultState } from "./VaultCard";
 import { useCategoryLabel } from "./labels";
 
 const FIRST = 24; // tiles of services nobody has, before "Show more"
@@ -13,8 +14,8 @@ const FIRST = 24; // tiles of services nobody has, before "Show more"
 export function SubscriptionsPage({ mine }: { mine: boolean }) {
   const t = useT();
   const tn = useTn();
-  const lang = useLang();
   const isAdmin = useCan("admin");
+  const canSeeJobs = useCan("operator");
   const category = useCategoryLabel();
   const path = mine ? "/api/subscriptions/mine" : "/api/subscriptions";
   const [data, setData] = useState<Subscriptions | null>(null);
@@ -23,6 +24,9 @@ export function SubscriptionsPage({ mine }: { mine: boolean }) {
   const [more, setMore] = useState(false);
   const [open, setOpen] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
+  // What an administrator's card read; the list itself says only connected and the last good read.
+  const [vaultState, setVaultState] = useState<VaultState | null>(null);
+  const stateText = useStateText();
   const load = useCallback(() => api.get<Subscriptions>(path).then((d) => { setData(d); setError(null); }, (e: Error) => setError(e.message)), [path]);
   useEffect(() => {
     void load();
@@ -42,14 +46,13 @@ export function SubscriptionsPage({ mine }: { mine: boolean }) {
   const skipped = vault.connected ? "" : ` · ${t("skipped: Vaultwarden is not connected")}`;
   const who = (h: string) => (h === "household" ? t("Household") : mine ? t("You") : personOf(h) ?? h);
   const service = data.services.find((s) => s.id === open) ?? null;
+  const uses = data.services.flatMap((s) => s.used_by);
 
   return (
     <>
       <Head mine={mine} action={
         <div className="row">
-          <span className={`pill ${vault.connected ? "ok" : "plain"}`} data-testid="sub-vault">
-            {vault.connected ? t("Vaultwarden connected · last sync {when}", { when: when(vault.last_sync, lang) }) : t("Vaultwarden not connected")}
-          </span>
+          <VaultPill connected={vault.connected} lastSync={vault.last_sync} state={vault.state ?? vaultState} label={(s) => stateText(s)[0]} />
           {!mine && isAdmin && <button type="button" className="btn" onClick={() => setAdding(true)}>{t("Add a service")}</button>}
         </div>
       } />
@@ -63,8 +66,10 @@ export function SubscriptionsPage({ mine }: { mine: boolean }) {
             <li><span className="num">3</span><div><b>OpenBao</b><span className="small muted">{t("What is set on this page: the person's entry first, then the household's. Works without Vaultwarden.")}</span></div></li>
           </ol>
           <span className="small muted">{t("The first place that has every field wins. OpsTend reads only these collections, never a person's vault.")}</span>
+          {!mine && !isAdmin && canSeeJobs && vault.connected && <ReadNow uses={uses} onRead={load} />}
         </div>
       </section>
+      {!mine && isAdmin && <VaultCard uses={uses} reload={load} onState={setVaultState} />}
       <div className="sub-filter">
         <input type="search" className="field" aria-label={t("Search services")} placeholder={t("Search services")} value={filter.q}
           onChange={(e) => setFilter({ ...filter, q: e.target.value })} />
@@ -84,7 +89,7 @@ export function SubscriptionsPage({ mine }: { mine: boolean }) {
       {hidden > 0 && <div><button type="button" className="btn" onClick={() => setMore(true)}>{tn("Show {count} more service", "Show {count} more services", hidden)}</button></div>}
       <Dialog open={service !== null} onClose={() => setOpen(null)} title={service ? service.name : ""}
         footer={<button type="button" className="btn" onClick={() => setOpen(null)}>{t("Close")}</button>}>
-        {service && <ServicePanel key={service.id} service={service} mine={mine} person={data.person ?? null} isAdmin={isAdmin} who={who} reload={load} />}
+        {service && <ServicePanel key={service.id} service={service} mine={mine} person={data.person ?? null} isAdmin={isAdmin} canSeeJobs={canSeeJobs} who={who} reload={load} />}
       </Dialog>
       {adding && <AddService categories={data.categories} onClose={() => setAdding(false)} onAdded={async (id) => { await load(); setAdding(false); setOpen(id); }} />}
     </>
@@ -117,10 +122,25 @@ function Tile({ s, who, onOpen }: { s: Service; who: (h: string) => string; onOp
       <span className="sub-text">
         <b>{s.name}</b>
         <span className="small muted">{category(s.category)}{s.own && <> · {t("added here")}</>}</span>
-        <span className="small">{s.holders.length ? s.holders.map((h) => who(h.holder)).join(", ") : <span className="muted">{t("not set")}</span>}
+        <span className="small">{s.holders.length ? [...new Set(s.holders.map((h) => who(h.holder)))].join(", ") : <span className="muted">{t("not set")}</span>}
           {partial && <> · <span className="sub-warn">{t("incomplete")}</span></>}</span>
         {s.used_by.length > 0 && <span className="small muted">{tn("used by {count} application", "used by {count} applications", s.used_by.length)}</span>}
       </span>
     </button>
   );
+}
+
+/** The password manager in the page's head. The list says its state (older nodes do not: then what an
+ * administrator's card read). Green only once read and when the last read worked. */
+function VaultPill({ connected, lastSync, state, label }: {
+  connected: boolean; lastSync: string | null; state: VaultState | null; label: (s: VaultState) => string;
+}) {
+  const t = useT();
+  const lang = useLang();
+  if (!connected) return <span className="pill plain" data-testid="sub-vault">{t("Vaultwarden not connected")}</span>;
+  if (state && state !== "ok" && state !== "setup") {
+    return <StatePill state={state} testId="sub-vault">{t("Vaultwarden connected · {state}", { state: label(state) })}</StatePill>;
+  }
+  if (!lastSync) return <span className="pill plain" data-testid="sub-vault">{t("Vaultwarden connected · not read yet")}</span>;
+  return <span className="pill ok" data-testid="sub-vault">{t("Vaultwarden connected · last sync {when}", { when: when(lastSync, lang) })}</span>;
 }

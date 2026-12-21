@@ -1,17 +1,18 @@
 import { useState } from "react";
 import { api, ApiError } from "../api";
 import { href, useLang, useT, when } from "../lib";
+import { JobsLine } from "./JobsLine";
 import { PLAIN_FIELDS, type Holder, type Service } from "./model";
 import { useCategoryLabel, useFieldLabel } from "./labels";
 
 type Props = {
-  service: Service; mine: boolean; person: string | null; isAdmin: boolean;
+  service: Service; mine: boolean; person: string | null; isAdmin: boolean; canSeeJobs: boolean;
   who: (holder: string) => string; reload: () => Promise<unknown>;
 };
 
 /** Who has the service and from where, its fields, which applications use it; setting, showing and
  * removing the entry the person may handle: the household's for an administrator, one's own on My subscriptions. */
-export function ServicePanel({ service, mine, person, isAdmin, who, reload }: Props) {
+export function ServicePanel({ service, mine, person, isAdmin, canSeeJobs, who, reload }: Props) {
   const t = useT();
   const lang = useLang();
   const field = useFieldLabel();
@@ -25,14 +26,18 @@ export function ServicePanel({ service, mine, person, isAdmin, who, reload }: Pr
   const [error, setError] = useState<string | null>(null);
   const [removing, setRemoving] = useState(false);
   const [shown, setShown] = useState<{ field: string; value: string } | null>(null);
-  const has = service.holders.find((h) => h.holder === own);
+  const [jobs, setJobs] = useState<string[]>([]);
+  // Only an entry kept in OpenBao is changed here; one in Vaultwarden is changed there.
+  const inOpenbao = (h: Holder) => h.found_in === "openbao-household" || h.found_in === "openbao-person";
+  const has = service.holders.find((h) => h.holder === own && inOpenbao(h));
 
   const failed = (e: unknown) => setError(e instanceof ApiError && e.status === 503 ? t("Waits for OpenBao: {reason}", { reason: e.message }) : (e as Error).message);
-  async function act(run: () => Promise<unknown>, after: () => void) {
+  async function act(run: () => Promise<{ jobs?: string[] }>, after: () => void) {
     setBusy(true);
     setError(null);
+    setJobs([]);
     try {
-      await run();
+      setJobs((await run()).jobs ?? []);
       await reload();
       after();
     } catch (e) {
@@ -41,8 +46,8 @@ export function ServicePanel({ service, mine, person, isAdmin, who, reload }: Pr
       setBusy(false);
     }
   }
-  const save = () => act(() => api.put(base, { fields: Object.fromEntries(Object.entries(values).filter(([, v]) => v)) }), () => { setEditing(false); setValues({}); });
-  const remove = () => act(() => api.del(base), () => setRemoving(false));
+  const save = () => act(() => api.put<{ jobs?: string[] }>(base, { fields: Object.fromEntries(Object.entries(values).filter(([, v]) => v)) }), () => { setEditing(false); setValues({}); });
+  const remove = () => act(() => api.del<{ jobs?: string[] }>(base), () => setRemoving(false));
   async function reveal(f: string) {
     setError(null);
     try {
@@ -62,9 +67,10 @@ export function ServicePanel({ service, mine, person, isAdmin, who, reload }: Pr
       <h3>{t("Who has an entry")}</h3>
       {service.holders.length === 0 && <p className="muted">{mine ? t("You have no entry for {name} yet.", { name: service.name }) : t("Nobody has an entry for {name} yet.", { name: service.name })}</p>}
       {service.holders.map((h) => {
-        const mayAct = h.holder === own;
+        const vault = !inOpenbao(h);
+        const mayAct = h.holder === own && !vault;
         return (
-          <div key={h.holder} className="sub-holder" data-testid={`sub-holder-${h.holder}`}>
+          <div key={`${h.holder}:${h.found_in}`} className="sub-holder" data-testid={`sub-holder-${h.holder}${vault ? "-vault" : ""}`}>
             <div className="row between"><b>{who(h.holder)}</b><span className="small muted">{found(h)} · {when(h.changed_at, lang)}</span></div>
             <ul className="sub-fields">
               {service.fields.map((f) => <li key={f} className={h.filled[f] ? "" : "missing"}>{h.filled[f] ? `${field(f)} ✓` : t("{field} missing", { field: field(f) })}</li>)}
@@ -78,7 +84,8 @@ export function ServicePanel({ service, mine, person, isAdmin, who, reload }: Pr
                 ))}
                 {!removing && <button type="button" className="btn small danger" onClick={() => { setRemoving(true); setEditing(false); }}>{t("Remove")}</button>}
               </div>
-            ) : h.holder !== "household" && <span className="small muted">{t("Only {name} sees the values on OpsTend's pages.", { name: who(h.holder) })}</span>}
+            ) : vault ? <span className="small muted">{t("Kept in Vaultwarden; it is changed there.")}</span>
+              : h.holder !== "household" && <span className="small muted">{t("Only {name} sees the values on OpsTend's pages.", { name: who(h.holder) })}</span>}
           </div>
         );
       })}
@@ -110,6 +117,7 @@ export function ServicePanel({ service, mine, person, isAdmin, who, reload }: Pr
         </div>
       )}
       {error && <div className="banner warn" role="alert">{error}</div>}
+      <JobsLine ids={jobs} canSeeJobs={canSeeJobs} uses={service.used_by} holder={own} />
       <h3>{t("Used by")}</h3>
       <ul className="sub-used" data-testid="sub-used">
         {service.used_by.length === 0 ? <li className="muted">{t("No application uses it yet.")}</li> : service.used_by.map((u) => (
