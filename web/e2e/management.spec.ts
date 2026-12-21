@@ -927,3 +927,45 @@ test("an administrator sets how often OpsTend looks, and the status line follows
   await box.getByRole("button", { name: "Save" }).click();
   await expect(box.getByText("Saved.")).toBeVisible();
 });
+
+test("an install with a variant step ends in its start button, not in one more Next", async ({ page }) => {
+  await page.goto("/#/apps/install/inference");
+  const next = page.getByRole("button", { name: "Next" });
+  await next.click();
+  await page.locator('input[name="setting-names"]').fill("10.0.0.1");
+  await next.click();
+  await next.click();
+  await expect(page.getByRole("listitem").filter({ hasText: "4. Check" })).toHaveAttribute("aria-current", "step");
+  await expect(page.getByRole("button", { name: /^(Start the sandbox|Install)$/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Next" })).toHaveCount(0);
+});
+
+// Every way into the install ends in its start button: the sandbox first, or straight into operation.
+// Nothing is started; each test only walks to the last step.
+for (const [name, path] of [
+  ["a program with one variant", "/#/apps/install/whoami"],
+  ["a program with several variants, the variant step first", "/#/apps/install/inference"],
+  ["a program page's link with the variant chosen", "/#/apps/install/inference?variant=inference-gateway"],
+  ["an old address naming one adapter of a program", "/#/apps/install/inference-gateway"],
+] as const) {
+  test(`the install of ${name} ends in its start button, in a sandbox and for operation`, async ({ page }) => {
+    await page.goto(path);
+    const next = page.getByRole("button", { name: "Next" });
+    await expect(next).toBeVisible();
+    for (let i = 0; i < 5 && (await next.count()) > 0; i++) {
+      await expect(page.getByRole("heading", { level: 1 })).toContainText("Install");
+      const names = page.locator('input[name="setting-names"]');
+      if ((await names.count()) > 0 && !(await names.inputValue())) await names.fill("10.0.0.1");
+      await next.click();
+      await page.waitForTimeout(300);
+    }
+    await expect(page.locator(".steps-bar [role=listitem]").last()).toHaveAttribute("aria-current", "step");
+    await expect(page.getByRole("button", { name: "Start the sandbox" })).toBeVisible();
+    await expect(next).toHaveCount(0);
+    await page.getByRole("button", { name: "Back" }).click();
+    await page.getByRole("radio", { name: /Install for operation/ }).check();
+    await page.getByRole("button", { name: "Next" }).click();
+    await expect(page.getByRole("button", { name: "Install", exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Next" })).toHaveCount(0);
+  });
+}
