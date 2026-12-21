@@ -269,3 +269,14 @@ def test_a_service_people_open_still_needs_a_check_on_its_port():
     )
     draft = checked(opened)
     assert any("needs a test" in p for p in draft.problems), draft.problems
+
+
+def test_what_is_exchanged_over_stdin_is_not_written_down_by_the_node():
+    """Podman writes an attached container's output to the node's journal as well. What a
+    one-off exchange prints is for the caller, and may hold personal data."""
+    w = workload()
+    exchanged = one_off_args(w, w.services[0], ["tool", "users"], "tl-panel-1", stdin=True)
+    assert "--log-driver=none" in exchanged
+    agent_rules.check(exchanged[0], exchanged[1:])  # the node's agent lets it through
+    action = one_off_args(w, w.services[0], ["tool", "status"], "tl-action-1")
+    assert not any(a.startswith("--log-driver") for a in action)

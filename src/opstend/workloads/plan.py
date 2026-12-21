@@ -686,7 +686,8 @@ def one_off_args(
     It sees the service's data (same volumes, same user namespace), its settings and
     the application's network, with the same hardening. It publishes nothing. With
     `stdin` it reads what it is given; `env` adds variables, `timeout` makes Podman stop
-    it after that many seconds.
+    it after that many seconds. What such an exchange prints is for the caller alone, so
+    Podman keeps no log of it (by default the node's journal would hold a copy).
     """
     running = w.container(s.name)
     full = service_args(w, s, "", [], w.through_proxy(), publish=False)
@@ -724,7 +725,7 @@ def one_off_args(
         "--volumes-from",
         running,
         *keep,
-        *(["--interactive"] if stdin else []),
+        *(["--interactive", "--log-driver=none"] if stdin else []),
         *(x for k, v in sorted((env or {}).items()) for x in ("--env", f"{k}={v}")),
         *(["--timeout", str(timeout)] if timeout else []),
         f"--entrypoint={json.dumps([command[0]])}",
