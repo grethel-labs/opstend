@@ -5,7 +5,7 @@ import { useCan, useLang, useT, useTn, when } from "../lib";
 import { AddService } from "./AddService";
 import { counts, filterServices, initials, isSet, complete, personOf, type Service, type Subscriptions } from "./model";
 import { ServicePanel } from "./ServicePanel";
-import { ReadNow, StatePill, useStateText, VaultCard, type VaultState } from "./VaultCard";
+import { ReadNow, shownState, StatePill, useStateText, VaultCard, type ShownState } from "./VaultCard";
 import { useCategoryLabel } from "./labels";
 
 const FIRST = 24; // tiles of services nobody has, before "Show more"
@@ -25,7 +25,7 @@ export function SubscriptionsPage({ mine }: { mine: boolean }) {
   const [open, setOpen] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
   // What an administrator's card read; the list itself says only connected and the last good read.
-  const [vaultState, setVaultState] = useState<VaultState | null>(null);
+  const [vaultState, setVaultState] = useState<ShownState | null>(null);
   const stateText = useStateText();
   const load = useCallback(() => api.get<Subscriptions>(path).then((d) => { setData(d); setError(null); }, (e: Error) => setError(e.message)), [path]);
   useEffect(() => {
@@ -52,7 +52,7 @@ export function SubscriptionsPage({ mine }: { mine: boolean }) {
     <>
       <Head mine={mine} action={
         <div className="row">
-          <VaultPill connected={vault.connected} lastSync={vault.last_sync} state={vault.state ?? vaultState} label={(s) => stateText(s)[0]} />
+          <VaultPill connected={vault.connected} lastSync={vault.last_sync} state={vault.state ? shownState(vault.connected, vault.state) : vaultState} label={(s) => stateText(s)[0]} />
           {!mine && isAdmin && <button type="button" className="btn" onClick={() => setAdding(true)}>{t("Add a service")}</button>}
         </div>
       } />
@@ -133,12 +133,12 @@ function Tile({ s, who, onOpen }: { s: Service; who: (h: string) => string; onOp
 /** The password manager in the page's head. The list says its state (older nodes do not: then what an
  * administrator's card read). Green only once read and when the last read worked. */
 function VaultPill({ connected, lastSync, state, label }: {
-  connected: boolean; lastSync: string | null; state: VaultState | null; label: (s: VaultState) => string;
+  connected: boolean; lastSync: string | null; state: ShownState | null; label: (s: ShownState) => string;
 }) {
   const t = useT();
   const lang = useLang();
   if (!connected) return <span className="pill plain" data-testid="sub-vault">{t("Vaultwarden not connected")}</span>;
-  if (state && state !== "ok" && state !== "setup") {
+  if (state && state !== "ok" && state !== "setup") { // incomplete included: connected, never green
     return <StatePill state={state} testId="sub-vault">{t("Vaultwarden connected · {state}", { state: label(state) })}</StatePill>;
   }
   if (!lastSync) return <span className="pill plain" data-testid="sub-vault">{t("Vaultwarden connected · not read yet")}</span>;

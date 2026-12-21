@@ -26,7 +26,10 @@ export function JobsLine({ ids, canSeeJobs, uses, holder }: { ids: string[]; can
     return uses.find((u) => u.workload === id)?.name ?? id;
   };
   if (!canSeeJobs) {
-    const names = [...new Set(uses.filter((u) => !holder || u.holder === holder).map((u) => u.name))];
+    // The jobs are not readable here; the holder's applications stand for them only when their
+    // number is the number of jobs, else names would be said that no job changes.
+    const all = [...new Set(uses.filter((u) => !holder || u.holder === holder).map((u) => u.name))];
+    const names = all.length === ids.length ? all : [];
     const follow = tn("{count} application follows once an operator or administrator approves the change",
       "{count} applications follow once an operator or administrator approves the change", ids.length);
     return (

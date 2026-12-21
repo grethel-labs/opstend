@@ -252,3 +252,37 @@ test("the head takes the state from the list where the server says it, for every
   await expect(page.getByTestId("sub-vault")).toHaveText("Vaultwarden connected · Wrong role");
   await expect(page.getByTestId("sub-vault")).toHaveClass(/bad/);
 });
+
+test("without the right to see jobs, names are said only when they match the number of jobs", async ({ page }) => {
+  const own = mine();
+  own.services = own.services.map((s) => (s.id === "audible" ? { ...s, used_by: [
+    { workload: "audiobookshelf", name: "Audiobookshelf", holder: "person:demo" },
+    { workload: "music-assistant", name: "Music Assistant", holder: "person:demo" },
+  ] } : s));
+  await mock(page, "viewer", viewerView(), own, { jobs: ["job-follow-1"] });
+  await page.goto("/#/subscriptions/mine");
+  await page.getByTestId("sub-tile-audible").click();
+  await panel(page).getByRole("button", { name: "Change" }).click();
+  await panel(page).getByLabel("Password", { exact: true }).fill("made-up-lab-password");
+  await panel(page).getByRole("button", { name: "Save in OpenBao" }).click();
+  const line = panel(page).getByTestId("sub-jobs");
+  await expect(line).toHaveText("1 application follows once an operator or administrator approves the change. Until then they keep the value they have.");
+});
+
+test("connected while the organisation lacks something is its own state, in warning colours, in the card and the head", async ({ page }) => {
+  const read = new Date(Date.now() - 6 * 60000).toISOString();
+  await mock(page, "admin", { ...all(), vault: { connected: true, state: "setup", last_sync: read } }, mine(), {
+    vault: status({ connected: true, state: "setup", organisation: "OpsTend", last_sync: read, needs_you: [{ kind: "no_household", collection: "Household", service: null }] }),
+  });
+  await page.goto("/#/subscriptions");
+  await expect(page.getByTestId("sub-vault-state")).toHaveText("Something is missing");
+  await expect(page.getByTestId("sub-vault-state")).toHaveClass(/warn/);
+  await expect(page.getByTestId("sub-vault-state").locator("svg")).toHaveCount(1);
+  await expect(card(page)).toContainText("see Needs you below");
+  await expect(page.getByTestId("sub-vault-needs")).toContainText("There is no collection \"Household\" in the organisation yet");
+  await expect(page.getByTestId("sub-vault-steps")).toHaveCount(0);
+  await expect(card(page).getByRole("button", { name: "Disconnect" })).toBeVisible();
+  await expect(page.getByTestId("sub-vault")).toHaveText("Vaultwarden connected · Something is missing");
+  await expect(page.getByTestId("sub-vault")).toHaveClass(/warn/);
+  await expect(page.getByTestId("sub-vault")).not.toHaveClass(/ok/);
+});

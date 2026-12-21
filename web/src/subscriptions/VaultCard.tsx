@@ -16,13 +16,22 @@ export type VaultStatus = {
 };
 type Synced = { connected: boolean; state: VaultState; last_sync: string | null; changed: number; jobs?: string[] };
 
-export const TONE: Record<VaultState, string> = {
-  pending: "plain", ok: "ok", setup: "plain", sign_in_failed: "bad", wrong_role: "bad", unreachable: "warn", unsupported: "warn",
+/** What the page says: the server's state, and "incomplete" for connected while the organisation
+ * still lacks something (the server says setup for both). */
+export type ShownState = VaultState | "incomplete";
+
+/** Not connected is setup, whatever the server keeps; connected and setup is incomplete. */
+export const shownState = (connected: boolean, state: VaultState): ShownState =>
+  !connected ? "setup" : state === "setup" ? "incomplete" : state;
+
+export const TONE: Record<ShownState, string> = {
+  incomplete: "warn", pending: "plain", ok: "ok", setup: "plain", sign_in_failed: "bad", wrong_role: "bad", unreachable: "warn", unsupported: "warn",
 };
 
 export function useStateText() {
   const t = useT();
-  return (s: VaultState): [string, string] => ({
+  return (s: ShownState): [string, string] => ({
+    incomplete: [t("Something is missing"), t("OpsTend is connected, but the organisation is not set up fully yet; see Needs you below.")],
     pending: [t("Not read yet"), t("OpsTend has not read the password manager since it started; it does so within a quarter of an hour.")],
     ok: [t("Connected"), t("OpsTend reads the shared collections every quarter of an hour.")],
     setup: [t("Not connected"), t("Follow the steps below; OpsTend reads only what is shared with its own account.")],
@@ -30,13 +39,13 @@ export function useStateText() {
     wrong_role: [t("Wrong role"), t("OpsTend's account has a role above User and would see more than what is shared with it. OpsTend does not read it until the role is User.")],
     unreachable: [t("Cannot be read"), t("The password manager could not be read. Applications keep the values they have.")],
     unsupported: [t("Not readable here"), t("The password manager runs in a way OpsTend cannot read it yet (not as a container on Podman).")],
-  } as Record<VaultState, [string, string]>)[s];
+  } as Record<ShownState, [string, string]>)[s];
 }
 
 /** The password manager as a source: its state, what needs a person, the setup steps and the
  * sign-in that becomes a job. The client secret and the master password live only in this form
  * and are emptied as soon as they were sent, whatever the answer. */
-export function VaultCard({ reload, uses, onState }: { reload: () => Promise<unknown>; uses: Use[]; onState?: (state: VaultState | null) => void }) {
+export function VaultCard({ reload, uses, onState }: { reload: () => Promise<unknown>; uses: Use[]; onState?: (state: ShownState | null) => void }) {
   const t = useT();
   const lang = useLang();
   const text = useStateText();
@@ -52,7 +61,7 @@ export function VaultCard({ reload, uses, onState }: { reload: () => Promise<unk
   const load = useCallback(() => api.get<VaultStatus>("/api/subscriptions/vault").then((s) => { setStatus(s); setError(null); },
     (e: unknown) => (e instanceof ApiError && e.status === 404 ? setAbsent(true) : setError(String((e as Error).message ?? e)))), []);
   useEffect(() => { void load(); }, [load]);
-  useEffect(() => { onState?.(status ? (status.connected ? status.state : "setup") : null); }, [status, onState]);
+  useEffect(() => { onState?.(status ? shownState(status.connected, status.state) : null); }, [status, onState]);
 
   function connect(connected: boolean) {
     const sent = connected
@@ -73,7 +82,7 @@ export function VaultCard({ reload, uses, onState }: { reload: () => Promise<unk
   if (error && !status) return <Card title={t("Password manager")}><div className="banner warn" role="alert">{error}</div></Card>;
   if (!status) return null;
   // Without a connection there is nothing to read: the server answers its default state then.
-  const state: VaultState = status.connected ? status.state : "setup";
+  const state = shownState(status.connected, status.state);
   const [label, sentence] = text(state);
   const steps = [
     t("Vaultwarden has its public HTTPS address (its setting Domain)."),
@@ -135,12 +144,14 @@ function VaultNeedText({ need }: { need: VaultNeed }) {
   const s = need.service ?? "";
   if (need.kind === "ambiguous") return <>{t("An entry in {collection} could be several services ({service}); give it the field \"opstend\" with the service's id.", { collection: c, service: s })}</>;
   if (need.kind === "duplicate_collection") return <>{t("Several collections are called {collection}; OpsTend reads none of them until one is renamed.", { collection: c })}</>;
+  if (need.kind === "no_household") return <>{t("There is no collection \"Household\" in the organisation yet; create it and give OpsTend \"can view\".")}</>;
+  if (need.kind === "no_organisation") return <>{t("OpsTend's account is not a member of the organisation it was connected to.")}</>;
   if (need.kind === "not_confirmed") return <>{t("OpsTend's account is not confirmed in the organisation yet.")}</>;
   return <>{[need.kind, c, s].filter(Boolean).join(" · ")}</>;
 }
 
 /** The state as a pill; what needs a look carries the warning sign too, never the colour alone. */
-export function StatePill({ state, testId, children }: { state: VaultState; testId: string; children: ReactNode }) {
+export function StatePill({ state, testId, children }: { state: ShownState; testId: string; children: ReactNode }) {
   const tone = TONE[state];
   const sign = tone === "warn" || tone === "bad";
   return (
