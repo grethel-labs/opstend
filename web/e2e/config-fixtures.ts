@@ -26,6 +26,10 @@ export const config: AppConfig = {
       item("ntfy_token", "Key for notifications", { type: "secret", origin: "person", set: false, required: true,
         help: "A token of the push service.", targets: [{ kind: "env", name: "NTFY_TOKEN", service: "broker" }] }),
     ] },
+    { kind: "subscriptions", items: [
+      item("tmdb_key", "Key of the film database", { type: "secret", origin: "subscription", changed_at: daysAgo(5),
+        targets: [{ kind: "env", name: "TMDB_API_KEY", service: "broker" }], subscription: { service: "tmdb", field: "api_key", bound_to: "household", found_in: "openbao-household" } }),
+    ] },
     { kind: "settings", items: [
       item("username", "User name", { value: "opstend", origin: "person", changed_at: daysAgo(3), targets: [{ kind: "env", name: "MQTT_USERNAME", service: null }] }),
       item("allow_anonymous", "Allow anonymous clients", { type: "boolean", value: false, help: "Clients without a password may connect.",

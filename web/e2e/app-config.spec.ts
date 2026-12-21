@@ -54,8 +54,13 @@ test("the tab lists every value in four blocks with origin and where it goes, se
   await page.goto("/#/apps/mqtt-broker");
   await page.getByRole("link", { name: "Settings and secrets" }).click();
   await expect(page).toHaveURL(/tab=config/);
-  await expect(page.getByRole("heading", { level: 2 })).toContainText(["Needs you", "Settings", "Secrets", "Connected services", "Where it lies", "History"]);
-  await expect(page.getByRole("heading", { name: "Subscription credentials" })).toHaveCount(0); // an empty block is not shown
+  await expect(page.getByRole("heading", { level: 2 })).toContainText(["Needs you", "Settings", "Secrets", "Subscription credentials", "Connected services", "Where it lies", "History"]);
+  // No button of a subscription credential leads nowhere: it is chosen with its subscription.
+  await expect(row(page, "tmdb_key")).toContainText("From a subscription");
+  await expect(row(page, "tmdb_key").getByRole("button")).toHaveCount(0);
+  // An administrator's Show on a locked row looks like any button.
+  const show = row(page, "admin_password").getByRole("button", { name: "Show" });
+  expect(await show.evaluate((b) => getComputedStyle(b).color)).toBe(await page.getByRole("button", { name: "Export settings" }).evaluate((b) => getComputedStyle(b).color));
   await expect(row(page, "username")).toContainText("Set by a person");
   await expect(row(page, "username")).toContainText("MQTT_USERNAME · all services");
   await expect(row(page, "log_level")).toContainText("LOG_LEVEL · service broker");

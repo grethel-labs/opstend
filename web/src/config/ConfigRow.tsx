@@ -60,7 +60,8 @@ export function ConfigRow(p: Props) {
   const [shown, setShown] = useState<string | null>(null);
   const [error, setError] = useState("");
   const secret = item.type === "secret";
-  const mayEdit = p.canAct && item.editable && !p.locked && item.origin !== "service";
+  // A subscription credential is chosen with the binding to the subscription (it comes with the page Subscriptions), not typed here.
+  const mayEdit = p.canAct && item.editable && !p.locked && item.origin !== "service" && item.origin !== "subscription" && !item.subscription;
   const slot = item.origin === "service" ? slotPage(item.name) : undefined;
 
   async function reveal() {

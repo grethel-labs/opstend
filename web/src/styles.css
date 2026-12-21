@@ -566,7 +566,7 @@ section[data-testid^="section-"] .app-grid { margin-top: 10px; }
 .cfg-row:first-child { border-top: 0; }
 .cfg-row > * { min-width: 0; }
 .cfg-row.changed { border-left-color: var(--accent); background: var(--accent-soft); }
-.cfg-row.fixed .cfg-val, .cfg-row.fixed .cfg-label b { color: var(--muted); }
+.cfg-row.fixed .cfg-val > :not(.cfg-act), .cfg-row.fixed .cfg-label b { color: var(--muted); }
 .cfg-lock { display: inline-flex; gap: 4px; align-items: flex-start; }
 .cfg-lock svg { flex: none; margin-top: 2px; }
 .cfg-label { display: grid; gap: 2px; justify-items: start; }
