@@ -92,6 +92,7 @@ def profiles(entry: dict[str, Any]) -> dict[str, dict[str, Any]]:
     for name, value in given.items():
         context = min(int(value.get("context") or most), most)
         out[str(name)] = {
+            **value,  # what else a release says of the profile, such as its options
             "context": context,
             "draft": bool(value.get("draft")) and bool(entry.get("draft")),
         }

@@ -56,8 +56,13 @@ class Engine:
         if path == "/control/v1/models" and request.method == "POST":
             if self.refuse:
                 return httpx.Response(self.refuse, json={"error": "not enough disk"})
-            if self.digests is not None and body["entry"]["id"] in self.have:
-                digest = engine_control.entry_sha256(body["entry"])
+            most = body["entry"]["context_max"]  # the engine's rule (inference/profiles.py)
+            for name, profile in body["entry"].get("profiles", {}).items():
+                if profile["context"] > most or (profile["draft"] and "draft" not in body["entry"]):
+                    return httpx.Response(400, json={"error": f"profile {name}"})
+            digest = engine_control.entry_sha256(body["entry"])
+            known = self.digests is not None and self.digests.get(body["entry"]["id"])
+            if known and known != digest:
                 self.digests[body["entry"]["id"]] = digest
                 return httpx.Response(
                     200,
@@ -437,3 +442,29 @@ def test_the_entry_digest_follows_the_engines_rule():
     assert engine_control.entry_sha256(entry) == (
         "75396ce02f0280f1afe8aff01a0713471f57006ae9cb802e444e3e6db8957d66"
     )
+
+
+def test_a_small_model_is_sent_with_profiles_it_can_run():
+    """Seen live: the default profiles went out as they are (1,048,576 tokens and a draft
+    head for a model with 40,960 and none), which the engine refuses."""
+    raw = next(m for m in mt.release() if m["id"] == "qwen3-0.6b")
+    sent = mr.engine_entry({**raw, "origin": {}, "checks": {}, "profiles": mt.PROFILES})
+    assert sent["profiles"] == {
+        "fast": {"context": 40960, "draft": False},
+        "long": {"context": 40960, "draft": False},
+    }
+    assert not {"origin", "checks"} & set(sent)
+    own = {"fast": {"context": 262144, "draft": True, "options": {"cache-ram": "8192"}}}
+    assert mr.engine_entry({**UNCENSORED, "profiles": own})["profiles"] == own
+
+
+def test_an_entry_the_engine_knows_without_its_files_is_still_fetched(monkeypatch):
+    """The engine's own table has the model with other profiles and no files: it takes the
+    entry ("updated") without a download, so OpsTend asks again for the files."""
+    small = "qwen3-0.6b"
+    engine = Engine(digests={OLD: "0" * 64, small: "1" * 64})
+    rt = _setup(monkeypatch, engine, Model(engine))
+    p = {"workload": "inference-qwen4", "from": OLD, "to": small, "profile": "fast"}
+    assert asyncio.run(mr.prepare(rt, p)) == {"model": small, "downloaded": True}
+    posts = [c for c in engine.calls if c[0] == "POST" and c[1] == "/control/v1/models"]
+    assert len(posts) == 2 and small in engine.have
