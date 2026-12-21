@@ -9,6 +9,11 @@ import type { VaultStatus } from "../src/subscriptions/VaultCard";
 
 test.use({ serviceWorkers: "block" });
 
+// A page still loads while its test ends; the answers set up here must not outlive it.
+test.afterEach(async ({ page }) => {
+  await page.unrouteAll({ behavior: "ignoreErrors" });
+});
+
 const status = (over: Partial<VaultStatus> = {}): VaultStatus => ({
   connected: false, state: "setup", organisation: "", collections: [], last_sync: null, needs_you: [], ...over,
 });

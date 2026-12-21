@@ -11,6 +11,11 @@ const TAB = "/#/apps/mqtt-broker?tab=config";
 // The service worker would answer some requests itself, past the answers set up here.
 test.use({ serviceWorkers: "block" });
 
+// A page still loads while its test ends; the answers set up here must not outlive it.
+test.afterEach(async ({ page }) => {
+  await page.unrouteAll({ behavior: "ignoreErrors" });
+});
+
 type Mock = { config: AppConfig; job: string | null; detailJob?: string; sent: unknown[]; requests: string[] };
 
 async function mock(page: Page, over: Partial<Mock> = {}): Promise<Mock> {
@@ -246,4 +251,33 @@ test("without the endpoint (404) there is no tab; another error shows the tab wi
   await page.goto(TAB);
   await expect(page.getByRole("link", { name: "Settings and secrets" })).toBeVisible();
   await expect(page.getByRole("alert")).toContainText("The state could not be read.");
+});
+
+test("the tab loads and follows a change while job events come faster than the server answers", async ({ page }) => {
+  // A busy fleet: a job event every 100 ms, the configuration takes 400 ms to answer.
+  await page.addInitScript(() => {
+    class Busy extends EventTarget {
+      onmessage: ((m: MessageEvent) => void) | null = null;
+      private timer = window.setInterval(() => this.onmessage?.(new MessageEvent("message", { data: JSON.stringify({ type: "job" }) })), 100);
+      close() { window.clearInterval(this.timer); }
+    }
+    Object.defineProperty(window, "EventSource", { value: Busy });
+  });
+  await mock(page);
+  let now = config;
+  let asked = 0;
+  await page.route("**/api/workloads/mqtt-broker/config", async (r) => {
+    asked += 1;
+    const json = now;
+    await new Promise((done) => setTimeout(done, 400));
+    await r.fulfill({ json });
+  });
+  await page.goto("/#/apps/mqtt-broker?tab=config");
+  const level = page.locator('[name="cfg-log_level"]');
+  await expect(level).toHaveValue("info");
+  now = { ...config, blocks: config.blocks.map((b) => ({ ...b, items: b.items.map((i) => (i.name === "log_level" ? { ...i, value: "debug" } : i)) })) };
+  await expect(level).toHaveValue("debug");
+  const before = asked;
+  await page.waitForTimeout(3000);
+  expect(asked - before).toBeLessThanOrEqual(5); // once a second, not once per event
 });

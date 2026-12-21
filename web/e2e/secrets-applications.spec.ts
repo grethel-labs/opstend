@@ -32,10 +32,10 @@ test("tiles sum up, needs you comes first, each row leads to the application's t
   await expect(section(page).locator("[data-testid^=apps-row-]")).toHaveCount(4);
   await expect(section(page).locator("[data-testid^=apps-row-]").first()).toHaveAttribute("data-testid", "apps-row-paperless");
   // The section stands above Access per node, and what was there stays.
-  await expect(page.getByRole("heading", { name: "Access per node" })).toBeVisible();
+  // Each part loads on its own: look at the order once all are there.
+  for (const kept of ["Where secrets are kept", "Access per node", "Access for applications outside OpsTend"]) await expect(page.getByRole("heading", { name: kept, exact: true })).toBeVisible();
   const order = await page.getByRole("heading", { level: 2 }).allTextContents();
   expect(order.indexOf("Applications")).toBeLessThan(order.indexOf("Access per node"));
-  for (const kept of ["Where secrets are kept", "Access per node", "Access for applications outside OpsTend"]) expect(order).toContain(kept);
   // Only those that need a person.
   await section(page).getByRole("button", { name: /Needs you/ }).click();
   await expect(section(page).locator("[data-testid^=apps-row-]")).toHaveCount(2);
