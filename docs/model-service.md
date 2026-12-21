@@ -457,6 +457,32 @@ key, and the application is removed with the models it downloaded.
 - In OpsTend, also: an adapter of one's own that meets the contract (fixture
   `tests/data/own-model-server.yaml`), from the job to Zorec using it, and one adapter for
   each part of the contract it misses, refused with that reason.
+- **Replacing the model, live on cn-0001 (2026-12-21, OpsTend 1.90.0, inference 1.9.0,
+  Radeon 8060S, 128 GB shared memory):** `qwen4-35b-a3b` replaced by
+  `qwen4-35b-a3b-uncensored`, profile fast, through the job, approved by a person.
+  Download and check of 37.3 GB took 21 minutes while the old model answered. The switch
+  unloaded the old model first; the new one answered after 7.1 seconds. The battery
+  passed every check:
+
+  | Check | Measured | Limit |
+  |---|---|---|
+  | Offered by the engine | `local:qwen4-35b-a3b-uncensored` | the model's id |
+  | Short German question | 7 | 7 |
+  | Tool call | `get_system` with `{"id": "cn-0001"}` | `get_system` |
+  | JSON | parses | – |
+  | Long prompt, fact in the middle | found in 53,853 tokens | about 32,768 tokens |
+  | Writing speed | 48.2 tokens a second | at least 33.3 |
+  | First token | 0.12 s | under 3 s |
+  | Memory the host keeps available | 64,620 MB | over 12,288 MB |
+
+  Zorec then used the new model and the old model's files were deleted. The host never
+  had less than 59 GiB available: one model was in memory at any time.
+- **Updating the engine, live on cn-0001 (2026-12-21):** 1.5.0 to 1.9.0 through the
+  ordinary update job. Its copy ran in the engine's trial mode (`INFERENCE_TRIAL=1`, an
+  empty models volume: no model loaded, nothing downloaded) for about a minute; the
+  whole job took five minutes.
+- **Not tried yet live:** switching only the profile, a replacement whose battery fails
+  (going back), and the same flow proposed by Zorec.
 - **Not tried: an installation by a running OpsTend on real machines**, neither of the
   model service nor of an adapter of one's own such as the example above.
 - When this was written, the image on ghcr.io could not be pulled without signing in.
