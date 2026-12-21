@@ -74,10 +74,12 @@ def remote_demo(c) -> None:
 
 def test_the_api_refuses_an_unreachable_target_before_a_job_exists(client):  # noqa: F811
     remote_demo(client)
-    before = client.get("/api/jobs").json()
+    before = {j["id"] for j in client.get("/api/jobs").json()}
     r = client.post("/api/publications", json=GUEST)
     assert r.status_code == 422 and "does not lead to 10.20.20.21" in r.text, r.text
-    assert client.get("/api/jobs").json() == before
+    # The demo's own jobs move on meanwhile (#528): only one somebody asked for counts.
+    made = [j for j in client.get("/api/jobs").json() if j["id"] not in before]
+    assert [j for j in made if j["requested_by"] != "system"] == []
     assert "media.workshop.example" not in names(client)
 
 
