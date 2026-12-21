@@ -131,3 +131,21 @@ def test_the_model_setting_offers_the_live_table():
     assert (
         "qwen4-35b-a3b-mine" not in ms.model_setting(rt.catalog["inference-engine-vulkan"]).options
     )
+
+
+def test_profiles_a_release_brings_replace_the_stored_ones(monkeypatch):
+    """The engine's maintainer measures options per profile and ships them in the table;
+    an entry already suggested must take them, one without its own keeps what it had."""
+    rt = _rt()
+    asyncio.run(mt.import_suggested(rt))
+    tuned = copy.deepcopy(mt.release())
+    for raw in tuned:
+        if raw["id"] == "qwen4-35b-a3b":
+            raw["profiles"] = {
+                "fast": {**mt.PROFILES["fast"], "options": {"cache-ram": "8192"}},
+                "long": {**mt.PROFILES["long"], "options": {"ctx-checkpoints": "4"}},
+            }
+    monkeypatch.setattr(mt, "release", lambda: tuned)
+    docs = {d["id"]: d for d in mt.suggested(rt.store, "1.10.0")}
+    assert docs["qwen4-35b-a3b"]["profiles"]["fast"]["options"] == {"cache-ram": "8192"}
+    assert "qwen3-0.6b" not in docs, "unchanged entries are not written again"
