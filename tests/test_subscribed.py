@@ -1,0 +1,257 @@
+"""Settings that take their value from a subscription (workloads.subscribed): bound at
+installation and on the tab, stored like every secret with its source, and followed by
+one ordinary job when the source changes. Values made up for the demo."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+
+import pytest
+from fastapi.testclient import TestClient
+
+from opstend.api.app import build_app
+from opstend.config import Config
+from opstend.runtime import Runtime
+from opstend.subscriptions import lookup
+from opstend.workloads import configure, holdback, subscribed
+from opstend.workloads.models import Workload
+
+NEW = "demo-tmdb-changed-not-real"
+
+
+@pytest.fixture
+def client():
+    rt = Runtime(Config(), demo=True, demo_delay=0.0)
+    with TestClient(build_app(rt)) as c:
+        s = c.get("/api/session", headers={"accept-language": "en"}).json()
+        c.headers["x-csrf-token"] = s["csrf"]
+        c.rt = rt  # type: ignore[attr-defined]
+        yield c
+
+
+def found(value: str = NEW, where: str = "openbao-household"):
+    async def resolve(rt, service, holder, need=None):
+        return lookup.Found(fields={"api_key": value}, found_in=where)
+
+    return resolve
+
+
+def unavailable(source: str):
+    async def resolve(rt, service, holder, need=None):
+        raise lookup.SourceUnavailable(source, f"{source} cannot be read now")
+
+    return resolve
+
+
+def nothing():
+    async def resolve(rt, service, holder, need=None):
+        return None
+
+    return resolve
+
+
+def media(client) -> Workload:
+    return Workload.model_validate(client.rt.store.get("workload", "media-library"))
+
+
+def held(client, name: str) -> tuple[str, dict]:
+    w = media(client)
+    env = {"tmdb_key": "TMDB_API_KEY"}[name]
+    doc = client.rt.store.get("secret", w.secrets[env])
+    return client.rt.vault.reveal(w.secrets[env]), doc
+
+
+def install(client, **more):
+    body = {
+        "adapter": "media-library",
+        "id": "films",
+        "name": "Films",
+        "settings": {"admin_email": "anna@example.org"},
+        "secrets": {"mail_password": "demo-mail-not-real"},
+        **more,
+    }
+    return client.post("/api/workloads", json=body)
+
+
+def test_an_installation_takes_the_value_from_the_households_entry(client, monkeypatch):
+    monkeypatch.setattr(lookup, "resolve", found())
+    r = install(client, subscriptions={"tmdb": "household"})
+    assert r.status_code == 200, r.text
+    assert NEW not in r.text  # the job names the setting, never its value
+    w = Workload.model_validate(client.rt.store.get("workload", "films-sbx"))
+    assert w.subscriptions == {"tmdb": "household"}
+    secret_id = w.secrets["TMDB_API_KEY"]
+    assert client.rt.vault.reveal(secret_id) == NEW
+    assert client.rt.store.get("secret", secret_id)["source"] == {
+        "service": "tmdb", "field": "api_key", "holder": "household",
+        "found_in": "openbao-household",
+    }  # fmt: skip
+
+
+def test_an_installation_refuses_what_cannot_be_bound(client, monkeypatch):
+    monkeypatch.setattr(lookup, "resolve", found())
+    typed = install(client, subscriptions={"tmdb": "household"},
+                    secrets={"mail_password": "x", "tmdb_key": "typed"})  # fmt: skip
+    assert typed.status_code == 422 and "Type it instead" in typed.text
+    nobody = install(client, subscriptions={"tmdb": "person:nobody"})
+    assert nobody.status_code == 422 and "not in the Directory" in nobody.text
+    other = install(client, subscriptions={"spotify": "household"})
+    assert other.status_code == 422 and "takes nothing from spotify" in other.text
+    monkeypatch.setattr(lookup, "resolve", nothing())
+    empty = install(client, subscriptions={"tmdb": "household"})
+    assert empty.status_code == 422 and "Nothing is stored" in empty.text
+    monkeypatch.setattr(lookup, "resolve", unavailable("openbao"))
+    waits = install(client, subscriptions={"tmdb": "household"})
+    assert waits.status_code == 503 and "openbao cannot be read now" in waits.text
+    assert client.rt.store.get("workload", "films-sbx") is None
+
+
+def test_typed_stays_possible(client):
+    r = install(client, subscriptions={"tmdb": "typed"},
+                secrets={"mail_password": "x", "tmdb_key": "demo-typed-not-real"})  # fmt: skip
+    assert r.status_code == 200, r.text
+    w = Workload.model_validate(client.rt.store.get("workload", "films-sbx"))
+    assert w.subscriptions == {"tmdb": "typed"}
+    assert "source" not in client.rt.store.get("secret", w.secrets["TMDB_API_KEY"])
+
+
+def approve(client, job: dict) -> str:
+    client.post(f"/api/jobs/{job['id']}/approve", json={"fingerprint": job["fingerprint"]})
+    for _ in range(100):
+        state = client.get(f"/api/jobs/{job['id']}").json()["job"]["state"]
+        if state in ("succeeded", "failed", "rolled_back"):
+            return state
+        asyncio.run(asyncio.sleep(0.05))
+    return state
+
+
+def test_the_tab_changes_the_binding_with_a_job(client, monkeypatch):
+    monkeypatch.setattr(lookup, "resolve", found())
+    r = client.post("/api/workloads/media-library/settings",
+                    json={"subscriptions": {"tmdb": "person:demo"}})  # fmt: skip
+    assert r.status_code == 200, r.text
+    job = r.json()
+    assert NEW not in json.dumps(job)
+    assert job["steps"][0]["params"]["subscriptions"] == {"tmdb": "person:demo"}
+    assert approve(client, job) == "succeeded"
+    assert media(client).subscriptions == {"tmdb": "person:demo"}
+    value, doc = held(client, "tmdb_key")
+    assert value == NEW and doc["source"]["holder"] == "person:demo"
+    # A value typed for a bound setting is refused; "typed" first, then it may be typed.
+    typed = client.post("/api/workloads/media-library/settings",
+                        json={"secrets": {"tmdb_key": "demo-typed-not-real"}})  # fmt: skip
+    assert typed.status_code == 422
+
+
+def test_the_tab_shows_what_the_lookup_finds_now(client, monkeypatch):
+    def tmdb():
+        blocks = client.get("/api/workloads/media-library/config").json()["blocks"]
+        item = next(i for b in blocks for i in b["items"] if i["name"] == "tmdb_key")
+        assert item["value"] is None
+        return item["subscription"]
+
+    monkeypatch.setattr(lookup, "resolve", found("demo-value"))
+    assert (tmdb()["state"], tmdb()["note"]) == (None, None)
+    monkeypatch.setattr(lookup, "resolve", found())
+    assert tmdb()["found_in"] == "openbao-household" and tmdb()["state"] == "changed"
+    assert "changed" in tmdb()["note"]
+    monkeypatch.setattr(lookup, "resolve", nothing())
+    assert (tmdb()["found_in"], tmdb()["state"]) == ("gone", "gone")
+    assert "Source gone" in tmdb()["note"]
+    monkeypatch.setattr(lookup, "resolve", unavailable("openbao"))
+    assert (tmdb()["found_in"], tmdb()["state"]) == ("openbao-household", "waits")
+    assert "Waits for OpenBao" in tmdb()["note"]
+    monkeypatch.setattr(lookup, "resolve", unavailable("vault"))
+    assert tmdb()["state"] == "unreadable" and "password manager" in tmdb()["note"]
+    text = client.get("/api/workloads/media-library/config").text
+    assert NEW not in text and "demo-value" not in text
+
+
+def follow(client) -> str | None:
+    return client.portal.call(configure.follow_source, client.rt, "media-library", "system", "test")
+
+
+def test_follow_source_makes_one_job_only_when_the_value_changed(client, monkeypatch):
+    monkeypatch.setattr(lookup, "resolve", found("demo-value"))
+    assert follow(client) is None  # the same value: nothing to do
+    monkeypatch.setattr(lookup, "resolve", nothing())
+    assert follow(client) is None  # source gone: the application keeps its value
+    monkeypatch.setattr(lookup, "resolve", unavailable("vault"))
+    assert follow(client) is None
+    monkeypatch.setattr(lookup, "resolve", found())
+    job_id = follow(client)
+    assert job_id
+    job = client.get(f"/api/jobs/{job_id}").json()
+    assert job["job"]["state"] == "awaiting_approval"  # approved like a change by a person
+    assert job["job"]["steps"][0]["action"] == "workload.configure"
+    assert NEW not in json.dumps(job)
+    assert approve(client, job["job"]) == "succeeded"
+    value, doc = held(client, "tmdb_key")
+    assert value == NEW and doc["source"]["found_in"] == "openbao-household"
+    assert NEW not in json.dumps(client.get(f"/api/jobs/{job_id}").json())
+    assert follow(client) is None  # taken over: the same again
+
+
+def test_a_binding_is_held_back_while_a_node_does_not_know_it(client):
+    from types import SimpleNamespace
+
+    from opstend.core.models import Node
+
+    data = media(client).model_dump(mode="json")
+    stored: dict = {"x": {**data, "id": "x", "subscriptions": {}}, data["id"]: data}
+    old = [Node(id="old", name="node-old", address="10.0.0.9", features=[])]
+    rt = SimpleNamespace(
+        demo=False,
+        fleet=lambda: SimpleNamespace(nodes=lambda: old),
+        store=SimpleNamespace(get=lambda kind, key: stored.get(key), list=lambda kind: []),
+    )
+    with pytest.raises(holdback.HeldBack):
+        holdback.hold_back(
+            rt, {"op": "put", "kind": "workload", "id": "x", "data": {**data, "id": "x"}}
+        )
+    # One that has it already goes on being written.
+    holdback.hold_back(rt, {"op": "put", "kind": "workload", "id": data["id"], "data": data})
+
+
+def test_check_names_services_and_holders(client):
+    adapter = Workload.model_validate(client.rt.store.get("workload", "media-library"))
+    from opstend.workloads import redefine
+
+    found_adapter = redefine.definition(adapter, client.rt.adapters().get("media-library"))
+    assert subscribed.check(client.rt, found_adapter, {"tmdb": "typed"}) == {"tmdb": "typed"}
+    assert subscribed.check(client.rt, found_adapter, {"tmdb": "person:demo"})
+    with pytest.raises(ValueError):
+        subscribed.check(client.rt, found_adapter, {"tmdb": "anybody"})
+
+
+def test_a_persons_entry_bound_to_an_application_is_in_the_audit(client, monkeypatch):
+    monkeypatch.setattr(lookup, "resolve", found())
+    r = client.post("/api/workloads/media-library/settings",
+                    json={"subscriptions": {"tmdb": "person:demo"}})  # fmt: skip
+    assert r.status_code == 200, r.text
+    entries = [e for e in client.rt.audit.entries() if e["action"] == "workload.subscription.bind"]
+    assert entries and entries[-1]["target"] == "workload/media-library"
+    assert entries[-1]["detail"] == {"service": "tmdb", "holder": "person:demo"}
+    assert NEW not in json.dumps(entries)
+
+
+def test_a_newer_change_replaces_the_waiting_job_and_its_secrets(client, monkeypatch):
+    monkeypatch.setattr(lookup, "resolve", found("demo-first-not-real"))
+    first = follow(client)
+    first_ids = client.get(f"/api/jobs/{first}").json()["job"]["steps"][0]["params"]["secrets"]
+    # A change a person made waits too, and stays.
+    person = client.post("/api/workloads/media-library/settings",
+                         json={"settings": {"library_name": "Our films"}}).json()  # fmt: skip
+    monkeypatch.setattr(lookup, "resolve", found())
+    second = follow(client)
+    assert second and second != first
+    old = client.get(f"/api/jobs/{first}").json()["job"]
+    assert old["state"] == "cancelled" and "newer change" in old["message"]
+    assert all(client.rt.store.get("secret", i) is None for i in first_ids.values())
+    assert client.get(f"/api/jobs/{person['id']}").json()["job"]["state"] == "awaiting_approval"
+    # Rejected, its secrets do not stay behind either.
+    second_ids = client.get(f"/api/jobs/{second}").json()["job"]["steps"][0]["params"]["secrets"]
+    assert client.post(f"/api/jobs/{second}/reject", json={"reason": "not now"}).status_code == 200
+    assert all(client.rt.store.get("secret", i) is None for i in second_ids.values())
+    assert held(client, "tmdb_key")[0] == "demo-value"  # the application keeps its value

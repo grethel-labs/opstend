@@ -131,7 +131,9 @@ def load(store: Store, vault: Any, now: datetime | None = None) -> None:
     # was lost since (a restore without it): the tab shows that it needs a person.
     lost = "mail_password"
     # Made up for the demo; the key of the film database is no real one.
-    made = secret_values(running, values, {lost: "demo-mail", "tmdb_key": "demo-tmdb-not-real"})
+    # The key of the film database is the stand-in the demo's lookup finds for the
+    # household (`subscriptions.store.read`), so the tab shows it found and unchanged.
+    made = secret_values(running, values, {lost: "demo-mail", "tmdb_key": "demo-value"})
     ids = {
         s.name: manager.new_secret_id(ID, s.name) for s in running.settings if s.type == "secret"
     }
@@ -143,8 +145,12 @@ def load(store: Store, vault: Any, now: datetime | None = None) -> None:
             ids[name], made[name], label=f"Media library: {name}", owner=f"workload/{ID}"
         )
         doc["updated_at"] = (now - timedelta(days=30)).isoformat()
+        if name == "tmdb_key":  # taken from the household's entry (`workloads.subscribed`)
+            doc["source"] = {"service": "tmdb", "field": "api_key", "holder": "household",
+                             "found_in": "openbao-household"}  # fmt: skip
         store.put("secret", ids[name], doc)
     w = running.instantiate(ID, "Media library", values, ids)
+    w.subscriptions = {"tmdb": "household"}
     w.uses = [Use(slot="vulnerability-data", service="app"), Use(slot="ai-model", service="app")]
     w = uses.apply(w, [_advisories(store, vault, now)])
     w.host_id, w.state, w.created_by = HOST, WorkloadState.RUNNING, "anna"

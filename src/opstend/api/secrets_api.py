@@ -162,7 +162,7 @@ def routes(
             if doc.get("state") == WorkloadState.REMOVED:
                 continue
             w = Workload.model_validate(doc)
-            rows.append(config_view.summary(w, config_view.compose(rt, w, state, jobs), held))
+            rows.append(config_view.summary(w, await config_view.compose(rt, w, state, jobs), held))
         rows.sort(key=lambda r: (config_view.ORDER[r["state"]], str(r["name"]).lower()))
         return dump({"applications": rows})
 

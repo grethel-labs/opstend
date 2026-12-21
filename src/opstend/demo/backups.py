@@ -100,7 +100,9 @@ def _redefine(store: Store, w: Workload, p: dict[str, Any]) -> dict[str, Any]:
 def _configure(store: Store, w: Workload, p: dict[str, Any]) -> dict[str, Any]:
     from opstend.actions import running_adapter
 
-    new = configure.reconfigured(w, running_adapter(store, w.id), p["settings"], p["secrets"])
+    new = configure.reconfigured(
+        w, running_adapter(store, w.id), p["settings"], p["secrets"], p.get("subscriptions")
+    )
     new.message = tr("The new settings are in use.")
     new.i18n.pop("message", None)
     new.remember_texts("message")

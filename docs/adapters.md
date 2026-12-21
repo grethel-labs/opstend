@@ -138,6 +138,24 @@ settings:
 - Node feature `adapter-setting-subscription`: an adapter with the key, and an
   application installed from one, wait until every node has it.
 
+Each application chooses per service where the value comes from: **the household**, **a
+person** from the Directory, or **typed** by you instead (`subscriptions:
+{"spotify": "household"}` on `POST /api/workloads` and `…/settings`).
+
+- OpsTend looks the value up when the application is installed and when you change where
+  it comes from. It is stored like every secret of the application, with a note of
+  where it was found; starts, moves and updates use what is stored, even while the
+  password manager or the entry cannot be read.
+- When the entry changes later, OpsTend makes one job that takes the new value over:
+  tried on a copy, with a way back, approved like a change you make yourself. An entry
+  that is gone changes nothing; the tab *Settings and secrets* says *source gone* and the
+  application keeps its value.
+- A value bound to a subscription cannot be typed over; choose *typed* first. If
+  OpenBao or the password manager cannot be read at installation, nothing is installed
+  and the message says what it waits for.
+- Node feature `workload-subscriptions`: an application gets its first binding only
+  when every node knows it.
+
 ## Programs and variants
 
 One program may come in several adapters, for example with and without a graphics card.

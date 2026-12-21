@@ -78,7 +78,10 @@ def _why_not(setting: Setting) -> str | None:
 
 
 def _origin(setting: Setting, w: Workload, secret: str | None) -> str:
-    if setting.subscription is not None:
+    if (
+        setting.subscription is not None
+        and w.subscriptions.get(setting.subscription.service, "typed") != "typed"
+    ):
         return "subscription"
     if setting.type == SettingType.SECRET:
         if setting.template:
@@ -105,6 +108,7 @@ def _item(
     adapter: Adapter,
     secrets: Mapping[str, Mapping[str, Any]],
     changed: Mapping[str, str],
+    subscriptions: Mapping[str, Mapping[str, Any]],
 ) -> dict[str, Any]:
     secret = held(w, setting) if setting.type == SettingType.SECRET else None
     is_secret = setting.type == SettingType.SECRET
@@ -132,8 +136,28 @@ def _item(
         "revealable": bool(is_secret and setting.generate and not setting.template and is_set),
         "changed_at": at,
         "targets": _targets(setting, adapter),
-        # Filled by the subscriptions' lookup (docs/design-subscriptions.md).
-        "subscription": None,
+        "subscription": _subscription(setting, subscriptions),
+    }
+
+
+def _subscription(
+    setting: Setting, found: Mapping[str, Mapping[str, Any]]
+) -> dict[str, Any] | None:
+    """Where a setting bound to a subscription takes its value from
+    (`subscribed.state`): `{service, field, bound_to, found_in, state, note}`."""
+    if setting.subscription is None:
+        return None
+    service = setting.subscription.service
+    now = found.get(service) or {"bound_to": "typed", "found_in": "typed"}
+    return {
+        "service": service,
+        "field": setting.subscription.field,
+        "bound_to": now["bound_to"],
+        "found_in": now["found_in"],
+        # null, "changed", "gone", "waits" (OpenBao) or "unreadable" (password manager);
+        # `note` says it in the reader's language.
+        "state": now.get("state"),
+        "note": now.get("note"),
     }
 
 
@@ -247,6 +271,7 @@ def view(
     history: list[dict[str, Any]],
     openbao: dict[str, str],
     providers: Mapping[str, str] | None = None,
+    subscriptions: Mapping[str, Mapping[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """`GET /api/workloads/{id}/config`. `adapter` is the definition it runs, `catalog`
     the catalog's (for settings a newer version brings), `secrets` the metadata of stored
@@ -261,7 +286,7 @@ def view(
         blocks.update(_orphans(w))
     else:
         for setting in adapter.settings:
-            item = _item(setting, w, adapter, secrets, changed)
+            item = _item(setting, w, adapter, secrets, changed, subscriptions or {})
             blocks[_block_of(setting)].append(item)
             automatic = setting.generate or setting.template
             if (
@@ -376,19 +401,20 @@ def _where(rt: Any, w: Workload, state: str) -> dict[str, str]:
     return {"path": path_of(w), "state": state}
 
 
-def compose(rt: Any, w: Workload, state: str, jobs: Iterable[Any]) -> dict[str, Any]:
+async def compose(rt: Any, w: Workload, state: str, jobs: Iterable[Any]) -> dict[str, Any]:
     """`view` from what the fleet holds: the definition the application runs, the
-    metadata of its secrets (when each changed; never a value), the services it uses and
-    its jobs. `state`: `openbao_state`, asked once."""
-    from opstend.workloads import redefine
+    metadata of its secrets (when each changed; never a value), the services it uses, its
+    jobs and where its subscriptions are found now. `state`: `openbao_state`, asked once."""
+    from opstend.workloads import redefine, subscribed
 
     found = rt.adapters().get(w.adapter or "")
+    running = redefine.definition(w, found)
     stored = {sid: rt.store.get("secret", sid) for sid in w.secrets.values()}
     secrets = {sid: {"updated_at": doc.get("updated_at")} for sid, doc in stored.items() if doc}
     mine = [j.model_dump(mode="json") for j in jobs if j.target == f"workload/{w.id}"]
     return view(
         w,
-        _localized(redefine.definition(w, found)),
+        _localized(running),
         _localized(found),
         secrets=secrets,
         services=uses.status(rt, w),
@@ -398,6 +424,7 @@ def compose(rt: Any, w: Workload, state: str, jobs: Iterable[Any]) -> dict[str, 
             x.provider: (rt.store.get("workload", x.provider) or {}).get("name", x.provider)
             for x in w.wiring
         },
+        subscriptions=await subscribed.state(rt, w, running) if running else {},
     )
 
 

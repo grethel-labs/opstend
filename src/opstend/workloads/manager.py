@@ -69,6 +69,9 @@ class InstallRequest(Model):
     assessment: str | None = Field(default=None, pattern=r"^[a-f0-9]{12}$")
     # The new version of an approved adapter that waits for approval (sandbox only).
     pending: bool = False
+    # Per service of a subscription: "household", "person:<name>" or "typed" (the value
+    # is typed under `secrets` or `settings`). See `workloads.subscribed`.
+    subscriptions: dict[str, str] = Field(default_factory=dict)
     # What runs its units: a name of `backends.RUNTIMES`. Empty: the one offered first on the
     # host (Proxmox containers on a Proxmox host that offers them, else Podman).
     runtime: str | None = Field(default=None, max_length=32)

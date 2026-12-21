@@ -481,7 +481,7 @@ def _configure_effect(store: Store, p: dict[str, Any]) -> str:
     return tr(
         "Change settings of {workload}: {names}. First tried on a copy of its data",
         workload=_name(store, "workload", p["workload"]),
-        names=", ".join(sorted([*p["settings"], *p["secrets"]])),
+        names=", ".join(sorted([*p["settings"], *p["secrets"], *p.get("subscriptions", {})])),
     )
 
 
@@ -3255,8 +3255,9 @@ class LiveBackend:
             own_secrets(self.store, p["workload"], p["secrets"])
             current = ops.running(p["workload"])
             target = configure.reconfigured(
-                current, running_adapter(self.store, current.id), p["settings"], p["secrets"]
-            )
+                current, running_adapter(self.store, current.id), p["settings"], p["secrets"],
+                p.get("subscriptions"),
+            )  # fmt: skip
             return dict(await ops.configure(current, target))
         if action == "workload.egress":
             from opstend.workloads.backends.podman import PodmanBackend

@@ -107,6 +107,11 @@ def test_the_demo_shows_every_kind_of_value(client):
     assert items["admin_password"]["revealable"] is True
     assert items["database_url"]["origin"] == "composed"
     assert items["tmdb_key"]["origin"] == "subscription"
+    # Bound to the household's entry, found there and the same as it holds.
+    tmdb = items["tmdb_key"]["subscription"]
+    assert (tmdb["service"], tmdb["field"], tmdb["bound_to"]) == ("tmdb", "api_key", "household")
+    assert tmdb["found_in"] == "openbao-household"
+    assert tmdb["state"] is None and tmdb["note"] is None
     # Connected to the demo's vulnerability data service; the demo fleet has no AI models.
     assert items["vulnerability-data"]["set"] is True
     assert items["vulnerability-data"]["value"].startswith("Advisories (https://")
