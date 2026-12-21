@@ -120,7 +120,8 @@ Every entry belongs to the **household** or to one **person**.
 - Household entries are set by administrators.
 - A person's entries are set by that person (*My subscriptions*, like *My API keys*).
   Administrators see that an entry exists and which applications use it, never its
-  value.
+  value. Everyone else sees the household's entries and their own; that another person
+  has an entry for a service is nobody else's business.
 
 ### Where OpsTend looks
 
@@ -277,7 +278,7 @@ Nodes get no access to `opstend/subscriptions/`; only OpsTend reads it.
 
 | Call | Who | What |
 | --- | --- | --- |
-| `GET /api/subscriptions` | viewer | services with category, fields, who has it (`household`, people), `found_in` per holder, `used_by`; no values |
+| `GET /api/subscriptions` | viewer | services with category, fields, who has it (`household`, people), `found_in` per holder, `used_by`; no values. People as holders (and what uses their entries) only for an administrator; anyone else gets the household and themselves, with `mine` set on their own |
 | `GET /api/subscriptions/mine` | signed-in person | the same for that person only |
 | `PUT /api/subscriptions/household/{service}` | administrator | set fields in OpenBao |
 | `PUT /api/subscriptions/mine/{service}` | the person | set own fields in OpenBao |
