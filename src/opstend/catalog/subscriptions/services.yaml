@@ -1,0 +1,216 @@
+# Subscription services OpsTend knows from the start (docs/design-subscriptions.md).
+# A service: id (lower case with dashes, never changes), name, category, the internet
+# domains it signs in at (base domains, as password managers match them), and its fields
+# (username and password unless given). A fleet adds its own on the page Subscriptions.
+# A domain belongs to one service only, so that an entry of a password manager matches one
+# service. A service people sign in to with an account of several services (YouTube Music
+# with Google, Apple Music with Apple) names no domain: its entry is marked with the
+# custom field `opstend`. Only domains known for sure are listed.
+# Categories: video, anime, music, audiobooks-podcasts, books-reading, sport, live-tv,
+# games, accounts, media-data, other.
+
+# -- video -------------------------------------------------------------------------------
+- {id: netflix, name: Netflix, category: video, domains: [netflix.com]}
+- {id: prime-video, name: Amazon Prime Video, category: video, domains: [primevideo.com]}
+- {id: disney-plus, name: Disney+, category: video, domains: [disneyplus.com]}
+- {id: apple-tv-plus, name: Apple TV+, category: video, domains: []}
+- {id: max, name: Max (HBO), category: video, domains: [max.com, hbomax.com]}
+- {id: paramount-plus, name: Paramount+, category: video, domains: [paramountplus.com]}
+- {id: peacock, name: Peacock, category: video, domains: [peacocktv.com]}
+- {id: hulu, name: Hulu, category: video, domains: [hulu.com]}
+- {id: youtube, name: YouTube Premium, category: video, domains: [youtube.com]}
+- {id: discovery-plus, name: discovery+, category: video, domains: [discoveryplus.com]}
+- {id: skyshowtime, name: SkyShowtime, category: video, domains: [skyshowtime.com]}
+- {id: sky, name: WOW / Sky, category: video, domains: [wowtv.de, sky.de, sky.com, sky.at, sky.ch]}
+- {id: rtl-plus, name: RTL+, category: video, domains: [rtl.de]}
+- {id: joyn, name: Joyn, category: video, domains: [joyn.de, joyn.at, joyn.ch]}
+- {id: rakuten-tv, name: Rakuten TV, category: video, domains: [rakuten.tv]}
+- {id: mubi, name: MUBI, category: video, domains: [mubi.com]}
+- {id: canal-plus, name: Canal+, category: video, domains: [canalplus.com]}
+- {id: viaplay, name: Viaplay, category: video, domains: [viaplay.com]}
+- {id: videoland, name: Videoland, category: video, domains: [videoland.com]}
+- {id: movistar-plus, name: Movistar Plus+, category: video, domains: [movistarplus.es]}
+- {id: atresplayer, name: Atresplayer, category: video, domains: [atresplayer.com]}
+- {id: filmin, name: Filmin, category: video, domains: [filmin.es]}
+- {id: mediaset-infinity, name: Mediaset Infinity, category: video, domains: [mediasetinfinity.it]}
+- {id: britbox, name: BritBox, category: video, domains: [britbox.com, britbox.co.uk]}
+- {id: acorn-tv, name: Acorn TV, category: video, domains: [acorn.tv]}
+- {id: itvx, name: ITVX, category: video, domains: [itv.com]}
+- {id: channel-4, name: Channel 4, category: video, domains: [channel4.com]}
+- {id: bbc-iplayer, name: BBC iPlayer, category: video, domains: [bbc.co.uk]}
+- {id: stan, name: Stan, category: video, domains: [stan.com.au]}
+- {id: binge, name: Binge, category: video, domains: [binge.com.au]}
+- {id: crave, name: Crave, category: video, domains: [crave.ca]}
+- {id: jiohotstar, name: JioHotstar, category: video, domains: [hotstar.com]}
+- {id: zee5, name: ZEE5, category: video, domains: [zee5.com]}
+- {id: sonyliv, name: SonyLIV, category: video, domains: [sonyliv.com]}
+- {id: viu, name: Viu, category: video, domains: [viu.com]}
+- {id: iqiyi, name: iQIYI, category: video, domains: [iq.com, iqiyi.com]}
+- {id: wetv, name: WeTV, category: video, domains: [wetv.vip]}
+- {id: u-next, name: U-NEXT, category: video, domains: [unext.jp]}
+- {id: abema, name: ABEMA, category: video, domains: [abema.tv]}
+- {id: globoplay, name: Globoplay, category: video, domains: [globo.com]}
+- {id: shahid, name: Shahid, category: video, domains: [mbc.net]}
+- {id: starz, name: Starz, category: video, domains: [starz.com]}
+- {id: amc-plus, name: AMC+, category: video, domains: [amcplus.com]}
+- {id: shudder, name: Shudder, category: video, domains: [shudder.com]}
+- {id: criterion-channel, name: Criterion Channel, category: video, domains: [criterionchannel.com]}
+- {id: curiosity-stream, name: Curiosity Stream, category: video, domains: [curiositystream.com]}
+- {id: nebula, name: Nebula, category: video, domains: [nebula.tv]}
+- {id: dropout, name: Dropout, category: video, domains: [dropout.tv]}
+- {id: tubi, name: Tubi, category: video, domains: [tubitv.com]}
+- {id: pluto-tv, name: Pluto TV, category: video, domains: [pluto.tv]}
+- {id: plex, name: Plex, category: video, domains: [plex.tv]}
+- {id: kanopy, name: Kanopy, category: video, domains: [kanopy.com]}
+- {id: hoopla, name: Hoopla, category: video, domains: [hoopladigital.com]}
+- {id: vimeo, name: Vimeo, category: video, domains: [vimeo.com]}
+- {id: twitch, name: Twitch, category: video, domains: [twitch.tv]}
+- {id: kick, name: Kick, category: video, domains: [kick.com]}
+# public broadcasters
+- {id: ard-mediathek, name: ARD Mediathek, category: video, domains: [ardmediathek.de, ard.de]}
+- {id: zdf, name: ZDF, category: video, domains: [zdf.de]}
+- {id: arte, name: Arte, category: video, domains: [arte.tv]}
+- {id: 3sat, name: 3sat, category: video, domains: [3sat.de]}
+- {id: orf-on, name: ORF ON, category: video, domains: [orf.at]}
+- {id: srf-play, name: SRF Play (Play Suisse), category: video, domains: [srf.ch, playsuisse.ch]}
+- {id: france-tv, name: France.tv, category: video, domains: [france.tv]}
+- {id: raiplay, name: RaiPlay, category: video, domains: [raiplay.it]}
+- {id: rtve-play, name: RTVE Play, category: video, domains: [rtve.es]}
+- {id: npo-start, name: NPO Start, category: video, domains: [npostart.nl, npo.nl]}
+
+# -- anime -------------------------------------------------------------------------------
+- {id: crunchyroll, name: Crunchyroll, category: anime, domains: [crunchyroll.com]}
+- {id: hidive, name: HIDIVE, category: anime, domains: [hidive.com]}
+- {id: adn, name: ADN (Animation Digital Network), category: anime, domains: [animationdigitalnetwork.com]}
+- {id: aniverse, name: Aniverse, category: anime, domains: []}
+- {id: bilibili, name: Bilibili, category: anime, domains: [bilibili.com, bilibili.tv]}
+- {id: retrocrush, name: RetroCrush, category: anime, domains: [retrocrush.tv]}
+
+# -- music -------------------------------------------------------------------------------
+- {id: spotify, name: Spotify, category: music, domains: [spotify.com]}
+- {id: apple-music, name: Apple Music, category: music, domains: []}
+- {id: youtube-music, name: YouTube Music, category: music, domains: []}
+- {id: amazon-music, name: Amazon Music, category: music, domains: []}
+- {id: deezer, name: Deezer, category: music, domains: [deezer.com]}
+- {id: tidal, name: Tidal, category: music, domains: [tidal.com]}
+- {id: qobuz, name: Qobuz, category: music, domains: [qobuz.com]}
+- {id: soundcloud, name: SoundCloud, category: music, domains: [soundcloud.com]}
+- {id: napster, name: Napster, category: music, domains: [napster.com]}
+- {id: pandora, name: Pandora, category: music, domains: [pandora.com]}
+- {id: iheartradio, name: iHeartRadio, category: music, domains: [iheart.com]}
+- {id: siriusxm, name: SiriusXM, category: music, domains: [siriusxm.com]}
+- {id: tunein, name: TuneIn, category: music, domains: [tunein.com]}
+- {id: bandcamp, name: Bandcamp, category: music, domains: [bandcamp.com]}
+- {id: mixcloud, name: Mixcloud, category: music, domains: [mixcloud.com]}
+- {id: beatport, name: Beatport, category: music, domains: [beatport.com]}
+- {id: idagio, name: Idagio, category: music, domains: [idagio.com]}
+- {id: audiomack, name: Audiomack, category: music, domains: [audiomack.com]}
+- {id: anghami, name: Anghami, category: music, domains: [anghami.com]}
+- {id: jiosaavn, name: JioSaavn, category: music, domains: [jiosaavn.com]}
+- {id: gaana, name: Gaana, category: music, domains: [gaana.com]}
+- {id: kkbox, name: KKBOX, category: music, domains: [kkbox.com]}
+- {id: line-music, name: LINE Music, category: music, domains: [line.me]}
+- {id: netease-cloud-music, name: NetEase Cloud Music, category: music, domains: [163.com]}
+- {id: qq-music, name: QQ Music, category: music, domains: [qq.com]}
+
+# -- audiobooks and podcasts -------------------------------------------------------------
+- {id: audible, name: Audible, category: audiobooks-podcasts, domains: [audible.com, audible.de, audible.co.uk]}
+- {id: storytel, name: Storytel, category: audiobooks-podcasts, domains: [storytel.com]}
+- {id: bookbeat, name: BookBeat, category: audiobooks-podcasts, domains: [bookbeat.com]}
+- {id: nextory, name: Nextory, category: audiobooks-podcasts, domains: [nextory.com]}
+- {id: podimo, name: Podimo, category: audiobooks-podcasts, domains: [podimo.com]}
+- {id: pocket-casts, name: Pocket Casts, category: audiobooks-podcasts, domains: [pocketcasts.com]}
+- {id: libro-fm, name: Libro.fm, category: audiobooks-podcasts, domains: [libro.fm]}
+- {id: audioteka, name: Audioteka, category: audiobooks-podcasts, domains: [audioteka.com]}
+- {id: blinkist, name: Blinkist, category: audiobooks-podcasts, domains: [blinkist.com]}
+- {id: everand, name: Everand, category: audiobooks-podcasts, domains: [everand.com]}
+
+# -- books and reading -------------------------------------------------------------------
+- {id: kindle-unlimited, name: Kindle Unlimited, category: books-reading, domains: []}
+- {id: kobo-plus, name: Kobo Plus, category: books-reading, domains: [kobo.com]}
+- {id: skoobe, name: Skoobe, category: books-reading, domains: [skoobe.de]}
+- {id: readly, name: Readly, category: books-reading, domains: [readly.com]}
+- {id: tolino, name: tolino, category: books-reading, domains: [mytolino.com]}
+- {id: onleihe, name: Onleihe, category: books-reading, domains: [onleihe.de]}
+- {id: libby, name: Libby (OverDrive), category: books-reading, domains: [libbyapp.com, overdrive.com]}
+- {id: perlego, name: Perlego, category: books-reading, domains: [perlego.com]}
+
+# -- sport -------------------------------------------------------------------------------
+- {id: dazn, name: DAZN, category: sport, domains: [dazn.com]}
+- {id: sky-sport, name: Sky Sport / WOW Sport, category: sport, domains: []}
+- {id: magentasport, name: MagentaSport, category: sport, domains: [magentasport.de]}
+- {id: dyn, name: Dyn, category: sport, domains: [dyn.sport]}
+- {id: sportdeutschland-tv, name: Sportdeutschland.TV, category: sport, domains: [sportdeutschland.tv]}
+- {id: eurosport, name: Eurosport, category: sport, domains: [eurosport.com]}
+- {id: espn-plus, name: ESPN+, category: sport, domains: [espn.com]}
+- {id: nfl-plus, name: NFL+, category: sport, domains: [nfl.com]}
+- {id: nba-league-pass, name: NBA League Pass, category: sport, domains: [nba.com]}
+- {id: mlb-tv, name: MLB.TV, category: sport, domains: [mlb.com]}
+- {id: nhl-tv, name: NHL.TV, category: sport, domains: [nhl.com]}
+- {id: f1-tv, name: F1 TV, category: sport, domains: [formula1.com]}
+- {id: motogp-videopass, name: MotoGP VideoPass, category: sport, domains: [motogp.com]}
+- {id: ufc-fight-pass, name: UFC Fight Pass, category: sport, domains: [ufcfightpass.com]}
+- {id: tennis-tv, name: Tennis TV, category: sport, domains: [tennistv.com]}
+- {id: tnt-sports, name: TNT Sports, category: sport, domains: [tntsports.co.uk]}
+- {id: bein-connect, name: beIN Connect, category: sport, domains: []}
+- {id: flosports, name: FloSports, category: sport, domains: [flosports.tv]}
+- {id: fubo, name: Fubo, category: sport, domains: [fubo.tv]}
+
+# -- live TV -----------------------------------------------------------------------------
+- {id: magentatv, name: MagentaTV, category: live-tv, domains: [telekom.de]}
+- {id: waipu-tv, name: waipu.tv, category: live-tv, domains: [waipu.tv]}
+- {id: zattoo, name: Zattoo, category: live-tv, domains: [zattoo.com]}
+- {id: hd-plus, name: HD+, category: live-tv, domains: [hd-plus.de]}
+- {id: vodafone-gigatv, name: Vodafone GigaTV, category: live-tv, domains: [vodafone.de]}
+- {id: o2-tv, name: O2 TV, category: live-tv, domains: [o2online.de]}
+- {id: 1and1-tv, name: 1&1 TV, category: live-tv, domains: [1und1.de]}
+- {id: youtube-tv, name: YouTube TV, category: live-tv, domains: []}
+- {id: sling-tv, name: Sling TV, category: live-tv, domains: [sling.com]}
+- {id: philo, name: Philo, category: live-tv, domains: [philo.com]}
+- {id: sky-go, name: Sky Go, category: live-tv, domains: []}
+
+# -- games -------------------------------------------------------------------------------
+- {id: xbox-game-pass, name: Xbox Game Pass, category: games, domains: [xbox.com]}
+- {id: playstation-plus, name: PlayStation Plus, category: games, domains: [playstation.com]}
+- {id: nintendo-switch-online, name: Nintendo Switch Online, category: games, domains: [nintendo.com]}
+- {id: geforce-now, name: GeForce NOW, category: games, domains: [nvidia.com]}
+- {id: steam, name: Steam, category: games, domains: [steampowered.com, steamcommunity.com]}
+- {id: epic-games, name: Epic Games, category: games, domains: [epicgames.com]}
+- {id: gog, name: GOG, category: games, domains: [gog.com]}
+- {id: ea-play, name: EA Play, category: games, domains: [ea.com]}
+- {id: ubisoft-plus, name: Ubisoft+, category: games, domains: [ubisoft.com]}
+- {id: battle-net, name: Battle.net, category: games, domains: [battle.net, blizzard.com]}
+- {id: amazon-luna, name: Amazon Luna, category: games, domains: []}
+- {id: apple-arcade, name: Apple Arcade, category: games, domains: []}
+- {id: google-play-pass, name: Google Play Pass, category: games, domains: []}
+- {id: boosteroid, name: Boosteroid, category: games, domains: [boosteroid.com]}
+- {id: shadow, name: Shadow, category: games, domains: [shadow.tech]}
+- {id: humble-choice, name: Humble Choice, category: games, domains: [humblebundle.com]}
+
+# -- accounts for several services -------------------------------------------------------
+- {id: google, name: Google, category: accounts, domains: [google.com]}
+- {id: apple, name: Apple, category: accounts, domains: [apple.com, icloud.com]}
+- {id: amazon, name: Amazon, category: accounts, domains: [amazon.com, amazon.de]}
+- {id: microsoft, name: Microsoft, category: accounts, domains: [microsoft.com, live.com]}
+- {id: meta, name: Meta, category: accounts, domains: [facebook.com, meta.com]}
+- {id: samsung, name: Samsung, category: accounts, domains: [samsung.com]}
+
+# -- media data and APIs -----------------------------------------------------------------
+- {id: tmdb, name: The Movie Database (TMDB), category: media-data, domains: [themoviedb.org], fields: [api_key]}
+- {id: thetvdb, name: TheTVDB, category: media-data, domains: [thetvdb.com], fields: [api_key]}
+- {id: trakt, name: Trakt, category: media-data, domains: [trakt.tv], fields: [client_id, client_secret]}
+- {id: opensubtitles, name: OpenSubtitles, category: media-data, domains: [opensubtitles.com, opensubtitles.org], fields: [username, password, api_key]}
+- {id: fanart-tv, name: fanart.tv, category: media-data, domains: [fanart.tv], fields: [api_key]}
+- {id: omdb, name: OMDb, category: media-data, domains: [omdbapi.com], fields: [api_key]}
+- {id: last-fm, name: Last.fm, category: media-data, domains: [last.fm], fields: [api_key, client_secret]}
+- {id: listenbrainz, name: ListenBrainz, category: media-data, domains: [listenbrainz.org], fields: [token]}
+- {id: musicbrainz, name: MusicBrainz, category: media-data, domains: [musicbrainz.org]}
+- {id: discogs, name: Discogs, category: media-data, domains: [discogs.com], fields: [token]}
+- {id: spotify-for-developers, name: Spotify for Developers, category: media-data, domains: [], fields: [client_id, client_secret]}
+- {id: youtube-data-api, name: YouTube Data API, category: media-data, domains: [], fields: [api_key]}
+- {id: anilist, name: AniList, category: media-data, domains: [anilist.co], fields: [client_id, client_secret]}
+- {id: myanimelist, name: MyAnimeList, category: media-data, domains: [myanimelist.net], fields: [client_id]}
+- {id: kitsu, name: Kitsu, category: media-data, domains: [kitsu.app, kitsu.io]}
+- {id: simkl, name: SIMKL, category: media-data, domains: [simkl.com], fields: [client_id, client_secret]}
+- {id: igdb, name: IGDB, category: media-data, domains: [igdb.com], fields: [client_id, client_secret]}
+- {id: google-books, name: Google Books, category: media-data, domains: [], fields: [api_key]}

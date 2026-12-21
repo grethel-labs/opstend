@@ -184,7 +184,8 @@ subscriptions* for every signed-in person.
 
 ### The list of services
 
-`src/opstend/catalog/subscriptions.yaml`:
+`src/opstend/catalog/subscriptions/services.yaml` (a folder of its own: the YAML files
+directly in `catalog/` are adapters):
 
 ```yaml
 - id: spotify
