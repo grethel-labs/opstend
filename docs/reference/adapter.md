@@ -445,7 +445,7 @@ fleet, an adapter that says any of this is not stored; update that node first.
 | `env` | string |  | The environment variable that receives the value |
 | `service` | string |  | Which service receives it; all services when empty |
 | `also` | list of Target |  | Further variables that receive the same value, e.g. the database's own name for the password |
-| `generate` | boolean | `false` | Secrets only: made up by OpsTend when left empty, and never shown. Use it for passwords programs use among themselves, never for one a person signs in with. |
+| `generate` | boolean | `false` | Secrets only: made up by OpsTend when left empty, kept and never made anew. It is in no setting, job or log; an administrator can show it under Generated secrets on the application's page, and each time is recorded. Use it for passwords programs use among themselves and for a first password of the application's own page; a password a person already has is typed instead. |
 | `template` | string |  | Secrets only: composed from other settings, e.g. `postgres://app:{db_password}@db/app` |
 | `apply` | Apply |  | An action of the adapter that passes the value on to software that keeps it in its own database: called after the health checks with `{"value": ...}` on stdin (see *How a value reaches the application*). Not on a composed secret. Node feature `adapter-setting-apply` |
 | `subscription` | Subscription |  | Filled from a subscription credential of the household or a person. Every field but `username` makes the setting a secret. Node feature `adapter-setting-subscription` |

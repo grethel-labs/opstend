@@ -537,7 +537,7 @@ ADAPTER_DOCS = {
     "Setting.env": "The environment variable that receives the value",
     "Setting.service": "Which service receives it; all services when empty",
     "Setting.also": "Further variables that receive the same value, e.g. the database's own name for the password",
-    "Setting.generate": "Secrets only: made up by OpsTend when left empty, and never shown. Use it for passwords programs use among themselves, never for one a person signs in with.",
+    "Setting.generate": "Secrets only: made up by OpsTend when left empty, kept and never made anew. It is in no setting, job or log; an administrator can show it under Generated secrets on the application's page, and each time is recorded. Use it for passwords programs use among themselves and for a first password of the application's own page; a password a person already has is typed instead.",
     "Setting.template": "Secrets only: composed from other settings, e.g. `postgres://app:{db_password}@db/app`",
     "Setting.apply": 'An action of the adapter that passes the value on to software that keeps it in its own database: called after the health checks with `{"value": ...}` on stdin (see *How a value reaches the application*). Not on a composed secret. Node feature `adapter-setting-apply`',
     "Setting.subscription": "Filled from a subscription credential of the household or a person. Every field but `username` makes the setting a secret. Node feature `adapter-setting-subscription`",
