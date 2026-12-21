@@ -2281,6 +2281,7 @@
  "Waiting for you": "Esperándote",
  "Waiting: {names}": "Esperando: {names}",
  "Waits for approval": "Espera aprobación",
+ "Cleared away at {time} if not started": "Se elimina a las {time} si no se inicia",
  "Open the job": "Abrir la tarea",
  "Not started": "No iniciado",
  "Not started: declined": "No iniciado: rechazado",

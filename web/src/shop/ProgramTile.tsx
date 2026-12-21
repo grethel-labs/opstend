@@ -39,7 +39,9 @@ export function ProgramTile({ program: p, canAct, onPromote, onTake }: { program
   const sandbox = inst?.environment === "sandbox";
   const state = useInstanceState()(inst ?? ({ workload: "", state: "running" } as Instance));
   const idle = inst !== undefined && state.notRunning;
-  const until = sandbox && inst?.expires_at ? t("Sandbox until {time}", { time: new Date(inst.expires_at).toLocaleTimeString(lang, { hour: "2-digit", minute: "2-digit" }) }) : null;
+  const clock = inst?.expires_at ? new Date(inst.expires_at).toLocaleTimeString(lang, { hour: "2-digit", minute: "2-digit" }) : null;
+  // A draft has not started: its time says when it is cleared away, not when a running sandbox ends.
+  const until = sandbox && clock ? (idle ? t("Cleared away at {time} if not started", { time: clock }) : t("Sandbox until {time}", { time: clock })) : null;
   const variant = inst?.variant ? p.variants.find((v) => v.adapter === inst.variant)?.label : null;
   const meta = [categoryName(p.category), variant].filter(Boolean).join(" · ");
   const w = p.waiting;
