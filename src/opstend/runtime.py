@@ -2685,6 +2685,7 @@ class Runtime:
             self.reconciler.propose(obs),
             busy=self.reconciler.busy(obs),
             gone=self.reconciler.gone(obs, datetime.now(UTC)),
+            known={w["id"] for w in obs.workloads},
         )
         if (apps := await asyncio.to_thread(secretstore.waits_for_a_person, self)) is not None:
             found.append(

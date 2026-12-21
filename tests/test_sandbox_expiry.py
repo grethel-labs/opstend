@@ -183,3 +183,49 @@ async def test_a_sandbox_whose_time_is_over_is_not_started_again(rt):
     with pytest.raises(RuntimeError, match="install it again"):
         await rt.backend._workload("workload.deploy", {"workload": sbx.id, "host": sbx.host_id})
     assert rt.store.get("workload", sbx.id)["state"] == "removed"
+
+
+async def _ran(reconciler, target, action, key=None):
+    job = Job(title=f"{action} {target}", category="deploy", target=f"workload/{target}",
+              steps=[Step(action=action, params={"workload": target})], idempotency_key=key)  # fmt: skip
+    job = await reconciler.engine.preview(job, auto_approve=True)
+    assert (await reconciler.engine.run(job.id)).state == JobState.SUCCEEDED
+
+
+async def test_a_sandbox_forgotten_after_its_expiry_still_takes_its_start_with_it():
+    # Seen live on 1.92.2: removed with its data, the expired draft is forgotten soon
+    # after (no entry left), so its state cannot say that it is gone.
+    r = _engine()
+    jid = await _waiting(r, "whoami-sbx", "workload.deploy")
+    await _ran(r, "whoami-sbx", "workload.remove", key="sandbox:whoami-sbx")
+    await r.act([], NOW, gone=r.gone(_obs(), NOW), known=set())
+    job = r.engine.get(jid)
+    assert job.state == JobState.CANCELLED
+    assert job.message == "The sandbox expired before it was approved."
+
+
+async def test_a_forgotten_sandbox_that_ran_ends_with_its_time():
+    r = _engine()
+    jid = await _waiting(r, "whoami-sbx", "workload.update")
+    await _ran(r, "whoami-sbx", "workload.deploy")
+    await _ran(r, "whoami-sbx", "workload.remove", key="sandbox:whoami-sbx")
+    await r.act([], NOW, gone=r.gone(_obs(), NOW), known=set())
+    assert r.engine.get(jid).message == "The time of the sandbox is over."
+
+
+async def test_a_forgotten_application_takes_its_waiting_jobs_with_it():
+    r = _engine()
+    update = await _waiting(r, "wiki", "workload.update")
+    restore = await _waiting(r, "wiki", "workload.restore")
+    there = await _waiting(r, "kuma", "workload.update")
+    await r.act([], NOW, gone={}, known={"kuma"})
+    assert r.engine.get(update).message == "The application was removed."
+    assert r.engine.get(restore).state == JobState.AWAITING_APPROVAL  # a way back
+    assert r.engine.get(there).state == JobState.AWAITING_APPROVAL
+
+
+async def test_without_knowing_the_applications_nothing_is_taken_for_forgotten():
+    r = _engine()
+    jid = await _waiting(r, "wiki", "workload.update")
+    await r.act([], NOW, gone={})
+    assert r.engine.get(jid).state == JobState.AWAITING_APPROVAL

@@ -174,6 +174,18 @@ def _ours(text: str) -> str:
     return tr("Details: {details}", details=text)
 
 
+def _forgotten(workload_id: str, jobs: list[Job]) -> str:
+    """Why the jobs of an application that was forgotten end: its jobs still tell whether
+    it was a sandbox that expired (its removal "sandbox:<id>") and whether it ever started."""
+    target = f"workload/{workload_id}"
+    done = [j for j in jobs if j.target == target and j.state == JobState.SUCCEEDED]
+    if not any(j.idempotency_key == f"sandbox:{workload_id}" for j in done):
+        return tr("The application was removed.")
+    if any(s.action == "workload.deploy" for j in done for s in j.steps):
+        return tr("The time of the sandbox is over.")
+    return tr("The sandbox expired before it was approved.")
+
+
 def _incident(
     p: Proposal, ident: str, then: str, state: str, urgent_only: bool = False
 ) -> Incident:
@@ -708,12 +720,15 @@ class Reconciler:
         now: datetime | None = None,
         busy: Collection[str] = (),
         gone: Mapping[str, str] | None = None,
+        known: Collection[str] | None = None,
     ) -> list[Incident]:
         """Turn proposals into jobs; one that cannot be previewed is left to a person.
         `busy`: targets whose jobs stay as they are, whether proposed now or not. `gone`:
-        applications that are gone, with why the jobs that need them end."""
+        applications that are gone, with why the jobs that need them end. `known`: the
+        ids of every application there is; one not among them was forgotten (removed
+        with its data, nothing left of it) and is gone as well."""
         now = now or datetime.now(UTC)
-        await self._withdraw_for_gone(gone or {})
+        await self._withdraw_for_gone(gone or {}, known)
         await self._withdraw_outdated(proposals, now, busy)
         incidents: list[Incident] = []
         for p in proposals:
@@ -724,15 +739,24 @@ class Reconciler:
                 incidents.append(_incident(p, p.key or p.target, reason, "needs_operator"))
         return incidents
 
-    async def _withdraw_for_gone(self, gone: Mapping[str, str]) -> None:
+    async def _withdraw_for_gone(
+        self, gone: Mapping[str, str], known: Collection[str] | None = None
+    ) -> None:
         """A job waiting to work on an application that is gone ends, whoever asked for
         it: approved, it would make the application again or fail (a sandbox started for
         a moment after its time). Removing it and the ways back stay."""
+        history: list[Job] | None = None  # read only when an application was forgotten
         for job in self.engine.list(open_only=True):
-            why = gone.get(job.target)
-            if why is None or job.state not in (JobState.AWAITING_APPROVAL, JobState.SCHEDULED):
+            if job.state not in (JobState.AWAITING_APPROVAL, JobState.SCHEDULED):
                 continue
-            if any(s.action in NEEDS_THE_APPLICATION for s in job.steps):
+            if not any(s.action in NEEDS_THE_APPLICATION for s in job.steps):
+                continue
+            why = gone.get(job.target)
+            wid = job.target.removeprefix("workload/")
+            if why is None and known is not None and job.target != wid and wid not in known:
+                history = history if history is not None else self.engine.list()
+                why = _forgotten(wid, history)
+            if why is not None:
                 await self.engine.withdraw(job.id, why)
 
     async def _withdraw_outdated(
