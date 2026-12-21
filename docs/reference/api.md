@@ -81,6 +81,9 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `DELETE /api/subscriptions/mine/{service}` | signed-in person (web app only) | Remove your own credentials for a service |
 | `POST /api/subscriptions/mine/{service}/reveal` | signed-in person (web app only) | One field of your own credentials, in the web app |
 | `POST /api/subscriptions/services` | admin | Add a service of this fleet's own (one the shipped list lacks) |
+| `GET /api/subscriptions/vault` | admin | The password manager as a source: whether it is connected (`connected`), its `state` (pending, ok, setup, sign_in_failed, wrong_role, unreachable, unsupported), the organisation, the collections OpsTend sees, when it was read last, and what `needs_you` (a collection missing, a name that fits no person, an entry several services could be) |
+| `PUT /api/subscriptions/vault` | admin | Connect the password manager (`connected: true` with the organisation, the personal API key of OpsTend's own account - `client_id`, `client_secret` - and its master password), or disconnect it (`connected: false`) |
+| `POST /api/subscriptions/sync` | operator | Read the password manager now instead of at its next quarter hour |
 | `GET /api/users` | admin (web app only) | The accounts, without anything secret |
 | `POST /api/users` | admin (web app only) | Add an account: `viewer` sees, `operator` also changes and approves, `admin` also manages accounts, the cluster and settings |
 | `PUT /api/users/{user_id}` | admin (web app only) | Change someone's role, give them a new password or remove their second factor (for a lost phone) |
@@ -2010,6 +2013,44 @@ Body (`NewService`):
 | `domains` | list of string |  | Where the service signs in, like example.com |
 | `fields` | list of string |  |  |
 
+### `GET /api/subscriptions/vault`
+
+The password manager as a source: whether it is connected (`connected`), its
+`state` (pending, ok, setup, sign_in_failed, wrong_role, unreachable,
+unsupported), the organisation, the collections OpsTend sees, when it was read
+last, and what `needs_you` (a collection missing, a name that fits no person, an
+entry several services could be). Never a value.
+
+Role: **admin**.
+
+### `PUT /api/subscriptions/vault`
+
+Connect the password manager (`connected: true` with the organisation, the
+personal API key of OpsTend's own account - `client_id`, `client_secret` - and its
+master password), or disconnect it (`connected: false`). Answers the job that does
+it, waiting for approval; the sign-in is kept sealed until then and is never
+answered, logged or recorded.
+
+Role: **admin**.
+
+Body (`opstend__subscriptions__vault__job__Connection`):
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `connected` | boolean | **required** |  |
+| `organisation` | string | `"OpsTend"` |  |
+| `client_id` | string |  |  |
+| `client_secret` | string |  |  |
+| `password` | string |  |  |
+
+### `POST /api/subscriptions/sync`
+
+Read the password manager now instead of at its next quarter hour. Answers its
+`state`, when it was read (`last_sync`) and how many entries changed; who has
+which collection stays with `GET /api/subscriptions/vault` (administrators).
+
+Role: **operator**.
+
 ## Vulnerability data
 
 ### `GET /api/vulnerability-data`
@@ -3510,7 +3551,7 @@ Body (`InstallRequest`):
 | `resources` | Resources |  |  |
 | `devices` | list of DeviceRequest |  |  |
 | `network` | NetworkPolicy |  |  |
-| `connections` | list of Connection |  |  |
+| `connections` | list of opstend__workloads__models__Connection |  |  |
 | `environment` | Environment | `"sandbox"` |  |
 | `sandbox_hours` | integer | `4` |  |
 | `host` | string |  |  |
@@ -3597,7 +3638,7 @@ Body (`InstallRequest`):
 | `resources` | Resources |  |  |
 | `devices` | list of DeviceRequest |  |  |
 | `network` | NetworkPolicy |  |  |
-| `connections` | list of Connection |  |  |
+| `connections` | list of opstend__workloads__models__Connection |  |  |
 | `environment` | Environment | `"sandbox"` |  |
 | `sandbox_hours` | integer | `4` |  |
 | `host` | string |  |  |
@@ -3861,7 +3902,7 @@ Body (`NetworkChange`):
 | Field | Type | Default | Meaning |
 | --- | --- | --- | --- |
 | `network` | NetworkPolicy | **required** |  |
-| `connections` | list of Connection |  |  |
+| `connections` | list of opstend__workloads__models__Connection |  |  |
 
 ### `GET /api/workloads/{workload_id}/emergency`
 

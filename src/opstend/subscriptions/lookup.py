@@ -17,7 +17,6 @@ what an application runs with.
 
 from __future__ import annotations
 
-import importlib
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Literal, Protocol
@@ -25,6 +24,7 @@ from typing import TYPE_CHECKING, Literal, Protocol
 from opstend import openbao
 from opstend.i18n import tr
 from opstend.subscriptions import services, store
+from opstend.subscriptions.vault.errors import VaultUnavailable
 
 if TYPE_CHECKING:
     from opstend.runtime import Runtime
@@ -51,8 +51,8 @@ class VaultSource(Protocol):
     `holder` is `"household"` or `"person:<name>"`, as in `resolve`; the source maps it
     to its collection. Answers the service's fields found (empty ones may be left out),
     None when the collection has no single
-    entry for it (or several). Raises `VaultUnavailable` (of opstend.subscriptions.vault)
-    when Vaultwarden cannot be read: the lookup then stops with SourceUnavailable("vault")."""
+    entry for it (or several). Raises `VaultUnavailable` when Vaultwarden cannot be
+    read: the lookup then stops with SourceUnavailable("vault")."""
 
     async def find(
         self, rt: Runtime, holder: str, service: services.Service
@@ -60,21 +60,10 @@ class VaultSource(Protocol):
 
 
 def vault_source(rt: Runtime) -> VaultSource | None:
-    """The Vaultwarden bridge, when one is connected. None until it is built."""
-    return None
+    """The password manager, when one is connected; None otherwise."""
+    from opstend.subscriptions import vault
 
-
-def _vault_errors() -> tuple[type[Exception], ...]:
-    """What a source of Vaultwarden raises when it cannot be read; anything else is a
-    fault of the program and is not hidden as "unavailable"."""
-    try:
-        module = importlib.import_module("opstend.subscriptions.vault")
-    except ImportError:
-        return (SourceUnavailable,)
-    return (
-        SourceUnavailable,
-        *([module.VaultUnavailable] if hasattr(module, "VaultUnavailable") else []),
-    )
+    return vault.vault_source(rt)
 
 
 def _complete(fields: dict[str, str] | None, need: tuple[str, ...]) -> dict[str, str] | None:
@@ -104,7 +93,7 @@ async def resolve(
         for asked, where in stages:
             try:
                 got = _complete(await vault.find(rt, asked, known), wanted)
-            except _vault_errors() as exc:
+            except (VaultUnavailable, SourceUnavailable) as exc:
                 # Only the kind: the original's text may hold an entry of the vault.
                 said = tr("Vaultwarden could not be read ({error}).", error=type(exc).__name__)
                 raise SourceUnavailable("vault", said) from None

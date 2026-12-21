@@ -928,7 +928,7 @@ def build_app(rt: Runtime, sessions: Sessions | None = None) -> FastAPI:
     tokens_allowed = token_settings.routes(app, rt, admin, interactive)
     account_api.routes(app, rt, sessions, person)
     ai_keys_api.routes(app, rt, person)
-    subscriptions_api.routes(app, rt, viewer, admin, interactive, person)
+    subscriptions_api.routes(app, rt, viewer, operator, admin, interactive, person)
     users_api.routes(app, rt, sessions, interactive, person)
     disaster_api.routes(app, rt, sessions, admin, interactive)
     offsite_api.routes(app, rt, sessions, admin, operator, interactive)

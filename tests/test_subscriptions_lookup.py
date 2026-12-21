@@ -6,8 +6,6 @@ See docs/design-subscriptions.md: entries of the household and of each person be
 """
 
 import json
-import sys
-import types
 
 import pytest
 from fastapi.testclient import TestClient
@@ -17,6 +15,7 @@ from opstend import openbao, secretstore
 from opstend.api.app import build_app
 from opstend.api.auth import hash_password
 from opstend.subscriptions import lookup, services, store
+from opstend.subscriptions.vault.errors import VaultUnavailable
 
 SECRET = "made-up-lab-password-1"  # a made-up test value, never a real credential
 
@@ -219,18 +218,6 @@ async def test_an_incomplete_vault_entry_falls_through_to_openbao(rt, bao, monke
     assert (await lookup.resolve(rt, "spotify", "household")).found_in == "openbao-household"
 
 
-class VaultUnavailable(Exception):
-    """As V's module raises it."""
-
-
-@pytest.fixture
-def vault_module(monkeypatch):
-    module = types.ModuleType("opstend.subscriptions.vault")
-    module.VaultUnavailable = VaultUnavailable
-    monkeypatch.setitem(sys.modules, "opstend.subscriptions.vault", module)
-    return module
-
-
 class Down(Vault):
     def __init__(self, error):
         super().__init__({})
@@ -240,7 +227,7 @@ class Down(Vault):
         raise self.error
 
 
-async def test_a_vault_that_cannot_be_read_stops_the_lookup(rt, bao, monkeypatch, vault_module):
+async def test_a_vault_that_cannot_be_read_stops_the_lookup(rt, bao, monkeypatch):
     await in_use(rt, bao)
     await store.put(rt, "household", "spotify", {"username": "home", "password": SECRET}, "ada")
     error = VaultUnavailable("entry spotify: password " + SECRET)
@@ -252,15 +239,15 @@ async def test_a_vault_that_cannot_be_read_stops_the_lookup(rt, bao, monkeypatch
     assert caught.value.__suppress_context__
 
 
-async def test_a_fault_of_the_vault_source_is_not_hidden(rt, bao, monkeypatch, vault_module):
+async def test_a_fault_of_the_vault_source_is_not_hidden(rt, bao, monkeypatch):
     await in_use(rt, bao)
     monkeypatch.setattr(lookup, "vault_source", lambda rt: Down(KeyError("collectionIds")))
     with pytest.raises(KeyError):
         await lookup.resolve(rt, "spotify", "household")
 
 
-async def test_without_a_vault_the_lookup_starts_at_openbao():
-    assert lookup.vault_source(real_runtime()) is None
+async def test_without_a_connected_vault_the_lookup_starts_at_openbao(rt):
+    assert lookup.vault_source(rt) is None
 
 
 # -- in the demo -----------------------------------------------------------------------

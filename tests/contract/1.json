@@ -543,6 +543,10 @@
    "required": [],
    "body": []
   },
+  "GET /api/subscriptions/vault": {
+   "required": [],
+   "body": []
+  },
   "GET /api/system-services": {
    "required": [],
    "body": []
@@ -2371,6 +2375,10 @@
     "name"
    ]
   },
+  "POST /api/subscriptions/sync": {
+   "required": [],
+   "body": []
+  },
   "POST /api/tokens": {
    "required": [
     "body:name"
@@ -2992,6 +3000,18 @@
    ],
    "body": [
     "fields"
+   ]
+  },
+  "PUT /api/subscriptions/vault": {
+   "required": [
+    "body:connected"
+   ],
+   "body": [
+    "client_id",
+    "client_secret",
+    "connected",
+    "organisation",
+    "password"
    ]
   },
   "PUT /api/tokens/settings": {
