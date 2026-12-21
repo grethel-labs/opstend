@@ -1935,6 +1935,25 @@
     "passwords"
    ]
   },
+  "POST /api/proxmox/firewall/{cluster_id}/check": {
+   "required": [
+    "path:cluster_id",
+    "body:scope"
+   ],
+   "body": [
+    "add_rules",
+    "aliases",
+    "deadline",
+    "groups",
+    "ipsets",
+    "management",
+    "name",
+    "options",
+    "rules",
+    "scope",
+    "services"
+   ]
+  },
   "POST /api/proxmox/firewall/{cluster_id}/jobs": {
    "required": [
     "path:cluster_id",

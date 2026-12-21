@@ -11,7 +11,7 @@ from fastapi import Depends, FastAPI, HTTPException, Request
 from pydantic import BaseModel, Field, SecretStr
 
 from opstend.adapters.proxmox import Proxmox, ProxmoxError
-from opstend.core.jobs import Job, JobError, Step
+from opstend.core.jobs import Context, Job, JobError, Step
 from opstend.core.models import Guest
 from opstend.demo import proxmox as demo
 from opstend.i18n import tr, trn
@@ -253,6 +253,15 @@ def routes(
         await rt.engine._save(created)
         return dump(created)
 
+    def firewall_name(cluster_id: str) -> str:
+        """The Proxmox system a name means (a node's name, or the only one there is)."""
+        if rt.demo:
+            return cluster_id
+        try:
+            return firewall_job.cluster_of(rt, cluster_id)
+        except ChangeError as exc:
+            raise HTTPException(404, str(exc)) from exc
+
     def firewall_client(cluster_id: str) -> Proxmox:
         found = rt.proxmox_adapter(cluster_id)
         if rt.demo or not isinstance(found, Proxmox):
@@ -262,7 +271,7 @@ def routes(
     @app.get("/api/proxmox/firewall/{cluster_id}")
     async def firewall_of(cluster_id: str, _: Any = Depends(viewer)) -> Any:
         """The Proxmox firewall of one system: every level with what it holds, as read now."""
-        pve = firewall_client(cluster_id)
+        pve = firewall_client(firewall_name(cluster_id))
         try:
             view = await firewall.read(pve)
         except (ProxmoxError, OSError) as exc:
@@ -302,14 +311,36 @@ def routes(
         changes rule by rule, and a person approves it. Turning a firewall on for the first
         time keeps the web interface and OpsTend reachable and is taken back by the host
         itself unless OpsTend confirms it."""
+        job = await firewall_job_for(cluster_id, body, request, s)
+        try:
+            return dump(await rt.engine.preview(job))
+        except (ChangeError, JobError) as exc:
+            raise HTTPException(422, str(exc)) from exc
+
+    async def firewall_job_for(cluster_id: str, body: Change, request: Request, s: Any) -> Job:
+        cluster_id = firewall_name(cluster_id)
         firewall_client(cluster_id)
         person = [request.client.host] if request.client else []
         reach = await firewall_job.reaching(rt, cluster_id) if body.scope != "guest" else {}
         try:
-            job = firewall_job.build(rt, cluster_id, body, s.user, person, reach)
-            return dump(await rt.engine.preview(job))
+            return firewall_job.build(rt, cluster_id, body, s.user, person, reach)
         except (ChangeError, JobError) as exc:
             raise HTTPException(422, str(exc)) from exc
+
+    @app.post("/api/proxmox/firewall/{cluster_id}/check")
+    async def firewall_check(
+        cluster_id: str, body: Change, request: Request, s: Any = Depends(operator)
+    ) -> Any:
+        """Whether a firewall change could be prepared, and its preview - without
+        preparing anything (for Zorec's button, before it is offered)."""
+        job = await firewall_job_for(cluster_id, body, request, s)
+        step = job.steps[0]
+        ctx = Context(job=job, store=rt.store, log=lambda m: None)
+        try:
+            effect = await rt.engine.registry.get(step.action).preview(step.params, ctx)
+        except (ChangeError, JobError) as exc:
+            raise HTTPException(422, str(exc)) from exc
+        return {"cluster": step.params["cluster"], "effect": effect}
 
 
 async def _form(

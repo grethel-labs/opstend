@@ -129,6 +129,39 @@ async def reaching(rt: Runtime, cluster: str) -> dict[str, str]:
     return {r.network: r.why for r in found}
 
 
+def cluster_of(rt: Any, name: str) -> str:
+    """The Proxmox system a name means: its cluster name, one of its nodes (by name or
+    id), or - when OpsTend knows only one - that one. Raises `ChangeError` naming the
+    systems there are."""
+    rt.refresh_integrations()
+    clusters = sorted(
+        key.split(":")[1]
+        for key in rt.integrations.compute
+        if key.startswith("pve:") and key.count(":") == 2
+    )
+    wanted = name.strip()
+    if wanted in clusters:
+        return wanted
+    for doc in rt.store.list("host"):
+        host = str(doc.get("id") or "")
+        parts = host.split(":")
+        if len(parts) == 4 and parts[0] == "pve" and parts[2] == "node":
+            if wanted.casefold() in (host.casefold(), parts[3].casefold()) or (
+                wanted.casefold() == str(doc.get("name") or "").casefold()
+            ):
+                if parts[1] in clusters:
+                    return parts[1]
+    if len(clusters) == 1:
+        return clusters[0]
+    raise ChangeError(
+        tr(
+            "No Proxmox system is called {name}. There are: {names}.",
+            name=wanted[:60],
+            names=", ".join(clusters) or tr("none"),
+        )
+    )
+
+
 def _net(value: str) -> str | None:
     try:
         return str(ipaddress.ip_network(value.strip(), strict=False))
