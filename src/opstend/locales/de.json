@@ -2652,6 +2652,7 @@
  "This backup is not complete. Choose another one.": "Dieses Backup ist nicht vollständig. Wähle ein anderes.",
  "Only a running application can be changed like this. Start it first.": "Nur eine laufende Anwendung lässt sich so ändern. Starte sie zuerst.",
  "The adapter of this application is gone. Install it again from the catalog.": "Der Adapter dieser Anwendung ist weg. Installiere ihn erneut aus dem Katalog.",
+ "Only an administrator or {person} can let an application use {person}'s entry.": "Nur ein Administrator oder {person} kann eine Anwendung den Eintrag von {person} nutzen lassen.",
  "A newer change of the subscription's entry replaces this job.": "Eine neuere Änderung am Eintrag des Abos ersetzt diesen Auftrag.",
  "Nothing is stored for {service} ({holder}). Add it under Subscriptions or type the value instead.": "Für {service} ({holder}) ist nichts hinterlegt. Trage es unter Abos ein oder gib den Wert selbst ein.",
  "Source gone: the entry is no longer there; the application keeps its value.": "Quelle weg: Der Eintrag ist nicht mehr da; die Anwendung behält ihren Wert.",

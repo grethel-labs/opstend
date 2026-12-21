@@ -140,7 +140,9 @@ settings:
 
 Each application chooses per service where the value comes from: **the household**, **a
 person** from the Directory, or **typed** by you instead (`subscriptions:
-{"spotify": "household"}` on `POST /api/workloads` and `…/settings`).
+{"spotify": "household"}` on `POST /api/workloads` and `…/settings`). An operator
+chooses the household or *typed*; a person's entry is bound only by an administrator or by
+that person, and each such binding is recorded in the audit log.
 
 - OpsTend looks the value up when the application is installed and when you change where
   it comes from. It is stored like every secret of the application, with a note of
