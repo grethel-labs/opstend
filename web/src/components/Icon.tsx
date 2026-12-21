@@ -44,6 +44,7 @@ const PATHS: Record<string, string> = {
   more: "M5 12h.01M12 12h.01M19 12h.01",
   download: "M12 3v12M7 10l5 5 5-5M5 21h14",
   lock: "M5 11h14v10H5zM8 11V8a4 4 0 0 1 8 0v3",
+  card: "M3 6h18v12H3zM3 10h18M7 15h4",
 };
 
 export function Icon({ name, size = 18, className }: { name: keyof typeof PATHS | string; size?: number; className?: string }) {

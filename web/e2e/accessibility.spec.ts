@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { config } from "./config-fixtures";
+import { all } from "./subscriptions-fixtures";
 import { PAGES, settled, violations } from "./pages";
 
 for (const lang of ["de", "en"] as const) {
@@ -35,6 +36,22 @@ for (const [lang, scheme] of [["de", "light"], ["en", "light"], ["de", "dark"]] 
       await settled(page, "/apps/mqtt-broker?tab=config");
       await page.locator('[name="cfg-log_level"]').selectOption("debug");
       await expect(page.getByTestId("cfg-band")).toBeVisible();
+      expect(await violations(page)).toEqual([]);
+    });
+  });
+}
+
+// The page Subscriptions with a service open, so that the tiles, the holders and the dialog are checked.
+for (const [lang, scheme] of [["de", "light"], ["en", "light"], ["de", "dark"]] as const) {
+  test.describe(`accessibility of Subscriptions (${lang}, ${scheme})`, () => {
+    test.use({ serviceWorkers: "block", locale: lang === "de" ? "de-DE" : "en-US", colorScheme: scheme });
+    test("the page and a service have no accessibility violations", async ({ page }) => {
+      await page.route("**/api/subscriptions", (r) => r.fulfill({ json: all() }));
+      await settled(page, "/subscriptions");
+      await expect(page.getByTestId("sub-steps")).toBeVisible();
+      expect(await violations(page)).toEqual([]);
+      await page.getByTestId("sub-tile-spotify").click();
+      await expect(page.getByRole("dialog")).toBeVisible();
       expect(await violations(page)).toEqual([]);
     });
   });

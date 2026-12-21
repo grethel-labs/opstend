@@ -1,0 +1,126 @@
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { api, onLive } from "../api";
+import { Dialog, Loading } from "../components/ui";
+import { useCan, useLang, useT, useTn, when } from "../lib";
+import { AddService } from "./AddService";
+import { counts, filterServices, initials, isSet, complete, personOf, type Service, type Subscriptions } from "./model";
+import { ServicePanel } from "./ServicePanel";
+import { useCategoryLabel } from "./labels";
+
+const FIRST = 24; // tiles of services nobody has, before "Show more"
+
+/** /subscriptions (the household and, for administrators, every person) and /subscriptions/mine. */
+export function SubscriptionsPage({ mine }: { mine: boolean }) {
+  const t = useT();
+  const tn = useTn();
+  const lang = useLang();
+  const isAdmin = useCan("admin");
+  const category = useCategoryLabel();
+  const path = mine ? "/api/subscriptions/mine" : "/api/subscriptions";
+  const [data, setData] = useState<Subscriptions | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [filter, setFilter] = useState({ category: "all", q: "", setOnly: false });
+  const [more, setMore] = useState(false);
+  const [open, setOpen] = useState<string | null>(null);
+  const [adding, setAdding] = useState(false);
+  const load = useCallback(() => api.get<Subscriptions>(path).then((d) => { setData(d); setError(null); }, (e: Error) => setError(e.message)), [path]);
+  useEffect(() => {
+    void load();
+    return onLive((e) => { if (e.type === "job") void load(); });
+  }, [load]);
+  const shown = useMemo(() => (data ? filterServices(data.services, filter) : []), [data, filter]);
+  if (error && !data) return <><Head mine={mine} /><div className="banner warn" role="alert">{error}</div></>;
+  if (!data) return <Loading />;
+
+  const n = counts(data.services, filter.q, data.categories);
+  const browsing = !filter.q && filter.category === "all" && !filter.setOnly;
+  const unset = shown.filter((s) => !isSet(s));
+  const visible = browsing && !more ? [...shown.filter(isSet), ...unset.slice(0, FIRST)] : shown;
+  const hidden = shown.length - visible.length;
+  const noPerson = mine && !data.person;
+  const vault = data.vault;
+  const skipped = vault.connected ? "" : ` · ${t("skipped: Vaultwarden is not connected")}`;
+  const who = (h: string) => (h === "household" ? t("Household") : mine ? t("You") : personOf(h) ?? h);
+  const service = data.services.find((s) => s.id === open) ?? null;
+
+  return (
+    <>
+      <Head mine={mine} action={
+        <div className="row">
+          <span className={`pill ${vault.connected ? "ok" : "plain"}`} data-testid="sub-vault">
+            {vault.connected ? t("Vaultwarden connected · last sync {when}", { when: when(vault.last_sync, lang) }) : t("Vaultwarden not connected")}
+          </span>
+          {!mine && isAdmin && <button type="button" className="btn" onClick={() => setAdding(true)}>{t("Add a service")}</button>}
+        </div>
+      } />
+      {error && <div className="banner warn" role="alert">{error}</div>}
+      {noPerson && <div className="banner" data-testid="sub-no-person">{t("Subscriptions of your own are for people from the Directory. Sign in with your Directory account to keep them here.")}</div>}
+      <section className="card sub-steps-card">
+        <div className="body stack">
+          <ol className="sub-steps" data-testid="sub-steps">
+            <li className={vault.connected ? "" : "off"}><span className="num">1</span><div><b>{mine ? t("Your entry in Vaultwarden") : t("The person's entry in Vaultwarden")}</b><span className="small muted">{t("The collection of the person the application runs for")}{skipped}</span></div></li>
+            <li className={vault.connected ? "" : "off"}><span className="num">2</span><div><b>{t("The household's entry in Vaultwarden")}</b><span className="small muted">{t("The collection \"Household\"")}{skipped}</span></div></li>
+            <li><span className="num">3</span><div><b>OpenBao</b><span className="small muted">{t("What is set on this page: the person's entry first, then the household's. Works without Vaultwarden.")}</span></div></li>
+          </ol>
+          <span className="small muted">{t("The first place that has every field wins. OpsTend reads only these collections, never a person's vault.")}</span>
+        </div>
+      </section>
+      <div className="sub-filter">
+        <input type="search" className="field" aria-label={t("Search services")} placeholder={t("Search services")} value={filter.q}
+          onChange={(e) => setFilter({ ...filter, q: e.target.value })} />
+        <div className="chips" role="group" aria-label={t("Categories")}>
+          <button type="button" aria-pressed={filter.category === "all" && !filter.setOnly} onClick={() => setFilter({ ...filter, category: "all", setOnly: false })}>{t("All")} · {n.all}</button>
+          <button type="button" aria-pressed={filter.setOnly} onClick={() => setFilter({ ...filter, category: "all", setOnly: true })}>{t("With an entry")} · {n.set}</button>
+          {data.categories.filter((c) => n.by[c] > 0 || filter.category === c).map((c) => (
+            <button key={c} type="button" aria-pressed={filter.category === c} onClick={() => setFilter({ ...filter, category: c, setOnly: false })}>{category(c)} · {n.by[c]}</button>
+          ))}
+        </div>
+      </div>
+      {visible.length === 0 ? <div className="empty">{t("No service matches. Missing one? Add a service.")}</div> : (
+        <div className="sub-tiles">
+          {visible.map((s) => <Tile key={s.id} s={s} who={who} onOpen={() => setOpen(s.id)} />)}
+        </div>
+      )}
+      {hidden > 0 && <div><button type="button" className="btn" onClick={() => setMore(true)}>{tn("Show {count} more service", "Show {count} more services", hidden)}</button></div>}
+      <Dialog open={service !== null} onClose={() => setOpen(null)} title={service ? service.name : ""}
+        footer={<button type="button" className="btn" onClick={() => setOpen(null)}>{t("Close")}</button>}>
+        {service && <ServicePanel key={service.id} service={service} mine={mine} person={data.person ?? null} isAdmin={isAdmin} who={who} reload={load} />}
+      </Dialog>
+      {adding && <AddService categories={data.categories} onClose={() => setAdding(false)} onAdded={async (id) => { await load(); setAdding(false); setOpen(id); }} />}
+    </>
+  );
+}
+
+function Head({ mine, action }: { mine: boolean; action?: React.ReactNode }) {
+  const t = useT();
+  return (
+    <div className="page-head">
+      <div>
+        <h1>{mine ? t("My subscriptions") : t("Subscriptions")}</h1>
+        <p className="muted">{mine
+          ? t("Your own credentials for streaming and other services, used by the applications that run for you. Nobody else sees their values, administrators neither.")
+          : t("Credentials for streaming and other services, kept once and used by several applications. For the whole household or for one person.")}</p>
+      </div>
+      {action}
+    </div>
+  );
+}
+
+function Tile({ s, who, onOpen }: { s: Service; who: (h: string) => string; onOpen: () => void }) {
+  const t = useT();
+  const tn = useTn();
+  const category = useCategoryLabel();
+  const partial = s.holders.some((h) => !complete(s, h));
+  return (
+    <button type="button" className="sub-tile" data-testid={`sub-tile-${s.id}`} onClick={onOpen}>
+      <span className="sub-ico" aria-hidden="true">{initials(s.name)}</span>
+      <span className="sub-text">
+        <b>{s.name}</b>
+        <span className="small muted">{category(s.category)}{s.own && <> · {t("added here")}</>}</span>
+        <span className="small">{s.holders.length ? s.holders.map((h) => who(h.holder)).join(", ") : <span className="muted">{t("not set")}</span>}
+          {partial && <> · <span className="sub-warn">{t("incomplete")}</span></>}</span>
+        {s.used_by.length > 0 && <span className="small muted">{tn("used by {count} application", "used by {count} applications", s.used_by.length)}</span>}
+      </span>
+    </button>
+  );
+}

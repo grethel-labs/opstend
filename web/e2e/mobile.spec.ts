@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { expect, test } from "@playwright/test";
 import { config } from "./config-fixtures";
+import { all } from "./subscriptions-fixtures";
 import { PAGES, settled, sticksOut, violations } from "./pages";
 
 const LANGUAGES: { code: string; locale: string }[] = JSON.parse(readFileSync(new URL("../src/languages.json", import.meta.url), "utf8"));
@@ -88,6 +89,26 @@ test.describe("settings and secrets", () => {
     expect(await tabs.evaluate((n) => n.scrollWidth <= n.clientWidth + 1)).toBe(true);
     for (const link of await tabs.getByRole("link").all()) expect(await link.evaluate((a) => a.scrollWidth <= a.clientWidth + 1)).toBe(true);
     const { overflow, out } = await sticksOut(page);
+    expect(overflow).toBeLessThanOrEqual(1);
+    expect(out).toEqual([]);
+    expect(await violations(page)).toEqual([]);
+  });
+});
+
+test.describe("subscriptions on a phone", () => {
+  test.use({ serviceWorkers: "block" });
+  test("tiles stack, a long name wraps, the open service fits and nothing scrolls sideways", async ({ page }) => {
+    const long = all();
+    long.services[0] = { ...long.services[0], name: "A streaming service with a rather long name that has to wrap" };
+    await page.route("**/api/subscriptions", (r) => r.fulfill({ json: long }));
+    await settled(page, "/subscriptions");
+    await expect(page.getByTestId("sub-steps")).toBeVisible();
+    let { overflow, out } = await sticksOut(page);
+    expect(overflow).toBeLessThanOrEqual(1);
+    expect(out).toEqual([]);
+    await page.getByTestId("sub-tile-netflix").click();
+    await page.getByRole("dialog").getByRole("button", { name: "Set for the household" }).click();
+    ({ overflow, out } = await sticksOut(page));
     expect(overflow).toBeLessThanOrEqual(1);
     expect(out).toEqual([]);
     expect(await violations(page)).toEqual([]);
