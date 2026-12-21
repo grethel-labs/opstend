@@ -80,6 +80,18 @@
     "your_password"
    ]
   },
+  "DELETE /api/subscriptions/household/{service}": {
+   "required": [
+    "path:service"
+   ],
+   "body": []
+  },
+  "DELETE /api/subscriptions/mine/{service}": {
+   "required": [
+    "path:service"
+   ],
+   "body": []
+  },
   "DELETE /api/tokens/{token_id}": {
    "required": [
     "path:token_id"
@@ -516,6 +528,14 @@
    "body": []
   },
   "GET /api/stream": {
+   "required": [],
+   "body": []
+  },
+  "GET /api/subscriptions": {
+   "required": [],
+   "body": []
+  },
+  "GET /api/subscriptions/mine": {
    "required": [],
    "body": []
   },
@@ -2303,6 +2323,38 @@
     "your_password"
    ]
   },
+  "POST /api/subscriptions/household/{service}/reveal": {
+   "required": [
+    "path:service",
+    "body:field"
+   ],
+   "body": [
+    "field"
+   ]
+  },
+  "POST /api/subscriptions/mine/{service}/reveal": {
+   "required": [
+    "path:service",
+    "body:field"
+   ],
+   "body": [
+    "field"
+   ]
+  },
+  "POST /api/subscriptions/services": {
+   "required": [
+    "body:category",
+    "body:id",
+    "body:name"
+   ],
+   "body": [
+    "category",
+    "domains",
+    "fields",
+    "id",
+    "name"
+   ]
+  },
   "POST /api/tokens": {
    "required": [
     "body:name"
@@ -2906,6 +2958,24 @@
    "body": [
     "backup_targets",
     "your_password"
+   ]
+  },
+  "PUT /api/subscriptions/household/{service}": {
+   "required": [
+    "path:service",
+    "body:fields"
+   ],
+   "body": [
+    "fields"
+   ]
+  },
+  "PUT /api/subscriptions/mine/{service}": {
+   "required": [
+    "path:service",
+    "body:fields"
+   ],
+   "body": [
+    "fields"
    ]
   },
   "PUT /api/tokens/settings": {

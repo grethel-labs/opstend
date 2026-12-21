@@ -17,6 +17,8 @@ from typing import Any, Protocol
 
 import yaml
 
+from opstend.i18n import tr
+
 LIST = Path(__file__).resolve().parent.parent / "catalog" / "subscriptions" / "services.yaml"
 KIND = "subscription_service"  # store: a service of the fleet's own
 ID = re.compile(r"[a-z0-9][a-z0-9-]{0,47}")
@@ -66,23 +68,28 @@ def check(doc: dict[str, Any], own: bool = False) -> Service:
     """A service from its record, or ValueError saying what is wrong with it."""
     extra = set(doc) - KEYS
     if extra:
-        raise ValueError(f"unknown keys: {sorted(extra)}")
+        raise ValueError(tr("A service has no {key}.", key=", ".join(sorted(extra))))
     sid = str(doc.get("id") or "")
     if not ID.fullmatch(sid):
-        raise ValueError(f"id {sid!r}: lower case letters, digits and dashes")
+        raise ValueError(
+            tr("The id of a service has lower case letters, digits and dashes, at most 48.")
+        )
     name = str(doc.get("name") or "").strip()
     if not name or len(name) > 80:
-        raise ValueError(f"{sid}: a name of 1 to 80 characters")
+        raise ValueError(tr("A service has a name of at most 80 characters."))
     category = str(doc.get("category") or "")
     if category not in CATEGORIES:
-        raise ValueError(f"{sid}: unknown category {category!r}")
+        raise ValueError(tr("There is no category {category}.", category=category))
     domains = tuple(str(d).strip().lower() for d in doc.get("domains") or [])
     bad = [d for d in domains if not DOMAIN.fullmatch(d)]
     if bad or len(set(domains)) != len(domains):
-        raise ValueError(f"{sid}: domains are names like example.com, each once: {bad}")
+        raise ValueError(tr("Domains are names like example.com, each named once."))
     fields = tuple(str(f) for f in doc.get("fields", DEFAULT_FIELDS))
     if not fields or len(set(fields)) != len(fields) or not set(fields) <= set(FIELDS):
-        raise ValueError(f"{sid}: fields are some of {', '.join(FIELDS)}, each once")
+        raise ValueError(
+            tr("The fields of a service are some of {fields}, each named once.",
+               fields=", ".join(FIELDS))
+        )  # fmt: skip
     return Service(sid, name, category, domains, fields, own)
 
 
@@ -93,7 +100,7 @@ def load() -> dict[str, Service]:
     for doc in yaml.safe_load(LIST.read_text()) or []:
         service = check(doc)
         if service.id in out:
-            raise ValueError(f"{service.id}: listed twice")
+            raise ValueError(f"{service.id}: listed twice")  # the shipped list, for developers
         out[service.id] = service
     return out
 
