@@ -13,7 +13,7 @@ import pytest
 
 from opstend.adapters.runner import Result
 from opstend.core.jobs import PERSON, Context, JobError, JobState
-from opstend.proxmox import firewall, firewall_guard, firewall_job
+from opstend.proxmox import firewall, firewall_guard, firewall_job, firewall_reach
 from opstend.proxmox.firewall import Place
 from opstend.proxmox.firewall_write import Change
 from opstend.workloads.plan import OPSTEND
@@ -538,3 +538,33 @@ async def test_a_public_address_gets_management_access_only_when_a_person_names_
     job = firewall_job.build(rt, CLUSTER, named, "alice", ["198.51.100.7"], reach)
     needs = job.steps[0].params["needs"]
     assert "8.8.4.4/32" in needs["people"] and not needs.get("left_out")
+
+
+async def test_the_preview_says_whose_networks_stay_open_and_how_to_add_one(tmp_path):
+    _fake, _agent, rt, action = world(tmp_path)
+    enable = Change(scope="cluster", options={"enable": 1}, management=["10.50.0.0/16"])
+    own = firewall_reach.tr("a network of the host")
+    reach = {"10.80.0.0/16": "trusted: signed in over SSH", "10.95.0.0/24": own}
+    job = firewall_job.build(rt, CLUSTER, enable, "alice", ["127.0.0.1"], reach)
+    ctx = Context(job=job, store=rt.store, log=lambda m: None)
+    lines = (await action.preview(job.steps[0].params, ctx)).splitlines()
+    people = lines.index("People keep management access (SSH, web interface) from:")
+    hosts = lines.index("The hosts' own networks keep it as well:")
+    assert lines[people + 1 : hosts] == [
+        "  10.50.0.0/16: named in this job, or where you work from now",
+        "  10.80.0.0/16: trusted: signed in over SSH",
+        "From any other network, management is closed. To keep one open, name it in "
+        "`management`, for example 10.50.0.0/16.",
+    ]
+    assert lines[hosts + 1] == "  10.95.0.0/24: a network of the host"
+    assert not any(line.startswith("  127.") for line in lines)
+
+
+async def test_the_preview_says_so_when_nobody_s_network_is_known(tmp_path):
+    _fake, _agent, rt, action = world(tmp_path)
+    enable = Change(scope="cluster", options={"enable": 1})
+    job = firewall_job.build(rt, CLUSTER, enable, "alice", ["127.0.0.1"], {})
+    ctx = Context(job=job, store=rt.store, log=lambda m: None)
+    effect = await action.preview(job.steps[0].params, ctx)
+    assert "OpsTend knows no network that people reach the hosts from." in effect
+    assert "name it in `management`" in effect

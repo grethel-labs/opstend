@@ -190,7 +190,6 @@ class Resolved:
     nodes: list[str]  # every node of the cluster
     served: list[services.Service] = field(default_factory=list)  # what the hosts serve
     unread: list[str] = field(default_factory=list)  # nodes whose services could not be read
-    reach: dict[str, str] = field(default_factory=dict)  # who reaches the hosts today, and how
     needs: Needs | None = None  # what must stay reachable (a datacenter or node)
 
 
@@ -249,8 +248,7 @@ async def resolve(
                     what=blocked_text(blocked),
                 )
             )
-    reach = dict(needs.why) if needs is not None else {}
-    return Resolved(place, change, current, plan, added, nodes, served, unread or [], reach, needs)
+    return Resolved(place, change, current, plan, added, nodes, served, unread or [], needs)
 
 
 async def _prove(
@@ -275,6 +273,30 @@ async def _prove(
     return prove(needs, rules, datacenter, only=on)
 
 
+def _who_keeps_access(needs: Needs) -> list[str]:
+    """The preview's lines about management: whose networks keep it, and how to add one."""
+    named = tr("named in this job, or where you work from now")
+    why = {net: needs.why.get(net, named) for net in needs.people}
+    why = {net: w for net, w in why.items() if not ipaddress.ip_network(net).is_loopback}
+    people = [f"  {net}: {w}" for net, w in why.items() if not firewall_reach.only_attached(w)]
+    hosts = [f"  {net}: {w}" for net, w in why.items() if firewall_reach.only_attached(w)]
+    lines = (
+        [tr("People keep management access (SSH, web interface) from:"), *people]
+        if people
+        else [tr("OpsTend knows no network that people reach the hosts from.")]
+    )
+    lines.append(
+        tr(
+            "From any other network, management is closed. To keep one open, name it in "
+            "`management`, for example {example}.",
+            example="10.50.0.0/16",
+        )
+    )
+    if hosts:
+        lines += [tr("The hosts' own networks keep it as well:"), *hosts]
+    return lines
+
+
 def describe(resolved: Resolved, cluster: str, deadline: int, guarded: bool) -> str:
     """The preview: where, what changes line by line, and what keeps it safe."""
     place, plan = resolved.place, resolved.plan
@@ -288,9 +310,8 @@ def describe(resolved: Resolved, cluster: str, deadline: int, guarded: bool) -> 
     if plan.empty:
         return tr("{where} holds this already; nothing changes.", where=where)
     lines = [f"{where}:", *plan.lines]
-    if resolved.added and resolved.reach:
-        lines.append(tr("Management access stays open for who reaches the hosts today:"))
-        lines += [f"  {net}: {why}" for net, why in resolved.reach.items()]
+    if resolved.needs is not None and (resolved.added or plan.enabling):
+        lines += _who_keeps_access(resolved.needs)
     if resolved.added:
         lines.append(
             tr(

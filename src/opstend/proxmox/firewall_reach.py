@@ -106,6 +106,11 @@ def public(network: str) -> bool:
     return ipaddress.ip_network(network, strict=False).is_global
 
 
+def only_attached(why: str) -> bool:
+    """Whether a network is there only because the host is in it, not for a person."""
+    return why == tr("a network of the host")
+
+
 def ssh_logins(text: str) -> list[str]:
     """The addresses sshd accepted a sign-in from (`SSH_LOGINS`), in order, once each."""
     found = (m.group(1) for m in map(_ACCEPTED.match, text.splitlines()) if m)
