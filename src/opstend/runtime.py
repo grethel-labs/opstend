@@ -134,6 +134,7 @@ from opstend.selfmanage import workloads as app_health
 from opstend.selfmanage.health import ProbeResult
 from opstend.selfmanage.reconciler import Incident, Observations, Reconciler
 from opstend.state import Fleet
+from opstend.subscriptions.vault import job as vault_job
 from opstend.updates import host_mode, host_way_back, releases, selfupdate
 from opstend.vpn import tunnels as vpn_tunnels
 from opstend.vpn.manager import DOC as VPN_DOC
@@ -417,6 +418,7 @@ class Runtime:
         proxmox_repos.register(self)
         self.registry.register(directory_vm.MakeVm(self))
         core_move.register(self)
+        vault_job.register(self)
         self.registry.register(directory_realm.MakeRealm(self))
         self.registry.register(directory_backup.BackUp(self))
         self.registry.register(directory_hosts.Enroll(self))
@@ -994,6 +996,7 @@ class Runtime:
         self._tasks.append(asyncio.create_task(self._loop(self._adopt_jobs, 5.0)))
         self._tasks.append(asyncio.create_task(self._loop(self._watch_secrets, 15.0)))
         self._tasks.append(asyncio.create_task(self._loop(self._advance_data_key, 2.0)))
+        self._tasks.append(asyncio.create_task(self._loop(partial(vault_job.tick, self), 900.0)))
         self._tasks.append(
             asyncio.create_task(self._loop(self._follow_data_key, 3.0, leader_only=False))
         )
