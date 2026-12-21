@@ -42,3 +42,19 @@ def test_shared_workflows_are_pinned_and_signing_waits_for_ci_and_plan():
     assert set(release["build"]["needs"]) == {"ci", "plan"}
     assert "github.event_name == 'push'" in release["build"]["if"]
     assert "needs.build.result == 'success'" in release["publish"]["if"]
+
+
+def test_browser_installs_read_only_ubuntus_package_sources():
+    """`playwright install --with-deps` runs apt-get update; a package source the runner
+    image adds for other tools (packages.microsoft.com answered 403) must not fail it. The
+    shared browser workflow turns them off (grethel-labs/repo-guard#4);
+    the docs job installs a browser itself and does the same, with the same script."""
+    pinned = jobs("ci.yml")["browsers"]["uses"].rsplit("@", 1)[1]
+    assert pinned != "2cdd51dd0d772c0a03393a4d98cb93e16574f6bb", "before the fix"
+    steps = next(iter(jobs("docs.yml").values()))["steps"]
+    names = [s.get("name", "") for s in steps]
+    turned_off = names.index("Read only Ubuntu's package sources")
+    install = next(i for i, s in enumerate(steps) if "playwright install" in s.get("run", ""))
+    assert turned_off < install
+    assert steps[turned_off]["env"]["SOURCES"] == "/etc/apt"
+    assert "Turned off for this job" in steps[turned_off]["run"]
