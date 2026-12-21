@@ -3,7 +3,9 @@ like Spotify or TMDB, which applications of the fleet use (docs/design-subscript
 
 Values are never in an answer except the recorded *Reveal* of the entry's owner: the
 household's entries by an administrator, a person's entries by that person alone. An
-administrator sees that a person's entry exists and which fields it has, never a value.
+administrator sees that a person's entry exists and which fields it has, never a value;
+an administrator can let an application use a person's entry, and *My subscriptions*
+shows that person which applications do.
 """
 
 from __future__ import annotations
@@ -210,8 +212,9 @@ def routes(
 
     @app.put("/api/subscriptions/mine/{service}", tags=["Subscriptions"])
     async def put_mine(service: str, body: Fields, s: Session = Depends(person)) -> dict[str, Any]:
-        """Set fields of your own credentials for a service, in OpenBao. Nobody else can
-        read them through OpsTend, administrators neither."""
+        """Set fields of your own credentials for a service, in OpenBao. Administrators
+        never see the values in OpsTend. An administrator can let an application use your
+        entry; `GET /api/subscriptions/mine` shows which applications do."""
         return await guarded(store.put(rt, me(s), service, body.fields, s.user))
 
     @app.delete("/api/subscriptions/mine/{service}", tags=["Subscriptions"])

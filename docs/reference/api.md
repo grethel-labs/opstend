@@ -1939,8 +1939,9 @@ Body (`Reveal`):
 
 ### `PUT /api/subscriptions/mine/{service}`
 
-Set fields of your own credentials for a service, in OpenBao. Nobody else can
-read them through OpsTend, administrators neither.
+Set fields of your own credentials for a service, in OpenBao. Administrators
+never see the values in OpsTend. An administrator can let an application use your
+entry; `GET /api/subscriptions/mine` shows which applications do.
 
 Role: **signed-in person (web app only)**.
 
