@@ -67,7 +67,11 @@ def test_slot_names_follow_the_readers_language_and_core_services_are_system():
 
 @pytest.fixture
 def rt():
-    return Runtime(Config(), demo=True, demo_delay=0.0)
+    runtime = Runtime(Config(), demo=True, demo_delay=0.0)
+    # The secrets these tests count are their own (the demo keeps those of Media library).
+    for doc in runtime.store.list("secret"):
+        runtime.store.delete("secret", doc["id"])
+    return runtime
 
 
 def slot(rt, name):

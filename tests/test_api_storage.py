@@ -90,6 +90,7 @@ def api(monkeypatch):
         )
         # The demo has two locations; these tests start from none.
         rt.store.replace_kind(locations.KIND, {})
+        rt.store.replace_kind("secret", {})  # and no secrets (the demo's Media library has some)
         rt.store.set_meta(locations.RULES, "")
         monkeypatch.setattr(rt, "demo", False)
         monkeypatch.setattr(rt, "fresh", lambda: False)

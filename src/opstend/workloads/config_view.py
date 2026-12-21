@@ -1,0 +1,352 @@
+"""Everything an installed application is given, in one view (docs/design-app-config.md).
+
+A view over what exists: the adapter definition the application runs, the workload's
+settings and secret ids, the metadata of its secrets, the services it uses and its jobs.
+Nothing is kept for it, and a secret's value is never part of it (`value` is null; only
+the recorded Reveal shows one).
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterable, Mapping
+from typing import Any
+
+from opstend.i18n import tr
+from opstend.workloads import uses
+from opstend.workloads.catalog import Adapter, Setting, SettingType
+from opstend.workloads.configure import editable
+from opstend.workloads.models import Workload
+
+BLOCKS = ("settings", "secrets", "subscriptions", "services")
+HISTORY = 20  # the newest changes shown; older ones stay in the audit log
+
+
+def held(w: Workload, setting: Setting) -> str | None:
+    """The id of the stored secret the application holds for `setting`, if any."""
+    names = [t.env for t in setting.targets()] or [setting.name]
+    return next((w.secrets[n] for n in names if n in w.secrets), None)
+
+
+def _shown(setting: Setting, raw: Any) -> Any:
+    """A plain value as its type says (stored settings are strings)."""
+    if raw is None:
+        return None
+    if setting.type == SettingType.BOOLEAN:
+        return raw if isinstance(raw, bool) else str(raw).lower() == "true"
+    if setting.type == SettingType.NUMBER and isinstance(raw, str):
+        try:
+            return int(raw)
+        except ValueError:
+            try:
+                return float(raw)
+            except ValueError:
+                return raw
+    return raw
+
+
+def _targets(setting: Setting, adapter: Adapter) -> list[dict[str, Any]]:
+    out: list[dict[str, Any]] = [
+        {"kind": "env", "name": t.env, "service": t.service} for t in setting.targets()
+    ]
+    if setting.type == SettingType.SECRET and not setting.targets():
+        out.append({"kind": "env", "name": setting.name, "service": None})
+    mark = "{" + setting.name + "}"
+    out += [
+        {"kind": "file", "name": f.path, "service": f.service}
+        for f in adapter.files
+        if mark in f.content
+    ]
+    if setting.apply is not None:
+        action = next((a for a in adapter.actions if a.id == setting.apply.action), None)
+        out.append(
+            {"kind": "action", "name": setting.apply.action, "service": action and action.service}
+        )
+    return out
+
+
+def _why_not(setting: Setting) -> str | None:
+    if setting.template:
+        return tr(
+            "Composed from other values; it follows when they change.",
+        )
+    if setting.type == SettingType.SECRET and setting.generate:
+        return tr(
+            "Made up by OpsTend at installation and kept: the application's data was created "
+            "with it."
+        )
+    return None
+
+
+def _origin(setting: Setting, w: Workload, secret: str | None) -> str:
+    if setting.subscription is not None:
+        return "subscription"
+    if setting.type == SettingType.SECRET:
+        if setting.template:
+            return "composed"
+        if setting.generate:
+            return "generated"
+        return "person" if secret else "default"
+    if setting.name in w.settings and str(w.settings[setting.name]) != str(
+        _stored(setting.default)
+    ):
+        return "person"
+    return "default"
+
+
+def _stored(value: Any) -> Any:
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    return value
+
+
+def _item(
+    setting: Setting,
+    w: Workload,
+    adapter: Adapter,
+    secrets: Mapping[str, Mapping[str, Any]],
+    changed: Mapping[str, str],
+) -> dict[str, Any]:
+    secret = held(w, setting) if setting.type == SettingType.SECRET else None
+    is_secret = setting.type == SettingType.SECRET
+    may = editable(setting)
+    if is_secret:
+        # Held only when the stored secret is there too (it may be lost with a restore).
+        value, is_set = None, bool(secret) and secret in secrets
+        at = (secrets.get(secret or "") or {}).get("updated_at") or changed.get(setting.name)
+    else:
+        is_set = setting.name in w.settings
+        value = _shown(setting, w.settings.get(setting.name, setting.default))
+        at = changed.get(setting.name)
+    return {
+        "name": setting.name,
+        "label": setting.label,
+        "help": setting.help,
+        "type": setting.type,
+        "options": list(setting.options),
+        "value": value,
+        "set": is_set,
+        "required": setting.required,
+        "origin": _origin(setting, w, secret),
+        "editable": may,
+        "why_not": None if may else _why_not(setting),
+        "revealable": bool(is_secret and setting.generate and not setting.template and is_set),
+        "changed_at": at,
+        "targets": _targets(setting, adapter),
+        # Filled by the subscriptions' lookup (docs/design-subscriptions.md).
+        "subscription": None,
+    }
+
+
+def _block_of(setting: Setting) -> str:
+    if setting.subscription is not None:
+        return "subscriptions"
+    return "secrets" if setting.type == SettingType.SECRET else "settings"
+
+
+def _newer(setting: Setting, catalog: Adapter, w: Workload) -> dict[str, Any]:
+    """A setting only a newer version of the adapter has: shown, not changeable yet."""
+    return {
+        "name": setting.name,
+        "label": setting.label,
+        "help": setting.help,
+        "type": setting.type,
+        "options": list(setting.options),
+        "value": None,
+        "set": False,
+        "required": setting.required,
+        "origin": "default",
+        "editable": False,
+        "why_not": tr(
+            "{setting} comes with version {version} of the adapter; the application runs "
+            "version {running}. Update the application to adapter version {version} first.",
+            setting=setting.label,
+            version=catalog.version,
+            running=w.adapter_version or "–",
+        ),
+        "revealable": False,
+        "changed_at": None,
+        "targets": [],
+        "subscription": None,
+    }
+
+
+def _orphans(w: Workload) -> dict[str, list[dict[str, Any]]]:
+    """What an application holds whose adapter is gone: shown, not changeable."""
+    why = tr("The adapter of this application is gone. Install it again from the catalog.")
+    base = {
+        "help": "",
+        "options": [],
+        "required": False,
+        "origin": "person",
+        "editable": False,
+        "why_not": why,
+        "revealable": False,
+        "changed_at": None,
+        "subscription": None,
+    }
+    settings = [
+        {**base, "name": k, "label": k, "type": "string", "value": v, "set": True,
+         "targets": []}
+        for k, v in sorted(w.settings.items())
+    ]  # fmt: skip
+    secrets = [
+        {**base, "name": k, "label": k, "type": "secret", "value": None, "set": True,
+         "targets": [{"kind": "env", "name": k, "service": None}]}
+        for k in sorted(w.secrets)
+        if not any(x.secret_id == w.secrets[k] for x in w.wiring)
+    ]  # fmt: skip
+    return {"settings": settings, "secrets": secrets}
+
+
+def _services(w: Workload, status: Iterable[Mapping[str, Any]]) -> list[dict[str, Any]]:
+    out = []
+    for entry in status:
+        slot = str(entry["service"])
+        index = [u.slot for u in w.uses].index(slot) if slot in [u.slot for u in w.uses] else 0
+        names = uses.names(slot)
+        use = w.uses[index] if index < len(w.uses) else None
+        out.append(
+            {
+                "name": slot,
+                "label": str(entry.get("title") or slot),
+                "help": str(entry.get("may") or ""),
+                "type": "string",
+                "options": [],
+                "value": entry.get("url"),
+                "set": bool(entry.get("connected")),
+                "required": bool(entry.get("required")),
+                "origin": "service",
+                "editable": False,
+                "why_not": tr("Set by OpsTend; it changes on the page of that service."),
+                "revealable": False,
+                "changed_at": None,
+                "targets": [
+                    {"kind": "env", "name": n, "service": use.service if use else None}
+                    for n in (names.url, names.token)
+                ],
+                "subscription": None,
+                "text": entry.get("text"),
+            }
+        )
+    return out
+
+
+def view(
+    w: Workload,
+    adapter: Adapter | None,
+    catalog: Adapter | None,
+    *,
+    secrets: Mapping[str, Mapping[str, Any]],
+    services: Iterable[Mapping[str, Any]],
+    history: list[dict[str, Any]],
+    openbao: dict[str, str],
+) -> dict[str, Any]:
+    """`GET /api/workloads/{id}/config`. `adapter` is the definition it runs, `catalog`
+    the catalog's (for settings a newer version brings), `secrets` the metadata of stored
+    secrets by id, `services` `uses.status`, `history` from `history_of`."""
+    changed: dict[str, str] = {}
+    for entry in reversed(history):  # oldest first, so the newest wins
+        for name in [*entry["settings"], *entry["secrets"]]:
+            changed[name] = entry["at"]
+    blocks: dict[str, list[dict[str, Any]]] = {k: [] for k in BLOCKS}
+    needs: list[dict[str, Any]] = []
+    if adapter is None:
+        blocks.update(_orphans(w))
+    else:
+        for setting in adapter.settings:
+            item = _item(setting, w, adapter, secrets, changed)
+            blocks[_block_of(setting)].append(item)
+            automatic = setting.generate or setting.template
+            if (
+                setting.required
+                and not item["set"]
+                and not automatic
+                and item["value"]
+                in (
+                    None,
+                    "",
+                )
+            ):
+                needs.append(
+                    {
+                        "name": setting.name,
+                        "kind": "missing",
+                        "text": tr(
+                            "{setting} is required and has no value.", setting=setting.label
+                        ),
+                    }
+                )
+        if catalog is not None and catalog.version != adapter.version:
+            runs = {s.name for s in adapter.settings}
+            for setting in catalog.settings:
+                if setting.name in runs:
+                    continue
+                item = _newer(setting, catalog, w)
+                blocks[_block_of(setting)].append(item)
+                if setting.required and not (setting.generate or setting.template):
+                    needs.append({"name": setting.name, "kind": "newer", "text": item["why_not"]})
+    blocks["services"] = _services(w, services)
+    return {
+        "application": w.name,
+        "adapter_version": w.adapter_version,
+        "openbao": openbao,
+        "blocks": [{"kind": k, "items": blocks[k]} for k in BLOCKS if blocks[k]],
+        "needs": needs,
+        "history": history,
+    }
+
+
+def history_of(
+    jobs: Iterable[Mapping[str, Any]], workload_id: str, limit: int = HISTORY
+) -> list[dict[str, Any]]:
+    """The newest changes of settings of an application, from its jobs: who, when, the
+    names of the settings and secrets (never a value), and how it ended."""
+    ended = {"succeeded": "done", "rolled_back": "taken_back", "failed": "failed"}
+    out = []
+    for job in jobs:
+        state = ended.get(str(job.get("state")))
+        if state is None:
+            continue
+        for step in job.get("steps") or []:
+            params = step.get("params") or {}
+            if step.get("action") != "workload.configure" or params.get("workload") != workload_id:
+                continue
+            out.append(
+                {
+                    "at": job.get("updated_at") or job.get("created_at"),
+                    "by": job.get("requested_by") or "",
+                    "settings": sorted(params.get("settings") or {}),
+                    "secrets": sorted(params.get("secrets") or {}),
+                    "job": job.get("id"),
+                    "state": state,
+                }
+            )
+    out.sort(key=lambda e: str(e["at"] or ""), reverse=True)
+    return out[:limit]
+
+
+def path_of(w: Workload) -> str:
+    """Where the application's secrets lie in OpenBao (`secrets.outside_path`)."""
+    from opstend import openbao
+
+    return f"{openbao.MOUNT}/apps/{w.id}/"
+
+
+def openbao_state(rt: Any, w: Workload) -> str:
+    """`ready`, `sealed`, `down`, or `none` while the fleet keeps its secrets without
+    OpenBao. The same for OpsTend's OpenBao and for your own OpenBao or Vault: one store
+    for the whole fleet. Asks OpenBao (blocking)."""
+    from opstend import openbao, secretstore
+
+    settings = secretstore.load(rt)
+    if not settings.active:
+        return "none"
+    if rt.demo:
+        return "ready"
+    bao = secretstore.client(rt, settings)
+    if bao is None:
+        return "down"
+    try:
+        return "sealed" if bao.status().sealed else "ready"
+    except openbao.Unavailable:
+        return "down"

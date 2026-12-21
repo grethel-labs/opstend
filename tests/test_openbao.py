@@ -167,6 +167,9 @@ def rt():
     runtime = Runtime(Config(), demo=True, demo_delay=0.0)
     # With the demo's data, but as a real system with no OpenBao yet (the demo shows one).
     runtime.store.delete("workload", "openbao")
+    # Nor any secret yet (the demo keeps those of its application Media library).
+    for doc in runtime.store.list("secret"):
+        runtime.store.delete("secret", doc["id"])
     runtime.demo = False
     # Every node runs this release (the demo's nodes do not say so themselves).
     for node in runtime.store.list("node"):
@@ -285,6 +288,8 @@ def test_the_api_takes_an_external_openbao_after_trying_it(monkeypatch, bao):
     bao.initialized, bao.sealed = True, False
     rt = Runtime(Config(), demo=True, demo_delay=0.0)
     rt.store.set_meta(secretstore.CONFIG, secretstore.Settings().model_dump_json())  # updated
+    for doc in rt.store.list("secret"):  # with nothing to move (the demo would refuse)
+        rt.store.delete("secret", doc["id"])
     with TestClient(build_app(rt)) as client:
         client.headers["x-csrf-token"] = client.get("/api/session").json()["csrf"]
         body = {"address": "https://bao.example:8200", "ca_pem": "", "role_id": "role-1234567",
