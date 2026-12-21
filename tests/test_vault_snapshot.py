@@ -266,3 +266,33 @@ async def test_anything_else_is_not_a_holder(fleet, holder):
     rt, _run = fleet
     with pytest.raises(ValueError, match="holder"):
         await vault.find(rt, holder, NETFLIX)
+
+
+async def test_what_is_held_is_named_without_values_and_without_a_run(fleet):
+    rt, run = fleet
+    run.data = contents(
+        item(1),
+        item(2, collection=ANNA, totp="made-up-value-totp", revision="2026-12-20T01:00:00Z"),
+        item(3, fields={"opstend": "spotify"}, collection=ANNA),
+        item(4, fields={"opstend": "spotify"}, collection=ANNA),
+    )
+    await vault.sync(rt)
+    reads = len(run.calls)
+    held = vault.holdings(rt)
+    assert held == {
+        ("household", "netflix"): vault.Holding(("password", "username"), "2026-12-21T05:00:00Z"),
+        ("person:anna", "netflix"): vault.Holding(("password", "username"), "2026-12-20T01:00:00Z"),
+    }, "two entries for one service are answered by nobody"
+    for holder, service in held:
+        found = await vault.find(rt, holder, services.load()[service])
+        assert tuple(sorted(found)) == held[holder, service].fields
+    assert len(run.calls) == reads and "made-up-value" not in repr(held)
+
+
+async def test_nothing_is_held_before_a_read_or_without_a_connection(rt, bao):
+    assert vault.holdings(rt) == {}
+    await managed(rt)
+    with_vaultwarden(rt)
+    await setup.connect(rt, "OpsTend", CLIENT_ID, CLIENT_SECRET, PASSWORD, "ada")
+    snapshot.forget(rt)
+    assert vault.holdings(rt) == {}

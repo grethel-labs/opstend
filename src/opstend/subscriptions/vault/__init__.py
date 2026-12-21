@@ -3,8 +3,10 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from opstend.subscriptions import services
 from opstend.subscriptions.services import Service
 from opstend.subscriptions.vault import matching, setup, snapshot
 from opstend.subscriptions.vault.errors import VaultUnavailable
@@ -14,11 +16,13 @@ if TYPE_CHECKING:
     from opstend.runtime import Runtime
 
 __all__ = [
+    "Holding",
     "Source",
     "SyncResult",
     "VaultStatus",
     "VaultUnavailable",
     "find",
+    "holdings",
     "status",
     "sync",
     "vault_source",
@@ -36,6 +40,29 @@ async def find(rt: Runtime, holder: str, service: Service) -> dict[str, str] | N
     if len(those) != 1:
         return None
     return matching.values(those[0], service) or None
+
+
+@dataclass(frozen=True)
+class Holding:
+    """That there is an entry, and what of it is filled. Never a value."""
+
+    fields: tuple[str, ...]  # names, sorted
+    changed_at: str  # the entry's revision date
+
+
+def holdings(rt: Runtime) -> dict[tuple[str, str], Holding]:
+    """(holder, service id) of every entry `find` would answer, from what was read last;
+    no run is started. Empty while nothing is connected or read."""
+    found = snapshot.held(rt)
+    if found is None or setup.connection(rt) is None:
+        return {}
+    known = services.known(rt.store)
+    out = {}
+    for (collection, service), those in found.entries.items():
+        if len(those) == 1 and (values := matching.values(those[0], known[service])):
+            key = snapshot.holder_of(collection), service
+            out[key] = Holding(tuple(sorted(values)), those[0].revision)
+    return out
 
 
 class Source:
