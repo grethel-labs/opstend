@@ -7,12 +7,14 @@ from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
 from typing import Any
+from urllib.parse import urlsplit
 
+from opstend import vulndata
 from opstend.core.jobs import Job, JobState, Step, StepState
 from opstend.core.store import Store
-from opstend.workloads import manager
+from opstend.workloads import manager, uses
 from opstend.workloads.catalog import Adapter, AdapterStatus, secret_values
-from opstend.workloads.models import Use, WorkloadState
+from opstend.workloads.models import Use, Wired, WorkloadState
 
 ID = "media-library"
 HOST = "linux:host-b"
@@ -31,7 +33,8 @@ ADAPTER: dict[str, Any] = {
         {"name": "db", "image": "docker.io/library/postgres:17",
          "volumes": [{"name": "db", "path": "/var/lib/postgresql/data", "backup": True}]},
     ],
-    "uses": [{"slot": "ai-model", "service": "app"}, {"slot": "directory", "service": "app"}],
+    # The demo fleet runs the vulnerability data service, but no AI model service yet.
+    "uses": [{"slot": "vulnerability-data", "service": "app"}, {"slot": "ai-model", "service": "app"}],
     "settings": [
         {"name": "library_name", "label": "Name of the library", "default": "Media",
          "env": "LIBRARY_NAME", "service": "app"},
@@ -67,6 +70,24 @@ ADAPTER: dict[str, Any] = {
     "network": {"egress": "allowlist", "egress_hosts": ["api.themoviedb.org"]},
     "tests": [{"name": "Library answers", "service": "app", "port": 8080}],
 }  # fmt: skip
+
+
+def _advisories(store: Store, vault: Any, now: datetime) -> Wired:
+    """Connected to the demo's vulnerability data service as OpsTend connects one: its
+    address, and a key of its own sealed like every secret (`workloads.uses`)."""
+    settings = vulndata.Settings.model_validate_json(store.meta(vulndata.CONFIG) or "{}")
+    parts = urlsplit(settings.address)
+    key = manager.new_secret_id(ID, "vulnerability-data-key")
+    doc = vault.seal(key, "demo-key-not-real-0000", label="Media library: vulnerability data key",
+                     owner=f"workload/{ID}")  # fmt: skip
+    doc["updated_at"] = (now - timedelta(days=30)).isoformat()
+    store.put("secret", key, doc)
+    return Wired(
+        slot="vulnerability-data", service="app", url=settings.address,
+        provider=settings.workload, address=parts.hostname or "",
+        port=parts.port or 443, key_name=f"opstend-{ID}", secret_id=key,
+        made_at=(now - timedelta(days=30)).isoformat(),
+    )  # fmt: skip
 
 
 def load(store: Store, vault: Any, now: datetime | None = None) -> None:
@@ -106,7 +127,8 @@ def load(store: Store, vault: Any, now: datetime | None = None) -> None:
         doc["updated_at"] = (now - timedelta(days=30)).isoformat()
         store.put("secret", ids[name], doc)
     w = running.instantiate(ID, "Media library", values, ids)
-    w.uses = [Use(slot="ai-model", service="app"), Use(slot="directory", service="app")]
+    w.uses = [Use(slot="vulnerability-data", service="app"), Use(slot="ai-model", service="app")]
+    w = uses.apply(w, [_advisories(store, vault, now)])
     w.host_id, w.state, w.created_by = HOST, WorkloadState.RUNNING, "anna"
     w.has_data = True
     w.tests = [{**t, "ok": True, "detail": "200"} for t in w.tests]

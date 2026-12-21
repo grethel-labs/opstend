@@ -104,7 +104,10 @@ def test_the_demo_shows_every_kind_of_value(client):
     assert items["admin_password"]["revealable"] is True
     assert items["database_url"]["origin"] == "composed"
     assert items["tmdb_key"]["origin"] == "subscription"
-    assert {"ai-model", "directory"} <= set(items)
+    # Connected to the demo's vulnerability data service; the demo fleet has no AI models.
+    assert items["vulnerability-data"]["set"] is True
+    assert items["vulnerability-data"]["value"].startswith("Advisories (https://")
+    assert items["ai-model"]["set"] is False and items["ai-model"]["help"]
     assert [(n["name"], n["kind"]) for n in found["needs"]] == [("mail_password", "missing")]
     assert [h["state"] for h in found["history"]] == ["failed", "taken_back", "done"]
     # The generated one can be revealed in the demo too.

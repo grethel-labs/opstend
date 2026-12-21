@@ -105,6 +105,16 @@ def test_the_blocks_and_origins():
     assert found["needs"] == []
 
 
+def test_a_value_set_by_a_person_is_theirs_unless_it_is_the_default():
+    adapter = notes()
+    # A job wrote language=de: it differs from the default en, so a person set it.
+    found = look(installed(adapter, {"language": "de"}, IDS), adapter)
+    assert items(found, "settings")["language"]["origin"] == "person"
+    # Setting it back to en leaves nothing that differs: it reads as the default.
+    found = look(installed(adapter, {"language": "en"}, IDS), adapter)
+    assert items(found, "settings")["language"]["origin"] == "default"
+
+
 def test_a_secret_value_is_always_null():
     adapter = notes()
     w = installed(adapter, {}, IDS)
@@ -164,21 +174,37 @@ def test_an_application_whose_adapter_is_gone_still_shows_what_it_holds():
 
 
 def test_connected_services():
+    from opstend.workloads import uses
+    from opstend.workloads.models import Use, Wired
+
     adapter = notes()
     w = installed(adapter, {}, IDS)
+    w.uses = [Use(slot="vulnerability-data"), Use(slot="ai-model")]
+    w = uses.apply(w, [Wired(slot="vulnerability-data", url="https://10.0.0.5:8444",
+                             provider="advisories", address="10.0.0.5", port=8444,
+                             key_name="opstend-w1", secret_id="sec-key")])  # fmt: skip
     status = [
-        {"service": "ai-model", "title": "AI models", "required": False, "connected": True,
-         "url": "https://10.0.0.5:8443", "scope": None, "may": "The models of this machine"}
+        {"service": "vulnerability-data", "title": "Vulnerability data", "required": False,
+         "connected": True, "url": "https://10.0.0.5:8444", "scope": None, "may": ""},
+        {"service": "ai-model", "title": "AI models", "required": False, "connected": False,
+         "url": None, "scope": None, "may": "", "text": "There is no AI model service yet."},
     ]  # fmt: skip
-    found = look(w, adapter, services=status)
-    item = items(found, "services")["ai-model"]
-    assert item["origin"] == "service"
-    assert item["editable"] is False
-    assert item["value"] == "https://10.0.0.5:8443"
-    assert {t["name"] for t in item["targets"]} == {
-        "OPSTEND_AI_MODEL_URL",
-        "OPSTEND_AI_MODEL_TOKEN",
+    found = config_view.view(
+        w, adapter, None, secrets={}, services=status, history=[], openbao=BAO,
+        providers={"advisories": "Advisories"},
+    )  # fmt: skip
+    connected, missing = items(found, "services").values()
+    assert connected["origin"] == "service" and connected["editable"] is False
+    assert connected["set"] is True
+    assert connected["value"] == "Advisories (https://10.0.0.5:8444)"
+    assert {t["name"] for t in connected["targets"]} == {
+        "OPSTEND_VULNERABILITY_DATA_URL",
+        "OPSTEND_VULNERABILITY_DATA_TOKEN",
     }
+    assert missing["set"] is False and missing["value"] is None
+    assert missing["help"] == "There is no AI model service yet."
+    # The key it was given is no secret of the adapter's: it is not listed as one.
+    assert "OPSTEND_VULNERABILITY_DATA_TOKEN" not in items(found, "secrets")
 
 
 @pytest.mark.parametrize("found", sorted(catalog.load_builtin().values(), key=lambda a: a.id),

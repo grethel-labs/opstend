@@ -198,22 +198,29 @@ def _orphans(w: Workload) -> dict[str, list[dict[str, Any]]]:
     return {"settings": settings, "secrets": secrets}
 
 
-def _services(w: Workload, status: Iterable[Mapping[str, Any]]) -> list[dict[str, Any]]:
+def _services(
+    w: Workload, status: Iterable[Mapping[str, Any]], providers: Mapping[str, str]
+) -> list[dict[str, Any]]:
+    """What `uses` gave the application. `value` says what it is connected to (the
+    application that runs the service and its address), never the key; `help` says how
+    far its key reaches, or why it is not connected."""
     out = []
     for entry in status:
         slot = str(entry["service"])
-        index = [u.slot for u in w.uses].index(slot) if slot in [u.slot for u in w.uses] else 0
+        use = next((u for u in w.uses if u.slot == slot), None)
         names = uses.names(slot)
-        use = w.uses[index] if index < len(w.uses) else None
+        given = [x for x in w.wiring if x.slot == slot]
+        connected = bool(entry.get("connected")) and bool(given)
+        shown = ", ".join(f"{providers.get(x.provider, x.provider)} ({x.url})" for x in given)
         out.append(
             {
                 "name": slot,
                 "label": str(entry.get("title") or slot),
-                "help": str(entry.get("may") or ""),
+                "help": str(entry.get("may") or "") if connected else str(entry.get("text") or ""),
                 "type": "string",
                 "options": [],
-                "value": entry.get("url"),
-                "set": bool(entry.get("connected")),
+                "value": shown if connected else None,
+                "set": connected,
                 "required": bool(entry.get("required")),
                 "origin": "service",
                 "editable": False,
@@ -225,7 +232,6 @@ def _services(w: Workload, status: Iterable[Mapping[str, Any]]) -> list[dict[str
                     for n in (names.url, names.token)
                 ],
                 "subscription": None,
-                "text": entry.get("text"),
             }
         )
     return out
@@ -240,6 +246,7 @@ def view(
     services: Iterable[Mapping[str, Any]],
     history: list[dict[str, Any]],
     openbao: dict[str, str],
+    providers: Mapping[str, str] | None = None,
 ) -> dict[str, Any]:
     """`GET /api/workloads/{id}/config`. `adapter` is the definition it runs, `catalog`
     the catalog's (for settings a newer version brings), `secrets` the metadata of stored
@@ -285,7 +292,7 @@ def view(
                 blocks[_block_of(setting)].append(item)
                 if setting.required and not (setting.generate or setting.template):
                     needs.append({"name": setting.name, "kind": "newer", "text": item["why_not"]})
-    blocks["services"] = _services(w, services)
+    blocks["services"] = _services(w, services, providers or {})
     return {
         "application": w.name,
         "adapter_version": w.adapter_version,

@@ -1318,6 +1318,10 @@ def routes(
                 _localized(found),
                 secrets=secrets,
                 services=dump(uses.status(rt, w)),
+                providers={
+                    x.provider: (rt.store.get("workload", x.provider) or {}).get("name", x.provider)
+                    for x in w.wiring
+                },
                 history=config_view.history_of(jobs, w.id),
                 openbao={
                     "path": config_view.path_of(w),
