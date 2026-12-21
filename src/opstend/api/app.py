@@ -64,6 +64,7 @@ from opstend.api import (
     relocate_api,
     secrets_api,
     setup_restore,
+    subscriptions_api,
     token_settings,
     update_reviews_api,
     validation,
@@ -138,6 +139,7 @@ AI_PATHS = (
     r"/api/session(/lang)?",
     r"/api/account/.*",
     r"/api/ai-keys(/.*)?",
+    r"/api/subscriptions/mine(/.*)?",
     r"/api/i18n(/.*)?",
 )
 
@@ -926,6 +928,7 @@ def build_app(rt: Runtime, sessions: Sessions | None = None) -> FastAPI:
     tokens_allowed = token_settings.routes(app, rt, admin, interactive)
     account_api.routes(app, rt, sessions, person)
     ai_keys_api.routes(app, rt, person)
+    subscriptions_api.routes(app, rt, viewer, admin, interactive, person)
     users_api.routes(app, rt, sessions, interactive, person)
     disaster_api.routes(app, rt, sessions, admin, interactive)
     offsite_api.routes(app, rt, sessions, admin, operator, interactive)

@@ -68,6 +68,10 @@ VIEWER_MAY = {
     # One's own API keys for the AI models (only for people from the Directory).
     ("POST", "/api/ai-keys"),
     ("DELETE", "/api/ai-keys/{key_id}"),
+    # One's own subscription credentials (only for people from the Directory).
+    ("PUT", "/api/subscriptions/mine/{service}"),
+    ("DELETE", "/api/subscriptions/mine/{service}"),
+    ("POST", "/api/subscriptions/mine/{service}/reveal"),
     # Notifications in one's own browser.
     ("POST", "/api/push/subscriptions"),
     ("POST", "/api/push/unsubscribe"),

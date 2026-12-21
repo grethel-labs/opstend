@@ -72,6 +72,15 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `POST /api/ai-keys` | signed-in person (web app only) | Make an API key for yourself |
 | `DELETE /api/ai-keys/{key_id}` | signed-in person (web app only) | Revoke a key: it is refused from the next request on |
 | `GET /api/ai-keys/publication` | signed-in person (web app only) | Administrators: the AI gateway's public port (it takes person keys only) and where it is published |
+| `GET /api/subscriptions` | viewer | Every service known (shipped and the fleet's own) with its category, domains and fields; per service who has credentials for it (`holders`: the household or `person:<name>`, where they were found, which fields are filled, when changed, `mine` for your own) and which applications use it (`used_by`) |
+| `GET /api/subscriptions/mine` | signed-in person (web app only) | The same as `GET /api/subscriptions`, with only your own entries and the applications that use them |
+| `PUT /api/subscriptions/household/{service}` | admin | Set fields of the household's credentials for a service, in OpenBao (only OpsTend reads there) |
+| `DELETE /api/subscriptions/household/{service}` | admin | Remove the household's credentials for a service from OpenBao |
+| `POST /api/subscriptions/household/{service}/reveal` | admin (web app only) | One field of the household's credentials, for an administrator in the web app |
+| `PUT /api/subscriptions/mine/{service}` | signed-in person (web app only) | Set fields of your own credentials for a service, in OpenBao |
+| `DELETE /api/subscriptions/mine/{service}` | signed-in person (web app only) | Remove your own credentials for a service |
+| `POST /api/subscriptions/mine/{service}/reveal` | signed-in person (web app only) | One field of your own credentials, in the web app |
+| `POST /api/subscriptions/services` | admin | Add a service of this fleet's own (one the shipped list lacks) |
 | `GET /api/users` | admin (web app only) | The accounts, without anything secret |
 | `POST /api/users` | admin (web app only) | Add an account: `viewer` sees, `operator` also changes and approves, `admin` also manages accounts, the cluster and settings |
 | `PUT /api/users/{user_id}` | admin (web app only) | Change someone's role, give them a new password or remove their second factor (for a lost phone) |
@@ -1860,6 +1869,136 @@ this workload, service and port, `sign_in` mode none, `upstream_https`): an API
 client cannot sign in on a web page, the gateway checks the key itself.
 
 Role: **signed-in person (web app only)**.
+
+## Subscriptions
+
+### `GET /api/subscriptions`
+
+Every service known (shipped and the fleet's own) with its category, domains and
+fields; per service who has credentials for it (`holders`: the household or
+`person:<name>`, where they were found, which fields are filled, when changed,
+`mine` for your own) and which applications use it (`used_by`). Other people's
+entries are shown to administrators only. Never a value. A service without
+domains is one people sign in to with an account of several services (Google,
+Apple, Amazon): its entry in a password manager is found by the custom field
+`opstend` set to the service's id.
+
+Role: **viewer**.
+
+### `GET /api/subscriptions/mine`
+
+The same as `GET /api/subscriptions`, with only your own entries and the
+applications that use them. `person` is empty for an account that is not from
+the Directory: such an account has no subscriptions of its own.
+
+Role: **signed-in person (web app only)**.
+
+### `PUT /api/subscriptions/household/{service}`
+
+Set fields of the household's credentials for a service, in OpenBao (only
+OpsTend reads there). Fields not named stay. Answers which fields are filled.
+
+Role: **admin**.
+
+| Parameter | In | Type | Required |
+| --- | --- | --- | --- |
+| `service` | path | string | yes |
+
+Body (`Fields`):
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `fields` | map to string | **required** | Fields to set, by name (`username`, `password`, `api_key`, …); the fields not named stay as they are |
+
+### `DELETE /api/subscriptions/household/{service}`
+
+Remove the household's credentials for a service from OpenBao. Applications
+that use them keep the value they have.
+
+Role: **admin**.
+
+| Parameter | In | Type | Required |
+| --- | --- | --- | --- |
+| `service` | path | string | yes |
+
+### `POST /api/subscriptions/household/{service}/reveal`
+
+One field of the household's credentials, for an administrator in the web app.
+Each time is recorded.
+
+Role: **admin (web app only)**.
+
+| Parameter | In | Type | Required |
+| --- | --- | --- | --- |
+| `service` | path | string | yes |
+
+Body (`Reveal`):
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `field` | string | **required** | The field to show |
+
+### `PUT /api/subscriptions/mine/{service}`
+
+Set fields of your own credentials for a service, in OpenBao. Administrators
+never see the values in OpsTend. An administrator can let an application use your
+entry; `GET /api/subscriptions/mine` shows which applications do.
+
+Role: **signed-in person (web app only)**.
+
+| Parameter | In | Type | Required |
+| --- | --- | --- | --- |
+| `service` | path | string | yes |
+
+Body (`Fields`):
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `fields` | map to string | **required** | Fields to set, by name (`username`, `password`, `api_key`, …); the fields not named stay as they are |
+
+### `DELETE /api/subscriptions/mine/{service}`
+
+Remove your own credentials for a service. Applications that use them keep the
+value they have.
+
+Role: **signed-in person (web app only)**.
+
+| Parameter | In | Type | Required |
+| --- | --- | --- | --- |
+| `service` | path | string | yes |
+
+### `POST /api/subscriptions/mine/{service}/reveal`
+
+One field of your own credentials, in the web app. Each time is recorded.
+
+Role: **signed-in person (web app only)**.
+
+| Parameter | In | Type | Required |
+| --- | --- | --- | --- |
+| `service` | path | string | yes |
+
+Body (`Reveal`):
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `field` | string | **required** | The field to show |
+
+### `POST /api/subscriptions/services`
+
+Add a service of this fleet's own (one the shipped list lacks). Its id never
+changes and must not be taken.
+
+Role: **admin**.
+
+Body (`NewService`):
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `id` | string | **required** | Lower case letters, digits and dashes; never changes |
+| `name` | string | **required** |  |
+| `category` | string | **required** | One of the categories of `GET /api/subscriptions` |
+| `domains` | list of string |  | Where the service signs in, like example.com |
+| `fields` | list of string |  |  |
 
 ## Vulnerability data
 

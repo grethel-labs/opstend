@@ -1,0 +1,251 @@
+"""The page Subscriptions: credentials of the household and of each person for services
+like Spotify or TMDB, which applications of the fleet use (docs/design-subscriptions.md).
+
+Values are never in an answer except the recorded *Reveal* of the entry's owner: the
+household's entries by an administrator, a person's entries by that person alone. An
+administrator sees that a person's entry exists and which fields it has, never a value;
+an administrator can let an application use a person's entry, and *My subscriptions*
+shows that person which applications do.
+"""
+
+from __future__ import annotations
+
+import time
+from collections.abc import Callable
+from typing import TYPE_CHECKING, Any
+
+from fastapi import Depends, FastAPI, HTTPException, Request, Response
+from pydantic import BaseModel, ConfigDict, Field
+
+from opstend import ai_keys, openbao
+from opstend.api.auth import Role, Session
+from opstend.i18n import tr
+from opstend.subscriptions import lookup, services, store
+
+if TYPE_CHECKING:
+    from opstend.runtime import Runtime
+
+FOUND_IN = {"household": "openbao-household", "person": "openbao-person"}
+
+
+class Fields(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    fields: dict[str, str] = Field(
+        description="Fields to set, by name (`username`, `password`, `api_key`, …); the fields "
+        "not named stay as they are",
+        max_length=len(services.FIELDS),
+    )
+
+
+class Reveal(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    field: str = Field(max_length=40, description="The field to show")
+
+
+class NewService(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    id: str = Field(
+        max_length=48, description="Lower case letters, digits and dashes; never changes"
+    )
+    name: str = Field(max_length=80)
+    category: str = Field(description="One of the categories of `GET /api/subscriptions`")
+    domains: list[str] = Field(default_factory=list, max_length=10,
+                               description="Where the service signs in, like example.com")  # fmt: skip
+    fields: list[str] = Field(default_factory=lambda: list(services.DEFAULT_FIELDS),
+                              max_length=len(services.FIELDS))  # fmt: skip
+
+
+def person_of(rt: Runtime, s: Session) -> str | None:
+    """The Directory person of a session; the demo's own account counts as person `demo`."""
+    if rt.demo and s.user == "demo":
+        return "demo"
+    return ai_keys.person_of(rt.store.get("user", s.user))
+
+
+def view(
+    rt: Runtime, me: str | None, admin: bool = False, only_mine: bool = False
+) -> dict[str, Any]:
+    """Every service with who has it and which applications use it, as `me` (the
+    caller's holder, `person:<name>`, or None) may see it: the household's and one's own;
+    other people's only for an administrator. `only_mine`: one's own alone. Never a value."""
+
+    def visible(holder: str) -> bool:
+        if holder == me:
+            return True
+        if only_mine:
+            return False
+        return holder == store.HOUSEHOLD or admin
+
+    held: dict[str, list[dict[str, Any]]] = {}
+    for doc in store.entries(rt):
+        if not visible(str(doc["holder"])):
+            continue
+        service = services.known(rt.store).get(doc["service"])
+        if service is None:
+            continue
+        holder = str(doc["holder"])
+        held.setdefault(service.id, []).append({
+            "holder": holder,
+            "found_in": FOUND_IN["household" if holder == store.HOUSEHOLD else "person"],
+            "filled": {f: f in doc.get("fields", []) for f in service.fields},
+            "changed_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(doc.get("at", 0))),
+            "mine": holder == me,
+        })  # fmt: skip
+    used: dict[str, list[dict[str, Any]]] = {}
+    for w in rt.store.list("workload"):
+        if w.get("state") == "removed":
+            continue
+        for sid, holder in sorted((w.get("subscriptions") or {}).items()):
+            if holder == "typed" or not visible(holder):
+                continue
+            used.setdefault(sid, []).append(
+                {"workload": w["id"], "name": w.get("name", w["id"]), "holder": holder}
+            )
+    return {
+        "services": [
+            {
+                "id": s.id,
+                "name": s.name,
+                "category": s.category,
+                "domains": list(s.domains),
+                "fields": list(s.fields),
+                "own": s.own,
+                "holders": held.get(s.id, []),
+                "used_by": used.get(s.id, []),
+            }
+            for s in sorted(services.known(rt.store).values(), key=lambda x: x.name.lower())
+        ],
+        "categories": list(services.CATEGORIES),
+        "vault": {"connected": lookup.vault_source(rt) is not None, "last_sync": None},
+    }
+
+
+def routes(
+    app: FastAPI,
+    rt: Runtime,
+    viewer: Callable[[Request], Session],
+    admin: Callable[[Request], Session],
+    interactive: Callable[[Request], Session],
+    person: Callable[[Request], Session],
+) -> None:
+    """`interactive`: an administrator in the web app; `person`: anyone signed in to the
+    web app, whatever their role (never an API token)."""
+
+    def me(s: Session) -> str:
+        who = person_of(rt, s)
+        if who is None:
+            raise HTTPException(
+                409,
+                tr(
+                    "Subscriptions of your own are for people from the Directory. Sign in "
+                    "with your Directory account to keep them here."
+                ),
+            )
+        return f"person:{who}"
+
+    async def guarded(call: Any) -> Any:
+        try:
+            return await call
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        except openbao.Unavailable as exc:
+            raise HTTPException(503, str(exc)) from exc
+
+    async def reveal(
+        holder: str, service: str, field: str, s: Session, response: Response
+    ) -> dict[str, str]:
+        values = await guarded(store.read(rt, holder, service))
+        value = (values or {}).get(field)
+        if not value:
+            raise HTTPException(
+                404, tr("There is no value {field} at {path}.", field=field, path=service)
+            )
+        rt.audit.record(s.user, "subscription.reveal", store.TARGET.format(holder=holder, service=service),
+                        detail={"field": field})  # fmt: skip
+        response.headers["Cache-Control"] = "no-store"
+        return {"field": field, "value": value}
+
+    @app.get("/api/subscriptions", tags=["Subscriptions"])
+    async def subscriptions(s: Session = Depends(viewer)) -> dict[str, Any]:
+        """Every service known (shipped and the fleet's own) with its category, domains and
+        fields; per service who has credentials for it (`holders`: the household or
+        `person:<name>`, where they were found, which fields are filled, when changed,
+        `mine` for your own) and which applications use it (`used_by`). Other people's
+        entries are shown to administrators only. Never a value. A service without
+        domains is one people sign in to with an account of several services (Google,
+        Apple, Amazon): its entry in a password manager is found by the custom field
+        `opstend` set to the service's id."""
+        who = person_of(rt, s)
+        return view(rt, f"person:{who}" if who else None, admin=s.role == Role.ADMIN and not s.ai)
+
+    @app.get("/api/subscriptions/mine", tags=["Subscriptions"])
+    async def mine(s: Session = Depends(person)) -> dict[str, Any]:
+        """The same as `GET /api/subscriptions`, with only your own entries and the
+        applications that use them. `person` is empty for an account that is not from
+        the Directory: such an account has no subscriptions of its own."""
+        who = person_of(rt, s)
+        return {**view(rt, f"person:{who}" if who else None, only_mine=True), "person": who}
+
+    @app.put("/api/subscriptions/household/{service}", tags=["Subscriptions"])
+    async def put_household(
+        service: str, body: Fields, s: Session = Depends(admin)
+    ) -> dict[str, Any]:
+        """Set fields of the household's credentials for a service, in OpenBao (only
+        OpsTend reads there). Fields not named stay. Answers which fields are filled."""
+        return await guarded(store.put(rt, store.HOUSEHOLD, service, body.fields, s.user))
+
+    @app.delete("/api/subscriptions/household/{service}", tags=["Subscriptions"])
+    async def delete_household(service: str, s: Session = Depends(admin)) -> dict[str, bool]:
+        """Remove the household's credentials for a service from OpenBao. Applications
+        that use them keep the value they have."""
+        if not await guarded(store.remove(rt, store.HOUSEHOLD, service, s.user)):
+            raise HTTPException(404, tr("There are no credentials for this service."))
+        return {"removed": True}
+
+    @app.post("/api/subscriptions/household/{service}/reveal", tags=["Subscriptions"])
+    async def reveal_household(
+        service: str, body: Reveal, response: Response, s: Session = Depends(interactive)
+    ) -> dict[str, str]:
+        """One field of the household's credentials, for an administrator in the web app.
+        Each time is recorded."""
+        return await reveal(store.HOUSEHOLD, service, body.field, s, response)
+
+    @app.put("/api/subscriptions/mine/{service}", tags=["Subscriptions"])
+    async def put_mine(service: str, body: Fields, s: Session = Depends(person)) -> dict[str, Any]:
+        """Set fields of your own credentials for a service, in OpenBao. Administrators
+        never see the values in OpsTend. An administrator can let an application use your
+        entry; `GET /api/subscriptions/mine` shows which applications do."""
+        return await guarded(store.put(rt, me(s), service, body.fields, s.user))
+
+    @app.delete("/api/subscriptions/mine/{service}", tags=["Subscriptions"])
+    async def delete_mine(service: str, s: Session = Depends(person)) -> dict[str, bool]:
+        """Remove your own credentials for a service. Applications that use them keep the
+        value they have."""
+        if not await guarded(store.remove(rt, me(s), service, s.user)):
+            raise HTTPException(404, tr("There are no credentials for this service."))
+        return {"removed": True}
+
+    @app.post("/api/subscriptions/mine/{service}/reveal", tags=["Subscriptions"])
+    async def reveal_mine(
+        service: str, body: Reveal, response: Response, s: Session = Depends(person)
+    ) -> dict[str, str]:
+        """One field of your own credentials, in the web app. Each time is recorded."""
+        return await reveal(me(s), service, body.field, s, response)
+
+    @app.post("/api/subscriptions/services", tags=["Subscriptions"])
+    async def add_service(body: NewService, s: Session = Depends(admin)) -> dict[str, Any]:
+        """Add a service of this fleet's own (one the shipped list lacks). Its id never
+        changes and must not be taken."""
+        try:
+            service = services.check(body.model_dump(), own=True)
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        if service.id in services.known(rt.store):
+            raise HTTPException(
+                409, tr("There is a service {service} already.", service=service.id)
+            )
+        doc = {"id": service.id, "name": service.name, "category": service.category,
+               "domains": list(service.domains), "fields": list(service.fields)}  # fmt: skip
+        await rt.write({"op": "put", "kind": services.KIND, "id": service.id, "data": doc})
+        rt.audit.record(s.user, "subscription.service.add", f"subscription_service/{service.id}")
+        return {**doc, "own": True}

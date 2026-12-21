@@ -1350,6 +1350,9 @@ def load(store: Store) -> None:
     from opstend.demo import programs as demo_programs
 
     demo_programs.load(store)
+    from opstend.demo import subscriptions as demo_subscriptions
+
+    demo_subscriptions.load(store, datetime.now(UTC).timestamp())
     store.set_meta("site.name", "Workshop")
     store.set_meta("demo", "true")
     if store.meta("zorec") is None:

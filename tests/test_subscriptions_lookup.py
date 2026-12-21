@@ -23,7 +23,11 @@ SECRET = "made-up-lab-password-1"  # a made-up test value, never a real credenti
 
 @pytest.fixture
 def rt(tmp_path):
-    return real_runtime(tmp_path)
+    runtime = real_runtime(tmp_path)
+    for kind in (store.ENTRY, services.KIND):  # the demo's, which this is not
+        for doc in runtime.store.list(kind):
+            runtime.store.delete(kind, doc["id"])
+    return runtime
 
 
 @pytest.fixture

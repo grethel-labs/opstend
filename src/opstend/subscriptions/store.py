@@ -82,7 +82,11 @@ async def read(rt: Runtime, holder: str, service: str) -> dict[str, str] | None:
     where = path(holder, service)
     if rt.demo:
         held = _demo.get(rt, {}).get(where)
-        return dict(held) if held is not None else None
+        if held is None:
+            # What the demo starts with has a record and no value: it shows a stand-in.
+            record = rt.store.get(ENTRY, _id(holder, service))
+            return {f: "demo-value" for f in record.get("fields", [])} if record else None
+        return dict(held)
     bao = _client(rt)
     if bao is None:
         return None
