@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { config } from "./config-fixtures";
+import { answer, config } from "./config-fixtures";
 import { all } from "./subscriptions-fixtures";
 import { PAGES, settled, violations } from "./pages";
 
@@ -52,6 +52,19 @@ for (const [lang, scheme] of [["de", "light"], ["en", "light"], ["de", "dark"]] 
       expect(await violations(page)).toEqual([]);
       await page.getByTestId("sub-tile-spotify").click();
       await expect(page.getByRole("dialog")).toBeVisible();
+      expect(await violations(page)).toEqual([]);
+    });
+  });
+}
+
+// The section Applications on Settings → Secrets, with every state and the list of what needs a person.
+for (const [lang, scheme] of [["de", "light"], ["de", "dark"]] as const) {
+  test.describe(`accessibility of Applications in Secrets (${lang}, ${scheme})`, () => {
+    test.use({ serviceWorkers: "block", locale: "de-DE", colorScheme: scheme });
+    test("the section has no accessibility violations", async ({ page }) => {
+      await page.route("**/api/secrets/applications", (r) => r.fulfill({ json: answer }));
+      await settled(page, "/settings?tab=secrets");
+      await expect(page.getByTestId("secrets-applications")).toBeVisible();
       expect(await violations(page)).toEqual([]);
     });
   });

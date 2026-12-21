@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { api, type Host, type Job } from "../api";
 import { Card, Loading, useJobFlow } from "../components/ui";
 import { href, useCan, useData, useLang, useT, useTn } from "../lib";
+import { AppsOverview } from "../config/AppsOverview";
 import { TaskSteps, useTask, type Task } from "./AddHost";
 
 type Status = { initialized: boolean; sealed: boolean; progress: number; threshold: number; shares: number; version: string };
@@ -60,6 +61,7 @@ export function SecretsSettings() {
       {data.status?.sealed && <Unseal state={data} onDone={reload} />}
       {data.shares_to_show && <ShowShares onDone={reload} />}
       {data.provider === "managed" && data.active && <UnsealMode state={data} onDone={reload} />}
+      <AppsOverview />
       {data.active && <NodeAccess />}
       {data.active && <AppAccess />}
       {!data.active && !data.setting_up && <><RunOpenBao start={flow.start} updated={updated} /><ExternalOpenBao onDone={reload} /></>}

@@ -633,3 +633,22 @@ section[data-testid^="section-"] .app-grid { margin-top: 10px; }
   .sub-tiles { grid-template-columns: minmax(0, 1fr); }
   .sub-filter input[type="search"] { max-width: none; }
 }
+/* Settings → Secrets, section Applications: tiles, what needs a person, one row per application. */
+.apps-tiles { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+.apps-tile { display: grid; gap: 2px; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface-2); }
+.apps-tile b { font-size: 1.6rem; line-height: 1.2; }
+.apps-tile span { color: var(--muted); font-size: 0.85rem; }
+.apps-tile.warn { background: var(--warn-soft); border-color: transparent; }
+.apps-tile.warn b, .apps-tile.warn span { color: var(--warn); }
+.apps-needs { margin: 0; padding-left: 18px; display: grid; gap: 4px; }
+.apps-rows { display: grid; border: 1px solid var(--line); border-radius: var(--radius); }
+.apps-row { display: grid; gap: 6px 14px; grid-template-columns: 40px minmax(0, 1.4fr) auto minmax(0, 1fr); align-items: center; padding: 12px 14px; border-top: 1px solid var(--line); }
+.apps-row:first-child { border-top: 0; }
+.apps-row > * { min-width: 0; }
+.apps-ico { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 10px; background: var(--accent-soft); color: var(--accent); font-weight: 800; }
+.apps-name { display: grid; gap: 2px; }
+.apps-path { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.8rem; justify-self: end; max-width: 100%; }
+@media (max-width: 760px) {
+  .apps-row { grid-template-columns: 40px minmax(0, 1fr); }
+  .apps-row > :nth-child(n+3) { grid-column: 2; justify-self: start; }
+}
