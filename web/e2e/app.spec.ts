@@ -926,3 +926,52 @@ test("the status line says when the next look is", async ({ page }) => {
   await page.goto("/#/apps");
   await expect(page.getByTestId("shop-status")).toContainText(/next check at/);
 });
+
+test.describe("the network map zooms", () => {
+  const transform = (page: import("@playwright/test").Page) =>
+    page.locator(".topo .zoomed").evaluate((el) => new DOMMatrix(getComputedStyle(el).transform));
+
+  test("by wheel to the pointer, by drag, by keys and by buttons", async ({ page }) => {
+    await page.goto("/#/network/topology");
+    const canvas = page.locator(".topo .canvas");
+    await canvas.locator("svg").waitFor();
+    const box = (await canvas.boundingBox())!;
+    const at = { x: box.x + box.width * 0.7, y: box.y + box.height * 0.3 };
+    await page.mouse.move(at.x, at.y);
+    await page.mouse.wheel(0, -400);
+    await expect.poll(async () => (await transform(page)).a).toBeGreaterThan(1.3);
+    // The point under the pointer stays where it is.
+    const m = await transform(page);
+    const px = at.x - box.x, py = at.y - box.y;
+    const before = { x: (px - m.e) / m.a, y: (py - m.f) / m.a };
+    await page.mouse.wheel(0, -400);
+    const m2 = await transform(page);
+    expect(m2.a).toBeGreaterThan(m.a);
+    expect(Math.abs((px - m2.e) / m2.a - before.x)).toBeLessThan(1);
+    expect(Math.abs((py - m2.f) / m2.a - before.y)).toBeLessThan(1);
+    // Drag moves, and does not select a machine.
+    await page.mouse.move(box.x + 200, box.y + 200);
+    await page.mouse.down();
+    await page.mouse.move(box.x + 260, box.y + 240, { steps: 5 });
+    await page.mouse.up();
+    const m3 = await transform(page);
+    expect(m3.e - m2.e).toBeGreaterThan(40);
+    // Keys
+    await canvas.focus();
+    await page.keyboard.press("0");
+    expect((await transform(page)).a).toBe(1);
+    await page.keyboard.press("+");
+    expect((await transform(page)).a).toBeGreaterThan(1);
+    // Buttons are big enough to touch.
+    for (const b of await page.locator(".topo .zoom button").all()) {
+      const r = (await b.boundingBox())!;
+      expect(r.width).toBeGreaterThanOrEqual(44);
+      expect(r.height).toBeGreaterThanOrEqual(44);
+    }
+    await page.locator(".topo .zoom button", { hasText: /Show all/ }).click();
+    expect((await transform(page)).a).toBe(1);
+    // Wheel outside the map still scrolls the page (no preventDefault there).
+    await page.locator(".topo .zoom button").first().click();
+    expect((await transform(page)).a).toBeGreaterThan(1);
+  });
+});

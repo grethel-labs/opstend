@@ -5920,5 +5920,9 @@
  "only {ranges}": "nur {ranges}",
   "Apply the new options of {model}": "Neue Einstellungen von {model} übernehmen",
   "{model} takes its new options at the next load.": "{model} übernimmt die neuen Einstellungen beim nächsten Laden.",
-  "Apply the new options": "Neue Einstellungen übernehmen"
+  "Apply the new options": "Neue Einstellungen übernehmen",
+ "Zoom in": "Hineinzoomen",
+ "Zoom out": "Herauszoomen",
+ "Show all": "Alles zeigen",
+ "Map. Arrow keys move it, plus and minus zoom, 0 shows everything.": "Karte. Pfeiltasten verschieben, Plus und Minus zoomen, 0 zeigt alles."
 }

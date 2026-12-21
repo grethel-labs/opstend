@@ -153,3 +153,30 @@ test.describe("the installation's choice of entry on a phone", () => {
     expect(await violations(page)).toEqual([]);
   });
 });
+
+test("the network map starts readable on a phone and zooms with two fingers", async ({ page, browserName }) => {
+  test.skip(browserName !== "chromium", "touch events are sent through the Chromium protocol");
+  await page.goto("/#/network/topology");
+  const canvas = page.locator(".topo .canvas");
+  await canvas.locator("svg").waitFor();
+  const scale = () => page.locator(".topo .zoomed").evaluate((el) => new DOMMatrix(getComputedStyle(el).transform).a);
+  const start = await scale();
+  expect(start).toBeGreaterThanOrEqual(1);
+  const b = (await canvas.boundingBox())!;
+  const cx = b.x + b.width / 2, cy = b.y + b.height / 2;
+  const cdp = await page.context().newCDPSession(page);
+  const touch = (type: string, pts: { x: number; y: number; id: number }[]) =>
+    cdp.send("Input.dispatchTouchEvent", { type, touchPoints: pts });
+  const two = (d: number) => [{ x: cx - d, y: cy, id: 1 }, { x: cx + d, y: cy, id: 2 }];
+  await touch("touchStart", two(30));
+  for (let d = 30; d <= 90; d += 10) await touch("touchMove", two(d));
+  await touch("touchEnd", []);
+  expect(await scale()).toBeGreaterThan(start * 1.5);
+  // One finger moves the map.
+  const e0 = await page.locator(".topo .zoomed").evaluate((el) => new DOMMatrix(getComputedStyle(el).transform).e);
+  await touch("touchStart", [{ x: cx, y: cy, id: 1 }]);
+  for (let i = 1; i <= 6; i++) await touch("touchMove", [{ x: cx + i * 10, y: cy, id: 1 }]);
+  await touch("touchEnd", []);
+  const e1 = await page.locator(".topo .zoomed").evaluate((el) => new DOMMatrix(getComputedStyle(el).transform).e);
+  expect(e1 - e0).toBeGreaterThan(30);
+});
