@@ -27,11 +27,11 @@ export const config: AppConfig = {
         help: "A token of the push service.", targets: [{ kind: "env", name: "NTFY_TOKEN", service: "broker" }] }),
     ] },
     { kind: "settings", items: [
-      item("username", "User name", { value: "opstend", origin: "person", changed_at: daysAgo(3), targets: [{ kind: "env", name: "MQTT_USERNAME", service: "broker" }] }),
+      item("username", "User name", { value: "opstend", origin: "person", changed_at: daysAgo(3), targets: [{ kind: "env", name: "MQTT_USERNAME", service: null }] }),
       item("allow_anonymous", "Allow anonymous clients", { type: "boolean", value: false, help: "Clients without a password may connect.",
         targets: [{ kind: "file", name: "/mosquitto/config/mosquitto.conf", service: "broker" }] }),
       item("log_level", "Log level", { type: "select", options: ["error", "warning", "info", "debug"], value: "info", targets: [{ kind: "env", name: "LOG_LEVEL", service: "broker" }] }),
-      item("max_connections", "Most clients at once", { type: "number", value: 100, targets: [{ kind: "action", name: "set-limit", service: "broker" }] }),
+      item("max_connections", "Most clients at once", { type: "number", value: 100, targets: [{ kind: "action", name: "set-limit", service: "web" }] }),
       item("bridge", "Bridge to another broker", { editable: false, value: null, set: false,
         why_not: "Comes with version 1.3.0 of the adapter; the application runs 1.2.0. Update it first." }),
     ] },

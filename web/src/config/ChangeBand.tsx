@@ -3,8 +3,8 @@ import { href, useT, useTn } from "../lib";
 
 /** The band on top of the tab: how many changes wait, Apply and Discard; once applied, the job's
  * state until it is over. It never says "applied" before the job succeeded. */
-export function ChangeBand({ count, job, canApply, busy, onApply, onDiscard, onClose }: {
-  count: number; job: Job | null; canApply: boolean; busy: boolean;
+export function ChangeBand({ count, changes, job, canApply, busy, onApply, onDiscard, onClose }: {
+  count: number; changes: string[]; job: Job | null; canApply: boolean; busy: boolean;
   onApply: () => void; onDiscard: () => void; onClose: () => void;
 }) {
   const t = useT();
@@ -29,6 +29,7 @@ export function ChangeBand({ count, job, canApply, busy, onApply, onDiscard, onC
       <div className="stack">
         {job && <span>{text} <a href={href(`/jobs/${job.id}`)}>{t("Open the job")}</a></span>}
         {count > 0 && <b>{tn("{count} change is not applied yet.", "{count} changes are not applied yet.", count)}</b>}
+        {changes.length > 0 && <ul className="cfg-changes small" data-testid="cfg-changes">{changes.map((c) => <li key={c}>{c}</li>)}</ul>}
         {count > 0 && <span className="small">{t("Applying makes one job: a backup, the change on a copy of the data, then on the application, with the way back.")}</span>}
       </div>
       <div className="row">

@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { api } from "../api";
+import { Icon } from "../components/Icon";
 import { href, useLang, useT, when } from "../lib";
 import type { ConfigItem, Origin, Target } from "./types";
 
@@ -22,6 +23,12 @@ export function OriginPill({ origin }: { origin: Origin }) {
   return <span className={`pill ${TONE[origin]}`}>{label[origin]}</span>;
 }
 
+/** A variable, file or action name: a path may break after each "/", nothing breaks inside a word. */
+function TargetName({ name, path }: { name: string; path: boolean }) {
+  const parts = path ? name.split(/(?<=\/)/) : [name];
+  return <code className={`cfg-name ${path ? "path" : "env"}`} title={name}>{parts.map((part, i) => <span key={i}>{part}{i < parts.length - 1 && <wbr />}</span>)}</code>;
+}
+
 export function GoesTo({ targets, withService }: { targets: Target[]; withService: boolean }) {
   const t = useT();
   if (targets.length === 0) return <span className="muted">–</span>;
@@ -30,8 +37,8 @@ export function GoesTo({ targets, withService }: { targets: Target[]; withServic
       {targets.map((x, i) => (
         <li key={i}>
           {x.kind === "file" ? <>{t("file")} </> : x.kind === "action" ? <>{t("action")} </> : null}
-          <code>{x.name}</code>
-          {withService && x.service && <span className="muted"> · {t("service {name}", { name: x.service })}</span>}
+          <TargetName name={x.name} path={x.kind === "file"} />
+          {withService && <span className="muted"> · {x.service ? t("service {name}", { name: x.service }) : t("all services")}</span>}
         </li>
       ))}
     </ul>
@@ -99,12 +106,11 @@ export function ConfigRow(p: Props) {
         {item.required && !item.set && <span className="pill warn">{t("Required")}</span>}
         {p.marked && <span className="pill info">{t("changed")}</span>}
         {item.help && <span className="small muted">{item.help}</span>}
-        {!item.editable && item.why_not && <span className="small muted">{item.why_not}</span>}
+        {!item.editable && item.why_not && <span className="small muted cfg-lock"><Icon name="lock" size={14} /><span><span className="sr-only">{t("Cannot be changed here:")} </span>{item.why_not}</span></span>}
       </div>
-      <div className="cfg-val">{value}</div>
-      <div className="cfg-origin"><OriginPill origin={item.origin} /></div>
-      <div className="cfg-goes"><span className="cfg-k">{t("Goes to")}</span><GoesTo targets={item.targets} withService={p.withService} /></div>
-      <div className="cfg-act">
+      <div className="cfg-val">
+        {value}
+        <div className="cfg-act">
         {secret && mayEdit && p.typed === undefined && (
           <button type="button" className="btn small" disabled={!p.vaultOpen} title={p.vaultOpen ? undefined : vaultWhy} onClick={() => p.onTyped("")}>{item.set ? t("Change") : t("Set")}</button>
         )}
@@ -113,7 +119,10 @@ export function ConfigRow(p: Props) {
           ? <button type="button" className="btn small" disabled={!p.vaultOpen} title={p.vaultOpen ? undefined : vaultWhy} onClick={() => void reveal()}>{t("Show")}</button>
           : <button type="button" className="btn small ghost" onClick={() => setShown(null)}>{t("Hide")}</button>)}
         {slot && <a className="btn small" href={href(slot.path)}>{slot.label}</a>}
+        </div>
       </div>
+      <div className="cfg-origin"><OriginPill origin={item.origin} /></div>
+      <div className="cfg-goes"><span className="cfg-k">{t("Goes to")}</span><GoesTo targets={item.targets} withService={p.withService} /></div>
       {error && <div className="banner error small cfg-error" role="alert">{error}</div>}
     </div>
   );

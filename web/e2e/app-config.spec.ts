@@ -56,7 +56,12 @@ test("the tab lists every value in four blocks with origin and where it goes, se
   await expect(page.getByRole("heading", { level: 2 })).toContainText(["Needs you", "Settings", "Secrets", "Connected services", "Where it lies", "History"]);
   await expect(page.getByRole("heading", { name: "Subscription credentials" })).toHaveCount(0); // an empty block is not shown
   await expect(row(page, "username")).toContainText("Set by a person");
-  await expect(row(page, "username")).toContainText("MQTT_USERNAME");
+  await expect(row(page, "username")).toContainText("MQTT_USERNAME · all services");
+  await expect(row(page, "log_level")).toContainText("LOG_LEVEL · service broker");
+  // A path breaks only after "/", and carries its full name.
+  const path = row(page, "allow_anonymous").locator("code");
+  await expect(path).toHaveAttribute("title", "/mosquitto/config/mosquitto.conf");
+  expect(await path.locator("wbr").count()).toBe(3);
   await expect(row(page, "allow_anonymous")).toContainText("/mosquitto/config/mosquitto.conf");
   await expect(row(page, "max_connections")).toContainText("set-limit");
   await expect(row(page, "admin_password")).toContainText("Generated");
@@ -68,6 +73,8 @@ test("the tab lists every value in four blocks with origin and where it goes, se
   // A setting of a newer adapter version is greyed with its reason and cannot be changed.
   await expect(row(page, "bridge")).toContainText("Comes with version 1.3.0");
   await expect(row(page, "bridge").locator("input, select")).toHaveCount(0);
+  await expect(row(page, "bridge")).toHaveClass(/fixed/);
+  await expect(row(page, "bridge").locator(".cfg-lock")).toContainText("Cannot be changed here: Comes with version 1.3.0");
   await expect(page.getByTestId("cfg-needs")).toContainText("Key for notifications is required and not set.");
   await expect(page.getByTestId("cfg-where")).toContainText("opstend/apps/mqtt-broker/");
   await expect(page.getByTestId("cfg-history")).toContainText("ben");
@@ -94,6 +101,8 @@ test("an operator changes values, the band counts them and Discard brings back w
   await row(page, "ntfy_token").getByRole("button", { name: "Set" }).click();
   await page.locator('[name="cfg-ntfy_token"]').fill("made-up-lab-token");
   await expect(band(page)).toContainText("2 changes are not applied yet.");
+  await expect(page.getByTestId("cfg-changes").getByRole("listitem")).toHaveText(["Log level: debug instead of info", "Key for notifications: a new value"]);
+  await expect(band(page)).not.toContainText("made-up-lab-token");
   await expect(row(page, "log_level")).toHaveAttribute("data-changed", "true");
   await band(page).getByRole("button", { name: "Discard" }).click();
   await expect(band(page)).toHaveCount(0);

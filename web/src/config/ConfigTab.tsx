@@ -56,6 +56,17 @@ export function ConfigTab({ workload, adapter, jobs, state }: { workload: string
     services: [t("Connected services"), t("OpsTend passes their address and key on itself; there is nothing to enter here.")],
   };
 
+  // What the band lists: a setting with its new and old value, a secret by its name only.
+  const items = config.blocks.flatMap((b) => b.items);
+  const shown = (v: unknown) => (v === true ? t("Yes") : v === false ? t("No") : v === null || v === undefined || v === "" ? "–" : String(v));
+  const changes = [
+    ...Object.entries(pending.settings).map(([name, v]) => {
+      const it = items.find((i) => i.name === name);
+      return t("{name}: {new} instead of {old}", { name: it?.label ?? name, new: shown(v), old: shown(it?.value) });
+    }),
+    ...Object.entries(pending.secrets).filter(([, v]) => v).map(([name]) => t("{name}: a new value", { name: items.find((i) => i.name === name)?.label ?? name })),
+  ];
+
   function apply() {
     const sent = body(pending);
     void flow.start(async () => {
@@ -78,7 +89,7 @@ export function ConfigTab({ workload, adapter, jobs, state }: { workload: string
           {config.openbao.state === "sealed" ? t("OpenBao is sealed. Secrets wait until it is opened; settings can be changed.") : t("OpenBao cannot be reached. Secrets wait until it is back; settings can be changed.")}
         </div>
       ) : null}
-      <ChangeBand count={pendingCount(pending)} job={shownJob} canApply={canAct && !under} busy={flow.busy}
+      <ChangeBand count={pendingCount(pending)} changes={changes} job={shownJob} canApply={canAct && !under} busy={flow.busy}
         onApply={apply} onDiscard={discard} onClose={() => { setClosed(jobId); setMade(null); }} />
       <div className="cfg-layout">
         <div className="stack">
@@ -89,7 +100,7 @@ export function ConfigTab({ workload, adapter, jobs, state }: { workload: string
           )}
           {visibleBlocks(config).map((block) => (
             <Card key={block.kind} title={titles[block.kind][0]} sub={titles[block.kind][1]} flush>
-              <div className="cfg-head" aria-hidden="true"><span>{t("Name")}</span><span>{t("Value")}</span><span>{t("Origin")}</span><span>{t("Goes to")}</span><span /></div>
+              <div className="cfg-head" aria-hidden="true"><span>{t("Name")}</span><span>{t("Value")}</span><span>{t("Origin")}</span><span>{t("Goes to")}</span></div>
               <div className="cfg-rows">
                 {block.items.map((item) => (
                   <ConfigRow key={item.name} workload={workload} item={item} canAct={canAct} isAdmin={isAdmin} vaultOpen={vaultOpen} locked={!!under}

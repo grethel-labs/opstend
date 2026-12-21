@@ -170,9 +170,10 @@ export function useJobFlow(after: (job: Job) => string = (job) => `/jobs/${job.i
   return { start, dialog, busy, blocked };
 }
 
-export function Tabs({ items, current }: { items: { path: string; label: string; count?: number }[]; current: string }) {
+/** `wrap`: the tabs go onto a second line on a narrow screen instead of scrolling out of sight. */
+export function Tabs({ items, current, wrap = false }: { items: { path: string; label: string; count?: number }[]; current: string; wrap?: boolean }) {
   return (
-    <nav className="tabs">
+    <nav className={wrap ? "tabs wrap" : "tabs"}>
       {items.map((i) => (
         <a key={i.path} href={href(i.path)} aria-current={current === i.path ? "page" : undefined}>
           {i.label}{i.count ? <span className="muted"> · {i.count}</span> : null}

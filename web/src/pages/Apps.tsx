@@ -426,7 +426,7 @@ export function WorkloadDetail({ id }: { id: string }) {
       </div>
       {w.message && <div className={["failed", "rolled_back"].includes(data.jobs[0]?.state ?? "") || w.state === "failed" ? "banner warn" : "banner"}>{w.message}</div>}
       {(pages.length > 0 || hasConfig) && (
-        <Tabs current={onConfig ? `/apps/${w.id}?tab=config` : page ? `/apps/${w.id}?tab=${page.id}` : `/apps/${w.id}`} items={[
+        <Tabs wrap current={onConfig ? `/apps/${w.id}?tab=config` : page ? `/apps/${w.id}?tab=${page.id}` : `/apps/${w.id}`} items={[
           { path: `/apps/${w.id}`, label: t("Overview") },
           ...(hasConfig ? [{ path: `/apps/${w.id}?tab=config`, label: t("Settings and secrets") }] : []),
           ...pages.filter((p) => !(hasConfig && p.id === "config")).map((p) => ({ path: `/apps/${w.id}?tab=${p.id}`, label: p.title })),

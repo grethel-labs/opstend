@@ -78,9 +78,15 @@ test.describe("settings and secrets", () => {
     const long = `https://${"a-very-long-host-name.".repeat(5)}example.com/path`;
     const wide = { ...config, blocks: config.blocks.map((b) => ({ ...b, items: b.items.map((i) => i.name === "username" ? { ...i, value: long, label: "A label that is rather long for a phone screen" } : i) })) };
     await page.route("**/api/workloads/mqtt-broker/config", (r) => r.fulfill({ json: wide }));
+    // With pages the application brings itself there are four tabs; none may be cut off.
+    await page.route("**/api/workloads/mqtt-broker/panel", (r) => r.fulfill({ json: { pages: [{ id: "topics", title: "Topics and subscribers", sections: [] }, { id: "clients", title: "Clients", sections: [] }], actions: {} } }));
     await settled(page, "/apps/mqtt-broker?tab=config");
     await page.locator('[name="cfg-log_level"]').selectOption("debug");
     await expect(page.getByTestId("cfg-band")).toBeVisible();
+    const tabs = page.locator("nav.tabs");
+    await expect(tabs.getByRole("link")).toHaveCount(4);
+    expect(await tabs.evaluate((n) => n.scrollWidth <= n.clientWidth + 1)).toBe(true);
+    for (const link of await tabs.getByRole("link").all()) expect(await link.evaluate((a) => a.scrollWidth <= a.clientWidth + 1)).toBe(true);
     const { overflow, out } = await sticksOut(page);
     expect(overflow).toBeLessThanOrEqual(1);
     expect(out).toEqual([]);
