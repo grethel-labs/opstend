@@ -18,7 +18,8 @@ The settings decide per mode (console, chat) what runs without asking:
 not blocked runs automatically). The kill switch turns automatic runs off.
 
 Command output can still hold a secret (a key printed by a command after a click).
-`redact` takes keys and tokens out of what goes back to the model.
+`redact` takes keys and tokens out of what goes back to the model, and the values of
+the secrets of the applications the console reaches.
 """
 
 from __future__ import annotations
@@ -1258,8 +1259,16 @@ _NAMED = re.compile(
 _NOT_A_VALUE = _words("null none true false (hidden) [redacted]") | {""}
 
 
-def redact(text: str) -> str:
-    """Private keys, tokens and the values of fields named like secrets, taken out."""
+# A known value shorter than this is left: taking out every "1" or "on" would leave
+# nothing readable, and so short a value is no secret worth the name.
+KNOWN_MIN = 4
+
+
+def redact(text: str, known: Iterable[str] = ()) -> str:
+    """Private keys, tokens and the values of fields named like secrets, taken out; and
+    every `known` value (an application's secrets) wherever it stands, whatever its name."""
+    for v in sorted({v for v in known if len(v) >= KNOWN_MIN}, key=len, reverse=True):
+        text = text.replace(v, REDACTED)
     text = _PRIVATE_KEY.sub(REDACTED, text)
     for pattern in _TOKENS:
         text = pattern.sub(REDACTED, text)

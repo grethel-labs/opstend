@@ -1160,6 +1160,7 @@
  "Zorec is working on": "Zorec arbeitet daran",
  "Zorec may not run commands from the chat. Allow it in Settings → Zorec & AI.": "Zorec darf keine Befehle aus dem Chat ausführen. Erlaube es unter Einstellungen → Zorec & KI.",
  "Zorec may not work in consoles. Allow it in Settings → Zorec & AI.": "Zorec darf nicht in Konsolen arbeiten. Erlaube es unter Einstellungen → Zorec & KI.",
+ "Zorec gets no console output while the secrets of {app} cannot be read: without them it cannot take them out of the output. Try again when OpenBao answers.": "Zorec bekommt keine Konsolenausgabe, solange die Geheimnisse von {app} nicht lesbar sind: Ohne sie kann es sie nicht aus der Ausgabe entfernen. Versuche es wieder, wenn OpenBao antwortet.",
  "Zorec opens pages, highlights elements, fills in forms and draws diagrams.": "Zorec öffnet Seiten, hebt Elemente hervor, füllt Formulare aus und zeichnet Diagramme.",
  "Zorec prepares changes as jobs. You see the preview and approve them.": "Zorec bereitet Änderungen als Aufträge vor. Du siehst die Vorschau und gibst sie frei.",
  "Zorec proposes no commands here.": "Zorec schlägt hier keine Befehle vor.",
