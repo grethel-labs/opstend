@@ -82,11 +82,15 @@ def _ip(value: str) -> str | None:
 
 
 def needs_for(
-    rt: Runtime, cluster: str, people: list[str], why: dict[str, str] | None = None
+    rt: Runtime,
+    cluster: str,
+    people: list[str],
+    why: dict[str, str] | None = None,
+    named: list[str] | None = None,
 ) -> Needs:
     """Who must keep reaching the Proxmox hosts of `cluster`: the people (the address
-    they work from now, what they named, and who reaches the hosts today - `why` says
-    how), OpsTend's own nodes, the Proxmox nodes themselves, and OpsTend's ports."""
+    they work from now, and who reaches the hosts today - `why` says how - but no public
+    address unless it is among the `named` ones, which a person asked for), OpsTend's own nodes, the Proxmox nodes themselves, and OpsTend's ports."""
     prefix = f"pve:{cluster}:node:"
     members = [
         h.get("address") for h in rt.store.list("host") if str(h.get("id")).startswith(prefix)
@@ -94,10 +98,14 @@ def needs_for(
     nodes = [n.address for n in rt.fleet().nodes()]
     web = int(rt.config.listen.web.rpartition(":")[2] or 8443)
     vpn = rt.load_vpn()
-    found = sorted({p for p in (_net(x) for x in people) if p})
+    asked = {p for p in (_net(x) for x in named or []) if p}
+    seen = {p for p in (_net(x) for x in people) if p} - asked
+    left_out = {p for p in seen if firewall_reach.public(p)}
+    found = [*sorted(asked), *sorted(seen - left_out)][:100]
     return Needs(
-        people=found[:100],
-        why={k: v[:200] for k, v in (why or {}).items() if k in found[:100]},
+        people=sorted(found),
+        why={k: v[:200] for k, v in (why or {}).items() if k in found},
+        left_out=sorted(left_out)[:100],
         nodes=sorted({a for a in (_ip(str(x)) for x in nodes) if a}),
         members=sorted({a for a in (_ip(str(x)) for x in members) if a}),
         web_ports=sorted({web, 8443}),
@@ -288,6 +296,15 @@ def describe(resolved: Resolved, cluster: str, deadline: int, guarded: bool) -> 
             tr(
                 "OpsTend adds rules at the top that keep the web interface (8006), SSH and "
                 "its own ports open from the addresses it needs, so that nobody is cut off."
+            )
+        )
+    if resolved.added and resolved.needs is not None and resolved.needs.left_out:
+        lines.append(
+            tr(
+                "Public addresses people came from do not get management access by "
+                "themselves: {addresses}. Who opens OpsTend under a public name still gets "
+                "in; to keep an address open for the hosts, name it in `management`.",
+                addresses=", ".join(resolved.needs.left_out),
             )
         )
     if plan.enabling and place.kind != "guest":
@@ -823,7 +840,7 @@ def build(
     change = change.checked()
     reach = reach or {}
     needs = (
-        needs_for(rt, cluster, [*people, *change.management, *reach], reach)
+        needs_for(rt, cluster, [*people, *reach], reach, change.management)
         if change.scope != "guest"
         else None
     )

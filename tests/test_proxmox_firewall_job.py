@@ -516,3 +516,25 @@ async def test_the_preview_says_what_the_watch_does_and_what_it_cannot_prove(tmp
     assert "watches for 120 seconds" in step.effect
     assert "does not prove" in step.effect
     assert "Everything else to the hosts is dropped" in step.effect
+
+
+async def test_a_public_address_gets_management_access_only_when_a_person_names_it(tmp_path):
+    """Seen live (2026-12-21): sign-ins through OpsTend's public name put the public
+    addresses of a home line and a phone into the hosts' management set."""
+    _fake, _agent, rt, action = world(tmp_path)
+    enable = Change(scope="cluster", options={"enable": 1})
+    reach = {"10.80.0.0/16": "trusted: signed in", "8.8.4.4/32": "signed in to OpsTend"}
+    job = firewall_job.build(rt, CLUSTER, enable, "alice", ["9.9.9.9", "198.51.100.7"], reach)
+    needs = job.steps[0].params["needs"]
+    assert needs["people"] == ["10.80.0.0/16", "198.51.100.7/32"]
+    assert needs["left_out"] == ["8.8.4.4/32", "9.9.9.9/32"]
+    ctx = Context(job=job, store=rt.store, log=lambda m: None)
+    effect = await action.preview(job.steps[0].params, ctx)
+    members = [line for line in effect.splitlines() if "opstend-management:" in line]
+    assert not any("8.8.4.4" in line or "9.9.9.9" in line for line in members)
+    assert "do not get management access by themselves: 8.8.4.4/32, 9.9.9.9/32" in effect
+
+    named = enable.model_copy(update={"management": ["8.8.4.4"]})
+    job = firewall_job.build(rt, CLUSTER, named, "alice", ["198.51.100.7"], reach)
+    needs = job.steps[0].params["needs"]
+    assert "8.8.4.4/32" in needs["people"] and not needs.get("left_out")

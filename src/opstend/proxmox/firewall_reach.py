@@ -6,14 +6,20 @@ only for the network the person approving the job happens to sit in. Seen live: 
 owner, working from another VLAN, was cut off; so were the lab and guest networks behind
 the host. This module finds them from what OpsTend knows itself, read-only:
 
-* the addresses people signed in to OpsTend from (`session.login` in the audit log);
+* the addresses people signed in to OpsTend from in the last 30 days (`session.login` in
+  the audit log);
+* the addresses somebody signed in to the hosts from over SSH in the last 30 days (their
+  journal), so that it does not matter who is connected at this moment;
 * the peers connected to a management port of the hosts right now (`ss -Htn`);
 * the networks the hosts are attached to, and what they route through them (guest, lab
   and container bridges, OpsTend's VPN, a Directory behind a guest router).
 
 An address inside a network a network source knows (a UniFi VLAN, say) stands for that
 network, unless the network is isolated (a guest network): there only the address. Each
-`Reach` says why it is there; the preview shows it.
+`Reach` says why it is there; the preview shows it. A public address (`public`) is found
+as well, but gets no management access by itself (`firewall_job.build`): who opens OpsTend
+under its public name arrives at the host from the entry's tunnel, and the address of a
+home line or a phone belongs to somebody else tomorrow.
 """
 
 from __future__ import annotations
@@ -22,8 +28,10 @@ import asyncio
 import ipaddress
 import json
 import logging
+import re
 from collections.abc import Iterable
 from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from opstend.i18n import tr
@@ -36,6 +44,11 @@ ROUTES = ["ip", "-j", "-4", "route"]
 # What Proxmox and OpsTend's people use on a host: SSH, the web interface, its proxy, VNC.
 MANAGEMENT = ((22, 22), (8006, 8006), (3128, 3128), (5900, 5999))
 LOGINS = 2000  # how many audit entries about users are looked at
+DAYS = 30  # how long a sign-in counts
+# Who signed in over SSH: only what sshd's own unit wrote, not what a user could log.
+SSH_LOGINS = ["journalctl", "-q", "--no-pager", "-u", "ssh.service", "--since", f"-{DAYS}days",
+              "-g", "^Accepted ", "-o", "cat"]  # fmt: skip
+_ACCEPTED = re.compile(r"^Accepted \S+ for .* from (\S+) port \d+(?: |$)")
 TIMEOUT = 20.0
 
 Net = ipaddress.IPv4Network | ipaddress.IPv6Network
@@ -86,6 +99,17 @@ def widen(address: str, networks: list[tuple[Net, str, bool]]) -> tuple[str, str
         if found.version == net.version and found in net and not isolated:
             return str(net), name
     return str(ipaddress.ip_network(found)), ""
+
+
+def public(network: str) -> bool:
+    """Whether this is an address (or network) of the internet."""
+    return ipaddress.ip_network(network, strict=False).is_global
+
+
+def ssh_logins(text: str) -> list[str]:
+    """The addresses sshd accepted a sign-in from (`SSH_LOGINS`), in order, once each."""
+    found = (m.group(1) for m in map(_ACCEPTED.match, text.splitlines()) if m)
+    return list(dict.fromkeys(found))
 
 
 def endpoint(text: str) -> tuple[str, int] | None:
@@ -141,22 +165,35 @@ async def _ask(runner: Any, argv: list[str]) -> str:
     return str(seen.stdout)
 
 
-async def _host(runner: Any, management: list[tuple[int, int]]) -> tuple[list[str], list[str]]:
-    """(peers of management ports, attached networks) of one host; nothing if it cannot
-    be asked."""
+async def _history(runner: Any) -> list[str]:
+    """Who signed in to one host over SSH lately; nothing if its journal does not say."""
+    try:
+        return ssh_logins(await _ask(runner, SSH_LOGINS))
+    except (OSError, TimeoutError) as exc:  # also when nothing matched
+        log.info("could not read who signed in to a host over SSH: %s", exc)
+        return []
+
+
+async def _host(
+    runner: Any, management: list[tuple[int, int]]
+) -> tuple[list[str], list[str], list[str]]:
+    """(peers of management ports, SSH sign-ins lately, attached networks) of one host;
+    nothing if it cannot be asked."""
+    logins = await _history(runner)
     try:
         connected, links, routes = await asyncio.gather(
             _ask(runner, CONNECTIONS), _ask(runner, INTERFACES), _ask(runner, ROUTES)
         )
     except (OSError, TimeoutError) as exc:
         log.info("could not ask a host who reaches it: %s", exc)
-        return [], []
-    return management_peers(connected, management), attached(links, routes)
+        return [], logins, []
+    return management_peers(connected, management), logins, attached(links, routes)
 
 
 def signed_in_from(audit: Any) -> list[str]:
-    """The addresses people signed in to OpsTend from (newest first)."""
+    """The addresses people signed in to OpsTend from in the last `DAYS` (newest first)."""
     out: list[str] = []
+    oldest = (datetime.now(UTC) - timedelta(days=DAYS)).isoformat()
     try:
         entries = audit.entries(limit=LOGINS, target="user")
     except Exception as exc:  # the audit log is a help here, never a reason to fail
@@ -164,6 +201,8 @@ def signed_in_from(audit: Any) -> list[str]:
         return out
     for entry in entries:
         if entry.get("action") != "session.login" or entry.get("outcome") != "ok":
+            continue
+        if str(entry.get("at") or oldest) < oldest:
             continue
         address = str((entry.get("detail") or {}).get("from") or "")
         if address and address not in out:
@@ -192,9 +231,11 @@ async def reaching(
 
     for address in signed_in_from(rt.audit):
         person(address, tr("signed in to OpsTend"))
-    for peers, nets in await asyncio.gather(*(_host(r, management) for r in runners)):
+    for peers, logins, nets in await asyncio.gather(*(_host(r, management) for r in runners)):
         for address in peers:
             person(address, tr("connected to a management port"))
+        for address in logins:
+            person(address, tr("signed in over SSH"))
         for net in nets:
             add(net, tr("a network of the host"))
     return sorted(
