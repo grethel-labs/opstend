@@ -317,6 +317,76 @@ async def test_the_update_step_waits_for_the_version_or_the_reason(monkeypatch):
         await backend.call("opstend.self_update", params)
 
 
+async def test_a_node_another_job_took_further_counts_as_updated():
+    """Seen live: a rollout waited for 1.93.0 while the next one already had the node on
+    1.101.0, and failed after its whole patience.
+    """
+    from opstend import actions
+    from opstend.core.store import Store
+
+    store = Store()
+    node = {
+        "id": "node-b",
+        "name": "b",
+        "version": "1.92.4",
+        "state": "healthy",
+        "features": ["self-update"],
+    }
+    store.put("node", "node-b", node)
+    backend = actions.LiveBackend(store, {}, {}, {})
+    backend.update_every, backend.update_patience = 0.001, 0.2
+    params = {"node": "node-b", "version": "1.93.0"}
+    asked: list[str] = []
+
+    async def overtaken(node_id, version):
+        asked.append(version)
+        store.put("node", node_id, {**node, "version": "1.101.0"})
+        return {"code": 0}
+
+    backend.node_update = overtaken
+    assert await backend.call("opstend.self_update", params) == {"updated": True}
+    assert await backend.verify("opstend.self_update", params, {})
+    # Run again by a new leader: the node is not asked for the older version.
+    assert await backend.call("opstend.self_update", params) == {"already": True}
+    assert asked == ["1.93.0"]
+    # Older, not comparable, or another build of the same version: not there yet.
+    for runs in ("1.92.4", "unknown", "", "1.93.0+mine.1"):
+        store.put("node", "node-b", {**node, "version": runs})
+        assert not await backend.verify("opstend.self_update", params, {})
+
+
+async def test_a_newer_node_moves_python_on_the_version_it_runs():
+    """Asking for the job's older version there would take the node back."""
+    from opstend import actions
+    from opstend.core.store import Store
+    from opstend.updates import selfupdate
+
+    store = Store()
+    old = {"version": "3.13.18", "own": True}
+    node = {
+        "id": "node-b",
+        "name": "b",
+        "version": "1.101.0",
+        "state": "healthy",
+        "python": old,
+        "features": ["self-update", selfupdate.RUNTIME_FEATURE],
+    }
+    store.put("node", "node-b", node)
+    backend = actions.LiveBackend(store, {}, {}, {})
+    backend.update_every, backend.update_patience = 0.001, 0.2
+    asked: list[str] = []
+
+    async def start(node_id, version):
+        asked.append(version)
+        store.put("node", node_id, {**node, "python": {**old, "version": selfupdate.PYTHON}})
+        return {"code": 0}
+
+    backend.node_update = start
+    params = {"node": "node-b", "version": "1.93.0"}
+    assert await backend.call("opstend.self_update", params) == {"python": selfupdate.PYTHON}
+    assert asked == ["1.101.0"]
+
+
 async def test_a_node_that_cannot_answer_just_now_is_asked_again():
     """A new leader asks again about the update of the old one, which may be restarting
     into the new version at that very moment. Seen in the lab: one 500 failed the job.

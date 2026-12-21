@@ -2684,9 +2684,9 @@ class LiveBackend:
         if node is None:
             raise RuntimeError(tr("This node is not part of the cluster any more."))
         name = node.get("name", node_id)
-        if node.get("version") == version:
+        if self._has_version(node, version):
             if self._may_move_python(node):
-                return await self._move_python(node_id, version)
+                return await self._move_python(node_id, str(node["version"]))
             return {"already": True}
         if "self-update" not in node.get("features", []):
             raise RuntimeError(
@@ -2718,7 +2718,7 @@ class LiveBackend:
                     ) from exc
             await asyncio.sleep(self.update_every)
             node = self.store.get("node", node_id) or {}
-            if node.get("version") == version and node.get("state") == "healthy":
+            if self._has_version(node, version) and node.get("state") == "healthy":
                 return {"updated": True}
         if started.get("code") != 0:
             raise RuntimeError(str(started.get("output", "self-update failed"))[-300:])
@@ -2726,10 +2726,11 @@ class LiveBackend:
         while loop.time() < deadline:
             await asyncio.sleep(self.update_every)
             node = self.store.get("node", node_id) or {}
-            if node.get("version") == version and node.get("state") == "healthy":
+            if self._has_version(node, version) and node.get("state") == "healthy":
                 if self._may_move_python(node):
                     # Updated by its earlier version's code, on that version's Python.
-                    return {"updated": True, **await self._move_python(node_id, version)}
+                    moved = await self._move_python(node_id, str(node["version"]))
+                    return {"updated": True, **moved}
                 return {"updated": True}
             told = node.get("update_result") or {}
             if told.get("version") == version and told.get("at", "") > before and not told["ok"]:
@@ -2748,6 +2749,22 @@ class LiveBackend:
                 version=version,
             )
         )
+
+    @staticmethod
+    def _has_version(node: dict[str, Any], version: str) -> bool:
+        """Whether the node runs this version or a newer one: another job may have taken it
+        further meanwhile, and an update never takes it back. A build of one's own
+        (`1.2.3+mine`) sorts like `1.2.3` but is not the same, so equal means the same text.
+        """
+        from opstend.updates import selfupdate
+
+        runs = str(node.get("version") or "")
+        if runs == version:
+            return True
+        try:
+            return selfupdate.newer(runs, version)
+        except ValueError:  # a version that cannot be compared
+            return False
 
     @staticmethod
     def _may_move_python(node: dict[str, Any]) -> bool:
@@ -3522,7 +3539,7 @@ class LiveBackend:
             )
         if action == "opstend.self_update":
             node = self.store.get("node", p["node"]) or {}
-            return bool(node.get("version") == p["version"])
+            return self._has_version(node, p["version"])
         if action == "guest.power":
             guest, adapter = self._guest(p["guest"])
             state = getattr(adapter, "state", None)
