@@ -524,7 +524,29 @@ def test_before_removal_the_range_is_noted_and_never_when_the_data_goes_too():
     assert [json.loads(c.stdin_text)["action"] for c in notes] == ["remember", "remember"]
     first_rm = next(i for i, c in enumerate(plan) if c.argv[:2] == ["podman", "rm"])
     assert all(plan.index(c) < first_rm for c in notes) and not any(c.check for c in notes)
-    assert not [c for c in removal_plan(app(), purge_data=True) if c.argv[1:] == ["volume-owner"]]
+    purged = removal_plan(app(), purge_data=True)
+    forgets = [c for c in purged if c.argv == [OPSTEND, "volume-owner"]]
+    assert [json.loads(c.stdin_text)["action"] for c in forgets] == ["forget", "forget"]
+    last_volume_rm = max(
+        i for i, c in enumerate(purged) if c.argv[:3] == ["podman", "volume", "rm"]
+    )
+    assert all(purged.index(c) > last_volume_rm for c in forgets), "after the data is gone"
+    assert not any(c.check for c in forgets)
+
+
+def test_records_of_a_deleted_volume_go_and_of_a_present_one_stay(monkeypatch, tmp_path):
+    v = volume(tmp_path)
+    records = Records(tmp_path / "records")
+    records.keep(v, OLD)
+    records.keep_closed(v, {"uid": 0, "gid": 0, "mode": 0o755})
+    ask = {"action": "forget", "container": "notes-db", "volumes": [v.name]}
+    monkeypatch.setattr(vo, "volume_facts", lambda name: ("notes", v))  # still there
+    assert vo.handle(ask, records, FakeDisk()) == {"forgotten": []}
+    assert records.owner(v) == OLD
+    monkeypatch.setattr(vo, "volume_facts", lambda name: None)  # deleted
+    assert vo.handle(ask, records, FakeDisk()) == {"forgotten": [v.name]}
+    assert records.owner(v) is None and records.closed(v) is None
+    assert not list((tmp_path / "records").iterdir())
 
 
 def test_create_is_held_to_the_same_walls_as_run():

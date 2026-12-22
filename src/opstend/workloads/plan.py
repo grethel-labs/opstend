@@ -1327,6 +1327,16 @@ def removal_plan(w: Workload, purge_data: bool = False) -> list[Command]:
                         check=False,
                     )
                 )
+        # What the host knew of the owners of the deleted volumes goes with them.
+        for container, volumes in owned_volumes(w).items():
+            plan.append(
+                Command(
+                    [OPSTEND, "volume-owner"],
+                    tr("Forget who owned the data of {service}", service=_service_of(w, container)),
+                    stdin_text=volume_owner_request("forget", container, volumes),
+                    check=False,
+                )
+            )
     return plan
 
 

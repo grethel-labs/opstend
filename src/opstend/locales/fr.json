@@ -5975,5 +5975,6 @@
   "The data of {service} could not be given to its new container: {why}": "Les données de {service} n'ont pas pu être données à son nouveau conteneur : {why}",
   "{service} cannot write its data in {path}: the files belong to users its container does not have. The application would not work, so the change was not kept.": "{service} ne peut pas écrire ses données dans {path} : les fichiers appartiennent à des utilisateurs que son conteneur n'a pas. L'application ne fonctionnerait pas, la modification n'a donc pas été conservée.",
   "Close the data of {service} until its container is ready": "Fermer les données de {service} jusqu'à ce que son conteneur soit prêt",
-  "The data of {service} is only partly given to its new container; it stays closed to every container until that is finished. Start the application again to finish it.": "Les données de {service} ne sont données qu'en partie à son nouveau conteneur ; elles restent fermées à tout conteneur jusqu'à ce que ce soit terminé. Redémarre l'application pour le terminer."
+  "The data of {service} is only partly given to its new container; it stays closed to every container until that is finished. Start the application again to finish it.": "Les données de {service} ne sont données qu'en partie à son nouveau conteneur ; elles restent fermées à tout conteneur jusqu'à ce que ce soit terminé. Redémarre l'application pour le terminer.",
+  "Forget who owned the data of {service}": "Oublier à qui appartenaient les données de {service}"
 }

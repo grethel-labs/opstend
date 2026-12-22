@@ -446,6 +446,18 @@ class Records:
         with contextlib.suppress(FileNotFoundError):
             self._path(v.name, "closed").unlink()
 
+    def forget(self, volume: str) -> bool:
+        """Drop what is known of a volume that is gone; whether anything was known."""
+        known = False
+        with self.locked(volume):
+            for kind in ("json", "moving", "closed"):
+                with contextlib.suppress(FileNotFoundError):
+                    self._path(volume, kind).unlink()
+                    known = True
+        with contextlib.suppress(FileNotFoundError):
+            self._path(volume, "lock").unlink()
+        return known
+
 
 @contextlib.contextmanager
 def _root(folder: str) -> Iterator[int]:
@@ -651,7 +663,7 @@ def stop(container: str) -> None:
     )  # fmt: skip
 
 
-ACTIONS = ("prepare", "follow", "remember", "open", "settle")
+ACTIONS = ("prepare", "follow", "remember", "open", "settle", "forget")
 REFUSED = 3  # the exit code of a refusal
 
 
@@ -697,7 +709,9 @@ def handle(
     * ``remember`` before it is removed;
     * ``open`` undoes `prepare` when the plan failed before anything moved;
     * ``settle`` before a container starts: `follow` for what waits for it (no volumes
-      asked: the container's own are looked at).
+      asked: the container's own are looked at);
+    * ``forget`` after volumes were deleted: their records go, of a volume that is gone
+      only.
     """
     import re
 
@@ -717,6 +731,9 @@ def handle(
         or not all(isinstance(x, str) and VOLUME.fullmatch(x) for x in volumes)
     ):
         raise Refused("request")
+    if action == "forget":
+        gone = [name for name in volumes if volume_facts(name) is None]
+        return {"forgotten": [name for name in gone if records.forget(name)]}
     facts = container_facts(container)
     if facts is None and action in ("follow", "remember"):
         if action == "remember":
