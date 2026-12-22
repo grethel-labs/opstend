@@ -24,6 +24,7 @@ from opstend.ai_keys import person_of as directory_name
 from opstend.i18n import tr
 from opstend.subscriptions import lookup, store
 from opstend.workloads.catalog import Adapter, Setting, SettingType, sealed, written_to_a_file
+from opstend.workloads.models import Environment
 
 if TYPE_CHECKING:
     from opstend.core.store import Store
@@ -308,11 +309,11 @@ async def state(rt: Runtime, w: Workload, adapter: Adapter) -> dict[str, dict[st
             if await _differs(rt, w, setting, found.fields[setting.subscription.field]):
                 changed = True
                 break
-        note = (
-            tr("The entry has changed; a job takes the new value over once it is approved.")
-            if changed
-            else None
-        )
+        note = None
+        if changed and w.environment == Environment.SANDBOX:
+            note = tr("The entry has changed; a sandbox keeps the values it was made with.")
+        elif changed:
+            note = tr("The entry has changed; a job takes the new value over once it is approved.")
         out[service] = {
             "bound_to": holder,
             "found_in": found.found_in,

@@ -13,7 +13,7 @@ from opstend import i18n
 from opstend.deploy.spec import EnvVar
 from opstend.i18n import tr
 from opstend.workloads.catalog import PLACEHOLDER, Adapter, Setting, SettingType, fill
-from opstend.workloads.models import Workload
+from opstend.workloads.models import Environment, Workload
 
 if TYPE_CHECKING:
     from opstend.runtime import Runtime
@@ -134,6 +134,8 @@ async def follow_source(rt: Runtime, workload_id: str, by: str, reason: str) -> 
     if doc is None:
         return None
     w = Workload.model_validate(doc)
+    if w.environment == Environment.SANDBOX:
+        return None  # only an application in operation can be changed: the job would fail
     adapter = redefine.definition(w, rt.adapters().get(w.adapter or ""))
     if adapter is None:
         return None

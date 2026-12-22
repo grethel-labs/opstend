@@ -61,7 +61,9 @@ def installed(c, holder: str, **more):
     assert c.post("/api/workloads/preview", json=body).status_code == 200
     r = c.post("/api/workloads", json=body)
     assert r.status_code == 200, r.text
-    c.rt.store.put("workload", APP, {**c.rt.store.get("workload", APP), "state": "running"})
+    # In operation, not the sandbox it was tried in: only such an application is changed.
+    in_use = {"state": "running", "environment": "production"}
+    c.rt.store.put("workload", APP, {**c.rt.store.get("workload", APP), **in_use})
     return r
 
 
