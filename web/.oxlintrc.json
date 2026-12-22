@@ -1,5 +1,6 @@
 {
   "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "extends": ["./.oxlintrc.not-moved.json"],
   "plugins": ["react", "typescript", "unicorn", "oxc"],
   "categories": { "correctness": "error" },
   "rules": {
@@ -11,8 +12,23 @@
     "react/set-state-in-effect": "off",
     "react/refs": "off",
     "react/immutability": "off",
-    "react/use-memo": "off"
+    "react/use-memo": "off",
+    "react/forbid-elements": ["error", { "forbid": [
+      { "element": "button", "message": "Use a control from web/src/elements." },
+      { "element": "input", "message": "Use a control from web/src/elements." },
+      { "element": "select", "message": "Use a control from web/src/elements." },
+      { "element": "textarea", "message": "Use a control from web/src/elements." },
+      { "element": "a", "message": "Use a control from web/src/elements." }
+    ] }],
+    "no-restricted-imports": ["error", {
+      "paths": [{ "name": "roughjs", "message": "Only web/src/look calls the pen; use a base component or a drawing." }],
+      "patterns": [{ "group": ["roughjs/**"], "message": "Only web/src/look calls the pen; use a base component or a drawing." }]
+    }]
   },
+  "overrides": [
+    { "files": ["src/elements/**"], "rules": { "react/forbid-elements": "off" } },
+    { "files": ["src/look/**"], "rules": { "no-restricted-imports": "off" } }
+  ],
   "env": { "browser": true, "es2024": true },
   "ignorePatterns": ["dist", "test-results"]
 }

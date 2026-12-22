@@ -28,7 +28,7 @@ const onlineDemo = {
 };
 
 // axe finds the same in every engine; the other engines run the app's own tests.
-const app = { testIgnore: /(management|shop-reasons|mobile|long-text|guide|screenshot-shots|online-demo.*|accessibility|scale|\.unit)\.spec\.ts/ };
+const app = { testIgnore: /(management|shop-reasons|mobile|long-text|guide|screenshot-shots|online-demo.*|accessibility|scale|elements\.perf|\.unit)\.spec\.ts/ };
 const management = { testMatch: /management\.spec\.ts/ };
 const accessibility = { fullyParallel: true, testMatch: /accessibility\.spec\.ts/ };
 const phone = { fullyParallel: true, testMatch: /mobile\.spec\.ts/ };
@@ -45,7 +45,8 @@ const chromium = [
   { name: "fresh", use: { ...devices["Desktop Chrome"], viewport, baseURL: `http://127.0.0.1:${freshPort}` }, testMatch: /shop-reasons\.spec\.ts/ },
   { name: "phone", use: { ...devices["Pixel 7"] }, ...phone },
   { name: "narrow", use: { ...devices["Desktop Chrome"], viewport: small }, ...narrow },
-  { name: "large", use: { ...devices["Desktop Chrome"], viewport, baseURL: `http://127.0.0.1:${largePort}` }, testMatch: /scale\.spec\.ts/ },
+  // Only measures times: one file at a time, or the measurements disturb each other.
+  { name: "large", workers: 1, use: { ...devices["Desktop Chrome"], viewport, baseURL: `http://127.0.0.1:${largePort}` }, testMatch: /(scale|elements\.perf)\.spec\.ts/ },
   { name: "online-demo", use: { ...devices["Desktop Chrome"], viewport, baseURL: `http://127.0.0.1:${onlinePort}/` }, testMatch: /online-demo.*\.spec\.ts/ },
   // Pure functions, run in Node: no browser and no server needed.
   { name: "unit", testMatch: /\.unit\.spec\.ts/ },

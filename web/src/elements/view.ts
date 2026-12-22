@@ -1,0 +1,144 @@
+// The page as code and Zorec see it: `page.index()`, `page.mark()`, `page.invoke()` and the
+// others (docs/design-element-system.md, "The index"). It joins the register with the nodes
+// of the document; React only enters elements into it.
+import { keep, show, WORDS } from "./marks";
+import { personOnly } from "./person-only";
+import { Register } from "./register";
+import type { ActionResult, AnySpec, Branch, IndexEntry, MarkKind, MarkOwner, TreeEntry } from "./types";
+import { announce } from "./words";
+
+/** The id of the page itself, the first entry of the index. It takes no mark. */
+export const ROOT = "page";
+/** How long `ready` waits at most, in milliseconds. */
+const PATIENCE = 3000;
+
+export class PageLoading extends Error {
+  constructor() {
+    super("The page is still loading.");
+  }
+}
+
+const refuse = (reason: string): ActionResult => ({ ok: false, reason });
+const frame = () => new Promise<unknown>((next) => (document.hidden ? setTimeout(next, 50) : requestAnimationFrame(next)));
+
+export class PageView {
+  /** Translates a text into the reader's language; English until the app says otherwise. */
+  say: (text: string) => string = (text) => text;
+
+  private register = new Register<Element>((a, b) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0);
+  private holds = 0;
+  private address = location.hash;
+
+  // --- what the hook uses ---------------------------------------------------------------
+
+  /** An element appears. Returns how it leaves. */
+  enter(spec: AnySpec, parent: string | null, node: Element): () => void {
+    const leave = this.register.add(spec, parent, node);
+    if (this.register.marksOn(spec.id).length) this.draw(spec.id);
+    return () => {
+      show(node, spec.id, [], this.say);
+      leave();
+      if (this.register.marksOn(spec.id).length) this.draw(spec.id); // a twin takes its place
+    };
+  }
+
+  update(spec: AnySpec, node: Element) {
+    this.register.update(node, spec);
+    keep(node);
+  }
+
+  /** Something on the page still waits for its first data. Returns how to say it has come. */
+  hold(): () => void {
+    this.holds++;
+    let held = true;
+    return () => {
+      if (held) this.holds--;
+      held = false;
+    };
+  }
+
+  /** The address changed: the marks of Zorec and of the guide belong to the page a person left. */
+  moved() {
+    const path = (hash: string) => hash.replace(/^#/, "").split("?")[0];
+    const left = path(this.address) !== path(location.hash);
+    this.address = location.hash;
+    if (!left) return;
+    this.clear("zorec");
+    this.clear("guide");
+  }
+
+  // --- the index -------------------------------------------------------------------------
+
+  /** Everything on the page, parents before children; or `under` one element. */
+  index = (branch?: Branch): IndexEntry[] => this.register.index(branch);
+
+  /** The same as a tree: each entry with its `children`. */
+  tree = (branch?: Branch & { depth?: number }): TreeEntry | null => this.register.tree(branch);
+
+  find = (id: string): IndexEntry | undefined => this.register.find(id);
+
+  /** Ids two elements carry at once: a mistake of the page, looked for by the tests. */
+  twice = (): string[] => this.register.twice;
+
+  /** When the page has drawn its address, its first data is there and one frame has passed
+   * without anything entering, leaving or changing. Fails with `PageLoading` after 3 seconds. */
+  ready = async (): Promise<void> => {
+    const end = performance.now() + PATIENCE;
+    for (let before = -1; performance.now() < end; ) {
+      const now = this.register.changes;
+      if (now === before && this.settled()) return;
+      before = this.settled() ? now : -1;
+      await frame();
+    }
+    throw new PageLoading();
+  };
+
+  private settled() {
+    // Pages that are no elements yet show their waiting with this one component.
+    return this.holds === 0 && this.address === location.hash && !document.querySelector('[data-testid="loading"]');
+  }
+
+  // --- marks ------------------------------------------------------------------------------
+
+  /** Mark an element. Returns whether there is one with this id. */
+  mark = (id: string, kind: MarkKind, why?: string, owner: MarkOwner = "zorec"): boolean => {
+    const spec = this.register.spec(id);
+    if (!spec || id === ROOT || !(kind in WORDS)) return false;
+    this.register.mark(id, { kind, owner, why });
+    this.draw(id);
+    if (owner === "zorec") announce(`${spec.name}: ${why ?? this.say(WORDS[kind])}`);
+    return true;
+  };
+
+  /** Take the marks of one owner away: all of them, those on one element, or one kind on it. */
+  clear = (owner: MarkOwner, id?: string, kind?: MarkKind): void => {
+    for (const from of this.register.clear(owner, id, kind)) this.draw(from);
+  };
+
+  private draw(id: string) {
+    const node = this.register.place(id);
+    if (node) show(node, id, this.register.marksOn(id), this.say);
+  }
+
+  // --- actions ----------------------------------------------------------------------------
+
+  /** Do what an element offers, as Zorec: never what is for a person only, and a change only
+   * up to its preview or its open confirmation. */
+  invoke = async (id: string, action: string, input?: unknown): Promise<ActionResult> => {
+    const spec = this.register.spec(id);
+    if (!spec) return refuse("There is no such element on this page.");
+    const found = "actions" in spec ? spec.actions.find((a) => a.name === action) : undefined;
+    if (!found) return refuse("This element does not offer that.");
+    const forPerson = personOnly(found);
+    if (forPerson) return refuse(forPerson);
+    if ("disabled" in spec && spec.disabled) return refuse(spec.disabled);
+    try {
+      const result = await found.run(input);
+      if (found.effect === "change" && result.ok && !result.job && !result.waits)
+        return refuse("This change showed neither a preview nor a confirmation.");
+      return result;
+    } catch (error) {
+      return refuse(error instanceof Error ? error.message : String(error));
+    }
+  };
+}

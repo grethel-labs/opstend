@@ -1,0 +1,137 @@
+// Decides when something is drawn: at the real size of its element, near the screen, in a
+// frame and in small batches, never while React renders. One observer for all sizes and one
+// for what is near. Until something is drawn (or when too much is on the page) the plain
+// CSS border of the same colour stands.
+import { markup, type Path } from "./pen";
+
+/** How much of one frame the pen may take, in milliseconds. */
+const FRAME = 6;
+const NEAR = "300px";
+const SVG = "http://www.w3.org/2000/svg";
+
+/** Drawings that share a limit: how many of them are drawn at once at most. */
+export interface Budget {
+  limit: number;
+  used: number;
+}
+
+export interface Drawing {
+  /** The drawing fills this element and is its only child. */
+  on: HTMLElement;
+  budget: Budget;
+  /** What to draw for a size, or its SVG text. */
+  paths: (width: number, height: number) => readonly Path[] | string;
+  /** Told when the drawing stands and when the CSS border has to come back. */
+  drawn: (stands: boolean) => void;
+}
+
+type Job = Drawing & { width: number; height: number; near: boolean; dirty: boolean; svg: SVGElement | null };
+
+const jobs = new Map<Element, Job>();
+/** Near the screen, not drawn, and no place left. */
+const waiting = new Set<Job>();
+const wanted = new Set<Job>();
+let sizes: ResizeObserver | null = null;
+let nearby: IntersectionObserver | null = null;
+let frame = 0;
+const forced = typeof matchMedia === "undefined" ? null : matchMedia("(forced-colors: active)");
+
+/** Keep something drawn until the returned function is called. */
+export function hang(drawing: Drawing): () => void {
+  start();
+  const job: Job = { ...drawing, width: 0, height: 0, near: false, dirty: true, svg: null };
+  jobs.set(job.on, job);
+  sizes!.observe(job.on);
+  nearby!.observe(job.on);
+  return () => {
+    jobs.delete(job.on);
+    sizes!.unobserve(job.on);
+    nearby!.unobserve(job.on);
+    wanted.delete(job);
+    waiting.delete(job);
+    down(job);
+  };
+}
+
+function start() {
+  if (sizes) return;
+  sizes = new ResizeObserver((entries) => {
+    for (const { target, borderBoxSize } of entries) {
+      const job = jobs.get(target);
+      const [width, height] = [Math.round(borderBoxSize[0].inlineSize), Math.round(borderBoxSize[0].blockSize)];
+      if (!job || (width === job.width && height === job.height)) continue;
+      Object.assign(job, { width, height, dirty: true });
+      want(job);
+    }
+  });
+  nearby = new IntersectionObserver((entries) => {
+    for (const { target, isIntersecting } of entries) {
+      const job = jobs.get(target);
+      if (!job) continue;
+      job.near = isIntersecting;
+      if (isIntersecting) want(job);
+      else {
+        waiting.delete(job);
+        // Far away while room is short: its place goes to something a person sees.
+        if (job.budget.used > job.budget.limit / 2) down(job);
+      }
+    }
+  }, { rootMargin: NEAR });
+  // In forced colours there is no pen: plain borders in the colours of the system.
+  forced!.addEventListener("change", () => {
+    for (const job of jobs.values()) if (forced!.matches) down(job); else want(job);
+  });
+}
+
+function want(job: Job) {
+  if (!job.near || forced!.matches) return;
+  wanted.add(job);
+  frame ||= requestAnimationFrame(work);
+}
+
+function work() {
+  frame = 0;
+  const end = performance.now() + FRAME;
+  for (const job of wanted) {
+    if (performance.now() > end) {
+      frame = requestAnimationFrame(work);
+      return;
+    }
+    wanted.delete(job);
+    up(job);
+  }
+}
+
+function up(job: Job) {
+  const { budget, width, height } = job;
+  if (!job.dirty || width === 0 || height === 0) return;
+  if (!job.svg) {
+    if (budget.used >= budget.limit) {
+      waiting.add(job);
+      return;
+    }
+    budget.used++;
+    job.svg = document.createElementNS(SVG, "svg");
+    job.svg.setAttribute("class", "pen");
+    job.svg.setAttribute("focusable", "false");
+    job.on.append(job.svg);
+    job.drawn(true);
+  }
+  const paths = job.paths(width, height);
+  job.svg.innerHTML = typeof paths === "string" ? paths : markup(paths);
+  job.dirty = false;
+}
+
+function down(job: Job) {
+  if (!job.svg) return;
+  job.svg.remove();
+  job.svg = null;
+  job.dirty = true;
+  job.budget.used--;
+  job.drawn(false);
+  for (const next of waiting) if (next.budget === job.budget) {
+    waiting.delete(next);
+    want(next);
+    return;
+  }
+}

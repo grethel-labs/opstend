@@ -23,6 +23,8 @@ src/opstend/            Python package (one name everywhere)
   runtime.py            wires a node together and runs its loops
   agent.py              privileged host agent (root, Unix socket)
 web/                    React PWA (Vite), e2e tests in web/e2e
+  src/elements/         what every part of a page is (register, marks, page.index(), page.invoke())
+  src/look/             the hand-drawn look: tokens, pen, outlines, movement
 packaging/              install.sh, systemd and OpenRC units, example config
 tests/                  unit tests; tests/integration = multi-process cluster test
 ```
@@ -87,6 +89,11 @@ topology in the demo, check both themes and run the e2e topology test.
   in `DemoBackend` and `LiveBackend`, add an API trigger or Zorec rule, test the job
   flow in `tests/test_api.py` and, if visible, in `web/e2e`.
 - **New integration:** see the `opstend-integration` skill.
+- **New control on a page:** never a bare `<button>`, `<input>`, `<select>`, `<textarea>` or
+  `<a>`: the lint allows them only in `web/src/elements/` and in the files listed in
+  `web/.oxlintrc.not-moved.json`, a list that only gets shorter. A new `api.post/put/del` is
+  sorted into `web/e2e/changing-calls.json`; what only a person may do is recognised by
+  `web/src/elements/person-only.ts`.
 - **New insight:** a function in `network/analysis.py` returning `Insight`s with
   bilingual text and, if possible, a `fix` that maps to an action; add it to
   `analyze()` and a test in `tests/test_network.py`.

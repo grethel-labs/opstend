@@ -1,0 +1,9 @@
+.ed { display: grid; gap: 24px; padding: 24px 16px; background: var(--look-bg); color: var(--look-fg); font-family: var(--look-read); }
+.ed h1 { font: 400 1.75rem/1.2 var(--look-hand); }
+.ed-part { display: grid; place-items: center; min-height: 44px; padding: 6px 14px; }
+.ed-circle { width: 64px; height: 64px; padding: 0; font-size: 0.75rem; }
+.ed-row { flex: 1 1 280px; }
+.ed-part:has(> .ed-part), .ed-part:has(> span) { display: flex; flex-wrap: wrap; gap: 26px 30px; padding: 14px 0; }
+.ed-edge { display: grid; justify-items: end; margin-right: -16px; }
+span.ed-box { height: 24px; }
+.ed td { padding: 10px 14px; }

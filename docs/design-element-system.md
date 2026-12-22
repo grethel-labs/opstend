@@ -295,7 +295,8 @@ Rules that keep it clean:
 - One file, one thing, under about 150 lines. A control is a native element plus the
   hook; it has no styles of its own beyond its class.
 - An `oxlint` rule forbids `<button>`, `<input>`, `<select>`, `<textarea>` and `<a>`
-  outside `web/src/elements/`. During the move it warns; at the end it fails the build.
+  outside `web/src/elements/`. It fails the build from the first step on; the files that
+  have not moved yet are on an exception list, and the list only gets shorter.
 - `components/Zorec.tsx` loses `labelOf`, `find`, `pageContext`, `typeInto` and
   `spotlight` (about 120 lines) to `elements/zorec.ts`.
 
@@ -456,8 +457,7 @@ No step removes a function; every step keeps the existing tests green.
 1. **Ground**: `types.ts`, `register.ts`, `marks.ts`, `useElement.ts`, `Page.tsx`, with
    unit tests and the speed test, and the sorted list of all changing calls (section 4).
    Nothing on screen changes.
-2. **Base components** in the new look, each with its accessibility test. The lint rule
-   warns.
+2. **Base components** in the new look, each with its accessibility test.
 3. **Panel renderer** moves: all pages of all services are elements.
 4. **Zorec** reads the index and gets `page.mark` and `page.invoke`; the old search stays
    as a fallback for pages not moved yet.
@@ -465,8 +465,8 @@ No step removes a function; every step keeps the existing tests green.
    OpsTend's settings (with the settings list on the server), Jobs, Applications,
    Systems and details, Network, Operations, the rest. Each pull request also makes its
    pages fit the phone (the audit of 2026-12-21 lists what is wrong where).
-6. **Close**: the lint rule fails the build, `data-zorec` and the fallback are removed,
-   panel v1.1 is documented.
+6. **Close**: the exception list of the lint rule is empty and removed, `data-zorec`
+   and the fallback are removed, panel v1.1 is documented.
 
 Steps 2 and 5 are the new look. Doing the look first and the elements later would touch
 every page twice.
