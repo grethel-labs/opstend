@@ -29,7 +29,7 @@ from opstend.core.jobs import NOTE, StepFailed
 from opstend.i18n import tr
 from opstend.selfmanage import known_causes
 from opstend.workloads import apply_settings, backups, manager, redefine, requirements, updates
-from opstend.workloads.backends import backend_for
+from opstend.workloads.backends import DEFAULT_RUNTIME, backend_for, runtime_of
 from opstend.workloads.backup_ops import BackupOps, explain
 from opstend.workloads.backups import Backup, BackupKind, data_volumes
 from opstend.workloads.catalog import Adapter, SettingType, secret_values
@@ -711,6 +711,9 @@ class UpdateOps(BackupOps):
             raise RuntimeError(explain(outcome))
         # Every start: also going back passes the values it had on again.
         await apply_settings.apply_all(target, side.runner, self.vault)
+        # Running is not enough: the data must still be the application's to write.
+        if runtime_of(target) == DEFAULT_RUNTIME:  # Podman: its own range per container
+            await manager.data_writable(target, side.runner)
         await manager.verify_ingress(target, side.runner, target.bind(host.address))
 
     async def _hidden(self, w: Workload) -> list[str]:

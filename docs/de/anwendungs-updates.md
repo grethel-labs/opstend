@@ -256,6 +256,20 @@ angemeldete Person kann ihn freigeben. Die Backups vor dem Update (Schritt 1 und
 das Zurückgehen bei einem Fehler (Schritt 5) bleiben, wie sie sind. Passen die Downloads,
 wenn er läuft, wird trotzdem erprobt.
 
+**Die Daten bleiben für die Anwendung schreibbar.** Jeder Container läuft in einem
+eigenen User-Namespace (`--userns=auto`), und seine Dateien gehören Host-IDs aus dem
+Bereich, den Podman ihm gab. Ein neu angelegter Container (ein Update, das Zurückgehen,
+Anhalten und Starten, ein Neuaufbau) kann einen anderen Bereich bekommen, weil
+zwischendurch frei gewordene Bereiche verschieben, wo der nächste hinpasst. Darum legt
+OpsTend den Container an, verschiebt die Dateien des Volumes vom aufgezeichneten Bereich
+in den neuen (jede Datei behält ihren Benutzer und ihre Gruppe im Container,
+Set-ID-Bits, Datei-Capabilities und ACLs kommen mit) und startet ihn erst dann. Nach
+Schritt 4 schreibt und löscht eine kurze Prüfung als Root des Containers eine Datei in
+jedem Volume; scheitert das, gilt das Update als fehlgeschlagen und geht zurück
+(Schritt 5). Wo nichts den Bereich aufgezeichnet hat (Daten, die schon einem Bereich
+gehören, den niemand festgehalten hat), ändert OpsTend nichts und sagt das; das neueste
+Backup wiederherzustellen gibt den Daten den richtigen Besitzer.
+
 ## Was die Kopie erreichen darf
 
 Die Kopie bekommt **denselben Weg nach außen wie die Anwendung, und nicht mehr**:

@@ -7,12 +7,12 @@ what the host agent runs; you rarely call them yourself.
 
 ```text
 usage: opstend [-h] [--version]
-               {serve,demo,agent,self-update,prepare-containers,vpn-apply,vpn-up,vpn-status,vpn-keygen,isolate,router-apply,entry-apply,entry-forward-apply,uses-apply,reach-probe,ingress-probe,entry-requests,service-address,build-source,host-zfs-boot,proxmox-token,proxmox-firewall,openbao-rights,resolver-apply,proxmox-repositories,guest-vm,libvirt-vm,directory-vm,core-guest,lxc-guest,directory-serve,realm-apply,backup-delete,backup-store,offsite,volume-room,volume-export,volume-import,second-factor-off,emergency-reset,recovery,setup-code,island,web-certificate,plan,apply,fingerprint,verify-scanner,check-config,panel} ...
+               {serve,demo,agent,self-update,prepare-containers,vpn-apply,vpn-up,vpn-status,vpn-keygen,isolate,router-apply,entry-apply,entry-forward-apply,uses-apply,reach-probe,ingress-probe,entry-requests,service-address,build-source,host-zfs-boot,proxmox-token,proxmox-firewall,openbao-rights,resolver-apply,proxmox-repositories,guest-vm,libvirt-vm,directory-vm,core-guest,lxc-guest,directory-serve,realm-apply,backup-delete,backup-store,offsite,volume-room,volume-owner,volume-export,volume-import,second-factor-off,emergency-reset,recovery,setup-code,island,web-certificate,plan,apply,fingerprint,verify-scanner,check-config,panel} ...
 
 OpsTend node
 
 positional arguments:
-  {serve,demo,agent,self-update,prepare-containers,vpn-apply,vpn-up,vpn-status,vpn-keygen,isolate,router-apply,entry-apply,entry-forward-apply,uses-apply,reach-probe,ingress-probe,entry-requests,service-address,build-source,host-zfs-boot,proxmox-token,proxmox-firewall,openbao-rights,resolver-apply,proxmox-repositories,guest-vm,libvirt-vm,directory-vm,core-guest,lxc-guest,directory-serve,realm-apply,backup-delete,backup-store,offsite,volume-room,volume-export,volume-import,second-factor-off,emergency-reset,recovery,setup-code,island,web-certificate,plan,apply,fingerprint,verify-scanner,check-config,panel}
+  {serve,demo,agent,self-update,prepare-containers,vpn-apply,vpn-up,vpn-status,vpn-keygen,isolate,router-apply,entry-apply,entry-forward-apply,uses-apply,reach-probe,ingress-probe,entry-requests,service-address,build-source,host-zfs-boot,proxmox-token,proxmox-firewall,openbao-rights,resolver-apply,proxmox-repositories,guest-vm,libvirt-vm,directory-vm,core-guest,lxc-guest,directory-serve,realm-apply,backup-delete,backup-store,offsite,volume-room,volume-owner,volume-export,volume-import,second-factor-off,emergency-reset,recovery,setup-code,island,web-certificate,plan,apply,fingerprint,verify-scanner,check-config,panel}
     serve               run this node (web app, API, automation)
     demo                try OpsTend with example data on http://127.0.0.1:8080
     agent               run the privileged host agent (root, Unix socket only)
@@ -74,6 +74,8 @@ positional arguments:
                         stdin, root)
     volume-room         measure a volume and the free space beside another (JSON on
                         stdin, root)
+    volume-owner        give a volume's files to the user range of its container (JSON
+                        on stdin, root)
     volume-export       write a workload volume as a stream (root)
     volume-import       read a workload volume as a stream (root)
     second-factor-off   turn off a person's second factor when phone and recovery codes
@@ -450,6 +452,15 @@ options:
 
 ```text
 usage: opstend volume-room [-h]
+
+options:
+  -h, --help  show this help message and exit
+```
+
+## `opstend volume-owner`
+
+```text
+usage: opstend volume-owner [-h]
 
 options:
   -h, --help  show this help message and exit

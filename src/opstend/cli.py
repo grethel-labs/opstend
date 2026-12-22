@@ -299,6 +299,10 @@ def build_parser() -> argparse.ArgumentParser:
         "volume-room",
         help="measure a volume and the free space beside another (JSON on stdin, root)",
     )
+    sub.add_parser(
+        "volume-owner",
+        help="give a volume's files to the user range of its container (JSON on stdin, root)",
+    )
     for name, text in (("volume-export", "write"), ("volume-import", "read")):
         volume = sub.add_parser(name, help=f"{text} a workload volume as a stream (root)")
         volume.add_argument("volume")
@@ -573,6 +577,10 @@ def main(argv: list[str] | None = None) -> int:
         from opstend.workloads import transfer
 
         return transfer.cli_room()
+    if args.command == "volume-owner":
+        from opstend.workloads import volume_owner
+
+        return volume_owner.cli()
     if args.command in ("volume-export", "volume-import"):
         from opstend.workloads import transfer
 

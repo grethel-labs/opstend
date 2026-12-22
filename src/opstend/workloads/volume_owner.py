@@ -1,0 +1,630 @@
+"""Keep an application's data with its container when the container is made again.
+
+Every container runs in a user namespace of its own (``--userns=auto``): Podman gives it
+a free range of host IDs, and the files it writes into its volumes belong to IDs of that
+range. When a container is made again (an update, a stop and start, a rebuild) Podman
+may give it another range, because ranges freed meanwhile shift where the next one
+fits. The files would then belong to IDs the new container does not have, and the
+application could no longer write its data.
+
+So this host keeps, per volume, the range its files follow (`RECORDS`). After Podman
+created a container and before it starts, ``opstend volume-owner`` moves the files
+from the recorded range to the new one: each file keeps its user and group *inside*
+the container, only the host IDs change. Before the old container is removed, its
+range is recorded when no record is there yet (a volume of an older OpsTend).
+
+The move is careful because it runs as root over files an application wrote:
+
+* only volumes of an OpsTend application, named, mounted by a container of that same
+  application, never a path; both ranges inside OpsTend's sub-ID range (`hostprep`);
+* it walks the tree through directory descriptors and never follows a link, never
+  leaves the volume's file system; each inode is changed once (hard links);
+* it first checks every file and writes down where each one goes, then changes
+  them: a file whose ID has no place in the new range stops it before anything
+  changed, and a second run after an interruption finishes the same list;
+* set-user-ID and set-group-ID bits, file capabilities (their root ID) and POSIX ACLs
+  are carried over (a change of owner clears the first two);
+* nothing may run with the volume meanwhile.
+
+What it does not translate: IDs an application keeps in the contents of its files or
+in extended attributes of its own (``user.*``). Those stay as they are.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import fcntl
+import json
+import os
+import stat
+import struct
+import subprocess
+import sys
+from collections.abc import Callable, Iterator
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from opstend.workloads.hostprep import RANGE
+from opstend.workloads.transfer import VOLUME, IdMap, parse_idmap
+
+RECORDS = Path("/var/lib/opstend/volume-owners")
+# The host IDs Podman hands out to containers (`hostprep.RANGE`): first ID and how many.
+POOL = (RANGE[0], RANGE[0] + RANGE[1])
+CONTAINER = r"[a-z0-9][a-z0-9_.-]{0,120}"
+
+ACL_ACCESS = "system.posix_acl_access"
+ACL_DEFAULT = "system.posix_acl_default"
+CAPABILITY = "security.capability"
+_ACL_USER, _ACL_GROUP = 0x02, 0x08
+_CAP_V3 = 0x03000000
+
+
+class Refused(ValueError):
+    """The move did not start or stopped before it changed anything; `reason` is one of
+    the words `explain` knows, `details` what it needs to say it."""
+
+    def __init__(self, reason: str, **details: Any) -> None:
+        super().__init__(reason)
+        self.reason = reason
+        self.details = details
+
+
+@dataclass(frozen=True)
+class Maps:
+    """A container's ID mappings: (id in container, id on host, how many)."""
+
+    uid: IdMap
+    gid: IdMap
+
+    def as_json(self) -> dict[str, list[str]]:
+        return {
+            "uid": [f"{a}:{b}:{c}" for a, b, c in self.uid],
+            "gid": [f"{a}:{b}:{c}" for a, b, c in self.gid],
+        }
+
+    @classmethod
+    def parse(cls, data: dict[str, Any]) -> Maps:
+        return cls(
+            parse_idmap(list(data.get("uid") or [])), parse_idmap(list(data.get("gid") or []))
+        )
+
+
+def in_pool(ident: int) -> bool:
+    return POOL[0] <= ident < POOL[1]
+
+
+def check_pool(maps: Maps) -> None:
+    """Both mappings non-empty and every host ID of them inside OpsTend's range."""
+    for mapping in (maps.uid, maps.gid):
+        if not mapping:
+            raise Refused("no_range")
+        for _inside, host, size in mapping:
+            if not (in_pool(host) and in_pool(host + size - 1)):
+                raise Refused("no_range")
+
+
+def _inside(ident: int, mapping: IdMap) -> int | None:
+    for inside, host, size in mapping:
+        if host <= ident < host + size:
+            return inside + ident - host
+    return None
+
+
+def _host(inside_id: int, mapping: IdMap) -> int | None:
+    for inside, host, size in mapping:
+        if inside <= inside_id < inside + size:
+            return host + inside_id - inside
+    return None
+
+
+def shift(ident: int, old: IdMap, new: IdMap, path: str = "") -> int:
+    """Where a host ID of the old range goes in the new one. An ID outside OpsTend's
+    range (root of the host, which made the volume's folder) stays. An ID of another
+    container's range, or one the new range has no place for, refuses the move."""
+    if not in_pool(ident):
+        return ident
+    inside = _inside(ident, old)
+    if inside is None:
+        raise Refused("foreign", path=path)
+    moved = _host(inside, new)
+    if moved is None:
+        raise Refused("outside", path=path, inside=inside)
+    return moved
+
+
+def shift_acl(blob: bytes, old: Maps, new: Maps, path: str = "") -> bytes:
+    """A POSIX ACL as the kernel stores it, with its named users and groups moved."""
+    if len(blob) < 4 or (len(blob) - 4) % 8:
+        return blob
+    out = bytearray(blob[:4])
+    for at in range(4, len(blob), 8):
+        tag, perm, ident = struct.unpack_from("<HHI", blob, at)
+        if tag == _ACL_USER:
+            ident = shift(ident, old.uid, new.uid, path)
+        elif tag == _ACL_GROUP:
+            ident = shift(ident, old.gid, new.gid, path)
+        out += struct.pack("<HHI", tag, perm, ident)
+    return bytes(out)
+
+
+def shift_capability(blob: bytes, old: Maps, new: Maps, path: str = "") -> bytes:
+    """File capabilities: those written in a user namespace (version 3) name the host ID
+    of its root, which moves with the range."""
+    if len(blob) == 24 and struct.unpack_from("<I", blob, 0)[0] & 0xFF000000 == _CAP_V3:
+        rootid = struct.unpack_from("<I", blob, 20)[0]
+        return blob[:20] + struct.pack("<I", shift(rootid, old.uid, new.uid, path))
+    return blob
+
+
+# --- the file system ---------------------------------------------------------------------
+
+
+class Disk:
+    """The calls that read or change owners. Tests stand in for it: only root may give a
+    file to another user."""
+
+    def owner(self, info: os.stat_result) -> tuple[int, int]:
+        return info.st_uid, info.st_gid
+
+    def xattrs(self, fd: int) -> dict[str, bytes]:
+        found: dict[str, bytes] = {}
+        try:
+            names = os.listxattr(fd)
+        except OSError:
+            return found
+        for name in (ACL_ACCESS, ACL_DEFAULT, CAPABILITY):
+            if name in names:
+                with contextlib.suppress(OSError):
+                    found[name] = os.getxattr(fd, name)
+        return found
+
+    def chown_fd(self, fd: int, info: os.stat_result, uid: int, gid: int) -> None:
+        os.fchown(fd, uid, gid)
+
+    def chown_at(self, parent: int, name: str, info: os.stat_result, uid: int, gid: int) -> None:
+        os.chown(name, uid, gid, dir_fd=parent, follow_symlinks=False)
+
+    def set_xattr(self, fd: int, name: str, value: bytes) -> None:
+        os.setxattr(fd, name, value)
+
+    def chmod_fd(self, fd: int, mode: int) -> None:
+        os.fchmod(fd, mode)
+
+
+@dataclass
+class Entry:
+    parent: int | None  # directory descriptor; None for the volume's own folder
+    name: str
+    info: os.stat_result
+    path: str
+
+
+_DIR = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
+_FILE = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_NOCTTY | os.O_CLOEXEC
+
+
+def _tree(root: int) -> Iterator[Entry]:
+    """Every inode of the volume once, the folder itself first. Directories are opened
+    from their parent's descriptor without following a link; another file system
+    mounted inside is not entered."""
+    top = os.fstat(root)
+    yield Entry(None, ".", top, ".")
+    seen = {top.st_ino}
+    stack: list[tuple[int, str]] = [(root, "")]
+    try:
+        yield from _below(root, top, seen, stack)
+    finally:
+        for fd, _where in stack:  # left open when the walk stopped early
+            if fd != root:
+                os.close(fd)
+
+
+def _below(
+    root: int, top: os.stat_result, seen: set[int], stack: list[tuple[int, str]]
+) -> Iterator[Entry]:
+    while stack:
+        fd, where = stack.pop()
+        try:
+            with os.scandir(fd) as found:
+                entries = sorted(found, key=lambda e: e.name)
+            for item in entries:
+                info = item.stat(follow_symlinks=False)
+                path = f"{where}/{item.name}" if where else item.name
+                if info.st_dev != top.st_dev:
+                    continue  # a mount inside the volume: not its data
+                if info.st_ino in seen:
+                    continue  # a hard link to an inode already listed
+                seen.add(info.st_ino)
+                yield Entry(fd, item.name, info, path)
+                if stat.S_ISDIR(info.st_mode):
+                    child = os.open(item.name, _DIR, dir_fd=fd)
+                    if not _same(os.fstat(child), info):
+                        os.close(child)
+                        raise Refused("changed", path=path)
+                    stack.append((child, path))
+        finally:
+            if fd != root:
+                os.close(fd)
+
+
+def _same(a: os.stat_result, b: os.stat_result) -> bool:
+    return (a.st_dev, a.st_ino) == (b.st_dev, b.st_ino)
+
+
+@contextlib.contextmanager
+def _opened(entry: Entry) -> Iterator[int | None]:
+    """A descriptor of a directory or regular file (None for a link or a device: those
+    are changed by name, without following)."""
+    if entry.parent is None or not (
+        stat.S_ISDIR(entry.info.st_mode) or stat.S_ISREG(entry.info.st_mode)
+    ):
+        yield None
+        return
+    flags = _DIR if stat.S_ISDIR(entry.info.st_mode) else _FILE
+    fd = os.open(entry.name, flags, dir_fd=entry.parent)
+    try:
+        if not _same(os.fstat(fd), entry.info):
+            raise Refused("changed", path=entry.path)
+        yield fd
+    finally:
+        os.close(fd)
+
+
+# --- what to change, then changing it -----------------------------------------------------
+
+
+def survey(root: int, old: Maps, new: Maps, disk: Disk) -> dict[str, list[Any]]:
+    """Where every inode goes, by inode number: [uid, gid, mode or -1, {xattr: hex}].
+    Only inodes that change are listed. Raises `Refused` before anything changed."""
+    out: dict[str, list[Any]] = {}
+    for entry in _tree(root):
+        uid, gid = disk.owner(entry.info)
+        to_uid = shift(uid, old.uid, new.uid, entry.path)
+        to_gid = shift(gid, old.gid, new.gid, entry.path)
+        extra: dict[str, str] = {}
+        with _opened(entry) as fd:
+            handle = root if entry.parent is None else fd
+            if handle is not None:
+                for name, value in disk.xattrs(handle).items():
+                    moved = (
+                        shift_capability(value, old, new, entry.path)
+                        if name == CAPABILITY
+                        else shift_acl(value, old, new, entry.path)
+                    )
+                    # A change of owner removes the capabilities: they are written again.
+                    if moved != value or name == CAPABILITY:
+                        extra[name] = moved.hex()
+        if (to_uid, to_gid) == (uid, gid) and not extra:
+            continue
+        mode = entry.info.st_mode
+        keep = stat.S_IMODE(mode) if mode & (stat.S_ISUID | stat.S_ISGID) else -1
+        out[str(entry.info.st_ino)] = [to_uid, to_gid, keep, extra]
+    return out
+
+
+def apply(root: int, plan: dict[str, list[Any]], disk: Disk) -> int:
+    """Give every listed inode its new owner; doing it twice changes nothing more."""
+    changed = 0
+    for entry in _tree(root):
+        target = plan.get(str(entry.info.st_ino))
+        if target is None:
+            continue
+        uid, gid, mode, extra = target
+        with _opened(entry) as fd:
+            handle = root if entry.parent is None else fd
+            if handle is not None:
+                disk.chown_fd(handle, entry.info, uid, gid)
+                for name in (CAPABILITY, ACL_ACCESS, ACL_DEFAULT):
+                    if name in extra:
+                        disk.set_xattr(handle, name, bytes.fromhex(extra[name]))
+                if mode >= 0:
+                    disk.chmod_fd(handle, mode)
+            elif entry.parent is not None:
+                disk.chown_at(entry.parent, entry.name, entry.info, uid, gid)
+        changed += 1
+    return changed
+
+
+def foreign(root: int, maps: Maps, disk: Disk) -> str | None:
+    """The first file that belongs to a container range other than `maps`, if any."""
+    for entry in _tree(root):
+        uid, gid = disk.owner(entry.info)
+        if (in_pool(uid) and _inside(uid, maps.uid) is None) or (
+            in_pool(gid) and _inside(gid, maps.gid) is None
+        ):
+            return entry.path
+    return None
+
+
+# --- the record per volume ----------------------------------------------------------------
+
+
+@dataclass
+class Volume:
+    name: str
+    folder: str
+    created: str
+
+
+def _write(path: Path, data: dict[str, Any]) -> None:
+    """Atomically, root's alone (0600)."""
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    os.chmod(path.parent, 0o700)
+    temporary = path.with_suffix(".tmp")
+    fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600)
+    with os.fdopen(fd, "w") as handle:
+        json.dump(data, handle)
+        handle.flush()
+        os.fsync(handle.fileno())
+    os.replace(temporary, path)
+
+
+def _read(path: Path) -> dict[str, Any] | None:
+    try:
+        with open(path) as handle:
+            data = json.load(handle)
+    except (FileNotFoundError, ValueError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+class Records:
+    """What this host knows about the owners of its volumes' files."""
+
+    def __init__(self, folder: Path = RECORDS) -> None:
+        self.folder = folder
+
+    def _path(self, volume: str, kind: str) -> Path:
+        return self.folder / f"{volume}.{kind}"
+
+    @contextlib.contextmanager
+    def locked(self, volume: str) -> Iterator[None]:
+        self.folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+        fd = os.open(self._path(volume, "lock"), os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX)
+            yield
+        finally:
+            os.close(fd)
+
+    def owner(self, v: Volume) -> Maps | None:
+        """The range the files follow; a record of an earlier volume of that name is
+        not this volume's."""
+        data = _read(self._path(v.name, "json"))
+        if not data or data.get("created") != v.created:
+            return None
+        return Maps.parse(data)
+
+    def keep(self, v: Volume, maps: Maps) -> None:
+        _write(self._path(v.name, "json"), {"created": v.created, **maps.as_json()})
+
+    def moving(self, v: Volume) -> dict[str, Any] | None:
+        data = _read(self._path(v.name, "moving"))
+        return data if data and data.get("created") == v.created else None
+
+    def start_move(self, v: Volume, to: Maps, plan: dict[str, list[Any]]) -> None:
+        _write(
+            self._path(v.name, "moving"), {"created": v.created, "to": to.as_json(), "plan": plan}
+        )
+
+    def end_move(self, v: Volume, to: Maps) -> None:
+        self.keep(v, to)
+        with contextlib.suppress(FileNotFoundError):
+            self._path(v.name, "moving").unlink()
+
+
+@contextlib.contextmanager
+def _root(folder: str) -> Iterator[int]:
+    fd = os.open(folder, _DIR)
+    try:
+        yield fd
+    finally:
+        os.close(fd)
+
+
+def follow(
+    v: Volume, new: Maps, records: Records, disk: Disk, in_use: Callable[[], list[str]]
+) -> dict[str, Any]:
+    """Make the volume's files follow `new`: finish a move that was interrupted, then
+    move from the recorded range. Without a record nothing is guessed: the files must
+    already follow `new` (a new volume, or the same range again)."""
+    check_pool(new)
+    with records.locked(v.name), _root(v.folder) as root:
+        moved = 0
+        started = records.moving(v)
+        if started is not None:
+            _not_in_use(in_use)
+            moved += apply(root, started["plan"], disk)
+            records.end_move(v, Maps.parse(started["to"]))
+        old = records.owner(v)
+        if old == new:
+            return {"moved": moved}
+        if old is None:
+            _not_in_use(in_use)
+            if (path := foreign(root, new, disk)) is not None:
+                raise Refused("unknown", path=path)
+            records.keep(v, new)
+            return {"moved": moved}
+        check_pool(old)
+        _not_in_use(in_use)
+        plan = survey(root, old, new, disk)  # refuses before anything changed
+        records.start_move(v, new, plan)
+        moved += apply(root, plan, disk)
+        records.end_move(v, new)
+        return {"moved": moved}
+
+
+def remember(v: Volume, maps: Maps, records: Records, disk: Disk) -> dict[str, Any]:
+    """Before a container is removed: record its range for a volume that has no record
+    yet, when the files follow it. A volume whose files do not is left unrecorded: the
+    next `follow` then says so instead of moving them by a guess."""
+    check_pool(maps)
+    with records.locked(v.name):
+        if records.owner(v) is not None or records.moving(v) is not None:
+            return {"recorded": False}
+        with _root(v.folder) as root:
+            if foreign(root, maps, disk) is not None:
+                return {"recorded": False}
+        records.keep(v, maps)
+        return {"recorded": True}
+
+
+def _not_in_use(in_use: Callable[[], list[str]]) -> None:
+    if running := in_use():
+        raise Refused("in_use", containers=", ".join(sorted(running))[:200])
+
+
+# --- Podman and the command line (run as root by the agent) --------------------------------
+
+
+def _podman(*args: str) -> Any:
+    out = subprocess.run(
+        ["podman", *args],  # noqa: S607
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+    if out.returncode != 0:
+        return None
+    return json.loads(out.stdout or "null")
+
+
+def container_facts(container: str) -> tuple[str, bool, Maps, set[str]] | None:
+    """(application, running, mappings, volumes it mounts) of an OpsTend container."""
+    found = _podman("container", "inspect", "--format", "json", container)
+    if not found:
+        return None
+    data = found[0]
+    labels = (data.get("Config") or {}).get("Labels") or {}
+    maps = (data.get("HostConfig") or {}).get("IDMappings") or {}
+    mounts = {m.get("Name", "") for m in data.get("Mounts") or [] if m.get("Type") == "volume"}
+    return (
+        str(labels.get("opstend.workload", "")),
+        bool((data.get("State") or {}).get("Running")),
+        Maps(parse_idmap(maps.get("UidMap") or []), parse_idmap(maps.get("GidMap") or [])),
+        mounts,
+    )
+
+
+def volume_facts(volume: str) -> tuple[str, Volume] | None:
+    found = _podman("volume", "inspect", "--format", "json", volume)
+    if not found:
+        return None
+    data = found[0]
+    folder = str(data.get("Mountpoint", ""))
+    if not folder.startswith("/") or not os.path.isdir(folder):
+        return None
+    labels = data.get("Labels") or {}
+    return str(labels.get("opstend.workload", "")), Volume(
+        volume, folder, str(data.get("CreatedAt", ""))
+    )
+
+
+def running_with(volume: str) -> list[str]:
+    """Containers that run with this volume now."""
+    out = subprocess.run(
+        ["podman", "ps", "--filter", f"volume={volume}", "--format", "{{.Names}}"],  # noqa: S607
+        check=False, capture_output=True, text=True, timeout=120,
+    )  # fmt: skip
+    if out.returncode != 0:
+        return ["?"]  # Podman could not say: as if something ran
+    return out.stdout.split()
+
+
+def handle(
+    request: dict[str, Any], records: Records | None = None, disk: Disk | None = None
+) -> dict[str, Any]:
+    """`{"action": "follow" | "remember", "container": name, "volumes": [names]}`."""
+    import re
+
+    records, disk = records or Records(), disk or Disk()
+    action, container = request.get("action"), str(request.get("container", ""))
+    volumes = request.get("volumes")
+    if action not in ("follow", "remember") or not re.fullmatch(CONTAINER, container):
+        raise Refused("request")
+    if (
+        not isinstance(volumes, list)
+        or not volumes
+        or not all(isinstance(x, str) and VOLUME.fullmatch(x) for x in volumes)
+    ):
+        raise Refused("request")
+    facts = container_facts(container)
+    if facts is None:
+        if action == "remember":
+            return {"volumes": {}}  # nothing to remember: the container is gone already
+        raise Refused("request")
+    app, running, maps, mounted = facts
+    if not app:
+        raise Refused("request")
+    out: dict[str, Any] = {}
+    for name in volumes:
+        found = volume_facts(name)
+        if (
+            found is None
+            or found[0] != app
+            or name not in mounted
+            or not name.startswith(f"opstend-{app}-")
+        ):
+            raise Refused("request", volume=name)
+        v = found[1]
+        if action == "remember":
+            out[name] = remember(v, maps, records, disk)
+            continue
+
+        def in_use(name: str = name) -> list[str]:
+            return [*running_with(name), *([container] if running else [])]
+
+        out[name] = follow(v, maps, records, disk, in_use)
+    return {"volumes": out}
+
+
+def cli() -> int:
+    """`opstend volume-owner`: the request as one line of JSON on standard input. On a
+    refusal it prints {"refused": reason, ...} and ends with 3."""
+    try:
+        request = json.loads(sys.stdin.readline() or "{}")
+        if not isinstance(request, dict):
+            raise Refused("request")
+        print(json.dumps(handle(request)))
+        return 0
+    except Refused as exc:
+        print(json.dumps({"refused": exc.reason, **exc.details}), file=sys.stderr)
+        return 3
+
+
+def explain(stderr: str, service: str) -> str:
+    """What a refusal means, for people (the core translates; the host only names it)."""
+    from opstend.i18n import tr
+
+    try:
+        said = json.loads(stderr.strip().splitlines()[-1])
+    except (ValueError, IndexError):
+        said = {}
+    reason = said.get("refused") if isinstance(said, dict) else None
+    path = str(said.get("path", ""))[:120] if isinstance(said, dict) else ""
+    if reason == "unknown" or reason == "foreign":
+        return tr(
+            "The data of {service} belongs to a user range its container does not have, so it could not write it. OpsTend changed nothing. Restoring the newest backup gives the data its right owner. (First such file: {path})",
+            service=service, path=path or "–",
+        )  # fmt: skip
+    if reason == "outside":
+        return tr(
+            "A file of {service} belongs to a user that its new container does not have: the new container got a smaller user range. OpsTend changed nothing. (File: {path})",
+            service=service, path=path or "–",
+        )  # fmt: skip
+    if reason == "in_use":
+        return tr(
+            "The data of {service} could not be given to its new container: other containers use it right now ({containers}). Try again when they are done.",
+            service=service, containers=str(said.get("containers", ""))[:200] or "–",
+        )  # fmt: skip
+    if reason == "changed":
+        return tr(
+            "The data of {service} changed while OpsTend gave it to its new container. Nothing should run with it meanwhile; try again.",
+            service=service,
+        )  # fmt: skip
+    return tr(
+        "The data of {service} could not be given to its new container: {why}",
+        service=service, why=(stderr.strip()[:200] or "–"),
+    )  # fmt: skip

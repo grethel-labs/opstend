@@ -49,7 +49,9 @@ def test_every_network_is_closed_off_before_a_container_starts(egress):
     plan = [c.argv for c in podman_plan(w, "10.0.0.2", [])]
     isolate = next(i for i, argv in enumerate(plan) if argv[-1] == "isolate")
     created = [i for i, argv in enumerate(plan) if argv[:3] == ["podman", "network", "create"]]
-    first_container = next(i for i, argv in enumerate(plan) if argv[:2] == ["podman", "run"])
+    first_container = next(
+        i for i, argv in enumerate(plan) if argv[:2] in (["podman", "run"], ["podman", "create"])
+    )
     assert created and max(created) < isolate < first_container
     command = podman_plan(w, "10.0.0.2", [])[isolate]
     assert command.check, "if the firewall cannot be set, nothing starts"

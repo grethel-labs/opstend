@@ -680,14 +680,16 @@ def one_off_args(
     stdin: bool = False,
     env: dict[str, str] | None = None,
     timeout: int | None = None,
+    user: str | None = None,
 ) -> list[str]:
     """A container that runs one command beside a service and is removed afterwards.
 
     It sees the service's data (same volumes, same user namespace), its settings and
     the application's network, with the same hardening. It publishes nothing. With
     `stdin` it reads what it is given; `env` adds variables, `timeout` makes Podman stop
-    it after that many seconds. What such an exchange prints is for the caller alone, so
-    Podman keeps no log of it (by default the node's journal would hold a copy).
+    it after that many seconds, `user` runs it as that user of the container. What such
+    an exchange prints is for the caller alone, so Podman keeps no log of it (by default
+    the node's journal would hold a copy).
     """
     running = w.container(s.name)
     full = service_args(w, s, "", [], w.through_proxy(), publish=False)
@@ -728,6 +730,7 @@ def one_off_args(
         *(["--interactive", "--log-driver=none"] if stdin else []),
         *(x for k, v in sorted((env or {}).items()) for x in ("--env", f"{k}={v}")),
         *(["--timeout", str(timeout)] if timeout else []),
+        *([f"--user={user}"] if user else []),
         f"--entrypoint={json.dumps([command[0]])}",
         image,
         *command[1:],
@@ -1117,11 +1120,86 @@ def podman_plan(
             command.argv = ["podman", "create", *command.argv[3:]]
         command.argv = [f"--restart={restart}" if a == "--restart=always" else a
                         for a in command.argv]  # fmt: skip
-    return plan
+    return _data_follows(w, plan, start)
+
+
+def owned_volumes(w: Workload) -> dict[str, list[str]]:
+    """The volumes whose files follow each container (`volume_owners`), by container."""
+    out: dict[str, list[str]] = {}
+    for volume, container in volume_owners(w).items():
+        out.setdefault(container, []).append(volume)
+    return out
+
+
+def volume_owner_request(action: str, container: str, volumes: list[str]) -> str:
+    return json.dumps({"action": action, "container": container, "volumes": volumes})
+
+
+def _data_follows(w: Workload, plan: list[Command], start: bool) -> list[Command]:
+    """A container whose volumes keep its data is created, then its data is given to the
+    range Podman chose for it (`volume_owner`), and only then started: Podman may give a
+    container made again another range than before."""
+    owned = owned_volumes(w)
+    out: list[Command] = []
+    for command in plan:
+        argv = command.argv
+        run = argv.index("run") if "run" in argv[:4] else -1
+        container = argv[argv.index("--name") + 1] if "--name" in argv else ""
+        if container not in owned or (run < 0 and "create" not in argv[:4]):
+            out.append(command)
+            continue
+        # `--replace` removes the container there is: its range is noted first, where
+        # nothing is recorded yet (a volume of an older OpsTend).
+        out.append(_note_owner(w, container, owned[container]))
+        if run >= 0:  # `podman run --detach`: create it, then start it below
+            command.argv = [*argv[:run], "create", *argv[run + 2 :]]
+            command.describe = tr("Create {service}", service=_service_of(w, container))
+        out.append(command)
+        out.append(
+            Command(
+                [OPSTEND, "volume-owner"],
+                tr(
+                    "Give the data of {service} to its container", service=_service_of(w, container)
+                ),
+                stdin_text=volume_owner_request("follow", container, owned[container]),
+            )
+        )
+        if run >= 0 and start:
+            out.append(
+                Command(
+                    ["podman", "start", container],
+                    tr("Start {service}", service=_service_of(w, container)),
+                    undo=["podman", "stop", "--time", "10", container],
+                )
+            )
+    return out
+
+
+def _note_owner(w: Workload, container: str, volumes: list[str]) -> Command:
+    """Record the range a container's volumes follow, if nothing is recorded yet; without
+    the container, or when it fails, nothing is lost: making the container again then
+    says that the range is unknown (`volume_owner.follow`)."""
+    return Command(
+        [OPSTEND, "volume-owner"],
+        tr("Note who owns the data of {service}", service=_service_of(w, container)),
+        stdin_text=volume_owner_request("remember", container, volumes),
+        check=False,
+    )
+
+
+def _service_of(w: Workload, container: str) -> str:
+    return next((s.name for s in w.services if w.container(s.name) == container), container)
 
 
 def removal_plan(w: Workload, purge_data: bool = False) -> list[Command]:
-    plan = [
+    # Before a container goes, the range its volumes' files follow is recorded where no
+    # record is yet (`volume_owner.remember`): the container made again needs it.
+    plan = (
+        []
+        if purge_data
+        else [_note_owner(w, container, volumes) for container, volumes in owned_volumes(w).items()]
+    )
+    plan += [
         Command(
             ["podman", "rm", "-f", "--time", "10", "--depend", w.container(s.name)],
             tr("Remove {service}", service=s.name),

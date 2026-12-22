@@ -260,6 +260,20 @@ OpsTend puede aprobarla. Las copias de seguridad antes de la actualización (pas
 la vuelta atrás si falla (paso 5) siguen igual. Si las descargas caben cuando se ejecuta, la
 prueba se hace de todos modos.
 
+**Los datos siguen siendo escribibles para la aplicación.** Cada contenedor corre en su
+propio espacio de nombres de usuarios (`--userns=auto`), y sus archivos pertenecen a IDs
+del host del rango que Podman le dio. Un contenedor creado de nuevo (una actualización,
+la vuelta atrás, una parada y un arranque, una reconstrucción) puede recibir otro rango,
+porque rangos liberados mientras tanto mueven dónde cabe el siguiente. Por eso OpsTend
+crea el contenedor, mueve los archivos del volumen del rango registrado al nuevo (cada
+archivo conserva su usuario y su grupo dentro del contenedor; bits set-ID, capacidades de
+archivo y ACL van con él) y solo entonces lo arranca. Tras el paso 4, una breve
+comprobación escribe y borra un archivo en cada volumen como root del contenedor; si
+falla, la actualización cuenta como fallida y vuelve atrás (paso 5). Donde nada registró
+el rango (datos que ya pertenecen a un rango que nadie anotó), OpsTend no cambia nada y lo
+dice; restaurar la copia de seguridad más reciente devuelve a los datos su propietario
+correcto.
+
 ## Lo que puede alcanzar la copia
 
 La copia recibe **la misma salida que la aplicación, y nada más**:

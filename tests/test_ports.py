@@ -206,6 +206,15 @@ class Started(Exception):
     """The deployment got as far as starting a container."""
 
 
+def starting(argv) -> bool:
+    """Podman starts a container: `podman run --detach`, or `podman start` after
+    `podman create` (a service with volumes, see `plan._data_follows`)."""
+    return (argv[:2] == ["podman", "run"] and "--detach" in argv) or argv[:2] == [
+        "podman",
+        "start",
+    ]
+
+
 class Machine:
     """A host for a deployment: what `ss` says, and what Podman does when it starts."""
 
@@ -225,9 +234,13 @@ class Machine:
             self.inputs.append((list(argv), kw["input_data"]))
         if argv[:2] == ["ss", "-Htulnp"]:
             return Result(argv, 0, self.listening, "")
-        if self.stop_at_start and argv[:2] == ["podman", "run"]:
+        # A container binds its ports when it starts: `podman run`, or `podman start` after
+        # `podman create` (a service with volumes, see `plan._data_follows`).
+        starts = tuple(argv[:2]) in (("podman", "run"), ("podman", "start"))
+        if self.stop_at_start and starts:
             raise Started()
-        if self.bind_failure and tuple(argv[:2]) == self.fail_on and "server" in " ".join(argv):
+        fails = starts if self.fail_on == ("podman", "run") else tuple(argv[:2]) == self.fail_on
+        if self.bind_failure and fails and "server" in " ".join(argv):
             return Result(argv, 126, "", self.bind_failure)
         return Result(argv, 0, "", "")
 
@@ -466,11 +479,7 @@ async def test_a_start_that_fails_because_the_service_died_says_why_and_keeps_it
                 return Result(argv, 0, "exited|1|2|false\n", "")
             if argv[:2] == ["podman", "logs"] and argv[-1].endswith("-server"):
                 return Result(argv, 0, "boot\nPermissionError: [Errno 13] Permission denied\n", "")
-            if (
-                argv[:2] == ["podman", "run"]
-                and "--detach" in argv
-                and any(a.endswith("-server") for a in argv)
-            ):
+            if starting(argv) and any(a.endswith("-server") for a in argv):
                 return Result(argv, 125, "", "the container exited")
             return await super().run(argv, **kw)
 
@@ -614,11 +623,7 @@ async def test_a_service_that_may_not_open_sockets_is_stopped_and_named_once():
             if argv[:2] == ["podman", "logs"] and argv[-1].endswith("-server"):
                 log = "Starting up on port 3000\nlisten tcp :3000: socket: permission denied\n"
                 return Result(argv, 0, log, "")
-            if (
-                argv[:2] == ["podman", "run"]
-                and "--detach" in argv
-                and any(a.endswith("-server") for a in argv)
-            ):
+            if starting(argv) and any(a.endswith("-server") for a in argv):
                 return Result(argv, 125, "", "the container exited")
             return await super().run(argv, **kw)
 
@@ -648,7 +653,7 @@ async def test_a_service_that_crashed_for_another_reason_is_left_to_its_restarts
                 return Result(argv, 0, "exited|1|1|false\n", "")
             if argv[:2] == ["podman", "logs"] and argv[-1].endswith("-server"):
                 return Result(argv, 0, "fatal: database not ready\n", "")
-            if argv[:2] == ["podman", "run"] and any(a.endswith("-server") for a in argv):
+            if starting(argv) and any(a.endswith("-server") for a in argv):
                 return Result(argv, 125, "", "the container exited")
             return await super().run(argv, **kw)
 
