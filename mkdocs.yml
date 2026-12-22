@@ -181,6 +181,7 @@ nav:
       - "Design: settings and secrets of an application in one place": design-app-config.md
       - "Design: subscription credentials": design-subscriptions.md
       - "Design: one element system for every page": design-element-system.md
+      - "Design: the look of the web app": design-look.md
       - "Design: people in the Directory, the Directory as a required service": design-accounts-directory.md
       - "Design: sections of applications in the navigation": design-app-sections.md
       - "Design: from a problem to a fix, the workshop": design-workshop.md
