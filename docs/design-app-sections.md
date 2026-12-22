@@ -1,15 +1,18 @@
 # Design: sections of applications in the navigation
 
-Status: draft, not approved. Nothing of this is built. Written from the code of release
+Status: approved by the owner on 2026-12-22. Nothing of this is built yet. Written from the code of release
 1.92; nothing was tried live.
 Mockup: board *Leiste* (`Sidebar.dc.html`) on the design canvas of the applications shop.
 The other part of the same order is in
 [people in the Directory](design-accounts-directory.md).
 
 Lines marked **(coordinator)** are decisions the coordinating session made on
-2026-12-21 so that the design could be written. The owner approves them with this
-document. Lines marked **(proposal)** are the author's own choices that nobody has
-decided yet.
+2026-12-21 so that the design could be written; the owner approved them with this
+document. Lines marked **(decided 2026-12-22)** were proposals that the owner settled
+with the approval.
+
+The web part builds on the coming system of interface elements (its own design, not
+approved yet); building it starts after that.
 
 ## Why
 
@@ -25,6 +28,28 @@ services there is a third place, Settings, with thirteen tabs, five of which bel
 one system service each (Accounts, Secrets, Inference, Public access, Storage). So the
 settings of the secrets service are in three places: its tab, its panel and a tab of
 Settings.
+
+## The owner's four conditions
+
+The owner approved this design on 2026-12-22 with four conditions. Each is kept like
+this:
+
+1. **Easy to use.** A setting of an application is found under the application's name
+   in the navigation, one click from anywhere.
+2. **Uniform.** Every section looks the same: one line, the same kind of entries, and
+   the page *Settings and secrets* as the place of every setting, for system services
+   and for other applications alike. An application cannot style its section.
+3. **One abstracted system, no special way per application.** There is one way into
+   the navigation, the adapter key `panel.navigation`, and one way to declare a
+   setting, the settings system
+   ([settings and secrets of an application in one place](design-app-config.md)).
+   OpsTend's own pages for a slot use the same key: OpsTend declares them in the same
+   form as an adapter does, and the same code lists and draws them.
+4. **Zorec can do all of it.** What a section shows is a setting Zorec can ask for by
+   name: an administrator's default is changed by a job a person approves; a person's
+   own choice is changed by Zorec for the person it is working for, through the same
+   interface the switch uses. Every setting on a section's pages is set through the
+   settings system, as a job with approval; no switch exists that only a mouse reaches.
 
 ## Goals
 
@@ -102,7 +127,8 @@ panel:
 
 ### What OpsTend adds for its own slots
 
-Some pages of a system service are OpsTend's, not the application's: *People*, the
+Some pages of a system service are OpsTend's, not the application's (declared by
+OpsTend with the same key, see condition 3): *People*, the
 overview of all secrets, storage locations, the settings of the public entry, the
 model table. OpsTend adds them to the section of the application that fills the slot,
 before the adapter's pages. They count toward the six. When a slot is filled by
@@ -125,11 +151,11 @@ eight tabs. A person's own password and second factor stay under *Sign-in securi
 ### What a person sees
 
 - **Group *System services***: every running application that fills a slot OpsTend
-  uses, and declares `navigation`, on by default. At most six lines are shown **(proposal)**, in the
+  uses, and declares `navigation`, on by default. At most six lines are shown **(decided 2026-12-22)**, in the
   fixed order of the slots; the rest is behind *more*.
 - **Group *Pinned***: other applications, off by default. A switch *Show in the
   navigation* on the application's page and one list under Settings → Appearance turn
-  them on. At most four are shown **(proposal)**.
+  them on. At most four are shown **(decided 2026-12-22)**.
 - A line shows its pages while one of them is open, and closes when the person goes
   elsewhere. Nothing stays open by itself.
 - A sandbox never appears. An application that is stopped or has failed stays, marked,
@@ -170,7 +196,7 @@ pages refused, and a second person whose choice differs.
 | Session | Repository and files | Depends on |
 | --- | --- | --- |
 | G' | opstend: `workloads/panel.py`, `workloads/catalog.py` (the key and its check), the API that lists a person's sections, the stored choice | after the session that builds the settings back end has merged |
-| U5 | opstend `web/`: `App.tsx`, the Settings page, redirects, the switch on the application's page | G', and after the session that builds the settings tab |
+| U5 | opstend `web/`: `App.tsx`, the Settings page, redirects, the switch on the application's page | G', and after the session that builds the settings tab; after the element system is approved and built |
 | service repositories | `navigation` in the adapters of identity, directory, inference, advisories and in OpsTend's catalog entry for OpenBao | G' released |
 
 ## Calls made by the builder

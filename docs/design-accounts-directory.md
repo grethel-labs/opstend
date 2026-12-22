@@ -1,15 +1,18 @@
 # Design: people in the Directory, and the Directory as a required service
 
-Status: draft, not approved. Nothing of this is built. Written from the code of release
+Status: approved by the owner on 2026-12-22. Nothing of this is built yet. Written from the code of release
 1.92 and the repositories `directory` 0.4.1 and `identity` 0.3.0; nothing was tried live.
 Mockup: board *Personen* (`Users.dc.html`) on the design canvas of the applications shop.
 The navigation part of the same order is in
 [sections of applications in the navigation](design-app-sections.md).
 
 Lines marked **(coordinator)** are decisions the coordinating session made on
-2026-12-21 so that the design could be written. The owner approves them with this
-document. Lines marked **(open)** wait for the owner's answer. Lines marked
-**(proposal)** are the author's own choices that nobody has decided yet.
+2026-12-21 so that the design could be written; the owner approved them with this
+document. Lines marked **(decided 2026-12-22)** were proposals or open questions that
+the owner settled with the approval.
+
+The pages in the web app build on the coming system of interface elements (its own
+design, not approved yet); building the web part starts after that.
 
 ## Why
 
@@ -44,6 +47,31 @@ Three more things are in the way:
 [Target architecture](target-architecture.md) already says, as decided and not built:
 OpsTend signs in through an identity container, and only the emergency account stays
 local. This design builds that and adds the Directory behind it.
+
+## The owner's four conditions
+
+The owner approved this design on 2026-12-22 with four conditions. Each is kept like
+this:
+
+1. **Easy to use.** Everyday work with people happens on one page, *People*, in plain
+   words; adding a person is one form and one job, and the page says before each step
+   what will happen.
+2. **Uniform.** The settings of the Directory and of the sign-in service look like the
+   settings of every other application: the page *Settings and secrets* of their
+   section in the navigation ([sections](design-app-sections.md)). The People page is
+   built from the same elements as panel pages (table, form, actions) and has no look
+   of its own.
+3. **One abstracted system, no special way per application.** Every setting this
+   design adds (the group mapping, *Allow more local accounts*, the fallback sign-in,
+   `required_services`, how long a setup link is valid) is declared as a setting in the
+   one settings system ([settings and secrets of an application in one
+   place](design-app-config.md)) and reaches the navigation through the one adapter key
+   `panel.navigation`. Nothing here gets its own settings store or its own form.
+4. **Zorec can do all of it.** Every action on a person and every setting named here
+   is an action or a setting Zorec can ask for by name. It becomes a job with a preview
+   that a person approves, as for anyone else; no switch exists that only a mouse
+   reaches. A value shown once (setup link, start password) goes to the person who
+   approved the job and never into Zorec's context.
 
 ## Goals
 
@@ -109,7 +137,7 @@ exactly the "next to it" the owner does not want: two passwords, two places to l
 ### Part 1: roles come from groups
 
 - OpsTend makes four groups in the Directory with its own account: `opstend-admins`,
-  `opstend-operators`, `opstend-viewers`, `opstend-ai` (the names are a **proposal**). They are the default mapping of
+  `opstend-operators`, `opstend-viewers`, `opstend-ai` (names **decided 2026-12-22**). They are the default mapping of
   a new installation **(coordinator)**. The mapping stays editable (it is the existing
   setting of `identity/oidc.py`); an installation that has one keeps it.
 - The highest role among a person's groups counts, as today. No group, no way in.
@@ -123,8 +151,8 @@ exactly the "next to it" the owner does not want: two passwords, two places to l
 
 ### Part 2: the People page
 
-The page replaces Settings → Accounts. It is OpsTend's own page (not a panel), because
-it joins three sources: the Directory (people, groups, lock state), OpsTend (role,
+The page replaces Settings → Accounts. It is OpsTend's own page, built from the same
+elements as panel pages, because it joins three sources: the Directory (people, groups, lock state), OpsTend (role,
 last sign-in, API tokens, local accounts) and the sign-in service (second factor,
 setup pending).
 
@@ -168,7 +196,7 @@ setup pending).
   subject with another name. OpsTend then keeps the old name on its copy, refuses
   nothing, and opens a decision that says which keys and entries still carry the old
   name. Nothing is moved or deleted without a person.
-- A removed person's name is not given to a new person for 90 days **(proposal)**, so that old
+- A removed person's name is not given to a new person for 90 days **(decided 2026-12-22)**, so that old
   entries and log lines cannot be mistaken for the new person's.
 - Consent for subscription bindings (#534): if the owner turns that on, it asks the
   person the entry belongs to. That is the same key, so the two fit without a change
@@ -190,6 +218,9 @@ removable, with its own password and second factor, reset on a controller with
 
 - OpsTend raises an incident when either service does not answer, and the People page
   shows it.
+- The settings of this part and of part 1 (group mapping) are settings of the slot
+  `identity` in the one settings system, shown on *Settings and secrets* of the section
+  *People and sign-in*; a change is a job.
 - **More local accounts stay possible** behind a setting *Allow more local accounts*:
   off for a new installation, on for an existing one until its local accounts have
   moved **(coordinator)**. Turning it off never removes an account; it only stops new
@@ -212,7 +243,7 @@ removable, with its own password and second factor, reset on a controller with
   has signed in once through the sign-in service, OpsTend joins the two: language,
   navigation choices and **API tokens** move to the person's copy (a token keeps its
   key; its rights stay capped by the owner's role as today), and the local account is
-  switched off, not deleted, for 30 days **(proposal)**.
+  switched off, not deleted, for 30 days **(decided 2026-12-22)**.
 - A local account that already has a twin among the people (same name) is offered
   *Join* instead of *Move*.
 - The emergency account never moves.
@@ -238,7 +269,7 @@ removable, with its own password and second factor, reset on a controller with
 4. **They are watched, backed up and updated like the other system services**, and the
    nightly Directory backup (`directory.backup`) is a condition for the slot being
    shown as healthy.
-5. **When a host cannot carry them (open, recommendation):** setup says so, with the
+5. **When a host cannot carry them (decided 2026-12-22):** setup says so, with the
    numbers, and offers *Use an outside Directory* or *Later*. With *Later*, OpsTend
    runs with the emergency account and local accounts, and an open decision reminds
    until the slot is filled. The stricter reading, no installation without a Directory,
@@ -248,7 +279,7 @@ removable, with its own password and second factor, reset on a controller with
 What the pair costs, from the adapters and the Directory's own notes: FreeIPA wants at
 least 4 GiB of memory (OpsTend's VM uses 6), the sign-in service about 2.4 GiB with its
 database. A fleet of one small machine cannot carry that next to its applications,
-which is why point 5 is the owner's call.
+which is why point 5 offers a choice instead of refusing the installation.
 
 ### Part 7: the Directory in a container by default
 
@@ -329,13 +360,15 @@ Building is split so that no two sessions write the same files:
 | U2 | opstend: `system_services.py`, `directory_setup.py`, `directory_vm.py`, setup, the required rule, catalog entries of the two services | U3 for the adapter |
 | U3 | directory: 1.0 as in part 8 | lab machines |
 | U4 | identity: sync action, identity#14, identity#15 | none |
-| U5 | opstend `web/`: the People page (and the navigation of the other design) | U1's API; after the session that builds the settings tab and subscriptions pages |
+| U5 | opstend `web/`: the People page (and the navigation of the other design) | U1's API; after the session that builds the settings tab and subscriptions pages; after the element system is approved and built |
 
-## Open for the owner
+## Decided by the owner on 2026-12-22
 
-1. What happens on a host that cannot carry the Directory and the sign-in service
-   (part 6, point 5). Recommendation: default with *Later* and *outside Directory* as
-   choices.
+- A host that cannot carry the Directory and the sign-in service: they stay the
+  default in setup, with *Use an outside Directory* and *Later* as choices (part 6,
+  point 5).
+- The four group names, 30 days for a switched-off local account, 90 days before a
+  removed person's name is free again.
 
 ## Calls made by the builder
 
