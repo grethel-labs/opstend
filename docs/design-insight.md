@@ -594,7 +594,7 @@ By default the log store is **not** backed up: it is rebuilt empty, and the jour
 hosts still hold their recent past. A person can turn backups on like for any application
 (the same backup jobs and storage locations); VictoriaLogs keeps one directory per day, so a
 backup copies whole finished days. The audit log, which matters for disasters, is a separate
-question (section 10).
+question (section 10, issue [#586](https://github.com/grethel-labs/opstend/issues/586)).
 
 ## 6. Settings
 
@@ -714,8 +714,9 @@ Live tests, **only on lab machines, never on production**:
   the service repositories ship; the signals are written against samples in stage 7.
 - Which Podman log driver each supported distribution uses by default; the agent handles
   both (5.2).
-- Whether the audit log should be part of the disaster copy; it is not today, and that is a
-  question of its own.
+- Whether the audit log should be part of the disaster copy, and how long it is kept; today
+  it is not in the copy and is never pruned. That is a question of its own, in issue
+  [#586](https://github.com/grethel-labs/opstend/issues/586).
 - Whether the RE2 binding for Python (`google-re2`) is available as a wheel for every
   architecture OpsTend supports; if not, the fallback is JSON field matches only for that
   build, with a sentence on the adapter's page.
