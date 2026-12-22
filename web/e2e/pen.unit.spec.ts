@@ -31,17 +31,27 @@ test("rows of one size share a handful of drawings; an id always has the same ha
   expect(draw("box", 100.4, 40.2, { seed: 2 }), "sizes are rounded to whole pixels").toBe(draw("box", 100, 40, { seed: 2 }));
 });
 
+const reach = (shape: ShapeName, w: number, h: number, seed: number) => {
+  for (const { d } of draw(shape, w, h, { seed })) {
+    const all = numbers(d);
+    const [xs, ys] = [all.filter((_, i) => i % 2 === 0), all.filter((_, i) => i % 2 === 1)];
+    expect(Math.min(...xs), shape).toBeGreaterThan(-6);
+    expect(Math.max(...xs), shape).toBeLessThan(w + 6);
+    expect(Math.min(...ys), shape).toBeGreaterThan(-6);
+    expect(Math.max(...ys), shape).toBeLessThan(h + 6);
+  }
+};
+
 test("a shape stays at the size of its element", () => {
   for (const shape of ["box", "pill", "circle"] as const)
-    for (const [w, h] of [[60, 44], [180, 44], [900, 400]])
-      for (const { d } of draw(shape, w, h, { seed: 4 })) {
-        const all = numbers(d);
-        const [xs, ys] = [all.filter((_, i) => i % 2 === 0), all.filter((_, i) => i % 2 === 1)];
-        expect(Math.min(...xs), shape).toBeGreaterThan(-6);
-        expect(Math.max(...xs), shape).toBeLessThan(w + 6);
-        expect(Math.min(...ys), shape).toBeGreaterThan(-6);
-        expect(Math.max(...ys), shape).toBeLessThan(h + 6);
-      }
+    for (const [w, h] of [[60, 44], [180, 44], [900, 400]]) reach(shape, w, h, 4);
+});
+
+test("the sides of a very tall card and the line under a very wide row do not bow out of it", () => {
+  for (let seed = 1; seed <= 12; seed++) {
+    reach("box", 340, 12_000, seed);
+    reach("row", 6000, 52, seed);
+  }
 });
 
 test("the pen writes no colours", () => {

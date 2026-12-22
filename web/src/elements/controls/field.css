@@ -1,0 +1,30 @@
+.fbox { --rs: var(--look-line2); display: block; width: 100%; min-width: 0; border: 1px solid var(--rs); border-radius: 6px; background: var(--look-card); }
+.fbox:hover { --rs: var(--look-accent); }
+.fbox[data-mark="edited"] { --rs: var(--look-info); }
+.fbox:has(> :disabled) { opacity: 0.6; }
+input.field, select.field, textarea.field { width: 100%; max-width: 100%; min-width: 0; min-height: 44px; padding: 8px 12px; border: 1px solid var(--look-line2); border-radius: 6px; background: var(--look-card); color: var(--look-fg); font: 400 1rem/1.4 var(--look-read); }
+.fbox > .field.field.field { display: block; min-height: 42px; border: 0; background: transparent; }
+select.field option { background: var(--look-card); }
+textarea.field, .field.code.code { font-family: var(--look-mono); font-size: 0.875rem; }
+.field.code { white-space: pre; overflow-wrap: normal; overflow-x: auto; }
+
+/* label, help, the box and what is wrong with it */
+.ask-for { display: grid; gap: 6px; min-width: 0; }
+.ask-for > label { font-weight: 600; font-size: 0.9375rem; }
+.ask-for > .help, label.lbl span.help { font-weight: 400; color: var(--look-muted); font-size: 0.875rem; }
+.field-why { color: var(--look-warn); font-size: 0.875rem; }
+.field-why.bad { color: var(--look-bad); }
+label.lbl { display: grid; gap: 6px; font-weight: 600; font-size: 0.9375rem; }
+
+.tick { display: inline-flex; align-items: center; gap: 12px; min-height: 44px; max-width: 100%; cursor: pointer; border-radius: 6px; font: 400 1.0625rem/1.3 var(--look-hand); }
+.tick:has(> :disabled) { cursor: not-allowed; opacity: 0.6; }
+/* the native box lies over the drawn one, so touch and pointer reach the real control */
+.tick { position: relative; }
+.tick > input { position: absolute; left: 0; top: calc(50% - 15px); width: 30px; height: 30px; margin: 0; opacity: 0; cursor: inherit; }
+.tbox { --rs: var(--look-fg); flex: none; display: grid; place-items: center; width: 30px; height: 30px; border: 1px solid var(--rs); border-radius: 4px; background: var(--look-card); }
+.tick:hover .tbox { --rs: var(--look-accent); }
+.tbox > svg { width: 26px; height: 26px; fill: none; stroke: var(--look-accent); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; visibility: hidden; }
+.tick > input:checked + .tbox > svg { visibility: visible; }
+.tick > input:focus-visible + .tbox { outline: 3px solid var(--look-focus); outline-offset: 2px; }
+.tick-words { min-width: 0; overflow-wrap: anywhere; }
+@media (forced-colors: active) { .tbox > svg { stroke: CanvasText; } }

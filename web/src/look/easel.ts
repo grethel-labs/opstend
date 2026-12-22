@@ -114,10 +114,13 @@ function up(job: Job) {
     job.svg = document.createElementNS(SVG, "svg");
     job.svg.setAttribute("class", "pen");
     job.svg.setAttribute("focusable", "false");
+    job.svg.setAttribute("preserveAspectRatio", "none");
     job.on.append(job.svg);
     job.drawn(true);
   }
   const paths = job.paths(width, height);
+  // Until it is drawn anew it goes with its element, so an old size never stands beyond it.
+  job.svg.setAttribute("viewBox", `0 0 ${width} ${height}`);
   job.svg.innerHTML = typeof paths === "string" ? paths : markup(paths);
   job.dirty = false;
 }

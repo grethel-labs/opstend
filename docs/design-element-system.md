@@ -1,6 +1,7 @@
 # Design: one element system for every page, readable and operable by Zorec
 
-Status: approved by the owner, 2026-12-22; nothing built yet. The decisions are in
+Status: approved by the owner, 2026-12-22. Built: the register, the marks and the base
+components; no page has moved to them yet. The decisions are in
 [section 13](#13-decided-2026-12-22). The numbers in
 [Speed](#7-speed) come from a small spike, not from the app.
 Goes together with the new look of the web app (designed separately): both replace the

@@ -1,0 +1,16 @@
+.facts-list { display: grid; margin: 0; }
+.fact { --rs: var(--look-line); display: grid; grid-template-columns: minmax(140px, 1fr) minmax(0, 2fr); gap: 2px 16px; padding: 10px 0; }
+.fact dt { color: var(--look-muted); }
+.fact dd { margin: 0; min-width: 0; overflow-wrap: anywhere; font-weight: 600; }
+@media (max-width: 600px) { .fact { grid-template-columns: minmax(0, 1fr); } }
+.kpi { padding: 14px 18px; display: grid; gap: 2px; align-content: start; }
+.kpi[role="link"] { cursor: pointer; }
+.kpi[role="link"]:hover { --rs: var(--look-accent); --rw: 2.2; }
+.kpi .label { color: var(--look-muted); font-size: 0.875rem; }
+.kpi .value { font: 400 2.125rem/1.2 var(--look-hand); }
+.kpi .hint { color: var(--look-muted); font-size: 0.875rem; }
+.meter { height: 12px; border: 1px solid var(--look-line2); border-radius: 99px; overflow: hidden; }
+.meter[data-mark] { overflow: visible; }
+.meter > span:not(.mark-under) { display: block; height: 100%; background: var(--look-accent); border-radius: 99px; }
+.meter.warn > span:not(.mark-under) { background: var(--look-warn); }
+.meter.bad > span:not(.mark-under) { background: var(--look-bad); }

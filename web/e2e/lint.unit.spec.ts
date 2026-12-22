@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, test } from "@playwright/test";
@@ -8,7 +8,7 @@ const WEB = fileURLToPath(new URL("..", import.meta.url));
 const LIST = ".oxlintrc.not-moved.json";
 /** How many files still write their controls themselves. Whoever moves files to the base
  * components takes them off the list and lowers this; it never rises. */
-const NOT_MOVED = 84;
+const NOT_MOVED = 82;
 
 const files: string[] = JSON.parse(readFileSync(join(WEB, LIST), "utf8")).overrides[0].files;
 
@@ -40,4 +40,10 @@ test("the list of files that have not moved only gets shorter", () => {
     expect(existsSync(join(WEB, file)), `${file} is gone: take it off ${LIST}`).toBe(true);
     expect(readFileSync(join(WEB, file), "utf8"), `${file} has moved: take it off ${LIST}`).toMatch(/<(button|input|select|textarea|a)[\s>]/);
   }
+});
+
+test("only the old components for pages that have not moved leave an element out of the index", () => {
+  const all = readdirSync(join(WEB, "src"), { recursive: true, encoding: "utf8" }).filter((file) => file.endsWith(".tsx"));
+  const without = all.filter((file) => /\bid=\{null\}/.test(readFileSync(join(WEB, "src", file), "utf8")));
+  expect(without.sort()).toEqual(["components/Copy.tsx", "components/ui.tsx"]);
 });

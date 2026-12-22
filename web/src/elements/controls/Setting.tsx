@@ -1,0 +1,119 @@
+// One value a person can set: what it is, what it does, the value, where it comes from. The
+// same for OpsTend and for every application.
+import { useId, type ReactNode } from "react";
+import { useLang, useT, when } from "../../lib";
+import { Inside } from "../Page";
+import type { Data } from "../parts/named";
+import type { ActionResult, ControlSpec, Schema } from "../types";
+import { useElement } from "../useElement";
+import { t as text } from "../words";
+import { asOption } from "./Choice";
+import { asText } from "./Field";
+import { useFormMarks, type FormState } from "./formMarks";
+import { SelectBox, TextBox, TickBox, type Option } from "./native";
+import { asYes } from "./Switch";
+import "./setting.css";
+
+type Typed =
+  | { type: "text" | "number"; value: string; onChange: (value: string) => void; share?: "value" }
+  /** One entry a line. */
+  | { type: "list"; value: readonly string[]; onChange: (value: string[]) => void; share?: "value" }
+  | { type: "yes-no"; value: boolean; onChange: (value: boolean) => void }
+  | { type: "choice"; value: string; options: readonly Option[]; onChange: (value: string) => void }
+  /** Zorec sees that it exists, its name and when it was changed, never the value; only a
+   * person sets it, through the button given as `children`. */
+  | { type: "secret"; set: boolean; changedAt?: string | null };
+
+type Props = Data & FormState & Typed & {
+  id: string;
+  name: string;
+  help?: ReactNode;
+  /** Where the value comes from and where it goes. */
+  origin?: ReactNode;
+  /** Why it cannot be changed here. */
+  disabled?: string | false;
+  field?: string;
+  /** What else stands with the value: "Change" for a secret, "Back to the default". */
+  children?: ReactNode;
+};
+
+const no = (reason: string): ActionResult => ({ ok: false, reason });
+const lines = (value: string) => value.split("\n").map((line) => line.trim()).filter(Boolean);
+
+/** How `set` takes a value of each type: what it accepts, and what it does with it. */
+function setting(p: Typed): { value?: string; share: ControlSpec["share"]; input: Schema; set: (input: unknown) => ActionResult } {
+  const done = (work: () => void): ActionResult => { work(); return { ok: true }; };
+  switch (p.type) {
+    case "yes-no": return { value: String(p.value), share: "value", input: { type: "boolean" }, set: (input) => {
+      const yes = asYes(input);
+      return yes === null ? no(text("Give yes or no.")) : done(() => p.onChange(yes));
+    } };
+    case "choice": return { value: p.options.find((o) => o.value === p.value)?.name ?? p.value, share: "value", input: { type: "string", enum: p.options.map((o) => o.value) }, set: (input) => {
+      const option = asOption(p.options, input);
+      return option ? done(() => p.onChange(option.value)) : no(text("That is not one of the choices."));
+    } };
+    case "list": return { value: p.value.join(", "), share: p.share ?? "filled", input: { type: "array", items: { type: "string" } }, set: (input) =>
+      Array.isArray(input) && input.every((entry) => typeof entry === "string") ? done(() => p.onChange(input)) : no(text("Give a list of texts.")) };
+    case "secret": return { share: "none", input: { type: "string" }, set: () => no(text("Only you can see, type or hand out a secret.")) };
+    default: return { value: p.value, share: p.type === "number" ? "value" : p.share ?? "filled", input: { type: p.type === "number" ? "number" : "string" }, set: (input) => {
+      const given = asText(input, p.type, no);
+      return typeof given === "string" ? done(() => p.onChange(given)) : given;
+    } };
+  }
+}
+
+export function Setting(props: Props) {
+  const { id, name, help, origin, disabled = false, field, edited, missing, problem, children } = props;
+  const own = useId();
+  const secret = props.type === "secret";
+  const { value, share, input, set } = setting(props);
+  const empty = secret ? !props.set : value === "";
+  const spec: ControlSpec = {
+    id, name, kind: secret ? "secret" : "setting", value, share, state: disabled ? "off" : empty ? "empty" : undefined, disabled: disabled || undefined,
+    actions: [secret ? { name: "type-secret", effect: "draft", by: "person", run: async () => set(undefined) } : { name: "set", effect: "draft", input, run: async (given) => set(given) }],
+  };
+  const el = useElement(spec, { shape: "row" });
+  useFormMarks(id, { edited, missing, problem });
+  const why = problem || missing;
+  const told = [help && `${own}-help`, why && `${own}-why`].filter(Boolean).join(" ") || undefined;
+  const data = Object.fromEntries(Object.entries(props).filter(([key]) => key.startsWith("data-")));
+  return (
+    <div {...data} {...el} data-around="" className="setting">
+      <div className="setting-name">
+        {secret ? <b>{name}</b> : <label id={`${own}-name`} htmlFor={own}>{name}</label>}
+        {help && <span id={`${own}-help`} className="help">{help}</span>}
+        {disabled && <span className="help">{disabled}</span>}
+      </div>
+      <div className="setting-value">
+        <Inside of={id}>
+          <Control p={props} common={{ id: own, name: field, disabled: Boolean(disabled), "aria-invalid": problem ? true : undefined, "aria-describedby": told }} />
+          {why && <span id={`${own}-why`} className={problem ? "field-why bad" : "field-why"}>{why}</span>}
+          {children && <div className="setting-more">{children}</div>}
+          {origin && <div className="help">{origin}</div>}
+        </Inside>
+      </div>
+    </div>
+  );
+}
+
+type Common = { id: string; name?: string; disabled: boolean; "aria-invalid"?: true; "aria-describedby"?: string };
+
+function Control({ p, common }: { p: Props; common: Common }) {
+  const t = useT();
+  switch (p.type) {
+    case "yes-no": return <TickBox {...common} aria-labelledby={`${common.id}-name`} checked={p.value} onTick={p.onChange}>{p.value ? t("on") : t("off")}</TickBox>;
+    case "choice": return <SelectBox {...common} value={p.value} options={p.options} onText={p.onChange} />;
+    case "list": return <TextBox {...common} lines={Math.max(3, p.value.length + 1)} value={p.value.join("\n")} onText={(value) => p.onChange(lines(value))} />;
+    case "secret": return <Secret id={p.id} set={p.set} changedAt={p.changedAt} />;
+    default: return <TextBox {...common} type={p.type} value={p.value} onText={p.onChange} />;
+  }
+}
+
+/** Dots for the value, and when it was changed as a fact of its own. */
+function Secret({ id, set, changedAt }: { id: string; set: boolean; changedAt?: string | null }) {
+  const t = useT();
+  const at = when(changedAt, useLang());
+  const el = useElement(changedAt ? { id: `${id}/changed`, kind: "fact", name: t("Changed"), value: at, share: "value" } : null);
+  if (!set) return <span className="muted">{t("not set")}</span>;
+  return <span><span className="secret-dots" role="img" aria-label={t("hidden")}>••••••••</span>{changedAt && <span {...el} className="muted small"> · {t("changed {when}", { when: at })}</span>}</span>;
+}

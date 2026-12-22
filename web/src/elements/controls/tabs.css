@@ -1,0 +1,10 @@
+.tabs { display: flex; gap: 4px; padding-bottom: 3px; border-bottom: 1px solid var(--look-line2); overflow-x: auto; }
+/* On wide screens every tab is visible; narrow ones scroll sideways. */
+@media (min-width: 760px) { .tabs { flex-wrap: wrap; overflow-x: visible; } }
+.tabs :is(a, button) { --rs: var(--look-accent); --rw: 2.2; flex: none; display: inline-flex; align-items: center; gap: 0.3em; min-height: 44px; min-width: 44px; padding: 6px 14px; border: 0 solid var(--rs); background: none; color: var(--look-muted); font: 400 1.125rem/1.25 var(--look-hand); white-space: nowrap; cursor: pointer; }
+.tabs :is(a, button):hover { color: var(--look-fg); text-decoration: none; }
+.tabs :is([aria-current="page"], [aria-selected="true"]) { color: var(--look-fg); border-bottom-width: 2px; }
+.tabs.wrap { flex-wrap: wrap; overflow-x: visible; }
+.tabs.wrap :is(a, button) { flex: 0 1 auto; max-width: 100%; min-width: 0; white-space: normal; overflow-wrap: anywhere; }
+/* On a phone as many as possible fit before the row scrolls. */
+@media (max-width: 759px) { .tabs { gap: 0; } .tabs :is(a, button) { padding-inline: 10px; font-size: 1rem; } }

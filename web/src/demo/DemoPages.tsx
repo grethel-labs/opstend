@@ -3,13 +3,17 @@ import { lazy, Suspense, useEffect, useState, type ReactNode } from "react";
 import { api, type Session } from "../api";
 import { useRoute } from "../lib";
 
-const ElementsDemo = lazy(() => import("./ElementsDemo").then((m) => ({ default: m.ElementsDemo })));
+const PAGES = {
+  "/demo/elements": lazy(() => import("./ElementsDemo").then((m) => ({ default: m.ElementsDemo }))),
+  "/demo/parts": lazy(() => import("./PartsDemo").then((m) => ({ default: m.PartsDemo }))),
+};
 
 export function DemoPages({ children }: { children: ReactNode }) {
-  const asked = useRoute().path === "/demo/elements";
+  const { path } = useRoute();
+  const Page = path in PAGES ? PAGES[path as keyof typeof PAGES] : null;
   const [demo, setDemo] = useState(false);
   useEffect(() => {
-    if (asked) api.get<Session>("/api/session").then((session) => setDemo(session.demo), () => undefined);
-  }, [asked]);
-  return asked && demo ? <Suspense><ElementsDemo /></Suspense> : children;
+    if (Page) api.get<Session>("/api/session").then((session) => setDemo(session.demo), () => undefined);
+  }, [Page]);
+  return Page && demo ? <Suspense><Page /></Suspense> : children;
 }

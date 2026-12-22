@@ -1,0 +1,18 @@
+/* The body scrolls, not the dialog: its outline stays where it is. */
+/* `position` is said here: the outline makes every host relative, also one in the top layer. */
+dialog.dlg { position: fixed; inset: 0; margin: auto; height: fit-content; --rs: var(--look-fg); --rw: 2; border: 1px solid var(--rs); padding: 0; border-radius: 6px; background: var(--look-card); color: var(--look-fg); width: min(560px, calc(100vw - 32px)); max-width: none; max-height: calc(100dvh - 48px); overflow: visible; }
+dialog.dlg[open] { display: flex; flex-direction: column; }
+/* already closed, seen for as long as it takes to go out */
+dialog.dlg[data-leave] { display: flex; flex-direction: column; z-index: 90; }
+dialog.dlg::backdrop { background: rgb(8 20 19 / 45%); }
+dialog.dlg header { flex: none; padding: 16px 20px 8px; }
+dialog.dlg h2 { overflow-wrap: anywhere; }
+dialog.dlg .body { padding: 8px 20px 16px; display: grid; gap: 12px; overflow-y: auto; min-height: 0; overscroll-behavior: contain; }
+dialog.dlg footer { flex: none; padding: 12px 20px 16px; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; }
+@media (max-width: 699px) {
+  dialog.dlg { width: 100vw; max-height: 88dvh; margin: auto 0 0; border-width: 1px 0 0; }
+  /* it reaches the edges of the screen, its strokes stay inside */
+  dialog.dlg > .sketch { inset: -1px 2px 0; }
+  dialog.dlg footer { padding-bottom: max(16px, env(safe-area-inset-bottom)); }
+  dialog.dlg footer .btn { flex: 1 1 auto; }
+}

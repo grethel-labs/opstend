@@ -30,6 +30,9 @@ const KEPT = 1000;
 /** How many hands there are: enough that neighbours differ, few enough that a long list
  * whose rows have one size needs only a handful of drawings. */
 const HANDS = 12;
+/** A line longer than this bows no further: rough.js bows it by its length, and the side of
+ * a card as tall as ten screens would end beyond the screen. */
+const STRAIGHT = 600;
 const drawings = new Map<string, readonly Path[]>();
 
 /** The hand of an element: always the same for the same id. */
@@ -45,7 +48,7 @@ export function draw(shape: ShapeName, width: number, height: number, { fill, se
   const key = `${shape} ${w} ${h} ${fill ?? ""} ${seed} ${gap} ${single}`;
   let paths = drawings.get(key);
   if (paths) return paths;
-  const options: Options = { seed, roughness: Math.max(w, h) < 40 ? 0.5 : w > 260 ? 1.15 : 0.85, bowing: 1, strokeWidth: 1.6, disableMultiStroke: single };
+  const options: Options = { seed, roughness: Math.max(w, h) < 40 ? 0.5 : w > 260 ? 1.15 : 0.85, bowing: Math.min(1, STRAIGHT / Math.max(w, h)), strokeWidth: 1.6, disableMultiStroke: single };
   if (fill) Object.assign(options, { fill: "#000", fillStyle: fill, fillWeight: fill === "zigzag" ? 3.2 : 1, hachureGap: fill === "zigzag" ? 6 : gap, hachureAngle: -41 });
   paths = steady(seed, () =>
     SHAPES[shape](generator, w, h, options).flatMap((drawing) =>

@@ -92,8 +92,12 @@ code path does not back.
   Podman; unsupported actions are hidden, not disabled without reason.
 - **Phones count.** Every page works at 390 px without horizontal scrolling
   (`tests` include a phone project). Keep tables in `.table-wrap`.
-- **Both themes.** Use the CSS tokens in `web/src/styles.css`; no literal colors in
-  components. The topology uses excaliplant's `grethel-labs-light/dark` themes.
+- **Both themes.** Use the `--look-*` tokens of `web/src/look/tokens.css`; no literal
+  colors in components. The topology uses excaliplant's `grethel-labs-light/dark` themes.
+- **Base components.** New pages take `Section`, `Table`, `Button`, `Field` and the
+  others from `web/src/elements` (all of them stand on the demo page `#/demo/parts`), give
+  each its `id` and write no `<button>`, `<input>`, `<select>` or `<a>` themselves; the
+  linter says so. `components/ui.tsx` is for pages that have not moved yet.
 - **Diagrams with excaliplant.** Network views are PlantUML rendered by
   excaliplant with `aspectRatio` and `toSvg({ interactive: true })`; elements carry
   `@hook` ids from `network/plantuml.hook_id`.
