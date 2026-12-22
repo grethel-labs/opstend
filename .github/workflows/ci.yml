@@ -452,6 +452,8 @@ jobs:
       - run: shellcheck -S warning packaging/install.sh
       - run: shellcheck -S warning -s sh -e SC1008,SC2034 src/opstend/service/openrc/*
       - run: systemd-analyze verify --man=no src/opstend/service/systemd/*.service || true
+      # In key order, two changes that add texts rarely collide.
+      - run: python3 -I scripts/sort_locales.py --check
 
   dependencies:
     name: Dependency review

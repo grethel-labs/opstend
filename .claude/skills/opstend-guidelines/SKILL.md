@@ -79,7 +79,9 @@ code path does not back.
   placeholders: server `tr("Restart {service}", service=name)` (`opstend.i18n`), web
   `t("Restart {service}", { service })` (`useT()`). Translations live only in
   `src/opstend/locales/<lang>.json` (keyed by the English text); the web app loads the
-  same file from `/api/i18n/<lang>`. Plurals use separate keys chosen by count.
+  same file from `/api/i18n/<lang>`. Keys are in order
+  (`python3 scripts/sort_locales.py`; CI checks it). After a merge conflict in these files take
+  `main`'s version, add your keys again and run the script. Plurals use separate keys chosen by count.
   `tests/test_i18n.py` fails if a text is missing from a catalog or placeholders differ.
   Stored texts (jobs, steps, findings) keep their template and are rendered in each
   reader's language by the API (`i18n.localize`). Never build sentences by concatenating

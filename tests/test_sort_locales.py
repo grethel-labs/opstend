@@ -5,6 +5,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import yaml
+
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts/sort_locales.py"
 
 
@@ -41,3 +43,15 @@ def test_a_key_that_appears_twice_is_reported_and_nothing_is_lost(tmp_path):
     done = run(path)
     assert done.returncode == 1 and '"a"' in done.stdout
     assert path.read_text() == text
+
+
+def test_every_translation_file_is_in_order():
+    done = run("--check")
+    assert done.returncode == 0, done.stdout
+
+
+def test_ci_checks_the_order():
+    ci = yaml.safe_load((SCRIPT.parents[1] / ".github/workflows/ci.yml").read_text())
+    steps = [s.get("run", "") for s in ci["jobs"]["installer-lint"]["steps"]]
+    assert "python3 -I scripts/sort_locales.py --check" in steps
+    assert "installer-lint" in ci["jobs"]["ci-ok"]["needs"]
