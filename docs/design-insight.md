@@ -1,7 +1,8 @@
 # Design: seeing what is done — Zorec's steps, progress of every task, one central log
 
-This is a **design; nothing is built yet.** The owner decides the open points in
-[section 9](#9-decisions-for-the-owner). Status lives in the
+This is a **design, approved on 2026-12-22 (the coordinator applies the recommendations on
+the owner's standing word); nothing built yet.** The decisions are in
+[section 9](#9-decided-2026-12-22). Status lives in the
 [roadmap](https://github.com/grethel-labs/opstend/blob/main/ROADMAP.md). The code references
 were read on `main` at commit `8c496906`. It works together with the
 [element system](https://github.com/grethel-labs/opstend/pull/566) (pull request 566,
@@ -131,7 +132,7 @@ Phases without a tool are lines too: "Reading the page", "Asking the model (roun
 
 The steps are events of one question. They must reach only the person who asked.
 
-**Way A (recommended): the same request answers as a stream.** The browser sends
+**Way A (decided): the same request answers as a stream.** The browser sends
 `POST /api/zorec` with `Accept: application/x-ndjson`. The server answers line by line:
 `{"type":"step", …}` for each step, `{"type":"keepalive"}` every 10 seconds, and at the end
 `{"type":"answer", …}` with exactly today's answer document. A client without that header
@@ -150,9 +151,9 @@ events; the answer is also kept for some minutes under the id.
 
 **Way C: over `/api/stream`.** Steps as events of type `zorec.step`.
 - *Against:* `/api/stream` goes to every viewer of the controller. It would need a filter
-  per session first, or it leaks what others ask. Not recommended.
+  per session first, or it leaks what others ask. Not chosen.
 
-Way A is enough now; way B can follow if the chat ever moves to the server.
+Way A is built now; way B can follow if the chat ever moves to the server.
 
 **When a proxy buffers anyway.** Behind the public entry and the sign-in proxy, a proxy may
 hold the stream back until it ends. Then the steps arrive together with the answer, the
@@ -453,7 +454,7 @@ controller.
   that should fill up; it has no good query language, retention or compression; three
   controllers would hold three different logs or would have to replicate them through Raft.
 
-**Way B (recommended): a system service in a new slot `logs`, from a new repository
+**Way B (decided): a system service in a new slot `logs`, from a new repository
 `grethel-labs/logs`.** The repository packages a proven log store as a container image with
 an OpsTend adapter, as the other services do (identity packages authentik, Directory packages
 FreeIPA). OpsTend talks to it through a small contract (5.8). It fills the slot like the other
@@ -479,7 +480,7 @@ free.
 | Without a cluster | yes, single node is the normal case | yes, but its documentation leans to object storage | yes |
 | Own sign-in | none; needs a front | none in the open source; needs a front | built in |
 
-**Recommendation: VictoriaLogs**, for the free licence, the small memory, full-text search
+**Decided: VictoriaLogs**, final after the lab measurement of stage 5, for the free licence, the small memory, full-text search
 over all fields (which is what "search for details" needs, without choosing labels first),
 retention by disk size (a hard budget), and because it already takes OTLP and syslog. Its
 lack of a sign-in is solved in the image: a small front (the vendor's own `vmauth`, or Caddy)
@@ -685,9 +686,12 @@ Live tests, **only on lab machines, never on production**:
 10. The memory guard's lab test of an out-of-memory kill (its section 11): the kernel line
    shows up as `guard` and as evidence under the message.
 
-## 9. Decisions for the owner
+## 9. Decided (2026-12-22)
 
-| # | Question | Recommendation |
+The design was approved with every recommendation; the coordinator applied them on the
+owner's standing word. Nothing is approved on any fleet by this.
+
+| # | Question | Decision |
 | --- | --- | --- |
 | 1 | After the answer: do Zorec's steps disappear completely, or stay folded under the answer ("looked up: … · 4 steps"), openable? | **Folded and openable**, in the tab's chat only. The live list disappears as asked; the line already exists today |
 | 2 | Show the model's own text between tool calls? | **No.** Only OpsTend's templated lines |
@@ -695,7 +699,7 @@ Live tests, **only on lab machines, never on production**:
 | 4 | A *Stop* button for questions | **Yes** |
 | 5 | Progress lines of a step: kept after the step? | **Only when it failed**; the last sentence and the duration always |
 | 6 | Where the central log lives | **Way B**: a new repository `grethel-labs/logs`, a system service in slot `logs`, with external stores (way C) as the slot's second filling. No built-in twin |
-| 7 | Which store to package | **VictoriaLogs**, after the lab measurement of stage 5 |
+| 7 | Which store to package | **VictoriaLogs**, final after the lab measurement of stage 5 |
 | 8 | How hosts send | **Through the agent** from the journal's cursor, via the controller; no extra shipper per host |
 | 9 | What is collected by default | **Warning and above for everything; all lines of system services, sshd, OpsTend and the kernel; applications by their adapter**. More is a setting |
 | 10 | A daily digest of forwarded logs in the audit log | **Yes** |
