@@ -84,7 +84,8 @@ export default defineConfig({
   testDir: "e2e",
   timeout: 45_000,
   retries: process.env.CI ? 1 : 0,
-  use: { baseURL: `http://127.0.0.1:${port}`, locale: "en-US", trace: "off", screenshot: "only-on-failure" },
+  // A trace only on the first retry of a failed test (recording every test costs a third of the run), so a failure that shows only in CI can be looked at.
+  use: { baseURL: `http://127.0.0.1:${port}`, locale: "en-US", trace: "on-first-retry", screenshot: "only-on-failure" },
   projects: other ?? chromium,
   webServer: servers,
 });
