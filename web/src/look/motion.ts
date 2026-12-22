@@ -10,6 +10,14 @@ const IN = 600;
 /** The parts that can come in; each has its movement in motion.css. */
 export type Entering = "page" | "tab" | "sheet" | "window" | "band" | "note" | "toast" | "pose" | "ground" | "marks";
 
+/** A sentence that is typed: per character, and within what times whatever its length. */
+const LETTER = 9;
+const TYPED = { least: 400, most: 800 };
+
+/** How long typing takes; what is added to a sentence that is being typed keeps no one waiting
+ * longer than a sentence of its own length does. */
+export const typingTime = (letters: number, more = false) => Math.min(TYPED.most, Math.max(more ? 0 : TYPED.least, letters * LETTER));
+
 const still = typeof matchMedia === "undefined" ? null : matchMedia("(prefers-reduced-motion: reduce)");
 // Asked once and then told: reading `matches` can make the browser work out the styles first.
 let less = still?.matches ?? true;

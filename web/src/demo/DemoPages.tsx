@@ -6,6 +6,7 @@ import { useRoute } from "../lib";
 const PAGES = {
   "/demo/elements": lazy(() => import("./ElementsDemo").then((m) => ({ default: m.ElementsDemo }))),
   "/demo/parts": lazy(() => import("./PartsDemo").then((m) => ({ default: m.PartsDemo }))),
+  "/demo/drawings": lazy(() => import("./DrawingsDemo").then((m) => ({ default: m.DrawingsDemo }))),
 };
 
 export function DemoPages({ children }: { children: ReactNode }) {

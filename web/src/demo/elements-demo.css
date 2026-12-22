@@ -10,3 +10,6 @@ span.ed-box { height: 24px; }
 .ed-parts { max-width: 1120px; grid-template-columns: minmax(0, 1fr); padding-bottom: 160px; }
 .ed-parts .body { display: grid; gap: 20px; grid-template-columns: minmax(0, 1fr); }
 .ed-fields { display: grid; gap: 22px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); align-items: start; }
+.ed-says { margin: 0; max-width: 34ch; min-height: 3lh; font: 400 1.25rem/1.4 var(--look-hand); }
+.ed-far { display: flex; flex-wrap: wrap; align-items: center; gap: 14px 40px; }
+.ed .flow + .flow { margin-top: 16px; }

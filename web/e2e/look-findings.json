@@ -1,0 +1,11 @@
+{
+  "every page": { "by": "D3 (frame and Zorec)", "findings": ["target nav a", "target top input", "target button.zorec-fab"] },
+  "/": { "by": "D12 (Operations)", "findings": ["target a", "target a.small"] },
+  "/apps/system": { "by": "D9 (applications)", "findings": ["target a"] },
+  "/apps/sources": { "by": "D9 (applications)", "findings": ["target input"] },
+  "/apps/add?tab=compare": { "by": "D9 (applications)", "findings": ["target input"] },
+  "/apps/kuma": { "by": "D9 (applications)", "findings": ["target a", "target input"] },
+  "/apps/mqtt-broker": { "by": "D6 (settings of an application)", "findings": ["target input"] },
+  "/security": { "by": "D13 (security and updates)", "findings": ["target a.small"] },
+  "/settings?tab=secrets": { "by": "D7 (settings of OpsTend)", "findings": ["target a"] }
+}

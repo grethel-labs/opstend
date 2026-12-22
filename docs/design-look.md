@@ -161,6 +161,8 @@ Rules that keep it honest:
   left out.
 - A page with nothing to draw (a plain list of tokens) stays a list. An empty state
   shows Zorec in the fitting pose and one sentence.
+- `Stations` and `Beat` only say how far something is (`done`, `total`, `label`). A way
+  whose steps have names, signs and who did it when is a `Flow`.
 - Panels of services get the same drawings from data: the panel standard already has
   facts, tables and states; the kinds "flow" and "timeline" are proposed as an addition
   with the element work (panel v1.1), not required for the first step.
@@ -463,7 +465,9 @@ named here, keep every function.
   (PC, tablet upright and across, phone upright and across), light and dark: no
   sideways scrolling, no target under 44 px, no text under 12 px, contrast, Zorec's
   figure over no bar, save band or tour card. The prototype's checker does exactly
-  this for 23 states and is the model for it.
+  this for 23 states and is the model for it. Built as `e2e/look-rules.spec.ts`;
+  the checks are functions in `e2e/look-rules.ts`. What a page that has not moved yet still
+  breaks stands in `e2e/look-findings.json` with the package that repairs it.
 - **Steady strokes**: the same page drawn twice gives the same paths (a unit test of
   `pen.ts` and one page in the browser).
 - **Motion** (the prototype's `smoke.cjs` is the model): with "reduce motion" no

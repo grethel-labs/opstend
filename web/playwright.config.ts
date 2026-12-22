@@ -28,9 +28,9 @@ const onlineDemo = {
 };
 
 // axe finds the same in every engine; the other engines run the app's own tests.
-const app = { testIgnore: /(management|shop-reasons|mobile|long-text|guide|screenshot-shots|online-demo.*|accessibility|scale|elements\.perf|\.unit)\.spec\.ts/ };
+const app = { testIgnore: /(management|shop-reasons|mobile|long-text|guide|screenshot-shots|online-demo.*|accessibility|look-rules|scale|elements\.perf|\.unit)\.spec\.ts/ };
 const management = { testMatch: /management\.spec\.ts/ };
-const accessibility = { fullyParallel: true, testMatch: /accessibility\.spec\.ts/ };
+const accessibility = { fullyParallel: true, testMatch: /(accessibility|look-rules)\.spec\.ts/ };
 const phone = { fullyParallel: true, testMatch: /mobile\.spec\.ts/ };
 // Long unbroken text in a plain 375 px window (see long-text.spec.ts).
 const narrow = { testMatch: /long-text\.spec\.ts/ };
