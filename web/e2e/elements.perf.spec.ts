@@ -48,8 +48,15 @@ async function open(tab: Page): Promise<CDPSession> {
       for (let i = 0; i < 2_000_000; i++) n = (Math.imul(n ^ (n >>> 15), 1103515245) + i) | 0;
       return n;
     };
-    // As many entries as are measured, in the form the design gives them.
-    const fixed = Array.from({ length: entries }, (_, i) => ({ id: `many/${i}`, parent: "many", kind: "fact", name: "Fact", marks: [], actions: [], value: String(i) }));
+    // As many entries as are measured, in the form the design gives them, after the rest of the
+    // page. Names put together from parts ("important circle") are written on a slower way by
+    // the browser, so the reference has as many of them as the page.
+    const entry = (parent: string, i: number, name: string) => ({ id: `${parent}/${i}`, parent, kind: "fact", name, marks: [], actions: [], value: String(i) });
+    const joined = ["important", "edited", "missing", "problem", "new", "done"].flatMap((kind) => ["box", "pill", "circle", "row"].map((shape) => `${kind} ${shape}`));
+    const fixed = [
+      ...Array.from({ length: 104 }, (_, i) => entry("rest", i, joined[i] ?? "Guest")),
+      ...Array.from({ length: entries }, (_, i) => entry("many", i, "Fact")),
+    ];
     let kept = 0; // read, so that the work is not left out
     const timed = (job: () => number) => () => { const start = performance.now(); kept ^= job(); return performance.now() - start; };
     const [reference, jsonReference] = [timed(work), timed(() => JSON.stringify(fixed).length)];
