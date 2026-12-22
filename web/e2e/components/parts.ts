@@ -8,8 +8,11 @@ declare const page: NonNullable<Window["page"]>; // in the browser
 export async function open(tab: Page) {
   await tab.goto("/#/demo/parts");
   await tab.locator("main.ed-parts").waitFor();
-  await tab.evaluate(() => page.ready());
+  await loaded(tab);
 }
+
+/** The page has all its elements. `ready` gives up after 3 seconds, a busy machine can need more to start. */
+export const loaded = (tab: Page) => expect(() => tab.evaluate(() => page.ready())).toPass();
 
 export const at = (tab: Page, id: string) => tab.locator(`[data-el="${id}"]`);
 /** What the index says about it once the page stands still. */
@@ -90,3 +93,13 @@ export function everyPart(section: string, ids: string[], targets: string[]) {
     expect(moving).toEqual({ animations: 0, transitions: 0 });
   });
 }
+
+/** Time in the page stands still from here on; `tab.clock.runFor` lets it go on. So a test sees
+ * a movement for certain, however slow the machine is. */
+export async function hold(tab: Page) {
+  await tab.clock.install();
+  await tab.clock.pauseAt(Date.now() + 60_000);
+}
+
+/** Press an element without waiting for frames, which do not come while time stands still. */
+export const press = (tab: Page, id: string) => tab.evaluate((el) => document.querySelector<HTMLElement>(`[data-el="${el}"]`)!.click(), id);
