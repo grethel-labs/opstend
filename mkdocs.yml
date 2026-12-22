@@ -183,6 +183,7 @@ nav:
       - "Design: people in the Directory, the Directory as a required service": design-accounts-directory.md
       - "Design: sections of applications in the navigation": design-app-sections.md
       - "Design: from a problem to a fix, the workshop": design-workshop.md
+      - "Design: a memory guard on every host": design-memory-guard.md
       - Architecture today: architecture.md
       - Security: security.md
       - Threat model: threat-model.md
