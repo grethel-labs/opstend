@@ -461,6 +461,17 @@ async def test_an_interrupted_backup_is_cleaned_up_and_the_application_started()
     assert "a: podman start notes-web" in log
 
 
+async def test_an_interrupted_backup_leaves_a_stopped_application_stopped():
+    log = []
+    store, _record = lab()
+    doc = store.get("workload", "notes") | {"state": "backing-up", "keep_stopped": True}
+    store.put("workload", "notes", doc)
+    source, storage = sides(log)
+    await operations(log, store, source, storage, puller(log)).recover(set())
+    assert store.get("workload", "notes")["state"] == "stopped"
+    assert not any("podman start" in x for x in log)
+
+
 async def test_a_sandbox_on_a_lost_host_is_one_quiet_line_and_tried_again(caplog):
     """Seen in the lab right after a restore: the host of a sandbox is lost, and every
     round logged a whole traceback."""

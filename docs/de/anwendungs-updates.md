@@ -246,6 +246,13 @@ angepasst hat, wartet hier auf eine Person.
 Geänderte [Einstellungen](../adapters.md#commands-and-settings) und ein eigenes Image für
 den öffentlichen Eingang werden genauso erprobt.
 
+**Eine gestoppte Anwendung** wird ebenfalls aktualisiert und bleibt gestoppt; die Vorschau
+sagt das. Die neue Version wird trotzdem zuerst an einer Kopie erprobt. Danach werden die
+Container aus ihr angelegt, aber nicht gestartet, die Schritte 3 und 4 entfallen also.
+Einstellungen, die über eine Aktion weitergegeben werden, und die Prüfungen der Anwendung
+selbst folgen, wenn jemand sie startet. Von sich aus aktualisiert OpsTend eine gestoppte
+Anwendung nie.
+
 **Wenn keine Erprobung möglich ist.** Eine Anwendung, deren Downloads (Volumes mit
 `backup: false`, etwa die Modelle einer KI-Engine) kein zweites Mal auf ihren Host passen,
 lässt sich nicht an einer Kopie erproben: Die Kopie müsste sie noch einmal auf dieselbe

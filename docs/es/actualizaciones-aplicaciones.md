@@ -250,6 +250,13 @@ a una persona.
 Los [ajustes](../adapters.md#commands-and-settings) cambiados y una imagen tuya para la
 entrada pública se prueban de la misma manera.
 
+**Una aplicación detenida** también se actualiza, y sigue detenida; la vista previa lo dice.
+La nueva versión se prueba igualmente primero en una copia. Después se crean los
+contenedores a partir de ella sin iniciarlos, así que los pasos 3 y 4 no se aplican. Los
+ajustes que se transmiten mediante una acción y las comprobaciones de la propia aplicación
+llegan cuando alguien la inicia. OpsTend nunca actualiza por sí mismo una aplicación
+detenida.
+
 **Cuando no es posible probarla.** Una aplicación cuyas descargas (volúmenes con
 `backup: false`, como los modelos de un motor de IA) no caben una segunda vez en su host no
 se puede probar en una copia: la copia tendría que volver a descargarlas en el mismo disco.
