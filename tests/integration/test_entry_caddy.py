@@ -246,12 +246,12 @@ class Local(Runner):
             and argv[-1].startswith(("http://", "https://"))
         ):
             # The target asked directly, from the entry's network: here, from this host.
-            real = [CURL, *argv[argv.index("--cap-drop=ALL") + 2 :]]
+            real = [CURL, *argv[argv.index("curl") + 1 :]]  # what follows the probe image
         elif argv[:2] == ["podman", "run"] and "--connect-to" not in argv:
             # The check of an image of one's own: what would run in a container of it.
             real = [CADDY, *argv[argv.index("caddy") + 1 :]]
         elif argv[:2] == ["podman", "run"]:
-            inside = argv[argv.index("--cap-drop=ALL") + 2 :]
+            inside = argv[argv.index("curl") + 1 :]  # what follows the probe image
             there = f"127.0.0.1:{lab.https}"
             real = [CURL, *(a.replace(f"server:{caddy.HTTPS_PORT}", there) for a in inside)]
         elif argv[:2] == ["podman", "logs"]:
