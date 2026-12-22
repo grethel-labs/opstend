@@ -106,10 +106,17 @@ function readHash() {
   return { path: path || "/", params: new URLSearchParams(query) };
 }
 
-/** How many times the person moved to another page; compare it to tell whether they left, also when they came back to the same address. */
 let moves = 0;
 window.addEventListener("hashchange", () => { moves++; });
-export const movesSoFar = () => moves;
+
+/** Call it now, ask the result later: has the person left this page meanwhile? The count
+ *  tells also when they came back to the same address. The address tells at once; the
+ *  event that is counted comes a moment after it has changed. */
+export function watchLeaving() {
+  const count = moves;
+  const address = window.location.hash;
+  return () => moves !== count || window.location.hash !== address;
+}
 
 function subscribe(cb: () => void) {
   window.addEventListener("hashchange", cb);
