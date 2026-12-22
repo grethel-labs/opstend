@@ -232,7 +232,7 @@ function UnsealMode({ state, onDone }: { state: State; onDone: () => void }) {
   );
 }
 
-type GrantDoc = { node: string; area: string; access: "read" | "write"; reason: string; by: string; at: number };
+type GrantDoc = { node: string; area: string; access: "read" | "write"; reason: string; by: string; at: number; closed?: boolean };
 type Access = { nodes: { node: string; name: string; external: boolean; applications: string[]; grants: GrantDoc[] }[]; state: { ready?: boolean; problem?: string } };
 
 /** What each node may read in OpenBao: its applications' secrets by itself, more only if a person grants it. */
@@ -270,6 +270,7 @@ function NodeAccess() {
             <td className="small">{n.grants.length ? n.grants.map((g) => (
               <div key={g.area} className="row">
                 <span className="mono">{g.area}</span> <span className="muted">{g.access === "write" ? t("read and change") : t("read")}</span>
+                {g.closed && <span className="pill warn plain small"> {t("no longer given")} - {t("Only OpsTend reads the secrets of services and subscriptions. No node is given them, so this grant no longer counts. Take it away when you like.")}</span>}
                 <button className="btn small" onClick={() => revoke(g)} aria-label={t("Take {area} away from {node}", { area: g.area, node: n.name })}>{t("Take away")}</button>
               </div>
             )) : <span className="muted">–</span>}</td>

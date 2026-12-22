@@ -155,7 +155,7 @@ certificato di OpenBao, legato all'id del nodo) e riceve una politica propria:
   può leggere ciò che gli è stato concesso;
 - togliere una concessione vale subito. Ciò che il nodo ha letto prima può essere ancora
   su di esso – cambia quei segreti se conta;
-- i segreti dei servizi (`services/`) li legge solo OpsTend.
+- i segreti dei servizi (`services/`) li legge solo OpsTend. La pagina rifiuta un permesso per quest'area (e per `subscriptions/`) spiegando perché; uno salvato prima compare come *non più concesso*, esce dalla policy del nodo alla prossima sincronizzazione e resta finché una persona lo revoca.
 - le credenziali degli abbonamenti (`subscriptions/`) e l'accesso dell'account di OpsTend a
   Vaultwarden (`services/password-manager`) non vanno a nessun nodo, nemmeno con il
   permesso di un'area più ampia: le legge solo OpsTend.

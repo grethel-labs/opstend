@@ -146,7 +146,9 @@ method, bound to the node's id) and gets a policy of its own:
   read what it was granted;
 - taking a grant away counts at once. What the node read before may still be on it -
   change those secrets if that matters;
-- the secrets of services (`services/`) are read only by OpsTend.
+- the secrets of services (`services/`) are read only by OpsTend. The page refuses a grant
+  of this area (and of `subscriptions/`) with a sentence why; one stored before is shown as
+  *no longer given* and leaves the node's policy at the next sync, until a person takes it away.
 - subscription credentials (`subscriptions/`) and the sign-in of OpsTend's account in
   Vaultwarden (`services/password-manager`) are never given to a node, not even by a grant
   of a wider area: only OpsTend reads them.

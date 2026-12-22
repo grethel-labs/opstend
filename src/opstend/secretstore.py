@@ -891,15 +891,28 @@ def where(rt: Runtime) -> str:
 GRANT = "secret_grant"  # store: what a person allowed a node beyond its applications
 NODES = "secrets.nodes"  # store meta: {"ready": bool, "problem": str, "at": …}
 AREA = r"[a-z0-9][a-z0-9_.-]{0,40}(/[a-z0-9][a-z0-9_.-]{0,40}){0,4}/?"
-# Areas no node is ever given, whatever a grant says: subscription credentials and the
-# sign-in of OpsTend's account in Vaultwarden, which only OpsTend reads
-# (docs/design-subscriptions.md). A grant of a wider area (`services/`) stays possible;
-# the node's policy denies these inside it.
-CLOSED_AREAS = ("subscriptions/", "services/password-manager/")
+# Areas no node is ever given, whatever a grant says: subscription credentials and all
+# secrets of services (among them OpsTend's own sign-in to Vaultwarden), which only OpsTend
+# reads (docs/design-subscriptions.md). Grants of these are refused and an older one is
+# left out of the node's policy; the policy also denies them inside a wider area.
+CLOSED_AREAS = ("subscriptions/", "services/")
+CLOSED_WHY = (
+    "only OpsTend reads this area (subscription credentials, the secrets of services such as "
+    "its own sign-in to Vaultwarden); no node is given it. Give the node an area of your own "
+    "under opstend/ instead, or let the application that needs it run on that node."
+)
 
 
 def closed(area: str) -> bool:
-    return (area if area.endswith("/") else area + "/").startswith(CLOSED_AREAS)
+    """Whether no node may be given `area`. The one place that decides: the area is read
+    the way OpenBao reads a path - case, repeated and leading slashes and `.` steps do not
+    make another area - and a wildcard stands for the area it ends."""
+    steps = [
+        p for p in str(area).strip().lower().replace("\\", "/").split("/") if p not in ("", ".")
+    ]
+    while steps and steps[-1] in ("*", "+"):
+        steps.pop()
+    return "/".join([*steps, ""]).startswith(CLOSED_AREAS)
 
 
 # Steps that start an application's containers on the host in their `host` parameter,
@@ -974,7 +987,7 @@ def access(rt: Runtime) -> list[dict[str, Any]]:
                 "name": node.get("name", node["id"]),
                 "external": (node.get("labels") or {}).get("external") == "yes",
                 "applications": [names.get(p.split("/")[1], p) for p in own],
-                "grants": grants(rt, node["id"]),
+                "grants": [{**g, "closed": closed(g["area"])} for g in grants(rt, node["id"])],
             }
         )
     return out
