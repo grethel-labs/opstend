@@ -750,6 +750,28 @@ test("whoever leaves while a job is approved stays where they went", async ({ pa
   await expect(page).toHaveURL(/#\/hosts$/);
 });
 
+test("whoever leaves while a job is approved and comes back is not taken to the job", async ({ page }) => {
+  // Back on the same page by the time the answer comes, the person still moved on in between.
+  let release!: () => void;
+  const answered = new Promise<void>((r) => (release = r));
+  await page.route("**/api/jobs/*/approve", async (route) => {
+    await answered;
+    await route.continue();
+  });
+  await page.goto("/#/apps/kuma");
+  await page.getByRole("button", { name: "Back up now" }).click();
+  await expect(page.getByRole("dialog")).toContainText("Back up");
+  const approval = page.waitForResponse("**/api/jobs/*/approve");
+  await page.getByRole("button", { name: "Approve and run" }).click();
+  await page.goto("/#/hosts");
+  await expect(page).toHaveURL(/#\/hosts$/);
+  await page.goto("/#/apps/kuma");
+  release();
+  await approval;
+  await page.waitForTimeout(300);
+  await expect(page).toHaveURL(/#\/apps\/kuma$/);
+});
+
 test("an application is installed into a sandbox with isolation preview", async ({ page }) => {
   await page.goto("/#/apps");
   await page.getByTestId("program-tile").filter({ hasText: "Whoami test service" }).getByRole("link", { name: "Install" }).click();

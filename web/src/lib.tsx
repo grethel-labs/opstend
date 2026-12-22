@@ -106,6 +106,11 @@ function readHash() {
   return { path: path || "/", params: new URLSearchParams(query) };
 }
 
+/** How many times the person moved to another page; compare it to tell whether they left, also when they came back to the same address. */
+let moves = 0;
+window.addEventListener("hashchange", () => { moves++; });
+export const movesSoFar = () => moves;
+
 function subscribe(cb: () => void) {
   window.addEventListener("hashchange", cb);
   return () => window.removeEventListener("hashchange", cb);
