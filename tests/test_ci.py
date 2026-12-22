@@ -1,6 +1,7 @@
 """Regression tests for the CI and signed release job graphs."""
 
 import ast
+import os
 import re
 from collections import Counter
 from pathlib import Path
@@ -357,3 +358,52 @@ def test_no_release_without_a_green_proof_or_a_green_suite():
     assert not release_runs("scan", ci="failure", build="skipped")
     assert not release_runs("publish", ci="failure", build="skipped")
     assert not release_runs("architectures", ci="failure", build="skipped", publish="skipped")
+
+
+def left_over_installation(tmp_path, command, ci):
+    """A first attempt that hangs and leaves behind a process `timeout` cannot reach (a new
+    session, as root's apt-get is out of reach on the runner), holding a lock the next
+    attempt needs. Returns the exit code, the attempts and what was asked to stop."""
+    import contextlib
+    import signal
+    import subprocess
+
+    lock, pid, stopped = (tmp_path / name for name in ("lock", "holder.pid", "stopped"))
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    stubs = {
+        "sudo": 'exec "$@"',
+        "dpkg": "exit 0",
+        "pkill": f'echo "$@" > {stopped}; kill $(cat {pid})',
+        "fuser": f"! flock -n {lock} true",
+    }
+    for name, body in stubs.items():
+        (bin_dir / name).write_text(f"#!/bin/sh\n{body}\n")
+        (bin_dir / name).chmod(0o755)
+    holder = f"exec 9>{lock}; flock 9; echo \\$\\$ > {pid}; exec sleep 30"
+    body = (
+        f"n=$(($(cat {tmp_path}/n 2>/dev/null || echo 0) + 1)); echo $n > {tmp_path}/n; "
+        f'if [ "$n" -eq 1 ]; then setsid sh -c "{holder}" >/dev/null 2>&1 & sleep 30; fi; '
+        f"flock -n {lock} true || exit 100"
+    )
+    env = {"PATH": f"{bin_dir}:/usr/bin:/bin", "RETRY_PAUSE": "0", "LOCK_WAIT": "5",
+           "GITHUB_ACTIONS": ci}  # fmt: skip
+    try:
+        done = subprocess.run([str(RETRY), "2", "3", "sh", "-c", body, *command], env=env,
+                              capture_output=True, text=True, check=False, timeout=60)  # fmt: skip
+    finally:
+        if pid.exists():
+            with contextlib.suppress(ProcessLookupError):
+                os.kill(int(pid.read_text()), signal.SIGKILL)
+    runs = int((tmp_path / "n").read_text())
+    return done.returncode, runs, stopped.read_text().strip() if stopped.exists() else ""
+
+
+@pytest.mark.parametrize("command", [["apt-get", "install"], ["playwright", "--with-deps"]])
+def test_a_left_over_package_installation_is_stopped_before_the_next_attempt(tmp_path, command):
+    assert left_over_installation(tmp_path, command, "true") == (0, 2, "-x apt-get")
+
+
+@pytest.mark.parametrize(("command", "ci"), [(["apt-get"], ""), (["curl"], "true")])
+def test_nothing_is_stopped_outside_ci_or_for_another_step(tmp_path, command, ci):
+    assert left_over_installation(tmp_path, command, ci) == (100, 3, "")
