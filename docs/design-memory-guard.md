@@ -1,6 +1,7 @@
 # Design: a memory guard on every host
 
-This is a **design**. Nothing in it is built or counts as done. Status lives in the
+This is a **design, approved by the owner on 2026-12-22; nothing is built yet.** The
+decisions are in section 12. Status lives in the
 [roadmap](https://github.com/grethel-labs/opstend/blob/main/ROADMAP.md). The code references
 were read on `main` after pull request 543. It belongs to issue
 [#568](https://github.com/grethel-labs/opstend/issues/568) and works together with part 0 of
@@ -112,8 +113,8 @@ not make is the owner's mail server or a test. Treating it as test (as the stopg
 would make a guess that can end production. The host page lists unknown guests with *"Mark
 as production / people's machine / test"*; Zorec can do the same.
 
-The AI engine (slot `ai-engine`) is a system service but not a required one. Its class is a
-decision (section 12).
+The AI engine (slot `ai-engine`) is a system service but not a required one. Its class is
+production (decision 3 in section 12).
 
 ### 4.2 Overrides
 
@@ -163,7 +164,7 @@ become a named group on the first host (section 10).
 
 ### 6.1 Ways
 
-**Way A (recommended): standard parts, managed by OpsTend.**
+**Way A (decided): standard parts, managed by OpsTend.**
 - Order: the kernel's `oom_score_adj` (4.3).
 - Ceilings: cgroup v2 through systemd slices and drop-ins (5).
 - Early action: **earlyoom**, installed and configured by OpsTend as a managed package. It is
@@ -351,15 +352,17 @@ VM**, never on a host that carries production:
 7. A GPU lab host with a model loaded (or a GTT allocation test): the budget drops by the GTT,
    and a VM start that would not fit is refused with the numbers.
 
-## 12. Decisions for the owner
+## 12. Decided (2026-12-22)
 
-| # | Question | My recommendation |
+The owner approved the design with these eight decisions.
+
+| # | Topic | Decision |
 | --- | --- | --- |
-| 1 | Way A (standard parts: kernel order, systemd slices, earlyoom, managed by OpsTend), way B (own guard), or way C (systemd-oomd)? | **A**, with C used where it already runs, and the gentle warning step of B |
-| 2 | Guests OpsTend did not make and nobody classified: neutral, or test (as the stopgap does)? | **Neutral**, listed on the host page to be marked. Guessing "test" can end production on a new host. At the takeover of the stopgap, the guests its rule covers then are proposed one by one as *test* (section 10), so nothing gets weaker there |
-| 3 | Class of the AI engine (model service): required system service, production, or its own between? | **Production**. Zorec works without a model; the Directory and secrets do not work without their VMs |
-| 4 | May OpsTend stop its own throwaway work at the warning level without asking? | **Yes, but only what makes itself again** (trials, reviews, builds, scans), with a notice. The workshop with a person in it or a task running is never stopped without asking (rule in 6.3) |
-| 5 | Start again by itself after an intervention? | **Only required system services**, by default; others offered as a button |
-| 6 | Guard on by default on every host, including hosts that already run without problems? | **Yes**: it only adds order and early action; it limits nothing foreign that nobody named |
-| 7 | GTT cap through a kernel option? | **Not now**; offered later as a choice with the effect on models shown |
+| 1 | The way | **A** (kernel order, systemd slices, earlyoom, managed by OpsTend), with C used where it already runs, and the gentle warning step of B |
+| 2 | Guests OpsTend did not make and nobody classified | **Neutral**, listed on the host page to be marked. Guessing "test" can end production on a new host. At the takeover of the stopgap, the guests its rule covers then are proposed one by one as *test* (section 10), so nothing gets weaker there |
+| 3 | Class of the AI engine (model service) | **Production**. Zorec works without a model; the Directory and secrets do not work without their VMs |
+| 4 | Own throwaway work at the warning level | **Stopped without asking, but only what makes itself again** (trials, reviews, builds, scans), with a notice. The workshop with a person in it or a task running is never stopped without asking (rule in 6.3) |
+| 5 | Starting again by itself after an intervention | **Only required system services**, by default; others offered as a button |
+| 6 | Guard on by default | **On every host**, including hosts that already run without problems: it only adds order and early action; it limits nothing foreign that nobody named |
+| 7 | GTT cap through a kernel option | **Not now**; offered later as a choice with the effect on models shown |
 | 8 | Default ceiling for throwaway work | 25 % of the host's budget, 20 % before it is slowed down |
