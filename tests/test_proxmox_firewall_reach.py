@@ -7,9 +7,11 @@ the network OpsTend's own session came from. The owner works from another VLAN (
 from __future__ import annotations
 
 import json
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from typing import Any
 
+from opstend import agent_rules
 from opstend.adapters.runner import Result
 from opstend.proxmox import firewall_reach as reach
 
@@ -47,12 +49,25 @@ CONNECTED = "\n".join(
     ]
 )
 
+# `journalctl -u ssh.service -g '^Accepted ' -o cat`
+SIGNED_IN = "\n".join(
+    [
+        "Accepted publickey for root from 10.80.1.1 port 60037 ssh2: ED25519 SHA256:abc",
+        "Accepted password for root from 192.168.2.2 port 5555 ssh2",
+        "Accepted publickey for root from 127.0.0.1 port 5556 ssh2: ED25519 SHA256:abc",
+        "Failed password for root from 10.60.9.9 port 5557 ssh2",
+    ]
+)
+
 
 class Agent:
     async def run(self, argv, check=True, timeout=None, **kw):
         if argv[0] == "ss":
             assert argv == ["ss", "-Htn"]
             return Result(argv, 0, CONNECTED, "")
+        if argv[0] == "journalctl":
+            agent_rules.check(argv[0], argv[1:])  # the agent lets it through as it is
+            return Result(argv, 0, SIGNED_IN, "")
         if argv[:4] == ["ip", "-j", "-4", "addr"]:
             return Result(argv, 0, LINKS, "")
         if argv[:4] == ["ip", "-j", "-4", "route"]:
@@ -114,3 +129,52 @@ async def test_a_host_that_cannot_be_asked_leaves_what_opstend_knows_itself():
 
     found = await reach.reaching(runtime(), [Down()], web_ports={8443}, cluster_port=47471)
     assert [r.network for r in found] == ["10.80.0.0/16"]
+
+
+class Quiet(Agent):
+    """Nobody is connected at this moment."""
+
+    async def run(self, argv, check=True, timeout=None, **kw):
+        if argv[0] == "ss":
+            return Result(argv, 0, "", "")
+        return await super().run(argv, check=check, timeout=timeout, **kw)
+
+
+async def test_who_signed_in_over_ssh_lately_counts_when_nobody_is_connected_now():
+    """Seen live (2026-12-21): the owner's network was in the preview only while a browser
+    of theirs held a connection open; a job prepared a minute earlier left it out."""
+    rt = runtime()
+    rt.audit = SimpleNamespace(entries=lambda **kw: [])
+    found = await reach.reaching(rt, [Quiet()], web_ports={8443}, cluster_port=47471)
+    sources = {r.network: r.why for r in found}
+    assert sources["10.80.0.0/16"].startswith("trusted [managed]")
+    assert "192.168.2.2/32" in sources
+    assert not any(n.startswith(("127.", "10.60.")) for n in sources)
+
+
+async def test_a_host_without_a_journal_still_tells_the_rest():
+    class NoJournal(Agent):
+        async def run(self, argv, check=True, timeout=None, **kw):
+            if argv[0] == "journalctl":  # nothing matched: journalctl ends with 1
+                return Result(argv, 1, "", "")
+            return await super().run(argv, check=check, timeout=timeout, **kw)
+
+    found = await reach.reaching(runtime(), [NoJournal()], web_ports={8443}, cluster_port=47471)
+    assert {"10.80.0.0/16", "10.95.0.0/24"} <= {r.network for r in found}
+
+
+def test_sign_ins_to_opstend_count_for_a_month():
+    now = datetime.now(UTC)
+
+    def login(address: str, days: int) -> dict[str, Any]:
+        at = (now - timedelta(days=days)).isoformat()
+        return {"action": "session.login", "outcome": "ok", "at": at, "detail": {"from": address}}
+
+    audit = SimpleNamespace(entries=lambda **kw: [login("10.80.7.7", 29), login("10.40.1.1", 31)])
+    assert reach.signed_in_from(audit) == ["10.80.7.7"]
+
+
+def test_only_a_public_address_is_public():
+    assert reach.public("8.8.4.4/32") and reach.public("2001:4860::1/128")
+    for net in ("10.80.0.0/16", "192.168.2.2/32", "100.64.0.0/10", "fd00::/8", "127.0.0.1/32"):
+        assert not reach.public(net)
