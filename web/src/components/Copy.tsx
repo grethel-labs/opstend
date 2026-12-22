@@ -1,6 +1,6 @@
 import { useState } from "react";
+import { Button } from "../elements";
 import { useT } from "../lib";
-import { Icon } from "./Icon";
 
 /** A value to copy, such as a code or a command. `block` keeps its lines (a file's content). */
 export function Copy({ value, label, block = false }: { value: string; label: string; block?: boolean }) {
@@ -9,9 +9,8 @@ export function Copy({ value, label, block = false }: { value: string; label: st
   return (
     <div className="copy">
       <code aria-label={label} data-testid="copy-value" className={block ? "block" : undefined}>{value}</code>
-      <button type="button" className="btn small" onClick={() => navigator.clipboard?.writeText(value).then(() => setDone(true), () => undefined)}>
-        <Icon name={done ? "check" : "copy"} size={14} />{done ? t("Copied") : t("Copy")}
-      </button>
+      <Button id={null} name={done ? t("Copied") : t("Copy")} icon={done ? "check" : "copy"} small effect="look"
+        onPress={() => navigator.clipboard?.writeText(value).then(() => setDone(true), () => undefined)} />
     </div>
   );
 }

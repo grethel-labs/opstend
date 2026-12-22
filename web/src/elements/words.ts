@@ -1,5 +1,9 @@
 // What marks say to a screen reader and where it is kept in the document.
 
+/** Names an English text for the catalogs of the other languages; `page.say` translates it
+ * when it is shown. */
+export const t = (text: string) => text;
+
 let next = 0;
 let shelf: HTMLElement | null = null;
 let voice: HTMLElement | null = null;

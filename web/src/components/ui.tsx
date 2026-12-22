@@ -1,35 +1,21 @@
-import { useId, useEffect, useRef, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { api, type Health, type Job } from "../api";
-import { go, href, useIsland, useT, watchLeaving } from "../lib";
+import { BigFact, Button, Dialog as Sheet, Link, Meter as FullMeter, Section, State, Tabs as Sides, type ActionResult, type Tone } from "../elements";
+import { go, useIsland, useT, watchLeaving } from "../lib";
 
-export function Card({ title, sub, action, children, flush }: { title?: ReactNode; sub?: ReactNode; action?: ReactNode; children: ReactNode; flush?: boolean }) {
-  return (
-    <section className="card">
-      {title && (
-        <header>
-          <div>
-            <h2>{title}</h2>
-            {sub && <div className="sub">{sub}</div>}
-          </div>
-          {action}
-        </header>
-      )}
-      <div className={flush ? "body flush" : "body"}>{children}</div>
-    </section>
-  );
+// Pages that have not moved to elements/ yet take their parts from here: the same parts in the
+// same look, without an id, so they are not in the index of the page. New code and pages that
+// move import from elements/ and give an id. This file goes when the last page has moved.
+
+export function Card({ title, ...rest }: { title?: ReactNode; sub?: ReactNode; action?: ReactNode; children: ReactNode; flush?: boolean }) {
+  return <Section id={null} title={title} {...rest} />;
 }
 
 export function Kpi({ label, value, hint, onClick }: { label: string; value: ReactNode; hint?: ReactNode; onClick?: () => void }) {
-  return (
-    <div className="card kpi" onClick={onClick} role={onClick ? "link" : undefined} style={onClick ? { cursor: "pointer" } : undefined}>
-      <span className="label">{label}</span>
-      <span className="value">{value}</span>
-      {hint && <span className="hint">{hint}</span>}
-    </div>
-  );
+  return <BigFact id={null} name={label} hint={hint} onOpen={onClick}>{value}</BigFact>;
 }
 
-const TONE: Record<string, string> = {
+const TONE: Record<string, Tone> = {
   ok: "ok", running: "ok", succeeded: "ok", healthy: "ok", done: "ok", handling: "info",
   warning: "warn", medium: "warn", waiting: "warn", awaiting_approval: "warn", scheduled: "info", verifying: "info", paused: "warn", suspect: "warn",
   critical: "bad", high: "bad", failed: "bad", rolled_back: "bad", needs_operator: "bad", down: "bad", rejected: "plain",
@@ -50,23 +36,15 @@ export function Pill({ state, children }: { state: string; children?: ReactNode 
     healthy: t("Healthy"), suspect: t("Suspect"), down: t("Down"),
     joining: t("Joining"), draining: t("Draining"),
   };
-  const tone = TONE[state] ?? "plain";
-  return <span className={`pill ${tone}`}>{children ?? labels[state] ?? state}</span>;
+  return <State tone={TONE[state] ?? "plain"}>{children ?? labels[state] ?? state}</State>;
 }
 
 export function HealthPill({ health }: { health: Health }) {
   return <Pill state={health} />;
 }
 
-export function Meter({ value, max, label }: { value: number | null | undefined; max: number; label: string }) {
-  if (value == null || !max) return <div className="meter" />;
-  const ratio = Math.min(1, value / max);
-  const tone = ratio > 0.9 ? "bad" : ratio > 0.75 ? "warn" : "";
-  return (
-    <div className={`meter ${tone}`} role="meter" aria-valuemin={0} aria-valuemax={max} aria-valuenow={value} aria-label={label}>
-      <span style={{ width: `${ratio * 100}%` }} />
-    </div>
-  );
+export function Meter({ label, ...rest }: { value: number | null | undefined; max: number; label: string }) {
+  return <FullMeter id={null} name={label} {...rest} />;
 }
 
 export function Empty({ children }: { children: ReactNode }) {
@@ -78,26 +56,13 @@ export function Loading() {
   return <div className="empty" data-testid="loading">{t("Loading …")}</div>;
 }
 
-export function Dialog({ open, onClose, title, children, footer }: { open: boolean; onClose: () => void; title: ReactNode; children: ReactNode; footer?: ReactNode }) {
-  const ref = useRef<HTMLDialogElement>(null);
-  const titleId = useId();
-  useEffect(() => {
-    const d = ref.current;
-    if (!d) return;
-    if (open && !d.open) d.showModal();
-    if (!open && d.open) d.close();
-  }, [open]);
-  return (
-    <dialog ref={ref} className="dlg" aria-labelledby={titleId} onClose={onClose} onCancel={onClose}>
-      <header><h2 id={titleId}>{title}</h2></header>
-      <div className="body">{children}</div>
-      {footer && <footer>{footer}</footer>}
-    </dialog>
-  );
+export function Dialog(props: { open: boolean; onClose: () => void; title: ReactNode; children: ReactNode; footer?: ReactNode }) {
+  return <Sheet id={null} {...props} />;
 }
 
-/** Create a job preview, show its effect, then approve it in the same dialog. */
-/** Preview, approve, then follow: `after` names the page to open once a job is approved. */
+/** Create a job preview, show its effect, then approve it in the same dialog. `after` names the
+ * page to open once a job is approved. `start` answers with the job in preview, as an action
+ * with the effect "change" has to. */
 export function useJobFlow(after: (job: Job) => string = (job) => `/jobs/${job.id}`) {
   const t = useT();
   // Cut off from the cluster, no job can be made or approved: say so instead of trying.
@@ -106,24 +71,28 @@ export function useJobFlow(after: (job: Job) => string = (job) => `/jobs/${job.i
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
-  async function start(create: () => Promise<Job>) {
+  async function start(create: () => Promise<Job>): Promise<ActionResult> {
     if (blocked) {
       setError(blocked);
-      return;
+      return { ok: false, reason: blocked };
     }
     setError(null);
     setBusy(true);
     try {
-      setJob(await create());
+      const made = await create();
+      setJob(made);
+      return { ok: true, job: made.id };
     } catch (e) {
-      setError(String((e as Error).message));
+      const reason = String((e as Error).message);
+      setError(reason);
+      return { ok: false, reason };
     } finally {
       setBusy(false);
     }
   }
 
-  async function approve() {
-    if (!job) return;
+  async function approve(): Promise<ActionResult> {
+    if (!job) return { ok: false, reason: t("That did not work") };
     setBusy(true);
     // Where the person is now: approving can take a while (a short job runs before the
     // answer comes), and whoever went elsewhere meanwhile is not taken away from there.
@@ -133,23 +102,28 @@ export function useJobFlow(after: (job: Job) => string = (job) => `/jobs/${job.i
       const next = after(job);
       setJob(null);
       if (!left()) go(next);
+      return { ok: true, job: job.id };
     } catch (e) {
-      setError(String((e as Error).message));
+      const reason = String((e as Error).message);
+      setError(reason);
+      return { ok: false, reason };
     } finally {
       setBusy(false);
     }
   }
 
+  const close = () => { setJob(null); setError(null); };
   const dialog = (
-    <Dialog
+    <Sheet
+      id="job-preview"
       open={job !== null || error !== null}
-      onClose={() => { setJob(null); setError(null); }}
-      title={job ? job.title : t("That did not work")}
+      onClose={close}
+      name={job ? job.title : t("That did not work")}
       footer={
         <>
-          <button className="btn" onClick={() => { setJob(null); setError(null); }}>{t("Cancel")}</button>
-          {job && <a className="btn" href={href(`/jobs/${job.id}`)} onClick={() => setJob(null)}>{t("Decide later")}</a>}
-          {job && <button className="btn primary" disabled={busy} onClick={approve}>{t("Approve and run")}</button>}
+          <Button id="job-preview/cancel" name={t("Cancel")} effect="look" onPress={close} />
+          {job && <Link id="job-preview/later" name={t("Decide later")} look="plain" to={`/jobs/${job.id}`} onOpen={() => setJob(null)} />}
+          {job && <Button id="job-preview/approve" name={t("Approve and run")} look="primary" effect="change" by="person" call="POST /api/jobs/{}/approve" busy={busy} onPress={approve} />}
         </>
       }
     >
@@ -165,20 +139,12 @@ export function useJobFlow(after: (job: Job) => string = (job) => `/jobs/${job.i
           {job.reason && <p className="small muted">{t("Reason")}: {job.reason}</p>}
         </>
       )}
-    </Dialog>
+    </Sheet>
   );
   return { start, dialog, busy, blocked };
 }
 
 /** `wrap`: the tabs go onto a second line on a narrow screen instead of scrolling out of sight. */
-export function Tabs({ items, current, wrap = false }: { items: { path: string; label: string; count?: number }[]; current: string; wrap?: boolean }) {
-  return (
-    <nav className={wrap ? "tabs wrap" : "tabs"}>
-      {items.map((i) => (
-        <a key={i.path} href={href(i.path)} aria-current={current === i.path ? "page" : undefined}>
-          {i.label}{i.count ? <span className="muted"> · {i.count}</span> : null}
-        </a>
-      ))}
-    </nav>
-  );
+export function Tabs({ items, current, wrap }: { items: { path: string; label: string; count?: number }[]; current: string; wrap?: boolean }) {
+  return <Sides id={null} current={current} wrap={wrap} items={items.map(({ path, label, count }) => ({ key: path, path, name: label, count }))} />;
 }

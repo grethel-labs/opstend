@@ -7,3 +7,6 @@
 .ed-edge { display: grid; justify-items: end; margin-right: -16px; }
 span.ed-box { height: 24px; }
 .ed td { padding: 10px 14px; }
+.ed-parts { max-width: 1120px; grid-template-columns: minmax(0, 1fr); padding-bottom: 160px; }
+.ed-parts .body { display: grid; gap: 20px; grid-template-columns: minmax(0, 1fr); }
+.ed-fields { display: grid; gap: 22px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); align-items: start; }

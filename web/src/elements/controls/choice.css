@@ -1,0 +1,37 @@
+.choice-name { font-weight: 600; font-size: 0.9375rem; }
+.chips { display: flex; gap: 8px; flex-wrap: wrap; }
+.chips button { --rs: var(--look-line2); --rf: var(--look-soft); display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 44px; min-width: 44px; padding: 4px 16px; border: 1px solid var(--rs); border-radius: 99px; background: transparent; color: var(--look-fg); font: 400 1.0625rem/1.25 var(--look-hand); cursor: pointer; }
+.chips button:hover { --rs: var(--look-accent); --rw: 2.2; }
+.chips button[aria-pressed="true"] { --rs: var(--look-accent); --rw: 2.2; }
+.chips button[aria-pressed="true"]:not([data-sketch]) { background: var(--look-soft); }
+.chips button:disabled { opacity: 0.55; cursor: not-allowed; }
+
+.seg { display: inline-flex; border: 1px solid var(--look-line2); border-radius: 6px; overflow: hidden; }
+.seg button { min-height: 44px; min-width: min-content; padding: 4px 17px; border: 0; background: transparent; cursor: pointer; font: 400 1.0625rem/1.25 var(--look-hand); color: var(--look-muted); overflow-wrap: break-word; }
+.seg button[aria-pressed="true"] { background: var(--look-soft); color: var(--look-fg); }
+@media (max-width: 600px) {
+  .seg { flex-wrap: wrap; max-width: 100%; }
+  .seg button { flex: 1 1 auto; }
+}
+.chk { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 6px 12px; border: 1px solid var(--look-line2); border-radius: 6px; cursor: pointer; font-weight: 600; }
+.chk input { flex: none; width: 20px; height: 20px; accent-color: var(--look-accent); }
+/* A choice with an explanation below its name (radio buttons in a card). */
+.chk.choice { display: flex; align-items: flex-start; font-weight: 400; }
+.chk.choice > .stack { gap: 2px; min-width: 0; }
+.chk.choice > .stack > span:first-child { font-weight: 600; }
+
+.choices { border: 0; margin: 0; padding: 0; display: grid; gap: 10px; }
+.choices legend { padding: 0; margin-bottom: 6px; }
+.choice { --rs: var(--look-line2); display: grid; grid-template-columns: auto 1fr; gap: 12px; align-items: start; min-height: 44px; padding: 12px 14px; border: 1px solid var(--rs); border-radius: 6px; cursor: pointer; }
+.choice:has(input:checked) { --rs: var(--look-accent); --rw: 2.4; background: var(--look-soft); }
+.choice input { width: 20px; height: 20px; margin: 1px 0 0; accent-color: var(--look-accent); }
+.choice b { display: block; }
+.choice span > span { display: block; }
+.choice.off { opacity: 0.65; cursor: default; }
+
+/* the native switch of pages that have not moved yet */
+.switch { display: inline-flex; gap: 10px; align-items: center; min-height: 44px; cursor: pointer; }
+.switch input { appearance: none; width: 44px; height: 26px; border: 1px solid var(--look-line2); border-radius: 99px; background: var(--look-idle-soft); position: relative; cursor: pointer; flex: none; margin: 0; }
+.switch input::after { content: ""; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: var(--look-muted); transition: transform var(--t-fast) var(--e-out); }
+.switch input:checked { background: var(--look-accent); border-color: var(--look-accent); }
+.switch input:checked::after { transform: translateX(18px); background: var(--look-on-accent); }

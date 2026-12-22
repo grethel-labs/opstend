@@ -3,3 +3,21 @@ export { Inside, Page, useHold, usePage } from "./Page";
 export { useElement, type ElementProps } from "./useElement";
 export { PageLoading, type PageView } from "./view";
 export type * from "./types";
+// parts: they show something
+export { Dialog } from "./parts/Dialog";
+export { BigFact, Fact, Facts, Meter } from "./parts/Fact";
+export { List } from "./parts/List";
+export { Row } from "./parts/Row";
+export { SaveBand } from "./parts/SaveBand";
+export { Section } from "./parts/Section";
+export { State, type Tone } from "./parts/State";
+export { Table, type Column } from "./parts/Table";
+export { Text } from "./parts/Text";
+// controls: they do something
+export { Button } from "./controls/Button";
+export { Choice, type Option } from "./controls/Choice";
+export { Field } from "./controls/Field";
+export { Link } from "./controls/Link";
+export { Setting } from "./controls/Setting";
+export { Switch } from "./controls/Switch";
+export { Tabs, type TabItem } from "./controls/Tabs";

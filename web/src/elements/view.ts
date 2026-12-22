@@ -5,7 +5,7 @@ import { keep, show, WORDS } from "./marks";
 import { personOnly } from "./person-only";
 import { Register } from "./register";
 import type { ActionResult, AnySpec, Branch, IndexEntry, MarkKind, MarkOwner, TreeEntry } from "./types";
-import { announce } from "./words";
+import { announce, t } from "./words";
 
 /** The id of the page itself, the first entry of the index. It takes no mark. */
 export const ROOT = "page";
@@ -18,7 +18,6 @@ export class PageLoading extends Error {
   }
 }
 
-const refuse = (reason: string): ActionResult => ({ ok: false, reason });
 const frame = () => new Promise<unknown>((next) => (document.hidden ? setTimeout(next, 50) : requestAnimationFrame(next)));
 
 export class PageView {
@@ -125,20 +124,24 @@ export class PageView {
   /** Do what an element offers, as Zorec: never what is for a person only, and a change only
    * up to its preview or its open confirmation. */
   invoke = async (id: string, action: string, input?: unknown): Promise<ActionResult> => {
+    const refuse = (reason: string): ActionResult => ({ ok: false, reason: this.say(reason) });
     const spec = this.register.spec(id);
-    if (!spec) return refuse("There is no such element on this page.");
+    if (!spec) return refuse(t("There is no such element on this page."));
     const found = "actions" in spec ? spec.actions.find((a) => a.name === action) : undefined;
-    if (!found) return refuse("This element does not offer that.");
+    if (!found) return refuse(t("This element does not offer that."));
     const forPerson = personOnly(found);
     if (forPerson) return refuse(forPerson);
-    if ("disabled" in spec && spec.disabled) return refuse(spec.disabled);
+    if ("disabled" in spec && spec.disabled) return { ok: false, reason: spec.disabled };
     try {
       const result = await found.run(input);
       if (found.effect === "change" && result.ok && !result.job && !result.waits)
-        return refuse("This change showed neither a preview nor a confirmation.");
-      return result;
+        return refuse(t("This change showed neither a preview nor a confirmation."));
+      // React draws what an action changed in its own time: two frames later the index says it too.
+      await frame();
+      await frame();
+      return result.ok ? result : refuse(result.reason);
     } catch (error) {
-      return refuse(error instanceof Error ? error.message : String(error));
+      return { ok: false, reason: error instanceof Error ? error.message : String(error) };
     }
   };
 }

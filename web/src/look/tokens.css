@@ -1,5 +1,5 @@
 /* The colours, faces and outlines of the look (docs/design-look.md). The names start with
-   --look- while styles.css still has its own: nothing that exists reads these. */
+   --look- because pages still use older ones; styles.css points those at these. */
 @font-face {
   font-family: "Excalifont";
   src: url("./fonts/Excalifont-Regular.woff2") format("woff2");
@@ -7,6 +7,7 @@
 }
 
 :root {
+  color-scheme: light;
   --look-bg: #f7fbfa; --look-card: #ffffff; --look-fg: #172e32; --look-muted: #3f6261;
   --look-line: #b9d2cd; --look-line2: #427d77;
   --look-accent: #0b7168; --look-on-accent: #ffffff; --look-soft: #d6f1e9;
@@ -22,6 +23,7 @@
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
+    color-scheme: dark;
     --look-bg: #111827; --look-card: #18222f; --look-fg: #f7f8fa; --look-muted: #bfd1d3;
     --look-line: #2c4a50; --look-line2: #7faeae;
     --look-accent: #2db8a8; --look-on-accent: #06201d; --look-soft: #143a3b;
@@ -32,6 +34,7 @@
   }
 }
 :root[data-theme="dark"] {
+  color-scheme: dark;
   --look-bg: #111827; --look-card: #18222f; --look-fg: #f7f8fa; --look-muted: #bfd1d3;
   --look-line: #2c4a50; --look-line2: #7faeae;
   --look-accent: #2db8a8; --look-on-accent: #06201d; --look-soft: #143a3b;

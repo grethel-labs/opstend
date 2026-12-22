@@ -1,6 +1,7 @@
 # Design: the look of the web app (hand-drawn, "Skizze")
 
-Status: approved by the owner on 2026-12-22; nothing built yet. The numbers in
+Status: approved by the owner on 2026-12-22. Built: the ground and the base components
+(packages 1 and 2 of [section 18](#18-how-to-build-it-elements-and-look-together)). The numbers in
 [Speed](#13-speed-of-the-pen) come from the prototype, not from the app.
 Mockups: boards *Richtung D · Skizze* (rounds 2 and 3), *D · Skizze, Schlussfassung* and
 *D · Skizze, Bewegung* on the design canvas, with a clickable prototype (one HTML file, invented data).
@@ -113,7 +114,8 @@ The model of marks (six kinds, who sets them, how long they live) is in the
 [element system](design-element-system.md#marks). The look decides how they are seen:
 
 - A mark has **the shape of the marked element** (box, pill, circle, row, map node),
-  lies **behind** it and is **6 px larger** on every side. There is no general ring.
+  lies **behind** it and is **5 px larger** on every side (`--mark-gap`): with 6 px the marks
+  of two neighbours 10 px apart run into each other. There is no general ring.
 - The kind is in the stroke and the filling, and in a small badge at the upper right
   corner; colour comes on top.
 
@@ -418,8 +420,10 @@ web/src/look/
   rough.js. The lint rule of the element system is extended by this.
 - A base component declares its shape once (`shape: "box" | "pill" | "circle" | "row"`).
   The mark of an element uses the same shape, so the two cannot disagree.
-- `styles.css` (670 lines today) is split by component as its parts move; at the end
-  it holds only the frame and the tokens are in `look/tokens.css`.
+- The rules of a base component are in a file beside it (`elements/parts/`,
+  `elements/controls/`) and the tokens in `look/tokens.css`. `styles.css` still holds the
+  frame and what single pages need; each page group takes its part along, and at the end
+  only the frame is left.
 
 ## 15. Licences
 
@@ -494,7 +498,7 @@ tests green and removes no function.
 | # | Package | Files it owns | After | May run beside | Model |
 |---|---|---|---|---|---|
 | 1 | Ground: register, marks, `page.*`, the sorted list of changing calls; the pen, tokens (colours, times and curves), `Sketch`, `motion.ts`, speed test. Nothing on screen changes. | `web/src/elements/`, `web/src/look/` (new) | – | – | the strongest: it sets every later pattern |
-| 2 | Base components in the look, each with its accessibility test; the lint rule warns | `web/src/elements/components/`, `ui.tsx`, `styles.css` | 1 | – | the strongest |
+| 2 | Base components in the look, each with its accessibility test; the lint rule warns | `web/src/elements/parts/`, `elements/controls/`, `ui.tsx`, `styles.css` | 1 | – | the strongest |
 | 3 | Frame: navigation by room, top line, sheets and their movement, Zorec's place, poses, cable, moods, typed sentences | `App.tsx`, `Zorec.tsx`, `ZorecText.tsx`, `mascot/` | 2 | 4 | the strongest (Zorec's window and poses touch his chat) |
 | 4 | Panel renderer: all pages of all services are elements in the look | `Panel.tsx`, panel fixtures | 2 | 3 | middle |
 | 5 | Zorec reads the index, `page.mark`, `page.invoke`; old search as fallback | `Zorec.tsx` (context), `src/opstend/zorec/` | 3, 4 | 6 | the strongest (what reaches the model, person-only) |

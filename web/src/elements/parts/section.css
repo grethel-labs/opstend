@@ -1,0 +1,6 @@
+.card { --rs: var(--look-line2); border: 1px solid var(--rs); border-radius: 6px; min-width: 0; }
+.card > header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 18px; border-bottom: 1px solid var(--look-line); }
+.card > header .sub { color: var(--look-muted); font-size: 0.875rem; }
+.card .body { padding: 16px 18px; }
+.card .body.flush { padding: 0; }
+.empty { padding: 22px 18px; color: var(--look-muted); text-align: center; font: 400 1.0625rem/1.4 var(--look-hand); }

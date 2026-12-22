@@ -5,7 +5,7 @@ import { enter } from "../look/motion";
 import { seedOf } from "../look/pen";
 import { strokes } from "../look/underlay";
 import type { Mark, MarkKind, Shape } from "./types";
-import { sentence } from "./words";
+import { sentence, t } from "./words";
 import "../look/marks.css";
 
 /** So many marks are drawn by the pen; what comes on top of them is outlined by CSS. */
@@ -15,7 +15,7 @@ const MOVING = 12;
 const DRAWN: Budget = { limit: LIMIT, used: 0 };
 /** The word for each kind, in English; the page translates it. */
 export const WORDS: Record<MarkKind, string> = {
-  important: "Important", edited: "Edited", missing: "Missing", problem: "Problem", new: "New", done: "Done",
+  important: t("Important"), edited: t("Edited"), missing: t("Missing"), problem: t("Problem"), new: t("New"), done: t("Done"),
 };
 /** Elements that cannot hold a node. */
 const HOLLOW = /^(INPUT|SELECT|TEXTAREA|IMG|VIDEO|CANVAS|IFRAME)$/;
@@ -70,10 +70,11 @@ export function keep(node: Element) {
   const mine = shown.get(node);
   if (!mine) return;
   const { words, under } = mine;
+  const told = toldOn(node);
   if (node.getAttribute("data-mark") !== mine.marks[0].kind) node.setAttribute("data-mark", mine.marks[0].kind);
   if (words) {
-    const described = node.getAttribute("aria-describedby")?.split(/\s+/) ?? [];
-    if (!described.includes(words.id)) node.setAttribute("aria-describedby", [...described, words.id].join(" ").trim());
+    const described = told.getAttribute("aria-describedby")?.split(/\s+/) ?? [];
+    if (!described.includes(words.id)) told.setAttribute("aria-describedby", [...described, words.id].join(" ").trim());
     if (mine.title || !node.hasAttribute("title")) {
       mine.title = true;
       if (node.getAttribute("title") !== mine.text) node.setAttribute("title", mine.text);
@@ -92,10 +93,15 @@ function take(node: Element, { under, words, title, leave }: Shown) {
   node.removeAttribute("data-mark");
   node.removeAttribute("data-mark-edge");
   if (title) node.removeAttribute("title");
-  const left = node.getAttribute("aria-describedby")?.split(/\s+/).filter((id) => id !== words?.id).join(" ");
-  if (left) node.setAttribute("aria-describedby", left);
-  else node.removeAttribute("aria-describedby");
+  const told = toldOn(node);
+  const left = told.getAttribute("aria-describedby")?.split(/\s+/).filter((id) => id !== words?.id).join(" ");
+  if (left) told.setAttribute("aria-describedby", left);
+  else told.removeAttribute("aria-describedby");
 }
+
+/** Where a screen reader hears the sentence: on the element, or on the native control inside
+ * one that is drawn around it (`data-around`). */
+const toldOn = (node: Element) => (node.hasAttribute("data-around") && node.querySelector("input, select, textarea, a, button")) || node;
 
 /** Where the underlay goes: the element, the first cell of a table row, or nowhere (a bare
  * field is outlined by CSS, a node of a drawing by the drawing). */
