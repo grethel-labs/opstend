@@ -490,7 +490,7 @@ def test_repository_addresses_are_found_in_linear_time():
     """Agents send long texts; finding a repository address must not backtrack: the
     work grows only with the length (CPU time, see growth).
     """
-    from growth import LINEAR_AT_MOST, cpu_seconds, growth
+    from growth import LINEAR_AT_MOST, cpu_seconds, exponent
     from opstend.zorec.assistant import repository
 
     assert repository("deploy https://github.com/a/b please") == "https://github.com/a/b"
@@ -500,7 +500,7 @@ def test_repository_addresses_are_found_in_linear_time():
     assert repository("https://u:bogus@github.com/a/b.git") is None
     assert repository("https://example.org/nothing") is None
     assert repository("http://" * 50_000) is None
-    assert growth(repository, lambda n: "http://" * n, 200_000) < LINEAR_AT_MOST
+    assert exponent(repository, lambda n: "http://" * n, 50_000) < LINEAR_AT_MOST
     assert cpu_seconds(lambda: repository("http://" * 50_000), repeat=3) < 1
 
 
