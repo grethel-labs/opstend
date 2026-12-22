@@ -689,7 +689,28 @@ class Reconciler:
         """The applications busy for a moment (a backup, an update, a restore, a move, a
         test): they make no proposals until they run again, which says nothing about
         whether what waits for them is still needed."""
-        return {f"workload/{w['id']}" for w in obs.workloads if w.get("state") in BUSY}
+        out = {f"workload/{w['id']}" for w in obs.workloads if w.get("state") in BUSY}
+        return out | Reconciler._behind(obs)
+
+    @staticmethod
+    def _behind(obs: Observations) -> set[str]:
+        """The applications whose stored news still names an image that no longer runs
+        (an update just finished): they make no proposals until the next look, which
+        says nothing about whether what waits for them is still needed (#478)."""
+        running = {
+            w["id"]: {s.get("name"): s.get("image") for s in w.get("services") or []}
+            for w in obs.workloads
+            if w.get("state") == WorkloadState.RUNNING
+        }
+        return {
+            f"workload/{doc['id']}"
+            for doc in obs.app_updates
+            if doc.get("id") in running
+            and any(
+                running[doc["id"]].get(i.get("service")) != i.get("current")
+                for i in doc.get("items") or []
+            )
+        }
 
     @staticmethod
     def gone(obs: Observations, now: datetime) -> dict[str, str]:
