@@ -3,8 +3,8 @@
 The queue moves `main` forward to the very commit it has tested, so the release does not
 need to test it a second time. Writes `proven=true` to $GITHUB_OUTPUT only when GitHub's
 own record shows this: every merge queue run of ci.yml in this repository for this commit
-has finished successfully, on the same tree. In every other case (no run, a run that did
-not succeed, an answer that cannot be read, waiting too long) it writes `proven=false`
+has finished successfully, on the same tree, with no job left out. In every other case
+(no run, a run that did not succeed or left jobs out, an answer that cannot be read, waiting too long) it writes `proven=false`
 and the release runs the whole suite. It never fails the job.
 """
 
@@ -33,6 +33,16 @@ def queue_runs(repository: str, sha: str) -> list[dict]:
     return json.loads(answer)["workflow_runs"]
 
 
+def ran_in_full(run: dict, repository: str) -> bool:
+    """A queue run that left jobs out (documentation only) does not prove a release."""
+    query = f"repos/{repository}/actions/runs/{run['id']}/jobs?per_page=100"
+    answer = json.loads(output_of("gh", "api", query))
+    return answer["total_count"] == len(answer["jobs"]) and all(
+        job["conclusion"] != "skipped" or job["name"] == "Dependency review"  # pull requests only
+        for job in answer["jobs"]
+    )
+
+
 def passed(run: dict, repository: str, sha: str, tree: str) -> bool:
     return (
         run["event"] == "merge_group"
@@ -55,7 +65,9 @@ def proven() -> bool:
             break
         if ask + 1 < ASKS:
             time.sleep(pause)
-    if not runs or not all(passed(run, repository, sha, tree) for run in runs):
+    if not runs or not all(
+        passed(run, repository, sha, tree) and ran_in_full(run, repository) for run in runs
+    ):
         print(f"No merge queue run proves {sha}: the release runs the whole suite.")
         return False
     for run in runs:

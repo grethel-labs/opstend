@@ -1,8 +1,10 @@
 """Regression tests for the CI and signed release job graphs."""
 
 import ast
+import json
 import os
 import re
+import shutil
 from collections import Counter
 from pathlib import Path
 
@@ -22,7 +24,10 @@ def test_parallel_checks_are_required_and_each_browser_project_runs_once():
     assert {"checks", "docs", "python", "cluster", "entry", "rehearsal", "browsers"} <= required
     matrix = ci["python"]["strategy"]["matrix"]
     assert matrix["half"] == [1, 2]
-    assert set(matrix["python"]) == {row["python"] for row in matrix["include"]}
+    # Every version unless the script says documentation only, also when it failed to say.
+    assert matrix["python"] == (
+        '${{ fromJSON(needs.changes.outputs.pythons || \'["3.12", "3.13", "3.15"]\') }}'
+    )
     config = (ROOT / "web/playwright.config.ts").read_text()
     projects = re.findall(r'^\s*\{ name: "([^"]+)"', config, re.MULTILINE)
     scheduled = ci["browsers"]["strategy"]["matrix"]["include"]
@@ -192,6 +197,7 @@ def queue_run(sha, tree, **changed):
         "event": "merge_group",
         "status": "completed",
         "conclusion": "success",
+        "id": 1,
         "head_sha": sha,
         "head_branch": "gh-readonly-queue/main/pr-1-abc",
         "head_repository": {"full_name": REPOSITORY},
@@ -201,7 +207,7 @@ def queue_run(sha, tree, **changed):
     return run | changed
 
 
-def proof(tmp_path, answer, gh_exit=0):
+def proof(tmp_path, answer, gh_exit=0, jobs_of_run=None):
     """Run queue_proof.py on a commit of its own, with a stand-in `gh` that answers with
     the runs `answer(sha, tree)` returns. Returns the run, its output and what gh was asked."""
     import json
@@ -218,10 +224,20 @@ def proof(tmp_path, answer, gh_exit=0):
         for rev in ("HEAD", "HEAD^{tree}")
     )
     (tmp_path / "answer").write_text(json.dumps({"workflow_runs": answer(sha, tree)}))
+    listed = jobs_of_run or {"CI passed": "success", "Dependency review": "skipped"}
+    (tmp_path / "jobs").write_text(
+        json.dumps(
+            {
+                "total_count": len(listed),
+                "jobs": [{"name": n, "conclusion": c} for n, c in listed.items()],
+            }
+        )
+    )
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     (bin_dir / "gh").write_text(
-        f'#!/bin/sh\necho "$@" >> {tmp_path}/asked\ncat {tmp_path}/answer\nexit {gh_exit}\n'
+        f'#!/bin/sh\ncase "$2" in */jobs*) cat {tmp_path}/jobs; exit {gh_exit} ;; esac\n'
+        f'echo "$@" >> {tmp_path}/asked\ncat {tmp_path}/answer\nexit {gh_exit}\n'
     )
     (bin_dir / "gh").chmod(0o755)
     env = {
@@ -360,6 +376,221 @@ def test_no_release_without_a_green_proof_or_a_green_suite():
     assert not release_runs("architectures", ci="failure", build="skipped", publish="skipped")
 
 
+def test_a_queue_run_that_left_jobs_out_is_no_proof(tmp_path):
+    """A documentation-only run of the queue tested less than a release needs."""
+    listed = {"CI passed": "success", "Cluster failover (3 processes)": "skipped"}
+    done, output, _ = proof(tmp_path, lambda sha, tree: [queue_run(sha, tree)], jobs_of_run=listed)
+    assert done.returncode == 0 and output == "proven=false\n", done.stdout + done.stderr
+
+
+CHANGES = ROOT / "scripts/ci/changes.py"
+
+
+def changed(tmp_path, files, event="pull_request", renames=(), earlier=()):
+    """Run changes.py on a repository whose pull request (or queue group) changes `files`.
+    `earlier` is a commit ahead of it in the queue. Returns its two outputs."""
+    import subprocess
+    import sys
+
+    base = ["git", "-C", str(tmp_path), "-c", "user.name=t", "-c", "user.email=t@e.invalid"]
+
+    def git(*args):
+        subprocess.run([*base, *args], check=True, capture_output=True)
+
+    def commit(names):
+        for name in names:
+            path = tmp_path / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(f"{name} changed\n")
+        git("add", "-A")
+        git("commit", "-q", "--allow-empty", "-m", "c")
+
+    git("init", "-q", "-b", "main")
+    commit([])
+    for source, _ in renames:
+        commit([source])
+    git("update-ref", "refs/remotes/origin/main", "HEAD")
+    git("checkout", "-q", "-b", "change")
+    if earlier:
+        commit(earlier)
+    for source, target in renames:
+        (tmp_path / target).parent.mkdir(parents=True, exist_ok=True)
+        git("mv", source, target)
+    commit(files)
+    if event == "pull_request":  # GitHub checks out the merge of the request into its base
+        git("checkout", "-q", "main")
+        git("merge", "-q", "--no-ff", "-m", "m", "change")
+    env = {
+        "PATH": "/usr/bin:/bin",
+        "GITHUB_EVENT_NAME": event,
+        "GITHUB_OUTPUT": str(tmp_path / ".output"),
+    }
+    done = subprocess.run([sys.executable, "-I", str(CHANGES)], cwd=tmp_path, env=env,
+                          capture_output=True, text=True, check=False, timeout=60)  # fmt: skip
+    assert done.returncode == 0, done.stdout + done.stderr
+    return dict(line.split("=", 1) for line in (tmp_path / ".output").read_text().splitlines())
+
+
+FULL = {"docs_only": "false", "pythons": '["3.12", "3.13", "3.15"]'}
+REDUCED = {"docs_only": "true", "pythons": '["3.13"]'}
+DOCS = ["docs/concept.md", "docs/de/konzept.md", "mkdocs.yml", "ROADMAP.md"]
+
+
+@pytest.mark.parametrize("event", ["pull_request", "merge_group"])
+def test_only_documentation_runs_fewer_jobs(tmp_path, event):
+    assert changed(tmp_path, DOCS, event) == REDUCED
+
+
+@pytest.mark.parametrize(
+    "files",
+    [
+        [*DOCS, "src/opstend/app.py"],
+        [".github/workflows/ci.yml"],
+        [".github/pull_request_template.md"],
+        ["docs/screenshots/overview.png"],
+        ["docs/words.yaml"],
+        ["src/opstend/prompt.md"],
+        ["new-folder/page.md"],
+        [],
+    ],
+)
+def test_anything_else_runs_everything(tmp_path, files):
+    assert changed(tmp_path, files) == FULL
+
+
+def test_a_file_moved_out_of_the_code_counts_as_code(tmp_path):
+    assert changed(tmp_path, [], renames=[("src/opstend/a.md", "docs/a.md")]) == FULL
+
+
+def test_in_the_queue_the_whole_group_counts(tmp_path):
+    assert changed(tmp_path, DOCS, "merge_group", earlier=["src/a.py"]) == FULL
+
+
+@pytest.mark.parametrize("event", ["push", "schedule", "workflow_dispatch"])
+def test_other_events_run_everything(tmp_path, event):
+    assert changed(tmp_path, DOCS, event) == FULL
+
+
+GATE = ROOT / "scripts/ci/gate.py"
+LEFT_OUT = {"cluster", "entry", "rehearsal", "build-from-source", "browsers", "install",
+            "python-move"}  # fmt: skip
+
+
+def gate(docs_only="false", **results):
+    import json
+    import subprocess
+    import sys
+
+    needs = {name: {"result": "success"} for name in jobs("ci.yml")["ci-ok"]["needs"]}
+    needs["changes"]["outputs"] = {"docs_only": docs_only}
+    for name, result in results.items():
+        needs[name.replace("_", "-")]["result"] = result
+    done = subprocess.run([sys.executable, "-I", str(GATE)], env={"NEEDS": json.dumps(needs)},
+                          capture_output=True, text=True, check=False, timeout=60)  # fmt: skip
+    return done.returncode == 0
+
+
+def test_the_gate_accepts_a_left_out_job_only_for_documentation():
+    skipped = {name.replace("-", "_"): "skipped" for name in LEFT_OUT}
+    assert gate() and gate("true", **skipped)
+    assert not gate("false", **skipped)
+    assert not gate("", cluster="skipped")
+    assert not gate("true", cluster="failure")
+    for needed in ("checks", "docs", "python", "package", "changes"):
+        assert not gate("true", **{needed: "skipped"}), needed
+    assert not gate("true", changes="failure")
+
+
+def test_only_the_listed_jobs_depend_on_the_kind_of_change():
+    ci = jobs("ci.yml")
+    left_out = {n for n, j in ci.items() if "docs_only != 'true'" in str(j.get("if", ""))}
+    assert left_out == LEFT_OUT
+    for name in left_out | {"python"}:
+        assert "!cancelled()" in ci[name]["if"] and "changes" in ci[name]["needs"], name
+    assert {*LEFT_OUT, "changes", "python", "checks", "docs", "package"} <= set(
+        ci["ci-ok"]["needs"]
+    )
+    assert any("scripts/ci/gate.py" in s.get("run", "") for s in ci["ci-ok"]["steps"])
+
+
+NIGHTLY = ROOT / "scripts/ci/nightly_report.py"
+NIGHTLY_TITLE = "The nightly full CI run on main fails"
+
+
+def nightly(tmp_path, issues, run_jobs, jobs_exit=0):
+    """Run nightly_report.py with a stand-in `gh`. Returns the run and every write it made:
+    the arguments and the text sent."""
+    import json
+    import subprocess
+    import sys
+
+    (tmp_path / "issues").write_text(json.dumps(issues))
+    (tmp_path / "jobs").write_text("".join(f"{name}\n" for name in run_jobs))
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    (bin_dir / "gh").write_text(
+        "#!/bin/sh\n"
+        f'case "$1 $2" in\n'
+        f'  "api "*) cat {tmp_path}/jobs; exit {jobs_exit} ;;\n'
+        f'  "issue list") cat {tmp_path}/issues ;;\n'
+        f'  *) echo "$@" >> {tmp_path}/wrote; cat >> {tmp_path}/wrote ;;\n'
+        "esac\n"
+    )
+    (bin_dir / "gh").chmod(0o755)
+    env = {
+        "PATH": f"{bin_dir}:/usr/bin:/bin",
+        "GITHUB_REPOSITORY": REPOSITORY,
+        "GITHUB_SERVER_URL": "https://github.com",
+        "GITHUB_RUN_ID": "7",
+        "SOME_TOKEN": "not-for-the-issue",
+    }
+    done = subprocess.run([sys.executable, "-I", str(NIGHTLY)], cwd=tmp_path, env=env,
+                          capture_output=True, text=True, check=False, timeout=60)  # fmt: skip
+    wrote = tmp_path / "wrote"
+    return done, wrote.read_text() if wrote.exists() else ""
+
+
+def test_a_red_nightly_run_opens_one_issue_with_the_link_and_the_red_jobs(tmp_path):
+    done, wrote = nightly(tmp_path, [], ["ci / Package", "ci / CI passed"])
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert wrote.startswith("issue create") and NIGHTLY_TITLE in wrote
+    assert f"https://github.com/{REPOSITORY}/actions/runs/7" in wrote
+    assert "- ci / Package" in wrote and "not-for-the-issue" not in wrote
+
+
+def test_an_open_issue_gets_a_comment_instead_of_a_second_issue(tmp_path):
+    issues = [{"number": 3, "title": "Another"}, {"number": 9, "title": NIGHTLY_TITLE}]
+    done, wrote = nightly(tmp_path, issues, ["ci / Package"])
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert wrote.startswith("issue comment 9 ") and "issue create" not in wrote
+    assert "close" not in wrote.splitlines()[0]
+
+
+def test_the_issue_is_opened_even_when_the_job_names_cannot_be_read(tmp_path):
+    done, wrote = nightly(tmp_path, [], [], jobs_exit=1)
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert wrote.startswith("issue create") and "/actions/runs/7" in wrote
+
+
+def test_the_whole_suite_runs_every_night_and_only_the_report_may_write():
+    path = ROOT / ".github/workflows/nightly.yml"
+    workflow = yaml.safe_load(path.read_text())
+    cron = workflow[True]["schedule"][0]["cron"].split()  # YAML reads `on` as true
+    assert cron[2:] == ["*", "*", "*"] and cron[0] not in ("0", "30") and int(cron[1]) < 5
+    assert workflow["permissions"] == {"contents": "read"}
+    assert workflow["jobs"]["ci"] == {"uses": "./.github/workflows/ci.yml"}
+    report = workflow["jobs"]["report"]
+    assert report["needs"] == "ci"
+    assert report["if"] == "${{ !cancelled() && needs.ci.result == 'failure' }}"
+    assert report["permissions"] == {"contents": "read", "issues": "write"}
+
+
+def test_the_nightly_run_never_queues_in_front_of_a_release():
+    """Called workflows share `github.ref`; the caller's name keeps their groups apart."""
+    ci = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())
+    assert ci["concurrency"]["group"] == "ci-${{ github.workflow }}-${{ github.ref }}"
+
+
 def left_over_installation(tmp_path, command, ci):
     """A first attempt that hangs and leaves behind a process `timeout` cannot reach (a new
     session, as root's apt-get is out of reach on the runner), holding a lock the next
@@ -407,6 +638,82 @@ def test_a_left_over_package_installation_is_stopped_before_the_next_attempt(tmp
 @pytest.mark.parametrize(("command", "ci"), [(["apt-get"], ""), (["curl"], "true")])
 def test_nothing_is_stopped_outside_ci_or_for_another_step(tmp_path, command, ci):
     assert left_over_installation(tmp_path, command, ci) == (100, 3, "")
+
+
+# A documentation file as changes.py counts it, named in code: a path below docs/, the
+# folder itself, mkdocs.yml or a Markdown file.
+NAMES_DOCUMENTATION = re.compile(
+    r"""\bdocs/[\w./${}-]*\.md\b|["'`/]docs["'`/](?!\s*:)|\bmkdocs\.yml\b|["'`/][\w.${}-]+\.md["'`?]"""
+)
+# Documentation tools under web/. They run in the documentation job and the Docs workflow,
+# which documentation changes never leave out; the test checks that no other job loads them.
+DOCUMENTATION_TOOLS = {
+    "web/scripts/diagrams.mjs",  # run by hand; reads the diagram sources, which count as code
+    "web/scripts/docs/ui-guide.mjs",
+    "web/scripts/docs/zorec.mjs",
+    "web/scripts/screenshots.mjs",
+}
+
+
+def documentation_reads(text):
+    """The lines of a source that name a documentation file, comments and links aside."""
+    found = []
+    for line in text.splitlines():
+        # links, and the folder of the documentation tools itself (web/scripts/docs/)
+        code = re.sub(r"https?://\S+|scripts/docs/", "", line).strip()
+        if not code.startswith(("//", "#", "*", "/*", "{/*")):
+            code = re.sub(r"\s(//|#)\s.*$", "", code)
+            if NAMES_DOCUMENTATION.search(code):
+                found.append(line.strip())
+    return found
+
+
+def test_no_left_out_job_reads_documentation():
+    """The jobs a documentation change leaves out must not depend on a documentation file.
+    If this fails, that job has to run for such changes too (scripts/ci/gate.py)."""
+    import subprocess
+
+    listed = subprocess.run(
+        [shutil.which("git"), "ls-files", "-z", "web", "tests/integration", "tests/conftest.py",
+         "packaging"],
+        cwd=ROOT, check=True, capture_output=True, text=True,
+    ).stdout.split("\0")  # fmt: skip
+    code = (".ts", ".tsx", ".mjs", ".js", ".json", ".py", ".sh", ".css", ".html", "Containerfile")
+    sources = [
+        name
+        for name in listed
+        if name.endswith(code)
+        and name not in DOCUMENTATION_TOOLS
+        # the words of the documentation tools, not paths
+        and not name.endswith(("package-lock.json", "translations.json"))
+    ]
+    assert len(sources) > 100
+    reads = {name: documentation_reads((ROOT / name).read_text()) for name in sources}
+    ci = jobs("ci.yml")
+    for job in LEFT_OUT:
+        steps = "\n".join(s.get("run", "") for s in ci[job].get("steps", []))
+        reads[f"ci.yml {job}"] = documentation_reads(steps)
+    assert {name: lines for name, lines in reads.items() if lines} == {}
+    for tool in DOCUMENTATION_TOOLS:
+        loaded = re.compile(rf"(from|import\()\s*[\"'][^\"']*/{Path(tool).name}[\"']")
+        assert not [n for n in sources if loaded.search((ROOT / n).read_text())], tool
+    build = json.loads((ROOT / "web/package.json").read_text())["scripts"]
+    for name in ("prebuild", "build", "postbuild", "pretest:e2e", "test:e2e"):
+        assert not any(Path(t).name in build.get(name, "") for t in DOCUMENTATION_TOOLS), name
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        'const page = readFileSync(new URL("../../docs/concept.md", import.meta.url));',
+        'import text from "../../README.md?raw";',
+        'for name in (ROOT / "docs").rglob("*"):',
+        'open("mkdocs.yml")',
+        "cat docs/install.md",
+    ],
+)
+def test_a_read_of_documentation_is_noticed(line):
+    assert documentation_reads(line)
 
 
 def test_the_architecture_tests_store_their_wheel_cache_once_per_lock_file():
