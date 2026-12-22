@@ -1584,12 +1584,46 @@ def adapter_update_steps(rt: Runtime, workload_id: str) -> list[Any]:
     return reconnect_job(rt)
 
 
+def switch_in(store: Any, steps: list[Any]) -> dict[str, Any] | None:
+    """The parameters of the switch to HTTPS when `steps` are exactly the ones of
+    `adapter_update_steps` for the service the slot uses now, else None: what else a job
+    names is not that update (`reviews.store.vouches`)."""
+    if [s.action for s in steps] != [
+        "vulnerability_data.https", "vulnerability_data.connect", "vulnerability_data.use",
+    ]:  # fmt: skip
+        return None
+    raw = store.meta(CONFIG)
+    settings = Settings.model_validate_json(raw) if raw else Settings()
+    switch, connect_, use_ = (s.params for s in steps)
+    if (
+        settings.provider != "managed"
+        or not settings.workload
+        or switch.get("workload") != settings.workload
+        or connect_ != {"workload": settings.workload}
+        or use_ != {"settings": settings.model_dump(mode="json")}
+    ):
+        return None
+    return dict(switch)
+
+
 async def to_https(rt: Runtime, p: dict[str, Any]) -> dict[str, Any]:
     """Switch the application to its adapter as it is now (HTTPS only, the address in
     its certificate), on the careful path of a change of settings: tried on a copy of
     its data first, and back to before when it fails. Returns the application as it was,
-    for the way back."""
+    for the way back.
+
+    With `adapter` and `images` (the takeover of a review) only that version with exactly
+    those images is installed; when the catalog has another one by now, nothing changes."""
     before = rt.store.get("workload", p["workload"]) or {}
+    offered = rt.adapters().get(before.get("adapter") or "")
+    if "adapter" in p and (offered is None or offered.version != p["adapter"]):
+        raise RuntimeError(
+            tr(
+                "The preview is out of date: the catalog has another version of the "
+                "adapter by now. Nothing was changed; check for updates again and approve "
+                "the new offer."
+            )
+        )
     target = redefined(rt, p["workload"])
     if rt.demo:
         await rt.write({"op": "put", "kind": "workload", "id": target.id,
@@ -1602,10 +1636,10 @@ async def to_https(rt: Runtime, p: dict[str, Any]) -> dict[str, Any]:
         live: Any = rt.backend
         ops = live.backup_ops()
         current = ops.running(p["workload"])
-        if found is not None and redefine.is_newer(current, found):
+        if found is not None and ("adapter" in p or redefine.is_newer(current, found)):
             # The adapter update of every application, with the address in its certificate.
-            await ops.update_adapter(p["workload"], found, found.version, None,
-                                     values=_names(rt, p["workload"], found))  # fmt: skip
+            await ops.update_adapter(p["workload"], found, p.get("adapter", found.version),
+                                     p.get("images"), values=_names(rt, p["workload"], found))  # fmt: skip
         else:  # the same version: only the address in its certificate changes
             await ops.configure(current, Workload.model_validate(target))
     await forget_connection(rt, p["workload"])

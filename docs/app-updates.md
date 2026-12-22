@@ -213,7 +213,9 @@ or a move) OpsTend reads the connection of the [model service](model-service.md)
 uses again, as after its installation, and that of the
 [vulnerability data service](vulnerability-data.md#https). For the vulnerability data
 service on plain HTTP, the adapter update is the switch to HTTPS on its card: the same
-job, which also reads its connection and moves the scan to it.
+job, which also reads its connection and moves the scan to it. Under the rule
+*autonomous* that job carries the review it rests on and installs only the version and the
+images that were reviewed; a version Zorec adapted waits for a person here.
 
 ## How an update runs
 

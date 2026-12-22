@@ -2004,6 +2004,8 @@ class Runtime:
             return None, []
         own = vulndata.adapter_update_steps(self, w.id)
         if own:
+            if offered.source:  # built from source again: no review vouches for that
+                own[0].params["source"] = offered.source
             return offered, own
         params: dict[str, Any] = {
             "workload": w.id,

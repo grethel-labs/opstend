@@ -227,7 +227,9 @@ installazione, e quella del
 [servizio dei dati sulle vulnerabilità](dati-di-vulnerabilita.md#https). Per il servizio
 dei dati sulle vulnerabilità in semplice HTTP, l'aggiornamento dell'adattatore è il
 passaggio a HTTPS sulla sua scheda: la stessa operazione, che rilegge anche la sua
-connessione e vi sposta la scansione.
+connessione e vi sposta la scansione. Con la regola *autonomo* questa operazione porta
+l'esame su cui si basa e installa solo la versione e le immagini esaminate; una versione
+adattata da Zorec attende qui una persona.
 
 ## Come si svolge un aggiornamento
 
