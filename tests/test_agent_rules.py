@@ -185,6 +185,8 @@ OWN = [
         "run",
         "--rm",
         "--userns=container:kuma-app",
+        "--cap-drop=ALL",
+        "--security-opt=no-new-privileges",
         "--volumes-from",
         "kuma-app",
         "--network",
@@ -197,7 +199,10 @@ OWN = [
         "-",
         "data",
     ],
-    ["podman", "create", "--replace", "--name", "vfy-1-app", "--network", "vfy-1", "img:1"],
+    [
+        "podman", "create", "--replace", "--name", "vfy-1-app", "--network", "vfy-1",
+        "--cap-drop=ALL", "--security-opt=no-new-privileges", "--userns=auto", "img:1",
+    ],
     [OPSTEND, "isolate"],
     [OPSTEND, "self-update", "--version", "1.0.0"],
     ["opstend", "vpn-apply"],
@@ -233,6 +238,7 @@ OWN = [
     ["podman", "network", "disconnect", "-f", "opstend-link-entry-media", "entry-server"],
     ["podman", "network", "rm", "opstend-link-entry-media"],
     ["podman", "logs", "--tail", "300", "entry-server"],
+    # The entry's probe as OpsTend 1.111.4 sent it: still taken while a fleet updates.
     [
         "podman", "run", "--rm", "--network", "opstend-wl-entry", "--cap-drop=ALL",
         "docker.io/curlimages/curl@sha256:" + "a" * 64, "-sS", "-k", "-v", "--max-time", "10",
@@ -583,3 +589,189 @@ def test_a_caller_may_set_only_known_variables_with_their_values():
     for bad in ("/etc", "/var/cache/opstend/checkupdates/../../../etc", "/tmp/x"):
         assert allowed_env({"CHECKUPDATES_DB": bad}) == {}
     assert allowed_env({"LD_PRELOAD": "/tmp/x.so", "PATH": "/tmp", "TMPDIR": "/tmp"}) == {}
+
+
+# --- every container keeps its own user namespace, drops all capabilities and cannot
+# gain new privileges (#581) ------------------------------------------------------------
+
+
+def _filled(adapter, wid):
+    """An application of `adapter` with a dummy value for each required setting."""
+    import re
+
+    settings: dict[str, str] = {}
+    secrets: dict[str, str] = {}
+    while True:
+        try:
+            return adapter.instantiate(wid, "T", settings, secrets)
+        except ValueError as exc:
+            found = re.search(r"(setting|secret) (\w+) is required", str(exc))
+            if not found:
+                raise
+            (settings if found[1] == "setting" else secrets)[found[2]] = "x1"
+
+
+def _starts(argv):
+    """The `podman run`/`create` commands among `argv` lists."""
+    from opstend.workloads.plan import NESTED_START
+
+    return [
+        a
+        for a in argv
+        if a[:2] in (["podman", "run"], ["podman", "create"]) or a[:4] == NESTED_START
+    ]
+
+
+def _service_create():
+    from opstend.workloads.catalog import load_builtin
+    from opstend.workloads.plan import podman_plan
+
+    w = load_builtin()["uptime-kuma"].instantiate("kuma", "Kuma", {}, {})
+    plan = podman_plan(w, "10.0.0.2", [], start=False)
+    return next(c.argv for c in plan if c.argv[:2] == ["podman", "create"])
+
+
+HARDENING = {
+    "--cap-drop=ALL": "capabilities",
+    "--security-opt=no-new-privileges": "new privileges",
+    "--userns=auto": "user namespace",
+}
+
+
+@pytest.mark.parametrize("verb", ["create", "run"])
+@pytest.mark.parametrize("missing", sorted(HARDENING))
+def test_a_container_without_its_hardening_is_refused(verb, missing):
+    argv = _service_create()
+    assert missing in argv
+    argv = [a for a in argv if a != missing]
+    argv[1:2] = [verb] if verb == "create" else ["run", "--detach"]
+    with pytest.raises(PermissionError, match=HARDENING[missing]):
+        check(argv)
+
+
+def test_the_hardening_is_found_however_it_is_written():
+    argv = _service_create()
+    spelled = []
+    for a in argv:
+        if a == "--cap-drop=ALL":
+            spelled += ["--cap-drop", "all"]
+        elif a == "--security-opt=no-new-privileges":
+            spelled += ["--security-opt", "no-new-privileges=true"]
+        else:
+            spelled.append(a)
+    check(spelled)
+
+
+def test_every_container_opstend_starts_passes():
+    """Every adapter of the catalog as `podman_plan` builds it (created and started),
+    with its forwarders, outbound proxy and one-off commands, and every other form in
+    which OpsTend starts a container: probes, entry probes and image check, the build's
+    anchor, the scanner, the forwarders to guests, the deploy spec."""
+    import asyncio
+
+    from opstend.adapters.runner import Result, Runner
+    from opstend.builder.image import anchor
+    from opstend.deploy.spec import ServiceSpec as SpecService
+    from opstend.deploy.spec import podman_args
+    from opstend.entry import caddy
+    from opstend.entry import image as entry_image
+    from opstend.entry import service as entry_service
+    from opstend.security.images import TRIVY
+    from opstend.security.isolated import SBOM, scan_command
+    from opstend.workloads import guest_forward
+    from opstend.workloads.backends.podman import PodmanBackend
+    from opstend.workloads.catalog import load_builtin
+    from opstend.workloads.plan import forwarder_command, one_off_args, podman_plan
+
+    catalog = load_builtin()
+    starts: list[list[str]] = []
+    for n, (key, adapter) in enumerate(sorted(catalog.items())):
+        w = _filled(adapter, f"a{n}")
+        if adapter.network.egress_hosts:
+            w.network.egress_hosts = list(adapter.network.egress_hosts)
+        for start in (True, False):
+            starts += _starts([c.argv for c in podman_plan(w, "10.0.0.2", [], start=start)])
+        for s in w.services:
+            for p in s.ports:
+                starts.append(forwarder_command(w, s, p, "10.0.0.2"))
+            starts.append(one_off_args(w, s, ["true"], f"{w.id}-once", stdin=True, user="1"))
+        if key == "caddy":
+            starts.append(entry_image.sealed_argv(w, "caddy:2", ["caddy", "version"]))
+            starts.append(entry_service._probe_argv(w, "curl:1", "a.example.org"))
+            route = caddy.Route(hostname="a.example.org", upstream="10.0.0.3:80")
+            starts.append(entry_service._upstream_argv(w, "curl:1", route))
+            starts.append(anchor(w))
+            way = guest_forward.Way("web", 80, "10.0.0.9", 80)
+            starts.append(guest_forward.forwarder_command(w, way, "10.0.0.2", ("10.0.0.1",)))
+
+    class Recorder(Runner):
+        async def run(self, argv, **kw):
+            starts.append(list(argv))
+            return Result(argv, 0, "200 000", "")
+
+    async def probes():
+        b, r = PodmanBackend(), Recorder()
+        await b.probe_tcp(r, "net", "web", 80)
+        await b.probe_http(r, "net", "http://web/")
+        await b.probe_https(r, "net", "https://web/", "web", "pem")
+        await b.probe_https_egress(r, "net", "example.org", proxy=True)
+
+    asyncio.run(probes())
+    starts.append(podman_args("dep", SpecService(name="web", image="img:1"), "img:1"))
+    starts.append(scan_command(TRIVY, SBOM, image_id="b" * 64))
+    assert len(starts) > 3 * len(catalog)
+    for argv in starts:
+        check(argv)
+
+
+def _without(argv, *drop):
+    return [a for a in argv if a not in drop]
+
+
+def test_what_an_earlier_opstend_sends_still_passes_while_the_fleet_updates():
+    """A node that updated takes the forwarders, outbound proxy and probes of a leader
+    that has not: OpsTend 1.111.4 and earlier sent them without `--userns` (the probes
+    also without no-new-privileges)."""
+    from opstend.workloads import guest_forward
+    from opstend.workloads.catalog import load_builtin
+    from opstend.workloads.plan import egress_proxy_plan, forwarder_command
+
+    w = load_builtin()["uptime-kuma"].instantiate("kuma", "Kuma", {}, {})
+    s = w.services[0]
+    forwarder = _without(forwarder_command(w, s, s.ports[0], "10.0.0.2"), "--userns=auto")
+    w.network.egress_hosts = ["example.org"]
+    proxy = next(c.argv for c in egress_proxy_plan(w) if "--cap-add=SETUID,SETGID" in c.argv)
+    proxy = _without(proxy, "--userns=auto")
+    probe = ["podman", "run", "--rm", "--network", "net", "--cap-drop=ALL",
+             "docker.io/curlimages/curl:8.15.0", "-sS", "http://web/"]  # fmt: skip
+    way = guest_forward.Way("web", 80, "10.0.0.9", 80)
+    guest = _without(guest_forward.forwarder_command(w, way, "10.0.0.2"), "--userns=auto")
+    for argv in (forwarder, proxy, probe, guest, ["podman", "create", *forwarder[3:]]):
+        check(argv)
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        ["--volume", "data:/data"],
+        ["--cap-add=NET_BIND_SERVICE"],
+        ["--device", "/dev/dri/renderD128"],
+        ["--env", "A=1"],
+        ["--userns=auto"],  # then the whole floor is wanted
+    ],
+)
+def test_the_earlier_forms_are_bound_to_their_exact_shape(extra):
+    curl = "docker.io/curlimages/curl:8.16.0"
+    probe = ["podman", "run", "--rm", "--network", "net", "--cap-drop=ALL", *extra, curl]
+    proxy = ["podman", "run", "--detach", "--name", "p", "--cap-drop=ALL",
+             "--security-opt=no-new-privileges", *extra, "docker.io/ubuntu/squid:6.6-24.04_edge"]  # fmt: skip
+    for argv in (probe, proxy):
+        if extra == ["--userns=auto"] and argv is proxy:
+            check(argv)  # the full floor
+            continue
+        with pytest.raises(PermissionError):
+            check(argv)
+    with pytest.raises(PermissionError):
+        check(["podman", "run", "--rm", "--network", "net", curl])  # no --cap-drop=ALL
+    with pytest.raises(PermissionError):  # the probe's shape, another image
+        check(["podman", "run", "--rm", "--network", "net", "--cap-drop=ALL", "alpine:3"])

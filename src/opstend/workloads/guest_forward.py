@@ -64,6 +64,7 @@ def forwarder_command(w: Workload, way: Way, bind: str, dns: tuple[str, ...] = (
         "--cap-drop=ALL",
         UNPRIVILEGED_PORTS,
         "--security-opt=no-new-privileges",
+        "--userns=auto",
         "--read-only",
         "--memory=32m",
         "--restart=always",

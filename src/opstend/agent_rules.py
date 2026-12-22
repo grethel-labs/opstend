@@ -684,8 +684,75 @@ def _nested_stays_sealed(seen: list[tuple[str, str | None]], module: bool) -> No
         raise refuse("a container that starts containers drops all capabilities first")
 
 
-def _run(args: list[str], module: bool = False) -> None:
-    """Options up to the image; what follows it runs inside the container."""
+NO_NEW_PRIVILEGES = ("no-new-privileges", "no-new-privileges=true")
+# What OpsTend 1.111.4 and earlier sent without the full floor: the port forwarders and
+# the outbound proxy (no --userns), and the probes (no --userns, no no-new-privileges). A
+# node that already updated still takes them from a leader that has not, for the time a
+# rollout lasts. Bound to the exact shape: their images, no capabilities beyond the
+# proxy's, no volumes, no devices.
+EARLIER_FORWARDER = {"--detach", "--replace", "--name", "--label", "--network", "--dns",
+                     "--cap-drop", "--cap-add", "--sysctl", "--security-opt", "--read-only",
+                     "--memory", "--restart", "--publish", "--secret", "--health-cmd",
+                     "--health-interval", "--health-retries", "--health-timeout",
+                     "--health-start-period", "--ulimit", "--add-host", "--log-opt",
+                     "--entrypoint"}  # fmt: skip
+EARLIER_PROBE = {"--rm", "--interactive", "--network", "--cap-drop"}
+EARLIER_IMAGES = {
+    "forwarder": re.compile(r"docker\.io/library/haproxy:[0-9][0-9a-z.-]{0,40}"),
+    "proxy": re.compile(r"docker\.io/ubuntu/squid:[0-9][0-9a-z._-]{0,40}"),
+    "probe": re.compile(
+        r"docker\.io/curlimages/curl(:[0-9][0-9a-z.-]{0,40})?(@sha256:[0-9a-f]{64})?"
+    ),
+}
+
+
+def _earlier_form(seen: list[tuple[str, str | None]], image: str, nnp: bool) -> bool:
+    """A forwarder, outbound proxy or probe as OpsTend 1.111.4 and earlier sent it."""
+    names = {n for n, _ in seen}
+    if "--userns" in names:
+        return False
+    if not nnp:
+        return (
+            names <= EARLIER_PROBE
+            and "--rm" in names
+            and bool(EARLIER_IMAGES["probe"].fullmatch(image))
+        )
+    caps = {
+        c.strip().upper().removeprefix("CAP_")
+        for n, v in seen
+        if n == "--cap-add"
+        for c in (v or "").split(",")
+    }
+    entry = {v for n, v in seen if n == "--entrypoint"}
+    if not names <= EARLIER_FORWARDER or not entry <= {'["haproxy"]'}:
+        return False
+    if EARLIER_IMAGES["forwarder"].fullmatch(image):
+        return not caps
+    return bool(EARLIER_IMAGES["proxy"].fullmatch(image)) and caps <= {"SETUID", "SETGID"}
+
+
+def _hardened(seen: list[tuple[str, str | None]], image: str) -> None:
+    """Every container the agent starts has its own user namespace (root inside is an
+    unprivileged ID of the host), drops all capabilities first and cannot gain new
+    privileges: the floor OpsTend gives each one."""
+    userns = [v for n, v in seen if n == "--userns"]
+    own = bool(userns) and all(v and v.startswith(("auto", "container:")) for v in userns)
+    drops = any(n == "--cap-drop" and (v or "").upper() == "ALL" for n, v in seen)
+    nnp = any(n == "--security-opt" and v in NO_NEW_PRIVILEGES for n, v in seen)
+    if own and drops and nnp:
+        return
+    if drops and _earlier_form(seen, image, nnp):
+        return
+    if not drops:
+        raise refuse("a container drops all capabilities first (--cap-drop=ALL)")
+    if not own:
+        raise refuse("a container keeps its own user namespace (--userns=auto)")
+    raise refuse("a container cannot gain new privileges (--security-opt=no-new-privileges)")
+
+
+def _run(args: list[str], module: bool = False, *, own: bool = True) -> None:
+    """Options up to the image; what follows it runs inside the container. `own`: a new
+    container, not a clone that keeps the options of the one it copies."""
     seen: list[tuple[str, str | None]] = []
     i = 0
     while i < len(args):
@@ -701,6 +768,8 @@ def _run(args: list[str], module: bool = False) -> None:
                     raise refuse("the scanner never gets the module for nested containers")
                 _scanner_run(args)
                 return
+            if own:
+                _hardened(seen, a)
             return  # what follows belongs to the container
         name, value = _option(a)
         if name not in RUN_OPTIONS:
@@ -1003,7 +1072,7 @@ def _podman(args: list[str]) -> None:
         _save(rest)
         return
     if key == "container clone":
-        _run([*rest[:-2], "image"])  # its options are those of `run`
+        _run([*rest[:-2], "image"], own=False)  # its options are those of `run`
         _parse(rest[-2:], "podman container clone", {})
         return
     if key == "secret create":

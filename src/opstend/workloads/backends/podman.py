@@ -307,7 +307,8 @@ class PodmanBackend:
         with a timeout once connected: exit codes 0, 28 and 49 mean it opened)."""
         shown = ["-w", write_out] if write_out is not None else []
         return await runner.run(
-            ["podman", "run", "--rm", "--network", network, "--cap-drop=ALL", image,
+            ["podman", "run", "--rm", "--network", network, "--cap-drop=ALL",
+             "--security-opt=no-new-privileges", "--userns=auto", image,
              "-sS", "--max-time", str(max_time), "-o", "/dev/null", *shown,
              f"telnet://{service}:{port}"],
             check=False,
@@ -326,7 +327,8 @@ class PodmanBackend:
         """Ask an HTTP address from inside the application's network; the body, then
         the status code on the last line."""
         return await runner.run(
-            ["podman", "run", "--rm", "--network", network, "--cap-drop=ALL", image,
+            ["podman", "run", "--rm", "--network", network, "--cap-drop=ALL",
+             "--security-opt=no-new-privileges", "--userns=auto", image,
              "-sS", "--max-time", str(max_time), "-w", "\n%{http_code}", url],
             check=False,
             timeout=60,
@@ -339,7 +341,8 @@ class PodmanBackend:
         the name in `url` and come from `ca_pem`; the connection goes to `service`."""
         return await runner.run(
             ["podman", "run", "--rm", "--interactive", "--network", network, "--cap-drop=ALL",
-             PROBE_IMAGE, "-q", "-sS", "--globoff", "--noproxy", "*", "--proto", "=https",
+             "--security-opt=no-new-privileges", "--userns=auto", PROBE_IMAGE,
+             "-q", "-sS", "--globoff", "--noproxy", "*", "--proto", "=https",
              "--cacert", "/dev/stdin", "--connect-to", f"::{service}:{urlsplit(url).port or 443}",
              "--max-time", str(max_time), "-w", "\n%{http_code}", url],
             check=False,

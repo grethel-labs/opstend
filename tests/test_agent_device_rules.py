@@ -20,7 +20,10 @@ IMAGE = "docker.io/library/alpine:3"
 
 
 def run_with(*options: str) -> list[str]:
-    return ["podman", "run", "--rm", *options, IMAGE, "true"]
+    """A container with the floor every one has (#581), plus `options`."""
+    own = [] if any(o.startswith("--userns") for o in options) else ["--userns=auto"]
+    floor = ["--cap-drop=ALL", "--security-opt=no-new-privileges", *own]
+    return ["podman", "run", "--rm", *floor, *options, IMAGE, "true"]
 
 
 class FakeDevices(agent_rules.Devices):
