@@ -238,6 +238,11 @@ test("150 outlines add little to the first paint of a page", async ({ page: tab 
   measured("150 outlines on top of the page", added, references, 50);
 });
 
+// The slow versions take many times their budget, so a few runs show it, and every one of them has
+// to be over it, not only the 95th percentile. As many runs as above took longer than the test may
+// on a slow runner.
+const SLOW_RUNS = 3;
+
 test("code made slow on purpose goes over its budget on any machine", async ({ page: tab }) => {
   await open(tab);
   const times = await tab.evaluate(([count, runs]) => {
@@ -246,6 +251,14 @@ test("code made slow on purpose goes over its budget on any machine", async ({ p
     const { register } = page as unknown as { register: { flat: unknown; items: Map<string, { entry: unknown }>; families: Map<string | null, { settled: number }> } };
     const out = { flat: [] as number[], entries: [] as number[], layout: [] as number[], pen: [] as number[], json: [] as number[], kept: [] as number[], reference: [] as number[], jsonReference: [] as number[] };
     const take = (to: number[], times: number, work: (i: number) => void) => { const start = performance.now(); for (let i = 0; i < times; i++) work(i); to.push((performance.now() - start) / times); };
+    // The four shapes the budget is measured with, `n` pixels wider: a size nobody drew yet.
+    const fills = [undefined, "solid", "hachure", "zigzag"] as const;
+    const shapes = [
+      (n: number) => pen("box", 90 + n, 44, { fill: fills[n % 4], seed: 1 }),
+      (n: number) => pen("pill", 80 + n, 33, { fill: fills[n % 4], seed: 2 }),
+      (n: number) => pen("box", 261 + n, 45, { seed: 3 }),
+      (n: number) => pen("box", 600 + n, 300, { fill: "solid", seed: 4 }),
+    ];
     for (let i = 0; i < runs; i++) {
       out.reference.push(reference());
       out.jsonReference.push(jsonReference());
@@ -256,10 +269,10 @@ test("code made slow on purpose goes over its budget on any machine", async ({ p
       take(out.json, 1, () => JSON.stringify(swollen));
       take(out.layout, 20, (j) => { page.mark(`many/${j}`, "important", "Look here."); document.body.getBoundingClientRect(); });
       page.clear("zorec");
-      take(out.pen, 4, (j) => pen("box", 300 + i, 40 + j, { seed: 5 }));
+      take(out.pen, 100, (j) => shapes[j % 4](25 * i + (j >> 2)));
     }
     return out;
-  }, [ELEMENTS, RUNS * ROUNDS]);
+  }, [ELEMENTS, SLOW_RUNS * ROUNDS]);
   for (const [name, slow, budget, work] of [
     ["index unchanged, without keeping it", times.flat, 0.1],
     ["index after a change, without keeping the entries and their order", times.entries, 3],
@@ -267,10 +280,11 @@ test("code made slow on purpose goes over its budget on any machine", async ({ p
     ["the same shape again, without the cache", times.pen, 0.05],
     ["index as JSON, with swollen entries", times.json, 5, "json"],
   ] as const) {
-    const { high, allowed } = judge(slow, work ? times.jsonReference : times.reference, budget, work);
-    console.log(`made slow: ${name}: 95th percentile ${high.toFixed(3)} ms, allowed ${allowed.toFixed(3)} ms`);
-    expect.soft(high, name).toBeGreaterThan(allowed);
+    const quickest = Math.min(...slow);
+    const { allowed } = judge(slow, work ? times.jsonReference : times.reference, budget, work);
+    console.log(`made slow: ${name}: quickest ${quickest.toFixed(3)} ms, allowed ${allowed.toFixed(3)} ms`);
+    expect.soft(quickest, name).toBeGreaterThan(allowed);
   }
   // The same on every machine: both times come from this run.
-  expect(judge(times.flat, times.reference, 0.1).high, "building the index takes many times as long as having it").toBeGreaterThan(10 * judge(times.kept, times.reference, 0.1).high);
+  expect(Math.min(...times.flat), "building the index takes many times as long as having it").toBeGreaterThan(10 * judge(times.kept, times.reference, 0.1).high);
 });
