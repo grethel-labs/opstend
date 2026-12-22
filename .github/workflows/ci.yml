@@ -290,7 +290,7 @@ jobs:
           - { browser: webkit, projects: "safari" }
           - { browser: webkit, projects: "safari-management" }
           - { browser: webkit, projects: "iphone safari-narrow" }
-    uses: grethel-labs/repo-guard/.github/workflows/playwright.yml@e2f36171f58957c436b9b2d3afe38801cd88be58
+    uses: grethel-labs/repo-guard/.github/workflows/playwright.yml@36b57d487a965bfc892c6567398af9a06910679b
     with:
       node-version: "26"
       browser: ${{ matrix.browser }}

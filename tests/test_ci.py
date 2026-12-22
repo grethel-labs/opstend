@@ -812,3 +812,66 @@ def test_only_the_cleanup_job_may_cancel_runs():
     (job,) = workflow["jobs"].values()
     assert job["permissions"] == {"contents": "read", "actions": "write"}
     assert any("scripts/ci/queue_cleanup.py" in s.get("run", "") for s in job["steps"])
+
+
+MIRRORS = """http://azure.archive.ubuntu.com/ubuntu/	priority:1
+https://archive.ubuntu.com/ubuntu/	priority:2
+"""
+GROWS = "mkdir -p $ARCHIVES; head -c 2000000 /dev/zero >> $ARCHIVES/part; exit 100"
+
+
+def package_step(tmp_path, script, command="apt-get", budget=900, mirrors=MIRRORS):
+    """retry.sh on the runner around a package step that runs `script`. Returns the exit
+    code, the attempts, the output and the mirror list afterwards."""
+    import subprocess
+
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    for name, body in {"sudo": 'exec "$@"', "dpkg": "exit 0", "pkill": "exit 0",
+                       "fuser": "exit 1"}.items():  # fmt: skip
+        (bin_dir / name).write_text(f"#!/bin/sh\n{body}\n")
+        (bin_dir / name).chmod(0o755)
+    (tmp_path / "mirrors.txt").write_text(mirrors)
+    env = {"PATH": f"{bin_dir}:/usr/bin:/bin", "RETRY_PAUSE": "0", "GITHUB_ACTIONS": "true",
+           "HOME": str(tmp_path), "ARCHIVES": str(tmp_path / "archives"),
+           "MIRRORS": str(tmp_path / "mirrors.txt"), "BUDGET": str(budget)}  # fmt: skip
+    body = f"n=$(($(cat {tmp_path}/n 2>/dev/null || echo 0) + 1)); echo $n > {tmp_path}/n; {script}"
+    done = subprocess.run([str(RETRY), "2", "3", "sh", "-c", body, command], env=env,
+                          capture_output=True, text=True, check=False, timeout=60)  # fmt: skip
+    runs = int((tmp_path / "n").read_text())
+    return done.returncode, runs, done.stdout, (tmp_path / "mirrors.txt").read_text()
+
+
+def test_a_package_download_that_moves_on_is_tried_up_to_twice_as_often(tmp_path):
+    code, runs, out, mirrors = package_step(tmp_path, GROWS)
+    assert (code, runs) == (100, 6), out
+    assert "Attempt 1 of 6: mirrors azure.archive.ubuntu.com archive.ubuntu.com, +2 MB" in out
+    assert "Attempt 2 of 6: mirrors archive.ubuntu.com, +2 MB" in out
+    assert "azure" not in mirrors
+
+
+def test_a_package_download_that_stands_still_stops_after_the_given_attempts(tmp_path):
+    code, runs, out, _ = package_step(tmp_path, "exit 100")
+    assert (code, runs) == (100, 3), out
+
+
+def test_the_attempts_of_a_package_step_stop_when_their_time_is_used_up(tmp_path):
+    code, runs, out, _ = package_step(tmp_path, "sleep 30", budget=1)
+    assert runs == 1, out
+    assert code != 0
+
+
+def test_the_only_mirror_is_never_taken_away(tmp_path):
+    only = "http://azure.archive.ubuntu.com/ubuntu/\tpriority:1\n"
+    assert package_step(tmp_path, "exit 100", mirrors=only)[3] == only
+
+
+def test_other_steps_keep_their_attempts_and_the_mirrors(tmp_path):
+    code, runs, out, mirrors = package_step(tmp_path, GROWS, command="curl")
+    assert (code, runs, mirrors) == (100, 3, MIRRORS), out
+
+
+def test_package_steps_still_check_signatures():
+    for path in [RETRY, *(ROOT / ".github/workflows").glob("*.yml")]:
+        text = path.read_text().lower()
+        assert "allow-unauthenticated" not in text and "trusted=yes" not in text, path
