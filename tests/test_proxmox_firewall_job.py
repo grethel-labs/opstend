@@ -578,4 +578,3 @@ async def test_the_preview_says_so_when_nobody_s_network_is_known(tmp_path):
     effect = await action.preview(job.steps[0].params, ctx)
     assert "OpsTend knows no network that people reach the hosts from." in effect
     assert "name it in `management`" in effect
-
