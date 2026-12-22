@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { render } from "@grethel-labs/excaliplant";
 import { bindHooks, onHook } from "@grethel-labs/excaliplant/hooks";
 import { api } from "../api";
@@ -6,6 +6,14 @@ import { isDark, useT } from "../lib";
 
 type Hook = { id: string; kind: string; name: string };
 type Topo = { source: string; hooks: Record<string, Hook> };
+type View = { x: number; y: number; k: number };
+
+const MAX_ZOOM = 8;
+const STEP = 1.4;
+const PAN_STEP = 60;
+const DRAG_SLOP = 4;
+const DOUBLE_TAP_MS = 300;
+const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 
 /**
  * Interactive network map rendered by excaliplant.
@@ -18,9 +26,40 @@ export function Topology({ layers, focus, clients = false, ratio = 16 / 9, onSel
   const host = useRef<HTMLDivElement>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(true);
-  const [zoom, setZoom] = useState<"fit" | 1>("fit");
-  const [size, setSize] = useState<[number, number]>([0, 0]);
   const dark = isDark();
+  const canvas = useRef<HTMLDivElement>(null);
+  // The view lives in a ref and goes straight to the style: a wheel or a pinch makes dozens of
+  // steps a second, and a big map must not render again for each of them.
+  const view = useRef<View>({ x: 0, y: 0, k: 1 });
+  const actual = useRef(1); // zoom at which one map unit is one screen pixel
+
+  const apply = useCallback((v: View) => {
+    const el = canvas.current;
+    const min = Math.min(1, actual.current);
+    const k = clamp(v.k, min, MAX_ZOOM);
+    const w = el?.clientWidth ?? 0, h = el?.clientHeight ?? 0;
+    // Keep a quarter of the map on screen, so it can not be pushed out of reach.
+    const x = clamp(v.x, w * 0.25 - w * k, w * 0.75);
+    const y = clamp(v.y, h * 0.25 - h * k, h * 0.75);
+    view.current = { x, y, k };
+    const inner = el?.firstElementChild as HTMLElement | null;
+    if (inner) inner.style.transform = `translate(${x}px, ${y}px) scale(${k})`;
+  }, []);
+  const zoomAt = useCallback((px: number, py: number, factor: number) => {
+    const v = view.current;
+    const k = clamp(v.k * factor, Math.min(1, actual.current), MAX_ZOOM);
+    apply({ k, x: px - (px - v.x) * (k / v.k), y: py - (py - v.y) * (k / v.k) });
+  }, [apply]);
+  const centre = useCallback((factor: number) => {
+    const el = canvas.current;
+    if (el) zoomAt(el.clientWidth / 2, el.clientHeight / 2, factor);
+  }, [zoomAt]);
+  const fit = useCallback(() => apply({ x: 0, y: 0, k: 1 }), [apply]);
+  const hundred = useCallback(() => {
+    const el = canvas.current;
+    const k = actual.current;
+    if (el) apply({ k, x: (el.clientWidth - el.clientWidth * k) / 2, y: (el.clientHeight - el.clientHeight * k) / 2 });
+  }, [apply]);
 
   useEffect(() => {
     let cancelled = false;
@@ -40,7 +79,15 @@ export function Topology({ layers, focus, clients = false, ratio = 16 / 9, onSel
         const svg = host.current.querySelector("svg");
         if (!svg) return;
         const box = svg.viewBox.baseVal;
-        setSize([box.width, box.height]);
+        const el = canvas.current;
+        if (el && box.width) {
+          actual.current = Math.max(box.width / Math.max(1, el.clientWidth - 16), 0.01);
+          // On a phone the whole map is a thumbnail: start at a size that can be read.
+          if (el.clientWidth < 700) {
+            const k = clamp(actual.current, 1, 2.5);
+            apply({ k, x: (el.clientWidth - el.clientWidth * k) / 2, y: (el.clientHeight - el.clientHeight * k) / 2 });
+          } else fit();
+        }
         svg.removeAttribute("width");
         svg.removeAttribute("height");
         // Its machines can be selected, so it is a group of things, not a picture.
@@ -64,15 +111,125 @@ export function Topology({ layers, focus, clients = false, ratio = 16 / 9, onSel
     };
   }, [layers.join(","), focus, clients, dark, ratio]);
 
+  // Wheel and trackpad pinch (a wheel with ctrlKey) zoom to the pointer, one pointer drags, two
+  // pinch. A drag that moved never counts as a click on a machine.
+  useEffect(() => {
+    const el = canvas.current;
+    if (!el) return;
+    const at = (e: { clientX: number; clientY: number }) => {
+      const r = el.getBoundingClientRect();
+      return { x: e.clientX - r.left, y: e.clientY - r.top };
+    };
+    const pts = new Map<number, { x: number; y: number }>();
+    let moved = false, dist = 0, lastTap = 0;
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 400 : 1;
+      const p = at(e);
+      zoomAt(p.x, p.y, Math.exp(-e.deltaY * unit * (e.ctrlKey ? 0.01 : 0.0018)));
+    };
+    const onDown = (e: PointerEvent) => {
+      if (e.pointerType === "mouse" && e.button !== 0) return;
+      pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (pts.size === 1) moved = false;
+      dist = 0;
+    };
+    const onMove = (e: PointerEvent) => {
+      const p = pts.get(e.pointerId);
+      if (!p) return;
+      if (pts.size === 1) {
+        const dx = e.clientX - p.x, dy = e.clientY - p.y;
+        if (!moved && Math.abs(dx) + Math.abs(dy) <= DRAG_SLOP) return;
+        moved = true;
+        p.x = e.clientX; p.y = e.clientY;
+        const v = view.current;
+        apply({ ...v, x: v.x + dx, y: v.y + dy });
+      } else if (pts.size === 2) {
+        p.x = e.clientX; p.y = e.clientY;
+        const [a, b] = [...pts.values()];
+        const d = Math.hypot(a.x - b.x, a.y - b.y);
+        const c = at({ clientX: (a.x + b.x) / 2, clientY: (a.y + b.y) / 2 });
+        if (dist) zoomAt(c.x, c.y, d / dist);
+        dist = d;
+        moved = true;
+      }
+    };
+    const onUp = (e: PointerEvent) => {
+      if (!pts.delete(e.pointerId)) return;
+      dist = 0;
+      // The click that may follow a drag comes right after; then it is forgotten, so a drag
+      // that ended outside the map can not swallow a later click.
+      if (pts.size === 0) setTimeout(() => { moved = false; }, 0);
+      if (e.type === "pointerup" && e.pointerType !== "mouse" && !moved && pts.size === 0) {
+        const now = Date.now();
+        if (now - lastTap < DOUBLE_TAP_MS) {
+          const p = at(e);
+          zoomAt(p.x, p.y, 1.6);
+          lastTap = 0;
+        } else lastTap = now;
+      }
+    };
+    const onDouble = (e: MouseEvent) => {
+      const p = at(e);
+      zoomAt(p.x, p.y, 1.6);
+    };
+    // In the capture phase, before the machine's own click handler sees it.
+    const onClick = (e: MouseEvent) => {
+      if (moved) { e.stopPropagation(); e.preventDefault(); }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.target !== el || e.ctrlKey || e.metaKey || e.altKey) return;
+      const v = view.current;
+      if (e.key === "+" || e.key === "=") centre(1.3);
+      else if (e.key === "-") centre(1 / 1.3);
+      else if (e.key === "0") fit();
+      else if (e.key === "ArrowLeft") apply({ ...v, x: v.x + PAN_STEP });
+      else if (e.key === "ArrowRight") apply({ ...v, x: v.x - PAN_STEP });
+      else if (e.key === "ArrowUp") apply({ ...v, y: v.y + PAN_STEP });
+      else if (e.key === "ArrowDown") apply({ ...v, y: v.y - PAN_STEP });
+      else return;
+      e.preventDefault();
+    };
+    el.addEventListener("wheel", onWheel, { passive: false });
+    el.addEventListener("pointerdown", onDown);
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointercancel", onUp);
+    el.addEventListener("dblclick", onDouble);
+    el.addEventListener("click", onClick, true);
+    el.addEventListener("keydown", onKey);
+    return () => {
+      el.removeEventListener("wheel", onWheel);
+      el.removeEventListener("pointerdown", onDown);
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onUp);
+      el.removeEventListener("dblclick", onDouble);
+      el.removeEventListener("click", onClick, true);
+      el.removeEventListener("keydown", onKey);
+    };
+  }, [apply, zoomAt, centre, fit]);
+
   return (
     <div className="topo">
       {error && <div className="banner warn">{error}</div>}
-      <div className="zoom seg" role="group" aria-label={t("Zoom")}>
-        <button aria-pressed={zoom === "fit"} onClick={() => setZoom("fit")}>{t("Fit")}</button>
-        <button aria-pressed={zoom === 1} onClick={() => setZoom(1)}>100 %</button>
+      <div className="zoom" role="group" aria-label={t("Zoom")}>
+        <button onClick={() => centre(STEP)} aria-label={t("Zoom in")} title={t("Zoom in")}>+</button>
+        <button onClick={() => centre(1 / STEP)} aria-label={t("Zoom out")} title={t("Zoom out")}>−</button>
+        <button onClick={fit}>{t("Show all")}</button>
+        <button onClick={hundred}>100 %</button>
       </div>
-      <div className={`canvas${zoom === 1 ? " actual" : ""}`} style={{ aspectRatio: String(ratio), opacity: busy ? 0.5 : 1 }} aria-busy={busy}>
-        <div ref={host} style={zoom === 1 && size[0] ? { width: size[0], height: size[1] } : { position: "absolute", inset: 8 }} />
+      <div
+        ref={canvas}
+        className="canvas"
+        style={{ aspectRatio: String(ratio), opacity: busy ? 0.5 : 1 }}
+        aria-busy={busy}
+        tabIndex={0}
+        data-pannable
+        role="group"
+        aria-label={t("Map. Arrow keys move it, plus and minus zoom, 0 shows everything.")}
+      >
+        <div ref={host} className="zoomed" />
       </div>
     </div>
   );

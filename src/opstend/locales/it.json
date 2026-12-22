@@ -5920,5 +5920,9 @@
  "only {ranges}": "solo {ranges}",
   "Apply the new options of {model}": "Applica le nuove opzioni di {model}",
   "{model} takes its new options at the next load.": "{model} usa le nuove opzioni al prossimo caricamento.",
-  "Apply the new options": "Applica le nuove opzioni"
+  "Apply the new options": "Applica le nuove opzioni",
+ "Zoom in": "Ingrandisci",
+ "Zoom out": "Riduci",
+ "Show all": "Mostra tutto",
+ "Map. Arrow keys move it, plus and minus zoom, 0 shows everything.": "Mappa. Le frecce la spostano, più e meno zoomano, 0 mostra tutto."
 }
