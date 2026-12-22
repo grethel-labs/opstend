@@ -31,6 +31,7 @@ from opstend.i18n import tr, trn
 from opstend.openbao import MOUNT, Unavailable
 from opstend.workloads import ingress
 from opstend.workloads.backends import VM_RUNTIMES, publishes_on_host
+from opstend.workloads.backends.podman import networks_command
 from opstend.workloads.models import Workload
 
 if TYPE_CHECKING:
@@ -332,7 +333,7 @@ async def _forwarder_addresses(rt: Runtime, w: Workload) -> set[str]:
     if runner is None:
         return set()
     name = ingress.container_name(w.id, secretstore.PORT)
-    argv = ["podman", "inspect", "--format", "{{json .NetworkSettings.Networks}}", name]
+    argv = networks_command(name)
     try:
         found = await runner.run(argv, check=False, timeout=60)
         networks = json.loads(found.stdout) if found.code == 0 else {}

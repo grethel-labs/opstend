@@ -515,6 +515,7 @@ ADAPTER_DOCS = {
     "PortSpec.protocol": "`tcp` or `udp`",
     "PortSpec.exposure": "`internal`: only this application's services. `lan`: also your networks. `public`: meant for the internet. With a public entry (see [Publishing an application](../publishing.md)) and a `hostname` it is published when the application is installed, and its port is then open to the entry only; without an entry it is reachable from your networks only. Refused in drafts.",
     "PortSpec.hostname": "Host name the public entry serves this port under, such as `media.example.org`",
+    "PortSpec.proxy_protocol": "`v1`: the forwarder in front of the port sends a PROXY protocol header with the client's address first. Only for software that expects it from the forwarder; without it the software sees the forwarder's address.",
     "VolumeSpec.name": "A plain name; the volume is called `<application>-<name>`",
     "VolumeSpec.path": "Where it appears in the container. System paths are refused.",
     "VolumeSpec.backup": "Whether backups contain it. Set `false` only for caches.",
