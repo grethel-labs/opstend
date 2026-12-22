@@ -264,6 +264,27 @@ avant la mise à jour (étapes 1 et 3) et le retour en arrière en cas d'échec 
 restent inchangés. Si les téléchargements tiennent au moment où elle s'exécute, l'essai a
 lieu quand même.
 
+**Les données restent inscriptibles pour l'application.** Chaque conteneur tourne dans
+son propre espace de noms d'utilisateurs (`--userns=auto`), et ses fichiers appartiennent
+à des identifiants de l'hôte dans la plage que Podman lui a donnée. Un conteneur créé à
+nouveau (une mise à jour, le retour en arrière, un arrêt puis un démarrage, une
+reconstruction) peut recevoir une autre plage, car des plages libérées entre-temps
+déplacent l'endroit où la suivante trouve sa place. OpsTend crée donc le conteneur,
+déplace les fichiers du volume de la plage enregistrée vers la nouvelle (chaque fichier
+garde son utilisateur et son groupe dans le conteneur ; bits set-ID, capacités de
+fichier et ACL suivent), et seulement ensuite le démarre. Jusque-là, le volume est
+fermé à tout conteneur : un démarrage entre-temps (après un redémarrage, par exemple) ne
+peut pas écrire à côté de fichiers à moitié déplacés. Si la tâche s'arrête entre-temps
+(l'hôte redémarre, son agent s'arrête), l'application apparaît en échec et quelqu'un doit
+la démarrer : le démarrage termine d'abord le déplacement et ouvre le volume (un
+conteneur que Podman a démarré au boot est arrêté pour cela). OpsTend ne le fait pas
+encore de lui-même après un tel arrêt brutal. Après l'étape 4, une courte
+vérification écrit puis supprime un fichier dans chaque volume en tant que root du
+conteneur ; si elle échoue, la mise à jour compte comme échouée et revient en arrière
+(étape 5). Là où rien n'a enregistré la plage (des données qui appartiennent déjà à une
+plage que personne n'a notée), OpsTend ne change rien et le dit ; restaurer la sauvegarde
+la plus récente rend aux données leur bon propriétaire.
+
 ## Ce que la copie peut atteindre
 
 La copie reçoit **la même voie de sortie que l'application, et rien de plus** :

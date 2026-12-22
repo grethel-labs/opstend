@@ -258,6 +258,26 @@ una persona che ha effettuato l'accesso a OpsTend. I backup prima dell'aggiornam
 (passi 1 e 3) e il ritorno indietro in caso di errore (passo 5) restano come sono. Se al
 momento dell'esecuzione i download entrano, la prova si fa comunque.
 
+**I dati restano scrivibili per l'applicazione.** Ogni container gira in un proprio
+user namespace (`--userns=auto`) e i suoi file appartengono a ID dell'host
+dell'intervallo che Podman gli ha dato. Un container creato di nuovo (un aggiornamento,
+il ritorno indietro, un arresto e un avvio, una ricostruzione) può ricevere un altro
+intervallo, perché intervalli liberati nel frattempo spostano dove trova posto il
+successivo. Perciò OpsTend crea il container, sposta i file del volume dall'intervallo
+registrato a quello nuovo (ogni file mantiene il suo utente e il suo gruppo nel
+container; bit set-ID, capability dei file e ACL vengono con lui) e solo dopo lo avvia.
+Fino ad allora il volume è chiuso a ogni container, così un avvio nel frattempo (per
+esempio dopo un riavvio) non può scrivere accanto a file spostati a metà. Se il lavoro
+si ferma nel mezzo (l'host si riavvia, il suo agente si ferma), l'applicazione risulta
+fallita e qualcuno deve avviarla: l'avvio completa prima lo spostamento e apre il volume
+(un container che Podman ha avviato al boot viene fermato per questo). OpsTend non lo fa
+ancora da solo dopo un arresto del genere.
+Dopo il passo 4 un breve controllo scrive e cancella un file in ogni volume come root
+del container; se fallisce, l'aggiornamento conta come fallito e torna indietro
+(passo 5). Dove nulla ha registrato l'intervallo (dati che appartengono già a un
+intervallo che nessuno ha annotato), OpsTend non cambia nulla e lo dice; ripristinare il
+backup più recente restituisce ai dati il proprietario giusto.
+
 ## Che cosa può raggiungere la copia
 
 La copia riceve **la stessa via d'uscita dell'applicazione, e niente di più**:

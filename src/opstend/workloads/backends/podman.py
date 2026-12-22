@@ -213,6 +213,7 @@ class PodmanBackend:
         downloads at its start would otherwise find no way out yet and stop.
         """
         proxy = [n for n in names if n.endswith("-egress")]
+        await self.settle(runner, [n for n in names if n not in proxy], check=check)
         for name in proxy:
             await runner.run(["podman", "start", name], check=check, timeout=300)
         if proxy and network:
@@ -240,7 +241,29 @@ class PodmanBackend:
         await runner.run(["podman", "stop", *wait, *names], check=check, timeout=timeout)
 
     async def restart(self, runner: Runner, names: list[str], *, check: bool = True) -> Result:
+        await self.settle(runner, names, check=check)
         return await runner.run(["podman", "restart", *names], check=check, timeout=300)
+
+    async def settle(self, runner: Runner, names: list[str], *, check: bool = True) -> None:
+        """Before containers start: data a plan closed for one of them and did not give
+        to it yet (the agent died or the host rebooted between `prepare` and `follow`)
+        is given to it now (`volume_owner.settle`); otherwise the start would find its
+        data closed. Volumes that wait for nothing are not touched. An agent of an
+        earlier version does not know the command: it closed nothing either."""
+        from opstend.workloads import volume_owner
+
+        for name in names:
+            try:
+                res = await runner.run(
+                    [podman_plans.OPSTEND, "volume-owner"],
+                    check=False,
+                    input_data=podman_plans.volume_owner_request("settle", name, []).encode(),
+                    timeout=900,
+                )
+            except PermissionError:
+                return
+            if res.code == volume_owner.REFUSED and check:
+                raise RuntimeError(volume_owner.explain(res.stderr, name))
 
     async def set_restart_policy(self, runner: Runner, name: str, policy: str) -> int:
         """Change a container's restart policy in place (Podman 5.1 and later); its exit

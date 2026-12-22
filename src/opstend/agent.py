@@ -55,6 +55,7 @@ OPSTEND_COMMANDS = (
     "backup-delete",
     "backup-store",
     "volume-room",
+    "volume-owner",
     "offsite",
     "build-source",
     "host-zfs-boot",

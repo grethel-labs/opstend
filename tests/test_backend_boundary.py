@@ -22,6 +22,7 @@ ALLOWED_PODMAN = {
     "workloads/isolation.py",
     "workloads/requirements.py",
     "workloads/transfer.py",
+    "workloads/volume_owner.py",  # which containers use a volume, and their user ranges
     "workloads/guest_forward.py",  # the forwarder Podman runs inside a guest
     "workloads/relocate.py",  # puts the old Podman forwarders back after a failed move
     "resolver.py",  # Podman's networks and their DNS on this host

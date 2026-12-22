@@ -98,7 +98,8 @@ def test_internal_workload_gets_internal_network_and_ingress_forwarder():
         "--internal",
         "opstend-wl-vault",
     ] in argvs
-    run = next(a for a in argvs if a[:2] == ["podman", "run"] and "vault-app" in a)
+    # A service with volumes is created, given its data, then started (#579).
+    run = next(a for a in argvs if a[:2] == ["podman", "create"] and "vault-app" in a)
     assert "--cap-drop=ALL" in run and "--userns=auto" in run and "--publish" not in run
     assert any("ADMIN_TOKEN" in x for x in run)
     forwarder = next(a for a in argvs if "vault-in-80" in a)
@@ -122,7 +123,7 @@ def test_allowlist_egress_uses_proxy_and_internet_egress_publishes_directly():
         "musicbrainz.org",
         "repo.jellyfin.org",
     ]
-    server = next(c.argv for c in plan if "media-server" in c.argv and c.argv[1] == "run")
+    server = next(c.argv for c in plan if "media-server" in c.argv and c.argv[1] == "create")
     assert "HTTPS_PROXY=http://egress:3128" in server
     kuma = CATALOG["uptime-kuma"].instantiate("kuma", "Kuma", {}, {})
     run = next(c.argv for c in podman_plan(kuma, "10.0.0.5", []) if "kuma-app" in c.argv)

@@ -16,7 +16,7 @@ from opstend.adapters.runner import CommandError, Runner
 from opstend.core.models import Host, HostDevice, Model
 from opstend.i18n import tr
 from opstend.secrets import Vault
-from opstend.workloads import guest_forward, ingress, prep_diagnostics
+from opstend.workloads import guest_forward, ingress, prep_diagnostics, volume_owner
 from opstend.workloads.backends import backend_for, publishes_on_host
 from opstend.workloads.backends import podman as podman_backend
 from opstend.workloads.catalog import Adapter, SettingType
@@ -418,6 +418,9 @@ async def execute(
                 raise RuntimeError(pull_failure(cmd.argv[-1], res.stderr))
             if (taken := bind_failure(res.stderr)) is not None:
                 raise RuntimeError(await port_failure(cmd.describe, taken, runner))
+            if cmd.argv == [OPSTEND, "volume-owner"]:
+                container = json.loads(cmd.stdin_text or "{}").get("container", "")
+                raise RuntimeError(volume_owner.explain(res.stderr, str(container)))
             raise RuntimeError(f"{cmd.describe}: {res.stderr.strip()[:300] or res.code}")
         done.append(cmd)
     return [c.argv for c in done]
@@ -526,6 +529,49 @@ def pull_failure(image: str, stderr: str) -> str:
         image=name,
         reason=reason,
     )
+
+
+# A file the check of the data writes and removes again in each volume. `true`, not `:`:
+# a failed redirection of a special built-in ends the shell before it names the folder.
+WRITE_CHECK = ".opstend-write-check"
+_WRITE_SCRIPT = (
+    'for d; do f="$d/' + WRITE_CHECK + '"; '
+    'true > "$f" && rm -f "$f" || { echo "$d"; exit 1; }; done'
+)
+
+
+async def data_writable(w: Workload, runner: Runner) -> None:
+    """Prove that each service can write into the volumes whose files follow it, as root
+    of its container: that root writes wherever the owner of a file is a user of the
+    container, and nowhere else. An image without a shell cannot say; then the check of
+    `volume_owner` when the container was made is what holds. Raises with what to do."""
+    from opstend.workloads.plan import owned_volumes
+
+    backend = backend_for(w)
+    owned = owned_volumes(w)
+    for s in w.services:
+        volumes = owned.get(w.container(s.name), [])
+        paths = [v.path for v in s.volumes if f"opstend-{w.id}-{v.name}" in volumes]
+        if not paths:
+            continue
+        name = f"{w.id}-write-{pysecrets.token_hex(4)}"
+        argv = backend.one_off_args(
+            w, s, ["sh", "-c", _WRITE_SCRIPT, "sh", *paths], name, user="0:0", timeout=60
+        )
+        try:
+            result = await runner.run(argv, check=False, timeout=120)
+        finally:
+            await backend.discard(runner, [name], force=True)
+        if result.code in (126, 127):  # no shell in the image: it cannot say
+            continue
+        if result.code != 0:
+            where = (result.stdout.strip().splitlines() or [paths[0]])[-1][:120]
+            raise RuntimeError(
+                tr(
+                    "{service} cannot write its data in {path}: the files belong to users its container does not have. The application would not work, so the change was not kept.",
+                    service=s.name, path=where,
+                )
+            )  # fmt: skip
 
 
 async def remove(w: Workload, runner: Runner, purge: bool) -> None:

@@ -150,8 +150,14 @@ def test_pinned_images_are_what_runs():
     w = app(pins={"db": f"docker.io/library/postgres@{OLD}"})
     commands = [" ".join(c.argv) for c in podman_plan(w, "10.0.0.1", [])]
     assert f"podman pull --quiet docker.io/library/postgres@{OLD}" in commands
-    assert any(c.endswith(f"docker.io/library/postgres@{OLD}") and "run" in c for c in commands)
-    assert any(c.endswith("ghcr.io/acme/notes:2.1") and "run" in c for c in commands)
+    # Services with volumes are created first and started after their data follows them.
+    assert any(
+        c.endswith(f"docker.io/library/postgres@{OLD}") and c.startswith("podman create ")
+        for c in commands
+    )
+    assert any(
+        c.endswith("ghcr.io/acme/notes:2.1") and c.startswith("podman create ") for c in commands
+    )
 
 
 # --- deciding -------------------------------------------------------------------------
@@ -301,6 +307,56 @@ async def test_a_version_that_fails_for_real_goes_back_with_its_data(monkeypatch
     restored = [i for i, x in enumerate(log) if f"copy backup:notes/{final['id']}/" in x]
     assert restored and restored[-1] > at(log, "podman rm -f --time 10 --depend notes-web")
     assert store.get("app_update", "notes")["failed"]
+
+
+class LosesItsData(Updating):
+    """The new version comes up and answers, but its data is not its own to write (#579:
+    Podman gave the container another user range)."""
+
+    async def run(self, argv, **kw):
+        from opstend.workloads.manager import WRITE_CHECK
+
+        if "--rm" in argv and any(WRITE_CHECK in a for a in argv) and NEW in argv:
+            self.log.append(f"{self.name}: write check failed")
+            return Result(argv, 1, "/cache\n", "")
+        return await super().run(argv, **kw)
+
+
+async def test_an_update_whose_data_cannot_be_written_goes_back(monkeypatch):
+    log, store, ops = setup(monkeypatch)
+    ops.side("linux:a")[0].runner = LosesItsData(log, "a")
+    with pytest.raises(RuntimeError, match="old version again"):
+        await ops.update("notes", {"web": NEW})
+    assert "a: write check failed" in log
+    after = store.get("workload", "notes")
+    assert after["state"] == "running" and after["services"][1]["image"].endswith(":2.1")
+    assert "cannot write its data in /cache" in str(store.get("app_update", "notes")["failed"])
+    # The data follows each container made again: the new one and, going back, the old one.
+    switch = at(log, "podman rm -f --time 10 --depend notes-web")
+    follows = [x for x in log[switch:] if x.endswith("opstend volume-owner")]
+    assert len(follows) >= 8, follows  # db and web, noted and followed, there and back
+
+
+async def test_an_image_without_a_shell_is_not_failed_by_the_write_check():
+    from opstend.workloads import manager
+
+    seen = []
+
+    class NoShell:
+        async def run(self, argv, **kw):
+            seen.append(argv)
+            if "--rm" in argv:
+                return Result(argv, 127, "", 'executable file "sh" not found')
+            return Result(argv, 0, "", "")
+
+    await manager.data_writable(app(), NoShell())
+    checks = [a for a in seen if "--rm" in a]
+    assert len(checks) == 2  # one per service with a volume of its own
+    db = next(a for a in checks if "/var/lib/postgresql/data" in a)
+    assert "--user=0:0" in db and "--volumes-from" in db and "notes-db" in db
+    names = [a[a.index("--name") + 1] for a in checks]
+    removed = [a[-1] for a in seen if a[:4] == ["podman", "rm", "-f", "--ignore"]]
+    assert removed == names, "no check container stays behind"
 
 
 # --- through the API (demo) ---------------------------------------------------------------
