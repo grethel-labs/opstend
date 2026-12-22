@@ -133,9 +133,15 @@ accident). That is how the AI sessions of the stopgap get the class *first to go
 ## 5. Ceilings for groups
 
 A ceiling is a cgroup v2 limit on a group (`memory.high`: slowed down and reclaimed; and
-`memory.max`: the kernel ends processes **inside the group only**, with
-`memory.oom.group` ending the whole group). This is the answer to 663 small processes: they
-would have hit their own ceiling, and nothing outside it would have been touched.
+`memory.max`: the kernel ends processes **inside the group only**). This is the answer to 663
+small processes: they would have hit their own ceiling, and nothing outside it would have
+been touched.
+
+**What ends together is one container, never the shared slice.** `memory.oom.group` is set on
+each throwaway container's own scope, so a container that runs over its limit is ended
+whole, not half. It is **never** set on the shared throwaway slice. The slice has only
+`MemoryHigh` and `MemoryMax`, and when the slice is full the kernel picks inside it, by score.
+Otherwise one runaway sandbox would take every trial, review and build with it.
 
 What OpsTend can really set, per kind:
 
@@ -202,10 +208,19 @@ once.
 
 | Level | Default | Who acts | What happens |
 | --- | --- | --- | --- |
-| Warning | available below 10 % (at least 4 GiB) for 2 minutes | OpsTend | a notice naming the largest users, the GTT in use, and the classes (#568 point 5). Throwaway work of OpsTend's own (trials, reviews, builds) is stopped through its normal jobs, with the reason; it is throwaway by definition. A setting can turn that off |
+| Warning | available below 10 % (at least 4 GiB) for 2 minutes | OpsTend | a notice naming the largest users, the GTT in use, and the classes (#568 point 5). OpsTend's own work that makes itself again is stopped through its normal jobs, with the reason (rule below). A setting can turn that off |
 | Early action | available below 5 % (at least 2 GiB) | earlyoom, `SIGTERM` | the process with the highest score is asked to end |
 | Last step | available below 2 % (at least 1 GiB) | earlyoom, `SIGKILL` | it is ended |
 | Kernel | nothing left | the kernel | as today, but with the order of section 4 |
+
+**Rule for the warning level: OpsTend stops without asking only what makes itself again.**
+Trials, update reviews, builds and scans are started again by OpsTend on the next attempt, and
+nobody loses work, so they are stopped. Everything else in the throwaway class, the workshop
+above all, is **not** stopped at the warning while a person is in it or a task runs: the
+person or the task gets a notice instead (in the chat and on the task card), with the memory
+numbers and a button to stop or shrink it. An idle workshop with no person and no task is
+stopped like the rest. The early action and the last step (earlyoom) and the kernel still
+follow the order, so the host stays protected if nobody reacts.
 
 The percentages with a floor in GiB make small and large hosts both sensible: 5 % of a 4 GiB
 host is too little to act on, 5 % of 128 GiB is plenty.
@@ -269,7 +284,7 @@ Every change is a **job with a preview** that shows the resulting order table ("
 | Actor | earlyoom; systemd-oomd where it already runs |
 | Reserve for the host | 8 GiB or 10 %, whichever is larger |
 | Warning, early action, last step | 10 % / 5 % / 2 %, floors 4 / 2 / 1 GiB |
-| Stop own throwaway work at the warning | yes |
+| Stop own throwaway work at the warning | yes, only work that makes itself again (6.3) |
 | Throwaway ceiling | `MemoryHigh` 20 %, `MemoryMax` 25 % of the budget |
 | Budget for test VMs (admission) | none (no limit, as today) |
 | Named groups | none |
@@ -292,9 +307,11 @@ any host does this:
 2. **Import as settings:** the hand-made values become the host's settings, so nothing gets
    weaker. The protected VM becomes class *required system services* (it already is by
    derivation); the VMs people work on become *people's machines*; the AI session slice
-   becomes a named group with its two limits and the class *first to go*. Hand rules that
-   OpsTend cannot express (for example "every other VM is a test") are shown with what OpsTend
-   does instead ("unknown, neutral") and the button to mark those VMs.
+   becomes a named group with its two limits and the class *first to go*. The hand rule
+   "every other VM is a test" is not lost: **each guest it covers at the moment of the
+   takeover is proposed in the preview, one by one, as class *test***. Each proposal is an
+   override on that guest and can be deselected before approving. Only guests that appear
+   **later** and that nobody classified are neutral (decision 2).
 3. **Apply** OpsTend's configuration, run the ranker once, **read back** the score of every
    listed process and the limits of every slice.
 4. Only when the read-back matches: **stop the hand timer** and keep a copy of the hand files
@@ -318,8 +335,10 @@ follows the read-back in the same job.
 Each stage has a live test on lab machines. Memory pressure is created **only inside a lab
 VM**, never on a host that carries production:
 
-1. A lab VM as a host with Proxmox nested or plain Debian, a few guests of each class, then a
-   memory eater in the *throwaway* class: the slice ceiling ends it; nothing else is touched.
+1. A lab VM as a host with Proxmox nested or plain Debian, a few guests of each class, and
+   **two** throwaway containers, one of which eats memory: the slice ceiling ends **only that
+   container**, whole; the other throwaway container and everything outside the slice keep
+   running.
 2. The same with 600 small processes in a named group (the case of 2026-12-22): the group's
    ceiling holds, the guests keep running.
 3. A memory eater among *unknown* processes: earlyoom ends the eater at the early level; the
@@ -337,9 +356,9 @@ VM**, never on a host that carries production:
 | # | Question | My recommendation |
 | --- | --- | --- |
 | 1 | Way A (standard parts: kernel order, systemd slices, earlyoom, managed by OpsTend), way B (own guard), or way C (systemd-oomd)? | **A**, with C used where it already runs, and the gentle warning step of B |
-| 2 | Guests OpsTend did not make and nobody classified: neutral, or test (as the stopgap does)? | **Neutral**, listed on the host page to be marked. Guessing "test" can end production on a new host |
+| 2 | Guests OpsTend did not make and nobody classified: neutral, or test (as the stopgap does)? | **Neutral**, listed on the host page to be marked. Guessing "test" can end production on a new host. At the takeover of the stopgap, the guests its rule covers then are proposed one by one as *test* (section 10), so nothing gets weaker there |
 | 3 | Class of the AI engine (model service): required system service, production, or its own between? | **Production**. Zorec works without a model; the Directory and secrets do not work without their VMs |
-| 4 | May OpsTend stop its own throwaway work (trials, reviews, builds) at the warning level without asking? | **Yes**, with a notice; it is throwaway and recreated on the next attempt |
+| 4 | May OpsTend stop its own throwaway work at the warning level without asking? | **Yes, but only what makes itself again** (trials, reviews, builds, scans), with a notice. The workshop with a person in it or a task running is never stopped without asking (rule in 6.3) |
 | 5 | Start again by itself after an intervention? | **Only required system services**, by default; others offered as a button |
 | 6 | Guard on by default on every host, including hosts that already run without problems? | **Yes**: it only adds order and early action; it limits nothing foreign that nobody named |
 | 7 | GTT cap through a kernel option? | **Not now**; offered later as a choice with the effect on models shown |
