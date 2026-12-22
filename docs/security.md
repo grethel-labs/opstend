@@ -426,7 +426,9 @@ An access for an outside application can be limited to networks. OpenBao learns 
 client's address from the forwarder in front of it and believes it only from its own
 container network. Processes on OpenBao's host reach that network too and could claim an
 address: a network limit does not protect against them (role ID and secret ID are still
-needed).
+needed). Other applications' containers are kept out of that network, which is Podman's
+internal kind; the host firewall of OpsTend drops them as well unless a person allowed
+them to reach the local network.
 
 Join tokens are the exception: the one-time secret is replicated so any voter can
 verify the proof; it expires after 30 minutes and is deleted on use.

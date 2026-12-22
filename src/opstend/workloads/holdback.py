@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, Any
 
 from opstend.core.models import NodeState
 from opstend.i18n import tr
-from opstend.workloads import engines, pending, requirements, uses
+from opstend.workloads import engines, ingress, pending, requirements, uses
 
 if TYPE_CHECKING:
     from opstend.runtime import Runtime
@@ -40,6 +40,20 @@ def _engine(data: dict[str, Any]) -> bool:
 
 def _setting_says(data: dict[str, Any], key: str) -> bool:
     return any(isinstance(s, dict) and s.get(key) for s in data.get("settings") or [])
+
+
+def _says_proxy(data: dict[str, Any]) -> bool:
+    return any(
+        p.get("proxy_protocol") for s in data.get("services") or [] for p in s.get("ports") or []
+    )
+
+
+def proxy_wait(names: str) -> str:
+    return tr(
+        "Update OpsTend on these nodes first: {names}. An older version could not read an "
+        "application whose port passes on the client's address.",
+        names=names,
+    )
 
 
 def _kept() -> list[tuple[Callable[[dict[str, Any]], bool], str, Callable[[str], Any]]]:
@@ -114,6 +128,7 @@ def _kept() -> list[tuple[Callable[[dict[str, Any]], bool], str, Callable[[str],
                 names=names,
             ),
         ),
+        (_says_proxy, ingress.PROXY_FEATURE, proxy_wait),
         (
             _requires,
             requirements.FEATURE,
@@ -182,6 +197,12 @@ def hold_back(rt: Runtime, command: dict[str, Any]) -> None:
                     names=", ".join(old),
                 )
             )
+        if (
+            _says_proxy(data)
+            and not _says_proxy(stored)
+            and (old := old_nodes(rt, ingress.PROXY_FEATURE))
+        ):
+            raise HeldBack(proxy_wait(", ".join(old)))
         definition = data.get("definition")
         if not isinstance(definition, dict):
             return

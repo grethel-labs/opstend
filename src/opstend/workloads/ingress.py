@@ -23,6 +23,9 @@ CONFIG_PATH = "/usr/local/etc/haproxy/haproxy.cfg"
 # does not schedule it; `probe` still runs the check itself.)
 HEALTH_EVERY = "60s"
 
+# A node knows the `proxy_protocol` key of a port (see `workloads.holdback`).
+PROXY_FEATURE = "port-proxy-protocol"
+
 
 def ports(w: Workload) -> list[tuple[ServiceSpec, PortSpec]]:
     if Egress(w.network.egress) == Egress.INTERNET:
