@@ -343,7 +343,7 @@ en la pestaña **Versiones** de la aplicación:
 | # | Paso | Sin modelo | Con el modelo de Zorec |
 | --- | --- | --- | --- |
 | 1 | Encontrado | las imágenes exactas, por digest | lo mismo |
-| 2 | Notas | líneas marcadas por las reglas de palabras clave; en una versión más reciente una línea marcada te espera | las notas se leen en un formulario: rupturas, pasos a mano, ajustes nuevos, migraciones, cada uno citando su línea |
+| 2 | Notas | líneas marcadas por las reglas de palabras clave; en una versión más reciente una línea marcada te espera | lo mismo, y las notas se leen en un formulario: rupturas, pasos a mano, ajustes nuevos, cosas trasladadas, migraciones, cada uno citando su línea; lo que nombra te espera, también en una corrección |
 | 3 | Función | copia de seguridad, la versión nueva en una copia, las comprobaciones del adaptador, sondas contra la versión en marcha y la copia | además sondas que elige Zorec y un juicio de los registros de la copia |
 | 4 | Seguridad | derechos comparados con la versión en marcha, análisis de imágenes, hallazgos nuevos | lo mismo; deciden las reglas |
 | 5 | Adaptador | se omite | si el paso 3 falló: hasta tres versiones nuevas del adaptador (`<version>+zorec.<n>`), los pasos 3 y 4 otra vez con cada una |
@@ -356,6 +356,16 @@ algo necesita a una persona (derechos más amplios o una versión principal sin 
 interruptor, un paso a mano, un ajuste nuevo, un hallazgo nuevo, un modelo que encontró
 errores en los registros, ninguna prueba posible). *Fallida*: la prueba, una comprobación o
 una sonda falló y ningún adaptador adaptado lo arregló.
+
+**Las reglas de palabras clave y el modelo se suman.** Las reglas se aplican con o sin
+modelo. Un modelo puede añadir un motivo para esperar, nunca quitarlo: una línea que las
+reglas marcan en las notas de una versión más reciente te espera aunque el modelo no nombre
+nada. Las reglas no distinguen un paso de una corrección, así que una línea como «Fixed an
+upgrade failure of migration 127» también espera. En las notas de una corrección, una línea
+que solo marcan las reglas se muestra, pero no espera. Una condición sin palabra clave («pon
+X para conservar Y») solo la encuentra un modelo que la nombre. Que una revisión espere por
+lo que nombró el modelo está cubierto por pruebas automáticas con notas grabadas; ninguna
+ejecución con un modelo real lo ha mostrado todavía.
 
 **Las sondas** son de tipos fijos: `http` (un GET con estado y texto esperados), `tcp`,
 `command` (una de las comprobaciones propias del adaptador, nunca un comando libre), `page`
@@ -388,7 +398,7 @@ la fuente vuelve a prevalecer.
   recortados a una longitud fija y cercados como texto no fiable. Durante una revisión Zorec
   no tiene herramientas.
 - **Responder en formularios:** el formulario de notas, una lista de sondas, un juicio de
-  los registros, un borrador de adaptador. Un elemento solo cuenta si cita una línea real;
+  los registros, un borrador de adaptador. Un elemento solo cuenta si cita una línea real o parte de ella;
   una sonda solo si encaja con su tipo y con la aplicación. Una respuesta que no encaja dos
   veces no cuenta, y el paso sigue como sin modelo.
 - **Nunca:** un shell en un host, una petición fuera de la aplicación, un cambio en la
@@ -396,7 +406,7 @@ la fuente vuelve a prevalecer.
   regla.
 - **Qué modelo:** como para redactar adaptadores (**Ajustes, IA**): un modelo fuera de tu
   red solo con el permiso de enviar fuera datos de la flota. Una revisión con modelo a la
-  vez; el informe nombra el modelo.
+  vez; el informe nombra el modelo solo si la revisión usó al menos una de sus respuestas.
 
 **Las notificaciones** avisan cuando una actualización te espera, se adoptó o se revirtió
 (nombrando lo que una versión puede hacer de más) y, si lo activas, cuando una está

@@ -130,7 +130,7 @@ One review per application and offered version, a replicated document. Steps:
 | # | Step | Without a model | With Zorec's model |
 | --- | --- | --- | --- |
 | 1 | **Found** | the offer of today: exact images by digest, kind, signature and origin where the source signs | the same |
-| 2 | **Notes** | release notes and advisories fetched; keyword marks | reads the notes as data and answers a fixed form: breaking changes, manual steps, new settings, changed ports or paths, data migrations, each with the line it rests on |
+| 2 | **Notes** | release notes and advisories fetched; keyword marks | the same marks, and reads the notes as data and answers a fixed form, which adds to them: breaking changes, manual steps, new settings, changed ports or paths, data migrations, each with the line it rests on |
 | 3 | **Function** | backup, the new version on a copy, the adapter's checks, stays up | plus probes Zorec chooses from fixed kinds, each run against **both** the running version and the copy, and a judgement of the copy's logs |
 | 4 | **Security** | rights compared (`redefine.widens`, the adapter-to-adapter form of the rules `redefine.describe` has today; it is also part of the follow design, and whichever is built first adds it), image scan of the new images, advisories of the new version against the running one | plus a judgement of new findings in plain words; the rules decide, the model only explains |
 | 5 | **Adapter** | skipped; a failed step 3 ends the review | when step 2 or 3 says the adapter no longer fits: a new adapter version is drafted, checked, and steps 3 and 4 run again with it (at most three drafts) |

@@ -349,7 +349,7 @@ répondent `409`.
 | # | Étape | Sans modèle | Avec le modèle de Zorec |
 | --- | --- | --- | --- |
 | 1 | Trouvé | les images exactes, par digest | pareil |
-| 2 | Notes | lignes marquées par les règles de mots-clés ; pour une version plus récente, une ligne marquée vous attend | les notes sont lues dans un formulaire : ruptures, étapes à la main, nouveaux réglages, migrations, chacun citant sa ligne |
+| 2 | Notes | lignes marquées par les règles de mots-clés ; pour une version plus récente, une ligne marquée vous attend | pareil, et les notes sont lues dans un formulaire : ruptures, étapes à la main, nouveaux réglages, éléments déplacés, migrations, chacun citant sa ligne ; ce qu'il nomme vous attend, même pour un correctif |
 | 3 | Fonction | sauvegarde, la nouvelle version sur une copie, les vérifications de l'adaptateur, des sondes contre la version en service et la copie | plus des sondes que Zorec choisit, et un jugement des journaux de la copie |
 | 4 | Sécurité | droits comparés avec la version en service, analyse des images, nouvelles découvertes | pareil ; les règles décident |
 | 5 | Adaptateur | sautée | si l'étape 3 a échoué : jusqu'à trois nouvelles versions de l'adaptateur (`<version>+zorec.<n>`), les étapes 3 et 4 de nouveau avec chacune |
@@ -363,6 +363,17 @@ version majeure sans son interrupteur, une étape à la main, un nouveau réglag
 nouvelle découverte, un modèle qui a trouvé des erreurs dans les journaux, aucun essai
 possible). *Échoué* : l'essai, une vérification ou une sonde a échoué et aucun adaptateur
 adapté ne l'a réparé.
+
+**Les règles de mots-clés et le modèle s'additionnent.** Les règles s'appliquent avec ou
+sans modèle. Un modèle peut ajouter une raison d'attendre, jamais en retirer une : une ligne
+que les règles marquent dans les notes d'une version plus récente vous attend même si le
+modèle ne nomme rien. Les règles ne distinguent pas une étape d'un correctif ; une ligne
+comme « Fixed an upgrade failure of migration 127 » attend donc aussi. Dans les notes d'un
+correctif, une ligne marquée par les seules règles est montrée, mais n'attend pas. Une
+condition sans mot-clé (« définissez X pour garder Y ») n'est trouvée que par un modèle qui
+la nomme. Qu'un examen attende à cause de ce que le modèle a nommé est couvert par des tests
+automatiques avec des notes enregistrées ; aucun essai avec un vrai modèle ne l'a encore
+montré.
 
 **Les sondes** sont de types fixes : `http` (un GET avec un statut et un texte attendus),
 `tcp`, `command` (une des vérifications propres à l'adaptateur, jamais une commande libre),
@@ -397,14 +408,15 @@ prochaine version de la source l'emporte de nouveau.
   pendant un examen.
 - **Répondre dans des formulaires :** le formulaire des notes, une liste de sondes, un
   jugement des journaux, un brouillon d'adaptateur. Un élément ne compte que s'il cite une
-  vraie ligne ; une sonde seulement si elle convient à son type et à l'application. Une
+  vraie ligne ou une partie de celle-ci ; une sonde seulement si elle convient à son type et à l'application. Une
   réponse qui ne convient pas deux fois ne compte pas, et l'étape continue comme sans modèle.
 - **Jamais :** un shell sur un hôte, une requête hors de l'application, un changement de
   l'application en service, l'approbation d'une *mise à jour sans essai*, un changement de
   sa propre règle.
 - **Quel modèle :** comme pour rédiger des adaptateurs (**Réglages, IA**) : un modèle hors
   de votre réseau seulement avec la permission d'envoyer des données de la flotte. Un
-  examen avec modèle à la fois ; le rapport nomme le modèle.
+  examen avec modèle à la fois ; le rapport ne nomme le modèle que si l'examen a
+  utilisé au moins une de ses réponses.
 
 **Les notifications** disent quand une mise à jour vous attend, a été reprise ou annulée
 (en nommant ce qu'une version peut faire de plus), et, si vous l'activez, quand une est

@@ -316,7 +316,7 @@ in the application's **Versions** tab:
 | # | Step | Without a model | With Zorec's model |
 | --- | --- | --- | --- |
 | 1 | Found | the exact images, by digest | the same |
-| 2 | Notes | lines marked by the keyword rules; for a newer version a marked line waits for you | the notes are read into a form: breaking changes, steps by hand, new settings, migrations, each quoting its line |
+| 2 | Notes | lines marked by the keyword rules; for a newer version a marked line waits for you | the same, and the notes are read into a form: breaking changes, steps by hand, new settings, things that moved, migrations, each quoting its line; whatever it names waits for you, for a fix too |
 | 3 | Function | backup, the new version on a copy, the adapter's checks, probes against the running version and the copy | plus probes Zorec chooses, and a judgement of the copy's logs |
 | 4 | Security | rights compared with the running version, image scan, new findings | the same; the rules decide |
 | 5 | Adapter | skipped | when step 3 failed: up to three new versions of the adapter (`<version>+zorec.<n>`), steps 3 and 4 again with each |
@@ -328,6 +328,15 @@ by hand or new required setting named. *Waits*: something needs a person (wider 
 a major version without its switch, a step by hand, a new setting, a new finding, a model
 that found errors in the logs, no trial possible). *Failed*: the trial, a check or a probe
 failed and no adapted adapter fixed it.
+
+**Keyword rules and the model add up.** The keyword rules run with or without a model. A
+model can add a reason to wait, never remove one: a line the rules mark in the notes of a
+newer version waits for you even when the model names nothing. The rules do not tell a step
+from a fix, so a line such as "Fixed an upgrade failure of migration 127" waits too. In
+the notes of a fix, a line only the rules mark is shown but does not wait. A condition
+without a keyword ("set X to keep Y") is found only by a model that names it. That a
+review waits because of what the model named is covered by automated tests with recorded
+notes; no live run with a real model has shown it yet.
 
 **Probes** are of fixed kinds: `http` (a GET with an expected status and text), `tcp`,
 `command` (one of the adapter's own checks, never a free command), `page` (the start page
@@ -357,14 +366,14 @@ runs the adapted definition, and the next version from the source wins again.
 - **Read as data:** release notes, the copy's logs, the probes' answers, cut to a fixed
   length and fenced as untrusted text. Zorec has no tool during a review.
 - **Answer in forms:** the notes form, a list of probes, a judgement of logs, an adapter
-  draft. An item counts only where it quotes a real line; a probe only when it fits its
+  draft. An item counts only where it quotes a real line or a part of one; a probe only when it fits its
   kind and the application. An answer that does not fit twice counts as none, and the step
   goes on as without a model.
 - **Never:** a shell on a host, a request outside the application, a change to the running
   application, an approval of *update without a trial*, a change of its own rule.
 - **Which model:** as for drafting adapters (**Settings, AI**): a model outside your
   network only with the permission to send fleet data out. One review with a model at a
-  time; the report names the model.
+  time; the report names the model only when the review used at least one of its answers.
 
 **Notifications** tell when an update waits for you, was taken over or was taken back
 (naming what a version may do more), and, if you switch it on, when one is scheduled

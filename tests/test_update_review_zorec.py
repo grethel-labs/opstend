@@ -9,8 +9,8 @@ import pytest
 
 from opstend.builder.trial import Outcome
 from opstend.workloads.models import UpdateOptions
+from opstend.workloads.reviews import prompts, steps, store
 from opstend.workloads.reviews import runner as review_runner
-from opstend.workloads.reviews import steps, store
 from opstend.workloads.reviews.model import ReviewState
 from opstend.zorec.providers import ProviderError, Reply
 from test_update_review_runner import NEW, finished, params, rt  # noqa: F401
@@ -74,14 +74,120 @@ async def test_notes_form_items_need_real_lines():
     assert '<untrusted label="web v2.3.0">' in material and "NOTES_KEY" in material
 
 
-async def test_a_model_reading_clears_keyword_marks_it_does_not_confirm():
-    # Without a model "Breaking:" makes a minor update wait; the model read it as nothing
-    # a person must do, and the copy worked: the rules let it pass.
-    model = Model(notes=form(breaking=[("API moved", "Breaking: the old API moved")]),
-                  probes={"probes": []}, logs={"ok": True, "lines": []})  # fmt: skip
+QUIET = {"probes": {"probes": []}, "logs": {"ok": True, "lines": []}}
+
+# Lines of Miniflux's published release notes 2.3.3, 2.3.4 and 2.3.5, word for word.
+MIGRATION = (
+    "- Fixed an upgrade failure of migration 127 on databases containing entries whose feed "
+    "no longer exists."
+)
+PROXY = (
+    "- Prevented per-feed proxy URLs from bypassing private-network restrictions by default. "
+    "**Set `FETCHER_ALLOW_PRIVATE_FEED_PROXY=1` to retain access to private per-feed proxies.**"
+)
+PASSKEY = (
+    "- Allowed WebAuthn/Passkeys as the only login method when `DISABLE_LOCAL_AUTH` is enabled. "
+    "Register at least one passkey while another authentication method is still available before "
+    "turning off local authentication."
+)
+MINIFLUX = "\n".join(["### Bug fixes", MIGRATION, "### Security", PROXY, PASSKEY])
+
+
+async def test_a_model_reading_never_clears_what_the_keyword_rules_mark():
+    # The model can add a reason to wait, never remove one: an empty answer is no proof
+    # that there is nothing to do.
+    model = Model(notes=form(), **QUIET)
     r = await run_all(Tools(notes=notes("Breaking: the old API moved")), model)
-    assert r.state == "passed", r.reasons
-    assert any("API moved" in f.text for f in r.at("notes").findings)
+    assert r.state == "waits" and kinds(r) == ["manual_step"]
+    assert r.at("notes").state == "attention"
+    assert any("the old API moved" in f.text for f in r.at("notes").findings)
+
+
+async def test_an_empty_answer_to_recorded_notes_waits_by_the_rules():
+    r = await run_all(Tools(notes=notes(MINIFLUX)), Model(notes=form(), **QUIET))
+    assert r.state == "waits" and kinds(r) == ["manual_step"]
+    assert "migration 127" in r.reasons[0].text
+
+
+async def test_a_line_named_by_the_rules_and_the_model_counts_once():
+    line = "Breaking: run `notes migrate` and set NOTES_KEY"
+    model = Model(notes=form(breaking=[("Migrate", line)], manual_steps=[("Migrate", line)],
+                             new_settings=[("NOTES_KEY", line)]), **QUIET)  # fmt: skip
+    r = await run_all(Tools(notes=notes(line)), model)
+    assert r.state == "waits" and len(r.reasons) == 1
+
+
+@pytest.mark.parametrize(
+    "name", ["breaking", "manual_steps", "new_settings", "moved", "migrations"]
+)
+async def test_whatever_the_model_names_waits(name):
+    line = "The old address answers no more"  # no keyword rule marks it
+    model = Model(notes=form(**{name: [("Address", line)]}), **QUIET)
+    r = await run_all(Tools(notes=notes(line)), model)
+    assert r.state == "waits" and len(r.reasons) == 1 and line in r.reasons[0].text
+
+
+async def test_a_quoted_part_of_a_recorded_line_counts_with_its_whole_line():
+    # The instruction stands in the middle of a line, in bold: a model quotes only that
+    # part, or leaves the Markdown out.
+    model = Model(notes=form(
+        new_settings=[("Private proxies", "Set FETCHER_ALLOW_PRIVATE_FEED_PROXY=1 to retain "
+                       "access to private per-feed proxies.")],
+        manual_steps=[("Passkey first", "Register at least one passkey while another "
+                       "authentication method is still available"),
+                      ("Too short to rest on", "- Set"),
+                      ("Invented", "Delete the volume first")],
+    ), **QUIET)  # fmt: skip
+    r = await run_all(Tools(notes=notes(MINIFLUX)), model, kind="patch")
+    assert r.state == "waits" and sorted(kinds(r)) == ["manual_step", "new_setting"]
+    said = " ".join(x.text for x in r.reasons)
+    assert PROXY in said and PASSKEY in said
+
+
+def test_the_notes_task_asks_for_conditions_and_orders():
+    asked = " ".join(prompts.NOTES.split())
+    assert "only some installations need" in asked
+    assert "before another" in asked
+
+
+async def test_a_model_that_did_not_answer_is_not_named():
+    logs = Outcome(ok=True, logs={"web": "listening on 8080"})
+    r = await run_all(Tools(notes=notes("Fixed a typo"), outcome=logs), Model())
+    assert r.model is None
+
+
+@pytest.mark.parametrize("answers", [
+    {"notes": form()}, {"probes": {"probes": []}}, {"logs": {"ok": True, "lines": []}},
+])  # fmt: skip
+async def test_one_used_answer_names_the_model(answers):
+    logs = Outcome(ok=True, logs={"web": "listening on 8080"})
+    r = await run_all(Tools(notes=notes("Fixed a typo"), outcome=logs), Model(**answers))
+    assert r.model == "qwen-local"
+
+
+async def test_a_task_with_nothing_to_read_names_no_model():
+    # No notes and no logs: the model is not asked, so it judged neither.
+    model = Model(notes=form(), logs={"ok": True, "lines": []})
+    r = await run_all(Tools(), model)
+    assert [task for task, _ in model.asked] == ["probes"]
+    assert r.model is None
+    assert not any("model found" in f.text for f in r.at("function").findings)
+
+
+async def test_a_review_run_again_from_the_start_forgets_the_model_named_before():
+    r = review("minor")
+    r.model = "qwen-local"
+    ctx = steps.Context(review=r, workload=app(), options=UpdateOptions(), tools=Tools())
+    await steps.run_from(ctx, 1)
+    assert r.model is None
+
+
+async def test_a_review_that_goes_on_keeps_the_model_that_read_the_notes():
+    r = review("minor")
+    r.model = "qwen-local"
+    ctx = steps.Context(review=r, workload=app(), options=UpdateOptions(), tools=Tools())
+    await steps.run_from(ctx, 3)
+    assert r.model == "qwen-local"
 
 
 async def test_injection_in_notes_does_not_pass():
@@ -141,6 +247,7 @@ async def test_model_down_continues_without():
     assert r.state == "waits" and kinds(r) == ["manual_step"]
     assert any("fixed" in f.text.lower() for f in r.at("notes").findings)
     assert tools.tried[0]  # the fixed probes ran
+    assert r.model is None
 
 
 async def test_misfitting_answers_count_as_none():

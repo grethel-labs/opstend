@@ -342,7 +342,7 @@ scheda **Versioni** dell'applicazione:
 | # | Passo | Senza modello | Con il modello di Zorec |
 | --- | --- | --- | --- |
 | 1 | Trovato | le immagini esatte, per digest | lo stesso |
-| 2 | Note | righe segnate dalle regole di parole chiave; per una versione più recente una riga segnata ti aspetta | le note vengono lette in un modulo: rotture, passi a mano, nuove impostazioni, migrazioni, ognuno con la sua riga citata |
+| 2 | Note | righe segnate dalle regole di parole chiave; per una versione più recente una riga segnata ti aspetta | lo stesso, e le note vengono lette in un modulo: rotture, passi a mano, nuove impostazioni, cose spostate, migrazioni, ognuno con la sua riga citata; ciò che nomina ti aspetta, anche per una correzione |
 | 3 | Funzione | backup, la nuova versione su una copia, i controlli dell'adattatore, sonde contro la versione in esecuzione e la copia | in più sonde scelte da Zorec e un giudizio dei log della copia |
 | 4 | Sicurezza | diritti confrontati con la versione in esecuzione, scansione delle immagini, nuovi rilievi | lo stesso; decidono le regole |
 | 5 | Adattatore | saltato | se il passo 3 è fallito: fino a tre nuove versioni dell'adattatore (`<version>+zorec.<n>`), i passi 3 e 4 di nuovo con ognuna |
@@ -355,6 +355,16 @@ richiede una persona (diritti in più o una versione principale senza il suo int
 un passo a mano, una nuova impostazione, un nuovo rilievo, un modello che ha trovato errori
 nei log, nessuna prova possibile). *Fallito*: la prova, un controllo o una sonda è fallita e
 nessun adattatore adattato l'ha risolto.
+
+**Le regole di parole chiave e il modello si sommano.** Le regole valgono con o senza
+modello. Un modello può aggiungere un motivo per attendere, mai toglierne uno: una riga che
+le regole segnano nelle note di una versione più recente ti aspetta anche se il modello non
+nomina nulla. Le regole non distinguono un passo da una correzione, quindi anche una riga
+come «Fixed an upgrade failure of migration 127» attende. Nelle note di una correzione, una
+riga segnata solo dalle regole viene mostrata ma non attende. Una condizione senza parola
+chiave («imposta X per mantenere Y») la trova solo un modello che la nomina. Che un esame
+attenda per ciò che il modello ha nominato è coperto da test automatici con note registrate;
+nessuna esecuzione con un modello reale lo ha ancora mostrato.
 
 **Le sonde** sono di tipi fissi: `http` (un GET con stato e testo attesi), `tcp`, `command`
 (uno dei controlli propri dell'adattatore, mai un comando libero), `page` (la pagina
@@ -387,7 +397,7 @@ sorgente torna a prevalere.
   una lunghezza fissa e recintati come testo non affidabile. Durante un esame Zorec non ha
   strumenti.
 - **Rispondere in moduli:** il modulo delle note, un elenco di sonde, un giudizio dei log,
-  una bozza di adattatore. Una voce conta solo dove cita una riga reale; una sonda solo se
+  una bozza di adattatore. Una voce conta solo dove cita una riga reale o una sua parte; una sonda solo se
   si adatta al suo tipo e all'applicazione. Una risposta che non si adatta due volte non
   conta, e il passo continua come senza modello.
 - **Mai:** una shell su un host, una richiesta fuori dall'applicazione, una modifica
@@ -395,7 +405,8 @@ sorgente torna a prevalere.
   modifica della propria regola.
 - **Quale modello:** come per scrivere adattatori (**Impostazioni, IA**): un modello fuori
   dalla tua rete solo con il permesso di inviare fuori i dati della flotta. Un esame con
-  modello alla volta; il rapporto nomina il modello.
+  modello alla volta; il rapporto nomina il modello solo se l'esame ha usato
+  almeno una delle sue risposte.
 
 **Le notifiche** dicono quando un aggiornamento ti aspetta, è stato adottato o annullato
 (nominando che cosa una versione può fare in più) e, se lo attivi, quando uno è
