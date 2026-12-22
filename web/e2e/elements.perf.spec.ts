@@ -15,7 +15,7 @@ import { room } from "./speed";
 // the measurements. On a slower machine each budget grows by as much as `reference` takes
 // longer; on a faster one it stays. So a slow runner alone is no failure, slower code is:
 // the last test proves it with versions made slow on purpose. JSON has a reference of its own
-// (a fixed text of the same form), because runners are slower at it than at arithmetic.
+// (a fixed text of the same form), because a runner is slower at it by another factor than at arithmetic.
 // Where the budgets block and where only a collapse does is decided in speed.ts.
 const ELEMENTS = 5_000;
 const RUNS = 50;
@@ -42,14 +42,28 @@ async function open(tab: Page): Promise<CDPSession> {
   await cdp.send("Emulation.setCPUThrottlingRate", { rate: 4 });
   atRest = await tab.evaluate((entries) => {
     // Only arithmetic, long enough that the pauses of the slowed processor even out. Work with
-    // objects was tried: its time doubled from one test to the next on the same machine.
-    const work = () => {
-      let n = 1;
-      for (let i = 0; i < 2_000_000; i++) n = (Math.imul(n ^ (n >>> 15), 1103515245) + i) | 0;
+    // objects was tried: its time doubled from one test to the next on the same machine. Many
+    // calls of a short loop, not one long loop: the browser left that one half optimised in
+    // some tests, and it took four times as long there.
+    const step = (from: number) => {
+      let n = from;
+      for (let i = 0; i < 1_000; i++) n = (Math.imul(n ^ (n >>> 15), 1103515245) + i) | 0;
       return n;
     };
-    // As many entries as are measured, in the form the design gives them.
-    const fixed = Array.from({ length: entries }, (_, i) => ({ id: `many/${i}`, parent: "many", kind: "fact", name: "Fact", marks: [], actions: [], value: String(i) }));
+    const work = () => {
+      let n = 1;
+      for (let i = 0; i < 2_000; i++) n = step(n);
+      return n;
+    };
+    // As many entries as are measured, in the form the design gives them, after the rest of the
+    // page. Names put together from parts ("important circle") are written on a slower way by
+    // the browser, but only from 13 characters on; seven of these here are, as on the page.
+    const entry = (parent: string, i: number, name: string) => ({ id: `${parent}/${i}`, parent, kind: "fact", name, marks: [], actions: [], value: String(i) });
+    const joined = ["important", "edited", "missing", "problem", "new", "done"].flatMap((kind) => ["box", "pill", "circle", "row"].map((shape) => `${kind} ${shape}`));
+    const fixed = [
+      ...Array.from({ length: 104 }, (_, i) => entry("rest", i, joined[i] ?? "Guest")),
+      ...Array.from({ length: entries }, (_, i) => entry("many", i, "Fact")),
+    ];
     let kept = 0; // read, so that the work is not left out
     const timed = (job: () => number) => () => { const start = performance.now(); kept ^= job(); return performance.now() - start; };
     const [reference, jsonReference] = [timed(work), timed(() => JSON.stringify(fixed).length)];
@@ -76,8 +90,8 @@ const inRounds = (times: number[]) => {
 };
 
 /** The middle and the 95th percentile of the quietest round, against the budget for this
- * machine. The quietest round of the reference counts too, or the page at rest if that was faster:
- * once in CI the reference alone took four times as long all through one test. */
+ * machine. The quietest round of the reference counts too, or the page at rest if that was faster,
+ * so a disturbance widens no budget. */
 function judge(times: number[], references: number[], budget: number, work: Work = "arithmetic") {
   const high95 = (sorted: number[]) => sorted[Math.ceil(sorted.length * 0.95) - 1];
   const [sorted] = inRounds(times).sort((a, b) => high95(a) - high95(b));
