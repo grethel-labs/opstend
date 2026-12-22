@@ -373,6 +373,13 @@ iniziale e fino a dieci link che nomina dentro l'applicazione, ognuno sotto 500)
 ognuna parte dalla rete propria dell'applicazione, verso la copia e, in sola lettura, verso
 l'applicazione in esecuzione. I reindirizzamenti non vengono seguiti.
 
+Una versione nuova può passare un servizio da HTTP a HTTPS. Una sonda lo segue solo se la
+porta vecchia non c'è più, il servizio ha esattamente una porta TCP nella versione nuova e
+quella porta risponde in HTTPS con un certificato dell'autorità che il servizio stesso
+indica (l'azione `connection` dell'adattatore). Il rapporto indica allora porta e
+protocollo. In ogni altro caso la sonda fallisce e decide una persona; così anche nei
+container Proxmox, dove OpsTend sonda solo in HTTP.
+
 **L'adozione.** Un esame superato pianifica il lavoro di aggiornamento di oggi per la
 prossima finestra di manutenzione. Mantiene la sua categoria (correzioni o versioni più
 recenti); la policy lo approva grazie all'esame, mentre l'arresto di emergenza, i budget,

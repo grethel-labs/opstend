@@ -345,6 +345,13 @@ status and shape on the running version and the copy). At most twenty; each runs
 inside the application's own network, against the copy and, read-only, against the
 running application. Redirects are not followed.
 
+A new version may move a service from plain HTTP to HTTPS. A probe follows it only when the
+old port is gone, the service has exactly one TCP port in the new version, and that port
+answers over HTTPS with a certificate of the authority the service itself names (the
+adapter's action `connection`). The report then names both the port and the protocol. In
+any other case the probe fails and a person decides; so it does in Proxmox containers,
+where OpsTend probes plain HTTP only.
+
 **The takeover.** A passed review schedules the update job of today for the next
 maintenance window. It keeps its category (fixes or newer versions); the policy approves
 it because of the review, while the kill switch, budgets, cooldowns and the window still

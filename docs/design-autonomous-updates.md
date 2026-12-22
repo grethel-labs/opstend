@@ -165,6 +165,11 @@ Zorec proposes at most twenty probes. They are validated against the kinds, run 
 against the copy and, read-only, against the running application (GET and the adapter's check commands
 only), with the time-outs of checks. No request leaves the application's seal.
 
+A probe follows a service to another port or to HTTPS only when nothing is left to guess.
+For HTTPS: the old port is gone, the service has exactly one TCP port in the new version,
+and it answers with a certificate of the authority that the copy's own action `connection`
+names. The answer is compared as over HTTP. Otherwise the probe fails.
+
 ### Adapting the adapter
 
 When the notes or the trial say the definition no longer fits (a new environment variable,

@@ -65,12 +65,21 @@ class LiveTools:
         host = linux.get(self.w.host_id or "")
         return host.runner if host is not None else None
 
+    def _connection(self) -> Any:
+        """The action of the version on trial that names its certificate authority. An
+        update of the images alone keeps its ports: no probe has to follow one."""
+        from opstend import vulndata
+
+        if self.draft is None and self.review.kind != "adapter":
+            return None
+        return vulndata.connection_action(self.draft or self._adapter())
+
     async def try_copy(self, specs: list[ProbeSpec]) -> TrialResult:
         backend: Any = self.rt.backend
         ops = backend.backup_ops()
 
         async def inspect(copy: Workload, runner: Any) -> list[ProbeRun]:
-            return await probes.run(specs, copy, runner)
+            return await probes.run(specs, copy, runner, connection=self._connection())
 
         try:
             if self.draft is not None:
