@@ -88,6 +88,8 @@ Application updates today ([Application updates](app-updates.md)) are safe but n
   recorded with the actor `zorec`.
 - Only the leader writes (`rt.write`). The review survives a change of leader: its state
   is in the replicated store, and a review that was under way starts its step again.
+  A node that lost the lead, or that leads without hearing a majority, stops its own runs
+  within about a second, discards their copies and saves nothing more of them.
 - Models: the review uses Zorec's model by the existing settings (`zorec/settings.py`),
   including whether data may leave the network. An application whose data may not leave
   the network is reviewed by a local model or without one.

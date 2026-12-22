@@ -1028,6 +1028,11 @@ class Runtime:
         self._tasks.append(asyncio.create_task(self._loop(self._watch_model_table, 600.0)))
         self._tasks.append(asyncio.create_task(self._loop(self.builds.recover, 15.0)))
         self._tasks.append(asyncio.create_task(self._loop(self.reviews.recover, 15.0)))
+        # Also without a leader: a node cut off from the others stops what it ran.
+        stop = self.reviews.stop_without_lead
+        self._tasks.append(
+            asyncio.create_task(self._loop(stop, 1.0, leader_only=False, without_leader=True))
+        )
         self._tasks.append(asyncio.create_task(self._loop(self.catalog_trials.recover, 15.0)))
         if not self.demo:
             self._tasks.append(

@@ -1,8 +1,9 @@
 """Reviews as background work of the leader (job `app.update.review`, as `adapter.build`).
 
 `begin` stores a review and runs it; a new leader runs the step that was under way again
-(`recover`). `follow` keeps each open review in step with its takeover job: the job the
-policy made for a passed review, when it is to run, and how it ended."""
+(`recover`), and a node that lost the lead stops its own runs (`stop_without_lead`).
+`follow` keeps each open review in step with its takeover job: the job the policy made for
+a passed review, when it is to run, and how it ended."""
 
 from __future__ import annotations
 
@@ -13,6 +14,7 @@ from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
+from opstend.cluster.consensus import Role
 from opstend.core.jobs import Job, JobState, Step
 from opstend.core.jobs import StepState as JobStepState
 from opstend.core.policy import Autonomy, Category
@@ -34,6 +36,8 @@ if TYPE_CHECKING:
     from opstend.zorec.providers import Provider
 
 log = logging.getLogger("opstend.reviews")
+# How often the job of a stopped review looks whether the review goes on (seconds).
+RESUME_LOOK = 2.0
 
 
 class Busy(RuntimeError):
@@ -45,7 +49,8 @@ class NothingOffered(RuntimeError):
 
 
 class _Cancelled(Exception):
-    """The review was cancelled while it ran (also by a request another node served)."""
+    """The review was cancelled while it ran (also by a request another node served), or
+    this node no longer leads."""
 
 
 def takeover_key(rid: str) -> str:
@@ -69,6 +74,8 @@ class Reviews:
         self.tools_for = tools_for or self._live_tools
         self.model_for = model_for or (lambda: model_io.provider_for(rt))
         self.tasks: dict[str, asyncio.Task[None]] = {}
+        self.terms: dict[str, int] = {}  # the term each task was started in
+        self.stopped: set[str] = set()  # stopped with the lead, not started again since
         # One review with a model at a time: reviews run on the leader only, so this lock
         # is the fleet's. The others wait before step 2, with nothing read yet.
         self.model_lock = asyncio.Lock()
@@ -112,7 +119,30 @@ class Reviews:
     def _spawn(self, rid: str) -> None:
         task = self.tasks.get(rid)
         if task is None or task.done():
+            self.stopped.discard(rid)
+            self.terms[rid] = self.rt.raft.term
             self.tasks[rid] = asyncio.create_task(self.run(rid))
+
+    def _leads(self, rid: str) -> bool:
+        """Whether this node still leads in the term the review was started in. Without
+        that nothing of it is saved: the write would be forwarded to the new leader, which
+        may work on the same review."""
+        raft = self.rt.raft
+        return raft.role == Role.LEADER and self.terms.get(rid) == raft.term
+
+    async def stop_without_lead(self) -> None:
+        """On every node: end the reviews that run here once this node lost the lead, or
+        leads without hearing a majority (a network split; the others may have elected a
+        new leader). Their copies are discarded; the leader starts the step under way
+        again (`recover`)."""
+        for rid, task in self.tasks.items():
+            if task.done() or rid in self.stopped:
+                continue
+            if self._leads(rid) and self.rt.raft.has_quorum:
+                continue
+            log.info("review %s stopped here: this node no longer leads", rid)
+            self.stopped.add(rid)
+            task.cancel()
 
     def busy(self, rid: str) -> bool:
         task = self.tasks.get(rid)
@@ -130,11 +160,18 @@ class Reviews:
     async def finish(self, rid: str) -> None:
         """Wait until the review's run ends: the review job lasts as long as its review, so
         that its application counts as busy and holds its lane like any job on it."""
-        task = self.tasks.get(rid)
-        if task is not None:
+        while (task := self.tasks.get(rid)) is not None:
             # The run goes on even if the job's coroutine is cancelled (a new leader
             # resumes the job, and with it the review).
-            await asyncio.shield(task)
+            await asyncio.wait({task})
+            if rid not in self.stopped and self.tasks.get(rid) in (task, None):
+                return
+            # Stopped with the lead. A new leader adopts the job; the same one, back with
+            # its majority, goes on with the review and with this job.
+            review = store.get(self.rt.store, rid)
+            if not self._leads(rid) or review is None or review.state != ReviewState.RUNNING:
+                return
+            await asyncio.sleep(RESUME_LOOK)
 
     async def run(self, rid: str) -> None:
         review = store.get(self.rt.store, rid)
@@ -154,6 +191,8 @@ class Reviews:
         )  # fmt: skip
 
         async def saved() -> None:
+            if not self._leads(rid):
+                raise _Cancelled
             now = store.get(self.rt.store, rid)
             if now is None or now.state == ReviewState.CANCELLED:
                 raise _Cancelled
@@ -174,6 +213,8 @@ class Reviews:
             return
         except steps.NotNow as exc:
             log.info("review %s could not take place now: %s", rid, exc)
+            if rid in self.stopped or not self._leads(rid):
+                return  # its cleanup failed without the lead; the leader goes on with it
             with contextlib.suppress(store.NotEverywhere):
                 await store.drop(self.rt, rid)
             self.rt.audit.record(
@@ -182,6 +223,9 @@ class Reviews:
             )  # fmt: skip
             return
         except Exception as exc:
+            if rid in self.stopped or not self._leads(rid):
+                log.info("review %s stopped here: %s", rid, exc)
+                return
             log.warning("review %s failed: %s", rid, exc, exc_info=True)
             step = review.at(steps.ORDER[review.step - 1][0]) if review.step <= 5 else None
             if step is not None:
@@ -214,7 +258,7 @@ class Reviews:
         """On the leader: reviews nobody works on any more go on with their step."""
         from opstend.workloads import reviews
 
-        if reviews.old_nodes(self.rt):
+        if reviews.old_nodes(self.rt) or not self.rt.raft.has_quorum:
             return
         for doc in self.rt.store.list("update_review"):
             if doc.get("state") == ReviewState.RUNNING and not self.busy(doc["id"]):

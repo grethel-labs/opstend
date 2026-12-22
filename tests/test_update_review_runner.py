@@ -568,3 +568,195 @@ async def test_the_rules_look_does_not_vouch_for_a_takeover_built_again(rt):
     job = await _policy_job(rt, f"app-update-review:{rid}", steps, category="patch")
     await rt._follow_policy()
     assert rt.engine.get(job.id).state == JobState.AWAITING_APPROVAL
+
+
+class Copy(Waiting):
+    """A copy that says when it was discarded, as the real trial does in its cleanup."""
+
+    def __init__(self, **over):
+        super().__init__(**over)
+        self.discarded = 0
+        self.cleanup_error: Exception | None = None
+
+    async def try_copy(self, specs):
+        try:
+            return await super().try_copy(specs)
+        finally:
+            self.discarded += 1
+            if self.cleanup_error is not None:
+                raise self.cleanup_error
+
+
+async def _under_way(rt, tools):
+    """A review of this node, waiting in the trial of its copy; not picked up by the
+    runtime's own loops."""
+    reviews = reviews_of(rt, tools)
+    rt.reviews.recover = lambda: asyncio.sleep(0)
+    rid = await reviews.begin(params(), "policy")
+    await asyncio.sleep(0.05)
+    assert reviews.busy(rid)
+    return reviews, rid
+
+
+async def _ended(task):
+    await asyncio.wait({task}, timeout=5)
+    assert task.done()
+
+
+def _depose(rt, monkeypatch):
+    from opstend.cluster.consensus import Role
+
+    monkeypatch.setattr(rt.raft, "role", Role.FOLLOWER)
+
+
+async def test_a_node_that_lost_the_lead_stops_its_reviews_and_discards_their_copies(
+    rt, monkeypatch
+):
+    tools = Copy()
+    reviews, rid = await _under_way(rt, tools)
+    before = rt.store.get("update_review", rid)
+    task = reviews.tasks[rid]
+    _depose(rt, monkeypatch)
+    await reviews.stop_without_lead()
+    await _ended(task)
+    assert tools.discarded == 1
+    # Nothing saved: the new leader goes on from what the review said.
+    assert rt.store.get("update_review", rid) == before
+    assert reviews.touching() == set()
+
+
+@pytest.mark.parametrize("error", ["not now", "crash"])
+async def test_a_stopped_review_saves_nothing_when_its_cleanup_fails(rt, monkeypatch, error):
+    # Discarding the copy writes too, which fails without the lead. That error replaces
+    # the cancellation; a review the new leader works on must not be dropped or failed.
+    from opstend.workloads.reviews.steps import NotNow
+
+    tools = Copy()
+    tools.cleanup_error = NotNow("no majority") if error == "not now" else RuntimeError("no way")
+    reviews, rid = await _under_way(rt, tools)
+    before = rt.store.get("update_review", rid)
+    task = reviews.tasks[rid]
+    _depose(rt, monkeypatch)
+    await reviews.stop_without_lead()
+    await _ended(task)
+    assert rt.store.get("update_review", rid) == before
+    assert not any(
+        e["action"] in ("update.review.not_now", "update.review.verdict")
+        for e in rt.audit.entries(limit=50)
+    )
+
+
+async def test_a_step_that_ends_after_the_lead_is_lost_saves_nothing(rt, monkeypatch):
+    # Before the stop is noticed: a write would be forwarded to the new leader and
+    # overwrite what that one found.
+    tools = Copy()
+    reviews, rid = await _under_way(rt, tools)
+    before = rt.store.get("update_review", rid)
+    _depose(rt, monkeypatch)
+    tools.go.set()
+    await _ended(reviews.tasks[rid])
+    assert rt.store.get("update_review", rid) == before
+
+
+async def test_a_leader_that_hears_no_majority_stops_and_goes_on_when_it_does(rt, monkeypatch):
+    # In a network split the old leader still believes in its role; the others may have
+    # elected a new one.
+    tools = Copy()
+    reviews, rid = await _under_way(rt, tools)
+    task = reviews.tasks[rid]
+    with monkeypatch.context() as split:
+        split.setattr(type(rt.raft), "has_quorum", property(lambda _self: False))
+        await reviews.stop_without_lead()
+        await _ended(task)
+        await reviews.recover()
+        assert not reviews.busy(rid)
+    tools.go.set()
+    await reviews.recover()
+    assert (await finished(reviews, rid)).state == ReviewState.PASSED
+
+
+async def test_a_review_of_an_earlier_term_starts_its_step_again(rt, monkeypatch):
+    # The lead went away and came back between two looks: another leader may have worked
+    # on the review meanwhile.
+    tools = Copy()
+    reviews, rid = await _under_way(rt, tools)
+    task = reviews.tasks[rid]
+    monkeypatch.setattr(rt.raft, "term", rt.raft.term + 1)
+    await reviews.stop_without_lead()
+    await _ended(task)
+    tools.go.set()
+    await reviews.recover()
+    assert (await finished(reviews, rid)).state == ReviewState.PASSED
+
+
+async def test_reviews_of_the_leader_run_on(rt):
+    tools = Copy()
+    reviews, rid = await _under_way(rt, tools)
+    await reviews.stop_without_lead()
+    await asyncio.sleep(0)
+    assert reviews.busy(rid)
+    tools.go.set()
+    assert (await finished(reviews, rid)).state == ReviewState.PASSED
+
+
+async def test_the_review_job_outlasts_a_short_split(rt, monkeypatch):
+    # Same leader, same term: the job is not adopted by anybody, so it must see the
+    # resumed review through instead of staying "running" for ever.
+    monkeypatch.setattr(review_runner, "RESUME_LOOK", 0.01)
+    tools = Copy()
+    reviews, rid = await _under_way(rt, tools)
+    job = asyncio.create_task(reviews.finish(rid))
+    with monkeypatch.context() as split:
+        split.setattr(type(rt.raft), "has_quorum", property(lambda _self: False))
+        await reviews.stop_without_lead()
+        await asyncio.sleep(0.05)
+        assert not job.done()
+    tools.go.set()
+    await reviews.recover()
+    await asyncio.wait_for(job, 5)
+    assert store.get(rt.store, rid).state == ReviewState.PASSED
+
+
+async def test_the_review_job_ends_when_its_stopped_review_is_cancelled(rt, monkeypatch):
+    # Nobody starts a cancelled review again: its job must not wait for that.
+    monkeypatch.setattr(review_runner, "RESUME_LOOK", 0.01)
+    reviews, rid = await _under_way(rt, Copy())
+    job = asyncio.create_task(reviews.finish(rid))
+    with monkeypatch.context() as split:
+        split.setattr(type(rt.raft), "has_quorum", property(lambda _self: False))
+        await reviews.stop_without_lead()
+        await _ended(reviews.tasks[rid])
+    r = store.get(rt.store, rid)
+    r.state = ReviewState.CANCELLED
+    await store.save(rt, r)
+    await asyncio.wait_for(job, 5)
+
+
+async def test_the_review_job_ends_when_a_person_cancels_the_review(rt):
+    # The job used to be cancelled with the review and stayed "running" for ever.
+    reviews, rid = await _under_way(rt, Copy())
+    job = asyncio.create_task(reviews.finish(rid))
+    await asyncio.sleep(0)
+    await review_runner.Planning(rt, reviews).cancel(store.get(rt.store, rid), "olga")
+    await asyncio.wait_for(job, 5)
+    assert store.get(rt.store, rid).state == ReviewState.CANCELLED
+
+
+async def test_the_review_job_of_a_deposed_leader_ends(rt, monkeypatch):
+    monkeypatch.setattr(review_runner, "RESUME_LOOK", 0.01)
+    reviews, rid = await _under_way(rt, Copy())
+    job = asyncio.create_task(reviews.finish(rid))
+    await asyncio.sleep(0)
+    _depose(rt, monkeypatch)
+    await reviews.stop_without_lead()
+    await asyncio.wait_for(job, 5)
+
+
+async def test_the_runtime_looks_for_a_lost_lead_also_without_a_leader(rt, monkeypatch):
+    tools = Copy()
+    reviews, rid = await _under_way(rt, tools)
+    rt.reviews.tasks, rt.reviews.terms = reviews.tasks, reviews.terms
+    monkeypatch.setattr(rt.raft, "leader_id", None)
+    _depose(rt, monkeypatch)
+    await asyncio.wait({reviews.tasks[rid]}, timeout=5)
+    assert reviews.tasks[rid].done()
