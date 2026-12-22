@@ -55,14 +55,12 @@ class Grant(BaseModel):
     access: Literal["read", "write"] = "read"
     reason: str = Field(default="", max_length=200)
 
-    @field_validator("area")
+    @field_validator("area", mode="before")
     @classmethod
-    def not_closed(cls, area: str) -> str:
-        if secretstore.closed(area):
-            raise ValueError(
-                "only OpsTend reads this area (subscription credentials, its own sign-in "
-                "to Vaultwarden); no node is given it"
-            )
+    def not_closed(cls, area: Any) -> Any:
+        # Before the pattern: odd spellings of a closed area get the reason, not a pattern error.
+        if isinstance(area, str) and secretstore.closed(area):
+            raise ValueError(secretstore.CLOSED_WHY)
         return area
 
 

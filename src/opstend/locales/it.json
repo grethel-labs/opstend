@@ -1806,6 +1806,8 @@
  "Systems needing attention: {join_bad_hosts}.": "Sistemi che richiedono attenzione: {join_bad_hosts}.",
  "TLS (port 465)": "TLS (porta 465)",
  "Take away": "Revoca",
+ "no longer given": "non più concesso",
+ "Only OpsTend reads the secrets of services and subscriptions. No node is given them, so this grant no longer counts. Take it away when you like.": "Solo OpsTend legge i segreti dei servizi e degli abbonamenti. Nessun nodo li riceve, quindi questa concessione non vale più. Revocala quando vuoi.",
  "Take exposed services offline": "Metti offline i servizi esposti",
  "Take into operation": "Metti in esercizio",
  "Take over the fixed address {address}": "Prendi in carico l'indirizzo fisso {address}",

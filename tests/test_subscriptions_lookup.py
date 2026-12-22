@@ -291,7 +291,10 @@ async def test_no_node_policy_reaches_subscriptions_even_with_a_grant(rt, bao, m
 @pytest.mark.parametrize(
     "area",
     ["subscriptions", "subscriptions/", "subscriptions/people/anna/", "subscriptions/household",
-     "services/password-manager", "services/password-manager/"],
+     "services/password-manager", "services/password-manager/", "services", "services/",
+     "services/advisories/", "Services/", "SERVICES/Advisories", "services//advisories",
+     "./services/", "services/./x/", "/services/", "services/*", "services/advisories/*",
+     "services/password-managers/"],
 )  # fmt: skip
 async def test_access_per_node_refuses_the_area_of_subscriptions(rt, monkeypatch, area):
     monkeypatch.setattr(rt, "fresh", lambda: False)
@@ -305,30 +308,38 @@ async def test_access_per_node_refuses_the_area_of_subscriptions(rt, monkeypatch
     refused = client.post("/api/secrets/grants", json={"node": "node-a", "area": area})
     assert refused.status_code == 422, refused.text
     assert "no node is given it" in refused.text
-    for near in ("subscriptionsx/", "services/", "services/password-managers/"):
+    assert "opstend/" in refused.text  # and what to do instead
+    for near in ("subscriptionsx/", "servicesx/", "shared/services/"):
         r = client.post("/api/secrets/grants", json={"node": "node-a", "area": near})
         assert r.status_code == 200, r.text
     assert sorted(g["area"] for g in rt.store.list(secretstore.GRANT)) == [
-        "services/", "services/password-managers/", "subscriptionsx/"]  # fmt: skip
+        "servicesx/", "shared/services/", "subscriptionsx/"]  # fmt: skip
 
 
-async def test_a_grant_of_services_never_reaches_the_password_manager(rt, bao, monkeypatch):
+async def test_an_old_grant_of_services_leaves_the_policy_but_stays_visible(rt, bao, monkeypatch):
     await in_use(rt, bao)
     monkeypatch.setattr(secretstore, "cluster_ca", lambda rt: "-----CA-----")
     rt.store.put("node", "node-a", {"id": "node-a", "name": "node-a", "host_id": "linux:a"})
     bao.data["services/password-manager"] = {"data": {"value": SECRET}, "version": 1}
     bao.kv["services/password-manager"] = SECRET
     bao.kv["services/advisories/key"] = "made-up-other"
-    rt.store.put(secretstore.GRANT, "node-a:services/",
-                 {"id": "node-a:services/", "node": "node-a", "area": "services/",
-                  "access": "read", "by": "ada"})  # fmt: skip
+    bao.kv["shared/x"] = "open"
+    for area in ("services/", "services/advisories/", "shared/"):
+        rt.store.put(secretstore.GRANT, f"node-a:{area}",
+                     {"id": f"node-a:{area}", "node": "node-a", "area": area,
+                      "access": "read", "by": "ada"})  # fmt: skip
     await secretstore.keep_nodes(rt)
     rules = secretstore.node_policy(rt, "node-a")
-    assert 'path "opstend/data/services/password-manager" { capabilities = ["deny"] }' in rules
+    assert 'path "opstend/data/services/*" { capabilities = ["deny"] }' in rules
+    assert 'path "opstend/data/shared/*" { capabilities = ["read"] }' in rules
+    assert 'path "opstend/data/services/advisories/*" { capabilities = ["read"]' not in rules
     a = openbao.as_node("https://10.0.0.5:8200", "", "node-a", "c", "k")
-    assert a.read("services/advisories/key") == "made-up-other"  # what was granted stays
-    with pytest.raises(openbao.Unavailable, match="403"):
-        a.read("services/password-manager")
+    assert a.read("shared/x") == "open"  # other areas stay as they were
+    for path in ("services/advisories/key", "services/password-manager"):
+        with pytest.raises(openbao.Unavailable, match="403"):
+            a.read(path)
+    shown = {g["area"]: g["closed"] for n in secretstore.access(rt) for g in n["grants"]}
+    assert shown == {"services/": True, "services/advisories/": True, "shared/": False}
 
 
 async def _nothing(rt):

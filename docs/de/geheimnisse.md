@@ -161,7 +161,7 @@ Richtlinie:
   sind markiert; wer einen übernimmt, kann lesen, was ihm freigegeben wurde;
 - eine Freigabe zu entziehen wirkt sofort. Was der Knoten vorher gelesen hat, kann noch
   auf ihm liegen – ändere diese Geheimnisse, wenn das wichtig ist;
-- die Geheimnisse von Diensten (`services/`) liest nur OpsTend.
+- die Geheimnisse von Diensten (`services/`) liest nur OpsTend. Die Seite lehnt eine Freigabe dieses Bereichs (und von `subscriptions/`) mit einem Satz zum Grund ab; eine früher gespeicherte steht dort als *nicht mehr gegeben*, verlässt beim nächsten Abgleich die Richtlinie des Knotens und bleibt, bis ein Mensch sie entzieht.
 - Zugangsdaten von Abos (`subscriptions/`) und die Anmeldung von OpsTends Konto in
   Vaultwarden (`services/password-manager`) bekommt kein Knoten, auch nicht durch die
   Freigabe eines größeren Bereichs: nur OpsTend liest sie.

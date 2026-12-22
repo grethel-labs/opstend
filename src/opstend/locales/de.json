@@ -2645,6 +2645,8 @@
  "Node not found": "Knoten nicht gefunden",
  "OpenBao does not let OpsTend set up the access of nodes: {reason}. Until then the leading node passes secrets on.": "OpenBao lässt OpsTend den Zugriff der Knoten nicht einrichten: {reason}. Bis dahin reicht der leitende Knoten die Geheimnisse weiter.",
  "Take away": "Entziehen",
+ "no longer given": "nicht mehr gegeben",
+ "Only OpsTend reads the secrets of services and subscriptions. No node is given them, so this grant no longer counts. Take it away when you like.": "Nur OpsTend liest die Geheimnisse von Diensten und Abos. Kein Knoten bekommt sie, deshalb zählt diese Freigabe nicht mehr. Entziehen Sie sie, wenn Sie möchten.",
  "Take {area} away from {node}": "{area} für {node} entziehen",
  "Taken away. What the node read before may still be on it - change those secrets if that matters.": "Entzogen. Was der Knoten vorher gelesen hat, kann noch auf ihm liegen - ändere diese Geheimnisse, wenn das wichtig ist.",
  "This node is at another site. Whoever takes it over can read what you grant it.": "Dieser Knoten steht an einem anderen Standort. Wer ihn übernimmt, kann lesen, was du ihm freigibst.",

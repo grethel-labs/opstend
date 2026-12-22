@@ -159,7 +159,7 @@ certificat d'OpenBao, liée à l'identifiant du nœud) et reçoit une politique 
   quiconque en prend un peut lire ce qui lui a été accordé ;
 - retirer un accord compte tout de suite. Ce que le nœud a lu avant peut encore s'y
   trouver – changez ces secrets si cela compte ;
-- les secrets des services (`services/`) ne sont lus que par OpsTend.
+- les secrets des services (`services/`) ne sont lus que par OpsTend. La page refuse un accord sur cette zone (et sur `subscriptions/`) avec une phrase qui dit pourquoi ; un accord enregistré avant apparaît comme *plus accordé*, quitte la politique du nœud à la prochaine synchronisation et reste jusqu'à ce qu'une personne le retire.
 - les identifiants d'abonnements (`subscriptions/`) et la connexion du compte d'OpsTend à
   Vaultwarden (`services/password-manager`) ne sont donnés à aucun nœud, même par
   l'autorisation d'une zone plus large : seul OpsTend les lit.
