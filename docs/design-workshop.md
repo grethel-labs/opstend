@@ -1,6 +1,7 @@
 # Design: from a problem to a fix, with Zorec and a workshop VM
 
-This is a **design**. Nothing in it is built or counts as done. Status lives in the
+This is a **design, approved by the owner on 2026-12-22; nothing is built yet.** The
+decisions are in section 8. Status lives in the
 [roadmap](https://github.com/grethel-labs/opstend/blob/main/ROADMAP.md). The code references
 were read on `main` after pull request 543. The workstation and inference references were
 read on their `main` branches on 2026-12-22. The opencode details come from its documentation
@@ -236,7 +237,7 @@ finds a tested proposal next to the message, instead of only the message.
 
 ## 4. Ways to build it
 
-### 4.1 Way 1 (recommended): a new repository `grethel-labs/workshop`, a service with an OpsTend adapter
+### 4.1 Way 1 (decided): a new repository `grethel-labs/workshop`, a service with an OpsTend adapter
 
 - The repository holds the **workshop image**: a container image with opencode (pinned
   version), the workshop's small control service (section 6.2), and tools: git, Python with
@@ -284,7 +285,7 @@ dragging the desktop machinery along. It does not save anything.
 **What to take from it:** case C with a desktop. A workstation with the `dev` bundle can get
 opencode as an app, connected to the gateway with the person's own key. That is a small
 change in workstation and useful on its own. It is **not** the workshop, because it is not
-emptied, not driven by Zorec, and has no result path. Recommended as a separate, small issue
+emptied, not driven by Zorec, and has no result path. Decided as a separate, small issue
 in workstation.
 
 ### 4.3 Way 3: a container instead of a VM
@@ -301,14 +302,14 @@ the host's kernel, so a kernel bug or a wrong mount reaches the host and the fle
 applications. Nested Podman in a container needs wider rights (see the nested containers
 work). The owner said VM.
 
-**Recommendation:** VM by default, as the owner said. Because way 1 is a container image
+**Decided:** VM by default, as the owner said. Because way 1 is a container image
 anyway, and OpsTend's runtime is one field of the application, **the container stays
 selectable** at no extra build cost: a fleet without Proxmox can still have a workshop. The
 preview says plainly that it is weaker isolation.
 
 ### 4.4 Emptying or deleting
 
-| Option | Start time | Leftovers | Recommendation |
+| Option | Start time | Leftovers | Decided |
 | --- | --- | --- | --- |
 | Delete after each task | first boot installs packages: minutes | none | no: slow; the first boot is the step most likely to fail |
 | **Roll back to the clean snapshot, then stop** | about a minute | none inside the VM; the stopped VM's disk | **default** |
@@ -536,17 +537,19 @@ Parts 0, 1 and 2 can be built at the same time.
    with the relaxing setting switched on for that kind only, it runs, and the audit log names
    the setting.
 
-## 8. Decisions only the owner can make
+## 8. Decided (2026-12-22)
 
-| # | Question | My recommendation |
+The owner approved the design with these ten decisions.
+
+| # | Topic | Decision |
 | --- | --- | --- |
-| 1 | New repository or a workstation profile? | **New repository `grethel-labs/workshop`** (way 1). A workstation profile would carry the desktop and still need the whole life cycle built. Separately: opencode as an app in workstation's `dev` bundle |
-| 2 | VM or container? | **VM by default**, as you said; the container stays selectable from the same image for fleets without Proxmox, marked as weaker isolation |
-| 3 | After a task: empty or delete? | **Roll back to the clean snapshot and stop**; delete after 14 days unused; *Keep for later* up to 7 days for people who enter |
-| 4 | Part 0 (cause and way for kind A) first, as its own issue, before the workshop? | **Yes**: it is the real fix for 2026-12-22 and is small compared to the workshop |
-| 5 | Automatic mode: allowed at all, and for which problem kinds? | allowed, **off by default**, the four kinds of 3.2, local models only, 3 tasks a day, result always waits for a person |
-| 6 | Which models may the workshop use? | the local model by default; cloud keys only if you switch them on. Codex and Antigravity subscriptions cannot be used (no tools) |
-| 7 | May the workshop open pull requests on grethel-labs repositories? | **Yes, only from the fork of a bot account** without write rights on the target, with the key named in the preview and expiring with the task; on forges without forks, a patch file instead. Needs one bot account per forge |
-| 8 | How do people enter? | browser terminal by default, SSH per person as a choice |
+| 1 | Where it lives | **New repository `grethel-labs/workshop`** (way 1). A workstation profile would carry the desktop and still need the whole life cycle built. Separately: opencode as an app in workstation's `dev` bundle |
+| 2 | VM or container | **VM by default**, as the owner said; the container stays selectable from the same image for fleets without Proxmox, marked as weaker isolation |
+| 3 | After a task | **Roll back to the clean snapshot and stop**; delete after 14 days unused; *Keep for later* up to 7 days for people who enter |
+| 4 | Part 0 (cause and way for kind A) | **First, as its own issue**, before the workshop: it is the real fix for 2026-12-22 and is small compared to the workshop |
+| 5 | Automatic mode | allowed, **off by default**, the four kinds of 3.2, local models only, 3 tasks a day, result always waits for a person |
+| 6 | Models | the local model by default; cloud keys only if the owner switches them on. Codex and Antigravity subscriptions cannot be used (no tools) |
+| 7 | Pull requests on grethel-labs repositories | **Yes, only from the fork of a bot account** without write rights on the target, with the key named in the preview and expiring with the task; on forges without forks, a patch file instead. Needs one bot account per forge |
+| 8 | Entering | browser terminal by default, SSH per person as a choice |
 | 9 | Default size and reserve | standard (4 cores, 8 GiB, 40 GB); refuse a start below 12 GiB available on the host afterwards |
-| 10 | May a policy ever approve a job the workshop prepared? | **No by default**: such a job carries its origin and always waits for a person. A setting may relax it for single kinds of jobs, off by default (5.1) |
+| 10 | Policy approval of workshop jobs | **No by default**: such a job carries its origin and always waits for a person. A setting may relax it for single kinds of jobs, off by default (5.1) |
