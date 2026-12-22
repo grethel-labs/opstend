@@ -15,7 +15,7 @@ import { room } from "./speed";
 // the measurements. On a slower machine each budget grows by as much as `reference` takes
 // longer; on a faster one it stays. So a slow runner alone is no failure, slower code is:
 // the last test proves it with versions made slow on purpose. JSON has a reference of its own
-// (a fixed text of the same form), because runners are slower at it than at arithmetic.
+// (a fixed text of the same form), because a runner is slower at it by another factor than at arithmetic.
 // Where the budgets block and where only a collapse does is decided in speed.ts.
 const ELEMENTS = 5_000;
 const RUNS = 50;
@@ -90,8 +90,8 @@ const inRounds = (times: number[]) => {
 };
 
 /** The middle and the 95th percentile of the quietest round, against the budget for this
- * machine. The quietest round of the reference counts too, or the page at rest if that was faster:
- * once in CI the reference alone took four times as long all through one test. */
+ * machine. The quietest round of the reference counts too, or the page at rest if that was faster,
+ * so a disturbance widens no budget. */
 function judge(times: number[], references: number[], budget: number, work: Work = "arithmetic") {
   const high95 = (sorted: number[]) => sorted[Math.ceil(sorted.length * 0.95) - 1];
   const [sorted] = inRounds(times).sort((a, b) => high95(a) - high95(b));
