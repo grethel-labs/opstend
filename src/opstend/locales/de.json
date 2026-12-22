@@ -5976,5 +5976,6 @@
   "{service} cannot write its data in {path}: the files belong to users its container does not have. The application would not work, so the change was not kept.": "{service} kann seine Daten in {path} nicht schreiben: Die Dateien gehören Benutzern, die sein Container nicht hat. Die Anwendung würde nicht funktionieren, deshalb wurde die Änderung nicht behalten.",
   "Close the data of {service} until its container is ready": "Die Daten von {service} verschließen, bis sein Container bereit ist",
   "The data of {service} is only partly given to its new container; it stays closed to every container until that is finished. Start the application again to finish it.": "Die Daten von {service} sind erst zum Teil seinem neuen Container gegeben; sie bleiben für jeden Container verschlossen, bis das fertig ist. Starte die Anwendung noch einmal, um es abzuschließen.",
-  "Forget who owned the data of {service}": "Vergessen, wem die Daten von {service} gehörten"
+  "Forget who owned the data of {service}": "Vergessen, wem die Daten von {service} gehörten",
+  "Its update stopped halfway, when the node that ran it stopped. Start it: its data is given to its containers first. Then change or update it again.": "Sein Update ist mittendrin stehen geblieben, als der Knoten anhielt, der es ausführte. Starte die Anwendung: Ihre Daten werden zuerst ihren Containern gegeben. Ändere oder aktualisiere sie danach noch einmal."
 }

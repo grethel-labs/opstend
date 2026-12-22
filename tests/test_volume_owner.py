@@ -748,3 +748,38 @@ def test_an_agent_without_the_helper_just_starts():
     runner = Starts(gone=True)
     asyncio.run(PodmanBackend().start_all(runner, ["notes-db"]))
     assert ["podman", "start", "notes-db"] in [argv for argv, _ in runner.ran]
+
+
+def test_an_update_stopped_by_a_reboot_leaves_the_application_failed_not_updating():
+    """The node died in the middle of an update (the lab: a reboot between creating the
+    container and giving it its data). The adopted job fails; the application no longer
+    says "updating" but failed, with what to do (start it)."""
+    from opstend.config import Config
+    from opstend.core.jobs import Job, JobState, Step, StepState
+    from opstend.runtime import Runtime
+
+    async def run():
+        rt = Runtime(Config(), demo=True, demo_delay=0.0)
+        rt.raft.term = 2  # a new leader after the restart
+
+        async def write(command):  # this node alone, as the leader would store it
+            rt.store.put(command["kind"], command["id"], command["data"])
+
+        rt.write = write
+        rt.engine._writer = write
+        doc = rt.store.get("workload", "kuma")
+        rt.store.put("workload", "kuma", {**doc, "state": "updating"})
+        step = Step(action="workload.update", params={"workload": "kuma"})
+        step.state = StepState.RUNNING
+        job = Job(title="Update kuma", category="upgrade", target="workload/kuma",
+                  steps=[step], state=JobState.RUNNING, term=1)  # fmt: skip
+        rt.engine.store.put("job", job.id, job)
+        other = rt.store.get("workload", "entry")
+        await rt._adopt_jobs()
+        return rt, rt.engine.get(job.id), other
+
+    rt, job, other = asyncio.run(run())
+    assert job.state == JobState.FAILED
+    after = rt.store.get("workload", "kuma")
+    assert after["state"] == "failed" and "Start it" in after["message"]
+    assert rt.store.get("workload", "entry") == other, "other applications stay as they are"

@@ -2305,7 +2305,25 @@ class Runtime:
                 and job.term < self.raft.term
                 and job.id not in self._active
             ):
-                await self.engine.adopt(job.id)
+                adopted = await self.engine.adopt(job.id)
+                if adopted.state == JobState.FAILED:
+                    await self._update_left_halfway(adopted)
+
+    async def _update_left_halfway(self, job: Job) -> None:
+        """An application whose update stopped with its node (a reboot in the middle) is
+        not being updated any more: it shows as failed, with what to do. Its data may still
+        be closed to its containers (`volume_owner`); a start gives it to them first."""
+        doc = self.store.get("workload", job.target.removeprefix("workload/"))
+        if not job.target.startswith("workload/") or doc is None:
+            return
+        if doc.get("state") != WorkloadState.UPDATING:
+            return
+        said = tr(
+            "Its update stopped halfway, when the node that ran it stopped. Start it: its "
+            "data is given to its containers first. Then change or update it again."
+        )
+        found = i18n.with_text({**doc, "state": WorkloadState.FAILED}, "message", said)
+        await self.write({"op": "put", "kind": "workload", "id": doc["id"], "data": found})
 
     async def _send_views(self) -> None:
         """Tell the nodes that only carry out what they may know."""

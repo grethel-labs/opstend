@@ -270,9 +270,10 @@ archivo conserva su usuario y su grupo dentro del contenedor; bits set-ID, capac
 archivo y ACL van con él) y solo entonces lo arranca. Hasta entonces el volumen está
 cerrado a todo contenedor, así que un arranque entretanto (tras un reinicio, por
 ejemplo) no puede escribir junto a archivos movidos a medias. Si el trabajo termina en
-medio (el host se reinicia, su agente se detiene), el próximo arranque o reinicio de la
-aplicación, por una persona o por OpsTend, termina primero el movimiento y abre el
-volumen; un contenedor que Podman arrancó al iniciar se detiene para ello. Tras el paso 4, una breve
+medio (el host se reinicia, su agente se detiene), la aplicación aparece como fallida y
+alguien tiene que arrancarla: el arranque termina primero el movimiento y abre el volumen
+(un contenedor que Podman arrancó al iniciar se detiene para ello). OpsTend todavía no lo
+hace por sí solo tras una caída así. Tras el paso 4, una breve
 comprobación escribe y borra un archivo en cada volumen como root del contenedor; si
 falla, la actualización cuenta como fallida y vuelve atrás (paso 5). Donde nada registró
 el rango (datos que ya pertenecen a un rango que nadie anotó), OpsTend no cambia nada y lo

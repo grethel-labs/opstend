@@ -266,10 +266,10 @@ in den neuen (jede Datei behält ihren Benutzer und ihre Gruppe im Container,
 Set-ID-Bits, Datei-Capabilities und ACLs kommen mit) und startet ihn erst dann. Bis
 dahin ist das Volume für jeden Container verschlossen, damit ein Start dazwischen (etwa
 nach einem Neustart) nicht neben halb verschobene Dateien schreibt. Endet der Auftrag
-dazwischen (der Host startet neu, sein Agent hält an), macht der nächste Start oder
-Neustart der Anwendung, durch eine Person oder durch OpsTend, zuerst die Verschiebung
-fertig und öffnet das Volume; einen Container, den Podman beim Hochfahren gestartet hat,
-hält er dafür an. Nach
+dazwischen (der Host startet neu, sein Agent hält an), zeigt die Anwendung
+„fehlgeschlagen“, und jemand muss sie starten: Der Start macht zuerst die Verschiebung
+fertig und öffnet das Volume (einen Container, den Podman beim Hochfahren gestartet hat,
+hält er dafür an). Von selbst tut OpsTend das nach so einem Absturz noch nicht. Nach
 Schritt 4 schreibt und löscht eine kurze Prüfung als Root des Containers eine Datei in
 jedem Volume; scheitert das, gilt das Update als fehlgeschlagen und geht zurück
 (Schritt 5). Wo nichts den Bereich aufgezeichnet hat (Daten, die schon einem Bereich
