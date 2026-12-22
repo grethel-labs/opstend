@@ -597,7 +597,10 @@ def test_a_sandbox_waiting_for_approval_says_so_until_it_is_rejected(demo):
         demo.post(f"/api/jobs/{started['id']}/reject", json={"reason": "Not now"}).status_code
         == 200
     )
-    assert shown("/api/apps/overview")["job"]["state"] == "rejected"
+    # Rejected: the draft goes with it (test_rejected_draft), so no tile waits for a job.
+    still = [i for p in demo.get("/api/apps/overview").json()["programs"]
+             for i in p["instances"] if i["workload"] == "try-sbx"]  # fmt: skip
+    assert still == []
 
 
 def test_the_demo_shows_a_sandbox_waiting_for_approval_and_one_rejected(demo):

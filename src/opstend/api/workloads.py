@@ -35,6 +35,7 @@ from opstend.system_services import role_of
 from opstend.workloads import (
     config_view,
     configure,
+    declined,
     first_start,
     holdback,
     manager,
@@ -1869,6 +1870,28 @@ def routes(
                 s.user,
             )
         raise HTTPException(422, tr("Unknown action"))
+
+    @app.post("/api/workloads/{workload_id}/discard")
+    async def discard_draft(workload_id: str, s: Any = Depends(operator)) -> dict[str, Any]:
+        """Clear away an application that never started (a draft whose installation failed,
+        ran out of time or was taken back), so that its short name is free again. At once,
+        without a job: nothing of it exists outside OpsTend. One that a job still waits to
+        start is refused: decide that job first."""
+        w = get(workload_id)
+        if not declined.never_started(w.model_dump(mode="json")):
+            raise HTTPException(
+                409,
+                tr(
+                    "Only an application that never started can be discarded. Remove it on its page instead."
+                ),
+            )
+        if declined.waiting_jobs(rt, w.id):
+            raise HTTPException(
+                409, tr("A job still waits to start {name}. Reject it first.", name=w.name)
+            )
+        await declined.discard(rt, w.id)
+        rt.audit.record(s.user, "workload.discard", f"workload/{w.id}")
+        return {"workload": w.id, "discarded": True}
 
     @app.put("/api/workloads/{workload_id}/network")
     async def change_network(

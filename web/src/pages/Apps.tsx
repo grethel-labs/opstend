@@ -23,7 +23,7 @@ import { InstallBindingsSummary } from "../config/InstallBindingsSummary";
 import type { Subscriptions } from "../subscriptions/model";
 import { useConfig } from "../config/useConfig";
 import { Card, Dialog, Empty, Loading, Pill, Tabs, useJobFlow } from "../components/ui";
-import { href, useCan, useData, useRoute, useSession, useT, when, useLang } from "../lib";
+import { go, href, useCan, useData, useRoute, useSession, useT, when, useLang } from "../lib";
 
 // --- types --------------------------------------------------------------------------------
 
@@ -57,7 +57,7 @@ type Workload = {
   host_ports?: Record<string, number>; // beside the public entry: "80/tcp" -> the port on the host
   id: string; name: string; adapter: string | null; environment: "production" | "sandbox"; state: string; host_id: string | null;
   services: Svc[]; settings: Record<string, unknown>; secrets: Record<string, string>; resources: { cpus: number; memory_mb: number; storage_gb: number };
-  devices: DeviceReq[]; network: Network; connections: Connection[]; expires_at: string | null; sandbox_of: string | null;
+  devices: DeviceReq[]; network: Network; connections: Connection[]; expires_at: string | null; started_at?: string | null; sandbox_of: string | null;
   tests: Test[]; created_by: string; message: string; address: string | null; host_name?: string; isolation?: Line[]; host_down?: boolean; role?: Role;
 };
 type Line = { ok: boolean; text: string };
@@ -282,7 +282,7 @@ export function InstallWizard({ adapterId, shop }: { adapterId: string; shop?: S
             <div className="stack">
               <label className="choice"><input type="radio" name="env" checked={environment === "sandbox"} onChange={() => setEnvironment("sandbox")} />
                 <span><b>{t("Test in a sandbox first (recommended)")}</b><span className="small muted">{t("No internet, no real data, removed automatically after a few hours. Take it into operation when the checks pass.")}</span></span></label>
-              {environment === "sandbox" && sandboxTaken && <div className="banner warn small">{t("A sandbox {name} exists already. Remove it under Sandboxes, or go back and choose another short name.", { name: `${id}-sbx` })}</div>}
+              {environment === "sandbox" && sandboxTaken && <div className="banner warn small">{t("A sandbox {name} exists already. Remove or discard it under Sandboxes, or go back and choose another short name.", { name: `${id}-sbx` })}</div>}
               <label className="choice"><input type="radio" name="env" checked={environment === "production"} disabled={!ready} onChange={() => setEnvironment("production")} />
                 <span><b>{t("Install for operation")}</b><span className="small muted">{ready ? t("Uses the network rules from the previous step.") : t("Available after the adapter passed a sandbox and an administrator approved it.")}</span></span></label>
             </div>
@@ -298,7 +298,7 @@ export function InstallWizard({ adapterId, shop }: { adapterId: string; shop?: S
             </Card>
           )}
           <Card title={t("Where")} sub={t("Hosts are ranked by free resources and requested devices.")} flush>
-            {!preview ? <Loading /> : preview.candidates.map((c) => (
+            {!preview ? (error ? <div className="banner warn small" role="alert" data-testid="preview-refused">{error}</div> : <Loading />) : preview.candidates.map((c) => (
               <label key={c.host_id} className="item" style={{ cursor: c.fits ? "pointer" : "default", opacity: c.fits ? 1 : 0.6 }}>
                 <div className="row between">
                   <span className="row"><input type="radio" name="host" disabled={!c.fits || (assessedHost !== null && c.host_id !== assessedHost)} checked={(host ?? preview.host) === c.host_id} onChange={() => setHost(c.host_id)} /><b>{c.name}</b></span>
@@ -421,6 +421,7 @@ export function WorkloadDetail({ id }: { id: string }) {
   const flow = useJobFlow();
   const { data } = useData<Detail>(`/api/workloads/${encodeURIComponent(id)}`);
   const [editNet, setEditNet] = useState(false);
+  const [discardError, setDiscardError] = useState<string | null>(null);
   const [moving, setMoving] = useState(false);
   const [relocating, setRelocating] = useState(false);
   const [net, setNet] = useState<Network | null>(null);
@@ -440,6 +441,14 @@ export function WorkloadDetail({ id }: { id: string }) {
     ? `container:${w.host_id}:${w.id}-${w.services[0].name}` : null;
   const act = (action: string, extra: Record<string, unknown> = {}) => flow.start(() => api.post<Job>(`/api/workloads/${w.id}/actions`, { action, ...extra }));
   const sandbox = w.environment === "sandbox";
+  // Planned, never started: Stop, Restart and the checks mean nothing for it.
+  const draft = w.state === "draft" && !w.started_at;
+  const waitingJob = data.jobs.find((j) => ["awaiting_approval", "scheduled", "running", "verifying"].includes(j.state));
+  const lastJob = waitingJob ?? data.jobs[0];
+  const discard = async () => {
+    setDiscardError(null);
+    try { await api.post(`/api/workloads/${w.id}/discard`); go(shopPath(sandbox ? "?filter=sandboxes" : "")); } catch (e) { setDiscardError(String((e as Error).message)); }
+  };
   const allOk = w.tests.length > 0 && w.tests.every((x) => x.ok);
   const lanPorts = w.services.flatMap((s) => s.ports.filter((p) => p.exposure !== "internal").map((p) => w.host_ports?.[`${p.container}/${p.protocol}`] ?? p.container));
 
@@ -475,7 +484,14 @@ export function WorkloadDetail({ id }: { id: string }) {
           <a className="btn small" href={href("/island")}>{t("Restart on this machine")}</a>
         </div>
       )}
-      {canAct && (
+      {canAct && draft && (
+        <div className="row" data-testid="draft-actions">
+          {lastJob && <a className="btn" href={href(`/jobs/${lastJob.id}`)}>{t("Open the job")}</a>}
+          {!waitingJob && <button className="btn danger" onClick={() => void discard()}>{t("Discard")}</button>}
+        </div>
+      )}
+      {discardError && <div className="banner warn" role="alert">{discardError}</div>}
+      {canAct && !draft && (
         <fieldset className="row bare" disabled={flow.blocked !== null} title={flow.blocked ?? undefined}>
           {w.state === "stopped" ? <button className="btn" onClick={() => act("start")}><Icon name="play" />{t("Start")}</button>
             : <button className="btn" onClick={() => act("stop")}><Icon name="stop" />{t("Stop")}</button>}

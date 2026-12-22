@@ -58,6 +58,10 @@ export function ShopPage() {
     try { await api.put("/api/apps/update-default", { policy, options }); reloadFleet(); reload(); } catch (e) { setProblem(String((e as Error).message)); }
   }
   const promote = (workload: string) => flow.start(() => api.post<Job>(`/api/workloads/${workload}/actions`, { action: "promote" }));
+  async function discard(workload: string) {
+    setProblem(null);
+    try { await api.post(`/api/workloads/${encodeURIComponent(workload)}/discard`); reload(); } catch (e) { setProblem(String((e as Error).message)); }
+  }
   async function take(p: Program) {
     if (!p.found) return;
     setProblem(null);
@@ -124,7 +128,7 @@ export function ShopPage() {
         <section data-testid="section-installed" aria-labelledby="sec-installed">
           <h2 id="sec-installed">{t("Installed")} <span className="muted">{parts.installed.length}</span></h2>
           <p className="muted small">{t("Runs at your place, system services and sandboxes included")}</p>
-          <div className="app-grid">{parts.installed.map((p) => <ProgramTile key={p.id} program={p} canAct={canAct} onPromote={promote} />)}</div>
+          <div className="app-grid">{parts.installed.map((p) => <ProgramTile key={p.id} program={p} canAct={canAct} onPromote={promote} onDiscard={discard} />)}</div>
         </section>
       )}
       {(parts.available.length > 0 || shown.length > 0) && (

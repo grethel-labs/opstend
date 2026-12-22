@@ -21,7 +21,7 @@ export function useSignatureText() {
 }
 
 /** One tile per program. Never more than one state, one mark and two buttons. */
-export function ProgramTile({ program: p, canAct, onPromote, onTake }: { program: Program; canAct: boolean; onPromote?: (workload: string) => void; onTake?: (p: Program) => void }) {
+export function ProgramTile({ program: p, canAct, onPromote, onTake, onDiscard }: { program: Program; canAct: boolean; onPromote?: (workload: string) => void; onDiscard?: (workload: string) => void; onTake?: (p: Program) => void }) {
   const t = useT();
   const tn = useTn();
   const categoryName = useCategoryName();
@@ -71,6 +71,7 @@ export function ProgramTile({ program: p, canAct, onPromote, onTake }: { program
           {update && update.u && <UpdateBand instance={update.i} update={update.u} program={p.id} noFallback={more === 0} />}
           <div className="row">
             <a className="btn small" href={more > 0 ? programHref : idle ? state.jobHref : href(`/apps/${encodeURIComponent(inst.workload)}`)}>{idle && more === 0 ? state.jobLabel : t("Open")}</a>
+            {canAct && idle && state.discardable && more === 0 && onDiscard && <button className="btn small" onClick={() => onDiscard(inst.workload)}>{t("Discard")}</button>}
             {canAct && sandbox && inst.checks_passed && onPromote && <button className="btn small primary" onClick={() => onPromote(inst.workload)}>{t("Take into operation")}</button>}
             {!idle && setups.filter((x) => !x.admin || isAdmin).slice(0, 1).map((x) => <a key={x.slot} className="btn small" href={href(x.path)}>{x.label}</a>)}
           </div>

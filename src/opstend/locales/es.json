@@ -108,7 +108,7 @@
  "A person unseals OpenBao; your phone hears about it.": "Una persona desbloquea OpenBao; tu teléfono recibe el aviso.",
  "A program for looking for updates is missing. On Arch Linux, install pacman-contrib and fakeroot.": "Falta un programa para buscar actualizaciones. En Arch Linux, instala pacman-contrib y fakeroot.",
  "A recovery code works too.": "También sirve un código de recuperación.",
- "A sandbox {name} exists already. Remove it under Sandboxes, or go back and choose another short name.": "Ya existe un sandbox {name}. Elimínalo en Sandboxes, o vuelve atrás y elige otro nombre corto.",
+ "A sandbox {name} exists already. Remove or discard it under Sandboxes, or go back and choose another short name.": "Ya existe un sandbox {name}. Elimínalo o descártalo en Sandboxes, o vuelve atrás y elige otro nombre corto.",
  "A second factor is already set up.": "Ya hay un segundo factor configurado.",
  "A server elsewhere, e.g. a VPS or another site. It connects through a VPN that OpsTend finds or sets up.": "Un servidor en otro lugar, p. ej. un VPS u otra sede. Se conecta mediante una VPN que OpsTend encuentra o configura.",
  "A shell on {name}. Type @zorec and a question to get help with what you see.": "Una shell en {name}. Escribe @zorec y una pregunta para recibir ayuda con lo que ves.",
@@ -5930,5 +5930,7 @@
  "Zoom in": "Acercar",
  "Zoom out": "Alejar",
  "Show all": "Mostrar todo",
- "Map. Arrow keys move it, plus and minus zoom, 0 shows everything.": "Mapa. Las flechas la mueven, más y menos hacen zoom, 0 muestra todo."
+ "Map. Arrow keys move it, plus and minus zoom, 0 shows everything.": "Mapa. Las flechas la mueven, más y menos hacen zoom, 0 muestra todo.",
+ "Only an application that never started can be discarded. Remove it on its page instead.": "Solo se puede descartar una aplicación que nunca se inició. Elimínala en su página.",
+ "A job still waits to start {name}. Reject it first.": "Una tarea aún espera para iniciar {name}. Recházala primero."
 }
