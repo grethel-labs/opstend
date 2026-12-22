@@ -8,6 +8,7 @@
 #   SECONDS   time limit of one attempt (the command is stopped after it)
 #   ATTEMPTS  how many times to try in all
 # RETRY_PAUSE: seconds before the next try (default 5).
+# LOCK_WAIT: seconds to wait for the package lock between two attempts (default 60).
 set -u
 limit="${1:?seconds}"
 attempts="${2:?attempts}"
@@ -25,6 +26,22 @@ while :; do
     if [ "$attempt" -ge "$attempts" ]; then
         echo "::error::'$*' failed in $attempts attempts."
         exit "$code"
+    fi
+    # A package installation runs as root (sudo): the time limit cannot stop its apt-get,
+    # which keeps the package lock and would fail every further attempt. Only on the
+    # runner, which is thrown away after the job. What it downloaded stays.
+    if [ "${GITHUB_ACTIONS:-}" = true ]; then
+        case " $* " in
+        *" apt-get "* | *" --with-deps "*)
+            sudo pkill -x apt-get || true
+            waited=0
+            while [ "$waited" -lt "${LOCK_WAIT:-60}" ] && sudo fuser /var/lib/dpkg/lock-frontend >/dev/null 2>&1; do
+                sleep 1
+                waited=$((waited + 1))
+            done
+            sudo dpkg --configure -a || true
+            ;;
+        esac
     fi
     sleep "${RETRY_PAUSE:-5}"
     attempt=$((attempt + 1))
