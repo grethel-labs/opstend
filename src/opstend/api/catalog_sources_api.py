@@ -16,6 +16,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from opstend.builder import follow, published
 from opstend.i18n import tr
+from opstend.refusals import plain
 from opstend.secrets import MissingKey
 from opstend.workloads import pending
 
@@ -126,7 +127,7 @@ def routes(
                 }
             )
         except ValidationError as exc:
-            details = "; ".join(e["msg"] for e in exc.errors()[:4])
+            details = "; ".join(plain(e["msg"]) for e in exc.errors()[:4])
             raise HTTPException(422, tr("Check the sources: {error}", error=details[:300])) from exc
         ids = {x.id for x in new.sources}
         for wanted in (*body.tokens, *body.clear_tokens):

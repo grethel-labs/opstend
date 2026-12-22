@@ -147,8 +147,35 @@ def belongs_in_openbao(owner: str, keep: set[str]) -> bool:
     return bool(owner) and access_purpose(owner) is None and owner not in keep
 
 
-def not_ready(rt: Runtime, settings: Settings | None = None) -> str:
-    """Why a secret cannot be stored in OpenBao yet, in words; "" once it can."""
+def left_over(host: str, volume: str) -> str:
+    """The OpenBao of an earlier installation is in the way: what a person can do. OpsTend
+    removes nothing: somebody may still need the secrets in that volume."""
+    return tr(
+        "OpenBao on {host} already holds the data of an earlier installation, in the Podman "
+        "volume {volume}. OpsTend has no access to it and deletes nothing. If you no longer "
+        "need that data, run these as root on {host}. To keep a copy first: {keep} . To remove "
+        "it, together with the container that uses it: {remove} . Then set OpenBao up again. If "
+        "you still need it, use your own OpenBao or Vault instead (Settings, Secrets; decline "
+        "a job that waits to set OpenBao up first).",
+        host=host,
+        volume=volume,
+        keep=f"podman volume export {volume} --output {volume}.tar",
+        remove=f"podman volume rm --force {volume}",
+    )
+
+
+def _left_over_here(rt: Runtime, settings: Settings) -> str:
+    """`left_over` with the host and volume of the OpenBao OpsTend is setting up."""
+    doc = rt.store.get("workload", settings.workload) or {}
+    host = rt.store.get("host", str(doc.get("host_id") or "")) or {}
+    volume = next(v["name"] for s in doc["services"] for v in s["volumes"])
+    return left_over(str(host.get("name") or "?"), f"opstend-{settings.workload}-{volume}")
+
+
+def not_ready(rt: Runtime, settings: Settings | None = None, *, full: bool = False) -> str:
+    """Why a secret cannot be stored in OpenBao yet, in words; "" once it can. `full`: for
+    Settings, Secrets, the one place that says all of it; elsewhere a leftover volume is
+    only pointed to."""
     settings = settings or load(rt)
     if settings.active or settings.provider == "builtin":
         return ""
@@ -158,6 +185,12 @@ def not_ready(rt: Runtime, settings: Settings | None = None) -> str:
             "Enter it under Settings, Secrets."
         )
     problem = setup_problem(rt)
+    same = getattr(left_over("", ""), "template", "")
+    if not full and getattr(problem, "template", None) == same:
+        return tr(
+            "OpenBao, which keeps the secrets, is not set up: an earlier installation left "
+            "its data behind. Settings, Secrets says what to do."
+        )
     if problem:
         return tr(
             "OpenBao, which keeps the secrets, could not be set up yet: {problem}",
@@ -235,7 +268,7 @@ def overview(rt: Runtime) -> dict[str, Any]:
         "shares_to_show": rt.store.get("secret", SHOW_ONCE) is not None,
         "status": None,
         "problem": "",
-        "not_ready": not_ready(rt, settings),
+        "not_ready": not_ready(rt, settings, full=True),
         "setting_up": setting_up(rt) is not None,
         "waiting": waiting(rt) if held else [],
     }
@@ -347,7 +380,9 @@ def setup_problem(rt: Runtime) -> str:
         return ""
     from opstend.workloads.prep_diagnostics import job_problem
 
-    error = job_problem(job) or next((s.error for s in job.steps if s.error), None)
+    error = job_problem(job) or next(
+        (i18n.stored(s.error, s.i18n.get("error")) for s in job.steps if s.error), None
+    )
     return error or job.message or tr("The job failed.")
 
 
@@ -668,7 +703,7 @@ async def initialize(rt: Runtime, settings: Settings) -> dict[str, Any]:
     status = await answering(bao)
     if status.initialized:
         if not _credentials(rt) or settings.workload != rt.store.meta(SETUP_WORKLOAD):
-            raise RuntimeError(tr("This OpenBao was set up before; OpsTend cannot take it over."))
+            raise RuntimeError(_left_over_here(rt, settings))
         # OpsTend set it up in an earlier try that did not finish: use it.
         if status.sealed:
             await asyncio.to_thread(watch_sync_with, rt, bao)
@@ -896,11 +931,15 @@ AREA = r"[a-z0-9][a-z0-9_.-]{0,40}(/[a-z0-9][a-z0-9_.-]{0,40}){0,4}/?"
 # reads (docs/design-subscriptions.md). Grants of these are refused and an older one is
 # left out of the node's policy; the policy also denies them inside a wider area.
 CLOSED_AREAS = ("subscriptions/", "services/")
-CLOSED_WHY = (
-    "only OpsTend reads this area (subscription credentials, the secrets of services such as "
-    "its own sign-in to Vaultwarden); no node is given it. Give the node an area of your own "
-    "under opstend/ instead, or let the application that needs it run on that node."
-)
+
+
+def closed_why() -> str:
+    """Why a grant of such an area is refused."""
+    return tr(
+        "only OpsTend reads this area (subscription credentials, the secrets of services such "
+        "as its own sign-in to Vaultwarden); no node is given it. Give the node an area of your "
+        "own under opstend/ instead, or let the application that needs it run on that node."
+    )
 
 
 def closed(area: str) -> bool:

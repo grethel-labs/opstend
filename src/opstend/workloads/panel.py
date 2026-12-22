@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Annotated, Any, Literal
 from pydantic import Field, ValidationError
 
 from opstend.core.models import Model
+from opstend.refusals import plain
 
 if TYPE_CHECKING:
     from opstend.workloads.catalog import Adapter, ControlAction
@@ -250,7 +251,7 @@ def check_file(path: Path) -> list[str]:
 
 def _said(error: Any, prefix: str = "") -> str:
     where = ".".join(str(p) for p in (prefix, *error["loc"]) if p != "")
-    return f"{where}: {error['msg']}" if where else str(error["msg"])
+    return f"{where}: {plain(error['msg'])}" if where else plain(error["msg"])
 
 
 # -- what the web app gets ------------------------------------------------------------------

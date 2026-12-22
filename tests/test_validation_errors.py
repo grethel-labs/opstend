@@ -13,6 +13,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
 
+from opstend.api import validation
 from opstend.api.app import build_app
 from opstend.config import Config
 from opstend.runtime import Runtime
@@ -136,5 +137,40 @@ def test_a_check_that_quotes_the_refused_value_does_not_repeat_it():
         ]
     )
     assert MARKER not in str(found) and "'xy'" not in str(found)
-    assert found[0]["msg"] == "Value error, Expected 4 octets in '…'"
+    assert found[0]["msg"] == "Expected 4 octets in '…'"
     assert set(found[0]) == {"loc", "type", "msg"}
+
+
+CLOSED = (
+    "only OpsTend reads this area (subscription credentials, the secrets of services such as "
+    "its own sign-in to Vaultwarden); no node is given it. Give the node an area of your own "
+    "under opstend/ instead, or let the application that needs it run on that node."
+)
+
+
+# "services" stands in the sentence itself: taking out what was sent must not reach it.
+@pytest.mark.parametrize("area", ["services/", "services", "Services//advisories"])
+def test_a_closed_area_is_refused_with_the_sentence_alone(admin, area):
+    _app, client = admin
+    r = client.post("/api/secrets/grants", json={"node": "n1", "area": area})
+    assert r.status_code == 422
+    assert [e["msg"] for e in r.json()["detail"]] == [CLOSED]
+
+
+def test_the_sentence_of_a_closed_area_is_told_in_the_readers_language(admin):
+    app, _client = admin
+    reader = TestClient(app)  # a sign-in of its own: the language is the session's
+    csrf = reader.get("/api/session", headers={"accept-language": "de"}).json()["csrf"]
+    r = reader.post(
+        "/api/secrets/grants",
+        json={"node": "n1", "area": "services/"},
+        headers={"x-csrf-token": csrf},
+    )
+    (msg,) = [e["msg"] for e in r.json()["detail"]]
+    assert msg.startswith("Diesen Bereich liest nur OpsTend")
+
+
+def test_no_refusal_of_our_own_checks_starts_with_pydantics_words():
+    found = [{"loc": ("body", "password"), "type": "value_error",
+              "msg": "Value error, passwords need at least 12 characters", "input": "x"}]  # fmt: skip
+    assert validation.errors(found)[0]["msg"] == "passwords need at least 12 characters"

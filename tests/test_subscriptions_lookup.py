@@ -300,7 +300,7 @@ async def test_access_per_node_refuses_the_area_of_subscriptions(rt, monkeypatch
     monkeypatch.setattr(rt, "fresh", lambda: False)
     monkeypatch.setattr(secretstore, "keep_nodes", _nothing)
     rt.store.put("node", "node-a", {"id": "node-a", "name": "node-a", "host_id": "linux:a"})
-    rt.store.put("user", "boss", {"id": "boss", "name": "Boss", "role": "admin",
+    rt.store.put("user", "boss", {"id": "boss", "name": "Boss", "role": "admin", "lang": "en",
                                   "password": hash_password(PASSWORD)})  # fmt: skip
     client = TestClient(build_app(rt), client=("10.1.0.1", 4000))
     r = client.post("/api/session", json={"username": "Boss", "password": PASSWORD})
