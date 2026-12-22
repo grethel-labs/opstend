@@ -646,6 +646,53 @@ def _untried(p: dict[str, Any]) -> bool:
     return p.get("untried") is True and p.get(PERSON) is True
 
 
+def power_text(action: str, workload: str) -> str:
+    return {
+        "start": tr("Start {workload}", workload=workload),
+        "stop": tr("Stop {workload}", workload=workload),
+        "restart": tr("Restart {workload}", workload=workload),
+    }[action]
+
+
+def _who_stopped_it(store: Store, p: dict[str, Any], text: str) -> str:
+    """Starting an application someone stopped on purpose says who did, with which job and
+    why: they may need it to stay stopped (a test that has its memory, say)."""
+    doc = store.get("workload", p["workload"]) or {}
+    if p["action"] == "stop" or not (doc.get("state") == "stopped" and doc.get("keep_stopped")):
+        return text
+    stops = [
+        j
+        for j in store.list("job")
+        if j.get("target") == f"workload/{p['workload']}"
+        and j.get("state") == "succeeded"
+        and any(
+            s.get("action") == "workload.power" and s.get("params", {}).get("action") == "stop"
+            for s in j.get("steps") or []
+        )
+    ]
+    if not stops:
+        return text
+    job = max(stops, key=lambda j: str(j.get("updated_at")))
+    known = {
+        "text": text,
+        "who": _name(store, "user", job.get("requested_by")),
+        "when": datetime.fromisoformat(str(job["updated_at"])),
+        "job": job["id"],
+    }
+    if job.get("reason"):
+        return tr(
+            "{text}. {who} stopped it on {when:%Y-%m-%d %H:%M} (job {job}): {reason}. Ask "
+            "before you start it, if it is still needed stopped",
+            **known,
+            reason=str(job["reason"]).rstrip(". "),
+        )
+    return tr(
+        "{text}. {who} stopped it on {when:%Y-%m-%d %H:%M} (job {job}) without giving a "
+        "reason. Ask before you start it, if it may still be needed stopped",
+        **known,
+    )
+
+
 def _is_stopped(store: Store, p: dict[str, Any]) -> bool:
     return bool((store.get("workload", p["workload"]) or {}).get("state") == "stopped")
 
@@ -1471,11 +1518,7 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
         ),
         "workload.power": (
             Category.POWER,
-            lambda p: {
-                "start": tr("Start {workload}", workload=w(p)),
-                "stop": tr("Stop {workload}", workload=w(p)),
-                "restart": tr("Restart {workload}", workload=w(p)),
-            }[p["action"]],
+            lambda p: _who_stopped_it(store, p, power_text(p["action"], w(p))),
         ),
         "workload.first_start": (
             Category.DEPLOY,

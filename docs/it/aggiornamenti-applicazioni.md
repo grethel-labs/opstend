@@ -254,6 +254,12 @@ essa senza essere avviati: i passi 3 e 4 quindi non si applicano. Le impostazion
 tramite un'azione e i controlli dell'applicazione stessa seguono quando qualcuno la avvia.
 OpsTend non aggiorna mai da solo un'applicazione ferma.
 
+Chi ferma un'applicazione per un po' può dire perché
+(`POST /api/workloads/{id}/actions` con `"action": "stop"` e un `reason`). L'anteprima
+dell'avvio successivo indica allora chi l'ha fermata, quando, con quale lavoro e per quale
+motivo, così nessuno la avvia per sbaglio durante un test. Se il motivo manca, dice anche
+questo.
+
 **Quando nessuna prova è possibile.** Un'applicazione i cui download (volumi con
 `backup: false`, come i modelli di un motore di IA) non entrano una seconda volta sul suo
 host non può essere provata su una copia: la copia dovrebbe scaricarli di nuovo sullo stesso

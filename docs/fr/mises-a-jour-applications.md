@@ -260,6 +260,12 @@ réglages transmis par une action et les vérifications de l'application elle-m�
 quand quelqu'un la démarre. OpsTend ne met jamais à jour de lui-même une application
 arrêtée.
 
+Qui arrête une application pour un moment peut dire pourquoi
+(`POST /api/workloads/{id}/actions` avec `"action": "stop"` et un `reason`). L'aperçu du
+démarrage suivant indique alors qui l'a arrêtée, quand, avec quelle tâche et pour quelle
+raison, afin que personne ne la démarre par mégarde pendant un test. Sans raison, il le dit
+aussi.
+
 **Quand aucun essai n'est possible.** Une application dont les téléchargements (volumes
 avec `backup: false`, comme les modèles d'un moteur d'IA) ne tiennent pas une seconde fois
 sur son hôte ne peut pas être essayée sur une copie : la copie devrait les retélécharger

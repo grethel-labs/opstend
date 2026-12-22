@@ -257,6 +257,12 @@ ajustes que se transmiten mediante una acción y las comprobaciones de la propia
 llegan cuando alguien la inicia. OpsTend nunca actualiza por sí mismo una aplicación
 detenida.
 
+Quien detiene una aplicación por un tiempo puede decir por qué
+(`POST /api/workloads/{id}/actions` con `"action": "stop"` y un `reason`). La vista previa
+del siguiente inicio indica entonces quién la detuvo, cuándo, con qué trabajo y por qué
+motivo, para que nadie la inicie sin querer durante una prueba. Si falta el motivo, también
+lo dice.
+
 **Cuando no es posible probarla.** Una aplicación cuyas descargas (volúmenes con
 `backup: false`, como los modelos de un motor de IA) no caben una segunda vez en su host no
 se puede probar en una copia: la copia tendría que volver a descargarlas en el mismo disco.

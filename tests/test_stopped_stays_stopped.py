@@ -7,6 +7,7 @@ starts at boot even after a stop by hand.
 """
 
 import json
+import time
 
 from opstend import actions
 from opstend.adapters.runner import Result, Runner
@@ -340,3 +341,44 @@ async def test_a_stopped_application_whose_secrets_are_in_openbao_stays_stopped_
     assert backend.vault.read == [], "no value was read: OpenBao was not needed"
     created = [c for c in podman.calls if c[:3] == ["podman", "secret", "create"]]
     assert not [c for c in created if "opstend-who-password" in c], "the secret stays as it was"
+
+
+def test_the_preview_of_a_start_says_who_stopped_it_and_why():
+    """Seen live: an engine stopped for a test was started while the test had its memory."""
+    from fastapi.testclient import TestClient
+
+    from opstend.api.app import build_app
+
+    rt = Runtime(Config(), demo=True, demo_delay=0.0)
+    with TestClient(build_app(rt)) as client:
+        client.headers["x-csrf-token"] = client.get("/api/session").json()["csrf"]
+
+        def ask(action, **more):
+            made = client.post("/api/workloads/kuma/actions", json={"action": action, **more})
+            assert made.status_code == 200, made.text
+            return made.json()
+
+        def carry_out(job):
+            done = client.post(
+                f"/api/jobs/{job['id']}/approve", json={"fingerprint": job["fingerprint"]}
+            )
+            assert done.status_code == 200, done.text
+            for _ in range(200):
+                state = client.get(f"/api/jobs/{job['id']}").json()["job"]["state"]
+                if state in ("succeeded", "failed"):
+                    break
+                time.sleep(0.02)
+            assert state == "succeeded"
+
+        plain = ask("restart")
+        assert "stopped it" not in plain["steps"][0]["effect"]
+        stop = ask("stop", reason="GPU test until 20:00.")
+        assert stop["reason"] == "GPU test until 20:00."
+        carry_out(stop)
+        start = ask("start")
+        said = start["steps"][0]["effect"]
+        assert f"(job {stop['id']}): GPU test until 20:00. Ask before you start it" in said
+        assert start["title"] == "Start Uptime Kuma", "the list of jobs keeps a short title"
+        carry_out(start)  # a warning, not a refusal
+        carry_out(ask("stop"))
+        assert "without giving a reason" in ask("start")["steps"][0]["effect"]

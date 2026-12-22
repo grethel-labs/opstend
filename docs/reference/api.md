@@ -3956,6 +3956,7 @@ Body (`WorkloadAction`):
 | `host` | string |  |  |
 | `address` | string |  |  |
 | `allow_without_trial` | boolean | `false` |  |
+| `reason` | string |  |  |
 
 ### `POST /api/workloads/{workload_id}/discard`
 

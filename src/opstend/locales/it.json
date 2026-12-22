@@ -5976,6 +5976,8 @@
  "{text}. They start again after the check; at the last update of this machine they were stopped for {minutes} minute": "{text}. Ripartono dopo il controllo; all'ultimo aggiornamento di questa macchina sono rimaste ferme {minutes} minuto",
  "{text}. They start again after the check; at the last update of this machine they were stopped for {minutes} minutes": "{text}. Ripartono dopo il controllo; all'ultimo aggiornamento di questa macchina sono rimaste ferme {minutes} minuti",
  "{text}. This removes {packages}": "{text}. Questo rimuove {packages}",
+ "{text}. {who} stopped it on {when:%Y-%m-%d %H:%M} (job {job}) without giving a reason. Ask before you start it, if it may still be needed stopped": "{text}. {who} l'ha fermata il {when:%Y-%m-%d %H:%M} (lavoro {job}) senza indicare un motivo. Prima di avviarla, chiedi se deve ancora restare ferma",
+ "{text}. {who} stopped it on {when:%Y-%m-%d %H:%M} (job {job}): {reason}. Ask before you start it, if it is still needed stopped": "{text}. {who} l'ha fermata il {when:%Y-%m-%d %H:%M} (lavoro {job}): {reason}. Prima di avviarla, chiedi se deve ancora restare ferma",
  "{title}: {count}": "{title}: {count}",
  "{tokens} token context": "{tokens} token di contesto",
  "{tokens} tokens context": "{tokens} token di contesto",
