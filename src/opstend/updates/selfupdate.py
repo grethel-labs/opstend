@@ -74,6 +74,10 @@ HOLDS = "restart-holds.json"
 JOB_GRACE = 1800
 JOB_POLL = 5
 HOLDS_FRESH = 30.0
+# Pauses before a release's file is asked for again after a failure that may pass (no
+# answer, a transfer that broke off, one of `PASSING` or any 5xx); a 404 never is.
+DOWNLOAD_PAUSES = (5, 20)
+PASSING = (403, 408, 429)
 UNIT = "opstend-self-update"
 SYSTEMD = Path("/run/systemd/system")
 
@@ -591,14 +595,44 @@ class SelfUpdater:
         return version == self.current and should_move(runtime(self.layout.root))
 
     def _get(self, url: str, limit: int) -> bytes:
-        with self.client.stream("GET", url) as resp:
-            resp.raise_for_status()
-            data = bytearray()
-            for chunk in resp.iter_bytes():
-                data += chunk
-                if len(data) > limit:
-                    raise UpdateError("download exceeds the size limit")
-        return bytes(data)
+        """One file of a release. What may pass is tried again (`DOWNLOAD_PAUSES`); the
+        failure names the address without its query, which may hold a key."""
+        attempts = len(DOWNLOAD_PAUSES) + 1
+        where = str(httpx.URL(url).copy_with(query=None, fragment=None))
+        for pause in (*DOWNLOAD_PAUSES, None):
+            try:
+                with self.client.stream("GET", url) as resp:
+                    resp.raise_for_status()
+                    data = bytearray()
+                    for chunk in resp.iter_bytes():
+                        data += chunk
+                        if len(data) > limit:
+                            raise UpdateError("download exceeds the size limit")
+                return bytes(data)
+            except httpx.HTTPStatusError as exc:
+                status = exc.response.status_code
+                if status == 404:
+                    why = "HTTP 404; check that this version's release has the file"
+                elif status not in PASSING and status < 500:
+                    why = f"HTTP {status}; check this node's way to the address (proxy, firewall)"
+                else:
+                    why = (
+                        f"HTTP {status} after {attempts} attempts; try the update again "
+                        "in a few minutes"
+                    )
+                    if pause is not None:
+                        self.wait(pause)
+                        continue
+                raise UpdateError(f"download of {where} failed: {why}") from exc
+            except httpx.TransportError as exc:
+                if pause is None:
+                    raise UpdateError(
+                        f"download of {where} failed: no answer after {attempts} attempts "
+                        f"({type(exc).__name__}); check this node's network, DNS and proxy, "
+                        "then try the update again"
+                    ) from exc
+                self.wait(pause)
+        raise AssertionError("unreachable")
 
     def stage(self, rel: Release) -> Path:
         sums = self._get(rel.sums_url, 64 * 1024)

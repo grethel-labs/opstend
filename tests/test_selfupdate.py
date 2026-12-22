@@ -884,3 +884,69 @@ def test_the_announcement_stays_until_the_agent_has_restarted_too(tmp_path, monk
     assert [name for name, _ in seen] == ["opstend", "opstend-agent"]
     assert all(told is not None for _, told in seen), "announced through both restarts"
     assert announced(tmp_path) is None
+
+
+ASSET = "https://github.com/grethel-labs/opstend/releases/download/v9.9.9/SHA256SUMS"
+
+
+def downloads(*answers):
+    """An updater whose download gets one answer after the other: a status, or an error
+    of the transport. Returns it with what was asked and how long it waited."""
+    from opstend.updates import selfupdate
+
+    left, asked, waited = list(answers), [], []
+
+    def answer(request):
+        asked.append(str(request.url))
+        now = left.pop(0)
+        if isinstance(now, type):
+            raise now("broken", request=request)
+        return httpx.Response(now, content=b"data")
+
+    client = httpx.Client(transport=httpx.MockTransport(answer))
+    updater = selfupdate.SelfUpdater(selfupdate.Layout(), "0.5.0", client=client)
+    updater.wait = waited.append
+    return updater, asked, waited
+
+
+@pytest.mark.parametrize(
+    "passing", [403, 408, 429, 500, 503, httpx.ConnectError, httpx.ReadError, httpx.ReadTimeout]
+)
+def test_a_passing_download_failure_is_tried_again(passing):
+    updater, asked, waited = downloads(passing, passing, 200)
+    assert updater._get(ASSET, 1024) == b"data"
+    assert len(asked) == 3 and waited == [5, 20]
+
+
+@pytest.mark.parametrize(
+    ("lasting", "says"),
+    [
+        (503, "HTTP 503 after 3 attempts; try the update again in a few minutes"),
+        (429, "HTTP 429 after 3 attempts; try the update again in a few minutes"),
+        (httpx.ConnectError, "no answer after 3 attempts (ConnectError); check this node's"),
+        (httpx.ReadError, "no answer after 3 attempts (ReadError); check this node's"),
+    ],
+)
+def test_a_lasting_download_failure_names_the_address_and_what_to_do(lasting, says):
+    updater, asked, _ = downloads(lasting, lasting, lasting)
+    with pytest.raises(UpdateError) as failed:
+        updater._get(ASSET + "?token=hidden", 1024)
+    assert str(failed.value).startswith(f"download of {ASSET} failed: {says}")
+    assert "hidden" not in str(failed.value) and len(asked) == 3
+
+
+def test_a_missing_file_is_not_asked_for_again():
+    updater, asked, waited = downloads(404)
+    with pytest.raises(UpdateError) as failed:
+        updater._get(ASSET, 1024)
+    assert str(failed.value) == (
+        f"download of {ASSET} failed: HTTP 404; check that this version's release has the file"
+    )
+    assert len(asked) == 1 and not waited
+
+
+def test_a_download_over_the_size_limit_is_not_tried_again():
+    updater, asked, waited = downloads(200)
+    with pytest.raises(UpdateError, match="size limit"):
+        updater._get(ASSET, 3)
+    assert len(asked) == 1 and not waited
