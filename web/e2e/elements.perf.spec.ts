@@ -42,10 +42,17 @@ async function open(tab: Page): Promise<CDPSession> {
   await cdp.send("Emulation.setCPUThrottlingRate", { rate: 4 });
   atRest = await tab.evaluate((entries) => {
     // Only arithmetic, long enough that the pauses of the slowed processor even out. Work with
-    // objects was tried: its time doubled from one test to the next on the same machine.
+    // objects was tried: its time doubled from one test to the next on the same machine. Many
+    // calls of a short loop, not one long loop: the browser left that one half optimised in
+    // some tests, and it took four times as long there.
+    const step = (from: number) => {
+      let n = from;
+      for (let i = 0; i < 1_000; i++) n = (Math.imul(n ^ (n >>> 15), 1103515245) + i) | 0;
+      return n;
+    };
     const work = () => {
       let n = 1;
-      for (let i = 0; i < 2_000_000; i++) n = (Math.imul(n ^ (n >>> 15), 1103515245) + i) | 0;
+      for (let i = 0; i < 2_000; i++) n = step(n);
       return n;
     };
     // As many entries as are measured, in the form the design gives them, after the rest of the
