@@ -107,9 +107,11 @@ export function VaultCard({ reload, uses, onState }: { reload: () => Promise<unk
           </span>
         )}
         {status.needs_you.length > 0 && (
-          <div className="banner warn stack" data-testid="sub-vault-needs">
-            <b>{t("Needs you")}</b>
-            <ul className="sub-used">{status.needs_you.map((n, i) => <li key={i}><VaultNeedText need={n} /></li>)}</ul>
+          <div className="banner warn" data-testid="sub-vault-needs">
+            <div className="stack">
+              <b>{t("Needs you")}</b>
+              <ul className="sub-used">{status.needs_you.map((n, i) => <li key={i}><VaultNeedText need={n} /></li>)}</ul>
+            </div>
           </div>
         )}
         {status.connected ? (

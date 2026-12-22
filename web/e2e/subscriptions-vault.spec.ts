@@ -285,6 +285,10 @@ test("connected while the organisation lacks something is its own state, in warn
   await expect(page.getByTestId("sub-vault-state").locator("svg")).toHaveCount(1);
   await expect(card(page)).toContainText("see Needs you below");
   await expect(page.getByTestId("sub-vault-needs")).toContainText("OpsTend sees no collection \"Household\" in the organisation");
+  // The heading stands above the list in one line; beside it, it broke inside a word.
+  const needs = page.getByTestId("sub-vault-needs");
+  const [heading, list] = [await needs.locator("b").boundingBox(), await needs.locator("ul").boundingBox()];
+  expect(heading!.y + heading!.height).toBeLessThanOrEqual(list!.y);
   await expect(page.getByTestId("sub-vault-steps")).toHaveCount(0);
   await expect(card(page).getByRole("button", { name: "Disconnect" })).toBeVisible();
   await expect(page.getByTestId("sub-vault")).toHaveText("Vaultwarden connected · Something is missing");
