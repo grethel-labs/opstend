@@ -1,7 +1,14 @@
 """A managed OpenBao is never started on empty data, so a lost site cannot turn into a new,
 empty secret store that looks healthy (see docs/secrets.md and docs/disaster-recovery.md)."""
 
+from types import SimpleNamespace
+
+import pytest
+
+from opstend import actions
 from opstend.adapters.runner import Result
+from opstend.core.models import Host as Machine
+from opstend.core.store import Store
 from opstend.workloads import backups
 from opstend.workloads.catalog import load_builtin
 
@@ -46,3 +53,22 @@ async def test_a_replacement_host_without_the_data_is_not_started_empty():
 
 async def test_the_host_that_still_has_its_data_is_fine():
     assert await backups.missing_data(openbao(), Host(volumes=["opstend-openbao-data"])) == []
+
+
+async def test_an_ordinary_application_with_a_missing_volume_is_still_refused():
+    w = load_builtin()["gitea"].instantiate("gitea", "Gitea", {}, {})
+    w.host_id = "linux:a"
+    store = Store()
+    store.put(
+        "host",
+        "linux:a",
+        Machine(
+            id="linux:a", name="a", kind="linux", platform="linux", address="10.0.0.9"
+        ).model_dump(mode="json"),
+    )
+    store.put("workload", w.id, {**w.model_dump(mode="json"), "has_data": True})
+    here = Host(volumes=[])
+    backend = actions.LiveBackend(store, {}, {}, {"linux:a": SimpleNamespace(runner=here)})
+    with pytest.raises(RuntimeError, match="Nothing is started with empty data"):
+        await backend.call("workload.deploy", {"workload": w.id, "host": "linux:a"})
+    assert not [c for c in here.calls if c[:3] == ["podman", "volume", "create"]]

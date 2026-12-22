@@ -1375,3 +1375,46 @@ async def test_what_follows_a_leftover_volume_points_to_the_one_place(rt, bao):
     planned = secretstore.Settings.model_validate(again.steps[1].params["settings"])
     await secretstore.initialize(rt, planned)
     assert bao.initialized and not bao.sealed
+
+
+def _deployed(rt, wid):
+    """What the job's first step leaves behind: the application had data on its host."""
+    doc = rt.store.get("workload", wid)
+    rt.store.put("workload", wid, {**doc, "has_data": True})
+
+
+async def test_setting_up_again_after_a_leftover_volume_does_not_ask_for_its_data(rt, bao):
+    # The person removed the volume as told: it never held this installation's data,
+    # so the next job must not refuse to start OpenBao because it is gone.
+    job, _ = await left_over(rt, bao)
+    wid = job.steps[0].params["workload"]
+    _deployed(rt, wid)
+    from opstend.core.jobs import JobState
+
+    job = rt.engine.get(job.id)
+    job.state = JobState.FAILED
+    rt.store.put("job", job.id, job.model_dump(mode="json"))
+    bao.initialized = False
+    await secretstore.setup(rt, "ada")
+    assert rt.store.get("workload", wid)["has_data"] is False
+
+
+async def test_setting_up_again_keeps_the_data_of_an_openbao_opstend_set_up(rt, bao):
+    # OpsTend holds the AppRole of this OpenBao: a volume that is gone now is a loss,
+    # and nothing may start it empty.
+    live(rt)
+    await secretstore.save(rt, secretstore.Settings(provider="managed", chosen_by="ada"))
+    await secretstore.ensure(rt)
+    job = secretstore.setting_up(rt)
+    wid = job.steps[0].params["workload"]
+    await secretstore.initialize(
+        rt, secretstore.Settings.model_validate(job.steps[1].params["settings"])
+    )
+    _deployed(rt, wid)
+    from opstend.core.jobs import JobState
+
+    job = rt.engine.get(job.id)
+    job.state = JobState.FAILED
+    rt.store.put("job", job.id, job.model_dump(mode="json"))
+    await secretstore.setup(rt, "ada")
+    assert rt.store.get("workload", wid)["has_data"] is True

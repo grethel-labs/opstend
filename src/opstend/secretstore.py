@@ -469,6 +469,11 @@ async def setup(
     if existing is not None:
         # An earlier try that did not finish: the same application, set up again.
         w = Workload.model_validate(existing)
+        if not _credentials(rt):
+            # OpsTend never set this OpenBao up, so no volume of it holds data of this
+            # installation. A person may have removed an earlier one's (see left_over):
+            # its absence must not stop the new start.
+            w.has_data = False
         if host:
             w.host_id = host
     else:
