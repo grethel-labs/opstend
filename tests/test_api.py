@@ -1,4 +1,5 @@
 import asyncio
+import time
 
 import pytest
 from fastapi.testclient import TestClient
@@ -35,7 +36,12 @@ def test_overview_has_incidents_and_decisions(client):
     data = client.get("/api/overview").json()
     assert data["counts"]["hosts"] == 5
     assert data["decisions"], "demo seeds decisions"
-    assert any(i["title"].startswith("Restart Sensors") for i in data["incidents"])
+    # Self-management finds the incident in its first round, in the background after the start.
+    deadline = time.monotonic() + 15
+    while not any(i["title"].startswith("Restart Sensors") for i in data["incidents"]):
+        assert time.monotonic() < deadline, data["incidents"]
+        time.sleep(0.05)
+        data = client.get("/api/overview").json()
     assert data["cluster"]["role"] == "leader"
 
 
