@@ -15,6 +15,7 @@ No value leaves this module except into the application's own stored secrets.
 from __future__ import annotations
 
 import asyncio
+import json
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
@@ -25,6 +26,7 @@ from opstend.subscriptions import lookup, store
 from opstend.workloads.catalog import Adapter, Setting, SettingType
 
 if TYPE_CHECKING:
+    from opstend.core.store import Store
     from opstend.runtime import Runtime
     from opstend.workloads.models import Workload
 
@@ -118,6 +120,9 @@ class Taken:
     secrets: dict[str, str] = field(default_factory=dict, repr=False)
     # Per setting: {service, field, holder, found_in}, kept with the stored secret.
     sources: dict[str, dict[str, str]] = field(default_factory=dict)
+    # Per service whose values `follow` takes over: {holder, found_in}. A job made of them
+    # is approved against the state of these entries (`source_facts`).
+    followed: dict[str, dict[str, str]] = field(default_factory=dict)
 
 
 def _need(settings: list[Setting]) -> list[str]:
@@ -240,18 +245,15 @@ async def state(rt: Runtime, w: Workload, adapter: Adapter) -> dict[str, dict[st
 
 
 async def follow(rt: Runtime, w: Workload, adapter: Adapter) -> Taken | None:
-    """The values to take over because the source changed, or None: when nothing
-    differs, when an entry is gone (the application keeps its value) and when a place
-    of the lookup cannot be read."""
+    """The values to take over because the source changed, or None when nothing differs
+    or the entries are gone (the application keeps its value). `lookup.SourceUnavailable`
+    when a place of the lookup cannot be read: then nothing is known."""
     out = Taken()
     for service, settings in bound(adapter).items():
         holder = w.subscriptions.get(service, TYPED)
         if holder == TYPED:
             continue
-        try:
-            found = await lookup.resolve(rt, service, holder, _need(settings))
-        except lookup.SourceUnavailable:
-            return None
+        found = await lookup.resolve(rt, service, holder, _need(settings))
         if found is None:
             continue  # source gone: nothing changes
         changed = False
@@ -262,6 +264,7 @@ async def follow(rt: Runtime, w: Workload, adapter: Adapter) -> Taken | None:
                 changed = True
         if not changed:
             continue
+        out.followed[service] = {"holder": holder, "found_in": found.found_in}
         for setting in settings:
             if setting.subscription is None:  # `bound` chose only settings with one
                 continue
@@ -277,6 +280,31 @@ async def follow(rt: Runtime, w: Workload, adapter: Adapter) -> Taken | None:
             elif str(w.settings.get(setting.name, "")) != value:
                 out.plain[setting.name] = value
     return out if (out.plain or out.secrets) else None
+
+
+def source_facts(db: Store, followed: Mapping[str, Any]) -> list[Any]:
+    """What a job of `follow` was made from, as the store notes it (never a value): per
+    service the password manager's connection and its record of the entry, or OpenBao's
+    record of it. Part of the job's fingerprint: once the password manager is
+    disconnected, or the entry is gone or changed again, its approval is refused."""
+    from opstend.subscriptions import store as entries
+    from opstend.subscriptions.vault import setup, snapshot
+
+    out: list[Any] = []
+    for service, where in sorted(followed.items()):
+        holder, found_in = str(where.get("holder", "")), str(where.get("found_in", ""))
+        place, _, whose = found_in.partition("-")
+        owner = holder if whose == "person" else entries.HOUSEHOLD
+        if place == "vault":
+            connected = json.loads(db.meta(setup.META) or "{}").get("organisation_id")
+            try:
+                key = f"{snapshot.collection_of(owner)}/{service}"
+            except ValueError:
+                key = ""
+            out.append([service, found_in, connected, db.get(snapshot.KIND, key)])
+        else:
+            out.append([service, found_in, db.get(entries.ENTRY, f"{owner}:{service}")])
+    return out
 
 
 FOLLOWED = "subscriptions:"  # `Job.idempotency_key` of the jobs `follow` makes, + workload id

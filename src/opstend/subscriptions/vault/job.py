@@ -161,10 +161,40 @@ class _Disconnect(_Connect):
 
     async def run(self, params: dict[str, Any], ctx: Context) -> dict[str, Any]:
         await setup.disconnect(self.rt, ctx.job.approved_by or ctx.job.requested_by)
+        await withdraw_followers(self.rt)
         return {}
 
     async def verify(self, params: dict[str, Any], ctx: Context, result: dict[str, Any]) -> bool:
         return setup.connection(self.rt) is None
+
+
+async def withdraw_followers(rt: Runtime) -> list[str]:
+    """The waiting jobs that would take a value read from the password manager over
+    (`configure.follow_source`), withdrawn once it is disconnected: the applications keep
+    the values they have. Answers their ids."""
+    from opstend.core.jobs import JobState
+    from opstend.workloads.subscribed import FOLLOWED
+
+    out = []
+    for job in rt.engine.list(open_only=True):
+        if job.state not in (JobState.AWAITING_APPROVAL, JobState.SCHEDULED):
+            continue
+        if not (job.idempotency_key or "").startswith(FOLLOWED):
+            continue
+        read = [
+            where
+            for step in job.steps
+            for where in (step.params.get("sources") or {}).values()
+            if str(where.get("found_in", "")).startswith("vault-")
+        ]
+        if read:
+            await rt.engine.withdraw(
+                job.id,
+                tr("The password manager was disconnected; the application keeps the value "
+                   "it has."),
+            )  # fmt: skip
+            out.append(job.id)
+    return out
 
 
 def register(rt: Runtime) -> None:

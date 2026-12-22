@@ -378,3 +378,109 @@ def test_a_binding_sent_again_unchanged_is_no_new_one(client, monkeypatch):
     other = olga.post("/api/workloads/media-library/settings",
                       json={"subscriptions": {"tmdb": "person:ben"}})  # fmt: skip
     assert other.status_code == 403
+
+
+def _job(client, job_id: str) -> dict:
+    return client.get(f"/api/jobs/{job_id}").json()["job"]
+
+
+def test_a_waiting_job_goes_when_its_entry_is_gone_or_no_longer_differs(client, monkeypatch):
+    monkeypatch.setattr(lookup, "resolve", found())
+    first = follow(client)
+    ids = _job(client, first)["steps"][0]["params"]["secrets"]
+    monkeypatch.setattr(lookup, "resolve", unavailable("vault"))
+    assert follow(client) is None  # nothing is known now: the job stays
+    assert _job(client, first)["state"] == "awaiting_approval"
+    monkeypatch.setattr(lookup, "resolve", nothing())
+    assert follow(client) is None
+    gone = _job(client, first)
+    assert gone["state"] == "cancelled" and "is gone or no longer differs" in gone["message"]
+    assert all(client.rt.store.get("secret", i) is None for i in ids.values())
+    # The entry back at what the application has: the waiting job goes as well.
+    monkeypatch.setattr(lookup, "resolve", found())
+    second = follow(client)
+    monkeypatch.setattr(lookup, "resolve", found("demo-value"))
+    assert follow(client) is None
+    assert _job(client, second)["state"] == "cancelled"
+    assert held(client, "tmdb_key")[0] == "demo-value"
+
+
+def _entry(client, holder: str = "household", at: float = 1.0) -> None:
+    from opstend.subscriptions import store
+
+    doc = {"id": f"{holder}:tmdb", "holder": holder, "service": "tmdb",
+           "fields": ["api_key"], "by": "ada", "at": at}  # fmt: skip
+    client.rt.store.put(store.ENTRY, doc["id"], doc)
+
+
+def test_the_approval_holds_only_while_the_openbao_entry_is_as_it_was(client, monkeypatch):
+    from opstend.subscriptions import store
+
+    _entry(client)
+    monkeypatch.setattr(lookup, "resolve", found())
+    job = _job(client, follow(client))
+    assert job["steps"][0]["params"]["sources"] == {
+        "tmdb": {"holder": "household", "found_in": "openbao-household"}
+    }
+    _entry(client, at=2.0)  # changed again since the job was made
+    r = client.post(f"/api/jobs/{job['id']}/approve", json={"fingerprint": job["fingerprint"]})
+    assert r.status_code != 200 and _job(client, job["id"])["state"] == "cancelled"
+    # Deleted since: refused as well.
+    job = _job(client, follow(client))
+    client.rt.store.delete(store.ENTRY, "household:tmdb")
+    r = client.post(f"/api/jobs/{job['id']}/approve", json={"fingerprint": job["fingerprint"]})
+    assert r.status_code != 200
+    # As it was: the approval goes through.
+    _entry(client)
+    job = _job(client, follow(client))
+    assert approve(client, job) == "succeeded"
+    assert held(client, "tmdb_key")[0] == NEW
+
+
+def _connected(client, organisation_id: str | None = "org-1") -> None:
+    from opstend.subscriptions.vault import setup, snapshot
+
+    value = json.dumps({"organisation": "OpsTend", "organisation_id": organisation_id})
+    client.rt.store.set_meta(setup.META, value if organisation_id else "")
+    doc = {"id": "Household/tmdb", "collection": "Household", "service": "tmdb",
+           "items": [["item-1", "rev-1"]]}  # fmt: skip
+    client.rt.store.put(snapshot.KIND, doc["id"], doc)
+
+
+def test_the_approval_holds_only_while_the_password_manager_is_connected(client, monkeypatch):
+    from opstend.subscriptions.vault import snapshot
+
+    _connected(client)
+    monkeypatch.setattr(lookup, "resolve", found(where="vault-household"))
+    job = _job(client, follow(client))
+    _connected(client, None)  # disconnected since
+    client.rt.store.delete(snapshot.KIND, "Household/tmdb")
+    r = client.post(f"/api/jobs/{job['id']}/approve", json={"fingerprint": job["fingerprint"]})
+    assert r.status_code != 200 and _job(client, job["id"])["state"] == "cancelled"
+    # A newer revision of the entry: refused too.
+    _connected(client)
+    job = _job(client, follow(client))
+    doc = client.rt.store.get(snapshot.KIND, "Household/tmdb")
+    client.rt.store.put(snapshot.KIND, doc["id"], {**doc, "items": [["item-1", "rev-2"]]})
+    r = client.post(f"/api/jobs/{job['id']}/approve", json={"fingerprint": job["fingerprint"]})
+    assert r.status_code != 200
+    # Connected and the entry unchanged: the approval goes through.
+    _connected(client)
+    job = _job(client, follow(client))
+    assert approve(client, job) == "succeeded"
+
+
+def test_disconnecting_withdraws_the_jobs_that_read_the_password_manager(client, monkeypatch):
+    from opstend.subscriptions.vault import job as vault_job
+
+    _connected(client)
+    monkeypatch.setattr(lookup, "resolve", found(where="vault-household"))
+    from_vault = follow(client)
+    assert client.portal.call(vault_job.withdraw_followers, client.rt) == [from_vault]
+    gone = _job(client, from_vault)
+    assert gone["state"] == "cancelled" and "disconnected" in gone["message"]
+    # One from OpenBao is not the password manager's: it stays.
+    monkeypatch.setattr(lookup, "resolve", found())
+    from_bao = follow(client)
+    assert client.portal.call(vault_job.withdraw_followers, client.rt) == []
+    assert _job(client, from_bao)["state"] == "awaiting_approval"

@@ -788,6 +788,8 @@ class Reconciler:
         of an application busy for a moment stays: withdrawn, it would be made again once
         the application runs, with a new message and its approval links void (#478).
         """
+        from opstend.workloads.subscribed import FOLLOWED
+
         wanted = {p.key for p in proposals if p.key}
         for job in self.engine.list(open_only=True):
             if not job.idempotency_key or job.idempotency_key in wanted:
@@ -796,6 +798,8 @@ class Reconciler:
                 continue
             if job.requested_by != "system":
                 continue  # a person prepared it (with the key, so that it is not made twice)
+            if job.idempotency_key.startswith(FOLLOWED):
+                continue  # a subscription's follow-up: made by its sync, not offered here
             waiting = job.state == JobState.AWAITING_APPROVAL or (
                 job.state == JobState.SCHEDULED
                 and job.not_before is not None
