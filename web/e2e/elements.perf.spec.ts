@@ -215,13 +215,13 @@ test("code made slow on purpose goes over its budget on any machine", async ({ p
   const times = await tab.evaluate(([count, runs]) => {
     window.elementsDemo!.mount(count, "elements");
     const { pen } = window.elementsDemo!;
-    const { register } = page as unknown as { register: { flat: unknown; items: Map<string, { entry: unknown }> } };
+    const { register } = page as unknown as { register: { flat: unknown; items: Map<string, { entry: unknown }>; families: Map<string | null, { settled: number }> } };
     const out = { flat: [] as number[], entries: [] as number[], layout: [] as number[], pen: [] as number[], reference: [] as number[] };
     const take = (to: number[], times: number, work: (i: number) => void) => { const start = performance.now(); for (let i = 0; i < times; i++) work(i); to.push((performance.now() - start) / times); };
     for (let i = 0; i < runs; i++) {
       out.reference.push(reference());
       take(out.flat, 1, () => { register.flat = null; page.index(); });
-      take(out.entries, 1, () => { register.flat = null; for (const item of register.items.values()) item.entry = null; page.index(); });
+      take(out.entries, 1, () => { register.flat = null; for (const item of register.items.values()) item.entry = null; for (const family of register.families.values()) family.settled = 0; page.index(); });
       take(out.layout, 20, (j) => { page.mark(`many/${j}`, "important", "Look here."); document.body.getBoundingClientRect(); });
       page.clear("zorec");
       take(out.pen, 4, (j) => pen("box", 300 + i, 40 + j, { seed: 5 }));
@@ -230,7 +230,7 @@ test("code made slow on purpose goes over its budget on any machine", async ({ p
   }, [ELEMENTS, RUNS * ROUNDS]);
   for (const [name, slow, budget] of [
     ["index unchanged, without keeping it", times.flat, 0.1],
-    ["index after a change, without keeping the entries", times.entries, 3],
+    ["index after a change, without keeping the entries and their order", times.entries, 3],
     ["mark one element, asking for the layout each time", times.layout, 0.5],
     ["the same shape again, without the cache", times.pen, 0.05],
   ] as const) {
