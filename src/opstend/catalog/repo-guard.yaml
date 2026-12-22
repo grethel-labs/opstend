@@ -1,0 +1,125 @@
+# Vendored unchanged from https://github.com/grethel-labs/repo-guard, release 0.2.0 (asset opstend-adapter.yaml),
+# integration/opstend/adapter.yaml at commit 0a5cd853b502a9516addea220b7df5964c6a9090.
+# Replace it as a whole with the copy of a later release; do not edit it here.
+# OpsTend adapter for repo-guard. See README.md in this directory.
+# Source: https://github.com/grethel-labs/repo-guard (integration/opstend/adapter.yaml)
+id: repo-guard
+name: repo-guard
+version: "0.2.0"
+description: >-
+  Keeps the dependencies of repositories on GitHub, GitLab or Forgejo current and safe:
+  update pull requests, own tests in a sandbox, review agents, auto-merge by policy.
+category: development
+homepage: https://github.com/grethel-labs/repo-guard
+
+# Found by OpsTend, with a key made for this application. Both are optional: without them
+# repo-guard asks api.osv.dev, and the models are set in its web app.
+uses:
+  - {slot: vulnerability-data, service: server}
+  - {slot: ai-model, service: server, scope: local}
+
+services:
+  - name: server
+    image: ghcr.io/grethel-labs/repo-guard:0.2.0@sha256:fc664086e316bd43b31785c42feec9bfdb45aff1f7b832e5adf59cd8e6d6cc11
+    # HTTPS only: the server makes its own authority and certificate at the first start
+    # and keeps them in the data volume. 8446, not 8443: OpsTend listens there itself.
+    command: [server, --port, "8446", --name, server]
+    ports:
+      - {container: 8446, exposure: lan}
+    volumes:
+      - {name: data, path: /data}
+    health: {kind: tcp, port: 8446}
+    cpus: 1
+    memory_mb: 512
+    user: "12021"
+    read_only: true
+  - name: runner
+    image: ghcr.io/grethel-labs/repo-guard:0.2.0@sha256:fc664086e316bd43b31785c42feec9bfdb45aff1f7b832e5adf59cd8e6d6cc11
+    # Own tests run in a sandbox of their own: rootless Podman inside this container.
+    # The user 12022 has no subordinate IDs, which Podman could not use here anyway.
+    command: [runner, --server, "https://server:8446", --nested]
+    env:
+      - {name: HOME, value: /home/nested}
+    volumes:
+      - {name: work, path: /work, backup: false}
+      - {name: sandboxes, path: /var/lib/repo-guard/sandboxes, backup: false}
+    cpus: 4
+    memory_mb: 6144
+    user: "12022"
+    read_only: false
+    nested_containers: true
+    depends_on: [server]
+    # Podman 4.7 is the first that starts a container with a module of settings, which
+    # OpsTend uses for the profile of a part with containers of its own.
+    requires: {os: {podman_min: "4.7"}}
+
+settings:
+  - name: names
+    label: Address or name people use
+    type: string
+    env: REPO_GUARD_NAMES
+    service: server
+    help: >-
+      Goes into the TLS certificate, for example the host's address. Several are
+      separated by commas.
+  - name: model
+    label: Model for the agents
+    type: string
+    env: REPO_GUARD_MODEL
+    service: server
+    help: >-
+      The id of a model at the AI service of this fleet. Leave it empty to choose one
+      later in the web app; without a model every change waits for a person.
+  - name: runner_token
+    label: Key of the runner
+    type: secret
+    required: true
+    generate: true
+    env: REPO_GUARD_RUNNER_TOKEN
+    help: >-
+      The server registers the runner "local" with it, and the runner signs in with it.
+      Made up by OpsTend; at least 24 characters.
+
+# An image for tests takes up to 6 GB in the runner's store.
+resources: {cpus: 5, memory_mb: 6656, storage_gb: 40}
+
+network:
+  # The hosts depend on the repositories: the platforms, the package registries and the
+  # sources of the updates. The tests themselves run without network.
+  egress: internet
+
+tests:
+  - name: The HTTPS port accepts connections
+    service: server
+    port: 8446
+    path: tcp
+
+actions:
+  - id: setup-code
+    label: Show the setup code
+    help: >-
+      Prints the code that the first account needs. It is gone once the account exists.
+    service: server
+    command: [cat, /data/setup-code]
+  - id: ca
+    label: Show the authority's certificate
+    help: Clients trust the server's certificate through this authority.
+    service: server
+    command: [cat, /data/tls/ca.pem]
+  - id: version
+    label: Show the version
+    help: Prints the version of repo-guard in the image.
+    service: server
+    command: [repo-guard, version]
+
+backup_paths: []
+update: minor
+architectures: [amd64, arm64]
+notes:
+  - >-
+    Open https://HOST:8446 and make the first account with the setup code (action "Show
+    the setup code"). Then add a connection to GitHub, GitLab or Forgejo and the
+    repositories to look after.
+  - >-
+    The runner needs an OpsTend with the service field nested_containers: its sandboxes
+    mount their own /proc, under OpsTend's AppArmor profile for such parts.

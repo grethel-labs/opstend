@@ -62,6 +62,7 @@ zuerst in einer Sandbox aus.
 | [Paperless-ngx](https://docs.paperless-ngx.com) | Scannt, erkennt und archiviert Dokumente. |
 | [Public entry (Caddy)](https://caddyserver.com) | Die eine Tür von außen. Bedient deine Anwendungen unter ihren Hostnamen über HTTPS und holt ihre Zertifikate. |
 | [quality-guard](https://github.com/grethel-labs/quality-guard) | Prüft jedes Repository nach einem gemeinsamen Hausstandard: Linter, Typprüfer, Tests und Strukturregeln für jede Sprache, abgeschottet nach jedem Push ausgeführt, mit den Ergebnissen als Commit-Status und Pull-Request-Prüfungen auf GitHub, GitLab oder Forgejo. |
+| [repo-guard](https://github.com/grethel-labs/repo-guard) | Hält die Abhängigkeiten von Repositories auf GitHub, GitLab oder Forgejo aktuell und sicher: Pull Requests mit Updates, eigene Tests in einer Sandbox, prüfende Agenten, automatisches Mergen nach Regeln. |
 | [Uptime Kuma](https://github.com/louislam/uptime-kuma) | Überwacht Websites und Dienste und meldet, wenn sie ausfallen. |
 | [Vaultwarden](https://github.com/dani-garcia/vaultwarden) | Passwortmanager, kompatibel mit Bitwarden-Apps, mit Anmeldung über das Directory-Konto (OpenID Connect). |
 | [Whoami test service](https://github.com/traefik/whoami) | Kleiner Webdienst, der Anfragedetails zeigt. Praktisch zum Testen von Netzen und Freigaben. |

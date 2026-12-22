@@ -39,7 +39,7 @@ PROGRAM = {
 }
 
 # Adapters other projects ship with OpsTend: replaced as a whole, never edited here.
-VENDORED = {"advisories", "quality-guard"}
+VENDORED = {"advisories", "quality-guard", "repo-guard"}
 
 
 def adapter(program=None):

@@ -63,6 +63,7 @@ d'abord dans un bac à sable.
 | [Paperless-ngx](https://docs.paperless-ngx.com) | Numérise, reconnaît et archive des documents. |
 | [Public entry (Caddy)](https://caddyserver.com) | La seule porte depuis l'extérieur. Sert vos applications sous leurs noms d'hôte en HTTPS et obtient leurs certificats. |
 | [quality-guard](https://github.com/grethel-labs/quality-guard) | Vérifie chaque dépôt selon une même norme maison : linters, vérificateurs de types, tests et règles de structure pour chaque langage, exécutés isolés après chaque push, avec les résultats en statuts de commit et en vérifications de pull request sur GitHub, GitLab ou Forgejo. |
+| [repo-guard](https://github.com/grethel-labs/repo-guard) | Garde à jour et sûres les dépendances des dépôts sur GitHub, GitLab ou Forgejo : pull requests de mise à jour, tests propres dans un bac à sable, agents de relecture, fusion automatique selon des règles. |
 | [Uptime Kuma](https://github.com/louislam/uptime-kuma) | Surveille les sites web et les services et vous prévient en cas de panne. |
 | [Vaultwarden](https://github.com/dani-garcia/vaultwarden) | Gestionnaire de mots de passe compatible avec les applications Bitwarden, avec connexion par le compte du Directory (OpenID Connect). |
 | [Whoami test service](https://github.com/traefik/whoami) | Petit service web qui affiche les détails des requêtes. Pratique pour tester les réseaux et la publication. |
