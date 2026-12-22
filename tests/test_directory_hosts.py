@@ -12,7 +12,7 @@ from opstend.adapters.runner import Result
 from opstend.config import Config
 from opstend.core.jobs import Job, JobState
 from opstend.runtime import Runtime
-from test_freeipa import trust  # noqa: F401 - fixture
+from test_freeipa import SILENT, trust  # noqa: F401 - fixture
 
 HOST = "linux:cn-0001"
 
@@ -24,6 +24,7 @@ class HostIPA:
         self.pem = pem
         self.hosts: dict[str, dict] = {}
         self.calls: list[tuple[str, list, dict]] = []
+        self.fail = None  # raised instead of an answer
 
     def __call__(self, request):
         path = request.url.path
@@ -34,6 +35,8 @@ class HostIPA:
         data = json.loads(request.content)
         method, args, opts = data["method"], data["params"][0], data["params"][1]
         self.calls.append((method, args, opts))
+        if self.fail is not None:
+            raise self.fail()
         missing = {"error": {"name": "NotFound", "message": "not found"}, "result": None}
         name = args[0] if args else None
         if method == "env":
@@ -276,3 +279,44 @@ async def test_a_host_in_another_realm_is_left_alone(fleet, monkeypatch):
     assert "OTHER.TEST" in done.steps[0].error
     assert [a["action"] for a in agent.asked] == ["status"]
     assert not any(c[0] == "host_add" for c in ipa.calls)
+
+
+@pytest.mark.parametrize("failure", SILENT)
+async def test_a_failed_host_job_says_why(fleet, monkeypatch, failure):
+    rt, ipa, connection, _ = fleet
+    await with_account(rt, connection)
+    monkeypatch.setattr(rt, "host_runner", lambda _h: Agent(ipa))
+    raised, words = SILENT[failure]
+    join = directory_hosts.wanted(rt)[0]["steps"]
+    ipa.fail = raised
+    done = await run_job(rt, join)
+    assert done.state in (JobState.FAILED, JobState.ROLLED_BACK)
+    assert words in done.steps[0].error
+
+    ipa.fail = None
+    assert (await run_job(rt, join)).state == JobState.SUCCEEDED
+    await rt.write({"op": "delete", "kind": "host", "id": HOST})
+    removal = directory_hosts.wanted(rt)[0]["steps"]
+    ipa.fail = raised
+    done = await run_job(rt, removal)
+    assert done.state in (JobState.FAILED, JobState.ROLLED_BACK)
+    assert words in done.steps[0].error
+
+
+async def test_a_removal_that_cannot_be_read_back_says_why(fleet, monkeypatch):
+    rt, ipa, connection, _ = fleet
+    await with_account(rt, connection)
+    monkeypatch.setattr(rt, "host_runner", lambda _h: Agent(ipa))
+    await run_job(rt, directory_hosts.wanted(rt)[0]["steps"])
+    await rt.write({"op": "delete", "kind": "host", "id": HOST})
+    verify = directory_hosts.Unenroll.verify
+    raised, words = SILENT["no answer in time"]
+
+    async def failing(self, *a):
+        ipa.fail = raised
+        return await verify(self, *a)
+
+    monkeypatch.setattr(directory_hosts.Unenroll, "verify", failing)
+    done = await run_job(rt, directory_hosts.wanted(rt)[0]["steps"])
+    assert done.state in (JobState.FAILED, JobState.ROLLED_BACK)
+    assert words in done.steps[0].error

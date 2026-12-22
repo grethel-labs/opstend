@@ -14,6 +14,8 @@ leaves it without a working password.
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from ipaddress import IPv4Address
 from typing import TYPE_CHECKING, Any
@@ -42,6 +44,62 @@ ACCOUNT_SECRET = "directory-account"  # noqa: S105 - the id of the secret
 ACCOUNT_NEXT = "directory-account-next"
 ACCOUNT_OWNER = "integration/directory"
 ROTATE = timedelta(days=30)
+
+
+def _failure(exc: Exception, seconds: int) -> str:
+    """What happened in an exchange with the Directory and what to do about it. Never
+    empty: timeouts and a refused sign-in come without any text of their own."""
+    if isinstance(exc, (TimeoutError, httpx.TimeoutException)):
+        seconds = freeipa.REQUEST_SECONDS if isinstance(exc, httpx.TimeoutException) else seconds
+        return trn(
+            "The Directory did not answer within {seconds} second. Check that it is "
+            "running, then try again.",
+            "The Directory did not answer within {seconds} seconds. Check that it is "
+            "running, then try again.",
+            count=seconds,
+            by="seconds",
+            seconds=seconds,
+        )
+    if isinstance(exc, httpx.ConnectError):
+        return tr(
+            "OpsTend cannot reach the Directory. Check that it is running and that the "
+            "network lets OpsTend reach it, then try again."
+        )
+    if isinstance(exc, httpx.HTTPStatusError):
+        return tr(
+            "The Directory answered with HTTP status {status}. Check that it is running "
+            "properly, then try again.",
+            status=exc.response.status_code,
+        )
+    if isinstance(exc, httpx.HTTPError):
+        return tr(
+            "The connection to the Directory broke off ({error}). Check that it is "
+            "running, then try again.",
+            error=type(exc).__name__,
+        )
+    if isinstance(exc, freeipa.Refused):
+        return tr(
+            "The Directory did not accept OpsTend's account. Make OpsTend's account again, "
+            "then try again."
+        )
+    if not str(exc):
+        return tr(
+            "The Directory's certificate or OpsTend's account could not be checked. Check "
+            "the Directory's connection, then try again."
+        )
+    return tr("The Directory refused a change: {reason}", reason=str(exc)[:200])
+
+
+@contextmanager
+def explained(seconds: int) -> Iterator[None]:
+    """A failed exchange with the Directory inside a job becomes a JobError that says
+    why. `seconds`: the time the whole exchange may take."""
+    try:
+        yield
+    except JobError:
+        raise
+    except (TimeoutError, httpx.HTTPError, RuntimeError) as exc:
+        raise JobError(_failure(exc, seconds)) from exc
 
 
 class ExternalConnection(BaseModel):

@@ -116,6 +116,10 @@
  "Start the outbound proxy for {count} allowed hosts": [
   "Start the outbound proxy for {count} allowed host"
  ],
+ "The Directory did not answer within {seconds} seconds. Check that it is running, then try again.": [
+  "The Directory did not answer within {seconds} second. Check that it is running, then try again.",
+  "seconds"
+ ],
  "The build stopped after {minutes} minutes.": [
   "The build stopped after {minutes} minute.",
   "minutes"

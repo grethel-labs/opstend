@@ -20,6 +20,8 @@ import json
 from contextlib import suppress
 from typing import TYPE_CHECKING, Any
 
+import httpx
+
 from opstend import directory, directory_resolver
 from opstend.adapters import freeipa
 from opstend.core.jobs import TERMINAL, Context, Job, JobError, Step
@@ -186,7 +188,7 @@ class Enroll:
         if connection is None:
             raise JobError(tr("Connect a Directory first."))
         joined_before = state.get("enrolled") or None
-        try:
+        with directory.explained(freeipa.REQUEST_SECONDS):
             async with _ipa(self.rt).signed_in() as call:
                 env = ((await call("env", ["realm", "domain"], {})) or {}).get("result") or {}
                 realm, domain = str(env.get("realm") or ""), str(env.get("domain") or "")
@@ -202,8 +204,6 @@ class Enroll:
                     )
                 # A host that is already in this realm keeps its key: it is only checked.
                 otp = "" if joined_before else await freeipa.host_password(call, fqdn)
-        except freeipa.Unavailable as exc:
-            raise JobError(tr("The Directory refused a change: {reason}", reason=str(exc))) from exc
         result: dict[str, Any] = {"fqdn": fqdn, "realm": realm, "existed": existed,
                                   "joined": False}  # fmt: skip
         try:
@@ -242,7 +242,7 @@ class Enroll:
             with suppress(JobError):
                 await _realm(self.rt, host_id, {"action": "leave"})
         if not result.get("existed"):
-            with suppress(freeipa.Unavailable, JobError):
+            with suppress(freeipa.Unavailable, httpx.HTTPError, TimeoutError, JobError):
                 async with _ipa(self.rt).signed_in() as call:
                     await freeipa.host_remove(call, result["fqdn"])
 
@@ -272,19 +272,18 @@ class Unenroll:
         return tr("Remove the host {host} and its key from the Directory.", host=params["fqdn"])
 
     async def run(self, params: dict[str, Any], ctx: Context) -> dict[str, Any]:
-        try:
+        with directory.explained(freeipa.REQUEST_SECONDS):
             async with _ipa(self.rt).signed_in() as call:
                 await freeipa.host_remove(call, params["fqdn"])
-        except freeipa.Unavailable as exc:
-            raise JobError(tr("The Directory refused a change: {reason}", reason=str(exc))) from exc
         await _save(self.rt, params["host"], None)
         return {}
 
     async def verify(self, params: dict[str, Any], ctx: Context, result: dict[str, Any]) -> bool:
         if params["host"] in enrolled(self.rt):
             return False
-        async with _ipa(self.rt).signed_in() as call:
-            return await freeipa.host_enrolled(call, params["fqdn"]) is None
+        with directory.explained(freeipa.REQUEST_SECONDS):
+            async with _ipa(self.rt).signed_in() as call:
+                return await freeipa.host_enrolled(call, params["fqdn"]) is None
 
     async def rollback(self, params: dict[str, Any], ctx: Context, result: dict[str, Any]) -> None:
         return None

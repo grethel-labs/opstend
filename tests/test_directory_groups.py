@@ -11,7 +11,7 @@ from opstend.adapters import freeipa
 from opstend.config import Config
 from opstend.core.jobs import Job, JobState
 from opstend.runtime import Runtime
-from test_freeipa import trust  # noqa: F401 - fixture
+from test_freeipa import SILENT, trust  # noqa: F401 - fixture
 
 
 class PeopleIPA:
@@ -24,6 +24,8 @@ class PeopleIPA:
         self.users: dict[str, tuple[list[str], list[str], bool]] = {}
         self.calls: list[tuple[str, list]] = []
         self.down = False
+        self.fail = None  # raised instead of an answer
+        self.made_meanwhile = False
 
     def __call__(self, request):
         if self.down:
@@ -33,6 +35,8 @@ class PeopleIPA:
             return httpx.Response(200, content=self.pem)
         if path == "/ipa/session/login_password":
             return httpx.Response(200, headers={"set-cookie": "ipa_session=x"})
+        if self.fail is not None:
+            raise self.fail()
         data = json.loads(request.content)
         method, args, opts = data["method"], data["params"][0], data["params"][1]
         self.calls.append((method, args))
@@ -42,6 +46,10 @@ class PeopleIPA:
                 return httpx.Response(200, json=missing)
             return httpx.Response(200, json={"result": {"result": {"cn": [args[0]]}}})
         if method == "group_add":
+            if self.made_meanwhile:
+                self.groups[args[0]] = "made by a person"
+                there = {"name": "DuplicateEntry", "message": "group already exists"}
+                return httpx.Response(200, json={"error": there, "result": None})
             self.groups[args[0]] = opts.get("description", "")
         if method == "user_show":
             if args[0] not in self.users:
@@ -136,3 +144,28 @@ async def test_making_the_account_makes_the_group_too(trust):  # noqa: F811
     made.change_password = no_change  # type: ignore[method-assign]
     await made.ensure_account("admin", "pw")
     assert "ai" in ipa.groups
+
+
+async def test_a_group_that_appears_meanwhile_counts_as_done(fleet):
+    rt, ipa = fleet
+    ipa.made_meanwhile = True
+    done = await run(rt, directory_groups.wanted(rt)[0])
+    assert done.state == JobState.SUCCEEDED, done.steps[0].error
+    assert ipa.groups["ai"] == "made by a person"
+    assert directory_groups.wanted(rt) == []
+
+
+@pytest.mark.parametrize("failure", SILENT)
+async def test_a_failed_group_job_says_why(fleet, failure):
+    rt, ipa = fleet
+    ipa.fail, words = SILENT[failure]
+    for proposal in (
+        directory_groups.wanted(rt)[0],
+        {"target": "directory/group/family",
+         "steps": directory_groups.create_job(
+             rt, directory_groups.GroupInput(group="family"), "admin"
+         ).steps},
+    ):  # fmt: skip
+        done = await run(rt, proposal)
+        assert done.state in (JobState.FAILED, JobState.ROLLED_BACK)
+        assert words in done.steps[0].error

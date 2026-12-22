@@ -5949,5 +5949,12 @@
  "Only an application that never started can be discarded. Remove it on its page instead.": "Si può scartare solo un'applicazione che non è mai stata avviata. Rimuovila invece nella sua pagina.",
  "A job still waits to start {name}. Reject it first.": "Un'attività aspetta ancora di avviare {name}. Rifiutala prima.",
  "Withdrawn": "Ritirato",
- "Not run": "Non eseguito"
+ "Not run": "Non eseguito",
+ "The Directory did not answer within {seconds} second. Check that it is running, then try again.": "Il Directory non ha risposto entro {seconds} secondo. Controlla che sia in funzione, poi riprova.",
+ "The Directory did not answer within {seconds} seconds. Check that it is running, then try again.": "Il Directory non ha risposto entro {seconds} secondi. Controlla che sia in funzione, poi riprova.",
+ "OpsTend cannot reach the Directory. Check that it is running and that the network lets OpsTend reach it, then try again.": "OpsTend non riesce a raggiungere il Directory. Controlla che sia in funzione e che la rete permetta a OpsTend di raggiungerlo, poi riprova.",
+ "The Directory answered with HTTP status {status}. Check that it is running properly, then try again.": "Il Directory ha risposto con lo stato HTTP {status}. Controlla che funzioni correttamente, poi riprova.",
+ "The connection to the Directory broke off ({error}). Check that it is running, then try again.": "La connessione al Directory si è interrotta ({error}). Controlla che sia in funzione, poi riprova.",
+ "The Directory did not accept OpsTend's account. Make OpsTend's account again, then try again.": "Il Directory non ha accettato l'account di OpsTend. Crea di nuovo l'account di OpsTend, poi riprova.",
+ "The Directory's certificate or OpsTend's account could not be checked. Check the Directory's connection, then try again.": "Non è stato possibile verificare il certificato del Directory o l'account di OpsTend. Controlla la connessione al Directory, poi riprova."
 }

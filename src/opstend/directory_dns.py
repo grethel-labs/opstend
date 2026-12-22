@@ -20,8 +20,6 @@ import re
 import unicodedata
 from typing import TYPE_CHECKING, Any
 
-import httpx
-
 from opstend import directory
 from opstend.adapters import freeipa
 from opstend.core.jobs import TERMINAL, Context, Job, JobError, Step
@@ -267,48 +265,48 @@ class Names:
         put, drop = changes(rt, params)
         done: dict[str, Any] = {"put": {}, "dropped": {}, "taken": [], "before": before}
         try:
-            async with asyncio.timeout(120), _ipa(rt).signed_in() as call:
-                # A zone this Directory does not serve is a mistake to stop at.
-                await call("dnszone_show", [zone_name], {})
-                # Records in a zone used before are removed first.
-                if before.get("zone") not in (None, zone_name):
-                    for name, address in before["records"].items():
-                        try:
-                            await _set(call, before["zone"], name, None)
-                        except freeipa.Unavailable:
-                            continue  # that zone is gone with its Directory
+            with directory.explained(120):
+                async with asyncio.timeout(120), _ipa(rt).signed_in() as call:
+                    # A zone this Directory does not serve is a mistake to stop at.
+                    await call("dnszone_show", [zone_name], {})
+                    # Records in a zone used before are removed first.
+                    if before.get("zone") not in (None, zone_name):
+                        for name, address in before["records"].items():
+                            try:
+                                await _set(call, before["zone"], name, None)
+                            except freeipa.Unavailable:
+                                continue  # that zone is gone with its Directory
+                            done["dropped"][name] = address
+                    for name, address in drop.items():
+                        await _set(call, zone_name, name, None)
+                        mine.pop(name, None)
                         done["dropped"][name] = address
-                for name, address in drop.items():
-                    await _set(call, zone_name, name, None)
-                    mine.pop(name, None)
-                    done["dropped"][name] = address
-                for name, address in put.items():
-                    present = await _arecords(call, zone_name, name)
-                    if present is not None and name not in mine:
-                        taken.append(name)  # somebody else's name
-                        done["taken"].append(name)
-                        continue
-                    await _set(call, zone_name, name, address)
-                    done["put"][name] = mine.get(name)
-                    mine[name] = address
-        except (TimeoutError, httpx.HTTPError, freeipa.Unavailable) as exc:
+                    for name, address in put.items():
+                        present = await _arecords(call, zone_name, name)
+                        if present is not None and name not in mine:
+                            taken.append(name)  # somebody else's name
+                            done["taken"].append(name)
+                            continue
+                        await _set(call, zone_name, name, address)
+                        done["put"][name] = mine.get(name)
+                        mine[name] = address
+        except JobError:
             await self._save(zone_name, mine, taken)
-            raise JobError(
-                tr("The Directory refused a change: {reason}", reason=str(exc)[:200])
-            ) from exc
+            raise
         await self._save(zone_name, mine, taken)
         return done
 
     async def verify(self, params: dict[str, Any], ctx: Context, result: dict[str, Any]) -> bool:
         zone_name = params["zone"]
         mine = made(self.rt)["records"]
-        async with asyncio.timeout(60), _ipa(self.rt).signed_in() as call:
-            for name, address in mine.items():
-                if await _arecords(call, zone_name, name) != [address]:
-                    return False
-            for name in result.get("dropped", {}):
-                if name not in mine and await _arecords(call, zone_name, name):
-                    return False
+        with directory.explained(60):
+            async with asyncio.timeout(60), _ipa(self.rt).signed_in() as call:
+                for name, address in mine.items():
+                    if await _arecords(call, zone_name, name) != [address]:
+                        return False
+                for name in result.get("dropped", {}):
+                    if name not in mine and await _arecords(call, zone_name, name):
+                        return False
         return True
 
     async def rollback(self, params: dict[str, Any], ctx: Context, result: dict[str, Any]) -> None:
@@ -316,10 +314,11 @@ class Names:
         if not before:
             return
         zone_name = params["zone"]
-        async with asyncio.timeout(120), _ipa(self.rt).signed_in() as call:
-            for name, old in result.get("put", {}).items():
-                await _set(call, zone_name, name, old)
-            for name, address in result.get("dropped", {}).items():
-                if before.get("zone") == zone_name:
-                    await _set(call, zone_name, name, address)
+        with directory.explained(120):
+            async with asyncio.timeout(120), _ipa(self.rt).signed_in() as call:
+                for name, old in result.get("put", {}).items():
+                    await _set(call, zone_name, name, old)
+                for name, address in result.get("dropped", {}).items():
+                    if before.get("zone") == zone_name:
+                        await _set(call, zone_name, name, address)
         await self.rt.write({"op": "put", "kind": directory.KIND, "id": RECORDS, "data": before})
