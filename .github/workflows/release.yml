@@ -19,18 +19,48 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  ci:
-    uses: ./.github/workflows/ci.yml
-
   plan:
     permissions:
       contents: read
       pull-requests: read
     uses: grethel-labs/repo-guard/.github/workflows/release-plan.yml@2cdd51dd0d772c0a03393a4d98cb93e16574f6bb
 
+  # The merge queue has usually just passed this very commit. Then the suite does not run
+  # a second time; without that proof it runs here as before.
+  proof:
+    name: Has the merge queue passed this commit?
+    needs: plan
+    if: needs.plan.outputs.release == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      proven: ${{ steps.proof.outputs.proven }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: proof
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -I scripts/ci/queue_proof.py
+
+  # Nothing to publish: no suite either (the queue tested the commit before it was merged).
+  ci:
+    needs: [plan, proof]
+    if: ${{ !cancelled() && needs.plan.outputs.release == 'true' && needs.proof.outputs.proven != 'true' }}
+    uses: ./.github/workflows/ci.yml
+
+  # The jobs from here on name their conditions in full: without a status function GitHub
+  # skips a job whenever any job before it was skipped, as `ci` is for a proven commit.
   build:
-    needs: [ci, plan]
-    if: needs.plan.outputs.release == 'true' && github.event_name == 'push'
+    needs: [plan, proof, ci]
+    if: >-
+      ${{ !cancelled() && github.event_name == 'push' && needs.plan.outputs.release == 'true' &&
+      (needs.ci.result == 'success' ||
+      needs.ci.result == 'skipped' && needs.proof.outputs.proven == 'true') }}
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -127,6 +157,7 @@ jobs:
     # reported and the job cannot hold a release back (continue-on-error); a scan that could
     # not run shows as a failed step. See docs/ci-scanning.md.
     needs: [plan, build]
+    if: ${{ !cancelled() && needs.build.result == 'success' }}
     continue-on-error: true
     runs-on: ubuntu-24.04
     permissions:
@@ -218,6 +249,7 @@ jobs:
     # They run for hours under emulation, so they have their own workflow: a release
     # must never wait for the tests of the one before it.
     needs: [plan, publish]
+    if: ${{ !cancelled() && needs.publish.result == 'success' }}
     runs-on: ubuntu-24.04
     permissions:
       actions: write
