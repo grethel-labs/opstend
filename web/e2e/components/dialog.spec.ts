@@ -1,12 +1,23 @@
 import { expect, test, type Page } from "@playwright/test";
 import { sticksOut, violations } from "../pages";
-import { at, find, invoke, note, open } from "./parts";
+import { at, find, hold, invoke, note, open, press } from "./parts";
 
 declare const page: NonNullable<Window["page"]>; // in the browser
 
 async function sheet(tab: Page) {
   await open(tab);
   await tab.getByRole("button", { name: "Restart", exact: true }).click();
+  const dialog = tab.getByRole("dialog", { name: "Restart the broker" });
+  await expect(dialog).toBeVisible();
+  return dialog;
+}
+
+/** The sheet, opened while time stands still: `leave` takes the kind from `data-enter`, which a
+ * timer removes after 600 ms, so a slow machine would find it gone. */
+async function heldSheet(tab: Page) {
+  await open(tab);
+  await hold(tab);
+  await press(tab, "buttons/primary");
   const dialog = tab.getByRole("dialog", { name: "Restart the broker" });
   await expect(dialog).toBeVisible();
   return dialog;
@@ -37,24 +48,31 @@ test("Escape closes it and gives the focus back; it opens again; a person can pr
 
 test("opened again while it goes out, it stays", async ({ page: tab }) => {
   await tab.emulateMedia({ reducedMotion: "no-preference" });
-  await sheet(tab);
-  await tab.evaluate(async () => { await page.invoke("restart/cancel", "press"); await page.invoke("buttons/primary", "restart"); });
-  await tab.waitForTimeout(300); // longer than going out takes
-  await expect(tab.getByRole("dialog")).toBeVisible();
-  await expect(tab.getByRole("dialog")).toHaveCSS("opacity", "1");
+  const dialog = await heldSheet(tab);
+  await press(tab, "restart/cancel");
+  await expect(tab.locator("dialog[data-leave]")).toHaveCount(1);
+  await press(tab, "buttons/primary");
+  await expect(dialog).toBeVisible();
+  await tab.clock.runFor(1000); // longer than going out takes
+  await expect(dialog).toBeVisible();
+  await expect(dialog).toHaveCSS("opacity", "1");
+  await expect(tab.locator("dialog[data-leave]")).toHaveCount(0); // what goes out takes no clicks
 });
 
 test("closed, it is no dialog any more while it is seen going out, and the page takes keys at once", async ({ page: tab }) => {
   await tab.emulateMedia({ reducedMotion: "no-preference" });
-  const dialog = await sheet(tab);
-  const seen = await dialog.evaluate(async (node: HTMLDialogElement) => {
-    await page.invoke("restart/cancel", "press");
+  await heldSheet(tab);
+  await press(tab, "restart/cancel");
+  const going = tab.locator("dialog[data-leave]");
+  await expect(going).toHaveCount(1);
+  const seen = await going.evaluate((node: HTMLDialogElement) => {
     const field = document.querySelector<HTMLInputElement>('input[name="user"]')!;
     field.focus();
     return { leaves: node.dataset.leave, shown: getComputedStyle(node).display, open: node.open, hidden: node.ariaHidden, typed: document.activeElement === field };
   });
   expect(seen).toEqual({ leaves: "sheet", shown: "flex", open: false, hidden: "true", typed: true });
-  await expect(tab.locator("dialog[data-leave]")).toHaveCount(0);
+  await tab.clock.runFor(150);
+  await expect(going).toHaveCount(0);
 });
 
 for (const [width, height] of [[1440, 900], [390, 844], [844, 390]])
