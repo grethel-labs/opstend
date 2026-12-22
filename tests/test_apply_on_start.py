@@ -60,3 +60,24 @@ async def test_a_start_passes_the_value_on_after_the_checks(monkeypatch, refuse)
         await backend.call("workload.deploy", params)
         assert store.get("workload", w.id)["state"] == "running"
     assert seen[-1] == "Our forge" and "check" in seen[: seen.index("Our forge")]
+
+
+@pytest.mark.parametrize("what", ["start", "restart", "stop"])
+async def test_the_start_button_passes_the_value_on_too(what):
+    """A stopped application started again by a person gets its value as well; a stop
+    passes nothing on."""
+    machine = Machine()
+    original = machine.run
+    seen: list[str] = []
+
+    async def run(argv, **kwargs):
+        if '--entrypoint=["set-name"]' in argv:
+            seen.append(json.loads(kwargs["input_data"])["value"])
+            return Result(argv, 0, json.dumps({"format": 1, "data": {}}), "")
+        return await original(argv, **kwargs)
+
+    machine.run = run
+    w = gitea_with_apply()
+    backend, _store = backend_with(machine, w)
+    await backend.call("workload.power", {"workload": w.id, "action": what})
+    assert seen == ([] if what == "stop" else ["Our forge"])

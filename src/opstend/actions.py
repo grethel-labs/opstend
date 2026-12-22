@@ -2992,6 +2992,9 @@ class LiveBackend:
             return await self._move(wl, doc, p)
         if action == "workload.power":
             await self._power(wl, runner, p["action"])
+            if p["action"] != "stop":
+                # Settings with `apply` are passed on at every start, as their help says.
+                await apply_settings.apply_all(wl, runner, self.vault)
             doc["state"] = "stopped" if p["action"] == "stop" else "running"
             doc["keep_stopped"] = p["action"] == "stop"
         elif action == "workload.test":

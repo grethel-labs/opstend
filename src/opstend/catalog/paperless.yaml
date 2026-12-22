@@ -47,6 +47,9 @@ actions:
       - python3
       - /usr/src/paperless/src/manage.py
       - shell
+      # Django 5.2 announces its automatic imports on stdout; quiet, only the reply is printed.
+      - -v
+      - "0"
       - -c
       - |
         import json, os, sys
