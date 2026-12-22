@@ -2884,7 +2884,9 @@ class LiveBackend:
             if not wl.host_id or wl.host_id not in self.linux:
                 raise RuntimeError(tr("No managed Linux host for this workload"))
             given = await manager.give_data_back(wl, self.linux[wl.host_id].runner)
-            from opstend.selfmanage.workloads import service_id
+            from opstend.selfmanage.workloads import forget_looks, service_id
+
+            forget_looks(wl.id)
 
             sid = service_id(wl.id)
             service = self.store.get("service", sid)

@@ -62,6 +62,10 @@ from opstend.workloads.plan import RUNNING_STATES
 CERT_WARNING = timedelta(days=14)
 
 
+# A declined or ended job that gives data back is not offered again sooner for the same data.
+OFFER_AGAIN = timedelta(days=1)
+
+
 @dataclass
 class Incident:
     id: str
@@ -355,12 +359,23 @@ class Reconciler:
             key=f"forwarders:{svc.workload_id}",
         )
 
-    @staticmethod
-    def _own_data(svc: Service) -> Proposal:
+    def _own_data(self, svc: Service, now: datetime) -> Proposal | None:
         """Data an earlier container left in its range, whose owner can be told: offered
         as a job a person approves, whatever the policy says (it changes the data's
-        owner)."""
+        owner). Once such a job ended (declined, failed or done), the same finding is not
+        offered again for a day; a changed one is."""
         volumes = {k: v for k, v in sorted(svc.lost_data.items()) if v.get("known")}
+        key = f"own-data:{svc.workload_id}"
+        ended = [
+            j for j in self.engine.list()
+            if j.idempotency_key == key and j.state in (
+                JobState.REJECTED, JobState.FAILED, JobState.ROLLED_BACK, JobState.SUCCEEDED)
+        ]  # fmt: skip
+        if ended:
+            last = max(ended, key=lambda j: j.updated_at)
+            same = last.steps and last.steps[0].params.get("volumes") == volumes
+            if same and now - last.updated_at < OFFER_AGAIN:
+                return None
         return Proposal(
             Category.DEPLOY,
             f"workload/{svc.workload_id}",
@@ -377,7 +392,7 @@ class Reconciler:
                     params={"workload": svc.workload_id, "volumes": volumes, PERSON: True},
                 )
             ],
-            key=f"own-data:{svc.workload_id}",
+            key=key,
         )
 
     def propose(self, obs: Observations, now: datetime | None = None) -> list[Proposal]:
@@ -400,7 +415,8 @@ class Reconciler:
             if svc.unchecked_forwarders and svc.workload_id:
                 out.append(self._forwarders(svc))
             if svc.workload_id and any(v.get("known") for v in svc.lost_data.values()):
-                out.append(self._own_data(svc))
+                if (offer := self._own_data(svc, now)) is not None:
+                    out.append(offer)
         for node in obs.nodes:
             if NodeState(node.state) == NodeState.DOWN and not _holds_roles(obs, node.id):
                 # Nothing left to move: it is simply down, until it returns or goes.

@@ -873,3 +873,20 @@ def test_look_and_give_back_are_asked_for_like_the_rest(monkeypatch, tmp_path):
     monkeypatch.setattr(vo, "container_facts", lambda c: None)
     with pytest.raises(Refused):
         vo.handle({**ask, "action": "give_back"}, Records(tmp_path / "records"), FakeDisk())
+
+
+def test_the_mount_points_owner_is_read_without_following_a_link(tmp_path):
+    """The container's file system decides what a link in it means: on the host it
+    could point anywhere. A link on the way, or at the end, reads as unknown."""
+    root = tmp_path / "rootfs"
+    (root / "var" / "lib" / "data").mkdir(parents=True)
+    outside = tmp_path / "outside"
+    (outside / "data").mkdir(parents=True)
+    (root / "srv").symlink_to(outside)  # /srv -> outside the container's file system
+    (root / "var" / "last").symlink_to(outside / "data")
+    found = vo.owner_below(str(root), "/var/lib/data")
+    assert found is not None and found.st_ino == (root / "var" / "lib" / "data").stat().st_ino
+    assert vo.owner_below(str(root), "/srv/data") is None, "a link on the way is not followed"
+    assert vo.owner_below(str(root), "/var/last") is None, "nor one at the end"
+    assert vo.owner_below(str(root), "/var/../etc") is None
+    assert vo.owner_below(str(root), "/missing/data") is None

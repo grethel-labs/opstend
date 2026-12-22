@@ -93,29 +93,58 @@ async def check(
     checked, restarts = await _check(w, found, restarts_before, probe, runner)
     forwarders = [ingress.container_name(w.id, p.container) for _, p in ingress.ports(w)]
     checked.unchecked = [n for n in forwarders if n in found and found[n].health_every == "0s"]
-    if checked.result == ProbeResult.UNHEALTHY:
-        checked.lost = await _lost_now(w, runner)
+    checked.lost = await _lost_now(w, runner, failing=checked.result == ProbeResult.UNHEALTHY)
     return checked, restarts
 
 
-LOOK_EVERY = 3600.0  # seconds between looks at the data of one failing application
+# Data left in an earlier range does not always fail the checks (seen in the lab: the
+# application reads its database and answers, but cannot write it), so every application
+# is looked at: quickly every QUICK_EVERY, and every round while it fails. Measuring
+# walks the volumes, so it runs in the background, at most one at a time per
+# application and once per LOOK_EVERY; until it is done the data counts as lost with
+# its owner unknown, and nothing is offered.
+QUICK_EVERY = 600.0
+LOOK_EVERY = 3600.0
+_quick: dict[str, tuple[float, dict[str, dict[str, Any]]]] = {}
 _looked: dict[str, tuple[float, dict[str, dict[str, Any]]]] = {}
+_looking: dict[str, asyncio.Task[None]] = {}
 
 
-async def _lost_now(w: Workload, runner: Runner) -> dict[str, dict[str, Any]]:
-    """`lost_data`: a quick look every round; walking the volumes to measure them at most
-    once an hour per application, since that may take long on a big volume."""
+def forget_looks(workload_id: str) -> None:
+    """After the data was given back: look again from scratch."""
+    _quick.pop(workload_id, None)
+    _looked.pop(workload_id, None)
+
+
+async def _lost_now(
+    w: Workload, runner: Runner, failing: bool = False
+) -> dict[str, dict[str, Any]]:
     import time
 
-    if not await lost_data(w, runner, quick=True):
+    now = time.monotonic()
+    seen = _quick.get(w.id)
+    if failing or seen is None or now - seen[0] >= QUICK_EVERY:
+        seen = (now, await lost_data(w, runner, quick=True))
+        _quick[w.id] = seen
+    if not seen[1]:
         _looked.pop(w.id, None)
         return {}
     known = _looked.get(w.id)
-    if known is not None and time.monotonic() - known[0] < LOOK_EVERY:
-        return known[1]
-    found = await lost_data(w, runner)
+    stale = known is None or now - known[0] >= LOOK_EVERY
+    running = _looking.get(w.id)
+    if stale and (running is None or running.done()):
+        _looking[w.id] = asyncio.create_task(_measure(w, runner))
+    return known[1] if known is not None else seen[1]
+
+
+async def _measure(w: Workload, runner: Runner) -> None:
+    import time
+
+    try:
+        found = await lost_data(w, runner)
+    except Exception:  # the next round tries again
+        return
     _looked[w.id] = (time.monotonic(), found)
-    return found
 
 
 async def lost_data(w: Workload, runner: Runner, quick: bool = False) -> dict[str, dict[str, Any]]:

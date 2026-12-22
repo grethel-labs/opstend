@@ -741,15 +741,14 @@ def running_with(volume: str) -> list[str]:
 def mount_point_owner(container: str, volume: str, maps: Maps) -> tuple[int, int]:
     """The owner, inside the container, that its image gives the place the volume is
     mounted at: Podman gave a new volume's folder that owner (`lost_owner`). Root of
-    the container where the image has no such folder or it cannot be read."""
+    the container where the image has no such folder, where a link is on the way, or
+    where it cannot be read."""
     found = _podman("container", "inspect", "--format", "json", container)
     dest = next(
         (str(m.get("Destination", "")) for m in (found or [{}])[0].get("Mounts") or []
          if m.get("Name") == volume),
         "",
     )  # fmt: skip
-    if not dest.startswith("/") or ".." in dest.split("/"):
-        return (0, 0)
     out = subprocess.run(
         ["podman", "mount", container],  # noqa: S607
         check=False, capture_output=True, text=True, timeout=120,
@@ -757,16 +756,44 @@ def mount_point_owner(container: str, volume: str, maps: Maps) -> tuple[int, int
     if out.returncode != 0:
         return (0, 0)
     try:
-        info = os.lstat(out.stdout.strip() + dest)
+        info = owner_below(out.stdout.strip(), dest)
+        if info is None:
+            return (0, 0)
         uid, gid = _inside(info.st_uid, maps.uid), _inside(info.st_gid, maps.gid)
         return (uid or 0, gid or 0)
-    except OSError:
-        return (0, 0)
     finally:
         subprocess.run(
             ["podman", "unmount", container],  # noqa: S607
             check=False, capture_output=True, text=True, timeout=120,
         )  # fmt: skip
+
+
+def owner_below(top: str, dest: str) -> os.stat_result | None:
+    """`dest` below the folder `top`, one part at a time from its descriptor, never
+    following a link (the container's file system decides what a link means, not the
+    host's); None for a link, a missing part or anything else odd."""
+    parts = [x for x in dest.split("/") if x]
+    if not top.startswith("/") or not parts or any(x in (".", "..") for x in parts):
+        return None
+    try:
+        fd = os.open(top, _DIR)
+    except OSError:
+        return None
+    try:
+        for part in parts[:-1]:
+            try:
+                nxt = os.open(part, _DIR, dir_fd=fd)  # O_NOFOLLOW: a link fails here
+            except OSError:
+                return None
+            os.close(fd)
+            fd = nxt
+        try:
+            info = os.stat(parts[-1], dir_fd=fd, follow_symlinks=False)
+        except OSError:
+            return None
+        return None if stat.S_ISLNK(info.st_mode) else info
+    finally:
+        os.close(fd)
 
 
 def look(

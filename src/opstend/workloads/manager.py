@@ -603,8 +603,12 @@ async def give_data_back(w: Workload, runner: Runner) -> dict[str, Any]:
             if res.code != 0:
                 raise RuntimeError(volume_owner.explain(res.stderr, container))
             given.update(json.loads(res.stdout or "{}").get("volumes") or {})
-    finally:
+    except BaseException:
+        # Started again as it was; the refusal is what the job says.
         await backend.start_all(runner, names, w.network_name, check=False)
+        raise
+    # Given back: a start that fails fails the job.
+    await backend.start_all(runner, names, w.network_name, check=True)
     await data_writable(w, runner)
     return given
 
