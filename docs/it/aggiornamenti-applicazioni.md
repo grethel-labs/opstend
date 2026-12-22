@@ -267,8 +267,11 @@ successivo. Perciò OpsTend crea il container, sposta i file del volume dall'int
 registrato a quello nuovo (ogni file mantiene il suo utente e il suo gruppo nel
 container; bit set-ID, capability dei file e ACL vengono con lui) e solo dopo lo avvia.
 Fino ad allora il volume è chiuso a ogni container, così un avvio nel frattempo (per
-esempio dopo un riavvio) non può scrivere accanto a file spostati a metà; uno
-spostamento interrotto viene completato la prossima volta che il container è creato.
+esempio dopo un riavvio) non può scrivere accanto a file spostati a metà. Se il lavoro
+si ferma nel mezzo (l'host si riavvia, il suo agente si ferma), il prossimo avvio o
+riavvio dell'applicazione, da parte di una persona o di OpsTend, completa prima lo
+spostamento e apre il volume; un container che Podman ha avviato al boot viene fermato
+per questo.
 Dopo il passo 4 un breve controllo scrive e cancella un file in ogni volume come root
 del container; se fallisce, l'aggiornamento conta come fallito e torna indietro
 (passo 5). Dove nulla ha registrato l'intervallo (dati che appartengono già a un

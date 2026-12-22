@@ -274,8 +274,10 @@ déplace les fichiers du volume de la plage enregistrée vers la nouvelle (chaqu
 garde son utilisateur et son groupe dans le conteneur ; bits set-ID, capacités de
 fichier et ACL suivent), et seulement ensuite le démarre. Jusque-là, le volume est
 fermé à tout conteneur : un démarrage entre-temps (après un redémarrage, par exemple) ne
-peut pas écrire à côté de fichiers à moitié déplacés ; un déplacement interrompu est
-terminé la prochaine fois que le conteneur est créé. Après l'étape 4, une courte
+peut pas écrire à côté de fichiers à moitié déplacés. Si la tâche s'arrête entre-temps
+(l'hôte redémarre, son agent s'arrête), le prochain démarrage ou redémarrage de
+l'application, par une personne ou par OpsTend, termine d'abord le déplacement et ouvre
+le volume ; un conteneur que Podman a démarré au boot est arrêté pour cela. Après l'étape 4, une courte
 vérification écrit puis supprime un fichier dans chaque volume en tant que root du
 conteneur ; si elle échoue, la mise à jour compte comme échouée et revient en arrière
 (étape 5). Là où rien n'a enregistré la plage (des données qui appartiennent déjà à une

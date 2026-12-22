@@ -123,12 +123,14 @@ async def test_start_all_proxy_first():
     host = Recorder()
     await B.start_all(host, ["x-web", "x-egress"], "net")
     assert host.argvs == [
+        [plan.OPSTEND, "volume-owner"],  # data a cut-off plan closed for x-web first
         ["podman", "start", "x-egress"],
         ["podman", "run", "--rm", "--network", "net", "--cap-drop=ALL", PROBE_IMAGE,
          "-sS", "--max-time", "5", "-o", "/dev/null", "telnet://egress:3128"],
         ["podman", "start", "x-web"],
     ]  # fmt: skip
-    assert host.calls[0][1] == {"check": True, "timeout": 300}
+    assert json.loads(host.calls[0][1]["input_data"])["container"] == "x-web"
+    assert host.calls[1][1] == {"check": True, "timeout": 300}
 
 
 async def test_probe_tcp_argv():
@@ -228,11 +230,19 @@ async def test_exists_and_volume_exists():
 
 
 async def test_lifecycle_argv():
-    host = Recorder([(0, "", ""), (0, "", ""), (125, "", "")])
+    host = Recorder([(0, "", "")] * 5 + [(125, "", "")])
     await B.restart(host, ["a", "b"])
     await B.restart(host, ["a"], check=False)
     assert await B.set_restart_policy(host, "a", "no") == 125
-    assert host.calls == [
+    settled = [
+        json.loads(kw["input_data"]) for argv, kw in host.calls if argv[-1] == "volume-owner"
+    ]
+    assert [(x["action"], x["container"]) for x in settled] == [
+        ("settle", "a"),
+        ("settle", "b"),
+        ("settle", "a"),
+    ]  # before each restart, what waits for the containers is given to them
+    assert [c for c in host.calls if c[0][-1] != "volume-owner"] == [
         (["podman", "restart", "a", "b"], {"check": True, "timeout": 300}),
         (["podman", "restart", "a"], {"check": False, "timeout": 300}),
         (["podman", "update", "--restart=no", "a"], {"check": False, "timeout": 60}),

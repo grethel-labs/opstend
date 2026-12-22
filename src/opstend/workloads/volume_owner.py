@@ -42,6 +42,7 @@ import subprocess
 import sys
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -455,12 +456,13 @@ def _root(folder: str) -> Iterator[int]:
         os.close(fd)
 
 
-def close(v: Volume, records: Records, disk: Disk) -> dict[str, Any]:
+def close(v: Volume, records: Records, disk: Disk, by: str = "") -> dict[str, Any]:
     """Before the container is made again: take the volume's own folder away from every
     container (root of the host owns it, nobody may enter) until `follow` gave the files
     to the new range. Whatever starts meanwhile (Podman after a reboot, `--restart`)
     then finds its data closed instead of writing beside half-moved files. How the
-    folder was is written down first; closing twice keeps the first."""
+    folder was is written down first, with the container it waits for (`by`, see
+    `settle`); closing twice keeps the first."""
     with records.locked(v.name), _root(v.folder) as root:
         if records.closed(v) is not None:
             return {"closed": False}
@@ -468,7 +470,7 @@ def close(v: Volume, records: Records, disk: Disk) -> dict[str, Any]:
         uid, gid = disk.owner(info)
         attrs = {k: x.hex() for k, x in disk.xattrs(root).items() if k != CAPABILITY}
         records.keep_closed(v, {"uid": uid, "gid": gid, "mode": stat.S_IMODE(info.st_mode),
-                                "xattrs": attrs})  # fmt: skip
+                                "xattrs": attrs, "by": by})  # fmt: skip
         disk.chown_fd(root, info, 0, 0)
         disk.chmod_fd(root, 0)
         return {"closed": True}
@@ -494,6 +496,7 @@ def _moved_folder(folder: dict[str, Any], old: Maps, new: Maps) -> dict[str, Any
         "gid": shift(folder["gid"], old.gid, new.gid, "."),
         "mode": folder["mode"],
         "xattrs": attrs,
+        "by": folder.get("by", ""),
     }
 
 
@@ -508,7 +511,12 @@ def open_again(v: Volume, records: Records, disk: Disk) -> dict[str, Any]:
 
 
 def follow(
-    v: Volume, new: Maps, records: Records, disk: Disk, in_use: Callable[[], list[str]]
+    v: Volume,
+    new: Maps,
+    records: Records,
+    disk: Disk,
+    in_use: Callable[[], list[str]],
+    by: str = "",
 ) -> dict[str, Any]:
     """Make the volume's files follow `new`: finish a move that was interrupted, then
     move from the recorded range, then open the volume (`close`). Without a record
@@ -539,7 +547,7 @@ def follow(
             moving: dict[str, Any] = {}
             if folder is not None:
                 moving["folder"] = _moved_folder(folder, old, new)
-            records.start_move(v, new, plan, **moving)
+            records.start_move(v, new, plan, by=by, **moving)
             done, left = apply(root, plan, disk)
             moved, skipped = moved + done, skipped + left
             if folder is not None:
@@ -547,6 +555,15 @@ def follow(
             records.end_move(v, new)
         _reopen(v, root, records, disk)
         return {"moved": moved, "left": skipped}
+
+
+def waits_for(v: Volume, records: Records) -> str | None:
+    """The container a closed or half-moved volume waits for; None when it is open."""
+    started = records.moving(v)
+    if started is not None:
+        return str(started.get("by", ""))
+    folder = records.closed(v)
+    return None if folder is None else str(folder.get("by", ""))
 
 
 def remember(v: Volume, maps: Maps, records: Records, disk: Disk) -> dict[str, Any]:
@@ -627,7 +644,46 @@ def running_with(volume: str) -> list[str]:
     return out.stdout.split()
 
 
-ACTIONS = ("prepare", "follow", "remember", "open")
+def stop(container: str) -> None:
+    subprocess.run(
+        ["podman", "stop", "--time", "10", container],  # noqa: S607
+        check=False, capture_output=True, text=True, timeout=120,
+    )  # fmt: skip
+
+
+ACTIONS = ("prepare", "follow", "remember", "open", "settle")
+REFUSED = 3  # the exit code of a refusal
+
+
+def settle(
+    container: str,
+    facts: tuple[str, bool, Maps, set[str]],
+    records: Records,
+    disk: Disk,
+) -> dict[str, Any]:
+    """Before a container starts: finish what a plan left between `prepare` and `follow`
+    (the agent died, the host rebooted). Its volumes that are closed or half moved for
+    it are given to it now; a container Podman started meanwhile (`--restart=always`
+    at boot) is stopped for that first. Volumes that wait for nothing, or for another
+    container, are left alone: a start is then only a start."""
+    app, running, maps, mounted = facts
+    waiting: list[Volume] = []
+    for name in sorted(mounted):
+        found = volume_facts(name)
+        if found is None or not found[0] or found[0] != app:
+            continue
+        if not name.startswith(f"opstend-{app}-"):
+            continue
+        if waits_for(found[1], records) == container:
+            waiting.append(found[1])
+    if not waiting:
+        return {"volumes": {}}
+    if running:
+        stop(container)
+    out: dict[str, Any] = {}
+    for v in waiting:
+        out[v.name] = follow(v, maps, records, disk, partial(running_with, v.name), by=container)
+    return {"volumes": out}
 
 
 def handle(
@@ -639,7 +695,9 @@ def handle(
       `close` each volume;
     * ``follow`` after it was made, before it starts;
     * ``remember`` before it is removed;
-    * ``open`` undoes `prepare` when the plan failed before anything moved.
+    * ``open`` undoes `prepare` when the plan failed before anything moved;
+    * ``settle`` before a container starts: `follow` for what waits for it (no volumes
+      asked: the container's own are looked at).
     """
     import re
 
@@ -648,6 +706,11 @@ def handle(
     volumes = request.get("volumes")
     if action not in ACTIONS or not re.fullmatch(CONTAINER, container):
         raise Refused("request")
+    if action == "settle":
+        made = container_facts(container)
+        if made is None or not made[0]:
+            raise Refused("request")
+        return settle(container, made, records, disk)
     if (
         not isinstance(volumes, list)
         or not volumes
@@ -676,7 +739,7 @@ def handle(
         if action in ("prepare", "remember") and facts is not None:
             out[name] = remember(v, facts[2], records, disk)
         if action == "prepare":
-            out[name] = {**out.get(name, {}), **close(v, records, disk)}
+            out[name] = {**out.get(name, {}), **close(v, records, disk, by=container)}
         if action != "follow":
             continue
         if facts is None:
@@ -686,7 +749,7 @@ def handle(
         def in_use(name: str = name, running: bool = running) -> list[str]:
             return [*running_with(name), *([container] if running else [])]
 
-        out[name] = follow(v, facts[2], records, disk, in_use)
+        out[name] = follow(v, facts[2], records, disk, in_use, by=container)
     return {"volumes": out}
 
 
@@ -701,7 +764,7 @@ def cli() -> int:
         return 0
     except Refused as exc:
         print(json.dumps({"refused": exc.reason, **exc.details}), file=sys.stderr)
-        return 3
+        return REFUSED
 
 
 def explain(stderr: str, service: str) -> str:

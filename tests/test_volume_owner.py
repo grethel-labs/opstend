@@ -7,6 +7,7 @@ another user, so these tests walk real folders and stand in for the calls that c
 owners (`FakeDisk`); a real run as root is the lab test.
 """
 
+import asyncio
 import json
 import os
 import stat
@@ -14,6 +15,7 @@ import struct
 
 import pytest
 
+from opstend.adapters.runner import Result, Runner
 from opstend.agent import check as agent_check
 from opstend.workloads import volume_owner as vo
 from opstend.workloads.volume_owner import Maps, Records, Refused, Volume
@@ -596,3 +598,131 @@ def test_without_its_container_only_the_applications_own_volume_is_closed(monkey
     assert vo.handle({**ask, "action": "open"}, records, disk) == {
         "volumes": {v.name: {"closed": False}}
     }
+
+
+# --- a start after a plan that ended between prepare and follow ------------------------------
+
+
+def closed_for(monkeypatch, tmp_path, container="notes-db"):
+    """A plan closed the volume for `container` and ended there (the agent died, the
+    host rebooted): Podman made the container in NEW and started it at boot."""
+    v, n = tree(tmp_path)
+    inside = {n["."]: 0, n["db"]: 70, n["data"]: 70, n["config"]: 0}
+    disk = FakeDisk(owners_in(OLD, inside))
+    records = Records(tmp_path / "records")
+    records.keep(v, OLD)
+    facts(monkeypatch, tmp_path, m=OLD)
+    ask = {"action": "prepare", "container": container, "volumes": [v.name]}
+    vo.handle(ask, records, disk)
+    assert closed_folder(disk, n)
+    stopped: list[str] = []
+    facts(monkeypatch, tmp_path, running=True, m=NEW)
+    monkeypatch.setattr(vo, "stop", stopped.append)
+    return v, n, inside, disk, records, stopped
+
+
+def test_a_start_gives_closed_data_to_its_container_first(monkeypatch, tmp_path):
+    v, n, inside, disk, records, stopped = closed_for(monkeypatch, tmp_path)
+    out = vo.handle({"action": "settle", "container": "notes-db"}, records, disk)
+    assert stopped == ["notes-db"], "started at boot with closed data: stopped first"
+    assert out["volumes"][v.name]["left"] == 0
+    assert disk.owners == owners_in(NEW, inside)
+    assert disk.modes[n["."]] != 0 and records.closed(v) is None
+
+
+def test_a_start_finishes_a_half_move(monkeypatch, tmp_path):
+    v, n, inside, disk, records, stopped = closed_for(monkeypatch, tmp_path)
+    broken = FakeDisk(disk.owners, stop_after=2)
+    broken.modes = dict(disk.modes)
+    facts(monkeypatch, tmp_path, m=NEW)  # the plan's follow, before the start
+    with pytest.raises(Stop):
+        vo.handle({"action": "follow", "container": "notes-db", "volumes": [v.name]},
+                  records, broken)  # fmt: skip
+    assert records.moving(v) is not None and closed_folder(broken, n)
+    finish = FakeDisk(broken.owners)
+    finish.modes = dict(broken.modes)
+    facts(monkeypatch, tmp_path, running=True, m=NEW)  # then the host rebooted
+    vo.handle({"action": "settle", "container": "notes-db"}, records, finish)
+    assert stopped == ["notes-db"]
+    assert finish.owners == owners_in(NEW, inside)
+    assert records.moving(v) is None and records.closed(v) is None
+    assert finish.modes[n["."]] != 0
+
+
+def test_a_start_with_nothing_waiting_is_only_a_start(monkeypatch, tmp_path):
+    v = facts(monkeypatch, tmp_path, running=True)
+    stopped: list[str] = []
+    monkeypatch.setattr(vo, "stop", stopped.append)
+    disk = FakeDisk()
+    out = vo.handle({"action": "settle", "container": "notes-db"}, Records(tmp_path / "r"), disk)
+    assert out == {"volumes": {}} and stopped == [] and disk.changes == 0
+    assert v.name  # the volume was mounted, it just waits for nothing
+
+
+def test_data_closed_for_one_container_is_not_given_to_another(monkeypatch, tmp_path):
+    """A second container of the application that mounts the same volume does not take
+    it: the data waits for the container it was closed for."""
+    _, n, _, disk, records, stopped = closed_for(monkeypatch, tmp_path)
+    out = vo.handle({"action": "settle", "container": "notes-web"}, records, disk)
+    assert out == {"volumes": {}} and stopped == [] and closed_folder(disk, n)
+
+
+def test_settle_needs_an_opstend_container(monkeypatch, tmp_path):
+    monkeypatch.setattr(vo, "container_facts", lambda c: None)
+    with pytest.raises(Refused):
+        vo.handle({"action": "settle", "container": "notes-db"}, Records(tmp_path), FakeDisk())
+    facts(monkeypatch, tmp_path, app="")
+    with pytest.raises(Refused):
+        vo.handle({"action": "settle", "container": "notes-db"}, Records(tmp_path), FakeDisk())
+
+
+class Starts(Runner):
+    def __init__(self, refuse: str = "", gone: bool = False) -> None:
+        self.ran: list[tuple[list[str], dict]] = []
+        self.refuse, self.gone = refuse, gone
+
+    async def run(self, argv, *, check=True, input_data=None, timeout=None, env=None):
+        self.ran.append((argv, json.loads(input_data or b"{}")))
+        if argv[-1] == "volume-owner":
+            if self.gone:
+                raise PermissionError("volume-owner is not allowed through the agent")
+            if self.refuse:
+                return Result(argv, vo.REFUSED, "", json.dumps({"refused": self.refuse}))
+        return Result(argv, 0, "", "")
+
+
+@pytest.mark.parametrize("how", ["start", "restart"])
+def test_starting_or_restarting_an_application_settles_its_data_first(how):
+    """What a person's Start and Restart, the start after a host update and the
+    restart of an unhealthy application run (`actions`), through the backend."""
+    from opstend.workloads.backends.podman import PodmanBackend
+
+    runner = Starts()
+    names = ["notes-egress", "notes-db", "notes-web"]
+    if how == "start":
+        asyncio.run(PodmanBackend().start_all(runner, names))
+    else:
+        asyncio.run(PodmanBackend().restart(runner, names))
+    settled = [a["container"] for argv, a in runner.ran if argv[-1] == "volume-owner"]
+    assert {a.get("action") for argv, a in runner.ran if argv[-1] == "volume-owner"} == {"settle"}
+    assert set(settled) >= {"notes-db", "notes-web"}
+    first_start = next(i for i, (argv, _) in enumerate(runner.ran) if argv[0] == "podman")
+    last_settle = max(i for i, (argv, _) in enumerate(runner.ran) if argv[-1] == "volume-owner")
+    assert last_settle < first_start, "data first, then the start"
+
+
+def test_a_start_that_cannot_give_the_data_says_why():
+    from opstend.workloads.backends.podman import PodmanBackend
+
+    runner = Starts(refuse="unknown")
+    with pytest.raises(RuntimeError):
+        asyncio.run(PodmanBackend().start_all(runner, ["notes-db"]))
+    assert not any(argv[0] == "podman" for argv, _ in runner.ran), "not started"
+
+
+def test_an_agent_without_the_helper_just_starts():
+    from opstend.workloads.backends.podman import PodmanBackend
+
+    runner = Starts(gone=True)
+    asyncio.run(PodmanBackend().start_all(runner, ["notes-db"]))
+    assert ["podman", "start", "notes-db"] in [argv for argv, _ in runner.ran]
