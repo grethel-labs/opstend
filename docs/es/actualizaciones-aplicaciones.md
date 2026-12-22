@@ -348,10 +348,10 @@ Postgres 17; los contenedores en marcha nunca se tocaron.
 Con **Instalar actualizaciones** en *autónoma*, cada versión ofrecida se **revisa primero
 en una copia de los datos**, y una versión que pasa se adopta sola en la ventana de
 mantenimiento, con un informe. La elección es por aplicación; **Ajustes, Aplicaciones**
-tiene el valor por defecto para las nuevas (`GET`/`PUT /api/apps/update-default`). Dos
-interruptores la amplían, ambos apagados al principio: *también versiones principales
-nuevas* y *también cuando puede hacer más* (este solo lo enciende un administrador, nunca
-una IA). Mientras un nodo ejecute aún un OpsTend más antiguo, *autónoma* funciona como
+tiene el valor por defecto para las nuevas (`GET`/`PUT /api/apps/update-default`). Tres
+interruptores la amplían, todos apagados al principio: *también versiones principales
+nuevas*, *también cuando puede hacer más* (este solo lo enciende un administrador, nunca
+una IA) y *también correcciones con una línea marcada en sus notas*. Mientras un nodo ejecute aún un OpsTend más antiguo, *autónoma* funciona como
 *automática* y los endpoints de las revisiones responden `409`.
 
 **Los seis pasos.** Cada revisión es un documento propio (`GET /api/workloads/{id}/reviews`),
@@ -378,8 +378,11 @@ una sonda falló y ningún adaptador adaptado lo arregló.
 modelo. Un modelo puede añadir un motivo para esperar, nunca quitarlo: una línea que las
 reglas marcan en las notas de una versión más reciente te espera aunque el modelo no nombre
 nada. Las reglas no distinguen un paso de una corrección, así que una línea como «Fixed an
-upgrade failure of migration 127» también espera. En las notas de una corrección, una línea
-que solo marcan las reglas se muestra, pero no espera. Una condición sin palabra clave («pon
+upgrade failure of migration 127» también espera. Una corrección también espera por
+una línea marcada. Eso cuesta falsas alarmas; con el interruptor *también correcciones con
+una línea marcada en sus notas* esa línea de una corrección solo se muestra, y puede pasarse
+por alto un paso a mano. Solo lo enciende una persona con sesión iniciada, no una IA ni un
+token; lo apaga cualquiera que pueda cambiar la regla. El informe dice qué opción se aplicó. Una condición sin palabra clave («pon
 X para conservar Y») solo la encuentra un modelo que la nombre. Que una revisión espere por
 lo que nombró el modelo está cubierto por pruebas automáticas con notas grabadas; ninguna
 ejecución con un modelo real lo ha mostrado todavía.

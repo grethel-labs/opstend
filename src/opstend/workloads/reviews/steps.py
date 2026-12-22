@@ -164,7 +164,8 @@ def _answered(ctx: Context) -> None:
 
 def _by_rules(ctx: Context, form: prompts.NotesForm | None = None) -> None:
     """End step 2: what the fixed keyword rules mark, together with what the model named.
-    The model adds to the rules; its silence about a marked line changes nothing."""
+    The model adds to the rules; its silence about a marked line changes nothing. A marked
+    line waits for a person, also in a fix unless the switch `marked_fixes` is on."""
     settings = [i.line for i in form.new_settings] if form else []
     named = [
         i.line
@@ -175,7 +176,16 @@ def _by_rules(ctx: Context, form: prompts.NotesForm | None = None) -> None:
     marked = [line for line in _marked(ctx) if line not in {*settings, *named}][:NOTE_LINES]
     for line in marked:
         _note(ctx, "notes", line, "attention")
-    by_hand = [*named, *(marked if ctx.review.kind in NEWER else [])]
+    fix = ctx.review.kind not in NEWER
+    ctx.review.despite_marks = bool(fix and marked and ctx.options.marked_fixes)
+    if fix and marked:
+        _note(ctx, "notes", tr(
+            "Marked by keyword rules only; the rule takes marked fixes over, so these lines "
+            "do not make it wait."
+        ) if ctx.review.despite_marks else tr(
+            "Marked by keyword rules; the rule lets marked fixes wait for a person."
+        ))  # fmt: skip
+    by_hand = [*named, *([] if ctx.review.despite_marks else marked)]
     _reasons(ctx, replace(
         FINE,
         manual_steps=[line for line in dict.fromkeys(by_hand) if line not in settings],

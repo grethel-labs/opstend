@@ -321,9 +321,10 @@ touched.
 With **Install updates** set to *autonomous*, every offered version is **reviewed on a copy
 of the data** first, and a version that passes is taken over in the maintenance window by
 itself, with a report. The choice is per application; **Settings, Applications** has the
-default for new ones (`GET`/`PUT /api/apps/update-default`). Two switches widen it, both
-off by default: *also new major versions*, and *also when it may do more* (only an
-administrator, never an AI, switches this one on). While a node still runs an older
+default for new ones (`GET`/`PUT /api/apps/update-default`). Three switches widen it, all
+off by default: *also new major versions*, *also when it may do more* (only an
+administrator, never an AI, switches this one on), and *also fixes with a marked line in
+their notes*. While a node still runs an older
 OpsTend, *autonomous* works as *automatic* and the review endpoints answer `409`.
 
 **The six steps.** Each review is a document of its own (`GET /api/workloads/{id}/reviews`),
@@ -348,8 +349,11 @@ failed and no adapted adapter fixed it.
 **Keyword rules and the model add up.** The keyword rules run with or without a model. A
 model can add a reason to wait, never remove one: a line the rules mark in the notes of a
 newer version waits for you even when the model names nothing. The rules do not tell a step
-from a fix, so a line such as "Fixed an upgrade failure of migration 127" waits too. In
-the notes of a fix, a line only the rules mark is shown but does not wait. A condition
+from a fix, so a line such as "Fixed an upgrade failure of migration 127" waits too. A
+fix waits for a marked line as well. That costs false alarms; with the switch *also fixes
+with a marked line in their notes* such a line of a fix is only shown, and a step by hand
+can be missed. Only a signed-in person switches it on, not an AI or a token; anyone who may
+change the rule switches it off. The report says which choice applied. A condition
 without a keyword ("set X to keep Y") is found only by a model that names it. That a
 review waits because of what the model named is covered by automated tests with recorded
 notes; no live run with a real model has shown it yet.

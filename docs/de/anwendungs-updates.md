@@ -345,9 +345,10 @@ Postgres 17 geschrieben hat; die laufenden Container wurden nie angefasst.
 Steht **Updates installieren** auf *autonom*, wird jede angebotene Version zuerst **auf einer
 Kopie der Daten geprüft**, und eine Version, die besteht, wird im Wartungsfenster von selbst
 übernommen, mit einem Bericht. Die Wahl gilt je Anwendung; unter **Einstellungen,
-Anwendungen** steht die Vorgabe für neue (`GET`/`PUT /api/apps/update-default`). Zwei
-Schalter erweitern sie, beide anfangs aus: *auch neue Hauptversionen* und *auch wenn sie
-mehr darf* (diesen schaltet nur ein Administrator ein, nie eine KI). Solange ein Knoten
+Anwendungen** steht die Vorgabe für neue (`GET`/`PUT /api/apps/update-default`). Drei
+Schalter erweitern sie, alle anfangs aus: *auch neue Hauptversionen*, *auch wenn sie
+mehr darf* (diesen schaltet nur ein Administrator ein, nie eine KI) und *auch Korrekturen
+mit markierter Zeile in den Hinweisen*. Solange ein Knoten
 noch ein älteres OpsTend ausführt, wirkt *autonom* wie *automatisch*, und die Endpunkte der
 Prüfungen antworten mit `409`.
 
@@ -375,9 +376,12 @@ Prüfung oder eine Probe scheiterte, und kein angepasster Adapter half.
 Modell. Ein Modell kann einen Grund zum Warten hinzufügen, nie einen wegnehmen: Eine Zeile,
 die die Regeln in den Hinweisen einer neueren Version markieren, wartet auf dich, auch wenn
 das Modell nichts nennt. Die Regeln unterscheiden einen Schritt nicht von einer Korrektur;
-eine Zeile wie „Fixed an upgrade failure of migration 127“ wartet also auch. In den
-Hinweisen einer Korrektur wird eine Zeile, die nur die Regeln markieren, gezeigt, wartet
-aber nicht. Eine Bedingung ohne Stichwort („setze X, um Y zu behalten“) findet nur ein
+eine Zeile wie „Fixed an upgrade failure of migration 127“ wartet also auch. Auch
+eine Korrektur wartet wegen einer markierten Zeile. Das kostet Fehlalarme; mit dem Schalter
+*auch Korrekturen mit markierter Zeile in den Hinweisen* wird eine solche Zeile einer
+Korrektur nur gezeigt, und ein Schritt von Hand kann übersehen werden. Einschalten
+kann ihn nur eine angemeldete Person, keine KI und kein Token; ausschalten kann ihn jeder,
+der die Regel ändern darf. Der Bericht sagt, welche Wahl galt. Eine Bedingung ohne Stichwort („setze X, um Y zu behalten“) findet nur ein
 Modell, das sie nennt. Dass eine Prüfung wartet, weil das Modell etwas genannt hat, belegen
 automatische Tests mit aufgezeichneten Hinweisen; ein Lauf mit einem echten Modell hat es
 noch nicht gezeigt.

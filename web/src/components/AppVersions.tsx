@@ -2,6 +2,7 @@ import { useState } from "react";
 import { api } from "../api";
 import { Card, Empty, Pill } from "./ui";
 import { Icon } from "./Icon";
+import type { UpdateOptions } from "../shop/types";
 import { UpdateRuleChoice } from "../shop/UpdateRule";
 import { href, useData, useT, useLang, when } from "../lib";
 import { blocks, type Alert, type Inline, type Line, type Mark } from "./releaseText";
@@ -28,7 +29,7 @@ export type AdapterOffer = {
   asks: boolean; fixes_only: boolean; blocked: string; failed: Failed | null;
 };
 export type Versions = {
-  workload: string; name: string; policy: "autonomous" | "automatic" | "ask" | "off"; options?: { majors: boolean; wider_rights: boolean }; review?: string | null; review_note?: string; checked_at: string | null; error: string; items: VersionItem[]; adapter: AdapterOffer | null;
+  workload: string; name: string; policy: "autonomous" | "automatic" | "ask" | "off"; options?: UpdateOptions; review?: string | null; review_note?: string; checked_at: string | null; error: string; items: VersionItem[]; adapter: AdapterOffer | null;
   advisories?: Advisory[]; advisory_problems?: { service: string; text: string }[];
 };
 

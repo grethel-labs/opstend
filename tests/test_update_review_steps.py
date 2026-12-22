@@ -1,5 +1,7 @@
 """The steps of a review without a model (docs/design-autonomous-updates.md, "The review")."""
 
+import pytest
+
 from opstend.builder.trial import Outcome
 from opstend.core.models import Finding as Seen
 from opstend.workloads.models import UpdateOptions, Workload
@@ -125,9 +127,41 @@ async def test_marks_of_a_newer_version_wait_without_a_model():
     assert r.at("notes").state == "attention"
 
 
-async def test_marks_of_a_fix_only_draw_attention():
-    r = await run_all(Tools(notes=notes("Breaking: the API moved")), kind="patch")
+FIXES = pytest.mark.parametrize("kind", ["patch", "rebuild"])
+
+
+@FIXES
+async def test_a_marked_fix_waits_and_the_report_says_by_which_choice(kind):
+    r = await run_all(Tools(notes=notes("Breaking: the API moved")), kind=kind)
+    assert r.state == "waits" and kinds(r) == ["manual_step"]
+    assert r.at("notes").state == "attention" and not r.despite_marks
+    said = " ".join(f.text for f in r.at("notes").findings)
+    assert "the rule lets marked fixes wait" in said
+
+
+@FIXES
+async def test_with_the_switch_marks_of_a_fix_only_draw_attention(kind):
+    r = await run_all(Tools(notes=notes("Breaking: the API moved")), kind=kind,
+                      options=UpdateOptions(marked_fixes=True))  # fmt: skip
     assert r.state == "passed" and r.at("notes").state == "attention"
+    assert r.despite_marks  # its takeover needs the switch to stay on
+    texts = [f.text for f in r.at("notes").findings]
+    assert "Breaking: the API moved" in texts
+    assert "the rule takes marked fixes over" in " ".join(texts)
+
+
+@FIXES
+async def test_a_fix_without_marks_rests_on_no_choice(kind):
+    for options in (UpdateOptions(), UpdateOptions(marked_fixes=True)):
+        r = await run_all(Tools(notes=notes("Fixed a typo")), kind=kind, options=options)
+        assert r.state == "passed" and not r.despite_marks
+        assert "marked fixes" not in " ".join(f.text for f in r.at("notes").findings)
+
+
+async def test_the_switch_for_fixes_changes_nothing_for_newer_versions():
+    r = await run_all(Tools(notes=notes("Breaking: the API moved")),
+                      options=UpdateOptions(marked_fixes=True))  # fmt: skip
+    assert r.state == "waits" and kinds(r) == ["manual_step"] and not r.despite_marks
 
 
 async def test_a_failed_trial_fails_the_review_and_skips_the_rest():

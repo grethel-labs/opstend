@@ -262,11 +262,13 @@ class UpdatePolicy(StrEnum):
 
 
 class UpdateOptions(Stored):
-    """What the rule `autonomous` also takes over: new major versions, and versions that
-    may do more than the running one. Both off unless a person switches them on."""
+    """What the rule `autonomous` also takes over: new major versions, versions that may do
+    more than the running one, and fixes although the keyword rules mark a line in their
+    release notes. All off unless a person switches them on."""
 
     majors: bool = False
     wider_rights: bool = False
+    marked_fixes: bool = False
 
 
 _LOCATION_ID = r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$"

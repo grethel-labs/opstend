@@ -138,7 +138,9 @@ async def test_a_quoted_part_of_a_recorded_line_counts_with_its_whole_line():
                       ("Too short to rest on", "- Set"),
                       ("Invented", "Delete the volume first")],
     ), **QUIET)  # fmt: skip
-    r = await run_all(Tools(notes=notes(MINIFLUX)), model, kind="patch")
+    # With the switch, only what the model names makes a fix wait.
+    r = await run_all(Tools(notes=notes(MINIFLUX)), model, kind="patch",
+                      options=UpdateOptions(marked_fixes=True))  # fmt: skip
     assert r.state == "waits" and sorted(kinds(r)) == ["manual_step", "new_setting"]
     said = " ".join(x.text for x in r.reasons)
     assert PROXY in said and PASSKEY in said

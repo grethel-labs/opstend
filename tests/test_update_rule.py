@@ -4,8 +4,9 @@
 import pytest
 from fastapi.testclient import TestClient
 
+from opstend.ai_tools import bridge
 from opstend.api.app import build_app
-from opstend.api.auth import hash_password
+from opstend.api.auth import Role, Session, hash_password
 from opstend.config import Config
 from opstend.runtime import Runtime
 from opstend.workloads import reviews
@@ -49,7 +50,7 @@ def test_put_policy_autonomous_is_stored(demo):
     r = client.put("/api/workloads/kuma/update-policy", json={"updates": "autonomous"})
     assert r.status_code == 200, r.text
     assert r.json()["policy"] == "autonomous"
-    assert r.json()["options"] == {"majors": False, "wider_rights": False}
+    assert r.json()["options"] == {"majors": False, "wider_rights": False, "marked_fixes": False}
     assert rt.store.get("workload", "kuma")["updates"] == "autonomous"
 
 
@@ -63,6 +64,7 @@ def test_options_are_stored_with_the_rule(demo):
     assert rt.store.get("workload", "kuma")["update_options"] == {
         "majors": True,
         "wider_rights": False,
+        "marked_fixes": False,
     }
 
 
@@ -88,6 +90,55 @@ def test_wider_rights_needs_an_administrator(people):
     assert ok.status_code == 200, ok.text
 
 
+def ai_of(app):
+    """Requests as Zorec and the MCP server make them (`bridge.call`)."""
+    session = Session("", "zorec", "Zorec", Role.OPERATOR, "", 0, ai=True)
+    return TestClient(bridge._As(app, session), headers={"accept-language": "en"})
+
+
+def token_of(boss):
+    made = boss.post("/api/tokens", json={"name": "script", "role": "operator", "days": 1})
+    assert made.status_code == 201, made.text
+    return TestClient(boss.app, headers={"authorization": f"Bearer {made.json()['token']}"})
+
+
+@pytest.mark.parametrize("kind", ["ai", "token"])
+def test_only_a_person_lets_marked_fixes_through(people, kind):
+    rt, boss, operator, _ = people
+    robot = ai_of(boss.app) if kind == "ai" else token_of(boss)
+    w = rt.store.list("workload")[0]["id"]
+    url = f"/api/workloads/{w}/update-policy"
+
+    def put(who, on):
+        return who.put(url, json={"updates": "autonomous", "options": {"marked_fixes": on}})
+
+    def now():
+        return Workload.model_validate(rt.store.get("workload", w)).update_options.marked_fixes
+
+    # Looser: a program is told that a person has to do it, and nothing changes.
+    refused = put(robot, True)
+    assert refused.status_code == 403 and "person" in refused.json()["detail"].lower()
+    assert not now()
+    # A person with the role may, and a program may leave it as it is.
+    assert put(operator, True).status_code == 200 and now()
+    assert put(robot, True).status_code == 200 and now()
+    # Stricter: anyone with the role.
+    assert put(robot, False).status_code == 200 and not now()
+    assert put(operator, True).status_code == 200
+    assert put(operator, False).status_code == 200 and not now()
+
+
+def test_the_default_for_marked_fixes_is_loosened_by_a_person_only(people):
+    rt, boss, _, _ = people
+    made = boss.post("/api/tokens", json={"name": "ci", "role": "admin", "days": 1}).json()
+    robot = TestClient(boss.app, headers={"authorization": f"Bearer {made['token']}"})
+    on, off = ({"policy": "autonomous", "options": {"marked_fixes": v}} for v in (True, False))
+    assert robot.put("/api/apps/update-default", json=on).status_code == 403
+    assert boss.put("/api/apps/update-default", json=on).status_code == 200
+    assert robot.put("/api/apps/update-default", json=off).status_code == 200
+    assert not review_settings.default(rt.store)[1].marked_fixes
+
+
 def test_autonomous_waits_for_every_node(people, monkeypatch):
     rt, boss, _, _ = people
     monkeypatch.setattr(reviews, "old_nodes", lambda rt: ["n2"])
@@ -102,14 +153,21 @@ def test_default_options_are_not_stored():
     w = Workload(id="a", name="A")
     assert "update_options" not in w.model_dump(mode="json")
     w.update_options = UpdateOptions(majors=True)
-    assert w.model_dump(mode="json")["update_options"] == {"majors": True, "wider_rights": False}
+    assert w.model_dump(mode="json")["update_options"] == {
+        "majors": True,
+        "wider_rights": False,
+        "marked_fixes": False,
+    }
 
 
 def test_update_default_read_and_written_by_role(people):
     rt, boss, operator, viewer = people
     r = viewer.get("/api/apps/update-default")
     assert r.status_code == 200
-    assert r.json() == {"policy": "automatic", "options": {"majors": False, "wider_rights": False}}
+    assert r.json() == {
+        "policy": "automatic",
+        "options": {"majors": False, "wider_rights": False, "marked_fixes": False},
+    }
     assert operator.put("/api/apps/update-default", json={"policy": "ask"}).status_code == 403
     r = boss.put(
         "/api/apps/update-default",

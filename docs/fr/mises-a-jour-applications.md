@@ -354,9 +354,10 @@ Avec **Installer les mises à jour** sur *autonome*, chaque version proposée es
 **examinée sur une copie des données**, et une version qui réussit est reprise d'elle-même
 dans la fenêtre de maintenance, avec un rapport. Le choix se fait par application ;
 **Réglages, Applications** contient la valeur par défaut des nouvelles
-(`GET`/`PUT /api/apps/update-default`). Deux interrupteurs l'étendent, tous deux éteints au
-départ : *aussi les nouvelles versions majeures*, et *aussi quand elle peut faire plus*
-(seul un administrateur l'allume, jamais une IA). Tant qu'un nœud exécute encore un
+(`GET`/`PUT /api/apps/update-default`). Trois interrupteurs l'étendent, tous éteints au
+départ : *aussi les nouvelles versions majeures*, *aussi quand elle peut faire plus*
+(seul un administrateur l'allume, jamais une IA) et *aussi les correctifs dont une ligne des
+notes est marquée*. Tant qu'un nœud exécute encore un
 OpsTend plus ancien, *autonome* agit comme *automatique* et les points d'accès des examens
 répondent `409`.
 
@@ -385,8 +386,12 @@ adapté ne l'a réparé.
 sans modèle. Un modèle peut ajouter une raison d'attendre, jamais en retirer une : une ligne
 que les règles marquent dans les notes d'une version plus récente vous attend même si le
 modèle ne nomme rien. Les règles ne distinguent pas une étape d'un correctif ; une ligne
-comme « Fixed an upgrade failure of migration 127 » attend donc aussi. Dans les notes d'un
-correctif, une ligne marquée par les seules règles est montrée, mais n'attend pas. Une
+comme « Fixed an upgrade failure of migration 127 » attend donc aussi. Un correctif attend
+aussi pour une ligne marquée. Cela coûte de fausses alertes ; avec l'interrupteur *aussi les
+correctifs dont une ligne des notes est marquée*, une telle ligne d'un correctif est
+seulement montrée, et une étape manuelle peut être manquée. Seule une personne connectée
+l'allume, ni une IA ni un jeton ; quiconque peut changer la règle l'éteint. Le rapport dit
+quel choix s'est appliqué. Une
 condition sans mot-clé (« définissez X pour garder Y ») n'est trouvée que par un modèle qui
 la nomme. Qu'un examen attende à cause de ce que le modèle a nommé est couvert par des tests
 automatiques avec des notes enregistrées ; aucun essai avec un vrai modèle ne l'a encore
