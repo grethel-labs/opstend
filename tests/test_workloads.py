@@ -915,3 +915,24 @@ def test_networks_on_a_host_behind_the_directory_name_its_dns_servers(monkeypatc
         assert argv == [*before[:-1], "--dns", "192.0.2.1", "--dns", "2001:db8::53", before[-1]]
         assert "--dns" not in before  # a host without the Directory first: as ever
         agent.check(argv)
+
+
+def test_vaultwarden_brings_a_sealed_client_for_opstend():
+    adapter = CATALOG["vaultwarden"]
+    assert [str(s) for s in adapter.provides] == ["password-manager"]
+    # Neither the admin page's token nor the sign-in service's secret reaches the client.
+    signed_in = {"sso": True, "sso_client_id": "made-up", "domain": "https://vault.example.org"}
+    w = adapter.instantiate(
+        "vault", "Safe", signed_in, {"admin_token": "s1", "sso_client_secret": "s2"}
+    )
+    server = next(s for s in w.services if s.name == "app")
+    assert {"ADMIN_TOKEN", "SSO_CLIENT_SECRET"} <= {e.name for e in server.env}
+    client = next(s for s in w.services if s.name == "vault-client")
+    assert (
+        client.image.startswith("ghcr.io/grethel-labs/vault-client:") and "@sha256:" in client.image
+    )
+    assert client.ports == [] and client.read_only and client.env == []
+    # It holds the API key's secret in the clear: never in a backup, signing in again is free.
+    assert [(v.name, v.path, v.backup) for v in client.volumes] == [("client", "/data", False)]
+    check = next(t for t in adapter.tests if t.service == "vault-client")
+    assert check.command == ["opstend-vault-read", "--version"]

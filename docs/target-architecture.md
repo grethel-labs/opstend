@@ -56,6 +56,7 @@ own agent and cluster certificate.
 | Backups | every night to another host of the fleet *(exists)* | none | copies outside the fleet to S3, SFTP, WebDAV, a REST server or any rclone remote, such as Internxt *(exists)* | none |
 | Vulnerability data | none | the advisories service, set up by OpsTend itself *(exists)* | advisories run elsewhere, or a service of your own with the same contract *(exists)* | none; without a service the page says since when the data is unavailable |
 | Shared storage | none | a storage pool *(not built)* | none | none |
+| Password manager | none | Vaultwarden from its adapter; OpsTend reads only what is shared with its own account *(adapter exists; reading is being built)* | none yet | none: without one, credentials of subscriptions are entered in OpsTend |
 | Public entry | none | Caddy on an entry node, certificates by ACME, open or limited to address ranges, without sign-in in front *(exists)* | your own reverse proxy; OpsTend lists the routes for it *(exists)* | none: without an entry nothing is published |
 
 **Built:** secrets in OpenBao only, with only OpsTend's own access data built in;

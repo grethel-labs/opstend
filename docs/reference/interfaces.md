@@ -205,6 +205,16 @@ Optional extras, which only the adapters of grethel-labs have today:
 - have a setting `api_key` of type `secret` with `generate: true` and an `env`: OpsTend
   makes the key up, keeps it sealed, and the service accepts it as its first key.
 
+### password-manager
+
+Only the adapter `vaultwarden` fills this slot. OpsTend reads from it through the
+application's second service `vault-client`
+([grethel-labs/vault-client](https://github.com/grethel-labs/vault-client), whose README
+states the question and the sealed answer): per read one one-off container beside it, the
+sign-in of OpsTend's own account on standard input, nothing left unlocked and no port
+opened. It runs where one-off exchanges run, which is Podman; on Proxmox LXC OpsTend says
+`unsupported`. An adapter of your own is not supported for this slot.
+
 ### public-entry
 
 The slot is filled in one of three ways ([Publishing an application](../publishing.md)):

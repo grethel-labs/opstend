@@ -1453,7 +1453,8 @@
         "vulnerability-data",
         "storage",
         "public-entry",
-        "ai-engine"
+        "ai-engine",
+        "password-manager"
       ],
       "title": "Slot",
       "type": "string"
