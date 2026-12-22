@@ -57,7 +57,7 @@ async function open(tab: Page): Promise<CDPSession> {
     };
     // As many entries as are measured, in the form the design gives them, after the rest of the
     // page. Names put together from parts ("important circle") are written on a slower way by
-    // the browser, so the reference has as many of them as the page.
+    // the browser, but only from 13 characters on; seven of these here are, as on the page.
     const entry = (parent: string, i: number, name: string) => ({ id: `${parent}/${i}`, parent, kind: "fact", name, marks: [], actions: [], value: String(i) });
     const joined = ["important", "edited", "missing", "problem", "new", "done"].flatMap((kind) => ["box", "pill", "circle", "row"].map((shape) => `${kind} ${shape}`));
     const fixed = [
