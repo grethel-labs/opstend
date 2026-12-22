@@ -87,6 +87,15 @@ async def test_a_read_follows_every_entry_that_changed(monkeypatch):
     assert "password manager" in calls[0][2]
 
 
+async def test_an_application_several_changed_entries_reach_follows_once(monkeypatch):
+    # Its second job would replace the first at once, and the first would be named too.
+    calls = following(monkeypatch, {"jelly": "job-1", "kodi": "job-2", "radio": None})
+    changed = {("household", "tmdb"), ("person:anna", "tmdb"), ("person:anna", "spotify")}
+    jobs = await changes.followed(fleet(), changed, "ada", lambda service: f"{service}.")
+    assert jobs == ["job-1", "job-2"]
+    assert calls == [("jelly", "ada", "tmdb. spotify."), ("kodi", "ada", "tmdb.")]
+
+
 async def test_the_regular_run_reads_only_when_connected(ready, monkeypatch):
     rt_, run, _bao = ready
     read = []
