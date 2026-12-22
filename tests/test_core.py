@@ -414,3 +414,26 @@ async def test_steps_done_under_an_earlier_leader_are_taken_back_too():
     done = await engine.run(job.id)
     assert done.state == JobState.ROLLED_BACK and "a" not in state
     assert [s.state for s in done.steps] == [StepState.ROLLED_BACK, StepState.FAILED]
+
+
+@pytest.mark.parametrize("fails", [False, True])
+async def test_what_a_step_noted_stays_in_its_output(fails):
+    from opstend.core import journal
+
+    engine, _store = _engine({})
+
+    async def noted(params, ctx):
+        journal.note("attempt 1 failed")
+        if fails:
+            raise RuntimeError("gave up")
+        return {"x": 1}
+
+    engine.registry.register(
+        FunctionAction("noted", "power", describe=lambda p: "n", execute=noted)
+    )
+    job = await engine.preview(
+        Job(title="t", category="power", target="h", steps=[Step(action="noted")])
+    )
+    await engine.approve(job.id, "ada")
+    done = await engine.run(job.id)
+    assert [x["text"] for x in done.steps[0].output["attempts"]] == ["attempt 1 failed"]

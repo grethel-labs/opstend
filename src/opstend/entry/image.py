@@ -18,12 +18,14 @@ OpsTend offers no updates for such an image: a newer one is the owner's choice.
 from __future__ import annotations
 
 import copy
+import functools
 import re
 from typing import Any
 
 from opstend.adapters.runner import CommandError, Result, Runner
 from opstend.entry import caddy
 from opstend.i18n import tr
+from opstend.workloads import pulling
 from opstend.workloads.models import Workload
 from opstend.workloads.plan import service_args
 
@@ -177,10 +179,10 @@ async def check(
     """
     if wrong := problem(image):
         raise Refused(wrong)
-    try:
-        pulled = await runner.run(["podman", "pull", "-q", image], check=False, timeout=900)
-    except (TimeoutError, CommandError) as exc:
-        pulled = Result(["podman", "pull"], 124, "", str(exc) or "it did not finish")
+    pulled = await pulling.retried(
+        image,
+        functools.partial(runner.run, ["podman", "pull", "-q", image], check=False, timeout=900),
+    )
     if pulled.code != 0:
         raise Refused(
             tr(

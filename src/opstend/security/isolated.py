@@ -31,8 +31,11 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
+from opstend.adapters.runner import Result
 from opstend.agent_rules import SCANNED_IMAGE
+from opstend.core import journal
 from opstend.i18n import tr
+from opstend.workloads import pulling
 
 log = logging.getLogger("opstend.security")
 
@@ -162,11 +165,24 @@ async def _run(
     return result.code, result.stdout, result.stderr
 
 
+async def _pull(runner: Any, ref: str, seconds: int, out: Outcome) -> tuple[int, str]:
+    """(exit code, standard error) of downloading `ref`, tried again where that may help."""
+
+    async def once() -> Result:
+        argv = ["podman", "pull", "--quiet", ref]
+        return Result(argv, *await _run(runner, argv, seconds))
+
+    with journal.collect() as told:
+        result = await pulling.retried(ref, once)
+    out.steps.extend(told)
+    return result.code, result.stderr
+
+
 async def _scanner(runner: Any, trivy: str) -> Outcome:
     """The scanner's image on this machine, by digest."""
     out = Outcome(scanner=trivy)
     if (await _run(runner, ["podman", "image", "exists", trivy], 60))[0] != 0:
-        code, _, err = await _run(runner, ["podman", "pull", "--quiet", trivy], 900)
+        code, err = await _pull(runner, trivy, 900, out)
         if code != 0:
             out.kind = "refused" if code == 126 else "missing"
             out.reason = tr("the scanner could not be downloaded: {error}", error=_last(err))
@@ -193,7 +209,7 @@ async def acquire(runner: Any, trivy: str, ref: str) -> Outcome:
         name = known
     else:
         if (await _run(runner, ["podman", "image", "exists", ref], 60))[0] != 0:
-            code, _, err = await _run(runner, ["podman", "pull", "--quiet", ref], 1800)
+            code, err = await _pull(runner, ref, 1800, out)
             if code != 0:
                 out.kind = "refused" if code == 126 else "missing"
                 out.reason = tr("the image could not be downloaded: {error}", error=_last(err))

@@ -29,6 +29,7 @@ from typing import Any, Protocol
 from pydantic import Field
 
 from opstend import i18n
+from opstend.core import journal
 from opstend.core.audit import AuditLog
 from opstend.core.models import Localized, utcnow
 from opstend.core.store import Store
@@ -567,13 +568,17 @@ class Engine:
             step.started_at = datetime.now(UTC)
             await self._save(job)
             made: dict[str, Any] | None = None  # what this step's run made, not yet confirmed
+            told: list[str] = []  # for the record: what happened on the way
             try:
                 if step.params.get(PERSON) is True and job.approved_by in (None, "policy"):
                     raise NeedsAPerson(_not_by_a_person())
-                result = await action.run(step.params, ctx)
+                with journal.collect() as told:
+                    result = await action.run(step.params, ctx)
                 if self._deposed(job):
                     return job
                 step.output = result
+                if told:
+                    step.output = {**(result or {}), "attempts": journal.stored(told)}
                 if isinstance(result, dict) and result.get(SKIP):
                     # Nothing was done, so there is nothing to read back or take back.
                     step.state = StepState.SKIPPED
@@ -613,6 +618,8 @@ class Engine:
                 step.error = str(exc)
                 if isinstance(exc, StepFailed):
                     step.output = exc.output
+                if told:
+                    step.output = {**step.output, "attempts": journal.stored(told)}
                 # The reason in the reader's language, where the step gave a text of ours.
                 said = exc.args[0] if len(exc.args) == 1 else None
                 step.i18n.update(i18n.capture({"error": said}))

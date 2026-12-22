@@ -26,6 +26,7 @@ How the image reaches other hosts: see `opstend.builder.built`.
 from __future__ import annotations
 
 import contextlib
+import functools
 import hashlib
 import json
 import logging
@@ -41,11 +42,12 @@ from pydantic import Field
 from opstend.adapters.runner import Result, Runner
 from opstend.agent_rules import BUILD_CAPS, BUILD_EMULATORS, BUILD_IDS, BUILD_ROOT
 from opstend.builder import forges
+from opstend.core import journal
 from opstend.core.models import Localized, utcnow
 from opstend.forge import Repository
 from opstend.i18n import tr, trn
 from opstend.security import advisories, imagechecks, images, isolated
-from opstend.workloads import manager
+from opstend.workloads import manager, pulling
 from opstend.workloads.models import Egress, Environment, NetworkPolicy, Workload
 from opstend.workloads.plan import OPSTEND, Command, podman_plan
 from opstend.workloads.registry import Registry, RegistryError, image_parts, public_name
@@ -491,7 +493,10 @@ async def _proxy_address(runner: Runner, w: Workload) -> str:
 async def _pull_bases(runner: Runner, bases: list[str]) -> dict[str, str]:
     digests: dict[str, str] = {}
     for ref in bases:
-        pulled = await runner.run(["podman", "pull", "--quiet", ref], check=False, timeout=900)
+        argv = ["podman", "pull", "--quiet", ref]
+        pulled = await pulling.retried(
+            ref, functools.partial(runner.run, argv, check=False, timeout=900)
+        )
         if pulled.code != 0:
             raise BuildError(
                 tr(
@@ -523,10 +528,13 @@ async def _cross_bases(
                 image=ref, error=str(exc)[:200],
             )) from exc  # fmt: skip
         server, repo, _ = image_parts(ref)
-        pulled = await runner.run([
+        argv = [
             "podman", "pull", "--quiet", f"--platform=linux/{architecture}",
             f"{server}/{repo}@{digest}",
-        ], check=False, timeout=900)  # fmt: skip
+        ]  # fmt: skip
+        pulled = await pulling.retried(
+            ref, functools.partial(runner.run, argv, check=False, timeout=900)
+        )
         ident = pulled.stdout.strip().removeprefix("sha256:")
         if pulled.code != 0 or not IMAGE_ID.fullmatch(f"sha256:{ident}"):
             raise BuildError(tr(
@@ -619,6 +627,33 @@ async def _read_containerfile(runner: Runner, req: Request) -> str:
 
 
 async def build(
+    runner: Runner,
+    req: Request,
+    containerfile: str | None,
+    host_id: str,
+    *,
+    service: advisories.Client | None = None,
+    fetch_source: FetchSource | None = None,
+    dns: Sequence[str] = (),
+) -> Outcome:
+    """`_build`, with what happened on the way (a base image asked for again) before
+    the build's own log."""
+    with journal.collect() as told:
+        outcome = await _build(
+            runner,
+            req,
+            containerfile,
+            host_id,
+            service=service,
+            fetch_source=fetch_source,
+            dns=dns,
+        )
+    if told:
+        outcome.log = "\n".join([*told, outcome.log]).rstrip("\n")
+    return outcome
+
+
+async def _build(
     runner: Runner,
     req: Request,
     containerfile: str | None,

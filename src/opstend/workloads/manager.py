@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import functools
 import json
 import re
 import secrets as pysecrets
@@ -16,7 +17,7 @@ from opstend.adapters.runner import CommandError, Runner
 from opstend.core.models import Host, HostDevice, Model
 from opstend.i18n import tr
 from opstend.secrets import Vault
-from opstend.workloads import guest_forward, ingress, prep_diagnostics, volume_owner
+from opstend.workloads import guest_forward, ingress, prep_diagnostics, pulling, volume_owner
 from opstend.workloads.backends import backend_for, publishes_on_host
 from opstend.workloads.backends import podman as podman_backend
 from opstend.workloads.catalog import Adapter, SettingType
@@ -407,7 +408,11 @@ async def execute(
             result = log(cmd.describe)
             if asyncio.iscoroutine(result):
                 await result
-        res = await runner.run(cmd.argv, check=False, input_data=stdin, timeout=900)
+        run = functools.partial(runner.run, cmd.argv, check=False, input_data=stdin, timeout=900)
+        if podman_backend.is_pull(cmd.argv):
+            res = await pulling.retried(cmd.argv[-1], run)
+        else:
+            res = await run()
         if res.code != 0 and cmd.check:
             await _undo(done, runner)
             if cmd.argv == [OPSTEND, "prepare-containers"] or (
@@ -520,6 +525,13 @@ def pull_failure(image: str, stderr: str) -> str:
         return tr(
             "{image} could not be downloaded: the registry does not know this image or this "
             "version ({reason}); nothing was started.",
+            image=name,
+            reason=reason,
+        )
+    if pulling.passing(stderr):
+        return tr(
+            "{image} could not be downloaded: the registry, or the way to it, fails right "
+            "now ({reason}); try again later. Nothing was started.",
             image=name,
             reason=reason,
         )

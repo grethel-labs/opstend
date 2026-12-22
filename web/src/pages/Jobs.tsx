@@ -180,6 +180,9 @@ export function JobDetail({ id }: { id: string }) {
                   {typeof s.output?.summary === "string" && <p className="muted small">{s.output.summary}</p>}
                   {typeof s.output?.output === "string" && <pre className="cmdout" aria-label={t("Output")}>{s.output.output}</pre>}
                   {typeof s.output?.reboot_waits === "string" && s.output.reboot_waits && <div className="muted small" data-testid="reboot-waits">{s.output.reboot_waits}</div>}
+                  {Array.isArray(s.output?.attempts) && (s.output.attempts as { text: string }[]).map((x, i) => (
+                    <p key={i} className="muted small" data-testid="attempt">{x.text}</p>
+                  ))}
                   <TrialContainers output={s.output} />
                   {s.action === "panel.action" && s.state === "done" && s.output && <PanelResult job={j} output={s.output} />}
                 </div>
