@@ -138,6 +138,13 @@ settings:
   stored (with the services the fleet added).
 - Every field but `username` makes the setting a secret, whatever its `type` says. A
   setting bound to a subscription is neither generated nor composed.
+- The user name of a **person's** entry is a secret too: sealed like the password, in no
+  job and shown to that person alone. The user name of the **household's** entry is an
+  ordinary setting that everyone who may see the application sees. An application that
+  stored a person's user name in the clear before OpsTend did this stores it as a secret
+  with the next change of its settings or the next update of its adapter.
+- A user name that goes into one of the adapter's `files` cannot come from a person's
+  entry: OpsTend keeps these files readable with the application.
 - The value is passed on as the setting says (variable, file, `apply`).
 - Node feature `adapter-setting-subscription`: an adapter with the key, and an
   application installed from one, wait until every node has it.
@@ -155,7 +162,11 @@ that person, and each such binding is recorded in the audit log.
 - When the entry changes later, OpsTend makes one job that takes the new value over:
   tried on a copy, with a way back, approved like a change you make yourself. An entry
   that is gone changes nothing; the tab *Settings and secrets* says *source gone* and the
-  application keeps its value.
+  application keeps its value. The job's reason says where the new value comes from.
+- What OpsTend cannot see is not gone: while its account in the password manager has
+  another role than User or sees no collection *Household*, nothing is looked up, no job
+  is made and every application keeps its value. The page Subscriptions says what is
+  missing.
 - A value bound to a subscription cannot be typed over; choose *typed* first. If
   OpenBao or the password manager cannot be read at installation, nothing is installed
   and the message says what it waits for.

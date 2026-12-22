@@ -54,11 +54,13 @@ from opstend.workloads.backups import Backup, data_volumes
 from opstend.workloads.catalog import (
     Adapter,
     AdapterStatus,
+    SettingType,
     SourceBuild,
     adapter_from_spec,
     builtin_names,
     fill,
     localized,
+    sealed,
     secret_values,
 )
 from opstend.workloads.models import (
@@ -803,7 +805,8 @@ def routes(
         ):
             raise HTTPException(409, reason)
         try:
-            built = manager.build(req, found, secret_ids)
+            built = manager.build(req, sealed(found, req.subscriptions), secret_ids)
+            built.definition = found.definition()
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from exc
         existing = rt.store.get("workload", built.id)
@@ -837,8 +840,11 @@ def routes(
         found = chosen(req)
         if req.subscriptions:  # refused here as installing would refuse it; nothing is read
             checked(found, req.subscriptions, s)
+            req = req.model_copy(update={"settings": {
+                **subscribed.stand_ins(found, req.subscriptions), **req.settings,
+            }})  # fmt: skip
         req, images = assessed_request(req, found)
-        w, adapter_def = resolve(req, manager.secret_placeholders(found))
+        w, adapter_def = resolve(req, manager.secret_placeholders(sealed(found, req.subscriptions)))
         for service in w.services:
             if service.name in images:
                 service.image = images[service.name]
@@ -1025,7 +1031,7 @@ def routes(
             deploy = {**(deploy or {}), "assessment": req.assessment}
         req, sources = await subscription_values(req, found, s)
         try:
-            values = secret_values(found, req.settings, req.secrets)
+            values = secret_values(sealed(found, req.subscriptions), req.settings, req.secrets)
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from exc
         secret_ids = {name: manager.new_secret_id(req.id, name) for name in values}
@@ -1361,14 +1367,18 @@ def routes(
         return {"name": name, "value": value}
 
     @app.get("/api/workloads/{workload_id}/config")
-    async def config(workload_id: str, _: Any = Depends(viewer)) -> dict[str, Any]:
+    async def config(workload_id: str, s: Any = Depends(viewer)) -> dict[str, Any]:
         """Everything the application is given, in four blocks (settings, secrets,
         subscription credentials, connected services), with where each value comes from
         and where it goes, what needs a person, and the last changes. A secret's value is
-        never part of it (docs/design-app-config.md)."""
+        never part of it (docs/design-app-config.md). The user name of a person's
+        subscription is one of these secrets; only that person, signed in to the web app,
+        gets it as `value`."""
         w = get(workload_id)
         state = await asyncio.to_thread(config_view.openbao_state, rt)
-        return dump(await config_view.compose(rt, w, state, rt.engine.list()))
+        # A model never gets a value of a subscription, not even its person's user name.
+        person = None if s.ai or s.via or s.api_token_id else binder(s).person
+        return dump(await config_view.compose(rt, w, state, rt.engine.list(), person))
 
     @app.get("/api/workloads/{workload_id}/config/export")
     async def config_export(workload_id: str, _: Any = Depends(operator)) -> dict[str, Any]:
@@ -1389,7 +1399,7 @@ def routes(
         """
         w = get(workload_id)
         catalog = rt.adapters().get(w.adapter or "")
-        adapter = redefine.definition(w, catalog)
+        adapter = redefine.declared(w, catalog)
         if adapter is None:
             raise HTTPException(
                 409,
@@ -1424,34 +1434,45 @@ def routes(
             )  # fmt: skip
         try:
             taken = await subscribed.take(rt, adapter, rebound)
+            clear = subscribed.in_the_clear(w, adapter)
+            adapter = sealed(adapter, binding, w.secrets)
+            # A user name typed in place of a person's stays a secret.
+            hidden = {x.name for x in adapter.settings
+                      if x.type == SettingType.SECRET and x.subscription is not None}  # fmt: skip
+            typed_names = {k: str(v) for k, v in body.settings.items() if k in hidden}
+            plain_given = {k: v for k, v in body.settings.items() if k not in hidden}
+            secrets_given = {**body.secrets, **typed_names, **taken.secrets}
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from exc
         except lookup.SourceUnavailable as exc:
             raise HTTPException(503, str(exc)) from exc
         try:
             plain, secret_names = configure.changed_settings(
-                w, adapter, {**body.settings, **taken.plain}, {**body.secrets, **taken.secrets}
+                w, adapter, {**plain_given, **taken.plain}, secrets_given
             )
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from exc
         if not plain and not secret_names and not rebound:
             raise HTTPException(409, tr("Nothing would change."))
-        given = {**body.secrets, **taken.secrets}
-        values: dict[str, str] = {name: given[name] for name in secret_names}
+        values: dict[str, str] = {name: secrets_given[name] for name in secret_names}
         composed = configure.recomposed(adapter, {*plain, *secret_names})
         if composed:
             known: dict[str, Any] = {
                 x.name: w.settings.get(x.name, x.default) for x in adapter.settings
             }
             for setting in adapter.settings:
-                held = next(
-                    (w.secrets.get(t.env) for t in setting.targets() if t.env in w.secrets), None
-                )
-                if held:
+                if held := config_view.held(w, setting):
                     known[setting.name] = await asyncio.to_thread(rt.vault.reveal, held)
             known.update({**plain, **values})
             for setting in composed:
                 values[setting.name] = fill(setting.template or "", known)
+        # What lies in the clear moves with this change, unless the household's name
+        # takes its place.
+        households = {x.name for x in adapter.settings
+                      if x.subscription is not None
+                      and binding.get(x.subscription.service) == "household"}  # fmt: skip
+        for name in clear.keys() - plain.keys() - households:
+            values.setdefault(name, clear[name])
         secret_ids = {name: manager.new_secret_id(w.id, name) for name in values}
         for name, value in values.items():
             doc = await asyncio.to_thread(

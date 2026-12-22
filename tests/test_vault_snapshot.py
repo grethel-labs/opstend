@@ -110,8 +110,7 @@ async def test_fields_beyond_name_and_password_come_from_custom_fields(fleet):
 
 async def test_a_change_is_named_by_collection_and_service(fleet):
     rt, run = fleet
-    assert (await vault.sync(rt)).changed == {("household", "netflix")}, "new since connecting"
-    assert (await vault.sync(rt)).changed == set()
+    assert (await vault.sync(rt)).changed == set(), "read when it was connected, not changed since"
     run.data = contents(item(1, revision="2026-12-22T00:00:00Z"))
     assert (await vault.sync(rt)).changed == {("household", "netflix")}
     run.data = contents()
@@ -254,7 +253,7 @@ async def test_a_holder_is_named_as_the_lookup_names_it(fleet):
     """The literal words of the seam (common.md): "household" and "person:anna"."""
     rt, run = fleet
     run.data = contents(item(1), item(2, collection=ANNA))
-    assert (await vault.sync(rt)).changed == {("household", "netflix"), ("person:anna", "netflix")}
+    assert (await vault.sync(rt)).changed == {("person:anna", "netflix")}
     household = await vault.find(rt, "household", NETFLIX)
     assert household["username"] == "made-up-value-user-1"
     anna = await vault.Source().find(rt, "person:anna", NETFLIX)
@@ -296,3 +295,46 @@ async def test_nothing_is_held_before_a_read_or_without_a_connection(rt, bao):
     await setup.connect(rt, "OpsTend", CLIENT_ID, CLIENT_SECRET, PASSWORD, "ada")
     snapshot.forget(rt)
     assert vault.holdings(rt) == {}
+
+
+def without_access(kept: tuple[str, ...] = ()):
+    """What Vaultwarden answers once OpsTend's account lost its collections (#616)."""
+    data = contents(item(2, collection=ANNA)) if ANNA in kept else contents()
+    data["collections"] = [c for c in data["collections"] if c["id"] in kept]
+    return data
+
+
+@pytest.mark.parametrize("kept", [(), (ANNA,)])
+async def test_what_the_account_cannot_see_is_neither_gone_nor_changed(fleet, kept):
+    rt, run = fleet
+    noted = rt.store.list(snapshot.KIND)
+    before, run.data = run.data, without_access(kept)
+    lost = await vault.sync(rt)
+    assert lost.status.state == "setup" and lost.changed == set()
+    assert {"kind": "no_household", "collection": "Household", "service": None} in (
+        lost.status.needs_you)  # fmt: skip
+    for holder in ("household", "person:anna"):
+        with pytest.raises(vault.VaultUnavailable, match="setup"):
+            await vault.find(rt, holder, NETFLIX)
+    assert vault.holdings(rt) == {} and rt.store.list(snapshot.KIND) == noted
+    # Away after that: still nothing is known.
+    run.error = "unreachable"
+    await vault.sync(rt)
+    with pytest.raises(vault.VaultUnavailable):
+        await vault.find(rt, "household", NETFLIX)
+    run.error, run.data = None, before
+    back = await vault.sync(rt)
+    assert back.status.state == "ok" and back.changed == set(), "the same entries as before"
+    assert await vault.find(rt, "household", NETFLIX)
+
+
+async def test_two_collections_called_household_are_read_as_none(fleet):
+    rt, run = fleet
+    data = contents(item(1))
+    data["collections"].append({**data["collections"][0], "id": "x"})
+    run.data = data
+    result = await vault.sync(rt)
+    assert result.status.state == "setup" and result.changed == set()
+    assert [n["kind"] for n in result.status.needs_you] == ["duplicate_collection"]
+    with pytest.raises(vault.VaultUnavailable):
+        await vault.find(rt, "household", NETFLIX)

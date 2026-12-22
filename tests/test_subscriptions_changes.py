@@ -108,3 +108,19 @@ async def test_the_regular_run_reads_the_password_manager(ready):
     before = len(run.calls)
     await changes.tick(rt_)
     assert len(run.calls) > before
+
+
+async def test_connecting_follows_what_was_read_and_the_first_sync_reports_nothing(
+    ready, monkeypatch
+):
+    """#580: the entries read at connecting are not changed by the next read."""
+    rt_, _run, _bao = ready
+    calls = following(monkeypatch, {"jelly": "job-1"})
+    monkeypatch.setattr(
+        changes, "reached", lambda rt__, holder, service: ["jelly"] if service == "netflix" else []
+    )
+    done = await approved(rt_, await vault_job.request(rt_, "ada", body()))
+    assert done.steps[0].output["jobs"] == ["job-1"]
+    assert [(w, by) for w, by, _ in calls] == [("jelly", "ada")] and "netflix" in calls[0][2]
+    found, jobs = await changes.synced(rt_, "ada")
+    assert (found.status.state, found.changed, jobs) == ("ok", set(), []) and len(calls) == 1

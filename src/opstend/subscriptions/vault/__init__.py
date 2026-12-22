@@ -52,9 +52,10 @@ class Holding:
 
 def holdings(rt: Runtime) -> dict[tuple[str, str], Holding]:
     """(holder, service id) of every entry `find` would answer, from what was read last;
-    no run is started. Empty while nothing is connected or read."""
+    no run is started. Empty while nothing is connected or read, or the organisation
+    lacks something."""
     found = snapshot.held(rt)
-    if found is None or setup.connection(rt) is None:
+    if found is None or not found.complete or setup.connection(rt) is None:
         return {}
     known = services.known(rt.store)
     out = {}

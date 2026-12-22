@@ -144,7 +144,7 @@ function VaultNeedText({ need }: { need: VaultNeed }) {
   const s = need.service ?? "";
   if (need.kind === "ambiguous") return <>{t("An entry in {collection} could be several services ({service}); give it the field \"opstend\" with the service's id.", { collection: c, service: s })}</>;
   if (need.kind === "duplicate_collection") return <>{t("Several collections are called {collection}; OpsTend reads none of them until one is renamed.", { collection: c })}</>;
-  if (need.kind === "no_household") return <>{t("There is no collection \"Household\" in the organisation yet; create it and give OpsTend \"can view\".")}</>;
+  if (need.kind === "no_household") return <>{t("OpsTend sees no collection \"Household\" in the organisation. Create it if it is missing, and give OpsTend's account \"can view\" on it and on each person's collection; Vaultwarden takes this access away when the account's role changes.")}</>;
   if (need.kind === "no_organisation") return <>{t("OpsTend's account is not a member of the organisation it was connected to.")}</>;
   if (need.kind === "not_confirmed") return <>{t("OpsTend's account is not confirmed in the organisation yet.")}</>;
   return <>{[need.kind, c, s].filter(Boolean).join(" · ")}</>;

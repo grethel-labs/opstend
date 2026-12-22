@@ -19,7 +19,7 @@ from opstend.subscriptions.vault.errors import VaultUnavailable
 
 if TYPE_CHECKING:
     from opstend.runtime import Runtime
-    from opstend.subscriptions.vault.snapshot import VaultStatus
+    from opstend.subscriptions.vault.snapshot import SyncResult
 
 META = "subscriptions_vault"
 PATH = "services/password-manager"
@@ -70,8 +70,9 @@ async def credentials(rt: Runtime) -> client.Credentials | None:
 
 async def connect(
     rt: Runtime, organisation: str, client_id: str, client_secret: str, password: str, user: str
-) -> VaultStatus:
-    """Check the sign-in and keep it. Raises `SetupFailed` and keeps nothing."""
+) -> SyncResult:
+    """Check the sign-in and keep it. Raises `SetupFailed` and keeps nothing. Answers what
+    was read: every entry is new, unless it was noted before."""
     from opstend.subscriptions.vault import snapshot
 
     organisation = organisation.strip()
@@ -106,13 +107,13 @@ async def connect(
     pinned = {"organisation": organisation, "organisation_id": found.id}
     await rt.write({"op": "meta", "key": META, "value": json.dumps(pinned)})
     snapshot.forget(rt)
-    # Shown at once, but not noted: the next sync names every entry as new, and whoever
-    # waits for changes gets them.
-    await snapshot.accept(rt, found.id, contents, note=False)
+    # This read counts as the first: the caller follows its entries (`job._Connect`), and
+    # the next sync names only what changed since.
+    changed = await snapshot.accept(rt, found.id, contents)
     rt.audit.record(
         user, "subscriptions.vault.connect", TARGET, detail={"organisation": organisation}
     )
-    return snapshot.status(rt)
+    return snapshot.SyncResult(snapshot.status(rt), changed)
 
 
 async def disconnect(rt: Runtime, user: str) -> None:

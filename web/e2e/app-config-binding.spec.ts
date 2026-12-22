@@ -48,6 +48,21 @@ async function mock(page: Page, role: string, cfg: AppConfig, subs: Subscription
 const row = (page: Page, name: string) => page.getByTestId(`cfg-row-${name}`);
 const band = (page: Page) => page.getByTestId("cfg-band");
 
+test("a user name the server answers is shown; another person's, which it does not, is not", async ({ page }) => {
+  const user = (value: string | null): AppConfig => ({
+    ...config, blocks: config.blocks.map((b) => (b.kind === "subscriptions"
+      ? { ...b, items: [...b.items, { ...spotify({ field: "username" }), name: "spotify_user", label: "Spotify user name", value }] } : b)),
+  });
+  await mock(page, "admin", user("made-up-name"), all());
+  await page.goto(TAB);
+  await expect(row(page, "spotify_user").locator(".cfg-value")).toHaveText("made-up-name");
+  await page.unrouteAll({ behavior: "ignoreErrors" });
+  await mock(page, "admin", user(null), all());
+  await page.reload();
+  await expect(row(page, "spotify_user")).toContainText("Spotify · anna's entry · found in OpenBao");
+  await expect(row(page, "spotify_user").locator(".cfg-value")).toHaveCount(0);
+});
+
 test("a bound credential says whose entry and where it is found; an administrator binds another person's entry", async ({ page }) => {
   const m = await mock(page, "admin", withSpotify(), all());
   await page.goto(TAB);

@@ -3,7 +3,8 @@
 A view over what exists: the adapter definition the application runs, the workload's
 settings and secret ids, the metadata of its secrets, the services it uses and its jobs.
 Nothing is kept for it, and a secret's value is never part of it (`value` is null; only
-the recorded Reveal shows one).
+the recorded Reveal shows one), but for the user name of a person's own subscription,
+which that person alone sees.
 """
 
 from __future__ import annotations
@@ -23,8 +24,7 @@ HISTORY = 20  # the newest changes shown; older ones stay in the audit log
 
 def held(w: Workload, setting: Setting) -> str | None:
     """The id of the stored secret the application holds for `setting`, if any."""
-    names = [t.env for t in setting.targets()] or [setting.name]
-    return next((w.secrets[n] for n in names if n in w.secrets), None)
+    return next((w.secrets[n] for n in setting.held_as() if n in w.secrets), None)
 
 
 def _shown(setting: Setting, raw: Any) -> Any:
@@ -109,13 +109,16 @@ def _item(
     secrets: Mapping[str, Mapping[str, Any]],
     changed: Mapping[str, str],
     subscriptions: Mapping[str, Mapping[str, Any]],
+    names: Mapping[str, str],
 ) -> dict[str, Any]:
     secret = held(w, setting) if setting.type == SettingType.SECRET else None
     is_secret = setting.type == SettingType.SECRET
     may = editable(setting)
     if is_secret:
         # Held only when the stored secret is there too (it may be lost with a restore).
-        value, is_set = None, bool(secret) and secret in secrets
+        # A name in the settings: `subscribed.in_the_clear`, never shown.
+        value = names.get(setting.name)
+        is_set = (bool(secret) and secret in secrets) or setting.name in w.settings
         at = (secrets.get(secret or "") or {}).get("updated_at") or changed.get(setting.name)
     else:
         is_set = setting.name in w.settings
@@ -272,10 +275,12 @@ def view(
     openbao: dict[str, str],
     providers: Mapping[str, str] | None = None,
     subscriptions: Mapping[str, Mapping[str, Any]] | None = None,
+    names: Mapping[str, str] | None = None,
 ) -> dict[str, Any]:
     """`GET /api/workloads/{id}/config`. `adapter` is the definition it runs, `catalog`
     the catalog's (for settings a newer version brings), `secrets` the metadata of stored
-    secrets by id, `services` `uses.status`, `history` from `history_of`."""
+    secrets by id, `services` `uses.status`, `history` from `history_of`, `names` the
+    reader's own user names (`subscribed.own_names`), the only values of secrets in it."""
     changed: dict[str, str] = {}
     for entry in reversed(history):  # oldest first, so the newest wins
         for name in [*entry["settings"], *entry["secrets"]]:
@@ -286,7 +291,7 @@ def view(
         blocks.update(_orphans(w))
     else:
         for setting in adapter.settings:
-            item = _item(setting, w, adapter, secrets, changed, subscriptions or {})
+            item = _item(setting, w, adapter, secrets, changed, subscriptions or {}, names or {})
             blocks[_block_of(setting)].append(item)
             automatic = setting.generate or setting.template
             if (
@@ -401,10 +406,13 @@ def _where(rt: Any, w: Workload, state: str) -> dict[str, str]:
     return {"path": path_of(w), "state": state}
 
 
-async def compose(rt: Any, w: Workload, state: str, jobs: Iterable[Any]) -> dict[str, Any]:
+async def compose(
+    rt: Any, w: Workload, state: str, jobs: Iterable[Any], person: str | None = None
+) -> dict[str, Any]:
     """`view` from what the fleet holds: the definition the application runs, the
     metadata of its secrets (when each changed; never a value), the services it uses, its
-    jobs and where its subscriptions are found now. `state`: `openbao_state`, asked once."""
+    jobs and where its subscriptions are found now. `state`: `openbao_state`, asked once.
+    `person`: the reader's Directory name; they see the user name of their own entry."""
     from opstend.workloads import redefine, subscribed
 
     found = rt.adapters().get(w.adapter or "")
@@ -425,6 +433,7 @@ async def compose(rt: Any, w: Workload, state: str, jobs: Iterable[Any]) -> dict
             for x in w.wiring
         },
         subscriptions=await subscribed.state(rt, w, running) if running else {},
+        names=await subscribed.own_names(rt, w, running, person) if running and person else {},
     )
 
 

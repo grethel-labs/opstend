@@ -132,6 +132,11 @@ class Setting(Model):
         first = [Target(env=self.env, service=self.service)] if self.env else []
         return [*first, *self.also]
 
+    def held_as(self) -> list[str]:
+        """The names under which an application keeps this setting's stored secret
+        (`Workload.secrets`)."""
+        return [t.env for t in self.targets()] or [self.name]
+
 
 PLACEHOLDER = re.compile(r"\{([a-z0-9_]+)\}")
 
@@ -639,6 +644,33 @@ class Adapter(Model):
         )
 
 
+def written_to_a_file(adapter: Adapter, setting: Setting) -> bool:
+    """Whether a configuration file of the adapter takes the setting's value. The files are
+    kept with the application as they are, so no secret can be in one."""
+    return any(setting.name in PLACEHOLDER.findall(f.content) for f in adapter.files)
+
+
+def sealed(
+    adapter: Adapter, subscriptions: Mapping[str, str], secrets: Mapping[str, str] | None = None
+) -> Adapter:
+    """The adapter as an application with these bindings uses it: the user name of a
+    PERSON's entry is a secret like the entry's other fields, that of the household's
+    entry is a plain setting (docs/design-subscriptions.md, "Whose it is"). `secrets`:
+    what the application holds; a name kept as a secret stays one when the value is typed
+    from now on, so that choosing "typed" shows nobody the person's name. Only the types
+    differ; what is stored as the application's definition is the adapter as written."""
+    out = []
+    for s in adapter.settings:
+        if s.subscription is not None and s.type != SettingType.SECRET:
+            holder = subscriptions.get(s.subscription.service, "typed")
+            held = any(n in (secrets or {}) for n in s.held_as())
+            hide = holder.startswith("person:") or (held and holder != "household")
+            if hide and not written_to_a_file(adapter, s):
+                s = s.model_copy(update={"type": SettingType.SECRET})
+        out.append(s)
+    return adapter.model_copy(update={"settings": out})
+
+
 def check_subscriptions(adapter: Adapter, services: Mapping[str, Any]) -> None:
     """Refuse a setting bound to a service the list does not have, or to a field that
     service has not (`opstend.subscriptions.services`)."""
@@ -757,6 +789,7 @@ __all__ = [
     "check_subscriptions",
     "fill",
     "load_builtin",
+    "sealed",
     "secret_values",
 ]
 

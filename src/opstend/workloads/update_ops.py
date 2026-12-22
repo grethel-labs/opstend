@@ -36,7 +36,7 @@ from opstend.workloads import apply_settings, backups, manager, redefine, requir
 from opstend.workloads.backends import DEFAULT_RUNTIME, backend_for, runtime_of
 from opstend.workloads.backup_ops import BackupOps, explain
 from opstend.workloads.backups import Backup, BackupKind, data_volumes
-from opstend.workloads.catalog import Adapter, SettingType, secret_values
+from opstend.workloads.catalog import Adapter, SettingType, sealed, secret_values
 from opstend.workloads.models import NetworkPolicy, Workload, WorkloadState
 from opstend.workloads.move import Side
 from opstend.workloads.plan import match_devices
@@ -347,7 +347,9 @@ class UpdateOps(BackupOps):
         self, current: Workload, found: Adapter, base: Adapter | None, values: dict[str, Any]
     ) -> dict[str, str]:
         """Store the secrets a new version of the adapter has that the application does
-        not hold yet: made up, or composed from other settings. Returns their ids."""
+        not hold yet: made up, composed from other settings, or a person's user name
+        stored in the clear by an earlier version of OpsTend. Returns their ids."""
+        found = sealed(found, current.subscriptions, current.secrets)
         held = {
             s.name: redefine.held_secret(current, s, None)
             for s in found.settings
@@ -360,7 +362,8 @@ class UpdateOps(BackupOps):
                 held[name] = redefine.held_secret(current, setting, before[name])
         wanted = [
             s for s in found.settings
-            if s.type == SettingType.SECRET and not held[s.name] and (s.generate or s.template)
+            if s.type == SettingType.SECRET and not held[s.name]
+            and (s.generate or s.template or s.name in current.settings)
         ]  # fmt: skip
         if not wanted:
             return {}
@@ -369,6 +372,8 @@ class UpdateOps(BackupOps):
             for name, sid in held.items()
             if sid
         }
+        provided.update({s.name: str(current.settings[s.name])
+                         for s in wanted if s.name in current.settings})  # fmt: skip
         plain = {**current.settings, **values}
         made_up = secret_values(found, plain, provided)
         out: dict[str, str] = {}

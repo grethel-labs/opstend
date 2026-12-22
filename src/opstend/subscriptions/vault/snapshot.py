@@ -37,11 +37,15 @@ _clock: Callable[[], float] = time.monotonic
 
 @dataclass(frozen=True)
 class Snapshot:
-    """One good read, of the set organisation alone."""
+    """One good read, of the set organisation alone. `complete`: the collection of the
+    household is among what OpsTend's account sees. Without it the account most likely
+    lost its access, so an entry that is not there says nothing: no lookup is answered
+    from such a read and no change is noted (`accept`); it only shows what is seen."""
 
     collections: dict[str, str]  # name -> id, only names that are there once
     duplicates: tuple[str, ...]
     entries: dict[tuple[str, str], list[client.Item]] = field(repr=False)
+    complete: bool = True
 
 
 @dataclass(frozen=True)
@@ -132,7 +136,8 @@ async def sync(rt: Runtime) -> SyncResult:
 
 
 async def current(rt: Runtime) -> Snapshot:
-    """What was read, reading once when nothing was. Raises `VaultUnavailable`."""
+    """What was read, reading once when nothing was. Raises `VaultUnavailable` with the
+    state, also while the organisation lacks something (`Snapshot.complete`)."""
     state = _state(rt)
     if state.snapshot is None:
         async with state.lock:
@@ -141,6 +146,8 @@ async def current(rt: Runtime) -> Snapshot:
                 await _read(rt)
     if state.snapshot is None:
         raise VaultUnavailable(state.state)
+    if not state.snapshot.complete:
+        raise VaultUnavailable("setup")
     return state.snapshot
 
 
@@ -191,10 +198,11 @@ def trouble(
     return None, found[0]
 
 
-async def accept(
-    rt: Runtime, wanted: str, contents: client.Contents, note: bool = True
-) -> set[tuple[str, str]]:
-    """Take over one read: keep only the set organisation's part, note what changed."""
+async def accept(rt: Runtime, wanted: str, contents: client.Contents) -> set[tuple[str, str]]:
+    """Take over one read: keep only the set organisation's part, note what changed.
+    While something is missing (state `setup`) nothing is noted: an entry OpsTend cannot
+    see is not one that changed, and once it is seen again it is compared with what was
+    noted before."""
     state = _state(rt)
     why, found = trouble(wanted, contents)
     if why is not None or found is None:
@@ -221,11 +229,13 @@ async def accept(
                 needs.append({"kind": "ambiguous", "collection": name, "service": service})
     if HOUSEHOLD not in names:
         needs.append({"kind": "no_household", "collection": HOUSEHOLD, "service": None})
-    state.snapshot = Snapshot(collections, duplicates, entries)
-    state.state = "ok" if HOUSEHOLD in names else "setup"
+    # Two of that name are read as little as none.
+    complete = HOUSEHOLD in collections
+    state.snapshot = Snapshot(collections, duplicates, entries, complete)
+    state.state = "ok" if complete else "setup"
     state.needs = needs
     state.last_sync = datetime.now(UTC).isoformat()
-    return await _note(rt, entries) if note else set()
+    return await _note(rt, entries) if complete else set()
 
 
 async def _note(

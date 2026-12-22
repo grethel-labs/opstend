@@ -284,7 +284,7 @@ test("connected while the organisation lacks something is its own state, in warn
   await expect(page.getByTestId("sub-vault-state")).toHaveClass(/warn/);
   await expect(page.getByTestId("sub-vault-state").locator("svg")).toHaveCount(1);
   await expect(card(page)).toContainText("see Needs you below");
-  await expect(page.getByTestId("sub-vault-needs")).toContainText("There is no collection \"Household\" in the organisation yet");
+  await expect(page.getByTestId("sub-vault-needs")).toContainText("OpsTend sees no collection \"Household\" in the organisation");
   await expect(page.getByTestId("sub-vault-steps")).toHaveCount(0);
   await expect(card(page).getByRole("button", { name: "Disconnect" })).toBeVisible();
   await expect(page.getByTestId("sub-vault")).toHaveText("Vaultwarden connected · Something is missing");

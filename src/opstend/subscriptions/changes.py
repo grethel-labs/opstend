@@ -11,6 +11,7 @@ module only picks the applications a change can reach; it never sees a value.
 from __future__ import annotations
 
 import logging
+from collections.abc import Callable, Iterable
 from typing import TYPE_CHECKING
 
 from opstend.i18n import tr
@@ -62,17 +63,24 @@ async def source_changed(rt: Runtime, holder: str, service: str, by: str, reason
     return jobs
 
 
+async def followed(
+    rt: Runtime, changed: Iterable[tuple[str, str]], by: str, reason: Callable[[str], str]
+) -> list[str]:
+    """`source_changed` for each (holder, service) a read of the password manager named;
+    `reason` words it for a service."""
+    jobs = []
+    for holder, service in sorted(changed):
+        jobs += await source_changed(rt, holder, service, by, reason(service))
+    return jobs
+
+
 async def synced(rt: Runtime, by: str) -> tuple[vault.SyncResult, list[str]]:
     """Read the password manager now, and follow every entry that changed. Answers the
     read and the ids of the jobs made."""
     found = await vault.sync(rt)
-    jobs = []
-    for holder, service in sorted(found.changed):
-        jobs += await source_changed(
-            rt, holder, service, by,
-            tr("The entry for {service} in the password manager changed.", service=service),
-        )  # fmt: skip
-    return found, jobs
+    return found, await followed(rt, found.changed, by, lambda service: tr(
+        "The entry for {service} in the password manager changed.", service=service
+    ))  # fmt: skip
 
 
 async def tick(rt: Runtime) -> None:
