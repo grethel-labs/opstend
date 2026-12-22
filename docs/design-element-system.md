@@ -163,19 +163,25 @@ through**. A lint rule keeps anything from going around it (section 6).
 
 ### Marks
 
-| Mark | Means | Shape, besides colour | Who sets it |
-|---|---|---|---|
-| `important` | look here | solid frame, arrow badge | Zorec, guide |
-| `edited` | changed, not saved | dot before the name, bar at the left | forms, Zorec after a draft |
-| `missing` | needed and empty | dashed frame, "?" badge | validation, Zorec |
-| `problem` | something is wrong here | double frame, "!" badge | validation, health |
-| `new` | was not there last time | corner fold | updates, guide |
-| `done` | handled | check badge | guide, first steps |
+| Mark | Means | How the underlay is drawn, besides colour | Badge | Who sets it |
+|---|---|---|---|---|
+| `important` | look here | solid stroke, filled like a marker | arrow | Zorec, guide |
+| `edited` | changed, not saved | solid stroke, no filling | dot | forms, Zorec after a draft |
+| `missing` | needed and empty | dashed stroke, no filling | "?" | validation, Zorec |
+| `problem` | something is wrong here | double stroke, hatched filling | "!" | validation, health |
+| `new` | was not there last time | dotted stroke, no filling | star | updates, guide |
+| `done` | handled | thin solid stroke, light filling | check | guide, first steps |
+
+**The shape of a mark** (owner, 2026-12-22): a mark always has the shape of the element
+it marks, lies behind it and is a little larger, so an edge of a few pixels shows all
+around, like a sheet laid underneath. A box gets a box, a pill a pill, a row a row, a
+round thing a circle, a node of the map the outline of that node. Never a general ring
+around things. The kind stays readable from stroke, filling and badge, not from colour.
 
 - A mark has a kind, an optional sentence (shown as a tip and read to screen readers)
   and an owner (`zorec`, `form`, `guide`), so one owner can clear its marks without
   touching another's.
-- Each kind differs by frame style and badge; colour only repeats it. The sentence is
+- Each kind differs by stroke, filling and badge; colour only repeats it. The sentence is
   attached with `aria-describedby`; a new mark from Zorec is announced once in a live
   region.
 - With reduced motion a mark appears without movement.
@@ -186,8 +192,29 @@ through**. A lint rule keeps anything from going around it (section 6).
   lives exactly as long as the unsaved value, and leaving a page with unsaved values
   asks first, as today. `problem` and `missing` from validation or health are set again
   from the data whenever the page is drawn.
-- Marks are drawn on the element's DOM node by an attribute (`data-mark`) and one shared
-  badge layer. Setting a mark does not render any React component again.
+- How it is drawn without a React render: `page.mark` sets `data-mark` on the element's
+  DOM node and puts one underlay node into it as first child, behind the content
+  (`z-index: -1` inside the element's own stacking context) and 5 px larger on each
+  side. React does not own that node and is not told.
+- Where the underlay gets its shape and size:
+    - HTML elements: from CSS alone. The underlay is `inset: -5px` and takes the corner
+      radius of its element (`border-radius: inherit` plus the 5 px), so box, pill, row
+      and circle come out right and follow every change of size without a script.
+    - With the hand-drawn look the outline is a drawn path, which needs width, height
+      and radius in pixels. They come from **one** shared `ResizeObserver` that watches
+      only the elements marked right now; it hands over the sizes without forcing a
+      layout. A change of size draws the underlay of that one element again, at most
+      once per frame; the strokes keep a fixed seed per element id, so they do not
+      jitter.
+    - Nodes of the map: a second copy of the node's own outline, widened by a stroke,
+      placed before it in the drawing (excaliplant's hook gives the node, section 6).
+    - Table rows cannot hold an underlay in every browser; the row's cells carry it
+      together (first cell left edge, last cell right edge).
+- Budget: marking one element is one attribute and one node (0.5 ms). 500 at once are
+  500 small nodes in one frame; with the CSS underlay this stays in the 8 ms of section
+  7, with drawn paths it has to be measured again in step 1 (the spike measured
+  attribute and badge only). If it does not hold, the drawn underlay is used up to a
+  count (say 50 marks) and the CSS one beyond it.
 
 ### The index
 
@@ -453,7 +480,9 @@ every page twice.
   demo knows, no typed text without `share: "value"`, and stays under 6,000 characters.
 - `page.ready()`: right after `navigate`, an `invoke` on an element of the new page
   succeeds without a wait in the test.
-- Marks: each kind is told apart with colours removed (a screenshot in grey).
+- Marks: each kind is told apart with colours removed (a screenshot in grey); on a box,
+  a pill, a row, a button, a field and a map node the underlay has the element's shape,
+  lies behind it and shows 3 to 8 px on every side.
 - Settings: the two-way comparison of section 9.
 - Speed: section 7.
 
@@ -463,7 +492,8 @@ every page twice.
    inheritance; the contract is inherited through types and one hook, and lint enforces
    it.
 2. **Marks**: the six kinds of section 4, or others? Recommended: start with these six;
-   a kind is one line to add.
+   a kind is one line to add. Their shape is decided (2026-12-22): the shape of the
+   marked element, behind it, a little larger.
 3. **May Zorec press *look* and *draft* actions without asking each time?** Recommended:
    yes, as today for "open" and "fill in", always noted in the chat; never for *change*.
 4. **Own web interfaces of services** (not their panels): leave them out, or publish the
