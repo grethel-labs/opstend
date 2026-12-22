@@ -56,3 +56,31 @@ async def test_busy_names_only_applications_busy_for_a_moment():
         {"id": "c", "state": "updating"}, {"id": "d", "state": "stopped"},
     ])  # fmt: skip
     assert Reconciler.busy(obs) == {"workload/a", "workload/c"}
+
+
+def _news(current):
+    return {
+        "id": "wiki",
+        "items": [{"service": "app", "current": current, "candidate": "3.0.0", "kind": "major"}],
+    }
+
+
+def _running(image):
+    return {"id": "wiki", "name": "Wiki", "state": "running",
+            "services": [{"name": "app", "image": image}]}  # fmt: skip
+
+
+async def test_a_waiting_job_stays_while_the_news_still_names_the_old_image():
+    # The takeover is over and the application runs again, but the stored news was made
+    # for the version before: no proposal is made until the next look (#478, second path).
+    reconciler, engine, jid = await _waiting()
+    obs = Observations(workloads=[_running("img/app:2.0.1")], app_updates=[_news("img/app:2.0.0")])
+    await reconciler.act([], busy=reconciler.busy(obs))
+    assert engine.get(jid).state == JobState.AWAITING_APPROVAL
+
+
+async def test_a_waiting_job_is_withdrawn_once_the_news_is_current_and_wants_nothing():
+    reconciler, engine, jid = await _waiting()
+    obs = Observations(workloads=[_running("img/app:2.0.1")], app_updates=[_news("img/app:2.0.1")])
+    await reconciler.act([], busy=reconciler.busy(obs))
+    assert engine.get(jid).state == JobState.CANCELLED
