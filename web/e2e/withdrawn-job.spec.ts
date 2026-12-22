@@ -1,5 +1,9 @@
+import { readFileSync } from "node:fs";
 import { expect, test } from "@playwright/test";
 import { settled, sticksOut } from "./pages";
+
+const german = JSON.parse(readFileSync(new URL("../../src/opstend/locales/de.json", import.meta.url), "utf8"));
+const word = (lang: string, text: string): string => (lang === "de" ? german[text] : text);
 
 // A job OpsTend withdrew says so, and why, in the list and on its own page.
 test.use({ serviceWorkers: "block" });
@@ -15,7 +19,7 @@ const job = {
   fingerprint: "f", approved_by: null, created_at: now, updated_at: now, not_before: null, message: REASON,
 };
 
-for (const [lang, state, notRun] of [["en", "Withdrawn", "Not run"], ["de", "Zurückgezogen", "Nicht ausgeführt"]] as const) {
+for (const lang of ["en", "de"]) {
   test.describe(lang, () => {
   test.use({ locale: lang === "de" ? "de-DE" : "en-US", viewport: { width: 375, height: 800 } });
   test("a withdrawn job shows its state and reason on a phone", async ({ page }) => {
@@ -23,12 +27,12 @@ for (const [lang, state, notRun] of [["en", "Withdrawn", "Not run"], ["de", "Zur
     await page.route("**/api/jobs/withdrawn-1", (route) => route.fulfill({ json: { job, events: [] } }));
     await settled(page, "/jobs");
     const row = page.getByRole("row").filter({ hasText: "Start sandbox demo" });
-    await expect(row.locator(".pill")).toHaveText(state);
+    await expect(row.locator(".pill")).toHaveText(word(lang, "Withdrawn"));
     await expect(row.getByTestId("job-message")).toContainText("The sandbox expired");
     await expect(row.getByTestId("job-message")).toHaveAttribute("title", REASON);
     expect((await sticksOut(page)).out).toEqual([]);
     await row.click();
-    await expect(page.locator(".steps .pill")).toHaveText(notRun);
+    await expect(page.locator(".steps .pill")).toHaveText(word(lang, "Not run"));
     await expect(page.getByText("pending", { exact: true })).toHaveCount(0);
   });
   });
