@@ -27,7 +27,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from opstend.builder.causes import Cause
-from opstend.core.jobs import Engine, Job, JobError, JobState, Step
+from opstend.core.jobs import PERSON, Engine, Job, JobError, JobState, Step
 from opstend.core.models import (
     Finding,
     FindingKind,
@@ -85,6 +85,7 @@ NEEDS_THE_APPLICATION = frozenset({
     "workload.configure", "workload.rewire", "workload.power", "workload.move",
     "workload.relocate", "workload.relocate_back", "workload.test", "workload.run_action",
     "workload.close", "workload.reopen", "workload.forwarders", "workload.backup",
+    "workload.own_data",
     "app.update.review",
 })  # fmt: skip
 
@@ -354,6 +355,31 @@ class Reconciler:
             key=f"forwarders:{svc.workload_id}",
         )
 
+    @staticmethod
+    def _own_data(svc: Service) -> Proposal:
+        """Data an earlier container left in its range, whose owner can be told: offered
+        as a job a person approves, whatever the policy says (it changes the data's
+        owner)."""
+        volumes = {k: v for k, v in sorted(svc.lost_data.items()) if v.get("known")}
+        return Proposal(
+            Category.DEPLOY,
+            f"workload/{svc.workload_id}",
+            tr("Give {name} its data back", name=svc.name),
+            tr(
+                "{name} cannot write its data: it belongs to the user range of an earlier "
+                "container (made again by an OpsTend before this was fixed). The files move "
+                "to its range, each keeping its user inside the container",
+                name=svc.name,
+            ),
+            [
+                Step(
+                    action="workload.own_data",
+                    params={"workload": svc.workload_id, "volumes": volumes, PERSON: True},
+                )
+            ],
+            key=f"own-data:{svc.workload_id}",
+        )
+
     def propose(self, obs: Observations, now: datetime | None = None) -> list[Proposal]:
         now = now or datetime.now(UTC)
         out: list[Proposal] = []
@@ -373,6 +399,8 @@ class Reconciler:
                 )
             if svc.unchecked_forwarders and svc.workload_id:
                 out.append(self._forwarders(svc))
+            if svc.workload_id and any(v.get("known") for v in svc.lost_data.values()):
+                out.append(self._own_data(svc))
         for node in obs.nodes:
             if NodeState(node.state) == NodeState.DOWN and not _holds_roles(obs, node.id):
                 # Nothing left to move: it is simply down, until it returns or goes.

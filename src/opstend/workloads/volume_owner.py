@@ -598,6 +598,88 @@ def _not_in_use(in_use: Callable[[], list[str]]) -> None:
         raise Refused("in_use", containers=", ".join(sorted(running))[:200])
 
 
+# --- data an earlier OpsTend left in another range (before #579) ---------------------------
+
+
+def _single(mapping: IdMap) -> tuple[int, int] | None:
+    """(host start, size) of a mapping that starts at 0 in one piece, as `--userns=auto`
+    gives; None for anything else."""
+    return (mapping[0][1], mapping[0][2]) if len(mapping) == 1 and mapping[0][0] == 0 else None
+
+
+def lost_owner(root: int, new: Maps, disk: Disk, inside: tuple[int, int]) -> Maps | None:
+    """The range the files of a volume follow when it is not the container's: an earlier
+    container's range of the same size, found from the volume's own folder. Podman gave
+    that folder the owner its mount point has in the image (`inside`, which the new
+    container shows the same), so the old range starts that far below the folder's
+    owner. None when the folder is the container's own, or when not every file fits
+    that one range (then nothing can tell whose they were)."""
+    uid, gid = _single(new.uid), _single(new.gid)
+    if uid is None or gid is None:
+        return None
+    owner = disk.owner(os.fstat(root))
+    if not in_pool(owner[0]) or _inside(owner[0], new.uid) is not None:
+        return None
+    old = Maps([(0, owner[0] - inside[0], uid[1])], [(0, owner[1] - inside[1], gid[1])])
+    if not (in_pool(old.uid[0][1]) and in_pool(old.gid[0][1])):
+        return None
+    if not (in_pool(old.uid[0][1] + uid[1] - 1) and in_pool(old.gid[0][1] + gid[1] - 1)):
+        return None
+    return old if foreign(root, old, disk) is None else None
+
+
+def measure(root: int, maps: Maps, disk: Disk) -> dict[str, int]:
+    """How many entries of the volume do not follow `maps`, and their size."""
+    files = size = 0
+    for entry in _tree(root):
+        if not _fits(*disk.owner(entry.info), maps):
+            files += 1
+            size += entry.info.st_size if stat.S_ISREG(entry.info.st_mode) else 0
+    return {"files": files, "bytes": size}
+
+
+def looks_lost(root: int, maps: Maps, disk: Disk) -> bool:
+    """A quick look: the volume's own folder or one directly in it does not follow
+    `maps` (data an earlier container left, see `lost_owner`)."""
+    if not _fits(*disk.owner(os.fstat(root)), maps):
+        return True
+    with os.scandir(root) as found:
+        for n, item in enumerate(found):
+            if n >= 200:
+                break
+            if not _fits(*disk.owner(item.stat(follow_symlinks=False)), maps):
+                return True
+    return False
+
+
+def give_back(
+    v: Volume,
+    new: Maps,
+    records: Records,
+    disk: Disk,
+    in_use: Callable[[], list[str]],
+    inside: tuple[int, int],
+    by: str,
+) -> dict[str, Any]:
+    """The job "give the data back": the files of an earlier range move to the
+    container's, like after an update (`follow`), with the volume closed meanwhile. A
+    volume whose owner is recorded, or whose files fit no single range, is refused."""
+    _not_in_use(in_use)
+    with records.locked(v.name), _root(v.folder) as root:
+        if records.moving(v) is not None or records.closed(v) is not None:
+            raise Refused("moving")  # a start finishes that first (`settle`)
+        if records.owner(v) is not None and records.owner(v) != new:
+            raise Refused("recorded")
+        if not looks_lost(root, new, disk) and foreign(root, new, disk) is None:
+            return {"moved": 0, "left": 0}
+        old = lost_owner(root, new, disk, inside)
+        if old is None:
+            raise Refused("unknown", path=foreign(root, new, disk) or ".")
+        records.keep(v, old)
+    close(v, records, disk, by=by)
+    return follow(v, new, records, disk, in_use, by=by)
+
+
 # --- Podman and the command line (run as root by the agent) --------------------------------
 
 
@@ -656,6 +738,50 @@ def running_with(volume: str) -> list[str]:
     return out.stdout.split()
 
 
+def mount_point_owner(container: str, volume: str, maps: Maps) -> tuple[int, int]:
+    """The owner, inside the container, that its image gives the place the volume is
+    mounted at: Podman gave a new volume's folder that owner (`lost_owner`). Root of
+    the container where the image has no such folder or it cannot be read."""
+    found = _podman("container", "inspect", "--format", "json", container)
+    dest = next(
+        (str(m.get("Destination", "")) for m in (found or [{}])[0].get("Mounts") or []
+         if m.get("Name") == volume),
+        "",
+    )  # fmt: skip
+    if not dest.startswith("/") or ".." in dest.split("/"):
+        return (0, 0)
+    out = subprocess.run(
+        ["podman", "mount", container],  # noqa: S607
+        check=False, capture_output=True, text=True, timeout=120,
+    )  # fmt: skip
+    if out.returncode != 0:
+        return (0, 0)
+    try:
+        info = os.lstat(out.stdout.strip() + dest)
+        uid, gid = _inside(info.st_uid, maps.uid), _inside(info.st_gid, maps.gid)
+        return (uid or 0, gid or 0)
+    except OSError:
+        return (0, 0)
+    finally:
+        subprocess.run(
+            ["podman", "unmount", container],  # noqa: S607
+            check=False, capture_output=True, text=True, timeout=120,
+        )  # fmt: skip
+
+
+def look(
+    v: Volume, maps: Maps, disk: Disk, inside: tuple[int, int], quick: bool = False
+) -> dict[str, Any]:
+    """`quick`: only whether data looks lost (`looks_lost`), without walking the volume."""
+    with _root(v.folder) as root:
+        if not looks_lost(root, maps, disk):
+            return {"lost": False}
+        if quick:
+            return {"lost": True}
+        known = lost_owner(root, maps, disk, inside) is not None
+        return {"lost": True, "known": known, **measure(root, maps, disk)}
+
+
 def stop(container: str) -> None:
     subprocess.run(
         ["podman", "stop", "--time", "10", container],  # noqa: S607
@@ -663,7 +789,7 @@ def stop(container: str) -> None:
     )  # fmt: skip
 
 
-ACTIONS = ("prepare", "follow", "remember", "open", "settle", "forget")
+ACTIONS = ("prepare", "follow", "remember", "open", "settle", "forget", "look", "give_back")
 REFUSED = 3  # the exit code of a refusal
 
 
@@ -711,7 +837,11 @@ def handle(
     * ``settle`` before a container starts: `follow` for what waits for it (no volumes
       asked: the container's own are looked at);
     * ``forget`` after volumes were deleted: their records go, of a volume that is gone
-      only.
+      only;
+    * ``look`` changes nothing: which volumes hold data of an earlier range (`looks_lost`),
+      how much, and whether its owner can be told;
+    * ``give_back`` with the container stopped: such data moves to its range
+      (`give_back`).
     """
     import re
 
@@ -735,7 +865,7 @@ def handle(
         gone = [name for name in volumes if volume_facts(name) is None]
         return {"forgotten": [name for name in gone if records.forget(name)]}
     facts = container_facts(container)
-    if facts is None and action in ("follow", "remember"):
+    if facts is None and action in ("follow", "remember", "look", "give_back"):
         if action == "remember":
             return {"volumes": {}}  # nothing to remember: the container is gone already
         raise Refused("request")
@@ -752,6 +882,21 @@ def handle(
             raise Refused("request", volume=name)
         if action == "open":
             out[name] = open_again(v, records, disk)
+            continue
+        if action in ("look", "give_back"):
+            if facts is None:
+                raise Refused("request")
+            quick = action == "look" and request.get("quick") is True
+            inside = (0, 0) if quick else mount_point_owner(container, name, facts[2])
+            if action == "look":
+                out[name] = look(v, facts[2], disk, inside, quick=request.get("quick") is True)
+                continue
+            running = facts[1]
+
+            def busy(name: str = name, running: bool = running) -> list[str]:
+                return [*running_with(name), *([container] if running else [])]
+
+            out[name] = give_back(v, facts[2], records, disk, busy, inside, by=container)
             continue
         if action in ("prepare", "remember") and facts is not None:
             out[name] = remember(v, facts[2], records, disk)
@@ -796,7 +941,7 @@ def explain(stderr: str, service: str) -> str:
     path = str(said.get("path", ""))[:120] if isinstance(said, dict) else ""
     if reason == "unknown" or reason == "foreign":
         return tr(
-            "The data of {service} belongs to a user range its container does not have, so it could not write it. OpsTend changed nothing. Restoring the newest backup gives the data its right owner. (First such file: {path})",
+            "The data of {service} belongs to a user range its container does not have, so it could not write it. OpsTend changed nothing. Where it can tell whose the files were, it offers a job to give them back; otherwise restoring the newest backup gives the data its right owner. (First such file: {path})",
             service=service, path=path or "–",
         )  # fmt: skip
     if reason == "outside":
@@ -812,6 +957,11 @@ def explain(stderr: str, service: str) -> str:
     if reason == "moving":
         return tr(
             "The data of {service} is only partly given to its new container; it stays closed to every container until that is finished. Start the application again to finish it.",
+            service=service,
+        )  # fmt: skip
+    if reason == "recorded":
+        return tr(
+            "The owner of the data of {service} is recorded: a start or an update gives it to its container, no job is needed for it.",
             service=service,
         )  # fmt: skip
     if reason == "changed":

@@ -709,11 +709,12 @@ class UpdateOps(BackupOps):
         outcome = await trials.observe(target, side.runner, await self._hidden(target))
         if not outcome.ok:
             raise RuntimeError(explain(outcome))
-        # Every start: also going back passes the values it had on again.
-        await apply_settings.apply_all(target, side.runner, self.vault)
-        # Running is not enough: the data must still be the application's to write.
+        # Running is not enough: the data must still be the application's to write. First,
+        # so that unwritable data fails with its own sentence, not as a setting.
         if runtime_of(target) == DEFAULT_RUNTIME:  # Podman: its own range per container
             await manager.data_writable(target, side.runner)
+        # Every start: also going back passes the values it had on again.
+        await apply_settings.apply_all(target, side.runner, self.vault)
         await manager.verify_ingress(target, side.runner, target.bind(host.address))
 
     async def _hidden(self, w: Workload) -> list[str]:

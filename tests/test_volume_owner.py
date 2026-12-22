@@ -783,3 +783,93 @@ def test_an_update_stopped_by_a_reboot_leaves_the_application_failed_not_updatin
     after = rt.store.get("workload", "kuma")
     assert after["state"] == "failed" and "Start it" in after["message"]
     assert rt.store.get("workload", "entry") == other, "other applications stay as they are"
+
+
+# --- data an earlier OpsTend left in another range (PR 2 of #579) --------------------------
+
+
+def left_behind(tmp_path, inside_root=0):
+    """A volume as an OpsTend before #579 leaves it after a container was made again:
+    every file in the earlier range OLD, nothing recorded; the container now runs in NEW.
+    The volume's own folder has the owner the image gives its mount point."""
+    v, n = tree(tmp_path)
+    inside = {n["."]: inside_root, n["db"]: 70, n["data"]: 70, n["config"]: 0, n["out"]: 70}
+    return v, n, inside, FakeDisk(owners_in(OLD, inside)), Records(tmp_path / "records")
+
+
+def test_data_of_an_earlier_range_is_found_and_measured(tmp_path):
+    v, _n, _inside, disk, _records = left_behind(tmp_path)
+    found = vo.look(v, NEW, disk, (0, 0))
+    assert found["lost"] is True and found["known"] is True
+    assert found["files"] == 5 and found["bytes"] == 2  # data.sqlite and config, 1 byte each
+    assert disk.changes == 0, "looking changes nothing"
+
+
+def test_the_data_is_given_back_keeping_each_files_user_inside(tmp_path):
+    v, n, inside, disk, records = left_behind(tmp_path)
+    (tmp_path / "vol").chmod(0o750)
+    out = vo.give_back(v, NEW, records, disk, nobody_runs, (0, 0), by="notes-db")
+    assert out["left"] == 0 and disk.owners == owners_in(NEW, inside)
+    assert disk.modes[n["."]] == 0o750, "the folder is open again as it was"
+    assert records.owner(v) == NEW and records.closed(v) is None
+    assert vo.look(v, NEW, disk, (0, 0)) == {"lost": False}
+
+
+def test_the_earlier_range_is_found_from_the_owner_the_image_gives_the_mount_point(tmp_path):
+    """A database image whose data folder belongs to its user 70: Podman gave the
+    volume's folder that user, so the earlier range starts 70 below its owner."""
+    v, _n, inside, disk, records = left_behind(tmp_path, inside_root=70)
+    vo.give_back(v, NEW, records, disk, nobody_runs, (70, 70), by="notes-db")
+    assert disk.owners == owners_in(NEW, inside)
+
+
+def test_files_of_more_than_one_range_are_not_guessed(tmp_path):
+    v, n, _inside, disk, records = left_behind(tmp_path)
+    disk.owners[n["config"]] = (P + 9000, P + 9000)  # beyond one range of OLD's size
+    assert vo.look(v, NEW, disk, (0, 0))["known"] is False
+    before = dict(disk.owners)
+    with pytest.raises(Refused) as refused:
+        vo.give_back(v, NEW, records, disk, nobody_runs, (0, 0), by="notes-db")
+    assert refused.value.reason == "unknown" and disk.owners == before
+    assert records.owner(v) is None and records.closed(v) is None
+
+
+def test_data_is_not_given_back_under_a_running_container(tmp_path):
+    v, _n, _inside, disk, records = left_behind(tmp_path)
+    with pytest.raises(Refused) as refused:
+        vo.give_back(v, NEW, records, disk, lambda: ["notes-db"], (0, 0), by="notes-db")
+    assert refused.value.reason == "in_use" and disk.changes == 0
+
+
+def test_data_with_a_recorded_owner_is_left_to_the_update_path(tmp_path):
+    v, _n, _inside, disk, records = left_behind(tmp_path)
+    records.keep(v, OLD)
+    with pytest.raises(Refused) as refused:
+        vo.give_back(v, NEW, records, disk, nobody_runs, (0, 0), by="notes-db")
+    assert refused.value.reason == "recorded" and disk.changes == 0
+
+
+def test_data_that_is_the_containers_own_needs_nothing(tmp_path):
+    v, n = tree(tmp_path)
+    disk = FakeDisk(owners_in(NEW, {n["."]: 0, n["db"]: 70}))
+    records = Records(tmp_path / "records")
+    assert vo.look(v, NEW, disk, (0, 0)) == {"lost": False}
+    assert vo.give_back(v, NEW, records, disk, nobody_runs, (0, 0), by="notes-db") == {
+        "moved": 0, "left": 0,
+    }  # fmt: skip
+    assert disk.changes == 0
+
+
+def test_look_and_give_back_are_asked_for_like_the_rest(monkeypatch, tmp_path):
+    v = facts(monkeypatch, tmp_path)
+    monkeypatch.setattr(vo, "mount_point_owner", lambda c, name, m: (0, 0))
+    ask = {"action": "look", "container": "notes-db", "volumes": [v.name]}
+    assert vo.handle(ask, Records(tmp_path / "records"), FakeDisk()) == {
+        "volumes": {v.name: {"lost": False}}
+    }
+    facts(monkeypatch, tmp_path, owner="other")
+    with pytest.raises(Refused):
+        vo.handle(ask, Records(tmp_path / "records"), FakeDisk())
+    monkeypatch.setattr(vo, "container_facts", lambda c: None)
+    with pytest.raises(Refused):
+        vo.handle({**ask, "action": "give_back"}, Records(tmp_path / "records"), FakeDisk())

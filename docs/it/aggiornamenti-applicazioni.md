@@ -275,8 +275,16 @@ ancora da solo dopo un arresto del genere.
 Dopo il passo 4 un breve controllo scrive e cancella un file in ogni volume come root
 del container; se fallisce, l'aggiornamento conta come fallito e torna indietro
 (passo 5). Dove nulla ha registrato l'intervallo (dati che appartengono già a un
-intervallo che nessuno ha annotato), OpsTend non cambia nulla e lo dice; ripristinare il
-backup più recente restituisce ai dati il proprietario giusto.
+intervallo che nessuno ha annotato), OpsTend non cambia nulla e lo dice. Dati del genere
+sono ciò che un OpsTend di prima di questa modifica ha lasciato: quando un'applicazione
+poi fallisce i suoi controlli, OpsTend guarda i suoi volumi e, dove tutti i file
+appartengono a un intervallo precedente che riconosce dalla cartella del volume, offre il
+lavoro **Restituire i suoi dati a …**. La sua anteprima nomina ogni volume con il numero
+di file e la loro dimensione; aspetta sempre una persona, qualunque cosa dica la
+politica. Il lavoro ferma l'applicazione, sposta i file nel suo intervallo come un
+aggiornamento (ognuno mantiene il suo utente nel container), la avvia e verifica che
+possa scrivere. Dove i file non stanno in un unico intervallo, non viene offerto nulla;
+ripristinare il backup più recente restituisce ai dati il proprietario giusto.
 
 ## Che cosa può raggiungere la copia
 

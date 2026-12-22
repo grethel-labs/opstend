@@ -256,7 +256,15 @@ for that). OpsTend does not yet do this by itself after such a crash. When step 
 check writes and removes a file in each volume as root of the container; if that fails,
 the update counts as failed and goes back (step 5). Where nothing recorded the range
 (data that already belongs to a range nobody wrote down), OpsTend changes nothing and
-says so; restoring the newest backup gives the data its right owner.
+says so. Such data is what an OpsTend before this change left behind: when an
+application then fails its checks, OpsTend looks at its volumes and, where all their
+files belong to one earlier range it can tell from the volume's own folder, offers the
+job **Give … its data back**. Its preview names each volume with the number of files and
+their size; it always waits for a person, whatever the policy says. The job stops the
+application, moves the files to its range as an update would (each keeps its user
+inside the container), starts it and checks that it can write. Where the files fit no
+single range, nothing is offered; restoring the newest backup gives the data its right
+owner.
 
 ## What the copy may reach
 

@@ -44,6 +44,8 @@ class Check:
     detail: str = ""
     # Forwarders whose health Podman never checks by itself (see workloads.ingress).
     unchecked: list[str] = field(default_factory=list)
+    # Volumes with data of an earlier container's range (see `lost_data`).
+    lost: dict[str, dict[str, Any]] = field(default_factory=dict)
 
 
 def parse_inspect(states: dict[str, UnitState]) -> dict[str, Container]:
@@ -91,7 +93,58 @@ async def check(
     checked, restarts = await _check(w, found, restarts_before, probe, runner)
     forwarders = [ingress.container_name(w.id, p.container) for _, p in ingress.ports(w)]
     checked.unchecked = [n for n in forwarders if n in found and found[n].health_every == "0s"]
+    if checked.result == ProbeResult.UNHEALTHY:
+        checked.lost = await _lost_now(w, runner)
     return checked, restarts
+
+
+LOOK_EVERY = 3600.0  # seconds between looks at the data of one failing application
+_looked: dict[str, tuple[float, dict[str, dict[str, Any]]]] = {}
+
+
+async def _lost_now(w: Workload, runner: Runner) -> dict[str, dict[str, Any]]:
+    """`lost_data`: a quick look every round; walking the volumes to measure them at most
+    once an hour per application, since that may take long on a big volume."""
+    import time
+
+    if not await lost_data(w, runner, quick=True):
+        _looked.pop(w.id, None)
+        return {}
+    known = _looked.get(w.id)
+    if known is not None and time.monotonic() - known[0] < LOOK_EVERY:
+        return known[1]
+    found = await lost_data(w, runner)
+    _looked[w.id] = (time.monotonic(), found)
+    return found
+
+
+async def lost_data(w: Workload, runner: Runner, quick: bool = False) -> dict[str, dict[str, Any]]:
+    """Of an application that fails its checks: volumes whose data belongs to an earlier
+    container's user range, so that it cannot write them (an OpsTend before #579 made
+    its container again). Only a look: what to do is offered as a job."""
+    import json
+
+    from opstend.workloads.backends import DEFAULT_RUNTIME, runtime_of
+    from opstend.workloads.plan import OPSTEND, owned_volumes, volume_owner_request
+
+    if runtime_of(w) != DEFAULT_RUNTIME:
+        return {}
+    out: dict[str, dict[str, Any]] = {}
+    for container, volumes in owned_volumes(w).items():
+        request = volume_owner_request("look", container, volumes)
+        if quick:
+            request = json.dumps({**json.loads(request), "quick": True})
+        try:
+            res = await runner.run(
+                [OPSTEND, "volume-owner"], check=False, input_data=request.encode(), timeout=600
+            )
+        except PermissionError:  # an agent of an earlier version: it cannot look
+            return {}
+        if res.code != 0:
+            continue
+        found = json.loads(res.stdout or "{}").get("volumes") or {}
+        out.update({name: v for name, v in found.items() if v.get("lost")})
+    return out
 
 
 async def _check(
@@ -179,6 +232,7 @@ def record(w: Workload, found: Check, previous: dict[str, Any] | None) -> Servic
         checks=history,
         detail=found.detail,
         unchecked_forwarders=found.unchecked,
+        lost_data=found.lost,
     )
     service.remember_texts("detail")
     return service
