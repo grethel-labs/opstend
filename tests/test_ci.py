@@ -345,3 +345,15 @@ def test_the_proof_may_only_read_and_asks_after_the_plan():
     assert release["proof"]["needs"] == "plan"
     assert set(release["ci"]["needs"]) == {"plan", "proof"}
     assert any("scripts/ci/queue_proof.py" in s.get("run", "") for s in release["proof"]["steps"])
+
+
+def test_no_release_without_a_green_proof_or_a_green_suite():
+    """No proof and a suite that failed: the build stays out, and so does every job after
+    it, each by its own explicit condition (a proven release skips `ci`, so GitHub's
+    implicit "everything before succeeded" cannot be relied on)."""
+    assert release_runs("ci", proven="false")
+    for suite in ("failure", "cancelled", "skipped"):
+        assert not release_runs("build", proven="false", ci=suite), suite
+    assert not release_runs("scan", ci="failure", build="skipped")
+    assert not release_runs("publish", ci="failure", build="skipped")
+    assert not release_runs("architectures", ci="failure", build="skipped", publish="skipped")
