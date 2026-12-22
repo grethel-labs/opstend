@@ -58,6 +58,7 @@ for (const file of process.argv.slice(2)) {
   for (const [s, e, r] of edits.sort((a, b) => b[0] - a[0])) out = out.slice(0, s) + r + out.slice(e);
   writeFileSync(file, out);
 }
-writeFileSync(catalogPath, JSON.stringify(Object.fromEntries(Object.entries(catalog).sort(([a], [b]) => a.localeCompare(b))), null, 1) + "\n");
+// The order of scripts/sort_locales.py: by code point, which is the order of the UTF-8 bytes.
+writeFileSync(catalogPath, JSON.stringify(Object.fromEntries(Object.entries(catalog).sort(([a], [b]) => Buffer.compare(Buffer.from(a), Buffer.from(b)))), null, 1) + "\n");
 console.log(`catalog: ${Object.keys(catalog).length}`);
 for (const m of manual) console.log("MANUAL", m);
