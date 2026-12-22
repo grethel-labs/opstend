@@ -502,7 +502,17 @@ async def test_a_drop_the_change_wanted_does_not_stop_it_and_the_result_says_wha
 ):
     _fake, agent, rt, action = world(tmp_path)
     _job, step, ctx = await propose(rt, action, Change(scope="cluster", options={"enable": 1}))
-    dropped(agent, "203.0.113.50", 22)  # SSH from a network nobody named: blocked on purpose
+    real = agent.run
+
+    async def run(argv, **kw):
+        if argv == [OPSTEND, "proxmox-firewall"] and json.loads(kw["input_data"])["op"] == "drops":
+            # SSH from a network nobody named: blocked on purpose. Dropped while the watch
+            # runs, as in operation. Planted before the job, the log's whole-second time
+            # could fall before the watch's start on a slow runner (#557).
+            dropped(agent, "203.0.113.50", 22)
+        return await real(argv, **kw)
+
+    agent.run = run  # type: ignore[method-assign]
     result = await action.run(step.params, ctx)
     assert result["guard"] == "confirmed"
     assert result["watch"]["dropped"] == 1 and result["watch"]["cut_off"] == []
@@ -568,3 +578,4 @@ async def test_the_preview_says_so_when_nobody_s_network_is_known(tmp_path):
     effect = await action.preview(job.steps[0].params, ctx)
     assert "OpsTend knows no network that people reach the hosts from." in effect
     assert "name it in `management`" in effect
+
