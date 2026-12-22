@@ -407,3 +407,18 @@ def test_a_left_over_package_installation_is_stopped_before_the_next_attempt(tmp
 @pytest.mark.parametrize(("command", "ci"), [(["apt-get"], ""), (["curl"], "true")])
 def test_nothing_is_stopped_outside_ci_or_for_another_step(tmp_path, command, ci):
     assert left_over_installation(tmp_path, command, ci) == (100, 3, "")
+
+
+def test_the_architecture_tests_store_their_wheel_cache_once_per_lock_file():
+    """A save on every run filled the repository's cache limit and pushed the others out."""
+    steps = jobs("architectures.yml")["install"]["steps"]
+    restore = next(s for s in steps if "actions/cache/restore@" in s.get("uses", ""))
+    save = next(s for s in steps if "actions/cache/save@" in s.get("uses", ""))
+    prefix = save["with"]["key"].removesuffix("-${{ github.run_id }}")
+    assert prefix == restore["with"]["key"] and prefix.endswith("${{ hashFiles('uv.lock') }}")
+    # Nothing restored for this lock file (none yet, an older lock, the weekly run
+    # without a cache): save. Otherwise the cache already holds what this run built.
+    assert save["if"] == (
+        "${{ !startsWith(steps.cache.outputs.cache-matched-key, "
+        "format('wheels-{0}-{1}-', strategy.job-index, hashFiles('uv.lock'))) }}"
+    )
