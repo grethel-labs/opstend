@@ -1,12 +1,20 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./App";
+import { DemoPages } from "./demo/DemoPages";
+import { Page } from "./elements";
 import { ONLINE_DEMO } from "./mode";
+import "./look/tokens.css";
+import "./look/motion.css";
 import "./styles.css";
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
-    <App />
+    <Page>
+      <DemoPages>
+        <App />
+      </DemoPages>
+    </Page>
   </StrictMode>,
 );
 

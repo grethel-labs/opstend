@@ -1,0 +1,48 @@
+/* The six marks. Each lies behind its element, in the shape of the element, a little larger
+   (--mark-gap), and is told apart by stroke, filling and badge; colour only repeats it. */
+:root { --mark-gap: 5px; }
+:where([data-mark]) { position: relative; }
+[data-mark] { isolation: isolate; --mc: var(--look-accent); --mf: transparent; }
+[data-mark="important"] { --badge: "→"; --mf: var(--look-soft); }
+[data-mark="edited"] { --badge: "•"; --mc: var(--look-info); }
+[data-mark="missing"] { --badge: "?"; --mc: var(--look-warn); }
+[data-mark="problem"] { --badge: "!"; --mc: var(--look-bad); --mf: color-mix(in srgb, var(--look-bad) 30%, transparent); }
+[data-mark="new"] { --badge: "+"; }
+[data-mark="done"] { --badge: "✓"; --mc: var(--look-ok); --mf: var(--look-ok-soft); }
+
+/* its own classes (mark-<kind>, mark-as-<shape>) say everything: in a table row it lies in the first cell */
+.mark-under { position: absolute; inset: calc(-1 * var(--mark-gap)); z-index: -2; pointer-events: none; box-sizing: border-box; border: 2.2px solid var(--mc); border-radius: 8px; background: var(--mf); --rs: var(--mc); --rf: var(--mf); --rw: 2.2; }
+.mark-as-pill { border-radius: 999px; }
+.mark-as-circle { border-radius: 50%; }
+.mark-missing { border-style: dashed; }
+.mark-new { border-style: dotted; border-width: 3px; --rw: 3; }
+.mark-done { border-width: 1.4px; --rw: 1.4; }
+.mark-problem { border-style: double; border-width: 5px; background: repeating-linear-gradient(131deg, var(--mf) 0 1.5px, transparent 1.5px 7px); }
+.mark-missing .pen-stroke { stroke-dasharray: 9 7; }
+.mark-new .pen-stroke { stroke-dasharray: 1.5 7; }
+/* drawn: the pen has taken over from the border */
+.mark-under[data-drawn] { border-width: 0; background: none; }
+
+/* the badge: in the upper right corner, silent for screen readers (the sentence says it) */
+[data-mark]:not(tr)::after, tr[data-mark] > :last-child::after {
+  content: var(--badge); content: var(--badge) / "";
+  position: absolute; top: -15px; right: -14px; z-index: 2; width: 24px; height: 24px; box-sizing: border-box; border-radius: 50%;
+  display: grid; place-items: center; background: var(--mc); color: var(--look-bg);
+  font: 700 14px/1 var(--look-read); letter-spacing: 0; text-transform: none; pointer-events: none;
+}
+/* at the edge of the screen everything stays inside, so a mark never makes a page scroll sideways */
+[data-mark-edge]:not(tr)::after, tr[data-mark-edge] > :last-child::after { right: 1px; }
+.mark-under[data-edge] { right: 0; }
+
+/* An element that can hold nothing (a bare field) is outlined itself. */
+:is(input, select, textarea, img, video, canvas, iframe)[data-mark] { outline: 2.2px solid var(--mc); outline-offset: 3px; }
+:is(input, select, textarea, img, video, canvas, iframe)[data-mark="missing"] { outline-style: dashed; }
+:is(input, select, textarea, img, video, canvas, iframe)[data-mark="new"] { outline-style: dotted; }
+:is(input, select, textarea, img, video, canvas, iframe)[data-mark="problem"] { outline-style: double; outline-width: 5px; }
+
+.mark-words { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+
+@media (forced-colors: active) {
+  .mark-under { border-color: Highlight; background: none; }
+  [data-mark]:not(tr)::after, tr[data-mark] > :last-child::after { forced-color-adjust: none; background: Highlight; color: HighlightText; }
+}

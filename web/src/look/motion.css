@@ -1,0 +1,50 @@
+/* Movement: one set of times and curves; no component names one of its own. Only transform
+   (translate, scale, rotate), opacity and the stroke offset move. */
+:root {
+  --t-fast: 120ms;
+  --t-mid: 180ms;
+  --t-slow: 240ms;
+  --e-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --e-in: cubic-bezier(0.4, 0, 1, 1);
+  --e-pop: cubic-bezier(0.3, 1.5, 0.5, 1);
+}
+
+@keyframes look-in { from { opacity: 0; } }
+@keyframes look-out { to { opacity: 0; } }
+@keyframes look-up { from { opacity: 0; translate: 0 8px; } }
+@keyframes look-side { from { opacity: 0; translate: 10px 0; } }
+@keyframes look-sheet { from { opacity: 0; translate: 0 28px; } }
+@keyframes look-sheet-out { to { opacity: 0; translate: 0 16px; } }
+@keyframes look-window { from { opacity: 0; translate: 10px 12px; scale: 0.94; } }
+@keyframes look-pop { from { opacity: 0; scale: 0.5; } }
+@keyframes look-note { from { opacity: 0; translate: 0 10px; rotate: -1.5deg; } }
+@keyframes look-pose { from { opacity: 0.4; scale: 0.9; } }
+@keyframes look-draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+
+[data-enter="page"], [data-enter="toast"] { animation: look-up var(--t-mid) var(--e-out) both; }
+[data-enter="tab"] { animation: look-side var(--t-mid) var(--e-out) both; }
+[data-enter="sheet"] { animation: look-sheet var(--t-slow) var(--e-out) both; }
+[data-enter="window"] { animation: look-window var(--t-slow) var(--e-out) both; transform-origin: 100% 100%; }
+[data-enter="band"] { animation: look-sheet var(--t-mid) var(--e-out) both; }
+/* notes follow one another 50 ms apart: --i is the place of the note */
+[data-enter="note"] { animation: look-note var(--t-slow) var(--e-out) calc(var(--i, 0) * 50ms) both; }
+[data-enter="pose"] { animation: look-pose var(--t-mid) var(--e-pop) both; }
+[data-enter="ground"] { animation: look-in var(--t-slow) var(--e-out) both; }
+[data-leave] { animation: look-out var(--t-fast) var(--e-in) both; pointer-events: none; }
+[data-leave="sheet"], [data-leave="window"], [data-leave="band"] { animation-name: look-sheet-out; }
+
+/* a mark: the pen draws the stroke once around, one piece after the other (--i of --n), then
+   the filling and the badge come; dashed and dotted strokes fade in */
+.mark-under[data-enter="marks"]:not([data-drawn]) { animation: look-in var(--t-mid) var(--e-out) both; }
+.mark-under[data-enter="marks"] .pen-line { stroke-dasharray: 1; animation: look-draw calc(var(--t-slow) / var(--n)) linear calc(var(--i) * var(--t-slow) / var(--n)) both; }
+.mark-under[data-enter="marks"] :is(.pen-stroke, .pen-wash, .pen-hatch) { animation: look-in var(--t-mid) var(--e-out) 100ms both; }
+[data-mark]:has(> .mark-under[data-enter="marks"])::after { animation: look-pop var(--t-mid) var(--e-pop) 160ms both; }
+
+/* a button gives way a little when it is pressed */
+[data-gives] { transition: scale var(--t-fast) var(--e-out); }
+[data-gives]:active { scale: 0.97; }
+
+:root[data-paused] *, :root[data-paused] *::before, :root[data-paused] *::after { animation-play-state: paused !important; }
+@media print, (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+}
