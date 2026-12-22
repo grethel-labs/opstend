@@ -8,12 +8,22 @@ import { expect, test, type CDPSession, type Page } from "@playwright/test";
 // steps of 0.1 ms and the slowed processor pauses for longer than that, so what is shorter is
 // measured as many calls at once. A busy machine only
 // ever lengthens a time, so the runs are done three times and the quietest time counts.
+//
+// The budgets are those of the design, for a machine that does `reference` in REFERENCE
+// milliseconds. That is fixed work without the document and without our code, timed between
+// the measurements. On a slower machine each budget grows by as much as `reference` takes
+// longer; on a faster one it stays. So a slow runner alone is no failure, slower code is:
+// the last test proves it with versions made slow on purpose.
 const ELEMENTS = 5_000;
 const RUNS = 50;
 const ROUNDS = 3;
 // Three rounds on a slowed processor take longer than a test usually may; no budget depends on it.
 test.describe.configure({ timeout: 180_000 });
 
+/** What `reference` takes on the machine the budgets were set on, slowed four times. */
+const REFERENCE = 10;
+
+declare const reference: () => number; // in the browser: does the fixed work, gives its time
 declare const page: NonNullable<Window["page"]>; // in the browser
 
 async function open(tab: Page): Promise<CDPSession> {
@@ -22,6 +32,19 @@ async function open(tab: Page): Promise<CDPSession> {
   await tab.evaluate(() => page.ready());
   const cdp = await tab.context().newCDPSession(tab);
   await cdp.send("Emulation.setCPUThrottlingRate", { rate: 4 });
+  await tab.evaluate(() => {
+    // Only arithmetic, long enough that the pauses of the slowed processor even out. Work with
+    // objects was tried: its time doubled from one test to the next on the same machine.
+    const work = () => {
+      let n = 1;
+      for (let i = 0; i < 2_000_000; i++) n = (Math.imul(n ^ (n >>> 15), 1103515245) + i) | 0;
+      return n;
+    };
+    let kept = 0; // read, so that the work is not left out
+    const timed = () => { const start = performance.now(); kept ^= work(); return performance.now() - start; };
+    for (let i = 0; i < 20; i++) timed();
+    Object.assign(window, { reference: timed, referenceKept: () => kept });
+  });
   return cdp;
 }
 
@@ -31,17 +54,29 @@ async function clock(cdp: CDPSession) {
   return async () => (await cdp.send("Performance.getMetrics")).metrics.find((m) => m.name === "TaskDuration")!.value * 1000;
 }
 
-/** The middle and the 95th percentile of the quietest round, kept in the report. */
-function measured(name: string, times: number[], budget: number) {
+const middleOf = (sorted: number[]) => sorted[Math.floor(sorted.length / 2)];
+const inRounds = (times: number[]) => {
   const size = times.length / ROUNDS;
-  const rounds = Array.from({ length: ROUNDS }, (_, i) => times.slice(i * size, (i + 1) * size).sort((a, b) => a - b));
+  return Array.from({ length: ROUNDS }, (_, i) => times.slice(i * size, (i + 1) * size).sort((a, b) => a - b));
+};
+
+/** The middle and the 95th percentile of the quietest round, against the budget for this
+ * machine. The quietest round of the reference counts too, so a disturbance widens no budget. */
+function judge(times: number[], references: number[], budget: number) {
   const high95 = (sorted: number[]) => sorted[Math.ceil(sorted.length * 0.95) - 1];
-  const [sorted] = rounds.sort((a, b) => high95(a) - high95(b));
-  const [middle, high] = [sorted[Math.floor(sorted.length / 2)], high95(sorted)];
-  const text = `${name}: median ${middle.toFixed(3)} ms, 95th percentile ${high.toFixed(3)} ms, budget ${budget} ms`;
+  const [sorted] = inRounds(times).sort((a, b) => high95(a) - high95(b));
+  const took = Math.min(...inRounds(references).map(middleOf));
+  const slower = Math.max(1, took / REFERENCE);
+  return { middle: middleOf(sorted), high: high95(sorted), took, slower, allowed: budget * slower };
+}
+
+/** Judge a time and keep it in the report. */
+function measured(name: string, times: number[], references: number[], budget: number) {
+  const { middle, high, took, slower, allowed } = judge(times, references, budget);
+  const text = `${name}: median ${middle.toFixed(3)} ms, 95th percentile ${high.toFixed(3)} ms, budget ${budget} ms; reference ${took.toFixed(2)} ms, machine ${slower.toFixed(2)} times slower: ${allowed.toFixed(3)} ms`;
   console.log(text);
   test.info().annotations.push({ type: "speed", description: text });
-  expect.soft(high, name).toBeLessThanOrEqual(budget);
+  expect.soft(high, name).toBeLessThanOrEqual(allowed);
 }
 
 test("the index of 5,000 elements", async ({ page: tab }) => {
@@ -49,9 +84,10 @@ test("the index of 5,000 elements", async ({ page: tab }) => {
   const times = await tab.evaluate(([count, runs]) => {
     window.elementsDemo!.mount(count, "elements");
     const take = (work: () => void, times = 1) => { const start = performance.now(); for (let i = 0; i < times; i++) work(); return (performance.now() - start) / times; };
-    const out = { changed: [] as number[], kept: [] as number[], json: [] as number[], find: [] as number[] };
+    const out = { changed: [] as number[], kept: [] as number[], json: [] as number[], find: [] as number[], reference: [] as number[] };
     page.index();
     for (let i = 0; i < runs; i++) {
+      out.reference.push(reference());
       page.mark(`many/${i}`, i % 2 ? "new" : "done");
       out.changed.push(take(() => page.index()));
       out.kept.push(take(() => page.index(), 100));
@@ -61,10 +97,10 @@ test("the index of 5,000 elements", async ({ page: tab }) => {
     if (page.index().length < count) throw new Error("the elements are not in the index");
     return out;
   }, [ELEMENTS, RUNS * ROUNDS]);
-  measured("index after a change", times.changed, 3);
-  measured("index unchanged", times.kept, 0.1);
-  measured("index as JSON", times.json, 5);
-  measured("find", times.find, 0.01);
+  measured("index after a change", times.changed, times.reference, 3);
+  measured("index unchanged", times.kept, times.reference, 0.1);
+  measured("index as JSON", times.json, times.reference, 5);
+  measured("find", times.find, times.reference, 0.01);
 });
 
 test("marking one element and 500, without a render of React", async ({ page: tab }) => {
@@ -73,8 +109,9 @@ test("marking one element and 500, without a render of React", async ({ page: ta
     window.elementsDemo!.mount(count, "elements");
     const frame = () => new Promise(requestAnimationFrame);
     const before = window.elementsDemo!.renders;
-    const [one, many] = [[] as number[], [] as number[]];
+    const [one, many, references] = [[] as number[], [] as number[], [] as number[]];
     for (let i = 0; i < runs; i++) {
+      references.push(reference());
       let start = performance.now();
       for (let j = 0; j < 10; j++) page.mark(`many/${i + 100 * j}`, "important", "Look here.");
       one.push((performance.now() - start) / 10);
@@ -88,10 +125,10 @@ test("marking one element and 500, without a render of React", async ({ page: ta
       page.clear("zorec");
       await frame();
     }
-    return { one, many, renders: window.elementsDemo!.renders - before };
+    return { one, many, references, renders: window.elementsDemo!.renders - before };
   }, [ELEMENTS, RUNS * ROUNDS]);
-  measured("mark one element", times.one, 0.5);
-  measured("mark 500 elements", times.many, 8);
+  measured("mark one element", times.one, times.references, 0.5);
+  measured("mark 500 elements", times.many, times.references, 8);
   expect(times.renders, "renders of React caused by marks").toBe(0);
 });
 
@@ -125,13 +162,14 @@ test("entering 5,000 elements costs little on top of drawing them", async ({ pag
 
 test("the pen: a shape for the first time and from the cache", async ({ page: tab }) => {
   await open(tab);
-  const [first, again] = await tab.evaluate((runs) => {
+  const [first, again, references] = await tab.evaluate((runs) => {
     const { pen } = window.elementsDemo!;
-    const times = [[], []] as number[][];
+    const times = [[], [], []] as number[][];
     const fills = [undefined, "solid", "hachure", "zigzag"] as const;
     // Four sizes nobody drew yet at once, 50 times: a button, a chip, a field and a card.
     for (let i = 0; i < runs; i++) {
       const all = () => { pen("box", 90 + i, 44, { fill: fills[i % 4], seed: 1 }); pen("pill", 80 + i, 33, { fill: fills[i % 4], seed: 2 }); pen("box", 261 + i, 45, { seed: 3 }); pen("box", 600 + i, 300, { fill: "solid", seed: 4 }); };
+      times[2].push(reference());
       let start = performance.now();
       all();
       times[0].push((performance.now() - start) / 4);
@@ -141,14 +179,14 @@ test("the pen: a shape for the first time and from the cache", async ({ page: ta
     }
     return times;
   }, RUNS * ROUNDS);
-  measured("a shape for the first time", first, 1);
-  measured("the same shape again", again, 0.05);
+  measured("a shape for the first time", first, references, 1);
+  measured("the same shape again", again, references, 0.05);
 });
 
 test("150 outlines add little to the first paint of a page", async ({ page: tab }) => {
   const cdp = await open(tab);
   const busy = await clock(cdp);
-  const added: number[] = [];
+  const [added, references] = [[] as number[], [] as number[]];
   const show = async (how: "boxes" | "drawn") => {
     await tab.evaluate(() => window.elementsDemo!.mount(0, "bare"));
     const before = await busy();
@@ -160,6 +198,39 @@ test("150 outlines add little to the first paint of a page", async ({ page: tab 
     }, how);
     return (await busy()) - before;
   };
-  for (let i = 0; i < 20 * ROUNDS; i++) added.push(-(await show("boxes")) + (await show("drawn")));
-  measured("150 outlines on top of the page", added, 50);
+  for (let i = 0; i < 20 * ROUNDS; i++) {
+    references.push(await tab.evaluate(() => reference()));
+    added.push(-(await show("boxes")) + (await show("drawn")));
+  }
+  measured("150 outlines on top of the page", added, references, 50);
+});
+
+test("code made slow on purpose goes over its budget on any machine", async ({ page: tab }) => {
+  await open(tab);
+  const times = await tab.evaluate(([count, runs]) => {
+    window.elementsDemo!.mount(count, "elements");
+    const { pen } = window.elementsDemo!;
+    const { register } = page as unknown as { register: { flat: unknown; items: Map<string, { entry: unknown }> } };
+    const out = { flat: [] as number[], entries: [] as number[], layout: [] as number[], pen: [] as number[], reference: [] as number[] };
+    const take = (to: number[], times: number, work: (i: number) => void) => { const start = performance.now(); for (let i = 0; i < times; i++) work(i); to.push((performance.now() - start) / times); };
+    for (let i = 0; i < runs; i++) {
+      out.reference.push(reference());
+      take(out.flat, 1, () => { register.flat = null; page.index(); });
+      take(out.entries, 1, () => { register.flat = null; for (const item of register.items.values()) item.entry = null; page.index(); });
+      take(out.layout, 20, (j) => { page.mark(`many/${j}`, "important", "Look here."); document.body.getBoundingClientRect(); });
+      page.clear("zorec");
+      take(out.pen, 4, (j) => pen("box", 300 + i, 40 + j, { seed: 5 }));
+    }
+    return out;
+  }, [ELEMENTS, RUNS * ROUNDS]);
+  for (const [name, slow, budget] of [
+    ["index unchanged, without keeping it", times.flat, 0.1],
+    ["index after a change, without keeping the entries", times.entries, 3],
+    ["mark one element, asking for the layout each time", times.layout, 0.5],
+    ["the same shape again, without the cache", times.pen, 0.05],
+  ] as const) {
+    const { high, allowed } = judge(slow, times.reference, budget);
+    console.log(`made slow: ${name}: 95th percentile ${high.toFixed(3)} ms, allowed ${allowed.toFixed(3)} ms`);
+    expect.soft(high, name).toBeGreaterThan(allowed);
+  }
 });
