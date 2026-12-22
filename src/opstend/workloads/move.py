@@ -24,7 +24,7 @@ from opstend.adapters.runner import Runner
 from opstend.core.models import HostDevice
 from opstend.i18n import tr
 from opstend.secrets import Vault
-from opstend.workloads import manager
+from opstend.workloads import apply_settings, manager
 from opstend.workloads.backends import backend_for
 from opstend.workloads.models import Workload
 from opstend.workloads.plan import OPSTEND, address_request, volume_owners
@@ -153,6 +153,7 @@ async def move(
             if failed:
                 raise RuntimeError(manager.checks_failed(failed))
             await manager.verify_ingress(moved, target.runner, moved.bind(target.address))
+            await apply_settings.apply_all(moved, target.runner, vault)
             stats["restart_s"] = round(time.monotonic() - halted_at, 1)
     except BaseException as exc:
         log.warning("move of %s failed, going back: %s", current.id, exc)

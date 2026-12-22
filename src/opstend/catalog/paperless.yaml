@@ -1,6 +1,6 @@
 id: paperless
 name: Paperless-ngx
-version: "1.0.0"
+version: "1.1.0"
 description: Scans, recognizes and archives documents.
 program: {variant: Standard}
 category: office
@@ -28,6 +28,44 @@ services:
 settings:
   - {name: secret_key, label: Secret key, type: secret, env: PAPERLESS_SECRET_KEY, service: web, required: true}
   - {name: ocr_language, label: OCR language, type: select, options: [deu, eng, deu+eng], default: deu+eng, env: PAPERLESS_OCR_LANGUAGE, service: web}
+  - {name: admin_user, label: Name of the first account, default: admin, env: PAPERLESS_ADMIN_USER, service: web, help: "Made at the first start when the password below is set."}
+  - name: admin_password
+    label: Password of the first account
+    type: secret
+    env: PAPERLESS_ADMIN_PASSWORD
+    service: web
+    apply: {action: set-admin-password}
+    help: "OpsTend sets it in Paperless at every start and change, so a password changed in Paperless itself comes back to this one. Leave it empty to keep the account to Paperless."
+actions:
+  - id: set-admin-password
+    label: Set the password of the first account
+    help: OpsTend runs it with the password set under Settings and secrets.
+    service: web
+    role: admin
+    # The password comes as JSON on stdin only, never on a command line or in the output.
+    command:
+      - python3
+      - /usr/src/paperless/src/manage.py
+      - shell
+      # Django 5.2 announces its automatic imports on stdout; quiet, only the reply is printed.
+      - -v
+      - "0"
+      - -c
+      - |
+        import json, os, sys
+        from django.contrib.auth import get_user_model
+        value = json.load(sys.stdin)["value"]
+        name = os.environ.get("PAPERLESS_ADMIN_USER") or "admin"
+        user, _ = get_user_model().objects.get_or_create(
+            username=name, defaults={"is_superuser": True, "is_staff": True})
+        user.set_password(value)
+        user.save()
+        print(json.dumps({"format": 1, "data": {"user": name}}))
+    input:
+      type: object
+      properties: {value: {type: string, minLength: 1}}
+      required: [value]
+      additionalProperties: false
 resources: {cpus: 2, memory_mb: 1664, storage_gb: 20}
 network: {egress: none}
 tests:

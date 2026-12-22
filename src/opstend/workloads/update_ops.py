@@ -28,7 +28,7 @@ from opstend.builder.image import BUILT
 from opstend.core.jobs import NOTE, StepFailed
 from opstend.i18n import tr
 from opstend.selfmanage import known_causes
-from opstend.workloads import backups, manager, redefine, requirements, updates
+from opstend.workloads import apply_settings, backups, manager, redefine, requirements, updates
 from opstend.workloads.backends import backend_for
 from opstend.workloads.backup_ops import BackupOps, explain
 from opstend.workloads.backups import Backup, BackupKind, data_volumes
@@ -489,17 +489,27 @@ class UpdateOps(BackupOps):
         }
         target.pins = {**kept, **approved}
         has_data = bool(data_volumes(current))
+        inspect = self._applied_first(target, inspect)
 
         proof: Backup | None = None
-        if has_data:
-            proof = await self.backup(current.id, BackupKind.BEFORE_UPDATE)
-            try:
-                outcome = await self.rehearse(proof, target, way_out, partial=True, inspect=inspect)
-            finally:
-                if only_try:
-                    await self.delete(proof.id)
-        else:
-            outcome = await self._try_without_data(current, target, side, way_out, inspect)
+        try:
+            if has_data:
+                proof = await self.backup(current.id, BackupKind.BEFORE_UPDATE)
+                try:
+                    outcome = await self.rehearse(
+                        proof, target, way_out, partial=True, inspect=inspect
+                    )
+                finally:
+                    if only_try:
+                        await self.delete(proof.id)
+            else:
+                outcome = await self._try_without_data(current, target, side, way_out, inspect)
+        except apply_settings.ApplyFailed as exc:
+            # The copy took the new value of a setting passed on through an action: not.
+            if proof is not None and not only_try:
+                await self.delete(proof.id)
+            await failed(str(exc), False)
+            raise StepFailed(not_on_copy(str(exc)), {}) from None
         no_trial = backups.not_staged(outcome.not_staged) if outcome.not_staged else ""
         if only_try:
             return {"outcome": outcome, "no_trial": no_trial}
@@ -672,6 +682,20 @@ class UpdateOps(BackupOps):
             await self.write({"op": "delete", "kind": backups.SANDBOX, "id": sandbox.id})
             await self.follow_secrets()
 
+    def _applied_first(
+        self, target: Workload, inspect: trials.Inspect | None
+    ) -> trials.Inspect | None:
+        """On the copy, settings passed on through an action of the adapter are passed on
+        before anything else is looked at (`apply_settings`); unchanged without such."""
+        if not apply_settings.wanted(redefine.stored(target)):
+            return inspect
+
+        async def applied(copy: Workload, runner: Any) -> Any:
+            await apply_settings.apply_all(copy, runner, self.vault)
+            return await inspect(copy, runner) if inspect is not None else None
+
+        return applied
+
     async def _switch(self, current: Workload, target: Workload) -> None:
         side, host = self.side(target.host_id or "")
         devices, missing = match_devices(target.devices, host.devices, target.id)
@@ -685,6 +709,8 @@ class UpdateOps(BackupOps):
         outcome = await trials.observe(target, side.runner, await self._hidden(target))
         if not outcome.ok:
             raise RuntimeError(explain(outcome))
+        # Every start: also going back passes the values it had on again.
+        await apply_settings.apply_all(target, side.runner, self.vault)
         await manager.verify_ingress(target, side.runner, target.bind(host.address))
 
     async def _hidden(self, w: Workload) -> list[str]:
@@ -705,6 +731,14 @@ class UpdateOps(BackupOps):
                 if final
                 else tr("The update failed, and so did going back.")
             )
+            if isinstance(again, apply_settings.ApplyFailed):
+                # It runs as before, but may keep the value of the change in its own data.
+                message = tr(
+                    "The change failed, and going back could not pass the values before it "
+                    "on to the application: it may still use the value of the change. Set "
+                    "the value again under Settings and secrets. {reason}",
+                    reason=str(again),
+                )
             await self._state(current.id, WorkloadState.FAILED, message)
             raise RuntimeError(message) from again
         current.state = WorkloadState.RUNNING

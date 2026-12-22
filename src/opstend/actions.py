@@ -38,7 +38,7 @@ from opstend.core.store import Store
 from opstend.i18n import tr, trn
 from opstend.network.sources import Action
 from opstend.security.catalog import ACTION as CATALOG_ASSESSMENT
-from opstend.workloads import closeoff, locations, outside, requirements
+from opstend.workloads import apply_settings, closeoff, locations, outside, requirements
 from opstend.workloads.backends import VM_RUNTIMES, backend_for
 from opstend.workloads.models import sandbox_start
 from opstend.workloads.operations import ACTION as SCOPED_OPERATION
@@ -2941,6 +2941,8 @@ class LiveBackend:
                 checked = wl.model_copy(update={"tests": []}) if later else wl
                 doc["tests"] = await manager.smoke_tests(checked, runner, vault=self.vault)
                 await manager.verify_ingress(wl, runner, bind, backend_ready=not later)
+                if not later and all(t.get("ok") for t in doc["tests"]):
+                    await apply_settings.apply_all(wl, runner, self.vault)
             except Exception as exc:
                 message = exc.args[0] if isinstance(exc, manager.IngressError) else str(exc)[:500]
                 seen = await self._what_stopped(wl, runner)
@@ -2992,6 +2994,16 @@ class LiveBackend:
             await self._power(wl, runner, p["action"])
             doc["state"] = "stopped" if p["action"] == "stop" else "running"
             doc["keep_stopped"] = p["action"] == "stop"
+            if p["action"] != "stop":
+                # What runs is recorded first; then settings with `apply` are passed on, at
+                # every start, as their help says. If that fails, the application still
+                # runs (with the value it had), so it stays running and shows why.
+                await self._save_workload(doc)
+                try:
+                    await apply_settings.apply_all(wl, runner, self.vault)
+                except apply_settings.ApplyFailed as exc:
+                    await self._save_workload(i18n.with_text(doc, "message", str(exc)))
+                    raise
         elif action == "workload.test":
             doc["tests"] = await manager.smoke_tests(wl, runner, vault=self.vault)
         elif action == "workload.remove":
@@ -3069,6 +3081,8 @@ class LiveBackend:
             seconds = await first_start.follow(wl, runner, seen_by, say)
             doc["tests"] = await manager.smoke_tests(wl, runner, vault=self.vault)
             await manager.verify_ingress(wl, runner, bind)
+            if all(t.get("ok") for t in doc["tests"]):
+                await apply_settings.apply_all(wl, runner, self.vault)
         except Exception as exc:
             message = exc.args[0] if isinstance(exc, manager.IngressError) else str(exc)[:500]
             doc = i18n.with_text({**doc, "state": "failed"}, "message", message)
@@ -3203,6 +3217,7 @@ class LiveBackend:
         failed = [t for t in await manager.smoke_tests(wl, runner, vault=self.vault) if not t["ok"]]
         if failed:
             raise RuntimeError(manager.checks_failed(failed))
+        await apply_settings.apply_all(wl, runner, self.vault)
         return redeployed
 
     def _side(self, host_id: str) -> tuple[Any, Any]:
