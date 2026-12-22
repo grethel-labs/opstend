@@ -23,6 +23,9 @@ test.describe.configure({ timeout: 180_000 });
 /** What `reference` takes on the machine the budgets were set on, slowed four times. */
 const REFERENCE = 10;
 
+/** The reference in the middle of ten runs on the page at rest, before anything is measured. */
+let atRest = Infinity;
+
 declare const reference: () => number; // in the browser: does the fixed work, gives its time
 declare const page: NonNullable<Window["page"]>; // in the browser
 
@@ -32,7 +35,7 @@ async function open(tab: Page): Promise<CDPSession> {
   await tab.evaluate(() => page.ready());
   const cdp = await tab.context().newCDPSession(tab);
   await cdp.send("Emulation.setCPUThrottlingRate", { rate: 4 });
-  await tab.evaluate(() => {
+  atRest = await tab.evaluate(() => {
     // Only arithmetic, long enough that the pauses of the slowed processor even out. Work with
     // objects was tried: its time doubled from one test to the next on the same machine.
     const work = () => {
@@ -44,6 +47,7 @@ async function open(tab: Page): Promise<CDPSession> {
     const timed = () => { const start = performance.now(); kept ^= work(); return performance.now() - start; };
     for (let i = 0; i < 20; i++) timed();
     Object.assign(window, { reference: timed, referenceKept: () => kept });
+    return Array.from({ length: 10 }, timed).sort((a, b) => a - b)[5];
   });
   return cdp;
 }
@@ -61,11 +65,12 @@ const inRounds = (times: number[]) => {
 };
 
 /** The middle and the 95th percentile of the quietest round, against the budget for this
- * machine. The quietest round of the reference counts too, so a disturbance widens no budget. */
+ * machine. The quietest round of the reference counts too, or the page at rest if that was faster:
+ * once in CI the reference alone took four times as long all through one test. */
 function judge(times: number[], references: number[], budget: number) {
   const high95 = (sorted: number[]) => sorted[Math.ceil(sorted.length * 0.95) - 1];
   const [sorted] = inRounds(times).sort((a, b) => high95(a) - high95(b));
-  const took = Math.min(...inRounds(references).map(middleOf));
+  const took = Math.min(atRest, ...inRounds(references).map(middleOf));
   const slower = Math.max(1, took / REFERENCE);
   return { middle: middleOf(sorted), high: high95(sorted), took, slower, allowed: budget * slower };
 }
