@@ -2447,6 +2447,7 @@
  "Zorec itself failed while working on your request.": "El propio Zorec falló mientras trabajaba en tu petición.",
  "Zorec may not run commands from the chat. Allow it in Settings → Zorec & AI.": "Zorec no puede ejecutar comandos desde el chat. Permítelo en Ajustes → Zorec e IA.",
  "Zorec may not work in consoles. Allow it in Settings → Zorec & AI.": "Zorec no puede trabajar en consolas. Permítelo en Ajustes → Zorec e IA.",
+ "Zorec gets no console output while the secrets of {app} cannot be read: without them it cannot take them out of the output. Try again when OpenBao answers.": "Zorec no recibe la salida de la consola mientras no se puedan leer los secretos de {app}: sin ellos no puede quitarlos de la salida. Inténtalo de nuevo cuando OpenBao responda.",
  "Zorec opens pages, highlights elements, fills in forms and draws diagrams.": "Zorec abre páginas, resalta elementos, rellena formularios y dibuja diagramas.",
  "Zorec prepares changes as jobs. You see the preview and approve them.": "Zorec prepara los cambios como tareas. Ves la vista previa y las apruebas.",
  "Zorec proposes no commands here.": "Aquí Zorec no propone comandos.",

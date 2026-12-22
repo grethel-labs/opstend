@@ -1,6 +1,6 @@
 import { useId, useEffect, useRef, useState, type ReactNode } from "react";
 import { api, type Health, type Job } from "../api";
-import { go, href, useIsland, useT } from "../lib";
+import { go, href, movesSoFar, useIsland, useT } from "../lib";
 
 export function Card({ title, sub, action, children, flush }: { title?: ReactNode; sub?: ReactNode; action?: ReactNode; children: ReactNode; flush?: boolean }) {
   return (
@@ -127,12 +127,12 @@ export function useJobFlow(after: (job: Job) => string = (job) => `/jobs/${job.i
     setBusy(true);
     // Where the person is now: approving can take a while (a short job runs before the
     // answer comes), and whoever went elsewhere meanwhile is not taken away from there.
-    const here = window.location.hash;
+    const here = movesSoFar();
     try {
       await api.post(`/api/jobs/${job.id}/approve`, { fingerprint: job.fingerprint });
       const next = after(job);
       setJob(null);
-      if (window.location.hash === here) go(next);
+      if (movesSoFar() === here) go(next);
     } catch (e) {
       setError(String((e as Error).message));
     } finally {

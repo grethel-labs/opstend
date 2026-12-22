@@ -50,23 +50,20 @@ def test_one_size_that_stays_slow_does_not_hide_quadratic_work(slow):
     assert median_slope(sizes, seconds) > LINEAR_AT_MOST
 
 
-def test_a_noisy_small_size_does_not_pass_quadratic_work():
+def test_a_small_size_measured_three_times_too_slow_does_not_pass_quadratic_work():
     """Regression (#462): a disturbed run of the small input made quadratic work look
-    linear. Here every run of the smallest input does three times the work."""
+    linear. Exact numbers, no clock: the clock adds noise of its own to a second size,
+    and the median only promises to ignore one."""
+    sizes = [QUADRATIC * 2**k for k in range(5)]
+    seconds = [n * n * 1e-9 for n in sizes]
+    seconds[0] *= 3
+    assert median_slope(sizes, seconds) > LINEAR_AT_MOST
 
-    def work(n):
-        return quadratic(n * 3 if n == QUADRATIC else n)
 
-    assert exponent(work, lambda n: n, QUADRATIC) > LINEAR_AT_MOST
-
-
-def test_a_noisy_large_size_does_not_fail_linear_work():
+def test_a_large_size_measured_ten_times_too_slow_does_not_fail_linear_work():
     """Regression (#265): the linear reply parser measured too slow once on Python 3.15
-    in CI. Here every run of the largest input does ten times the work."""
-    base = 20_000
-    largest = base * 2**4
-
-    def work(n):
-        return sum(range(n * 10 if n == largest else n))
-
-    assert exponent(work, lambda n: n, base) < LINEAR_AT_MOST
+    in CI. Exact numbers, no clock, for the same reason as above."""
+    sizes = [20_000 * 2**k for k in range(5)]
+    seconds = [n * 1e-8 for n in sizes]
+    seconds[-1] *= 10
+    assert median_slope(sizes, seconds) < LINEAR_AT_MOST
