@@ -52,14 +52,14 @@ jobs:
         run: |
           sed -i "s/^__version__ = .*/__version__ = \"${VERSION}\"/" src/opstend/__init__.py
           (cd web && npm version --no-git-tag-version --allow-same-version "${VERSION}" >/dev/null)
-      - run: npm ci && npm run build
+      - run: ${{ github.workspace }}/scripts/ci/retry.sh 300 3 npm ci && npm run build
         working-directory: web
       - name: Build the secret starter (static, amd64 and arm64)
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends gcc libc6-dev gcc-aarch64-linux-gnu libc6-dev-arm64-cross file
+          scripts/ci/retry.sh 180 3 sudo apt-get update -qq
+          scripts/ci/retry.sh 180 3 sudo apt-get install -y --no-install-recommends gcc libc6-dev gcc-aarch64-linux-gnu libc6-dev-arm64-cross file
           scripts/ci/build-starter.sh
-      - run: uv build --wheel && uv build --sdist
+      - run: scripts/ci/retry.sh 300 3 uv build --wheel && scripts/ci/retry.sh 300 3 uv build --sdist
       - name: Collect release files
         run: |
           mkdir release
