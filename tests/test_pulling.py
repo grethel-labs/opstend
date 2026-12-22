@@ -113,3 +113,13 @@ def test_the_attempts_are_told_in_each_readers_language():
                              image="x", n=2, total=4))  # fmt: skip
     kept = journal.stored(told)
     assert i18n.localize(kept, "de")[0]["text"] != i18n.localize(kept, "en")[0]["text"]
+
+
+async def test_a_pull_that_never_returns_keeps_the_callers_command():
+    argv = ["podman", "pull", "--quiet", IMAGE]
+
+    async def once():
+        raise TimeoutError
+
+    result = await pulling.retried(IMAGE, argv, once)
+    assert (result.argv, result.code) == (argv, 124)

@@ -179,9 +179,9 @@ async def check(
     """
     if wrong := problem(image):
         raise Refused(wrong)
+    argv = ["podman", "pull", "-q", image]
     pulled = await pulling.retried(
-        image,
-        functools.partial(runner.run, ["podman", "pull", "-q", image], check=False, timeout=900),
+        image, argv, functools.partial(runner.run, argv, check=False, timeout=900)
     )
     if pulled.code != 0:
         raise Refused(

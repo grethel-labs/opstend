@@ -167,13 +167,13 @@ async def _run(
 
 async def _pull(runner: Any, ref: str, seconds: int, out: Outcome) -> tuple[int, str]:
     """(exit code, standard error) of downloading `ref`, tried again where that may help."""
+    argv = ["podman", "pull", "--quiet", ref]
 
     async def once() -> Result:
-        argv = ["podman", "pull", "--quiet", ref]
         return Result(argv, *await _run(runner, argv, seconds))
 
     with journal.collect() as told:
-        result = await pulling.retried(ref, once)
+        result = await pulling.retried(ref, argv, once)
     out.steps.extend(told)
     return result.code, result.stderr
 

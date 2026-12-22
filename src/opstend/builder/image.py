@@ -495,7 +495,7 @@ async def _pull_bases(runner: Runner, bases: list[str]) -> dict[str, str]:
     for ref in bases:
         argv = ["podman", "pull", "--quiet", ref]
         pulled = await pulling.retried(
-            ref, functools.partial(runner.run, argv, check=False, timeout=900)
+            ref, argv, functools.partial(runner.run, argv, check=False, timeout=900)
         )
         if pulled.code != 0:
             raise BuildError(
@@ -533,7 +533,7 @@ async def _cross_bases(
             f"{server}/{repo}@{digest}",
         ]  # fmt: skip
         pulled = await pulling.retried(
-            ref, functools.partial(runner.run, argv, check=False, timeout=900)
+            ref, argv, functools.partial(runner.run, argv, check=False, timeout=900)
         )
         ident = pulled.stdout.strip().removeprefix("sha256:")
         if pulled.code != 0 or not IMAGE_ID.fullmatch(f"sha256:{ident}"):

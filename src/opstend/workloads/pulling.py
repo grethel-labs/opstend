@@ -48,10 +48,10 @@ def _reason(result: Result) -> str:
     return lines[-1].strip().removeprefix("Error: ")[-200:] if lines else "–"
 
 
-async def retried(image: str, once: Callable[[], Awaitable[Result]]) -> Result:
+async def retried(image: str, argv: list[str], once: Callable[[], Awaitable[Result]]) -> Result:
     """`once` (one `podman pull` of `image`) until it works, a real answer says no, or the
     attempts are used up. Every failed attempt is noted for the job's record. A command
-    that ran out of time is a result like any other (code 124)."""
+    that ran out of time is a result like any other (code 124), with the caller's `argv`."""
     name = image.split("@")[0]
     total = len(PAUSES) + 1
     first_failure: float | None = None
@@ -59,7 +59,7 @@ async def retried(image: str, once: Callable[[], Awaitable[Result]]) -> Result:
         try:
             result = await once()
         except (TimeoutError, CommandError) as exc:
-            result = Result(["podman", "pull"], 124, "", str(exc) or "it timed out")
+            result = Result(argv, 124, "", str(exc) or "it timed out")
         if result.code == 0:
             if attempt > 1:
                 journal.note(

@@ -410,7 +410,7 @@ async def execute(
                 await result
         run = functools.partial(runner.run, cmd.argv, check=False, input_data=stdin, timeout=900)
         if podman_backend.is_pull(cmd.argv):
-            res = await pulling.retried(cmd.argv[-1], run)
+            res = await pulling.retried(cmd.argv[-1], cmd.argv, run)
         else:
             res = await run()
         if res.code != 0 and cmd.check:
