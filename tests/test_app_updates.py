@@ -10,6 +10,7 @@ from opstend.api.app import build_app
 from opstend.config import Config
 from opstend.core.models import NodeState
 from opstend.core.policy import Category
+from opstend.core.store import Store
 from opstend.deploy.spec import EnvVar
 from opstend.runtime import Runtime
 from opstend.selfmanage import app_updates as planner
@@ -307,6 +308,86 @@ async def test_a_version_that_fails_for_real_goes_back_with_its_data(monkeypatch
     restored = [i for i, x in enumerate(log) if f"copy backup:notes/{final['id']}/" in x]
     assert restored and restored[-1] > at(log, "podman rm -f --time 10 --depend notes-web")
     assert store.get("app_update", "notes")["failed"]
+
+
+def stop_it(store, ops):
+    """Stopped by a person: its containers exist and do not run."""
+    doc = store.get("workload", "notes")
+    store.put("workload", "notes", {**doc, "state": "stopped", "keep_stopped": True})
+    ops.side("linux:a")[0].runner.up = False
+
+
+def started(log):
+    """What started one of the application's own containers (its copies have other names)."""
+    return [
+        x
+        for x in log
+        if "podman start notes-" in x or ("podman run" in x and "--name notes-" in x and "-d" in x)
+    ]
+
+
+async def test_a_stopped_application_is_updated_and_stays_stopped(monkeypatch):
+    """Seen live: the update refused a stopped AI engine, so it was started for it, beside
+    a test that had the same model in memory."""
+    log, store, ops = setup(monkeypatch)
+    stop_it(store, ops)
+    result = await ops.update("notes", {"web": NEW})
+    after = store.get("workload", "notes")
+    assert after["state"] == "stopped" and after["keep_stopped"] is True
+    assert after["services"][1]["image"] == NEW
+    assert after["message"] == "Updated: web 2.2. It was stopped and stays stopped."
+    assert started(log) == []
+    # Created again from the new image, not to be started by a restart of the machine.
+    made = [x for x in log if "podman create" in x and "--name notes-web" in x]
+    assert made and all("--restart=no" in x for x in made)
+    assert result["tried"] is True and any("vfy-" in x for x in log), "still tried on a copy"
+    assert [d["id"] for d in store.list("backup")] == [result["backup"]]
+    assert not store.get("app_update", "notes")["items"]
+
+
+async def test_a_stopped_application_whose_copy_fails_is_left_alone(monkeypatch):
+    log, store, ops = setup(monkeypatch, bad=NEW)
+    stop_it(store, ops)
+    with pytest.raises(RuntimeError, match="nothing was changed"):
+        await ops.update("notes", {"web": NEW})
+    after = store.get("workload", "notes")
+    assert after["state"] == "stopped" and after["services"][1]["image"].endswith(":2.1")
+    assert started(log) == [] and not any("--depend notes-web" in x for x in log)
+
+
+async def test_a_stopped_application_that_cannot_be_made_again_goes_back_stopped(monkeypatch):
+    log, store, ops = setup(monkeypatch)
+    stop_it(store, ops)
+    runner = ops.side("linux:a")[0].runner
+    run = runner.run
+
+    async def no_room(argv, **kw):
+        if argv[:2] == ["podman", "create"] and "notes-web" in argv and argv[-1] != runner.old:
+            raise RuntimeError("no space left")
+        return await run(argv, **kw)
+
+    runner.old = f"ghcr.io/acme/notes@{OLD}"
+    monkeypatch.setattr(runner, "run", no_room)
+    with pytest.raises(RuntimeError, match="stays stopped"):
+        await ops.update("notes", {"web": NEW})
+    after = store.get("workload", "notes")
+    assert after["state"] == "stopped" and after["services"][1]["image"].endswith(":2.1")
+    assert started(log) == []
+
+
+def test_the_preview_says_that_it_stays_stopped_and_goes_stale_when_it_starts():
+    from opstend.actions import FACTS, descriptions
+
+    store = Store()
+    store.put("workload", "notes", app())
+    step = {"workload": "notes", "images": {"web": NEW}}
+    describe, facts = descriptions(store)["workload.update"][1], FACTS["workload.update"]
+    running = describe(step)
+    before = facts(step, store)
+    store.put("workload", "notes", app(state="stopped"))
+    assert "stays stopped" not in running
+    assert describe(step) == f"{running}. It is stopped and stays stopped"
+    assert facts(step, store) != before
 
 
 class LosesItsData(Updating):

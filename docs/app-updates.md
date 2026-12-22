@@ -232,6 +232,12 @@ images that were reviewed; a version Zorec adapted waits for a person here.
 Changed [settings](adapters.md#commands-and-settings) and an image of your own for the
 public entry are tried the same way.
 
+**A stopped application** is updated too, and stays stopped; the preview says so. The new
+version is still tried on a copy first. Then the containers are created from it and not
+started, so steps 3 and 4 do not apply. Settings that are passed on through an action, and
+the checks of the application itself, follow when someone starts it. OpsTend never
+updates a stopped application by itself.
+
 **When no trial is possible.** An application whose downloads (volumes with
 `backup: false`, such as the models of an AI engine) do not fit on its host a second time
 cannot be tried on a copy: the copy would have to download them again onto the same disk.

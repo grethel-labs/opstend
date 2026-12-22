@@ -646,6 +646,17 @@ def _untried(p: dict[str, Any]) -> bool:
     return p.get("untried") is True and p.get(PERSON) is True
 
 
+def _is_stopped(store: Store, p: dict[str, Any]) -> bool:
+    return bool((store.get("workload", p["workload"]) or {}).get("state") == "stopped")
+
+
+def _stays_stopped(store: Store, p: dict[str, Any], text: str) -> str:
+    """The text of an update; of a stopped application it says that nothing starts."""
+    if _is_stopped(store, p):
+        text = tr("{update}. It is stopped and stays stopped", update=text)
+    return _untried_text(p, text)
+
+
 def _untried_text(p: dict[str, Any], text: str) -> str:
     """An update a person allowed without its trial says so in its preview."""
     if not (p.get("untried") and p.get(PERSON)):
@@ -1028,7 +1039,8 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
         ),
         "workload.update": (
             Category.DEPLOY,
-            lambda p: _untried_text(
+            lambda p: _stays_stopped(
+                store,
                 p,
                 (
                     _adapter_update_text(p, w(p))
@@ -1833,6 +1845,8 @@ FACTS: dict[str, Callable[[dict[str, Any], Store], Any]] = {
             k: (s.get("workload", p["workload"]) or {}).get(k)
             for k in ("services", "host_id", "environment")
         },
+        # The preview said that it stays stopped; started since, it would be interrupted.
+        **({"stopped": True} if _is_stopped(s, p) else {}),
         # An adapter update: the version the application runs, the one offered, and the
         # exact images of the offer. A newer catalog or another digest makes it stale.
         **({"adapter": _adapter_facts(p, s)} if p.get("adapter") else {}),

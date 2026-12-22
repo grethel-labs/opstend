@@ -9,6 +9,10 @@
 
 Applications without data skip the backups; their new version is tried in an empty
 sandbox.
+
+An application a person stopped is updated too, and stays stopped: the new version is
+tried on the copy as always, then its containers are created and not started. Its data
+cannot change in between, so the first backup is the last one.
 """
 
 from __future__ import annotations
@@ -152,7 +156,7 @@ class UpdateOps(BackupOps):
     ) -> dict[str, Any]:
         """Update to `images`, tried on a copy first. `untried`: see `change`. `only_try`:
         a review (`workloads.reviews`): only the copy, see `change`."""
-        current = self.running(workload_id)
+        current = self.updatable(workload_id)
         built, pulled = await self._from_source(current, images)
         try:
             target = updates.updated(built, pulled)
@@ -214,7 +218,7 @@ class UpdateOps(BackupOps):
         knows (a slot's own); None skips comparing the images, for a caller whose
         preview covered the adapter's version (`vulnerability_data.https`).
         """
-        current = self.running(workload_id)
+        current = self.updatable(workload_id)
         if found is None or found.version != version or not redefine.is_newer(current, found):
             raise RuntimeError(
                 tr(
@@ -443,6 +447,11 @@ class UpdateOps(BackupOps):
             raise RuntimeError(tr("Only a running application can be changed like this."))
         return current
 
+    def updatable(self, workload_id: str) -> Workload:
+        """An application an update may change: one that runs, or one that is stopped."""
+        current = self.workload(workload_id)
+        return current if current.state == WorkloadState.STOPPED else self.running(workload_id)
+
     async def change(
         self,
         current: Workload,
@@ -471,6 +480,7 @@ class UpdateOps(BackupOps):
         called, since nothing was attempted on the application.
         """
         side, _host = self.side(current.host_id or "")
+        stopped = current.state == WorkloadState.STOPPED
         # Going back means these exact images, not whatever their tags point to later.
         current.pins = {**current.pins, **await updates.pins(current, side.runner)}
         await self._put(current)
@@ -528,6 +538,14 @@ class UpdateOps(BackupOps):
         if no_trial:
             log.info("%s changes without a trial on a copy, as approved: %s", current.id, no_trial)
 
+        if stopped:
+            await self._switch_stopped(current, target, done, failed)
+            await self.prune(target)
+            return {
+                "backup": proof.id if proof else None,
+                "tried": not no_trial,
+                "not_staged": outcome.not_staged,
+            }
         final: Backup | None = None
         if has_data:
             final = await self.backup(current.id, BackupKind.BEFORE_UPDATE, leave_stopped=True)
@@ -564,6 +582,61 @@ class UpdateOps(BackupOps):
                 why=no_trial,
             )
         return result
+
+    async def _switch_stopped(
+        self,
+        current: Workload,
+        target: Workload,
+        done: str,
+        failed: Callable[[str, bool], Awaitable[None]],
+    ) -> None:
+        """Create the containers of `target` in place of those of `current`, without
+        starting any. Nothing of the new version touched the data, so going back is
+        creating the old containers again."""
+        await self._state(current.id, WorkloadState.UPDATING)
+        try:
+            await self._create_stopped(current, target)
+        except Exception as exc:
+            log.warning("changing the stopped %s failed, going back: %s", current.id, exc)
+            reason = str(exc)[:300]
+            await failed(reason, False)
+            try:
+                await self._create_stopped(target, current)
+            except Exception as again:
+                message = tr("The update failed, and so did going back.")
+                await self._state(current.id, WorkloadState.FAILED, message)
+                raise RuntimeError(message) from again
+            await self._put(current)
+            raise RuntimeError(
+                tr(
+                    "The new version could not be set up; the application keeps the old one "
+                    "and stays stopped: {error}",
+                    error=reason,
+                )
+            ) from exc
+        target.state = WorkloadState.STOPPED
+        target.keep_stopped = current.keep_stopped
+        # What its checks said of the new version on the copy is on the job; its own run
+        # after it was started.
+        target.message = tr("{done} It was stopped and stays stopped.", done=done)
+        target.i18n.pop("message", None)
+        target.remember_texts("message")
+        await self._put(target)
+
+    async def _create_stopped(self, current: Workload, target: Workload) -> None:
+        side, host = self.side(target.host_id or "")
+        devices, missing = match_devices(target.devices, host.devices, target.id)
+        if missing:
+            raise RuntimeError("; ".join(missing))
+        peers = {x["id"]: Workload.model_validate(x) for x in self.store.list("workload")}
+        backend = backend_for(target)
+        await backend.remove(current, side.runner, purge=False)
+        # As after a stop: a restart of the machine does not start it either.
+        plan = backend.create_plan(
+            target, target.bind(host.address), devices, peers, start=False, restart="no",
+            dns=side.dns,
+        )  # fmt: skip
+        await backend.execute(plan, side.runner, self.vault)
 
     def _kept(self, outcome: trials.Outcome, target: Workload) -> dict[str, Any]:
         """What the job keeps of a copy that did not work (`trial.attachment`), with what

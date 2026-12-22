@@ -253,6 +253,13 @@ attend ici une personne.
 Les [paramètres](../adapters.md#commands-and-settings) modifiés et une image à vous pour
 l'entrée publique sont essayés de la même façon.
 
+**Une application arrêtée** est aussi mise à jour, et reste arrêtée ; l'aperçu le dit. La
+nouvelle version est tout de même essayée d'abord sur une copie. Ensuite, les conteneurs
+sont créés à partir d'elle sans être démarrés : les étapes 3 et 4 n'ont donc pas lieu. Les
+réglages transmis par une action et les vérifications de l'application elle-même suivent
+quand quelqu'un la démarre. OpsTend ne met jamais à jour de lui-même une application
+arrêtée.
+
 **Quand aucun essai n'est possible.** Une application dont les téléchargements (volumes
 avec `backup: false`, comme les modèles d'un moteur d'IA) ne tiennent pas une seconde fois
 sur son hôte ne peut pas être essayée sur une copie : la copie devrait les retélécharger

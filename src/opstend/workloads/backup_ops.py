@@ -1431,7 +1431,10 @@ class BackupOps:
         for doc in self.store.list("workload"):
             if f"workload/{doc['id']}" in busy:
                 continue
-            if doc.get("state") == WorkloadState.BACKING_UP:
+            if doc.get("state") == WorkloadState.BACKING_UP and doc.get("keep_stopped"):
+                # It was stopped before the backup, which leaves it so.
+                await self._state(doc["id"], WorkloadState.STOPPED)
+            elif doc.get("state") == WorkloadState.BACKING_UP:
                 # The copy may have left it stopped.
                 w = self.workload(doc["id"])
                 runner = self.side(w.host_id or "")[0].runner

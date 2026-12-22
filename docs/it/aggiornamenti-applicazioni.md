@@ -248,6 +248,12 @@ adattata da Zorec attende qui una persona.
 Le [impostazioni](../adapters.md#commands-and-settings) modificate e una tua immagine per
 l'ingresso pubblico vengono provate allo stesso modo.
 
+**Anche un'applicazione ferma** viene aggiornata, e resta ferma; l'anteprima lo dice. La
+nuova versione viene comunque provata prima su una copia. Poi i container vengono creati da
+essa senza essere avviati: i passi 3 e 4 quindi non si applicano. Le impostazioni trasmesse
+tramite un'azione e i controlli dell'applicazione stessa seguono quando qualcuno la avvia.
+OpsTend non aggiorna mai da solo un'applicazione ferma.
+
 **Quando nessuna prova è possibile.** Un'applicazione i cui download (volumi con
 `backup: false`, come i modelli di un motore di IA) non entrano una seconda volta sul suo
 host non può essere provata su una copia: la copia dovrebbe scaricarli di nuovo sullo stesso
