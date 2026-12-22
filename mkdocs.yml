@@ -182,6 +182,7 @@ nav:
       - "Design: subscription credentials": design-subscriptions.md
       - "Design: people in the Directory, the Directory as a required service": design-accounts-directory.md
       - "Design: sections of applications in the navigation": design-app-sections.md
+      - "Design: from a problem to a fix, the workshop": design-workshop.md
       - Architecture today: architecture.md
       - Security: security.md
       - Threat model: threat-model.md
