@@ -468,3 +468,20 @@ def test_an_entry_the_engine_knows_without_its_files_is_still_fetched(monkeypatc
     assert asyncio.run(mr.prepare(rt, p)) == {"model": small, "downloaded": True}
     posts = [c for c in engine.calls if c[0] == "POST" and c[1] == "/control/v1/models"]
     assert len(posts) == 2 and small in engine.have
+
+
+def test_a_memory_profile_the_engine_does_not_know_stays_here():
+    """Seen live: a model added "like" Qwen3 0.6B was refused (400, "unknown memory
+    profile"). The engine only knows the profiles its own table names."""
+    found = {
+        "repository": "acme/tune",
+        "revision": "a" * 40,
+        "files": [{"file": "t.gguf", "kind": "model", "size": 1, "sha256": "b" * 64,
+                   "quantization": "Q4_K_M"}],
+    }  # fmt: skip
+    table = {m["id"]: m for m in mt.release()}
+    small = mt.entry_from(found, "t.gguf", model_id="mine", like=table["qwen3-0.6b"])
+    assert small["memory_profile"] == "qwen3-0.6b", "OpsTend estimates with it"
+    assert "memory_profile" not in mr.engine_entry(small)
+    tune = mt.entry_from(found, "t.gguf", model_id="mine", like=table["qwen4-35b-a3b"])
+    assert mr.engine_entry(tune)["memory_profile"] == "qwen4-35b-a3b"

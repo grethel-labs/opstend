@@ -82,8 +82,13 @@ async def _say(rt: Runtime, p: dict[str, Any], text: Any) -> None:
 def engine_entry(entry: dict[str, Any]) -> dict[str, Any]:
     """The entry as the engine takes it: the table's schema plus `profiles`, without
     OpsTend's own fields. The engine refuses a profile the model cannot run (more context
-    than it has, a draft head it lacks), so the default ones are capped here."""
+    than it has, a draft head it lacks), so the default ones are capped here. It knows the
+    memory profiles its release's table names and refuses others: those stay here, for
+    OpsTend's own estimate (`model_sizing.arch_of`)."""
+    known = {m["memory_profile"] for m in model_table.release() if m.get("memory_profile")}
     out = {k: v for k, v in entry.items() if k not in ("origin", "checks")}
+    if out.get("memory_profile") not in known:
+        out.pop("memory_profile", None)
     return {**out, "profiles": model_table.profiles(entry)}
 
 
