@@ -5977,5 +5977,7 @@
   "Close the data of {service} until its container is ready": "Fermer les données de {service} jusqu'à ce que son conteneur soit prêt",
   "The data of {service} is only partly given to its new container; it stays closed to every container until that is finished. Start the application again to finish it.": "Les données de {service} ne sont données qu'en partie à son nouveau conteneur ; elles restent fermées à tout conteneur jusqu'à ce que ce soit terminé. Redémarre l'application pour le terminer.",
   "Forget who owned the data of {service}": "Oublier à qui appartenaient les données de {service}",
-  "Its update stopped halfway, when the node that ran it stopped. Start it: its data is given to its containers first. Then change or update it again.": "Sa mise à jour s'est arrêtée à mi-chemin, quand le nœud qui l'exécutait s'est arrêté. Démarre-la : ses données sont d'abord données à ses conteneurs. Ensuite, modifie-la ou mets-la à jour à nouveau."
+  "Its update stopped halfway, when the node that ran it stopped. Start it: its data is given to its containers first. Then change or update it again.": "Sa mise à jour s'est arrêtée à mi-chemin, quand le nœud qui l'exécutait s'est arrêté. Démarre-la : ses données sont d'abord données à ses conteneurs. Ensuite, modifie-la ou mets-la à jour à nouveau.",
+ "The entry this job takes a value from is gone or no longer differs; the application keeps the value it has.": "L’entrée dont cette tâche reprend une valeur a disparu ou ne diffère plus ; l’application garde sa valeur.",
+ "The password manager was disconnected; the application keeps the value it has.": "Le gestionnaire de mots de passe a été déconnecté ; l’application garde sa valeur."
 }

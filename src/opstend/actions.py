@@ -140,6 +140,20 @@ def adapter_offer(store: Store, workload_id: str) -> Any:
     )
 
 
+def _configure_facts(p: dict[str, Any], s: Store) -> Any:
+    """The application as it is; for a job that follows a subscription
+    (`configure.follow_source`) also the state of the entries it takes values from."""
+    from opstend.workloads import subscribed
+
+    held = {
+        k: (s.get("workload", p["workload"]) or {}).get(k)
+        for k in ("services", "settings", "secrets", "host_id")
+    }
+    if not p.get("sources"):
+        return held  # as before: the jobs waiting at an update keep their approval
+    return [held, subscribed.source_facts(s, p["sources"])]
+
+
 def control_action(store: Store, p: dict[str, Any]) -> dict[str, Any]:
     adapter = running_adapter(store, p["workload"])
     found = next((a for a in adapter.actions if a.id == p["command"]), None) if adapter else None
@@ -1775,10 +1789,7 @@ FACTS: dict[str, Callable[[dict[str, Any], Store], Any]] = {
         control_action(s, p),
         (s.get("workload", p["workload"]) or {}).get("services"),
     ],
-    "workload.configure": lambda p, s: {
-        k: (s.get("workload", p["workload"]) or {}).get(k)
-        for k in ("services", "settings", "secrets", "host_id")
-    },
+    "workload.configure": _configure_facts,
     "workload.egress": lambda p, s: {
         k: (s.get("workload", p["workload"]) or {}).get(k)
         for k in ("services", "network", "connections", "uses", "wiring", "state", "host_id")

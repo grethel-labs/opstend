@@ -123,6 +123,7 @@ async def follow_source(rt: Runtime, workload_id: str, by: str, reason: str) -> 
     import asyncio
 
     from opstend.core.jobs import Job, JobState, Step
+    from opstend.subscriptions import lookup
     from opstend.workloads import manager, redefine, subscribed
 
     doc = rt.store.get("workload", workload_id)
@@ -136,8 +137,19 @@ async def follow_source(rt: Runtime, workload_id: str, by: str, reason: str) -> 
     earlier = [j for j in rt.engine.list(open_only=True) if j.idempotency_key == key]
     if any(j.state not in (JobState.AWAITING_APPROVAL, JobState.SCHEDULED) for j in earlier):
         return None  # one runs: what it takes over is compared again once it is done
-    taken = await subscribed.follow(rt, w, adapter)
+    try:
+        taken = await subscribed.follow(rt, w, adapter)
+    except lookup.SourceUnavailable:
+        return None  # nothing is known now: a waiting job stays
     if taken is None:
+        # The entry is gone or holds what the application has: a waiting job would set
+        # a value from a source that no longer stands for it.
+        for job in earlier:
+            await rt.engine.withdraw(
+                job.id,
+                tr("The entry this job takes a value from is gone or no longer differs; "
+                   "the application keeps the value it has."),
+            )  # fmt: skip
         return None
     # Only the newest change waits for approval; the older job would set an older value.
     # Its stored secrets go with it (`subscribed.left_behind`). A job a person made stays.
@@ -153,7 +165,8 @@ async def follow_source(rt: Runtime, workload_id: str, by: str, reason: str) -> 
         )  # fmt: skip
         sealed["source"] = taken.sources[name]
         await rt.write({"op": "put", "kind": "secret", "id": secret_ids[name], "data": sealed})
-    params = {"workload": w.id, "settings": dict(taken.plain), "secrets": secret_ids}
+    params = {"workload": w.id, "settings": dict(taken.plain), "secrets": secret_ids,
+              "sources": taken.followed}  # fmt: skip
     created = await rt.engine.preview(
         Job(
             title="",
