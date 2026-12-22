@@ -1,12 +1,13 @@
 import { expect, test, type Page } from "@playwright/test";
 import { sticksOut, violations } from "../pages";
+import { loaded } from "./parts";
 
 declare const page: NonNullable<Window["page"]>; // in the browser
 
 async function open(tab: Page) {
   await tab.goto("/#/demo/drawings");
   await tab.locator("main.ed-parts").waitFor();
-  await tab.evaluate(() => page.ready());
+  await loaded(tab);
 }
 
 test("each says in one sentence what it shows; with a link in it it is a group, or the link could not be reached", async ({ page: tab }) => {
