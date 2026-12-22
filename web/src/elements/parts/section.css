@@ -4,3 +4,5 @@
 .card .body { padding: 16px 18px; }
 .card .body.flush { padding: 0; }
 .empty { padding: 22px 18px; color: var(--look-muted); text-align: center; font: 400 1.0625rem/1.4 var(--look-hand); }
+/* what is folded away: the whole line opens it */
+:where(summary) { min-height: 44px; align-content: center; cursor: pointer; }

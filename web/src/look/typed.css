@@ -1,0 +1,6 @@
+/* Letters keep their width and lines their breaks while the border between typed and not yet
+   typed runs through a word. */
+.typed { position: relative; hyphens: manual; font-kerning: none; font-variant-ligatures: none; white-space: pre-wrap; }
+.typed-later { visibility: hidden; }
+.typed-whole { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+@media print { .typed-later { visibility: visible; } }

@@ -1,0 +1,57 @@
+/* The room decides, not the screen: a drawing in a narrow column turns like one on a phone. */
+.drawing { min-width: 0; font-size: 0.9375rem; overflow-wrap: anywhere; }
+.drawing i { font-style: normal; }
+.drawn-box { --rs: var(--look-line2); display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-width: 0; padding: 10px 14px; background: var(--look-card); }
+.drawing :is(b, .text-link) { font: 400 1.0625rem/1.25 var(--look-hand); }
+.drawing .text-link { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; }
+.drawn-note { color: var(--look-muted); font-size: 0.875rem; }
+
+.flow { container-type: inline-size; }
+.flow-row { display: flex; align-items: center; }
+.flow-stage { flex: 1 1 0; min-width: 0; display: grid; gap: 10px; }
+.flow-way { flex: 0 1 auto; min-width: 48px; max-width: 30%; padding: 0 6px; display: grid; justify-items: center; color: var(--look-muted); font: 400 0.9375rem/1.2 var(--look-hand); text-align: center; }
+.flow-right { width: 100%; min-width: 36px; height: 20px; }
+.flow-down { display: none; width: 20px; height: 34px; }
+/* not drawn: too much on the page, or forced colours */
+.flow-right:not([data-drawn])::after { content: "→"; }
+.flow-down:not([data-drawn])::after { content: "↓"; }
+@container (max-width: 600px) {
+  .flow-row { flex-direction: column; align-items: stretch; }
+  .flow-stage { flex: none; grid-template-columns: repeat(auto-fit, minmax(min(140px, 100%), 1fr)); }
+  .flow-way { max-width: none; padding: 4px 0; display: flex; justify-content: center; align-items: center; gap: 8px; }
+  .flow-right { display: none; }
+  .flow-down { display: block; }
+}
+
+.beat { display: flex; align-items: flex-end; gap: 3px; height: 26px; }
+.beat i { width: 8px; min-width: 2px; height: 9px; border: 1px solid var(--look-line2); border-radius: 3px 2px 3px 2px; box-sizing: border-box; }
+.beat i.on { height: 22px; background: var(--look-accent); border-color: var(--look-accent); }
+.beat i:nth-child(3n) { rotate: 2deg; }
+.beat i:nth-child(4n) { rotate: -2.5deg; }
+
+.stations { display: flex; align-items: center; }
+.station { --rs: var(--look-line2); --rf: var(--look-accent); position: relative; flex: none; display: grid; place-items: center; width: 26px; height: 26px; font-size: 0.875rem; }
+.station.on { --rs: var(--look-accent); color: var(--look-accent); }
+.station + .station { margin-left: 18px; }
+.station + .station::before { content: ""; position: absolute; right: calc(100% + 1px); width: 18px; border-top: 1.6px solid var(--look-line2); }
+.station.on + .station::before { border-color: var(--look-accent); }
+
+.hostbox { --rs: var(--look-fg); --rw: 2; padding: 14px 16px; display: grid; gap: 12px; }
+.hostbox-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
+.hostbox-inside { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(150px, 100%), 1fr)); gap: 10px; }
+.hostbox-sign { flex: none; width: 24px; height: 18px; color: var(--look-line2); border: 1.6px solid; border-radius: 3px; }
+.hostbox-machine .hostbox-sign { background: linear-gradient(currentcolor, currentcolor) center / 100% 1.6px no-repeat; }
+.hostbox-switch .hostbox-sign { height: 13px; background: repeating-linear-gradient(90deg, currentcolor 0 2px, transparent 2px 5px) center / 14px 5px no-repeat; }
+.hostbox-cloud .hostbox-sign { border-radius: 12px 14px 8px 8px; border-style: dashed; }
+
+.event { display: grid; grid-template-columns: 22px minmax(0, 1fr); gap: 0 12px; align-items: center; position: relative; padding-bottom: 16px; }
+.event:not(:last-child)::before { content: ""; position: absolute; left: 10px; top: 20px; bottom: -1px; border-left: 1.6px solid var(--look-line2); }
+.event-station { --rs: var(--look-accent); width: 18px; height: 18px; margin-left: 2px; border-radius: 50%; }
+.by-opstend .event-station { background: var(--look-accent); }
+.by-person .event-station { --rs: var(--look-warn); background: var(--look-note); }
+.event-words { grid-column: 2; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 12px; }
+
+@media (forced-colors: active) {
+  .beat i.on, .by-opstend .event-station { background: Highlight; forced-color-adjust: none; border-color: Highlight; }
+  .station.on { font-weight: 700; }
+}

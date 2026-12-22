@@ -5741,6 +5741,7 @@
  "{ip} is used by {len_ids} systems": "{ip} wird von {len_ids} Systemen genutzt",
  "{label} is outside your network, and sending data out is not allowed.": "{label} liegt außerhalb deines Netzes, und Daten dürfen nicht hinaus.",
  "{label} with {model}": "{label} mit {model}",
+ "{label}: {done} of {total}": "{label}: {done} von {total}",
  "{len_ups} updates available, {len_sec} of them security updates. {len_fw} network devices have new firmware. Security updates install in the next maintenance window; everything else goes into one coordinated rollout.": "{len_ups} Updates verfügbar, davon {len_sec} sicherheitsrelevant. {len_fw} Netzwerkgeräte haben neue Firmware. Sicherheitsupdates spiele ich im nächsten Wartungsfenster ein; alles andere bündle ich in einen abgestimmten Rollout.",
  "{len_waiting} decision waits for you: ": "{len_waiting} Entscheidung wartet auf dich: ",
  "{len_waiting} decision(s) wait for you: ": "{len_waiting} Entscheidung(en) warten auf dich: ",
