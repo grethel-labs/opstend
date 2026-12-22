@@ -130,3 +130,51 @@ def test_jobs_that_start_a_distribution_image_fetch_it_first():
         start = next(i for i, r in enumerate(runs) if "docker run" in r)
         assert fetch < start, (workflow, name)
         assert "docker run --rm --pull=never" in runs[start], (workflow, name)
+
+
+RETRY = ROOT / "scripts/ci/retry.sh"
+
+
+def retried(tmp_path, script, limit=2, attempts=3):
+    """Run retry.sh around a shell snippet; `$n` is how often it has run (counted in a file)."""
+    import subprocess
+
+    body = f"n=$(($(cat {tmp_path}/n 2>/dev/null || echo 0) + 1)); echo $n > {tmp_path}/n; {script}"
+    done = subprocess.run([str(RETRY), str(limit), str(attempts), "sh", "-c", body],
+                          env={"PATH": "/usr/bin:/bin", "RETRY_PAUSE": "0"}, capture_output=True,
+                          text=True, check=False, timeout=60)  # fmt: skip
+    return done, int((tmp_path / "n").read_text())
+
+
+def test_a_hanging_step_is_stopped_and_tried_again(tmp_path):
+    done, runs = retried(tmp_path, '[ "$n" -ge 2 ] && exit 0; sleep 30')
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert runs == 2
+    assert "Attempt 1 of 3" in done.stdout and "ran into its limit of 2 seconds" in done.stdout
+
+
+def test_a_failing_step_is_tried_again_and_fails_loudly_in_the_end(tmp_path):
+    done, runs = retried(tmp_path, "exit 7")
+    assert done.returncode == 7 and runs == 3
+    assert "::error::" in done.stdout and "failed in 3 attempts" in done.stdout
+
+
+def test_a_step_that_works_runs_once(tmp_path):
+    done, runs = retried(tmp_path, "exit 0")
+    assert done.returncode == 0 and runs == 1
+
+
+def test_network_steps_of_the_workflows_go_through_the_retry_script():
+    """A download, package source or lock sync has its own limit and is tried again."""
+    for name in ("ci.yml", "release.yml", "docs.yml"):
+        text = (ROOT / ".github/workflows" / name).read_text()
+        for line in text.splitlines():
+            if (
+                re.search(
+                    r"\b(curl -fsSL|apt-get (update|install)|uv sync|npm ci|playwright install)\b",
+                    line,
+                )
+                and "#" not in line
+                and "echo" not in line
+            ):
+                assert "retry.sh" in line, (name, line)

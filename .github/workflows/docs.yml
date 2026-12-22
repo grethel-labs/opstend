@@ -30,7 +30,7 @@ jobs:
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           python-version: "3.13"
-      - run: npm ci
+      - run: ${{ github.workspace }}/scripts/ci/retry.sh 300 3 npm ci
         working-directory: web
       - run: npm run build
         working-directory: web
@@ -70,9 +70,9 @@ jobs:
             exit 1
           fi
           echo "apt reads: $(tr '\n' ' ' <<< "$left")"
-      - run: npx playwright install --with-deps --only-shell chromium
+      - run: ${{ github.workspace }}/scripts/ci/retry.sh 300 3 npx playwright install --with-deps --only-shell chromium
         working-directory: web
-      - run: uv sync --locked
+      - run: scripts/ci/retry.sh 300 3 uv sync --locked
       # Both take pictures from their own demo, so they run at the same time.
       - name: Annotated user guide and README screenshots
         run: |
