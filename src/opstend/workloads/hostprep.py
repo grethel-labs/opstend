@@ -411,7 +411,9 @@ def nested_profile(abi: bool = True) -> str:
         f"  mount options in ({NESTED_FLAGS},bind,rbind),\n"
         f"  mount options in ({NESTED_FLAGS},remount,bind),\n"
         "  mount options in (rw,move),\n"
-        "  mount options in (rprivate,private,rslave,slave,rshared,shared,unbindable,runbindable),\n"
+        # "silent" only keeps the kernel's log quiet; bubblewrap sets it with every mount.
+        "  mount options in (rw,silent,rprivate,private,rslave,slave,rshared,shared,"
+        "unbindable,runbindable),\n"
         "  pivot_root,\n"
     )
     return text.replace("  deny mount,\n", allowed)

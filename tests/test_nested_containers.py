@@ -174,6 +174,15 @@ def test_the_nested_profile_differs_from_that_of_every_container_only_by_the_inn
     assert "userns," not in hostprep.nested_profile(False)
 
 
+def test_a_part_may_use_bubblewrap_which_sets_silent_with_every_mount():
+    """Found with repo-guard's runner: bwrap makes / a slave with rw, silent, rslave."""
+    rules = [r for r in hostprep.nested_profile(True).splitlines() if "mount options in" in r]
+    [propagation] = [r for r in rules if "rslave" in r]
+    flags = set(propagation.split("(")[1].split(")")[0].split(","))
+    assert {"rw", "silent", "rslave", "rprivate"} <= flags
+    assert "bind" not in flags  # the propagation of a mount, never a mount
+
+
 def test_a_service_that_does_not_ask_is_written_as_before():
     plain = ServiceSpec(name="web", image="img:1").model_dump(mode="json")
     assert "nested_containers" not in plain
