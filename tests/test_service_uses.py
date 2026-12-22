@@ -361,9 +361,17 @@ def test_adding_the_field_does_not_break_what_1x_promised():
     assert contract.unrecorded(kept, contract.api_now(), contract.config_now()) == []
 
 
-def test_the_remote_gateway_is_the_only_builtin_that_uses_another_service():
+def test_the_builtins_that_use_another_service():
     adapters = load_builtin()
-    assert {a.id for a in adapters.values() if a.uses} == {"inference-gateway-remote"}
+    assert {a.id for a in adapters.values() if a.uses} == {
+        "inference-gateway-remote",
+        "repo-guard",
+    }
+    # Both optional, the model no farther than this machine: nothing to approve beyond it.
+    assert adapters["repo-guard"].uses == [
+        Use(slot="vulnerability-data", required=False, service="server"),
+        Use(slot="ai-model", required=False, service="server", scope="local"),
+    ]
     assert adapters["inference-gateway-remote"].uses == [
         Use(slot="ai-engine", required=False, many=True, service="gateway")
     ]
