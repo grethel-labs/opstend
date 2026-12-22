@@ -180,6 +180,7 @@ nav:
       - "Design: Zorec agent tests": design-zorec-agent-tests.md
       - "Design: settings and secrets of an application in one place": design-app-config.md
       - "Design: subscription credentials": design-subscriptions.md
+      - "Design: one element system for every page": design-element-system.md
       - Architecture today: architecture.md
       - Security: security.md
       - Threat model: threat-model.md
