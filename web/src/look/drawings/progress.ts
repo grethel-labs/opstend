@@ -18,5 +18,5 @@ export function counted({ done, total }: Pick<HowFar, "done" | "total">) {
 export function useHowFar({ label, ...rest }: HowFar): string {
   const t = useT();
   const { done, total } = counted(rest);
-  return t("{label}: {done} of {total} done", { label, done, total });
+  return t("{label}: {done} of {total}", { label, done, total });
 }

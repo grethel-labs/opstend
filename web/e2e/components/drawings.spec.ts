@@ -23,11 +23,11 @@ test("each says in one sentence what it shows; with a link in it it is a group, 
 test("how far something is: counted, never full before the end, and nothing wrong with nothing", async ({ page: tab }) => {
   await open(tab);
   const seen = (name: string) => tab.getByRole("img", { name }).evaluate((node) => ({ all: node.querySelectorAll("i").length, on: node.querySelectorAll(".on").length }));
-  expect(await seen("Steps: 2 of 4 done")).toEqual({ all: 4, on: 2 });
-  expect(await seen("Machines: 3 of 9 done"), "too many stations for a phone become strokes").toEqual({ all: 9, on: 3 });
-  expect(await seen("Files: 7 of 10 done")).toEqual({ all: 10, on: 7 });
-  expect(await seen("Rows: 999 of 1000 done")).toEqual({ all: 24, on: 23 });
-  await expect(tab.getByRole("img", { name: "Nothing: 0 of 0 done" })).toHaveCount(1);
+  expect(await seen("Steps: 2 of 4")).toEqual({ all: 4, on: 2 });
+  expect(await seen("Machines: 3 of 9"), "too many stations for a phone become strokes").toEqual({ all: 9, on: 3 });
+  expect(await seen("Files: 7 of 10")).toEqual({ all: 10, on: 7 });
+  expect(await seen("Rows: 999 of 1000")).toEqual({ all: 24, on: 23 });
+  await expect(tab.getByRole("img", { name: "Nothing: 0 of 0" })).toHaveCount(1);
 });
 
 test("where there is room it runs to the right, on a phone downwards, with the same things in it", async ({ page: tab }) => {

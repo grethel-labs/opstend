@@ -5720,7 +5720,7 @@
  "{ip} is used by {len_ids} systems": "{ip} la usan {len_ids} sistemas",
  "{label} is outside your network, and sending data out is not allowed.": "{label} está fuera de tu red y no se permite enviar datos fuera.",
  "{label} with {model}": "{label} con {model}",
- "{label}: {done} of {total} done": "{label}: {done} de {total} hechos",
+ "{label}: {done} of {total}": "{label}: {done} de {total}",
  "{len_ups} updates available, {len_sec} of them security updates. {len_fw} network devices have new firmware. Security updates install in the next maintenance window; everything else goes into one coordinated rollout.": "{len_ups} actualizaciones disponibles, {len_sec} de ellas de seguridad. {len_fw} dispositivos de red tienen firmware nuevo. Las actualizaciones de seguridad se instalan en la próxima ventana de mantenimiento; todo lo demás va en un único despliegue coordinado.",
  "{len_waiting} decision waits for you: ": "{len_waiting} decisión te espera: ",
  "{len_waiting} decision(s) wait for you: ": "{len_waiting} decisión(es) te esperan:",
