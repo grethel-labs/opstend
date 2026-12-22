@@ -379,3 +379,16 @@ async def test_the_password_is_replaced_after_thirty_days(trust, tmp_path, monke
     assert directory.account_login(rt)[1] == ipa.changed["new"]
     assert rt.store.get("secret", directory.ACCOUNT_NEXT) is None
     await rt.stop()
+
+
+# What a failed exchange with the Directory looks like, and the words the job must say.
+# The first four have no text of their own (`str(exc) == ""`).
+SILENT = {
+    "no answer in time": (lambda: httpx.ReadTimeout(""), "did not answer within 5 seconds"),
+    "connect in time": (lambda: httpx.ConnectTimeout(""), "did not answer within 5 seconds"),
+    "deadline": (lambda: TimeoutError(), "did not answer within"),
+    "account refused": (lambda: freeipa.Refused(), "did not accept OpsTend's account"),
+    "not confirmed": (lambda: freeipa.Unavailable(), "could not be checked"),
+    "unreachable": (lambda: httpx.ConnectError("down"), "cannot reach the Directory"),
+    "cut off": (lambda: httpx.ReadError(""), "broke off (ReadError)"),
+}

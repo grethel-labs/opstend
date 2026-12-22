@@ -23,6 +23,7 @@ from opstend.config import DirectoryConfig, read_secret
 READS = ("user_find", "group_find", "dnszone_find", "host_find", "cert_find")
 ROLE = "OpsTend"
 ACCOUNT = "opstend"
+REQUEST_SECONDS = 5  # how long one request may take
 # What OpsTend does in the Directory: names in its DNS, hosts and their enrollment,
 # people and groups.
 PRIVILEGES = (
@@ -129,7 +130,7 @@ class FreeIPA:
             headers={"Host": config.hostname, "Referer": f"{self.origin}/ipa"},
             verify=context,
             transport=self.transport,
-            timeout=5,
+            timeout=REQUEST_SECONDS,
             follow_redirects=False,
             trust_env=False,
         ) as client:

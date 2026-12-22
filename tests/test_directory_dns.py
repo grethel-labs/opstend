@@ -11,7 +11,7 @@ from opstend.adapters import freeipa
 from opstend.config import Config
 from opstend.core.jobs import Job, JobState
 from opstend.runtime import Runtime
-from test_freeipa import trust  # noqa: F401 - fixture
+from test_freeipa import SILENT, trust  # noqa: F401 - fixture
 
 ZONE = "fleet.test"
 
@@ -24,6 +24,8 @@ class DnsIPA:
         self.records = {"ipa01": ["10.20.30.10"], "printer": ["10.0.0.99"]}
         self.calls: list[tuple[str, list]] = []
         self.refuse: str | None = None
+        self.fail = None  # raised instead of an answer to `fail_on` (None: to every call)
+        self.fail_on: str | None = None
 
     def __call__(self, request):
         path = request.url.path
@@ -34,6 +36,8 @@ class DnsIPA:
         data = json.loads(request.content)
         method, args, opts = data["method"], data["params"][0], data["params"][1]
         self.calls.append((method, args))
+        if self.fail is not None and self.fail_on in (None, method):
+            raise self.fail()
         missing = {"error": {"name": "NotFound", "message": "not found"}, "result": None}
         if method == self.refuse:
             return httpx.Response(200, json={"error": {"name": "ACIError", "message": "no"}})
@@ -241,3 +245,25 @@ async def test_nothing_without_an_account(fleet):
         {"op": "put", "kind": directory.KIND, "id": directory.SETTINGS, "data": settings}
     )
     assert directory_dns.wanted(rt) == []
+
+
+@pytest.mark.parametrize("failure", SILENT)
+# While the job changes names, and while it reads them back.
+@pytest.mark.parametrize("on", ["dnszone_show", "readback"])
+async def test_a_failed_names_job_says_why(fleet, failure, on, monkeypatch):
+    rt, ipa = fleet
+    raised, words = SILENT[failure]
+    steps = directory_dns.wanted(rt)[0]["steps"]
+    if on == "readback":
+        verify = directory_dns.Names.verify
+
+        async def failing(self, *a):
+            ipa.fail = raised
+            return await verify(self, *a)
+
+        monkeypatch.setattr(directory_dns.Names, "verify", failing)
+    else:
+        ipa.fail, ipa.fail_on = raised, on
+    done, _ = await run_job(rt, steps)
+    assert done.state in (JobState.FAILED, JobState.ROLLED_BACK)
+    assert words in done.steps[0].error

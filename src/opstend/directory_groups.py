@@ -13,7 +13,6 @@ from __future__ import annotations
 import asyncio
 from typing import TYPE_CHECKING, Any
 
-import httpx
 from pydantic import BaseModel, ConfigDict, Field
 
 from opstend import directory
@@ -129,15 +128,11 @@ class Groups:
 
     async def run(self, params: dict[str, Any], ctx: Context) -> dict[str, Any]:
         made: list[str] = []
-        try:
+        with directory.explained(60):
             async with asyncio.timeout(60), directory._apps_ipa(self.rt).signed_in() as call:
                 for group in params["groups"]:
                     if await freeipa.ensure_group(call, group, freeipa.AI_GROUP_DESCRIPTION):
                         made.append(group)
-        except (TimeoutError, httpx.HTTPError, freeipa.Unavailable, RuntimeError) as exc:
-            raise JobError(
-                tr("The Directory refused a change: {reason}", reason=str(exc)[:200])
-            ) from exc
         await self.rt.write({
             "op": "put", "kind": directory.KIND, "id": GROUPS,
             "data": {"binding": params["binding"], "groups": list(params["groups"])},
@@ -145,9 +140,10 @@ class Groups:
         return {"made": made}
 
     async def verify(self, params: dict[str, Any], ctx: Context, result: dict[str, Any]) -> bool:
-        async with asyncio.timeout(60), directory._apps_ipa(self.rt).signed_in() as call:
-            for group in params["groups"]:
-                await call("group_show", [group], {})
+        with directory.explained(60):
+            async with asyncio.timeout(60), directory._apps_ipa(self.rt).signed_in() as call:
+                for group in params["groups"]:
+                    await call("group_show", [group], {})
         return True
 
     async def rollback(self, params: dict[str, Any], ctx: Context, result: dict[str, Any]) -> None:
@@ -189,17 +185,14 @@ class AddGroup:
                     "data": {"group": group},
                 })  # fmt: skip
         else:
-            try:
+            with directory.explained(60):
                 async with asyncio.timeout(60), directory._apps_ipa(self.rt).signed_in() as call:
                     made = await freeipa.ensure_group(call, group, params["description"])
-            except (TimeoutError, httpx.HTTPError, freeipa.Unavailable, RuntimeError) as exc:
-                raise JobError(
-                    tr("The Directory refused a change: {reason}", reason=str(exc)[:200])
-                ) from exc
         return {"created": made}
 
     async def verify(self, params: dict[str, Any], ctx: Context, result: dict[str, Any]) -> bool:
-        return await has_group(self.rt, params["group"])
+        with directory.explained(30):
+            return await has_group(self.rt, params["group"])
 
     async def rollback(self, params: dict[str, Any], ctx: Context, result: dict[str, Any]) -> None:
         return None

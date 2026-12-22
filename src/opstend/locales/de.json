@@ -5957,5 +5957,12 @@
  "Only an application that never started can be discarded. Remove it on its page instead.": "Nur eine Anwendung, die nie gestartet wurde, kann verworfen werden. Entferne sie stattdessen auf ihrer Seite.",
  "A job still waits to start {name}. Reject it first.": "Ein Auftrag wartet noch darauf, {name} zu starten. Lehne ihn zuerst ab.",
  "Withdrawn": "Zurückgezogen",
- "Not run": "Nicht ausgeführt"
+ "Not run": "Nicht ausgeführt",
+ "The Directory did not answer within {seconds} second. Check that it is running, then try again.": "Das Directory hat nicht innerhalb von {seconds} Sekunde geantwortet. Prüfe, ob es läuft, und versuche es dann erneut.",
+ "The Directory did not answer within {seconds} seconds. Check that it is running, then try again.": "Das Directory hat nicht innerhalb von {seconds} Sekunden geantwortet. Prüfe, ob es läuft, und versuche es dann erneut.",
+ "OpsTend cannot reach the Directory. Check that it is running and that the network lets OpsTend reach it, then try again.": "OpsTend erreicht das Directory nicht. Prüfe, ob es läuft und ob das Netzwerk OpsTend dorthin lässt, und versuche es dann erneut.",
+ "The Directory answered with HTTP status {status}. Check that it is running properly, then try again.": "Das Directory hat mit dem HTTP-Status {status} geantwortet. Prüfe, ob es richtig läuft, und versuche es dann erneut.",
+ "The connection to the Directory broke off ({error}). Check that it is running, then try again.": "Die Verbindung zum Directory ist abgebrochen ({error}). Prüfe, ob es läuft, und versuche es dann erneut.",
+ "The Directory did not accept OpsTend's account. Make OpsTend's account again, then try again.": "Das Directory hat OpsTends Konto nicht angenommen. Lege OpsTends Konto neu an und versuche es dann erneut.",
+ "The Directory's certificate or OpsTend's account could not be checked. Check the Directory's connection, then try again.": "Das Zertifikat des Directory oder OpsTends Konto ließ sich nicht prüfen. Prüfe die Verbindung zum Directory und versuche es dann erneut."
 }
