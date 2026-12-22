@@ -172,10 +172,14 @@ MikroTik (they read; see *Built*), QDevice and ZFS replication, acceptance on re
 
 **Servers and applications maintain themselves**
 
-- [ ] **Extend host-update rollback on bare metal and ZFS roots.** Verify Ubuntu
-  24.04 with ZFSBootMenu on physical hardware and add recovery for unsupported boot
-  layouts. Recovery when the agent stays unreachable still needs console access.
-  [Issue #215](https://github.com/grethel-labs/opstend/issues/215)
+- **Host-update rollback on bare metal and ZFS roots: waits for hardware.** Ubuntu
+  24.04 with ZFSBootMenu is built and passed in a lab VM
+  ([operations](docs/operations.md#zfsbootmenu-on-ubuntu-2404)). It is not verified on
+  physical hardware, and there is no machine to verify it on, so this is not worked on
+  now: neither the acceptance nor recovery for other boot layouts. Recovery when the
+  agent stays unreachable still needs console access. Closed as
+  [issue #215](https://github.com/grethel-labs/opstend/issues/215); it opens again
+  when a physical test machine exists.
 - [ ] **Applications in Proxmox containers and VMs.** Every operation on an
   application's containers goes through one runtime interface (`workloads/backends`),
   with Podman as its first backend. Proxmox LXC from OCI images is the second (an
