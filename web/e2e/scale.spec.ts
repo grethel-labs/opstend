@@ -1,29 +1,50 @@
 import { expect, test } from "@playwright/test";
 
 // 200 machines with 800 VMs and containers and 50 applications (`opstend demo --scale
-// 200`): every page is there within a few seconds, the map included. Measured on a
-// laptop: 0.1-1.2 s per page, 1 s for the map with every VM.
+// 200`): every page is there quickly, the map included.
 //
 // "There" means: its heading, and no part of it still loading. Not "the network is
 // idle": the demo keeps sending live events, each page loads its data again up to
 // once a second, so the 500 ms without a request that Playwright waits for may not
 // come although the page has long been shown.
-const PAGES = [
-  "/", "/infra", "/hosts/linux:srv-007", "/apps", "/apps/app-07", "/security", "/updates",
-  "/jobs", "/network", "/cluster", "/network/topology",
-  "/network/topology?layers=physical,network",
+//
+// How quick is measured as work, not as waiting: the time the browser's main thread
+// spends on the page (scripts, layout, painting; CDP `Performance.getMetrics`,
+// `TaskDuration`) from the start of the navigation until the page is there. A busy
+// runner stretches the wall time of a page several times over (6.9 s once against
+// 1.9 s alone, #513) but hardly the work. A page that becomes slow (work that grows
+// with the square of the machines, a render per event) does show up in it. Wall
+// time only guards against a page that never arrives.
+// Seconds of main-thread work each page may take. Measured alone: 0.01-0.1 s for most
+// pages, 0.2 s for the map and 0.5 s with the physical and network layers (the usual
+// count is in each test's report). About ten times that, never less than 0.5 s, so a
+// slow runner does not trip it but a page whose work grew by an order of magnitude does.
+const PAGES: [string, number][] = [
+  ["/", 0.5], ["/infra", 0.5], ["/hosts/linux:srv-007", 0.5], ["/apps", 0.5], ["/apps/app-07", 0.5],
+  ["/security", 1], ["/updates", 0.5], ["/jobs", 0.5], ["/network", 0.5], ["/cluster", 0.5],
+  ["/network/topology", 2], ["/network/topology?layers=physical,network", 4],
 ];
+const NEVER_ARRIVES = 30_000;
 
-for (const path of PAGES) {
+for (const [path, limit] of PAGES) {
   test(`${path} is quick with 200 machines`, async ({ page }) => {
     await page.goto("/");
     await page.locator("main h1").first().waitFor();
-    const started = Date.now();
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send("Performance.enable");
+    const busy = async () => {
+      const { metrics } = await cdp.send("Performance.getMetrics");
+      return metrics.find((m) => m.name === "TaskDuration")!.value;
+    };
+    const before = await busy();
     await page.goto(`/#${path}`);
     await page.locator("main h1").first().waitFor();
     if (path.startsWith("/network/topology")) await page.locator("main svg[aria-label]").first().waitFor();
-    await expect(page.locator("main").getByTestId("loading")).toHaveCount(0, { timeout: 6000 });
-    expect(Date.now() - started, path).toBeLessThan(6000);
+    await expect(page.locator("main").getByTestId("loading")).toHaveCount(0, { timeout: NEVER_ARRIVES });
+    const work = (await busy()) - before;
+    test.info().annotations.push({ type: "main-thread work", description: `${work.toFixed(2)} s` });
+    console.log(`${path}: ${work.toFixed(2)} s of main-thread work`);
+    expect(work, `${path}: seconds of main-thread work`).toBeLessThan(limit);
   });
 }
 
