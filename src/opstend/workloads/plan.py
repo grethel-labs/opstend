@@ -1149,8 +1149,8 @@ def _data_follows(w: Workload, plan: list[Command], start: bool) -> list[Command
             out.append(command)
             continue
         # `--replace` removes the container there is: its range is noted first, where
-        # nothing is recorded yet (a volume of an older OpsTend).
-        out.append(_note_owner(w, container, owned[container]))
+        # nothing is recorded yet (a volume of an older OpsTend), and its data closed.
+        out.append(_close_data(w, container, owned[container]))
         if run >= 0:  # `podman run --detach`: create it, then start it below
             command.argv = [*argv[:run], "create", *argv[run + 2 :]]
             command.describe = tr("Create {service}", service=_service_of(w, container))
@@ -1176,14 +1176,31 @@ def _data_follows(w: Workload, plan: list[Command], start: bool) -> list[Command
 
 
 def _note_owner(w: Workload, container: str, volumes: list[str]) -> Command:
-    """Record the range a container's volumes follow, if nothing is recorded yet; without
-    the container, or when it fails, nothing is lost: making the container again then
-    says that the range is unknown (`volume_owner.follow`)."""
+    """Before a container goes: record the range its volumes follow, if nothing is
+    recorded yet. Without the container, or when it fails, nothing is lost: making the
+    container again then says that the range is unknown (`volume_owner.follow`)."""
     return Command(
         [OPSTEND, "volume-owner"],
         tr("Note who owns the data of {service}", service=_service_of(w, container)),
         stdin_text=volume_owner_request("remember", container, volumes),
         check=False,
+    )
+
+
+def _close_data(w: Workload, container: str, volumes: list[str]) -> Command:
+    """Before a container is made: note its range, then close its volumes to every
+    container until `follow` gave them to the new one (`volume_owner.close`), so that a
+    start in between (a reboot, `--restart=always`) cannot write beside half-moved data.
+    If the plan fails before anything moved, they open again as they were."""
+    return Command(
+        [OPSTEND, "volume-owner"],
+        tr(
+            "Close the data of {service} until its container is ready",
+            service=_service_of(w, container),
+        ),
+        stdin_text=volume_owner_request("prepare", container, volumes),
+        undo=[OPSTEND, "volume-owner"],
+        undo_stdin=volume_owner_request("open", container, volumes),
     )
 
 

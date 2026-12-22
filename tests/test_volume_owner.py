@@ -140,13 +140,13 @@ def test_a_shifted_range_gets_the_data_back(tmp_path):
     disk = FakeDisk(owners_in(OLD, inside) | {n["outside"]: (0, 0)})
     records = Records(tmp_path / "records")
     records.keep(v, OLD)
-    assert vo.follow(v, NEW, records, disk, nobody_runs) == {"moved": 5}
+    assert vo.follow(v, NEW, records, disk, nobody_runs) == {"moved": 5, "left": 0}
     assert disk.owners == owners_in(NEW, inside) | {n["outside"]: (0, 0)}
     assert disk.owners[n["outside"]] == (0, 0), "the file a link points to is not touched"
     assert records.owner(v) == NEW
     # The same range again: nothing to do, nothing walked.
     again = FakeDisk(disk.owners)
-    assert vo.follow(v, NEW, records, again, nobody_runs) == {"moved": 0}
+    assert vo.follow(v, NEW, records, again, nobody_runs) == {"moved": 0, "left": 0}
     assert again.changes == 0
 
 
@@ -208,7 +208,7 @@ def test_without_a_record_nothing_is_guessed(tmp_path):
     assert disk.changes == 0 and records.owner(v) is None
     # A new volume (only the host's root owns its folder) is simply recorded.
     fresh = volume(tmp_path / "fresh", "opstend-notes-fresh")
-    assert vo.follow(fresh, NEW, records, FakeDisk(), nobody_runs) == {"moved": 0}
+    assert vo.follow(fresh, NEW, records, FakeDisk(), nobody_runs) == {"moved": 0, "left": 0}
     assert records.owner(fresh) == NEW
 
 
@@ -248,6 +248,79 @@ def test_nothing_moves_while_a_container_uses_the_volume(tmp_path):
         refused.value.reason == "in_use" and "notes-backup-1" in refused.value.details["containers"]
     )
     assert disk.changes == 0 and records.owner(v) == OLD
+
+
+def closed_folder(disk: FakeDisk, n: dict[str, int]) -> bool:
+    """Nobody may enter: root of the host owns the volume's folder, mode 000."""
+    return disk.owners[n["."]] == (0, 0) and disk.modes[n["."]] == 0
+
+
+def test_a_volume_is_closed_until_its_new_container_has_its_data(tmp_path):
+    """A reboot between making the container and moving its data: Podman starts the
+    container (`--restart=always`), but its data is closed to it, so it cannot write
+    beside files of the old range. The next `follow` moves them and opens the folder,
+    with its owner in the new range and its mode as before."""
+    v, n = tree(tmp_path)
+    (tmp_path / "vol").chmod(0o750)
+    inside = {n["."]: 70, n["db"]: 70, n["data"]: 70}
+    disk = FakeDisk(owners_in(OLD, inside))
+    records = Records(tmp_path / "records")
+    records.keep(v, OLD)
+    assert vo.close(v, records, disk) == {"closed": True}
+    assert closed_folder(disk, n)
+    assert vo.close(v, records, disk) == {"closed": False}, "closing twice keeps the first"
+    assert records.closed(v)["uid"] == P + 170
+    vo.follow(v, NEW, records, disk, nobody_runs)
+    assert disk.owners == owners_in(NEW, inside)
+    assert disk.modes[n["."]] == 0o750 and records.closed(v) is None
+
+
+def test_a_move_cut_off_keeps_the_volume_closed_and_the_next_run_opens_it(tmp_path):
+    v, n = tree(tmp_path)
+    inside = {n["."]: 0, n["db"]: 70, n["data"]: 70, n["config"]: 0, n["out"]: 70}
+    records = Records(tmp_path / "records")
+    records.keep(v, OLD)
+    broken = FakeDisk(owners_in(OLD, inside), stop_after=3)
+    vo.close(v, records, broken)
+    broken.changes = 0  # closing counted two changes
+    with pytest.raises(Stop):
+        vo.follow(v, NEW, records, broken, nobody_runs)
+    assert closed_folder(broken, n), "half moved: still closed to every container"
+    with pytest.raises(Refused) as refused:
+        vo.open_again(v, records, broken)  # the plan's undo opens nothing half done
+    assert refused.value.reason == "moving" and closed_folder(broken, n)
+    finish = FakeDisk(broken.owners)
+    finish.modes = dict(broken.modes)
+    vo.follow(v, NEW, records, finish, nobody_runs)
+    assert finish.owners == owners_in(NEW, inside)
+    assert records.closed(v) is None and records.moving(v) is None
+
+
+def test_a_plan_that_failed_before_any_move_opens_the_volume_as_it_was(tmp_path):
+    v, n = tree(tmp_path)
+    (tmp_path / "vol").chmod(0o700)
+    disk = FakeDisk(owners_in(OLD, {n["."]: 0}))
+    records = Records(tmp_path / "records")
+    vo.close(v, records, disk)
+    assert closed_folder(disk, n)
+    vo.open_again(v, records, disk)
+    assert disk.owners[n["."]] == (P + 100, P + 100) and disk.modes[n["."]] == 0o700
+    assert vo.open_again(v, records, disk) == {"closed": False}  # nothing closed: nothing
+
+
+def test_an_inode_used_again_by_another_file_is_left_as_it_is(tmp_path):
+    """The list of a cut-off move names inodes. One that now has an owner that is
+    neither the listed one nor the new one is another file: it stays, and is counted."""
+    v, n = tree(tmp_path)
+    plan = {
+        str(n["data"]): [P + 5070, P + 5070, -1, {}, P + 170, P + 170],
+        str(n["config"]): [P + 5000, P + 5000, 0o4755, {}, P + 100, P + 100],
+    }
+    disk = FakeDisk({n["data"]: (P + 170, P + 170), n["config"]: (P + 5033, P + 5033)})
+    with vo._root(v.folder) as root:
+        assert vo.apply(root, plan, disk) == (1, 1)
+    assert disk.owners[n["config"]] == (P + 5033, P + 5033)
+    assert n["config"] not in disk.modes, "no set-user-ID on a file that was not listed"
 
 
 def acl(*entries: tuple[int, int, int]) -> bytes:
@@ -416,10 +489,13 @@ def test_a_container_with_data_is_created_given_its_data_and_only_then_started()
         create = next(
             i for i, a in enumerate(argv) if a[:2] == ["podman", "create"] and container in a
         )
-        # `--replace` removes the container there is: its range is noted before.
-        assert argv[create - 1] == [OPSTEND, "volume-owner"]
-        assert json.loads(plan[create - 1].stdin_text)["action"] == "remember"
-        assert not plan[create - 1].check
+        # `--replace` removes the container there is: its range is noted and its data
+        # closed before; a failed plan opens it again.
+        prepare = plan[create - 1]
+        assert prepare.argv == [OPSTEND, "volume-owner"] and prepare.check
+        assert json.loads(prepare.stdin_text)["action"] == "prepare"
+        assert prepare.undo == [OPSTEND, "volume-owner"]
+        assert json.loads(prepare.undo_stdin)["action"] == "open"
         follow = create + 1
         assert argv[follow] == [OPSTEND, "volume-owner"]
         assert json.loads(plan[follow].stdin_text) == {
@@ -487,11 +563,14 @@ async def test_a_refused_move_stops_the_plan_with_a_sentence():
     from test_backups import app
 
     ran = []
+    asked = []
 
     class Host:
         async def run(self, argv, **kw):
             ran.append(argv)
             if argv[1:] == ["volume-owner"]:
+                asked.append(json.loads(kw["input_data"])["action"])
+            if asked[-1:] == ["follow"] and argv[1:] == ["volume-owner"]:
                 said = json.dumps({"refused": "unknown", "path": "base/1"})
                 return Result(argv, 3, "", said)
             return Result(argv, 0, "", "")
@@ -501,3 +580,19 @@ async def test_a_refused_move_stops_the_plan_with_a_sentence():
     assert "notes-db" in str(failed.value) and "changed nothing" in str(failed.value)
     assert not any(a[:2] == ["podman", "start"] for a in ran), "it never started"
     assert ["podman", "rm", "-f", "notes-db"] in ran, "what was made is undone"
+    assert asked == ["prepare", "follow", "open"], "and the closed data is opened again"
+
+
+def test_without_its_container_only_the_applications_own_volume_is_closed(monkeypatch, tmp_path):
+    v = facts(monkeypatch, tmp_path)
+    monkeypatch.setattr(vo, "container_facts", lambda c: None)  # not made yet
+    records, disk = Records(tmp_path / "records"), FakeDisk()
+    ask = {"action": "prepare", "container": "notes-db", "volumes": [v.name]}
+    assert vo.handle(ask, records, disk) == {"volumes": {v.name: {"closed": True}}}
+    with pytest.raises(Refused):
+        vo.handle({**ask, "container": "other-db"}, records, disk)
+    with pytest.raises(Refused):
+        vo.handle({**ask, "action": "follow"}, records, disk)  # follow needs the container
+    assert vo.handle({**ask, "action": "open"}, records, disk) == {
+        "volumes": {v.name: {"closed": False}}
+    }

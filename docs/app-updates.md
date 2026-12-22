@@ -247,7 +247,10 @@ it. A container made again (an update, going back, a stop and start, a rebuild) 
 another range, because ranges freed meanwhile shift where the next one fits. So OpsTend
 creates the container, moves the volume's files from the range it recorded to the new
 one (each file keeps its user and group inside the container, set-ID bits, file
-capabilities and ACLs come along), and only then starts it. When step 4 has run, a short
+capabilities and ACLs come along), and only then starts it. Until then the volume is
+closed to every container, so a start in between (after a reboot, for example) cannot
+write beside half-moved files; a move cut off halfway is finished the next time the
+container is made. When step 4 has run, a short
 check writes and removes a file in each volume as root of the container; if that fails,
 the update counts as failed and goes back (step 5). Where nothing recorded the range
 (data that already belongs to a range nobody wrote down), OpsTend changes nothing and

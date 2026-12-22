@@ -263,7 +263,10 @@ Anhalten und Starten, ein Neuaufbau) kann einen anderen Bereich bekommen, weil
 zwischendurch frei gewordene Bereiche verschieben, wo der nächste hinpasst. Darum legt
 OpsTend den Container an, verschiebt die Dateien des Volumes vom aufgezeichneten Bereich
 in den neuen (jede Datei behält ihren Benutzer und ihre Gruppe im Container,
-Set-ID-Bits, Datei-Capabilities und ACLs kommen mit) und startet ihn erst dann. Nach
+Set-ID-Bits, Datei-Capabilities und ACLs kommen mit) und startet ihn erst dann. Bis
+dahin ist das Volume für jeden Container verschlossen, damit ein Start dazwischen (etwa
+nach einem Neustart) nicht neben halb verschobene Dateien schreibt; eine mittendrin
+abgebrochene Verschiebung wird beim nächsten Anlegen des Containers fertig. Nach
 Schritt 4 schreibt und löscht eine kurze Prüfung als Root des Containers eine Datei in
 jedem Volume; scheitert das, gilt das Update als fehlgeschlagen und geht zurück
 (Schritt 5). Wo nichts den Bereich aufgezeichnet hat (Daten, die schon einem Bereich

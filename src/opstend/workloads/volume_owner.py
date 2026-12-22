@@ -274,11 +274,16 @@ def _opened(entry: Entry) -> Iterator[int | None]:
 # --- what to change, then changing it -----------------------------------------------------
 
 
-def survey(root: int, old: Maps, new: Maps, disk: Disk) -> dict[str, list[Any]]:
-    """Where every inode goes, by inode number: [uid, gid, mode or -1, {xattr: hex}].
-    Only inodes that change are listed. Raises `Refused` before anything changed."""
+def survey(
+    root: int, old: Maps, new: Maps, disk: Disk, closed: bool = False
+) -> dict[str, list[Any]]:
+    """Where every inode goes, by inode number: [uid, gid, mode or -1, {xattr: hex}, uid
+    and gid before]. Only inodes that change are listed. Raises `Refused` before anything
+    changed. A `closed` volume's own folder is left out: it moves when it opens."""
     out: dict[str, list[Any]] = {}
     for entry in _tree(root):
+        if closed and entry.parent is None:
+            continue
         uid, gid = disk.owner(entry.info)
         to_uid = shift(uid, old.uid, new.uid, entry.path)
         to_gid = shift(gid, old.gid, new.gid, entry.path)
@@ -299,18 +304,24 @@ def survey(root: int, old: Maps, new: Maps, disk: Disk) -> dict[str, list[Any]]:
             continue
         mode = entry.info.st_mode
         keep = stat.S_IMODE(mode) if mode & (stat.S_ISUID | stat.S_ISGID) else -1
-        out[str(entry.info.st_ino)] = [to_uid, to_gid, keep, extra]
+        out[str(entry.info.st_ino)] = [to_uid, to_gid, keep, extra, uid, gid]
     return out
 
 
-def apply(root: int, plan: dict[str, list[Any]], disk: Disk) -> int:
-    """Give every listed inode its new owner; doing it twice changes nothing more."""
-    changed = 0
+def apply(root: int, plan: dict[str, list[Any]], disk: Disk) -> tuple[int, int]:
+    """Give every listed inode its new owner; doing it twice changes nothing more. An
+    inode whose owner is neither the one listed before nor the new one is not the file
+    that was listed (its number was used again): it stays, and is counted.
+    Returns (changed, left as they were)."""
+    changed = skipped = 0
     for entry in _tree(root):
         target = plan.get(str(entry.info.st_ino))
         if target is None:
             continue
-        uid, gid, mode, extra = target
+        uid, gid, mode, extra, before_uid, before_gid = target
+        if disk.owner(entry.info) not in ((before_uid, before_gid), (uid, gid)):
+            skipped += 1
+            continue
         with _opened(entry) as fd:
             handle = root if entry.parent is None else fd
             if handle is not None:
@@ -323,16 +334,24 @@ def apply(root: int, plan: dict[str, list[Any]], disk: Disk) -> int:
             elif entry.parent is not None:
                 disk.chown_at(entry.parent, entry.name, entry.info, uid, gid)
         changed += 1
-    return changed
+    return changed, skipped
 
 
-def foreign(root: int, maps: Maps, disk: Disk) -> str | None:
-    """The first file that belongs to a container range other than `maps`, if any."""
+def _fits(uid: int, gid: int, maps: Maps) -> bool:
+    return not (in_pool(uid) and _inside(uid, maps.uid) is None) and not (
+        in_pool(gid) and _inside(gid, maps.gid) is None
+    )
+
+
+def foreign(root: int, maps: Maps, disk: Disk, closed: dict[str, Any] | None = None) -> str | None:
+    """The first file that belongs to a container range other than `maps`, if any. Of
+    a `closed` volume its own folder counts with the owner it had before."""
     for entry in _tree(root):
-        uid, gid = disk.owner(entry.info)
-        if (in_pool(uid) and _inside(uid, maps.uid) is None) or (
-            in_pool(gid) and _inside(gid, maps.gid) is None
-        ):
+        if closed is not None and entry.parent is None:
+            uid, gid = closed["uid"], closed["gid"]
+        else:
+            uid, gid = disk.owner(entry.info)
+        if not _fits(uid, gid, maps):
             return entry.path
     return None
 
@@ -403,15 +422,28 @@ class Records:
         data = _read(self._path(v.name, "moving"))
         return data if data and data.get("created") == v.created else None
 
-    def start_move(self, v: Volume, to: Maps, plan: dict[str, list[Any]]) -> None:
+    def start_move(self, v: Volume, to: Maps, plan: dict[str, list[Any]], **more: Any) -> None:
         _write(
-            self._path(v.name, "moving"), {"created": v.created, "to": to.as_json(), "plan": plan}
+            self._path(v.name, "moving"),
+            {"created": v.created, "to": to.as_json(), "plan": plan, **more},
         )
 
     def end_move(self, v: Volume, to: Maps) -> None:
         self.keep(v, to)
         with contextlib.suppress(FileNotFoundError):
             self._path(v.name, "moving").unlink()
+
+    def closed(self, v: Volume) -> dict[str, Any] | None:
+        """How the volume's own folder was before it was closed, if it is closed."""
+        data = _read(self._path(v.name, "closed"))
+        return data if data and data.get("created") == v.created else None
+
+    def keep_closed(self, v: Volume, folder: dict[str, Any]) -> None:
+        _write(self._path(v.name, "closed"), {**folder, "created": v.created})
+
+    def opened(self, v: Volume) -> None:
+        with contextlib.suppress(FileNotFoundError):
+            self._path(v.name, "closed").unlink()
 
 
 @contextlib.contextmanager
@@ -423,36 +455,98 @@ def _root(folder: str) -> Iterator[int]:
         os.close(fd)
 
 
+def close(v: Volume, records: Records, disk: Disk) -> dict[str, Any]:
+    """Before the container is made again: take the volume's own folder away from every
+    container (root of the host owns it, nobody may enter) until `follow` gave the files
+    to the new range. Whatever starts meanwhile (Podman after a reboot, `--restart`)
+    then finds its data closed instead of writing beside half-moved files. How the
+    folder was is written down first; closing twice keeps the first."""
+    with records.locked(v.name), _root(v.folder) as root:
+        if records.closed(v) is not None:
+            return {"closed": False}
+        info = os.fstat(root)
+        uid, gid = disk.owner(info)
+        attrs = {k: x.hex() for k, x in disk.xattrs(root).items() if k != CAPABILITY}
+        records.keep_closed(v, {"uid": uid, "gid": gid, "mode": stat.S_IMODE(info.st_mode),
+                                "xattrs": attrs})  # fmt: skip
+        disk.chown_fd(root, info, 0, 0)
+        disk.chmod_fd(root, 0)
+        return {"closed": True}
+
+
+def _reopen(v: Volume, root: int, records: Records, disk: Disk) -> None:
+    folder = records.closed(v)
+    if folder is None:
+        return
+    disk.chown_fd(root, os.fstat(root), folder["uid"], folder["gid"])
+    for name, value in folder.get("xattrs", {}).items():
+        disk.set_xattr(root, name, bytes.fromhex(value))
+    disk.chmod_fd(root, folder["mode"])
+    records.opened(v)
+
+
+def _moved_folder(folder: dict[str, Any], old: Maps, new: Maps) -> dict[str, Any]:
+    """A closed folder as it is to open in the new range."""
+    attrs = {k: shift_acl(bytes.fromhex(x), old, new, ".").hex()
+             for k, x in folder.get("xattrs", {}).items()}  # fmt: skip
+    return {
+        "uid": shift(folder["uid"], old.uid, new.uid, "."),
+        "gid": shift(folder["gid"], old.gid, new.gid, "."),
+        "mode": folder["mode"],
+        "xattrs": attrs,
+    }
+
+
+def open_again(v: Volume, records: Records, disk: Disk) -> dict[str, Any]:
+    """Undo `close` when nothing was moved (a plan that failed before). While a move is
+    half done the volume stays closed: the next `follow` finishes it."""
+    with records.locked(v.name), _root(v.folder) as root:
+        if records.moving(v) is not None:
+            raise Refused("moving")
+        _reopen(v, root, records, disk)
+        return {"closed": False}
+
+
 def follow(
     v: Volume, new: Maps, records: Records, disk: Disk, in_use: Callable[[], list[str]]
 ) -> dict[str, Any]:
     """Make the volume's files follow `new`: finish a move that was interrupted, then
-    move from the recorded range. Without a record nothing is guessed: the files must
-    already follow `new` (a new volume, or the same range again)."""
+    move from the recorded range, then open the volume (`close`). Without a record
+    nothing is guessed: the files must already follow `new` (a new volume, or the same
+    range again). A refusal leaves a closed volume closed."""
     check_pool(new)
     with records.locked(v.name), _root(v.folder) as root:
-        moved = 0
+        moved = skipped = 0
         started = records.moving(v)
         if started is not None:
             _not_in_use(in_use)
-            moved += apply(root, started["plan"], disk)
+            done, left = apply(root, started["plan"], disk)
+            moved, skipped = moved + done, skipped + left
+            if "folder" in started:
+                records.keep_closed(v, started["folder"])
             records.end_move(v, Maps.parse(started["to"]))
         old = records.owner(v)
-        if old == new:
-            return {"moved": moved}
+        folder = records.closed(v)
         if old is None:
             _not_in_use(in_use)
-            if (path := foreign(root, new, disk)) is not None:
+            if (path := foreign(root, new, disk, folder)) is not None:
                 raise Refused("unknown", path=path)
             records.keep(v, new)
-            return {"moved": moved}
-        check_pool(old)
-        _not_in_use(in_use)
-        plan = survey(root, old, new, disk)  # refuses before anything changed
-        records.start_move(v, new, plan)
-        moved += apply(root, plan, disk)
-        records.end_move(v, new)
-        return {"moved": moved}
+        elif old != new:
+            check_pool(old)
+            _not_in_use(in_use)
+            plan = survey(root, old, new, disk, closed=folder is not None)  # refuses first
+            moving: dict[str, Any] = {}
+            if folder is not None:
+                moving["folder"] = _moved_folder(folder, old, new)
+            records.start_move(v, new, plan, **moving)
+            done, left = apply(root, plan, disk)
+            moved, skipped = moved + done, skipped + left
+            if folder is not None:
+                records.keep_closed(v, moving["folder"])
+            records.end_move(v, new)
+        _reopen(v, root, records, disk)
+        return {"moved": moved, "left": skipped}
 
 
 def remember(v: Volume, maps: Maps, records: Records, disk: Disk) -> dict[str, Any]:
@@ -464,7 +558,7 @@ def remember(v: Volume, maps: Maps, records: Records, disk: Disk) -> dict[str, A
         if records.owner(v) is not None or records.moving(v) is not None:
             return {"recorded": False}
         with _root(v.folder) as root:
-            if foreign(root, maps, disk) is not None:
+            if foreign(root, maps, disk, records.closed(v)) is not None:
                 return {"recorded": False}
         records.keep(v, maps)
         return {"recorded": True}
@@ -533,16 +627,26 @@ def running_with(volume: str) -> list[str]:
     return out.stdout.split()
 
 
+ACTIONS = ("prepare", "follow", "remember", "open")
+
+
 def handle(
     request: dict[str, Any], records: Records | None = None, disk: Disk | None = None
 ) -> dict[str, Any]:
-    """`{"action": "follow" | "remember", "container": name, "volumes": [names]}`."""
+    """`{"action": …, "container": name, "volumes": [names]}`, actions:
+
+    * ``prepare`` before the container is made: `remember` while it still exists, then
+      `close` each volume;
+    * ``follow`` after it was made, before it starts;
+    * ``remember`` before it is removed;
+    * ``open`` undoes `prepare` when the plan failed before anything moved.
+    """
     import re
 
     records, disk = records or Records(), disk or Disk()
     action, container = request.get("action"), str(request.get("container", ""))
     volumes = request.get("volumes")
-    if action not in ("follow", "remember") or not re.fullmatch(CONTAINER, container):
+    if action not in ACTIONS or not re.fullmatch(CONTAINER, container):
         raise Refused("request")
     if (
         not isinstance(volumes, list)
@@ -551,32 +655,38 @@ def handle(
     ):
         raise Refused("request")
     facts = container_facts(container)
-    if facts is None:
+    if facts is None and action in ("follow", "remember"):
         if action == "remember":
             return {"volumes": {}}  # nothing to remember: the container is gone already
-        raise Refused("request")
-    app, running, maps, mounted = facts
-    if not app:
         raise Refused("request")
     out: dict[str, Any] = {}
     for name in volumes:
         found = volume_facts(name)
-        if (
-            found is None
-            or found[0] != app
-            or name not in mounted
-            or not name.startswith(f"opstend-{app}-")
-        ):
+        if found is None or not name.startswith(f"opstend-{found[0]}-") or not found[0]:
             raise Refused("request", volume=name)
-        v = found[1]
-        if action == "remember":
-            out[name] = remember(v, maps, records, disk)
+        app, v = found
+        if facts is not None and (facts[0] != app or name not in facts[3]):
+            raise Refused("request", volume=name)
+        if facts is None and not container.startswith(f"{app}-"):
+            # Not made yet (or gone): only its own application's volumes, by name.
+            raise Refused("request", volume=name)
+        if action == "open":
+            out[name] = open_again(v, records, disk)
             continue
+        if action in ("prepare", "remember") and facts is not None:
+            out[name] = remember(v, facts[2], records, disk)
+        if action == "prepare":
+            out[name] = {**out.get(name, {}), **close(v, records, disk)}
+        if action != "follow":
+            continue
+        if facts is None:
+            raise Refused("request")
+        running = facts[1]
 
-        def in_use(name: str = name) -> list[str]:
+        def in_use(name: str = name, running: bool = running) -> list[str]:
             return [*running_with(name), *([container] if running else [])]
 
-        out[name] = follow(v, maps, records, disk, in_use)
+        out[name] = follow(v, facts[2], records, disk, in_use)
     return {"volumes": out}
 
 
@@ -618,6 +728,11 @@ def explain(stderr: str, service: str) -> str:
         return tr(
             "The data of {service} could not be given to its new container: other containers use it right now ({containers}). Try again when they are done.",
             service=service, containers=str(said.get("containers", ""))[:200] or "–",
+        )  # fmt: skip
+    if reason == "moving":
+        return tr(
+            "The data of {service} is only partly given to its new container; it stays closed to every container until that is finished. Start the application again to finish it.",
+            service=service,
         )  # fmt: skip
     if reason == "changed":
         return tr(

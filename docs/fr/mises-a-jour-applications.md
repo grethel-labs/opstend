@@ -272,7 +272,10 @@ reconstruction) peut recevoir une autre plage, car des plages libérées entre-t
 déplacent l'endroit où la suivante trouve sa place. OpsTend crée donc le conteneur,
 déplace les fichiers du volume de la plage enregistrée vers la nouvelle (chaque fichier
 garde son utilisateur et son groupe dans le conteneur ; bits set-ID, capacités de
-fichier et ACL suivent), et seulement ensuite le démarre. Après l'étape 4, une courte
+fichier et ACL suivent), et seulement ensuite le démarre. Jusque-là, le volume est
+fermé à tout conteneur : un démarrage entre-temps (après un redémarrage, par exemple) ne
+peut pas écrire à côté de fichiers à moitié déplacés ; un déplacement interrompu est
+terminé la prochaine fois que le conteneur est créé. Après l'étape 4, une courte
 vérification écrit puis supprime un fichier dans chaque volume en tant que root du
 conteneur ; si elle échoue, la mise à jour compte comme échouée et revient en arrière
 (étape 5). Là où rien n'a enregistré la plage (des données qui appartiennent déjà à une
