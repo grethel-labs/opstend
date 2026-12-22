@@ -2567,6 +2567,12 @@
    ],
    "body": []
   },
+  "POST /api/workloads/{workload_id}/discard": {
+   "required": [
+    "path:workload_id"
+   ],
+   "body": []
+  },
   "POST /api/workloads/{workload_id}/egress": {
    "required": [
     "path:workload_id",

@@ -112,7 +112,7 @@ export function ProgramPage({ id }: { id: string }) {
                 <div className="row between">
                   <span><a href={href(`/apps/${encodeURIComponent(i.workload)}`)}><b>{i.name}</b></a> <span className="muted small">v{i.version}{i.host_name ? ` · ${i.host_name}` : ""}{i.environment === "sandbox" ? ` · ${t("Sandbox")}` : ""}</span></span>
                   {(() => { const st = instanceState(i); return st.notRunning
-                    ? <span className="row"><Pill state="scheduled">{st.label}</Pill><a className="btn small" href={st.jobHref}>{st.jobLabel}</a></span>
+                    ? <span className="row"><Pill state="scheduled">{st.label}</Pill><a className="btn small" href={st.jobHref}>{st.jobLabel}</a>{canAct && st.discardable && <button className="btn small" onClick={() => void attempt(() => api.post(`/api/workloads/${encodeURIComponent(i.workload)}/discard`))}>{t("Discard")}</button>}</span>
                     : <Pill state={i.state === "running" ? "ok" : i.state}>{t(i.state)}</Pill>; })()}
                 </div>
                 {i.update && <UpdateBand instance={i} update={i.update} program={data.id} full />}

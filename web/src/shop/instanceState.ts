@@ -7,9 +7,9 @@ import type { Instance } from "./types";
  */
 export function useInstanceState() {
   const t = useT();
-  return (i: Instance): { label: string | null; notRunning: boolean; jobHref: string; jobLabel: string } => {
+  return (i: Instance): { label: string | null; notRunning: boolean; discardable: boolean; jobHref: string; jobLabel: string } => {
     const workloadHref = href(`/apps/${encodeURIComponent(i.workload)}`);
-    if (i.state !== "draft") return { label: null, notRunning: false, jobHref: workloadHref, jobLabel: t("Open") };
+    if (i.state !== "draft") return { label: null, notRunning: false, discardable: false, jobHref: workloadHref, jobLabel: t("Open") };
     const job = i.job ?? null;
     const jobHref = job ? href(`/jobs/${encodeURIComponent(job.id)}`) : workloadHref;
     const jobLabel = job ? t("Open the job") : t("Open");
@@ -22,6 +22,8 @@ export function useInstanceState() {
       : job.state === "running" || job.state === "verifying" ? t("Starting")
       : job.state === "scheduled" ? t("Planned")
       : t("Not started");
-    return { label, notRunning: true, jobHref, jobLabel };
+    // No job waits to start it: a person may clear it away (the server checks again).
+    const discardable = !job || ["rejected", "failed", "cancelled", "rolled_back"].includes(job.state);
+    return { label, notRunning: true, discardable, jobHref, jobLabel };
   };
 }

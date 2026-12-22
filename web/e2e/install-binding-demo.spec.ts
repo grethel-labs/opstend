@@ -1,7 +1,7 @@
 // Installing the demo's media library with the household's key of the film database, against the demo
 // server itself: the preview and the installation take the binding. The test rejects the job (never
-// approves it), so nothing is installed. A rejected installation keeps its draft under the short
-// name, so each run takes a name of its own. Made-up lab values only.
+// approves it), so nothing is installed. A rejected installation clears its draft at once; the
+// short name stays unique per run all the same. Made-up lab values only.
 import { expect, test } from "@playwright/test";
 
 test.use({ serviceWorkers: "block" });
@@ -27,8 +27,8 @@ test("the demo installs with the household's entry: the binding reaches the job,
   await expect(page).toHaveURL(/#\/jobs\//);
   await page.getByRole("button", { name: "Reject" }).click();
   await expect(page.getByText("Rejected").first()).toBeVisible();
-  // Not installed: what is left is the draft of the rejected job, nothing that runs.
+  // Not installed, and not even a draft is left.
   const left = await page.evaluate(async (s) => ((await (await fetch("/api/workloads")).json()) as { id: string; state: string }[])
     .filter((w) => w.id.startsWith(s)).map((w) => w.state), short);
-  expect(left.every((state) => state === "draft")).toBe(true);
+  expect(left).toEqual([]);
 });

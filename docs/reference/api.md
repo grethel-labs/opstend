@@ -313,6 +313,7 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `PUT /api/workloads/{workload_id}/update-policy` | operator | `autonomous` (every offered version is reviewed and a passed one taken over in the maintenance window), `automatic` (fixes install themselves, newer versions ask), `ask` or `off` |
 | `PUT /api/workloads/{workload_id}/backup-policy` | operator | How often the application is backed up, how many are kept and how often one is test-restored |
 | `POST /api/workloads/{workload_id}/actions` | operator | Preview `start`, `stop`, `restart`, `close` (no port reachable any more), `test`, `remove`, `promote` (sandbox to production), `sandbox`, `move` (with `host` and optional fixed `address`), `backup`, or with a `backup` id: `restore`, `verify_backup` and `delete_backup`, or `update` with `images` (service to new image, as offered by `/updates`), or `command` with the id of one of the adapter's actions, or `recover` with `backup` and `host` when the application's host is gone |
+| `POST /api/workloads/{workload_id}/discard` | operator | Clear away an application that never started (a draft whose installation failed, ran out of time or was taken back), so that its short name is free again |
 | `PUT /api/workloads/{workload_id}/network` | operator | Change an application's network rules and paths; returns the job that applies them |
 | `GET /api/workloads/{workload_id}/emergency` | viewer | For an application that is an AI gateway (`applies`): which applications may use its emergency path, the providers a chain can name, and whether it is in use |
 | `POST /api/workloads/{workload_id}/emergency` | operator | Allow an application the emergency path of this gateway for one local model or alias |
@@ -3951,6 +3952,19 @@ Body (`WorkloadAction`):
 | `host` | string |  |  |
 | `address` | string |  |  |
 | `allow_without_trial` | boolean | `false` |  |
+
+### `POST /api/workloads/{workload_id}/discard`
+
+Clear away an application that never started (a draft whose installation failed,
+ran out of time or was taken back), so that its short name is free again. At once,
+without a job: nothing of it exists outside OpsTend. One that a job still waits to
+start is refused: decide that job first.
+
+Role: **operator**.
+
+| Parameter | In | Type | Required |
+| --- | --- | --- | --- |
+| `workload_id` | path | string | yes |
 
 ### `PUT /api/workloads/{workload_id}/network`
 

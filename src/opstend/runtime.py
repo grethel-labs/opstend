@@ -154,6 +154,7 @@ from opstend.vpn.manager import (
 )
 from opstend.workloads import (
     backends,
+    declined,
     emergency,
     engines,
     fence,
@@ -509,6 +510,7 @@ class Runtime:
         )
         self.engine.on_change(self._secrets_follow_job)
         self.engine.on_change(self._secrets_left_behind)
+        self.engine.on_change(self._declined_draft_goes)
         self.audit.subscribe(lambda e: self.publish({"type": "event", "entry": e}))
         # Cut off from every leader, this node looks after its own machine only.
         self.island = island_mode.for_runtime(self)
@@ -2516,6 +2518,15 @@ class Runtime:
             await subscribed.left_behind(self, job)
         except Exception:
             log.warning("secrets of a withdrawn job could not be removed", exc_info=True)
+
+    async def _declined_draft_goes(self, job: Job) -> None:
+        """The draft of an installation a person rejected goes at once (`workloads.declined`)."""
+        if self.raft.role != Role.LEADER:
+            return
+        try:
+            await declined.after_rejection(self, job)
+        except Exception:
+            log.warning("the draft of a rejected installation could not be cleared", exc_info=True)
 
     async def _watch_secrets(self) -> None:
         await asyncio.to_thread(secretstore.watch_sync, self)

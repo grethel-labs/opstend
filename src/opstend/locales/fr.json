@@ -108,7 +108,7 @@
  "A person unseals OpenBao; your phone hears about it.": "Une personne déverrouille OpenBao ; votre téléphone en est averti.",
  "A program for looking for updates is missing. On Arch Linux, install pacman-contrib and fakeroot.": "Il manque un programme pour rechercher les mises à jour. Sous Arch Linux, installez pacman-contrib et fakeroot.",
  "A recovery code works too.": "Un code de récupération fonctionne aussi.",
- "A sandbox {name} exists already. Remove it under Sandboxes, or go back and choose another short name.": "Un bac à sable {name} existe déjà. Supprimez-le sous Bacs à sable, ou revenez en arrière et choisissez un autre nom court.",
+ "A sandbox {name} exists already. Remove or discard it under Sandboxes, or go back and choose another short name.": "Un bac à sable {name} existe déjà. Supprimez-le ou abandonnez-le sous Bacs à sable, ou revenez en arrière et choisissez un autre nom court.",
  "A second factor is already set up.": "Un second facteur est déjà configuré.",
  "A server elsewhere, e.g. a VPS or another site. It connects through a VPN that OpsTend finds or sets up.": "Un serveur ailleurs, par ex. un VPS ou un autre site. Il se connecte par un VPN qu'OpsTend trouve ou met en place.",
  "A shell on {name}. Type @zorec and a question to get help with what you see.": "Un shell sur {name}. Tapez @zorec suivi d'une question pour obtenir de l'aide sur ce que vous voyez.",
@@ -5930,5 +5930,7 @@
  "Zoom in": "Zoom avant",
  "Zoom out": "Zoom arrière",
  "Show all": "Tout afficher",
- "Map. Arrow keys move it, plus and minus zoom, 0 shows everything.": "Carte. Les flèches la déplacent, plus et moins zooment, 0 affiche tout."
+ "Map. Arrow keys move it, plus and minus zoom, 0 shows everything.": "Carte. Les flèches la déplacent, plus et moins zooment, 0 affiche tout.",
+ "Only an application that never started can be discarded.": "Seule une application qui n'a jamais démarré peut être abandonnée.",
+ "A job still waits to start {name}. Reject it first.": "Une tâche attend encore de démarrer {name}. Refusez-la d'abord."
 }
