@@ -291,8 +291,9 @@ decisions.
 excaliplant keeps drawing. The topology enters its nodes in the register from its data
 (kind `node`, actions `open`, `select`), so they are in the index like everything else.
 Marking a node on the drawing needs a way to style one node from outside. excaliplant
-has it since 1.11.0: element hooks (`@hook #id .class`, see its `docs/hooks.md`); OpsTend
-uses 1.15.0. A mark on a node is therefore a class on its hook, no change in excaliplant.
+has it since 1.11.0: element hooks (`@hook #id .class`; code in `src/syntax/hooks.mjs`,
+described in `docs/hooks.md` of excaliplant, added with commit `2b9c6ed`); OpsTend uses
+1.15.0. A mark on a node is therefore a class on its hook, no change in excaliplant.
 
 ## 7. Speed
 
