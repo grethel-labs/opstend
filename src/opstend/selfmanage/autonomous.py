@@ -146,6 +146,11 @@ def _propose(
                 if review.adapter is not None:
                     # The takeover is an adapter update to the version Zorec adapted.
                     step.params["adapter"] = review.adapter.version
+            elif step.action == "vulnerability_data.https" and review.adapter is None:
+                # The managed vulnerability data service, reached without TLS so far. This
+                # switch installs the catalog's version, so it cannot take over a draft.
+                step.params = {**step.params, "review": rid, "adapter": adapter,
+                               "images": images}  # fmt: skip
         return [
             Proposal(
                 category,

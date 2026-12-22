@@ -122,7 +122,12 @@ def vouches(store: Any, job: Any) -> bool:
     (it changes nothing but makes a backup) or the takeover of a review stored as passed,
     with exactly the images and adapter version that review tried, the job of its
     takeover (not one a person rejected), in its category, and with every switch the pass
-    rested on still on. Anything else, also a job with such a key, is not."""
+    rested on still on. Anything else, also a job with such a key, is not.
+
+    The managed vulnerability data service that is reached without TLS is taken over by
+    other steps (`vulndata.adapter_update_steps`); its switch to HTTPS installs the version
+    and is held to the same rules."""
+    from opstend import vulndata
     from opstend.workloads.models import UpdatePolicy, Workload
     from opstend.workloads.reviews import adapt
     from opstend.workloads.reviews.model import review_id
@@ -135,10 +140,16 @@ def vouches(store: Any, job: Any) -> bool:
     action = "app.update.review" if start else "workload.update"
     # Not `source`: a takeover that builds again installs other bytes than were tried.
     allowed = {"workload", "images", "review", "adapter"}
-    for step in job.steps:
-        p = step.params
+    switch = None if start else vulndata.switch_in(store, job.steps)
+    if switch is None and any(step.action != action for step in job.steps):
+        return False
+    if switch is not None and not (switch.get("adapter") and "images" in switch):
+        return False  # without them it installs whatever the catalog has by then
+    # What installs something, or reviews it.
+    judged = [switch] if switch is not None else [step.params for step in job.steps]
+    for p in judged:
         images = dict(p.get("images") or {})
-        if step.action != action or p.get("review") != rid:
+        if p.get("review") != rid:
             return False
         if not start and set(p) - allowed:
             return False  # e.g. `untried`: a takeover always tries a copy again
@@ -166,9 +177,10 @@ def vouches(store: Any, job: Any) -> bool:
     return (
         str(job.category) == category
         and all(on[name] for name in found.relied_on)
-        and all(dict(s.params.get("images") or {}) == found.images for s in job.steps)
-        and all(s.params.get("adapter", "") == _adapter_of(found) for s in job.steps)
-        and (found.adapter is None or all(adapt.found_for(store, s.params) for s in job.steps))
+        and all(dict(p.get("images") or {}) == found.images for p in judged)
+        and all(p.get("adapter", "") == _adapter_of(found) for p in judged)
+        and (switch is None or found.adapter is None)
+        and (found.adapter is None or all(adapt.found_for(store, p) for p in judged))
     )
 
 

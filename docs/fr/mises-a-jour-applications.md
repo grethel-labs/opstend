@@ -232,7 +232,9 @@ de modèles](../model-service.md) qu'utilise Zorec, comme après son installatio
 que celle du [service de données de vulnérabilités](donnees-de-vulnerabilites.md#https).
 Pour le service de données de vulnérabilités en HTTP simple, la mise à jour d'adaptateur
 est le passage à HTTPS sur sa carte : la même tâche, qui relit aussi sa connexion et y
-déplace l'analyse.
+déplace l'analyse. Avec la règle *autonome*, cette tâche porte l'examen sur lequel elle
+repose et n'installe que la version et les images examinées ; une version adaptée par Zorec
+attend ici une personne.
 
 ## Comment se déroule une mise à jour
 

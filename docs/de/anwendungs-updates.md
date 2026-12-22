@@ -226,6 +226,9 @@ Installation, ebenso die des
 [Schwachstellendienstes](schwachstellendaten.md#https). Für den Schwachstellendienst
 auf einfachem HTTP ist das Adapter-Update der Wechsel zu HTTPS auf seiner Karte:
 derselbe Auftrag, der auch seine Verbindung einliest und den Scan darauf umstellt.
+Unter der Regel *autonom* trägt dieser Auftrag die Prüfung, auf der er beruht, und
+installiert nur die geprüfte Version mit den geprüften Images; eine Version, die Zorec
+angepasst hat, wartet hier auf eine Person.
 
 ## Wie ein Update abläuft
 

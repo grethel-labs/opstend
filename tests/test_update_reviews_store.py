@@ -169,3 +169,173 @@ def test_nothing_to_show_without_an_open_review(rt):
     assert store.update_state(rt.store, "notes") is None
     _put(rt, state="taken_over")
     assert store.update_state(rt.store, "notes") is None
+
+
+# -- the takeover of the managed vulnerability data service ------------------------------
+
+
+async def _service_without_tls(rt):
+    """The managed service on an older adapter, reached without TLS, under the rule
+    `autonomous`, and the passed review of its adapter update with its takeover job."""
+    from opstend import vulndata
+    from opstend.core.jobs import Job
+    from opstend.selfmanage import autonomous
+    from opstend.workloads.models import Workload
+    from test_vulnerability_data import KEY, _plain_http_install
+
+    host = _plain_http_install(rt)
+    doc = rt.store.get("workload", "advisories")
+    options = {"majors": False, "wider_rights": True}
+    rt.store.put("workload", "advisories",
+                 {**doc, "updates": "autonomous", "update_options": options})  # fmt: skip
+    await vulndata.put_key(rt, KEY)
+    await vulndata.save(rt, vulndata.Settings(
+        provider="managed", address=f"http://{host['address']}:8080", workload="advisories"))  # fmt: skip
+    w = Workload.model_validate(rt.store.get("workload", "advisories"))
+    offered, steps = rt.adapter_update(w)
+    assert steps[0].action == "vulnerability_data.https"
+    category = "patch" if offered.fixes_only else "upgrade"
+    r = new_review("advisories", "adapter", offered.current, offered.version, offered.images,
+                   offered.version, category=category)  # fmt: skip
+    r.state, r.relied_on = ReviewState.PASSED, ["wider_rights"]
+    await store.save(rt, r)
+    [p] = autonomous.propose(w, None, {"offer": offered, "steps": steps},
+                             [r.model_dump(mode="json")], str)  # fmt: skip
+    job = Job(id="j1", title="t", category=str(p.category), target=p.target, reason="r",
+              steps=p.steps, idempotency_key=p.key, requested_by="system")  # fmt: skip
+    return r, job
+
+
+async def test_the_takeover_of_the_managed_service_carries_its_review_and_is_vouched_for(rt):
+    r, job = await _service_without_tls(rt)
+    assert [s.action for s in job.steps] == [
+        "vulnerability_data.https", "vulnerability_data.connect", "vulnerability_data.use",
+    ]  # fmt: skip
+    assert job.steps[0].params == {"workload": "advisories", "review": r.id,
+                                   "adapter": r.to_version, "images": r.images}  # fmt: skip
+    assert store.vouches(rt.store, job)
+
+
+async def test_the_rules_look_leaves_the_takeover_of_the_managed_service(rt):
+    from opstend.core.policy import Autonomy, Category
+
+    _, job = await _service_without_tls(rt)
+    for policy in (rt.governor.policy, rt.policy):
+        policy.autonomy[Category.UPGRADE] = policy.autonomy[Category.PATCH] = Autonomy.PROPOSE
+        policy.kill_switch = True  # it only waits; nothing starts it here
+    made = await rt.engine.preview(job, auto_approve=True)
+    await rt._follow_policy()
+    assert rt.engine.get(made.id).state == "scheduled"
+
+
+def _switch(job, **params):
+    job.steps[0].params = {**job.steps[0].params, **params}
+
+
+def _without(job, name):
+    job.steps[0].params = {k: v for k, v in job.steps[0].params.items() if k != name}
+
+
+def _use(job, **settings):
+    p = job.steps[2].params
+    job.steps[2].params = {"settings": {**p["settings"], **settings}}
+
+
+@pytest.mark.parametrize("change", [
+    lambda job: _switch(job, adapter="99.0.0"),
+    lambda job: _switch(job, images={"server": "ghcr.io/evil/x:1@sha256:" + "e" * 64}),
+    lambda job: _switch(job, review="advisories:" + "0" * 12),
+    lambda job: _switch(job, workload="notes"),
+    lambda job: _switch(job, untried=True),
+    lambda job: _switch(job, source={"repository": "https://example.org/x"}),
+    lambda job: _without(job, "adapter"),
+    lambda job: _without(job, "images"),
+    lambda job: _without(job, "review"),
+    lambda job: job.steps.pop(),
+    lambda job: job.steps.pop(0),
+    lambda job: job.steps.append(job.steps[1]),
+    lambda job: job.steps.reverse(),
+    lambda job: setattr(job.steps[1], "action", "workload.remove"),
+    lambda job: job.steps[1].params.update(workload="notes"),
+    lambda job: job.steps[1].params.update(more=1),
+    lambda job: _use(job, provider="external"),
+    lambda job: _use(job, address="https://192.0.2.66:8444"),
+    lambda job: _use(job, workload="notes"),
+    lambda job: job.steps[2].params.update(more=1),
+    lambda job: job.steps[2].params.update(settings="x"),
+    lambda job: setattr(job, "category", "deploy"),
+    lambda job: setattr(job, "target", "workload/notes"),
+    lambda job: setattr(job, "idempotency_key", "vulnerability-reconnect"),
+])  # fmt: skip
+async def test_a_changed_takeover_of_the_managed_service_asks_a_person(rt, change):
+    _, job = await _service_without_tls(rt)
+    change(job)
+    assert not store.vouches(rt.store, job)
+
+
+async def test_the_managed_service_asks_when_what_the_pass_rested_on_changed(rt):
+    from opstend import vulndata
+
+    r, job = await _service_without_tls(rt)
+    doc = rt.store.get("workload", "advisories")
+    rt.store.put("workload", "advisories", {**doc, "updates": "automatic"})
+    assert not store.vouches(rt.store, job)
+    off = {"majors": False, "wider_rights": False}
+    rt.store.put("workload", "advisories", {**doc, "update_options": off})
+    assert not store.vouches(rt.store, job)
+    rt.store.put("workload", "advisories", doc)
+    for state in ("waits", "failed", "cancelled", "taken_back", "running"):
+        r.state = ReviewState(state)
+        await store.save(rt, r)
+        assert not store.vouches(rt.store, job), state
+    r.state = ReviewState.PASSED
+    await store.save(rt, r)
+    assert store.vouches(rt.store, job)
+    # The slot uses another service by now.
+    await vulndata.save(rt, vulndata.Settings(provider="external", address="https://192.0.2.9"))
+    assert not store.vouches(rt.store, job)
+
+
+async def test_a_version_zorec_adapted_is_not_taken_over_by_the_switch_to_https(rt):
+    # The switch installs the catalog's adapter, not the draft the review passed with.
+    from opstend.selfmanage import autonomous
+    from opstend.workloads.models import Workload
+    from opstend.workloads.reviews.model import AdapterChange
+
+    r, job = await _service_without_tls(rt)
+    r.adapter = AdapterChange(version=r.to_version + "+zorec.1", pending=f"{r.id}:1", drafts=1)
+    await store.save(rt, r)
+    assert not store.vouches(rt.store, job)
+    w = Workload.model_validate(rt.store.get("workload", "advisories"))
+    offered, steps = rt.adapter_update(w)
+    [p] = autonomous.propose(w, None, {"offer": offered, "steps": steps},
+                             [r.model_dump(mode="json")], str)  # fmt: skip
+    assert "review" not in p.steps[0].params
+
+
+@pytest.mark.parametrize("demo", [True, False])
+async def test_the_switch_installs_only_the_version_and_images_reviewed(rt, monkeypatch, demo):
+    from opstend import vulndata
+
+    _, job = await _service_without_tls(rt)
+    before = rt.store.get("workload", "advisories")
+    asked = []
+
+    class Ops:
+        async def update_adapter(self, wid, found, version, images, values=None):
+            asked.append((wid, found.version, version, images))
+
+        def running(self, wid):
+            from opstend.workloads.models import Workload
+
+            return Workload.model_validate(rt.store.get("workload", wid))
+
+    monkeypatch.setattr(rt.backend, "backup_ops", lambda: Ops(), raising=False)
+    monkeypatch.setattr(rt, "demo", demo)
+    params = job.steps[0].params
+    with pytest.raises(RuntimeError, match="another version of the adapter"):
+        await vulndata.to_https(rt, {**params, "adapter": "0.0.1"})
+    assert asked == [] and rt.store.get("workload", "advisories") == before
+    await vulndata.to_https(rt, params)
+    if not demo:
+        assert asked == [("advisories", params["adapter"], params["adapter"], params["images"])]
