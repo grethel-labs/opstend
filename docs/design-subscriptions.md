@@ -120,7 +120,8 @@ Every entry belongs to the **household** or to one **person**.
 - Household entries are set by administrators.
 - A person's entries are set by that person (*My subscriptions*, like *My API keys*).
   Administrators see that an entry exists and which applications use it, never its
-  value. Everyone else sees the household's entries and their own; that another person
+  value; the user name of a person's entry counts as one (decided 2026-12-22, #576).
+  Everyone else sees the household's entries and their own; that another person
   has an entry for a service is nobody else's business.
 
 ### Where OpsTend looks
@@ -167,7 +168,11 @@ field: the page lists them under *Needs you* and uses none.
   memory of the leading node. In its state it keeps **metadata** (which service, which
   collection, which fields are filled, when changed), never values.
 - Vaultwarden out of reach is not "nothing found": the lookup stops and says so, and
-  the applications keep the values they have.
+  the applications keep the values they have. The same holds while the account sees no
+  collection *Household* (Vaultwarden takes a member's collections away when the role
+  changes).
+- The read made at connecting is the first one: what it finds is followed in the same
+  job, and the next sync reports only what changed since.
 
 ### From the lookup to the application
 

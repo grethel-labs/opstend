@@ -11,9 +11,10 @@ module only picks the applications a change can reach; it never sees a value.
 from __future__ import annotations
 
 import logging
+from collections.abc import Callable, Iterable
 from typing import TYPE_CHECKING
 
-from opstend.i18n import tr
+from opstend.i18n import joined, tr
 from opstend.subscriptions import store, vault
 from opstend.subscriptions.vault import job as vault_job
 
@@ -45,34 +46,49 @@ def reached(rt: Runtime, holder: str, service: str) -> list[str]:
 async def source_changed(rt: Runtime, holder: str, service: str, by: str, reason: str) -> list[str]:
     """One job per application the change reaches whose values now differ (see
     `configure.follow_source`). Answers the ids of the jobs made."""
+    return await _follow(rt, dict.fromkeys(reached(rt, holder, service), reason), by)
+
+
+async def _follow(rt: Runtime, reasons: dict[str, str], by: str) -> list[str]:
+    """One job per application of `reasons` (its id and why) whose values now differ."""
     from opstend.workloads import configure
 
     jobs = []
-    for workload_id in reached(rt, holder, service):
+    for workload_id, reason in reasons.items():
         try:
             made = await configure.follow_source(rt, workload_id, by, reason)
         except Exception as exc:  # one application must not keep the others from following
             log.warning(
-                "subscription change of %s not followed for %s: %s",
-                service, workload_id, type(exc).__name__,
-            )  # fmt: skip
+                "changed subscription not followed for %s: %s", workload_id, type(exc).__name__
+            )
             continue
         if made is not None:
             jobs.append(made)
     return jobs
 
 
+async def followed(
+    rt: Runtime, changed: Iterable[tuple[str, str]], by: str, reason: Callable[[str], str]
+) -> list[str]:
+    """Follow every (holder, service) a read of the password manager named; `reason` words
+    it for a service. An application several of them reach follows once, for all of them:
+    a second job would only replace the first."""
+    services: dict[str, dict[str, None]] = {}  # per application, in order, each once
+    for holder, service in sorted(changed):
+        for workload_id in reached(rt, holder, service):
+            services.setdefault(workload_id, {})[service] = None
+    return await _follow(
+        rt, {w: joined(map(reason, names), " ") for w, names in services.items()}, by
+    )
+
+
 async def synced(rt: Runtime, by: str) -> tuple[vault.SyncResult, list[str]]:
     """Read the password manager now, and follow every entry that changed. Answers the
     read and the ids of the jobs made."""
     found = await vault.sync(rt)
-    jobs = []
-    for holder, service in sorted(found.changed):
-        jobs += await source_changed(
-            rt, holder, service, by,
-            tr("The entry for {service} in the password manager changed.", service=service),
-        )  # fmt: skip
-    return found, jobs
+    return found, await followed(rt, found.changed, by, lambda service: tr(
+        "The entry for {service} in the password manager changed.", service=service
+    ))  # fmt: skip
 
 
 async def tick(rt: Runtime) -> None:

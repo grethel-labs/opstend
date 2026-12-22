@@ -9,10 +9,11 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
+from opstend import i18n
 from opstend.deploy.spec import EnvVar
 from opstend.i18n import tr
 from opstend.workloads.catalog import PLACEHOLDER, Adapter, Setting, SettingType, fill
-from opstend.workloads.models import Workload
+from opstend.workloads.models import Environment, Workload
 
 if TYPE_CHECKING:
     from opstend.runtime import Runtime
@@ -89,6 +90,8 @@ def reconfigured(
             out.settings.pop(name, None)
         else:
             out.settings[name] = value
+        for held in setting.held_as():  # the user name of a person's entry until now
+            out.secrets.pop(held, None)
         for target in setting.targets():
             chosen = [services[target.service]] if target.service else out.services
             for service in chosen:
@@ -97,13 +100,14 @@ def reconfigured(
                     service.env.append(EnvVar(name=target.env, value=str(value)))
     for name, secret_id in secret_ids.items():
         setting = by_name[name]
-        targets = [t.env for t in setting.targets()] or [name]
-        for env in targets:
+        out.settings.pop(name, None)  # plain until now: the household's user name, or typed
+        for env in setting.held_as():
             out.secrets[env] = secret_id
         for target in setting.targets():
             chosen = [services[target.service]] if target.service else out.services
             for service in chosen:
-                if not any(e.name == target.env and e.secret for e in service.env):
+                service.env = [e for e in service.env if e.name != target.env or e.secret]
+                if not any(e.name == target.env for e in service.env):
                     service.env.append(EnvVar(name=target.env, secret=True, required=True))
     known = {s.name: out.settings.get(s.name, "") for s in adapter.settings}
     for spec in adapter.files:
@@ -130,6 +134,8 @@ async def follow_source(rt: Runtime, workload_id: str, by: str, reason: str) -> 
     if doc is None:
         return None
     w = Workload.model_validate(doc)
+    if w.environment == Environment.SANDBOX:
+        return None  # only an application in operation can be changed: the job would fail
     adapter = redefine.definition(w, rt.adapters().get(w.adapter or ""))
     if adapter is None:
         return None
@@ -165,6 +171,7 @@ async def follow_source(rt: Runtime, workload_id: str, by: str, reason: str) -> 
         )  # fmt: skip
         sealed["source"] = taken.sources[name]
         await rt.write({"op": "put", "kind": "secret", "id": secret_ids[name], "data": sealed})
+    where = i18n.joined([reason, *subscribed.said(rt, taken)], " ")
     params = {"workload": w.id, "settings": dict(taken.plain), "secrets": secret_ids,
               "sources": taken.followed}  # fmt: skip
     created = await rt.engine.preview(
@@ -174,7 +181,7 @@ async def follow_source(rt: Runtime, workload_id: str, by: str, reason: str) -> 
             target=f"workload/{w.id}",
             steps=[Step(action="workload.configure", params=params)],
             requested_by=by,
-            reason=reason,
+            reason=where,
             idempotency_key=key,
         )
     )

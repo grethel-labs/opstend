@@ -12,7 +12,8 @@ Without a connected Vaultwarden the lookup starts at 3. OpenBao sealed or out of
 is not "nowhere": `SourceUnavailable` is raised (`.source` "openbao"), so the caller
 says the value waits. The same holds for a connected Vaultwarden that cannot be read
 (`.source` "vault"): there is no quiet fall-back to OpenBao, so no older value replaces
-what an application runs with.
+what an application runs with. A password manager in which OpsTend's account sees no
+household collection counts as one that cannot be read: what is not visible is not gone.
 """
 
 from __future__ import annotations
@@ -33,11 +34,19 @@ FoundIn = Literal["vault-person", "vault-household", "openbao-person", "openbao-
 
 
 class SourceUnavailable(Exception):
-    """A place of the lookup could not be read; the message says why, for a person."""
+    """A place of the lookup could not be read; the message says why, for a person.
+    `needs_you`: it stays so until a person puts the password manager's side in order
+    (the page Subscriptions says how)."""
 
-    def __init__(self, source: Literal["openbao", "vault"], message: str) -> None:
+    def __init__(
+        self, source: Literal["openbao", "vault"], message: str, needs_you: bool = False
+    ) -> None:
         super().__init__(message)
         self.source = source
+        self.needs_you = needs_you
+
+
+NEEDS_YOU = ("setup", "wrong_role", "sign_in_failed")  # states of the password manager
 
 
 @dataclass(frozen=True)
@@ -95,8 +104,14 @@ async def resolve(
                 got = _complete(await vault.find(rt, asked, known), wanted)
             except (VaultUnavailable, SourceUnavailable) as exc:
                 # Only the kind: the original's text may hold an entry of the vault.
-                said = tr("Vaultwarden could not be read ({error}).", error=type(exc).__name__)
-                raise SourceUnavailable("vault", said) from None
+                mend = isinstance(exc, VaultUnavailable) and str(exc) in NEEDS_YOU
+                said = (
+                    tr("OpsTend reads nothing from the password manager until its set-up is "
+                       "put in order; the page Subscriptions says what is missing.")
+                    if mend
+                    else tr("Vaultwarden could not be read ({error}).", error=type(exc).__name__)
+                )  # fmt: skip
+                raise SourceUnavailable("vault", said, mend) from None
             if got is not None:
                 return Found(got, where)  # type: ignore[arg-type]
     try:

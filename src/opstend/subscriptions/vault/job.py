@@ -135,13 +135,24 @@ class _Connect:
                 raise JobError(tr("The sign-in is no longer there. Connect again."))
             fields = json.loads(rt.vault.open(staged, doc["sealed"]))
             user = ctx.job.approved_by or ctx.job.requested_by
-            status = await setup.connect(rt, params["organisation"], fields["client_id"],
-                                         fields["client_secret"], fields["password"], user)  # fmt: skip
+            found = await setup.connect(rt, params["organisation"], fields["client_id"],
+                                        fields["client_secret"], fields["password"], user)  # fmt: skip
         except SetupFailed as failed:
             raise JobError(sentence(failed.code)) from None
         finally:
             await _drop(rt, staged)
-        return {"organisation": status.organisation, "collections": status.collections}
+        # The password manager is asked before OpenBao from now on: applications bound to
+        # an entry it holds get a job when their value differs.
+        from opstend.subscriptions import changes
+
+        jobs = await changes.followed(rt, found.changed, user, lambda service: tr(
+            "The password manager was connected and has an entry for {service}.", service=service
+        ))  # fmt: skip
+        return {
+            "organisation": found.status.organisation,
+            "collections": found.status.collections,
+            "jobs": jobs,
+        }
 
     async def verify(self, params: dict[str, Any], ctx: Context, result: dict[str, Any]) -> bool:
         return setup.connection(self.rt) is not None

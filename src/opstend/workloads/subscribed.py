@@ -23,7 +23,8 @@ from typing import TYPE_CHECKING, Any
 from opstend.ai_keys import person_of as directory_name
 from opstend.i18n import tr
 from opstend.subscriptions import lookup, store
-from opstend.workloads.catalog import Adapter, Setting, SettingType
+from opstend.workloads.catalog import Adapter, Setting, SettingType, sealed, written_to_a_file
+from opstend.workloads.models import Environment
 
 if TYPE_CHECKING:
     from opstend.core.store import Store
@@ -95,7 +96,25 @@ def check(
         person = store.person_of(holder)
         if person is not None and person not in people(rt):
             raise ValueError(tr("{person} is not in the Directory.", person=person))
+        for setting in uses[service] if person is not None else []:
+            if setting.type != SettingType.SECRET and written_to_a_file(adapter, setting):
+                raise ValueError(
+                    tr("{setting} goes into a configuration file that everyone who may see the "
+                       "application can read, so it cannot come from a person's entry. Use the "
+                       "household's entry or type it instead.", setting=setting.label)
+                )  # fmt: skip
     return dict(chosen)
+
+
+def stand_ins(adapter: Adapter, chosen: Mapping[str, str]) -> dict[str, str]:
+    """For a preview, which reads no entry: a stand-in for each plain setting that takes its
+    value from one, so that a required one is not said to be missing."""
+    return {
+        s.name: f"preview-{s.name}"
+        for s in sealed(adapter, chosen).settings
+        if s.type != SettingType.SECRET and s.subscription is not None
+        and chosen.get(s.subscription.service, TYPED) != TYPED
+    }  # fmt: skip
 
 
 def typed_although_bound(
@@ -131,9 +150,10 @@ def _need(settings: list[Setting]) -> list[str]:
 
 async def take(rt: Runtime, adapter: Adapter, chosen: Mapping[str, str]) -> Taken:
     """The values of every service bound to a holder, from the lookup. ValueError when
-    nothing is stored for one; `lookup.SourceUnavailable` when a place cannot be read."""
+    nothing is stored for one; `lookup.SourceUnavailable` when a place cannot be read.
+    The user name of a person's entry is among the secrets (`catalog.sealed`)."""
     out = Taken()
-    uses = bound(adapter)
+    uses = bound(sealed(adapter, chosen))
     for service, holder in chosen.items():
         if holder == TYPED:
             continue
@@ -166,13 +186,64 @@ async def take(rt: Runtime, adapter: Adapter, chosen: Mapping[str, str]) -> Take
 
 
 def _held_id(w: Workload, setting: Setting) -> str | None:
-    return next((w.secrets[t.env] for t in setting.targets() if t.env in w.secrets), None)
+    return next((w.secrets[n] for n in setting.held_as() if n in w.secrets), None)
+
+
+def in_the_clear(w: Workload, adapter: Adapter) -> dict[str, str]:
+    """The user names of a person's entries an earlier version of OpsTend stored as plain
+    settings, by setting name: the next change of the application stores them as secrets."""
+    return {
+        s.name: str(w.settings[s.name])
+        for s in sealed(adapter, w.subscriptions, w.secrets).settings
+        if s.type == SettingType.SECRET and s.subscription is not None and s.name in w.settings
+    }
+
+
+async def own_names(rt: Runtime, w: Workload, adapter: Adapter, person: str) -> dict[str, str]:
+    """The user names `person` sees on the application's tab: those of their own entry.
+    One that cannot be read now is left out."""
+    out = in_the_clear(w, adapter)
+    for setting in sealed(adapter, w.subscriptions, w.secrets).settings:
+        found = setting.subscription
+        if found is None or found.field != "username":
+            continue
+        if w.subscriptions.get(found.service) != f"person:{person}":
+            out.pop(setting.name, None)
+        elif setting.name not in out and (held := _held_id(w, setting)):
+            try:
+                out[setting.name] = await asyncio.to_thread(rt.vault.reveal, held)
+            except Exception:  # noqa: S112 - sealed or away: the tab shows it as set
+                continue
+    return out
+
+
+def said(rt: Runtime, taken: Taken) -> list[str]:
+    """Where the values a job takes over come from, a sentence per service: the entry that
+    changed need not be the one the lookup finds now."""
+    out = []
+    for service, where in sorted(taken.followed.items()):
+        name = store.service_of(rt, service).name
+        place, _, whose = where["found_in"].partition("-")
+        person = store.person_of(where["holder"]) if whose == "person" else None
+        if place == "vault" and person is not None:
+            out.append(tr("The new value for {service} comes from the password manager, "
+                          "{person}'s entry.", service=name, person=person))  # fmt: skip
+        elif place == "vault":
+            out.append(tr("The new value for {service} comes from the password manager, "
+                          "the household's entry.", service=name))  # fmt: skip
+        elif person is not None:
+            out.append(tr("The new value for {service} comes from OpenBao, {person}'s entry.",
+                          service=name, person=person))  # fmt: skip
+        else:
+            out.append(tr("The new value for {service} comes from OpenBao, the household's "
+                          "entry.", service=name))  # fmt: skip
+    return out
 
 
 async def _differs(rt: Runtime, w: Workload, setting: Setting, value: str) -> bool:
     """Whether the application holds another value for `setting` (compared here, in
     memory; neither value leaves this function)."""
-    if setting.type != SettingType.SECRET:
+    if setting.type != SettingType.SECRET or setting.name in w.settings:  # `in_the_clear`
         return str(w.settings.get(setting.name, "")) != value
     held = _held_id(w, setting)
     if not held or rt.store.get("secret", held) is None:
@@ -199,7 +270,7 @@ async def state(rt: Runtime, w: Workload, adapter: Adapter) -> dict[str, dict[st
             continue
         marks = [m for s in settings if (m := _source_of(rt, w, s))]
         held_in = str(marks[0]["found_in"]) if marks else "nowhere"
-        holds = bool(marks) or any(s.name in w.settings for s in settings)
+        holds = any(_held_id(w, s) or s.name in w.settings for s in settings)
         try:
             found = await lookup.resolve(rt, service, holder, _need(settings))
         except lookup.SourceUnavailable as exc:
@@ -208,9 +279,17 @@ async def state(rt: Runtime, w: Workload, adapter: Adapter) -> dict[str, dict[st
             if exc.source == "openbao":
                 note = tr("Waits for OpenBao; the application keeps the value it has.")
             else:
-                note = tr(
-                    "The password manager cannot be read now; the application keeps the "
-                    "value it has."
+                note = (
+                    tr(
+                        "OpsTend reads nothing from the password manager until its set-up is "
+                        "put in order; the application keeps the value it has. An "
+                        "administrator sees under Subscriptions what is missing."
+                    )
+                    if exc.needs_you
+                    else tr(
+                        "The password manager cannot be read now; the application keeps the "
+                        "value it has."
+                    )
                 )
             out[service] = {"bound_to": holder, "found_in": held_in, "state": waits, "note": note}
             continue
@@ -230,11 +309,11 @@ async def state(rt: Runtime, w: Workload, adapter: Adapter) -> dict[str, dict[st
             if await _differs(rt, w, setting, found.fields[setting.subscription.field]):
                 changed = True
                 break
-        note = (
-            tr("The entry has changed; a job takes the new value over once it is approved.")
-            if changed
-            else None
-        )
+        note = None
+        if changed and w.environment == Environment.SANDBOX:
+            note = tr("The entry has changed; a sandbox keeps the values it was made with.")
+        elif changed:
+            note = tr("The entry has changed; a job takes the new value over once it is approved.")
         out[service] = {
             "bound_to": holder,
             "found_in": found.found_in,

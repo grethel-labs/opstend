@@ -52,6 +52,8 @@ export function BindingValue({ item, service, bound, changed, mayBind, onBind }:
         <b>{name}</b> · {label(bound, options.find((o) => o.holder === bound)?.mine)}
         {!changed && found[sub.found_in] && <span className="muted"> · {found[sub.found_in]}</span>}
       </span>
+      {/* Only a user name is ever answered: the household's, or one's own (never another person's). */}
+      {!changed && typeof item.value === "string" && item.value !== "" && <span className="cfg-value">{item.value}</span>}
       {!changed && sub.state && sub.note && (
         <span className={`cfg-note ${tone[sub.state] ?? "warn"}`} role="note">
           <span className={`pill ${tone[sub.state] ?? "warn"}`}>{pill[sub.state] ?? sub.state}</span> {sub.note}

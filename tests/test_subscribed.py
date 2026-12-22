@@ -193,6 +193,19 @@ def test_follow_source_makes_one_job_only_when_the_value_changed(client, monkeyp
     assert follow(client) is None  # taken over: the same again
 
 
+def test_a_sandbox_keeps_its_values_and_gets_no_job(client, monkeypatch):
+    # `workload.configure` changes only applications in operation: the job could only fail.
+    doc = {**client.rt.store.get("workload", "media-library"), "environment": "sandbox"}
+    put = {"op": "put", "kind": "workload", "id": "media-library", "data": doc}
+    client.portal.call(client.rt.write, put)
+    monkeypatch.setattr(lookup, "resolve", found())
+    assert follow(client) is None
+    blocks = client.get("/api/workloads/media-library/config").json()["blocks"]
+    item = next(i for b in blocks for i in b["items"] if i["name"] == "tmdb_key")
+    assert item["subscription"]["state"] == "changed"
+    assert "sandbox keeps" in item["subscription"]["note"]
+
+
 def test_a_binding_is_held_back_while_a_node_does_not_know_it(client):
     from types import SimpleNamespace
 

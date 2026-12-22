@@ -3770,7 +3770,9 @@ Role: **admin (web app only)**.
 Everything the application is given, in four blocks (settings, secrets,
 subscription credentials, connected services), with where each value comes from
 and where it goes, what needs a person, and the last changes. A secret's value is
-never part of it (docs/design-app-config.md).
+never part of it (docs/design-app-config.md). The user name of a person's
+subscription is one of these secrets; only that person, signed in to the web app,
+gets it as `value`.
 
 Role: **viewer**.
 

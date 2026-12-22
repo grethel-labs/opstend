@@ -32,7 +32,7 @@ from opstend.core.store import Store
 from opstend.deploy.spec import Exposure, ServiceSpec
 from opstend.i18n import tr, trn
 from opstend.workloads import pending, requirements, uses
-from opstend.workloads.catalog import Adapter, AdapterStatus, Setting, SettingType
+from opstend.workloads.catalog import Adapter, AdapterStatus, Setting, SettingType, sealed
 from opstend.workloads.models import (
     DIRECTORY_SCOPES,
     SCOPES,
@@ -97,8 +97,7 @@ def from_source(service: ServiceSpec) -> bool:
     return bool(service.build_context or service.dockerfile)
 
 
-def stored(w: Workload) -> Adapter | None:
-    """The definition stored with the application, or None (installed before it was kept)."""
+def _kept(w: Workload) -> Adapter | None:
     if not w.definition:
         return None
     try:
@@ -106,6 +105,13 @@ def stored(w: Workload) -> Adapter | None:
         return Adapter.model_validate(w.definition, extra="ignore")
     except ValueError:
         return None
+
+
+def stored(w: Workload) -> Adapter | None:
+    """The definition stored with the application, or None (installed before it was kept).
+    What is a secret in it follows the application's bindings (`catalog.sealed`)."""
+    kept = _kept(w)
+    return sealed(kept, w.subscriptions, w.secrets) if kept is not None else None
 
 
 def carried(w: Workload, adapter: Adapter) -> set[str]:
@@ -125,8 +131,15 @@ def definition(w: Workload, catalog: Adapter | None) -> Adapter | None:
     kept definitions: the catalog's adapter of the same version, or, from an older
     version, the catalog's with only the settings the application holds a value for:
     a setting it does not hold may be one that only the newer version has.
+    What is a secret in it follows the application's bindings (`catalog.sealed`).
     """
-    kept = stored(w)
+    found = declared(w, catalog)
+    return sealed(found, w.subscriptions, w.secrets) if found is not None else None
+
+
+def declared(w: Workload, catalog: Adapter | None) -> Adapter | None:
+    """`definition` as its author wrote it, whatever the application is bound to."""
+    kept = _kept(w)
     if kept is not None:
         return kept
     if catalog is None or w.adapter_version in (None, catalog.version):
@@ -252,13 +265,15 @@ def rebuilt(
     and that OpsTend makes is given a stand-in id unless named there.
     """
     notes = Notes()
+    written, new = new, sealed(new, current.subscriptions, current.secrets)
     by_name = {s.name: s for s in new.settings}
     before = {s.name: s for s in base.settings} if base else {}
     kept: dict[str, Any] = {}
     for name, value in current.settings.items():
         setting = by_name.get(name)
         if setting is None:
-            notes.dropped[name] = value
+            if name not in before or before[name].type != SettingType.SECRET:
+                notes.dropped[name] = value
         elif (name in before and before[name].type != setting.type) or not fits(setting, value):
             notes.reset[name] = setting.default
         else:
@@ -273,7 +288,9 @@ def rebuilt(
         held = held_secret(current, s, before.get(s.name))
         if held:
             ids[s.name] = held
-        elif s.generate or s.template:
+        elif s.generate or s.template or s.name in kept:
+            # In `kept`: a person's user name an earlier version of OpsTend stored in the
+            # clear; the update stores it as the secret it is (`UpdateOps._new_secrets`).
             ids[s.name] = f"new-{s.name}"
         elif s.required:
             notes.missing.append(s.name)
@@ -295,7 +312,7 @@ def rebuilt(
     target = current.model_copy(deep=True)
     target.adapter = new.id
     target.adapter_version = new.version
-    target.definition = new.definition()
+    target.definition = written.definition()
     target.services = built.services
     target.settings = built.settings
     target.secrets = built.secrets

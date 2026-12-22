@@ -34,8 +34,9 @@ async def test_before_it_is_connected_there_is_no_source(ready):
 
 async def test_connecting_keeps_the_sign_in_in_openbao_only(ready):
     rt, _run, bao = ready
-    status = await connect(rt)
-    assert status.state == "ok" and vault.vault_source(rt) is not None
+    read = await connect(rt)
+    assert read.changed == {("household", "netflix")}, "every entry is new"
+    assert read.status.state == "ok" and vault.vault_source(rt) is not None
     assert bao.data[PATH]["data"] == {
         "client_id": CLIENT_ID, "client_secret": CLIENT_SECRET, "password": PASSWORD}  # fmt: skip
     entry = next(e for e in rt.audit.entries() if e["action"] == "subscriptions.vault.connect")
@@ -98,7 +99,7 @@ async def test_a_confirmed_organisation_counts_before_an_invitation_of_the_same_
     data = contents(item(1))
     data["organisations"][1].update(name="OpsTend", status=1)
     run.data = data
-    assert (await connect(rt)).state == "ok"
+    assert (await connect(rt)).status.state == "ok"
 
 
 async def test_two_confirmed_organisations_of_one_name_are_not_guessed(ready):
