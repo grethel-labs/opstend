@@ -67,7 +67,8 @@ export async function violations(page: Page) {
 }
 
 /** How far the page scrolls sideways, and visible elements that stick out of the screen
- * (some engines clip them instead of scrolling; tables scroll inside their own box). */
+ * (some engines clip them instead of scrolling; tables scroll inside their own box, and the
+ * network map clips what is zoomed beyond its frame). */
 export async function sticksOut(page: Page) {
   return page.evaluate(() => {
     const width = window.innerWidth;
@@ -77,7 +78,8 @@ export async function sticksOut(page: Page) {
       if (!box.width || !box.height || box.right <= width + 1) continue;
       let scrolls = false;
       for (let up = el.parentElement; up && !scrolls; up = up.parentElement) {
-        scrolls = /(auto|scroll)/.test(getComputedStyle(up).overflowX);
+        const clipped = up !== document.body && up !== document.documentElement;
+        scrolls = new RegExp(clipped ? "(auto|scroll|hidden|clip)" : "(auto|scroll)").test(getComputedStyle(up).overflowX);
       }
       if (!scrolls && el.children.length === 0) out.push(`${el.tagName.toLowerCase()} "${(el.textContent ?? "").trim().slice(0, 40)}" ends at ${Math.round(box.right)} px`);
     }
