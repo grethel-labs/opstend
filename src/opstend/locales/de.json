@@ -5932,5 +5932,7 @@
  "Show all": "Alles zeigen",
  "Map. Arrow keys move it, plus and minus zoom, 0 shows everything.": "Karte. Pfeiltasten verschieben, Plus und Minus zoomen, 0 zeigt alles.",
  "Only an application that never started can be discarded. Remove it on its page instead.": "Nur eine Anwendung, die nie gestartet wurde, kann verworfen werden. Entferne sie stattdessen auf ihrer Seite.",
- "A job still waits to start {name}. Reject it first.": "Ein Auftrag wartet noch darauf, {name} zu starten. Lehne ihn zuerst ab."
+ "A job still waits to start {name}. Reject it first.": "Ein Auftrag wartet noch darauf, {name} zu starten. Lehne ihn zuerst ab.",
+ "Withdrawn": "Zurückgezogen",
+ "Not run": "Nicht ausgeführt"
 }

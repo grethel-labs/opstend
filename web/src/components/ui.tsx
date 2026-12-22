@@ -44,7 +44,7 @@ export function Pill({ state, children }: { state: string; children?: ReactNode 
     running: t("Running"), stopped: t("Stopped"), paused: t("Paused"),
     awaiting_approval: t("Awaiting approval"), scheduled: t("Scheduled"),
     verifying: t("Verifying"), succeeded: t("Done"), failed: t("Failed"),
-    rolled_back: t("Rolled back"), rejected: t("Rejected"), previewed: t("Preview"),
+    rolled_back: t("Rolled back"), rejected: t("Rejected"), cancelled: t("Withdrawn"), previewed: t("Preview"),
     handling: t("Being fixed"), waiting: t("Waiting"), needs_operator: t("Needs you"),
     critical_sev: "", high: t("High"), medium: t("Medium"), low: t("Low"),
     healthy: t("Healthy"), suspect: t("Suspect"), down: t("Down"),

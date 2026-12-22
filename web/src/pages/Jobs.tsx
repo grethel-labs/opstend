@@ -61,7 +61,8 @@ export function Jobs() {
               <thead><tr><th>{t("Job")}</th><th className="hide-sm">{t("By")}</th><th className="hide-sm">{t("Updated")}</th><th>{t("State")}</th>{canAct && <th></th>}</tr></thead>
               <tbody>{jobs.map((j) => (
                 <tr key={j.id} className="link" onClick={() => go(`/jobs/${j.id}`)}>
-                  <td><b>{j.title}</b><span className="sub">{tn("{count} step", "{count} steps", j.steps.length)} · {j.target}</span></td>
+                  <td><b>{j.title}</b><span className="sub">{tn("{count} step", "{count} steps", j.steps.length)} · {j.target}</span>
+                    {j.message && <span className="sub job-message" data-testid="job-message" title={j.message}>{j.message}</span>}</td>
                   <td className="hide-sm">{j.requested_by}</td><td className="hide-sm small">{when(j.updated_at, lang)}</td><td><Pill state={j.state} /></td>
                   {canAct && <td>{waits(j) && <button className="btn" disabled={blocked !== null} onClick={(e) => { e.stopPropagation(); setStarting(j.id); }}>{t("Run …")}</button>}</td>}
                 </tr>
@@ -126,6 +127,8 @@ export function JobDetail({ id }: { id: string }) {
       setError(String((e as Error).message));
     }
   }
+  // A job withdrawn or rejected never ran its steps: say so, not "pending".
+  const ended = j.state === "cancelled" || j.state === "rejected";
   const dot = (s: string) => ({ done: "done", running: "running", failed: "failed", rolled_back: "failed" }[s] ?? "");
   return (
     <>
@@ -172,7 +175,7 @@ export function JobDetail({ id }: { id: string }) {
                 <div>
                   <b>{s.title || s.effect}</b>
                   {s.title && s.effect && s.title !== s.effect && <div className="muted small">{s.effect}</div>}
-                  <div className="small muted"><span className="mono">{s.action}</span> · <Pill state={s.state === "done" ? "succeeded" : s.state}>{undefined}</Pill></div>
+                  <div className="small muted"><span className="mono">{s.action}</span> · <Pill state={s.state === "done" ? "succeeded" : s.state}>{s.state === "pending" && ended ? t("Not run") : undefined}</Pill></div>
                   {s.error && <div className="banner warn small" style={{ marginTop: 6 }}>{s.error}</div>}
                   {typeof s.output?.summary === "string" && <p className="muted small">{s.output.summary}</p>}
                   {typeof s.output?.output === "string" && <pre className="cmdout" aria-label={t("Output")}>{s.output.output}</pre>}

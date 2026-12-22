@@ -556,6 +556,7 @@ fieldset.bare { border: 0; padding: 0; margin: 0; min-width: 0; }
 .update-band.bad { background: var(--bad-soft); }
 .update-band { flex-wrap: wrap; }
 .update-band > div { flex: 1 1 14em; min-width: 0; overflow-wrap: anywhere; }
+.job-message { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
 .band-detail.clamp { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; }
 .update-band .btn { flex: none; }
 .shop-bar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 8px; }
