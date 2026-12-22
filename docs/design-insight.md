@@ -7,8 +7,8 @@ the owner's standing word); nothing built yet.** The decisions are in
 were read on `main` at commit `8c496906`. It works together with the
 [element system](https://github.com/grethel-labs/opstend/pull/566) (pull request 566,
 approved), the [memory guard](https://github.com/grethel-labs/opstend/pull/572) (pull request
-572, approved) and part 0 of the [workshop design](https://github.com/grethel-labs/opstend/pull/569)
-(pull request 569, approved), and with issue
+572, approved) and part 0 of the [workshop design](design-workshop.md)
+(approved), and with issue
 [#568](https://github.com/grethel-labs/opstend/issues/568).
 
 ## 1. Why
@@ -584,7 +584,7 @@ A message gets **evidence**: a stored query (host, service, ±5 minutes around t
 the 3 lines that matched a signal, shown folded under the message with *Show in the log*. For
 the case of #568 that means: "The Directory does not answer" shows the kernel's line
 "Out of memory: Killed process … (kvm)" for its VM, and the cause message of
-[workshop part 0](https://github.com/grethel-labs/opstend/pull/569) can be built from it.
+[workshop part 0](design-workshop.md) can be built from it.
 New messages from the log alone are few and settings: "many failed sign-ins" (default: 20 in
 10 minutes for one account or one address) and "a system service logs errors for 10
 minutes".
