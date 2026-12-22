@@ -14,15 +14,21 @@ const watch = (tab: Page, button: string) => tab.evaluate(async (name) => {
   const typed = document.querySelector<HTMLElement>(".typed")!;
   const [whole, seen] = [typed.children[0], typed.children[1]];
   const box = () => { const { width, height } = typed.parentElement!.getBoundingClientRect(); return `${width} ${height}`; };
+  // Where every line ends; an end of the typed part exactly there gives one more, empty piece.
+  const ends = () => {
+    const lines = new Map<number, number>();
+    for (const { top, right, width } of seen.getClientRects()) if (width > 0) lines.set(Math.round(top), Math.max(Math.round(right), lines.get(Math.round(top)) ?? 0));
+    return JSON.stringify([...lines]);
+  };
   const before = whole.textContent;
   document.querySelector<HTMLElement>(`[data-el="typed/${name}"]`)!.click();
   while (whole.textContent === before) await new Promise(requestAnimationFrame);
   const start = performance.now();
   const text = whole.textContent!;
-  const [boxes, lines, shown] = [new Set<string>(), new Set<number>(), [] as number[]];
+  const [boxes, lines, shown] = [new Set<string>(), new Set<string>(), [] as number[]];
   for (;;) {
     boxes.add(box());
-    lines.add((seen as HTMLElement).getClientRects().length);
+    lines.add(ends());
     shown.push(seen.children[0].textContent!.length);
     if (seen.textContent !== text) return { broken: seen.textContent };
     if (!seen.children[1].textContent) break;
