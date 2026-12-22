@@ -3,7 +3,9 @@
 A registry that answers with a server error, too slowly or not to the end, or asks for
 patience (`toomanyrequests`), is asked again. A real answer (a sign-in is needed, the
 image or version is unknown, the data does not match its digest) and anything not known
-to pass fails at once. The line is the one of `scripts/ci/pull-image.sh`.
+to pass fails at once. The line follows `scripts/ci/pull-image.sh`; two of Podman's own
+wordings are known here too: a connection closed without an answer (`…: EOF` at the end of
+the error) and a 429 without a text.
 """
 
 from __future__ import annotations
@@ -21,6 +23,7 @@ from opstend.i18n import tr
 # `WINDOW` seconds after the first failure.
 PAUSES = (5, 20, 60)
 WINDOW = 120
+REASON = 300  # characters of Podman's message kept in an attempt's line
 sleep = asyncio.sleep
 clock = time.monotonic
 
@@ -33,8 +36,9 @@ _PASSING = re.compile(
     r"status(?: ?code)?:? 5\d\d|bad gateway|service unavailable|gateway time-?out"
     r"|internal server error|timeout|timed out|connection reset|connection refused"
     r"|broken pipe|unexpected eof|tls handshake|temporary failure|toomanyrequests"
-    r"|too many requests",
-    re.I,
+    r"|too many requests|status ?code: 429\b"
+    r"|^error: .*: eof$",
+    re.I | re.M,
 )
 
 
@@ -45,7 +49,13 @@ def passing(output: str) -> bool:
 
 def _reason(result: Result) -> str:
     lines = (result.stderr or result.stdout).strip().splitlines()
-    return lines[-1].strip().removeprefix("Error: ")[-200:] if lines else "–"
+    if not lines:
+        return "–"
+    said = lines[-1].strip().removeprefix("Error: ")
+    if len(said) <= REASON:
+        return said
+    # The end says what went wrong; cut before it, between two words.
+    return "…" + said[-REASON:].partition(" ")[2]
 
 
 async def retried(image: str, argv: list[str], once: Callable[[], Awaitable[Result]]) -> Result:
