@@ -1056,7 +1056,7 @@ def podman_plan(
             Command(
                 ["podman", "secret", "create", cfg, "-"],
                 tr("Configure the TCP forwarder for {service}", service=s.name),
-                stdin_text=ingress.config(s.name, port),
+                stdin_text=ingress.config(s.name, port, proxy=p.proxy_protocol),
                 undo=["podman", "secret", "rm", cfg],
                 creates=cfg,
             )

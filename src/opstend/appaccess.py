@@ -29,6 +29,9 @@ from pydantic import BaseModel, ConfigDict, Field
 from opstend import openbao, openbao_rights, secretstore
 from opstend.i18n import tr, trn
 from opstend.openbao import MOUNT, Unavailable
+from opstend.workloads import ingress
+from opstend.workloads.backends import VM_RUNTIMES, publishes_on_host
+from opstend.workloads.models import Workload
 
 if TYPE_CHECKING:
     from opstend.runtime import Runtime
@@ -294,6 +297,88 @@ def record_of(rt: Runtime, name: str) -> dict[str, Any]:
     return doc
 
 
+# -- whether a network limit can work ----------------------------------------------------
+
+# No access can be called so (a dot is no part of a name).
+ASKING = PREFIX + "probe.network"
+NOWHERE = "192.0.2.1/32"  # reserved for documentation: nobody signs in from there
+_SEEN = re.compile(r'source address "([^"]+)" unauthorized')
+
+
+def _address_seen(bao: openbao.Client) -> str:
+    """The address OpenBao sees when OpsTend signs in: a role for a moment, bound to an
+    address nobody has, refuses the sign-in and names it. "" when it cannot be told."""
+    role = {
+        "token_policies": [], "bind_secret_id": True, "secret_id_num_uses": 1,
+        "secret_id_ttl": "1m", "token_bound_cidrs": [NOWHERE],
+        "secret_id_bound_cidrs": [NOWHERE],
+    }  # fmt: skip
+    try:
+        bao.put_role(ASKING, role)
+        body = {"role_id": bao.read_role_id(ASKING), "secret_id": bao.new_secret_id(ASKING)[0]}
+        bao.request("POST", "auth/approle/login", body, auth=False)
+    except openbao.Unavailable as exc:
+        found = _SEEN.search(str(exc))
+        return found[1] if found else ""
+    finally:
+        with contextlib.suppress(Exception):
+            bao.forget_role(ASKING)
+    return ""
+
+
+async def _forwarder_addresses(rt: Runtime, w: Workload) -> set[str]:
+    """The addresses of the forwarder in front of OpenBao; none when it cannot be told."""
+    runner = rt.host_runner(w.host_id or "")
+    if runner is None:
+        return set()
+    name = ingress.container_name(w.id, secretstore.PORT)
+    argv = ["podman", "inspect", "--format", "{{json .NetworkSettings.Networks}}", name]
+    try:
+        found = await runner.run(argv, check=False, timeout=60)
+        networks = json.loads(found.stdout) if found.code == 0 else {}
+        return {str(n["IPAddress"]) for n in networks.values() if n.get("IPAddress")}
+    except Exception:
+        return set()
+
+
+async def network_limit_refusal(rt: Runtime, bao: openbao.Client) -> str:
+    """Why an access limited to networks could never sign in; "" when it can, as far as
+    OpsTend runs this OpenBao (your own OpenBao is yours to set up). Only reads, but for
+    a role that is there for a moment. What cannot be told counts as not working."""
+    settings = secretstore.load(rt)
+    if settings.provider != "managed":
+        return ""
+    unsure = tr(
+        "OpsTend could not make sure that a network limit works with this OpenBao, so it "
+        "made no access that might never sign in. Check that OpenBao and its host can be "
+        "reached and try again, or make the access without a network limit."
+    )
+    doc = rt.store.get("workload", settings.workload)
+    if doc is None:
+        return unsure
+    w = Workload.model_validate(doc)
+    if w.runtime in VM_RUNTIMES:
+        return tr(
+            "A network limit does not work here: OpenBao runs in a guest of its own, where "
+            "it does not see the address an application comes from. Make the access without "
+            "a network limit; role ID and secret ID are still needed."
+        )
+    if not publishes_on_host(w) or not ingress.ports(w):
+        return ""  # nothing in between
+    forwarder = await _forwarder_addresses(rt, w)
+    seen = await asyncio.to_thread(_address_seen, bao) if forwarder else ""
+    if not seen:
+        return unsure
+    if seen in forwarder:
+        return tr(
+            "A network limit does not work with the OpenBao that runs now: it sees only the "
+            "address of the forwarder in front of it, so this access could never sign in. "
+            "Update OpenBao on its page, then make the access again, or make it without a "
+            "network limit."
+        )
+    return ""
+
+
 async def create(rt: Runtime, req: AccessRequest, user: str) -> dict[str, Any]:
     """Make an access: its policy and AppRole in OpenBao, and the record here. Returns
     the record with the role ID and a secret ID, for the person to see once.
@@ -324,6 +409,10 @@ async def create(rt: Runtime, req: AccessRequest, user: str) -> dict[str, Any]:
     else:
         bao = _client(rt)
         role = role_name(name)
+        if cidrs:
+            await asyncio.to_thread(_check_rights, bao)
+            if why := await network_limit_refusal(rt, bao):
+                raise Conflict(why)
 
         def make() -> tuple[str, str]:
             _check_rights(bao)

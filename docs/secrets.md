@@ -184,7 +184,11 @@ Access for applications outside OpsTend**:
   `opstend-app-<name>`: read and list below those prefixes, nothing else, never write.
   Tokens last 15 minutes, at most an hour; the secret ID 365 days unless you choose
   otherwise (0: no expiry), with as many sign-ins as you allow and, if you like, only
-  from certain networks.
+  from certain networks. For the OpenBao that OpsTend runs this needs version 1.2.0 of
+  its adapter or newer: the forwarder in front of OpenBao then passes each client's
+  address on (PROXY protocol). With an older one, or with OpenBao in a guest of its own,
+  OpsTend says so and makes no access that could never sign in. Your own OpenBao or Vault
+  sees what your network shows it.
 - The **role ID and secret ID are shown once**. OpsTend keeps neither; the audit log
   names only the access and what was done. **New secret ID** gives another one and ends
   the earlier ones (or keeps them for a hand-over); the page warns 30 days before one

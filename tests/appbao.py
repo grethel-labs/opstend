@@ -6,12 +6,14 @@ answers only on its local socket (`socket()`), never on the network listener.
 
 import base64
 import contextlib
+import ipaddress
 import json
 
 import httpx
 
 from opstend import openbao, openbao_rights, secretstore
 from opstend.adapters.runner import Result
+from opstend.agent import check as agent_check
 from opstend.config import Config
 from opstend.runtime import FEATURES, Runtime
 from test_openbao import FakeBao, managed
@@ -55,6 +57,7 @@ class AppBao(FakeBao):
         self.issued = 0
         self.ever_root: list[str] = []  # every root token it handed out
         self.socket_requests: list[tuple[str, str]] = []
+        self.seen_from = "10.20.0.7"  # the address a sign-in arrives from
 
     def socket(self) -> httpx.MockTransport:
         """OpenBao's local socket (the listener only root on its host reaches)."""
@@ -98,6 +101,11 @@ class AppBao(FakeBao):
             ids = self.secret_ids.get(name, {})
             if body.get("secret_id") not in ids.values():
                 return ok({"errors": ["invalid role or secret ID"]}, 400)
+            bound = self.app_roles[name].get("token_bound_cidrs")
+            seen = ipaddress.ip_address(self.seen_from)
+            if bound and not any(seen in ipaddress.ip_network(n) for n in bound):
+                said = f'source address "{seen}" unauthorized by CIDR restrictions on the role'
+                return ok({"errors": [said]}, 400)
             self.issued += 1
             new = f"apptoken-{self.issued}"
             self.tokens[new] = self.app_roles[name]["token_policies"]
@@ -269,6 +277,36 @@ def real_runtime(data_dir=None) -> Runtime:
 
     runtime.write = write
     return runtime
+
+
+FORWARDER = "10.89.0.3"
+
+
+class ForwarderHost:
+    """OpenBao's host, as far as a question about its forwarder goes."""
+
+    def __init__(self):
+        self.calls: list[list[str]] = []
+        self.answers = True
+
+    async def run(self, argv, *, check=True, input_data=None, timeout=None, env=None):
+        agent_check(argv)  # what the agent would refuse fails here
+        self.calls.append(list(argv))
+        assert argv[:2] == ["podman", "inspect"] and argv[-1] == "openbao-in-8200"
+        networks = {"a": {"IPAddress": "10.89.1.2"}, "b": {"IPAddress": FORWARDER}}
+        return Result(argv, 0 if self.answers else 125, json.dumps(networks), "")
+
+
+def behind_forwarder(rt, runtime="podman") -> ForwarderHost:
+    """The application that runs OpenBao, with its forwarder on a host."""
+    rt.store.put("workload", "openbao", {
+        "id": "openbao", "name": "OpenBao", "adapter": "openbao", "host_id": "h1",
+        "runtime": runtime, "state": "running",
+        "services": [{"name": "server", "ports": [{"container": 8200, "exposure": "lan"}]}],
+    })  # fmt: skip
+    host = ForwarderHost()
+    rt.host_runner = lambda host_id: host if host_id == "h1" else None
+    return host
 
 
 def install(monkeypatch) -> AppBao:

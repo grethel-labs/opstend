@@ -43,7 +43,9 @@ def config_name(workload: str, port: int) -> str:
     return f"opstend-{container_name(workload, port)}-config"
 
 
-def config(service: str, port: int, address: str = "", target_port: int = 0) -> str:
+def config(
+    service: str, port: int, address: str = "", target_port: int = 0, proxy: str | None = None
+) -> str:
     """The forwarder's configuration. It names the service and resolves it again when the
     service is made anew; for a service in a guest of its own, `address` is where the guest
     is (an address, never a name) and `target_port` the port it listens on there."""
@@ -52,6 +54,8 @@ def config(service: str, port: int, address: str = "", target_port: int = 0) -> 
         server = f"{endpoint(address, target_port or port)} check"
     else:
         server = f"{service}:{port} resolvers podman init-addr none"
+    if proxy:
+        server += " send-proxy"  # the client's address, ahead of its bytes
     return f"""global
   nbthread 1
   maxconn 1024

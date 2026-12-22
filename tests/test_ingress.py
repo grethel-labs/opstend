@@ -137,3 +137,19 @@ def test_which_podman_changes_a_health_check_in_place():
     assert not ingress.updates_health("podman version 5.2.5")
     assert not ingress.updates_health("podman version 4.9.3")
     assert not ingress.updates_health("")
+
+
+def test_a_port_that_asks_for_it_gets_the_clients_address_passed_on():
+    w = Workload(
+        id="vault", name="Vault",
+        services=[ServiceSpec(name="app", ports=[
+            PortSpec(container=8200, exposure=Exposure.LAN, proxy_protocol="v1"),
+            PortSpec(container=80, exposure=Exposure.LAN),
+        ])],
+    )  # fmt: skip
+    text = {s.creates: s.stdin_text for s in podman_plan(w, "10.0.0.4", []) if s.creates}
+    assert (
+        "server app app:8200 resolvers podman init-addr none send-proxy"
+        in text[ingress.config_name(w.id, 8200)]
+    )
+    assert "send-proxy" not in text[ingress.config_name(w.id, 80)]

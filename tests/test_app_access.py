@@ -10,7 +10,16 @@ import logging
 
 import pytest
 
-from appbao import OLD_RULES, as_app, in_use, install, on_host, real_runtime
+from appbao import (
+    FORWARDER,
+    OLD_RULES,
+    as_app,
+    behind_forwarder,
+    in_use,
+    install,
+    on_host,
+    real_runtime,
+)
 from opstend import appaccess, openbao, secretstore
 from opstend.onboarding.tasks import Progress, Task
 
@@ -177,6 +186,7 @@ async def test_an_access_reads_below_its_prefix_and_nothing_else(rt, bao):
 
 async def test_the_record_keeps_neither_role_id_nor_secret_id(rt, bao):
     await in_use(rt, bao)
+    behind_forwarder(rt)
     made = await appaccess.create(
         rt,
         appaccess.AccessRequest(name="workstation", secret_id_days=30, secret_id_uses=5,
@@ -601,3 +611,48 @@ async def test_a_writer_role_never_collides_with_another_access(rt, bao):
     await appaccess.create(rt, appaccess.AccessRequest(name="workstation", writer=True), "ada")
     await appaccess.create(rt, appaccess.AccessRequest(name="workstation-writer"), "ada")
     assert {"workstation", "workstation.writer", "workstation-writer"} == set(bao.app_roles)
+
+
+# -- a network limit behind the forwarder ----------------------------------------------
+
+
+LIMITED = appaccess.AccessRequest(name="workstation", cidrs=["10.20.10.0/24"])
+
+
+async def test_a_network_limit_is_taken_where_openbao_sees_the_real_address(rt, bao):
+    await in_use(rt, bao)
+    behind_forwarder(rt)
+    await appaccess.create(rt, LIMITED, "ada")
+    assert bao.app_roles["workstation"]["token_bound_cidrs"] == ["10.20.10.0/24"]
+    assert set(bao.app_roles) == {"workstation"}  # nothing of the question stays
+
+
+@pytest.mark.parametrize(
+    ("case", "says"),
+    [
+        ("sees the forwarder", "Update OpenBao"),
+        ("host does not answer", "could not make sure"),
+        ("host not managed", "could not make sure"),
+        ("guest of its own", "guest of its own"),
+    ],
+)
+async def test_a_network_limit_that_could_lock_the_application_out_is_refused(rt, bao, case, says):
+    await in_use(rt, bao)
+    host = behind_forwarder(rt, "proxmox-vm" if case == "guest of its own" else "podman")
+    if case == "sees the forwarder":
+        bao.seen_from = FORWARDER
+    if case == "host does not answer":
+        host.answers = False
+    if case == "host not managed":
+        rt.host_runner = lambda host_id: None
+    with pytest.raises(appaccess.Conflict, match=says):
+        await appaccess.create(rt, LIMITED, "ada")
+    assert not bao.app_roles and rt.store.get(appaccess.KIND, "workstation") is None
+
+
+async def test_without_a_network_limit_nothing_is_asked(rt, bao):
+    await in_use(rt, bao)
+    host = behind_forwarder(rt)
+    bao.seen_from = FORWARDER
+    await appaccess.create(rt, appaccess.AccessRequest(name="workstation"), "ada")
+    assert not host.calls

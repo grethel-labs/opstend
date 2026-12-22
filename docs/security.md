@@ -421,6 +421,13 @@ the audit log (`workload.secret.reveal`), and the answer is not cached.
 
 Secrets live in files under `/etc/opstend/secrets` (0600, owner `opstend`) or systemd
 credentials. They are never stored in the replicated state, jobs, logs or Zorec context.
+
+An access for an outside application can be limited to networks. OpenBao learns a
+client's address from the forwarder in front of it and believes it only from its own
+container network. Processes on OpenBao's host reach that network too and could claim an
+address: a network limit does not protect against them (role ID and secret ID are still
+needed).
+
 Join tokens are the exception: the one-time secret is replicated so any voter can
 verify the proof; it expires after 30 minutes and is deleted on use.
 
