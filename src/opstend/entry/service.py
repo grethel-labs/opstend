@@ -1527,7 +1527,8 @@ def parse_probe(stdout: str, stderr: str, exit_code: int) -> Probe:
 
 def _probe_argv(entry: Workload, image: str, hostname: str) -> list[str]:
     return [
-        "podman", "run", "--rm", "--network", entry.network_name, "--cap-drop=ALL", image,
+        "podman", "run", "--rm", "--network", entry.network_name, "--cap-drop=ALL",
+        "--security-opt=no-new-privileges", "--userns=auto", image,
         "-sS", "-k", "-v", "--max-time", "10", "-o", "/dev/null", "-w", "\n%{http_code}",
         "--connect-to", f"{hostname}:{caddy.HTTPS_PORT}:{SERVICE}:{caddy.HTTPS_PORT}",
         f"https://{hostname}/",
@@ -1539,7 +1540,8 @@ def _upstream_argv(entry: Workload, image: str, route: caddy.Route) -> list[str]
     takes to it, through the same rules, with nothing opened for the probe."""
     scheme = "https" if route.upstream_tls else "http"
     return [
-        "podman", "run", "--rm", "--network", entry.network_name, "--cap-drop=ALL", image,
+        "podman", "run", "--rm", "--network", entry.network_name, "--cap-drop=ALL",
+        "--security-opt=no-new-privileges", "--userns=auto", image,
         "-sS", "-k", "--max-time", "10", "-o", "/dev/null", "-w", "\n%{http_code}",
         f"{scheme}://{route.upstream}/",
     ]  # fmt: skip

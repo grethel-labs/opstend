@@ -122,11 +122,11 @@ def test_the_agent_refuses_every_other_way(argv):
 def test_the_agent_allows_it_with_the_seal_in_either_order():
     allowed_by_the_agent(
         ["podman", "run", "--security-opt", "unmask=/proc/*", "--userns", "auto:size=65536",
-         "--cap-drop", "ALL", "img:1", "runner"]
+         "--cap-drop", "ALL", "--security-opt=no-new-privileges", "img:1", "runner"]
     )  # fmt: skip
     allowed_by_the_agent(
         ["podman", "--module=opstend-nested.conf", "create", "--cap-drop=ALL", "--userns=auto",
-         "--security-opt", "unmask=/proc/*", "img:1"]
+         "--security-opt", "unmask=/proc/*", "--security-opt=no-new-privileges", "img:1"]
     )  # fmt: skip
 
 

@@ -125,7 +125,8 @@ async def test_start_all_proxy_first():
     assert host.argvs == [
         [plan.OPSTEND, "volume-owner"],  # data a cut-off plan closed for x-web first
         ["podman", "start", "x-egress"],
-        ["podman", "run", "--rm", "--network", "net", "--cap-drop=ALL", PROBE_IMAGE,
+        ["podman", "run", "--rm", "--network", "net", "--cap-drop=ALL",
+         "--security-opt=no-new-privileges", "--userns=auto", PROBE_IMAGE,
          "-sS", "--max-time", "5", "-o", "/dev/null", "telnet://egress:3128"],
         ["podman", "start", "x-web"],
     ]  # fmt: skip
@@ -139,12 +140,14 @@ async def test_probe_tcp_argv():
     await B.probe_tcp(host, "net", "db", 5432, image="img", write_out="%{http_code}")
     assert host.calls == [
         (
-            ["podman", "run", "--rm", "--network", "net", "--cap-drop=ALL", PROBE_IMAGE,
+            ["podman", "run", "--rm", "--network", "net", "--cap-drop=ALL",
+         "--security-opt=no-new-privileges", "--userns=auto", PROBE_IMAGE,
              "-sS", "--max-time", "5", "-o", "/dev/null", "telnet://db:5432"],
             {"check": False, "timeout": 60},
         ),
         (
-            ["podman", "run", "--rm", "--network", "net", "--cap-drop=ALL", "img",
+            ["podman", "run", "--rm", "--network", "net", "--cap-drop=ALL",
+         "--security-opt=no-new-privileges", "--userns=auto", "img",
              "-sS", "--max-time", "5", "-o", "/dev/null", "-w", "%{http_code}",
              "telnet://db:5432"],
             {"check": False, "timeout": 60},
@@ -157,7 +160,8 @@ async def test_probe_http_argv():
     await B.probe_http(host, "net", "http://web:80/")
     assert host.calls == [
         (
-            ["podman", "run", "--rm", "--network", "net", "--cap-drop=ALL", PROBE_IMAGE,
+            ["podman", "run", "--rm", "--network", "net", "--cap-drop=ALL",
+         "--security-opt=no-new-privileges", "--userns=auto", PROBE_IMAGE,
              "-sS", "--max-time", "10", "-w", "\n%{http_code}", "http://web:80/"],
             {"check": False, "timeout": 60},
         )
