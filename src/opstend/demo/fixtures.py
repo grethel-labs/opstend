@@ -1133,7 +1133,7 @@ def network() -> tuple[Any, dict[str, dict[str, Any]]]:
     ]
     names = {x["id"]: x["name"] for x in SOURCES} | {"proxmox-firewall:home": "home"}
     since = (datetime.now(UTC) - timedelta(days=3)).isoformat()
-    status = {
+    status: dict[str, dict[str, Any]] = {
         r.source_id: {
             "id": r.source_id, "type": r.source_type,
             "name": names[r.source_id], "site": r.site,
