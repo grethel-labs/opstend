@@ -253,6 +253,12 @@ Einstellungen, die über eine Aktion weitergegeben werden, und die Prüfungen de
 selbst folgen, wenn jemand sie startet. Von sich aus aktualisiert OpsTend eine gestoppte
 Anwendung nie.
 
+Wer eine Anwendung eine Zeit lang anhält, kann sagen, warum
+(`POST /api/workloads/{id}/actions` mit `"action": "stop"` und einem `reason`). Die
+Vorschau ihres nächsten Starts nennt dann, wer sie wann mit welchem Auftrag gestoppt hat,
+und diesen Grund, damit niemand sie versehentlich in einen laufenden Test hinein startet.
+Fehlt der Grund, sagt sie auch das.
+
 **Wenn keine Erprobung möglich ist.** Eine Anwendung, deren Downloads (Volumes mit
 `backup: false`, etwa die Modelle einer KI-Engine) kein zweites Mal auf ihren Host passen,
 lässt sich nicht an einer Kopie erproben: Die Kopie müsste sie noch einmal auf dieselbe

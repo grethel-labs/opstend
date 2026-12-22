@@ -108,6 +108,8 @@ class WorkloadAction(BaseModel):
     # update: if its downloads cannot be copied for a trial on a copy, update without the
     # trial. Only a person signed in to the web app can approve such a job.
     allow_without_trial: bool = False
+    # stop: why. Whoever wants to start the application again reads it in the preview.
+    reason: str = Field(default="", max_length=300)
 
 
 class NewSettings(BaseModel):
@@ -1646,11 +1648,14 @@ def routes(
         w = get(workload_id)
         target = f"workload/{w.id}"
         if body.action in ("start", "stop", "restart"):
+            from opstend.actions import power_text
+
             return await job(
-                "",
+                power_text(body.action, w.name),
                 target,
                 [Step(action="workload.power", params={"workload": w.id, "action": body.action})],
                 s.user,
+                reason=body.reason.strip() if body.action == "stop" else "",
             )
         if body.action in ("close", "reopen"):
             step = Step(action=f"workload.{body.action}", params={"workload": w.id})

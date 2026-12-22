@@ -238,6 +238,11 @@ started, so steps 3 and 4 do not apply. Settings that are passed on through an a
 the checks of the application itself, follow when someone starts it. OpsTend never
 updates a stopped application by itself.
 
+Whoever stops an application for a while can say why
+(`POST /api/workloads/{id}/actions` with `"action": "stop"` and a `reason`). The preview
+of its next start then names who stopped it, when, with which job and that reason, so that
+nobody starts it into a running test by accident. Without a reason it says that as well.
+
 **When no trial is possible.** An application whose downloads (volumes with
 `backup: false`, such as the models of an AI engine) do not fit on its host a second time
 cannot be tried on a copy: the copy would have to download them again onto the same disk.
