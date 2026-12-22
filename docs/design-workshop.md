@@ -367,10 +367,31 @@ This decides whether way 1 can use the runtime as it is.
   from a fork's pull request only after a maintainer approves them, and without the
   repository's secrets (`pull_request`, not `pull_request_target`; the target repositories
   must not use `pull_request_target` with a checkout of the pull request's code, and the
-  workshop's preview warns when one does). The task's key is a key of that bot account,
-  limited to its fork. The workshop never merges.
-- **Forgejo and Gitea:** the same with a fork of a bot user. Forgejo Actions do not give
-  secrets to pull requests from forks, and an admin can require approval before such runs;
+  workshop's preview warns when one does). The workshop never merges.
+
+  **Which key does what.** GitHub's fine-grained tokens cannot open a pull request on a
+  public repository their account is not a member of, so the bot account needs a classic
+  token with the scope `public_repo`. Such a token cannot be limited to one repository:
+  it reaches every public repository the account can write to. Two rules keep that small:
+
+  - The bot account owns nothing but its forks. It is a member of no organisation and a
+    collaborator on no repository, and the setup refuses a bot account that is.
+  - The token **stays in OpsTend** (OpenBao) and never enters the workshop. OpsTend uses it
+    for three things only: to create the fork, to add and remove the task's push key, and
+    to open the pull request when the task is done.
+
+  The task itself gets a **deploy key** for its fork: a key pair made for this task, with
+  write access to this one repository, removed when the task ends. So what the workshop
+  holds is limited to its fork and expires with the task, and a project that tricks the
+  model can at worst push to that fork.
+
+  **To check first (builder):** a deploy key pushes over SSH. The workshop reaches the
+  forge only through OpsTend's outbound proxy, so the builder first checks that the push
+  works there (GitHub offers SSH on port 443). If it does not, OpsTend does the push itself
+  from the task's result, and the workshop gets no key at all.
+- **Forgejo and Gitea:** the same with a fork of a bot user and a deploy key per task.
+  Forgejo Actions do not give secrets to pull requests from forks, and an admin can require
+  approval before such runs;
   the preview says when the target's Actions settings do not ask for approval. A forge
   without forks or without that rule gets a **patch** instead: the diff as a file attached
   to the message, which a person applies.
@@ -549,7 +570,7 @@ The owner approved the design with these ten decisions.
 | 4 | Part 0 (cause and way for kind A) | **First, as its own issue**, before the workshop: it is the real fix for 2026-12-22 and is small compared to the workshop |
 | 5 | Automatic mode | allowed, **off by default**, the four kinds of 3.2, local models only, 3 tasks a day, result always waits for a person |
 | 6 | Models | the local model by default; cloud keys only if the owner switches them on. Codex and Antigravity subscriptions cannot be used (no tools) |
-| 7 | Pull requests on grethel-labs repositories | **Yes, only from the fork of a bot account** without write rights on the target, with the key named in the preview and expiring with the task; on forges without forks, a patch file instead. Needs one bot account per forge |
+| 7 | Pull requests on grethel-labs repositories | **Yes, only from the fork of a bot account** without write rights on the target, with the task's push key named in the preview and removed with the task; the bot account's own token stays in OpsTend; on forges without forks, a patch file instead. Needs one bot account per forge, which owns nothing but its forks |
 | 8 | Entering | browser terminal by default, SSH per person as a choice |
 | 9 | Default size and reserve | standard (4 cores, 8 GiB, 40 GB); refuse a start below 12 GiB available on the host afterwards |
 | 10 | Policy approval of workshop jobs | **No by default**: such a job carries its origin and always waits for a person. A setting may relax it for single kinds of jobs, off by default (5.1) |
