@@ -1,9 +1,11 @@
 """Regression tests for the CI and signed release job graphs."""
 
+import ast
 import re
 from collections import Counter
 from pathlib import Path
 
+import pytest
 import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -39,7 +41,7 @@ def test_shared_workflows_are_pinned_and_signing_waits_for_ci_and_plan():
         )
     assert release["ci"]["uses"] == "./.github/workflows/ci.yml"
     assert "needs" not in release["plan"]
-    assert set(release["build"]["needs"]) == {"ci", "plan"}
+    assert set(release["build"]["needs"]) == {"ci", "plan", "proof"}
     assert "github.event_name == 'push'" in release["build"]["if"]
     assert "needs.build.result == 'success'" in release["publish"]["if"]
 
@@ -178,3 +180,168 @@ def test_network_steps_of_the_workflows_go_through_the_retry_script():
                 and "echo" not in line
             ):
                 assert "retry.sh" in line, (name, line)
+
+
+PROOF = ROOT / "scripts/ci/queue_proof.py"
+REPOSITORY = "grethel-labs/opstend"
+
+
+def queue_run(sha, tree, **changed):
+    run = {
+        "event": "merge_group",
+        "status": "completed",
+        "conclusion": "success",
+        "head_sha": sha,
+        "head_branch": "gh-readonly-queue/main/pr-1-abc",
+        "head_repository": {"full_name": REPOSITORY},
+        "head_commit": {"tree_id": tree},
+        "html_url": "https://example.invalid/run/1",
+    }
+    return run | changed
+
+
+def proof(tmp_path, answer, gh_exit=0):
+    """Run queue_proof.py on a commit of its own, with a stand-in `gh` that answers with
+    the runs `answer(sha, tree)` returns. Returns the run, its output and what gh was asked."""
+    import json
+    import subprocess
+    import sys
+
+    git = ["git", "-C", str(tmp_path), "-c", "user.name=t", "-c", "user.email=t@example.invalid"]
+    subprocess.run([*git, "init", "-q"], check=True)
+    subprocess.run([*git, "commit", "-q", "--allow-empty", "-m", "c"], check=True)
+    sha, tree = (
+        subprocess.run(
+            [*git, "rev-parse", rev], check=True, capture_output=True, text=True
+        ).stdout.strip()
+        for rev in ("HEAD", "HEAD^{tree}")
+    )
+    (tmp_path / "answer").write_text(json.dumps({"workflow_runs": answer(sha, tree)}))
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    (bin_dir / "gh").write_text(
+        f'#!/bin/sh\necho "$@" >> {tmp_path}/asked\ncat {tmp_path}/answer\nexit {gh_exit}\n'
+    )
+    (bin_dir / "gh").chmod(0o755)
+    env = {
+        "PATH": f"{bin_dir}:/usr/bin:/bin",
+        "GITHUB_REPOSITORY": REPOSITORY,
+        "GITHUB_SHA": sha,
+        "GITHUB_OUTPUT": str(tmp_path / "output"),
+        "PROOF_PAUSE": "0",
+    }
+    done = subprocess.run([sys.executable, "-I", str(PROOF)], cwd=tmp_path, env=env,
+                          capture_output=True, text=True, check=False, timeout=60)  # fmt: skip
+    return done, (tmp_path / "output").read_text(), (tmp_path / "asked").read_text()
+
+
+def test_a_successful_queue_run_of_this_commit_is_proof(tmp_path):
+    done, output, asked = proof(tmp_path, lambda sha, tree: [queue_run(sha, tree)])
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert output == "proven=true\n"
+    assert "actions/workflows/ci.yml/runs" in asked and "event=merge_group" in asked
+
+
+@pytest.mark.parametrize(
+    "changed",
+    [
+        {"event": "pull_request"},
+        {"event": "workflow_dispatch"},
+        {"conclusion": "failure"},
+        {"conclusion": "cancelled"},
+        {"head_sha": "0" * 40},
+        {"head_commit": {"tree_id": "0" * 40}},
+        {"head_repository": {"full_name": "someone/opstend"}},
+        {"head_repository": None},
+        {"head_branch": "feature"},
+    ],
+)
+def test_any_other_run_is_no_proof(tmp_path, changed):
+    done, output, _ = proof(tmp_path, lambda sha, tree: [queue_run(sha, tree, **changed)])
+    assert done.returncode == 0 and output == "proven=false\n", done.stdout + done.stderr
+
+
+def test_queue_runs_that_contradict_each_other_are_no_proof(tmp_path):
+    def two(sha, tree):
+        return [queue_run(sha, tree), queue_run(sha, tree, conclusion="failure")]
+
+    done, output, _ = proof(tmp_path, two)
+    assert done.returncode == 0 and output == "proven=false\n", done.stdout + done.stderr
+
+
+@pytest.mark.parametrize("gh_exit", [0, 1])
+def test_no_run_and_no_answer_are_no_proof(tmp_path, gh_exit):
+    done, output, _ = proof(tmp_path, lambda sha, tree: [], gh_exit)
+    assert done.returncode == 0 and output == "proven=false\n", done.stdout + done.stderr
+
+
+def test_a_queue_run_that_is_still_ending_is_waited_for_but_not_for_ever(tmp_path):
+    running = {"status": "in_progress", "conclusion": None}
+    done, output, asked = proof(tmp_path, lambda sha, tree: [queue_run(sha, tree, **running)])
+    assert done.returncode == 0 and output == "proven=false\n"
+    assert len(asked.splitlines()) == 12
+
+
+def release_runs(job, *, release="true", proven="false", event="push", **results):
+    """Whether this release job starts, by its own `if:`. A job without a status function
+    would be skipped whenever any job before it was skipped, so it must have one."""
+    condition = jobs("release.yml")[job]["if"].removeprefix("${{").removesuffix("}}").strip()
+    assert "!cancelled()" in condition, job
+    values = {
+        "needs.plan.outputs.release": release,
+        "needs.proof.outputs.proven": proven,
+        "github.event_name": event,
+        "needs.plan.result": "success",
+        "needs.ci.result": results.get("ci", "success"),
+        "needs.build.result": results.get("build", "success"),
+        "needs.publish.result": results.get("publish", "success"),
+    }
+    for name, value in values.items():
+        condition = condition.replace(name, repr(value))
+    condition = condition.replace("!cancelled()", "True").replace("&&", " and ")
+    return truth(ast.parse(condition.replace("||", " or "), mode="eval").body)
+
+
+def truth(node):
+    """The value of an `if:` condition translated to Python: and, or, ==, != and constants."""
+    if isinstance(node, ast.BoolOp):
+        combine = all if isinstance(node.op, ast.And) else any
+        return combine(truth(value) for value in node.values)
+    if isinstance(node, ast.Compare):
+        equal = truth(node.left) == truth(node.comparators[0])
+        assert isinstance(node.ops[0], ast.Eq | ast.NotEq) and len(node.ops) == 1
+        return equal if isinstance(node.ops[0], ast.Eq) else not equal
+    assert isinstance(node, ast.Constant), ast.dump(node)
+    return node.value
+
+
+def test_a_release_without_a_proving_queue_run_runs_the_suite():
+    assert release_runs("ci", proven="false")
+    assert release_runs("ci", proven="")  # the proof job failed
+    assert not release_runs("build", proven="false", ci="failure")
+    assert not release_runs("build", proven="false", ci="skipped")
+    assert release_runs("build", proven="false", ci="success")
+
+
+def test_a_proven_commit_is_released_without_running_the_suite_again():
+    assert not release_runs("ci", proven="true")
+    assert release_runs("build", proven="true", ci="skipped")
+    assert not release_runs("build", proven="true", ci="skipped", event="workflow_dispatch")
+    assert release_runs("scan", proven="true", ci="skipped")
+    assert release_runs("publish", proven="true", ci="skipped")
+    assert release_runs("architectures", proven="true", ci="skipped")
+    for job, before in (("scan", "build"), ("publish", "build"), ("architectures", "publish")):
+        assert not release_runs(job, **{before: "skipped"}), job
+
+
+def test_a_merge_with_nothing_to_publish_runs_no_suite():
+    assert not release_runs("ci", release="false", proven="")
+    assert not release_runs("build", release="false", ci="skipped")
+
+
+def test_the_proof_may_only_read_and_asks_after_the_plan():
+    release = jobs("release.yml")
+    assert release["proof"]["permissions"] == {"contents": "read", "actions": "read"}
+    assert release["proof"]["needs"] == "plan"
+    assert set(release["ci"]["needs"]) == {"plan", "proof"}
+    assert any("scripts/ci/queue_proof.py" in s.get("run", "") for s in release["proof"]["steps"])

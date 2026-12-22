@@ -49,7 +49,9 @@ Debian, Ubuntu, Fedora, Alpine, openSUSE and Arch on amd64 and arm64.
 
 ## Releasing (automatic)
 
-Merging to `main` runs `.github/workflows/release.yml`: CI → the shared
+Merging to `main` runs `.github/workflows/release.yml`: CI, only if something is to be
+published and the merge queue has not already passed this commit
+(`scripts/ci/queue_proof.py`) → the shared
 [release-plan](https://github.com/grethel-labs/.github/blob/main/actions/README.md)
 decides the version (feat → minor, fix/perf/security/refactor → patch, breaking →
 major, before 1.0 the minor; the label `release:none` holds a merge back,
