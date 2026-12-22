@@ -1,6 +1,7 @@
 # Design: one element system for every page, readable and operable by Zorec
 
-Status: draft for the owner, 2026-12-22. Nothing of this is built. The numbers in
+Status: approved by the owner, 2026-12-22; nothing built yet. The decisions are in
+[section 13](#13-decided-2026-12-22). The numbers in
 [Speed](#7-speed) come from a small spike, not from the app.
 Goes together with the new look of the web app (designed separately): both replace the
 same base components, so they should be built once.
@@ -135,7 +136,7 @@ test checks that no action whose API path is in the person-only list lacks
 `PUT`, `DELETE` in `web/src`). Most prepare a job. Some change something at once; read
 from the call sites, not yet checked one by one against the server:
 
-| Group | Examples | Recommended |
+| Group | Examples | Decided |
 |---|---|---|
 | Person-only | `jobs/…/approve`, `jobs/…/reject`, `secrets/…/values`, `…/reveal`, `session`, `account/second-factor`, `users`, `tokens`, `secrets/unseal`, `data-key/replace`, `emergency/switch` | `by: "person"` |
 | Changes the fleet or OpsTend's settings directly | several `PUT`s of settings and policies (`policy`, `notifications`, `storage/rules`, `workloads/…/update-policy` and others) | become jobs, as section 9 says for settings |
@@ -263,7 +264,7 @@ page.find(id) / page.mark(id, kind, why) / page.clear(owner) / page.invoke(id, a
 | Work | Every page moves to the base components (about 1,000 controls). | The same move, plus a second component model beside React. | Little. |
 | Fits the request | Yes. | Yes, at the price of accessibility risk and two models. | No: no real actions, no inheritance, an observer over the whole DOM. |
 
-**Recommendation: A.** It gives the contract the owner asked for with the tools the app
+**Decided: A.** It gives the contract the owner asked for with the tools the app
 already uses, keeps native controls (and with them the accessibility the tests guard),
 and the move to base components has to happen for the new look anyway. B is the only
 way to literal inheritance, and it is the wrong trade: the hard part of a button is
@@ -378,7 +379,9 @@ How it is kept fast:
       (`share: "value"`), for example for a host name. Reason: typed text is where
       tokens, addresses and names of people end up, and Zorec mostly needs to know
       *whether* something is filled in, not what. Today the first 60 characters of every
-      such field go out; this is a change the owner decides (section 13);
+      such field go out; that ends. It is a setting ("share typed values with Zorec",
+      off by default, an OpsTend setting like any other and so changed by a job): switched
+      on, typed text of fields that are not secret goes out as `share: "value"` does;
     - facts and table cells: the value, after the redaction below.
 - **Redaction**: the outline and every `page.describe` answer go through the same
   `redact(text, known)` as console output since #543, with the secret values of the
@@ -486,34 +489,30 @@ every page twice.
 - Settings: the two-way comparison of section 9.
 - Speed: section 7.
 
-## 13. Open decisions for the owner
+## 13. Decided (2026-12-22)
 
-1. **Way A (React register and base components)?** Recommended. It is not class
-   inheritance; the contract is inherited through types and one hook, and lint enforces
-   it.
-2. **Marks**: the six kinds of section 4, or others? Recommended: start with these six;
-   a kind is one line to add. Their shape is decided (2026-12-22): the shape of the
-   marked element, behind it, a little larger.
-3. **May Zorec press *look* and *draft* actions without asking each time?** Recommended:
-   yes, as today for "open" and "fill in", always noted in the chat; never for *change*.
-4. **Own web interfaces of services** (not their panels): leave them out, or publish the
-   contract as a small package they can use? Recommended: leave out for now; the panels
+The owner approved the design with every recommendation. What holds:
+
+1. **Way A**: a React register and base components. It is not class inheritance; the
+   contract is inherited through types and one hook, and lint enforces it.
+2. **Marks**: the six kinds of section 4 to start with; a kind is one line to add. A
+   mark has the shape of the marked element, lies behind it and is a little larger.
+3. **Zorec presses *look* and *draft* actions without asking each time**, as today for
+   "open" and "fill in", always noted in the chat; never *change*.
+4. **Own web interfaces of services** (not their panels) stay out for now; the panels
    are where OpsTend and Zorec work.
-5. **Marks on the topology**: settled, excaliplant has element hooks since 1.11.0; no
-   decision needed.
-6. **Order**: elements and new look together, page group by page group (recommended), or
-   the look first.
-7. **OpsTend's own settings as described items from the server** is the largest single
-   piece (13 tabs). Recommended: yes; without it "Zorec can set every setting" stays a
-   promise per page.
-8. **Only a person**: is the list in section 4 right (approve and reject, secret values,
-   sign-in and second factor, roles, users and tokens, unseal, data key, emergency
-   mode)? Recommended: yes, and anything in doubt goes on the list.
+5. **Marks on the topology** use the element hooks excaliplant has since 1.11.0.
+6. **Order**: elements and the new look together, page group by page group.
+7. **OpsTend's own settings become described items from the server** (13 tabs), so
+   "Zorec can set every setting" holds for every page.
+8. **Only a person**: the list in section 4 (approve and reject, secret values, sign-in
+   and second factor, roles, users and tokens, unseal, data key, emergency mode);
+   anything in doubt goes on the list.
 9. **Changes that are no job today**: settings and policies saved directly become jobs;
    throwing a proposal away, tests and checks, and one's own view stay direct, and for
-   Zorec they stop at the confirmation. Recommended as written.
-10. **Typed text and the language model**: today the first 60 characters of every
-    non-password field go out. Recommended: only "filled" and the length, unless the
-    field allows its value. Zorec then cannot quote what you typed into such a field;
-    it can still point at it.
-11. **How long marks live**: the page view, not stored. Recommended as written.
+   Zorec they stop at the confirmation.
+10. **Typed text and the language model**: by default only "filled" and the length go
+    out, unless the field allows its value. This is a setting: the owner can switch on
+    "share typed values" for all fields that are not secret. Secrets and passwords stay
+    out in every case; no setting and no element changes that.
+11. **Marks live as long as the page view** and are not stored.
