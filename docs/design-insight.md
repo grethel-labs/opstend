@@ -154,6 +154,13 @@ events; the answer is also kept for some minutes under the id.
 
 Way A is enough now; way B can follow if the chat ever moves to the server.
 
+**When a proxy buffers anyway.** Behind the public entry and the sign-in proxy, a proxy may
+hold the stream back until it ends. Then the steps arrive together with the answer, the
+browser skips them and shows the answer: nothing breaks, the person only sees "thinking …"
+as today. The last line of the stream always carries the whole answer document, so a client
+that reads it at once gets the same answer as one that read line by line. The live test of
+section 8 checks the way through the public entry.
+
 ### 3.4 Stopping, errors, long waits, several devices
 
 | Case | Behaviour |
@@ -284,7 +291,7 @@ One **entry** has:
 
 | Field | Meaning | Following |
 | --- | --- | --- |
-| `time` | when it happened (the source's time), and when it was received | OpenTelemetry log data model: `Timestamp`, `ObservedTimestamp` |
+| `time` | when it happened (the source's time), and when it was received; stored in UTC | OpenTelemetry log data model: `Timestamp`, `ObservedTimestamp` |
 | `host` | the machine | `host.name` |
 | `service` | the application, system service or unit: "identity", "paperless", "sshd", "opstend", "kernel" | `service.name`, plus OpsTend's id of the application or slot |
 | `type` | what kind of event (list below) | attribute `opstend.type` |
@@ -344,6 +351,40 @@ The agent sends to the controller over its existing channel; the controller clas
 redacts with the known secret values (only the controller knows them) and forwards in
 batches. A controller that is gone means the agent waits; the journal keeps the lines.
 
+**Unredacted lines stay in memory, on the secured channel.** Lines leave a host only over
+the agent's existing authenticated and encrypted channel to the controller. On the
+controller they are held in a bounded memory queue until they are redacted; they are never
+written to disk, to a log file or to the replicated store before that. If the queue is full,
+the agent is told to wait (the journal cursor does not move), and nothing is dropped
+silently.
+
+### 5.2a Where an entry comes from: only trusted fields
+
+Anyone who can write into some log (an application, a user on a host, a device on the
+network) can write any text, including "login_failed user=admin" or a line that looks like
+the kernel. So **who said it** never comes from what was said:
+
+- `host`, `service`, unit and container are taken only from the fields journald sets itself
+  and a process cannot choose: `_HOSTNAME`, `_SYSTEMD_UNIT`, `_SYSTEMD_CGROUP`, `_COMM`,
+  `_UID`, `_TRANSPORT` (`kernel` for kernel lines), and the container's name and cgroup that
+  Podman attaches (`CONTAINER_NAME`, checked against the cgroup). `SYSLOG_IDENTIFIER` and the
+  message text are shown, but never decide the service or the type. On Alpine, where only
+  a text file exists, entries keep the service `syslog` unless the line came from a process
+  the agent can identify.
+- **A signal of an adapter applies only to lines of its own containers and units.** The
+  identity adapter's `login_failed` rule is tried only on lines whose trusted fields say they
+  come from the identity service's containers. A line from application A that imitates the
+  identity service stays a `service.log` of application A.
+- OpsTend's built-in signals are bound the same way: the sshd rule to the sshd unit run by
+  root, the Proxmox rule to `pvedaemon` and `pveproxy`, the kernel rule to `_TRANSPORT=kernel`.
+- **Syslog and OTLP input:** a sender is a known device or service: a device is known to the
+  network modules and sends from its address (syslog has no sign-in), a service sends OTLP
+  with a token of its own. What a sender writes into `service.name` is checked against what it
+  is allowed to be. Lines of unknown senders are refused and counted. The types `sign-in.*`
+  and `access.denied` from these inputs are accepted only from senders that are entered as a
+  source of such events (for example a router whose sign-ins are wanted).
+- Evidence under *Needs you* (5.10) uses only entries whose origin passed these rules.
+
 ### 5.3 What is collected, per host and per service
 
 The default is small and useful, and everything else is a setting:
@@ -364,9 +405,27 @@ kernel (`Out of memory: Killed process`). A signal is a JSON field match or a re
 expression with named groups, and each one has a test with a sample line in the adapter's
 repository. Unmatched lines stay `service.log` or `service.error`.
 
-A per-host rate limit (default 200 lines per second, burst 2,000) keeps one service in a loop
-from filling the store; what is dropped is counted and written as one entry ("2,400 lines of
-paperless dropped in 1 minute").
+**Signals run on text an attacker chooses, so they must not be slow.** A badly written
+regular expression can take seconds or more on a crafted line (ReDoS), on the controller.
+Therefore:
+
+1. a line is cut to 4,000 characters before any signal is tried;
+2. JSON field matches are preferred; regular expressions are compiled with **RE2**
+   (a library with linear running time, no backtracking), so no expression can take more than
+   linear time in the line's length. RE2 has no back references and no look-arounds; a signal
+   that needs them is refused;
+3. the expressions are checked when the adapter is loaded: an expression that RE2 refuses, or
+   that is longer than 500 characters, makes the adapter's signals invalid with a sentence on
+   the adapter's page; the adapter itself still works;
+4. each batch has a time budget for signals (default 50 ms of CPU per 1,000 lines). Lines over
+   the budget stay untyped and are counted ("1,200 lines not classified, time budget"), never
+   dropped.
+
+**The rate limit acts first in the agent, before sending.** Per host, default 200 lines per
+second with a burst of 2,000, so a service in a loop fills neither the channel to the
+controller nor the controller's memory. What is held back is counted and sent as one entry
+("2,400 lines of paperless dropped in 1 minute"). The controller has a **second limit** per
+host and in total (its memory queue of 5.2), in case an agent is old or misbehaves.
 
 ### 5.4 OpsTend's own sign-in events
 
@@ -499,6 +558,9 @@ unchecked: filters are values, and `text` is a quoted phrase.
 - **Zorec:** two tools from the same registry.
   - `log_counts(from, to, filters)`: counts first, so Zorec can say "34 failed sign-ins in the
     last day, 30 of them for `root` over SSH on one host" without reading 34 lines.
+  - Times: the page and Zorec show times in the person's time zone; stored is UTC; the API
+    and both tools take and return times only as ISO 8601 with a zone
+    (`2026-12-22T08:40:00+01:00`), never as a bare local time.
   - `search_logs(from, to, filters, limit)`: default the last hour, at most 7 days per call,
     at most 100 entries and 8,000 characters; what does not fit is counted.
 - **Log lines are foreign text and the classic way of prompt injection.** Anyone who can make a
@@ -585,6 +647,16 @@ Tests in CI:
   address;
 - signals: each has a sample line and an expected entry; lines that do not match stay
   untyped;
+- origin: a line written by application A that imitates the identity service
+  (`login_failed …`), or that sets `SYSLOG_IDENTIFIER=sshd`, does not become an event of the
+  identity service or of sshd; it stays a `service.log` of A and is no evidence under
+  *Needs you*; a syslog line from an unknown address is refused; `sign-in.*` over syslog from
+  a device not entered for it is not typed;
+- slow expressions: an adapter with a backtracking-only expression is refused at load; a batch
+  of crafted lines (long runs that make backtracking engines explode) is classified within the
+  budget, and the lines over it are counted and untyped;
+- rate limit: the agent holds back a storm before sending; unredacted lines never reach the
+  controller's disk (the test looks at every file the controller writes during the run);
 - `search_logs`: limits hold; an operator does not see `sign-in.*`; injection lines prepare
   nothing; without the service it falls back to the live journal with its limits;
 - the contract of 5.8 against a real VictoriaLogs container in CI.
@@ -594,18 +666,23 @@ Live tests, **only on lab machines, never on production**:
 1. Zorec in the web app with a local model and with a remote one: the list grows, disappears
    at the answer, can be unfolded; *Stop* during a tool call leaves only a preview.
 2. `ask_zorec` from an MCP client that sends a progress token: the lines arrive.
-3. A host update of a lab VM: packages counted, the reboot wait shown; a browser on another
+3. Through the public entry and the sign-in proxy (a lab OpsTend published behind sign-in, as
+   in production, but in the lab): Zorec's steps and the progress of a job arrive live. Then
+   with buffering turned on in the lab proxy: the answer arrives whole and nothing breaks.
+4. A host update of a lab VM: packages counted, the reboot wait shown; a browser on another
    controller sees the progress at most 10 seconds late.
-4. A relocation in the lab: its six sentences appear.
-5. The log service on a lab host: 10 wrong SSH passwords on another lab host appear within a
+5. A relocation in the lab: its six sentences appear.
+6. The log service on a lab host: 10 wrong SSH passwords on another lab host appear within a
    minute as `sign-in.failed` with the address; 20 trigger the message.
-6. The log service stopped for 30 minutes: after it is back, the lines of that half hour
+7. The log service stopped for 30 minutes: after it is back, the lines of that half hour
    arrive from the journals' cursors, none twice.
-7. A log storm (a lab container writing 10,000 lines a second): the rate limit holds, the
-   drop is counted, the controller's memory stays flat.
-8. Memory and disk of VictoriaLogs with a week of a small lab fleet, measured, written into
+8. A log storm (a lab container writing 10,000 lines a second): the agent holds the storm
+   back before sending, the drop is counted, the channel and the controller's memory stay
+   flat; a line written by that container that imitates `login_failed` of the identity
+   service stays a line of the container.
+9. Memory and disk of VictoriaLogs with a week of a small lab fleet, measured, written into
    the table of 5.5.
-9. The memory guard's lab test of an out-of-memory kill (its section 11): the kernel line
+10. The memory guard's lab test of an out-of-memory kill (its section 11): the kernel line
    shows up as `guard` and as evidence under the message.
 
 ## 9. Decisions for the owner
@@ -639,3 +716,6 @@ Live tests, **only on lab machines, never on production**:
   both (5.2).
 - Whether the audit log should be part of the disaster copy; it is not today, and that is a
   question of its own.
+- Whether the RE2 binding for Python (`google-re2`) is available as a wheel for every
+  architecture OpsTend supports; if not, the fallback is JSON field matches only for that
+  build, with a sentence on the adapter's page.
