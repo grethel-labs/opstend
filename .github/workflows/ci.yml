@@ -9,7 +9,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.ref }}
+  # With the caller's name: the nightly run and a release on main do not wait for each other.
+  group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 # Keep the long-running jobs independent. Each commit gets its own test results.
@@ -19,6 +20,22 @@ jobs:
     with:
       node-version: "26"
       ruff-paths: src tests
+
+  # Only documentation changed? Then the jobs that cannot be affected are left out
+  # (scripts/ci/changes.py); "CI passed" checks that nothing else was.
+  changes:
+    name: What changed
+    runs-on: ubuntu-24.04
+    outputs:
+      docs_only: ${{ steps.changes.outputs.docs_only }}
+      pythons: ${{ steps.changes.outputs.pythons }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - id: changes
+        run: python3 -I scripts/ci/changes.py
 
   audit:
     name: Known vulnerabilities in dependencies
@@ -73,28 +90,18 @@ jobs:
           python3 scripts/ci/trivy_report.py --trivy-version 0.76.2 \
             --check source "$RUNNER_TEMP/trivy-source.json"
 
+  # 3.15 lets OpsTend choose TLS groups per connection (tests/test_tls_groups.py checks
+  # there that the cluster port refuses classical-only clients).
   python:
     name: Python ${{ matrix.python }} (${{ matrix.half }}/2)
+    needs: changes
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
-        python: ["3.12", "3.13", "3.15"]
+        python: ${{ fromJSON(needs.changes.outputs.pythons || '["3.12", "3.13", "3.15"]') }}
         half: [1, 2]
-        # Application backups run against the oldest restic a supported host installs
-        # (Debian 12) and the newest release. 3.15 lets OpsTend choose TLS groups per
-        # connection (tests/test_tls_groups.py checks there that the cluster port refuses
-        # classical-only clients).
-        include:
-          - python: "3.12"
-            restic: "0.14.0"
-            restic_sha256: c8da7350dc334cd5eaf13b2c9d6e689d51e7377ba1784cc6d65977bd44ee1165
-          - python: "3.13"
-            restic: "0.20.0"
-            restic_sha256: 0ccd9fa7885074a24603b051e01bf9bd8b5e45d6a1791e9d9887e9e9372107f7
-          - python: "3.15"
-            restic: "0.20.0"
-            restic_sha256: 0ccd9fa7885074a24603b051e01bf9bd8b5e45d6a1791e9d9887e9e9372107f7
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -116,8 +123,12 @@ jobs:
       - name: restic, pinned
         if: matrix.half == 1
         env:
-          RESTIC_VERSION: ${{ matrix.restic }}
-          SHA256: ${{ matrix.restic_sha256 }}
+          # The oldest restic a supported host installs (Debian 12) and the newest release.
+          RESTIC_VERSION: ${{ matrix.python == '3.12' && '0.14.0' || '0.20.0' }}
+          SHA256: >-
+            ${{ matrix.python == '3.12'
+            && 'c8da7350dc334cd5eaf13b2c9d6e689d51e7377ba1784cc6d65977bd44ee1165'
+            || '0ccd9fa7885074a24603b051e01bf9bd8b5e45d6a1791e9d9887e9e9372107f7' }}
         run: |
           scripts/ci/retry.sh 120 3 curl -fsSL -o /tmp/restic.bz2 "https://github.com/restic/restic/releases/download/v${RESTIC_VERSION}/restic_${RESTIC_VERSION}_linux_amd64.bz2"
           echo "${SHA256}  /tmp/restic.bz2" | sha256sum --check -
@@ -129,6 +140,8 @@ jobs:
         run: uv run pytest -m restic -n 0 -v -s tests/test_backup_store.py
 
   cluster:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.docs_only != 'true' }}
     name: Cluster failover (3 processes)
     runs-on: ubuntu-24.04
     steps:
@@ -144,6 +157,8 @@ jobs:
       - run: uv run pytest -m cluster -n 6 --dist=worksteal tests/integration -v --durations=6
 
   entry:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.docs_only != 'true' }}
     name: Public entry (Caddy, ACME, host firewall)
     runs-on: ubuntu-24.04
     steps:
@@ -189,6 +204,8 @@ jobs:
         run: uv run pytest -m entry -n 0 tests/integration/test_entry_host.py -v -s --durations=5
 
   rehearsal:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.docs_only != 'true' }}
     name: Application sandbox on a real host
     runs-on: ubuntu-24.04
     steps:
@@ -208,6 +225,8 @@ jobs:
         run: uv run pytest -m entry -n 0 tests/integration/test_rehearsal_host.py -v -s --durations=5
 
   build-from-source:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.docs_only != 'true' }}
     name: Build from source on a real host
     runs-on: ubuntu-24.04
     steps:
@@ -256,6 +275,8 @@ jobs:
           uv run --no-project --with mkdocs-material==9.8.2 --with mkdocs==1.6.1 mkdocs build --strict
 
   browsers:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.docs_only != 'true' }}
     name: ${{ matrix.browser }} (${{ matrix.projects }})
     strategy:
       fail-fast: false
@@ -308,7 +329,10 @@ jobs:
 
   install:
     name: Install on ${{ matrix.image }} (${{ matrix.runner == 'ubuntu-24.04-arm' && 'arm64' || 'amd64' }})
-    needs: package
+    needs: [package, changes]
+    if: >-
+      ${{ !cancelled() && needs.package.result == 'success' &&
+      needs.changes.outputs.docs_only != 'true' }}
     runs-on: ${{ matrix.runner }}
     strategy:
       fail-fast: false
@@ -358,7 +382,10 @@ jobs:
 
   python-move:
     name: A node of 1.0.0 moves onto Python 3.15 and back
-    needs: package
+    needs: [package, changes]
+    if: >-
+      ${{ !cancelled() && needs.package.result == 'success' &&
+      needs.changes.outputs.docs_only != 'true' }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -436,9 +463,13 @@ jobs:
   ci-ok:
     name: CI passed
     if: always()
-    needs: [checks, python, cluster, entry, rehearsal, build-from-source, docs, browsers, package, install, python-move, installer-lint]
+    needs: [changes, checks, python, cluster, entry, rehearsal, build-from-source, docs, browsers, package, install, python-move, installer-lint]
     runs-on: ubuntu-24.04
     steps:
-      - name: All required jobs succeeded
-        run: |
-          echo '${{ toJSON(needs) }}' | python3 -c "import json,sys; n=json.load(sys.stdin); bad=[k for k,v in n.items() if v['result']!='success']; print('failed:', bad) if bad else print('all green'); sys.exit(1 if bad else 0)"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: All jobs this change needs succeeded
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: python3 -I scripts/ci/gate.py

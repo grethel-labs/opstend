@@ -47,6 +47,10 @@ uv run ruff check src tests && uv run ruff format --check src tests && uv run my
 Before you push: all of the above green. CI runs the same plus installs the wheel on
 Debian, Ubuntu, Fedora, Alpine, openSUSE and Arch on amd64 and arm64.
 
+A change to documentation only (`docs/**/*.md`, `mkdocs.yml`, top-level `*.md`) runs fewer
+CI jobs: checks, documentation, Python 3.13 and the package (`scripts/ci/changes.py`;
+`scripts/ci/gate.py` decides "CI passed").
+
 ## Releasing (automatic)
 
 Merging to `main` runs `.github/workflows/release.yml`: CI, only if something is to be
