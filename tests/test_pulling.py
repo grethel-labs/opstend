@@ -123,3 +123,59 @@ async def test_a_pull_that_never_returns_keeps_the_callers_command():
 
     result = await pulling.retried(IMAGE, argv, once)
     assert (result.argv, result.code) == (argv, 124)
+
+
+# What Podman 5.7.0 really said (`pull --retry 0` against a stand-in registry), digests
+# shortened.
+_FROM = "Error: unable to copy from source docker://localhost:5998/lab/x:1: "
+_OPEN = _FROM + "initializing source docker://localhost:5998/lab/x:1: "
+_MANIFEST = _OPEN + "reading manifest 1 in localhost:5998/lab/x: "
+_BLOB = _FROM + 'writing blob: storing blob to file "/var/tmp/storage1/1": happened during read: '
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        _OPEN + 'Get "http://localhost:5998/v2/lab/x/manifests/1": EOF',
+        _MANIFEST + 'StatusCode: 429, ""',
+        _MANIFEST + "received unexpected HTTP status: 500 Internal Server Error",
+        _MANIFEST + "received unexpected HTTP status: 503 Service Unavailable",
+        _MANIFEST + "received unexpected HTTP status: 504 Gateway Timeout",
+        _BLOB + "unexpected EOF (after reconnecting, server did not process a Range: header, "
+        "status 200)",
+        _OPEN + 'pinging container registry localhost:5997: Get "http://localhost:5997/v2/": '
+        "dial tcp [::1]:5997: connect: connection refused",
+    ],
+)
+def test_podmans_own_words_for_a_passing_failure(said):
+    assert pulling.passing(said)
+    assert pulling.passing(said + "\n")
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        _BLOB + "Digest did not match, expected sha256:aa, got sha256:bb",
+        _MANIFEST + "authentication required",
+        _MANIFEST + 'StatusCode: 403, ""',
+        _MANIFEST + 'StatusCode: 404, ""',
+        _OPEN + 'pinging container registry nowhere.invalid: Get "https://nowhere.invalid/v2/": '
+        "dial tcp: lookup nowhere.invalid on 127.0.0.53:53: no such host",
+        # EOF counts only where it ends the message as what went wrong.
+        "Error: reading config: EOF marker missing in /etc/containers/registries.conf",
+        "Error: parsing reference docker.io/library/EOF",
+    ],
+)
+def test_podmans_own_words_for_a_real_answer(said):
+    assert not pulling.passing(said)
+
+
+async def test_a_long_reason_is_shortened_at_a_word_and_says_so():
+    said = _MANIFEST + "received unexpected HTTP status: 502 Bad Gateway " + "again " * 20
+    host = Registry(said)
+    with journal.collect() as told:
+        await manager.execute(PLAN, host, None)
+    reason = told[0].split("): ", 1)[1].split(". Trying", 1)[0]
+    assert reason.startswith("…") and len(reason) <= 301
+    assert said.strip().endswith(reason[1:])
+    assert said.strip()[-len(reason) :][0] == " "  # cut between two words
