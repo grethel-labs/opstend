@@ -560,6 +560,9 @@ class Service(Localized):
     # Its port forwarders without a health check interval, on a Podman that cannot give
     # them one in place: they are made anew in the maintenance window.
     unchecked_forwarders: list[str] = Field(default_factory=list)
+    # Volumes that hold data of an earlier container's user range (an OpsTend before
+    # #579 made the container again): volume -> files, bytes, whether its owner is known.
+    lost_data: dict[str, dict[str, Any]] = Field(default_factory=dict)
 
 
 # --- Security ---------------------------------------------------------------

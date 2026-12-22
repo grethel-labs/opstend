@@ -337,6 +337,26 @@ async def test_an_update_whose_data_cannot_be_written_goes_back(monkeypatch):
     assert len(follows) >= 8, follows  # db and web, noted and followed, there and back
 
 
+async def test_data_that_cannot_be_written_fails_before_any_setting_is_applied(monkeypatch):
+    """The write check comes first: an unwritable volume fails with its own sentence, not
+    as a setting that could not be applied."""
+    from opstend.workloads import apply_settings
+
+    log, store, ops = setup(monkeypatch)
+    ops.side("linux:a")[0].runner = LosesItsData(log, "a")
+    applied = []
+
+    async def apply_all(w, runner, vault):
+        applied.append(w.services[1].image)
+
+    monkeypatch.setattr(apply_settings, "apply_all", apply_all)
+    with pytest.raises(RuntimeError, match="old version again"):
+        await ops.update("notes", {"web": NEW})
+    assert "a: write check failed" in log
+    assert NEW not in applied, "no setting applied to the version that cannot write"
+    assert "cannot write its data in /cache" in str(store.get("app_update", "notes")["failed"])
+
+
 async def test_an_image_without_a_shell_is_not_failed_by_the_write_check():
     from opstend.workloads import manager
 
@@ -639,3 +659,37 @@ async def test_a_review_that_fails_on_the_copy_reports_and_marks_nothing(monkeyp
     assert not tried["outcome"].ok
     assert not store.get("app_update", "notes")["failed"]
     assert store.get("workload", "notes")["state"] == "running"
+
+
+async def test_something_in_the_place_of_the_check_file_is_named_as_such():
+    """Seen in the lab: a folder where the check file goes made the check fail, and the
+    sentence blamed the owners of the files."""
+    from opstend.workloads import manager
+
+    class Taken:
+        async def run(self, argv, **kw):
+            if "--rm" in argv:
+                return Result(argv, 1, "taken /cache\n", "")
+            return Result(argv, 0, "", "")
+
+    with pytest.raises(RuntimeError) as failed:
+        await manager.data_writable(app(), Taken())
+    said = str(failed.value)
+    assert "in the place of the check file .opstend-write-check" in said and "/cache" in said
+    assert "belong to users" not in said
+
+
+def test_the_write_check_tells_a_taken_name_from_unwritable_data(tmp_path):
+    """The script itself, run by a shell: a folder in the place of the check file is
+    "taken", a folder that cannot be written is just named."""
+    import subprocess
+
+    from opstend.workloads.manager import _WRITE_SCRIPT, WRITE_CHECK
+
+    ok, taken = tmp_path / "ok", tmp_path / "taken"
+    ok.mkdir()
+    (taken / WRITE_CHECK).mkdir(parents=True)
+    run = subprocess.run(["sh", "-c", _WRITE_SCRIPT, "sh", str(ok), str(taken)],  # noqa: S607
+                         capture_output=True, text=True, check=False)  # fmt: skip
+    assert run.returncode == 1 and run.stdout.strip() == f"taken {taken}"
+    assert not (ok / WRITE_CHECK).exists(), "the check file is removed again"

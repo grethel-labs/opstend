@@ -282,8 +282,16 @@ encore de lui-même après un tel arrêt brutal. Après l'étape 4, une courte
 vérification écrit puis supprime un fichier dans chaque volume en tant que root du
 conteneur ; si elle échoue, la mise à jour compte comme échouée et revient en arrière
 (étape 5). Là où rien n'a enregistré la plage (des données qui appartiennent déjà à une
-plage que personne n'a notée), OpsTend ne change rien et le dit ; restaurer la sauvegarde
-la plus récente rend aux données leur bon propriétaire.
+plage que personne n'a notée), OpsTend ne change rien et le dit. De telles données sont
+ce qu'un OpsTend d'avant ce changement a laissé : quand une application échoue alors à
+ses vérifications, OpsTend regarde ses volumes et, là où tous les fichiers appartiennent
+à une plage précédente qu'il reconnaît au dossier du volume, propose la tâche **Rendre
+ses données à …**. Son aperçu nomme chaque volume avec le nombre de fichiers et leur
+taille ; elle attend toujours une personne, quoi que dise la politique. La tâche arrête
+l'application, déplace les fichiers dans sa plage comme une mise à jour (chacun garde son
+utilisateur dans le conteneur), la démarre et vérifie qu'elle peut écrire. Là où les
+fichiers ne tiennent dans aucune plage unique, rien n'est proposé ; restaurer la
+sauvegarde la plus récente rend aux données leur bon propriétaire.
 
 ## Ce que la copie peut atteindre
 

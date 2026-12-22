@@ -273,7 +273,15 @@ hält er dafür an). Von selbst tut OpsTend das nach so einem Absturz noch nicht
 Schritt 4 schreibt und löscht eine kurze Prüfung als Root des Containers eine Datei in
 jedem Volume; scheitert das, gilt das Update als fehlgeschlagen und geht zurück
 (Schritt 5). Wo nichts den Bereich aufgezeichnet hat (Daten, die schon einem Bereich
-gehören, den niemand festgehalten hat), ändert OpsTend nichts und sagt das; das neueste
+gehören, den niemand festgehalten hat), ändert OpsTend nichts und sagt das. Solche Daten
+hat ein OpsTend vor dieser Änderung hinterlassen: Fällt eine Anwendung dann bei ihren
+Prüfungen durch, schaut OpsTend in ihre Volumes und bietet, wo alle Dateien einem
+früheren Bereich gehören, den es am Ordner des Volumes erkennt, den Auftrag **… seine
+Daten zurückgeben** an. Seine Vorschau nennt jedes Volume mit Anzahl und Größe der
+Dateien; er wartet immer auf eine Person, gleich was die Richtlinie sagt. Der Auftrag
+hält die Anwendung an, verschiebt die Dateien wie ein Update in ihren Bereich (jede
+behält ihren Benutzer im Container), startet sie und prüft, dass sie schreiben kann. Wo
+die Dateien in keinen einzelnen Bereich passen, wird nichts angeboten; das neueste
 Backup wiederherzustellen gibt den Daten den richtigen Besitzer.
 
 ## Was die Kopie erreichen darf

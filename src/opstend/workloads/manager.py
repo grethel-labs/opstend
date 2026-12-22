@@ -534,9 +534,11 @@ def pull_failure(image: str, stderr: str) -> str:
 # A file the check of the data writes and removes again in each volume. `true`, not `:`:
 # a failed redirection of a special built-in ends the shell before it names the folder.
 WRITE_CHECK = ".opstend-write-check"
+# On failure it names the folder; "taken" first where something else holds the name.
 _WRITE_SCRIPT = (
     'for d; do f="$d/' + WRITE_CHECK + '"; '
-    'true > "$f" && rm -f "$f" || { echo "$d"; exit 1; }; done'
+    'true > "$f" && rm -f "$f" || { '
+    '{ [ -e "$f" ] && [ ! -f "$f" ]; } && echo "taken $d" || echo "$d"; exit 1; }; done'
 )
 
 
@@ -566,12 +568,49 @@ async def data_writable(w: Workload, runner: Runner) -> None:
             continue
         if result.code != 0:
             where = (result.stdout.strip().splitlines() or [paths[0]])[-1][:120]
+            if where.startswith("taken "):
+                raise RuntimeError(
+                    tr(
+                        "{service} could not check that it can write in {path}: something else is in the place of the check file {name}. Remove it, then try again. The change was not kept.",
+                        service=s.name, path=where.removeprefix("taken "), name=WRITE_CHECK,
+                    )
+                )  # fmt: skip
             raise RuntimeError(
                 tr(
                     "{service} cannot write its data in {path}: the files belong to users its container does not have. The application would not work, so the change was not kept.",
                     service=s.name, path=where,
                 )
             )  # fmt: skip
+
+
+async def give_data_back(w: Workload, runner: Runner) -> dict[str, Any]:
+    """The job of `workload.own_data`: data an earlier container left in its user range
+    goes back to the application's containers (`volume_owner.give_back`). Its containers
+    stop for that (the outbound proxy last), start again, and must then write."""
+    from opstend.workloads.plan import OPSTEND, owned_volumes, volume_owner_request
+
+    backend = backend_for(w)
+    names = backend.units(w)
+    for name in reversed(names):
+        await backend.stop(runner, [name], grace=30, timeout=90, check=True)
+    given: dict[str, Any] = {}
+    try:
+        for container, volumes in owned_volumes(w).items():
+            request = volume_owner_request("give_back", container, volumes)
+            res = await runner.run(
+                [OPSTEND, "volume-owner"], check=False, input_data=request.encode(), timeout=3600
+            )
+            if res.code != 0:
+                raise RuntimeError(volume_owner.explain(res.stderr, container))
+            given.update(json.loads(res.stdout or "{}").get("volumes") or {})
+    except BaseException:
+        # Started again as it was; the refusal is what the job says.
+        await backend.start_all(runner, names, w.network_name, check=False)
+        raise
+    # Given back: a start that fails fails the job.
+    await backend.start_all(runner, names, w.network_name, check=True)
+    await data_writable(w, runner)
+    return given
 
 
 async def remove(w: Workload, runner: Runner, purge: bool) -> None:

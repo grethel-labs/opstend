@@ -277,8 +277,16 @@ hace por sí solo tras una caída así. Tras el paso 4, una breve
 comprobación escribe y borra un archivo en cada volumen como root del contenedor; si
 falla, la actualización cuenta como fallida y vuelve atrás (paso 5). Donde nada registró
 el rango (datos que ya pertenecen a un rango que nadie anotó), OpsTend no cambia nada y lo
-dice; restaurar la copia de seguridad más reciente devuelve a los datos su propietario
-correcto.
+dice. Esos datos son lo que dejó un OpsTend de antes de este cambio: cuando una
+aplicación falla entonces sus comprobaciones, OpsTend mira sus volúmenes y, donde todos
+los archivos pertenecen a un rango anterior que reconoce por la carpeta del volumen,
+ofrece el trabajo **Devolver sus datos a …**. Su vista previa nombra cada volumen con el
+número de archivos y su tamaño; siempre espera a una persona, diga lo que diga la
+política. El trabajo detiene la aplicación, mueve los archivos a su rango como una
+actualización (cada uno conserva su usuario dentro del contenedor), la arranca y
+comprueba que puede escribir. Donde los archivos no caben en un único rango, no se
+ofrece nada; restaurar la copia de seguridad más reciente devuelve a los datos su
+propietario correcto.
 
 ## Lo que puede alcanzar la copia
 

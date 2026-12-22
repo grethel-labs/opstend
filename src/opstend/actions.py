@@ -97,7 +97,19 @@ WORKLOAD_ACTIONS = (
     "workload.test",
     "workload.remove",
     "workload.forwarders",
+    "workload.own_data",
 )
+
+
+def _lost_text(volumes: dict[str, Any]) -> str:
+    """The volumes of a job that gives data back, with how much: for its preview."""
+    from opstend.workloads.backups import size_text
+
+    return ", ".join(
+        trn("{name}: {count} file, {size}", "{name}: {count} files, {size}",
+            count=int(v.get("files", 0)), name=name, size=size_text(int(v.get("bytes", 0))))
+        for name, v in sorted(volumes.items())
+    )  # fmt: skip
 
 
 def adapter_of(store: Store, workload_id: str) -> Any:
@@ -367,6 +379,7 @@ INTERNAL = frozenset(
         "directory.groups",
         "directory.realm",
         "workload.forwarders",
+        "workload.own_data",
         "host.update_apps_start",
         "host.update_apps_stop",
         "host.update_check",
@@ -1435,6 +1448,15 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
                 workload=w(p),
             ),
         ),
+        "workload.own_data": (
+            Category.DEPLOY,
+            lambda p: tr(
+                "Stop {workload}, give the data it can no longer write back to its containers "
+                "({volumes}), then start it again",
+                workload=w(p),
+                volumes=_lost_text(p.get("volumes") or {}),
+            ),
+        ),
         "workload.power": (
             Category.POWER,
             lambda p: {
@@ -2236,6 +2258,9 @@ class DemoBackend:
         if action == "workload.forwarders":
             await self._wait()
             return {"recreated": list(p.get("names") or [])}
+        if action == "workload.own_data":
+            await self._wait()
+            return {"volumes": sorted(p.get("volumes") or {})}
         if action == "workload.close":
             before = closeoff.close(doc)
             s.put("workload", doc["id"], doc)
@@ -2855,6 +2880,20 @@ class LiveBackend:
                 cleared = {**service, "unchecked_forwarders": []}
                 await self.write({"op": "put", "kind": "service", "id": sid, "data": cleared})
             return {"recreated": made}
+        if action == "workload.own_data":  # leaves the application and its message be
+            if not wl.host_id or wl.host_id not in self.linux:
+                raise RuntimeError(tr("No managed Linux host for this workload"))
+            given = await manager.give_data_back(wl, self.linux[wl.host_id].runner)
+            from opstend.selfmanage.workloads import forget_looks, service_id
+
+            forget_looks(wl.id)
+
+            sid = service_id(wl.id)
+            service = self.store.get("service", sid)
+            if service and service.get("lost_data"):
+                cleared = {**service, "lost_data": {}}
+                await self.write({"op": "put", "kind": "service", "id": sid, "data": cleared})
+            return {"volumes": given}
         manager.restore_checks(wl, self._adapters())
         doc["tests"] = wl.tests
         # A new action replaces the last message, including its translation template.

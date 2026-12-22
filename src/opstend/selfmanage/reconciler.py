@@ -27,7 +27,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from opstend.builder.causes import Cause
-from opstend.core.jobs import Engine, Job, JobError, JobState, Step
+from opstend.core.jobs import PERSON, Engine, Job, JobError, JobState, Step
 from opstend.core.models import (
     Finding,
     FindingKind,
@@ -62,6 +62,10 @@ from opstend.workloads.plan import RUNNING_STATES
 CERT_WARNING = timedelta(days=14)
 
 
+# A declined or ended job that gives data back is not offered again sooner for the same data.
+OFFER_AGAIN = timedelta(days=1)
+
+
 @dataclass
 class Incident:
     id: str
@@ -85,6 +89,7 @@ NEEDS_THE_APPLICATION = frozenset({
     "workload.configure", "workload.rewire", "workload.power", "workload.move",
     "workload.relocate", "workload.relocate_back", "workload.test", "workload.run_action",
     "workload.close", "workload.reopen", "workload.forwarders", "workload.backup",
+    "workload.own_data",
     "app.update.review",
 })  # fmt: skip
 
@@ -354,6 +359,42 @@ class Reconciler:
             key=f"forwarders:{svc.workload_id}",
         )
 
+    def _own_data(self, svc: Service, now: datetime) -> Proposal | None:
+        """Data an earlier container left in its range, whose owner can be told: offered
+        as a job a person approves, whatever the policy says (it changes the data's
+        owner). Once such a job ended (declined, failed or done), the same finding is not
+        offered again for a day; a changed one is."""
+        volumes = {k: v for k, v in sorted(svc.lost_data.items()) if v.get("known")}
+        key = f"own-data:{svc.workload_id}"
+        ended = [
+            j for j in self.engine.list()
+            if j.idempotency_key == key and j.state in (
+                JobState.REJECTED, JobState.FAILED, JobState.ROLLED_BACK, JobState.SUCCEEDED)
+        ]  # fmt: skip
+        if ended:
+            last = max(ended, key=lambda j: j.updated_at)
+            same = last.steps and last.steps[0].params.get("volumes") == volumes
+            if same and now - last.updated_at < OFFER_AGAIN:
+                return None
+        return Proposal(
+            Category.DEPLOY,
+            f"workload/{svc.workload_id}",
+            tr("Give {name} its data back", name=svc.name),
+            tr(
+                "{name} cannot write its data: it belongs to the user range of an earlier "
+                "container (made again by an OpsTend before this was fixed). The files move "
+                "to its range, each keeping its user inside the container",
+                name=svc.name,
+            ),
+            [
+                Step(
+                    action="workload.own_data",
+                    params={"workload": svc.workload_id, "volumes": volumes, PERSON: True},
+                )
+            ],
+            key=key,
+        )
+
     def propose(self, obs: Observations, now: datetime | None = None) -> list[Proposal]:
         now = now or datetime.now(UTC)
         out: list[Proposal] = []
@@ -373,6 +414,9 @@ class Reconciler:
                 )
             if svc.unchecked_forwarders and svc.workload_id:
                 out.append(self._forwarders(svc))
+            if svc.workload_id and any(v.get("known") for v in svc.lost_data.values()):
+                if (offer := self._own_data(svc, now)) is not None:
+                    out.append(offer)
         for node in obs.nodes:
             if NodeState(node.state) == NodeState.DOWN and not _holds_roles(obs, node.id):
                 # Nothing left to move: it is simply down, until it returns or goes.
