@@ -248,14 +248,19 @@ FIREWALL_TRIES = 60
 MAX_PERSONAL = 4
 
 
-def _data_key(data: Path) -> DataKey:
-    """The key to the stored secrets. A member that was not given one (it only carries
-    out) gets a throwaway that opens nothing; a new cluster makes its own.
+def _data_key(data: Path, joining: bool = False) -> tuple[DataKey, Path | None]:
+    """The key to the stored secrets and its file. A new cluster makes its own. Without a
+    file, the key is a throwaway in memory that opens nothing: before a node has joined
+    (`joining`; nothing is sealed until then) and on a node that only carries out. A
+    member that lacks the key gets one too, until it has fetched the cluster's.
     """
+    membership = Identity(data).membership()
+    if joining or membership.get("view_only"):
+        return DataKey.generate(), None
     path = data / "cluster" / "data.key"
-    if not path.exists() and Identity(data).membership().get("founder") is False:
-        return DataKey.generate()
-    return DataKey.load_or_create(path)
+    if not path.exists() and membership.get("founder") is False:
+        return DataKey.generate(), path
+    return DataKey.load_or_create(path), path
 
 
 def _template(meta: dict[str, Any] | None, text: str) -> dict[str, Any]:
@@ -337,8 +342,12 @@ class Runtime:
         self.identity: Identity | None = (
             None if demo else Identity(data, config.cluster.post_quantum == "required")
         )
-        main = None if demo else data / "cluster" / "data.key"
-        self.vault = Vault(self.store, DataKey.generate() if demo else _data_key(data), main)
+        if self.identity is None:
+            self.vault = Vault(self.store, DataKey.generate())
+        else:
+            code = Path(config.cluster.join_token_file)
+            joining = not self.identity.exists and code.exists()
+            self.vault = Vault(self.store, *_data_key(data, joining))
         self.vault.outside = secretstore.router(self)
         self.vault.nodes_ready = lambda: secretstore.nodes_ready(self)  # type: ignore[attr-defined]
         self.catalog = load_builtin()
@@ -1088,13 +1097,16 @@ class Runtime:
                 self.raft.voters = list(data["voters"])
                 weak = data.get("weak")
                 self.raft.weak = weak if weak in self.raft.voters else None
-                self.vault.reset(_data_key(self.data_dir), self.identity.path("data.key"))
+                self.vault.reset(*_data_key(self.data_dir))
+                if self.vault.main is None:  # a start of an earlier version left a key
+                    self.keep_only_the_view()
                 self.store.set_meta("peers", json.dumps(data["peers"]))
                 with contextlib.suppress(OSError):  # /etc is read-only for the service
                     token_file.unlink()
                 log.info("joined cluster; leader set has %s voters", len(data["voters"]))
             else:
                 self.identity.bootstrap(cfg.cluster.name, cfg.node.id, [cfg.node.address])
+                self.vault.reset(*_data_key(self.data_dir))
                 log.info("created a new cluster %s", cfg.cluster.name)
         peers = {**json.loads(self.store.meta("peers") or "{}"), **cfg.cluster.peers}
         self.identity.post_quantum = self._post_quantum_between_nodes()
