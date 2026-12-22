@@ -970,8 +970,14 @@ test.describe("the network map zooms", () => {
     }
     await page.locator(".topo .zoom button", { hasText: /Show all/ }).click();
     expect((await transform(page)).a).toBe(1);
-    // Wheel outside the map still scrolls the page (no preventDefault there).
+    // A wheel outside the map leaves it alone and the page scrolls.
+    const keep = await transform(page);
+    await page.mouse.move(box.x + box.width / 2, 20);
+    const y0 = await page.evaluate(() => document.querySelector("main")!.scrollTop + window.scrollY);
+    await page.mouse.wheel(0, 300);
+    expect((await transform(page)).a).toBe(keep.a);
+    await expect.poll(() => page.evaluate(() => document.querySelector("main")!.scrollTop + window.scrollY)).toBeGreaterThanOrEqual(y0);
     await page.locator(".topo .zoom button").first().click();
-    expect((await transform(page)).a).toBeGreaterThan(1);
+    expect((await transform(page)).a).toBeGreaterThan(keep.a);
   });
 });

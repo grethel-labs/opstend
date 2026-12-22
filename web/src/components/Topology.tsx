@@ -130,7 +130,6 @@ export function Topology({ layers, focus, clients = false, ratio = 16 / 9, onSel
     };
     const onDown = (e: PointerEvent) => {
       if (e.pointerType === "mouse" && e.button !== 0) return;
-      if ((e.target as Element).closest(".zoom")) return;
       pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
       if (pts.size === 1) moved = false;
       dist = 0;
@@ -158,6 +157,9 @@ export function Topology({ layers, focus, clients = false, ratio = 16 / 9, onSel
     const onUp = (e: PointerEvent) => {
       if (!pts.delete(e.pointerId)) return;
       dist = 0;
+      // The click that may follow a drag comes right after; then it is forgotten, so a drag
+      // that ended outside the map can not swallow a later click.
+      if (pts.size === 0) setTimeout(() => { moved = false; }, 0);
       if (e.type === "pointerup" && e.pointerType !== "mouse" && !moved && pts.size === 0) {
         const now = Date.now();
         if (now - lastTap < DOUBLE_TAP_MS) {
@@ -168,13 +170,12 @@ export function Topology({ layers, focus, clients = false, ratio = 16 / 9, onSel
       }
     };
     const onDouble = (e: MouseEvent) => {
-      if ((e.target as Element).closest(".zoom")) return;
       const p = at(e);
       zoomAt(p.x, p.y, 1.6);
     };
     // In the capture phase, before the machine's own click handler sees it.
     const onClick = (e: MouseEvent) => {
-      if (moved) { e.stopPropagation(); e.preventDefault(); moved = false; }
+      if (moved) { e.stopPropagation(); e.preventDefault(); }
     };
     const onKey = (e: KeyboardEvent) => {
       if (e.target !== el || e.ctrlKey || e.metaKey || e.altKey) return;
@@ -224,6 +225,7 @@ export function Topology({ layers, focus, clients = false, ratio = 16 / 9, onSel
         style={{ aspectRatio: String(ratio), opacity: busy ? 0.5 : 1 }}
         aria-busy={busy}
         tabIndex={0}
+        data-pannable
         role="group"
         aria-label={t("Map. Arrow keys move it, plus and minus zoom, 0 shows everything.")}
       >

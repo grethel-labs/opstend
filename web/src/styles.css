@@ -207,7 +207,7 @@ dialog.dlg footer { padding: 12px 20px; border-top: 1px solid var(--line); displ
 .topo .canvas { width: 100%; aspect-ratio: 16 / 9; display: grid; place-items: center; overflow: auto; }
 .topo .canvas { position: relative; display: block; }
 .topo .canvas > div svg { width: 100%; height: 100%; display: block; }
-.topo .canvas { overflow: hidden; touch-action: none; cursor: grab; }
+.topo .canvas { overflow: hidden; touch-action: none; user-select: none; cursor: grab; }
 .topo .canvas:active { cursor: grabbing; }
 .topo .canvas > .zoomed { position: absolute; inset: 8px; transform-origin: 0 0; will-change: transform; }
 .topo .canvas:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
