@@ -15,6 +15,7 @@ from opstend.api.auth import Role, Session, Sessions
 from opstend.api.confirm import confirm
 from opstend.i18n import tr
 from opstend.identity import handoff, oidc
+from opstend.refusals import plain
 from opstend.runtime import Runtime
 
 COOKIE = "opstend_oidc"
@@ -25,7 +26,7 @@ def invalid(exc: ValidationError) -> str:
     found = []
     for error in exc.errors():
         field = ".".join(str(part) for part in error["loc"])
-        message = str(error["msg"]).removeprefix("Value error, ")
+        message = plain(error["msg"])
         found.append(f"{field}: {message}" if field else message)
     return "; ".join(found)
 

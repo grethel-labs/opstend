@@ -19,6 +19,7 @@ from pydantic import ValidationError
 from opstend.deploy.analyzer import SECRET_HINT
 from opstend.deploy.spec import FORBIDDEN_PATHS, Exposure, WorkloadSpec, validate
 from opstend.i18n import tr, trn
+from opstend.refusals import plain
 from opstend.system_services import Slot
 from opstend.workloads.catalog import PLACEHOLDER, Adapter, AdapterStatus, SettingType
 from opstend.workloads.models import ID, Egress
@@ -575,7 +576,9 @@ def check(
         draft.problems.append(tr("This is not valid YAML: {error}", error=str(exc)[:400]))
         return draft
     except ValidationError as exc:
-        details = "; ".join(f"{'.'.join(map(str, e['loc']))}: {e['msg']}" for e in exc.errors()[:8])
+        details = "; ".join(
+            f"{'.'.join(map(str, e['loc']))}: {plain(e['msg'])}" for e in exc.errors()[:8]
+        )
         draft.problems.append(tr("It does not match the adapter format: {error}", error=details))
         return draft
     draft.adapter = adapter

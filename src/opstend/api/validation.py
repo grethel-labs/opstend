@@ -15,6 +15,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
 from opstend.i18n import tr
+from opstend.refusals import Said, plain
 
 
 def _texts(value: Any) -> Iterable[str]:
@@ -41,13 +42,20 @@ def _without(msg: str, given: Any) -> str:
     return msg
 
 
+def _msg(error: dict[str, Any]) -> str:
+    cause = (error.get("ctx") or {}).get("error")
+    if isinstance(cause, Said):
+        return str(cause)
+    return _without(plain(error.get("msg", "")), error.get("input"))
+
+
 def errors(found: Iterable[dict[str, Any]]) -> list[dict[str, Any]]:
     """Where and why, without the input or the values it was compared with."""
     return [
         {
             "loc": list(e.get("loc", ())),
             "type": str(e.get("type", "")),
-            "msg": _without(str(e.get("msg", "")), e.get("input")),
+            "msg": _msg(e),
         }
         for e in found
     ]

@@ -1325,3 +1325,53 @@ def test_the_built_in_store_is_no_choice_for_applications(bao):
         ):
             assert answer.status_code == 409
             assert "own access data" in answer.json()["detail"]
+
+
+async def left_over(rt, bao):
+    """A new OpsTend whose setup job meets the OpenBao of an earlier installation: its
+    volume stayed on the host. Returns the job and what its second step raised."""
+    live(rt)
+    await secretstore.save(rt, secretstore.Settings(provider="managed", chosen_by="ada"))
+    await secretstore.ensure(rt)
+    job = secretstore.setting_up(rt)
+    assert job is not None
+    bao.initialized = True
+    planned = secretstore.Settings.model_validate(job.steps[1].params["settings"])
+    with pytest.raises(RuntimeError) as raised:
+        await secretstore.initialize(rt, planned)
+    return job, raised.value
+
+
+async def test_a_leftover_openbao_volume_is_named_with_what_a_person_can_do(rt, bao):
+    job, exc = await left_over(rt, bao)
+    host = rt.store.get("host", job.steps[0].params["host"])["name"]
+    said = str(exc)
+    assert f"OpenBao on {host}" in said
+    assert "podman volume export opstend-openbao-data --output opstend-openbao-data.tar" in said
+    assert "podman volume rm --force opstend-openbao-data" in said
+    assert "deletes nothing" in said and "your own OpenBao or Vault" in said
+
+
+async def test_what_follows_a_leftover_volume_points_to_the_one_place(rt, bao):
+    from opstend import i18n
+    from opstend.core.jobs import JobState, StepState
+    from opstend.secrets import NotReady
+
+    job, exc = await left_over(rt, bao)
+    job = rt.engine.get(job.id)
+    job.state = JobState.FAILED
+    job.steps[1].state, job.steps[1].error = StepState.FAILED, str(exc)
+    job.steps[1].i18n = i18n.capture({"error": exc.args[0]})
+    rt.store.put("job", job.id, job.model_dump(mode="json"))
+    # Settings, Secrets says all of it; everything else says where to read it.
+    assert "podman volume rm" in secretstore.overview(rt)["not_ready"]
+    with pytest.raises(NotReady) as refused:
+        rt.vault.seal("wiki-pw", "hunter2-long", label="x", owner="workload/wiki")
+    for follows in (str(refused.value), secretstore.not_ready(rt)):
+        assert "Settings, Secrets" in follows and "podman" not in follows
+    # Cleaned up, the job can be made again, and this time it sets OpenBao up.
+    bao.initialized = False
+    again = await secretstore.setup(rt, "ada")
+    planned = secretstore.Settings.model_validate(again.steps[1].params["settings"])
+    await secretstore.initialize(rt, planned)
+    assert bao.initialized and not bao.sealed

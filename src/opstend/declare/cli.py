@@ -20,6 +20,7 @@ from opstend.client import ApiError, Client, pinned_certificate
 from opstend.declare import apply as engine
 from opstend.declare.schema import File, load
 from opstend.onboarding.scan import certificate_fingerprint
+from opstend.refusals import plain
 
 LOCAL_URL = "https://127.0.0.1:8443"
 LOCAL_CERT = Path("/etc/opstend/tls.crt")
@@ -187,7 +188,7 @@ def run_plan_or_apply(args: argparse.Namespace) -> int:
         print(f"{args.file} is not valid:", file=sys.stderr)
         for error in exc.errors():
             place = ".".join(str(p) for p in error["loc"]) or "file"
-            print(f"  {place}: {error['msg']}", file=sys.stderr)
+            print(f"  {place}: {plain(error['msg'])}", file=sys.stderr)
         return 2
     except (ApiError, ValueError, OSError, httpx.HTTPError) as exc:
         print(f"Error: {exc}", file=sys.stderr)

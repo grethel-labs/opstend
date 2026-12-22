@@ -16,6 +16,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from opstend import appaccess, openbao, secretstore
 from opstend.core.jobs import Job, Step
 from opstend.i18n import tr, trn
+from opstend.refusals import Said
 
 if TYPE_CHECKING:
     from opstend.runtime import Runtime
@@ -60,7 +61,7 @@ class Grant(BaseModel):
     def not_closed(cls, area: Any) -> Any:
         # Before the pattern: odd spellings of a closed area get the reason, not a pattern error.
         if isinstance(area, str) and secretstore.closed(area):
-            raise ValueError(secretstore.CLOSED_WHY)
+            raise Said(secretstore.closed_why())
         return area
 
 
