@@ -286,7 +286,9 @@ jobs:
           - { browser: chromium, projects: "phone narrow" }
           - { browser: chromium, projects: "accessibility large online-demo unit" }
           - { browser: firefox, projects: "firefox firefox-management firefox-narrow" }
-          - { browser: webkit, projects: "safari safari-management" }
+          # Two jobs: together they were the longest one, and so the whole run's length.
+          - { browser: webkit, projects: "safari" }
+          - { browser: webkit, projects: "safari-management" }
           - { browser: webkit, projects: "iphone safari-narrow" }
     uses: grethel-labs/repo-guard/.github/workflows/playwright.yml@e2f36171f58957c436b9b2d3afe38801cd88be58
     with:
