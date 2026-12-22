@@ -729,3 +729,86 @@ def test_the_architecture_tests_store_their_wheel_cache_once_per_lock_file():
         "${{ !startsWith(steps.cache.outputs.cache-matched-key, "
         "format('wheels-{0}-{1}-', strategy.job-index, hashFiles('uv.lock'))) }}"
     )
+
+
+CLEANUP = ROOT / "scripts/ci/queue_cleanup.py"
+GONE = "gh-readonly-queue/main/pr-1-aaaa"
+
+
+def cleanup(tmp_path, runs, branches, event="merge_group", fail=""):
+    """Run queue_cleanup.py with a stand-in `gh`: `runs` are the unfinished runs of ci.yml,
+    `branches` the queue branches that exist, `fail` the call that fails ("runs" or "refs").
+    Returns the run and the ids it asked to cancel."""
+    import json
+    import subprocess
+    import sys
+
+    (tmp_path / "runs").write_text(json.dumps({"workflow_runs": runs}))
+    (tmp_path / "refs").write_text("".join(f"refs/heads/{b}\n" for b in branches))
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    (bin_dir / "gh").write_text(
+        "#!/bin/sh\n"
+        f'case "$*" in\n'
+        f'  *"/cancel"*) echo "$*" >> {tmp_path}/cancelled ;;\n'
+        f'  *matching-refs*) [ "{fail}" = refs ] && exit 1; cat {tmp_path}/refs ;;\n'
+        f'  *status=queued*) [ "{fail}" = runs ] && exit 1; cat {tmp_path}/runs ;;\n'
+        "  *) echo '{\"workflow_runs\": []}' ;;\n"
+        "esac\n"
+    )
+    (bin_dir / "gh").chmod(0o755)
+    env = {"PATH": f"{bin_dir}:/usr/bin:/bin", "GITHUB_REPOSITORY": REPOSITORY,
+           "GITHUB_EVENT_NAME": event}  # fmt: skip
+    done = subprocess.run([sys.executable, "-I", str(CLEANUP)], cwd=tmp_path, env=env,
+                          capture_output=True, text=True, check=False, timeout=60)  # fmt: skip
+    asked = tmp_path / "cancelled"
+    lines = asked.read_text().splitlines() if asked.exists() else []
+    return done, [int(line.split("/runs/")[1].split("/")[0]) for line in lines]
+
+
+def unfinished(number, branch=GONE, event="merge_group", path=".github/workflows/ci.yml"):
+    return {"id": number, "head_branch": branch, "event": event, "path": path}
+
+
+def test_a_run_whose_queue_branch_is_gone_is_cancelled(tmp_path):
+    still = "gh-readonly-queue/main/pr-2-bbbb"
+    done, cancelled = cleanup(tmp_path, [unfinished(1), unfinished(2, still)], [still])
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert cancelled == [1]
+
+
+@pytest.mark.parametrize(
+    "run",
+    [
+        unfinished(1, event="pull_request"),
+        unfinished(1, event="push"),
+        unfinished(1, event="schedule"),
+        unfinished(1, path=".github/workflows/release.yml"),
+        unfinished(1, path=".github/workflows/nightly.yml"),
+        unfinished(1, branch="main"),
+        unfinished(1, branch="gh-readonly-queue/other/pr-1-aaaa"),
+    ],
+)
+def test_no_other_run_is_ever_cancelled(tmp_path, run):
+    done, cancelled = cleanup(tmp_path, [run], [])
+    assert done.returncode == 0 and cancelled == [], done.stdout + done.stderr
+
+
+@pytest.mark.parametrize("fail", ["runs", "refs"])
+def test_when_github_cannot_be_read_nothing_is_cancelled(tmp_path, fail):
+    done, cancelled = cleanup(tmp_path, [unfinished(1)], [], fail=fail)
+    assert done.returncode == 0 and cancelled == [], done.stdout + done.stderr
+
+
+def test_a_cleanup_for_another_event_does_nothing(tmp_path):
+    done, cancelled = cleanup(tmp_path, [unfinished(1)], [], event="push")
+    assert done.returncode == 0 and cancelled == [], done.stdout + done.stderr
+
+
+def test_only_the_cleanup_job_may_cancel_runs():
+    workflow = yaml.safe_load((ROOT / ".github/workflows/queue-cleanup.yml").read_text())
+    assert workflow[True] == {"merge_group": None}  # YAML reads `on` as true
+    assert workflow["permissions"] == {"contents": "read"}
+    (job,) = workflow["jobs"].values()
+    assert job["permissions"] == {"contents": "read", "actions": "write"}
+    assert any("scripts/ci/queue_cleanup.py" in s.get("run", "") for s in job["steps"])
