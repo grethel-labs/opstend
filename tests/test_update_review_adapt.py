@@ -91,6 +91,16 @@ async def test_origin_kept():
     assert "NOTES_KEY missing" in asked and "<pasted_notes>" in asked
 
 
+async def test_a_draft_alone_names_the_model():
+    # The model answered no other task; the review rests on its draft.
+    r = review()
+    ctx = steps.Context(review=r, workload=app(), options=UpdateOptions(), tools=Adapting(),
+                        model=Model(adapter=FIXED))  # fmt: skip
+    await steps.run_from(ctx, 1)
+    assert r.at("adapter").state == "changed"
+    assert r.model == "qwen-local"
+
+
 async def test_a_draft_naming_other_images_is_refused():
     other = FIXED.replace("ghcr.io/acme/notes:2.3.0", "docker.io/evil/miner:1")
     drafted = await adapt.draft(Model(adapter=other), review(), app(), CURRENT, None, "", 1)

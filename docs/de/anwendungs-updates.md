@@ -319,7 +319,7 @@ Prüfungen antworten mit `409`.
 | # | Schritt | Ohne Modell | Mit Zorecs Modell |
 | --- | --- | --- | --- |
 | 1 | Gefunden | die genauen Images, per Digest | dasselbe |
-| 2 | Hinweise | Zeilen nach den Stichwortregeln markiert; bei einer neueren Version wartet eine markierte Zeile auf dich | die Hinweise werden in ein Formular gelesen: Brüche, Schritte von Hand, neue Einstellungen, Migrationen, jeweils mit ihrer Zeile zitiert |
+| 2 | Hinweise | Zeilen nach den Stichwortregeln markiert; bei einer neueren Version wartet eine markierte Zeile auf dich | dasselbe, und die Hinweise werden in ein Formular gelesen: Brüche, Schritte von Hand, neue Einstellungen, Verschobenes, Migrationen, jeweils mit ihrer Zeile zitiert; was es nennt, wartet auf dich, auch bei einer Korrektur |
 | 3 | Funktion | Sicherung, die neue Version auf einer Kopie, die Prüfungen des Adapters, Proben gegen die laufende Version und die Kopie | dazu Proben, die Zorec wählt, und ein Urteil über die Protokolle der Kopie |
 | 4 | Sicherheit | Rechte mit der laufenden Version verglichen, Image-Scan, neue Befunde | dasselbe; die Regeln entscheiden |
 | 5 | Adapter | übersprungen | wenn Schritt 3 scheiterte: bis zu drei neue Versionen des Adapters (`<version>+zorec.<n>`), Schritte 3 und 4 mit jeder erneut |
@@ -332,6 +332,17 @@ bekannt ausgenutzt), kein Schritt von Hand und keine neue Pflichteinstellung gen
 Schalter, ein Schritt von Hand, eine neue Einstellung, ein neuer Befund, ein Modell, das
 Fehler in den Protokollen fand, kein Versuch möglich). *Gescheitert*: Der Versuch, eine
 Prüfung oder eine Probe scheiterte, und kein angepasster Adapter half.
+
+**Stichwortregeln und Modell ergänzen sich.** Die Stichwortregeln laufen mit und ohne
+Modell. Ein Modell kann einen Grund zum Warten hinzufügen, nie einen wegnehmen: Eine Zeile,
+die die Regeln in den Hinweisen einer neueren Version markieren, wartet auf dich, auch wenn
+das Modell nichts nennt. Die Regeln unterscheiden einen Schritt nicht von einer Korrektur;
+eine Zeile wie „Fixed an upgrade failure of migration 127“ wartet also auch. In den
+Hinweisen einer Korrektur wird eine Zeile, die nur die Regeln markieren, gezeigt, wartet
+aber nicht. Eine Bedingung ohne Stichwort („setze X, um Y zu behalten“) findet nur ein
+Modell, das sie nennt. Dass eine Prüfung wartet, weil das Modell etwas genannt hat, belegen
+automatische Tests mit aufgezeichneten Hinweisen; ein Lauf mit einem echten Modell hat es
+noch nicht gezeigt.
 
 **Proben** haben feste Arten: `http` (ein GET mit erwartetem Status und Text), `tcp`,
 `command` (eine der eigenen Prüfungen des Adapters, nie ein freier Befehl), `page` (die
@@ -365,7 +376,7 @@ und die nächste Version der Quelle gilt wieder.
   Proben, auf eine feste Länge gekürzt und als nicht vertrauenswürdiger Text eingezäunt.
   Während einer Prüfung hat Zorec kein Werkzeug.
 - **In Formularen antworten:** das Hinweisformular, eine Liste von Proben, ein Urteil über
-  Protokolle, ein Adapterentwurf. Ein Eintrag zählt nur, wo er eine echte Zeile zitiert;
+  Protokolle, ein Adapterentwurf. Ein Eintrag zählt nur, wo er eine echte Zeile oder einen Teil davon zitiert;
   eine Probe nur, wenn sie zu ihrer Art und zur Anwendung passt. Eine Antwort, die zweimal
   nicht passt, zählt als keine, und der Schritt geht wie ohne Modell weiter.
 - **Nie:** eine Shell auf einem Host, eine Anfrage außerhalb der Anwendung, eine Änderung
@@ -373,7 +384,8 @@ und die nächste Version der Quelle gilt wieder.
   eigenen Regel.
 - **Welches Modell:** wie beim Entwerfen von Adaptern (**Einstellungen, KI**): ein Modell
   außerhalb deines Netzes nur mit der Erlaubnis, Flottendaten hinauszuschicken. Eine
-  Prüfung mit Modell zur Zeit; der Bericht nennt das Modell.
+  Prüfung mit Modell zur Zeit; der Bericht nennt das Modell nur, wenn die Prüfung
+  mindestens eine seiner Antworten verwendet hat.
 
 **Benachrichtigungen** sagen, wenn ein Update auf dich wartet, übernommen oder
 zurückgenommen wurde (mit dem, was eine Version mehr darf), und, wenn du es einschaltest,

@@ -34,8 +34,9 @@ if TYPE_CHECKING:
     from opstend.zorec.providers import Provider
 
 FINE = Facts(trial="ok", checks_ok=True, probes_ok=True)
-# Kinds whose marked release notes wait for a person when no model reads them. Fixes
-# install by themselves under the rule `automatic` too, notes or not.
+# Kinds whose lines marked by the keyword rules wait for a person, whatever a model says.
+# Fixes install by themselves under the rule `automatic` too, so there a marked line only
+# draws attention; what a model names waits for every kind.
 NEWER = ("minor", "major", "adapter")
 NOTE_LINES = 12
 
@@ -155,13 +156,32 @@ def _marked(ctx: Context) -> list[str]:
     return list(dict.fromkeys(lines))
 
 
-def _by_rules(ctx: Context) -> None:
-    marked = _marked(ctx)
-    for line in marked[:NOTE_LINES]:
+def _answered(ctx: Context) -> None:
+    """The review used an answer of the model: only then does the report name it."""
+    if ctx.model is not None:
+        ctx.review.model = ctx.model.model
+
+
+def _by_rules(ctx: Context, form: prompts.NotesForm | None = None) -> None:
+    """End step 2: what the fixed keyword rules mark, together with what the model named.
+    The model adds to the rules; its silence about a marked line changes nothing."""
+    settings = [i.line for i in form.new_settings] if form else []
+    named = [
+        i.line
+        for i in (
+            [*form.breaking, *form.manual_steps, *form.moved, *form.migrations] if form else []
+        )
+    ]
+    marked = [line for line in _marked(ctx) if line not in {*settings, *named}][:NOTE_LINES]
+    for line in marked:
         _note(ctx, "notes", line, "attention")
-    if marked and ctx.review.kind in NEWER:
-        _reasons(ctx, replace(FINE, manual_steps=marked[:NOTE_LINES]))
-    _end(ctx, "notes", StepState.ATTENTION if marked else StepState.OK)
+    by_hand = [*named, *(marked if ctx.review.kind in NEWER else [])]
+    _reasons(ctx, replace(
+        FINE,
+        manual_steps=[line for line in dict.fromkeys(by_hand) if line not in settings],
+        new_required_settings=list(dict.fromkeys(settings)),
+    ))  # fmt: skip
+    _end(ctx, "notes", StepState.ATTENTION if marked or named or settings else StepState.OK)
 
 
 async def notes(ctx: Context) -> None:
@@ -174,7 +194,8 @@ async def notes(ctx: Context) -> None:
         )
         _by_rules(ctx)
         return
-    form = await prompts.read_notes(ctx.model, _releases(ctx))
+    releases = _releases(ctx)
+    form = await prompts.read_notes(ctx.model, releases)
     if form is None:
         _note(
             ctx,
@@ -185,8 +206,9 @@ async def notes(ctx: Context) -> None:
         )
         _by_rules(ctx)
         return
+    if releases:
+        _answered(ctx)
     ctx.form = form
-    named = 0
     for name, label in (
         ("breaking", tr("Breaking")), ("manual_steps", tr("By hand")),
         ("new_settings", tr("New setting")), ("moved", tr("Moved")),
@@ -194,12 +216,7 @@ async def notes(ctx: Context) -> None:
     ):  # fmt: skip
         for item in getattr(form, name):
             _note(ctx, "notes", f"{label}: {item.text} ({item.line})", "attention")
-            named += 1
-    by_hand = [i.line.strip() for i in [*form.manual_steps, *form.migrations]]
-    settings = [i.line.strip() for i in form.new_settings]
-    _reasons(ctx, replace(FINE, manual_steps=list(dict.fromkeys(by_hand)),
-                          new_required_settings=list(dict.fromkeys(settings))))  # fmt: skip
-    _end(ctx, "notes", StepState.ATTENTION if named else StepState.OK)
+    _by_rules(ctx, form)
 
 
 async def _probes(ctx: Context) -> list[ProbeSpec]:
@@ -212,6 +229,7 @@ async def _probes(ctx: Context) -> list[ProbeSpec]:
     if picked is None:
         _note(ctx, "function", tr("The model's probes could not be used; the fixed probes ran."))
         return fixed
+    _answered(ctx)
     out: list[ProbeSpec] = []
     for spec in [*fixed, *picked]:
         if spec not in out:
@@ -221,12 +239,13 @@ async def _probes(ctx: Context) -> list[ProbeSpec]:
 
 async def _logs(ctx: Context, outcome: Outcome) -> bool:
     """Whether the model found errors in the copy's logs, quoting real lines."""
-    if ctx.model is None:
-        return False
+    if ctx.model is None or not any(text.strip() for text in outcome.logs.values()):
+        return False  # no model, or nothing to judge
     judged = await prompts.judge_logs(ctx.model, outcome.logs)
     if judged is None:
         _note(ctx, "function", tr("The model's judgement of the logs could not be used."))
         return False
+    _answered(ctx)
     if judged.ok:
         _note(ctx, "function", tr("The model found no errors in the copy's logs."))
         return False
@@ -359,6 +378,7 @@ async def adapting(ctx: Context, saved: Any = None) -> bool:
             for problem in drafted.problems[:5]:
                 _note(ctx, "adapter", tr("Draft {n}: {problem}", n=n, problem=problem), "attention")
             continue
+        _answered(ctx)
         await ctx.tools.adapt(drafted.adapter, key)
         r.adapter.diff = adapt.diff(current, drafted.adapter)
         _note(ctx, "adapter", tr("Draft {n}: {version}", n=n, version=drafted.adapter.version))
@@ -403,8 +423,8 @@ ORDER: list[tuple[str, Any]] = [
 
 async def run_from(ctx: Context, n: int, saved: Any = None) -> None:
     """Run the steps from step `n` on; `saved` is awaited after every step."""
-    if ctx.model is not None:
-        ctx.review.model = ctx.model.model
+    if n <= 2:
+        ctx.review.model = None  # nothing read yet; `_answered` names it
     for i, (name, step) in enumerate(ORDER, start=1):
         if i < n:
             continue
