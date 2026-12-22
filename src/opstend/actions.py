@@ -2115,7 +2115,7 @@ class DemoBackend:
             return {"snapshot": f"demo-{action}"}
         if action == "guest.clone":
             tpl = self._guest(p["template"])
-            new = dict(
+            new: dict[str, Any] = dict(
                 tpl,
                 id=f"{tpl['id']}-{p['name']}",
                 name=p["name"],
