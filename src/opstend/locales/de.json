@@ -5979,5 +5979,7 @@
   "Forget who owned the data of {service}": "Vergessen, wem die Daten von {service} gehörten",
   "Its update stopped halfway, when the node that ran it stopped. Start it: its data is given to its containers first. Then change or update it again.": "Sein Update ist mittendrin stehen geblieben, als der Knoten anhielt, der es ausführte. Starte die Anwendung: Ihre Daten werden zuerst ihren Containern gegeben. Ändere oder aktualisiere sie danach noch einmal.",
  "The entry this job takes a value from is gone or no longer differs; the application keeps the value it has.": "Der Eintrag, aus dem dieser Auftrag einen Wert übernimmt, ist weg oder unterscheidet sich nicht mehr; die Anwendung behält ihren Wert.",
- "The password manager was disconnected; the application keeps the value it has.": "Der Passwort-Manager wurde getrennt; die Anwendung behält ihren Wert."
+ "The password manager was disconnected; the application keeps the value it has.": "Der Passwort-Manager wurde getrennt; die Anwendung behält ihren Wert.",
+ "Moved from HTTP on port {old} to HTTPS on port {new}.": "Von HTTP auf Port {old} zu HTTPS auf Port {new} umgezogen.",
+ "Port {old} is gone, and HTTPS on port {new} could not be verified: {error}": "Port {old} gibt es nicht mehr, und HTTPS auf Port {new} ließ sich nicht prüfen: {error}"
 }

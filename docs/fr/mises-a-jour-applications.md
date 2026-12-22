@@ -382,6 +382,13 @@ montré.
 plus ; chacune part du réseau propre à l'application, vers la copie et, en lecture seule,
 vers l'application en service. Les redirections ne sont pas suivies.
 
+Une nouvelle version peut faire passer un service de HTTP à HTTPS. Une sonde ne le suit que
+si l'ancien port a disparu, si le service a exactement un port TCP dans la nouvelle version
+et si ce port répond en HTTPS avec un certificat de l'autorité que le service nomme
+lui-même (l'action `connection` de l'adaptateur). Le rapport nomme alors le port et le
+protocole. Dans tout autre cas, la sonde échoue et une personne décide ; de même dans les
+conteneurs Proxmox, où OpsTend ne sonde qu'en HTTP.
+
 **La reprise.** Un examen réussi planifie la tâche de mise à jour d'aujourd'hui pour la
 prochaine fenêtre de maintenance. Elle garde sa catégorie (correctifs ou versions plus
 récentes) ; la politique l'approuve grâce à l'examen, tandis que l'arrêt d'urgence, les

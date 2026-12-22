@@ -698,6 +698,11 @@ class ProxmoxLxcBackend:
             ["probe_http", url], 0 if status else 7, f"{found.get('body', '')}\n{status}", ""
         )
 
+    async def probe_https(
+        self, runner: Runner, network: str, url: str, service: str, ca_pem: str, max_time: int = 10
+    ) -> Result:
+        raise Unsupported("the server's helper asks containers over plain HTTP only")
+
     async def fetch_probe(self, runner: Runner) -> None:
         return None  # checks run from the server itself
 

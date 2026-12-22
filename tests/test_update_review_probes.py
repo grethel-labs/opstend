@@ -2,8 +2,19 @@
 (docs/design-autonomous-updates.md, "Probes")."""
 
 import json
+from datetime import UTC, datetime, timedelta
+
+import pytest
+from cryptography import x509
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import ec
+from cryptography.x509.oid import NameOID
 
 from opstend.adapters.runner import Result
+from opstend.agent import check as agent_check
+from opstend.workloads.backends import Unsupported
+from opstend.workloads.backends.podman import PodmanBackend
+from opstend.workloads.catalog import ControlAction
 from opstend.workloads.models import Workload
 from opstend.workloads.reviews import probes
 from opstend.workloads.reviews.probes import ProbeSpec
@@ -186,3 +197,203 @@ async def test_a_probe_does_not_guess_a_port_the_new_version_dropped():
                                 None, backend=fake)  # fmt: skip
     assert [u for _, u in fake.asked] == ["http://web:8080/"]
     assert result.ok is False
+
+
+# --- a service that moved from HTTP to HTTPS (#627) ------------------------------------------
+
+
+@pytest.fixture(scope="module")
+def authority():
+    """A certificate as the service's action `connection` gives it."""
+    key = ec.generate_private_key(ec.SECP256R1())
+    name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "notes")])
+    now = datetime.now(UTC)
+    cert = (
+        x509.CertificateBuilder()
+        .subject_name(name)
+        .issuer_name(name)
+        .public_key(key.public_key())
+        .serial_number(1)
+        .not_valid_before(now)
+        .not_valid_after(now + timedelta(days=1))
+        .sign(key, hashes.SHA256())
+    )
+    return cert.public_bytes(serialization.Encoding.PEM).decode()
+
+
+class Https(Fake):
+    """A copy whose service answers on HTTPS with a certificate of `trusted`, and whose
+    action `connection` prints `said`."""
+
+    def __init__(self, pages, trusted, said):
+        super().__init__(pages)
+        self.trusted, self.said = trusted, said
+        self.removed = []
+
+    def one_off_args(self, w, found, command, name, **kw):
+        return ["one-off", w.id, found.name, name, *command]
+
+    async def run(self, argv, **kw):  # the runner of the copy's host
+        self.asked.append(("action", " ".join([*argv[1:3], *argv[4:]])))
+        return Result(argv, 0 if self.said else 1, self.said, "password=hunter2")
+
+    async def discard(self, runner, names, *, force=False, timeout=None):
+        self.removed += names
+
+    async def probe_http(self, runner, network, url, max_time=10, *, image=""):
+        self.asked.append((network, url))
+        return Result([], 7, "\n000", "curl: (7) Failed to connect")
+
+    async def probe_https(self, runner, network, url, service, ca_pem, max_time=10):
+        self.asked.append((network, url))
+        if ca_pem != self.trusted:
+            return Result([], 60, "\n000", "curl: (60) SSL certificate problem: unable to get")
+        status, body = self.pages.get(url, (404, "not found"))
+        return Result([], 0, f"{body}\n{status}", "")
+
+    async def probe_tcp(self, runner, network, service, port, max_time=5, **kw):
+        self.asked.append((network, f"tcp://{service}:{port}"))
+        return Result([], 0 if port == 8444 else 7, "", "")
+
+
+CONNECTION = ControlAction(
+    id="connection", label="Connection", service="web", command=["notes", "connection"]
+)
+PAGE = ProbeSpec(kind="page", service="web", port=8080)
+SAME = ProbeSpec(kind="same", service="web", port=8080, path="/health")
+
+
+def https_app(*ports, **more):
+    services = [
+        {"name": "web", "image": "a/notes:3", "ports": [{"container": p} for p in ports]},
+        {"name": "db", "image": "postgres:17", "ports": [{"container": 5432}]},
+    ]
+    tests = [{"service": "web", "port": ports[0], "path": "tcp"}]
+    return app(**{"id": "notes-copy", "services": services, "tests": tests, **more})
+
+
+def said(ca_pem, url="https://notes.lan:8444"):
+    return json.dumps({"url": url, "ca_pem": ca_pem})
+
+
+PAGES = {
+    "https://notes.lan:8444/": (200, '<a href="/a">a</a>'),
+    "https://notes.lan:8444/a": (200, "a"),
+    "https://notes.lan:8444/health": (200, '{"status": "ok"}'),
+}
+
+
+async def on_copy(specs, fake, w, connection=CONNECTION):
+    return await probes.run(specs, w, fake, backend=fake, connection=connection)
+
+
+async def test_probes_follow_a_service_that_moved_to_https(authority):
+    fake = Https(PAGES, authority, said(authority))
+    tcp = ProbeSpec(kind="tcp", service="web", port=8080)
+    got = await on_copy([PAGE, SAME, tcp], fake, https_app(8444))
+    assert [r.ok for r in got] == [True, True, True]
+    urls = [u for n, u in fake.asked if n == "opstend-wl-notes-copy"]
+    assert "https://notes.lan:8444/a" in urls and "https://notes.lan:8444/health" in urls
+    assert not any(u.startswith("http://") for u in urls)
+    # The report names both changes, on the probe that was asked.
+    assert all("8080" in r.detail and "8444" in r.detail and "HTTPS" in r.detail for r in got)
+    assert got[1].spec.port == 8080
+    # The action ran once, in the copy, and its container is gone.
+    assert [u for n, u in fake.asked if n == "action"] == ["notes-copy web notes connection"]
+    assert len(fake.removed) == 1
+
+
+async def test_same_still_compares_the_answer_over_https(authority):
+    running = Fake({"http://web:8080/health": (200, '{"status": "ok"}')})
+    before = await probes.run([SAME], app(), None, backend=running)
+    after = await on_copy([SAME], Https(PAGES, authority, said(authority)), https_app(8444))
+    assert probes.compare(before, after)[0].ok_copy is True
+    other = {**PAGES, "https://notes.lan:8444/health": (200, '{"error": "x"}')}
+    after = await on_copy([SAME], Https(other, authority, said(authority)), https_app(8444))
+    assert probes.compare(before, after)[0].ok_copy is False
+
+
+async def stays_with_a_person(fake, w, connection=CONNECTION):
+    got = await on_copy([PAGE, SAME], fake, w, connection)
+    assert [r.ok for r in got] == [False, False]
+    return got
+
+
+async def test_two_ports_are_not_guessed_between(authority):
+    fake = Https(PAGES, authority, said(authority))
+    await stays_with_a_person(fake, https_app(8444, 9090))
+    assert not any("https" in u or n == "action" for n, u in fake.asked)
+
+
+async def test_a_port_that_is_still_there_is_not_left(authority):
+    # The old port stays in the definition but no longer answers: that is a failure,
+    # not a move.
+    fake = Https(PAGES, authority, said(authority))
+    await stays_with_a_person(fake, https_app(8444, 8080))
+    assert not any("https" in u or n == "action" for n, u in fake.asked)
+
+
+async def test_a_udp_port_is_not_the_new_port(authority):
+    w = https_app(8444)
+    services = [s.model_dump(mode="json") for s in w.services]
+    services[0]["ports"][0]["protocol"] = "udp"
+    fake = Https(PAGES, authority, said(authority))
+    await stays_with_a_person(fake, https_app(8444, services=services))
+    assert not any("https" in u for _, u in fake.asked)
+
+
+async def test_https_with_a_foreign_certificate_fails_and_says_so(authority):
+    fake = Https(PAGES, "another authority", said(authority))
+    got = await stays_with_a_person(fake, https_app(8444))
+    assert "8444" in got[0].detail and "SSL certificate problem" in got[0].detail
+
+
+async def test_without_the_services_own_authority_nothing_is_followed(authority):
+    without = Https(PAGES, authority, said(authority))
+    await stays_with_a_person(without, https_app(8444), connection=None)
+    assert not any("https" in u for _, u in without.asked)
+    elsewhere = CONNECTION.model_copy(update={"service": "db"})
+    await stays_with_a_person(Https(PAGES, authority, said(authority)), https_app(8444), elsewhere)
+    for text in (
+        "",
+        "no json",
+        said("no certificate"),
+        said(authority, "http://notes.lan:8444"),
+        said(authority, "https://notes.lan:9999"),
+        said(authority, "https://a b:8444"),
+        said(authority, "https://user:hunter2@notes.lan:8444"),
+    ):
+        fake = Https(PAGES, authority, text)
+        got = await stays_with_a_person(fake, https_app(8444))
+        assert not any("https" in u for _, u in fake.asked), text
+        assert len(fake.removed) == 1
+        assert "hunter2" not in got[0].detail  # what the command printed stays out
+
+
+async def test_a_runtime_without_https_probes_leaves_it_to_a_person(authority):
+    class Lxc(Https):
+        def one_off_args(self, *a, **k):
+            raise Unsupported("runs inside it")
+
+    await stays_with_a_person(Lxc(PAGES, authority, said(authority)), https_app(8444))
+
+
+async def test_the_https_probe_checks_the_chain_and_passes_the_agent(authority):
+    seen = []
+
+    class Host:
+        async def run(self, argv, *, input_data=None, **kw):
+            agent_check(argv)
+            seen.append((argv, input_data))
+            return Result(argv, 0, "ok\n200", "")
+
+    await PodmanBackend().probe_https(
+        Host(), "opstend-wl-x", "https://notes.lan:8444/health", "web", authority
+    )
+    [(argv, given)] = seen
+    assert given == authority.encode()
+    assert argv[argv.index("--cacert") + 1] == "/dev/stdin"
+    assert argv[argv.index("--connect-to") + 1] == "::web:8444"
+    assert argv[argv.index("--proto") + 1] == "=https"
+    assert argv[-1] == "https://notes.lan:8444/health"
+    assert not {"-k", "--insecure", "-L", "--location"} & set(argv)

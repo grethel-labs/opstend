@@ -374,6 +374,13 @@ debajo de 500) y `same` (mismo estado y misma forma en la versión en marcha y e
 Veinte como máximo; cada una sale de la red propia de la aplicación, contra la copia y, solo
 leyendo, contra la aplicación en marcha. Las redirecciones no se siguen.
 
+Una versión nueva puede pasar un servicio de HTTP a HTTPS. Una sonda lo sigue solo si el
+puerto antiguo ya no existe, el servicio tiene exactamente un puerto TCP en la versión nueva
+y ese puerto responde por HTTPS con un certificado de la autoridad que nombra el propio
+servicio (la acción `connection` del adaptador). El informe nombra entonces el puerto y el
+protocolo. En cualquier otro caso la sonda falla y decide una persona; también en los
+contenedores de Proxmox, donde OpsTend solo sondea HTTP.
+
 **La adopción.** Una revisión pasada programa el trabajo de actualización de hoy para la
 próxima ventana de mantenimiento. Mantiene su categoría (correcciones o versiones más
 recientes); la política lo aprueba gracias a la revisión, mientras la parada de emergencia,

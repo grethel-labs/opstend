@@ -371,6 +371,13 @@ Startseite und bis zu zehn Links in der Anwendung, die sie nennt, jeweils unter 
 jede läuft aus dem eigenen Netz der Anwendung, gegen die Kopie und, nur lesend, gegen die
 laufende Anwendung. Weiterleitungen werden nicht verfolgt.
 
+Eine neue Version kann einen Dienst von HTTP auf HTTPS umstellen. Eine Probe folgt ihm nur,
+wenn der alte Port weg ist, der Dienst in der neuen Version genau einen TCP-Port hat und
+dieser über HTTPS mit einem Zertifikat der Stelle antwortet, die der Dienst selbst nennt
+(Aktion `connection` des Adapters). Der Bericht nennt dann Port und Protokoll. In jedem
+anderen Fall scheitert die Probe, und eine Person entscheidet; so auch in
+Proxmox-Containern, wo OpsTend nur HTTP probiert.
+
 **Die Übernahme.** Eine bestandene Prüfung plant den Update-Auftrag von heute für das
 nächste Wartungsfenster. Er behält seine Kategorie (Korrekturen oder neuere Versionen);
 die Richtlinie gibt ihn wegen der Prüfung frei, während Notaus, Budgets, Wartezeiten und

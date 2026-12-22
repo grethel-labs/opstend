@@ -9,6 +9,7 @@ import asyncio
 import json
 from collections.abc import Awaitable, Callable, Sequence
 from typing import TYPE_CHECKING, Any
+from urllib.parse import urlsplit
 
 from opstend.i18n import tr
 from opstend.workloads import plan as podman_plans
@@ -328,6 +329,21 @@ class PodmanBackend:
             ["podman", "run", "--rm", "--network", network, "--cap-drop=ALL", image,
              "-sS", "--max-time", str(max_time), "-w", "\n%{http_code}", url],
             check=False,
+            timeout=60,
+        )  # fmt: skip
+
+    async def probe_https(
+        self, runner: Runner, network: str, url: str, service: str, ca_pem: str, max_time: int = 10
+    ) -> Result:
+        """Ask an HTTPS address as `probe_http` does. The certificate must be valid for
+        the name in `url` and come from `ca_pem`; the connection goes to `service`."""
+        return await runner.run(
+            ["podman", "run", "--rm", "--interactive", "--network", network, "--cap-drop=ALL",
+             PROBE_IMAGE, "-q", "-sS", "--globoff", "--noproxy", "*", "--proto", "=https",
+             "--cacert", "/dev/stdin", "--connect-to", f"::{service}:{urlsplit(url).port or 443}",
+             "--max-time", str(max_time), "-w", "\n%{http_code}", url],
+            check=False,
+            input_data=ca_pem.encode(),
             timeout=60,
         )  # fmt: skip
 

@@ -301,6 +301,40 @@ async def test_a_trial_that_cannot_be_made_now_is_made_again_later(rt):
     assert any(e["action"] == "update.review.not_now" for e in rt.audit.entries(limit=50))
 
 
+@pytest.mark.parametrize("kind", ["adapter", "patch"])
+async def test_probes_get_the_connection_of_the_version_on_trial(rt, monkeypatch, kind):
+    from opstend.builder.trial import Outcome
+    from opstend.workloads.models import Workload
+    from opstend.workloads.reviews import probes
+    from opstend.workloads.reviews.model import new_review
+    from opstend.workloads.reviews.tools import LiveTools
+
+    new = rt.adapters()["advisories"]
+    given = []
+
+    class Ops:
+        async def update_adapter(self, *_a, inspect, **_k):
+            return {"outcome": Outcome(ok=True, inspected=await inspect(w, None))}
+
+        async def update(self, *_a, inspect, **_k):
+            return {"outcome": Outcome(ok=True, inspected=await inspect(w, None))}
+
+    async def run(specs, copy, runner, *, connection=None):
+        given.append(connection)
+        return []
+
+    monkeypatch.setattr(probes, "run", run)
+    monkeypatch.setattr(rt.backend, "backup_ops", lambda: Ops(), raising=False)
+    w = Workload.model_validate(rt.store.get("workload", "kuma"))
+    tools = LiveTools(rt, new_review("kuma", kind, "0.2.0", new.version, {"app": NEW}), w)
+    monkeypatch.setattr(tools, "_adapter", lambda: new)
+    await tools.try_copy([])
+    if kind == "adapter":
+        assert given[0].command == ["advisories", "connection"]
+    else:  # other images of the same definition: no port moves
+        assert given == [None]
+
+
 async def test_live_tools_tell_a_trial_that_could_not_be_made_from_a_failed_one(rt, monkeypatch):
     from opstend.workloads.models import Workload
     from opstend.workloads.reviews.model import new_review
