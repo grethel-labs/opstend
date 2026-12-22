@@ -5932,5 +5932,7 @@
  "Show all": "Mostra tutto",
  "Map. Arrow keys move it, plus and minus zoom, 0 shows everything.": "Mappa. Le frecce la spostano, più e meno zoomano, 0 mostra tutto.",
  "Only an application that never started can be discarded. Remove it on its page instead.": "Si può scartare solo un'applicazione che non è mai stata avviata. Rimuovila invece nella sua pagina.",
- "A job still waits to start {name}. Reject it first.": "Un'attività aspetta ancora di avviare {name}. Rifiutala prima."
+ "A job still waits to start {name}. Reject it first.": "Un'attività aspetta ancora di avviare {name}. Rifiutala prima.",
+ "Withdrawn": "Ritirato",
+ "Not run": "Non eseguito"
 }
