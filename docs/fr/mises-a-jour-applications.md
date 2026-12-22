@@ -78,7 +78,7 @@ dans `cache/upstream.json`. Les réponses de l’API GitHub sont vérifiées ave
 Chaque requête est limitée à 15 secondes et à 4 Mo.
 
 **Texte brut uniquement.** Les notes de version sont des textes écrits par d'autres.
-OpsTend les garde en texte brut (le HTML du flux devient du texte), 3 000 caractères au
+OpsTend les garde en texte brut (le HTML du flux devient du texte), 20 000 caractères au
 plus par publication avec un lien vers la suite, et ne les donne à un modèle que sous la règle *autonome*, coupées et isolées comme
 données ([ce que Zorec peut faire](#ce-que-zorec-peut-faire)). L'app ne
 les affiche jamais comme du HTML : elle montre une petite partie de leur Markdown avec ses
@@ -396,6 +396,13 @@ condition sans mot-clé (« définissez X pour garder Y ») n'est trouvée que p
 la nomme. Qu'un examen attende à cause de ce que le modèle a nommé est couvert par des tests
 automatiques avec des notes enregistrées ; aucun essai avec un vrai modèle ne l'a encore
 montré.
+
+**Des notes qui n'ont pas été lues en entier attendent.** Si les notes d'une publication sont
+plus longues que ce qu'OpsTend garde, ou si des publications intermédiaires ont été omises,
+l'examen vous attend et nomme ce qui n'a pas été lu, aussi pour un correctif. Si aucune note n'a
+été trouvée, le rapport le dit et l'examen n'attend pas. Un modèle reçoit au plus 12 000
+caractères par publication et 24 000 en tout ; ce qu'il n'a pas lu est nommé, et les règles de
+mots-clés le lisent quand même.
 
 **Les sondes** sont de types fixes : `http` (un GET avec un statut et un texte attendus),
 `tcp`, `command` (une des vérifications propres à l'adaptateur, jamais une commande libre),

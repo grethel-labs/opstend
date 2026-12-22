@@ -79,7 +79,7 @@ de la rama predeterminada. Se guardan hasta 400 respuestas durante seis horas en
 Cada solicitud se limita a 15 segundos y 4 MB.
 
 **Solo texto plano.** Las notas de la versión son textos escritos por otros. OpsTend las
-guarda como texto plano (el HTML del feed se convierte en texto), 3.000 caracteres como
+guarda como texto plano (el HTML del feed se convierte en texto), 20.000 caracteres como
 máximo por publicación con un enlace al resto, y solo se las da a un modelo con la regla *autónoma*, recortadas y cercadas como datos
 ([lo que puede hacer Zorec](#lo-que-puede-hacer-zorec)). La app nunca
 las muestra como HTML: muestra una pequeña parte de su Markdown con elementos propios
@@ -386,6 +386,12 @@ token; lo apaga cualquiera que pueda cambiar la regla. El informe dice qué opci
 X para conservar Y») solo la encuentra un modelo que la nombre. Que una revisión espere por
 lo que nombró el modelo está cubierto por pruebas automáticas con notas grabadas; ninguna
 ejecución con un modelo real lo ha mostrado todavía.
+
+**Las notas que no se leyeron enteras esperan.** Si las notas de una publicación son más largas
+de lo que OpsTend guarda, o se omitieron publicaciones intermedias, la revisión te espera y
+nombra lo que no se leyó, también en una corrección. Si no se encontró ninguna nota, el informe
+lo dice y la revisión no espera. Un modelo recibe como máximo 12.000 caracteres por publicación
+y 24.000 en total; se nombra lo que no leyó, y las reglas de palabras clave lo leen igualmente.
 
 **Las sondas** son de tipos fijos: `http` (un GET con estado y texto esperados), `tcp`,
 `command` (una de las comprobaciones propias del adaptador, nunca un comando libre), `page`

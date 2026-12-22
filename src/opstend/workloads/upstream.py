@@ -64,8 +64,9 @@ API = "https://api.github.com"
 GITHUB = "https://github.com"
 TIMEOUT = 15.0
 MAX_ANSWER = 4 * 1024 * 1024  # bytes of one answer
-MAX_BODY = 3000  # characters kept of one release's notes
+MAX_BODY = 20_000  # characters kept of one release's notes
 MAX_RELEASES = 8  # releases kept per offered version
+FULL_LIST = 10  # the shortest list of releases that may leave out older ones (Atom's)
 MAX_ADVISORIES = 20
 MAX_SUMMARY = 300
 FRESH = 6 * 3600.0  # seconds an answer is used without asking again
@@ -118,6 +119,7 @@ class Offered(Stored):
     candidate: str
     releases: list[Release] = Field(default_factory=list)
     more: int = 0  # releases in between that are not kept
+    gap: bool = False  # the list may leave out older releases in between, uncounted
     fixes: list[str] = Field(default_factory=list)  # advisories the version fixes
 
 
@@ -335,6 +337,17 @@ def between(
     if len(ordered) <= MAX_RELEASES:
         return ordered, 0
     return [*ordered[: MAX_RELEASES - 1], ordered[-1]], len(ordered) - MAX_RELEASES
+
+
+def reaches_not(current: tuple[int, ...], releases: list[Release]) -> bool:
+    """Whether the list may lack releases after `current`: it is as long as a list that
+    leaves out older ones, and nothing in it is as old as the running version."""
+    versions = [v for r in releases if (v := tag_version(r.tag)) is not None]
+    return (
+        len(releases) >= FULL_LIST
+        and bool(versions)
+        and all(v[: len(current)] > current for v in versions)
+    )
 
 
 def _plain(tag: str) -> bool:
@@ -1152,6 +1165,7 @@ async def lookup(
                 notes = Offered(service=service.name, candidate=item.candidate)
                 if running is not None and wanted is not None:
                     notes.releases, notes.more = between(running, wanted, found)
+                    notes.gap = reaches_not(running, found)
                     if not any(r.body for r in notes.releases) and source.notes is None:
                         if changes is None:
                             try:
@@ -1162,6 +1176,7 @@ async def lookup(
                         fallback, more = between(running, wanted, changes)
                         if fallback:
                             notes.releases, notes.more = fallback, more
+                            notes.gap = reaches_not(running, changes)
                             if not found:
                                 source.via = "changelog"
                 out.offered.append(notes)

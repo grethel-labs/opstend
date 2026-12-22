@@ -76,7 +76,7 @@ Stunden in `cache/upstream.json`. GitHub-API-Antworten werden anhand ihres ETags
 geprüft. Jede Anfrage ist auf 15 Sekunden und 4 MB begrenzt.
 
 **Nur reiner Text.** Versionshinweise sind Texte, die andere geschrieben haben. OpsTend
-behält sie als reinen Text (das HTML des Feeds wird zu Text), höchstens 3.000 Zeichen pro
+behält sie als reinen Text (das HTML des Feeds wird zu Text), höchstens 20.000 Zeichen pro
 Release mit einem Link zum Rest, und gibt sie nur unter der Regel *autonom* einem Modell, gekürzt und als Daten
 eingezäunt ([was Zorec darf](#was-zorec-darf)). Die App zeigt sie nie als
 HTML: Einen kleinen Teil ihres Markdowns zeigt sie mit eigenen Elementen (Überschriften,
@@ -385,6 +385,13 @@ der die Regel ändern darf. Der Bericht sagt, welche Wahl galt. Eine Bedingung o
 Modell, das sie nennt. Dass eine Prüfung wartet, weil das Modell etwas genannt hat, belegen
 automatische Tests mit aufgezeichneten Hinweisen; ein Lauf mit einem echten Modell hat es
 noch nicht gezeigt.
+
+**Nicht ganz gelesene Hinweise warten.** Sind die Hinweise eines Releases länger, als
+OpsTend behält, oder wurden Releases dazwischen ausgelassen, wartet die Prüfung auf dich und
+nennt, was nicht gelesen wurde, auch bei einer Korrektur. Gab es gar keine Hinweise, sagt der
+Bericht das, und die Prüfung wartet nicht. Ein Modell bekommt höchstens 12.000 Zeichen je
+Release und 24.000 insgesamt; was es nicht gelesen hat, wird genannt, und die Stichwortregeln
+lesen es trotzdem.
 
 **Proben** haben feste Arten: `http` (ein GET mit erwartetem Status und Text), `tcp`,
 `command` (eine der eigenen Prüfungen des Adapters, nie ein freier Befehl), `page` (die

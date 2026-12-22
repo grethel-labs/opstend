@@ -241,3 +241,38 @@ async def test_images_built_again_for_the_takeover_wait_for_a_person():
                       options=UpdateOptions(wider_rights=True, majors=True))  # fmt: skip
     assert r.state == "waits" and kinds(r) == ["rebuilt"]
     assert r.at("security").state == "attention"
+
+
+# --- notes that were not read in full (#618) ------------------------------------------------
+
+
+def unread(**more):
+    release = Release(
+        tag="v2.3.0", url="https://x", body="Fixed a typo", cut=more.pop("cut", False)
+    )
+    return AppNotes(
+        id="notes",
+        offered=[Offered(service="web", candidate=NEW, releases=[release], **more)],
+    )
+
+
+@pytest.mark.parametrize("kind", ["patch", "minor"])
+@pytest.mark.parametrize(
+    ("more", "said"),
+    [({"cut": True}, "v2.3.0"), ({"more": 3}, "3 releases"), ({"gap": True}, "older releases")],
+)
+async def test_notes_not_read_in_full_wait_and_name_what_is_missing(kind, more, said):
+    for options in (UpdateOptions(), UpdateOptions(marked_fixes=True)):
+        r = await run_all(Tools(notes=unread(**more)), kind=kind, options=options)
+        assert r.state == "waits" and kinds(r) == ["other"]
+        assert said in r.reasons[0].text and "web" in r.reasons[0].text
+        assert r.at("notes").state == "attention"
+
+
+async def test_without_any_notes_the_report_says_so_and_does_not_wait():
+    for found in (None, AppNotes(id="notes"), notes("")):
+        r = await run_all(Tools(notes=found))
+        assert r.state == "passed" and r.at("notes").state == "ok"
+        assert any("No release notes were found for web" in f.text for f in r.at("notes").findings)
+    r = await run_all(Tools(notes=notes("Fixed a typo")))
+    assert not any("No release notes" in f.text for f in r.at("notes").findings)

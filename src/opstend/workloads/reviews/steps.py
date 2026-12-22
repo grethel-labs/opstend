@@ -11,7 +11,7 @@ from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, Protocol
 
 from opstend.core.models import Finding as Seen
-from opstend.i18n import tr
+from opstend.i18n import tr, trn
 from opstend.workloads.models import UpdateOptions, Workload
 from opstend.workloads.reviews import adapt, prompts
 from opstend.workloads.reviews import probes as probing
@@ -146,6 +146,56 @@ def _releases(ctx: Context) -> dict[str, str]:
     return out
 
 
+def _unread(ctx: Context) -> list[str]:
+    """What of the release notes nobody read: neither the rules nor a model saw it."""
+    out: list[str] = []
+    for service, image in sorted(ctx.review.images.items()):
+        offered = ctx.tools.notes.notes_for(service, image) if ctx.tools.notes else None
+        if offered is None:
+            continue
+        if cut := [r.tag for r in offered.releases if r.cut]:
+            out.append(
+                tr(
+                    "The release notes of {service} are longer than OpsTend keeps; the end "
+                    "was not read: {releases}.",
+                    service=service,
+                    releases=", ".join(cut),
+                )
+            )
+        if offered.more:
+            out.append(
+                trn(
+                    "The notes of {count} release of {service} in between were not read.",
+                    "The notes of {count} releases of {service} in between were not read.",
+                    count=offered.more,
+                    service=service,
+                )
+            )
+        elif offered.gap:
+            out.append(
+                tr(
+                    "The list of releases of {service} may lack older releases in between; "
+                    "their notes were not read.",
+                    service=service,
+                )
+            )
+    return out  # fmt: skip
+
+
+def _missing(ctx: Context) -> list[str]:
+    """Services with a new version whose release notes were not found."""
+    found = _releases(ctx)
+    services = [
+        s for s in sorted(ctx.review.images)
+        if not any(k.startswith(f"{s} ") and text.strip() for k, text in found.items())
+    ]  # fmt: skip
+    if ctx.review.kind == "rebuild":
+        return []  # the same version, built again
+    if ctx.review.kind == "adapter" and len(services) < len(ctx.review.images):
+        return []  # an adapter names every image, also those that stay
+    return services
+
+
 def _marked(ctx: Context) -> list[str]:
     lines = [
         line.strip()
@@ -176,6 +226,12 @@ def _by_rules(ctx: Context, form: prompts.NotesForm | None = None) -> None:
     marked = [line for line in _marked(ctx) if line not in {*settings, *named}][:NOTE_LINES]
     for line in marked:
         _note(ctx, "notes", line, "attention")
+    unread = _unread(ctx)
+    for text in unread:
+        _note(ctx, "notes", text, "attention")
+    if missing := _missing(ctx):
+        _note(ctx, "notes", tr("No release notes were found for {services}, so none were read.",
+                               services=", ".join(missing)))  # fmt: skip
     fix = ctx.review.kind not in NEWER
     ctx.review.despite_marks = bool(fix and marked and ctx.options.marked_fixes)
     if fix and marked:
@@ -190,8 +246,10 @@ def _by_rules(ctx: Context, form: prompts.NotesForm | None = None) -> None:
         FINE,
         manual_steps=[line for line in dict.fromkeys(by_hand) if line not in settings],
         new_required_settings=list(dict.fromkeys(settings)),
+        unread=unread,
     ))  # fmt: skip
-    _end(ctx, "notes", StepState.ATTENTION if marked or named or settings else StepState.OK)
+    seen = marked or named or settings or unread
+    _end(ctx, "notes", StepState.ATTENTION if seen else StepState.OK)
 
 
 async def notes(ctx: Context) -> None:
@@ -218,6 +276,14 @@ async def notes(ctx: Context) -> None:
         return
     if releases:
         _answered(ctx)
+    limit = prompts.share(releases)
+    if long := [label for label, text in releases.items() if len(text) > limit]:
+        _note(ctx, "notes", trn(
+            "The model read only the first {count} character of {releases}; the keyword rules "
+            "read all that OpsTend keeps.",
+            "The model read only the first {count} characters of {releases}; the keyword rules "
+            "read all that OpsTend keeps.", count=limit, releases=", ".join(long),
+        ))  # fmt: skip
     ctx.form = form
     for name, label in (
         ("breaking", tr("Breaking")), ("manual_steps", tr("By hand")),
