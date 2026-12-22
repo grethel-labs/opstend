@@ -32,6 +32,7 @@ Read from `web/src` at commit `3a94afb8`:
 | What Zorec sees | `pageContext()` in `components/Zorec.tsx` searches the page on every question: the first 40 nodes with a `data-zorec` attribute (68 such places in 30 files) and the first 30 form fields with a `name`. A label is guessed from `aria-label`, the nearest `<label>` or the text. |
 | What Zorec can do on a page | Four commands from the server (`zorec/assistant.py`, `UI_KINDS`): `navigate`, `highlight`, `fill`, `diagram`. `fill` types into the DOM node through the browser's value setter; `highlight` draws one ring for five seconds. It cannot press a button, switch a tab, open a row or say "this is missing". |
 | Protection | `data-zorec-private` and `data-zorec-manual` keep Zorec from filling a field; password fields are never filled and their values are not sent. |
+| What reaches the language model | Of every other named field the first 60 characters of its value, whatever was typed there, plus the labels of the 40 marked nodes. A field is kept back only if its author thought of the attribute. |
 | Pages of services | Panel v1 (`docs/reference/panels.md`): a service describes pages in its adapter (facts, table, form, actions, link); OpsTend draws them with one renderer (`components/Panel.tsx`). The service ships no web code. |
 | Settings | Applications: typed items from the server (`web/src/config`, design in `design-app-config.md`). OpsTend's own settings: 13 tabs, each a hand-written form. |
 
@@ -79,7 +80,7 @@ interface ElementSpec {
   name: string;          // what a person calls it, in the reader's language
   state?: ElementState;  // "ok" | "warning" | "problem" | "busy" | "off" | "empty"
   value?: string;        // what it shows, as text; never for a secret
-  private?: boolean;     // the value never leaves the browser
+  share?: "value" | "filled" | "none";  // what of the value may reach the language model (section 8)
 }
 
 /** What every part that does something is. */
@@ -92,6 +93,7 @@ interface ControlSpec extends ElementSpec {
 interface ActionSpec {
   name: string;                       // "press" | "set" | "open" | "select" | a named one: "restart"
   effect: "look" | "draft" | "change"; // see below
+  by?: "person";                      // only a person may do it; Zorec never, not even as a preview
   input?: Schema;                     // the same JSON Schema subset the panel standard uses
   run: (input?: unknown) => Promise<ActionResult>;
 }
@@ -103,8 +105,46 @@ Three effects, and only three:
   Zorec may do it freely.
 - **draft** changes what is typed but not saved: fill a field, flip a switch on a form.
   Zorec may do it; the element is marked *edited*, and nothing has happened yet.
-- **change** changes the fleet or OpsTend. `run` never executes it: it returns a job in
-  preview. A person approves it, as today.
+- **change** changes the fleet or OpsTend. `run` never executes it when Zorec calls: it
+  returns a job in preview, or, for the few changes that are no job today, it opens the
+  confirmation and stops there (see "Changes that are no job" below). A person approves
+  or presses, as today.
+
+**Only a person** (`by: "person"`). Some actions Zorec must never trigger, not even as a
+preview:
+
+- approve or reject a job or a rollout,
+- type or reveal the value of a secret,
+- sign in, sign out, set a password, set up or confirm the second factor,
+- give or take roles, create or remove users and tokens,
+- unseal the secret store, replace the data key, switch to emergency mode.
+
+`page.invoke` refuses them with one sentence ("Only you can approve a job."). Zorec may
+mark the element (*important*, "your turn here") and nothing more. This puts the rule
+"nobody approves their own proposals" into the contract instead of into each page. The
+list is in one file (`elements/person-only.ts`), matched by action name and by API path.
+
+**Honest labels.** Nothing in a type stops an author from calling a button *draft* while
+it sends a change. So it is tested on the demo server: a test walks every page of
+`e2e/pages.ts`, invokes every *look* and *draft* action of the index and fails if any
+request other than `GET` leaves the browser (Zorec's own endpoints excepted). A second
+test checks that no action whose API path is in the person-only list lacks
+`by: "person"`.
+
+**Changes that are no job.** The web app has about 170 distinct changing calls (`POST`,
+`PUT`, `DELETE` in `web/src`). Most prepare a job. Some change something at once; read
+from the call sites, not yet checked one by one against the server:
+
+| Group | Examples | Recommended |
+|---|---|---|
+| Person-only | `jobs/…/approve`, `jobs/…/reject`, `secrets/…/values`, `…/reveal`, `session`, `account/second-factor`, `users`, `tokens`, `secrets/unseal`, `data-key/replace`, `emergency/switch` | `by: "person"` |
+| Changes the fleet or OpsTend's settings directly | several `PUT`s of settings and policies (`policy`, `notifications`, `storage/rules`, `workloads/…/update-policy` and others) | become jobs, as section 9 says for settings |
+| Throws a proposal away | `workloads/…/discard`, `relocate/decline`, `publications/…/withdraw`, remove a draft from the catalog | stay direct, `effect: "change"`: `invoke` opens the confirmation and stops, a person presses |
+| Asks or tests, changes nothing lasting | `updates/check`, `security/scan`, `notifications/test`, `push/test`, `storage/locations/…/check`, `network/explain`, `publications/preflight` | stay direct, `effect: "change"` with confirmation; Zorec has server tools for the reading ones already |
+| Concerns only this person's view | `session/lang`, `first-steps`, `push/subscriptions` | stay direct, `effect: "change"` with confirmation |
+
+Step 1 of the move writes the full list from the code as a test fixture, so every
+changing call is in exactly one group and a new one fails CI until it is sorted.
 
 "Inherits from" in React terms: components are not classes, so the inheritance is in the
 types (`ControlSpec extends ElementSpec`) and in **one hook that everything goes
@@ -139,6 +179,13 @@ through**. A lint rule keeps anything from going around it (section 6).
   attached with `aria-describedby`; a new mark from Zorec is announced once in a live
   region.
 - With reduced motion a mark appears without movement.
+- How long a mark lives: marks belong to the page view. Zorec's and the guide's marks
+  stay while the person is on the page and are gone after leaving it or loading it
+  again; they are kept in memory only, never stored. The exception is the link with
+  `&el=…`, which marks its element again when opened. `edited` belongs to the form: it
+  lives exactly as long as the unsaved value, and leaving a page with unsaved values
+  asks first, as today. `problem` and `missing` from validation or health are set again
+  from the data whenever the page is drawn.
 - Marks are drawn on the element's DOM node by an attribute (`data-mark`) and one shared
   badge layer. Setting a mark does not render any React component again.
 
@@ -151,9 +198,21 @@ interface IndexEntry {
   more?: number;   // a list: how many rows are not in the index
 }
 page.index(): IndexEntry[]            // everything, parents before children
-page.index({ under: "config" })       // one branch
+page.index({ under: "config" })       // one branch, from any element that has children
+page.tree(): TreeEntry                // the same as a tree: each entry with `children`
+page.tree({ under: "config", depth: 2 })
+page.ready(): Promise<void>           // resolves when the page has entered its elements
 page.find(id) / page.mark(id, kind, why) / page.clear(owner) / page.invoke(id, action, input)
 ```
+
+- Recursive, literally: every element with children can give its own branch, as a list
+  (`index({ under })`) or as a tree (`tree({ under })`), not only the page. `tree` is one
+  pass over the flat list; both are cached together.
+- `page.ready()`: elements enter batched per frame, so right after `navigate` or after
+  opening a tab the index is not complete yet. `ready` resolves when the route has
+  drawn, its first data has arrived and one frame passed without anything entering.
+  `page.index`, `page.tree` and `page.invoke` from Zorec wait for it (at most 3 s, then
+  they answer with "the page is still loading"), so Zorec does not guess.
 
 - The index is read from a register that elements enter when they appear and leave when
   they disappear. No call searches the DOM.
@@ -231,8 +290,9 @@ decisions.
 
 excaliplant keeps drawing. The topology enters its nodes in the register from its data
 (kind `node`, actions `open`, `select`), so they are in the index like everything else.
-Marking a node on the drawing needs a way to style one node from outside; whether
-excaliplant has it today is not checked yet (open point 5).
+Marking a node on the drawing needs a way to style one node from outside. excaliplant
+has it since 1.11.0: element hooks (`@hook #id .class`, see its `docs/hooks.md`); OpsTend
+uses 1.15.0. A mark on a node is therefore a class on its hook, no change in excaliplant.
 
 ## 7. Speed
 
@@ -276,14 +336,38 @@ How it is kept fast:
 ## 8. Zorec
 
 - **Reads**: instead of 40 guessed nodes, the page's outline (sections and lists with
-  their counts, all controls with name, state and actions), cut to a size limit; details
-  of a branch on request through a tool `page.describe(id)`. Values marked `private`
-  and all secrets stay in the browser.
+  their counts, all controls with name, state and actions), at most **6,000 characters**
+  of JSON (about 1,500 tokens; today's context is, by its limits of 40 and 30, at most about 5,000); details of a
+  branch on request through a tool `page.describe(id)`, at most 4,000 characters per
+  call. What does not fit is counted (`more`), not dropped silently.
+- **What of a value reaches the model** is decided by the element's kind, not by an
+  attribute someone has to remember:
+    - kind secret or password: never, and no element can switch that on (`share` is
+      ignored);
+    - closed values (switch, choice, number, tab, state): the value;
+    - text a person typed (text fields, text areas, search): only that it is filled and
+      how long it is (`share: "filled"`). The author of a field can allow the value
+      (`share: "value"`), for example for a host name. Reason: typed text is where
+      tokens, addresses and names of people end up, and Zorec mostly needs to know
+      *whether* something is filled in, not what. Today the first 60 characters of every
+      such field go out; this is a change the owner decides (section 13);
+    - facts and table cells: the value, after the redaction below.
+- **Redaction**: the outline and every `page.describe` answer go through the same
+  `redact(text, known)` as console output since #543, with the secret values of the
+  applications the page shows as `known`. A panel's fact or table cell that happens to
+  show a secret value is replaced before it leaves the server towards the model.
+- **Data is not instruction**: names and values that come from data (application names,
+  job messages, panel contents, host names) go to the model in a separate block marked
+  as page data, with the rule in the system prompt that nothing in it is an order. They
+  are never joined into the instructions, and a `page.invoke` is only accepted for an id
+  and an action the index really holds.
 - **Marks**: a tool `page.mark(id, kind, why)` replaces `highlight`. Several marks at
   once, of different kinds, staying until cleared or until the person leaves the page.
 - **Operates**: a tool `page.invoke(id, action, input)`. *look* and *draft* run at once
   and are noted in the chat as today ("Opened …", "Filled in … – check before you
-  send"). *change* comes back as a job in preview; Zorec shows it and waits.
+  send"). *change* comes back as a job in preview, or stops at the open confirmation;
+  Zorec shows it and waits. An action with `by: "person"` is refused with one sentence,
+  and Zorec may mark the element instead.
 - `navigate`, `highlight` and `fill` keep working during the move as thin wrappers.
 - What stays true for secrets: Zorec sees that a secret exists, its name and when it was
   changed. It never gets the value, cannot fill it in and cannot reveal it; a person
@@ -315,12 +399,32 @@ Complete operation by Zorec does not go through the page:
   some page, and every `setting` element on a page is in the list. A setting Zorec
   cannot reach fails the test.
 
-## 10. The move, step by step
+## 10. What people get from the same register
+
+Only what follows from the register without building anything special:
+
+- **Go to …**: one search field (and a key) that finds any element of the page by name
+  from the index, and any setting of OpsTend or of an application from the settings
+  list of section 9. Enter goes there and marks it.
+- **Copy a link to this**: every element has an address (`…&el=<id>`); the link opens
+  the page, scrolls there and marks the element. Useful in a note, a ticket or a
+  message from Zorec.
+- **One keyboard**: the base components bring the same keys everywhere (Tab order from
+  the tree, arrows inside tabs and lists, Enter and Space, Escape closes the innermost
+  layer), instead of whatever each page did.
+- **One "changed, not saved"**: every form shows the *edited* mark on what was changed,
+  counts the changes in the same bar, and offers the same "Discard" and the same
+  question before leaving.
+- **The same marks for validation**: *missing* and *problem* look and read the same on
+  every form and every service panel, with the sentence saying what to do.
+
+## 11. The move, step by step
 
 No step removes a function; every step keeps the existing tests green.
 
 1. **Ground**: `types.ts`, `register.ts`, `marks.ts`, `useElement.ts`, `Page.tsx`, with
-   unit tests and the speed test. Nothing on screen changes.
+   unit tests and the speed test, and the sorted list of all changing calls (section 4).
+   Nothing on screen changes.
 2. **Base components** in the new look, each with its accessibility test. The lint rule
    warns.
 3. **Panel renderer** moves: all pages of all services are elements.
@@ -336,17 +440,23 @@ No step removes a function; every step keeps the existing tests green.
 Steps 2 and 5 are the new look. Doing the look first and the elements later would touch
 every page twice.
 
-## 11. Tests
+## 12. Tests
 
 - Register: unit tests in Node (enter, leave, change, order, cut lists, 50,000 entries).
 - Every base component: axe, keyboard, 44 px, its element entry and its actions.
 - Every page in `e2e/pages.ts`: the index has no duplicate id, every control has a name,
-  every *change* action returns a job in preview and nothing else.
+  every *change* action returns a job in preview or stops at its confirmation, and
+  nothing else.
+- Honest labels and person-only: the two tests of section 4.
+- What reaches the model: for every page, the outline holds no value of a secret the
+  demo knows, no typed text without `share: "value"`, and stays under 6,000 characters.
+- `page.ready()`: right after `navigate`, an `invoke` on an element of the new page
+  succeeds without a wait in the test.
 - Marks: each kind is told apart with colours removed (a screenshot in grey).
 - Settings: the two-way comparison of section 9.
 - Speed: section 7.
 
-## 12. Open decisions for the owner
+## 13. Open decisions for the owner
 
 1. **Way A (React register and base components)?** Recommended. It is not class
    inheritance; the contract is inherited through types and one hook, and lint enforces
@@ -358,10 +468,21 @@ every page twice.
 4. **Own web interfaces of services** (not their panels): leave them out, or publish the
    contract as a small package they can use? Recommended: leave out for now; the panels
    are where OpsTend and Zorec work.
-5. **Marks on the topology** need a hook in excaliplant if it has none. Recommended:
-   check, and if missing add it to excaliplant as a small feature of its own.
+5. **Marks on the topology**: settled, excaliplant has element hooks since 1.11.0; no
+   decision needed.
 6. **Order**: elements and new look together, page group by page group (recommended), or
    the look first.
 7. **OpsTend's own settings as described items from the server** is the largest single
    piece (13 tabs). Recommended: yes; without it "Zorec can set every setting" stays a
    promise per page.
+8. **Only a person**: is the list in section 4 right (approve and reject, secret values,
+   sign-in and second factor, roles, users and tokens, unseal, data key, emergency
+   mode)? Recommended: yes, and anything in doubt goes on the list.
+9. **Changes that are no job today**: settings and policies saved directly become jobs;
+   throwing a proposal away, tests and checks, and one's own view stay direct, and for
+   Zorec they stop at the confirmation. Recommended as written.
+10. **Typed text and the language model**: today the first 60 characters of every
+    non-password field go out. Recommended: only "filled" and the length, unless the
+    field allows its value. Zorec then cannot quote what you typed into such a field;
+    it can still point at it.
+11. **How long marks live**: the page view, not stored. Recommended as written.
