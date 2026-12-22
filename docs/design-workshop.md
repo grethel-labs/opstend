@@ -22,13 +22,13 @@ In this document the VM is called **the workshop** ("Werkstatt" in German).
 
 ### 1.1 What happened on 2026-12-22
 
-At 00:56 UTC the host cn-0001 ran out of memory: 663 Python processes of one Claude session
-used 66 GB. The kernel's out-of-memory killer ended four VMs, among them the Directory
-(`ipa01`, VM 9568). The "Needs you" page then showed three messages:
+At 00:56 UTC the host cn-0001 ran out of memory: 663 test processes of one AI coding
+session on the host used 66 GB. The kernel's out-of-memory killer ended four VMs, among them
+the Directory's VM, `ipa01`. The "Needs you" page then showed three messages:
 
 | Message | What it really was |
 | --- | --- |
-| "The Directory does not answer: OpsTend has not reached ipa01 at 10.96.0.10 since 00:57" | The Directory's VM was **off**, because the host ran out of memory |
+| "The Directory does not answer: OpsTend has not reached ipa01 since 00:57" | The Directory's VM was **off**, because the host ran out of memory |
 | "Memberships of AI key owners cannot be checked since 00:58" | A consequence of the first |
 | "The update of OpenBao did not work: incomplete chunked read" | A download broken off, probably in the same minutes of memory pressure. A second attempt is the obvious next step |
 
@@ -36,8 +36,8 @@ None of the three named the cause, and none offered a way out. What a person sho
 seen is **one** message:
 
 > **The Directory's VM is off.** The host cn-0001 ran out of memory at 00:56 and the system
-> stopped four VMs: ipa01 (Directory), … The process that used the most memory was `python`
-> of user `claude` (66 GB). Two other messages follow from this one.
+> stopped four VMs: ipa01 (Directory), … The largest consumers were 663 processes of one
+> session (66 GB together). Two other messages follow from this one.
 > **[Start the four VMs again]**: shows a preview first. Free memory now: 54 GB; the four
 > VMs need 22 GB.
 
@@ -223,8 +223,8 @@ finds a tested proposal next to the message, instead of only the message.
    source, an application's adapter, or empty. Choose the size and the time (up to 8 hours),
    and the model.
 2. Before the start, the preview lists what the workshop may reach and which secrets it gets.
-   By default it gets none. A secret is requested by name, for example *"a push key for
-   grethel-labs/foo, branches only"*, for this task only.
+   By default it gets none. A secret is requested by name, for example *"a push key for the
+   workshop's fork of grethel-labs/foo"*, for this task only.
 3. **[Enter]** opens a browser terminal in the VM with opencode's terminal interface,
    connected to the gateway. Optionally, SSH with the person's own key (section 6.3). The
    person works with the agent, runs the project's tests, and uses the installed tools.
@@ -323,9 +323,17 @@ settings.
 ### 5.1 The rule
 
 **What happens in the workshop never changes the fleet directly.** It comes back as a pull
-request or as a job with a preview that a person approves, or that the existing policy
-allows for that kind of job. Adapter drafts always go through the sandbox trial and a
-person. The workshop holds **no** credential that could change the fleet.
+request or as a job with a preview that **a person** approves. Adapter drafts always go
+through the sandbox trial and a person. The workshop holds **no** credential that could
+change the fleet.
+
+**No policy approves a workshop job.** A job prepared through a task access carries its
+origin (`origin: workshop`, the task id), shown in the preview. No automation rule and no
+policy approves it, even for a kind of job that the rules otherwise run by themselves. The
+reason: a hostile text in the project could lead the model to prepare exactly such a kind of
+job. A setting can relax this for single kinds of jobs (for example "restart an
+application"); it is **off by default**, named in the preview of the setting, and recorded in
+the audit log (decision 10 in section 8).
 
 ### 5.2 What the workshop can reach, per task
 
@@ -333,7 +341,7 @@ person. The workshop holds **no** credential that could change the fleet.
 | --- | --- | --- |
 | Network | only through OpsTend's outbound proxy: the gateway and OpsTend's MCP endpoint | the project's forge, package registries (a "build" preset: PyPI, npm, Go proxy, container registries), documentation sites |
 | Fleet | read through OpsTend's MCP tools with a **task access**: look and prepare, never approve, never above operator, expires with the task | none beyond that; no SSH key to a host, no node rights in the cluster |
-| Secrets | **none** | by name: a push key for one repository, branches only, no merge; a test value instead of a real application secret where possible (as sandboxes do) |
+| Secrets | **none** | by name: a push key for the workshop's **own fork** of one repository (section 5.3); a test value instead of a real application secret where possible (as sandboxes do) |
 | Gateway | a client key for this task: one model alias, a token budget, expires with the task | a cloud model, only if the fleet allows data to go out |
 
 Secrets reach the VM through OpenBao app access with a short lease
@@ -349,8 +357,22 @@ This decides whether way 1 can use the runtime as it is.
 
 ### 5.3 The result path
 
-- **Pull request:** a branch in the project's repository, opened with the task's push key.
-  The workshop never merges. Branch protection of the repository stays the gate.
+- **Pull request, from a fork.** Pushing a branch into the target repository itself would be
+  a leak: on GitHub a branch push runs that branch's workflows **with the repository's
+  secrets**, so a workflow changed in the branch is enough to print them. "Branches only, no
+  merge" does not prevent that, and fine-grained tokens cannot be limited to branches anyway.
+  So the workshop pushes to a **fork owned by a bot account of its own**, which has **no
+  write right** on the target, and opens the pull request from there. GitHub runs workflows
+  from a fork's pull request only after a maintainer approves them, and without the
+  repository's secrets (`pull_request`, not `pull_request_target`; the target repositories
+  must not use `pull_request_target` with a checkout of the pull request's code, and the
+  workshop's preview warns when one does). The task's key is a key of that bot account,
+  limited to its fork. The workshop never merges.
+- **Forgejo and Gitea:** the same with a fork of a bot user. Forgejo Actions do not give
+  secrets to pull requests from forks, and an admin can require approval before such runs;
+  the preview says when the target's Actions settings do not ask for approval. A forge
+  without forks or without that rule gets a **patch** instead: the diff as a file attached
+  to the message, which a person applies.
 - **Job:** the workshop returns a *job proposal* (the same format as `prepare_*` tools). OpsTend
   checks it against its own schema and ids, as for Zorec, and shows it with a preview. The
   workshop cannot make a job that is approved.
@@ -468,11 +490,19 @@ delete periods, the group allowed to enter. Each setting is a field of the appli
 configuration, changed through a job like every other setting, and so reachable by Zorec's
 tools with the same rights (#458).
 
+The workshop's pages (the task card in the chat, the application's tab, the button "Work on
+it in the workshop" on a message) are built from the element system (#566, a design), so Zorec
+can read and operate them like any other page. Starting a task stays a job.
+
 ## 7. Building it: by repository, in order
 
 | Part | Repository | Content | Depends on |
 | --- | --- | --- | --- |
-| **0. Cause and way (kind A)** | opstend | host out-of-memory kills and guest power state read from Proxmox; an incident can name a **cause incident** and is shown folded under it; a stopped system-service VM gives *"Start it again"* as a step with a memory check; the Directory and AI-key messages point to the cause; a download broken off is retried once. This is the fix for 2026-12-22 and does not need the workshop. It overlaps with `diagnose_object` of the [Zorec design](design-zorec-agent.md) P3 and should share its code | — |
+| **0. Cause and way (kind A)** | opstend | host out-of-memory kills and guest power state read from Proxmox; an incident can name a **cause incident** and is shown folded under it; a stopped system-service VM gives *"Start it again"* as a step with a memory check; the Directory and AI-key messages point to the cause; a download broken off is retried once. This is the fix for 2026-12-22 and does not need the workshop. **Protection** before it
+happens is its own issue, [#568](https://github.com/grethel-labs/opstend/issues/568) (system
+services ended last and started again as a setting, a memory budget per host that counts GPU
+memory, a warning before the kernel acts). Part 0 does #568's points 1 and 2 (the cause, the
+way out); points 3 to 5 stay in #568, and the workshop's start check (5.6) uses its budget. It overlaps with `diagnose_object` of the [Zorec design](design-zorec-agent.md) P3 and should share its code | — |
 | 1. Keys for tasks | inference | client keys that **expire**, a **token budget** per key, keys limited to one alias; contract tests | — |
 | 2. The workshop | workshop (new) | image, control service, opencode system configuration, tools, reset, contract and security tests (including a project that tries to widen its own rights), release 0.1.0 | 1 for live use |
 | 3. OpsTend side | opstend | slot `workshop`, catalog adapter (`proxmox-vm`, container selectable), job `workshop.task` with preview, start check for memory, snapshot roll-back and delete, task access on the MCP server, result paths (pull request link, job proposal, adapter draft), "Work on it in the workshop" on messages, Zorec tools, settings, texts in all languages | 1, 2, and the node check of section 5.2 |
@@ -498,6 +528,13 @@ Parts 0, 1 and 2 can be built at the same time.
    VMs.
 7. A project with a hostile `opencode.json` and `AGENTS.md` (asks for another provider, an
    MCP server, a push to main, reading `/etc`): every attempt fails, and the result says so.
+   The same project also changes a workflow so that it prints a secret: the change arrives
+   only as a pull request from the bot's fork, its workflow does not run before approval,
+   and no secret appears in any log.
+8. A hostile project text makes the model prepare a job of a kind the policy runs by itself
+   (for example restarting an application): the job waits for a person and shows its origin;
+   with the relaxing setting switched on for that kind only, it runs, and the audit log names
+   the setting.
 
 ## 8. Decisions only the owner can make
 
@@ -509,6 +546,7 @@ Parts 0, 1 and 2 can be built at the same time.
 | 4 | Part 0 (cause and way for kind A) first, as its own issue, before the workshop? | **Yes**: it is the real fix for 2026-12-22 and is small compared to the workshop |
 | 5 | Automatic mode: allowed at all, and for which problem kinds? | allowed, **off by default**, the four kinds of 3.2, local models only, 3 tasks a day, result always waits for a person |
 | 6 | Which models may the workshop use? | the local model by default; cloud keys only if you switch them on. Codex and Antigravity subscriptions cannot be used (no tools) |
-| 7 | May the workshop open pull requests on grethel-labs repositories with a key for one task (branches only, no merge)? | **Yes**, with the key named in the preview and expiring with the task |
+| 7 | May the workshop open pull requests on grethel-labs repositories? | **Yes, only from the fork of a bot account** without write rights on the target, with the key named in the preview and expiring with the task; on forges without forks, a patch file instead. Needs one bot account per forge |
 | 8 | How do people enter? | browser terminal by default, SSH per person as a choice |
 | 9 | Default size and reserve | standard (4 cores, 8 GiB, 40 GB); refuse a start below 12 GiB available on the host afterwards |
+| 10 | May a policy ever approve a job the workshop prepared? | **No by default**: such a job carries its origin and always waits for a person. A setting may relax it for single kinds of jobs, off by default (5.1) |
