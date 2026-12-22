@@ -18,8 +18,6 @@ if TYPE_CHECKING:
     from opstend.core.jobs import Job
     from opstend.runtime import Runtime
 
-KEEPS = (JobState.FAILED, JobState.CANCELLED, JobState.ROLLED_BACK)
-
 
 def never_started(doc: dict[str, Any] | None) -> bool:
     """A draft that was never deployed: nothing of it exists outside the store."""

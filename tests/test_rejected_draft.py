@@ -75,3 +75,15 @@ def test_an_application_that_runs_is_never_discarded(demo):
     running = next(w["id"] for w in demo.get("/api/workloads").json() if w["state"] == "running")
     assert demo.post(f"/api/workloads/{running}/discard").status_code == 409
     assert running in workload_ids(demo)
+
+
+def test_a_draft_whose_start_had_begun_is_refused_and_told_where_to_remove_it(demo):
+    job = ask(demo).json()
+    demo.portal.call(demo.rt.engine.withdraw, job["id"], "The application was busy")
+    doc = demo.rt.store.get("workload", "whoami-check-sbx")
+    doc["started_at"] = "2026-12-22T01:00:00+00:00"
+    demo.portal.call(demo.rt.write, {"op": "put", "kind": "workload", "id": doc["id"], "data": doc})
+    refused = demo.post("/api/workloads/whoami-check-sbx/discard")
+    assert refused.status_code == 409
+    assert "Remove it on its page instead." in refused.json()["detail"]
+    assert "whoami-check-sbx" in workload_ids(demo)

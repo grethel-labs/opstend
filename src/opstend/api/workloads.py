@@ -1879,7 +1879,12 @@ def routes(
         start is refused: decide that job first."""
         w = get(workload_id)
         if not declined.never_started(w.model_dump(mode="json")):
-            raise HTTPException(409, tr("Only an application that never started can be discarded."))
+            raise HTTPException(
+                409,
+                tr(
+                    "Only an application that never started can be discarded. Remove it on its page instead."
+                ),
+            )
         if declined.waiting_jobs(rt, w.id):
             raise HTTPException(
                 409, tr("A job still waits to start {name}. Reject it first.", name=w.name)
