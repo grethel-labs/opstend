@@ -5,7 +5,7 @@ decisions are in section 12. Status lives in the
 [roadmap](https://github.com/grethel-labs/opstend/blob/main/ROADMAP.md). The code references
 were read on `main` after pull request 543. It belongs to issue
 [#568](https://github.com/grethel-labs/opstend/issues/568) and works together with part 0 of
-the [workshop design](https://github.com/grethel-labs/opstend/pull/569) (pull request 569).
+the [workshop design](design-workshop.md).
 
 The owner's decision, 2026-12-22: *the guard should become a native OpsTend system.*
 
@@ -258,7 +258,7 @@ the first stages.
 
 The **message** (one cause, the follow-up messages folded under it, *Start it again* with a
 preview and a memory check) is designed once, in part 0 of the
-[workshop design](https://github.com/grethel-labs/opstend/pull/569) (#569). This design delivers what that message needs
+[workshop design](design-workshop.md). This design delivers what that message needs
 and does not design it a second time:
 
 - an **event record** per intervention: time, host, actor (`warning` / `earlyoom` /
