@@ -12,7 +12,7 @@ from fastapi import Depends, FastAPI, HTTPException
 from pydantic import BaseModel, Field
 
 from opstend import first_steps
-from opstend.api.console_api import shell_on
+from opstend.api.console_api import parse_target, shell_on
 from opstend.core.policy import PRESETS as POLICY_PRESETS
 from opstend.core.policy import preset as policy_preset
 from opstend.i18n import tr, trn
@@ -110,6 +110,49 @@ def describe_target(rt: Runtime, target: str) -> str:
                     "use what the image has (ps, ls, cat, the app's own tools) and 127.0.0.1 for its ports."
                 )
     return f"a shell inside the container {name} on host {host_id}; no podman or docker in here."
+
+
+def reached(rt: Runtime, target: str) -> list[dict[str, Any]]:
+    """The applications a console target reaches: the one whose container it is, or every
+    application on the host (a host shell, or a container OpsTend does not know)."""
+    try:
+        host_id, agent = parse_target(target)
+    except ValueError:
+        return []
+    on_host = [w for w in rt.store.list("workload") if w.get("host_id") == host_id]
+    name = agent.removeprefix("container:")
+    if agent != "host":
+        own = [
+            w
+            for w in on_host
+            if any(f"{w['id']}-{svc['name']}" == name for svc in w.get("services", []))
+        ]
+        return own or on_host
+    return on_host
+
+
+async def known_values(rt: Runtime, target: str) -> list[str]:
+    """The values of the secrets of the applications the console reaches, to take out of
+    what goes to the model. A secret that cannot be read now (OpenBao unreachable) makes
+    this refuse: better no output for Zorec than output with a value in it."""
+    out = []
+    for w in reached(rt, target):
+        for secret_id in sorted(set(w.get("secrets", {}).values())):
+            try:
+                out.append(str(await asyncio.to_thread(rt.vault.reveal, secret_id)))
+            except KeyError:  # gone: there is no value to print
+                continue
+            except Exception as exc:
+                raise HTTPException(
+                    503,
+                    tr(
+                        "Zorec gets no console output while the secrets of {app} cannot be "
+                        "read: without them it cannot take them out of the output. Try again "
+                        "when OpenBao answers.",
+                        app=w.get("name", w["id"]),
+                    ),
+                ) from exc
+    return out
 
 
 def public(ai: AISettings) -> dict[str, Any]:
@@ -371,13 +414,14 @@ def routes(
             raise HTTPException(
                 403, tr("Zorec may not work in consoles. Allow it in Settings → Zorec & AI.")
             )
+        known = await known_values(rt, body.target)
         answer = await console_help(
             rt.provider,
-            redact(body.question),
+            redact(body.question, known),
             describe_target(rt, body.target),
-            redact(body.output),
+            redact(body.output, known),
             s.lang,
-            [{**turn, "content": redact(turn.get("content", ""))} for turn in body.history],
+            [{**turn, "content": redact(turn.get("content", ""), known)} for turn in body.history],
             mode=rt.ai.execution.console,
             kill_switch=rt.policy.kill_switch,
         )
@@ -409,6 +453,7 @@ def routes(
             )
         if decision == Decision.CONFIRM and not body.confirmed:
             raise HTTPException(409, tr("This command needs your confirmation."))
+        known = await known_values(rt, body.target)
         try:
             out = await shell_on(rt, body.target, body.command)
         except (ValueError, LookupError, PermissionError, OSError) as exc:
@@ -416,8 +461,8 @@ def routes(
         # The chat shows the output and sends it back to the model: keys stay out.
         out = {
             **out,
-            "stdout": redact(out.get("stdout", "")),
-            "stderr": redact(out.get("stderr", "")),
+            "stdout": redact(out.get("stdout", ""), known),
+            "stderr": redact(out.get("stderr", ""), known),
         }
         rt.audit.record(
             s.user,

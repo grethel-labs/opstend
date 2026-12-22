@@ -102,7 +102,10 @@ panel and prepares jobs that run after your approval – with their progress rig
 </p>
 
 In a host or container console, type `@zorec` and a question: it reads the screen, explains,
-and proposes commands that run in your shell only when you press Enter.
+and proposes commands that run in your shell only when you press Enter. Before the screen
+goes to the model, keys, tokens and the values of the secrets of the applications that the
+console reaches are taken out. If one of those secrets cannot be read at that moment (for
+example, OpenBao does not answer), Zorec gets no output at all.
 
 Zorec also works as an infrastructure agent inside other agent systems such as
 [Hermes Agent](https://hermes-agent.nousresearch.com/), Claude Code or Codex: they ask it
