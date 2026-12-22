@@ -2992,11 +2992,18 @@ class LiveBackend:
             return await self._move(wl, doc, p)
         if action == "workload.power":
             await self._power(wl, runner, p["action"])
-            if p["action"] != "stop":
-                # Settings with `apply` are passed on at every start, as their help says.
-                await apply_settings.apply_all(wl, runner, self.vault)
             doc["state"] = "stopped" if p["action"] == "stop" else "running"
             doc["keep_stopped"] = p["action"] == "stop"
+            if p["action"] != "stop":
+                # What runs is recorded first; then settings with `apply` are passed on, at
+                # every start, as their help says. If that fails, the application still
+                # runs (with the value it had), so it stays running and shows why.
+                await self._save_workload(doc)
+                try:
+                    await apply_settings.apply_all(wl, runner, self.vault)
+                except apply_settings.ApplyFailed as exc:
+                    await self._save_workload(i18n.with_text(doc, "message", str(exc)))
+                    raise
         elif action == "workload.test":
             doc["tests"] = await manager.smoke_tests(wl, runner, vault=self.vault)
         elif action == "workload.remove":

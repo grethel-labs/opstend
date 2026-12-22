@@ -81,3 +81,28 @@ async def test_the_start_button_passes_the_value_on_too(what):
     backend, _store = backend_with(machine, w)
     await backend.call("workload.power", {"workload": w.id, "action": what})
     assert seen == ([] if what == "stop" else ["Our forge"])
+
+
+async def test_a_start_that_cannot_pass_the_value_on_still_says_it_runs():
+    """Started from stopped, the containers run even when the value cannot be passed on:
+    the application is recorded as running (no longer kept stopped) and shows why the
+    step failed."""
+    machine = Machine()
+    original = machine.run
+
+    async def run(argv, **kwargs):
+        if '--entrypoint=["set-name"]' in argv:
+            return Result(argv, 1, json.dumps({"format": 1, "error": "read-only"}), "")
+        return await original(argv, **kwargs)
+
+    machine.run = run
+    w = gitea_with_apply()
+    backend, store = backend_with(machine, w)
+    store.put(
+        "workload", w.id, {**store.get("workload", w.id), "state": "stopped", "keep_stopped": True}
+    )
+    with pytest.raises(RuntimeError, match="read-only"):
+        await backend.call("workload.power", {"workload": w.id, "action": "start"})
+    doc = store.get("workload", w.id)
+    assert doc["state"] == "running" and doc["keep_stopped"] is False
+    assert "read-only" in doc["message"]
