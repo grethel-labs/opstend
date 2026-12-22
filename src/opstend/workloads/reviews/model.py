@@ -93,6 +93,9 @@ class UpdateReview(Localized):
     relied_on: list[Literal["majors", "wider_rights"]] = Field(
         default_factory=list, exclude_if=lambda value: not value
     )
+    # A fix whose notes the keyword rules mark got through because of the switch
+    # `marked_fixes`: like `relied_on`, but a field of its own, which older nodes ignore.
+    despite_marks: bool = Field(default=False, exclude_if=lambda value: not value)
     # The policy category of its takeover (an adapter update that only fixes: "patch").
     category: Literal["patch", "upgrade"] | None = Field(
         default=None, exclude_if=lambda value: value is None

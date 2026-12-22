@@ -341,9 +341,9 @@ Con **Installa aggiornamenti** su *autonomo*, ogni versione offerta viene prima
 **esaminata su una copia dei dati**, e una versione che supera l'esame viene adottata da
 sé nella finestra di manutenzione, con un rapporto. La scelta vale per applicazione;
 **Impostazioni, Applicazioni** contiene il valore predefinito per le nuove
-(`GET`/`PUT /api/apps/update-default`). Due interruttori la estendono, entrambi spenti
-all'inizio: *anche nuove versioni principali* e *anche quando può fare di più* (lo accende
-solo un amministratore, mai un'IA). Finché un nodo esegue ancora un OpsTend più vecchio,
+(`GET`/`PUT /api/apps/update-default`). Tre interruttori la estendono, tutti spenti
+all'inizio: *anche nuove versioni principali*, *anche quando può fare di più* (lo accende
+solo un amministratore, mai un'IA) e *anche correzioni con una riga segnata nelle note*. Finché un nodo esegue ancora un OpsTend più vecchio,
 *autonomo* funziona come *automatico* e gli endpoint degli esami rispondono `409`.
 
 **I sei passi.** Ogni esame è un documento a sé (`GET /api/workloads/{id}/reviews`), nella
@@ -370,8 +370,11 @@ nessun adattatore adattato l'ha risolto.
 modello. Un modello può aggiungere un motivo per attendere, mai toglierne uno: una riga che
 le regole segnano nelle note di una versione più recente ti aspetta anche se il modello non
 nomina nulla. Le regole non distinguono un passo da una correzione, quindi anche una riga
-come «Fixed an upgrade failure of migration 127» attende. Nelle note di una correzione, una
-riga segnata solo dalle regole viene mostrata ma non attende. Una condizione senza parola
+come «Fixed an upgrade failure of migration 127» attende. Anche una correzione attende per una riga
+segnata. Questo costa falsi allarmi; con l'interruttore *anche correzioni con una riga
+segnata nelle note* una tale riga di una correzione viene solo mostrata, e un passo manuale
+può sfuggire. Lo accende solo una persona che ha effettuato l'accesso, non un'IA né un
+token; lo spegne chiunque possa cambiare la regola. Il rapporto dice quale scelta valeva. Una condizione senza parola
 chiave («imposta X per mantenere Y») la trova solo un modello che la nomina. Che un esame
 attenda per ciò che il modello ha nominato è coperto da test automatici con note registrate;
 nessuna esecuzione con un modello reale lo ha ancora mostrato.

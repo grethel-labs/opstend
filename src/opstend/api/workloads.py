@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING, Any
 
 import httpx
 import yaml
-from fastapi import Depends, FastAPI, HTTPException, Query, Response
+from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response
 from pydantic import BaseModel, ConfigDict, Field
 
 from opstend import appaccess, vulndata
@@ -1592,15 +1592,21 @@ def routes(
 
     @app.put("/api/workloads/{workload_id}/update-policy")
     async def change_update_policy(
-        workload_id: str, body: UpdateRule, s: Any = Depends(operator)
+        workload_id: str, body: UpdateRule, request: Request, s: Any = Depends(operator)
     ) -> dict[str, Any]:
         """`autonomous` (every offered version is reviewed and a passed one taken over in
         the maintenance window), `automatic` (fixes install themselves, newer versions
         ask), `ask` or `off`. `options` belong to `autonomous`; taking over versions that
-        may do more (`wider_rights`) is an administrator's decision."""
+        may do more (`wider_rights`) is an administrator's decision. `marked_fixes` takes
+        fixes over although the keyword rules mark a line in their release notes; only a
+        signed-in person switches it on (`403` for an AI or a token), anyone with the role
+        switches it off."""
         w = get(workload_id)
         options = body.options or w.update_options
-        review_rules.allowed(rt, s, body.updates, options, w.update_options)
+        review_rules.allowed(
+            rt, s, body.updates, options, w.update_options,
+            in_person=review_rules.in_person(request, s),
+        )  # fmt: skip
         w.updates, w.update_options = body.updates, options
         await rt.write(
             {"op": "put", "kind": "workload", "id": w.id, "data": w.model_dump(mode="json")}

@@ -80,7 +80,7 @@ test("the page has no list of program ids in it", async ({ page }) => {
   await expect(page.locator('[data-program="brand-new"]')).toBeVisible();
 });
 
-test("the fleet's rule is chosen on the page; the two switches belong to the autonomous rule", async ({ page }) => {
+test("the fleet's rule is chosen on the page; the switches belong to the autonomous rule", async ({ page }) => {
   const saved: unknown[] = [];
   await page.route("**/api/apps/update-default", (route) => {
     if (route.request().method() === "PUT") { saved.push(route.request().postDataJSON()); return route.fulfill({ json: {} }); }
@@ -105,6 +105,9 @@ test("an application's rule shows the switches, the report link and the note for
   await expect(page.getByRole("link", { name: "Zorec's report" })).toBeVisible();
   await page.getByLabel("Also when it may do more").click();
   await expect.poll(() => saved).toEqual([{ updates: "autonomous", options: { majors: true, wider_rights: true } }]);
+  await expect(page.getByText("brings false alarms")).toBeVisible();
+  await page.getByLabel("Also fixes with a marked line in their notes").click();
+  await expect.poll(() => saved.at(-1)).toMatchObject({ options: { marked_fixes: true } });
 });
 
 test("a waiting version is a mark on the tile, once", async ({ page }) => {

@@ -55,11 +55,14 @@ def routes(
         return shown()
 
     @app.put("/api/apps/update-default")
-    async def change_update_default(body: UpdateDefault, s: Any = Depends(admin)) -> dict[str, Any]:
-        """Change the rule for new installations; applications keep their own."""
+    async def change_update_default(
+        body: UpdateDefault, request: Request, s: Any = Depends(admin)
+    ) -> dict[str, Any]:
+        """Change the rule for new installations; applications keep their own. Only a
+        signed-in person switches `marked_fixes` on."""
         before = settings.default(rt.store)[1]
         options = body.options or before
-        rules.allowed(rt, s, body.policy, options, before)
+        rules.allowed(rt, s, body.policy, options, before, in_person=rules.in_person(request, s))
         for command in settings.commands(body.policy, options):
             await rt.write(command)
         rt.audit.record(

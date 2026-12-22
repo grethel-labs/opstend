@@ -177,6 +177,7 @@ def vouches(store: Any, job: Any) -> bool:
     return (
         str(job.category) == category
         and all(on[name] for name in found.relied_on)
+        and (w.update_options.marked_fixes or not found.despite_marks)
         and all(dict(p.get("images") or {}) == found.images for p in judged)
         and all(p.get("adapter", "") == _adapter_of(found) for p in judged)
         and (switch is None or found.adapter is None)

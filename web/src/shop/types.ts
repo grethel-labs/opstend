@@ -106,7 +106,7 @@ export type Segment = "all" | "installed" | "available" | "updates" | "sandboxes
 export type ProgramDetail = Omit<Program, "variants"> & { variants: (Variant & { definition: import("../pages/Apps").Adapter })[] };
 
 // --- autonomous updates (docs/design-autonomous-updates.md, "Interfaces") ---------------------
-export type UpdateOptions = { majors: boolean; wider_rights: boolean };
+export type UpdateOptions = { majors: boolean; wider_rights: boolean; marked_fixes?: boolean };
 export type ReviewStep = {
   n: number;
   name: "found" | "notes" | "function" | "security" | "adapter" | "plan";

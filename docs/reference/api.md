@@ -3155,7 +3155,8 @@ Role: **viewer**.
 
 ### `PUT /api/apps/update-default`
 
-Change the rule for new installations; applications keep their own.
+Change the rule for new installations; applications keep their own. Only a
+signed-in person switches `marked_fixes` on.
 
 Role: **admin**.
 
@@ -3887,7 +3888,10 @@ Role: **operator**.
 `autonomous` (every offered version is reviewed and a passed one taken over in
 the maintenance window), `automatic` (fixes install themselves, newer versions
 ask), `ask` or `off`. `options` belong to `autonomous`; taking over versions that
-may do more (`wider_rights`) is an administrator's decision.
+may do more (`wider_rights`) is an administrator's decision. `marked_fixes` takes
+fixes over although the keyword rules mark a line in their release notes; only a
+signed-in person switches it on (`403` for an AI or a token), anyone with the role
+switches it off.
 
 Role: **operator**.
 

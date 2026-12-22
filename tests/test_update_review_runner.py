@@ -543,6 +543,15 @@ async def test_the_rules_look_asks_again_when_what_the_pass_rested_on_changed(rt
     await store.save(rt, review)
     assert await asked()
     review.relied_on = []
+    # The pass let a marked line of a fix through, and that switch is off now.
+    review.despite_marks = True
+    await store.save(rt, review)
+    assert await asked()
+    options = {**doc.get("update_options", {}), "marked_fixes": True}
+    rt.store.put("workload", "kuma", {**doc, "update_options": options})
+    assert not await asked()
+    rt.store.put("workload", "kuma", doc)
+    review.despite_marks = False
     # A person rejected the takeover the review followed: a new job is not it.
     review.job = "j-rejected"
     await store.save(rt, review)

@@ -1,7 +1,7 @@
 import { useCan, useT } from "../lib";
 import type { UpdateOptions, UpdateRule } from "./types";
 
-/** The update rule with the two switches that belong to *autonomous*. Used per application and for the fleet. */
+/** The update rule with the switches that belong to *autonomous*. Used per application and for the fleet. */
 export function UpdateRuleChoice({ rule, options, onChange, disabled, note }: {
   rule: UpdateRule; options: UpdateOptions; disabled?: boolean; note?: string | null;
   onChange: (rule: UpdateRule, options: UpdateOptions) => void;
@@ -25,6 +25,8 @@ export function UpdateRuleChoice({ rule, options, onChange, disabled, note }: {
             <span><b>{t("Also new major versions")}</b></span></label>
           <label className="choice"><input type="checkbox" name="wider_rights" checked={options.wider_rights} disabled={disabled || !isAdmin} onChange={(e) => onChange(rule, { ...options, wider_rights: e.target.checked })} />
             <span><b>{t("Also when it may do more")}</b><span className="muted">{isAdmin ? t("Without this, a version that may reach or do more waits for one approval, with the report attached.") : t("Only an administrator can switch this on.")}</span></span></label>
+          <label className="choice"><input type="checkbox" name="marked_fixes" checked={options.marked_fixes ?? false} disabled={disabled} onChange={(e) => onChange(rule, { ...options, marked_fixes: e.target.checked })} />
+            <span><b>{t("Also fixes with a marked line in their notes")}</b><span className="muted">{t("Without this, a fix waits for you when a keyword such as “migration” marks a line in its release notes. That is safer but brings false alarms, for example for “Fixed a failed migration”. With it, such lines are only shown, and a step by hand can be missed. Only a signed-in person can switch it on, not an AI.")}</span></span></label>
         </div>
       )}
       {note && <div className="banner small">{note}</div>}

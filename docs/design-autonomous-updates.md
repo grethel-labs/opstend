@@ -114,12 +114,15 @@ Application updates today ([Application updates](app-updates.md)) are safe but n
 
 ### The rule
 
-`UpdatePolicy` gets `autonomous` beside `automatic`, `ask`, `off`. Two switches belong to
+`UpdatePolicy` gets `autonomous` beside `automatic`, `ask`, `off`. Three switches belong to
 it, per application and as defaults:
 
 - `majors` (off by default): also review and take over new major versions.
 - `wider_rights` (off by default): also take over a version that may do more. Without it
   such a version is reviewed, and then waits for one approval with the report attached.
+- `marked_fixes` (off by default): take over a fix (`patch`, `rebuild`) although the keyword
+  rules mark a line in its notes. Without it such a fix waits, as a newer version does.
+  Only a signed-in person switches it on; an AI or a token can only switch it off.
 
 The fleet's default rule is a setting (`update_default`); a new installation starts with
 it. Existing applications keep their rule. The automation policy still applies: the kill
@@ -247,7 +250,7 @@ taken back, waits for you (on by default).
 ### Stored
 
 - `Workload.updates`: `"autonomous" | "automatic" | "ask" | "off"`.
-- `Workload.update_options`: `{majors: bool, wider_rights: bool}`, default both `false`.
+- `Workload.update_options`: `{majors: bool, wider_rights: bool, marked_fixes: bool}`, default all `false`.
 - Setting `apps.update_default`: the same four values (default `automatic`) and
   `apps.update_options` as above.
 - Document kind `update_review`, id `<workload>:<version key>`:
