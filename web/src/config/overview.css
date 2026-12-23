@@ -7,7 +7,7 @@
 .apps-row > * { min-width: 0; }
 .apps-ico { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 10px; background: var(--accent-soft); color: var(--accent); font-weight: 800; }
 .apps-name { display: grid; gap: 2px; justify-items: start; }
-.apps-name .text-link { display: inline-flex; align-items: center; min-height: 44px; }
+.apps-name .text-link, .apps-needs-note .text-link { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; }
 .apps-path { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.875rem; justify-self: end; max-width: 100%; }
 @media (max-width: 699px) {
   .apps-row { grid-template-columns: 40px minmax(0, 1fr); }

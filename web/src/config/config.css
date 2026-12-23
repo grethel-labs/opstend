@@ -6,9 +6,10 @@
 .cfg .setting-value .fbox { width: 100%; }
 .cfg-lock { display: flex; gap: 4px; align-items: flex-start; }
 .cfg-lock svg { flex: none; margin-top: 2px; }
-.cfg-origin { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
+.cfg-origin { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; min-width: 0; }
 .cfg-targets { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 2px 12px; min-width: 0; }
-.cfg-targets li { min-width: 0; }
+.cfg-origin > * { min-width: 0; max-width: 100%; }
+.cfg-targets li { min-width: 0; overflow-wrap: anywhere; }
 .cfg-name { display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; overflow-wrap: normal; word-break: normal; }
 .cfg-name.env { white-space: nowrap; }
 .cfg-name.path { white-space: normal; }
@@ -20,3 +21,8 @@
 .cfg-note { display: inline; overflow-wrap: anywhere; }
 .install-bindings { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--look-line); }
 .install-bindings h3 { margin: 0; }
+/* a way on its own line is something to tap */
+.cfg-note-box .text-link { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; }
+/* as wide as its column, so that a long name is cut there and not the page made wider */
+.cfg .setting-value > .help { justify-self: stretch; min-width: 0; }
+.cfg .cfg-targets { max-width: 100%; }

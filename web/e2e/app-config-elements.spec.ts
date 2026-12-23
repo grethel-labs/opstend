@@ -1,6 +1,8 @@
 // The elements of an application's settings (docs/design-element-system.md): what the index of the
 // page holds, what a mark says, and that nothing Zorec does changes anything.
 import { expect, test, type Page } from "@playwright/test";
+import type { Job } from "../src/api";
+import { config, configJob } from "./config-fixtures";
 
 declare const page: NonNullable<Window["page"]>; // in the browser
 
@@ -12,6 +14,18 @@ async function open(tab: Page, path = TAB) {
   await tab.goto(path);
   await tab.getByTestId("cfg-row-language").waitFor();
   await tab.evaluate(() => page.ready());
+}
+
+/** The application's values from the fixtures, and no settings job another test has under way
+ * on the shared demo server: that would lock the form. */
+async function fixed(tab: Page) {
+  await tab.route("**/api/workloads/mqtt-broker/config", (r) => r.fulfill({ json: config }));
+  await tab.route("**/api/workloads/mqtt-broker", async (r) => {
+    const res = await r.fetch();
+    const body = await res.json();
+    body.jobs = body.jobs.filter((j: Job) => !j.steps.some((s) => s.action === "workload.configure"));
+    await r.fulfill({ response: res, json: body });
+  });
 }
 
 test("every value is one element with a stable id and a name; no secret's value is in the index", async ({ page: tab }) => {
@@ -30,25 +44,32 @@ test("every value is one element with a stable id and a name; no secret's value 
 });
 
 test("a typed value is marked edited as long as it is not saved", async ({ page: tab }) => {
-  await open(tab);
-  const row = tab.getByTestId("cfg-row-max_streams");
-  const box = tab.locator('[name="cfg-max_streams"]');
-  const before = await box.inputValue();
-  await box.fill(`${Number(before) + 1}`);
+  await fixed(tab);
+  await tab.goto("/#/apps/mqtt-broker?tab=config");
+  const row = tab.getByTestId("cfg-row-max_connections");
+  await tab.locator('[name="cfg-max_connections"]').fill("101");
   await expect(row).toHaveAttribute("data-mark", /edited/);
   await tab.getByTestId("cfg-band").getByRole("button", { name: "Discard" }).click();
   await expect(row).not.toHaveAttribute("data-mark", /edited/);
 });
 
-test("Zorec fills in as a draft, may not type a secret, and applying stops at the job's preview", async ({ page: tab }) => {
+test("Zorec fills in as a draft, may not type a secret, and only applying asks for the job's preview", async ({ page: tab }) => {
+  await fixed(tab);
   const sent: string[] = [];
   tab.on("request", (req) => { if (req.method() !== "GET" && !req.url().includes("/api/zorec")) sent.push(`${req.method()} ${new URL(req.url()).pathname}`); });
-  await open(tab);
-  const set = await tab.evaluate(() => page.invoke("config/settings/language", "set", "fr"));
+  await tab.goto("/#/apps/mqtt-broker?tab=config");
+  await tab.getByTestId("cfg-row-log_level").waitFor();
+  const set = await tab.evaluate(() => page.invoke("config/settings/log_level", "set", "debug"));
   expect(set).toEqual({ ok: true });
-  const secret = await tab.evaluate(() => page.invoke("config/secrets/mail_password/change", "type-secret"));
+  await expect(tab.getByTestId("cfg-band")).toBeVisible();
+  const secret = await tab.evaluate(() => page.invoke("config/secrets/ntfy_token/change", "type-secret"));
   expect(secret.ok).toBe(false);
   expect(sent).toEqual([]);
+  await tab.route("**/api/workloads/mqtt-broker/settings", (r) => r.fulfill({ json: configJob("previewed") }));
+  const applied = await tab.evaluate(() => page.invoke("config/unsaved/save", "press"));
+  expect(applied).toEqual({ ok: true, job: "job-config-1" });
+  await expect(tab.getByRole("dialog")).toContainText("Change the settings on a copy first");
+  expect(sent).toEqual(["POST /api/workloads/mqtt-broker/settings"]);
 });
 
 test("a link to one setting scrolls to it and marks it", async ({ page: tab }) => {

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { api } from "../api";
 import { Icon } from "../components/Icon";
 import { Button, Link, Setting, State, type Tone } from "../elements";
@@ -28,7 +28,7 @@ export function useOriginLabel() {
 /** A variable, file or action name: a path may break after each "/", nothing breaks inside a word. */
 function TargetName({ name, path }: { name: string; path: boolean }) {
   const parts = path ? name.split(/(?<=\/)/) : [name];
-  return <code className={`cfg-name ${path ? "path" : "env"}`} title={name}>{parts.map((part, i) => <span key={i}>{part}{i < parts.length - 1 && <wbr />}</span>)}</code>;
+  return <code className={`cfg-name ${path ? "path" : "env"}`} title={name}>{parts.map((part, i) => <Fragment key={i}>{part}{i < parts.length - 1 && <wbr />}</Fragment>)}</code>;
 }
 
 export function GoesTo({ targets, withService }: { targets: Target[]; withService: boolean }) {
