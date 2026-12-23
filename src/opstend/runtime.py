@@ -260,11 +260,29 @@ MAX_COPIES = 2
 FIREWALL_RETRY = 10.0  # seconds between tries to rebuild the firewall after a start
 FIREWALL_TRIES = 60
 MAX_PERSONAL = 4
+REASON_MAX = 300  # characters of a reason in the log, when a join fails
 
 
 class JoinRefused(EnrollmentError):
     """An expected reason why a node cannot join with its code: said in one line, without
     a traceback (#764)."""
+
+
+def _not_joined(path: Path, code: str, exc: Exception) -> str:
+    """The one line for a join that failed for an expected reason."""
+    if isinstance(exc, binascii.Error):  # a code that cannot be decoded is damaged
+        reason = "malformed join token"
+    elif isinstance(exc, httpx.TransportError):  # reached, then the connection failed
+        reason = f"{ClusterCA.token_address(code)} cannot be reached ({type(exc).__name__})"
+    else:
+        reason = str(exc)
+    # It may come from the other node: one line, and not a long one.
+    reason = " ".join(reason.split())[:REASON_MAX]
+    return (
+        f"OpsTend could not join with the code in {path}: {reason}. No cluster or key was "
+        "created. Check that the other node can be reached, or put a new code there (Cluster "
+        "and roles, Connect a node), or remove the file to start a new cluster."
+    )
 
 
 def _join_code(path: Path) -> str | None:
@@ -1158,15 +1176,8 @@ class Runtime:
             if code is not None:
                 try:
                     data = await self.identity.join(code, cfg.node.id, info)
-                except (EnrollmentError, binascii.Error) as exc:
-                    # May come from the other node; a code that cannot be decoded is damaged.
-                    damaged = isinstance(exc, binascii.Error)
-                    reason = "malformed join token" if damaged else " ".join(str(exc).split())
-                    raise JoinRefused(
-                        f"OpsTend could not join with the code in {token_file}: {reason}. "
-                        "No cluster or key was created. Put a new code there (Cluster and "
-                        "roles, Connect a node), or remove the file to start a new cluster."
-                    ) from exc
+                except (EnrollmentError, binascii.Error, httpx.TransportError) as exc:
+                    raise JoinRefused(_not_joined(token_file, code, exc)) from exc
                 self.raft.voters = list(data["voters"])
                 weak = data.get("weak")
                 self.raft.weak = weak if weak in self.raft.voters else None
