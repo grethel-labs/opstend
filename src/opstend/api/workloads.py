@@ -245,14 +245,6 @@ def routes(
         found = await asyncio.gather(*(read_listeners(r) for r in runners.values()))
         return {i: seen for i, seen in zip(runners, found, strict=True) if seen is not None}
 
-    def silent_hosts() -> set[str]:
-        """Hosts whose nodes are all down."""
-        by_host: dict[str, list[str]] = {}
-        for n in rt.fleet().nodes():
-            if n.host_id:
-                by_host.setdefault(n.host_id, []).append(n.state)
-        return {h for h, states in by_host.items() if all(s == NodeState.DOWN for s in states)}
-
     def get(workload_id: str) -> Workload:
         """An application by its id, or by a name that only it has (models use names)."""
         doc = rt.store.get("workload", workload_id)
@@ -587,7 +579,7 @@ def routes(
     async def list_workloads(_: Any = Depends(viewer)) -> list[dict[str, Any]]:
         """Installed applications with their host and what isolates them."""
         names = {h.id: h.name for h in hosts()}
-        down = silent_hosts()
+        down = holdback.silent_hosts(rt)
         served = published_names()
         return [
             {
@@ -610,7 +602,7 @@ def routes(
         shown = translated_checks(dump(w))
         # The definition it runs: its settings, commands and notes, not a newer version's.
         found = redefine.definition(w, rt.adapters().get(w.adapter or ""))
-        shown["host_down"] = w.host_id in silent_hosts()
+        shown["host_down"] = w.host_id in holdback.silent_hosts(rt)
         address = next((h.address for h in hosts() if h.id == w.host_id), None)
         return {
             "workload": shown,

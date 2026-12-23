@@ -235,6 +235,7 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `PUT /api/directory/external` | admin (web app only) | Switch the fleet to an existing FreeIPA endpoint after verifying the private address, certificate hostname and independently pinned CA |
 | `POST /api/directory/account` | admin (web app only) | Make OpsTend's own account in the selected Directory: role `OpsTend` (DNS, hosts, host enrollment, people, groups) and user `opstend` |
 | `GET /api/system-services` | viewer | Every slot the system needs and what fills it: built in, run by OpsTend, external, not set up, or not possible yet |
+| `GET /api/web-apps` | viewer | Every hosted service with a web interface of its own, ordered by name |
 | `GET /api/network/topology` | viewer | The network as PlantUML for excaliplant |
 | `POST /api/network/explain` | viewer | How `src` reaches `dst` (optionally on `port`): the path through VLANs and the firewall, and what blocks it |
 | `POST /api/network/insights/{insight_id}/fix` | operator | Preview the job that fixes a network insight, if it has an automatic fix |
@@ -689,6 +690,7 @@ Body (`NewToken`):
 | --- | --- | --- | --- |
 | `application_grants` | list of opstend__workloads__operations__Grant |  | Exact application IDs and allowed operations. Limits this operator token to application maintenance and read access. |
 | `host_grants` | list of opstend__onboarding__host_changes__Grant |  | Explicit host-management operations and exact node IDs or SSH targets. |
+| `only` | `` \\| `web-apps` |  | `web-apps`: the token reads `GET /api/web-apps` and nothing else (with the role viewer), for a program that only shows a start page or bookmarks. |
 | `name` | string | **required** |  |
 | `role` | Role | `"operator"` |  |
 | `days` | integer | `90` | 0: does not expire |
@@ -925,6 +927,20 @@ Body (`AccountRequest`):
 
 Every slot the system needs and what fills it: built in, run by OpsTend, external,
 not set up, or not possible yet.
+
+Role: **viewer**.
+
+## Services to open
+
+### `GET /api/web-apps`
+
+Every hosted service with a web interface of its own, ordered by name. Each has
+`id`, `name`, `kind` (`application` or `system-service`), `state` (as in the list
+of applications; a stopped one is listed too), `url` (the published address, or
+null), `local_url` (the address in the local network, or null), `sign_in` (the
+fleet's sign-in stands before `url`), `site`, `host_name` and `host_down` (nobody
+hears from its host, so `state` may be old). A port counts as a web interface when
+the adapter says so or a published web name leads to it.
 
 Role: **viewer**.
 

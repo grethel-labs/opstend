@@ -50,9 +50,28 @@ test("a gone host shows where the application goes, and the choice is saved belo
   } }));
   await settled(page, "/apps/kuma");
   const card = page.locator('[data-el="apps/kuma/recovery"]');
-  await expect(card.locator(".flow")).toHaveAttribute("aria-label", /moves from .+ to second-box/);
+  const name = (await page.locator("main h1").innerText()).trim();
+  await expect(card.locator(".flow")).toHaveAttribute("aria-label", new RegExp(`^${name} moves from .+ to second-box`)); // its name, not its id
   await expect(card.getByRole("button", { name: "Start it there" })).toBeVisible();
   await expect(card.getByRole("button", { name: "Save" })).toHaveCount(0);
   await card.locator('select[name="recovery-policy"]').selectOption("off");
   await expect(card.getByRole("button", { name: "Save" })).toBeVisible();
+});
+
+test("Enter sends the project, as the button does", async ({ page }) => {
+  // Answered here: nothing is built on the demo the other tests share.
+  await page.route("**/api/adapter-builds", (route) => route.request().method() === "POST"
+    ? route.fulfill({ status: 409, json: { detail: "Nothing is built here." } })
+    : route.fulfill({ json: { model: { available: true, label: "A model", local: true, reason: "" }, builds: [] } }));
+  await settled(page, "/apps/new");
+  await page.locator('input[name="repo"]').fill("https://github.com/owner/repo");
+  await page.locator('input[name="repo"]').press("Enter");
+  await expect(page.getByText("Nothing is built here.")).toBeVisible();
+});
+
+test("when every build waits at the top, the list below says so", async ({ page }) => {
+  const waiting = { id: "b1", name: "Station", adapter_id: "station", state: "needs-input", attempts: 1, max_attempts: 3, updated_at: "2026-01-02T03:04:00Z", adapter_status: null };
+  await page.route("**/api/adapter-builds", (route) => route.fulfill({ json: { model: { available: true, label: "A model", local: true, reason: "" }, builds: [waiting] } }));
+  await settled(page, "/apps/new");
+  await expect(page.locator('[data-el="new/builds"]')).toContainText("The builds that wait for you are at the top.");
 });

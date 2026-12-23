@@ -1990,6 +1990,45 @@
       ],
       "title": "VolumeSpec",
       "type": "object"
+    },
+    "WebInterface": {
+      "additionalProperties": false,
+      "description": "The port where the software serves its own pages to people in a browser.",
+      "properties": {
+        "service": {
+          "description": "The service with the port",
+          "maxLength": 60,
+          "minLength": 1,
+          "title": "Service",
+          "type": "string"
+        },
+        "port": {
+          "description": "Its container port",
+          "maximum": 65535,
+          "minimum": 1,
+          "title": "Port",
+          "type": "integer"
+        },
+        "https": {
+          "default": false,
+          "description": "Whether the port itself speaks HTTPS",
+          "title": "Https",
+          "type": "boolean"
+        },
+        "path": {
+          "default": "/",
+          "description": "Where the pages start",
+          "pattern": "^/[A-Za-z0-9._~/-]{0,200}$",
+          "title": "Path",
+          "type": "string"
+        }
+      },
+      "required": [
+        "service",
+        "port"
+      ],
+      "title": "WebInterface",
+      "type": "object"
     }
   },
   "additionalProperties": false,
@@ -2209,6 +2248,17 @@
       "anyOf": [
         {
           "$ref": "#/$defs/ProgramInfo"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "web": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/WebInterface"
         },
         {
           "type": "null"

@@ -88,6 +88,7 @@ export function AddSoftware() {
   if (!data) return <Loading />;
   const ready = data.model.available && (repo.trim() !== "" || (notes.trim() !== "" && name.trim() !== ""));
   const waiting = data.builds.filter((b) => WAITS.includes(b.state));
+  const settled = data.builds.filter((b) => !WAITS.includes(b.state));
   const row = (b: Summary) => (
     <div className="item">
       <div className="row between"><Link id={`new/builds/${b.id}/open`} name={b.name} to={`/apps/builds/${b.id}`} small look="quiet" /><State tone={BUILD_TONE[b.state]}>{words.state(b.state)}</State></div>
@@ -113,6 +114,7 @@ export function AddSoftware() {
         stages={[{ things: [{ key: "project", name: t("Project") }] }, { things: [{ key: "model", name: t("Model writes the adapter") }] }, { things: [{ key: "sandbox", name: t("Sealed sandbox") }] }, { things: [{ key: "you", name: t("You approve") }] }]} />
       {canAct && (
         <Section id="new/from" name={t("From a project")}>
+          <form onSubmit={(e) => { e.preventDefault(); if (ready && busy === null) void build(); }}>
           <div className="stack">
             <Field id="new/from/repo" name={t("Public repository on GitHub, GitLab.com, or Codeberg")} field="repo" value={repo} onChange={setRepo} placeholder="https://github.com/owner/repo" />
             <div><Button id="new/from/example" name={t("Load example")} look="quiet" effect="draft" onPress={async () => { setRepo("https://github.com/workshop/weather-station"); return { ok: true }; }} /></div>
@@ -141,9 +143,10 @@ export function AddSoftware() {
             {error && <div className="banner warn">{error}</div>}
           </div>
           <div className="app-step-bar">
-            <Button id="new/from/build" name={busy === "ai" ? t("Reading …") : t("Build the adapter with AI")} icon="plus" look="primary" effect="change" disabled={(!ready || busy !== null) && t("Give a repository, or instructions and a name.")} onPress={build} />
+            <Button id="new/from/build" name={busy === "ai" ? t("Reading …") : t("Build the adapter with AI")} icon="plus" look="primary" effect="change" disabled={(!ready || busy !== null) && t("Give a repository, or instructions and a name.")} submit onPress={build} />
             <Button id="new/from/rules" name={busy === "rules" ? t("Reading …") : t("Without AI: draft with fixed rules")} effect="change" disabled={(!repo || busy !== null) && t("Give a repository.")} onPress={byRules} />
           </div>
+          </form>
         </Section>
       )}
       {draft && (
@@ -158,8 +161,8 @@ export function AddSoftware() {
         </Section>
       )}
       <Section id="new/builds" name={t("Adapter builds")} flush>
-        {data.builds.length === 0 ? <Empty>{t("No adapter has been built yet.")}</Empty>
-          : <List id="new/builds/list" name={t("Adapter builds")} items={data.builds.filter((b) => !WAITS.includes(b.state))} idOf={(b) => b.id} nameOf={(b) => b.name}>{row}</List>}
+        {settled.length === 0 ? <Empty>{data.builds.length === 0 ? t("No adapter has been built yet.") : t("The builds that wait for you are at the top.")}</Empty>
+          : <List id="new/builds/list" name={t("Adapter builds")} items={settled} idOf={(b) => b.id} nameOf={(b) => b.name}>{row}</List>}
       </Section>
       {flow.dialog}
     </>

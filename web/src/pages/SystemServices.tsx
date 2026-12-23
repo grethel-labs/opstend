@@ -63,14 +63,14 @@ function DirectoryAccount({ directory, reload }: { directory: Directory; reload:
     }
   }
   const off = task?.state === "running" ? t("Reading…") : !username.trim() || !password ? t("Fill in the fields marked * to go on.") : false;
-  const accountForm = <div className="stack">
+  const accountForm = <form className="stack" onSubmit={(e) => { e.preventDefault(); if (!off) void make(); }}>
     <p className="small">{t("OpsTend signs in once as a Directory administrator to make its own account with the role OpsTend: names in DNS, hosts, people and groups. The administrator's password is used for this only and kept nowhere.")}</p>
     <Field id="directory/account/username" name={t("Administrator")} field="username" value={username} onChange={setUsername} maxLength={255} autoComplete="off" required />
     <Field id="directory/account/password" name={t("Password")} field="password" type="password" value={password} onChange={setPassword} maxLength={1024} autoComplete="off" required />
-    <div><Button id="directory/account/make" name={t("Make OpsTend's account")} look="primary" effect="change" by="person" disabled={off} onPress={make} /></div>
+    <div><Button id="directory/account/make" name={t("Make OpsTend's account")} look="primary" effect="change" by="person" disabled={off} submit onPress={make} /></div>
     {message && <p role="status">{message}</p>}
     {task && <TaskSteps task={task} />}
-  </div>;
+  </form>;
   if (directory.account) {
     return <>
       <p className="small">{t("OpsTend works in the Directory with its own account {account}. It replaces the password every 30 days by itself.", { account: directory.account })}</p>
@@ -130,10 +130,14 @@ function DirectoryVm({ directory, start }: { directory: Directory; start: (make:
   const memory = Number(form.memory_mb);
   const off = !form.fqdn.trim() || !form.address.trim() || !form.gateway.trim() || !via || !(memory >= 4096 && memory <= 65536)
     ? t("Fill in the fields marked * to go on.") : false;
+  const preview = () => start(() => api.post<Job>("/api/directory/vm", {
+    server: chosen.node, bridge: via, address: form.address.trim(), gateway: form.gateway.trim(),
+    nameservers: form.nameservers.split(/[\s,]+/).filter(Boolean), fqdn: form.fqdn.trim().toLowerCase(), memory_mb: memory,
+  }));
   return <details>
     <summary>{t("Run the Directory in its own VM")}</summary>
     {!chosen ? <p className="small">{t("No Proxmox VE server of the fleet can take the Directory's VM yet.")}</p> :
-    <div className="stack">
+    <form className="stack" onSubmit={(e) => { e.preventDefault(); if (!off) void preview(); }}>
       <p className="small">{t("OpsTend makes a Rocky Linux VM on the server, adds it as a node that runs nothing else, installs FreeIPA in it and makes its own account there. It keeps the administrator password sealed and shows it here on request.")}</p>
       <Choice id="directory/vm/server" name={t("Proxmox VE server")} field="server" value={chosen.node} onChange={setServer} options={data.servers.map((s) => ({ value: s.node, name: s.name }))} />
       <Choice id="directory/vm/bridge" name={t("Bridge")} field="bridge" value={via} onChange={setBridge} options={chosen.bridges.map((b) => ({ value: b.name, name: `${b.name}${b.address ? ` · ${b.address}` : ""}` }))} />
@@ -142,11 +146,8 @@ function DirectoryVm({ directory, start }: { directory: Directory; start: (make:
       <Field id="directory/vm/gateway" name={t("Gateway")} field="gateway" mono value={form.gateway} onChange={(v) => set("gateway", v)} maxLength={15} required />
       <Field id="directory/vm/nameservers" name={t("Name servers (empty: those of the server)")} field="nameservers" mono value={form.nameservers} onChange={(v) => set("nameservers", v)} maxLength={60} />
       <Field id="directory/vm/memory" name={t("Memory (MB)")} field="memory_mb" type="number" min={4096} max={65536} step={512} value={form.memory_mb} onChange={(v) => set("memory_mb", v)} required />
-      <div><Button id="directory/vm/preview" name={t("Preview")} look="primary" effect="change" disabled={off} onPress={() => start(() => api.post<Job>("/api/directory/vm", {
-        server: chosen.node, bridge: via, address: form.address.trim(), gateway: form.gateway.trim(),
-        nameservers: form.nameservers.split(/[\s,]+/).filter(Boolean), fqdn: form.fqdn.trim().toLowerCase(), memory_mb: memory,
-      }))} /></div>
-    </div>}
+      <div><Button id="directory/vm/preview" name={t("Preview")} look="primary" effect="change" disabled={off} submit onPress={preview} /></div>
+    </form>}
   </details>;
 }
 
@@ -180,15 +181,15 @@ function DirectoryConnection({ reload }: { reload: () => void }) {
   const off = !form.hostname.trim() || !form.address.trim() || !form.ca_pem.trim() || !form.ca_sha256.trim() ? t("Fill in the fields marked * to go on.") : false;
   return <details>
     <summary>{t("Connect external FreeIPA")}</summary>
-    <div className="stack">
+    <form className="stack" onSubmit={(e) => { e.preventDefault(); if (!off && !busy) void connect(); }}>
       <p className="small">{t("Verify the CA fingerprint with the FreeIPA administrator. Switching servers does not move users, groups or enrolled hosts.")}</p>
       <Field id="directory/external/hostname" name={t("Host name")} field="hostname" value={form.hostname} onChange={(v) => set("hostname", v)} maxLength={253} required />
       <Field id="directory/external/address" name={t("Address")} field="address" value={form.address} onChange={(v) => set("address", v)} maxLength={15} required />
       <Field id="directory/external/ca" name={t("CA certificate")} field="ca_pem" lines={4} mono value={form.ca_pem} onChange={(v) => set("ca_pem", v)} maxLength={32768} required />
       <Field id="directory/external/fingerprint" name={t("CA fingerprint")} field="ca_sha256" mono value={form.ca_sha256} onChange={(v) => set("ca_sha256", v)} maxLength={95} required />
-      <div><Button id="directory/external/connect" name={t("Verify and connect")} look="primary" effect="change" by="person" busy={busy} disabled={off} onPress={connect} /></div>
+      <div><Button id="directory/external/connect" name={t("Verify and connect")} look="primary" effect="change" by="person" busy={busy} disabled={off} submit onPress={connect} /></div>
       {message && <p role="status">{message}</p>}
-    </div>
+    </form>
   </details>;
 }
 

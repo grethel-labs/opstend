@@ -5,7 +5,6 @@
       "files": [
         "src/components/EmergencyPath.tsx",
         "src/components/FirstSteps.tsx",
-        "src/components/ProxmoxFirewall.tsx",
         "src/demo/model/BrowserModel.tsx",
         "src/pages/AiKeys.tsx",
         "src/pages/AiSettings.tsx",
@@ -17,7 +16,6 @@
         "src/pages/ModelService.tsx",
         "src/pages/Operations.tsx",
         "src/pages/OwnBackup.tsx",
-        "src/pages/ProxmoxClusters.tsx",
         "src/pages/PublicEntry.tsx",
         "src/pages/Recovery.tsx",
         "src/pages/SecretsSettings.tsx",

@@ -292,7 +292,6 @@ tr.role-app > td:first-child { box-shadow: inset 4px 0 0 var(--app); }
 .swatch.role-app { background: var(--app-soft); border-color: var(--app); }
 .slot-group-heading { margin: 14px 18px 0; }
 .slot { display: grid; flex: 1; gap: 6px; min-width: 0; padding: 6px 18px; }
-.follow-words { display: grid; gap: 2px; }
 .slot-drawing { padding: 14px 18px 0; }
 .slot .row.between { align-items: flex-start; gap: 8px; }
 /* Links inside running text are underlined, not told apart by colour alone. */

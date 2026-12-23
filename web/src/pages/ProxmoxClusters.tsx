@@ -1,21 +1,28 @@
+// Proxmox systems: each is a box with its nodes, then what is highly available on it and its
+// firewall. What waits for a person stands on top.
 import { useState } from "react";
 import { api } from "../api";
-import { Icon } from "../components/Icon";
-import { Card, Empty, Loading } from "../components/ui";
-import { href, useCan, useData, useT, useTn } from "../lib";
 import { FirewallWaits } from "../components/FirewallWaiting";
 import { ProxmoxFirewall } from "../components/ProxmoxFirewall";
+import { Loading } from "../components/ui";
+import { Button, Choice, Field, Link, List, Section, State, Switch, Table, Text, type ActionResult, type Tone } from "../elements";
+import { useCan, useData, useT, useTn } from "../lib";
+import { HostBox } from "../look/drawings";
 import { TaskSteps, useTask, type Task } from "./AddHost";
+import "./systems/systems.css";
 
+type Resource = { sid: string; requested: string; state: string | null; node: string | null };
 type Cluster = {
   id: string; name: string; cluster: string; corosync: string | null; quorate: boolean | null; votes: number; guests?: number; error?: string;
-  nodes?: { name: string; online: boolean }[]; resources?: { sid: string; requested: string; state: string | null; node: string | null }[]; manager?: string | null;
+  nodes?: { name: string; online: boolean }[]; resources?: Resource[]; manager?: string | null;
 };
 type Check = { ok: boolean; text: string; blocking: boolean };
+type Preflight = { ok: boolean; checks: Check[] };
+
+const resourceTone = (state: string | null): Tone => (state === "started" ? "ok" : state === "error" || state === "fence" ? "bad" : "warn");
 
 export function ProxmoxClusters() {
   const t = useT();
-  const tn = useTn();
   const isAdmin = useCan("admin");
   const { data, reload } = useData<Cluster[]>("/api/proxmox", ["tick", "onboarding", "job"]);
   const [joining, setJoining] = useState(false);
@@ -28,40 +35,62 @@ export function ProxmoxClusters() {
     <>
       <div className="page-head">
         <div>
-          <div className="eyebrow"><a href={href("/infra")}>{t("Hosts")}</a></div>
+          <div className="eyebrow"><Link id="pve/hosts" name={t("Hosts")} to="/infra" /></div>
           <h1>{t("Proxmox clusters")}</h1>
           <p className="muted">{t("One or more Proxmox nodes joined into one HA host.")}</p>
         </div>
         {isAdmin && standalone.length >= 2 && !joining && (
-          <button className="btn primary" onClick={() => setJoining(true)} data-zorec="pve-join"><Icon name="cluster" size={16} />{t("Join into an HA cluster")}</button>
+          <Button id="pve/join" name={t("Join into an HA cluster")} look="primary" icon="cluster" effect="look" data-zorec="pve-join" onPress={() => setJoining(true)} />
         )}
       </div>
       {waits}
       {joining && <JoinWizard nodes={standalone} onClose={() => { setJoining(false); reload(); }} />}
-      {data.length === 0 && <Card><Empty>{t("Add Proxmox nodes with the + button first.")}</Empty></Card>}
-      <div className="grid cols-2">
-        {data.map((c) => (
-          <Card key={c.id} title={c.corosync ? t("Cluster {name}", { name: c.corosync }) : c.name} sub={c.corosync ? `${tn("{n} vote", "{n} votes", c.votes, { n: c.votes })}${c.guests !== undefined ? ` · ${tn("{guests} VM or container", "{guests} VMs and containers", c.guests, { guests: c.guests })}` : ""}` : t("Standalone node")}
-            action={c.corosync && (c.votes >= 3 ? <span className="pill ok">{t("HA ready")}</span> : <span className="pill warn">{t("HA needs 3 votes")}</span>)}>
-            {c.error && <div className="banner warn small">{c.error}</div>}
-            <div className="chips">
-              {c.nodes?.map((n) => <span key={n.name} className={`pill ${n.online ? "ok" : "bad"}`}>{n.name}</span>)}
-              {c.corosync && (c.quorate ? <span className="pill plain">{t("quorate")}</span> : <span className="pill bad">{t("no quorum")}</span>)}
-            </div>
-            {c.corosync && (
-              <div style={{ marginTop: 12 }}>
-                <b className="small">{t("Highly available VMs and containers")}</b>
-                {c.manager && <div className="small muted">{t("HA manager: {name}", { name: c.manager })}</div>}
-                {!c.resources?.length && <p className="small muted">{t("No VM or container is highly available yet. Turn it on from its page.")}</p>}
-                {c.resources?.map((r) => (
-                  <div key={r.sid} className="row between small"><span className="mono">{r.sid} · {r.node ?? "–"}</span><span className={`pill ${r.state === "started" ? "ok" : r.state === "error" || r.state === "fence" ? "bad" : "warn"}`}>{r.state ?? r.requested}</span></div>
-                ))}
-              </div>
-            )}
-          </Card>
-        ))}
-      </div>
-      {data.filter((c) => !c.error).map((c) => <ProxmoxFirewall key={c.id} cluster={c.cluster} />)}
+      {data.length === 0 && <Text id="pve/none" name={t("Proxmox clusters")} quiet>{t("Add Proxmox nodes with the + button first.")}</Text>}
+      {data.map((c) => (
+        <div key={c.id} className="stack">
+          <Machine system={c} />
+          {!c.error && <ProxmoxFirewall cluster={c.cluster} name={c.corosync ?? c.name} />}
+        </div>
+      ))}
+    </>
+  );
+}
+
+function Machine({ system: c }: { system: Cluster }) {
+  const t = useT();
+  const tn = useTn();
+  const id = `pve-system-${c.id}`;
+  const title = c.corosync ? t("Cluster {name}", { name: c.corosync }) : c.name;
+  const ready = c.votes >= 3 ? t("HA ready") : t("HA needs 3 votes");
+  const note = !c.corosync ? t("Standalone node") : [
+    tn("{n} vote", "{n} votes", c.votes, { n: c.votes }),
+    c.guests !== undefined && tn("{guests} VM or container", "{guests} VMs and containers", c.guests, { guests: c.guests }),
+    // without a quorum the box says that, and how far high availability is stands here
+    c.quorate ? t("quorate") : ready,
+    c.manager && t("HA manager: {name}", { name: c.manager }),
+  ].filter(Boolean).join(" · ");
+  const state: { tone: Tone; word: string } | undefined = !c.corosync ? undefined
+    : !c.quorate ? { tone: "bad", word: t("no quorum") }
+    : { tone: c.votes >= 3 ? "ok" : "warn", word: ready };
+  const nodes = (c.nodes ?? []).map((n) => ({ key: n.name, name: n.name, state: n.online ? { tone: "ok" as const, word: t("online") } : { tone: "bad" as const, word: t("offline") } }));
+  const said = [title, note, state?.word, ...nodes.map((n) => `${n.name} ${n.state.word}`)].filter(Boolean).join(" · ");
+  return (
+    <>
+      <Text id={id} name={title} value={said}>
+        <HostBox label={said} host={{ key: c.id, name: title, note, state }} inside={nodes} />
+      </Text>
+      {c.error && <Text id={`${id}/problem`} name={t("That did not work")} value={c.error}><p className="field-why bad">{c.error}</p></Text>}
+      {c.corosync && (
+        <Section id={`${id}/ha`} name={t("Highly available VMs and containers")} flush>
+          <Table<Resource> id={`${id}/ha/list`} name={t("Highly available VMs and containers")} items={c.resources ?? []} idOf={(r) => r.sid.replace(":", "-")} nameOf={(r) => r.sid}
+            empty={t("No VM or container is highly available yet. Turn it on from its page.")}
+            columns={[
+              { key: "sid", name: "ID", cell: (r) => <span className="mono">{r.sid}</span> },
+              { key: "node", name: t("Node"), cell: (r) => r.node ?? "–" },
+              { key: "state", name: t("State"), cell: (r) => <State tone={resourceTone(r.state)}>{r.state ?? r.requested}</State> },
+            ]} />
+        </Section>
+      )}
     </>
   );
 }
@@ -72,70 +101,80 @@ function JoinWizard({ nodes, onClose }: { nodes: Cluster[]; onClose: () => void 
   const [founder, setFounder] = useState(nodes[0]?.id ?? "");
   const [name, setName] = useState("homelab");
   const [passwords, setPasswords] = useState<Record<string, string>>({});
-  const [checks, setChecks] = useState<{ ok: boolean; checks: Check[] } | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [checks, setChecks] = useState<Preflight | null>(null);
+  const [busy, setBusy] = useState<"check" | "create" | null>(null);
+  const [error, setError] = useState("");
   const [taskId, setTaskId] = useState<string | null>(null);
   const task = useTask(taskId);
   const members = chosen.filter((c) => c !== founder);
   const ready = chosen.includes(founder) && members.length >= 1 && chosen.every((c) => passwords[c]) && /^[A-Za-z][A-Za-z0-9-]{0,14}$/.test(name);
+  const notReady = !ready && t("Choose at least two nodes and give their passwords and a cluster name.");
   const body = () => ({ name, founder, members, passwords: Object.fromEntries(chosen.map((c) => [c, passwords[c]])) });
+  const changed = <V,>(set: (value: V) => void) => (value: V) => { set(value); setChecks(null); setError(""); };
 
-  async function run(path: string) {
-    setBusy(true);
-    setError(null);
+  async function send(what: "check" | "create", call: () => Promise<void>): Promise<ActionResult> {
+    setBusy(what);
+    setError("");
     try {
-      if (path.endsWith("preflight")) setChecks(await api.post<{ ok: boolean; checks: Check[] }>(path, body()));
-      else {
-        const r = await api.post<Task>(path, body());
-        setPasswords({});
-        setTaskId(r.id);
-      }
+      await call();
+      return { ok: true };
     } catch (e) {
-      setError(String((e as Error).message));
+      const reason = String((e as Error).message);
+      setError(reason);
+      return { ok: false, reason };
     } finally {
-      setBusy(false);
+      setBusy(null);
     }
   }
+  const check = () => send("check", async () => setChecks(await api.post<Preflight>("/api/proxmox/preflight", body())));
+  const create = () => send("create", async () => {
+    const task = await api.post<Task>("/api/proxmox/cluster", body());
+    setPasswords({});
+    setTaskId(task.id);
+  });
 
   return (
-    <Card title={t("Join into an HA cluster")} sub={t("Choose at least two single nodes. The first one keeps its VMs and containers; the others must be empty.")} action={<button className="btn small ghost" onClick={onClose}>{t("Close")}</button>}>
+    <Section id="pve-join" name={t("Join into an HA cluster")} sub={t("Choose at least two single nodes. The first one keeps its VMs and containers; the others must be empty.")}
+      action={<Button id="pve-join/close" name={t("Close")} small look="quiet" effect="look" onPress={onClose} />}>
       {taskId ? (
-        <>
+        <div className="stack">
           {task ? <TaskSteps task={task} /> : <Loading />}
-          {task && task.state !== "running" && <div className="row" style={{ marginTop: 12 }}><button className="btn primary" onClick={onClose}>{t("Done")}</button></div>}
-        </>
+          {task && task.state !== "running" && <div className="row"><Button id="pve-join/done" name={t("Done")} look="primary" effect="look" onPress={onClose} /></div>}
+        </div>
       ) : (
         <div className="stack">
           <div className="row" style={{ alignItems: "flex-end" }}>
-            <label className="lbl">{t("Cluster name")}<input className="field" name="cluster-name" value={name} onChange={(e) => { setName(e.target.value); setChecks(null); }} maxLength={15} /></label>
-            <label className="lbl">{t("First node (keeps its VMs and containers)")}
-              <select className="field" name="founder" value={founder} onChange={(e) => { setFounder(e.target.value); setChecks(null); }}>
-                {nodes.filter((n) => chosen.includes(n.id)).map((n) => <option key={n.id} value={n.id}>{n.name}</option>)}
-              </select>
-            </label>
+            <Field id="pve-join/name" name={t("Cluster name")} field="cluster-name" share="value" value={name} onChange={changed(setName)} maxLength={15} />
+            <Choice id="pve-join/founder" name={t("First node (keeps its VMs and containers)")} field="founder" value={founder} onChange={changed(setFounder)}
+              options={nodes.filter((n) => chosen.includes(n.id)).map((n) => ({ value: n.id, name: n.name }))} />
           </div>
-          <div className="stack">
-            {nodes.map((n) => (
-              <div key={n.id} className="join-row">
-                <label className="chk"><input type="checkbox" checked={chosen.includes(n.id)} onChange={(e) => { setChosen(e.target.checked ? [...chosen, n.id] : chosen.filter((c) => c !== n.id)); setChecks(null); }} />{n.name}</label>
-                {chosen.includes(n.id) && <input className="field" type="password" autoComplete="new-password" name={`password-${n.id}`} aria-label={t("Root password of {node}", { node: n.name })} placeholder={t("Root password of {node}", { node: n.name })} value={passwords[n.id] ?? ""} onChange={(e) => { setPasswords({ ...passwords, [n.id]: e.target.value }); setChecks(null); }} />}
-              </div>
-            ))}
-          </div>
+          {nodes.map((n) => (
+            <div key={n.id} className="join-row">
+              <Switch id={`pve-join/node-${n.id}`} name={n.name} on={chosen.includes(n.id)} onChange={changed((on: boolean) => setChosen((c) => (on ? [...c, n.id] : c.filter((x) => x !== n.id))))} />
+              {chosen.includes(n.id) && (
+                <Field id={`pve-join/password-${n.id}`} name={t("Root password of {node}", { node: n.name })} field={`password-${n.id}`} type="password" autoComplete="new-password"
+                  value={passwords[n.id] ?? ""} onChange={changed((text: string) => setPasswords((p) => ({ ...p, [n.id]: text })))} />
+              )}
+            </div>
+          ))}
           {checks && (
-            <ul className="checks single" data-testid="preflight">
-              {checks.checks.map((c, i) => <li key={i}><span className={c.ok ? "ok-text" : "warn-text"}>{c.ok ? "✓" : c.blocking ? "✗" : "!"}</span>{c.text}</li>)}
-            </ul>
+            <List id="pve-join/checks" name={t("Checks")} items={checks.checks.map((c, i) => ({ ...c, i }))} idOf={(c) => String(c.i)} nameOf={(c) => c.text} data-testid="preflight">
+              {(c) => <><State tone={c.ok ? "ok" : c.blocking ? "bad" : "warn"}>{c.ok ? "✓" : c.blocking ? "✗" : "!"}</State><span>{c.text}</span></>}
+            </List>
           )}
-          {error && <div className="banner warn">{error}</div>}
-          {checks?.ok && <div className="banner warn small">{t("This cannot be undone with one click: the nodes' certificates and settings change.")}</div>}
+          {error && <div role="alert"><Text id="pve-join/problem" name={t("That did not work")} value={error}><p className="field-why bad">{error}</p></Text></div>}
+          {checks?.ok && (
+            <Text id="pve-join/warning" name={t("Before you create it")}>
+              <p className="field-why">{t("This cannot be undone with one click: the nodes' certificates and settings change.")}</p>
+            </Text>
+          )}
           <div className="row">
-            <button className="btn" disabled={!ready || busy} onClick={() => run("/api/proxmox/preflight")}>{busy ? <span className="spinner" /> : <Icon name="check" size={14} />}{t("Check")}</button>
-            <button className="btn primary" disabled={!ready || !checks?.ok || busy} onClick={() => run("/api/proxmox/cluster")} data-zorec="pve-create"><Icon name="cluster" size={14} />{t("Create the cluster")}</button>
+            <Button id="pve-join/check" name={t("Check")} icon="check" effect="change" by="person" call="POST /api/proxmox/preflight" busy={busy === "check"} disabled={notReady || (busy === "create" && t("Loading …"))} onPress={check} />
+            <Button id="pve-join/create" name={t("Create the cluster")} look="primary" icon="cluster" effect="change" by="person" call="POST /api/proxmox/cluster" data-zorec="pve-create"
+              busy={busy === "create"} disabled={notReady || (!checks?.ok && t("Check the nodes first.")) || (busy === "check" && t("Loading …"))} onPress={create} />
           </div>
         </div>
       )}
-    </Card>
+    </Section>
   );
 }

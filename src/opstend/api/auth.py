@@ -91,6 +91,8 @@ class Session:
     api_token_id: str = ""
     host_access: bool = False
     application_access: bool = False
+    # An API token limited to reading one list ("web-apps"); "" is the role's own reach.
+    only: str = ""
 
 
 SESSIONS_FILE = "sessions.db"
@@ -335,4 +337,5 @@ def api_token_session(
         api_token_id=str(record["id"]),
         host_access=bool(record.get("host_grants")) and owner.get("role") == Role.ADMIN,
         application_access=bool(record.get("application_grants")),
+        only=str(record.get("only") or ""),
     )

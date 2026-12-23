@@ -68,9 +68,8 @@ export function SourceSettings({ open = false }: { open?: boolean }) {
               <span className="muted">{kinds[source.kind]}</span>
               {isAdmin && <Button id={`${base}/remove`} name={t("Remove")} small effect="draft" onPress={async () => { setSources(sources.filter((s) => s.id !== source.id)); return { ok: true }; }} />}
             </div>
-            <Switch id={`${base}/follow`} name={t("Follow new releases")} data-testid="source-follow" on={source.follow !== false} disabled={off} onChange={(follow) => change(source.id, { follow })}>
-              <span className="follow-words"><b>{t("Follow new releases")}</b><span className="muted small">{t("Approved services of this source are taken over in their new version by themselves; a version that may do more waits for an administrator.")}</span></span>
-            </Switch>
+            <Switch id={`${base}/follow`} name={t("Follow new releases")} data-testid="source-follow" on={source.follow !== false} disabled={off} onChange={(follow) => change(source.id, { follow })} />
+            <p className="muted small">{t("Approved services of this source are taken over in their new version by themselves; a version that may do more waits for an administrator.")}</p>
             {source.kind !== "registry" && (
               <Field id={`${base}/owner`} name={source.kind === "github" ? t("Organisation or user") : t("Namespace")} value={source.owner} disabled={off} maxLength={39}
                 onChange={(owner) => change(source.id, { owner: owner.trim() })} />

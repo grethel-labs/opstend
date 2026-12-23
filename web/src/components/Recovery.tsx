@@ -7,8 +7,8 @@ import { Flow } from "../look/drawings";
 type Options = { policy: "ask" | "automatic" | "off"; keeps_data: boolean; warning: string; host_gone: boolean; backups: { id: string; created_at: string; tested: boolean }[]; hosts: { id: string; name: string }[]; others?: { id: string; name: string; reasons: string[] }[] };
 
 /** When the application's host is gone: start it elsewhere from a backup. */
-export function Recovery({ base, workload, hostName, canAct, onAction }: {
-  base: string; workload: string; hostName: string | null; canAct: boolean; onAction: (action: string, extra?: Record<string, unknown>) => Promise<ActionResult>;
+export function Recovery({ base, workload, name, hostName, canAct, onAction }: {
+  base: string; workload: string; name: string; hostName: string | null; canAct: boolean; onAction: (action: string, extra?: Record<string, unknown>) => Promise<ActionResult>;
 }) {
   const t = useT();
   const lang = useLang();
@@ -45,8 +45,8 @@ export function Recovery({ base, workload, hostName, canAct, onAction }: {
   const to = data.hosts.find((h) => h.id === chosen.host)?.name;
   return (
     <Section id={`${base}/recovery`} name={t("Its host is gone")} sub={t("What changed after the chosen backup will be missing. If the old host returns, it stops its copy and keeps its data.")} data-zorec="recovery">
-      {hostName && to && <Flow label={t("{name} moves from {from} to {to}.", { name: workload, from: hostName, to })}
-        stages={[{ things: [{ key: "from", name: hostName, note: t("gone") }] }, { by: workload, things: [{ key: "to", name: to }] }]} />}
+      {hostName && to && <Flow label={t("{name} moves from {from} to {to}.", { name, from: hostName, to })}
+        stages={[{ things: [{ key: "from", name: hostName, note: t("gone") }] }, { by: name, things: [{ key: "to", name: to }] }]} />}
       {data.warning && <div className="banner warn small">{data.warning}.</div>}
       {data.keeps_data && data.backups.length === 0 && <div className="banner warn small">{t("There is no usable backup on a healthy node")}</div>}
       {data.hosts.length === 0 && <div className="banner warn small">{t("No other host can take it. It starts again when its host is back.")}</div>}

@@ -5,6 +5,7 @@ description: Home automation for lights, sensors and devices.
 program: {variant: Standard}
 category: iot
 homepage: https://www.home-assistant.io
+web: {service: core, port: 8123}
 services:
   - name: core
     image: ghcr.io/home-assistant/home-assistant:2025.11
