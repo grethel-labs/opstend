@@ -580,16 +580,6 @@ test("an application says what happens when its host is gone", async ({ page }) 
   await approveChange(page);
 });
 
-test("notifications to the phone are set up and tested", async ({ page }) => {
-  await page.goto("/#/settings?tab=notifications");
-  await page.getByRole("button", { name: "Make a random one" }).click();
-  await expect(page.locator('input[name="notifications-topic"]')).toHaveValue(/^opstend-[a-z0-9]{12}$/);
-  await page.locator('input[name="notifications-enabled"]').check();
-  await page.getByRole("button", { name: "Save and send a test" }).click();
-  await approveChange(page, /Send notifications: no → yes/);
-  await expect(page.getByText("Test message sent")).toBeVisible();
-});
-
 test("which nodes may decide is chosen with what it means", async ({ page }) => {
   await page.goto("/#/cluster");
   const row = page.getByRole("row", { name: /nuc-c/ });

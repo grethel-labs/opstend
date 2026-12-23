@@ -466,6 +466,25 @@ def test_neither_the_policy_nor_zorec_nor_a_link_approves_a_connection(
     assert r.status_code == (403 if group == "controllers" else 200), r.text
 
 
+def test_a_value_this_node_cannot_open_yet_stops_neither_the_list_nor_the_job(client: Any) -> None:
+    topic = "a-topic-nobody-else-reads"
+    job = ask(client, {"notifications/topic": topic}).json()
+    path, body = f"/api/jobs/{job['id']}", {"fingerprint": job["fingerprint"]}
+    (row,) = [j for j in client.get("/api/jobs/waiting").json()["jobs"] if j["id"] == job["id"]]
+    assert topic in str(row["effects"])
+    ring = dict(client.rt.vault.ring)
+    client.rt.vault.ring.clear()
+    (row,) = [j for j in client.get("/api/jobs/waiting").json()["jobs"] if j["id"] == job["id"]]
+    assert row["effects"] == [job["steps"][0]["effect"]] and topic not in str(row)
+    assert client.get(path).status_code == 200
+    refused = client.post(f"{path}/approve", json=body)
+    assert refused.status_code == 409 and "Try again in a moment" in refused.json()["detail"]
+    assert client.get(path).json()["job"]["state"] == "awaiting_approval"
+    client.rt.vault.ring.update(ring)
+    assert approve(client, job)["state"] == "succeeded"
+    assert client.get("/api/notifications").json()["topic"] == topic
+
+
 @pytest.mark.parametrize("end", ["succeeded", "rejected", "failed", "stale", "replaced"])
 def test_a_sealed_value_goes_with_its_job(client: Any, monkeypatch: Any, end: str) -> None:
     left = lambda: {d["id"] for d in client.rt.store.list(settings_change.WAITING)}  # noqa: E731

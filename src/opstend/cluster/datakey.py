@@ -11,7 +11,8 @@ Nothing may ever become unreadable, so it goes in steps:
    sealed with it yet.
 2. **Switch.** Once every reachable controller holds it (and a majority of them), all
    secrets are sealed anew and the current key changes, in one step. A secret changed
-   meanwhile keeps what it has and follows in step 3.
+   meanwhile keeps what it has and follows in step 3, as does what was typed for a job
+   that waits for approval.
 3. **Settle.** Nothing sealed with an older key is accepted any more. What was left
    over is sealed anew. A node drops the old key only once nothing in its own copy
    needs it. A node that was away fetches the new key when it returns.
@@ -32,7 +33,16 @@ from opstend.cluster import certificates, views
 from opstend.cluster.consensus import Role
 from opstend.core.models import Node, NodeState, Trust, trust_of, utcnow
 from opstend.i18n import tr, trn
-from opstend.secrets import META, DataKey, MissingKey, offer, open_sealed, sealed_here
+from opstend.secrets import (
+    META,
+    WAITING_KINDS,
+    DataKey,
+    MissingKey,
+    keys_in_use,
+    offer,
+    open_sealed,
+    sealed_here,
+)
 
 if TYPE_CHECKING:
     from opstend.runtime import Runtime
@@ -190,6 +200,20 @@ async def advance(rt: Runtime) -> None:
     if current in rt.vault.ring and (stragglers := left_over(rt, current)):
         if changes := _sealed_anew(rt, stragglers, current):
             await rt.write({"op": "rekey", "secrets": changes})
+    if current in rt.vault.ring:
+        await _seal_waiting_anew(rt, current)
+
+
+async def _seal_waiting_anew(rt: Runtime, kid: str) -> None:
+    """What was typed for jobs that wait. Written like any document, because an older
+    version's `rekey` knows only secrets. It never changes, only goes with its job; if it
+    goes in between, the clean-up of its kind clears what is written here."""
+    for kind in WAITING_KINDS:
+        old = [d for d in rt.store.list(kind) if d["sealed"].get("kid") != kid]
+        for key, change in _sealed_anew(rt, old, kid).items():
+            if doc := rt.store.get(kind, key):
+                data = doc | {"sealed": change["sealed"]}
+                await rt.write({"op": "put", "kind": kind, "id": key, "data": data})
 
 
 def _held_somewhere(rt: Runtime, kid: str) -> bool:
@@ -199,8 +223,7 @@ def _held_somewhere(rt: Runtime, kid: str) -> bool:
 def wanted(rt: Runtime) -> list[str]:
     """Keys this node should have and does not."""
     state = rt.vault.state()
-    named = {state.get("current"), state.get("next")}
-    named |= {d.get("sealed", {}).get("kid") for d in sealed_here(rt.store)}
+    named = {state.get("current"), state.get("next")} | keys_in_use(rt.store)
     return sorted(str(k) for k in named if k and k not in rt.vault.ring)
 
 
@@ -249,7 +272,7 @@ def tidy(rt: Runtime) -> None:
     rt.vault.use(current)
     if state.get("next"):
         return
-    needed = {current} | {d.get("sealed", {}).get("kid") for d in sealed_here(rt.store)}
+    needed = {current} | keys_in_use(rt.store)
     if None in needed:  # sealed before keys had names: any of them may be it
         return
     for kid in [k for k in rt.vault.ring if k not in needed]:

@@ -5,7 +5,8 @@ import { overview } from "./shop-fixtures";
 // Settings change by a job. The pages did not change for it: the preview opens in one place
 // (`WaitingChange`), and a page says "Saved" only once the job has run. What the tests change goes
 // back after each of them, also after one that failed: the demo is shared with the other files,
-// and with the second try of the same test.
+// and with the second try of the same test. Files run side by side, so every test that changes
+// the notifications stands in this one.
 test.use({ serviceWorkers: "block" }); // what it fetches cannot be answered by a test in every browser
 const WAITS = "Not changed yet: the job waits under Jobs.";
 const read = async (page: Page, path: string) => (await page.request.get(path)).json();
@@ -13,12 +14,13 @@ const policy = (page: Page) => read(page, "/api/policy");
 const updateRule = (page: Page) => read(page, "/api/apps/update-default");
 const APP = "kuma"; // its update rule uses the same form as the fleet's
 const appRule = async (page: Page) => { const { policy: updates, options } = await read(page, `/api/workloads/${APP}/updates`); return { updates, options }; };
-const topicNow = async (page: Page) => (await read(page, "/api/notifications")).topic;
+const sender = async (page: Page) => { const { enabled, topic } = await read(page, "/api/notifications"); return { enabled, topic }; };
+const topicNow = async (page: Page) => (await sender(page)).topic;
 
-let before: { policy: Awaited<ReturnType<typeof policy>>; rule: Awaited<ReturnType<typeof updateRule>>; topic: string; app: Awaited<ReturnType<typeof appRule>> };
+let before: { policy: Awaited<ReturnType<typeof policy>>; rule: Awaited<ReturnType<typeof updateRule>>; sender: Awaited<ReturnType<typeof sender>>; app: Awaited<ReturnType<typeof appRule>> };
 test.beforeEach(async ({ page }) => {
   await page.request.get("/api/session"); // the demo signs in with it
-  before = { policy: await policy(page), rule: await updateRule(page), topic: await topicNow(page), app: await appRule(page) };
+  before = { policy: await policy(page), rule: await updateRule(page), sender: await sender(page), app: await appRule(page) };
 });
 /** Changes something without the page: sends it and, where that only prepares a job, approves it. */
 async function change(page: Page, method: "PUT" | "POST", path: string, data: unknown) {
@@ -36,8 +38,9 @@ test.afterEach(async ({ page }) => {
   await change(page, "PUT", "/api/policy", before.policy);
   await change(page, "PUT", "/api/apps/update-default", { policy: rules, options });
   if (JSON.stringify(await appRule(page)) !== JSON.stringify(before.app)) await change(page, "PUT", `/api/workloads/${APP}/update-policy`, before.app);
-  if ((await topicNow(page)) !== before.topic) await change(page, "POST", "/api/settings/changes", { changes: { "notifications/topic": before.topic } });
-  expect({ policy: await policy(page), rule: await updateRule(page), topic: await topicNow(page), app: await appRule(page) }).toEqual(before);
+  const { enabled, topic } = before.sender;
+  if (JSON.stringify(await sender(page)) !== JSON.stringify(before.sender)) await change(page, "POST", "/api/settings/changes", { changes: { "notifications/enabled": enabled, "notifications/topic": topic } });
+  expect({ policy: await policy(page), rule: await updateRule(page), sender: await sender(page), app: await appRule(page) }).toEqual(before);
 });
 
 test("a duration is typed in full, shown before it holds, and saved once approved", async ({ page }) => {
@@ -94,7 +97,7 @@ test("notifications say Saved only once the change holds", async ({ page }) => {
   await page.getByRole("dialog").getByRole("button", { name: "Cancel" }).click();
   await expect(page.getByText(WAITS)).toBeVisible();
   await expect(page.getByText("Saved", { exact: true })).toHaveCount(0);
-  expect(await topicNow(page)).toBe(before.topic);
+  expect(await topicNow(page)).toBe(before.sender.topic);
   await page.goto(`/#/jobs/${waiting.id}`);
   await expect(page.locator(".job-step")).toContainText("→ a-topic-of-this-test");
   await settled(page, "/settings?tab=notifications");
@@ -103,9 +106,19 @@ test("notifications say Saved only once the change holds", async ({ page }) => {
   await approveChange(page, "→ a-topic-of-this-test");
   await expect(page.getByText("Saved", { exact: true })).toBeVisible();
   expect(await topicNow(page)).toBe("a-topic-of-this-test");
-  await topic.fill(before.topic);
+  await topic.fill(before.sender.topic);
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await approveChange(page, "a-topic-of-this-test →");
+});
+
+test("notifications to the phone are set up and tested", async ({ page }) => {
+  await page.goto("/#/settings?tab=notifications");
+  await page.getByRole("button", { name: "Make a random one" }).click();
+  await expect(page.locator('input[name="notifications-topic"]')).toHaveValue(/^opstend-[a-z0-9]{12}$/);
+  await page.locator('input[name="notifications-enabled"]').check();
+  await page.getByRole("button", { name: "Save and send a test" }).click();
+  await approveChange(page, /Send notifications: no → yes/);
+  await expect(page.getByText("Test message sent")).toBeVisible();
 });
 
 test("a job that does not end leaves the page with what holds, and the way to the job", async ({ page }) => {

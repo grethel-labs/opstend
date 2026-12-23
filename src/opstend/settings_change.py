@@ -38,6 +38,7 @@ from opstend.core.jobs import (
     Untouched,
 )
 from opstend.i18n import joined, tr
+from opstend.secrets import SETTINGS_WAITING, MissingKey
 from opstend.settings_connections import CONNECT
 from opstend.settings_index import (
     CHANGE,
@@ -60,7 +61,7 @@ if TYPE_CHECKING:
 FEATURE = "settings-job"
 CONNECTIONS_FEATURE = "settings-job-2"
 ACTIONS = {CHANGE: FEATURE, CHANGE_APP: FEATURE, CONNECT: CONNECTIONS_FEATURE}
-WAITING = "settings_waiting"  # store: a value of a job that waits, sealed
+WAITING = SETTINGS_WAITING  # store: a value of a job that waits, sealed
 SEALED = ("private", "secrets")  # parts of a step whose values wait there
 PARTS = ("set", *SEALED, "clear")
 BEING_MADE = timedelta(minutes=5)  # a value this young may not have its job yet
@@ -366,13 +367,14 @@ def readers(job: Job) -> int:
 
 def whole(rt: Runtime, job: Job) -> list[str] | None:
     """What each step changes, with private values in full: for a person who decides. None
-    for any other job, and once this one ended or its values are gone."""
+    for any other job, and once this one ended, its values are gone or this node has not
+    (yet) the key for them."""
     if not _mine(job) or job.state in TERMINAL:
         return None
     try:
         steps = [(cast(_Change, rt.engine.registry.get(s.action)), s.params) for s in job.steps]
         return [joined(lines(rt, a.change(p), whole=True), "; ") for a, p in steps]
-    except JobError:
+    except (JobError, MissingKey):
         return None
 
 

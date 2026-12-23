@@ -127,7 +127,7 @@ from opstend.network import modules as network_modules
 from opstend.network import plantuml
 from opstend.onboarding import host_changes
 from opstend.runtime import Runtime
-from opstend.secrets import NotReady
+from opstend.secrets import MissingKey
 from opstend.security import fleet as security_scan
 from opstend.selfmanage import backups as backup_plans
 from opstend.settings_index import GROUPS
@@ -447,9 +447,10 @@ def build_app(rt: Runtime, sessions: Sessions | None = None) -> FastAPI:
         reason = exc.args[0] if exc.args else ""
         return JSONResponse({"detail": i18n.localize(reason)}, status_code=409)
 
-    @app.exception_handler(NotReady)
-    async def secrets_not_ready(_request: Request, exc: NotReady) -> JSONResponse:
-        # A secret that belongs in OpenBao before OpenBao is set up: the text says why.
+    @app.exception_handler(MissingKey)
+    async def secrets_not_ready(_request: Request, exc: MissingKey) -> JSONResponse:
+        # A secret this node cannot open now, or one that belongs in OpenBao before OpenBao
+        # is set up (`NotReady`): the text says why.
         reason = exc.args[0] if exc.args else ""
         return JSONResponse({"detail": i18n.localize(reason)}, status_code=409)
 
