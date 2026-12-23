@@ -538,3 +538,17 @@ Zustandskopien.
   Grenze. Halte Hosts gepatcht; führe Software, der du gar nicht vertraust, in einer VM
   aus.
 - Geräte, die du in einen Container durchreichst (GPU, USB), werden mit ihm geteilt.
+
+## Kopien von Containern
+
+Podmans eigenes `container clone` nimmt den Schutz nicht mit: Mit Podman 5.7 beobachtet, hat
+die Kopie eines Containers mit eigenem Benutzer-Namensraum, abgelegten Capabilities und
+no-new-privileges keines der drei, root darin ist also root auf dem Host. Der Agent lehnt es
+ab. Auf einem Linux-Host legt OpsTend die Kopie neu aus dem Befehl an, mit dem das Original
+entstand, unter dem neuen Namen und mit den Netzen und der Neustart-Regel, die das Original
+jetzt hat; Volumes werden geteilt und mit der ID-Zuordnung des Originals eingehängt, sodass
+auf der Platte kein Besitzer wechselt.
+Der Agent prüft sie wie jeden neuen Container: Ohne den Schutz wird sie abgelehnt, egal wer
+das Original angelegt hat. `.Config.Env` des Containers wird nicht gelesen. Mit `--env`
+übergebene Werte sind Teil des Befehls: Sie gehen an die Kopie weiter und werden aus
+Fehlermeldungen entfernt.

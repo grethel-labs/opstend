@@ -541,3 +541,15 @@ fixed by its standard) and the encryption of OpsTend's own state copies.
 - A **kernel vulnerability** that breaks out of a container breaks this boundary too. Keep
   hosts patched; run software you do not trust at all in a VM.
 - Devices you pass into a container (GPU, USB) are shared with it.
+
+## Copies of containers
+
+Podman's own `container clone` does not take the protection along: seen with Podman 5.7, the
+copy of a container with its own user namespace, dropped capabilities and no-new-privileges
+has none of the three, so root inside it is root on the host. The agent refuses it. On a
+Linux host OpsTend creates the copy anew from the command that made the original, under the
+new name, with the networks and restart policy the original has now; volumes are shared and
+mounted with the original's ID mapping, so no owner changes on disk. The agent checks it like
+every new container: without the protection it is refused, whoever made the original. The
+container's `.Config.Env` is not read. Values given with `--env` are part of the create command:
+they go on to the copy and are removed from error messages.

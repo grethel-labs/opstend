@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import itertools
 import json
 import logging
 import platform as pyplatform
@@ -20,6 +21,7 @@ from collections.abc import Callable, Collection
 from dataclasses import dataclass, field
 from typing import Any
 
+from opstend import agent_rules
 from opstend.adapters.base import Bridge, Capability, GuestAction, Inventory, Unsupported
 from opstend.adapters.runner import CommandError, Runner
 from opstend.core.models import (
@@ -565,6 +567,15 @@ async def with_gpu_memory(runner: Runner, devices: list[HostDevice]) -> list[Hos
             if found.code == 0 and text.isdigit():
                 setattr(d, attribute, int(text) // 2**20)
     return devices
+
+
+def _env_values(command: list[str]) -> list[str]:
+    """The values given to a container's environment: a secret must not reach a message
+    or the job's record."""
+    given = [b for a, b in itertools.pairwise(command) if a in ("--env", "-e")]
+    given += [a.split("=", 1)[1] for a in command if a.startswith(("--env=", "-e="))]
+    values = (g.partition("=")[2] for g in given)
+    return sorted((v for v in values if len(v) > 2), key=len, reverse=True)
 
 
 def parse_podman_ps(text: str, host_id: str) -> list[Guest]:
@@ -1313,13 +1324,75 @@ class Linux:
         if target_host and target_host != self.host_id:
             raise Unsupported("Linux", "cloning to another host")
         if template.kind == GuestKind.CONTAINER:
-            await self.runner.run(["podman", "container", "clone", template.native_id, name])
+            await self._copy_container(template.native_id, name)
         else:
             await self.runner.run(
                 ["virt-clone", "--original", template.native_id, "--name", name, "--auto-clone"],
                 timeout=3600,
             )
         return name
+
+    async def _copy_container(self, source: str, name: str) -> None:
+        """A second container like `source`, not started: created anew from the command
+        that made it (`agent_rules.copy_of`), with the networks and the restart policy it
+        has now; volumes are shared, seen with the original's ID mapping. `.Config.Env` is
+        not read; values given with `--env` are part of that command, go on to the copy and
+        are removed from error messages."""
+        look = (
+            '{"id":{{json .ID}},"command":{{json .Config.CreateCommand}},'
+            '"networks":{{json .NetworkSettings.Networks}},'
+            '"restart":{{json .HostConfig.RestartPolicy.Name}},'
+            '"ids":{{json .HostConfig.IDMappings}}}'
+        )
+        seen = await self.runner.run(
+            ["podman", "container", "inspect", "--format", look, source], check=False
+        )
+        command: list[str] | None = None
+        try:
+            found: Any = json.loads(seen.stdout) if seen.code == 0 else None
+            made = [str(a) for a in found["command"]]
+            networks = dict(found["networks"] or {})
+            command = agent_rules.copy_of(
+                made, name, str(found["restart"] or ""), dict(found["ids"] or {})
+            )
+        except (ValueError, TypeError, KeyError):
+            pass
+        if command is None:
+            raise RuntimeError(
+                tr(
+                    "{name} was not copied: the way it was made cannot be read.",
+                    name=source,
+                )
+            )
+        given = {
+            a.split(":", 1)[0]
+            for flag, value in itertools.pairwise(command)
+            for a in ([value] if flag in ("--network", "--net") else [])
+        }
+        given |= {
+            a.split("=", 1)[1].split(":", 1)[0] for a in command if a.startswith("--network=")
+        }
+        later = [n for n in networks if n not in (given or {"podman"})]
+        try:
+            await self.runner.run(command, timeout=900)
+            for network in later:
+                aliases = (networks[network] or {}).get("Aliases") or []
+                extra = [
+                    x
+                    for alias in aliases
+                    if not str(found["id"]).startswith(alias)
+                    for x in ("--alias", alias)
+                ]
+                try:
+                    await self.runner.run(["podman", "network", "connect", *extra, network, name])
+                except (CommandError, PermissionError):
+                    await self.runner.run(["podman", "rm", name], check=False)
+                    raise
+        except (CommandError, PermissionError) as exc:
+            why = str(exc)
+            for value in _env_values(command):
+                why = why.replace(value, "…")
+            raise RuntimeError(tr("{name} was not copied: {why}", name=source, why=why)) from None
 
     async def migrate(self, guest: Guest, target_host: str, online: bool = True) -> None:
         if guest.kind != GuestKind.VM:

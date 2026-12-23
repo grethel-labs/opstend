@@ -542,3 +542,17 @@ par sa norme) et le chiffrement des copies d'état d'OpsTend lui-même.
   les hôtes à jour ; faites tourner dans une VM un logiciel auquel vous ne faites pas du
   tout confiance.
 - Les appareils que vous passez à un conteneur (GPU, USB) sont partagés avec lui.
+
+## Copies de conteneurs
+
+La commande `container clone` de Podman n'emporte pas la protection : observé avec Podman 5.7,
+la copie d'un conteneur avec son propre espace de noms utilisateur, des capabilities retirées
+et no-new-privileges n'a aucun des trois, root à l'intérieur est donc root sur l'hôte. L'agent
+la refuse. Sur un hôte Linux, OpsTend crée la copie à nouveau à partir de la commande qui a
+créé l'original, sous le nouveau nom, avec les réseaux et la règle de redémarrage que
+l'original a maintenant ; les volumes sont partagés et montés avec la correspondance
+d'identifiants de l'original, aucun propriétaire ne change sur le disque.
+L'agent la vérifie comme tout nouveau conteneur : sans la protection elle est refusée, quel
+que soit l'auteur de l'original. Le `.Config.Env` du conteneur n'est pas lu. Les valeurs
+données avec `--env` font partie de la commande : elles passent à la copie et sont retirées
+des messages d'erreur.

@@ -5841,6 +5841,8 @@
  "{name} waits for you to open its emergency path": "{name} wartet darauf, dass du den Notfallweg öffnest",
  "{name} waits for your approval for {alias}.": "{name} wartet für {alias} auf deine Freigabe.",
  "{name} was already restored on another machine ({address}) on {when:%Y-%m-%d %H:%M} UTC, after this copy was made; {other} says so. Two machines cannot be the same controller. If that machine is gone for good, restore from a newer copy: {other} keeps them in /var/lib/opstend/recovery/.": "{name} wurde am {when:%d.%m.%Y um %H:%M} UTC bereits auf einer anderen Maschine ({address}) wiederhergestellt, nachdem diese Kopie entstand; das sagt {other}. Zwei Maschinen können nicht derselbe Controller sein. Ist diese Maschine endgültig weg, stelle aus einer neueren Kopie wieder her: {other} hat sie in /var/lib/opstend/recovery/.",
+ "{name} was not copied: the way it was made cannot be read.": "{name} wurde nicht kopiert: Wie er angelegt wurde, lässt sich nicht lesen.",
+ "{name} was not copied: {why}": "{name} wurde nicht kopiert: {why}",
  "{name} was updated to {version}": "{name} wurde auf {version} aktualisiert",
  "{name} {version}, image {image}. If the registry refuses it, the job says so and nothing is started.": "{name} {version}, Image {image}. Verweigert die Registry es, sagt der Auftrag das, und nichts wird gestartet.",
  "{name}'s entry": "Eintrag von {name}",

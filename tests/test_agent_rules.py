@@ -138,7 +138,6 @@ OWN = [
     ["podman", "secret", "create", "opstend-kuma-key", "-"],  # Podman 4.9.3 has no usable --replace
     ["podman", "secret", "exists", "opstend-kuma-key"],
     ["podman", "secret", "rm", "opstend-kuma-key"],
-    ["podman", "container", "clone", "tpl", "copy"],
     ["podman", "healthcheck", "run", "kuma-app"],
     [
         "podman",
@@ -477,7 +476,7 @@ ESCAPES = [
     ["podman", "run", "--name"],
     ["podman", "run"],
     ["podman", "create", "-v", "/:/h", "img"],
-    ["podman", "container", "clone", "--volume", "/:/h", "tpl", "copy"],
+    ["podman", "container", "clone", "tpl", "copy"],
     ["podman", "secret", "create", "s", "/etc/shadow"],
     ["podman", "secret", "create", "s"],
     ["podman", "secret", "create", "s", "-", "/etc/shadow"],
