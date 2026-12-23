@@ -40,7 +40,7 @@
 /* The cluster: a box per node with its roles inside */
 .cluster-boxes { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr)); align-items: start; }
 .cluster-voter { margin-left: 6px; }
-.cluster-actions { flex-wrap: nowrap; }
+.row.cluster-actions { flex-wrap: nowrap; }
 [data-el="cluster/if-fails/list"] .line, [data-el="cluster/roles/list"] .line, [data-el="cluster/new/list"] .line { display: block; padding: 0; }
 .cluster-role { border-top: 0; }
 @media (max-width: 860px) { [data-el="cluster/nodes"] table.cards-sm tr { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 12px; } }
