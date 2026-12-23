@@ -541,10 +541,14 @@ test.describe("storage locations", () => {
       sent.push(route.request().postDataJSON());
       return route.fulfill({ json: sent.at(-1) });
     });
+    // A changed rule is put forward in the band at the bottom. The server is answered here, so no job.
+    const save = () => page.locator(".saveband").getByRole("button", { name: "Save" }).click();
     await outside.selectOption("chosen");
+    await save();
     await expect.poll(() => sent.length).toBe(1);
     expect(sent[0]).toMatchObject({ enabled: true, outside: ["aa11"] });
     await outside.selectOption("none");
+    await save();
     await expect.poll(() => sent.length).toBe(2);
     expect(sent[1].outside).toBe("none");
   });
@@ -643,7 +647,8 @@ test("a newer application version is offered and installed as a job", async ({ p
     await page.goto("/#/updates");
     await expect(page.getByRole("link", { name: /MQTT Broker/ })).toContainText("new image");
     await page.getByRole("link", { name: /Uptime Kuma/ }).click();
-    await expect(page.getByText("New major version")).toBeVisible();
+    // Said once, on the drawing of the way from what runs to what is offered.
+    await expect(page.getByTestId("app-versions").getByText("New major version")).toBeVisible();
     await page.getByRole("button", { name: "Update" }).click();
     await expect(page.getByRole("dialog")).toContainText("copy of its data");
     await page.getByRole("button", { name: "Cancel" }).click();

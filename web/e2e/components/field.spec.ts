@@ -68,3 +68,16 @@ test("a menu and a box to tick: by keyboard, by finger and from the index", asyn
   expect((await find(tab, "fields/open"))!.value).toBe("true");
   expect(await invoke(tab, "fields/open", "set", "perhaps")).toMatchObject({ ok: false });
 });
+
+test("a click on the drawn box reaches the checkbox under it", async ({ page: tab }) => {
+  await open(tab);
+  const box = tab.getByRole("checkbox", { name: "Allow clients without a password" });
+  await box.scrollIntoViewIfNeeded();
+  const at = (await box.boundingBox())!;
+  await tab.mouse.click(at.x + at.width / 2, at.y + at.height / 2);
+  await expect(box).toBeChecked();
+  expect(await box.evaluate((input) => {
+    const r = input.getBoundingClientRect();
+    return document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === input;
+  })).toBe(true);
+});

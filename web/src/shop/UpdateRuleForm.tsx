@@ -1,10 +1,9 @@
-// An update rule as a form: what is chosen is a draft, the band at the bottom puts it forward and
-// a person confirms it. A choice stays until it is saved or discarded: it is kept apart from what
+// An update rule as a form: what is chosen is a draft and the band at the bottom puts it forward.
+// The server answers with a job, whose preview a person approves (`WaitingChange`). A choice stays until it is saved or discarded: it is kept apart from what
 // holds, so an answer that comes in later changes what it is compared with, never the choice.
 import { useEffect, useState } from "react";
-import { SaveBand } from "../elements";
+import { SaveBand, type ActionResult } from "../elements";
 import { useT } from "../lib";
-import { useConfirm } from "./Confirm";
 import { UpdateRuleChoice, useRuleWords } from "./UpdateRule";
 import type { UpdateOptions, UpdateRule } from "./types";
 
@@ -21,18 +20,27 @@ export function UpdateRuleForm({ id, rule, options, note, disabled, onSave }: Va
   const [held, setHeld] = useState<Value>({ rule, options });
   useEffect(() => setHeld({ rule, options }), [rule, options]);
   const [chosen, setChosen] = useState<Chosen>({});
-  useEffect(() => setChosen({}), [id]); // another application: a choice for the last one is not one for this
+  // Why the last save changed nothing: the job was not approved, or did not work.
+  const [problem, setProblem] = useState("");
+  useEffect(() => { setChosen({}); setProblem(""); }, [id]); // another application: a choice for the last one is not one for this
   const draft: Value = { rule: chosen.rule ?? held.rule, options: { ...held.options, ...chosen.options } };
   const choose = (r: UpdateRule, o: UpdateOptions) => setChosen({
     rule: r === draft.rule ? chosen.rule : r,
     options: { ...chosen.options, ...Object.fromEntries(KEYS.filter((k) => !!o[k] !== !!draft.options[k]).map((k) => [k, o[k]])) },
   });
-  const save = async () => {
-    await onSave(draft.rule, draft.options);
+  const save = async (): Promise<ActionResult> => {
+    setProblem("");
+    try {
+      await onSave(draft.rule, draft.options);
+    } catch (e) {
+      const reason = (e as Error).message;
+      setProblem(reason);
+      return { ok: false, reason };
+    }
     setHeld(draft);
     setChosen({});
+    return { ok: true };
   };
-  const confirm = useConfirm(`${id}/confirm`);
   const names: Record<(typeof KEYS)[number], string> = {
     majors: t("Also new major versions"), wider_rights: t("Also when it may do more"), marked_fixes: t("Also fixes with a marked line in their notes"),
   };
@@ -43,13 +51,9 @@ export function UpdateRuleForm({ id, rule, options, note, disabled, onSave }: Va
   return (
     <>
       <UpdateRuleChoice id={id} rule={draft.rule} options={draft.options} note={note} disabled={disabled} onChange={choose} />
-      <SaveBand id={`${id}/band`} changes={changes.length} save={t("Save")} onDiscard={() => setChosen({})}
-        onSave={() => confirm.ask({
-          title: t("Save the update rule?"), yes: t("Save"), run: save,
-          say: <ul>{changes.map((c) => <li key={c}>{c}</li>)}</ul>,
-        })}
+      <SaveBand id={`${id}/band`} changes={changes.length} save={t("Save")} onDiscard={() => { setChosen({}); setProblem(""); }} onSave={save}
+        status={problem && changes.length > 0 ? <span className="banner warn small">{problem}</span> : undefined}
         details={<ul className="band-changes">{changes.map((c) => <li key={c}>{c}</li>)}</ul>} />
-      {confirm.dialog}
     </>
   );
 }

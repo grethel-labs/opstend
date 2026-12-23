@@ -123,7 +123,7 @@ export function ShopPage() {
       <Waiting programs={programs} />
       <RelocationOffers />
 
-      <Section id="shop-flow" name={t("Where applications come from and where they run")} title={null} data-testid="shop-flow">
+      <Section id="shop-flow" name={t("Where applications come from and where they run")} title={null} data-testid="shop-flow" data-shop="flow">
         {/* a phone folds the drawing into its one sentence; a wide screen keeps it open */}
         <details className="shop-way" open={!narrow || opened} onToggle={(e) => narrow && setOpened(e.currentTarget.open)}>
         <summary>{sentence}</summary>
@@ -156,14 +156,14 @@ export function ShopPage() {
         <div className="empty" data-testid="shop-empty"><b>{t("Nothing found")}</b><p>{t("No program fits the search and filter. You can add any software yourself.")}</p><Link id="shop-empty/add" name={t("Add any software")} to="/apps/new" look="plain" /></div>
       )}
       {parts.installed.length > 0 && (
-        <section data-testid="section-installed" aria-labelledby="sec-installed">
+        <section data-testid="section-installed" data-shop="part" aria-labelledby="sec-installed">
           <h2 id="sec-installed">{t("Installed")} <span className="muted">{parts.installed.length}</span></h2>
           <p className="muted small">{t("Runs at your place, system services and sandboxes included")}</p>
           <div className="app-grid">{parts.installed.map((p) => <ProgramTile key={p.id} program={p} canAct={canAct} actions={actions} />)}</div>
         </section>
       )}
       {(parts.available.length > 0 || shown.length > 0) && (
-        <section data-testid="section-available" aria-labelledby="sec-available">
+        <section data-testid="section-available" data-shop="part" aria-labelledby="sec-available">
           <h2 id="sec-available">{t("Not installed yet")} <span className="muted">{parts.available.length}</span></h2>
           <p className="muted small">{t("One tile per program; you choose the variant while installing")}</p>
           <div className="app-grid">
