@@ -133,6 +133,8 @@ and part of its [backup](backups.md).
   `prepare_publication_access`.
 - **Sign-in first**, if chosen: the sign-in service is asked about each request before
   the application sees it (see below).
+- **Paths**, if chosen: parts of the application this name blocks, or opens only after
+  sign-in (see [Closed paths](#closed-paths)).
 - **Security headers**, where the application does not send its own:
   `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`,
   `X-Frame-Options: SAMEORIGIN`. `Strict-Transport-Security` (180 days, for the one
@@ -179,6 +181,49 @@ needs the service to be installed; without it, the form and the API say what to
 install.
 
 Administration ports with sign-in in front need no extra choice.
+
+## Closed paths
+
+Some applications have an administration page beside what people use, under the same
+address: Vaultwarden's `/admin`, for example. A web entry has a rule for each path you
+name, and it holds for everything below it:
+
+| Rule | What happens under the public name |
+| --- | --- |
+| **Blocked** | The entry answers 403; nothing reaches the application. |
+| **Only after sign-in** | People sign in at the sign-in service first, as [in front of a whole name](#sign-in-in-front-of-a-name), optionally only members of the groups you name. The rest of the name asks nobody. |
+| **Open** | As if there were no rule: chosen knowingly. |
+
+- **What the adapter names is blocked** unless you choose otherwise when you publish. An
+  adapter names such paths of a port with `closed_paths`
+  ([adapter reference](reference/adapter.md)).
+- **In the local network nothing changes.** The rule belongs to the public name; at its own
+  address the application answers everywhere as before.
+- **Change it** on the entry's line, under **Paths**: a job whose preview shows the rules
+  before and after. Zorec prepares the same job with `prepare_publication_paths`.
+- **A name published before** its adapter named a path stays as it is. The entry's line
+  says that the path is open and that nobody has decided yet.
+- The entry compares the decoded path, as it was sent and cleaned of `//`, `.` and `..`,
+  whatever its case: `/ADMIN`, `//admin`, `/%61dmin` and `/x/../admin` are `/admin`. Where
+  two rules meet, the stricter one counts.
+- Some applications drop path parameters (`;x`) or take `\` for `/`. The entry reads a path
+  that way too: `/;x/admin` is `/admin`, and `/api;v=1/users` stays open. Where a path sent
+  with `..` leads then depends on the application, so it is closed as soon as it names the
+  rule's segments in their order, such as `/x/..;/admin`. Browsers resolve `..` before they
+  ask, so people do not notice. The application gets every path as it was sent.
+- Not compared: a path the application decodes a second time (`/%2561dmin`), and characters
+  that only look like others or that an application turns into others (Unicode).
+- A name that asks for sign-in as a whole can block paths, but a path cannot ask on its own:
+  the sign-in service keeps one set of groups per name.
+- When the sign-in service does not answer, a path with sign-in answers 503; without such a
+  service it stays closed.
+- Rules are stored only once every node has the node feature `entry-paths`: an older node
+  would serve the name without them. Until then, publishing such a port says which nodes to
+  update.
+- **Going back to an OpsTend version without closed paths opens them again**, without a
+  word: that version does not know the rules and loses them. Withdraw such names first.
+- A reverse proxy of your own gets the blocked paths in its list (`blocked_paths`) and must
+  refuse them itself.
 
 ## What the entry can reach
 
@@ -359,7 +404,8 @@ curl -H "Authorization: Bearer $TOKEN" https://opstend.example:8443/api/public-e
 
 Each route has `hostname`, `upstream` (address and port), `scheme` (`http`, or `https`
 where the target answers over HTTPS itself), `application` (empty for a virtual machine,
-host or address), `access` (address ranges that may open it; empty means anyone) and
+host or address), `access` (address ranges that may open it; empty means anyone),
+`blocked_paths` (paths your proxy must refuse, with everything below them) and
 `max_upload_mb`. TCP and UDP ports are not in the list: only the entry OpsTend runs
 forwards them. The list is complete:
 **a name that is not in it must not be served**. That is how a withdrawal reaches your

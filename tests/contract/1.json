@@ -1087,6 +1087,17 @@
     "open_to_everyone"
    ]
   },
+  "MCP prepare_publication_paths": {
+   "required": [
+    "body:id",
+    "body:paths"
+   ],
+   "body": [
+    "id",
+    "path_groups",
+    "paths"
+   ]
+  },
   "MCP prepare_publication_retry": {
    "required": [
     "body:id"
@@ -2053,6 +2064,8 @@
     "kind",
     "max_upload_mb",
     "open_to_everyone",
+    "path_groups",
+    "paths",
     "port",
     "protocol",
     "public_port",
@@ -2104,6 +2117,7 @@
     "groups",
     "hostname",
     "max_upload_mb",
+    "paths",
     "port",
     "service",
     "upstream_https",
@@ -2974,6 +2988,16 @@
     "open_to_everyone"
    ]
   },
+  "PUT /api/publications/{pub_id}/paths": {
+   "required": [
+    "path:pub_id",
+    "body:paths"
+   ],
+   "body": [
+    "path_groups",
+    "paths"
+   ]
+  },
   "PUT /api/publications/{pub_id}/sign-in": {
    "required": [
     "path:pub_id",
@@ -3172,6 +3196,10 @@
   "adapter:Apply.action",
   "adapter:Button.action",
   "adapter:Button.label",
+  "adapter:ClosedPath.label",
+  "adapter:ClosedPath.path",
+  "adapter:ClosedPath.port",
+  "adapter:ClosedPath.service",
   "adapter:Column.format",
   "adapter:Column.key",
   "adapter:Column.label",
@@ -3338,6 +3366,7 @@
   "adapter:backup_paths",
   "adapter:build",
   "adapter:category",
+  "adapter:closed_paths",
   "adapter:description",
   "adapter:devices",
   "adapter:files",

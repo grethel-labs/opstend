@@ -281,7 +281,8 @@ GET /api/public-entry/routes        (any API token or signed-in account)
       "scheme": "http",
       "application": "jellyfin",
       "access": ["192.168.1.0/24"],
-      "max_upload_mb": 1024
+      "max_upload_mb": 1024,
+      "blocked_paths": ["/admin"]
     }
   ]
 }
@@ -296,6 +297,7 @@ GET /api/public-entry/routes        (any API token or signed-in account)
 | `application` | the application's id in OpsTend; empty for a virtual machine, host or address |
 | `access` | address ranges (CIDR) that may open the name; empty means anyone. Enforcing it is the proxy's job |
 | `max_upload_mb` | the largest request body the entry was added with |
+| `blocked_paths` | paths this name does not open, each with everything below it, in any case and spelling; often empty. Refusing them is the proxy's job |
 
 The list is complete. A name that is withdrawn or removed, or whose application is
 removed, closed off or no longer offers the port, is **not in the list, and the proxy
@@ -351,6 +353,10 @@ A guard is added before the name opens (a refused one stops the job) and removed
 the name is withdrawn or removed. The reconciler asks `guard-list` every ten minutes and
 proposes the job `entry.guards` for names that are missing or left over. A drafted
 adapter with `forward_auth` runs only on nodes with the node feature `entry-sign-in`.
+
+A name can also ask for sign-in at some of its paths only (`paths` with the mode
+`sign_in` and `path_groups`, [closed paths](../publishing.md#closed-paths)): the guard is
+then added for the name as above, and the entry asks only for requests under those paths.
 
 **API.** `sign_in` in `POST /api/publications` (`{"mode": "none" | "required",
 "groups": [...]}`; unset: `required` for a web name open to everyone when a provider

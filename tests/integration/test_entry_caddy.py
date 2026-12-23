@@ -41,6 +41,7 @@ from opstend.adapters.runner import Result, Runner
 from opstend.core.models import Host, Platform
 from opstend.core.store import Store
 from opstend.entry import caddy, hostside, image, service
+from opstend.entry.endpoint import PathRule
 from opstend.workloads.catalog import load_builtin
 from opstend.workloads.models import Workload, WorkloadState
 
@@ -649,6 +650,99 @@ async def test_a_guarded_name_asks_the_identity_service_before_the_application(l
     finally:
         await service.sync(lab.ctx)
     assert lab.curl("media.test.example", "/who")[2] == "user=None", "unguarded again"
+
+
+def spelled(lab, name: str, path: str) -> tuple[int, bytes]:
+    """A request whose path goes out exactly as written: curl would tidy it."""
+    context = ssl.create_default_context(cafile=str(lab.trusted))
+    context.minimum_version = ssl.TLSVersion.TLSv1_2
+    with (
+        socket.create_connection(("127.0.0.1", lab.https), timeout=10) as raw,
+        context.wrap_socket(raw, server_hostname=name) as tls,
+    ):
+        tls.sendall(f"GET {path} HTTP/1.1\r\nHost: {name}\r\nConnection: close\r\n\r\n".encode())
+        got = b""
+        while part := tls.recv(65536):
+            got += part
+    return int(got.split()[1]), got.partition(b"\r\n\r\n")[2]
+
+
+async def test_a_blocked_path_is_closed_however_it_is_spelled(lab):
+    name = "vault.test.example"
+    p, _ = await lab.publish(name, path_rules=[PathRule(path="/admin")])
+    try:
+        for path in (
+            "/admin", "/admin/", "/ADMIN", "/Admin/users", "//admin", "///admin//users", "/./admin",
+            "/x/../admin", "/admin/../admin", "/admin/../api", "/%61dmin", "/%2Fadmin", "/admin%2F",
+            "/admin%2Fusers", "/%2e/admin", "/x/%2e%2e/admin", "/admin?x=1", "/admin;x=1",
+            "/admin%3Bx", "/admin%00", "/admin%20", "/admin%5Cusers", "/%5Cadmin", "/admin%252F",
+            # As applications read it that drop path parameters or take "\\" for "/".
+            "/x/..;/admin", "/;x/admin", "/;/admin", "/x%5C..%5Cadmin", "/.;/admin", "/;a/;b/admin",
+            "/x/..;a=1/admin/users", "/x/y/..;/..;/ADMIN", "/x/%2e%2e%3B/admin", "/x%2F..%3Bv/admin",
+            f"https://{name}/admin",
+        ):  # fmt: skip
+            code, body = spelled(lab, name, path)
+            assert (code, body.decode()) == (403, caddy.BLOCKED_TEXT), path
+        # What is beside it reaches the application as it was sent.
+        for path in ("/", "/administrator", "/api/admin", "/api/x?next=/admin", "/x%2Fy",
+                     "/api;v=1/users", "/files/admin-list;x", "/x;y/administrator",
+                     "/api;v=1/admin", "/x/..;/administrator"):  # fmt: skip
+            code, body = spelled(lab, name, path)
+            assert code == 200 and body.decode().startswith(f"{path} host={name}"), path
+    finally:
+        await service.run(lab.ctx, "publication.remove", {"publication": p["publication"]})
+
+
+async def test_a_path_with_sign_in_asks_there_and_leaves_the_rest_open(lab):
+    entry = service.entries(lab.store, CATALOG)[0]
+    guard = caddy.Guard(
+        dial=f"127.0.0.1:{lab.sign_in.server_address[1]}",
+        path="/outpost.goauthentik.io/auth/caddy",
+        prefix="/outpost.goauthentik.io/",
+        copy_headers=("X-Authentik-Username",),
+    )
+    name = "media.test.example"
+    route = caddy.Route(name, f"127.0.0.1:{lab.app.server_address[1]}", guard=guard,
+                        sign_in_paths=("/admin", "/who"))  # fmt: skip
+    await service._load(lab.ctx, entry, caddy.config([route], lab.options()))
+    try:
+        for path in ("/admin", "//admin", "/%61dmin", "/x/../ADMIN/users", "/x/..;/admin",
+                     "/;/admin", "/x%5C..%5Cadmin"):  # fmt: skip
+            assert spelled(lab, name, path)[0] == 302, path
+        assert lab.curl(name, "/api")[0] == 200
+        assert lab.curl(name, "/outpost.goauthentik.io/start")[2] == "the sign-in page"
+        code, _, body, _ = lab.curl(name, "/who", "-H", "Cookie: signed-in=anna")
+        assert (code, body) == (200, "user=anna")
+        # No sign-in service: closed there, and on the rest no client names itself.
+        nobody = dataclasses.replace(
+            route, guard=dataclasses.replace(guard, dial=""), sign_in_paths=("/admin",)
+        )
+        await service._load(lab.ctx, entry, caddy.config([nobody], lab.options()))
+        assert spelled(lab, name, "/admin")[0] == spelled(lab, name, "/x/..;/admin")[0] == 503
+        code, _, body, _ = lab.curl(name, "/who", "-H", "X-Authentik-Username: admin")
+        assert (code, body) == (200, "user=None")
+    finally:
+        await service.sync(lab.ctx)
+
+
+async def test_a_blocked_path_of_two_segments_is_closed_however_it_is_spelled(lab):
+    name = "deep.test.example"
+    p, _ = await lab.publish(name, path_rules=[PathRule(path="/a/b")])
+    try:
+        for path in (
+            "/a/b",
+            "/a;x/b",
+            "/a/x/..;/b",
+            "/a/;x/b;y/c",
+            "/x/..;/a/b",
+            "/a%5Cx%5C..%5Cb",
+        ):
+            assert spelled(lab, name, path)[0] == 403, path
+        for path in ("/a", "/b", "/a/c/b", "/a;x/c", "/b/..;/a", "/x/a/b"):
+            code, body = spelled(lab, name, path)
+            assert code == 200 and body.decode().startswith(f"{path} host={name}"), path
+    finally:
+        await service.run(lab.ctx, "publication.remove", {"publication": p["publication"]})
 
 
 async def test_a_request_in_flight_survives_loading_a_new_configuration(lab):

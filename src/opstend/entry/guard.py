@@ -110,6 +110,17 @@ def guarded(pub: Publication) -> bool:
     return pub.protocol == "http" and pub.sign_in.mode == "required"
 
 
+def needs_guard(pub: Publication) -> bool:
+    """Whether the provider must know this name: sign-in in front of all of it, or of
+    some of its paths."""
+    return guarded(pub) or (pub.protocol == "http" and any(r.mode == "sign_in" for r in pub.paths))
+
+
+def groups_of(pub: Publication) -> list[str]:
+    """The groups the provider lets through for this name."""
+    return sorted(set(pub.sign_in.groups if guarded(pub) else pub.path_groups))
+
+
 # -- what the provider is asked --------------------------------------------------------------
 
 
@@ -166,11 +177,11 @@ def wanted(store: Store, adapters: dict[str, Any]) -> dict[str, list[str]]:
 
     out: dict[str, list[str]] = {}
     for pub in publications(store):
-        if pub.state != PublicationState.LIVE or not guarded(pub):
+        if pub.state != PublicationState.LIVE or not needs_guard(pub):
             continue
         if is_provider_target(store, adapters, pub):
             continue
-        out[pub.hostname] = sorted(set(pub.sign_in.groups))
+        out[pub.hostname] = groups_of(pub)
     return out
 
 

@@ -34,11 +34,17 @@ export type PublicEntryRow = {
   access: string[]; certificate: "acme" | "internal"; state: "live" | "withdrawn"; status: Seen;
   endpoint?: EndpointDoc; protocol?: Protocol; public_port?: number | null; target_name?: string;
   sign_in?: SignInState;
+  paths?: PathRule[]; path_groups?: string[]; undecided_paths?: ClosedPath[];
 };
+/** What a published name does with a path and everything below it. */
+type PathMode = "blocked" | "sign_in" | "open";
+type PathRule = { path: string; mode: PathMode };
+/** A path the application's adapter wants closed under a public name. */
+type ClosedPath = { path: string; label: string };
 type Check = { id: string; ok: boolean; text: string; todo: string; blocking: boolean };
 type SignInState = { mode: "none" | "required"; groups: string[] };
 type SignInGroups = { listed: boolean; groups: string[]; provider: string };
-type Offered = { service: string; port: number; exposure: string; hostname: string | null };
+type Offered = { service: string; port: number; exposure: string; hostname: string | null; closed_paths?: ClosedPath[] };
 type OfApp = { provider: EntryState["provider"]; is_entry: boolean; ports: Offered[]; publications: PublicEntryRow[] };
 type Start = (create: () => Promise<Job>) => void;
 
@@ -54,6 +60,9 @@ export function PublicEntryLine({ row, external, start }: { row: PublicEntryRow;
   const signedIn = !layer4 && row.sign_in?.mode === "required";
   const [changing, setChanging] = useState(false);
   const [limiting, setLimiting] = useState(false);
+  const [closing, setClosing] = useState(false);
+  const ruled = (mode: PathMode) => (row.paths ?? []).filter((r) => r.mode === mode).map((r) => r.path).join(", ");
+  const undecided = row.undecided_paths ?? [];
   const where = row.endpoint?.kind === "guest" ? `/guests/${encodeURIComponent(row.endpoint.guest ?? "")}`
     : row.endpoint?.kind === "host" ? `/hosts/${encodeURIComponent(row.endpoint.host ?? "")}` : null;
   return (
@@ -74,7 +83,11 @@ export function PublicEntryLine({ row, external, start }: { row: PublicEntryRow;
         {" · "}<span className="mono">{row.target}</span>
         {!row.public && row.access.length > 0 && <> · {t("only for {ranges}", { ranges: row.access.join(", ") })}</>}
         {signedIn && <> · {row.sign_in?.groups.length ? t("sign-in first, only for {groups}", { groups: row.sign_in.groups.join(", ") }) : t("sign-in first")}</>}
+        {ruled("blocked") && <> · {t("blocked: {paths}", { paths: ruled("blocked") })}</>}
+        {ruled("sign_in") && <> · {row.path_groups?.length ? t("sign-in only at {paths}, for {groups}", { paths: ruled("sign_in"), groups: row.path_groups.join(", ") }) : t("sign-in only at {paths}", { paths: ruled("sign_in") })}</>}
       </span>
+      {live && undecided.length > 0 && <div className="banner warn small" data-testid="undecided-paths">{t("Open under this name: {paths}. The application's adapter suggests blocking that; nobody has decided yet. Choose under Paths.", { paths: undecided.map((c) => `${c.path} (${c.label})`).join(", ") })}</div>}
+      {live && external && ruled("blocked") && <span>{t("It must refuse these paths itself: {paths}.", { paths: ruled("blocked") })}</span>}
       {live && external && <span>{t("Your reverse proxy must send {name} to {target}.", { name: row.hostname, target: row.target })}</span>}
       {live && !external && s.checked_at && (
         <span className="row" style={{ flexWrap: "wrap" }}>
@@ -96,11 +109,13 @@ export function PublicEntryLine({ row, external, start }: { row: PublicEntryRow;
             : <button className="btn small" onClick={() => start(() => api.post<Job>(`/api/publications/${row.id}/restore`))}>{t("Publish again")}</button>}
           {live && !layer4 && !external && <button className="btn small" onClick={() => setChanging(!changing)}>{t("Sign-in")}</button>}
           {!external && <button className="btn small" onClick={() => setLimiting(!limiting)}>{t("Access")}</button>}
+          {!layer4 && <button className="btn small" onClick={() => setClosing(!closing)}>{t("Paths")}</button>}
           <button className="btn small danger" onClick={() => start(() => api.del<Job>(`/api/publications/${row.id}`))}>{t("Remove")}</button>
         </div>
       )}
       {start && changing && <ChangeSignIn row={row} start={start} onDone={() => setChanging(false)} />}
       {start && limiting && <ChangeAccess row={row} start={start} onDone={() => setLimiting(false)} />}
+      {start && closing && <ChangePaths row={row} external={external} start={start} onDone={() => setClosing(false)} />}
     </div>
   );
 }
@@ -165,6 +180,74 @@ function ChangeAccess({ row, start, onDone }: { row: PublicEntryRow; start: Star
         <button type="button" className="btn small" onClick={onDone}>{t("Cancel")}</button>
       </div>
     </form>
+  );
+}
+
+/** Which paths of a published name are blocked, or ask for sign-in: a job. */
+function ChangePaths({ row, external, start, onDone }: { row: PublicEntryRow; external?: boolean; start: Start; onDone: () => void }) {
+  const t = useT();
+  const undecided = row.undecided_paths ?? [];
+  const [rules, setRules] = useState<PathRule[]>([...(row.paths ?? []), ...undecided.map((c) => ({ path: c.path, mode: "blocked" as const }))]);
+  const [groups, setGroups] = useState(row.path_groups ?? []);
+  return (
+    <form className="stack" data-testid="change-paths" onSubmit={(e) => {
+      e.preventDefault();
+      onDone();
+      start(() => api.put<Job>(`/api/publications/${row.id}/paths`, { paths: rules, path_groups: asksSignIn(rules) ? groups : [] }));
+    }}>
+      <PathsChoice rules={rules} onRules={setRules} groups={groups} onGroups={setGroups} closed={undecided}
+        askable={!external && row.sign_in?.mode !== "required"} name={`paths-${row.id}`} />
+      <div className="row">
+        <button className="btn primary small">{t("Prepare")}</button>
+        <button type="button" className="btn small" onClick={onDone}>{t("Cancel")}</button>
+      </div>
+    </form>
+  );
+}
+
+const asksSignIn = (rules: PathRule[]) => rules.some((r) => r.mode === "sign_in");
+/** The paths the adapter wants closed, blocked, before the rules a person added. */
+const withClosed = (rules: PathRule[], closed: ClosedPath[]) =>
+  [...closed.filter((c) => !rules.some((r) => r.path === c.path)).map((c) => ({ path: c.path, mode: "blocked" as const })), ...rules];
+
+/** One line per path: blocked, only after sign-in, or open. `askable`: a path can ask for
+ * sign-in on its own (OpsTend runs the entry, and the name does not ask as a whole). */
+function PathsChoice({ rules, onRules, groups, onGroups, closed, askable, name }: {
+  rules: PathRule[]; onRules: (v: PathRule[]) => void; groups: string[]; onGroups: (v: string[]) => void;
+  closed: ClosedPath[]; askable: boolean; name: string;
+}) {
+  const t = useT();
+  const { data } = useData<SignInGroups>("/api/publications/sign-in-groups", []);
+  const [typed, setTyped] = useState(groups.join(", "));
+  const canAsk = askable && !!data?.provider;
+  const change = (i: number, rule: Partial<PathRule>) => onRules(rules.map((r, n) => (n === i ? { ...r, ...rule } : r)));
+  return (
+    <fieldset className="stack" style={{ border: "none", padding: 0, margin: 0 }}>
+      <legend className="lbl">{t("Paths with a rule of their own")}</legend>
+      <span className="help">{t("A blocked path is not reachable under this name, nor is anything below it. In the local network the application stays as it is.")}</span>
+      {rules.map((r, i) => {
+        const known = closed.find((c) => c.path === r.path);
+        return (
+          <div key={i} className="row" style={{ flexWrap: "wrap" }}>
+            {known ? <span><span className="mono">{r.path}</span> · {known.label}</span>
+              : <input className="field mono" style={{ flex: "1 1 8rem", minWidth: 0 }} name={`${name}-path-${i}`} aria-label={t("Path")} placeholder="/admin" value={r.path} onChange={(e) => change(i, { path: e.target.value })} required />}
+            <select className="field" style={{ flex: "1 1 10rem", minWidth: 0 }} name={`${name}-mode-${i}`} aria-label={t("What happens at {path}", { path: r.path })} value={r.mode} onChange={(e) => change(i, { mode: e.target.value as PathMode })}>
+              <option value="blocked">{t("Blocked")}</option>
+              {(canAsk || r.mode === "sign_in") && <option value="sign_in">{t("Only after sign-in")}</option>}
+              <option value="open">{t("Open")}</option>
+            </select>
+            {!known && <button type="button" className="btn small" onClick={() => onRules(rules.filter((_, n) => n !== i))}>{t("Remove")}</button>}
+          </div>
+        );
+      })}
+      {asksSignIn(rules) && (
+        <label className="lbl">{t("Only these groups (optional)")}
+          <input className="field mono" name={`${name}-groups`} placeholder="family, ops" value={typed}
+            onChange={(e) => { setTyped(e.target.value); onGroups(e.target.value.split(/[\s,]+/).filter(Boolean).map((g) => g.toLowerCase())); }} />
+        </label>
+      )}
+      <div><button type="button" className="btn small" onClick={() => onRules([...rules, { path: "", mode: "blocked" }])}>{t("Add a path")}</button></div>
+    </fieldset>
   );
 }
 
@@ -402,12 +485,12 @@ export function AppPublicEntries({ workload, canAct, start }: { workload: string
       )}
       {data.publications.map((p) => <PublicEntryLine key={p.id} row={p} external={data.provider === "external"} start={canAct ? start : undefined} />)}
       {data.provider !== "none" && data.publications.length === 0 && <div className="item small muted">{t("Not published.")}</div>}
-      {data.provider !== "none" && canAct && data.ports.length > 0 && <AddEntry workload={workload} ports={data.ports} start={start} />}
+      {data.provider !== "none" && canAct && data.ports.length > 0 && <AddEntry workload={workload} ports={data.ports} managed={data.provider === "managed"} start={start} />}
     </Card>
   );
 }
 
-function AddEntry({ workload, ports, start }: { workload: string; ports: Offered[]; start: Start }) {
+function AddEntry({ workload, ports, managed, start }: { workload: string; ports: Offered[]; managed: boolean; start: Start }) {
   const t = useT();
   const [open, setOpen] = useState(false);
   const [port, setPort] = useState(0);
@@ -416,10 +499,14 @@ function AddEntry({ workload, ports, start }: { workload: string; ports: Offered
   const [ranges, setRanges] = useState("");
   const [internal, setInternal] = useState(false);
   const [signIn, setSignIn] = useState<SignInState | null>(null);
+  const [rules, setRules] = useState<PathRule[]>([]);
+  const [pathGroups, setPathGroups] = useState<string[]>([]);
   const [checks, setChecks] = useState<Check[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   if (!open) return <div className="item"><div><button className="btn small" data-testid="add-entry" onClick={() => setOpen(true)}>{t("Add a public entry")}</button></div></div>;
   const chosen = ports[port] ?? ports[0];
+  const closed = chosen.closed_paths ?? [];
+  const pathRules = withClosed(rules, closed);
   const name = hostname.trim().toLowerCase();
   const certificate = internal ? "internal" : "acme";
   async function check() {
@@ -433,11 +520,11 @@ function AddEntry({ workload, ports, start }: { workload: string; ports: Offered
   return (
     <form className="item stack" onSubmit={(e) => {
       e.preventDefault();
-      start(() => api.post<Job>("/api/publications", { workload, service: chosen.service, port: chosen.port, hostname: name, access: limited ? ranges.split(/[\s,]+/).filter(Boolean) : [], certificate, ...(signIn ? { sign_in: signIn } : {}) }));
+      start(() => api.post<Job>("/api/publications", { workload, service: chosen.service, port: chosen.port, hostname: name, access: limited ? ranges.split(/[\s,]+/).filter(Boolean) : [], certificate, ...(signIn ? { sign_in: signIn } : {}), ...(pathRules.length ? { paths: pathRules, path_groups: asksSignIn(pathRules) ? pathGroups : [] } : {}) }));
     }}>
       {ports.length > 1 && (
         <label className="lbl">{t("Port")}
-          <select className="field" name="entry-port" value={port} onChange={(e) => setPort(Number(e.target.value))}>
+          <select className="field" name="entry-port" value={port} onChange={(e) => { setPort(Number(e.target.value)); setRules([]); }}>
             {ports.map((p, i) => <option key={`${p.service}:${p.port}`} value={i}>{p.service}:{p.port}</option>)}
           </select></label>
       )}
@@ -452,6 +539,7 @@ function AddEntry({ workload, ports, start }: { workload: string; ports: Offered
         {limited && <input className="field mono" name="entry-ranges" placeholder="192.168.1.0/24, 10.213.0.0/24" value={ranges} onChange={(e) => setRanges(e.target.value)} required />}
       </fieldset>
       <SignInDefault limited={limited} value={signIn} onChange={setSignIn} name="entry-sign-in" />
+      <PathsChoice rules={pathRules} onRules={setRules} groups={pathGroups} onGroups={setPathGroups} closed={closed} askable={managed && (signIn ? signIn.mode === "none" : limited)} name="entry-paths" />
       <fieldset className="stack" style={{ border: "none", padding: 0, margin: 0 }}>
         <legend className="lbl">{t("Certificate")}</legend>
         <label className="chk"><input type="radio" name="entry-certificate" checked={!internal} onChange={() => { setInternal(false); setChecks(null); }} />{t("From the entry's certificate authority")}</label>
@@ -479,7 +567,7 @@ function AddEntry({ workload, ports, start }: { workload: string; ports: Offered
 }
 
 type Targets = {
-  workloads: { id: string; name: string; state: string; ports: { service: string; port: number; protocol: string }[] }[];
+  workloads: { id: string; name: string; state: string; ports: { service: string; port: number; protocol: string; closed_paths?: ClosedPath[] }[] }[];
   guests: { id: string; name: string; kind: string; native_id: string; host: string; host_name: string; state: string; address: string | null }[];
   hosts: { id: string; name: string; address: string }[];
   nodes: { id: string; name: string }[];
@@ -527,6 +615,8 @@ export function PublishDialog({ preset, managed, onClose, start }: { preset?: Pu
   const [https, setHttps] = useState(false);
   const [internal, setInternal] = useState(false);
   const [signIn, setSignIn] = useState<SignInState | null>(null);
+  const [rules, setRules] = useState<PathRule[]>([]);
+  const [pathGroups, setPathGroups] = useState<string[]>([]);
   const [checks, setChecks] = useState<Check[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const layer4 = protocol !== "http";
@@ -538,6 +628,8 @@ export function PublishDialog({ preset, managed, onClose, start }: { preset?: Pu
   const chosenPort = kind === "workload" ? offered.find((p) => `${p.service}:${p.port}` === service) ?? offered[0] : null;
   const targetPort = kind === "workload" ? chosenPort?.port ?? 0 : number;
   const admin = ADMIN_PORTS.includes(targetPort) && !limited && !guarded;
+  const closed = chosenPort?.closed_paths ?? [];
+  const pathRules = layer4 ? [] : withClosed(rules, closed);
   const body = () => ({
     kind, hostname: name, port: targetPort, protocol,
     ...(kind === "workload" ? { workload: target, service: chosenPort?.service } : {}),
@@ -548,12 +640,13 @@ export function PublishDialog({ preset, managed, onClose, start }: { preset?: Pu
     access: limited ? ranges.split(/[\s,]+/).filter(Boolean) : [],
     admin_port_ok: admin && adminChoice,
     ...(!layer4 && signIn ? { sign_in: signIn } : {}),
+    ...(pathRules.length ? { paths: pathRules, path_groups: asksSignIn(pathRules) ? pathGroups : [] } : {}),
   });
   async function check() {
     setError(null);
     try {
       // With the target once it is chosen: whether the entry reaches it is checked too.
-      const { open_to_everyone: _open, admin_port_ok: _admin, ...chosen } = body() as Record<string, unknown>;
+      const { open_to_everyone: _open, admin_port_ok: _admin, sign_in: _sign, paths: _paths, path_groups: _groups, ...chosen } = body() as Record<string, unknown>;
       const named = targetPort > 0 && (kind === "address" ? address.trim() !== "" : target !== "");
       const asked = named ? { ...chosen, certificate: internal ? "internal" : "acme" } : { hostname: name, certificate: internal ? "internal" : "acme", protocol };
       setChecks((await api.post<{ checks: Check[] }>("/api/publications/preflight", asked)).checks);
@@ -578,7 +671,7 @@ export function PublishDialog({ preset, managed, onClose, start }: { preset?: Pu
           </label>
           {kind !== "address" ? (
             <label className="lbl">{t("Target")}
-              <select className="field" name="publish-target" value={target} onChange={(e) => { setTarget(e.target.value); setService(""); }} disabled={!!preset} required>
+              <select className="field" name="publish-target" value={target} onChange={(e) => { setTarget(e.target.value); setService(""); setRules([]); }} disabled={!!preset} required>
                 <option value="" disabled>{t("Choose")}</option>
                 {choices?.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}
               </select>
@@ -636,6 +729,7 @@ export function PublishDialog({ preset, managed, onClose, start }: { preset?: Pu
             {admin && <label className="chk"><input type="checkbox" name="publish-admin" checked={adminChoice} onChange={(e) => setAdminChoice(e.target.checked)} required />{t("Port {port} administers a machine. Yes, publish it to everyone without a sign-in in front.", { port: targetPort })}</label>}
           </fieldset>
           {!layer4 && <SignInDefault limited={limited} value={signIn} onChange={setSignIn} name="publish-sign-in" />}
+          {!layer4 && <PathsChoice rules={pathRules} onRules={setRules} groups={pathGroups} onGroups={setPathGroups} closed={closed} askable={managed && !guarded} name="publish-paths" />}
           {!layer4 && (
             <>
               <label className="chk"><input type="checkbox" name="publish-https" checked={https} onChange={(e) => setHttps(e.target.checked)} />{t("The target answers over HTTPS itself (such as Proxmox on port 8006)")}</label>

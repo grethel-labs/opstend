@@ -391,6 +391,13 @@ keys. Use an image you built or trust. Its digest fixes what runs; OpsTend scans
 known vulnerabilities like every running image and offers no updates for it. With a
 reverse proxy of your own, none of this section holds: OpsTend seals nothing there.
 
+**Administration pages.** An adapter can name paths that should not be open to the internet,
+and publishing blocks them unless a person chooses otherwise
+([closed paths](publishing.md#closed-paths)). The entry refuses other spellings of such a
+path too, also with path parameters or backslashes. It cannot know what an application
+reads into a path beyond that (a path it decodes twice, look-alike Unicode characters, or
+a header that names another one): the application's own sign-in stays necessary.
+
 **What is not there.** The entry asks people to sign in only in front of names that
 require it, through the system service Users and sign-in; it does not filter
 requests (no web application firewall) and does not limit how often an address may ask.

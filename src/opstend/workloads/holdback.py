@@ -58,7 +58,7 @@ def proxy_wait(names: str) -> str:
 
 def _kept() -> list[tuple[Callable[[dict[str, Any]], bool], str, Callable[[str], Any]]]:
     """(whether the adapter says it, the node feature it needs, why not yet)."""
-    from opstend.entry import guard
+    from opstend.entry import guard, paths
     from opstend.workloads.catalog import (
         APPLY_FEATURE,
         HASH_FEATURE,
@@ -73,6 +73,15 @@ def _kept() -> list[tuple[Callable[[dict[str, Any]], bool], str, Callable[[str],
             lambda names: tr(
                 "Update OpsTend on these nodes first: {names}. An older version would hand "
                 "an application a password in the clear instead of its hash.",
+                names=names,
+            ),
+        ),
+        (
+            lambda data: bool(data.get("closed_paths")),
+            paths.FEATURE,
+            lambda names: tr(
+                "Update OpsTend on these nodes first: {names}. An older version could not "
+                "read an adapter that closes paths of a published name.",
                 names=names,
             ),
         ),
@@ -240,6 +249,14 @@ def hold_back(rt: Runtime, command: dict[str, Any]) -> None:
                         names=", ".join(old),
                     )
                 )
+        return
+    if kind == "publication":
+        from opstend.entry import paths
+
+        # A node that does not know the rules would serve the name without them.
+        before = (rt.store.get(kind, str(command.get("id"))) or {}).get("paths")
+        if data.get("paths") and not before and (old := old_nodes(rt, paths.FEATURE)):
+            raise HeldBack(paths.wait_text(old))
         return
     if kind not in ("adapter", pending.KIND):
         return

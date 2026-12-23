@@ -492,6 +492,43 @@ TOOLS: tuple[Tool, ...] = (
         changes=True,
     ),
     Tool(
+        "prepare_publication_paths",
+        "Prepare which paths a publication closes",
+        "Prepare blocking paths of a published web name (such as an administration page), "
+        "opening them only after sign-in, or opening them again. The list is complete; the "
+        "preview shows the rules before and after. A path the application's adapter wants "
+        "closed is blocked unless it is named with another mode: do that only when the "
+        "person chose it. In the local network nothing changes. Approval is required.",
+        "PUT",
+        "/api/publications/{id}/paths",
+        params={
+            "id": _id("publication"),
+            "paths": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "path": _text("Path such as /admin; what is below it is meant too."),
+                        "mode": _text("What happens there.", enum=["blocked", "sign_in", "open"]),
+                    },
+                    "required": ["path", "mode"],
+                    "additionalProperties": False,
+                },
+                "maxItems": 32,
+                "description": "The complete new list of rules.",
+            },
+            "path_groups": {
+                "type": "array",
+                "items": _text("Group name at the sign-in provider."),
+                "maxItems": 32,
+                "description": "Who may pass where a path asks for sign-in; empty: anyone who can sign in.",
+            },
+        },
+        required=("id", "paths"),
+        role=Role.OPERATOR,
+        changes=True,
+    ),
+    Tool(
         "prepare_application_egress",
         "Prepare an outbound allowlist change",
         "Add exact hosts to a production application's allowlist. Inspect its current "

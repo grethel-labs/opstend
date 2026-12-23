@@ -38,6 +38,9 @@ settings:
   - {name: sso_client_id, service: app, label: Client ID, type: string, env: SSO_CLIENT_ID}
   - {name: sso_client_secret, service: app, label: Client secret, type: secret, env: SSO_CLIENT_SECRET, help: The secret client-key-add printed once.}
   - {name: sso_only, service: app, label: Only sign-in through the sign-in service, type: boolean, default: true, env: SSO_ONLY, help: "Switches off the login with e-mail address and master password at the server (it applies only when SSO is on). The master password stays: it still encrypts the vault."}
+# The apps need nothing below it; whoever administers does so from the local network.
+closed_paths:
+  - {service: app, port: 80, path: /admin, label: Admin page}
 resources: {cpus: 0.5, memory_mb: 768, storage_gb: 2}
 network:
   egress: allowlist
@@ -49,8 +52,10 @@ tests:
 backup_paths: [/data]
 notes:
   - >-
-    If settings were ever saved on the admin page, Vaultwarden keeps a password of its own
-    in its data (config.json), which wins over the one set here.
+    The admin page (/admin) is blocked under a public name unless you choose otherwise when
+    publishing; at the application's address in the local network it stays reachable. If
+    settings were ever saved on that page, Vaultwarden keeps a password of its own in its
+    data (config.json), which wins over the one set here.
   - >-
     The second service holds Bitwarden's command-line client for OpsTend. It opens no port,
     and it signs in nowhere until OpsTend is given an account of its own.

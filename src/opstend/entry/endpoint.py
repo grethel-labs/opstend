@@ -31,6 +31,45 @@ BRIDGES = tuple(ipaddress.IPv4Network(n) for n in ("172.17.0.0/16", "10.88.0.0/1
 GONE = ("removed", "expired", "draft")
 
 
+# A path as a rule names it: plain segments, so that one spelling means one place.
+PATH = r"/[A-Za-z0-9._~-]+(?:/[A-Za-z0-9._~-]+)*"
+
+
+def path_of(value: str) -> str:
+    """A path as it is kept, without a slash at its end; ValueError for any other text."""
+    import re
+
+    path = value.strip().rstrip("/")
+    if (
+        len(path) > 200
+        or not re.fullmatch(PATH, path)
+        or any(s in (".", "..") for s in path.split("/"))
+    ):
+        raise ValueError(
+            tr(
+                "{path} is not a path: it starts with a slash and has letters, digits, dots, "
+                "dashes and underscores, such as /admin.",
+                path=value[:80],
+            )
+        )
+    return path
+
+
+class PathRule(BaseModel):
+    """What a published name does with a path and everything below it: `blocked`,
+    `sign_in` (people sign in first) or `open` (chosen knowingly)."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    path: str
+    mode: Literal["blocked", "sign_in", "open"] = "blocked"
+
+    @field_validator("path")
+    @classmethod
+    def _path(cls, value: str) -> str:
+        return path_of(value)
+
+
 class SignIn(BaseModel):
     """Whether people must sign in through the identity slot before the entry lets them
     through, and which groups may. Empty `groups`: anyone who can sign in."""
