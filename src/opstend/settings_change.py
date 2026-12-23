@@ -26,7 +26,17 @@ from typing import TYPE_CHECKING, Any, cast
 from pydantic import ValidationError
 
 from opstend.api.auth import RANK
-from opstend.core.jobs import PERSON, TERMINAL, Context, Job, JobError, JobState, Kept, Step
+from opstend.core.jobs import (
+    PERSON,
+    TERMINAL,
+    Context,
+    Job,
+    JobError,
+    JobState,
+    Kept,
+    Step,
+    Untouched,
+)
 from opstend.i18n import joined, tr
 from opstend.settings_connections import CONNECT
 from opstend.settings_index import (
@@ -468,8 +478,18 @@ class _Change:
             raise JobError(str(exc)) from exc
         self.rt.publish({"type": "settings", "group": c.group.key})
 
+    async def _ready(self, params: dict[str, Any]) -> Change:
+        """The change, checked and tried again; until here nothing is written."""
+        try:
+            c = self.change(params)
+            c.new = _checked(self.rt, c.group, c.subject, c.new)
+            await c.group.ready(self.rt, c.new, c.secrets)
+        except (JobError, Refused) as exc:
+            raise Untouched(str(exc)) from exc
+        return c
+
     async def run(self, params: dict[str, Any], ctx: Context) -> dict[str, Any]:
-        c = self.change(params)
+        c = await self._ready(params)
         before = self._now(c, params["set"])
         by = ctx.job.approved_by or ctx.job.requested_by
         await self._save(c, Saving(by=by, secrets=c.secrets, in_person=params["in_person"],

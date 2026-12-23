@@ -280,7 +280,6 @@ class OwnService(Connection):
             await vulndata.scan_soon(rt)
             rt.audit.record(how.by, "vulnerability_data.none", vulndata.TARGET)
             return
-        await self.ready(rt, new, how.secrets)
         if key := how.secrets.get(SERVICE_KEY):
             await vulndata.put_key(rt, key)
         await vulndata.save(rt, vulndata.Settings(provider="external", **new))

@@ -135,6 +135,7 @@
  "A step failed. Check the target; manual follow-up may be needed.": "Un paso ha fallado. Revisa el destino; puede hacer falta una intervención manual.",
  "A step failed. Completed steps were rolled back.": "Un paso ha fallado. Los pasos completados se han revertido.",
  "A step failed. Its change was taken back; nothing is left to do.": "Un paso falló. Su cambio se ha deshecho; no queda nada que hacer.",
+ "A step failed. Nothing was changed.": "Un paso ha fallado. No se ha cambiado nada.",
  "A step failed. What the completed steps changed stays in place. Check the target.": "Un paso ha fallado. Lo que cambiaron los pasos completados se mantiene. Revisa el destino.",
  "A storage location can be a backup target only once.": "Una ubicación de almacenamiento solo puede ser destino de copia una vez.",
  "A test must expect an answer that shows the software works, not {codes}": "Una prueba debe esperar una respuesta que demuestre que el software funciona, no {codes}",

@@ -174,6 +174,12 @@ class TookBack(JobError):
     raises `JobError`."""
 
 
+class Untouched(JobError):
+    """A step failed before it changed anything, and its action knows so (a check before
+    the first write said no). The job says that nothing was changed, unless something else
+    in it did. Whoever is not sure raises `JobError`."""
+
+
 class StepFailed(RuntimeError):
     """A step that failed with something to show: `output` is kept on the step, as the
     result of a step that worked is (the logs of a sandbox that did not work, say).
@@ -599,6 +605,7 @@ class Engine:
                 await self._abandoned(job)
                 return job
             action = self.registry.get(step.action)
+            again = step.started_at is not None  # it ran before, on a node that stopped
             step.state = StepState.RUNNING
             step.started_at = datetime.now(UTC)
             await self._save(job)
@@ -672,6 +679,7 @@ class Engine:
                     ctx,
                     failed=(step, made or {}) if undo else None,
                     took_back=isinstance(exc, TookBack),
+                    untouched=isinstance(exc, Untouched) and made is None and not again,
                 )
                 return job
             step.finished_at = datetime.now(UTC)
@@ -696,6 +704,7 @@ class Engine:
         ctx: Context,
         failed: tuple[Step, dict[str, Any]] | None = None,
         took_back: bool = False,
+        untouched: bool = False,
     ) -> None:
         rolled, kept = True, False
         if failed is not None:
@@ -734,6 +743,8 @@ class Engine:
             job.message = tr(
                 "A step failed. What the completed steps changed stays in place. Check the target."
             )
+        elif untouched and not completed:
+            job.message = tr("A step failed. Nothing was changed.")
         else:
             job.message = tr("A step failed. Check the target; manual follow-up may be needed.")
         await self._save(job)

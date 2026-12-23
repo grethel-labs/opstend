@@ -197,6 +197,7 @@ def test_an_own_service_that_stopped_answering_is_not_saved(web: Any, monkeypatc
     monkeypatch.setattr(vulndata, "test", down)
     done = approve(web, job)
     assert done["state"] == "failed" and "does not answer" in str(done)
+    assert done["message"] == "A step failed. Nothing was changed."
     assert web.get("/api/vulnerability-data").json()["provider"] == "none"
     assert web.rt.store.get("secret", vulndata.KEY) is None
     assert web.rt.store.list(settings_change.WAITING) == []
@@ -215,7 +216,8 @@ def test_another_key_that_could_not_be_tried_leaves_the_one_in_use(
     monkeypatch.setattr(vulndata, "test", fine)
     job = waits(web, web.put(OWN, json={**SERVICE, "key": "k" * 30}))
     monkeypatch.setattr(vulndata, "test", answers)  # the service does not know that key
-    assert approve(web, job)["state"] == "failed"
+    done = approve(web, job)
+    assert (done["state"], done["message"]) == ("failed", "A step failed. Nothing was changed.")
     now = web.get("/api/vulnerability-data").json()
     assert (now["provider"], now["address"]) == ("external", SERVICE["address"])
     assert web.rt.store.get("secret", vulndata.KEY) == before
@@ -442,7 +444,9 @@ def test_a_sealed_value_goes_with_its_job(client: Any, monkeypatch: Any, end: st
             raise settings_change.Refused("It cannot be saved.")
 
         monkeypatch.setattr(settings_change.GROUPS["sources"], "save", refused)
-        assert approve(client, job)["state"] == end
+        done = approve(client, job)
+        assert done["state"] == end
+        assert "manual follow-up" in done["message"], "saving had begun: nobody knows"
     elif end == "stale":
         other = ask(robot_admin(client), {"catalog/sources": [GITHUB | {"owner": "other"}]})
         assert approve(client, other.json())["state"] == "succeeded"
