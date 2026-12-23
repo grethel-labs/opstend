@@ -2,9 +2,11 @@
 .setting-name { display: grid; gap: 2px; min-width: 0; }
 .setting-name > :is(b, label) { font-weight: 650; }
 .setting .help { color: var(--look-muted); font-size: 0.875rem; }
-.setting-value { display: grid; gap: 6px; justify-items: start; min-width: 0; }
+.setting-value { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; justify-items: start; min-width: 0; }
 .setting-more { display: flex; flex-wrap: wrap; gap: 8px; }
 .secret-dots { letter-spacing: 3px; font-weight: 700; }
 /* the mark of a row reaches over the edge of its words */
 .setting[data-mark] { padding-inline: 8px; margin-inline: -8px; }
 @media (max-width: 699px) { .setting { grid-template-columns: minmax(0, 1fr); } }
+/* the drawn box stands after the native one and would take its clicks */
+.setting .tick > input { z-index: 1; }

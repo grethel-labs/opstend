@@ -1,7 +1,9 @@
 import type { SettingSpec } from "../components/AppControls";
+import { Choice } from "../elements";
 import { useT } from "../lib";
 import { personOf, type Subscriptions } from "../subscriptions/model";
 import { choices, TYPED, useHolderLabel } from "./Binding";
+import "./config.css";
 
 /** The services an adapter takes from a subscription, each with its settings. */
 export function subscribedServices(settings: SettingSpec[]): Map<string, SettingSpec[]> {
@@ -49,16 +51,11 @@ export function InstallBindings({ services, subs, bindings, onBind }: Props) {
             <span>
               <b>{service?.name ?? id}</b> · {settings.map((s) => s.label).join(", ")}
             </span>
-            <label className="lbl small">{t("Use")}
-              <select className="field" name={`install-bind-${id}`} value={bound} onChange={(e) => onBind(id, e.target.value)}>
-                {options.map((o) => (
-                  <option key={o.holder} value={o.holder} disabled={!o.has}>
-                    {label(o.holder, o.mine, true)}{o.has ? "" : ` (${t("no entry yet")})`}
-                  </option>
-                ))}
-                <option value={TYPED}>{t("Type it instead")}</option>
-              </select>
-            </label>
+            <Choice id={`install/bindings/${id}`} name={t("Use")} field={`install-bind-${id}`} value={bound} onChange={(holder) => onBind(id, holder)}
+              options={[
+                ...options.map((o) => ({ value: o.holder, name: label(o.holder, o.mine, true) + (o.has ? "" : ` (${t("no entry yet")})`), disabled: !o.has })),
+                { value: TYPED, name: t("Type it instead") },
+              ]} />
             {bound !== TYPED && where && found[where] && (
               <span className="muted">{found[where]}</span>
             )}

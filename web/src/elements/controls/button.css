@@ -13,3 +13,6 @@
 /* Long labels (French, Italian, Spanish) wrap on a phone instead of pushing the page wider. */
 @media (max-width: 600px) { .btn { white-space: normal; max-width: 100%; text-align: start; } }
 @media (forced-colors: active) { .btn.primary { border-width: 2px; } }
+/* the whole button is the place to tap for the file */
+.file-pick { position: relative; cursor: pointer; }
+.file-pick input { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer; }

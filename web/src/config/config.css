@@ -1,0 +1,35 @@
+/* The tab Settings and secrets: the values in one column, what is around them beside it. */
+.cfg-layout { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr) minmax(260px, 340px); align-items: start; }
+@media (max-width: 1099px) { .cfg-layout { grid-template-columns: minmax(0, 1fr); } }
+.cfg .setting + .setting { border-top: 1px solid var(--look-line); }
+.cfg .setting.fixed b, .cfg .setting.fixed .cfg-value { color: var(--look-muted); }
+.cfg .setting-value .fbox { width: 100%; }
+.cfg-lock { display: flex; gap: 4px; align-items: flex-start; }
+.cfg-lock svg { flex: none; margin-top: 2px; }
+.cfg-origin { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; min-width: 0; }
+.cfg-targets { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 2px 12px; min-width: 0; }
+.cfg-origin > * { min-width: 0; max-width: 100%; }
+.cfg-targets li { min-width: 0; overflow-wrap: anywhere; }
+.cfg-name { display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; overflow-wrap: normal; word-break: normal; }
+.cfg-name.env { white-space: nowrap; }
+.cfg-name.path { white-space: normal; }
+.cfg-value { overflow-wrap: anywhere; }
+.cfg-changes { margin: 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: 2px 14px; }
+/* what needs a person lies on the yellow note */
+.cfg-note-box .card { background: var(--look-note); }
+.cfg-binding select { max-width: 100%; }
+.cfg-note { display: inline; overflow-wrap: anywhere; }
+.install-bindings { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--look-line); }
+.install-bindings h3 { margin: 0; }
+/* a way on its own line is something to tap */
+.cfg-note-box .text-link { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; }
+/* as wide as its column, so that a long name is cut there and not the page made wider */
+.cfg .setting-value > .help { justify-self: stretch; min-width: 0; }
+.cfg .cfg-targets { max-width: 100%; }
+/* many origins stand in rows of three, so the first setting stays near the top */
+@container (min-width: 601px) {
+  .cfg-where .flow-stage { grid-template-columns: repeat(auto-fit, minmax(min(140px, 100%), 1fr)); align-items: stretch; }
+  .cfg-where .flow-stage:first-child { flex-grow: 1.4; }
+  .cfg-where .drawn-box { padding-block: 6px; }
+}
+@container (min-width: 900px) { .cfg-where .flow-stage:first-child { grid-template-columns: repeat(3, minmax(0, 1fr)); } }

@@ -1,0 +1,4 @@
+/* what an application's overview offers: its settings and its commands */
+.app-settings .setting + .setting { border-top: 1px solid var(--look-line); }
+.app-command { display: grid; gap: 4px; padding: 10px 18px; width: 100%; min-width: 0; }
+.app-command code { overflow-wrap: anywhere; }
