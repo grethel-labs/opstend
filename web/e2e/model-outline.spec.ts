@@ -23,8 +23,11 @@ test.beforeAll(async ({ playwright, baseURL }) => {
   expect(saved.ok(), await saved.text()).toBe(true);
   if (saved.status() === 202) { // the change is a job
     const { job } = await saved.json();
-    expect((await api.post(`/api/jobs/${job.id}/approve`, { headers, data: { fingerprint: job.fingerprint } })).ok()).toBe(true);
-    await expect.poll(async () => (await (await api.get("/api/zorec/settings")).json()).settings.active).toBe(provider.id);
+    const approved = await api.post(`/api/jobs/${job.id}/approve`, { headers, data: { fingerprint: job.fingerprint } });
+    // Every worker sets the same demo up: another's newer job may have replaced this one, and
+    // that worker approves it. What counts is that the stand-in is active.
+    const why = approved.ok() ? "" : await approved.text();
+    await expect.poll(async () => (await (await api.get("/api/zorec/settings")).json()).settings.active, why).toBe(provider.id);
   }
   secrets = await known(api, headers);
   await api.dispose();
