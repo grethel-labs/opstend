@@ -1,7 +1,8 @@
 // The first enabling of a Proxmox firewall waits for a person (#713): until when, how to try
 // SSH and the web interface, and the button that says "I can get in". Without it the host
-// turns the firewall off by itself.
-import { useEffect, useState } from "react";
+// turns the firewall off by itself. How it ended stays here until this person said that they
+// saw it (#751); the server keeps that, so it is there also for a page opened only afterwards.
+import { useEffect, useRef, useState } from "react";
 import { api } from "../api";
 import { Button, Link, List, Section, Text, type ActionResult } from "../elements";
 import { useCan, useData, useLang, useT, useTn } from "../lib";
@@ -9,13 +10,95 @@ import { waitsId } from "./firewallWaits";
 
 type Waiting = { job: string; cluster: string; ready: boolean; until: string; nodes: { name: string; address: string }[]; confirmed_by: string | null };
 
+type Outcome = { job: string; cluster: string; node: string; how: "on" | "back" | "unknown"; reason: string; at: string; confirmed_by: string | null };
+
 const host = (address: string) => (address.includes(":") ? `[${address}]` : address);
 
-/** What waits, on top of the page. It asks for itself: the time runs on also while a Proxmox
+/** What waits and what ended, on top of the page. It asks for itself: the time runs on also while a Proxmox
  * system does not answer and the rest of the page has nothing to show. */
 export function FirewallWaits() {
   const { data, reload } = useData<Waiting[]>("/api/proxmox/firewall-waiting", ["tick", "job"]);
-  return <>{data?.map((w) => <FirewallWaiting key={w.job} waiting={w} onSaid={reload} />)}</>;
+  return (
+    <>
+      {data?.map((w) => <FirewallWaiting key={w.job} waiting={w} onSaid={reload} />)}
+      <FirewallOutcomes />
+    </>
+  );
+}
+
+function useHeadline() {
+  const t = useT();
+  return (how: Outcome["how"]) =>
+    how === "on" ? t("The firewall stays on")
+    : how === "back" ? t("The firewall was taken back")
+    : t("Did the firewall stay on?");
+}
+
+function FirewallOutcomes() {
+  const { data, reload } = useData<Outcome[]>("/api/proxmox/firewall-outcomes", ["tick", "job"]);
+  const headline = useHeadline();
+  const list = useRef<HTMLDivElement>(null);
+  // The button goes with what was seen: the keyboard goes on to the next one, else to the page.
+  const next = (job: string) => {
+    const all = list.current?.querySelectorAll('[data-testid="firewall-ended"]') ?? [];
+    const i = data?.findIndex((o) => o.job === job) ?? 0;
+    const other = (all[i + 1] ?? all[i - 1])?.querySelector<HTMLElement>("button");
+    const main = document.getElementById("main");
+    if (!other) main?.setAttribute("tabindex", "-1");
+    (other ?? main)?.focus();
+    reload();
+  };
+  return (
+    <>
+      {/* There before the news arrives, so that a screen reader says it. */}
+      <p className="sr-only" role="status">{data?.map((o) => `${o.cluster}: ${headline(o.how)}`).join(". ")}</p>
+      {data?.length ? <div className="stack" ref={list}>{data.map((o) => <FirewallOutcome key={o.job} outcome={o} onSeen={() => next(o.job)} />)}</div> : null}
+    </>
+  );
+}
+
+function FirewallOutcome({ outcome, onSeen }: { outcome: Outcome; onSeen: () => void }) {
+  const t = useT();
+  const lang = useLang();
+  const headline = useHeadline();
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState("");
+  const { cluster, node, how, reason } = outcome;
+  const id = `pve-ended-${outcome.job}`;
+  const when = `${node ? `${cluster} · ${node}` : cluster} · ${new Date(outcome.at).toLocaleString(lang, { dateStyle: "medium", timeStyle: "short" })}`;
+  const what = how === "on" ? (outcome.confirmed_by ? t("{person} confirmed, and OpsTend still got in.", { person: outcome.confirmed_by }) : "")
+    : how === "back" ? reason
+    : t("OpsTend cannot say whether the firewall is still on. Look at the job. {reason}", { reason });
+
+  async function seen(): Promise<ActionResult> {
+    setBusy(true);
+    setProblem("");
+    try {
+      await api.post(`/api/proxmox/firewall/${encodeURIComponent(cluster)}/jobs/${encodeURIComponent(outcome.job)}/seen`, {});
+      onSeen();
+      return { ok: true };
+    } catch (e) {
+      const said = String((e as Error).message);
+      setProblem(said);
+      return { ok: false, reason: said };
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Section id={id} name={headline(how)} data-testid="firewall-ended">
+      <div className="stack">
+        <Text id={`${id}/when`} name={t("Where and when")} value={when}><p className="muted">{when}</p></Text>
+        {what && <Text id={`${id}/what`} name={t("What happened")} value={what}><p className={how === "on" ? undefined : "field-why bad"}>{what}</p></Text>}
+        {problem && <div role="alert"><Text id={`${id}/problem`} name={t("That did not work")} value={problem}><p className="field-why bad">{problem}</p></Text></div>}
+        <div className="row">
+          <Button id={`${id}/seen`} name={t("I have seen this")} effect="change" by="person" call="POST /api/proxmox/firewall/{}/jobs/{}/seen" busy={busy} onPress={seen} />
+          <Link id={`${id}/job`} name={t("Open the job")} look="plain" to={`/jobs/${outcome.job}`} />
+        </div>
+      </div>
+    </Section>
+  );
 }
 
 function FirewallWaiting({ waiting, onSaid }: { waiting: Waiting; onSaid: () => void }) {

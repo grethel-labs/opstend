@@ -455,6 +455,10 @@
    "required": [],
    "body": []
   },
+  "GET /api/proxmox/firewall-outcomes": {
+   "required": [],
+   "body": []
+  },
   "GET /api/proxmox/firewall-waiting": {
    "required": [],
    "body": []
@@ -2029,6 +2033,13 @@
    ]
   },
   "POST /api/proxmox/firewall/{cluster_id}/jobs/{job_id}/confirm": {
+   "required": [
+    "path:cluster_id",
+    "path:job_id"
+   ],
+   "body": []
+  },
+  "POST /api/proxmox/firewall/{cluster_id}/jobs/{job_id}/seen": {
    "required": [
     "path:cluster_id",
     "path:job_id"
