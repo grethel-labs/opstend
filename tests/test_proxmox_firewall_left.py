@@ -120,6 +120,10 @@ async def test_what_stayed_is_offered_once_and_taken_away_when_approved(tmp_path
         before.options, before.rules, before.ipsets,
     )  # fmt: skip
     assert notes(house) == []
+    for _ in range(3):  # later rounds offer nothing
+        offers, _unread = await firewall_left.survey(house.rt)
+        await reconciler.act(reconciler.propose(Observations(firewall_left=offers)))
+    assert house.rt.engine.list(open_only=True) == []
 
 
 async def test_what_was_changed_since_stays_and_says_why(tmp_path, monkeypatch):
