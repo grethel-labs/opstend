@@ -24,7 +24,7 @@ from typing import Any, NamedTuple
 from opstend.core.models import Guest, Host, HostDevice, Platform
 from opstend.deploy.spec import Exposure, PortSpec, ServiceSpec
 from opstend.i18n import tr, trn
-from opstend.workloads import ingress, requirements
+from opstend.workloads import hashed, ingress, requirements
 from opstend.workloads.models import (
     ENTRY_LINK,
     SCOPES,
@@ -477,6 +477,7 @@ class Command:
     argv: list[str]
     describe: str
     stdin_secret: str | None = None  # secret id whose value goes to stdin
+    stdin_hashed: bool = False  # not the value itself but its hash (`workloads.hashed`)
     stdin_text: str | None = None  # non-secret stdin (config files)
     undo: list[str] | None = None
     undo_stdin: str | None = None
@@ -986,6 +987,7 @@ def podman_plan(
                     tr("Create data volume {name}", name=v.name),
                 )
             )
+    as_hash = hashed.variables(w)
     for env, secret_id in sorted(w.secrets.items()):
         name = f"opstend-{w.id}-{env.lower()}"
         plan.append(
@@ -993,6 +995,7 @@ def podman_plan(
                 ["podman", "secret", "create", name, "-"],
                 tr("Store secret {name}", name=env),
                 stdin_secret=secret_id,
+                stdin_hashed=env in as_hash,
                 undo=["podman", "secret", "rm", name],
                 creates=name,
             )

@@ -3293,6 +3293,7 @@
   "adapter:Setting.default",
   "adapter:Setting.env",
   "adapter:Setting.generate",
+  "adapter:Setting.hash",
   "adapter:Setting.help",
   "adapter:Setting.label",
   "adapter:Setting.name",

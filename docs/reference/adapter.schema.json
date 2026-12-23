@@ -1431,6 +1431,19 @@
             }
           ],
           "default": null
+        },
+        "hash": {
+          "anyOf": [
+            {
+              "const": "argon2id",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Hash"
         }
       },
       "required": [

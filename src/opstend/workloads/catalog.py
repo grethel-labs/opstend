@@ -64,6 +64,7 @@ class Target(Model):
 
 APPLY_FEATURE = "adapter-setting-apply"  # in a node's feature list: it calls `apply`
 SUBSCRIPTION_FEATURE = "adapter-setting-subscription"  # it reads `subscription`
+HASH_FEATURE = "adapter-setting-hash"  # it hands over a `hash` instead of the password
 
 
 class Apply(Model):
@@ -102,11 +103,21 @@ class Setting(Model):
     apply: Apply | None = None
     # Filled from a subscription credential of the household or a person.
     subscription: Subscription | None = None
+    # Secrets only: the application is given this hash of the value (a PHC string), never
+    # the value itself (`opstend.workloads.hashed`).
+    hash: Literal["argon2id"] | None = None
 
     @model_validator(mode="after")
     def _new_keys_are_sound(self) -> Setting:
         if self.apply is not None and self.template:
             raise ValueError(f"setting {self.name}: apply is not allowed on a composed secret")
+        if self.hash is not None and (
+            self.type != SettingType.SECRET or not self.targets() or self.template or self.apply
+        ):
+            raise ValueError(
+                f"setting {self.name}: hash is for a secret that is passed on as a variable, "
+                "neither composed nor through an action"
+            )
         found = self.subscription
         if found is not None:
             if self.generate or self.template:
@@ -123,7 +134,7 @@ class Setting(Model):
         """Written as before the keys existed unless it uses them: a node of an earlier
         version reads stored adapters strictly."""
         data: dict[str, Any] = handler(self)
-        for key in ("apply", "subscription"):
+        for key in ("apply", "subscription", "hash"):
             if data.get(key) is None:
                 data.pop(key, None)
         return data
@@ -767,6 +778,7 @@ def _source_of(spec: Any, origin: str | None) -> SourceBuild | None:
 
 __all__ = [
     "APPLY_FEATURE",
+    "HASH_FEATURE",
     "SUBSCRIPTION_FEATURE",
     "Adapter",
     "AdapterStatus",

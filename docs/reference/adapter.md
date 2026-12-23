@@ -450,6 +450,7 @@ fleet, an adapter that says any of this is not stored; update that node first.
 | `template` | string |  | Secrets only: composed from other settings, e.g. `postgres://app:{db_password}@db/app` |
 | `apply` | Apply |  | An action of the adapter that passes the value on to software that keeps it in its own database: called after the health checks with `{"value": ...}` on stdin (see *How a value reaches the application*). Not on a composed secret. Node feature `adapter-setting-apply` |
 | `subscription` | Subscription |  | Filled from a subscription credential of the household or a person. Every field but `username` makes the setting a secret. Node feature `adapter-setting-subscription` |
+| `hash` | `argon2id` |  | Only `argon2id`, on a secret with a variable: the application is given this hash of the value (a PHC string), never the value itself (see *How a value reaches the application*). Node feature `adapter-setting-hash` |
 
 ### SmokeTest
 

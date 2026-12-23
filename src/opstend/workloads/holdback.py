@@ -59,9 +59,23 @@ def proxy_wait(names: str) -> str:
 def _kept() -> list[tuple[Callable[[dict[str, Any]], bool], str, Callable[[str], Any]]]:
     """(whether the adapter says it, the node feature it needs, why not yet)."""
     from opstend.entry import guard
-    from opstend.workloads.catalog import APPLY_FEATURE, PROGRAMS_FEATURE, SUBSCRIPTION_FEATURE
+    from opstend.workloads.catalog import (
+        APPLY_FEATURE,
+        HASH_FEATURE,
+        PROGRAMS_FEATURE,
+        SUBSCRIPTION_FEATURE,
+    )
 
     return [
+        (
+            lambda data: _setting_says(data, "hash"),
+            HASH_FEATURE,
+            lambda names: tr(
+                "Update OpsTend on these nodes first: {names}. An older version would hand "
+                "an application a password in the clear instead of its hash.",
+                names=names,
+            ),
+        ),
         (
             lambda data: _setting_says(data, "apply"),
             APPLY_FEATURE,
@@ -168,9 +182,13 @@ def _setting_keys() -> list[tuple[str, str]]:
     """(key of a setting, the node feature it needs). An installed application keeps the
     keys in its definition (`Workload.definition`); a node that does not know them could
     not read it, nor do what they ask."""
-    from opstend.workloads.catalog import APPLY_FEATURE, SUBSCRIPTION_FEATURE
+    from opstend.workloads.catalog import APPLY_FEATURE, HASH_FEATURE, SUBSCRIPTION_FEATURE
 
-    return [("apply", APPLY_FEATURE), ("subscription", SUBSCRIPTION_FEATURE)]
+    return [
+        ("apply", APPLY_FEATURE),
+        ("subscription", SUBSCRIPTION_FEATURE),
+        ("hash", HASH_FEATURE),
+    ]
 
 
 def hold_back(rt: Runtime, command: dict[str, Any]) -> None:

@@ -178,6 +178,7 @@ from opstend.workloads import (
 from opstend.workloads import updates as app_versions
 from opstend.workloads.catalog import (
     APPLY_FEATURE,
+    HASH_FEATURE,
     PROGRAMS_FEATURE,
     SUBSCRIPTION_FEATURE,
     Adapter,
@@ -228,6 +229,7 @@ FEATURES = [
     SUBSCRIPTION_FEATURE,
     APPLY_FEATURE,
     ingress.PROXY_FEATURE,
+    HASH_FEATURE,
 ]
 if tlsgroups.hybrid_available():
     FEATURES.append(tlsgroups.FEATURE)
