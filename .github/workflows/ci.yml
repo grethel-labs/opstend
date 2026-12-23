@@ -204,6 +204,9 @@ jobs:
           ENTRY_HOST: "1"
           ENTRY_LOGS: "1"
         run: uv run pytest -m entry -n 0 tests/integration/test_entry_host.py -v -s --durations=5
+      - name: No test asked for an image that is not listed
+        if: ${{ !cancelled() }}
+        run: scripts/ci/test-registry.sh --missing /tmp/test-registry/data
 
   rehearsal:
     needs: changes
@@ -227,6 +230,9 @@ jobs:
         env:
           ENTRY_HOST: "1"
         run: uv run pytest -m entry -n 0 tests/integration/test_rehearsal_host.py -v -s --durations=5
+      - name: No test asked for an image that is not listed
+        if: ${{ !cancelled() }}
+        run: scripts/ci/test-registry.sh --missing /tmp/test-registry/data
 
   build-from-source:
     needs: changes
@@ -251,6 +257,9 @@ jobs:
           BUILD_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
           BUILD_REPOSITORY: ${{ github.server_url }}/${{ github.repository }}
         run: uv run pytest -m entry -n 0 tests/integration/test_build_host.py -v -s --durations=5
+      - name: No test asked for an image that is not listed
+        if: ${{ !cancelled() }}
+        run: scripts/ci/test-registry.sh --missing /tmp/test-registry/data
 
   docs:
     name: Documentation

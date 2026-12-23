@@ -167,6 +167,7 @@ def test_every_docker_hub_image_of_the_host_tests_is_served_on_the_runner():
     """A job on a real host fetches docker.io from a registry that holds exactly these
     images (scripts/ci/test-registry.sh): one that the code names and the list lacks
     would fail there, so it is noticed here first."""
+    from opstend.security import images as scans
     from opstend.workloads import ingress, plan
     from opstend.workloads.backends import podman
     from opstend.workloads.catalog import load_builtin
@@ -174,6 +175,8 @@ def test_every_docker_hub_image_of_the_host_tests_is_served_on_the_runner():
     catalog = load_builtin()
     named = {catalog[name].services[0].image for name in ("caddy", "whoami")}
     named |= {podman.PROBE_IMAGE, plan.EGRESS_PROXY_IMAGE, ingress.IMAGE}
+    scanner, pinned = scans.TRIVY.split("@")
+    assert listed_images()[scanner] == pinned
     containerfile = (ROOT / "tests/integration/source-build/Containerfile").read_text()
     named |= set(re.findall(r"^FROM (\S+)", containerfile, re.MULTILINE))
     images = listed_images()
@@ -190,7 +193,10 @@ def test_the_host_jobs_get_their_images_before_their_tests():
             i for i, s in enumerate(steps) if s.get("uses") == "./.github/actions/test-images"
         )
         run = next(i for i, s in enumerate(steps) if test in s.get("run", ""))
-        assert images < run, name
+        checked = next(
+            i for i, s in enumerate(steps) if "test-registry.sh --missing" in s.get("run", "")
+        )
+        assert images < run < checked, name
 
 
 RETRY = ROOT / "scripts/ci/retry.sh"

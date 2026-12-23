@@ -7,3 +7,4 @@ docker.io/traefik/whoami:v1.11 sha256:4f90b33ddca9c4d4f06527070d6e503b16d71016ed
 docker.io/curlimages/curl:8.16.0 sha256:5a91ea0c9c3ee27b4abe657b68cf6bf0676afa13b236b3bda34283cb3924d4f6
 docker.io/ubuntu/squid:6.6-24.04_edge sha256:d588976774988e439af518940316004280dec80772c19af1cc33ae39afa5d2eb
 docker.io/library/haproxy:3.2.28-alpine sha256:dd5340fef0abf70f93ca70a5ee34de0463aed10e014491d70451401a6c90574b
+docker.io/aquasec/trivy:0.76.2 sha256:6fa071ef8daa2e58b90cbf1710bedca91adbb3bf98693533226f442035b836a6
