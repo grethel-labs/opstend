@@ -169,9 +169,12 @@ export function ApiAccess() {
           <Choice id={asked("kind")} name={t("For")} field="token-kind" value={kind} onChange={(v) => chooseKind(v as "api" | "ai")}
             options={[{ value: "api", name: t("Scripts (REST API)") }, { value: "ai", name: t("An AI program (MCP)") }]} />
           <Choice id={asked("role")} name={t("Rights")} field="token-role" value={role} onChange={setRole} options={Object.entries(offered).map(([value, name]) => ({ value, name }))} />
-          {readsOnly && <Switch id={asked("only")} name={t("Only the list of web applications")} field="token-only" on={only} onChange={setOnly}>
-            {t("Only the list of web applications")} <span className="small muted">{t("For a start page or bookmarks: the token reads that list and nothing else.")}</span>
-          </Switch>}
+          {readsOnly && <div>
+            <Switch id={asked("only")} name={t("Only the list of web applications")} field="token-only" on={only} onChange={setOnly} />
+            <Text id={asked("only-what")} name={t("Only the list of web applications")} value={t("For a start page or bookmarks: the token reads that list and nothing else.")}>
+              <p className="muted small">{t("For a start page or bookmarks: the token reads that list and nothing else.")}</p>
+            </Text>
+          </div>}
           <Choice id={asked("days")} name={t("Valid for")} field="token-days" value={String(days)} onChange={(v) => setDays(Number(v))}
             options={[...[7, 90, 365].map((n) => ({ value: String(n), name: tn("{n} day", "{n} days", n, { n }) })), { value: "0", name: t("does not expire") }]} />
           {role !== "viewer" && <Choice id={asked("host-grant")} name={t("Host management grant")} field="host-operation" value={operation} onChange={(v) => setOperation(v as HostGrant["operation"] | "")}

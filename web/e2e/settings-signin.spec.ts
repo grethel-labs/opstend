@@ -48,6 +48,9 @@ test("what is asked for a new token is no setting; a start page's token is offer
   expect(await only()).toBe(false);
   expect(await invoke(tab, "api/new-token/role", "select", "viewer")).toEqual({ ok: true });
   expect(await only()).toBe(true);
+  // The explanation is plain text beside the switch: inside it, it would be drawn in handwriting.
+  await expect(tab.locator('[data-el="api/new-token/only"]').locator("xpath=ancestor-or-self::label")).toHaveText("Only the list of web applications");
+  expect((await index(tab)).find((e) => e.id === "api/new-token/only-what")?.value).toBe("For a start page or bookmarks: the token reads that list and nothing else.");
   expect(await invoke(tab, "api/new-token/kind", "select", "ai")).toEqual({ ok: true });
   expect(await only()).toBe(false);
 });
