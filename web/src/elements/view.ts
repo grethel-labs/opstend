@@ -114,6 +114,14 @@ export class PageView {
     for (const from of this.register.clear(owner, id, kind)) this.draw(from);
   };
 
+  /** Bring an element into view and mark it, for a link that points at it. */
+  reveal = (id: string): boolean => {
+    const node = this.register.place(id);
+    if (!node || !this.mark(id, "important", undefined, "guide")) return false;
+    node.scrollIntoView({ block: "center" });
+    return true;
+  };
+
   private draw(id: string) {
     const node = this.register.place(id);
     if (node) show(node, id, this.register.marksOn(id), this.say);

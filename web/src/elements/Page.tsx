@@ -3,6 +3,7 @@ import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef,
 import { pauseWhileHidden } from "../look/motion";
 import { ONLINE_DEMO } from "../mode";
 import type { ElementSpec } from "./types";
+import { followLinks } from "./links";
 import { PageView, ROOT } from "./view";
 
 declare global {
@@ -57,6 +58,8 @@ export function Page({ children }: { children: ReactNode }) {
       visible();
     };
   }, [page]);
+  // After the listener above: it takes away the marks of the page a person left.
+  useEffect(() => followLinks(page), [page]);
   useLayoutEffect(() => (ONLINE_DEMO || navigator.webdriver ? expose(page) : undefined), [page]);
   const place = useMemo(() => ({ page, parent: ROOT }), [page]);
   return <Place.Provider value={place}>{children}</Place.Provider>;
