@@ -1,9 +1,10 @@
 import { useState } from "react";
 import { api } from "../api";
 import { Copy } from "../components/Copy";
-import { Icon } from "../components/Icon";
-import { Card, Dialog, Empty, Loading } from "../components/ui";
+import { Loading } from "../components/ui";
+import { Button, Dialog, Field, Link, List, Section, Setting, State, Text, type ActionResult } from "../elements";
 import { useCan, useData, useLang, useSession, useT, when, useTn } from "../lib";
+import { useSettings } from "./settings/draft";
 
 type HostGrant = { operation: "add" | "edit" | "remove"; target: string };
 type AppGrant = { operation: "start" | "stop" | "restart" | "backup" | "configure"; application: string; host?: string; fields?: string[] };
@@ -76,7 +77,7 @@ export function ApiAccess() {
   const { data: scopedApp } = useData<{ adapter?: { settings: { name: string; label: string; type: string; template?: string | null }[] } }>(appOperation === "configure" && application ? `/api/workloads/${encodeURIComponent(application)}` : null, [application]);
   const [created, setCreated] = useState<Made | null>(null);
   const [error, setError] = useState<string | null>(null);
-  if (!isAdmin) return <Card title="API"><p className="muted">{t("Only administrators can manage API tokens.")}</p></Card>;
+  if (!isAdmin) return <Section id="api" name="API"><Text id="api/only-administrators" name="API" quiet>{t("Only administrators can manage API tokens.")}</Text></Section>;
   if (!data) return <Loading />;
   const roles: Record<string, string> = { viewer: t("Read only"), operator: t("Operate: also run jobs"), admin: t("Administer: also add hosts and change settings") };
   const aiRoles: Record<string, string> = { viewer: t("Look only"), operator: t("Look and prepare changes (you approve them)") };
@@ -98,7 +99,7 @@ export function ApiAccess() {
   const grantApplication = role === "operator" && !operation && appOperation;
   const installed = (apps ?? []).filter((x) => x.environment === "production" && ["running", "stopped"].includes(x.state));
 
-  async function create() {
+  async function create(): Promise<ActionResult> {
     setError(null);
     try {
       const r = await api.post<{ token: string }>("/api/tokens", {
@@ -114,87 +115,83 @@ export function ApiAccess() {
       setApplication("");
       setFields([]);
       reload();
+      return { ok: true };
     } catch (e) {
-      setError(String((e as Error).message));
+      const reason = (e as Error).message;
+      setError(reason);
+      return { ok: false, reason };
     }
   }
-  const revoke = (id: string) => api.del(`/api/tokens/${id}`).then(reload, (e) => setError(String(e.message)));
+  async function revoke(id: string): Promise<ActionResult> {
+    setError(null);
+    try {
+      await api.del(`/api/tokens/${id}`);
+      reload();
+      return { ok: true };
+    } catch (e) {
+      const reason = (e as Error).message;
+      setError(reason);
+      return { ok: false, reason };
+    }
+  }
+  const missing = (!name.trim() && t("Give it a name."))
+    || (role !== "viewer" && operation && !target.trim() && t("Say which host the grant is for."))
+    || (grantApplication && !installed.some((x) => x.id === application) && t("Choose an application"))
+    || (grantApplication === "configure" && fields.length === 0 && t("Choose at least one setting the token may change."));
+  const asked = (id: string) => `api/new-token/${id}`;
 
   return (
     <>
-      <Card title={t("API tokens")} sub={t("For scripts, automation, `opstend apply` and AI programs. A token never has more rights than the person who created it.")} flush>
-        {data.length === 0 ? <Empty>{t("No API tokens yet.")}</Empty> : data.map((x) => (
-          <div key={x.id} className="item"><div className="row between">
-            <div style={{ minWidth: 0 }}>
-              <b>{x.name}</b> {x.kind === "ai" && <span className="pill plain">{t("AI access")}</span>} {x.expired && <span className="pill bad plain">{t("expired")}</span>}
-              <span className="sub">{(x.kind === "ai" ? aiRoles : roles)[x.role] ?? x.role} · {x.created_by} · {x.expires ? t("until {date}", { date: new Date(x.expires * 1000).toLocaleDateString(lang) }) : t("does not expire")} · {when(new Date(x.created_at * 1000).toISOString(), lang)}</span>
-              {x.host_grants?.map((grant) => <span className="sub" key={`${grant.operation}:${grant.target}`}>{grantLabel(grant.operation)} · {grant.target}</span>)}
-              {x.application_grants?.map((grant) => <span className="sub" key={`${grant.operation}:${grant.application}`}>{appGrantLabel(grant.operation)} · {grant.application}{grant.host ? ` · ${grant.host}` : ""}{grant.fields?.length ? ` · ${grant.fields.join(", ")}` : ""}</span>)}
-            </div>
-            <button className="btn small danger" onClick={() => revoke(x.id)}>{t("Revoke")}</button>
-          </div></div>
-        ))}
-      </Card>
-      <Card title={t("New token")}>
-        <form className="row wrap" onSubmit={(e) => { e.preventDefault(); create(); }}>
-          <label className="lbl" style={{ flex: 1, minWidth: 180 }}>{t("Name")}<input className="field" name="token-name" value={name} onChange={(e) => setName(e.target.value)} placeholder="backup-script" /></label>
-          <label className="lbl">{t("For")}<select className="field" name="token-kind" value={kind} onChange={(e) => chooseKind(e.target.value as "api" | "ai")}>
-            <option value="api">{t("Scripts (REST API)")}</option><option value="ai">{t("An AI program (MCP)")}</option>
-          </select></label>
-          <label className="lbl">{t("Rights")}<select className="field" name="token-role" value={role} onChange={(e) => setRole(e.target.value)}>{Object.entries(offered).map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select></label>
-          <label className="lbl">{t("Valid for")}<select className="field" name="token-days" value={days} onChange={(e) => setDays(Number(e.target.value))}>
-            <option value={7}>{tn("{n} day", "{n} days", 7, { n: 7 })}</option><option value={90}>{tn("{n} day", "{n} days", 90, { n: 90 })}</option><option value={365}>{tn("{n} day", "{n} days", 365, { n: 365 })}</option><option value={0}>{t("does not expire")}</option>
-          </select></label>
-          {role !== "viewer" && <div className="row wrap">
-            <label className="lbl">{t("Host management grant")}
-              <select className="field" name="host-operation" value={operation} onChange={(e) => setOperation(e.target.value as HostGrant["operation"] | "")}>
-                <option value="">{t("None")}</option>
-                {(["add", "edit", "remove"] as const).map((op) => <option key={op} value={op}>{grantLabel(op)}</option>)}
-              </select>
-            </label>
-            {operation && <label className="lbl">{operation === "add" ? t("SSH address") : t("Cluster node ID")}
-              <input className="field" name="host-target" value={target} onChange={(e) => setTarget(e.target.value)} />
-            </label>}
-          </div>}
-          {role === "operator" && !operation && <div className="row wrap">
-            <label className="lbl">{t("Application maintenance grant")}
-              <select className="field" name="application-operation" value={appOperation} onChange={(e) => setAppOperation(e.target.value as AppGrant["operation"] | "")}>
-                <option value="">{t("None")}</option>
-                {(["start", "stop", "restart", "backup", "configure"] as const).map((op) => <option key={op} value={op}>{appGrantLabel(op)}</option>)}
-              </select>
-            </label>
-            {appOperation && <label className="lbl">{t("Application")}
-              <select className="field" name="application-grant-target" value={application} onChange={(e) => { setApplication(e.target.value); setFields([]); }}>
-                <option value="">{t("Choose an application")}</option>
-                {installed.map((x) => <option key={x.id} value={x.id}>{x.name} · {x.id}</option>)}
-              </select>
-            </label>}
-            {grantApplication === "configure" && application && <fieldset className="stack">
-              <legend>{t("Settings this token may change")}</legend>
-              {(scopedApp?.adapter?.settings ?? []).filter((setting) => setting.type !== "secret" && !setting.template).map((setting) => (
-                <label key={setting.name} className="chk">
-                  <input type="checkbox" checked={fields.includes(setting.name)} onChange={(e) => setFields(e.target.checked ? [...fields, setting.name] : fields.filter((field) => field !== setting.name))} />
-                  {setting.label}
-                </label>
-              ))}
-            </fieldset>}
-          </div>}
-          <button className="btn primary" disabled={!name.trim() || Boolean(role !== "viewer" && operation && !target.trim()) || Boolean(grantApplication && !installed.some((x) => x.id === application)) || (grantApplication === "configure" && fields.length === 0)}><Icon name="plus" size={14} />{t("Create token")}</button>
+      <Section id="api/tokens-part" name={t("API tokens")} sub={t("For scripts, automation, `opstend apply` and AI programs. A token never has more rights than the person who created it.")}>
+        <List id="api/tokens" name={t("API tokens")} items={data} idOf={(x) => x.id} nameOf={(x) => x.name} empty={t("No API tokens yet.")}>
+          {(x) => (
+            <>
+              <div className="settings-entry">
+                <span><b>{x.name}</b> {x.kind === "ai" && <State tone="plain">{t("AI access")}</State>} {x.expired && <State tone="bad">{t("expired")}</State>}</span>
+                <span className="small muted">{(x.kind === "ai" ? aiRoles : roles)[x.role] ?? x.role} · {x.created_by} · {x.expires ? t("until {date}", { date: new Date(x.expires * 1000).toLocaleDateString(lang) }) : t("does not expire")} · {when(new Date(x.created_at * 1000).toISOString(), lang)}</span>
+                {x.host_grants?.map((grant) => <span className="small muted" key={`${grant.operation}:${grant.target}`}>{grantLabel(grant.operation)} · {grant.target}</span>)}
+                {x.application_grants?.map((grant) => <span className="small muted" key={`${grant.operation}:${grant.application}`}>{appGrantLabel(grant.operation)} · {grant.application}{grant.host ? ` · ${grant.host}` : ""}{grant.fields?.length ? ` · ${grant.fields.join(", ")}` : ""}</span>)}
+              </div>
+              <Button id={`api/tokens/${x.id}/revoke`} name={t("Revoke")} look="danger" small effect="change" by="person" call="DELETE /api/tokens/{}" onPress={() => revoke(x.id)} />
+            </>
+          )}
+        </List>
+      </Section>
+      <Section id="api/new-token" name={t("New token")}>
+        <form className="settings-rows" onSubmit={(e) => { e.preventDefault(); if (!missing) void create(); }}>
+          <Field id={asked("name")} name={t("Name")} field="token-name" value={name} onChange={setName} placeholder="backup-script" />
+          <Setting id={asked("kind")} name={t("For")} type="choice" field="token-kind" value={kind} onChange={(v) => chooseKind(v as "api" | "ai")}
+            options={[{ value: "api", name: t("Scripts (REST API)") }, { value: "ai", name: t("An AI program (MCP)") }]} />
+          <Setting id={asked("role")} name={t("Rights")} type="choice" field="token-role" value={role} onChange={setRole} options={Object.entries(offered).map(([value, name]) => ({ value, name }))} />
+          <Setting id={asked("days")} name={t("Valid for")} type="choice" field="token-days" value={String(days)} onChange={(v) => setDays(Number(v))}
+            options={[...[7, 90, 365].map((n) => ({ value: String(n), name: tn("{n} day", "{n} days", n, { n }) })), { value: "0", name: t("does not expire") }]} />
+          {role !== "viewer" && <Setting id={asked("host-grant")} name={t("Host management grant")} type="choice" field="host-operation" value={operation} onChange={(v) => setOperation(v as HostGrant["operation"] | "")}
+            options={[{ value: "", name: t("None") }, ...(["add", "edit", "remove"] as const).map((op) => ({ value: op, name: grantLabel(op) }))]} />}
+          {role !== "viewer" && operation && <Setting id={asked("host")} name={operation === "add" ? t("SSH address") : t("Cluster node ID")} type="text" field="host-target" value={target} onChange={setTarget} />}
+          {role === "operator" && !operation && <Setting id={asked("application-grant")} name={t("Application maintenance grant")} type="choice" field="application-operation" value={appOperation} onChange={(v) => setAppOperation(v as AppGrant["operation"] | "")}
+            options={[{ value: "", name: t("None") }, ...(["start", "stop", "restart", "backup", "configure"] as const).map((op) => ({ value: op, name: appGrantLabel(op) }))]} />}
+          {role === "operator" && !operation && appOperation && <Setting id={asked("application")} name={t("Application")} type="choice" field="application-grant-target" value={application} onChange={(v) => { setApplication(v); setFields([]); }}
+            options={[{ value: "", name: t("Choose an application") }, ...installed.map((x) => ({ value: x.id, name: `${x.name} · ${x.id}` }))]} />}
+          {grantApplication === "configure" && application && <Setting id={asked("fields")} name={t("Settings this token may change")} type="list" value={fields} onChange={setFields}
+            options={(scopedApp?.adapter?.settings ?? []).filter((setting) => setting.type !== "secret" && !setting.template).map((setting) => ({ value: setting.name, name: setting.label }))} />}
+          <div className="settings-more">
+            <Button id={asked("create")} name={t("Create token")} look="primary" icon="plus" effect="change" by="person" call="POST /api/tokens" submit disabled={missing || false} onPress={create} />
+          </div>
         </form>
-        {error && <div className="banner warn">{error}</div>}
-      </Card>
+        {error && <Text id="api/why" name={t("Why nothing changed")} value={error}><div className="banner warn small" role="alert">{error}</div></Text>}
+      </Section>
       <McpCard origin={origin} />
       <AgentsCard taken={data.map((x) => x.name)} onCreated={(token, system) => { setCreated({ token, kind: "ai", hermes: system === "hermes", paperclip: system === "paperclip" }); reload(); }} />
       <TokenReach />
-      <Card title={t("Use the API")}>
+      <Section id="api/use" name={t("Use the API")}>
         <div className="stack small">
           <Copy value={`curl -H "Authorization: Bearer $OPSTEND_TOKEN" ${origin}/api/hosts`} label="curl" />
           <Copy value={`opstend apply -f cluster.yaml --url ${origin}`} label="opstend apply" />
-          <p className="muted"><a href="/api/openapi.json" target="_blank" rel="noreferrer">{t("Machine-readable description (OpenAPI)")}</a> · <a href="https://github.com/grethel-labs/opstend/blob/main/docs/reference/api.md" target="_blank" rel="noreferrer">{t("API reference")}</a></p>
+          <p className="muted"><Link id="api/use/openapi" name={t("Machine-readable description (OpenAPI)")} href="/api/openapi.json" /> · <Link id="api/use/reference" name={t("API reference")} href="https://github.com/grethel-labs/opstend/blob/main/docs/reference/api.md" /></p>
         </div>
-      </Card>
-      <Dialog open={created !== null} onClose={() => setCreated(null)} title={t("Your new token")} footer={<button className="btn primary" onClick={() => setCreated(null)}>{t("I saved it")}</button>}>
-        <div className="stack" data-testid="new-token">
+      </Section>
+      <Dialog id="api/made" name={t("Your new token")} open={created !== null} onClose={() => setCreated(null)} footer={<Button id="api/made/saved" name={t("I saved it")} look="primary" effect="draft" by="person" onPress={() => setCreated(null)} />}>
+        <div className="stack" data-testid="new-token" data-zorec-private="">
           <p className="small">{t("Copy it now. It cannot be shown again.")}</p>
           {created && <Copy value={created.token} label={created.kind === "ai" ? t("AI access") : t("API token")} />}
           {created?.hermes && <HermesSteps origin={origin} token={created.token} />}
@@ -217,18 +214,31 @@ export function ApiAccess() {
  * Only a person in the web app can change this, so a token never allows itself. */
 function TokenReach() {
   const t = useT();
+  const { entries } = useSettings();
   const { data, reload } = useData<{ connection_codes_and_automation: boolean }>("/api/tokens/settings", []);
   const [error, setError] = useState<string | null>(null);
-  if (!data) return null;
-  const change = (allowed: boolean) => {
+  const entry = entries?.get("api/token-rights");
+  if (!data || !entry) return null;
+  const allowed = data.connection_codes_and_automation;
+  async function change(): Promise<ActionResult> {
     setError(null);
-    api.put("/api/tokens/settings", { connection_codes_and_automation: allowed }).then(reload, (e) => setError(String(e.message)));
-  };
+    try {
+      await api.put("/api/tokens/settings", { connection_codes_and_automation: !allowed });
+      reload();
+      return { ok: true };
+    } catch (e) {
+      const reason = (e as Error).message;
+      setError(reason);
+      return { ok: false, reason };
+    }
+  }
   return (
-    <Card title={t("What tokens may do")} sub={t("Connection codes for new nodes and the automation policy are changed in the web app. Allow it for scripts that add nodes or switch automation.")}>
-      <label className="chk"><input type="checkbox" name="tokens-join-and-automation" checked={data.connection_codes_and_automation} onChange={(e) => change(e.target.checked)} />{t("Administrator tokens may make connection codes and change the automation policy")}</label>
-      {error && <div className="banner warn">{error}</div>}
-    </Card>
+    <Section id="api/rights" name={t("What tokens may do")} sub={t("Connection codes for new nodes and the automation policy are changed in the web app. Allow it for scripts that add nodes or switch automation.")}>
+      <Setting id={entry.id} name={entry.name} type="read" value={allowed ? t("Allowed") : t("Not allowed")}>
+        <Button id={`${entry.id}/${allowed ? "forbid" : "allow"}`} name={allowed ? t("Do not allow") : t("Allow")} effect="change" by="person" call="PUT /api/tokens/settings" onPress={change} />
+      </Setting>
+      {error && <Text id="api/rights/why" name={t("Why nothing changed")} value={error}><div className="banner warn small" role="alert">{error}</div></Text>}
+    </Section>
   );
 }
 
@@ -237,31 +247,33 @@ function AgentsCard({ taken, onCreated }: { taken: string[]; onCreated: (token: 
   const t = useT();
   const [role, setRole] = useState("viewer");
   const [error, setError] = useState<string | null>(null);
-  async function connect(system: "hermes" | "paperclip") {
+  async function connect(system: "hermes" | "paperclip"): Promise<ActionResult> {
     setError(null);
     let name: string = system;
     for (let n = 2; taken.includes(name); n++) name = `${system}-${n}`;
     try {
       const r = await api.post<{ token: string }>("/api/tokens", { name, role, days: 90, kind: "ai" });
       onCreated(r.token, system);
+      return { ok: true };
     } catch (e) {
-      setError(String((e as Error).message));
+      const reason = (e as Error).message;
+      setError(reason);
+      return { ok: false, reason };
     }
   }
   return (
-    <Card title={t("Agent systems: Hermes Agent, Paperclip and others")} sub={t("Zorec works as an infrastructure agent inside other agent systems. They ask it questions or hand it tasks over MCP or A2A; changes become jobs that you approve here.")}>
+    <Section id="api/agents" name={t("Agent systems: Hermes Agent, Paperclip and others")} sub={t("Zorec works as an infrastructure agent inside other agent systems. They ask it questions or hand it tasks over MCP or A2A; changes become jobs that you approve here.")}>
       <div className="stack small" data-testid="agent-systems">
-        <div className="row wrap">
-          <label className="lbl">{t("Rights")}<select className="field" name="agent-role" value={role} onChange={(e) => setRole(e.target.value)}>
-            <option value="viewer">{t("Look only")}</option><option value="operator">{t("Look and prepare changes (you approve them)")}</option>
-          </select></label>
-          <button className="btn primary" onClick={() => connect("hermes")}><Icon name="plus" size={14} />{t("Connect Hermes Agent")}</button>
-          <button className="btn" onClick={() => connect("paperclip")}><Icon name="plus" size={14} />{t("Connect Paperclip")}</button>
+        <Setting id="api/agents/role" name={t("Rights")} type="choice" field="agent-role" value={role} onChange={setRole}
+          options={[{ value: "viewer", name: t("Look only") }, { value: "operator", name: t("Look and prepare changes (you approve them)") }]} />
+        <div className="settings-more">
+          <Button id="api/agents/hermes" name={t("Connect Hermes Agent")} look="primary" icon="plus" effect="change" by="person" call="POST /api/tokens" onPress={() => connect("hermes")} />
+          <Button id="api/agents/paperclip" name={t("Connect Paperclip")} icon="plus" effect="change" by="person" call="POST /api/tokens" onPress={() => connect("paperclip")} />
         </div>
         <p className="muted">{t("This creates an AI access for 90 days and shows what to paste into Hermes. Other agent systems use the same access: Claude Code, Codex and any program that speaks MCP or A2A.")}</p>
-        {error && <div className="banner warn">{error}</div>}
+        {error && <Text id="api/agents/why" name={t("Why nothing changed")} value={error}><div className="banner warn small" role="alert">{error}</div></Text>}
       </div>
-    </Card>
+    </Section>
   );
 }
 
@@ -270,7 +282,6 @@ function HermesSteps({ origin, token }: { origin: string; token: string }) {
   const t = useT();
   const { session } = useSession();
   const { data: cert } = useData<Certificate>("/api/web-certificate");
-  const download = cert ? `data:application/x-pem-file;charset=utf-8,${encodeURIComponent(cert.pem)}` : "";
   let shown = 0;
   const step = () => `${++shown}. `;
   return (
@@ -280,7 +291,7 @@ function HermesSteps({ origin, token }: { origin: string; token: string }) {
       {cert && (
         <>
           <p className="small">{step()}{t("Save OpsTend's certificate as ~/.hermes/opstend.crt, so that Hermes trusts this address:")}</p>
-          <div className="row wrap"><a className="btn small" download="opstend.crt" href={download}>{t("Download certificate")}</a></div>
+          <CertificateButton pem={cert.pem} />
         </>
       )}
       <p className="small">{step()}{t("Add this to ~/.hermes/config.yaml:")}</p>
@@ -298,7 +309,6 @@ function PaperclipSteps({ origin, token }: { origin: string; token: string }) {
   const t = useT();
   const { session } = useSession();
   const { data: cert } = useData<Certificate>("/api/web-certificate");
-  const download = cert ? `data:application/x-pem-file;charset=utf-8,${encodeURIComponent(cert.pem)}` : "";
   let shown = 0;
   const step = () => `${++shown}. `;
   return (
@@ -308,7 +318,7 @@ function PaperclipSteps({ origin, token }: { origin: string; token: string }) {
       {cert && (
         <>
           <p className="small">{step()}{t("Save OpsTend's certificate as /etc/opstend-paperclip/opstend.crt:")}</p>
-          <div className="row wrap"><a className="btn small" download="opstend.crt" href={download}>{t("Download certificate")}</a></div>
+          <CertificateButton pem={cert.pem} />
         </>
       )}
       <p className="small">{step()}{t("Install the connector:")}</p>
@@ -322,19 +332,28 @@ function PaperclipSteps({ origin, token }: { origin: string; token: string }) {
   );
 }
 
+/** Saves OpsTend's certificate as a file. */
+function CertificateButton({ pem, at = "api/made/certificate" }: { pem: string; at?: string }) {
+  const t = useT();
+  const save = () => {
+    const link = Object.assign(document.createElement("a"), { download: "opstend.crt", href: `data:application/x-pem-file;charset=utf-8,${encodeURIComponent(pem)}` });
+    link.click();
+  };
+  return <div className="settings-more"><Button id={at} name={t("Download certificate")} small effect="look" onPress={save} /></div>;
+}
+
 /** How AI programs connect, and what they need to trust the connection. */
 function McpCard({ origin }: { origin: string }) {
   const t = useT();
   const { data: cert } = useData<Certificate>("/api/web-certificate");
-  const download = cert ? `data:application/x-pem-file;charset=utf-8,${encodeURIComponent(cert.pem)}` : "";
   return (
-    <Card title={t("AI programs (MCP)")} sub={t("OpsTend speaks the Model Context Protocol, in its current version and the earlier ones. An AI can look and, if you allow it, prepare jobs. It can never approve one and never sees a secret.")}>
+    <Section id="api/mcp" name={t("AI programs (MCP)")} sub={t("OpsTend speaks the Model Context Protocol, in its current version and the earlier ones. An AI can look and, if you allow it, prepare jobs. It can never approve one and never sees a secret.")}>
       <div className="stack small">
         <Copy value={`${origin}/mcp`} label={t("MCP address")} />
         {cert && (
           <>
             <p>{t("OpsTend's certificate is self-signed, so the program must be told to trust it. Programs based on Node, such as Claude Code, read it from the variable NODE_EXTRA_CA_CERTS.")}</p>
-            <div className="row wrap"><a className="btn small" download="opstend.crt" href={download}>{t("Download certificate")}</a></div>
+            <CertificateButton pem={cert.pem} at="api/mcp/certificate" />
             {!cert.covers && (
               <div className="banner warn">
                 <div>
@@ -347,6 +366,6 @@ function McpCard({ origin }: { origin: string }) {
           </>
         )}
       </div>
-    </Card>
+    </Section>
   );
 }

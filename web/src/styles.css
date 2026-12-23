@@ -373,3 +373,4 @@ section[data-testid^="section-"] h2 { margin-bottom: 2px; }
 .settings-rows > div + div { border-top: 1px solid var(--line); }
 /* three ways beside each other also on a narrow phone */
 @media (max-width: 599px) { .settings-rows .chips { gap: 6px; } .settings-rows .chips button { padding-inline: 10px; font-size: 1rem; } }
+.settings-entry { display: grid; gap: 4px; flex: 1; min-width: 0; overflow-wrap: anywhere; }

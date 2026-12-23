@@ -518,8 +518,9 @@ test("API tokens are shown once and can be revoked", async ({ page }) => {
   await page.locator('input[name="token-name"]').fill("backup-script");
   await page.getByRole("button", { name: "Create token" }).click();
   await expect(page.getByTestId("new-token").getByTestId("copy-value")).toContainText("ot_");
+  expect(await page.evaluate(() => JSON.stringify((window as any).page.index()))).not.toContain("ot_");
   await page.getByRole("button", { name: "I saved it" }).click();
-  const row = page.locator(".item", { hasText: "backup-script" });
+  const row = page.locator('[data-el^="api/tokens/"].line', { hasText: "backup-script" });
   await expect(row).toContainText("Operate");
   await row.getByRole("button", { name: "Revoke" }).click();
   await expect(row).toHaveCount(0);
@@ -538,7 +539,7 @@ test("an AI program gets its own access, which cannot be an administrator", asyn
   await expect(shown).toContainText("claude mcp add --transport http opstend");
   await expect(shown).toContainText("/mcp");
   await page.getByRole("button", { name: "I saved it" }).click();
-  const row = page.locator(".item", { hasText: "assistant" });
+  const row = page.locator('[data-el^="api/tokens/"].line', { hasText: "assistant" });
   await expect(row).toContainText("AI access");
   await row.getByRole("button", { name: "Revoke" }).click();
   await expect(row).toHaveCount(0);
@@ -557,7 +558,7 @@ test("Hermes Agent gets an AI access that looks, and the steps to paste", async 
   await expect(steps).toContainText("a2a_agents:");
   await expect(steps).toContainText("opstend-hermes-plugin.tar.gz");
   await page.getByRole("button", { name: "I saved it" }).click();
-  const row = page.locator(".item", { hasText: "hermes" });
+  const row = page.locator('[data-el^="api/tokens/"].line', { hasText: "hermes" });
   await expect(row).toContainText("AI access");
   await expect(row).toContainText("Look only");
   await row.getByRole("button", { name: "Revoke" }).click();
@@ -573,7 +574,7 @@ test("Paperclip gets an AI access that looks, and the steps for the connector", 
   await expect(steps).toContainText("OPSTEND_TOKEN_FILE=/etc/opstend-paperclip/token");
   await expect(steps).toContainText("opstend_paperclip.py");
   await page.getByRole("button", { name: "I saved it" }).click();
-  const row = page.locator(".item", { hasText: "paperclip" });
+  const row = page.locator('[data-el^="api/tokens/"].line', { hasText: "paperclip" });
   await expect(row).toContainText("Look only");
   await row.getByRole("button", { name: "Revoke" }).click();
   await expect(row).toHaveCount(0);
