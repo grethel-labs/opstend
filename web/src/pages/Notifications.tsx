@@ -14,10 +14,11 @@ const PORTS: Record<string, number> = { tls: 465, starttls: 587, none: 25 };
 
 /** Where OpsTend tells your phone that it needs you. */
 export function Notifications() {
+  const t = useT();
   const isAdmin = useCan("admin");
   const { entries, error, reload } = useSettings();
   if (!isAdmin) return <BrowserPush />;
-  if (error) return <div className="banner warn">{error}</div>;
+  if (error) return <Text id="notifications/not-loaded" name={t("Problem")} value={error}><div className="banner warn" role="alert">{error}</div></Text>;
   if (!entries) return <Loading />;
   return (
     <>

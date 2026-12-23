@@ -15,6 +15,8 @@ type Props = {
   /** Said instead of the list's name and help: a page that shows one of several ways. */
   name?: string;
   help?: ReactNode;
+  /** The sentence that stands over the box: the same one is not said again below a setting. */
+  said?: string;
   /** What else follows from choosing a value, such as the usual port of an encryption. */
   after?: (value: string) => void;
   disabled?: string | false;
@@ -31,13 +33,13 @@ function chosen(entry: Entry, text: string) {
   return option ? option.value : text;
 }
 
-export function Described({ draft, id, under, options, look, disabled, field, name, help, after, ...data }: Props) {
+export function Described({ draft, id, under, options, look, disabled, field, name, help, said, after, ...data }: Props) {
   const t = useT();
   const entry = draft.entries.get(id);
   if (!entry) return null;
   const value = draft.value(id);
   const common = {
-    ...data, id, name: name ?? short(entry.name, under), help: help ?? (entry.help || undefined), disabled, field: field ?? id,
+    ...data, id, name: name ?? short(entry.name, under), help: help ?? (entry.help && entry.help !== said ? entry.help : undefined), disabled, field: field ?? id,
     edited: draft.changed.includes(id),
   };
   const offered: readonly Option[] = options ?? (entry.limits.options ?? []).map((o) => ({ value: String(o.value ?? ""), name: o.label }));

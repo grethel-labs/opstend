@@ -15,8 +15,9 @@ const EPSS_STEPS = [0.01, 0.05, 0.1, 0.2, 0.5];
 const AREAS = "automation/areas/";
 
 export function Automation() {
+  const t = useT();
   const { entries, error, reload } = useSettings();
-  if (error) return <div className="banner warn">{error}</div>;
+  if (error) return <Text id="automation/not-loaded" name={t("Problem")} value={error}><div className="banner warn" role="alert">{error}</div></Text>;
   return entries ? <Rules entries={entries} reload={reload} /> : <Loading />;
 }
 
@@ -50,21 +51,23 @@ function Rules({ entries, reload }: { entries: Map<string, Entry>; reload: () =>
   const limits = t("Loop limits");
   const security = t("Security updates");
   const own = t("What OpsTend may do on its own");
+  const onlyThen = t("Reboots and updates start only here – except for acute risk.");
+  const howOften = t("How often OpsTend may touch the same target before it asks you.");
 
   return (
     <div className="settings-automation">
-      {blocked && <div className="banner" role="note">{blocked}</div>}
+      {blocked && <Text id="automation/cut-off" name={t("Cut off from the cluster")} value={blocked}><div className="banner" role="note">{blocked}</div></Text>}
       <KillSwitch entry={entries.get("automation/kill-switch")!} draft={draft} locked={locked} />
       <Presets draft={draft} locked={locked} reload={reload} />
       <Section id="automation/areas" name={own}>
         <div className="settings-rows">{areas.map((id) => <div key={id}>{field(id, own, { look: "chips" })}</div>)}</div>
       </Section>
       <div className="grid cols-2">
-        <Section id="automation/window" name={maintenance} sub={t("Reboots and updates start only here – except for acute risk.")}>
+        <Section id="automation/window" name={maintenance} sub={onlyThen}>
           {field("automation/window/name", maintenance)}
           {field("automation/window/days", maintenance, { options: dayOptions })}
           {field("automation/window/start", maintenance)}
-          {field("automation/window/duration", maintenance)}
+          {field("automation/window/duration", maintenance, { said: onlyThen })}
           {field("automation/window/time-zone", maintenance)}
         </Section>
         <Section id="automation/security" name={security} data-testid="security-updates">
@@ -76,10 +79,10 @@ function Rules({ entries, reload }: { entries: Map<string, Entry>; reload: () =>
           </>}
           <Text id="automation/security/reboot" name={t("Reboots")} value={reboot} quiet>{reboot}</Text>
         </Section>
-        <Section id="automation/limits" name={limits} sub={t("How often OpsTend may touch the same target before it asks you.")}>
-          {field("automation/limits/changes", limits)}
-          {field("automation/limits/minutes", limits)}
-          {field("automation/limits/cooldown", limits)}
+        <Section id="automation/limits" name={limits} sub={howOften}>
+          {field("automation/limits/changes", limits, { said: howOften })}
+          {field("automation/limits/minutes", limits, { said: howOften })}
+          {field("automation/limits/cooldown", limits, { said: howOften })}
         </Section>
         <Section id="automation/safety" name={t("Backups and interruptions")}>
           {field("automation/backup-first", "")}

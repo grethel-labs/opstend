@@ -133,3 +133,32 @@ test.describe("on a phone", () => {
     expect((await tab.request.post(`/api/jobs/${waiting.id}/reject`, { headers, data: { reason: "" } })).ok()).toBe(true);
   });
 });
+
+test("a sentence that stands over a box of settings is not said again below them", async ({ page: tab }) => {
+  await settled(tab, "/settings?tab=automation");
+  for (const sentence of ["Reboots and updates start only here – except for acute risk.", "How often OpsTend may touch the same target before it asks you."])
+    await expect(tab.getByText(sentence)).toHaveCount(1);
+});
+
+test.describe("what stands in the way is in the index", () => {
+  test.use({ serviceWorkers: "block" }); // what it fetches cannot be answered by a test in every browser
+
+  for (const where of ["automation", "notifications"])
+    test(`why the ${where} page could not be loaded`, async ({ page: tab }) => {
+      await tab.route("**/api/settings/index", (route) => route.fulfill({ status: 500, json: { detail: "The list is not there." } }));
+      await settled(tab, `/settings?tab=${where}`);
+      await expect(tab.locator(`[data-el="${where}/not-loaded"]`)).toHaveText("The list is not there.");
+      expect(await tab.evaluate(async (id) => { await page.ready(); return page.find(id)?.value; }, `${where}/not-loaded`)).toBe("The list is not there.");
+    });
+
+  test("why nothing can be changed on a machine cut off from the cluster", async ({ page: tab }) => {
+    await tab.route("**/api/overview", async (route) => {
+      const response = await route.fetch();
+      const data = await response.json();
+      await route.fulfill({ response, json: { ...data, cluster: { ...data.cluster, island: { since: "2026-01-01T00:00:00Z", state_from: "2026-01-01T00:00:00Z" } } } });
+    });
+    await settled(tab, "/settings?tab=automation");
+    await expect(tab.locator('[data-el="automation/cut-off"]')).toContainText("cut off from the cluster");
+    expect(await tab.evaluate(async () => { await page.ready(); return page.find("automation/cut-off")?.value; })).toContain("cut off from the cluster");
+  });
+});
