@@ -383,6 +383,8 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `GET /api/proxmox/guests/{guest_id}/ha` | viewer | Whether a guest can fail over, and what is missing if not |
 | `POST /api/proxmox/guests/{guest_id}/ha` | operator | Preview turning high availability of a guest on or off |
 | `GET /api/proxmox/firewall/{cluster_id}` | viewer | The Proxmox firewall of one system: every level with what it holds, as read now |
+| `GET /api/proxmox/firewall-waiting` | viewer | The first enablings that wait for a person to say that they get in: the job, until when, the hosts to try, and whether OpsTend is done checking (`ready`) |
+| `POST /api/proxmox/firewall/{cluster_id}/jobs/{job_id}/confirm` | operator | A person got in with the firewall on (a job with `confirm: person`): OpsTend checks once more and then lets go of the host's timer |
 | `POST /api/proxmox/firewall/{cluster_id}/jobs` | operator | Prepare a change of the Proxmox firewall at one level (the datacenter, a node, a guest - also one OpsTend did not create) |
 | `POST /api/proxmox/firewall/{cluster_id}/check` | operator | Whether a firewall change could be prepared, and its preview - without preparing anything (for Zorec's button, before it is offered) |
 | `GET /api/hosts/{host_id}/containers` | viewer | What a Proxmox host last said about containers for applications |
@@ -3130,13 +3132,36 @@ Role: **viewer**.
 | --- | --- | --- | --- |
 | `cluster_id` | path | string | yes |
 
+### `GET /api/proxmox/firewall-waiting`
+
+The first enablings that wait for a person to say that they get in: the job,
+until when, the hosts to try, and whether OpsTend is done checking (`ready`). Also
+when the Proxmox system does not answer.
+
+Role: **viewer**.
+
+### `POST /api/proxmox/firewall/{cluster_id}/jobs/{job_id}/confirm`
+
+A person got in with the firewall on (a job with `confirm: person`): OpsTend
+checks once more and then lets go of the host's timer. Only a person signed in to
+the web app, never a token, Zorec or another AI. The answer says that it was heard;
+the job says whether the firewall stayed on.
+
+Role: **operator**.
+
+| Parameter | In | Type | Required |
+| --- | --- | --- | --- |
+| `cluster_id` | path | string | yes |
+| `job_id` | path | string | yes |
+
 ### `POST /api/proxmox/firewall/{cluster_id}/jobs`
 
 Prepare a change of the Proxmox firewall at one level (the datacenter, a node, a
 guest - also one OpsTend did not create). It does NOT run: the preview shows what
 changes rule by rule, and a person approves it. Turning a firewall on for the first
 time keeps the web interface and OpsTend reachable and is taken back by the host
-itself unless OpsTend confirms it. `management` names networks that keep access to
+itself unless it is confirmed: by OpsTend after its checks, or with `confirm: person`
+by a person who says that they get in (the default in the web app). `management` names networks that keep access to
 the hosts, `management_remove` takes some out again: at the first enabling and
 while the firewall is on.
 
@@ -3159,6 +3184,7 @@ Body (`opstend__proxmox__firewall_write__Change`):
 | `ipsets` | map to list of string |  |  |
 | `groups` | map to list of object |  |  |
 | `deadline` | integer |  |  |
+| `confirm` | `person` \\| `opstend` |  |  |
 | `management` | list of string |  |  |
 | `management_remove` | list of string |  |  |
 | `services` | list of ServiceChoice |  |  |
@@ -3171,7 +3197,8 @@ keeps management access with the change made: `networks` with the reason, `offer
 a person may want to add (networks somebody came from that have no access, and what
 the network sources know), `left_out` public addresses, `unheard` OpsTend's nodes
 that did not say who signed in there, and the `services` of the
-hosts that stay open. Empty for a guest.
+hosts that stay open. `confirm` is who
+confirms the enabling, `confirm_held` why a person cannot yet. Empty for a guest.
 
 Role: **operator**.
 
@@ -3192,6 +3219,7 @@ Body (`opstend__proxmox__firewall_write__Change`):
 | `ipsets` | map to list of string |  |  |
 | `groups` | map to list of object |  |  |
 | `deadline` | integer |  |  |
+| `confirm` | `person` \\| `opstend` |  |  |
 | `management` | list of string |  |  |
 | `management_remove` | list of string |  |  |
 | `services` | list of ServiceChoice |  |  |

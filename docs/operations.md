@@ -280,7 +280,25 @@ reason. You cannot take out the network you work from, nor one OpsTend reaches t
 from. A node has no list of its own and takes the datacenter's. The step also lists what the
 hosts serve besides OpsTend and from where it stays reachable.
 
-Through the API the same is `management` and `management_remove` of a firewall change
+**Who confirms that the firewall stays on** is chosen in the same step. In both cases OpsTend
+turns it on, checks for about two minutes that everything is still reached, and the host
+itself turns the firewall off again when nobody confirms in time:
+
+- **You** (set when you ask for it in the web app, 10 minutes, 3 to 30 possible): OpsTend then
+  waits for you. The page and the job show until when. Open SSH and the web interface of the
+  hosts from where you work and press **I can get in**. OpsTend checks once more with new
+  connections and then leaves the firewall on. If it no longer reaches a host itself, it takes
+  the firewall back even though you confirmed. Only a person signed in to the web app can
+  press the button, not an API token, Zorec or another AI.
+- **OpsTend** (5 minutes unless you change it): it confirms after its own checks. They show
+  that OpsTend still reaches the hosts, not that you do.
+
+While OpsTend waits for you, other jobs for the same Proxmox system wait too. If OpsTend
+restarts meanwhile, it goes on waiting. You can confirm yourself once every node runs an
+OpsTend version that knows this; until then the page says which nodes are missing.
+
+Through the API the same is `management` and `management_remove` of a firewall change,
+and `confirm` (`person` or `opstend`) with `deadline` in seconds
 ([reference](reference/api.md)).
 
 ## Replacing the local AI model

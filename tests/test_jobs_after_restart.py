@@ -98,6 +98,26 @@ async def test_an_interrupted_job_without_a_place_keeps_its_target(lead, monkeyp
     assert lead.ran == ["holds the place", "interrupted", "waits"]
 
 
+async def test_an_interrupted_job_that_waits_for_one_target_keeps_the_others(lead, monkeypatch):
+    """A copy under test uses one of its targets for now; the other is still half made."""
+    busy = {"host/copy"}
+    monkeypatch.setattr(lead.rt.reviews, "touching", lambda: busy)
+    touches = lead.rt._touches
+    monkeypatch.setattr(
+        lead.rt,
+        "_touches",
+        lambda job: touches(job) | ({"host/copy"} if job.title == "interrupted" else set()),
+    )
+    await lead.add("waits")
+    await lead.add("interrupted", action=GOES_ON, interrupted=True)
+    await lead.rt._adopt_jobs()
+    await lead.rounds(5)
+    assert lead.ran == []
+    busy.clear()
+    await lead.rounds()
+    assert lead.ran == ["interrupted", "waits"]
+
+
 async def test_what_does_not_go_on_ends_and_frees_its_target(lead):
     left = await lead.add("interrupted", interrupted=True)
     await lead.add("waits")

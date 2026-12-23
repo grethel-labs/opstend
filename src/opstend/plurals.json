@@ -176,6 +176,9 @@
  "The vulnerability data service has no data for {ecosystem}: nothing is known about {count} packages of {what}.": [
   "The vulnerability data service has no data for {ecosystem}: nothing is known about {count} package of {what}."
  ],
+ "This turns the firewall on. The host's agent first sets a timer ({count} minutes) that turns it off again by itself. OpsTend checks that it still reaches everything, and then waits for you: open SSH and the web interface of the hosts from your place and press “I can get in” under Systems → Proxmox clusters. Without that, the host turns the firewall off.": [
+  "This turns the firewall on. The host's agent first sets a timer ({count} minute) that turns it off again by itself. OpsTend checks that it still reaches everything, and then waits for you: open SSH and the web interface of the hosts from your place and press “I can get in” under Systems → Proxmox clusters. Without that, the host turns the firewall off."
+ ],
  "Until a person unseals it under Settings, Secrets, {count} applications cannot be installed, changed or moved; running ones keep running: {names}.": [
   "Until a person unseals it under Settings, Secrets, {count} application cannot be installed, changed or moved; if it runs, it keeps running: {names}."
  ],

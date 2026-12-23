@@ -28,6 +28,11 @@ const RULES: Rule[] = [
     reason: t("Only you can change people, their roles and their keys."),
   },
   {
+    names: ["confirm-access"],
+    calls: /^POST \/api\/proxmox\/firewall\/[^/]+\/jobs\/[^/]+\/confirm$/,
+    reason: t("Only you can say that you still get in."),
+  },
+  {
     names: ["unseal", "replace-data-key", "switch-emergency"],
     calls: /^(POST|PUT) \/api\/(secrets\/unseal(-mode)?|data-key\/replace|emergency\/switch|island\/apps\/[^/]+\/[^/]+)$/,
     reason: t("Only you can unseal the secret store, replace its key or switch the emergency mode."),

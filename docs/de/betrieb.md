@@ -292,7 +292,27 @@ arbeitest, und eines, aus dem OpsTend die Hosts erreicht, kannst du nicht heraus
 Knoten hat keine eigene Liste und nimmt die des Rechenzentrums. Der Schritt zeigt auch, was
 die Hosts außer OpsTend anbieten und von wo es erreichbar bleibt.
 
+Im selben Schritt wählst du, **wer bestätigt, dass die Firewall an bleibt**. In beiden Fällen
+schaltet OpsTend sie ein, prüft etwa zwei Minuten lang, ob noch alles erreicht wird, und der
+Host schaltet sie von selbst wieder aus, wenn niemand rechtzeitig bestätigt:
+
+- **Du** (eingestellt, wenn du sie in der Web-App einschaltest; 10 Minuten, möglich sind 3
+  bis 30): OpsTend wartet dann auf dich. Seite und Auftrag zeigen, bis wann. Öffne SSH und
+  die Weboberfläche der Hosts von deinem Platz aus und drücke **Ich komme hinein**. OpsTend
+  prüft noch einmal mit neuen Verbindungen und lässt die Firewall dann an. Erreicht es einen
+  Host selbst nicht mehr, nimmt es sie trotz deiner Bestätigung zurück. Den Knopf kann nur
+  ein in der Web-App angemeldeter Mensch drücken, kein API-Token, nicht Zorec und keine
+  andere KI.
+- **OpsTend** (5 Minuten, wenn du nichts änderst): Es bestätigt nach den eigenen Prüfungen.
+  Sie zeigen, dass OpsTend die Hosts noch erreicht, nicht dass du es tust.
+
+Solange OpsTend auf dich wartet, warten auch andere Aufträge für dasselbe Proxmox-System.
+Startet OpsTend dabei neu, wartet es danach weiter. Selbst bestätigen kannst du, sobald alle
+Knoten eine OpsTend-Version haben, die das kennt; bis dahin nennt die Seite die fehlenden
+Knoten.
+
 Über die API sind das `management` und `management_remove` einer Firewall-Änderung
+sowie `confirm` (`person` oder `opstend`) mit `deadline` in Sekunden
 ([Referenz](../reference/api.md)).
 
 ## Lokales KI-Modell ersetzen

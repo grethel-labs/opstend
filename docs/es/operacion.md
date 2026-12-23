@@ -276,6 +276,16 @@ página mientras el cortafuegos está activo, siempre con un trabajo y su vista 
 desde la que trabaja y las que necesita OpsTend no se pueden quitar. En la API son
 `management` y `management_remove` ([referencia](../reference/api.md)).
 
+En el mismo paso elige **quién confirma que el cortafuegos sigue activo**. **Usted** (así
+queda cuando lo activa en la aplicación web, 10 minutos, de 3 a 30): tras unos dos minutos de
+comprobaciones OpsTend le espera; abra SSH y la interfaz web de los hosts desde su puesto y
+pulse **Puedo entrar**. **OpsTend**: confirma tras sus propias comprobaciones, que muestran
+que aún llega a los hosts, no que llegue usted. Sin confirmación a tiempo, el host vuelve a
+desactivar el cortafuegos por sí mismo. Solo puede confirmar una persona con sesión iniciada
+en la aplicación web, nunca un token ni una IA. Durante la espera también esperan las demás
+tareas del mismo sistema Proxmox. En la API: `confirm`
+(`person` u `opstend`) y `deadline` en segundos.
+
 ## Reemplazar el modelo de IA local
 
 Los modelos que un motor puede cargar son una tabla de la instalación en marcha, guardada

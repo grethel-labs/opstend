@@ -89,7 +89,6 @@ from opstend.core.jobs import (
     JobState,
     Step,
     StepState,
-    survives_restart,
 )
 from opstend.core.models import (
     DOWN_AFTER,
@@ -126,6 +125,7 @@ from opstend.i18n import tr, trn
 from opstend.integrations import Integrations
 from opstend.network import modules as network_modules
 from opstend.onboarding.host_changes import HOST_OPERATIONS, HostChanges
+from opstend.proxmox import firewall_confirm
 from opstend.proxmox import firewall_job as pve_firewall_job
 from opstend.proxmox import on_node as pve_on_node
 from opstend.secrets import DataKey, MissingKey, Vault
@@ -237,6 +237,7 @@ FEATURES = [
     entry_paths.FEATURE,
     panel.FEATURE,
     entry_trust.FEATURE,
+    firewall_confirm.FEATURE,
 ]
 if tlsgroups.hybrid_available():
     FEATURES.append(tlsgroups.FEATURE)
@@ -622,7 +623,7 @@ class Runtime:
         out = []
         for job_id in self._active:
             job = self.engine.get(job_id)
-            if not survives_restart(job):
+            if not self.engine.survives_restart(job):
                 out.append({"id": job.id, "title": str(job.title)})
         return out
 
@@ -1810,7 +1811,9 @@ class Runtime:
                 continue
             if job.id in self._active:
                 continue
-            if (self.restart_announced or self.restart_finishing) and not survives_restart(job):
+            if (
+                self.restart_announced or self.restart_finishing
+            ) and not self.engine.survives_restart(job):
                 continue  # the restart would cut it off: it starts afterwards
             step = job.steps[0] if len(job.steps) == 1 else None
             if step and step.action in HOST_OPERATIONS and step.params.get("request_token"):
@@ -1820,10 +1823,11 @@ class Runtime:
                     await self.engine.withdraw(job.id, tr("The host management grant was revoked."))
                     continue
             touched = self._touches(job)
-            if touched & (self._busy() | held):
-                continue
-            if job.term:  # also when it finds no place in this round
+            taken = touched & (self._busy() | held)
+            if job.term:  # also when it cannot start in this round
                 held |= touched
+            if taken:
+                continue
             # An operation of the web app (on any controller) holds the location's lease.
             if any(
                 locations.lane_taken(self.store, lane.removeprefix("storage:"))

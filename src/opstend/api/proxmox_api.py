@@ -17,7 +17,7 @@ from opstend.demo import proxmox as demo
 from opstend.i18n import tr, trn
 from opstend.onboarding.proxmox import Admin, Facts, ProxmoxAdminError
 from opstend.onboarding.tasks import Progress
-from opstend.proxmox import cluster, firewall, firewall_job
+from opstend.proxmox import cluster, firewall, firewall_confirm, firewall_job
 from opstend.proxmox.firewall_write import Change, ChangeError
 from opstend.workloads.reviews.rules import in_person
 
@@ -303,6 +303,32 @@ def routes(
             }
         )
 
+    @app.get("/api/proxmox/firewall-waiting")
+    async def firewall_waiting(_: Any = Depends(viewer)) -> Any:
+        """The first enablings that wait for a person to say that they get in: the job,
+        until when, the hosts to try, and whether OpsTend is done checking (`ready`). Also
+        when the Proxmox system does not answer."""
+        return dump(firewall_confirm.waiting(rt))
+
+    @app.post("/api/proxmox/firewall/{cluster_id}/jobs/{job_id}/confirm")
+    async def firewall_confirmed(
+        cluster_id: str, job_id: str, request: Request, s: Any = Depends(operator)
+    ) -> Any:
+        """A person got in with the firewall on (a job with `confirm: person`): OpsTend
+        checks once more and then lets go of the host's timer. Only a person signed in to
+        the web app, never a token, Zorec or another AI. The answer says that it was heard;
+        the job says whether the firewall stayed on."""
+        if not in_person(request, s):
+            raise HTTPException(
+                403, tr("Only a person signed in to OpsTend can say that they get in.")
+            )
+        try:
+            return dump(
+                await firewall_confirm.confirm(rt, firewall_name(cluster_id), job_id, s.user)
+            )
+        except ValueError as exc:
+            raise HTTPException(409, str(exc)) from exc
+
     @app.post("/api/proxmox/firewall/{cluster_id}/jobs")
     async def firewall_job_of(
         cluster_id: str, body: Change, request: Request, s: Any = Depends(operator)
@@ -311,7 +337,8 @@ def routes(
         guest - also one OpsTend did not create). It does NOT run: the preview shows what
         changes rule by rule, and a person approves it. Turning a firewall on for the first
         time keeps the web interface and OpsTend reachable and is taken back by the host
-        itself unless OpsTend confirms it. `management` names networks that keep access to
+        itself unless it is confirmed: by OpsTend after its checks, or with `confirm: person`
+        by a person who says that they get in (the default in the web app). `management` names networks that keep access to
         the hosts, `management_remove` takes some out again: at the first enabling and
         while the firewall is on."""
         job, _seen = await firewall_job_for(cluster_id, body, request, s)
@@ -348,7 +375,8 @@ def routes(
         a person may want to add (networks somebody came from that have no access, and what
         the network sources know), `left_out` public addresses, `unheard` OpsTend's nodes
         that did not say who signed in there, and the `services` of the
-        hosts that stay open. Empty for a guest."""
+        hosts that stay open. `confirm` is who
+        confirms the enabling, `confirm_held` why a person cannot yet. Empty for a guest."""
         job, seen = await firewall_job_for(cluster_id, body, request, s)
         params = job.steps[0].params
         action = firewall_job.FirewallWrite(rt)

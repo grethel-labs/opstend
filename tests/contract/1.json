@@ -455,6 +455,10 @@
    "required": [],
    "body": []
   },
+  "GET /api/proxmox/firewall-waiting": {
+   "required": [],
+   "body": []
+  },
   "GET /api/proxmox/firewall/{cluster_id}": {
    "required": [
     "path:cluster_id"
@@ -1066,6 +1070,7 @@
     "add_rules",
     "aliases",
     "cluster",
+    "confirm",
     "deadline",
     "ipsets",
     "management",
@@ -1989,6 +1994,7 @@
    "body": [
     "add_rules",
     "aliases",
+    "confirm",
     "deadline",
     "groups",
     "ipsets",
@@ -2009,6 +2015,7 @@
    "body": [
     "add_rules",
     "aliases",
+    "confirm",
     "deadline",
     "groups",
     "ipsets",
@@ -2020,6 +2027,13 @@
     "scope",
     "services"
    ]
+  },
+  "POST /api/proxmox/firewall/{cluster_id}/jobs/{job_id}/confirm": {
+   "required": [
+    "path:cluster_id",
+    "path:job_id"
+   ],
+   "body": []
   },
   "POST /api/proxmox/guests/{guest_id}/ha": {
    "required": [

@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { api, type AuditEntry, type Job } from "../api";
 import { PanelResult } from "../components/Panel";
+import { waitsAt } from "../components/firewallWaits";
 import { Loading } from "../components/ui";
 import { Button, Link, List, Section, State, Text, type ActionResult } from "../elements";
 import { useCan, useData, useIsland, useLang, useT, when } from "../lib";
@@ -74,6 +75,7 @@ export function JobDetail({ id }: { id: string }) {
       return { ok: false, reason };
     }
   }
+  const waits = ["running", "verifying"].includes(j.state) ? waitsAt(j) : null;
   // A job withdrawn or rejected never ran its steps: say so, not "pending".
   const ended = j.state === "cancelled" || j.state === "rejected";
   const byPolicy = j.state === "scheduled" && j.approved_by === "policy";
@@ -97,6 +99,7 @@ export function JobDetail({ id }: { id: string }) {
       </div>
       {error && <div className="banner warn">{error}</div>}
       {j.message && <div className={`banner${["failed", "rolled_back", "rejected"].includes(j.state) ? " warn" : ""}`}>{j.message}</div>}
+      {waits && <div className="row"><Link id="confirm-access" name={t("Go to “I can get in”")} look="primary" to={waits} /></div>}
       <Section id="way" name={t("Way of the job")} title={null}>
         <JobWay job={j} events={data.events} />
       </Section>
