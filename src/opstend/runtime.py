@@ -260,14 +260,19 @@ MAX_PERSONAL = 4
 
 
 def _join_code(path: Path) -> str | None:
-    """The waiting join code, None when there is none, also one we may not look at."""
+    """The waiting join code, or None when there is none. PermissionError when we may not
+    look, at the file or at a folder on the way: then a code may well be waiting."""
     try:
         return path.read_text().strip()
-    except FileNotFoundError:
+    except (FileNotFoundError, NotADirectoryError):
         return None
+
+
+def _may_wait_for_join(path: Path) -> bool:
+    try:
+        return _join_code(path) is not None
     except PermissionError:
-        log.warning("may not look at the join code %s, going on without it", path)
-        return None
+        return True
 
 
 def _data_key(data: Path, joining: bool = False) -> tuple[DataKey, Path | None]:
@@ -368,7 +373,7 @@ class Runtime:
             self.vault = Vault(self.store, DataKey.generate())
         else:
             code = Path(config.cluster.join_token_file)
-            joining = not self.identity.exists and _join_code(code) is not None
+            joining = not self.identity.exists and _may_wait_for_join(code)
             self.vault = Vault(self.store, *_data_key(data, joining))
         self.vault.outside = secretstore.router(self)
         self.vault.nodes_ready = lambda: secretstore.nodes_ready(self)  # type: ignore[attr-defined]
@@ -1118,9 +1123,22 @@ class Runtime:
             return
         cfg = self.config
         token_file = Path(cfg.cluster.join_token_file)
+        try:
+            code = _join_code(token_file)
+        except PermissionError as exc:
+            if not self.identity.exists:
+                # Never a cluster of its own instead: the node could not join afterwards.
+                raise RuntimeError(
+                    f"OpsTend may not read the join code {token_file}. Nothing was joined "
+                    "and no cluster or key was created. Make the file and its folder readable "
+                    "for the user of the service (opstend), or remove the file to start a "
+                    "new cluster."
+                ) from exc
+            log.warning("may not read the join code %s; this node is a member", token_file)
+            code = None
         if not self.identity.exists:
             info = self.node_info(cfg.node.name)
-            if (code := _join_code(token_file)) is not None:
+            if code is not None:
                 data = await self.identity.join(code, cfg.node.id, info)
                 self.raft.voters = list(data["voters"])
                 weak = data.get("weak")
