@@ -11,11 +11,19 @@ from opstend.api.auth import hash_password
 from opstend.config import Config
 from opstend.runtime import Runtime
 from opstend.workloads import reviews
+from opstend.workloads.models import Workload
 from opstend.workloads.reviews import store
 from opstend.workloads.reviews.model import Reason, ReviewState
+from test_update_rule import ai_of
 from test_users import ADMIN_PW, PW, add, signed_in
 
 APP = "mqtt-broker"
+
+
+def token_of(client, role):
+    made = client.post("/api/tokens", json={"name": "script", "role": role, "days": 1})
+    assert made.status_code == 201, made.text
+    return TestClient(client.app, headers={"authorization": f"Bearer {made.json()['token']}"})
 
 
 @pytest.fixture
@@ -276,7 +284,7 @@ def test_nothing_is_named_while_no_review_is_cancelled(demo):
 def _waiting(rt, client, *reasons):
     review = started(rt, client)
     r = store.get(rt.store, review.id)
-    r.state, r.reasons, r.kind = ReviewState.WAITS, list(reasons), "patch"
+    r.state, r.reasons = ReviewState.WAITS, list(reasons)
     client.portal.call(store.save, rt, r)
     return r
 
@@ -322,16 +330,38 @@ def test_with_a_second_reason_it_waits_for_that_one(demo, switch, reason):
     assert "still waits" in after.note and shown["review_note"] == after.note
 
 
+@pytest.mark.parametrize("who", ["token", "zorec"])
 @pytest.mark.parametrize(("switch", "reason"), LIFTS)
-def test_a_token_switching_a_rule_on_decides_nothing(demo, switch, reason):
+def test_a_program_switching_a_rule_on_decides_nothing(demo, who, switch, reason):
     rt, client = demo
     review = _waiting(rt, client, reason)
+    robot = ai_of(client.app) if who == "zorec" else token_of(client, "admin")
     body = {"updates": "autonomous", "options": {switch: True}}
-    client.put(
-        f"/api/workloads/{APP}/update-policy", json=body, headers={"authorization": "Bearer x"}
-    )
+    r = robot.put(f"/api/workloads/{APP}/update-policy", json=body)
+    # Marked fixes are a person's to switch on; Zorec never widens what runs by itself.
+    refused = switch == "marked_fixes" or (who == "zorec" and switch == "wider_rights")
+    assert r.status_code == (403 if refused else 200), r.text
+    now = Workload.model_validate(rt.store.get("workload", APP)).update_options
+    assert getattr(now, switch) is not refused
     after = store.get(rt.store, review.id)
     assert after.state == "waits" and after.reasons == [reason] and not after.note
+
+
+def test_a_lifted_reason_still_needs_its_switch_for_the_takeover(demo):
+    rt, client = demo
+    major, wider = LIFTS[1][1], LIFTS[2][1]
+    review = _waiting(rt, client, major, wider)
+    assert review.relied_on == []  # as if the security step had not noted it
+    _switch(client, majors=True)
+    assert store.get(rt.store, review.id).state == "waits"
+    _switch(client, majors=False)
+    _switch(client, wider_rights=True)
+    after = store.get(rt.store, review.id)
+    assert after.state == "passed" and sorted(after.relied_on) == ["majors", "wider_rights"]
+    job = _takeover(rt, client, after)
+    assert not store.vouches(rt.store, job)  # major versions are switched off again
+    _switch(client, wider_rights=True, majors=True)
+    assert store.vouches(rt.store, job)
 
 
 def test_a_step_the_model_named_still_waits_and_switching_off_takes_nothing_back(demo):

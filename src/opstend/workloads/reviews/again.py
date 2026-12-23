@@ -4,7 +4,7 @@ trial. Otherwise it keeps waiting, and says why. Switching a rule off decides no
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 
 from opstend.i18n import tr
 from opstend.workloads.models import UpdateOptions, UpdatePolicy, Workload
@@ -22,6 +22,13 @@ def _lifts(reason: Reason, switched: list[str]) -> bool:
         # Only a line the keyword rules marked in a fix; a step the model named stays.
         or (reason.marked and "marked_fixes" in switched)
     )
+
+
+# The switch a lifted reason of this kind rests on (`UpdateReview.relied_on`).
+_RESTS_ON: dict[str, Literal["majors", "wider_rights"]] = {
+    "major": "majors",
+    "wider_rights": "wider_rights",
+}
 
 
 def _names(switched: list[str]) -> str:
@@ -57,6 +64,10 @@ async def switched_on(rt: Runtime, w: Workload, before: UpdateOptions, actor: st
         left = [r for r in review.reasons if r not in lifted]
         # The takeover runs by itself only while what let it pass is still on.
         review.despite_marks = review.despite_marks or any(r.marked for r in lifted)
+        for reason in lifted:
+            key = _RESTS_ON.get(reason.kind)
+            if key and key not in review.relied_on:
+                review.relied_on.append(key)
         review.reasons = left
         if left:
             review.note = tr(
