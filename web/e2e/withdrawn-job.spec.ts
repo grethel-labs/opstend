@@ -26,13 +26,13 @@ for (const lang of ["en", "de"]) {
     await page.route("**/api/jobs", (route) => route.fulfill({ json: [job] }));
     await page.route("**/api/jobs/withdrawn-1", (route) => route.fulfill({ json: { job, events: [] } }));
     await settled(page, "/jobs");
-    const row = page.getByRole("row").filter({ hasText: "Start sandbox demo" });
+    const row = page.getByRole("listitem").filter({ hasText: "Start sandbox demo" });
     await expect(row.locator(".pill")).toHaveText(word(lang, "Withdrawn"));
     await expect(row.getByTestId("job-message")).toContainText("The sandbox expired");
     await expect(row.getByTestId("job-message")).toHaveAttribute("title", REASON);
     expect((await sticksOut(page)).out).toEqual([]);
     await row.click();
-    await expect(page.locator(".steps .pill")).toHaveText(word(lang, "Not run"));
+    await expect(page.locator(".job-step .pill")).toHaveText(word(lang, "Not run"));
     await expect(page.getByText("pending", { exact: true })).toHaveCount(0);
   });
   });

@@ -12,7 +12,7 @@ type Props = Data & FormState & Pick<InputProps, "placeholder" | "autoComplete" 
   name: string;
   value: string;
   onChange: (value: string) => void;
-  type?: "text" | "search" | "number" | "email" | "url" | "tel" | "date" | "time" | "password";
+  type?: "text" | "search" | "number" | "email" | "url" | "tel" | "date" | "time" | "datetime-local" | "password";
   /** A key or token that is not hidden while it is typed: treated like a password all the same. */
   secret?: boolean;
   /** Let the language model read what is typed here (a host name); otherwise it learns only
@@ -50,7 +50,7 @@ export function Field(props: Props) {
     id, name, kind: hidden ? (type === "password" ? "password" : "secret") : "field",
     state: disabled ? "off" : value === "" ? "empty" : undefined, disabled: disabled || undefined,
     value: hidden ? undefined : value,
-    share: hidden ? "none" : share ?? (type === "number" || type === "date" || type === "time" ? "value" : "filled"),
+    share: hidden ? "none" : share ?? (type === "number" || type === "date" || type === "time" || type === "datetime-local" ? "value" : "filled"),
     actions: rest.readOnly ? [] : [{ name: hidden ? "type-secret" : "set", effect: "draft", by: hidden ? "person" : undefined, input: { type: type === "number" ? "number" : "string" }, run: set }],
   };
   const el = useElement(spec);
