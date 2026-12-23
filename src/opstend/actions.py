@@ -1879,6 +1879,10 @@ def _publication_facts(p: dict[str, Any], s: Store) -> Any:
     return {k: v for k, v in doc.items() if k not in ("status", "hsts", "i18n")}
 
 
+def _with_trust(facts: Any, trust: Any) -> Any:
+    return [facts, trust] if trust else facts
+
+
 def _guards_facts(s: Store) -> Any:
     """The identity service that was asked, and what the publications need of it."""
     from opstend.entry import guard
@@ -2024,12 +2028,17 @@ FACTS: dict[str, Callable[[dict[str, Any], Store], Any]] = {
         k: (s.get("workload", p["workload"]) or {}).get(k) for k in ("services", "host_id")
     },
     "publication.withdraw": lambda p, s: _publication_facts(p, s),
-    "publication.publish": lambda p, s: _publication_facts(p, s),
+    # With what the target is checked against, so that an approval names that certificate too.
+    "publication.publish": lambda p, s: _with_trust(
+        _publication_facts(p, s), (p.get("document") or {}).get("upstream_trust")
+    ),
     "publication.remove": lambda p, s: _publication_facts(p, s),
     "publication.sign_in": lambda p, s: _publication_facts(p, s),
     "publication.access": lambda p, s: _publication_facts(p, s),
     "publication.paths": lambda p, s: _publication_facts(p, s),
-    "publication.target_certificate": lambda p, s: _publication_facts(p, s),
+    "publication.target_certificate": lambda p, s: _with_trust(
+        _publication_facts(p, s), p["trust"]
+    ),
     # Another identity service, or another answer of it since the preview: ask again.
     "entry.guards": lambda p, s: _guards_facts(s),
     # Other updates, or other packages they would remove (apt), since the preview.

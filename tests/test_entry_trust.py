@@ -202,6 +202,14 @@ async def test_the_probe_checks_the_target_like_the_entry():
     check(argv)
 
 
+async def test_what_was_agreed_to_counts_and_not_what_the_target_shows_by_then():
+    world = https_world(held(BOX))
+    world.hosts.target = {"ok": False, "found": held(NEXT)}  # swapped after the preview
+    await service.run(world.ctx, "publication.publish", world.pub)
+    assert world.stored(PUB)["upstream_trust"]["fingerprint"] == BOX.fingerprint
+    assert transport(world)["ca"]["trusted_ca_certs"] == [trust.TargetTrust(**held(BOX)).der()]
+
+
 # --- another certificate --------------------------------------------------------------------
 
 
@@ -339,6 +347,30 @@ def test_the_preview_says_how_the_target_is_checked(client, monkeypatch):  # noq
     monkeypatch.setattr(service, "read_target", unreadable)
     refused = client.put(url, json={"check": "verify"})
     assert refused.status_code == 422 and "choose explicitly" in json.dumps(refused.json())
+
+
+def test_an_approval_names_the_certificate_and_no_route_changes_a_waiting_job(client):  # noqa: F811
+    from opstend.core.jobs import Job
+
+    body = {**GUEST, "access": ["10.20.0.0/16"], "upstream_https": True}
+    made = client.post("/api/publications", json=body).json()
+    other = client.post("/api/publications", json={**body, "upstream_check": "none"}).json()
+    assert made["fingerprint"] != other["fingerprint"]
+
+    engine = client.rt.engine
+    job: Job = engine.get(made["id"])
+    assert engine.preview_matches(job)
+    job.steps[0].params["document"]["upstream_trust"]["name"] = "someone.example.org"
+    assert not engine.preview_matches(job), "the approval would be refused"
+    changing = {
+        (method, route.path)
+        for route in client.app.routes
+        for method in getattr(route, "methods", None) or ()
+        if route.path.startswith("/api/jobs/{job_id}") and method not in ("GET", "HEAD")
+    }
+    assert changing == {
+        ("POST", f"/api/jobs/{{job_id}}/{what}") for what in ("start", "approve", "reject")
+    }, "none of them takes another document"
 
 
 def test_a_target_without_https_has_nothing_to_check(client):  # noqa: F811
