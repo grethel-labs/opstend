@@ -6,6 +6,7 @@ program: {variant: Standard}
 category: security
 homepage: https://github.com/dani-garcia/vaultwarden
 provides: [password-manager]
+web: {service: app, port: 80}
 services:
   - name: app
     # 1.37.5 has OpenID Connect sign-in built in (SSO_*); pinned by digest.

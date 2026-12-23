@@ -126,6 +126,14 @@ TOOLS: tuple[Tool, ...] = (
         items="",
     ),
     _read(
+        "list_web_apps",
+        "Services to open",
+        "Every hosted service with a web interface of its own: name, state and the address "
+        "to open it (published and in the local network).",
+        "/api/web-apps",
+        items="",
+    ),
+    _read(
         "list_applications",
         "Applications",
         "Applications OpsTend installed and looks after, with state and machine. Their "

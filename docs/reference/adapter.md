@@ -171,6 +171,7 @@ holds for a panel that says `id` or `draw` ([panel 1.1](panels.md#version-11)).
 | `forward_auth` | ForwardAuth |  | Only with `provides: [identity]`: how the public entry checks sign-in in front of a published name. `service` and `port` (offered with exposure `lan` or `public`, plain HTTP) answer; every request to a guarded name goes to `path` first, a 2xx answer lets it through with `copy_headers` added, any other answer goes back to the person; requests under `prefix` go to the identity service. The adapter also needs the actions `guard-add`, `guard-remove` and `guard-list`; see [Sign-in in front of publications](interfaces.md#sign-in-in-front-of-publications). |
 | `closed_paths` | list of ClosedPath |  | Paths of a port that should not be open to the internet by themselves, such as an administration page. Publishing the port blocks each one and everything below it, unless a person chooses otherwise; in the local network they stay reachable. Read from the catalog's version of the adapter, so it also counts for applications installed before. Needs the node feature `entry-paths` on every node; see [Closed paths](../publishing.md#closed-paths). |
 | `program` | ProgramInfo |  | Which program this adapter is a variant of. Adapters with the same `program.id` from the same place (all built in, or all from the same repository) are one tile in the catalog, and a person picks the variant while installing. Without it the adapter is a program of its own. Only a person, or a project that publishes its adapter, sets it; a model's value is dropped. Needs the node feature `adapter-programs` on every node; see [Programs and variants](../adapters.md#programs-and-variants). |
+| `web` | WebInterface |  | The port where the software serves its own pages to people in a browser: `service`, `port` (offered with exposure `lan` or `public`), `https` when the port itself speaks HTTPS, and `path` when the pages do not start at `/`. It puts the application into the list of services to open (`GET /api/web-apps`). Without it, only a published web name does; nothing is guessed from a port number. Read from the catalog's version of the adapter, so it also counts for applications installed before. |
 
 ### Actions
 
@@ -537,3 +538,12 @@ holds for a panel that says `id` or `draw` ([panel 1.1](panels.md#version-11)).
 | `path` | string | **required** | Where it appears in the container. System paths are refused. |
 | `backup` | boolean | `true` | Whether backups contain it. Set `false` only for caches. |
 | `trial` | `empty` |  | `empty`: a copy on trial (an update, a restore test) gets an empty volume instead of a copy of the application's, because the software's trial mode needs none of it (an AI engine's models). Only with `backup: false`. |
+
+### WebInterface
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `service` | string | **required** | The service with the port |
+| `port` | integer | **required** | Its container port |
+| `https` | boolean | `false` | Whether the port itself speaks HTTPS |
+| `path` | string | `"/"` | Where the pages start |

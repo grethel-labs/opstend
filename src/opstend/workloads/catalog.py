@@ -395,6 +395,18 @@ class ClosedPath(Model):
         return path_of(value)
 
 
+class WebInterface(Model):
+    """The port where the software serves its own pages to people in a browser."""
+
+    service: str = Field(min_length=1, max_length=60, description="The service with the port")
+    port: int = Field(ge=1, le=65535, description="Its container port")
+    https: bool = Field(default=False, description="Whether the port itself speaks HTTPS")
+    path: str = Field(
+        default="/", pattern=r"^/[A-Za-z0-9._~/-]{0,200}$", description="Where the pages start"
+    )
+
+
+WEB_FEATURE = "adapter-web"  # in a node's feature list: it reads `web`
 PROGRAMS_FEATURE = "adapter-programs"  # in a node's feature list: it reads `program`
 PROGRAM_ID = r"^[a-z0-9][a-z0-9-]{0,39}$"
 
@@ -467,6 +479,8 @@ class Adapter(Model):
     closed_paths: list[ClosedPath] = Field(default_factory=list, max_length=16)
     # Which program this is a variant of (see `ProgramInfo`).
     program: ProgramInfo | None = None
+    # Its own web interface, for the list of services to open (`opstend.web_apps`).
+    web: WebInterface | None = None
 
     @property
     def program_id(self) -> str:
@@ -488,6 +502,7 @@ class Adapter(Model):
             "panel",
             "forward_auth",
             "program",
+            "web",
         ):  # the same for these
             if data.get(name) is None:
                 data.pop(name, None)
@@ -513,6 +528,21 @@ class Adapter(Model):
         if port is None or port.exposure == Exposure.INTERNAL:
             raise ValueError(
                 f"forward_auth: the service {found.service} must offer port {found.port} "
+                "beyond its own network (exposure lan or public)"
+            )
+        return self
+
+    @model_validator(mode="after")
+    def _web_is_sound(self) -> Adapter:
+        if self.web is None:
+            return self
+        service = next((s for s in self.services if s.name == self.web.service), None)
+        if service is None or not any(
+            p.container == self.web.port and p.protocol == "tcp" and p.exposure != "internal"
+            for p in service.ports
+        ):
+            raise ValueError(
+                f"web: the service {self.web.service} must offer TCP port {self.web.port} "
                 "beyond its own network (exposure lan or public)"
             )
         return self
@@ -627,6 +657,8 @@ class Adapter(Model):
                 "closed_paths": True,
                 # Where it shows in the catalog is no part of what it runs.
                 "program": True,
+                # Read from the catalog by the list of services to open (`opstend.web_apps`).
+                "web": True,
                 "services": {"__all__": {"requires", "prefers"}},
             },
         )

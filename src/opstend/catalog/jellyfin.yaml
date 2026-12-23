@@ -5,6 +5,7 @@ description: Media server for films, series, music and photos.
 program: {variant: Standard}
 category: media
 homepage: https://jellyfin.org
+web: {service: server, port: 8096}
 services:
   - name: server
     image: docker.io/jellyfin/jellyfin:12.4

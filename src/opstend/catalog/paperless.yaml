@@ -5,6 +5,7 @@ description: Scans, recognizes and archives documents.
 program: {variant: Standard}
 category: office
 homepage: https://docs.paperless-ngx.com
+web: {service: web, port: 8000}
 services:
   - name: broker
     image: docker.io/library/redis:7-alpine

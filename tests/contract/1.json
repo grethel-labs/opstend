@@ -599,6 +599,10 @@
    "required": [],
    "body": []
   },
+  "GET /api/web-apps": {
+   "required": [],
+   "body": []
+  },
   "GET /api/web-certificate": {
    "required": [],
    "body": []
@@ -920,6 +924,13 @@
    "body": []
   },
   "MCP list_vms_and_containers": {
+   "required": [],
+   "body": [
+    "limit",
+    "search"
+   ]
+  },
+  "MCP list_web_apps": {
    "required": [],
    "body": [
     "limit",
@@ -2530,6 +2541,7 @@
     "host_grants",
     "kind",
     "name",
+    "only",
     "role"
    ]
   },
@@ -3472,6 +3484,10 @@
   "adapter:VolumeSpec.name",
   "adapter:VolumeSpec.path",
   "adapter:VolumeSpec.trial",
+  "adapter:WebInterface.https",
+  "adapter:WebInterface.path",
+  "adapter:WebInterface.port",
+  "adapter:WebInterface.service",
   "adapter:actions",
   "adapter:architectures",
   "adapter:backup_paths",
@@ -3502,6 +3518,7 @@
   "adapter:update",
   "adapter:uses",
   "adapter:version",
+  "adapter:web",
   "apply:Admin.directory",
   "apply:Admin.name",
   "apply:Admin.password",
