@@ -256,24 +256,81 @@ def test_a_job_whose_registry_was_never_filled_has_not_been_checked(tmp_path):
     assert done.returncode == 1 and "nothing was checked" in done.stdout, done.stdout
 
 
+def filled_with_a_new_line(tmp_path, listed, hub):
+    """Run `test-registry.sh` to fill its registry, with a line that main does not have:
+    stand-ins for the registry, `curl` and `skopeo`, which knows only Docker Hub's answer
+    for the tag. Returns the run and what `skopeo` was asked to copy."""
+    import subprocess
+
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    (tmp_path / "answer").write_text(hub)
+    (bin_dir / "curl").write_text("#!/bin/sh\nexit 0\n")
+    (bin_dir / "registry").write_text("#!/bin/sh\nexit 0\n")
+    (bin_dir / "skopeo").write_text(
+        f'#!/bin/sh\nif [ "$1" = copy ]; then echo "$@" >>{tmp_path}/copied; exit 1; fi\n'
+        'case "$*" in *127.0.0.1*) exit 1 ;; esac\n'
+        f"if grep -q schemaVersion {tmp_path}/answer; then cat {tmp_path}/answer\n"
+        f"else cat {tmp_path}/answer >&2; exit 1; fi\n"
+    )
+    for stand_in in bin_dir.iterdir():
+        stand_in.chmod(0o755)
+    (tmp_path / "images.txt").write_text(f"docker.io/library/caddy:2 {listed}\n")
+    (tmp_path / "main.txt").write_text("")
+    env = {
+        "PATH": f"{bin_dir}:/usr/bin:/bin",
+        "IMAGES": str(tmp_path / "images.txt"),
+        "MAIN_IMAGES": str(tmp_path / "main.txt"),
+        "REGISTRIES_CONF": str(tmp_path / "registries.conf"),
+        "RETRY_PAUSE": "0",
+    }
+    done = subprocess.run(
+        ["/bin/sh", str(REGISTRY), str(bin_dir / "registry"), str(tmp_path / "data")],
+        env=env, capture_output=True, text=True, check=False, timeout=60,
+    )  # fmt: skip
+    copied = tmp_path / "copied"
+    return done, copied.read_text() if copied.exists() else ""
+
+
+def test_a_new_line_with_a_digest_its_tag_does_not_lead_to_is_not_copied(tmp_path):
+    done, copied = filled_with_a_new_line(tmp_path, "sha256:" + "b" * 64, INDEX)
+    assert done.returncode == 1 and f"the tag leads to {AMD}" in done.stdout, done.stdout
+    assert copied == ""
+
+
+def test_a_new_line_with_a_tag_that_does_not_exist_is_not_copied(tmp_path):
+    done, copied = filled_with_a_new_line(tmp_path, AMD, "reading manifest 2: manifest unknown")
+    assert done.returncode == 1 and "docker.io has no such tag" in done.stdout, done.stdout
+    assert copied == ""
+
+
+def test_a_new_line_whose_tag_leads_to_its_digest_is_copied(tmp_path):
+    done, copied = filled_with_a_new_line(tmp_path, AMD, INDEX)
+    assert "the tag leads to the listed digest" not in done.stdout or AMD in copied
+    assert f"docker://docker.io/library/caddy@{AMD}" in copied, done.stdout + done.stderr
+
+
 RETRY = ROOT / "scripts/ci/retry.sh"
 
 
 def retried(tmp_path, script, limit=2, attempts=3):
-    """Run retry.sh around a shell snippet; `$n` is how often it has run (counted in a file)."""
+    """Run retry.sh around a shell snippet; `$n` is how often it has run.
+
+    Every run leaves a file of its own, so a run that is stopped at its limit cannot take
+    the count with it (a single counter file is emptied before it is written)."""
     import subprocess
 
-    body = f"n=$(($(cat {tmp_path}/n 2>/dev/null || echo 0) + 1)); echo $n > {tmp_path}/n; {script}"
+    body = f": > {tmp_path}/run.$$; set -- {tmp_path}/run.*; n=$#; {script}"
     done = subprocess.run([str(RETRY), str(limit), str(attempts), "sh", "-c", body],
                           env={"PATH": "/usr/bin:/bin", "RETRY_PAUSE": "0"}, capture_output=True,
                           text=True, check=False, timeout=60)  # fmt: skip
-    return done, int((tmp_path / "n").read_text())
+    return done, len(list(tmp_path.glob("run.*")))
 
 
 def test_a_hanging_step_is_stopped_and_tried_again(tmp_path):
     done, runs = retried(tmp_path, '[ "$n" -ge 2 ] && exit 0; sleep 30')
     assert done.returncode == 0, done.stdout + done.stderr
-    assert runs == 2
+    assert runs == 2, done.stdout + done.stderr
     assert "Attempt 1 of 3" in done.stdout and "ran into its limit of 2 seconds" in done.stdout
 
 

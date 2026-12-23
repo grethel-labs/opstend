@@ -9,7 +9,8 @@ from opstend.api.app import build_app
 from opstend.config import Config
 from opstend.core import starting
 from opstend.core.jobs import Job, JobError, JobState, Step
-from opstend.core.windows import Window
+from opstend.core.policy import Autonomy, Category
+from opstend.core.windows import DAYS, Window
 from opstend.runtime import Runtime
 from test_access_matrix import accounts  # noqa: F401
 from test_core import _engine
@@ -257,13 +258,23 @@ def test_each_job_keeps_its_own_approval_rights(accounts, monkeypatch):  # noqa:
     assert person.post(f"/api/jobs/{only_admin}/start", json={"when": "now"}).status_code == 403
 
 
+def _policy_may_do_it_alone(rt):
+    """What makes a policy approval stand: without it the dispatch loop takes it back
+    (a person is asked again), whenever it happens to look. The window is closed, so
+    that the loop holds the job for it instead of running it."""
+    rt.policy.autonomy[Category.POWER] = Autonomy.AUTO
+    rt.policy.window = Window(days=[DAYS[(datetime.now(UTC).weekday() + 3) % 7]], timezone="UTC")
+
+
 def test_moving_a_job_the_policy_approved_keeps_who_approved_it(client):
     """#442: `POST /api/jobs/{id}/start` on a job the policy approved only moves it."""
     rt = client.rt
+    _policy_may_do_it_alone(rt)
     (prepared,) = _prepare(client, "photos")
     job = client.portal.call(rt.engine.approve, prepared["id"], "policy", prepared["fingerprint"])
     later = datetime.now(UTC) + timedelta(days=2)
     client.portal.call(rt.engine.retime, job.id, later)
+    client.portal.call(rt._follow_policy)  # what the dispatch loop does every second
     r = client.post(
         f"/api/jobs/{job.id}/start", json={"when": "now", "fingerprint": job.fingerprint}
     )
@@ -281,9 +292,11 @@ def test_the_kill_switch_holds_a_policy_job_a_person_only_moved(client):
     approved waits, also when a person moved it. A person who approves it expressly
     becomes its approver, and then it runs."""
     rt = client.rt
+    _policy_may_do_it_alone(rt)
     (prepared,) = _prepare(client, "photos")
     job = client.portal.call(rt.engine.approve, prepared["id"], "policy", prepared["fingerprint"])
     client.portal.call(rt.engine.retime, job.id, datetime.now(UTC) + timedelta(days=2))
+    client.portal.call(rt._follow_policy)  # what the dispatch loop does every second
     rt.policy.kill_switch = True
     moved = client.post(f"/api/jobs/{job.id}/start",
                         json={"when": "now", "fingerprint": job.fingerprint})  # fmt: skip
