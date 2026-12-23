@@ -315,3 +315,21 @@ async def test_an_adapter_without_a_mix_asks_as_before(client, monkeypatch, requ
     adapter = base.model_copy(update={"settings": settings})
     await subscribed.take(client.rt, adapter, {"internxt": "household"})
     assert asked == [("internxt", ["username", "password", "totp"])]
+
+
+@pytest.mark.parametrize("holder", ["household", "demo"])
+def test_a_job_names_only_the_values_that_differ(client, holder):  # noqa: F811
+    bound = "household" if holder == "household" else f"person:{holder}"
+    where = "household" if holder == "household" else f"person:{holder}"
+    running(
+        client, subscriptions={"internxt": bound}, **{holder: {"username": MAIL, "password": PASSWORD}}
+    )
+    client.portal.call(store.put, client.rt, where, "internxt", {"totp": KEY}, "demo")
+    job = client.get(f"/api/jobs/{follow_drive(client)}").json()["job"]
+    params = job["steps"][0]["params"]
+    assert list(params["secrets"]) == ["otp_token"] and params["settings"] == {}
+    assert "account" not in job["title"] and "otp_token" in job["title"]
+    assert approve(client, job) == "succeeded"
+    assert value(client, "INXT_PASSWORD") == PASSWORD and value(client, "INXT_OTPTOKEN") == KEY
+    assert account(client) == MAIL
+    assert follow_drive(client) is None

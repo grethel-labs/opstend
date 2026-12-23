@@ -391,14 +391,13 @@ async def follow(rt: Runtime, w: Workload, adapter: Adapter) -> Taken | None:
         found = await _find(rt, service, holder, settings)
         if found is None:
             continue  # source gone: nothing changes
-        changed = False
-        for setting in settings:
-            if await _outdated(rt, w, setting, found):
-                changed = True
-        if not changed:
+        # Only what differs: the job's title and preview name no value that stays.
+        clear = in_the_clear(w, adapter)  # these move among the secrets with any change
+        outdated = [s for s in settings if await _outdated(rt, w, s, found)]
+        if not outdated:
             continue
         out.followed[service] = {"holder": holder, "found_in": found.found_in}
-        for setting in settings:
+        for setting in [s for s in settings if s in outdated or s.name in clear]:
             if setting.subscription is None:  # `bound` chose only settings with one
                 continue
             value = found.fields.get(setting.subscription.field)
