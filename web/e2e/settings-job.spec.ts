@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { approveChange, settled } from "./pages";
+import { approveChange, settled, sticksOut } from "./pages";
 
 // Settings change by a job. The pages did not change for it: the preview opens in one place
 // (`WaitingChange`), and a page says "Saved" only once the job has run. What the tests change goes
@@ -135,6 +135,38 @@ test("a job that does not end leaves the page with what holds, and the way to th
   await dialog.getByRole("link", { name: "To the job" }).click();
   await expect(page).toHaveURL(new RegExp(`/jobs/${id}$`));
 });
+
+for (const [ends, reason] of [["failed", `No connection to https://${"alongname".repeat(10)}.example <b>now</b>.`], ["succeeded", null]] as const) {
+  test(`a job that ${ends} ${reason ? "leaves the page with the reason" : "gives no reason"}`, async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    // The end of the job is made up; nothing is approved, and the job is rejected below.
+    let id = "";
+    const says = reason ? "A step failed. Nothing was changed." : "Done and confirmed by readback.";
+    await page.route("**/api/jobs/*/approve", (r) => { id = r.request().url().split("/").at(-2)!; return r.fulfill({ json: { id } }); });
+    await page.route("**/api/jobs/*", async (r) => {
+      const answer = await (await r.fetch()).json();
+      if (r.request().url().endsWith(`/${id}`)) {
+        Object.assign(answer.job, { state: ends, message: says });
+        Object.assign(answer.job.steps[0], { state: reason ? "failed" : "done", error: reason });
+      }
+      return r.fulfill({ json: answer });
+    });
+    await settled(page, "/settings?tab=notifications");
+    await page.locator('input[name="notifications-topic"]').fill("a-topic-that-fails");
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Approve and run" }).click();
+    if (reason) {
+      await expect(page.getByText(`${says} ${reason}`)).toBeVisible(); // as text, with its angle brackets
+      expect(await sticksOut(page)).toEqual({ out: [], overflow: 0 });
+      await expect(page.getByText("Saved", { exact: true })).toHaveCount(0);
+    } else {
+      await expect(page.getByText("Saved", { exact: true })).toBeVisible();
+      await expect(page.getByText(says)).toHaveCount(0);
+    }
+    const headers = { "x-csrf-token": (await read(page, "/api/session")).csrf };
+    expect((await page.request.post(`/api/jobs/${id}/reject`, { headers, data: { reason: "" } })).ok()).toBe(true);
+  });
+}
 
 test("the whole values stand where a person approves, and never go to Zorec's model", async ({ page }) => {
   const TOPIC = "a-topic-for-people-only";
