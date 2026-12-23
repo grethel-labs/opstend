@@ -1259,7 +1259,8 @@ _SECRET_NAME = re.compile(
     r"""(?ix) password|passwd|secret|token|api[_-]?key|private[_-]?key|access[_-]?key
     |preshared[_-]?key|credentials?"""
 )
-_ASSIGNED = re.compile(r"""["']?[ \t]*[:=][ \t]*("[^"\n]*"|'[^'\n]*'|[^\s,;}]+)""")
+_BLANKS = re.compile(r"[ \t]*")
+_VALUE = re.compile(r""""[^"\n]*"|'[^'\n]*'|[^\s,;}]+""")
 _NOT_A_VALUE = _words("null none true false (hidden) [redacted]") | {""}
 
 
@@ -1293,16 +1294,27 @@ def _without_web_tokens(text: str) -> str:
     return "".join([*kept, text[done:]])
 
 
+def _assigned(text: str, at: int) -> re.Match[str] | None:
+    """The value given to the name that ends at `at`: an optional quote, `:` or `=` with
+    blanks around it, the value. Read step by step, so that no run of blanks is read twice."""
+    if text.startswith(('"', "'"), at):
+        at += 1
+    at = _BLANKS.match(text, at).end()  # type: ignore[union-attr]  # it may be empty
+    if not text.startswith((":", "="), at):
+        return None
+    return _VALUE.match(text, _BLANKS.match(text, at + 1).end())  # type: ignore[union-attr]
+
+
 def _without_named_values(text: str) -> str:
     kept: list[str] = []
     done = seen = 0
     for name in _NAME.finditer(text):
         if name.start() < seen or not _SECRET_NAME.search(text, name.start(), name.end()):
             continue
-        if not (assigned := _ASSIGNED.match(text, name.end())):
+        if not (value := _assigned(text, name.end())):
             continue
-        seen = assigned.end()
-        if assigned[1].strip("\"'").lower() not in _NOT_A_VALUE:
-            kept += [text[done : assigned.start(1)], REDACTED]
-            done = assigned.end()
+        seen = value.end()
+        if value[0].strip("\"'").lower() not in _NOT_A_VALUE:
+            kept += [text[done : value.start()], REDACTED]
+            done = value.end()
     return "".join([*kept, text[done:]])

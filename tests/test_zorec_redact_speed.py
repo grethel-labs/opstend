@@ -59,21 +59,38 @@ def test_it_takes_out_the_same_as_before():
         assert redact(text) == as_before(text), repr(text)
 
 
+def seconds(text: str) -> float:
+    """The quickest of three goes, so that a busy moment of the test machine does not count."""
+    took = []
+    for _ in range(3):
+        started = time.perf_counter()
+        redact(text)
+        took.append(time.perf_counter() - started)
+    return min(took)
+
+
 @pytest.mark.parametrize(
-    "text",
+    "shape",
     [
-        "a" * 40_000,
-        "token" * 8_000,
-        "a.b-" * 10_000,
-        "eyJaaaaa-" * 4_500,
-        "eyJaaaaa-" * 4_500 + ".eyJ",
-        "password " * 4_500,
+        lambda n: "a" * n,
+        lambda n: "token" * (n // 5),
+        lambda n: "a.b-" * (n // 4),
+        lambda n: "eyJaaaaa-" * (n // 9),
+        lambda n: "eyJaaaaa-" * (n // 9) + ".eyJ",
+        lambda n: "password " * (n // 9),
+        lambda n: "token" + "\t" * n,
+        lambda n: "token" + " " * n + "=" + "\t" * n,
+        lambda n: "password\t \t" * (n // 11),
+        lambda n: "-----BEGIN " + " " * n,
+        lambda n: "bearer" + "\t" * n,
     ],
-    ids=["one word", "the name over and over", "dots", "token starts", "half a token", "names"],
-)
-def test_a_long_word_is_done_quickly(text):
-    # Each takes milliseconds. The old expressions took seconds to minutes for the long
-    # words; the limit is generous for a busy test machine.
-    started = time.perf_counter()
-    redact(text)
-    assert time.perf_counter() - started < 2
+    ids=[
+        "one word", "the name over and over", "dots", "token starts", "half a token",
+        "names", "tabs after a name", "blanks around the sign", "names and tabs",
+        "key header", "bearer and tabs",
+    ],
+)  # fmt: skip
+def test_ten_times_the_text_takes_about_ten_times_as_long(shape):
+    # Linear is a factor of 10, what took a word's every position again a factor of 100.
+    # The fixed part keeps runs of a millisecond from being judged by their noise.
+    assert seconds(shape(100_000)) < 30 * seconds(shape(10_000)) + 0.2
