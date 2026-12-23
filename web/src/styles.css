@@ -163,6 +163,8 @@ code, .mono { font-family: var(--mono); font-size: 0.88em; }
 .console-term { padding: 6px; background: #fbfcfc; overflow: hidden; }
 [data-theme="dark"] .console-term { background: #0e1716; }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .console-term { background: #0e1716; } }
+/* xterm paints its viewport black, which shows as a bar under the last whole row */
+.console-term .xterm .xterm-viewport { background-color: transparent; }
 .console-term .xterm { height: 100%; }
 .screen { background: #111; overflow: hidden; }
 .console-panel.expanded:not(.standalone) { position: fixed; z-index: 44; top: 72px; bottom: max(16px, var(--keyboard, 0px)); left: calc(var(--nav-width, 0px) + 24px); right: 24px; height: auto; box-shadow: 0 24px 64px rgb(0 0 0 / 28%); animation: grow .18s ease-out; }

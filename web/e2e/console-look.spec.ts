@@ -38,3 +38,9 @@ test("the enlarged console ends above the keyboard of a phone", async ({ page })
   });
   await expect.poll(async () => { const box = (await page.locator(".console-panel").boundingBox())!; return Math.round(box.y + box.height); }).toBeLessThanOrEqual(544);
 });
+
+test("no black bar shows under the last row of the console", async ({ page }) => {
+  await settled(page, "/hosts/linux:nuc-a");
+  await page.getByRole("button", { name: "Open console" }).click();
+  await expect(page.locator(".xterm-viewport")).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+});
