@@ -179,8 +179,6 @@ body.console-expanded .zorec-fab { display: none; }
 .msg.note { background: transparent; border: 1px dashed var(--line); padding: 6px 10px; font-size: 0.8rem; color: var(--muted); }
 .msg.note summary { cursor: pointer; display: flex; gap: 6px; align-items: center; }
 .msg.note .cmdout { margin-top: 6px; }
-.trial { margin-top: 8px; display: grid; gap: 4px; }
-.trial .cmdout { margin-top: 4px; }
 
 /* --- adding hosts ------------------------------------------------------------------- */
 .wizard-steps { display: flex; flex-wrap: wrap; gap: 6px; padding: 0; margin: 0; list-style: none; }
@@ -367,7 +365,6 @@ fieldset.bare { border: 0; padding: 0; margin: 0; min-width: 0; }
 .update-band.bad { background: var(--bad-soft); }
 .update-band { flex-wrap: wrap; }
 .update-band > div { flex: 1 1 14em; min-width: 0; overflow-wrap: anywhere; }
-.job-message { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
 .band-detail.clamp { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; }
 .update-band .btn { flex: none; }
 .shop-bar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 8px; }

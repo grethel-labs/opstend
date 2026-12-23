@@ -39,6 +39,7 @@ export const PAGES = [
   "/security",
   "/updates",
   "/jobs",
+  "/jobs?tab=log",
   "/cluster",
   "/keys",
   ...["automation", "ai", "connections", "api", "notifications", "secrets", "entry", "users", "signin", "recovery", "storage", "general"].map(

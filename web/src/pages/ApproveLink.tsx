@@ -1,6 +1,9 @@
 import { useEffect, useState } from "react";
 import { api } from "../api";
+import { Button, Link, List, Section, Text, type ActionResult } from "../elements";
 import { useT } from "../lib";
+import { Stations } from "../look/drawings";
+import "./jobs.css";
 
 type Shown = {
   job: { id: string; title: string; reason: string; steps: { title: string; effect: string }[] };
@@ -21,47 +24,52 @@ export function ApproveLink({ token }: { token: string }) {
     api.get<Shown>(`/api/approval-links/${encodeURIComponent(token)}`).then(setShown).catch((e) => setProblem(String((e as Error).message)));
   }, [token]);
 
-  async function decide(decision: "approve" | "reject") {
+  async function decide(decision: "approve" | "reject"): Promise<ActionResult> {
     setBusy(true);
     try {
       await api.post(`/api/approval-links/${encodeURIComponent(token)}`, { decision });
       setDone(decision === "approve" ? t("Approved. OpsTend carries it out now.") : t("Rejected. Nothing changes."));
+      return { ok: true };
     } catch (e) {
-      setProblem(String((e as Error).message));
+      const reason = String((e as Error).message);
+      setProblem(reason);
+      return { ok: false, reason };
     } finally {
       setBusy(false);
     }
   }
 
   return (
-    <main className="login" data-testid="approve-link">
-      <div className="card stack" style={{ maxWidth: 520, margin: "10vh auto", padding: 24 }}>
-        <h1 style={{ margin: 0 }}>{t("A change waits for you")}</h1>
-        {problem && <div className="banner warn">{problem}</div>}
-        {!shown && !problem && <p className="muted">{t("Loading…")}</p>}
-        {shown && !done && (
-          <>
-            <h2 style={{ margin: 0 }}>{shown.job.title}</h2>
-            {shown.job.reason && <p>{shown.job.reason}</p>}
-            <ul className="small">{shown.job.steps.map((s, i) => <li key={i}>{s.title}{s.effect && <span className="muted"> – {s.effect}</span>}</li>)}</ul>
-            {!shown.waiting ? (
-              <div className="banner">{t("This change no longer waits for a decision.")}</div>
-            ) : shown.changed ? (
-              <div className="banner warn">{t("The facts changed since the message was sent. Open OpsTend to decide.")}</div>
-            ) : (
-              <>
-                <p className="small muted">{t("You decide as {name}. This link works once, until {time}.", { name: shown.as, time: new Date(shown.expires * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) })}</p>
-                <div className="row">
-                  <button className="btn primary" disabled={busy} onClick={() => decide("approve")}>{t("Approve")}</button>
-                  <button className="btn" disabled={busy} onClick={() => decide("reject")}>{t("Reject")}</button>
-                </div>
-              </>
-            )}
-          </>
-        )}
-        {done && <div className="banner ok">{done}</div>}
-        <a className="small" href={`#/jobs/${shown?.job.id ?? ""}`}>{t("Open OpsTend")}</a>
-      </div>
+    <main className="login approve" data-testid="approve-link">
+      <h1>{t("A change waits for you")}</h1>
+      {problem && <div className="banner warn">{problem}</div>}
+      {!shown && !problem && <p className="muted">{t("Loading…")}</p>}
+      {shown && !done && (
+        <Section id="change" name={shown.job.title} data-waits="">
+          <Stations done={1} total={4} label={t("Way of the job")} />
+          {shown.job.reason && <Text id="change/reason" name={t("Reason")}>{shown.job.reason}</Text>}
+          <List id="change/steps" name={t("Steps")} items={shown.job.steps.map((step, place) => ({ step, place }))} idOf={(s) => String(s.place + 1)} nameOf={(s) => s.step.title || s.step.effect}>
+            {({ step: s }) => <div className="small">{s.title}{s.effect && s.effect !== s.title && <span className="muted"> – {s.effect}</span>}</div>}
+          </List>
+          {!shown.waiting ? (
+            <div className="banner">{t("This change no longer waits for a decision.")}</div>
+          ) : shown.changed ? (
+            <div className="banner warn">{t("The facts changed since the message was sent. Open OpsTend to decide.")}</div>
+          ) : (
+            <>
+              <Text id="change/until" name={t("A change waits for you")} quiet>
+                {t("You decide as {name}. This link works once, until {time}.", { name: shown.as, time: new Date(shown.expires * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) })}
+              </Text>
+              <div className="row wrap">
+                <Button id="change/approve" name={t("Approve")} look="primary" effect="change" by="person" call="POST /api/approval-links/{}" busy={busy} onPress={() => decide("approve")} />
+                <Button id="change/reject" name={t("Reject")} effect="change" by="person" call="POST /api/approval-links/{}" busy={busy} onPress={() => decide("reject")} />
+              </div>
+            </>
+          )}
+        </Section>
+      )}
+      {done && <div className="banner ok">{done}</div>}
+      <Link id="open" name={t("Open OpsTend")} to={`/jobs/${shown?.job.id ?? ""}`} />
     </main>
   );
 }

@@ -30,6 +30,7 @@ export const shots = [
     await p.waitForTimeout(800);
   }, false],
   ["cluster", "/cluster", 1200, null, false],
+  ["jobs", "/jobs", 1500, null, false],
   ["add-host", "/infra/add", 1200, async (p) => {
     await p.getByRole("button", { name: /In my network/ }).click();
     await p.getByTestId("candidates").getByText("raspi-cellar").waitFor();

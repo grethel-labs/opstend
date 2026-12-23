@@ -46,7 +46,7 @@ test("a refused preview shows the refusal, not Loading for ever", async ({ page 
   await expect(page.getByText("Remove or discard it under Sandboxes")).toBeVisible();
   // Leave nothing behind: reject the waiting job.
   await page.goto("/#/jobs");
-  await page.getByText(short, { exact: false }).first().click();
+  await page.getByRole("listitem").filter({ hasText: short }).first().getByRole("link").click();
   await page.getByRole("button", { name: "Reject" }).click();
   await expect.poll(() => left(page, short)).toEqual([]);
 });

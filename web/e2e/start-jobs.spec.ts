@@ -62,7 +62,7 @@ test("all waiting jobs are listed first and start in the window with exactly wha
 test("one job starts at a set time", async ({ page }) => {
   const sent = await serve(page);
   await page.goto("/#/jobs");
-  await page.getByRole("row", { name: /Shut down photos/ }).getByRole("button", { name: "Run …" }).click();
+  await page.getByRole("listitem").filter({ hasText: "Shut down photos" }).getByRole("button", { name: "Run …" }).click();
   const dialog = page.getByRole("dialog");
   await expect(dialog.getByTestId("start-list")).not.toContainText("Patch cn-0002");
   await dialog.getByLabel("At a set time").last().fill("2099-01-03T23:30");
