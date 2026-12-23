@@ -282,3 +282,59 @@ def test_model_sources_that_are_none_are_refused_with_a_reason(client: Any) -> N
         changes = {"ai/providers": wrong, "ai/active": "attic"}
         r = client.post("/api/settings/changes", json={"changes": changes})
         assert r.status_code == 422, (wrong, r.text)
+
+
+# -- no value of a wrong shape breaks the server --------------------------------------
+
+NONSENSE: list[Any] = [{"a": {"b": []}}, [[1]], [{}], [None]]
+# Of each kind, what no setting of it takes.
+WRONG: dict[str, list[Any]] = {
+    "yes-no": ["x", 1, None, [], *NONSENSE],
+    "number": ["x", True, [], *NONSENSE],
+    "text": [None, [], *NONSENSE],
+    "choice": ["no-such-choice", 12345, [], *NONSENSE],
+    "list": ["x", 5, True, None, *NONSENSE],
+}
+NOT_OBJECTS: list[Any] = [
+    ["x"], [5], [[]], [{"label": "no id"}], [{"id": []}], [{"id": {}, "label": []}],
+    [{"id": "a", "label": {"b": 1}, "kind": []}],
+]  # fmt: skip
+SENTENCE = {"yes-no": "Yes or no (true or false) is needed.", "number": "A number is needed."}
+
+
+def test_no_setting_answers_a_value_of_a_wrong_shape_with_a_server_error(client: Any) -> None:
+    listed = index(client)
+    for w in client.get("/api/workloads").json():
+        listed |= index(client, app=w["id"])
+    assert {e["type"] for e in listed.values()} == {*WRONG, "secret"}
+    wrong: list[str] = []
+    for key, entry in listed.items():
+        kind, limits = entry["type"], entry["limits"]
+        values = list(WRONG.get(kind, ["x", {}]))  # a secret is never taken this way
+        if limits.get("items") == "object":
+            values += NOT_OBJECTS
+        for value in values:
+            if value is None and limits.get("empty"):
+                continue
+            for path in ("/api/settings/changes", "/api/settings/changes/check"):
+                try:
+                    r = client.post(path, json={"changes": {key: value}})
+                except Exception as exc:  # what a running server answers with 500
+                    wrong.append(f"{key}={value!r} {path}: {type(exc).__name__}: {exc}")
+                    continue
+                # An application's own settings go to its adapter's job (`change_app`), which
+                # does not look at their shape here: they are held to "no server error".
+                if key.startswith("apps/") and "/config/" in key:
+                    if r.status_code >= 500:
+                        wrong.append(f"{key}={value!r} {path}: {r.status_code} {r.text[:200]}")
+                # 409: it is so already, or cannot be changed now.
+                elif r.status_code not in (403, 409, 422):
+                    wrong.append(f"{key}={value!r} {path}: {r.status_code} {r.text[:200]}")
+                elif (
+                    r.status_code == 422
+                    and kind in SENTENCE
+                    and not isinstance(r.json()["detail"], list)
+                ):
+                    if SENTENCE[kind] not in r.json()["detail"]:
+                        wrong.append(f"{key}={value!r}: {r.json()['detail']}")
+    assert not wrong, f"{len(wrong)}:\n" + "\n".join(wrong[:60])
