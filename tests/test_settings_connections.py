@@ -365,6 +365,78 @@ def test_only_administrators_change_and_approve_connections(
     assert helper.post(f"/api/jobs/{job['id']}/approve", json=body).status_code == 403
 
 
+CHANGES: dict[str, dict[str, Any]] = {
+    "sources": {"catalog/sources": [GITHUB]},
+    "builds": {"catalog/build-hosts/notes": ["pypi.org", "github.com"]},
+    "vulnerability": {ADDRESS: SERVICE["address"]},
+    "controllers": {},  # the node is chosen in the test
+}
+
+
+@pytest.mark.parametrize("group", CHANGES)
+def test_neither_the_policy_nor_zorec_nor_a_link_approves_a_connection(
+    web: Any, service: Any, group: str
+) -> None:
+    """Even with every area on automatic. A program with an administrator's token could make
+    these changes at once before, so it may approve them; for a controller it may not."""
+    saved(web, web.post("/api/policy/preset", json={"preset": "full"}))
+    adapter = Adapter.model_validate(source_adapter() | {"status": "approved"})
+    web.rt.store.put("adapter", "notes", adapter.model_dump(mode="json"))
+    changes = CHANGES[group] or {f"cluster/controllers/{member(web)}": False}
+    typed = {"security__service__key": KEY} if group == "vulnerability" else {}
+    asked = ask(web, changes, **typed)
+    assert asked.status_code == 200, asked.text
+    job = asked.json()
+    assert job["steps"][0]["params"]["group"] == group
+    state = lambda: web.get(f"/api/jobs/{job['id']}").json()["job"]["state"]  # noqa: E731
+    web.portal.call(web.rt.dispatch)
+    assert state() == "awaiting_approval"
+    assert not web.rt.linkable(web.rt.engine.get(job["id"]))
+    decide = {"fingerprint": job["fingerprint"]}
+    made = web.post("/api/tokens", json={"name": "o", "role": "operator", "days": 1}).json()
+    head = {"authorization": f"Bearer {made['token']}", "accept-language": "en"}
+    admin_ai = Session("", "zorec", "Zorec", Role.ADMIN, "", 0, ai=True)
+    for who in (ai_of(web.app), TestClient(bridge._As(web.app, admin_ai)),
+                TestClient(web.app, headers=head)):  # fmt: skip
+        assert who.post(f"/api/jobs/{job['id']}/approve", json=decide).status_code == 403
+    assert state() == "awaiting_approval"
+    r = robot_admin(web).post(f"/api/jobs/{job['id']}/approve", json=decide)
+    assert r.status_code == (403 if group == "controllers" else 200), r.text
+
+
+@pytest.mark.parametrize("end", ["succeeded", "rejected", "failed", "stale", "replaced"])
+def test_a_sealed_value_goes_with_its_job(client: Any, monkeypatch: Any, end: str) -> None:
+    left = lambda: {d["id"] for d in client.rt.store.list(settings_change.WAITING)}  # noqa: E731
+    change = {"catalog/sources": [GITHUB]}
+    job = ask(client, change, catalog__tokens__gh=TOKEN).json()
+    staged = job["steps"][0]["params"]["secrets"]["catalog/tokens/gh"]
+    assert left() == {staged} and TOKEN not in stored(client)
+    path, body = f"/api/jobs/{job['id']}", {"fingerprint": job["fingerprint"]}
+    if end == "succeeded":
+        assert approve(client, job)["state"] == end
+    elif end == "rejected":
+        assert client.post(f"{path}/reject", json={"reason": ""}).status_code == 200
+    elif end == "failed":
+
+        async def refused(*_a: Any) -> None:
+            raise settings_change.Refused("It cannot be saved.")
+
+        monkeypatch.setattr(settings_change.GROUPS["sources"], "save", refused)
+        assert approve(client, job)["state"] == end
+    elif end == "stale":
+        other = ask(robot_admin(client), {"catalog/sources": [GITHUB | {"owner": "other"}]})
+        assert approve(client, other.json())["state"] == "succeeded"
+        assert left() == {staged}, "it still waits"
+        assert client.post(f"{path}/approve", json=body).status_code == 409
+        assert client.get(path).json()["job"]["state"] == "cancelled"
+    else:
+        newer = ask(client, change, catalog__tokens__gh=TOKEN + "x").json()
+        assert client.get(path).json()["job"]["state"] == "cancelled"
+        assert left() == {newer["steps"][0]["params"]["secrets"]["catalog/tokens/gh"]} != {staged}
+        client.post(f"/api/jobs/{newer['id']}/reject", json={"reason": ""})
+    assert left() == set()
+
+
 def test_a_node_with_the_first_part_only_is_named_for_connections(
     client: Any, monkeypatch: Any
 ) -> None:
