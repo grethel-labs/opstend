@@ -5,6 +5,7 @@ description: Monitors websites and services and notifies you when they fail.
 program: {variant: Standard}
 category: monitoring
 homepage: https://github.com/louislam/uptime-kuma
+web: {service: app, port: 3001}
 services:
   - name: app
     image: docker.io/louislam/uptime-kuma:1

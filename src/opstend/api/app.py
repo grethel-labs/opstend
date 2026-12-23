@@ -34,6 +34,7 @@ from opstend import (
     secretstore,
     settings_change,
     system_services,
+    web_apps,
     webtls,
 )
 from opstend import metrics as opstend_metrics
@@ -133,7 +134,7 @@ from opstend.selfmanage import backups as backup_plans
 from opstend.settings_index import GROUPS
 from opstend.state import Fleet
 from opstend.updates import host_mode, host_way_back, releases
-from opstend.workloads import operations
+from opstend.workloads import holdback, operations
 from opstend.workloads.holdback import HeldBack
 from opstend.workloads.models import Workload
 from opstend.zorec.assistant import Mode
@@ -192,6 +193,11 @@ class NewToken(BaseModel):
         default_factory=list,
         max_length=50,
         description="Explicit host-management operations and exact node IDs or SSH targets.",
+    )
+    only: Literal["", "web-apps"] = Field(
+        default="",
+        description="`web-apps`: the token reads `GET /api/web-apps` and nothing else (with "
+        "the role viewer), for a program that only shows a start page or bookmarks.",
     )
     name: str = Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9 ._-]{0,47}$")
     role: Role = Role.OPERATOR
@@ -634,7 +640,10 @@ def build_app(rt: Runtime, sessions: Sessions | None = None) -> FastAPI:
             return bridged
         bearer = bearer_value(request)
         if bearer is not None:
-            return token_session(request, bearer)
+            found = token_session(request, bearer)
+            if found.only and (request.method, request.url.path) != ("GET", web_apps.PATH):
+                raise HTTPException(403, tr("This access may only read the list of services."))
+            return found
         s = live_session(request.cookies.get(COOKIE))
         if s is None:
             raise HTTPException(401, tr("Please sign in"))
@@ -999,6 +1008,18 @@ def build_app(rt: Runtime, sessions: Sessions | None = None) -> FastAPI:
             raise HTTPException(422, tr("Application maintenance needs a separate operator token."))
         if body.host_grants and body.role == Role.VIEWER:
             raise HTTPException(422, tr("This access may only look."))
+        if body.only:
+            if body.role != Role.VIEWER or body.kind != "api":
+                raise HTTPException(422, tr("This access may only read the list of services."))
+            if old := holdback.old_nodes(rt, web_apps.TOKEN_FEATURE):
+                raise HTTPException(
+                    409,
+                    tr(
+                        "Update OpsTend on these nodes first: {names}. An older version would "
+                        "let this token read everything.",
+                        names=", ".join(old),
+                    ),
+                )
         if any(t["name"] == body.name for t in rt.store.list("api_token")):
             raise HTTPException(409, tr("There is already a token with this name."))
         value, token_id, public = new_api_token()
@@ -1012,6 +1033,7 @@ def build_app(rt: Runtime, sessions: Sessions | None = None) -> FastAPI:
             "created_at": now,
             "expires": now + body.days * 86400 if body.days else None,
             "kind": body.kind,
+            **({"only": body.only} if body.only else {}),
             **(
                 {
                     "application_grants": [
@@ -1487,6 +1509,18 @@ def build_app(rt: Runtime, sessions: Sessions | None = None) -> FastAPI:
         not set up, or not possible yet.
         """
         return system_services.overview(rt)
+
+    @app.get(web_apps.PATH, tags=["Applications"])
+    async def list_web_apps(_: Session = Depends(viewer)) -> list[dict[str, Any]]:
+        """Every hosted service with a web interface of its own, ordered by name. Each has
+        `id`, `name`, `kind` (`application` or `system-service`), `state` (as in the list
+        of applications; a stopped one is listed too), `url` (the published address, or
+        null), `local_url` (the address in the local network, or null), `sign_in` (the
+        fleet's sign-in stands before `url`), `site`, `host_name` and `host_down` (nobody
+        hears from its host, so `state` may be old). A port counts as a web interface when
+        the adapter says so or a published web name leads to it.
+        """
+        return web_apps.listed(rt)
 
     @app.get("/api/network/topology")
     async def topology(

@@ -50,6 +50,7 @@ from opstend import (
     setup,
     tlsgroups,
     vulndata,
+    web_apps,
     webpush,
 )
 from opstend.adapters.runner import Result, Runner
@@ -188,6 +189,7 @@ from opstend.workloads.catalog import (
     HASH_FEATURE,
     PROGRAMS_FEATURE,
     SUBSCRIPTION_FEATURE,
+    WEB_FEATURE,
     Adapter,
     AdapterStatus,
     load_builtin,
@@ -236,6 +238,8 @@ FEATURES = [
     PROGRAMS_FEATURE,
     SUBSCRIPTION_FEATURE,
     APPLY_FEATURE,
+    web_apps.TOKEN_FEATURE,
+    WEB_FEATURE,
     ingress.PROXY_FEATURE,
     HASH_FEATURE,
     entry_paths.FEATURE,
@@ -983,6 +987,7 @@ class Runtime:
         if self.island.cut_off:  # cut off, also when it restarted as an island (see island)
             raise NotLeader(None)
         command = wire.plain(command)  # refused here if it could not reach the other nodes
+        command = holdback.trimmed(self, command)
         holdback.hold_back(self, command)
         built.hold_back(self, command)
         loop = asyncio.get_running_loop()
