@@ -131,7 +131,7 @@ def render(
     lines.append(f"@hook .host hover BackgroundColor {palette['hover']}")
     lines.append(f"@hook .guest hover BackgroundColor {palette['hover']}")
     if focus and focus in visible:
-        lines.append(f"@hook #{hook_id(focus)} click BorderColor #0F766E")
+        lines.append(f"@hook #{hook_id(focus)} click BorderColor {colour['published']}")
     # Hook and tooltip directives must precede the first diagram line. Top-to-bottom
     # layout reflows well toward wide panels (sites side by side, hosts in a row).
 

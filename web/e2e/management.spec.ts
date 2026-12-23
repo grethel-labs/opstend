@@ -305,6 +305,7 @@ test("an external host brings up a VPN, which can then be moved", async ({ page 
   await expect(page.getByRole("row", { name: /raspi-cellar/ })).toContainText("connected");
   await expect(page.getByRole("combobox", { name: "What raspi-cellar may reach" })).toHaveValue("cluster");
   await page.getByRole("combobox", { name: "What raspi-cellar may reach" }).selectOption("network");
+  await page.getByRole("row", { name: /raspi-cellar/ }).getByRole("button", { name: "Prepare" }).click();
   await expect(page.getByRole("dialog")).toContainText("reach your whole network through the VPN");
   await page.getByRole("button", { name: "Cancel" }).click();
   await page.getByRole("button", { name: "Relocate", exact: true }).click();

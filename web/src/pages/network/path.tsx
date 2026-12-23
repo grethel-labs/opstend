@@ -42,7 +42,7 @@ export function PathCheck({ data }: { data: NetworkData }) {
           <Choice id="network/path/from" name={t("From")} value={src} onChange={setSrc} options={options} />
           <Choice id="network/path/to" name={t("To")} value={dst} onChange={setDst} options={options} />
           <Field id="network/path/port" name={t("Port (optional)")} inputMode="numeric" value={port} share="value" onChange={(v) => setPort(v.replace(/\D/g, ""))} />
-          <div><Button id="network/path/check" name={t("Check path")} look="primary" effect="change" by="person" call="POST /api/network/explain" submit
+          <div><Button id="network/path/check" name={t("Check path")} look="primary" effect="look" submit
             disabled={(!src || !dst) && t("Choose source and target.")} onPress={check} /></div>
         </form>
       </Section>
