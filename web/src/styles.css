@@ -150,7 +150,10 @@ code, .mono { font-family: var(--mono); font-size: 0.88em; }
 .console-closed > svg { color: var(--accent); }
 .console-closed p { margin: 2px 0 0; }
 .console-closed .btn { grid-column: 1 / -1; justify-self: start; }
-.console-panel > header { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-bottom: 1px solid var(--line); min-width: 0; }
+.console-body > .text { display: flex; }
+.console-body > .text > * { flex: 1; min-width: 0; }
+.console-panel > header .pill, .console-panel > header .btn { white-space: nowrap; }
+.console-panel > header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 10px; border-bottom: 1px solid var(--line); min-width: 0; }
 .console-panel > header .ellipsis { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .console-panel > header .spacer { flex: 1; }
 .console-panel > footer { padding: 6px 12px; border-top: 1px solid var(--line); }
@@ -162,9 +165,9 @@ code, .mono { font-family: var(--mono); font-size: 0.88em; }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .console-term { background: #0e1716; } }
 .console-term .xterm { height: 100%; }
 .screen { background: #111; overflow: hidden; }
-.console-panel.expanded:not(.standalone) { position: fixed; z-index: 44; top: 72px; bottom: 16px; left: calc(var(--nav-width, 0px) + 24px); right: 24px; height: auto; box-shadow: 0 24px 64px rgb(0 0 0 / 28%); animation: grow .18s ease-out; }
+.console-panel.expanded:not(.standalone) { position: fixed; z-index: 44; top: 72px; bottom: max(16px, var(--keyboard, 0px)); left: calc(var(--nav-width, 0px) + 24px); right: 24px; height: auto; box-shadow: 0 24px 64px rgb(0 0 0 / 28%); animation: grow .18s ease-out; }
 @keyframes grow { from { transform: scale(.98); opacity: .6; } }
-.console-panel.standalone { height: calc(100vh - 110px); min-height: 420px; }
+.console-panel.standalone { height: calc(100dvh - 110px - var(--keyboard, 0px)); min-height: min(420px, calc(100dvh - 110px - var(--keyboard, 0px))); }
 body.console-expanded .zorec-fab { display: none; }
 @media (max-width: 1099px) { .halves { grid-template-columns: minmax(0, 1fr); } }
 
@@ -238,7 +241,7 @@ body.console-expanded .zorec-fab { display: none; }
 /* With the bar at the bottom (look/nav.ts). */
 @media (max-width: 699px) {
   .zorec { inset: auto 0 0; width: 100%; height: 88dvh; border-width: 2px 0 0; border-radius: 0; }
-  .console-panel.expanded:not(.standalone) { inset: 0 0 calc(4px + var(--bar-height)) 0; border-radius: 0; z-index: 50; }
+  .console-panel.expanded:not(.standalone) { inset: 0 0 max(calc(4px + var(--bar-height)), var(--keyboard, 0px)) 0; border-radius: 0; z-index: 50; }
   .zorec-canvas { inset: 8% 8px auto 8px; width: auto; height: 60vh; right: 8px; z-index: 51; }
 }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }

@@ -5,7 +5,6 @@
       "files": [
         "src/components/AppVersions.tsx",
         "src/components/Backups.tsx",
-        "src/components/ConsolePanel.tsx",
         "src/components/EmergencyPath.tsx",
         "src/components/FirstSteps.tsx",
         "src/components/MoveDialog.tsx",

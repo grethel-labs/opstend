@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import type RFB from "@novnc/novnc";
 import { TerminalView, type ConsoleState, type Mood } from "../pages/Console";
 import { ScreenView } from "../pages/Screen";
+import { Button, Text, type ActionResult } from "../elements";
 import { useCan, useT } from "../lib";
 import { Icon } from "./Icon";
 import type { Gesture } from "./mascot/art";
@@ -23,7 +24,8 @@ export function ConsolePanel({ target, label, kind, start = "closed" }: {
   if (ONLINE_DEMO) {
     return <div className="banner info">{t("Consoles and screens need a real host, so the online demo has none.")}</div>;
   }
-  return <LivePanel target={target} label={label} kind={kind} start={start} />;
+  // Another target is another panel: it starts closed again and never takes the session along.
+  return <LivePanel key={`${kind} ${target}`} target={target} label={label} kind={kind} start={start} />;
 }
 
 function LivePanel({ target, label, kind, start }: {
@@ -68,8 +70,27 @@ function LivePanel({ target, label, kind, start }: {
     };
   }, [size, kind, standalone]);
 
+  // The keyboard of a phone lies over the page: the enlarged panel ends above it.
+  useEffect(() => {
+    const view = window.visualViewport;
+    const node = box.current;
+    if (size !== "expanded" || !view || !node) return;
+    const fit = () => node.style.setProperty("--keyboard", `${Math.max(0, Math.round(window.innerHeight - view.height - view.offsetTop))}px`);
+    fit();
+    view.addEventListener("resize", fit);
+    view.addEventListener("scroll", fit);
+    return () => {
+      view.removeEventListener("resize", fit);
+      view.removeEventListener("scroll", fit);
+      node.style.removeProperty("--keyboard");
+    };
+  }, [size]);
+
   if (!isAdmin) return null;
   const title = kind === "terminal" ? t("Console") : t("Screen");
+  // Opening starts a session on a machine, which is written down: a person's step.
+  const call = kind === "screen" ? "POST /api/guests/{}/screen" : undefined;
+  const done = async (run: () => void): Promise<ActionResult> => { run(); return { ok: true }; };
 
   if (size === "closed") {
     return (
@@ -84,9 +105,8 @@ function LivePanel({ target, label, kind, start }: {
                 : t("The screen of {name}, with keyboard and mouse.", { name: label })}
             </p>
           </div>
-          <button className="btn primary" onClick={() => setSize("compact")} data-zorec="console-open">
-            <Icon name="play" size={14} />{kind === "terminal" ? t("Open console") : t("Open screen")}
-          </button>
+          <Button id="console/open" name={kind === "terminal" ? t("Open console") : t("Open screen")} look="primary" icon="play" effect="change" by="person" call={call}
+            data-zorec="console-open" onPress={() => done(() => setSize("compact"))} />
         </div>
       </section>
     );
@@ -102,22 +122,22 @@ function LivePanel({ target, label, kind, start }: {
         </span>
         <span className="spacer" />
         {kind === "terminal" && <span title={t("Type @zorec and a question")}><Mascot gesture={{ idle: "neutral", thinking: "thinking", acting: "executing" }[mood] as Gesture} size={24} /></span>}
-        {kind === "screen" && state === "open" && <button className="btn small" onClick={() => rfb.current?.sendCtrlAltDel()}>Ctrl+Alt+Del</button>}
-        {state === "closed" && <button className="icon-btn" onClick={() => setReload((r) => r + 1)} aria-label={t("Reconnect")} title={t("Reconnect")}><Icon name="refresh" size={16} /></button>}
+        {kind === "screen" && state === "open" && <Button id="console/ctrl-alt-del" name="Ctrl+Alt+Del" small effect="change" by="person" onPress={() => done(() => rfb.current?.sendCtrlAltDel())} />}
+        {state === "closed" && <Button id="console/reconnect" name={t("Reconnect")} icon="refresh" iconOnly small effect="change" by="person" call={call} onPress={() => done(() => setReload((r) => r + 1))} />}
         {!standalone && (
-          <button className="icon-btn" onClick={() => setSize(size === "expanded" ? "compact" : "expanded")}
-            aria-label={size === "expanded" ? t("Make smaller") : t("Enlarge")} title={`${size === "expanded" ? t("Make smaller") : t("Enlarge")} (Ctrl+Shift+F)`}
-            data-zorec="console-resize">
-            <Icon name={size === "expanded" ? "shrink" : "expand"} size={16} />
-          </button>
+          <Button id="console/resize" name={`${size === "expanded" ? t("Make smaller") : t("Enlarge")} (Ctrl+Shift+F)`} icon={size === "expanded" ? "shrink" : "expand"} iconOnly small effect="look"
+            data-zorec="console-resize" onPress={() => setSize(size === "expanded" ? "compact" : "expanded")} />
         )}
-        {!standalone && <button className="icon-btn" onClick={() => setSize("closed")} aria-label={t("Close")} title={t("Close")}><Icon name="close" size={16} /></button>}
+        {!standalone && <Button id="console/close" name={t("Close")} icon="close" iconOnly small effect="look" onPress={() => setSize("closed")} />}
       </header>
       {error && <div className="banner warn small">{error}</div>}
       <div className="console-body">
-        {kind === "terminal"
-          ? <TerminalView target={target} reload={reload} onState={setState} onMood={setMood} />
-          : <ScreenView guest={target} reload={reload} onState={setState} onError={setError} control={(r) => { rfb.current = r; }} />}
+        {/* one element for the whole surface, without a value: what is on it is not told */}
+        <Text id="console/surface" name={`${title} · ${label}`} value="">
+          {kind === "terminal"
+            ? <TerminalView target={target} reload={reload} onState={setState} onMood={setMood} />
+            : <ScreenView guest={target} reload={reload} onState={setState} onError={setError} control={(r) => { rfb.current = r; }} />}
+        </Text>
       </div>
       {kind === "terminal" && size === "expanded" && (
         <footer className="small muted">{t("Type @zorec and a question to ask Zorec about this machine. It proposes commands; each runs only when you press Enter.")}</footer>
