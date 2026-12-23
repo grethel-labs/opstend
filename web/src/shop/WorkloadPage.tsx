@@ -162,7 +162,7 @@ export function WorkloadDetail({ id }: { id: string }) {
 
       <NetworkFlow base={base} workload={w} lines={data.isolation} hostAddress={data.host?.address ?? null} onChange={canAct ? () => { setNet(w.network); setConns(w.connections); setEditNet(true); } : undefined} />
       {!sandbox && <AppPublicEntries workload={w.id} canAct={canAct} start={flow.start} />}
-      {!sandbox && <Recovery workload={w.id} canAct={canAct} onAction={act} />}
+      {!sandbox && <Recovery base={base} workload={w.id} name={w.name} hostName={data.host?.name ?? null} canAct={canAct} onAction={act} />}
       {!sandbox && <EmergencyPath workload={w.id} canAct={canAct} isAdmin={isAdmin} onStart={flow.start} />}
       {!sandbox && <AppVersions workload={w.id} canAct={canAct} onAction={act} />}
       {!sandbox && <Backups workload={w.id} canAct={canAct} onAction={act} />}
