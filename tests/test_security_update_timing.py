@@ -29,6 +29,7 @@ from opstend.selfmanage.security_timing import Rule
 from opstend.state import Fleet
 from opstend.updates import host_mode, host_security
 from opstend.updates import host_way_back as wb
+from settings_jobs import settled
 from wired import followed
 
 # The steps of a host update with a way back (updates.host_way_back).
@@ -436,10 +437,10 @@ def test_the_api_offers_the_setting_and_takes_a_policy_without_it():
             "timing": "exploited_at_once", "min_severity": None, "min_epss": None,
         }  # fmt: skip
         got["security_updates"] = {"timing": "in_window", "min_severity": None, "min_epss": None}
-        assert client.put("/api/policy", json=got).status_code == 200
+        assert settled(client, client.put("/api/policy", json=got)).status_code == 200
         assert client.get("/api/policy").json()["security_updates"]["timing"] == "in_window"
         old = {k: v for k, v in got.items() if k != "security_updates"}
-        assert client.put("/api/policy", json=old).status_code == 200
+        assert settled(client, client.put("/api/policy", json=old)).status_code == 200
         assert client.get("/api/policy").json()["security_updates"]["timing"] == (
             "exploited_at_once"
         )

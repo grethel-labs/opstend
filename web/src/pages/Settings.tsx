@@ -1,7 +1,7 @@
 import { ModelService } from "./ModelService";
 import { SecretsSettings } from "./SecretsSettings";
 import { LANGUAGES } from "../languages";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type InputHTMLAttributes } from "react";
 import { api, type Session } from "../api";
 import { Icon } from "../components/Icon";
 import { SystemApprovals } from "../components/SystemApprovals";
@@ -108,6 +108,7 @@ export function Settings({ theme, setTheme }: { theme: Theme; setTheme: (t: Them
       await inTurn(() => api.put("/api/policy", next));
       setSaved(t("Saved"));
     } catch (e) {
+      reload(); // show what holds, not what was asked for
       setSaved(String((e as Error).message));
     }
     window.setTimeout(() => setSaved(null), 2500);
@@ -182,8 +183,8 @@ export function Settings({ theme, setTheme }: { theme: Theme; setTheme: (t: Them
               }} />{dayNames[i]}</label>
             ))}</div>
             <div className="row">
-              <label className="lbl">{t("Start")}<input className="field" type="time" disabled={!isAdmin} value={policy.window.start.slice(0, 5)} onChange={(e) => save({ ...policy, window: { ...policy.window, start: e.target.value } })} /></label>
-              <label className="lbl">{t("Duration (minutes)")}<input className="field" type="number" min={15} max={720} step={15} disabled={!isAdmin} value={policy.window.duration_minutes} onChange={(e) => save({ ...policy, window: { ...policy.window, duration_minutes: Number(e.target.value) } })} /></label>
+              <label className="lbl">{t("Start")}<Typed type="time" disabled={!isAdmin} value={policy.window.start.slice(0, 5)} onSave={(start) => save({ ...policy, window: { ...policy.window, start } })} /></label>
+              <label className="lbl">{t("Duration (minutes)")}<Typed type="number" min={15} max={720} step={15} disabled={!isAdmin} value={policy.window.duration_minutes} onSave={(n) => save({ ...policy, window: { ...policy.window, duration_minutes: Number(n) } })} /></label>
             </div>
             <span className="muted small">{policy.window.timezone}</span>
           </div>
@@ -192,9 +193,9 @@ export function Settings({ theme, setTheme }: { theme: Theme; setTheme: (t: Them
           onChange={(security_updates) => save({ ...policy, security_updates })} />
         <Card title={t("Loop limits")} sub={t("How often OpsTend may touch the same target before it asks you.")}>
           <div className="row">
-            <label className="lbl">{t("At most")}<input className="field" type="number" min={1} max={10} disabled={!isAdmin} value={policy.budget.max_actions} onChange={(e) => save({ ...policy, budget: { ...policy.budget, max_actions: Number(e.target.value) } })} /></label>
-            <label className="lbl">{t("per minutes")}<input className="field" type="number" min={10} max={1440} disabled={!isAdmin} value={policy.budget.per_minutes} onChange={(e) => save({ ...policy, budget: { ...policy.budget, per_minutes: Number(e.target.value) } })} /></label>
-            <label className="lbl">{t("Cooldown (min)")}<input className="field" type="number" min={0} max={240} disabled={!isAdmin} value={policy.budget.cooldown_minutes} onChange={(e) => save({ ...policy, budget: { ...policy.budget, cooldown_minutes: Number(e.target.value) } })} /></label>
+            <label className="lbl">{t("At most")}<Typed type="number" min={1} max={10} disabled={!isAdmin} value={policy.budget.max_actions} onSave={(n) => save({ ...policy, budget: { ...policy.budget, max_actions: Number(n) } })} /></label>
+            <label className="lbl">{t("per minutes")}<Typed type="number" min={10} max={1440} disabled={!isAdmin} value={policy.budget.per_minutes} onSave={(n) => save({ ...policy, budget: { ...policy.budget, per_minutes: Number(n) } })} /></label>
+            <label className="lbl">{t("Cooldown (min)")}<Typed type="number" min={0} max={240} disabled={!isAdmin} value={policy.budget.cooldown_minutes} onSave={(n) => save({ ...policy, budget: { ...policy.budget, cooldown_minutes: Number(n) } })} /></label>
           </div>
         </Card>
       </div>
@@ -216,6 +217,17 @@ export function Settings({ theme, setTheme }: { theme: Theme; setTheme: (t: Them
       </Card>}
     </>
   );
+}
+
+/** A field that is saved when the person is done with it (on leaving it, or Enter), not with
+ * every key: each save opens a preview. Escape takes back what was typed. */
+function Typed({ value, onSave, ...rest }: Omit<InputHTMLAttributes<HTMLInputElement>, "value"> & { value: string | number; onSave: (text: string) => void }) {
+  const [text, setText] = useState<string | null>(null);
+  const done = () => {
+    if (text && text !== String(value)) onSave(text);
+    setText(null);
+  };
+  return <input className="field" {...rest} value={text ?? value} onChange={(e) => setText(e.target.value)} onBlur={done} onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); if (e.key === "Escape") setText(null); }} />;
 }
 
 /** When security updates install: at once, known exploited at once (default), or all in

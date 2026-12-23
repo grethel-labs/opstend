@@ -271,5 +271,12 @@ async def test_apply_sets_the_entry_up_or_names_a_proxy_of_your_own(tmp_path):
             assert change.op == "create"
             with pytest.raises(Exception, match="Remove it first"):
                 await engine.apply(api, [change], lambda _: None)
+            for entry in service.entries(rt.store, dict(rt.adapters())):
+                rt.store.delete("workload", entry.id)
+            [change] = await engine.plan(api, own, tmp_path)
+            # The change is a job: `apply` approves it and waits, so that it holds here.
+            assert await asyncio.wait_for(engine.apply(api, [change], lambda _: None), 60) == 1
+            assert (await api.get("/api/public-entry"))["provider"] == "external"
+            assert [c.op for c in await engine.plan(api, own, tmp_path)] == ["unchanged"]
     finally:
         await rt.stop()

@@ -55,6 +55,22 @@ export async function settled(page: Page, path: string) {
   await page.waitForLoadState("networkidle").catch(() => undefined);
 }
 
+/** Approve the preview a changed setting opened, and wait until its job has run. */
+export async function approveChange(page: Page, says: string | RegExp = "→") {
+  const dialog = page.getByRole("dialog");
+  await dialog.getByText(says).first().waitFor();
+  const approved = page.waitForResponse((r) => r.url().endsWith("/approve") && r.ok());
+  await dialog.getByRole("button", { name: "Approve and run" }).click();
+  const { id } = await (await approved).json();
+  await dialog.waitFor({ state: "hidden" });
+  for (;;) {
+    const { job } = await (await page.request.get(`/api/jobs/${id}`)).json();
+    if (job.state === "succeeded") return;
+    if (["failed", "rolled_back"].includes(job.state)) throw new Error(`the change failed: ${job.message}`);
+    await page.waitForTimeout(100);
+  }
+}
+
 export async function violations(page: Page) {
   // What is still coming in is half transparent; the colours count once it stands.
   await page.evaluate(() => Promise.allSettled([...document.querySelectorAll("[data-enter]")].flatMap((node) => node.getAnimations()).map((a) => a.finished)));

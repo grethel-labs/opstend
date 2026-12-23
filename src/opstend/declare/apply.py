@@ -268,7 +268,9 @@ def _entry_changes(wanted: PublicEntry, state: State) -> list[Change]:
             return [Change("public_entry", "external", "unchanged", "your own reverse proxy")]
 
         async def switch(client: Client) -> None:
-            await client.request("PUT", "/api/public-entry/external", {"enabled": True})
+            answer = await client.request("PUT", "/api/public-entry/external", {"enabled": True})
+            if job := answer.get("job"):  # none: it is so already
+                await client.run_job(job)
 
         return [Change("public_entry", "external", "create", "use your own reverse proxy", switch)]
     out = []

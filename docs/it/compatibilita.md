@@ -64,6 +64,21 @@ confermata, come `DELETE /api/storage/locations/{id}`. Una chiamata senza il cam
 422, una con la password sbagliata 403. Il test di contratto non lo segnala, perché il
 campo ha un valore predefinito nella descrizione dell'API.
 
+## Le impostazioni cambiano con un'operazione
+
+Fino al 23 dicembre 2026 le chiamate che cambiano impostazioni salvavano subito. Ora preparano
+un'operazione: la risposta è `202`, nella stessa forma di prima con i valori ancora validi, più
+`job` e il suo indirizzo in `Location`; la modifica vale quando una persona ha approvato
+l'operazione. `200` significa che nulla attende: tutto era già così. Attivare l'interruttore di
+emergenza nell'app web ha ancora effetto subito. Questo riguarda `PUT` su
+`/api/policy`, `/api/zorec/settings`,
+`/api/notifications`, `/api/apps/update-default`, `/api/catalog/look`,
+`/api/relocation/settings`, `/api/public-entry/external`, `/api/network/modules/router`
+(la risposta è un elenco, quindi solo `Location` indica l'operazione), `/api/hosts/{id}/update-mode` e
+`/api/workloads/{id}/update-policy`, `/backup-policy` e `/recovery-policy`, e
+`POST /api/policy/preset`. Uno script che contava sulla modifica immediata deve attendere la
+sua operazione. `POST /api/settings/changes` cambia ognuna di esse per nome.
+
 ## Sicurezza
 
 Segnala una vulnerabilità in privato come descritto in

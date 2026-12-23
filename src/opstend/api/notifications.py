@@ -14,9 +14,11 @@ from fastapi import Depends, FastAPI, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field
 
 from opstend import approval_links, i18n, notify, webpush
+from opstend.api import settings_index_api
 from opstend.api.auth import RANK, Role
 from opstend.core.jobs import JobError, JobState
 from opstend.i18n import tr
+from opstend.settings_index import TOKEN
 
 if TYPE_CHECKING:
     from opstend.runtime import Runtime
@@ -76,52 +78,16 @@ def routes(
         return shown()
 
     @app.put("/api/notifications")
-    async def save_notifications(body: NewChannel, s: Any = Depends(admin)) -> dict[str, Any]:
+    async def save_notifications(
+        body: NewChannel, request: Request, s: Any = Depends(admin)
+    ) -> Any:
         """Set up notifications: `kind` is `ntfy` (with `url` and `topic`) or `webhook`.
-        `token` is stored encrypted.
+        `token` is stored encrypted. Prepares a job (`202`).
         """
-        channel = notify.Channel.model_validate(body.model_dump(exclude={"token"}))
-        if channel.enabled and (problem := channel.problem()):
-            raise HTTPException(422, problem)
-        if channel.approve_links:
-            approver = rt.store.get("user", channel.approve_as)
-            if approver is None or RANK[Role(approver["role"])] < RANK[Role.OPERATOR]:
-                raise HTTPException(
-                    422, tr("Links can approve only as an operator or administrator.")
-                )
-        before = rt.notification_channel
-        # A stored token belongs to one server; it must not follow to another address.
-        moved = (before.url, before.kind, before.smtp_host, before.smtp_user) != (
-            channel.url, channel.kind, channel.smtp_host, channel.smtp_user,
+        return await settings_index_api.replace(
+            rt, request, s, "notifications", body.model_dump(mode="json", exclude={"token"}),
+            shown, secrets={} if body.token is None else {TOKEN: body.token},
         )  # fmt: skip
-        if channel.approve_links and rt.approval_key() is None:
-            sealed = rt.vault.seal(
-                approval_links.KEY_SECRET, approval_links.new_key(),
-                label="Key of approval links", owner="notifications",
-            )  # fmt: skip
-            await rt.write(
-                {"op": "put", "kind": "secret", "id": approval_links.KEY_SECRET, "data": sealed}
-            )
-        elif not channel.approve_links and rt.approval_key() is not None:
-            # Every link sent so far stops working.
-            await rt.write({"op": "delete", "kind": "secret", "id": approval_links.KEY_SECRET})
-        if body.token:
-            sealed = rt.vault.seal(
-                notify.TOKEN_SECRET, body.token, label="Notification token", owner="notifications"
-            )
-            await rt.write(
-                {"op": "put", "kind": "secret", "id": notify.TOKEN_SECRET, "data": sealed}
-            )
-        elif body.token == "" or moved:
-            await rt.write({"op": "delete", "kind": "secret", "id": notify.TOKEN_SECRET})
-        await rt.write({"op": "meta", "key": notify.CONFIG, "value": channel.model_dump_json()})
-        rt.audit.record(
-            s.user,
-            "notifications.save",
-            "notifications",
-            detail={"kind": channel.kind, "approve_links": channel.approve_links},
-        )
-        return shown()
 
     @app.post("/api/notifications/test")
     async def test_notifications(s: Any = Depends(admin)) -> dict[str, bool]:

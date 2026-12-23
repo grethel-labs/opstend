@@ -2,7 +2,7 @@ import { useState } from "react";
 import { api, type AuditEntry, type Job } from "../api";
 import { PanelResult } from "../components/Panel";
 import { waitsAt } from "../components/firewallWaits";
-import { Loading } from "../components/ui";
+import { Loading, useWholeValues } from "../components/ui";
 import { Button, Link, List, Section, State, Text, type ActionResult } from "../elements";
 import { useCan, useData, useIsland, useLang, useT, when } from "../lib";
 import { Timeline, type Event } from "../look/drawings";
@@ -56,6 +56,7 @@ export function JobDetail({ id }: { id: string }) {
   const blocked = useIsland();
   const { data, reload } = useData<{ job: Job; events: AuditEntry[] }>(`/api/jobs/${encodeURIComponent(id)}`);
   const [error, setError] = useState<string | null>(null);
+  const whole = useWholeValues(data?.job ?? null);
   if (!data) return <Loading />;
   const j = data.job;
   const assessment = j.state === "succeeded" ? j.steps.find((step) =>
@@ -122,7 +123,7 @@ export function JobDetail({ id }: { id: string }) {
               <div className="job-step">
                 <span className={`job-number ${s.state}`}>{s.state === "done" ? "✓" : number}</span>
                 <div className="job-step-what">
-                  <b>{s.title || s.effect}</b>
+                  <b>{whole[number - 1] ?? (s.title || s.effect)}</b>
                   {s.title && s.effect && s.title !== s.effect && <div className="muted small">{s.effect}</div>}
                   <div className="small muted"><span className="mono">{s.action}</span> · <State tone={word(s.state).tone}>{s.state === "pending" && ended ? t("Not run") : word(s.state).word}</State></div>
                   {s.error && <div className="banner warn small">{s.error}</div>}

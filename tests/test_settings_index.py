@@ -1,0 +1,202 @@
+"""One described list of all settings (`GET /api/settings/index`): complete, honest about
+who may change what, and never with the value of a secret."""
+
+from __future__ import annotations
+
+import json
+from typing import Any
+
+import pytest
+from pydantic import BaseModel
+
+import settings_jobs
+from opstend import notify, settings_index
+from opstend.core.policy import Policy
+from opstend.workloads.models import BackupPolicy, UpdateOptions
+from opstend.zorec.settings import AISettings
+from settings_jobs import SECRET, approve, index, saved
+from test_access_matrix import accounts as accounts
+from test_users import ADMIN_PW, PW, add, signed_in
+
+client = settings_jobs.client
+TYPES = {"text", "number", "yes-no", "choice", "list", "secret"}
+
+
+def app_id(client: Any) -> str:
+    return next(w["id"] for w in client.get("/api/workloads").json() if w["state"] == "running")
+
+
+def test_every_entry_says_what_it_is(client: Any) -> None:
+    for found in (index(client), index(client, app=app_id(client))):
+        assert found
+        for key, entry in found.items():
+            assert entry["type"] in TYPES, key
+            assert entry["name"] and entry["role"] in ("operator", "admin"), key
+            assert {"help", "limits", "set", "source", "page", "by", "at_once"} <= entry.keys(), key
+            assert entry["source"] in ("default", "person", "generated", "composed",
+                                       "service", "subscription"), key  # fmt: skip
+            if entry["type"] == "choice" and entry["value"] is not None:
+                assert entry["value"] in [o["value"] for o in entry["limits"]["options"]], key
+
+
+def leaves(model: type[BaseModel], data: Any, at: tuple[str, ...] = ()) -> list[tuple[str, ...]]:
+    """Every single value a stored model holds."""
+    out = []
+    for key, value in data.items():
+        if isinstance(value, dict):
+            out += leaves(model, value, (*at, key))
+        else:
+            out.append((*at, key))
+    return out
+
+
+@pytest.mark.parametrize(
+    ("group", "model"),
+    [("automation", Policy), ("ai", AISettings), ("notifications", notify.Channel)],
+)
+def test_no_value_of_a_stored_model_is_missing_in_the_list(client: Any, group: str, model: Any):
+    """A `PUT` is turned into the settings it changes: one the list does not hold would be
+    lost without a word."""
+    found = settings_index.GROUPS[group]
+    described = [s.at for s in found.settings(client.rt, "", found.read(client.rt, "")) if s.at]
+    assert len(described) == len(set(described))
+    assert set(described) == set(leaves(model, model().model_dump(mode="json")))
+
+
+def test_the_rules_of_an_application_are_all_in_its_list(client: Any) -> None:
+    found = index(client, app=app_id(client))
+    ids = {k.split("/", 2)[2] for k in found}
+    assert {"updates/rule", "recovery/when-host-is-gone"} <= ids
+    assert len([i for i in ids if i.startswith("updates/")]) == 1 + len(UpdateOptions.model_fields)
+    assert len([i for i in ids if i.startswith("backup/")]) == len(BackupPolicy.model_fields)
+    config = client.get(f"/api/workloads/{app_id(client)}/config").json()
+    typed = [x["name"] for b in config["blocks"] if b["kind"] != "services" for x in b["items"]]
+    assert {i.removeprefix("config/") for i in ids if i.startswith("config/")} == set(typed)
+
+
+def test_no_secret_reaches_the_list(client: Any) -> None:
+    channel = client.get("/api/notifications").json()
+    channel = {k: v for k, v in channel.items() if k != "has_token"}
+    saved(client, client.put("/api/notifications", json={**channel, "token": SECRET}))
+    every = [index(client)] + [
+        index(client, app=w["id"]) for w in client.get("/api/workloads").json()
+    ]
+    assert SECRET not in json.dumps(every)
+    assert every[0]["notifications/token"]["set"] is True
+    for found in every:
+        for key, entry in found.items():
+            if entry["type"] == "secret":
+                assert entry["value"] is None and entry["by"] == "person", key
+    assert "secret_id" not in json.dumps(every)
+
+
+def test_who_may_not_see_a_page_sees_no_values_of_it(accounts: Any) -> None:
+    app, _ = accounts
+    boss = signed_in(app, "boss", ADMIN_PW)
+    add(boss, "looker", "viewer")
+    looker = index(signed_in(app, "looker", PW, "10.1.0.4"))
+    assert looker.keys() == index(boss).keys()
+    assert looker["automation/kill-switch"]["value"] is False  # GET /api/policy is for viewers
+    hidden = looker["notifications/topic"]
+    assert hidden["hidden"] is True and hidden["value"] is None and hidden["set"] is None
+
+
+def test_what_only_a_person_changes_says_so(client: Any) -> None:
+    found = index(client)
+    for key in ("api/token-rights", "ai/share-typed", "secrets/unsealing"):
+        assert found[key]["by"] == "person", key
+        r = client.post("/api/settings/changes", json={"changes": {key: True}})
+        assert r.status_code == 403, key
+    assert found["automation/kill-switch"]["at_once"] == [True]
+
+
+def test_several_settings_change_in_one_job(client: Any) -> None:
+    changes = {"automation/window/duration": 120, "catalog/look-hours": 12, "ai/enabled": True}
+    before = index(client)
+    r = client.post("/api/settings/changes", json={"changes": changes})
+    assert r.status_code == 200, r.text
+    job = r.json()
+    assert len(job["steps"]) == 3
+    text = " ".join(s["effect"] for s in job["steps"])
+    assert "180 → 120" in text and "6 → 12" in text and "no → yes" in text
+    assert {k: index(client)[k]["value"] for k in changes} == {
+        k: before[k]["value"] for k in changes
+    }
+    assert approve(client, job)["state"] == "succeeded"
+    after = index(client)
+    assert {k: after[k]["value"] for k in changes} == changes
+    assert after["catalog/look-hours"]["source"] == "person"
+
+
+@pytest.mark.parametrize(
+    ("changes", "says"),
+    [
+        ({"automation/no-such": 1}, "automation/no-such"),
+        ({"automation/window/duration": 1}, "Duration"),
+        ({"automation/window/duration": "soon"}, "Duration"),
+        ({"automation/security/timing": "never"}, "When security updates install"),
+        ({"catalog/look-hours": 99}, "24"),
+        ({"ai/active": "nobody"}, "nobody"),
+        ({}, ""),
+    ],
+)
+def test_what_cannot_be_is_refused_with_a_reason(client: Any, changes: Any, says: str) -> None:
+    r = client.post("/api/settings/changes", json={"changes": changes})
+    assert r.status_code in (404, 409, 422), r.text
+    assert says in str(r.json()["detail"])
+    assert client.get("/api/settings/index").json()
+    assert not [j for j in client.rt.engine.list() if j.steps[0].action == "settings.change"]
+
+
+def test_what_is_so_already_makes_no_job(client: Any) -> None:
+    r = client.post("/api/settings/changes", json={"changes": {"automation/kill-switch": False}})
+    assert r.status_code == 409
+
+
+def test_secrets_are_typed_by_a_person_and_wait_sealed(client: Any) -> None:
+    refused = client.post("/api/settings/changes", json={"changes": {"notifications/token": "x"}})
+    assert refused.status_code == 403
+    r = client.post("/api/settings/changes", json={"secrets": {"notifications/token": SECRET}})
+    assert r.status_code == 200, r.text
+    assert SECRET not in r.text
+    assert SECRET not in json.dumps(client.rt.store.dump(), default=str)
+    assert index(client)["notifications/token"]["set"] is False
+    assert approve(client, r.json())["state"] == "succeeded"
+    assert index(client)["notifications/token"]["set"] is True
+    assert client.rt.notification_token() == SECRET
+    assert client.rt.store.list("settings_waiting") == []
+
+
+def test_a_rejected_job_leaves_no_secret_behind(client: Any) -> None:
+    r = client.post("/api/settings/changes", json={"secrets": {"notifications/token": SECRET}})
+    assert len(client.rt.store.list("settings_waiting")) == 1
+    client.post(f"/api/jobs/{r.json()['id']}/reject", json={"reason": ""})
+    assert client.rt.store.list("settings_waiting") == []
+    assert index(client)["notifications/token"]["set"] is False
+
+
+def test_a_setting_of_an_application_is_tried_on_a_copy_as_before(client: Any) -> None:
+    for w in client.get("/api/workloads").json():
+        for key, entry in index(client, app=w["id"]).items():
+            if "/config/" in key and entry["type"] == "text" and not entry["why_not"]:
+                r = client.post("/api/settings/changes", json={"changes": {key: "changed-here"}})
+                if r.status_code == 200:
+                    assert r.json()["steps"][0]["action"] == "workload.configure"
+                    return
+    raise AssertionError("the demo has no such setting")
+
+
+def test_a_newer_request_takes_the_place_of_the_one_that_waits(client: Any) -> None:
+    ask = lambda n: client.post(  # noqa: E731
+        "/api/settings/changes", json={"changes": {"catalog/look-hours": n}}
+    ).json()
+    first, second = ask(3), ask(4)
+    assert client.get(f"/api/jobs/{first['id']}").json()["job"]["state"] == "cancelled"
+    assert client.get(f"/api/jobs/{second['id']}").json()["job"]["state"] == "awaiting_approval"
+
+
+def test_changed_meanwhile_means_a_new_preview(client: Any) -> None:
+    job = client.post("/api/settings/changes", json={"changes": {"catalog/look-hours": 3}}).json()
+    client.rt.store.set_meta("catalog.look", '{"interval_hours": 9}')
+    r = client.post(f"/api/jobs/{job['id']}/approve", json={"fingerprint": job["fingerprint"]})
+    assert r.status_code == 409

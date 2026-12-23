@@ -6,10 +6,10 @@ from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
-from fastapi import Depends, FastAPI, HTTPException
+from fastapi import Depends, FastAPI, HTTPException, Request
 from pydantic import BaseModel, Field, SecretStr
 
-from opstend.api import containers_api
+from opstend.api import containers_api, settings_index_api
 from opstend.core.jobs import Job, Step
 from opstend.i18n import tr
 from opstend.onboarding import guests as adoption
@@ -174,18 +174,13 @@ def routes(
         )
 
     @app.put("/api/relocation/settings", tags=["Workloads"])
-    async def settings(body: Settings, s: Any = Depends(admin)) -> dict[str, Any]:
-        """How long the old copy of a moved application is kept (0 to 365 days)."""
-        await rt.write(
-            {
-                "op": "put",
-                "kind": relocate_job.SETTINGS,
-                "id": "default",
-                "data": {"hold_days": body.hold_days},
-            }
-        )
-        rt.audit.record(s.user, "relocation.settings", "relocation", detail=body.model_dump())
-        return {"hold_days": body.hold_days}
+    async def settings(body: Settings, request: Request, s: Any = Depends(admin)) -> Any:
+        """How long the old copy of a moved application is kept (0 to 365 days). Prepares a
+        job (`202`)."""
+        return await settings_index_api.replace(
+            rt, request, s, "storage", body.model_dump(mode="json"),
+            lambda: {"hold_days": relocate_job.hold_days(rt.store)},
+        )  # fmt: skip
 
     @app.get("/api/relocation", tags=["Workloads"])
     async def overview(_: Any = Depends(viewer)) -> dict[str, Any]:

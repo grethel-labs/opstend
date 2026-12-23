@@ -65,6 +65,20 @@ needs a confirmed identity, as `DELETE /api/storage/locations/{id}` does. A call
 the field is answered with 422, one with a wrong password with 403. The contract test
 does not report this, because the field has a default in the API description.
 
+## Settings are changed by a job
+
+Until 23 December 2026 the calls that change settings saved at once. They now prepare a job:
+the answer is `202`, in the same form as before with the values that still hold, plus `job`
+and its address in `Location`; the change holds once a person approved the job. `200` means
+that nothing waits: everything was so already. Switching the kill switch on in the web app
+still holds at once. This concerns `PUT` on `/api/policy`, `/api/zorec/settings`,
+`/api/notifications`, `/api/apps/update-default`, `/api/catalog/look`,
+`/api/relocation/settings`, `/api/public-entry/external`, `/api/network/modules/router`
+(its answer is a list, so only `Location` names the job), `/api/hosts/{id}/update-mode` and
+`/api/workloads/{id}/update-policy`, `/backup-policy` and `/recovery-policy`, and
+`POST /api/policy/preset`. A script that relied on the change being in place has to wait for
+its job. `POST /api/settings/changes` changes any of them by name.
+
 ## Security
 
 Report a vulnerability privately as described in
