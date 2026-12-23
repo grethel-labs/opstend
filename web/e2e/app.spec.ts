@@ -97,7 +97,7 @@ test("several network sources are joined, each with what it reads and can change
   await page.goto("/#/network/devices");
   const row = page.getByRole("row", { name: /sw-basement/ });
   await expect(row).toContainText("SNMP: Basement switch");
-  await row.click();
+  await row.getByRole("link").click(); // the name, its whole cell, opens the device
   await expect(page.getByTestId("device-sources")).toContainText("SNMP: Basement switch");
   // SNMP reads only: nothing to restart from here. The UniFi switch can.
   await expect(page.getByRole("button", { name: "Restart", exact: true })).toHaveCount(0);

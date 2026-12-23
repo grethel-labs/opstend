@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { api } from "../api";
-import { Icon } from "../components/Icon";
-import { Card, Empty, Loading, Pill } from "../components/ui";
+import { Loading } from "../components/ui";
+import { Button, Choice, Field, List, Section, State, Switch, type ActionResult } from "../elements";
 import { useCan, useData, useLang, useRoute, useT, when, useTn } from "../lib";
 
 type About = { label?: string; standard?: string; reads?: string[]; actions?: string[]; tested?: string; official?: boolean };
@@ -51,35 +51,52 @@ export function NetworkSources() {
   const { data, reload } = useSources();
   const words = useSourceWords();
   const [adding, setAdding] = useState(useRoute().params.has("type"));
+  const [error, setError] = useState<string | null>(null);
   if (!data) return <Loading />;
   const origin = { app: t("added in the app"), file: t("from the configuration file"), router: t("a Linux machine OpsTend manages"), proxmox: t("a Proxmox system OpsTend uses") };
+  const remove = async (s: SourceInfo): Promise<ActionResult> => {
+    setError(null);
+    try {
+      await api.del(`/api/network/sources/${encodeURIComponent(s.id)}`);
+      reload();
+      return { ok: true };
+    } catch (e) {
+      const reason = String((e as Error).message);
+      setError(reason);
+      return { ok: false, reason };
+    }
+  };
   return (
     <>
-      <Card title={t("Network sources")} sub={t("Everything OpsTend knows about your network comes from these. Several sources are joined by MAC address, LLDP and address.")}
-        action={isAdmin && !adding && <button className="btn small primary" name="add-source" onClick={() => setAdding(true)}><Icon name="plus" size={14} />{t("Add a network source")}</button>} flush>
-        {data.length === 0 && <Empty>{t("No network source yet. Add your controller, firewall, router or a switch over SNMP.")}</Empty>}
-        {data.map((s) => (
-          <div key={s.id} className="item stack" data-testid={`source-${s.id}`}>
-            <div className="row between">
-              <b>{s.name} <span className="pill plain">{s.about.label ?? s.type}</span></b>
-              <span className="row">
-                {s.ok === true && <Pill state="ok">{t("read")}</Pill>}
-                {s.ok === false && <Pill state="critical">{s.kept ? t("not answering, last data kept") : t("not answering")}</Pill>}
-                {s.ok === null && <Pill state="unknown">{t("not read yet")}</Pill>}
-                {s.origin === "app" && isAdmin && <button className="btn small danger" onClick={() => api.del(`/api/network/sources/${encodeURIComponent(s.id)}`).then(reload)}>{t("Remove")}</button>}
-              </span>
+      <Section id="network/sources" name={t("Network sources")} sub={t("Everything OpsTend knows about your network comes from these. Several sources are joined by MAC address, LLDP and address.")}
+        action={isAdmin && !adding && <Button id="network/sources/new" name={t("Add a network source")} icon="plus" small look="primary" effect="look" onPress={() => setAdding(true)} />} flush>
+        {error && <div className="banner warn small" role="alert">{error}</div>}
+        <List id="network/sources/list" name={t("Network sources")} items={data} idOf={(s) => s.id} nameOf={(s) => s.name}
+          stateOf={(s) => (s.ok === false ? "problem" : s.ok ? "ok" : undefined)} empty={t("No network source yet. Add your controller, firewall, router or a switch over SNMP.")}>
+          {(s) => (
+            <div className="item stack" data-testid={`source-${s.id}`}>
+              <div className="row between">
+                <b>{s.name} <span className="pill">{s.about.label ?? s.type}</span></b>
+                <span className="row">
+                  {s.ok === true && <State tone="ok">{t("read")}</State>}
+                  {s.ok === false && <State tone="bad">{s.kept ? t("not answering, last data kept") : t("not answering")}</State>}
+                  {s.ok === null && <State tone="plain">{t("not read yet")}</State>}
+                  {s.origin === "app" && isAdmin && <Button id={`network/sources/list/${s.id}/remove`} name={t("Remove {name}", { name: s.name })} small look="danger"
+                    effect="change" by="person" call="DELETE /api/network/sources/{}" onPress={() => remove(s)}>{t("Remove")}</Button>}
+                </span>
+              </div>
+              <span className="small muted">{[s.address, s.site, origin[s.origin], s.since ? when(s.since, lang) : null].filter(Boolean).join(" · ")}</span>
+              {s.problem && <div className="banner warn small">{words.problems[s.problem] ?? s.problem}</div>}
+              {s.gaps.length > 0 && <span className="small">{t("Could not read: {parts}", { parts: s.gaps.map((g) => words.reads[g] ?? g).join(", ") })}</span>}
+              {s.deprecated_key && <span className="small">{t("Written under the old key {key} of the configuration file. It still works; move it to integrations.network.", { key: s.deprecated_key })}</span>}
+              <span className="small"><b>{t("Reads")}:</b> {(s.about.reads ?? []).map((r) => words.reads[r] ?? r).join(", ") || "–"}</span>
+              <span className="small"><b>{t("Can change")}:</b> {(s.about.actions ?? []).map((a) => words.actions[a] ?? a).join(", ") || t("nothing (reads only)")}</span>
+              <span className="small muted">{s.about.standard}{s.about.official === false ? ` · ${t("not the official interface")}` : ""} · {s.about.tested}</span>
+              {s.counts.devices !== undefined && <span className="small muted">{t("{devices}, {clients}, {networks}", { devices: tn("{count} device", "{count} devices", s.counts.devices), clients: tn("{count} client", "{count} clients", s.counts.clients ?? 0), networks: tn("{count} network", "{count} networks", s.counts.networks ?? 0) })}</span>}
             </div>
-            <span className="small muted">{[s.address, s.site, origin[s.origin], s.since ? when(s.since, lang) : null].filter(Boolean).join(" · ")}</span>
-            {s.problem && <div className="banner warn small">{words.problems[s.problem] ?? s.problem}</div>}
-            {s.gaps.length > 0 && <span className="small">{t("Could not read: {parts}", { parts: s.gaps.map((g) => words.reads[g] ?? g).join(", ") })}</span>}
-            {s.deprecated_key && <span className="small">{t("Written under the old key {key} of the configuration file. It still works; move it to integrations.network.", { key: s.deprecated_key })}</span>}
-            <span className="small"><b>{t("Reads")}:</b> {(s.about.reads ?? []).map((r) => words.reads[r] ?? r).join(", ") || "–"}</span>
-            <span className="small"><b>{t("Can change")}:</b> {(s.about.actions ?? []).map((a) => words.actions[a] ?? a).join(", ") || t("nothing (reads only)")}</span>
-            <span className="small muted">{s.about.standard}{s.about.official === false ? ` · ${t("not the official interface")}` : ""} · {s.about.tested}</span>
-            {s.counts.devices !== undefined && <span className="small muted">{t("{devices}, {clients}, {networks}", { devices: tn("{count} device", "{count} devices", s.counts.devices), clients: tn("{count} client", "{count} clients", s.counts.clients ?? 0), networks: tn("{count} network", "{count} networks", s.counts.networks ?? 0) })}</span>}
-          </div>
-        ))}
-      </Card>
+          )}
+        </List>
+      </Section>
       {isAdmin && adding && <AddSource onDone={() => { setAdding(false); reload(); }} onCancel={() => setAdding(false)} />}
     </>
   );
@@ -119,15 +136,21 @@ function AddSource({ onDone, onCancel }: { onDone: () => void; onCancel: () => v
   const choose = (next: string) => { setType(next); setValues(defaults(kinds.find((k) => k.type === next), null)); setSecrets({}); setFingerprint(null); setConfirmed(false); setNote(null); };
   const set = (key: string, value: string | number | boolean) => { setValues({ ...vals, [key]: value }); if (key === "url") { setFingerprint(null); setConfirmed(false); } };
 
-  async function check() {
+  const failed = (e: unknown): ActionResult => {
+    const reason = String((e as Error).message);
+    setNote({ ok: false, text: reason });
+    return { ok: false, reason };
+  };
+  async function check(): Promise<ActionResult> {
     setNote(null);
     try {
       setFingerprint((await api.post<{ fingerprint: string }>("/api/network/sources/certificate", { url })).fingerprint);
+      return { ok: true };
     } catch (e) {
-      setNote({ ok: false, text: String((e as Error).message) });
+      return failed(e);
     }
   }
-  async function add() {
+  async function add(): Promise<ActionResult> {
     setBusy(true);
     setNote(null);
     try {
@@ -137,56 +160,54 @@ function AddSource({ onDone, onCancel }: { onDone: () => void; onCancel: () => v
       const done = await api.post<{ id: string; counts: Record<string, number> }>("/api/network/sources", { type: kind.type, name, site, values: plain, secrets: hidden, fingerprint: https ? fingerprint : null });
       setNote({ ok: true, text: t("Added. {devices} and {clients} read.", { devices: tn("{count} device", "{count} devices", done.counts.devices ?? 0), clients: tn("{count} client", "{count} clients", done.counts.clients ?? 0) }) });
       onDone();
+      return { ok: true };
     } catch (e) {
-      setNote({ ok: false, text: String((e as Error).message) });
+      return failed(e);
     } finally {
       setBusy(false);
     }
   }
 
   const ready = name.trim() !== "" && (!https || (fingerprint !== null && confirmed));
+  const id = "network/sources/add";
   return (
-    <Card title={t("Add a network source")} sub={t("OpsTend reads the source once with what you enter, and keeps the secrets sealed only when that worked.")}>
-      <form className="stack" onSubmit={(e) => { e.preventDefault(); if (ready) add(); }}>
-        <label className="lbl">{t("Kind")}
-          <select className="field" name="source-type" value={kind.type} onChange={(e) => choose(e.target.value)}>
-            {kinds.map((k) => <option key={k.type} value={k.type}>{k.label}</option>)}
-          </select>
-          <span className="help">{kind.standard} · {kind.tested}</span>
-        </label>
+    <Section id={id} name={t("Add a network source")} sub={t("OpsTend reads the source once with what you enter, and keeps the secrets sealed only when that worked.")}>
+      <form className="stack" onSubmit={(e) => { e.preventDefault(); if (ready) void add(); }}>
+        <Choice id={`${id}/kind`} name={t("Kind")} field="source-type" value={kind.type} onChange={choose} help={`${kind.standard} · ${kind.tested}`}
+          options={kinds.map((k) => ({ value: k.type, name: k.label }))} />
         <div className="small"><b>{t("Reads")}:</b> {kind.reads.map((r) => words.reads[r] ?? r).join(", ")} · <b>{t("Can change")}:</b> {actions.map((a) => words.actions[a] ?? a).join(", ") || t("nothing (reads only)")}</div>
         {kind.official === false && !officialUnifi && <div className="banner warn small">{t("This kind uses an interface the maker does not document. It can change with any update of the device.")}</div>}
-        <div className="row">
-          <label className="lbl" style={{ flex: 2 }}>{t("Name")}<input className="field" name="source-name" value={name} onChange={(e) => setName(e.target.value)} maxLength={60} /></label>
-          <label className="lbl" style={{ flex: 1 }}>{t("Site")}<input className="field" name="source-site" value={site} onChange={(e) => setSite(e.target.value)} maxLength={60} /></label>
+        <div className="row network-line">
+          <Field id={`${id}/name`} name={t("Name")} field="source-name" share="value" value={name} onChange={setName} maxLength={60} />
+          <Field id={`${id}/site`} name={t("Site")} field="source-site" share="value" value={site} onChange={setSite} maxLength={60} />
         </div>
-        {shown.map((f) => (
-          f.kind === "bool"
-            ? <label key={f.key} className="chk"><input type="checkbox" name={`source-${f.key}`} checked={Boolean(vals[f.key])} onChange={(e) => set(f.key, e.target.checked)} />{f.label}</label>
-            : <label key={f.key} className="lbl">{f.label}{!f.required && <span className="muted"> ({t("optional")})</span>}
-              {f.kind === "choice"
-                ? <select className="field" name={`source-${f.key}`} value={String(vals[f.key] ?? "")} onChange={(e) => set(f.key, e.target.value)}>{f.choices.map((c) => <option key={c} value={c}>{c === "api_key" ? t("API key") : c === "password" ? t("Password") : c}</option>)}</select>
-                : f.kind === "secret"
-                  ? <input className="field" name={`source-${f.key}`} type="password" autoComplete="off" value={secrets[f.key] ?? ""} onChange={(e) => setSecrets({ ...secrets, [f.key]: e.target.value })} />
-                  : <input className="field" name={`source-${f.key}`} inputMode={f.kind === "number" ? "numeric" : undefined} value={String(vals[f.key] ?? "")} onChange={(e) => set(f.key, f.kind === "number" ? Number(e.target.value.replace(/\D/g, "")) : e.target.value)} />}
-              {f.help && <span className="help">{f.help}</span>}
-            </label>
-        ))}
+        {shown.map((f) => {
+          const label = f.required ? f.label : `${f.label} (${t("optional")})`;
+          const key = `source-${f.key}`;
+          if (f.kind === "bool") return <Switch key={f.key} id={`${id}/${f.key}`} name={f.label} field={key} on={Boolean(vals[f.key])} onChange={(on) => set(f.key, on)} />;
+          if (f.kind === "choice") return <Choice key={f.key} id={`${id}/${f.key}`} name={label} field={key} value={String(vals[f.key] ?? "")} onChange={(v) => set(f.key, v)} help={f.help}
+            options={f.choices.map((c) => ({ value: c, name: c === "api_key" ? t("API key") : c === "password" ? t("Password") : c }))} />;
+          if (f.kind === "secret") return <Field key={f.key} id={`${id}/${f.key}`} name={label} field={key} type="password" autoComplete="off" help={f.help} value={secrets[f.key] ?? ""} onChange={(v) => setSecrets({ ...secrets, [f.key]: v })} />;
+          return <Field key={f.key} id={`${id}/${f.key}`} name={label} field={key} help={f.help} inputMode={f.kind === "number" ? "numeric" : undefined} value={String(vals[f.key] ?? "")}
+            onChange={(v) => set(f.key, f.kind === "number" ? Number(v.replace(/\D/g, "")) : v)} />;
+        })}
         {kind.type === "snmp" && vals.version === "2c" && <div className="banner warn small">{t("SNMP 2c sends the community in plain text and cannot be encrypted. Use version 3 where the device offers it.")}</div>}
         {kind.https && url.startsWith("http://") && <div className="banner warn small">{t("Without https, the password travels readable. Use this only inside a network you trust.")}</div>}
         {https && (fingerprint === null
-          ? <div><button type="button" className="btn" name="source-check" onClick={check} disabled={!url}>{t("Check the certificate")}</button></div>
+          ? <div><Button id={`${id}/certificate`} name={t("Check the certificate")} effect="change" by="person" call="POST /api/network/sources/certificate" disabled={!url && t("Enter the address first.")} onPress={check} /></div>
           : <div className="stack">
               <span className="small">{t("Compare this fingerprint with the one the device shows:")}</span>
               <code className="mono small" data-testid="source-fingerprint">{fingerprint}</code>
-              <label className="chk"><input type="checkbox" name="source-confirm" checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)} />{t("It is the same; trust exactly this certificate")}</label>
+              <Switch id={`${id}/confirm`} name={t("It is the same; trust exactly this certificate")} field="source-confirm" on={confirmed} onChange={setConfirmed} />
             </div>)}
-        {note && <div className={`banner ${note.ok ? "ok" : "warn"} small`}>{note.text}</div>}
+        {note && <div className={`banner ${note.ok ? "ok" : "warn"} small`} role={note.ok ? "status" : "alert"}>{note.text}</div>}
         <div className="row">
-          <button className="btn primary" name="source-add" disabled={!ready || busy}>{busy ? t("Reading…") : t("Read and add")}</button>
-          <button type="button" className="btn" onClick={onCancel}>{t("Cancel")}</button>
+          <Button id={`${id}/save`} name={t("Read and add")} look="primary" effect="change" by="person" call="POST /api/network/sources" submit busy={busy} disabled={!ready && t("Give a name and trust the certificate first.")} onPress={add}>
+            {busy ? t("Reading…") : t("Read and add")}
+          </Button>
+          <Button id={`${id}/cancel`} name={t("Cancel")} effect="look" onPress={onCancel} />
         </div>
       </form>
-    </Card>
+    </Section>
   );
 }

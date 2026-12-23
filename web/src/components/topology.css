@@ -1,0 +1,32 @@
+/* The network map: the drawing, its zoom buttons and the marks on its nodes. */
+.topo { position: relative; background: var(--look-card); border-radius: 0 0 var(--radius) var(--radius); overflow: hidden; container-type: inline-size; }
+.topo .canvas { position: relative; display: block; width: 100%; aspect-ratio: 16 / 9; overflow: hidden; touch-action: none; user-select: none; cursor: grab; }
+.topo .canvas:active { cursor: grabbing; }
+.topo .canvas:focus-visible { outline: 3px solid var(--look-focus); outline-offset: -2px; }
+.topo .canvas > .zoomed { position: absolute; inset: 8px; transform-origin: 0 0; will-change: transform; }
+.topo .canvas > div svg { width: 100%; height: 100%; display: block; overflow: visible; }
+/* The words in the map are ink: the drawing colours the word of a line like its line, which is
+   too faint to read in the dark. */
+.topo .zoomed svg text { fill: var(--look-fg); }
+.topo .zoom { position: absolute; right: 12px; top: 12px; z-index: 2; display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; max-width: calc(100% - 24px); }
+/* quiet buttons: no drawn outline, so that the only picture in here is the map */
+.topo .zoom .btn { min-width: 44px; background: var(--look-card); border: 1.6px solid var(--look-line2); }
+/* A map lower than 420 px (16:9 of less than 746 px, a phone held across): Zorec sits at the
+   right, so the buttons stand on the left. */
+@container (max-width: 746px) { .topo .zoom { left: 12px; right: auto; justify-content: flex-start; } }
+
+/* A mark on a node: a second copy of its outline behind it, wider (components/MapNodes.tsx).
+   Each kind differs by its stroke and badge; colour (--mc) only repeats it. */
+.topo .map-mark * { fill: none; stroke: var(--mc); stroke-width: 12; stroke-linejoin: round; stroke-linecap: round; vector-effect: none; }
+.topo .map-mark[data-kind="important"] * { stroke-width: 16; fill: var(--look-soft); }
+.topo .map-mark[data-kind="missing"] * { stroke-dasharray: 18 14; }
+.topo .map-mark[data-kind="new"] * { stroke-dasharray: 2 18; }
+.topo .map-mark[data-kind="done"] * { stroke-width: 7; }
+.topo .map-mark[data-kind="problem"] * { stroke-width: 20; }
+.topo .map-mark[data-kind="problem"] .map-gap * { stroke: var(--look-card); stroke-width: 12; }
+.topo .map-mark[data-kind="problem"] .map-gap + g * { stroke-width: 6; }
+.topo .map-badge circle { fill: var(--mc); stroke: none; }
+.topo .map-badge text { fill: var(--look-bg); font: 700 16px var(--look-read); }
+@media (forced-colors: active) { .topo .map-mark * { stroke: Highlight; } }
+/* On a narrow phone the buttons would cover the small map: they stand above it. */
+@container (max-width: 500px) { .topo .zoom { position: static; padding: 8px; } }

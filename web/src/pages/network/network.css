@@ -1,0 +1,24 @@
+/* The network pages: the layers of the map, its legend, and forms in one line. */
+.map-layers { flex-wrap: wrap; gap: 4px 18px; padding: 8px 14px; }
+.map-legend { display: flex; flex-wrap: wrap; gap: 8px 18px; }
+.map-legend span { display: inline-flex; align-items: center; gap: 6px; }
+.map-fill { width: 16px; height: 16px; border-radius: 4px; border: 1px solid var(--look-line2); }
+.map-fill.ok { background: var(--look-ok-soft); }
+.map-fill.warning { background: var(--look-warn-soft); }
+.map-fill.critical { background: var(--look-bad-soft); }
+.map-fill.maintenance { background: var(--look-info-soft); }
+.map-fill.unknown { background: var(--look-idle-soft); }
+.map-line { width: 28px; border-top: 3px solid var(--look-fg); }
+.map-line.dashed { border-top-style: dashed; }
+.map-line.dotted { border-top-style: dotted; }
+.map-line.arrow { position: relative; }
+.map-line.arrow::after { content: ""; position: absolute; right: -2px; top: -6px; border: 4.5px solid transparent; border-left-color: var(--look-fg); }
+.network-line { align-items: flex-end; }
+.network-line > .ask-for { flex: 1 1 220px; }
+[data-el="network/findings/list"] .line, [data-el="network/tunnels/list"] .line, [data-el="network/sources/list"] .line { display: block; padding: 0; }
+/* on a phone a row is a short card in two columns, not one long column */
+@media (max-width: 860px) {
+  :is([data-el="network/devices/list"], [data-el="network/clients/list"], [data-el="network/vlans/list"], [data-el="network/firewall/list"], [data-el="network/forwards/list"]) table.cards-sm tr { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 12px; }
+}
+/* the name of a device is its link, and the whole cell takes the tap */
+[data-el="network/devices/list"] td .text-link { display: grid; min-height: 44px; min-width: 44px; align-content: center; }
