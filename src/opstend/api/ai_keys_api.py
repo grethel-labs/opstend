@@ -35,7 +35,7 @@ def routes(
         return ai_keys.person_of(rt.store.get("user", s.user))
 
     def failed(exc: ai_keys.Failed) -> HTTPException:
-        return HTTPException(409, str(exc))
+        return HTTPException(409, exc.reason)
 
     @app.get("/api/ai-keys", tags=["AI keys"])
     async def list_keys(all: bool = False, s: Session = Depends(person)) -> dict[str, Any]:
@@ -63,7 +63,7 @@ def routes(
         try:
             out["keys"] = await ai_keys.keys(rt, None if all else who)
         except ai_keys.Failed as exc:
-            out["problem"] = str(exc)
+            out["problem"] = exc.reason
         return out
 
     @app.post("/api/ai-keys", tags=["AI keys"])

@@ -20,6 +20,7 @@ While the Directory cannot be asked, keys stay as they are and an incident says 
 from __future__ import annotations
 
 import asyncio
+import logging
 import re
 import ssl
 from datetime import UTC, datetime, timedelta
@@ -32,6 +33,7 @@ from opstend import directory
 from opstend.adapters import freeipa
 from opstend.core.models import Severity
 from opstend.i18n import tr
+from opstend.refusals import ForReader
 from opstend.selfmanage.reconciler import Incident
 from opstend.workloads import emergency
 
@@ -50,8 +52,10 @@ PERSON = re.compile(r"[a-zA-Z0-9_.][a-zA-Z0-9_.-]{0,63}")
 # What the gateway takes as the name of a key.
 NAME = re.compile(r"[A-Za-z0-9 ._-]{1,60}")
 
+log = logging.getLogger("opstend.ai_keys")
 
-class Failed(RuntimeError):
+
+class Failed(ForReader, RuntimeError):
     """Why something could not be done, for the person."""
 
 
@@ -121,7 +125,7 @@ async def _call(rt: Runtime, method: str, path: str, body: Any = None) -> Any:
     try:
         url, ca_pem = emergency._endpoint(rt, gw)
     except emergency.Failed as exc:
-        raise Failed(str(exc)) from exc
+        raise Failed(exc.reason) from exc
     doc = rt.store.get("workload", gw) or {}
     name = str(doc.get("name") or gw)
     secret_id = (doc.get("secrets") or {}).get(emergency.ADMIN_ENV)
@@ -151,6 +155,10 @@ async def _call(rt: Runtime, method: str, path: str, body: Any = None) -> Any:
     if answer.status_code >= 400:
         error = (found.get("error") or {}) if isinstance(found, dict) else {}
         said = " ".join(str(error.get("message") or answer.status_code).split())[:200]
+        if answer.status_code >= 500:
+            # Its own failure, not a refusal: what it says then was not written for people.
+            log.warning("%s failed on person keys: %s %s", gw, answer.status_code, said)
+            said = str(answer.status_code)
         raise Failed(tr("{name} refused: {reason}", name=name, reason=said))
     return found
 

@@ -196,6 +196,24 @@ def test_start_all_skips_a_changed_job_and_reports_it(client):
     assert client.get(f"/api/jobs/{b['id']}").json()["job"]["state"] == "awaiting_approval"
 
 
+def test_start_all_says_why_and_keeps_an_inner_error_to_the_log(client, monkeypatch, caplog):
+    a, b = _prepare(client, "photos", "sensors")
+    at_start = client.rt.engine.start_at
+
+    async def start_at(job_id, *args, **kw):
+        if job_id == a["id"]:
+            raise JobError("ssh root@192.0.2.7 cat /etc/opstend/key failed")
+        return await at_start(job_id, *args, **kw)
+
+    monkeypatch.setattr(client.rt.engine, "start_at", start_at)
+    jobs = [{"id": a["id"], "fingerprint": a["fingerprint"]}, {"id": b["id"], "fingerprint": "x"}]
+    r = client.post("/api/jobs/start", json={"when": "now", "jobs": jobs})
+    said = {s["id"]: s["reason"] for s in r.json()["skipped"]}
+    assert said[a["id"]] == "This job could not be started. OpsTend's log says why."
+    assert "192.0.2.7" not in r.text and "192.0.2.7" in caplog.text
+    assert said[b["id"]] == "approval refers to a different preview"
+
+
 def test_start_all_leaves_jobs_that_were_not_confirmed_alone(client):
     a, b = _prepare(client, "photos", "sensors")
     later = (datetime.now(UTC) + timedelta(days=1)).isoformat()
