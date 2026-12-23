@@ -7,26 +7,22 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import re
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
 from fastapi import Depends, FastAPI, HTTPException, Request
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field
 
 from opstend.api import settings_index_api
 from opstend.builder import follow, published
 from opstend.i18n import tr
-from opstend.refusals import plain
-from opstend.secrets import MissingKey
+from opstend.settings_connections import TOKENS
 from opstend.workloads import pending
 
 if TYPE_CHECKING:
     from opstend.runtime import Runtime
 
 log = logging.getLogger("opstend.published")
-
-TOKEN = re.compile(r"[A-Za-z0-9_]{20,255}")
 
 
 class SourcesChange(BaseModel):
@@ -111,74 +107,27 @@ def routes(
 
     @app.put("/api/catalog/sources")
     async def change_catalog_sources(
-        body: SourcesChange, s: Any = Depends(admin)
-    ) -> dict[str, Any]:
+        body: SourcesChange, request: Request, s: Any = Depends(admin)
+    ) -> Any:
         """Replace the sources of new services. A GitHub token in `tokens` (by source id)
         is stored as a secret and sent only to api.github.com; a source keeps its token
-        until it is removed or named in `clear_tokens`. Administrators only.
+        until it is removed or named in `clear_tokens`. Prepares a job (`202`).
+        Administrators only.
         """
-        old = {x.id: x for x in published.load(rt.store).sources}
-        try:
-            new = published.Sources.model_validate(
-                {
-                    "sources": [
-                        {k: v for k, v in x.items() if k not in ("secret_id", "has_token")}
-                        for x in body.sources
-                    ]
-                }
-            )
-        except ValidationError as exc:
-            details = "; ".join(plain(e["msg"]) for e in exc.errors()[:4])
-            raise HTTPException(422, tr("Check the sources: {error}", error=details[:300])) from exc
-        ids = {x.id for x in new.sources}
-        for wanted in (*body.tokens, *body.clear_tokens):
-            if wanted not in ids:
+        kinds = {str(x.get("id")): x.get("kind") for x in body.sources}
+        typed = {k: v.strip() for k, v in body.tokens.items()}
+        for wanted in (*typed, *body.clear_tokens):
+            if wanted not in kinds:
                 raise HTTPException(422, tr("Unknown source {id}", id=wanted[:40]))
-        for source in new.sources:
-            before = old.get(source.id)
-            keep = before is not None and before.kind == source.kind == published.SourceKind.GITHUB
-            source.secret_id = before.secret_id if keep and before else None
-            if source.id in body.clear_tokens:
-                source.secret_id = None
-            token = body.tokens.get(source.id, "").strip()
-            if not token:
-                continue
-            if source.kind != published.SourceKind.GITHUB:
+            if typed.get(wanted) and kinds[wanted] != published.SourceKind.GITHUB:
                 raise HTTPException(422, tr("Only GitHub sources take a token."))
-            if not TOKEN.fullmatch(token):
-                raise HTTPException(422, tr("This is not a GitHub token."))
-            secret_id = f"catalog-source-{source.id}"
-            try:
-                doc = rt.vault.seal(
-                    secret_id,
-                    token,
-                    label=f"GitHub token: {source.id}",
-                    owner=f"catalog/{source.id}",
-                )
-            except MissingKey as exc:
-                raise HTTPException(409, str(exc)) from exc
-            await rt.write({"op": "put", "kind": "secret", "id": secret_id, "data": doc})
-            source.secret_id = secret_id
-        kept_ids = {x.secret_id for x in new.sources if x.secret_id}
-        for before in old.values():
-            if before.secret_id and before.secret_id not in kept_ids:
-                try:
-                    rt.vault.discard(before.secret_id)
-                except MissingKey:
-                    log.warning("the old token of source %s stays in OpenBao for now", before.id)
-                await rt.write({"op": "delete", "kind": "secret", "id": before.secret_id})
-        await rt.write({"op": "meta", "key": published.META, "value": new.model_dump_json()})
-        rt.audit.record(
-            s.user,
-            "catalog.sources",
-            "catalog/sources",
-            detail={
-                "sources": [f"{x.kind}:{x.id}" for x in new.sources if x.enabled],
-                "tokens_set": sorted(k for k, v in body.tokens.items() if v.strip()),
-                "tokens_removed": sorted(body.clear_tokens),
-            },
-        )
-        return {"sources": [public(x) for x in new.sources]}
+        cleared = [x for x in body.clear_tokens if kinds[x] == published.SourceKind.GITHUB]
+        secrets = {**dict.fromkeys(cleared, ""), **{k: v for k, v in typed.items() if v}}
+        return await settings_index_api.replace(
+            rt, request, s, "sources", {"sources": body.sources},
+            lambda: {"sources": [public(x) for x in published.load(rt.store).sources]},
+            secrets={f"{TOKENS}{k}": v for k, v in secrets.items()},
+        )  # fmt: skip
 
     @app.get("/api/catalog/published")
     async def published_services(_: Any = Depends(viewer)) -> dict[str, Any]:

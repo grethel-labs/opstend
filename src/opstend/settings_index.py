@@ -11,7 +11,7 @@ no value is kept here and nothing is described twice.
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import TYPE_CHECKING, Any, ClassVar, cast
@@ -41,6 +41,7 @@ from opstend.zorec import settings as zorec
 
 if TYPE_CHECKING:
     from opstend.runtime import Runtime
+    from opstend.settings_change import Change
 
 Doc = dict[str, Any]
 # Kept by its own job (`settings.change_app`): an operator may approve it, as an operator
@@ -80,6 +81,8 @@ class Setting:
     # list of objects, `masks` names the fields this is about.
     private: bool = False
     masks: tuple[str, ...] = ()
+    # What a preview says instead of a value too long to read, whoever reads it.
+    shows: Callable[[Any], str] | None = None
 
     def of(self, doc: Doc) -> Any:
         found: Any = doc
@@ -125,6 +128,10 @@ class Group:
     def role(self) -> Role:
         return Role.OPERATOR if self.gate == "operator" else Role.ADMIN
 
+    def subjects(self, rt: Runtime) -> Iterator[str]:
+        """What there are settings for, without the applications (`places`)."""
+        yield ""
+
     def settings(self, rt: Runtime, subject: str, doc: Doc) -> list[Setting]:
         raise NotImplementedError
 
@@ -141,6 +148,18 @@ class Group:
     def permit(self, rt: Runtime, s: Any, old: Doc, new: Doc, *, in_person: bool) -> bool:
         """Refuse what this person may not choose; whether a person has to approve it."""
         return False
+
+    def fits(self, rt: Runtime, c: Change) -> None:
+        """Refuse a change whose values and secrets do not go together. Asks nobody else."""
+
+    async def ready(self, rt: Runtime, new: Doc, secrets: dict[str, str]) -> Doc:
+        """Try what is to be used, before a job is made of it: what it answered. Raises
+        `Refused` when it does not work."""
+        return {}
+
+    def remarks(self, rt: Runtime, c: Change) -> list[str]:
+        """What a person should know before approving, behind the values."""
+        return []
 
     def held(self, rt: Runtime, setting: str) -> bool:
         """Whether a secret is stored for this setting."""
@@ -675,6 +694,10 @@ class Machine(Group):
 
     key, page, reads = "hosts", "/infra/{subject}", Role.VIEWER
 
+    def subjects(self, rt: Runtime) -> Iterator[str]:
+        yield from sorted(str(h["id"]) for h in rt.store.list("host")
+                          if h.get("platform") == "linux")  # fmt: skip
+
     def settings(self, rt: Runtime, subject: str, doc: Doc) -> list[Setting]:
         host = rt.store.get("host", subject) or {}
         name = str(host.get("name") or subject)
@@ -879,11 +902,8 @@ def places(rt: Runtime, app: str = "") -> Iterator[tuple[Group, str]]:
         yield GROUPS["apps"], app
         return
     for group in GROUPS.values():
-        if group.key == "hosts":
-            hosts = [h for h in rt.store.list("host") if h.get("platform") == "linux"]
-            yield from ((group, str(h["id"])) for h in sorted(hosts, key=lambda h: str(h["id"])))
-        elif group.key != "apps":
-            yield group, ""
+        if group.key != "apps":
+            yield from ((group, subject) for subject in group.subjects(rt))
 
 
 def place_of(rt: Runtime, setting: str) -> tuple[Group, str]:
@@ -897,8 +917,10 @@ def place_of(rt: Runtime, setting: str) -> tuple[Group, str]:
         for group, subject in places(rt):
             if any(s.id == setting for s in group.settings(rt, subject, group.read(rt, subject))):
                 return group, subject
-        if first == "ai":  # the key of a source that is being added
-            return GROUPS["ai"], ""
+        # The key of a source that is being added.
+        for start, key in (("ai/", "ai"), ("catalog/tokens/", "sources")):
+            if setting.startswith(start):
+                return GROUPS[key], ""
     raise unknown(setting)
 
 

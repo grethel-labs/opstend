@@ -159,7 +159,7 @@ function ChooseController({ node, onClose, onDone }: { node: Node; onClose: () =
     <Dialog id="cluster/controller" name={title} open onClose={onClose}
       footer={<>
         <Button id="cluster/controller/cancel" name={t("Cancel")} effect="look" onPress={onClose} />
-        <Button id="cluster/controller/apply" name={t("Apply")} look="primary" effect="change" by="person" call="PUT /api/cluster/nodes/{}/controller"
+        <Button id="cluster/controller/apply" name={t("Apply")} look="primary" effect="change" call="PUT /api/cluster/nodes/{}/controller"
           disabled={(!data || data.blockers.length > 0) && t("It cannot be changed right now.")} onPress={apply} />
       </>}>
       <div className="stack">

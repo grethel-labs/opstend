@@ -257,7 +257,7 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `GET /api/cluster` | viewer | Cluster state: Raft (with each voter's vote), nodes, what happens if each node fails, which node runs which role and why, and discovered systems |
 | `POST /api/cluster/host-changes` | operator | Prepare a typed add, edit or remove request |
 | `GET /api/cluster/nodes/{node_id}/controller` | admin | What allowing or excluding this node as a controller would mean |
-| `PUT /api/cluster/nodes/{node_id}/controller` | admin (web app only) | Allow or exclude a node as a controller |
+| `PUT /api/cluster/nodes/{node_id}/controller` | admin | Allow or exclude a node as a controller |
 | `GET /api/cluster/nodes/{node_id}/removal` | admin | What stands in the way of removing a node, and what removing it would do |
 | `POST /api/cluster/nodes/{node_id}/remove` | admin | Previews removing a node from the cluster |
 | `POST /api/cluster/tokens` | admin (web app only unless allowed for API tokens) | A one-time connection code for a new node, valid for 30 minutes |
@@ -890,7 +890,9 @@ Role: **admin (web app only)**.
 ### `PUT /api/directory/external`
 
 Switch the fleet to an existing FreeIPA endpoint after verifying the private
-address, certificate hostname and independently pinned CA. Does not migrate identities.
+address, certificate hostname and independently pinned CA. Does not migrate
+identities. Prepares a job (`202`), which verifies them again; only an administrator
+signed in to the web app approves it.
 
 Role: **admin (web app only)**.
 
@@ -2193,8 +2195,9 @@ Body (`Trial`):
 ### `PUT /api/vulnerability-data/external`
 
 Use a vulnerability data service that runs elsewhere. It is tested at once
-(status and a real query); only a service that answers is saved. The key is
-stored encrypted and never shown again; a new address needs the key again.
+(status and a real query, `tested`); only for a service that answers a job is
+prepared (`202`), and it is tested again before it is saved. The key is stored
+encrypted and never shown again; a new address needs the key again.
 
 Role: **admin**.
 
@@ -2209,10 +2212,10 @@ Body (`opstend__api__vulnerability_api__External`):
 
 ### `DELETE /api/vulnerability-data/external`
 
-Stop using your own service, and OpsTend forgets the key. From then on there is
-no vulnerability data, and the scan and the advisories of applications say so,
-until OpsTend runs the service (`POST /api/vulnerability-data/managed`) or you
-connect one again.
+Stop using your own service, and OpsTend forgets the key. Prepares a job (`202`).
+From then on there is no vulnerability data, and the scan and the advisories of
+applications say so, until OpsTend runs the service
+(`POST /api/vulnerability-data/managed`) or you connect one again.
 
 Role: **admin**.
 
@@ -2447,7 +2450,8 @@ Body (`InternxtSignIn`):
 ### `PUT /api/storage/rules`
 
 Say which locations every backup is copied to (in this order) and how many
-copies each keeps. An unknown location is refused.
+copies each keeps. An unknown location is refused. Prepares a job (`202`), which
+only an administrator signed in to the web app approves.
 
 Role: **admin (web app only)**.
 
@@ -2885,9 +2889,10 @@ Role: **admin**.
 ### `PUT /api/cluster/nodes/{node_id}/controller`
 
 Allow or exclude a node as a controller. OpsTend changes who votes by itself,
-one node at a time.
+one node at a time. Prepares a job (`202`), which only an administrator signed in
+to the web app approves.
 
-Role: **admin (web app only)**.
+Role: **admin**.
 
 | Parameter | In | Type | Required |
 | --- | --- | --- | --- |
@@ -3480,7 +3485,8 @@ Role: **viewer**.
 
 Replace the sources of new services. A GitHub token in `tokens` (by source id)
 is stored as a secret and sent only to api.github.com; a source keeps its token
-until it is removed or named in `clear_tokens`. Administrators only.
+until it is removed or named in `clear_tokens`. Prepares a job (`202`).
+Administrators only.
 
 Role: **admin**.
 
@@ -3699,7 +3705,7 @@ Body (`CatalogHost`):
 Set the hosts the build of an adapter's images from source may reach through its
 outbound proxy (package mirrors, registries). A build that was refused a host it
 needs says which; allow it here and build again. With `pending_version`, for the new
-version that waits for approval. Administrators only.
+version that waits for approval. Prepares a job (`202`). Administrators only.
 
 Role: **admin**.
 

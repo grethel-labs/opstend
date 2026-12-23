@@ -179,7 +179,7 @@ export function WaitingChange() {
     if (now.approved) finished(now.id).then((job) => {
       if (job?.state === "succeeded") return now.done();
       if (!job) setSlow(now.id);
-      now.fail(new Error(job ? job.message : t("Approved, still running: see Jobs.")));
+      now.fail(new Error(job ? [job.message, reasonOf(job)].filter(Boolean).join(" ") : t("Approved, still running: see Jobs.")));
     }, now.fail);
     else now.fail(waits());
   }, [open]);
@@ -195,6 +195,9 @@ export function WaitingChange() {
 }
 
 const PATIENCE = 60_000; // ms a page waits for its job: it may wait for another one, or for a leader
+
+/** What the step that failed said. */
+const reasonOf = (job: Job) => job.steps.find((s) => s.state === "failed")?.error ?? "";
 
 /** The job once it has ended, or null if that takes too long. */
 async function finished(id: string): Promise<Job | null> {

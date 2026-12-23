@@ -119,16 +119,20 @@ class ExternalConnection(BaseModel):
         )
 
 
-async def connect_external(rt: Runtime, connection: ExternalConnection) -> None:
-    version = rt.store.version(KIND, SETTINGS)
+async def observed(rt: Runtime, connection: ExternalConnection) -> dict[str, Any]:
+    """What a FreeIPA answers at this address with this authority. Saves nothing."""
     config = connection.config()
     if rt.demo:
         freeipa.authority(connection.ca_pem, config.ca_sha256)
-        result: dict[str, Any] = {"checks": {}}
-    else:
-        async with asyncio.timeout(25):
-            result = await freeipa.FreeIPA(config, ca_pem=connection.ca_pem).observe()
-    await _connect(rt, "own", connection, result["checks"], version)
+        return {"checks": {}}
+    async with asyncio.timeout(25):
+        return dict(await freeipa.FreeIPA(config, ca_pem=connection.ca_pem).observe())
+
+
+async def connect_external(rt: Runtime, connection: ExternalConnection) -> None:
+    version = rt.store.version(KIND, SETTINGS)
+    found = await observed(rt, connection)
+    await _connect(rt, "own", connection, found["checks"], version)
 
 
 class AccountRequest(BaseModel):
