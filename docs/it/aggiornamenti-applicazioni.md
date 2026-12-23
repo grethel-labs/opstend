@@ -77,7 +77,7 @@ risposte dell’API GitHub vengono ricontrollate con il loro ETag. Ogni richiest
 un limite di 15 secondi e 4 MB.
 
 **Solo testo semplice.** Le note di rilascio sono testi scritti da altri. OpsTend le
-conserva come testo semplice (l'HTML del feed diventa testo), al massimo 3.000 caratteri per
+conserva come testo semplice (l'HTML del feed diventa testo), al massimo 20.000 caratteri per
 release con un link al resto, e le dà a un modello solo con la regola *autonomo*, tagliate e recintate come dati
 ([che cosa può fare Zorec](#che-cosa-puo-fare-zorec)). L'app non le mostra mai come
 HTML: mostra una piccola parte del loro Markdown con elementi propri (titoli, elenchi,
@@ -390,6 +390,13 @@ token; lo spegne chiunque possa cambiare la regola. Il rapporto dice quale scelt
 chiave («imposta X per mantenere Y») la trova solo un modello che la nomina. Che un esame
 attenda per ciò che il modello ha nominato è coperto da test automatici con note registrate;
 nessuna esecuzione con un modello reale lo ha ancora mostrato.
+
+**Le note non lette per intero attendono.** Se le note di una release sono più lunghe di quanto
+OpsTend conserva, o se release intermedie sono state tralasciate, l'esame ti aspetta e indica
+che cosa non è stato letto, anche per una correzione. Se non è stata trovata alcuna nota, il
+rapporto lo dice e l'esame non attende. Un modello riceve al massimo 12.000 caratteri per release
+e 24.000 in tutto; ciò che non ha letto viene indicato, e le regole di parole chiave lo leggono
+comunque.
 
 **Le sonde** sono di tipi fissi: `http` (un GET con stato e testo attesi), `tcp`, `command`
 (uno dei controlli propri dell'adattatore, mai un comando libero), `page` (la pagina

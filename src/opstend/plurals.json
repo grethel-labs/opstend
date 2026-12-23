@@ -144,12 +144,18 @@
   "The machine's agent or OpsTend node did not answer within {minutes} minute after the update.",
   "minutes"
  ],
+ "The model read only the first {count} characters of {releases}; the keyword rules read all that OpsTend keeps.": [
+  "The model read only the first {count} character of {releases}; the keyword rules read all that OpsTend keeps."
+ ],
  "The model's window of {tokens} tokens is too small to write adapters; {minimum} are needed.": [
   "The model's window of {tokens} token is too small to write adapters; {minimum} are needed.",
   "tokens"
  ],
  "The newest advisory for {ecosystem} is from {date}. Its {count} packages in {what} are probably no longer fixed, and new flaws in them are not recorded, so few findings do not mean they are safe.": [
   "The newest advisory for {ecosystem} is from {date}. Its {count} package in {what} is probably no longer fixed, and new flaws in it are not recorded, so few findings do not mean it is safe."
+ ],
+ "The notes of {count} releases of {service} in between were not read.": [
+  "The notes of {count} release of {service} in between were not read."
  ],
  "The old copy stays stopped for {days} days, and one click brings the application back. Data written meanwhile in the new place comes back with it.": [
   "The old copy stays stopped for {days} day, and one click brings the application back. Data written meanwhile in the new place comes back with it.",

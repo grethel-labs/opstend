@@ -76,7 +76,7 @@ in the node's data directory (at most 400). GitHub release API requests revalida
 their ETag. Every request has a time-out of 15 seconds and at most 4 MB.
 
 **Plain text only.** Release notes are text written by others. OpsTend keeps them as plain
-text (the HTML of the feed becomes text), at most 3,000 characters per release with a link
+text (the HTML of the feed becomes text), at most 20,000 characters per release with a link
 to the rest, and gives them to a model only under the rule *autonomous*, cut and fenced
 as data ([what Zorec may do](#what-zorec-may-do)). The app never shows them as HTML: it shows a
 small part of their Markdown as its own elements (headings, list items, quotes and GitHub's
@@ -362,6 +362,12 @@ change the rule switches it off. The report says which choice applied. A conditi
 without a keyword ("set X to keep Y") is found only by a model that names it. That a
 review waits because of what the model named is covered by automated tests with recorded
 notes; no live run with a real model has shown it yet.
+
+**Notes that were not read in full wait.** When a release's notes are longer than what
+OpsTend keeps, or releases in between were left out, the review waits for you and names
+what was not read, for a fix too. When no notes were found at all, the report says so and the
+review does not wait. A model gets at most 12,000 characters of a release and 24,000 in all;
+what it did not read is named, and the keyword rules still read it.
 
 **Probes** are of fixed kinds: `http` (a GET with an expected status and text), `tcp`,
 `command` (one of the adapter's own checks, never a free command), `page` (the start page

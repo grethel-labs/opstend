@@ -23,6 +23,8 @@ from opstend.workloads.reviews.probes import MOST, ProbeSpec, validate
 from opstend.zorec.providers import Provider
 
 NOTES_CHARS = 12_000
+# All releases together: what fits a small model's context beside the task and its answer.
+ALL_NOTES_CHARS = 24_000
 LOG_CHARS = 6_000
 ITEMS = 12
 # The shortest part of a line that counts as a quote of it.
@@ -112,12 +114,17 @@ def kept(form: NotesForm, notes: str) -> NotesForm:
     return NotesForm(**{name: keep(getattr(form, name)) for name in NotesForm.model_fields})
 
 
+def share(notes: dict[str, str]) -> int:
+    """How many characters of each release the model gets."""
+    return min(NOTES_CHARS, ALL_NOTES_CHARS // max(1, len(notes)))
+
+
 async def read_notes(provider: Provider, notes: dict[str, str]) -> NotesForm | None:
     """`notes`: label → text of one release's notes."""
     if not notes:
         return NotesForm()
     material = "\n\n".join(
-        model_io.fenced(label, text, NOTES_CHARS) for label, text in notes.items()
+        model_io.fenced(label, text, share(notes)) for label, text in notes.items()
     )
     form = await model_io.ask_form(provider, NOTES, material, NotesForm)
     return kept(form, "\n".join(notes.values())) if form is not None else None

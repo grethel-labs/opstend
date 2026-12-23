@@ -292,3 +292,22 @@ async def test_one_model_review_at_a_time(rt, with_model, most):  # noqa: F811
     assert a.state == b.state == ReviewState.PASSED
     assert Slow.most == most
     assert (a.model == "qwen-local") is with_model
+
+
+async def test_the_report_says_what_the_model_did_not_read_of_long_notes():
+    # The keyword rules read all of it, so this alone does not make the update wait.
+    long = "Fixed a typo\n" * 1200
+    model = Model(notes=EMPTY, **QUIET)
+    r = await run_all(Tools(notes=notes(long)), model)
+    assert r.state == "passed", r.reasons
+    assert any("The model read only the first 12000 characters" in f.text
+               for f in r.at("notes").findings)  # fmt: skip
+    model = Model(notes=EMPTY, **QUIET)
+    r = await run_all(Tools(notes=notes("Fixed a typo")), model)
+    assert not any("only the first" in f.text for f in r.at("notes").findings)
+
+
+async def test_many_long_notes_stay_within_what_a_small_model_reads():
+    model = Model(notes=EMPTY)
+    await prompts.read_notes(model, {f"web v1.{n}": "x" * 20_000 for n in range(8)})
+    assert len(model.asked[0][1]) < 30_000

@@ -34,6 +34,7 @@ class Facts:
     major: bool = False
     manual_steps: list[str] = field(default_factory=list)
     new_required_settings: list[str] = field(default_factory=list)
+    unread: list[str] = field(default_factory=list)  # release notes not read in full
     new_findings: list[NewFinding] = field(default_factory=list)
     no_trial: str = ""  # why no trial on a copy was possible
 
@@ -107,6 +108,8 @@ def decide(
         )
         for s in facts.new_required_settings
     ]
+    # Not a kind of its own: a node that is behind could not read it.
+    waits += [Reason(kind="other", text=text) for text in facts.unread]
     serious = [f for f in facts.new_findings if _serious(f, threshold)]
     if serious:
         waits.append(Reason(kind="finding", text=tr(

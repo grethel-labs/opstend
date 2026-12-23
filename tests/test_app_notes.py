@@ -850,3 +850,36 @@ def test_a_packaging_label_gives_way_to_the_adapters_repository(demo, monkeypatc
     assert upstream.packaging("docker.io/library/nginx:1", "nginx/docker-nginx")
     assert upstream.packaging("ghcr.io/linuxserver/sonarr:4", "linuxserver/docker-sonarr")
     assert not upstream.packaging("docker.io/vaultwarden/server:1", "dani-garcia/vaultwarden")
+
+
+def test_long_notes_are_kept_up_to_twenty_thousand_characters():
+    line = "- Fixed something\n"
+    [whole] = upstream.parse_api("a/b", [{"tag_name": "v1", "body": line * 1000}])
+    assert len(whole.body) > 17_000 and not whole.cut
+    [cut] = upstream.parse_api("a/b", [{"tag_name": "v1", "body": line * 2000}])
+    assert len(cut.body) <= 20_000 and cut.cut
+
+
+def test_a_full_list_that_does_not_reach_back_to_the_running_version_has_a_gap():
+    # The feed lists the newest ten: what lies between may be missing without a trace.
+    ten = releases(*(f"2.{n}.0" for n in range(1, 11)))
+    assert upstream.reaches_not((1, 0, 0), ten)
+    assert not upstream.reaches_not((2, 1, 0), ten)  # the running version is in it
+    assert not upstream.reaches_not((1, 0, 0), releases(*["nightly"] * 12))  # no versions
+    assert not upstream.reaches_not((1, 0, 0), ten[:3])  # a short list is the whole list
+
+
+def test_a_gap_is_stored_with_the_offered_version(demo, monkeypatch):
+    rt, client = demo
+    entry = ATOM[ATOM.index("<entry") : ATOM.index("</entry>") + len("</entry>")]
+    many = "<feed>" + "".join(entry.replace("2.0.0", f"2.{n}.0") for n in range(10)) + "</feed>"
+
+    class Feed(GitHub):
+        def __call__(self, request):
+            if request.url.path.endswith("/releases.atom"):
+                return httpx.Response(200, text=many)
+            return super().__call__(request)
+
+    client.portal.call(lambda: read(rt, monkeypatch, Feed(limited=True)))
+    kept = upstream.AppNotes.model_validate(rt.store.get(upstream.KIND, "kuma"))
+    assert all(o.gap for o in kept.offered)
