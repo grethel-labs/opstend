@@ -48,7 +48,7 @@ test("every setting of these pages is an element on them, and every such element
 });
 
 test("no page of another part draws a setting that is still listed as its own to do", async ({ page: tab }) => {
-  const paths = [...new Set((await listed(tab)).filter((e) => elsewhere(e.id)).map((e) => e.page.replace(":", "%3A")))];
+  const paths = [...new Set((await listed(tab)).filter((e) => elsewhere(e.id)).map((e) => e.page.replaceAll(":", "%3A")))];
   for (const path of paths) {
     await settled(tab, path);
     expect((await settingElements(tab)).filter(elsewhere), path).toEqual([]);
