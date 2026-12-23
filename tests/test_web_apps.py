@@ -4,17 +4,21 @@ address to open it, and nothing that could not be shown on a start page.
 
 import json
 import re
+from types import SimpleNamespace
 
 import pytest
+from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
+from starlette.websockets import WebSocketDisconnect
 
-from opstend import directory, web_apps
+from opstend import directory, runtime, web_apps
+from opstend.ai_tools import a2a
 from opstend.api.app import build_app
 from opstend.api.auth import hash_password
 from opstend.config import Config
-from opstend.core.models import NodeState, Publication, PublicationState
+from opstend.core.models import Node, NodeState, Publication, PublicationState
 from opstend.runtime import Runtime
-from opstend.workloads import holdback
+from opstend.workloads import catalog, holdback, pending
 from opstend.workloads.catalog import load_builtin
 from opstend.workloads.models import Environment, WorkloadState
 from test_users import ADMIN_PW, PW, add, signed_in
@@ -286,3 +290,117 @@ def test_a_limited_token_waits_until_every_node_knows_the_limit(people, rt, monk
     body = {"name": "bookmarks", "role": "viewer", "only": "web-apps"}
     answer = people["boss"].post("/api/tokens", json=body)
     assert answer.status_code == 409 and "old-node" in answer.json()["detail"]
+
+
+# --- a fleet where one node still runs an earlier version ---------------------------------
+
+
+def fleet(*features):
+    """A fleet whose other node knows everything of today but `web`, and what is named."""
+    known = [f for f in runtime.FEATURES if f != catalog.WEB_FEATURE] + list(features)
+    nodes = [Node(id="b", name="node-b", address="10.0.0.2", features=known)]
+    return SimpleNamespace(
+        demo=False,
+        catalog=load_builtin(),
+        store=SimpleNamespace(get=lambda kind, ident: None),
+        fleet=lambda: SimpleNamespace(nodes=lambda: nodes),
+    )
+
+
+def put(kind: str, doc: dict) -> dict:
+    return {"op": "put", "kind": kind, "id": doc["id"], "data": doc}
+
+
+def stored(rt, command: dict) -> dict:
+    """What `Runtime.write` would replicate."""
+    command = holdback.trimmed(rt, command)
+    holdback.hold_back(rt, command)
+    return command["data"]
+
+
+def test_an_application_never_keeps_the_web_interface_in_its_definition(rt, client):
+    w = load_builtin()["gitea"].instantiate("films", "Films", {}, {})
+    assert "web" not in w.definition, "else an earlier version would have to read it"
+    # So installing it is not held back, and the list reads the catalog.
+    stored(fleet(), put("workload", w.model_dump(mode="json")))
+
+
+@pytest.mark.parametrize("kind", ["adapter", pending.KIND])
+def test_a_copy_of_a_catalog_adapter_is_stored_without_web_while_a_node_is_old(kind):
+    followed = load_builtin()["gitea"].model_dump(mode="json")
+    command = put(kind, {**followed, "version": "9.9.9"})
+    assert "web" not in stored(fleet(), command)
+    assert command["data"]["web"], "the caller's document is left as it is"
+    assert stored(fleet(catalog.WEB_FEATURE), command)["web"] == followed["web"]
+
+
+@pytest.mark.parametrize("kind", ["adapter", pending.KIND])
+def test_an_adapter_of_ones_own_with_web_waits_until_every_node_knows_it(kind):
+    own = {**load_builtin()["gitea"].model_dump(mode="json"), "id": "my-films"}
+    with pytest.raises(holdback.HeldBack, match="node-b"):
+        stored(fleet(), put(kind, own))
+    assert stored(fleet(catalog.WEB_FEATURE), put(kind, own))["web"]
+    stored(fleet(), put(kind, {**own, "web": None}))
+    # A changed `web` under a catalog id would be lost by leaving it out: it waits too.
+    changed = {**own, "id": "gitea", "web": {**own["web"], "path": "/other/"}}
+    with pytest.raises(holdback.HeldBack, match="node-b"):
+        stored(fleet(), put(kind, changed))
+
+
+def test_this_version_says_it_knows_web():
+    assert catalog.WEB_FEATURE == "adapter-web"
+    assert catalog.WEB_FEATURE in runtime.FEATURES
+    assert web_apps.TOKEN_FEATURE in runtime.FEATURES
+
+
+# --- the limited token on every way in ----------------------------------------------------
+
+
+def limited(people) -> dict[str, str]:
+    body = {"name": "bookmarks", "role": "viewer", "only": "web-apps"}
+    return {
+        "authorization": f"Bearer {people['boss'].post('/api/tokens', json=body).json()['token']}"
+    }
+
+
+def test_a_limited_token_opens_no_other_route(people):
+    bearer, nobody = limited(people), people["nobody"]
+    app = nobody.app
+    tried, opened = 0, []
+    for route in app.routes:
+        if not isinstance(route, APIRoute):
+            continue
+        path = re.sub(r"\{[^}]+\}", "x", route.path)
+        for method in route.methods:
+            got = nobody.request(method, path, headers=bearer).status_code
+            tried += 1
+            if got in (401, 403) or (method, path) == ("GET", web_apps.PATH):
+                continue
+            # Only what answers anybody, signed in or not, may answer it.
+            if nobody.request(method, path).status_code != got:
+                opened.append(f"{method} {path} {got}")
+    assert tried > 200 and not opened, opened
+    for path in ("/api/stream", "/metrics", "/api/publications"):
+        assert nobody.get(path, headers=bearer).status_code == 403, path
+
+
+def test_a_limited_token_is_no_ai_access(people):
+    bearer, nobody = limited(people), people["nobody"]
+    call = {"jsonrpc": "2.0", "id": 1, "method": "tools/list"}
+    for path in ("/mcp", a2a.PATH):
+        answer = nobody.post(path, json=call, headers=bearer)
+        assert answer.status_code in (401, 403), (path, answer.status_code, answer.text)
+
+
+@pytest.mark.parametrize(
+    ("path", "refused"), [("/api/console?target=linux:host-b", 4401), ("/api/screen/x", 4403)]
+)
+def test_a_limited_token_opens_no_console_and_no_screen(people, path, refused):
+    bearer, nobody = limited(people), people["nobody"]
+    headers = {**bearer, "origin": "http://testserver"}
+    with (
+        pytest.raises(WebSocketDisconnect) as closed,
+        nobody.websocket_connect(path, headers=headers) as ws,
+    ):
+        ws.receive_text()
+    assert closed.value.code == refused

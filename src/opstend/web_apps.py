@@ -14,7 +14,7 @@ from opstend.core.host_names import named
 from opstend.core.models import Host, Publication, PublicationState
 from opstend.entry import guard
 from opstend.entry import service as entry
-from opstend.workloads import holdback, redefine
+from opstend.workloads import holdback
 from opstend.workloads.catalog import Adapter, WebInterface
 from opstend.workloads.models import Environment, Workload, WorkloadState
 
@@ -38,13 +38,9 @@ def declared(adapter: Adapter) -> WebInterface | None:
 
 
 def _web(rt: Runtime, adapters: dict[str, Adapter], w: Workload) -> WebInterface | None:
-    # The catalog first: applications installed before an adapter said it count as well.
-    candidates = (
-        adapters.get(w.adapter or ""),
-        rt.catalog.get(w.adapter or ""),
-        redefine.stored(w),
-    )
-    for adapter in candidates:
+    # From the catalog, never from the application's definition: what was installed before
+    # an adapter said it counts as well. A followed version may be stored without `web`.
+    for adapter in (adapters.get(w.adapter or ""), rt.catalog.get(w.adapter or "")):
         web = declared(adapter) if adapter else None
         if web and any(
             s.name == web.service and any(p.container == web.port for p in s.ports)

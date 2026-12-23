@@ -69,6 +69,7 @@ def _kept() -> list[tuple[Callable[[dict[str, Any]], bool], str, Callable[[str],
         HASH_FEATURE,
         PROGRAMS_FEATURE,
         SUBSCRIPTION_FEATURE,
+        WEB_FEATURE,
     )
 
     return [
@@ -114,6 +115,15 @@ def _kept() -> list[tuple[Callable[[dict[str, Any]], bool], str, Callable[[str],
             lambda names: tr(
                 "Update OpsTend on these nodes first: {names}. An older version could not "
                 "read an adapter that names its program.",
+                names=names,
+            ),
+        ),
+        (
+            lambda data: bool(data.get("web")),
+            WEB_FEATURE,
+            lambda names: tr(
+                "Update OpsTend on these nodes first: {names}. An older version could not "
+                "read an adapter that names its web pages.",
                 names=names,
             ),
         ),
@@ -224,6 +234,28 @@ def _setting_keys() -> list[tuple[str, str]]:
         ("subscription", SUBSCRIPTION_FEATURE),
         ("hash", HASH_FEATURE),
     ]
+
+
+def trimmed(rt: Runtime, command: dict[str, Any]) -> dict[str, Any]:
+    """The command as every node can keep it. A copy of a catalog adapter (one that
+    followed its project's release) is stored without `web` while a node does not know
+    the key: nothing is lost, the list of services to open reads the catalog."""
+    from opstend.workloads.catalog import WEB_FEATURE
+
+    data = command.get("data")
+    if command.get("op") != "put" or command.get("kind") not in ("adapter", pending.KIND):
+        return command
+    if not isinstance(data, dict) or not data.get("web"):
+        return command
+    shipped = rt.catalog.get(str(data.get("id")))
+    if (
+        shipped is None
+        or shipped.web is None
+        or data["web"] != shipped.web.model_dump(mode="json")
+        or not old_nodes(rt, WEB_FEATURE)
+    ):
+        return command
+    return {**command, "data": {k: v for k, v in data.items() if k != "web"}}
 
 
 def hold_back(rt: Runtime, command: dict[str, Any]) -> None:

@@ -406,6 +406,7 @@ class WebInterface(Model):
     )
 
 
+WEB_FEATURE = "adapter-web"  # in a node's feature list: it reads `web`
 PROGRAMS_FEATURE = "adapter-programs"  # in a node's feature list: it reads `program`
 PROGRAM_ID = r"^[a-z0-9][a-z0-9-]{0,39}$"
 
@@ -656,6 +657,8 @@ class Adapter(Model):
                 "closed_paths": True,
                 # Where it shows in the catalog is no part of what it runs.
                 "program": True,
+                # Read from the catalog by the list of services to open (`opstend.web_apps`).
+                "web": True,
                 "services": {"__all__": {"requires", "prefers"}},
             },
         )
