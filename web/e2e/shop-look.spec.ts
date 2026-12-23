@@ -246,3 +246,23 @@ test("on a phone every proposal to move is shown, with its words above its butto
   await expect(rows.filter({ visible: true })).toHaveCount(4);
   expect((await rows.first().locator(".waiting-row > span").first().boundingBox())!.width).toBeGreaterThan(250);
 });
+
+test("the page is not ready before the pen has drawn what is on screen", async ({ page }) => {
+  // Safari answers the observer of what is near late, after the first rendering of many tiles.
+  // Here every browser does.
+  await page.addInitScript(() => {
+    const Real = window.IntersectionObserver;
+    window.IntersectionObserver = class extends Real {
+      constructor(tell: IntersectionObserverCallback, options?: IntersectionObserverInit) {
+        super((entries, observer) => { setTimeout(() => tell(entries, observer), 500); }, options);
+      }
+    };
+  });
+  await page.goto("/#/apps");
+  await expect(page.getByTestId("program-tile").first()).toBeVisible();
+  const drawn = await page.evaluate(async () => {
+    await window.page!.ready();
+    return document.querySelectorAll('[data-testid="program-tile"][data-drawn]').length;
+  });
+  expect(drawn).toBeGreaterThan(0);
+});

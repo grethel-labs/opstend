@@ -239,7 +239,10 @@ page.find(id) / page.mark(id, kind, why) / page.clear(owner) / page.invoke(id, a
   pass over the flat list; both are cached together.
 - `page.ready()`: elements enter batched per frame, so right after `navigate` or after
   opening a tab the index is not complete yet. `ready` resolves when the route has
-  drawn, its first data has arrived and one frame passed without anything entering.
+  drawn, its first data has arrived, one frame passed without anything entering and the
+  pen has drawn what is on screen (it starts only once the browser has said what is near,
+  which Safari does late after a large first rendering). A pen still at work after the
+  3 seconds does not make the page fail to be ready.
   `page.index`, `page.tree` and `page.invoke` from Zorec wait for it (at most 3 s, then
   they answer with "the page is still loading"), so Zorec does not guess.
 
