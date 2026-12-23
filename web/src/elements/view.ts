@@ -1,6 +1,7 @@
 // The page as code and Zorec see it: `page.index()`, `page.mark()`, `page.invoke()` and the
 // others (docs/design-element-system.md, "The index"). It joins the register with the nodes
 // of the document; React only enters elements into it.
+import { inking } from "../look/easel";
 import { keep, show, WORDS } from "./marks";
 import { personOnly } from "./person-only";
 import { Register } from "./register";
@@ -83,17 +84,21 @@ export class PageView {
   /** Ids two elements carry at once: a mistake of the page, looked for by the tests. */
   twice = (): string[] => this.register.twice;
 
-  /** When the page has drawn its address, its first data is there and one frame has passed
-   * without anything entering, leaving or changing. Fails with `PageLoading` after 3 seconds. */
+  /** When the page has drawn its address, its first data is there, one frame has passed without
+   * anything entering, leaving or changing, and the pen has drawn what is on screen. Fails with
+   * `PageLoading` after 3 seconds if the page is not there; a pen still at work does not fail it,
+   * and a hidden page, which the browser does not draw, is not waited for. */
   ready = async (): Promise<void> => {
     const end = performance.now() + PATIENCE;
+    let there = false;
     for (let before = -1; performance.now() < end; ) {
       const now = this.register.changes;
-      if (now === before && this.settled()) return;
+      there = now === before && this.settled();
+      if (there && (document.hidden || !inking())) return;
       before = this.settled() ? now : -1;
       await frame();
     }
-    throw new PageLoading();
+    if (!there) throw new PageLoading();
   };
 
   /** Whether the page has drawn its address and holds its first data. */

@@ -128,6 +128,18 @@ def test_several_settings_change_in_one_job(client: Any) -> None:
     assert after["catalog/look-hours"]["source"] == "person"
 
 
+def test_the_update_rule_and_router_of_a_machine_change_in_one_job(client: Any) -> None:
+    rt = client.rt
+    host = next(h for h in rt.store.list("host") if h["platform"] == "linux")
+    rt.machines = {host["id"]: object()}  # managed
+    ids = [f"hosts/{host['id']}/updates", f"hosts/{host['id']}/router"]
+    r = client.post("/api/settings/changes", json={"changes": {ids[0]: "manual", ids[1]: True}})
+    assert r.status_code == 200, r.text
+    (step,) = r.json()["steps"]  # one machine: one step that names both
+    assert "manual" in step["effect"].lower() or "Only when I start them" in step["effect"]
+    assert "yes" in step["effect"]
+
+
 @pytest.mark.parametrize(
     ("changes", "says"),
     [

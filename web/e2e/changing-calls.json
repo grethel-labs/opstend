@@ -49,6 +49,7 @@
       "POST /api/secrets/move",
       "POST /api/secrets/openbao",
       "POST /api/security/findings/{}/fix",
+      "POST /api/settings/changes",
       "POST /api/vpn/access",
       "POST /api/vpn/move",
       "POST /api/vulnerability-data/managed",
@@ -68,8 +69,6 @@
       "PUT /api/catalog/{}/build-hosts",
       "PUT /api/cluster/nodes/{}/controller",
       "PUT /api/directory/external",
-      "PUT /api/hosts/{}/update-mode",
-      "PUT /api/network/modules/router",
       "PUT /api/notifications",
       "PUT /api/policy",
       "PUT /api/public-entry/external",
@@ -88,7 +87,6 @@
       "PUT /api/zorec/settings"
     ],
     "person-only": [
-      "POST /api/zorec/share-typed",
       "DELETE /api/ai-keys/{}",
       "DELETE /api/secrets/apps/{}",
       "DELETE /api/session",
@@ -150,6 +148,7 @@
       "POST /api/workloads/{}/reviews/{}/approve",
       "POST /api/workloads/{}/secrets/{}/reveal",
       "POST /api/zorec/run",
+      "POST /api/zorec/share-typed",
       "PUT /api/account/password",
       "PUT /api/identity/oidc",
       "PUT /api/secrets/external",
