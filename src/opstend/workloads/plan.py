@@ -359,8 +359,7 @@ def candidates(
                 lacks(
                     "cpu",
                     tr(
-                        "only {free:.1f} CPU not yet promised to applications, "
-                        "{needed:.1f} needed",
+                        "only {free:.1f} CPU not yet promised to applications, {needed:.1f} needed",
                         free=max(free_cpu, 0),
                         needed=need_cpu,
                     ),

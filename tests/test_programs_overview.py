@@ -553,7 +553,10 @@ def test_fit_names_the_weightiest_reason_first(demo):
         assert "gpu" in why[gpu]["edge-01"], why[gpu]["edge-01"]
         assert "gpu" in why[gpu]["nuc-a"], "no GPU there either, though room enough"
     assert "MB memory" in why["inference-gateway"]["edge-01"]
-    assert why["inference-gateway-remote"]["edge-01"] == "only 0.8 CPU not yet promised to applications, 1.8 needed"
+    assert (
+        why["inference-gateway-remote"]["edge-01"]
+        == "only 0.8 CPU not yet promised to applications, 1.8 needed"
+    )
 
 
 # -- Instance.job ------------------------------------------------------------------------

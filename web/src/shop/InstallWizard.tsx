@@ -19,7 +19,7 @@ import { Way } from "./Way";
 import { devicesOf, type Adapter, type Connection, type DeviceReq, type Network, type Preview, type Workload } from "./workload";
 import "./shop.css";
 
-const RUNTIME_NAMES: Record<string, string> = { podman: "Container on the host (Podman)", "proxmox-lxc": "Proxmox container" };
+const RUNTIME_NAMES: Record<string, string> = { podman: "Container on the host (Podman)", "proxmox-lxc": "Proxmox container", "proxmox-vm": "Virtual machine on Proxmox", "libvirt-vm": "Virtual machine on the host (libvirt)" };
 const RUNTIME_HELP: Record<string, string> = { podman: "Runs next to the other applications on the host.", "proxmox-lxc": "Its own Proxmox container for each part, with its own network address." };
 
 /** The wizard has the steps settings, where and how, check (and the variant step before them when the
@@ -208,7 +208,6 @@ export function InstallWizard({ adapterId, shop }: { adapterId: string; shop?: S
         ? <Check preview={preview} name={name} services={services} subs={subs ?? null} bound={bound} />
         : error ? <div className="banner warn small" role="alert" data-testid="preview-refused">{error}</div> : <Loading />)}
 
-      {error && <div className="banner warn">{error}</div>}
       <div className="app-step-bar">
         <Button id="install/back" name={t("Back")} effect="look" disabled={step === 0 && !shop?.hasVariant && t("This is the first step.")}
           onPress={async () => { if (step === 0) shop?.onVariant(); else setStep((s) => Math.max(0, s - 1)); return { ok: true }; }} />
@@ -285,13 +284,18 @@ function Check({ preview, name, services, subs, bound }: {
         inside={w.services.map((s) => ({ key: s.name, name: s.name, note: name }))} />}
       <Section id="install/flows" name={t("Isolation and paths")}>
         <Flow label={flows.label} stages={flows.stages} />
-        <ul className="checklist">
-          {preview.isolation.map((l) => <li key={l.text}><span className={l.ok ? "yes" : "attn"}>{l.ok ? "✓" : "!"}</span><span>{l.text}</span></li>)}
+        <Text id="install/flows/lines" name={t("Isolation and paths")}
+          value={[...preview.isolation.map((l) => `${l.ok ? "✓" : "!"} ${l.text}`), ...preview.problems.map((p) => `! ${p}`)].join("\n")}>
+          <ul className="checklist">
+          {preview.isolation.map((l, i) => <li key={i}><span className={l.ok ? "yes" : "attn"}>{l.ok ? "✓" : "!"}</span><span>{l.text}</span></li>)}
         </ul>
+        </Text>
         {preview.problems.map((p) => <div key={p} className="banner warn">{p}</div>)}
       </Section>
       <Section id="install/steps" name={t("What OpsTend will do")}>
-        <ol className="steps">{preview.steps.map((s, i) => <li key={s}><span className="dot">{i + 1}</span><div>{s}</div></li>)}</ol>
+        <Text id="install/steps/list" name={t("What OpsTend will do")} value={preview.steps.map((s, i) => `${i + 1}. ${s}`).join("\n")}>
+          <ol className="steps">{preview.steps.map((s, i) => <li key={i}><span className="dot">{i + 1}</span><div>{s}</div></li>)}</ol>
+        </Text>
       </Section>
       {services.size > 0 && <InstallBindingsSummary services={services} subs={subs} bindings={bound} />}
     </>

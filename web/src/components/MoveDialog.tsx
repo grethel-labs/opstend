@@ -43,8 +43,8 @@ export function MoveDialog({ workload, name, from, open, onClose, onStart }: {
       {!plan ? <Loading /> : (
         <div className="stack" data-testid="move-dialog">
           <p className="small muted">{t("Data is copied while the service runs. It only stops for the last changes, usually a few seconds. If anything fails, it runs on the old host again.")}</p>
-          {to && <Flow label={t("{name} moves from {from} to {to}.", { name, from, to })}
-            stages={[{ things: [{ key: "from", name: from, note: t("now") }] }, { by: name, things: [{ key: "to", name: to }] }]} />}
+          {to && <Flow label={from ? t("{name} moves from {from} to {to}.", { name, from, to }) : t("{name} moves to {to}.", { name, to })}
+            stages={[...(from ? [{ things: [{ key: "from", name: from, note: t("now") }] }] : []), { by: from ? name : undefined, things: [{ key: "to", name: to }] }]} />}
           {plan.blockers.map((b) => <div key={b} className="banner warn">{b}</div>)}
           {plan.targets.length === 0 && <p className="muted small">{t("There is no other host yet.")}</p>}
           <Choice id={`${id}/host`} name={t("New host")} look="list" field="move-host" value={host} onChange={setHost}

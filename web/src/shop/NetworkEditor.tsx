@@ -67,7 +67,7 @@ function AddConnection({ id, targets, onAdd }: { id: string; targets: Workload[]
         <Choice id={`${id}/port`} name={t("Port")} value={chosen ? `${chosen.service}:${chosen.port}` : ""} onChange={setChoice} options={ports.map((p) => ({ value: `${p.service}:${p.port}`, name: `${p.service}:${p.port}` }))} />
       </div>
       <Field id={`${id}/reason`} name={t("Why, e.g. sends measurements")} value={reason} onChange={setReason} />
-      <div className="row"><Button id={`${id}/add`} name={t("Add path")} icon="plus" small effect="draft" disabled={!chosen && t("Add path")}
+      <div className="row"><Button id={`${id}/add`} name={t("Add path")} icon="plus" small effect="draft" disabled={!chosen && t("The chosen application has no port.")}
         onPress={async () => { if (chosen) onAdd({ to_workload: to, to_service: chosen.service, port: chosen.port, reason }); return { ok: true }; }} /></div>
     </div>
   );

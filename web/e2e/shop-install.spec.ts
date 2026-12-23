@@ -114,3 +114,62 @@ test("a preview that fails says why, on the check too", async ({ page }) => {
   await next(page).click();
   await expect(page.getByRole("alert")).toContainText("the hosts could not be read");
 });
+
+const said = async (page: Page, id: string) => (await index(page)).find((e) => e.id === id)?.value ?? "";
+
+test("the index says the check's lines and steps before anything starts", async ({ page }) => {
+  await toWhere(page, "whoami-said");
+  await next(page).click();
+  await expect(page.locator(".checklist")).toContainText("No internet access.", { timeout: 15_000 });
+  expect(await said(page, "install/flows/lines")).toContain("✓ No internet access.");
+  expect(await said(page, "install/steps/list")).toContain("1. ");
+});
+
+test("the index says the isolation lines of an application", async ({ page }) => {
+  await settled(page, "/apps/mqtt-broker");
+  await expect(page.locator(".checklist")).toBeVisible();
+  expect(await said(page, "apps/mqtt-broker/flows/lines")).toMatch(/^[✓!] \S/);
+});
+
+test("a refused preview is said once", async ({ page }) => {
+  await page.route("**/api/workloads/preview", (route) => route.fulfill({ status: 500, json: { detail: "the hosts could not be read" } }));
+  await page.goto("/#/apps/install/whoami");
+  await page.locator('[name="app-id"]').fill("whoami-once");
+  for (const _ of ["where", "check"]) {
+    await next(page).click();
+    await expect(page.getByText("the hosts could not be read")).toHaveCount(1);
+  }
+});
+
+test("every way to run it has a name people can read", async ({ page }) => {
+  await toWhere(page, "whoami-names");
+  await expect(page.locator('[data-el="install/runtime"]')).toContainText("Virtual machine on Proxmox");
+  await expect(page.locator('[data-el="install/runtime"]')).not.toContainText(/proxmox-vm|libvirt-vm/);
+});
+
+test("adding a path says why it cannot be added", async ({ page }) => {
+  await page.route("**/api/workloads", async (route) => {
+    const response = await route.fetch();
+    const body: { services: { ports: unknown[] }[] }[] = await response.json();
+    body.forEach((w) => w.services.forEach((s) => { s.ports = []; }));
+    await route.fulfill({ response, json: body });
+  });
+  await page.goto("/#/apps/install/whoami");
+  await page.getByTestId("advanced").locator("summary").first().click();
+  await expect(page.getByRole("button", { name: "Add path" })).toHaveAttribute("title", "The chosen application has no port.");
+});
+
+test("a move without a known host draws only where to", async ({ page }) => {
+  await page.route("**/api/workloads/mqtt-broker", async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...await response.json(), host: null } });
+  });
+  await page.route("**/api/workloads/mqtt-broker/move-targets", (route) => route.fulfill({ json: {
+    blockers: [], address: null, address_hint: null, lan: false,
+    targets: [{ host_id: "h2", name: "second-box", fits: true, reasons: [], free_cpu: 2, free_memory_mb: 2048 }],
+  } }));
+  await settled(page, "/apps/mqtt-broker");
+  await page.getByTestId("app-actions").getByText("More", { exact: true }).click();
+  await page.getByRole("button", { name: "Move to another host" }).click();
+  await expect(page.getByTestId("move-dialog").locator(".flow")).toHaveAttribute("aria-label", "MQTT Broker moves to second-box.");
+});

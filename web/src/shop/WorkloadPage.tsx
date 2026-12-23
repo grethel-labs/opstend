@@ -14,7 +14,7 @@ import { RelocateDialog } from "../components/RelocateDialog";
 import { Loading, Tabs, useJobFlow } from "../components/ui";
 import { ConfigTab } from "../config/ConfigTab";
 import { useConfig } from "../config/useConfig";
-import { Button, Dialog, Fact, Facts, Link, List, Section, State, type ActionResult, type Tone } from "../elements";
+import { Button, Dialog, Fact, Facts, Link, List, Section, State, Text, type ActionResult, type Tone } from "../elements";
 import { behind, useStateWord, waits as waitsForPerson } from "../jobs/way";
 import { go, useCan, useData, useLang, useRoute, useT, when } from "../lib";
 import { Flow, HostBox, Stations, Timeline } from "../look/drawings";
@@ -227,9 +227,11 @@ function NetworkFlow({ base, workload: w, lines, hostAddress, onChange }: { base
     <Section id={`${base}/flows`} name={t("Isolation and paths")} data-testid="app-flows"
       action={onChange && <Button id={`${base}/flows/change`} name={t("Change")} small effect="look" onPress={onChange} />}>
       <Flow label={label} stages={stages} />
-      <ul className="checklist">
-        {lines.map((l) => <li key={l.text}><span className={l.ok ? "yes" : "attn"}>{l.ok ? "✓" : "!"}</span><span>{l.text}</span></li>)}
+      <Text id={`${base}/flows/lines`} name={t("Isolation and paths")} value={lines.map((l) => `${l.ok ? "✓" : "!"} ${l.text}`).join("\n")}>
+        <ul className="checklist">
+        {lines.map((l, i) => <li key={i}><span className={l.ok ? "yes" : "attn"}>{l.ok ? "✓" : "!"}</span><span>{l.text}</span></li>)}
       </ul>
+      </Text>
       {lan.length > 0 && address && (
         <p className="small row">{t("Open in the local network:")} {lan.map((p) => <Link key={p} id={`${base}/flows/port-${p}`} name={`${address}:${p}`} href={`http://${address}:${p}`} small look="plain" />)}</p>
       )}
