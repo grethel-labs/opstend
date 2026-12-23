@@ -49,7 +49,7 @@ export function ApproveLink({ token }: { token: string }) {
           <Stations done={1} total={4} label={t("Way of the job")} />
           {shown.job.reason && <Text id="change/reason" name={t("Reason")}>{shown.job.reason}</Text>}
           <List id="change/steps" name={t("Steps")} items={shown.job.steps.map((step, place) => ({ step, place }))} idOf={(s) => String(s.place + 1)} nameOf={(s) => s.step.title || s.step.effect}>
-            {({ step: s }) => <div className="small">{s.title}{s.effect && <span className="muted"> – {s.effect}</span>}</div>}
+            {({ step: s }) => <div className="small">{s.title}{s.effect && s.effect !== s.title && <span className="muted"> – {s.effect}</span>}</div>}
           </List>
           {!shown.waiting ? (
             <div className="banner">{t("This change no longer waits for a decision.")}</div>
