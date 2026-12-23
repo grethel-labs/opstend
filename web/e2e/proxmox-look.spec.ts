@@ -35,6 +35,7 @@ test("a cluster is a box with its nodes, and what is high available stands under
   await open(page, [joined]);
   const box = page.getByRole("img", { name: /Cluster rack/ });
   await expect(box).toContainText("no quorum");
+  await expect(box, "how far high availability is stays beside it").toContainText("HA needs 3 votes");
   await expect(box).toContainText("offline");
   await expect(page.locator('[data-el="pve-system-big/ha/list"]')).toContainText("vm:100");
   await expect(page.locator('[data-el="pve-firewall-home/levels"]')).toContainText("Datacenter");
@@ -65,7 +66,15 @@ test("joining nodes is checked first, and only a person sends the passwords", as
 test("a rule of the firewall is added through a preview", async ({ page }) => {
   const sent = await open(page, [joined]);
   await expect(page.locator('[data-el="pve-firewall-home/rules"]')).toContainText("port 22");
-  await page.getByText("Add a rule").click();
+  // folded away: the form is not in the index, and nothing can be prepared from it unseen
+  const unseen = await page.evaluate(async () => {
+    await window.page!.ready();
+    const ids = window.page!.index().map((e) => e.id).filter((id) => id.startsWith("pve-firewall-home/rule/"));
+    return { ids, pressed: await window.page!.invoke("pve-firewall-home/rule/add", "press") };
+  });
+  expect(unseen).toEqual({ ids: [], pressed: { ok: false, reason: "There is no such element on this page." } });
+  expect(sent).toEqual([]);
+  await page.getByRole("button", { name: "Add a rule" }).click();
   await page.getByLabel("Port").fill("8006");
   await page.getByRole("button", { name: "Add the rule" }).click();
   await expect(page.getByRole("dialog")).toContainText("The preview");
@@ -76,7 +85,7 @@ test("the page with a cluster, its firewall and the join fits a phone and is acc
   await page.setViewportSize({ width: 390, height: 844 });
   await open(page, [joined, node("a"), node("b")]);
   await page.getByRole("button", { name: "Join into an HA cluster" }).click();
-  await page.getByText("Add a rule").first().click();
+  await page.getByRole("button", { name: "Add a rule" }).first().click();
   await expect(page.getByLabel("Root password of a")).toBeVisible();
   const { overflow, out } = await sticksOut(page);
   expect(overflow).toBeLessThanOrEqual(1);

@@ -47,7 +47,7 @@ export function ProxmoxClusters() {
       {joining && <JoinWizard nodes={standalone} onClose={() => { setJoining(false); reload(); }} />}
       {data.length === 0 && <Text id="pve/none" name={t("Proxmox clusters")} quiet>{t("Add Proxmox nodes with the + button first.")}</Text>}
       {data.map((c) => (
-        <div key={c.id} className="stack pve-system">
+        <div key={c.id} className="stack">
           <Machine system={c} />
           {!c.error && <ProxmoxFirewall cluster={c.cluster} name={c.corosync ?? c.name} />}
         </div>
@@ -61,15 +61,17 @@ function Machine({ system: c }: { system: Cluster }) {
   const tn = useTn();
   const id = `pve-system-${c.id}`;
   const title = c.corosync ? t("Cluster {name}", { name: c.corosync }) : c.name;
+  const ready = c.votes >= 3 ? t("HA ready") : t("HA needs 3 votes");
   const note = !c.corosync ? t("Standalone node") : [
     tn("{n} vote", "{n} votes", c.votes, { n: c.votes }),
     c.guests !== undefined && tn("{guests} VM or container", "{guests} VMs and containers", c.guests, { guests: c.guests }),
-    c.quorate && t("quorate"),
+    // without a quorum the box says that, and how far high availability is stands here
+    c.quorate ? t("quorate") : ready,
     c.manager && t("HA manager: {name}", { name: c.manager }),
   ].filter(Boolean).join(" · ");
   const state: { tone: Tone; word: string } | undefined = !c.corosync ? undefined
     : !c.quorate ? { tone: "bad", word: t("no quorum") }
-    : c.votes >= 3 ? { tone: "ok", word: t("HA ready") } : { tone: "warn", word: t("HA needs 3 votes") };
+    : { tone: c.votes >= 3 ? "ok" : "warn", word: ready };
   const nodes = (c.nodes ?? []).map((n) => ({ key: n.name, name: n.name, state: n.online ? { tone: "ok" as const, word: t("online") } : { tone: "bad" as const, word: t("offline") } }));
   const said = [title, note, state?.word, ...nodes.map((n) => `${n.name} ${n.state.word}`)].filter(Boolean).join(" · ");
   return (

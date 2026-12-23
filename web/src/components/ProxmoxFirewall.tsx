@@ -34,6 +34,7 @@ export function ProxmoxFirewall({ cluster, name }: { cluster: string; name: stri
   const [policyOut, setPolicyOut] = useState(keep);
   // What a first enabling asks for: before its preview, who keeps access.
   const [step, setStep] = useState<Record<string, unknown> | null>(null);
+  const [adding, setAdding] = useState(false);
   const [rule, setRule] = useState({ type: "in", action: "ACCEPT", source: "", dest: "", proto: "", dport: "", comment: "" });
   if (error || !data) return null;
   const dc = data.scopes.find((s) => s.kind === "cluster");
@@ -112,8 +113,10 @@ export function ProxmoxFirewall({ cluster, name }: { cluster: string; name: stri
                 {(r) => <span className="mono">{ruleText(r)}{r.comment ? `  # ${r.comment}` : ""}{r.enable === 0 ? ` (${t("off")})` : ""}</span>}
               </List>
             )}
-            <details>
-              <summary>{t("Add a rule")}</summary>
+            {/* what is folded away is not on the page: Zorec opens it first, and nobody adds a rule unseen */}
+            {!adding ? (
+              <div className="row"><Button id={`${id}/new-rule`} name={t("Add a rule")} effect="look" onPress={() => setAdding(true)} /></div>
+            ) : (
               <div className="row" style={{ alignItems: "flex-end" }}>
                 <Choice id={`${id}/rule/direction`} name={t("Direction")} value={rule.type} onChange={word("type")} options={[{ value: "in", name: t("incoming") }, { value: "out", name: t("outgoing") }]} />
                 <Choice id={`${id}/rule/action`} name={t("Action")} value={rule.action} onChange={word("action")} options={["ACCEPT", "DROP", "REJECT"].map((v) => ({ value: v, name: v }))} />
@@ -122,9 +125,10 @@ export function ProxmoxFirewall({ cluster, name }: { cluster: string; name: stri
                 <Choice id={`${id}/rule/protocol`} name={t("Protocol")} value={rule.proto} onChange={word("proto")} options={[{ value: "", name: t("any protocol") }, ...["tcp", "udp", "icmp"].map((v) => ({ value: v, name: v }))]} />
                 <Field id={`${id}/rule/port`} name={t("Port")} share="value" value={rule.dport} onChange={word("dport")} />
                 <Field id={`${id}/rule/comment`} name={t("Comment")} value={rule.comment} onChange={word("comment")} />
+                <Button id={`${id}/rule/close`} name={t("Close")} look="quiet" effect="look" onPress={() => setAdding(false)} />
                 <Button id={`${id}/rule/add`} name={t("Add the rule")} effect="change" call={call} disabled={flow.busy && t("Loading …")} onPress={addRule} />
               </div>
-            </details>
+            )}
           </>
         )}
       </div>
