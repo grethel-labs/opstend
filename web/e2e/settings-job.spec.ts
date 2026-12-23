@@ -174,36 +174,38 @@ test("the whole values stand where a person approves, and never go to Zorec's mo
   await page.request.post(`/api/jobs/${job.id}/reject`, { headers, data: { reason: "" } });
 });
 
-const ASKS = "Save the update rule?";
 /** The form of an update rule: the fleet's on the applications page, or one application's own. */
 function ruleForm(page: Page, id = "update-default") {
   const band = page.locator(`[data-el="${id}/band"]`);
   return { rule: page.locator(`[data-el="${id}/rule"]`).getByRole("combobox"), band, save: band.getByRole("button", { name: "Save", exact: true }) };
 }
-/** Chooses an update rule and confirms the page's own question. */
+/** Chooses an update rule and saves it: the preview of its job is what asks. */
 async function saveRule(page: Page, to: string, id?: string) {
   const { rule, save } = ruleForm(page, id);
   await rule.selectOption(to);
   await save.click();
-  await page.getByRole("dialog", { name: ASKS }).getByRole("button", { name: "Save", exact: true }).click();
 }
 
+const HOST = "linux%3Anuc-c"; // its page asks by itself before it saves
+const hostMode = async (page: Page) => (await read(page, `/api/hosts/${HOST}`)).update_mode.chosen as string;
+
 test("where a page asks first by itself, the preview stands above its question", async ({ page }) => {
-  await settled(page, "/apps");
-  const now = async () => (await updateRule(page)).policy;
+  await settled(page, `/hosts/${HOST}`);
+  const was = await hostMode(page);
+  const to = was === "manual" ? "auto" : "manual";
   const preview = page.getByRole("dialog", { name: "Change settings" });
-  await saveRule(page, "off");
+  const asking = page.getByRole("dialog", { name: "Save the changes?" });
+  await page.locator('select[name="update-mode"]').selectOption(to);
+  await page.getByRole("region", { name: "Unsaved changes" }).getByRole("button", { name: "Save" }).click();
+  await asking.getByRole("button", { name: "Save", exact: true }).click();
   await preview.getByRole("button", { name: "Cancel" }).click();
-  const asking = page.getByRole("dialog", { name: ASKS });
   await expect(asking).toContainText(WAITS);
-  expect(await now()).toBe(before.rule.policy);
+  expect(await hostMode(page)).toBe(was);
   await asking.getByRole("button", { name: "Save", exact: true }).click();
   await preview.getByRole("button", { name: "Approve and run" }).click();
   await expect(asking).toHaveCount(0);
-  await expect.poll(now).toBe("off");
-  await saveRule(page, before.rule.policy);
-  await preview.getByRole("button", { name: "Approve and run" }).click();
-  await expect.poll(now).toBe(before.rule.policy);
+  await expect.poll(() => hostMode(page)).toBe(to);
+  await change(page, "PUT", `/api/hosts/${HOST}/update-mode`, { updates: was });
 });
 
 for (const at of [
@@ -241,20 +243,18 @@ for (const at of [
 
 test("an update rule that was not saved stays a draft, and what holds stays what it was", async ({ page }) => {
   await settled(page, "/apps");
-  const { rule, band } = ruleForm(page);
-  const question = page.getByRole("dialog", { name: ASKS });
+  const { rule, band, save } = ruleForm(page);
   const stillDraft = async () => {
-    await question.getByRole("button", { name: "Cancel" }).click();
     await expect(rule).toHaveValue("off");
     await expect(band).toContainText("→ Do not offer by itself");
   };
   await saveRule(page, "off");
   await page.getByRole("dialog", { name: "Change settings" }).getByRole("button", { name: "Cancel" }).click();
-  await expect(question).toContainText(WAITS);
+  await expect(band).toContainText(WAITS);
   await stillDraft();
   await page.route("**/api/apps/update-default", (r) => r.request().method() === "PUT" ? r.fulfill({ status: 500, json: { detail: "It did not work." } }) : r.continue());
-  await saveRule(page, "off");
-  await expect(question).toContainText("It did not work.");
+  await save.click();
+  await expect(band).toContainText("It did not work.");
   await stillDraft();
   await band.getByRole("button", { name: "Discard" }).click();
   await expect(rule).toHaveValue(before.rule.policy);

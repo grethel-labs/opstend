@@ -136,11 +136,9 @@ test("300 programs: the list is there quickly and nothing outside the screen is 
   await page.goto("/#/apps");
   await expect(page.getByTestId("program-tile")).toHaveCount(300, { timeout: 15_000 });
   await page.evaluate(() => window.page!.ready());
-  // `ready` waits for the elements, not for the pen: it draws a frame or more after the browser has
-  // said what is on screen, on Safari after the first rendering of all the tiles. Wait for that.
-  const drawn = page.locator('[data-testid="program-tile"][data-drawn]');
-  await expect.poll(() => drawn.count()).toBeGreaterThan(0);
-  expect(await drawn.count()).toBeLessThan(80);
+  const drawn = await page.locator('[data-testid="program-tile"][data-drawn]').count();
+  expect(drawn).toBeGreaterThan(0);
+  expect(drawn).toBeLessThan(80);
 });
 
 test("the pages of the shop name every control once, and looking or typing changes nothing", async ({ page }) => {
