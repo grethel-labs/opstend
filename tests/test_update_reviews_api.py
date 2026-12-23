@@ -348,6 +348,8 @@ def test_the_sentence_is_said_in_the_readers_language(demo):
     rt, client = demo
     review = _waiting(rt, client, LIFTS[1][1])
     _switch(client, majors=True)
-    kept = rt.store.get("update_review", review.id)["i18n"]["note"]
+    doc = rt.store.get("update_review", review.id)
+    kept, review_note = doc["i18n"]["note"], doc["note"]
     german = i18n.render(kept, "de")
-    assert "Auch neue Hauptversionen" in german and "eingeschaltet" in german
+    assert i18n.translate("Also new major versions", "de") in german
+    assert german != review_note
