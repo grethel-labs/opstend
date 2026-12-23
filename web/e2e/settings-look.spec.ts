@@ -101,7 +101,8 @@ test.describe("on a phone", () => {
     const reason = await tab.evaluate(async () => { await page.ready(); return page.find("automation/band/why")?.value; });
     expect(reason).toContain("Not changed yet");
     const jobs = await (await tab.request.get("/api/jobs")).json();
-    const waiting = jobs.find((j: { state: string; title: string }) => j.state === "awaiting_approval" && j.title === "Change settings");
+    // Other files change settings on the same demo: this test withdraws only its own job.
+    const waiting = jobs.find((j: { state: string; steps: { effect: string }[] }) => j.state === "awaiting_approval" && j.steps.some((step) => step.effect.includes("→ 135")));
     const headers = { "x-csrf-token": (await (await tab.request.get("/api/session")).json()).csrf };
     expect((await tab.request.post(`/api/jobs/${waiting.id}/reject`, { headers, data: { reason: "" } })).ok()).toBe(true);
   });

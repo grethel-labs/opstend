@@ -69,8 +69,6 @@
       "PUT /api/catalog/{}/build-hosts",
       "PUT /api/cluster/nodes/{}/controller",
       "PUT /api/directory/external",
-      "PUT /api/notifications",
-      "PUT /api/policy",
       "PUT /api/public-entry/external",
       "PUT /api/public-entry/{}/image",
       "PUT /api/publications/{}/access",
