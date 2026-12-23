@@ -129,30 +129,34 @@ code, .mono { font-family: var(--mono); font-size: 0.88em; }
 @keyframes spot { 50% { box-shadow: 0 0 0 9999px rgb(0 0 0 / 18%), 0 0 6px var(--accent); } }
 .zorec-filled { outline: 2px solid #7c3aed !important; outline-offset: 2px; background-image: linear-gradient(90deg, color-mix(in srgb, #7c3aed 10%, transparent), transparent) !important; }
 
-/* --- console and screen panels --------------------------------------------------- */
+/* --- console and screen panels: the drawn box of a section, the surface inside it ---- */
 .halves { display: grid; gap: 16px; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
 .align-start { align-items: start; }
-.console-panel { display: flex; flex-direction: column; min-width: 0; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); overflow: hidden; height: clamp(320px, 46vh, 540px); transition: box-shadow .2s; }
-.console-panel.closed { height: auto; border-style: dashed; background: color-mix(in srgb, var(--accent-soft) 35%, var(--surface)); }
-.console-closed { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 12px 14px; align-items: center; padding: 18px; }
-.console-closed > svg { color: var(--accent); }
-.console-closed p { margin: 2px 0 0; }
-.console-closed .btn { grid-column: 1 / -1; justify-self: start; }
-.console-panel > header { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-bottom: 1px solid var(--line); min-width: 0; }
-.console-panel > header .ellipsis { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-.console-panel > header .spacer { flex: 1; }
-.console-panel > footer { padding: 6px 12px; border-top: 1px solid var(--line); }
+.console-panel { display: flex; flex-direction: column; min-width: 0; height: clamp(320px, 46vh, 540px); }
+.console-panel.closed { height: auto; }
+.console-panel > .card { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.console-panel > .card > header h2 { min-width: 0; overflow-wrap: anywhere; }
+.console-panel > .card > header h2 svg { vertical-align: -2px; color: var(--look-accent); }
+.console-panel.closed .body { display: grid; justify-items: start; gap: 12px; }
+.console-panel.closed .body p { margin: 0; }
+.console-panel:not(.closed) .body { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 0 3px 3px; overflow: hidden; }
+.console-panel > .card > header .pill, .console-tools .btn { white-space: nowrap; }
+.console-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.console-panel footer { padding: 6px 12px; border-top: 1px solid var(--look-line); }
 .console-panel .banner { border-radius: 0; }
 .console-body { flex: 1; min-height: 0; display: flex; }
 .console-body > * { flex: 1; min-width: 0; }
-.console-term { padding: 6px; background: #fbfcfc; overflow: hidden; }
-[data-theme="dark"] .console-term { background: #0e1716; }
-@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .console-term { background: #0e1716; } }
+.console-body > .text { display: flex; }
+.console-body > .text > * { flex: 1; min-width: 0; }
+.console-term { padding: 6px; background: var(--look-card); overflow: hidden; }
+/* xterm paints its viewport black, which shows as a bar under the last whole row */
+.console-term .xterm .xterm-viewport { background-color: transparent; }
 .console-term .xterm { height: 100%; }
+/* black on purpose, in light and dark: the margin around the picture of another machine's screen,
+   which is black itself; a paper colour would frame it like a fault */
 .screen { background: #111; overflow: hidden; }
-.console-panel.expanded:not(.standalone) { position: fixed; z-index: 44; top: 72px; bottom: 16px; left: calc(var(--nav-width, 0px) + 24px); right: 24px; height: auto; box-shadow: 0 24px 64px rgb(0 0 0 / 28%); animation: grow .18s ease-out; }
-@keyframes grow { from { transform: scale(.98); opacity: .6; } }
-.console-panel.standalone { height: calc(100vh - 110px); min-height: 420px; }
+.console-panel.expanded:not(.standalone) { position: fixed; z-index: 44; top: 72px; bottom: max(16px, var(--keyboard, 0px)); left: calc(var(--nav-width, 0px) + 24px); right: 24px; height: auto; background: var(--look-card); border-radius: 6px; }
+.console-panel.standalone { height: calc(100dvh - 110px - var(--keyboard, 0px)); min-height: min(420px, calc(100dvh - 110px - var(--keyboard, 0px))); }
 body.console-expanded .zorec-fab { display: none; }
 @media (max-width: 1099px) { .halves { grid-template-columns: minmax(0, 1fr); } }
 
@@ -226,7 +230,7 @@ body.console-expanded .zorec-fab { display: none; }
 /* With the bar at the bottom (look/nav.ts). */
 @media (max-width: 699px) {
   .zorec { inset: auto 0 0; width: 100%; height: 88dvh; border-width: 2px 0 0; border-radius: 0; }
-  .console-panel.expanded:not(.standalone) { inset: 0 0 calc(4px + var(--bar-height)) 0; border-radius: 0; z-index: 50; }
+  .console-panel.expanded:not(.standalone) { inset: 0 0 max(calc(4px + var(--bar-height)), var(--keyboard, 0px)) 0; border-radius: 0; z-index: 50; }
   .zorec-canvas { inset: 8% 8px auto 8px; width: auto; height: 60vh; right: 8px; z-index: 51; }
 }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
