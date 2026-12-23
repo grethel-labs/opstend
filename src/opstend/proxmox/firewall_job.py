@@ -31,6 +31,7 @@ import time
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime, timedelta
+from functools import partial
 from typing import TYPE_CHECKING, Any
 
 from opstend.adapters.proxmox import Proxmox, ProxmoxError
@@ -38,7 +39,7 @@ from opstend.core import machines
 from opstend.core.jobs import NOTE, PERSON, Context, Job, JobError, Step, TookBack
 from opstend.core.models import Platform
 from opstend.core.store import Store
-from opstend.i18n import joined, tr, trn
+from opstend.i18n import as_said, joined, tr, trn
 from opstend.proxmox import (
     firewall,
     firewall_access,
@@ -743,13 +744,15 @@ class FirewallWrite:
         if step is not None and step.effect:
             deadline = deadline_of(params, resolved.place.kind)
             agent = self._agent(params, resolved)
-            if (
-                describe(
-                    resolved, str(params["cluster"]), deadline, agent is not None and deadline > 0
-                )
-                != step.effect
-            ):
+            guarded = agent is not None and deadline > 0
+            found = await as_said(
+                step.effect,
+                partial(self._resolve, params),
+                lambda r: describe(r, str(params["cluster"]), deadline, guarded),
+            )
+            if found is None:
                 raise JobError(tr("The firewall changed after the preview. Create a new preview."))
+            resolved = found
         plan = resolved.plan
         pve = self._pve(params)
         before = {

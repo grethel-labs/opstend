@@ -15,13 +15,14 @@ import asyncio
 import logging
 import time
 from dataclasses import asdict, dataclass, field
+from functools import partial
 from typing import TYPE_CHECKING, Any
 from urllib.parse import quote
 
 from opstend.adapters.proxmox import Proxmox, ProxmoxError
 from opstend.core.jobs import PERSON, TERMINAL, Context, JobError, JobState
 from opstend.core.store import Store
-from opstend.i18n import tr
+from opstend.i18n import as_said, tr
 from opstend.proxmox import firewall
 from opstend.proxmox.firewall import Level, Place
 from opstend.proxmox.firewall_write import Op, apply, effective, rule_text
@@ -344,9 +345,10 @@ class FirewallCleanup:
             known = self.looked[id_]
             where = target(note["cluster"], note["where"])
             if known.due <= self.clock() and loop.time() < until:
-                if await self._look(note, known, until, first):
-                    continue
+                gone = await self._look(note, known, until, first)
                 first = False
+                if gone:
+                    continue
             if known.offer:
                 offers.append({"note": id_, "cluster": note["cluster"], "target": where})
             if known.unknown or not known.seen:
@@ -427,11 +429,18 @@ class FirewallCleanup:
         return describe(left, note["cluster"], Place(**note["where"]))
 
     async def run(self, params: dict[str, Any], ctx: Context) -> dict[str, Any]:
-        note, left = await self._left(params)
         step = next((s for s in ctx.job.steps if s.action == ACTION), None)
         if step is not None and step.effect:
-            if describe(left, note["cluster"], Place(**note["where"])) != step.effect:
+            found = await as_said(
+                step.effect,
+                partial(self._left, params),
+                lambda f: describe(f[1], f[0]["cluster"], Place(**f[0]["where"])),
+            )
+            if found is None:
                 raise JobError(tr("The firewall changed after the preview. Create a new preview."))
+            note, left = found
+        else:
+            note, left = await self._left(params)
         try:
             await take(_client(self.rt, note["cluster"]), left)
         except (ProxmoxError, OSError) as exc:

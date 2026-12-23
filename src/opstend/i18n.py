@@ -17,7 +17,7 @@ from __future__ import annotations
 import json
 import re
 import string
-from collections.abc import Iterable
+from collections.abc import Awaitable, Callable, Iterable
 from contextvars import ContextVar
 from datetime import datetime
 from functools import cache, lru_cache
@@ -300,6 +300,23 @@ def pick(accept_language: str | None, preferred: str | None = None) -> str:
         if code in available:
             return code
     return DEFAULT
+
+
+async def as_said[T](
+    text: str, read: Callable[[], Awaitable[T]], say: Callable[[T], str]
+) -> T | None:
+    """What `read` finds now, when saying it gives `text` in some language; None when no
+    language gives it. For a stored text that is compared with what holds now: it was
+    written in its author's language, which need not be the one of who compares (#720)."""
+    for lang in dict.fromkeys([current.get(), *languages()]):
+        token = current.set(lang)
+        try:
+            found = await read()
+            if say(found) == text:
+                return found
+        finally:
+            current.reset(token)
+    return None
 
 
 # --- stored texts -------------------------------------------------------------------
