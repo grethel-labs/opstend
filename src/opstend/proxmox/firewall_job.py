@@ -31,6 +31,7 @@ import time
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime, timedelta
+from functools import partial
 from typing import TYPE_CHECKING, Any
 
 from opstend.adapters.proxmox import Proxmox, ProxmoxError
@@ -38,11 +39,12 @@ from opstend.core import machines
 from opstend.core.jobs import NOTE, PERSON, Context, Job, JobError, Step, TookBack
 from opstend.core.models import Platform
 from opstend.core.store import Store
-from opstend.i18n import joined, tr, trn
+from opstend.i18n import as_said, joined, tr, trn
 from opstend.proxmox import (
     firewall,
     firewall_access,
     firewall_confirm,
+    firewall_left,
     firewall_reach,
     firewall_watch,
 )
@@ -742,13 +744,15 @@ class FirewallWrite:
         if step is not None and step.effect:
             deadline = deadline_of(params, resolved.place.kind)
             agent = self._agent(params, resolved)
-            if (
-                describe(
-                    resolved, str(params["cluster"]), deadline, agent is not None and deadline > 0
-                )
-                != step.effect
-            ):
+            guarded = agent is not None and deadline > 0
+            found = await as_said(
+                step.effect,
+                partial(self._resolve, params),
+                lambda r: describe(r, str(params["cluster"]), deadline, guarded),
+            )
+            if found is None:
                 raise JobError(tr("The firewall changed after the preview. Create a new preview."))
+            resolved = found
         plan = resolved.plan
         pve = self._pve(params)
         before = {
@@ -762,6 +766,7 @@ class FirewallWrite:
             "change": resolved.change.model_dump(mode="json", exclude_defaults=True),
         }
         reached = await self._probe(pve) if resolved.lost else set()
+        noted = await self._note(params, ctx, resolved)
         wait = await self._begin(params, ctx, resolved, before)
         left: list[str] = []  # what of the change may still be there after it failed
         try:
@@ -785,8 +790,35 @@ class FirewallWrite:
                 and await self._nothing_left(pve, resolved.place, lambda _now: resolved.current)
             )
             await self._ended(wait, exc, clean)
+            if clean:
+                await firewall_left.drop(self.rt, ctx.job.id)
             raise self._taken_back(exc, back, clean) from exc
+        if noted is not None:
+            await firewall_left.done(self.rt, ctx.job.id, noted["cluster"], noted["where"])
         return result
+
+    async def _note(
+        self, params: dict[str, Any], ctx: Context, resolved: Resolved
+    ) -> dict[str, Any] | None:
+        """Before the first write of a first enabling, note what the level holds and what is
+        about to be written (`firewall_left`). Without the note nothing is written."""
+        if not resolved.plan.enabling or resolved.place.kind == "guest":
+            return None
+        written = target_of(resolved.current, resolved.change)
+        note = firewall_left.of(
+            ctx.job.id, str(params["cluster"]), resolved.place, resolved.current, written
+        )
+        try:
+            await firewall_left.keep(self.rt, note)
+        except Exception as exc:
+            raise JobError(
+                tr(
+                    "OpsTend could not note what it is about to write, so nothing was "
+                    "changed: {reason}",
+                    reason=str(exc)[:200],
+                )
+            ) from exc
+        return note
 
     async def _nothing_left(
         self, pve: Proxmox, place: Place, was: Callable[[Level], Level]
@@ -921,7 +953,10 @@ class FirewallWrite:
                 )
             )
             await self._ended(wait, exc, clean)
+            if clean:
+                await firewall_left.drop(self.rt, ctx.job.id)
             raise self._taken_back(exc, back, clean) from exc
+        await firewall_left.done(self.rt, ctx.job.id, wait["cluster"], wait["where"])
         return result
 
     async def _wait(
