@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 import { at, everyPart, find, invoke, open } from "./parts";
 
 declare const page: NonNullable<Window["page"]>; // in the browser
-const typed = ["user", "port", "names", "open", "level", "fixed"].map((n) => `settings/${n}`);
+const typed = ["user", "port", "names", "open", "level", "fixed", "days", "how", "when", "at"].map((n) => `settings/${n}`);
 everyPart("settings", [...typed, "settings/password", "settings/token"], typed);
 
 test("every type is set from the index as a draft and marked as edited, nothing else happens", async ({ page: tab }) => {
@@ -39,4 +39,28 @@ test("of a secret the index has the name and when it was changed, and only a per
   expect(await invoke(tab, "settings/password", "type-secret", "x")).toMatchObject({ ok: false });
   expect(await invoke(tab, "settings/password/change", "press")).toMatchObject({ ok: false });
   await expect(at(tab, "settings/password").getByRole("img", { name: "hidden" })).toBeVisible();
+});
+
+test("a list with choices is ticked, in the order of the choices, and takes only those", async ({ page: tab }) => {
+  await open(tab);
+  const days = at(tab, "settings/days");
+  await days.getByRole("checkbox", { name: "Wednesday" }).check();
+  expect((await find(tab, "settings/days"))!.value).toBe("Monday, Wednesday");
+  expect(await invoke(tab, "settings/days", "set", ["tue", "mon"])).toEqual({ ok: true });
+  expect((await find(tab, "settings/days"))!.value).toBe("Monday, Tuesday");
+  await expect(days.getByRole("checkbox", { name: "Tuesday" })).toBeChecked();
+  expect(await invoke(tab, "settings/days", "set", ["sun"])).toMatchObject({ ok: false });
+});
+
+test("a choice can be chips or a list with a sentence for each, and time has its own box", async ({ page: tab }) => {
+  await open(tab);
+  const how = at(tab, "settings/how").getByRole("group", { name: "How much it does" });
+  await expect(how.getByRole("button", { name: "Information" })).toHaveAttribute("aria-pressed", "true");
+  await how.getByRole("button", { name: "Everything" }).click();
+  expect((await find(tab, "settings/how"))!.value).toBe("Everything");
+  const when = at(tab, "settings/when").getByRole("radiogroup", { name: "When it runs" });
+  await expect(when.getByText("It does not wait.")).toBeVisible();
+  await when.getByRole("radio", { name: /At once/ }).check();
+  expect((await find(tab, "settings/when"))!.value).toBe("At once");
+  await expect(tab.getByLabel("Begins at")).toHaveAttribute("type", "time");
 });

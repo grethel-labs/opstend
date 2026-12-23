@@ -52,6 +52,9 @@ export function onWaitingChange(ask: AskAbout): () => void {
   };
 }
 
+/** For a call that answers with the job itself: resolves as for a `202`, once it has run. */
+export const waitForApproval = (job: Job): Promise<void> => askAbout?.(job) ?? Promise.resolve();
+
 async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
   if (ONLINE_DEMO) {
     const found = await online.answer(method, path, body);

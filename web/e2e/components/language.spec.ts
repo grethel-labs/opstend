@@ -29,10 +29,10 @@ test("refusals and marks speak the language of the person", async ({ page: tab }
 
 test("the words of a choice are not broken in the middle", async ({ page: tab }) => {
   await settled(tab, "/settings?tab=automation");
-  const button = tab.locator("table .seg button").nth(1);
+  const button = tab.locator(`[data-el="automation/areas/restart"] .chips button`).nth(1);
   const [height, line] = await button.evaluate((b) => {
     const range = document.createRange();
-    range.selectNodeContents(b);
+    range.selectNodeContents(b.lastChild!); // the words, not the drawn outline behind them
     return [range.getBoundingClientRect().height, parseFloat(getComputedStyle(b).lineHeight)];
   });
   expect(height, await button.innerText()).toBeLessThan(line * 1.6);

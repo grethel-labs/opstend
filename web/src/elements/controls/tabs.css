@@ -8,3 +8,11 @@
 .tabs.wrap :is(a, button) { flex: 0 1 auto; max-width: 100%; min-width: 0; white-space: normal; overflow-wrap: anywhere; }
 /* On a phone as many as possible fit before the row scrolls. */
 @media (max-width: 759px) { .tabs { gap: 0; } .tabs :is(a, button) { padding-inline: 10px; font-size: 1rem; } }
+/* Too many for a phone: one button, and they stand under each other. */
+.tabs-choose > summary { --rs: var(--look-line2); position: relative; display: flex; align-items: center; gap: 0.3em; list-style: none; padding: 6px 14px; border: 1px solid var(--rs); border-radius: 6px; font: 400 1.125rem/1.25 var(--look-hand); }
+.tabs-choose > summary::-webkit-details-marker { display: none; }
+.tabs-choose > summary > b { font-weight: 400; min-width: 0; overflow-wrap: anywhere; }
+.tabs-choose > summary > span:last-child { margin-left: auto; }
+.tabs-list { display: grid; padding-top: 4px; }
+.tabs-list button { min-height: 44px; padding: 6px 14px; border: 0; background: none; color: var(--look-muted); font: 400 1.125rem/1.25 var(--look-hand); text-align: start; cursor: pointer; overflow-wrap: anywhere; }
+.tabs-list [aria-selected="true"] { color: var(--look-fg); text-decoration: underline 2px var(--look-accent); text-underline-offset: 5px; }

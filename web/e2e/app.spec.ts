@@ -927,7 +927,7 @@ test("vulnerability data is a system service OpsTend runs: stopped, it says sinc
 
 test("the automation settings explain the category for system services, and careful offers its approvals", async ({ page }) => {
   await page.goto("/#/settings?tab=automation");
-  await expect(page.getByRole("cell", { name: /^Set up and repair system services The services/ })).toContainText("such as the one for vulnerability data");
+  await expect(page.locator('[data-el="automation/areas/system"]')).toContainText("such as the one for vulnerability data");
   const careful = page.locator("[data-zorec='preset-careful']");
   await expect(careful).toContainText("also before it sets up the system services for secrets and vulnerability data");
   await careful.click();
