@@ -171,7 +171,7 @@ def test_sign_ins_to_opstend_count_for_a_month():
         return {"action": "session.login", "outcome": "ok", "at": at, "detail": {"from": address}}
 
     audit = SimpleNamespace(entries=lambda **kw: [login("10.80.7.7", 29), login("10.40.1.1", 31)])
-    assert reach.signed_in_from(audit) == ["10.80.7.7"]
+    assert list(reach.signed_in_from(audit)) == ["10.80.7.7"]
 
 
 def test_only_a_public_address_is_public():

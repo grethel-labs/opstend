@@ -36,11 +36,18 @@ from opstend.core import machines
 from opstend.core.jobs import NOTE, PERSON, Context, Job, JobError, Step
 from opstend.core.models import Platform
 from opstend.core.store import Store
-from opstend.i18n import tr, trn
-from opstend.proxmox import firewall, firewall_reach, firewall_watch
+from opstend.i18n import joined, tr, trn
+from opstend.proxmox import firewall, firewall_access, firewall_reach, firewall_watch
 from opstend.proxmox import firewall_services as services
 from opstend.proxmox.firewall import Level, Place
-from opstend.proxmox.firewall_safe import Blocked, Needs, blocked_text, management_change, prove
+from opstend.proxmox.firewall_safe import (
+    IPSET,
+    Blocked,
+    Needs,
+    blocked_text,
+    management_change,
+    prove,
+)
 from opstend.proxmox.firewall_write import (
     Change,
     ChangeError,
@@ -48,6 +55,7 @@ from opstend.proxmox.firewall_write import (
     apply,
     effective,
     make_plan,
+    network,
     target_of,
 )
 from opstend.workloads.models import Workload
@@ -87,10 +95,14 @@ def needs_for(
     people: list[str],
     why: dict[str, str] | None = None,
     named: list[str] | None = None,
+    removed: list[str] | None = None,
+    asking: list[str] | None = None,
 ) -> Needs:
     """Who must keep reaching the Proxmox hosts of `cluster`: the people (the address
-    they work from now, and who reaches the hosts today - `why` says how - but no public
-    address unless it is among the `named` ones, which a person asked for), OpsTend's own nodes, the Proxmox nodes themselves, and OpsTend's ports."""
+    they work from now - `asking` -, and who reaches the hosts today - `why` says how - but
+    no public address unless it is among the `named` ones, which a person asked for, and
+    nothing in the `removed` networks), OpsTend's own nodes, the Proxmox nodes themselves,
+    and OpsTend's ports."""
     prefix = f"pve:{cluster}:node:"
     members = [
         h.get("address") for h in rt.store.list("host") if str(h.get("id")).startswith(prefix)
@@ -100,12 +112,18 @@ def needs_for(
     vpn = rt.load_vpn()
     asked = {p for p in (_net(x) for x in named or []) if p}
     seen = {p for p in (_net(x) for x in people) if p} - asked
+    gone = {p for p in (_net(x) for x in removed or []) if p} - asked
+    seen = {p for p in seen if not firewall_access.inside(p, gone)}
     left_out = {p for p in seen if firewall_reach.public(p)}
+    here = {p for p in (_net(x) for x in asking or []) if p}
     found = [*sorted(asked), *sorted(seen - left_out)][:100]
     return Needs(
         people=sorted(found),
-        why={k: v[:200] for k, v in (why or {}).items() if k in found},
+        why={k: v[:200] for k, v in (why or {}).items() if k in found or k in gone},
         left_out=sorted(left_out)[:100],
+        named=sorted(asked),
+        removed=sorted(gone),
+        asking=sorted(p for p in here if not ipaddress.ip_network(p).is_loopback)[:10],
         nodes=sorted({a for a in (_ip(str(x)) for x in nodes) if a}),
         members=sorted({a for a in (_ip(str(x)) for x in members) if a}),
         web_ports=sorted({web, 8443}),
@@ -114,9 +132,9 @@ def needs_for(
     )
 
 
-async def reaching(rt: Runtime, cluster: str) -> dict[str, str]:
-    """Who reaches the Proxmox hosts of `cluster` today (`firewall_reach`): network ->
-    why. Asked of the agents on its nodes; what they cannot say is left out."""
+async def reaching(rt: Runtime, cluster: str) -> list[firewall_reach.Reach]:
+    """Who reaches the Proxmox hosts of `cluster` today (`firewall_reach`). Asked of the
+    agents on its nodes; what they cannot say is left out."""
     prefix = f"pve:{cluster}:node:"
     runners = []
     for doc in rt.store.list("host"):
@@ -128,13 +146,12 @@ async def reaching(rt: Runtime, cluster: str) -> dict[str, str]:
         if runner is not None:
             runners.append(runner)
     web = int(rt.config.listen.web.rpartition(":")[2] or 8443)
-    found = await firewall_reach.reaching(
+    return await firewall_reach.reaching(
         rt,
         runners,
         web_ports={web, 8443},
         cluster_port=int(rt.config.listen.cluster.rpartition(":")[2]),
     )
-    return {r.network: r.why for r in found}
 
 
 def cluster_of(rt: Any, name: str) -> str:
@@ -191,6 +208,13 @@ class Resolved:
     served: list[services.Service] = field(default_factory=list)  # what the hosts serve
     unread: list[str] = field(default_factory=list)  # nodes whose services could not be read
     needs: Needs | None = None  # what must stay reachable (a datacenter or node)
+    # The management list (`firewall_access`): what it holds and lets in after the change,
+    # and - the firewall being on or off already - what the change adds and takes out.
+    kept: list[str] = field(default_factory=list)
+    gained: list[str] = field(default_factory=list)
+    lost: list[str] = field(default_factory=list)
+    still: dict[str, str] = field(default_factory=dict)  # taken out, but gets in through this
+    on: bool = False  # the datacenter's firewall, after the change
 
 
 async def resources_of(pve: Proxmox) -> list[dict[str, Any]]:
@@ -226,36 +250,153 @@ async def resolve(
     if needs is not None:
         served = needs.other_services(served)
         needs = needs.model_copy(update={"services": served})
-    added = False
-    if needs is not None and place.kind != "guest" and not plan.empty:
-        blocked = await _prove(pve, change, place, current, needs, nodes)
-        if blocked and place.kind == "cluster":
-            more = management_change(needs, current)
-            change = change.model_copy(
-                update={
-                    "ipsets": {**change.ipsets, **more.ipsets},
-                    "add_rules": [*more.add_rules, *change.add_rules],
-                }
-            )
-            plan = make_plan(place, current, target_of(current, change))
-            blocked = await _prove(pve, change, place, current, needs, nodes)
-            added = True
-        if blocked:
+    found = Resolved(place, change, current, plan, False, nodes, served, unread or [], needs)
+    if needs is not None and place.kind == "cluster":
+        await _keep_access(pve, found, needs)
+    elif needs is not None and place.kind == "node":
+        datacenter = await firewall.read_level(pve, Place("cluster"))
+        found.on = effective("cluster", datacenter.options)
+        found.kept = firewall_access.members(datacenter)
+        if not plan.empty and (blocked := await _newly_blocked(pve, found, needs)):
             raise ChangeError(
                 tr(
-                    "The firewall would cut off what OpsTend and you need: {what}. Name "
-                    "the networks you work from, or change the rules.",
+                    "The firewall would cut off what OpsTend and you need: {what}. A node takes "
+                    "its networks from the datacenter: add them there first (Systems → Proxmox "
+                    "clusters, “Who keeps access”), or change the rules.",
                     what=blocked_text(blocked),
                 )
             )
-    return Resolved(place, change, current, plan, added, nodes, served, unread or [], needs)
+    return found
+
+
+async def _keep_access(pve: Proxmox, found: Resolved, needs: Needs) -> None:
+    """Make the datacenter change keep management access: take out of the list what the
+    person took out, add what they named, and add what the change would cut off. Changes
+    `found`; raises `ChangeError` when somebody who is needed would be cut off."""
+    current, change = found.current, found.change
+    was = firewall_access.members(current)
+    if needs.removed:
+        absent = [n for n in needs.removed if n not in was]
+        if absent and effective("cluster", current.options):
+            raise ChangeError(
+                tr(
+                    "{network} is not in the list of networks that keep access.",
+                    network=", ".join(absent),
+                )
+            )
+        if IPSET in current.ipsets:
+            left = firewall_access.without(current, needs.removed)
+            change = change.model_copy(update={"ipsets": {**change.ipsets, IPSET: left}})
+    found.change = change
+    target = target_of(current, change)
+    found.plan = make_plan(found.place, current, target)
+    found.on = effective("cluster", target.options)
+    missing = [n for n in needs.named if n not in firewall_access.members(target)]
+    if found.plan.empty and not missing:
+        found.kept = was
+        return
+    if needs.removed:
+        await _refuse_cutting_off(pve, found, needs)
+    blocked = await _newly_blocked(pve, found, needs)
+    # A node whose own firewall is off drops nothing now, but may be turned on later: the
+    # list is there for it already.
+    later = found.plan.enabling and await _prove(
+        pve, change, found.place, current, needs, found.nodes, every=True
+    )
+    if (blocked or missing or later) and found.on:
+        cut = {b.source for b in blocked}
+        all_ = found.plan.enabling and bool(blocked or later)
+        people = [p for p in needs.people if all_ or p in needs.named or p in cut]
+        more = management_change(needs.model_copy(update={"people": people}), target)
+        change = change.model_copy(
+            update={
+                "ipsets": {**change.ipsets, **more.ipsets},
+                "add_rules": [*more.add_rules, *change.add_rules],
+            }
+        )
+    elif missing:  # off: only the list, for when the firewall comes on
+        entries = firewall_access.without(target, [])
+        change = change.model_copy(update={"ipsets": {**change.ipsets, IPSET: entries + missing}})
+    found.change = change
+    made = target_of(current, change)
+    found.plan = make_plan(found.place, current, made)
+    found.added = made.rules != target.rules
+    if blocked and (blocked := await _newly_blocked(pve, found, needs)):
+        raise ChangeError(
+            tr(
+                "The firewall would cut off what OpsTend and you need: {what}. Name "
+                "the networks you work from, or change the rules.",
+                what=blocked_text(blocked),
+            )
+        )
+    now = firewall_access.members(made)
+    closed = await _closed(pve, found, needs, [*now, *needs.removed])
+    found.kept = [n for n in now if n not in closed]
+    found.gained = [n for n in now if n not in was and n in needs.people]
+    found.lost = [n for n in was if n not in now]
+    if found.on:
+        found.still = {
+            n: firewall_access.inside(n, now) or "" for n in found.lost if n not in closed
+        }
+
+
+async def _refuse_cutting_off(pve: Proxmox, found: Resolved, needs: Needs) -> None:
+    """The person may not take out the network they work from, nor one OpsTend needs."""
+    asked = needs.model_copy(update={"people": sorted({*needs.people, *needs.asking})})
+    needed = {*needs.nodes, *needs.members}
+    for b in await _newly_blocked(pve, found, asked):
+        if (b.source in needs.asking or b.source in needed) and firewall_access.inside(
+            b.source, needs.removed
+        ):
+            raise ChangeError(
+                firewall_access.cannot_leave(b.source, needs.removed, b.source in needed)
+            )
+
+
+async def _newly_blocked(pve: Proxmox, found: Resolved, needs: Needs) -> list[Blocked]:
+    """What the change would drop of `needs`. A person's network that does not get through
+    today counts only when it is named in the job: the firewall being on, nobody comes in
+    without a person saying so."""
+    place, current = found.place, found.current
+    after = await _prove(pve, found.change, place, current, needs, found.nodes)
+    if not after:
+        return []
+    same = Change(scope=place.kind, name=found.change.name)
+    before = {
+        (b.node, b.source, b.proto, b.ports)
+        for b in await _prove(pve, same, place, current, needs, found.nodes)
+    }
+    people = set(needs.people) - {*needs.named, *needs.nodes, *needs.members}
+    return [
+        b
+        for b in after
+        if b.source not in people or (b.node, b.source, b.proto, b.ports) not in before
+    ]
+
+
+async def _closed(pve: Proxmox, found: Resolved, needs: Needs, networks: list[str]) -> set[str]:
+    """Which of `networks` do not get to SSH and the web interface after the change."""
+    closed: set[str] = set()
+    for i in range(0, len(networks), 100):  # as many as `Needs` takes
+        asked = Needs(people=networks[i : i + 100], members=needs.members)
+        blocked = await _prove(pve, found.change, found.place, found.current, asked, found.nodes)
+        closed |= {b.source for b in blocked if b.ports in ("22", "8006")}
+    return closed & set(networks)
 
 
 async def _prove(
-    pve: Proxmox, change: Change, place: Place, current: Level, needs: Needs, nodes: list[str]
+    pve: Proxmox,
+    change: Change,
+    place: Place,
+    current: Level,
+    needs: Needs,
+    nodes: list[str],
+    *,
+    every: bool = False,
 ) -> list[Blocked]:
     """What the firewall would drop of `needs`, with `change` made. Nothing is dropped
-    where the datacenter's firewall is not on afterwards."""
+    where the datacenter's firewall is not on afterwards, nor on a node whose own is off
+    (`every`: as if it were on)."""
     if place.kind == "cluster":
         datacenter = target_of(current, change)
     else:
@@ -270,31 +411,7 @@ async def _prove(
         rules[node] = level.rules
         if effective("node", level.options):
             on.add(node)
-    return prove(needs, rules, datacenter, only=on)
-
-
-def _who_keeps_access(needs: Needs) -> list[str]:
-    """The preview's lines about management: whose networks keep it, and how to add one."""
-    named = tr("named in this job, or where you work from now")
-    why = {net: needs.why.get(net, named) for net in needs.people}
-    why = {net: w for net, w in why.items() if not ipaddress.ip_network(net).is_loopback}
-    people = [f"  {net}: {w}" for net, w in why.items() if not firewall_reach.only_attached(w)]
-    hosts = [f"  {net}: {w}" for net, w in why.items() if firewall_reach.only_attached(w)]
-    lines = (
-        [tr("People keep management access (SSH, web interface) from:"), *people]
-        if people
-        else [tr("OpsTend knows no network that people reach the hosts from.")]
-    )
-    lines.append(
-        tr(
-            "From any other network, management is closed. To keep one open, name it in "
-            "`management`, for example {example}.",
-            example="10.50.0.0/16",
-        )
-    )
-    if hosts:
-        lines += [tr("The hosts' own networks keep it as well:"), *hosts]
-    return lines
+    return prove(needs, rules, datacenter, only=None if every else on)
 
 
 def describe(resolved: Resolved, cluster: str, deadline: int, guarded: bool) -> str:
@@ -310,8 +427,16 @@ def describe(resolved: Resolved, cluster: str, deadline: int, guarded: bool) -> 
     if plan.empty:
         return tr("{where} holds this already; nothing changes.", where=where)
     lines = [f"{where}:", *plan.lines]
-    if resolved.needs is not None and (resolved.added or plan.enabling):
-        lines += _who_keeps_access(resolved.needs)
+    if resolved.needs is not None and plan.enabling:
+        lines += firewall_access.describe_enabling(resolved.needs, resolved.kept)
+        if place.kind == "node" and resolved.on:
+            lines += firewall_access.describe_node(resolved.kept)
+    elif resolved.needs is not None and (resolved.gained or resolved.lost):
+        lines += firewall_access.describe_change(
+            resolved.needs, resolved.gained, resolved.lost, resolved.still
+        )
+        if not resolved.on:
+            lines.append(tr("The datacenter firewall is off: this counts once it is on."))
     if resolved.added:
         lines.append(
             tr(
@@ -319,12 +444,13 @@ def describe(resolved: Resolved, cluster: str, deadline: int, guarded: bool) -> 
                 "its own ports open from the addresses it needs, so that nobody is cut off."
             )
         )
-    if resolved.added and resolved.needs is not None and resolved.needs.left_out:
+    if plan.enabling and resolved.needs is not None and resolved.needs.left_out:
         lines.append(
             tr(
                 "Public addresses people came from do not get management access by "
                 "themselves: {addresses}. Who opens OpsTend under a public name still gets "
-                "in; to keep an address open for the hosts, name it in `management`.",
+                "in; to keep an address open for the hosts, add it under Systems → Proxmox "
+                "clusters, “Who keeps access”.",
                 addresses=", ".join(resolved.needs.left_out),
             )
         )
@@ -517,6 +643,10 @@ class FirewallWrite:
         return None
 
     async def preview(self, params: dict[str, Any], ctx: Context) -> str:
+        return (await self.look(params))[1]
+
+    async def look(self, params: dict[str, Any]) -> tuple[Resolved, str]:
+        """The change as it would be made, and its preview."""
         resolved = await self._resolve(params)
         deadline = deadline_of(params, resolved.place.kind)
         guarded = self._agent(params, resolved) is not None and deadline > 0
@@ -527,7 +657,34 @@ class FirewallWrite:
                     "agent on a node of this Proxmox system, to take it back by itself."
                 )
             )
-        return describe(resolved, str(params["cluster"]), deadline, guarded)
+        return resolved, describe(resolved, str(params["cluster"]), deadline, guarded)
+
+    async def access(
+        self, params: dict[str, Any], resolved: Resolved, seen: dict[str, str]
+    ) -> dict[str, Any]:
+        """Who keeps management access with the change made, for the page: networks with
+        the reason, what may be added, what was left out, and what the hosts serve."""
+        needs = resolved.needs
+        if needs is None:
+            return {}
+        asked = [*resolved.kept, *needs.people]
+        closed = await _closed(self._pve(params), resolved, needs, asked)
+        store = self.rt.store
+        found = firewall_access.shown(
+            needs,
+            resolved.kept,
+            closed,
+            {kind: store.list(kind) for kind in ("network", "tunnel")},
+            {str(d.get("id")): str(d.get("name") or "") for d in store.list("network_source")},
+            seen,
+        )
+        return {
+            **found,
+            "on": resolved.on,
+            "left_out": needs.left_out,
+            "services": firewall_access.served(resolved.served),
+            "unread": resolved.unread,
+        }
 
     async def run(self, params: dict[str, Any], ctx: Context) -> dict[str, Any]:
         resolved = await self._resolve(params)
@@ -546,14 +703,21 @@ class FirewallWrite:
                 raise JobError(tr("The firewall changed after the preview. Create a new preview."))
         plan = resolved.plan
         pve = self._pve(params)
-        before = {"options": resolved.current.options, "rules": resolved.current.rules}
+        before = {
+            "options": resolved.current.options,
+            "rules": resolved.current.rules,
+            "management": resolved.current.ipsets.get(IPSET),
+        }
         result: dict[str, Any] = {
             "before": before,
             "where": asdict(resolved.place),
             "change": resolved.change.model_dump(mode="json", exclude_defaults=True),
         }
+        reached = await self._probe(pve) if resolved.lost else set()
         try:
             await apply(pve, plan.ops)
+            if resolved.lost:
+                self._still_reached(reached, await self._probe(pve))
             if plan.enable:
                 result["guard"], watched = await self._enable(params, resolved, pve)
                 if watched:
@@ -622,15 +786,7 @@ class FirewallWrite:
         seen: dict[str, Any] = {}
         try:
             await apply(pve, plan.enable)
-            after = await self._probe(pve, resolved.served)
-            lost = sorted(before - after)
-            if lost:
-                raise JobError(
-                    tr(
-                        "OpsTend lost contact with {machines} after turning the firewall on.",
-                        machines=", ".join(lost[:5]),
-                    )
-                )
+            self._still_reached(before, await self._probe(pve, resolved.served))
             if not effective(place.kind, (await firewall.read_level(pve, place)).options):
                 raise JobError(tr("The firewall did not turn on."))
             # The readback before the host's timer is let go: confirmed and then found
@@ -654,6 +810,16 @@ class FirewallWrite:
                     tr("The host had already taken the change back: {state}.", state=str(answer))
                 )
         return ("confirmed" if runner is not None else "unguarded"), seen
+
+    @staticmethod
+    def _still_reached(before: set[str], after: set[str]) -> None:
+        if lost := sorted(before - after):
+            raise JobError(
+                tr(
+                    "OpsTend lost contact with {machines} after the change of the firewall.",
+                    machines=", ".join(lost[:5]),
+                )
+            )
 
     async def _connections(self, runner: Any) -> str:
         try:
@@ -817,9 +983,12 @@ class FirewallWrite:
         pve = self._pve(params)
         place = Place(**result["where"])
         now = await firewall.read_level(pve, place)
-        was = Level(
-            dict(before["options"]), list(before["rules"]), now.aliases, now.ipsets, now.groups
-        )
+        ipsets = dict(now.ipsets)
+        if "management" in before and place.kind == "cluster":
+            ipsets.pop(IPSET, None)
+            if before["management"] is not None:
+                ipsets[IPSET] = list(before["management"])
+        was = Level(dict(before["options"]), list(before["rules"]), now.aliases, ipsets, now.groups)
         back = make_plan(place, now, was)
         await apply(pve, [*back.ops, *back.enable])
 
@@ -854,19 +1023,28 @@ def build(
     user: str,
     people: list[str],
     reach: dict[str, str] | None = None,
+    person: str = "",
 ) -> Job:
     """The job for `change`, to be previewed. `people`: the addresses and networks of
     the person (what must stay open when the firewall comes on); `reach`: who else
-    reaches the hosts today, and how (`reaching`)."""
+    reaches the hosts today, and how (`reaching`); `person`: who named the networks of
+    `change.management`, when a person did (not a token or an AI)."""
     change = change.checked()
-    reach = reach or {}
+    named = [network(x) for x in change.management]
+    why = dict(reach or {})
+    for net in (n for n in map(_net, people) if n and n not in why):
+        why[net] = tr("where you work from now")
+    said = tr("named by {person}", person=person) if person else tr("named in this job")
+    for net in named:
+        why[net] = joined([why[net], said]) if net in (reach or {}) else said
+    removed = change.management_remove
     needs = (
-        needs_for(rt, cluster, [*people, *reach], reach, change.management)
+        needs_for(rt, cluster, [*people, *(reach or {})], why, named, removed, people)
         if change.scope != "guest"
         else None
     )
     choices = [c.model_dump(mode="json", exclude_defaults=True) for c in change.services]
-    change = change.model_copy(update={"management": [], "services": []})
+    change = change.model_copy(update={"management": [], "management_remove": [], "services": []})
     params = params_of(cluster, change, needs)
     if choices:
         params["services"] = choices

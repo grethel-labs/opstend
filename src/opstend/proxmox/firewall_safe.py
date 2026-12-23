@@ -51,6 +51,11 @@ class Needs(BaseModel):
     why: dict[str, str] = Field(default_factory=dict, max_length=100)
     # Public addresses somebody came from: not kept open unless a person names them.
     left_out: list[str] = Field(default_factory=list, max_length=100)
+    # Of `people`: what a person named in this job. Not of them: what the job takes out.
+    named: list[str] = Field(default_factory=list, max_length=100)
+    removed: list[str] = Field(default_factory=list, max_length=100)
+    # Where the person works from now, also when that is a public address.
+    asking: list[str] = Field(default_factory=list, max_length=10)
     nodes: list[str] = Field(default_factory=list, max_length=200)  # OpsTend's nodes
     members: list[str] = Field(default_factory=list, max_length=64)  # Proxmox cluster nodes
     web_ports: list[int] = Field(default_factory=list, max_length=10)  # OpsTend's web app here

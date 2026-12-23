@@ -264,6 +264,20 @@ ha una scheda **Alta disponibilità** che dice cosa manca prima di poterla attiv
   `pvecm qdevice`),
 - i suoi dischi su uno **storage condiviso** o su **ZFS con replica**.
 
+## Chi mantiene l'accesso quando il firewall di Proxmox è attivo
+
+Nella pagina dei cluster Proxmox, l'attivazione del firewall mostra prima **Chi mantiene
+l'accesso**: le reti che raggiungeranno ancora SSH e l'interfaccia web degli host, ognuna con
+il motivo. Ogni altra rete è chiusa. Prima dell'anteprima puoi aggiungerne: quelle note alle
+[sorgenti di rete](../network-sources.md), oppure un indirizzo o una rete che digiti. OpsTend non conosce le reti che
+un router assegna agli accessi VPN: digitale. Un indirizzo pubblico ottiene l'accesso solo se
+lo digiti.
+
+L'elenco (l'insieme `opstend-management` del datacenter) resta modificabile nella stessa
+pagina mentre il firewall è attivo, sempre con un job e un'anteprima. La rete da cui lavori e
+quelle che servono a OpsTend non si possono togliere. Nell'API sono `management` e
+`management_remove` ([riferimento](../reference/api.md)).
+
 ## Sostituire il modello di IA locale
 
 I modelli che un motore può caricare sono una tabella dell'installazione in esecuzione,

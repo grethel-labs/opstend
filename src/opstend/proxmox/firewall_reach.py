@@ -58,6 +58,7 @@ Net = ipaddress.IPv4Network | ipaddress.IPv6Network
 class Reach:
     network: str
     why: str
+    seen: str | None = None  # when somebody last signed in to OpsTend from there
 
 
 def ports(own: Iterable[int]) -> list[tuple[int, int]]:
@@ -195,9 +196,10 @@ async def _host(
     return management_peers(connected, management), logins, attached(links, routes)
 
 
-def signed_in_from(audit: Any) -> list[str]:
-    """The addresses people signed in to OpsTend from in the last `DAYS` (newest first)."""
-    out: list[str] = []
+def signed_in_from(audit: Any) -> dict[str, str]:
+    """The addresses people signed in to OpsTend from in the last `DAYS`, newest first,
+    each with the last time."""
+    out: dict[str, str] = {}
     oldest = (datetime.now(UTC) - timedelta(days=DAYS)).isoformat()
     try:
         entries = audit.entries(limit=LOGINS, target="user")
@@ -211,7 +213,7 @@ def signed_in_from(audit: Any) -> list[str]:
             continue
         address = str((entry.get("detail") or {}).get("from") or "")
         if address and address not in out:
-            out.append(address)
+            out[address] = str(entry.get("at") or "")
     return out
 
 
@@ -223,19 +225,22 @@ async def reaching(
     management = ports([*web_ports, *([cluster_port] if cluster_port else [])])
     networks = known_networks(rt.store.list("network"))
     why: dict[str, list[str]] = {}
+    seen: dict[str, str] = {}
 
     def add(network: str, reason: str) -> None:
         have = why.setdefault(network, [])
         if reason not in have:
             have.append(reason)
 
-    def person(address: str, how: str) -> None:
+    def person(address: str, how: str, at: str = "") -> None:
         found = widen(address, networks)
         if found is not None:
             add(found[0], f"{found[1]}: {how}" if found[1] else how)
+            if at:
+                seen[found[0]] = max(at, seen.get(found[0], ""))
 
-    for address in signed_in_from(rt.audit):
-        person(address, tr("signed in to OpsTend"))
+    for address, at in signed_in_from(rt.audit).items():
+        person(address, tr("signed in to OpsTend"), at)
     for peers, logins, nets in await asyncio.gather(*(_host(r, management) for r in runners)):
         for address in peers:
             person(address, tr("connected to a management port"))
@@ -244,6 +249,6 @@ async def reaching(
         for net in nets:
             add(net, tr("a network of the host"))
     return sorted(
-        (Reach(n, ", ".join(w)) for n, w in why.items()),
+        (Reach(n, ", ".join(w), seen.get(n)) for n, w in why.items()),
         key=lambda r: (ipaddress.ip_network(r.network).version, ipaddress.ip_network(r.network)),
     )

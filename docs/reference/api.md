@@ -3135,7 +3135,9 @@ Prepare a change of the Proxmox firewall at one level (the datacenter, a node, a
 guest - also one OpsTend did not create). It does NOT run: the preview shows what
 changes rule by rule, and a person approves it. Turning a firewall on for the first
 time keeps the web interface and OpsTend reachable and is taken back by the host
-itself unless OpsTend confirms it.
+itself unless OpsTend confirms it. `management` names networks that keep access to
+the hosts, `management_remove` takes some out again: at the first enabling and
+while the firewall is on.
 
 Role: **operator**.
 
@@ -3157,12 +3159,17 @@ Body (`opstend__proxmox__firewall_write__Change`):
 | `groups` | map to list of object |  |  |
 | `deadline` | integer |  |  |
 | `management` | list of string |  |  |
+| `management_remove` | list of string |  |  |
 | `services` | list of ServiceChoice |  |  |
 
 ### `POST /api/proxmox/firewall/{cluster_id}/check`
 
 Whether a firewall change could be prepared, and its preview - without
-preparing anything (for Zorec's button, before it is offered).
+preparing anything (for Zorec's button, before it is offered). `access` says who
+keeps management access with the change made: `networks` with the reason, `offers`
+a person may want to add (networks somebody came from that have no access, and what
+the network sources know), `left_out` public addresses, and the `services` of the
+hosts that stay open. Empty for a guest.
 
 Role: **operator**.
 
@@ -3184,6 +3191,7 @@ Body (`opstend__proxmox__firewall_write__Change`):
 | `groups` | map to list of object |  |  |
 | `deadline` | integer |  |  |
 | `management` | list of string |  |  |
+| `management_remove` | list of string |  |  |
 | `services` | list of ServiceChoice |  |  |
 
 ## Applications

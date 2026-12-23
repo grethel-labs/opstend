@@ -561,10 +561,10 @@ async def test_the_preview_says_whose_networks_stay_open_and_how_to_add_one(tmp_
     people = lines.index("People keep management access (SSH, web interface) from:")
     hosts = lines.index("The hosts' own networks keep it as well:")
     assert lines[people + 1 : hosts] == [
-        "  10.50.0.0/16: named in this job, or where you work from now",
+        "  10.50.0.0/16: named in this job",
         "  10.80.0.0/16: trusted: signed in over SSH",
-        "From any other network, management is closed. To keep one open, name it in "
-        "`management`, for example 10.50.0.0/16.",
+        "From any other network, management is closed. To keep one open, add it under Systems → "
+        "Proxmox clusters, “Who keeps access”, and create a new preview.",
     ]
     assert lines[hosts + 1] == "  10.95.0.0/24: a network of the host"
     assert not any(line.startswith("  127.") for line in lines)
@@ -577,4 +577,5 @@ async def test_the_preview_says_so_when_nobody_s_network_is_known(tmp_path):
     ctx = Context(job=job, store=rt.store, log=lambda m: None)
     effect = await action.preview(job.steps[0].params, ctx)
     assert "OpsTend knows no network that people reach the hosts from." in effect
-    assert "name it in `management`" in effect
+    assert "add it under Systems → Proxmox clusters, “Who keeps access”" in effect
+    assert "`management`" not in effect  # no field of the API: a person reads this

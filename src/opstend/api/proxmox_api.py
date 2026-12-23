@@ -11,7 +11,7 @@ from fastapi import Depends, FastAPI, HTTPException, Request
 from pydantic import BaseModel, Field, SecretStr
 
 from opstend.adapters.proxmox import Proxmox, ProxmoxError
-from opstend.core.jobs import Context, Job, JobError, Step
+from opstend.core.jobs import Job, JobError, Step
 from opstend.core.models import Guest
 from opstend.demo import proxmox as demo
 from opstend.i18n import tr, trn
@@ -19,6 +19,7 @@ from opstend.onboarding.proxmox import Admin, Facts, ProxmoxAdminError
 from opstend.onboarding.tasks import Progress
 from opstend.proxmox import cluster, firewall, firewall_job
 from opstend.proxmox.firewall_write import Change, ChangeError
+from opstend.workloads.reviews.rules import in_person
 
 if TYPE_CHECKING:
     from opstend.runtime import Runtime
@@ -310,20 +311,28 @@ def routes(
         guest - also one OpsTend did not create). It does NOT run: the preview shows what
         changes rule by rule, and a person approves it. Turning a firewall on for the first
         time keeps the web interface and OpsTend reachable and is taken back by the host
-        itself unless OpsTend confirms it."""
-        job = await firewall_job_for(cluster_id, body, request, s)
+        itself unless OpsTend confirms it. `management` names networks that keep access to
+        the hosts, `management_remove` takes some out again: at the first enabling and
+        while the firewall is on."""
+        job, _seen = await firewall_job_for(cluster_id, body, request, s)
         try:
             return dump(await rt.engine.preview(job))
         except (ChangeError, JobError) as exc:
             raise HTTPException(422, str(exc)) from exc
 
-    async def firewall_job_for(cluster_id: str, body: Change, request: Request, s: Any) -> Job:
+    async def firewall_job_for(
+        cluster_id: str, body: Change, request: Request, s: Any
+    ) -> tuple[Job, dict[str, str]]:
+        """The job, and when somebody last came from each network."""
         cluster_id = firewall_name(cluster_id)
         firewall_client(cluster_id)
-        person = [request.client.host] if request.client else []
-        reach = await firewall_job.reaching(rt, cluster_id) if body.scope != "guest" else {}
+        here = [request.client.host] if request.client else []
+        reach = await firewall_job.reaching(rt, cluster_id) if body.scope != "guest" else []
+        why = {r.network: r.why for r in reach}
+        person = s.user if in_person(request, s) else ""
         try:
-            return firewall_job.build(rt, cluster_id, body, s.user, person, reach)
+            job = firewall_job.build(rt, cluster_id, body, s.user, here, why, person)
+            return job, {r.network: r.seen for r in reach if r.seen}
         except (ChangeError, JobError) as exc:
             raise HTTPException(422, str(exc)) from exc
 
@@ -332,15 +341,20 @@ def routes(
         cluster_id: str, body: Change, request: Request, s: Any = Depends(operator)
     ) -> Any:
         """Whether a firewall change could be prepared, and its preview - without
-        preparing anything (for Zorec's button, before it is offered)."""
-        job = await firewall_job_for(cluster_id, body, request, s)
-        step = job.steps[0]
-        ctx = Context(job=job, store=rt.store, log=lambda m: None)
+        preparing anything (for Zorec's button, before it is offered). `access` says who
+        keeps management access with the change made: `networks` with the reason, `offers`
+        a person may want to add (networks somebody came from that have no access, and what
+        the network sources know), `left_out` public addresses, and the `services` of the
+        hosts that stay open. Empty for a guest."""
+        job, seen = await firewall_job_for(cluster_id, body, request, s)
+        params = job.steps[0].params
+        action = firewall_job.FirewallWrite(rt)
         try:
-            effect = await rt.engine.registry.get(step.action).preview(step.params, ctx)
+            resolved, effect = await action.look(params)
+            access = await action.access(params, resolved, seen)
         except (ChangeError, JobError) as exc:
             raise HTTPException(422, str(exc)) from exc
-        return {"cluster": step.params["cluster"], "effect": effect}
+        return dump({"cluster": params["cluster"], "effect": effect, "access": access})
 
 
 async def _form(

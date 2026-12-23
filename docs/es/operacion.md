@@ -262,6 +262,20 @@ que dice qué falta antes de poder activarla:
   `pvecm qdevice`),
 - sus discos en **almacenamiento compartido** o en **ZFS con replicación**.
 
+## Quién conserva el acceso con el cortafuegos de Proxmox activo
+
+En la página de los clústeres de Proxmox, activar el cortafuegos muestra primero **Quién
+conserva el acceso**: las redes que seguirán llegando a SSH y a la interfaz web de los hosts,
+cada una con su motivo. Cualquier otra red queda cerrada. Antes de la vista previa puede
+añadir más: las que conocen sus [fuentes de red](../network-sources.md), o una dirección o red que escriba. OpsTend no
+conoce las redes que un router asigna a los accesos VPN: escríbalas. Una dirección pública
+solo obtiene acceso si usted la escribe.
+
+La lista (el conjunto `opstend-management` del centro de datos) se puede cambiar en la misma
+página mientras el cortafuegos está activo, siempre con un trabajo y su vista previa. La red
+desde la que trabaja y las que necesita OpsTend no se pueden quitar. En la API son
+`management` y `management_remove` ([referencia](../reference/api.md)).
+
 ## Reemplazar el modelo de IA local
 
 Los modelos que un motor puede cargar son una tabla de la instalación en marcha, guardada

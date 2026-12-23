@@ -825,7 +825,16 @@ TOOLS: tuple[Tool, ...] = (
             "management": {
                 "type": "array",
                 "items": {"type": "string"},
-                "description": "More addresses or networks that must keep reaching the hosts.",
+                "description": "Addresses or networks that get to the hosts' SSH and web "
+                "interface: at the first enabling those OpsTend cannot find by itself (a VPN "
+                "of the router, say), and with scope cluster at any time after it. On the page "
+                'this is "Who keeps access" under Systems, Proxmox clusters.',
+            },
+            "management_remove": {
+                "type": "array",
+                "items": {"type": "string"},
+                "description": "Networks to take out of that list again (scope cluster). "
+                "Refused for the network the person works from or OpsTend needs.",
             },
             "services": {
                 "type": "array",
