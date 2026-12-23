@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import type RFB from "@novnc/novnc";
 import { TerminalView, type ConsoleState, type Mood } from "../pages/Console";
 import { ScreenView } from "../pages/Screen";
-import { Button, Text, type ActionResult } from "../elements";
+import { Button, Section, Text, type ActionResult } from "../elements";
 import { useCan, useT } from "../lib";
 import { Icon } from "./Icon";
 import type { Gesture } from "./mascot/art";
@@ -92,56 +92,54 @@ function LivePanel({ target, label, kind, start }: {
   const call = kind === "screen" ? "POST /api/guests/{}/screen" : undefined;
   const done = async (run: () => void): Promise<ActionResult> => { run(); return { ok: true }; };
 
+  const icon = <Icon name={kind === "terminal" ? "terminal" : "screen"} size={20} />;
   if (size === "closed") {
     return (
-      <section className="console-panel closed" data-zorec="console-panel" aria-label={title}>
-        <div className="console-closed">
-          <Icon name={kind === "terminal" ? "terminal" : "screen"} size={28} />
-          <div>
-            <b>{title}</b>
-            <p className="small muted">
-              {kind === "terminal"
-                ? t("A shell on {name}. Type @zorec and a question to get help with what you see.", { name: label })
-                : t("The screen of {name}, with keyboard and mouse.", { name: label })}
-            </p>
-          </div>
+      <section className="console-panel closed" aria-label={title}>
+        <Section id="console" name={title} title={<>{icon} {title}</>} data-zorec="console-panel">
+          <p className="muted">
+            {kind === "terminal"
+              ? t("A shell on {name}. Type @zorec and a question to get help with what you see.", { name: label })
+              : t("The screen of {name}, with keyboard and mouse.", { name: label })}
+          </p>
           <Button id="console/open" name={kind === "terminal" ? t("Open console") : t("Open screen")} look="primary" icon="play" effect="change" by="person" call={call}
             data-zorec="console-open" onPress={() => done(() => setSize("compact"))} />
-        </div>
+        </Section>
       </section>
     );
   }
 
+  const full = `${title} · ${label}`;
   return (
-    <section ref={box} className={`console-panel ${size}${standalone ? " standalone" : ""}`} data-zorec="console-panel" aria-label={title}>
-      <header>
-        <Icon name={kind === "terminal" ? "terminal" : "screen"} size={16} />
-        <b className="ellipsis">{title} · {label}</b>
-        <span className={`pill ${state === "open" ? "ok" : state === "connecting" ? "info" : "plain"}`}>
+    <section ref={box} className={`console-panel ${size}${standalone ? " standalone" : ""}`} aria-label={title}
+      data-enter={size === "expanded" && !standalone ? "window" : undefined}>
+      <Section id="console" name={full} title={<>{icon} {full}</>} flush data-zorec="console-panel"
+        sub={<span className={`pill ${state === "open" ? "ok" : state === "connecting" ? "info" : "plain"}`}>
           {{ connecting: t("Connecting …"), open: t("Connected"), closed: t("Closed") }[state]}
-        </span>
-        <span className="spacer" />
-        {kind === "terminal" && <span title={t("Type @zorec and a question")}><Mascot gesture={{ idle: "neutral", thinking: "thinking", acting: "executing" }[mood] as Gesture} size={24} /></span>}
-        {kind === "screen" && state === "open" && <Button id="console/ctrl-alt-del" name="Ctrl+Alt+Del" small effect="change" by="person" onPress={() => done(() => rfb.current?.sendCtrlAltDel())} />}
-        {state === "closed" && <Button id="console/reconnect" name={t("Reconnect")} icon="refresh" iconOnly small effect="change" by="person" call={call} onPress={() => done(() => setReload((r) => r + 1))} />}
-        {!standalone && (
-          <Button id="console/resize" name={`${size === "expanded" ? t("Make smaller") : t("Enlarge")} (Ctrl+Shift+F)`} icon={size === "expanded" ? "shrink" : "expand"} iconOnly small effect="look"
-            data-zorec="console-resize" onPress={() => setSize(size === "expanded" ? "compact" : "expanded")} />
+        </span>}
+        action={<div className="console-tools">
+          {kind === "terminal" && <span title={t("Type @zorec and a question")}><Mascot gesture={{ idle: "neutral", thinking: "thinking", acting: "executing" }[mood] as Gesture} size={24} /></span>}
+          {kind === "screen" && state === "open" && <Button id="console/ctrl-alt-del" name="Ctrl+Alt+Del" small effect="change" by="person" onPress={() => done(() => rfb.current?.sendCtrlAltDel())} />}
+          {state === "closed" && <Button id="console/reconnect" name={t("Reconnect")} icon="refresh" iconOnly small effect="change" by="person" call={call} onPress={() => done(() => setReload((r) => r + 1))} />}
+          {!standalone && (
+            <Button id="console/resize" name={`${size === "expanded" ? t("Make smaller") : t("Enlarge")} (Ctrl+Shift+F)`} icon={size === "expanded" ? "shrink" : "expand"} iconOnly small effect="look"
+              data-zorec="console-resize" onPress={() => setSize(size === "expanded" ? "compact" : "expanded")} />
+          )}
+          {!standalone && <Button id="console/close" name={t("Close")} icon="close" iconOnly small effect="look" onPress={() => setSize("closed")} />}
+        </div>}>
+        {error && <div className="banner warn small">{error}</div>}
+        <div className="console-body">
+          {/* one element for the whole surface, without a value: what is on it is not told */}
+          <Text id="console/surface" name={`${title} · ${label}`} value="">
+            {kind === "terminal"
+              ? <TerminalView target={target} reload={reload} onState={setState} onMood={setMood} />
+              : <ScreenView guest={target} reload={reload} onState={setState} onError={setError} control={(r) => { rfb.current = r; }} />}
+          </Text>
+        </div>
+        {kind === "terminal" && size === "expanded" && (
+          <footer className="small muted">{t("Type @zorec and a question to ask Zorec about this machine. It proposes commands; each runs only when you press Enter.")}</footer>
         )}
-        {!standalone && <Button id="console/close" name={t("Close")} icon="close" iconOnly small effect="look" onPress={() => setSize("closed")} />}
-      </header>
-      {error && <div className="banner warn small">{error}</div>}
-      <div className="console-body">
-        {/* one element for the whole surface, without a value: what is on it is not told */}
-        <Text id="console/surface" name={`${title} · ${label}`} value="">
-          {kind === "terminal"
-            ? <TerminalView target={target} reload={reload} onState={setState} onMood={setMood} />
-            : <ScreenView guest={target} reload={reload} onState={setState} onError={setError} control={(r) => { rfb.current = r; }} />}
-        </Text>
-      </div>
-      {kind === "terminal" && size === "expanded" && (
-        <footer className="small muted">{t("Type @zorec and a question to ask Zorec about this machine. It proposes commands; each runs only when you press Enter.")}</footer>
-      )}
+      </Section>
     </section>
   );
 }

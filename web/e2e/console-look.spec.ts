@@ -44,3 +44,26 @@ test("no black bar shows under the last row of the console", async ({ page }) =>
   await page.getByRole("button", { name: "Open console" }).click();
   await expect(page.locator(".xterm-viewport")).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
 });
+
+for (const scheme of ["light", "dark"] as const) {
+  test(`the terminal is paper and ink of the look, readable (${scheme})`, async ({ page }) => {
+    await page.emulateMedia({ colorScheme: scheme });
+    await settled(page, "/hosts/linux:nuc-a");
+    await page.getByRole("button", { name: "Open console" }).click();
+    await expect(page.locator(".xterm-rows")).toBeVisible();
+    const { ink, paper, card } = await page.evaluate(() => {
+      const css = (s: string) => getComputedStyle(document.querySelector(s)!);
+      const probe = document.body.appendChild(document.createElement("i"));
+      probe.style.color = "var(--look-card)";
+      const card = getComputedStyle(probe).color;
+      probe.remove();
+      return { ink: css(".xterm-rows").color, paper: css(".xterm-scrollable-element").backgroundColor, card };
+    });
+    expect(paper).toBe(card);
+    const light = (rgb: string) => rgb.match(/\d+/g)!.slice(0, 3).map((v) => Number(v) / 255)
+      .map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4))
+      .reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i], 0);
+    const [a, b] = [light(ink), light(paper)].sort((x, y) => y - x);
+    expect((a + 0.05) / (b + 0.05)).toBeGreaterThanOrEqual(7);
+  });
+}
