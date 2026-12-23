@@ -259,6 +259,17 @@ FIREWALL_TRIES = 60
 MAX_PERSONAL = 4
 
 
+def _join_code(path: Path) -> str | None:
+    """The waiting join code, None when there is none, also one we may not look at."""
+    try:
+        return path.read_text().strip()
+    except FileNotFoundError:
+        return None
+    except PermissionError:
+        log.warning("may not look at the join code %s, going on without it", path)
+        return None
+
+
 def _data_key(data: Path, joining: bool = False) -> tuple[DataKey, Path | None]:
     """The key to the stored secrets and its file. A new cluster makes its own. Without a
     file, the key is a throwaway in memory that opens nothing: before a node has joined
@@ -357,7 +368,7 @@ class Runtime:
             self.vault = Vault(self.store, DataKey.generate())
         else:
             code = Path(config.cluster.join_token_file)
-            joining = not self.identity.exists and code.exists()
+            joining = not self.identity.exists and _join_code(code) is not None
             self.vault = Vault(self.store, *_data_key(data, joining))
         self.vault.outside = secretstore.router(self)
         self.vault.nodes_ready = lambda: secretstore.nodes_ready(self)  # type: ignore[attr-defined]
@@ -1109,8 +1120,8 @@ class Runtime:
         token_file = Path(cfg.cluster.join_token_file)
         if not self.identity.exists:
             info = self.node_info(cfg.node.name)
-            if token_file.exists():
-                data = await self.identity.join(token_file.read_text().strip(), cfg.node.id, info)
+            if (code := _join_code(token_file)) is not None:
+                data = await self.identity.join(code, cfg.node.id, info)
                 self.raft.voters = list(data["voters"])
                 weak = data.get("weak")
                 self.raft.weak = weak if weak in self.raft.voters else None
