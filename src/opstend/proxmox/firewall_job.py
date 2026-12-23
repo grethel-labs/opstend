@@ -28,13 +28,14 @@ import json
 import logging
 import secrets
 import time
+from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
 from opstend.adapters.proxmox import Proxmox, ProxmoxError
 from opstend.core import machines
-from opstend.core.jobs import NOTE, PERSON, Context, Job, JobError, Step
+from opstend.core.jobs import NOTE, PERSON, Context, Job, JobError, Step, TookBack
 from opstend.core.models import Platform
 from opstend.core.store import Store
 from opstend.i18n import joined, tr, trn
@@ -762,32 +763,51 @@ class FirewallWrite:
         }
         reached = await self._probe(pve) if resolved.lost else set()
         wait = await self._begin(params, ctx, resolved, before)
+        left: list[str] = []  # what of the change may still be there after it failed
         try:
             await apply(pve, plan.ops)
             if resolved.lost:
                 self._still_reached(reached, await self._probe(pve))
             if plan.enable:
-                result["guard"], watched = await self._enable(params, resolved, pve, wait)
+                result["guard"], watched = await self._enable(params, resolved, pve, wait, left)
                 if watched:
                     result["watch"] = watched
                     result[NOTE] = watched["note"]
                 if wait is not None:
-                    await self._wait(ctx, wait, pve, result)
+                    await self._wait(ctx, wait, pve, result, left)
         except firewall_confirm.LostLead:
             raise
         except Exception as exc:
             back = await self._undo(pve, resolved)
-            await self._ended(wait, exc)
-            raise self._taken_back(exc, back) from exc
+            clean = (
+                back
+                and not left
+                and await self._nothing_left(pve, resolved.place, lambda _now: resolved.current)
+            )
+            await self._ended(wait, exc, clean)
+            raise self._taken_back(exc, back, clean) from exc
         return result
 
+    async def _nothing_left(
+        self, pve: Proxmox, place: Place, was: Callable[[Level], Level]
+    ) -> bool:
+        """Proven by reading it: nothing is left to do to get the level to what it `was`
+        (given what it holds now). False when in doubt."""
+        try:
+            now = await firewall.read_level(pve, place)
+            return make_plan(place, now, was(now)).empty
+        except Exception as exc:
+            log.info("could not read what is left of the change: %s", exc)
+            return False
+
     @staticmethod
-    def _taken_back(why: Exception, back: bool) -> JobError:
+    def _taken_back(why: Exception, back: bool, clean: bool) -> JobError:
         """What the job says. `back`: whether Proxmox answered when the rest was put back;
-        the host's timer only turns the firewall off."""
+        the host's timer only turns the firewall off. `clean`: proven that nothing of the
+        change is left."""
         said = tr("The firewall change was taken back: {reason}", reason=str(why)[:300])
         if back:
-            return JobError(said)
+            return TookBack(said) if clean else JobError(said)
         rest = tr(
             "Proxmox did not answer when OpsTend put the rest back. Rules and networks it "
             "wrote may still be there; a new preview starts from them."
@@ -832,17 +852,19 @@ class FirewallWrite:
             "nodes": [{"name": n, "address": address.get(n, "")} for n in names],
             "served": [s.model_dump(mode="json") for s in resolved.served],
             "logs": {},
+            "logged": False,  # `logs` says what every node's log level was
             "reached": [],
         }
         await self._keep(wait)
         return wait
 
-    async def _ended(self, wait: dict[str, Any] | None, why: Exception) -> None:
+    async def _ended(self, wait: dict[str, Any] | None, why: Exception, clean: bool) -> None:
         """It was taken back: a restart before the job is saved must not begin again."""
         if wait is None:
             return
         try:
-            await self._keep({**wait, "state": firewall_confirm.ENDED, "why": str(why)[:300]})
+            ended = {"state": firewall_confirm.ENDED, "why": str(why)[:300], "clean": clean}
+            await self._keep({**wait, **ended})
         except Exception as exc:
             log.warning("could not note that the firewall was taken back: %s", exc)
 
@@ -853,18 +875,34 @@ class FirewallWrite:
         stopped before it waited."""
         pve = self._pve(params)
         result: dict[str, Any] = {k: wait[k] for k in ("before", "where", "change")}
+        # What may still be there beyond the level itself. In doubt it is named: a change of
+        # other lists is not noted here, and neither is what the log levels were unless
+        # `_enable` got as far as putting them back.
+        left: list[str] = []
+        change = Change.model_validate(wait["change"])
+        if change.aliases or change.groups or set(change.ipsets) - {IPSET}:
+            left.append("lists")
         try:
             if wait["state"] == firewall_confirm.ENDED:
+                if not wait.get("clean"):
+                    left.append("earlier")
                 raise JobError(str(wait["why"]))
             if wait["state"] == firewall_confirm.MAKING:
-                await self._let_go(wait, "restore")
-                await self._log_back(pve, wait["logs"])
+                try:
+                    await self._let_go(wait, "restore")
+                except Exception:
+                    left.append("timer")
+                    raise
+                if not (await self._log_back(pve, wait["logs"]) and wait.get("logged")):
+                    left.append("log")
                 raise JobError(tr("OpsTend stopped before it had checked the firewall."))
+            if not wait.get("logs_back"):
+                left.append("log")
             result["guard"] = "waiting"
             if wait.get("watch"):
                 result["watch"] = wait["watch"]
                 result[NOTE] = wait["watch"]["note"]
-            await self._wait(ctx, wait, pve, result)
+            await self._wait(ctx, wait, pve, result, left)
         except firewall_confirm.LostLead:
             raise
         except Exception as exc:
@@ -874,12 +912,25 @@ class FirewallWrite:
             except Exception as failed:
                 log.warning("the firewall could not be put back at once: %s", failed)
                 back = False
-            await self._ended(wait, exc)
-            raise self._taken_back(exc, back) from exc
+            place = Place(**wait["where"])
+            clean = (
+                back
+                and not left
+                and await self._nothing_left(
+                    pve, place, lambda now: self._before(now, place, wait["before"])
+                )
+            )
+            await self._ended(wait, exc, clean)
+            raise self._taken_back(exc, back, clean) from exc
         return result
 
     async def _wait(
-        self, ctx: Context, wait: dict[str, Any], pve: Proxmox, result: dict[str, Any]
+        self,
+        ctx: Context,
+        wait: dict[str, Any],
+        pve: Proxmox,
+        result: dict[str, Any],
+        left: list[str],
     ) -> None:
         """Wait for the person, then check once more and confirm to the host. Raises when
         nobody confirmed, or OpsTend no longer gets in."""
@@ -914,6 +965,7 @@ class FirewallWrite:
                 await self._let_go(wait, "restore")
             except Exception as exc:
                 log.warning("the way back could not be used at once: %s", exc)
+                left.append("timer")
             raise
         result["guard"] = "confirmed"
         result["confirmed_by"] = said["by"]
@@ -953,6 +1005,7 @@ class FirewallWrite:
         resolved: Resolved,
         pve: Proxmox,
         wait: dict[str, Any] | None = None,
+        left: list[str] | None = None,
     ) -> tuple[str, dict[str, Any]]:
         """The first enabling, with the host's timer armed first, OpsTend's check and the
         watch of what the firewall drops after. Raises (and takes it back) when OpsTend
@@ -960,14 +1013,24 @@ class FirewallWrite:
         place = resolved.place
         watched = place.kind != "guest" and resolved.needs is not None
         nodes = [place.node] if place.node else resolved.nodes
-        logs = await self._log_on(pve, nodes) if watched else {}
+        left = [] if left is None else left
+        try:
+            logs = await self._log_on(pve, nodes) if watched else {}
+        except Exception:
+            left.append("log")  # some node may have been switched on already
+            raise
         if wait is not None:
-            wait["logs"] = logs
+            wait |= {"logs": logs, "logged": True}
             await self._keep(wait)
         try:
-            return await self._enable_watched(params, resolved, pve, watched, wait)
+            return await self._enable_watched(params, resolved, pve, watched, wait, left)
         finally:
-            await self._log_back(pve, logs)
+            back = await self._log_back(pve, logs)
+            if not back:
+                left.append("log")
+            if wait is not None and wait["state"] == firewall_confirm.WAITING:
+                wait["logs_back"] = back
+                await self._keep(wait)
 
     async def _log_on(self, pve: Proxmox, nodes: list[str]) -> dict[str, str | None]:
         """Log what the nodes' firewalls drop, for the watch: node -> what it was."""
@@ -980,9 +1043,11 @@ class FirewallWrite:
                 await pve.put(f"/nodes/{node}/firewall/options", log_level_in="info")
         return was
 
-    async def _log_back(self, pve: Proxmox, was: dict[str, str | None]) -> None:
+    async def _log_back(self, pve: Proxmox, was: dict[str, str | None]) -> bool:
         """Put the nodes' logging back as it was, also when the job failed. A node that
-        cannot be reached keeps logging, which is harmless; it is said in OpsTend's log."""
+        cannot be reached keeps logging, which is harmless; it is said in OpsTend's log, and
+        the answer is False."""
+        back = True
         for node, before in was.items():
             try:
                 if before:
@@ -991,6 +1056,8 @@ class FirewallWrite:
                     await pve.put(f"/nodes/{node}/firewall/options", delete="log_level_in")
             except Exception as exc:
                 log.warning("the firewall log of %s stays on: %s", node, exc)
+                back = False
+        return back
 
     async def _enable_watched(
         self,
@@ -998,7 +1065,8 @@ class FirewallWrite:
         resolved: Resolved,
         pve: Proxmox,
         watched: bool,
-        wait: dict[str, Any] | None = None,
+        wait: dict[str, Any] | None,
+        left: list[str],
     ) -> tuple[str, dict[str, Any]]:
         plan, place = resolved.plan, resolved.place
         deadline = deadline_of(params, place.kind)
@@ -1040,6 +1108,7 @@ class FirewallWrite:
                     await self._guard(runner, "restore", guard_id, deadline, resolved, restore)
                 except Exception as exc:
                     log.warning("the way back could not be used at once: %s", exc)
+                    left.append("timer")
             raise
         if runner is not None:
             answer = await self._guard(runner, "confirm", guard_id, deadline, resolved, restore)
@@ -1226,14 +1295,20 @@ class FirewallWrite:
         pve = self._pve(params)
         place = Place(**result["where"])
         now = await firewall.read_level(pve, place)
+        back = make_plan(place, now, self._before(now, place, before))
+        await apply(pve, [*back.ops, *back.enable])
+
+    @staticmethod
+    def _before(now: Level, place: Place, before: dict[str, Any]) -> Level:
+        """The level as the job found it, as far as it noted it: the rest as it is `now`."""
         ipsets = dict(now.ipsets)
         if "management" in before and place.kind == "cluster":
             ipsets.pop(IPSET, None)
             if before["management"] is not None:
                 ipsets[IPSET] = list(before["management"])
-        was = Level(dict(before["options"]), list(before["rules"]), now.aliases, ipsets, now.groups)
-        back = make_plan(place, now, was)
-        await apply(pve, [*back.ops, *back.enable])
+        return Level(
+            dict(before["options"]), list(before["rules"]), now.aliases, ipsets, now.groups
+        )
 
 
 # -- making the job -----------------------------------------------------------------------------

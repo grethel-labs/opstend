@@ -315,6 +315,12 @@ Startet OpsTend dabei neu, wartet es danach weiter. Selbst bestätigen kannst du
 Knoten eine OpsTend-Version haben, die das kennt; bis dahin nennt die Seite die fehlenden
 Knoten.
 
+Eine Änderung, die OpsTend vollständig zurückgenommen hat, endet als **Zurückgerollt** und
+sagt, dass nichts mehr zu tun ist: OpsTend hat die Ebene noch einmal gelesen und sie enthält,
+was sie vorher enthielt, der Timer des Hosts ist erledigt und die Knoten protokollieren wie
+vorher. Ist etwas davon nicht sicher, endet der Auftrag als **Fehlgeschlagen** und bittet dich
+nachzusehen.
+
 Über die API sind das `management` und `management_remove` einer Firewall-Änderung
 sowie `confirm` (`person` oder `opstend`) mit `deadline` in Sekunden
 ([Referenz](../reference/api.md)).

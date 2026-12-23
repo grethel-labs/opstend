@@ -301,6 +301,11 @@ While OpsTend waits for you, other jobs for the same Proxmox system wait too. If
 restarts meanwhile, it goes on waiting. You can confirm yourself once every node runs an
 OpsTend version that knows this; until then the page says which nodes are missing.
 
+A change that OpsTend took back completely ends as **Rolled back** and says that nothing is
+left to do: it read the level again and it holds what it held, the host's timer is dealt with
+and the nodes log as before. When any of that is not certain, the job ends as **Failed** and
+asks you to check.
+
 Through the API the same is `management` and `management_remove` of a firewall change,
 and `confirm` (`person` or `opstend`) with `deadline` in seconds
 ([reference](reference/api.md)).

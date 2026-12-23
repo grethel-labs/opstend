@@ -85,7 +85,7 @@ async def fleet(trust, tmp_path, monkeypatch):  # noqa: F811
 
     await put("node", "node-a", {"id": "node-a", "name": "cn-0001", "address": "10.10.1.3",
                                  "state": "healthy"})  # fmt: skip
-    await put("node", "node-v", {"id": "node-v", "name": "grethel-org", "address": "10.213.0.2",
+    await put("node", "node-v", {"id": "node-v", "name": "edge-host", "address": "10.213.0.2",
                                  "state": "healthy"})  # fmt: skip
     await put("host", "linux:cn-0001", {"id": "linux:cn-0001", "name": "cn-0001",
                                         "platform": "linux", "address": "10.10.1.3"})  # fmt: skip
@@ -170,7 +170,7 @@ async def test_the_fleet_gets_names_and_keeps_the_names_of_others(fleet):
     assert params["zone"] == ZONE
     # A public address gets no name, an internal port none, the Directory keeps its own.
     assert params["records"] == {
-        "cn-0001": "10.10.1.3", "grethel-org": "10.213.0.2", "jellyfin": "10.10.1.60",
+        "cn-0001": "10.10.1.3", "edge-host": "10.213.0.2", "jellyfin": "10.10.1.60",
         "printer": "10.10.1.3",
     }  # fmt: skip
     done, previewed = await run_job(rt, proposal["steps"])
@@ -211,8 +211,8 @@ async def test_two_things_with_one_name_get_none(fleet):
 
 async def test_a_refused_change_is_put_back(fleet):
     rt, ipa = fleet
-    ipa.records["grethel-org"] = []
-    del ipa.records["grethel-org"]
+    ipa.records["edge-host"] = []
+    del ipa.records["edge-host"]
     ipa.refuse = None
     steps = directory_dns.wanted(rt)[0]["steps"]
     first, _ = await run_job(rt, steps)
@@ -224,7 +224,7 @@ async def test_a_refused_change_is_put_back(fleet):
             "id": "node-v",
             "data": {
                 "id": "node-v",
-                "name": "grethel-org",
+                "name": "edge-host",
                 "address": "10.213.0.9",
                 "state": "healthy",
             },

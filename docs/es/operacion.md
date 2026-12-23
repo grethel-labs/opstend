@@ -287,7 +287,9 @@ tareas del mismo sistema Proxmox. El resultado queda en **Sistemas → Clústere
 también en una página abierta más tarde: **El cortafuegos sigue activado**, **Se ha deshecho el
 cambio del cortafuegos** (con el motivo de la tarea) o, si la tarea terminó sin anotarlo, que
 OpsTend no puede decirlo. Cada cuenta lo ve hasta que pulse **Ya lo he visto**, y como mucho
-hasta la siguiente activación o cambio del mismo nivel. En la API: `confirm`
+hasta la siguiente activación o cambio del mismo nivel. Un cambio que OpsTend ha deshecho por
+completo termina como **Revertido** y dice que no queda nada que hacer; si algo de ello no es
+seguro, la tarea termina como **Falló** y le pide que lo revise. En la API: `confirm`
 (`person` u `opstend`) y `deadline` en segundos.
 
 ## Reemplazar el modelo de IA local

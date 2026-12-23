@@ -110,7 +110,7 @@ the Directory must accept requests from the hub's address.
 With OpsTend's account in place, the job **Update the names in the Directory's DNS**
 gives every node, host and application with a port in the local network a name in the
 Directory's zone, the domain of its host name: with `ipa01.ipa.home.arpa` that is
-`cn-0001.ipa.home.arpa` or `jellyfin.ipa.home.arpa`. Only private addresses
+`node1.ipa.home.arpa` or `jellyfin.ipa.home.arpa`. Only private addresses
 (10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 100.64.0.0/10) get a name; a name is the
 thing's name in lowercase, letters with marks spelled in ASCII (`Öffentlicher Eingang`:
 `oeffentlicher-eingang`, `Café`: `cafe`), other characters as dashes. The job reads every
