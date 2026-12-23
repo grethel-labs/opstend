@@ -241,3 +241,10 @@ def test_panel_check_says_which_version_reads_1_1(tmp_path, capsys):
     file.write_text(yaml.safe_dump(drawn()))
     assert main(["panel", "check", str(file)]) == 0
     assert f"OpsTend {panel.SINCE_1_1} or newer" in capsys.readouterr().out
+
+
+def test_the_guide_names_the_same_version_as_panel_check():
+    """The version is one constant; releases number themselves, so it is checked by hand
+    before the merge. The guide must not drift from it."""
+    guide = (SCHEMA.parent / "panels.md").read_text()
+    assert f"OpsTend {panel.SINCE_1_1} or newer" in guide
