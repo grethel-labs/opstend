@@ -230,10 +230,10 @@ export function SystemServices() {
                   ))}
                   {/* The pages these applications bring (panel), right under their slot. */}
                   {s.applications.flatMap((a) => (a.pages ?? []).map((p) => (
-                    <Link key={`${a.id}/${p.id}`} id={`slots/${s.slot}/page-${a.id}-${p.id}`} name={`${a.name} · ${p.title}`} to={`/apps/${a.id}?tab=${p.id}`} small look="text" data-testid={`slot-page-${a.id}-${p.id}`} />
+                    <Link key={`${a.id}/${p.id}`} id={`slots/${s.slot}/page-${a.id}-${p.id}`} name={`${a.name} · ${p.title}`} to={`/apps/${a.id}?tab=${p.id}`} small look="quiet" data-testid={`slot-page-${a.id}-${p.id}`} />
                   )))}
                   {s.slot === "directory" && directory && <DirectoryDetails directory={directory} />}
-                  {s.link && <Link id={`slots/${s.slot}/open`} name={s.provider === "none" ? t("Set up") : t("Open")} to={s.link} small look="text" />}
+                  {s.link && <Link id={`slots/${s.slot}/open`} name={s.provider === "none" ? t("Set up") : t("Open")} to={s.link} small look="quiet" />}
                 </span>
               </div>
             )}

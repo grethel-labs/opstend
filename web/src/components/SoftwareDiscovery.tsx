@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { api } from "../api";
-import { href, useCan, useT } from "../lib";
-import { Card, Empty } from "./ui";
+import { Button, Choice, Field, Link, List, Section, Switch, type ActionResult } from "../elements";
+import { useCan, useT } from "../lib";
 
 type Candidate = {
   name: string;
@@ -31,7 +31,7 @@ export function SoftwareDiscovery() {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
-  async function search() {
+  async function search(): Promise<ActionResult> {
     setBusy(true);
     setError("");
     setReport(null);
@@ -42,56 +42,61 @@ export function SoftwareDiscovery() {
     }
     try {
       setReport(await api.get<Report>(`/api/catalog/discovery?${params}`));
+      return { ok: true };
     } catch (e) {
-      setError((e as Error).message);
+      const reason = (e as Error).message;
+      setError(reason);
+      return { ok: false, reason };
     } finally {
       setBusy(false);
     }
   }
 
+  const found = report ? [...report.catalog, ...report.repositories, ...(report.vendor_alternatives ?? [])] : [];
+  const origin = (item: Candidate) => (item.source === "catalog" ? t("Catalog") : item.source === "vendor" ? t("Proprietary") : "GitHub");
+  const short = (item: Candidate) => item.reference.replace(/^https:\/\//, "").replace(/[^a-zA-Z0-9.-]+/g, "-");
   return (
-    <Card title={t("Compare software")}>
-      <form className="row wrap" onSubmit={(e) => { e.preventDefault(); void search(); }}>
-        <label className="lbl">{t("Search the catalog")}
-          <input className="field" name="catalog-query" maxLength={120} value={query} onChange={(e) => setQuery(e.target.value)} />
-        </label>
-        <label className="lbl">{t("Category")}
-          <select className="field" name="software-purpose" value={purpose} onChange={(e) => setPurpose(e.target.value)}>
-            <option value="">{t("Any")}</option>
-            {purposes.map((value) => <option key={value} value={value}>{t(value)}</option>)}
-          </select>
-        </label>
-        <label className="row"><input type="checkbox" checked={publicSources} disabled={!purpose} onChange={(e) => setPublicSources(e.target.checked)} />{t("Include public GitHub projects")}</label>
-        <label className="row"><input type="checkbox" checked={vendors} onChange={(e) => setVendors(e.target.checked)} />{t("Include proprietary alternatives")}</label>
-        <button className="btn primary" disabled={busy}>{t("Search")}</button>
+    <Section id="compare" name={t("Compare software")}>
+      <form className="stack" onSubmit={(e) => { e.preventDefault(); void search(); }}>
+        <div className="app-fields">
+          <Field id="compare/query" name={t("Search the catalog")} field="catalog-query" maxLength={120} value={query} onChange={setQuery} />
+          <Choice id="compare/category" name={t("Category")} field="software-purpose" value={purpose} onChange={setPurpose} effect="look"
+            options={[{ value: "", name: t("Any") }, ...purposes.map((value) => ({ value, name: t(value) }))]} />
+        </div>
+        <Switch id="compare/public" name={t("Include public GitHub projects")} on={publicSources} effect="look" disabled={!purpose && t("Choose a category first.")} onChange={setPublicSources} />
+        <Switch id="compare/proprietary" name={t("Include proprietary alternatives")} on={vendors} effect="look" onChange={setVendors} />
+        <div><Button id="compare/search" name={t("Search")} look="primary" effect="look" submit busy={busy} onPress={search} /></div>
       </form>
       {error && <p className="banner warn">{error}</p>}
       {report?.public_complete === false && <p className="banner warn">{t("The public search was incomplete.")}</p>}
       {report && <p className="muted small">{t("This search does not scan installation artifacts.")}</p>}
-      {report && report.catalog.length === 0 && report.repositories.length === 0 && !report.vendor_alternatives?.length && <Empty>{t("No software found.")}</Empty>}
-      {report && [...report.catalog, ...report.repositories, ...(report.vendor_alternatives ?? [])].map((item) => (
-        <div className="item stack" key={item.reference}>
-          <div className="row between">
-            <b>{item.name}</b>
-            <span className="small muted">{item.source === "catalog" ? t("Catalog") : item.source === "vendor" ? t("Proprietary") : "GitHub"}</span>
-          </div>
-          {item.description && <span>{item.description}</span>}
-          <div className="row wrap small">
-            {item.version && <span>v{item.version}</span>}
-            {item.last_push && <span>{t("Last push {date}", { date: item.last_push.slice(0, 10) })}</span>}
-            {item.source === "github" && <span>{item.license || t("Unknown license")}</span>}
-            {item.source === "vendor" && <>
-              <a href={item.reference} target="_blank" rel="noreferrer">{t("Vendor information")}</a>
-              {item.license_source && <a href={item.license_source} target="_blank" rel="noreferrer">{t("License terms")}</a>}
-            </>}
-            {item.open_source && <span>{t("Open-source license reported")}</span>}
-            {item.source === "github" && <a href={item.reference} target="_blank" rel="noreferrer">{t("Source")}</a>}
-            {canAct && item.source !== "vendor" && (item.adapter
-              ? <a href={href(`/apps/install/${encodeURIComponent(item.adapter)}`)}>{t("Open in catalog")}</a>
-              : <a href={href(`/apps/new?repo=${encodeURIComponent(item.reference)}`)}>{t("Analyze repository")}</a>)}
-          </div>
-        </div>
-      ))}
-    </Card>
+      {report && (
+        <List id="compare/results" name={t("Search")} items={found} idOf={short} nameOf={(item) => item.name} empty={t("No software found.")}>
+          {(item) => (
+            <div className="item stack">
+              <div className="row between">
+                <b>{item.name}</b>
+                <span className="small muted">{origin(item)}</span>
+              </div>
+              {item.description && <span>{item.description}</span>}
+              <div className="row wrap small">
+                {item.version && <span>v{item.version}</span>}
+                {item.last_push && <span>{t("Last push {date}", { date: item.last_push.slice(0, 10) })}</span>}
+                {item.source === "github" && <span>{item.license || t("Unknown license")}</span>}
+                {item.source === "vendor" && <>
+                  <Link id={`compare/results/${short(item)}/vendor`} name={t("Vendor information")} href={item.reference} />
+                  {item.license_source && <Link id={`compare/results/${short(item)}/terms`} name={t("License terms")} href={item.license_source} />}
+                </>}
+                {item.open_source && <span>{t("Open-source license reported")}</span>}
+                {item.source === "github" && <Link id={`compare/results/${short(item)}/source`} name={t("Source")} href={item.reference} />}
+                {canAct && item.source !== "vendor" && (item.adapter
+                  ? <Link id={`compare/results/${short(item)}/open`} name={t("Open in catalog")} to={`/apps/install/${encodeURIComponent(item.adapter)}`} />
+                  : <Link id={`compare/results/${short(item)}/analyze`} name={t("Analyze repository")} to={`/apps/new?repo=${encodeURIComponent(item.reference)}`} />)}
+              </div>
+            </div>
+          )}
+        </List>
+      )}
+    </Section>
   );
 }

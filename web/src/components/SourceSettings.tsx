@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { api } from "../api";
-import { Button, SaveBand, Setting, Switch, type ActionResult } from "../elements";
+import { Button, Field, SaveBand, Switch, type ActionResult } from "../elements";
 import { useCan, useData, useT } from "../lib";
 
 type Kind = "github" | "registry" | "docker-hub";
@@ -72,21 +72,21 @@ export function SourceSettings({ open = false }: { open?: boolean }) {
               <span><b>{t("Follow new releases")}</b><span className="muted">{t("Approved services of this source are taken over in their new version by themselves; a version that may do more waits for an administrator.")}</span></span>
             </Switch>
             {source.kind !== "registry" && (
-              <Setting id={`${base}/owner`} name={source.kind === "github" ? t("Organisation or user") : t("Namespace")} type="text" value={source.owner} disabled={off}
-                onChange={(owner) => change(source.id, { owner: owner.trim().slice(0, 39) })} />
+              <Field id={`${base}/owner`} name={source.kind === "github" ? t("Organisation or user") : t("Namespace")} value={source.owner} disabled={off} maxLength={39}
+                onChange={(owner) => change(source.id, { owner: owner.trim() })} />
             )}
             {source.kind === "github" && (
               <>
-                <Setting id={`${base}/topic`} name={t("Topic")} type="text" value={source.topic} disabled={off} onChange={(topic) => change(source.id, { topic: topic.trim().slice(0, 50) })} />
-                <Setting id={`${base}/token`} name={source.has_token ? t("GitHub token (stored; enter a new one to replace it)") : t("GitHub token (optional)")} type="secret" disabled={off}
-                  typed={tokens[source.id] ?? ""} onTyped={(value) => setTokens({ ...tokens, [source.id]: value })} />
+                <Field id={`${base}/topic`} name={t("Topic")} value={source.topic} disabled={off} maxLength={50} onChange={(topic) => change(source.id, { topic: topic.trim() })} />
+                <Field id={`${base}/token`} name={source.has_token ? t("GitHub token (stored; enter a new one to replace it)") : t("GitHub token (optional)")} type="password" autoComplete="off" disabled={off}
+                  value={tokens[source.id] ?? ""} onChange={(value) => setTokens({ ...tokens, [source.id]: value })} />
                 {source.has_token && <Switch id={`${base}/clear-token`} name={t("Remove the stored token")} on={clear.includes(source.id)} disabled={off}
                   onChange={(yes) => setClear(yes ? [...clear, source.id] : clear.filter((x) => x !== source.id))} />}
               </>
             )}
             {source.kind === "registry" && (
-              <Setting id={`${base}/images`} name={t("Image repositories, one per line (e.g. ghcr.io/owner/name)")} type="list" value={source.images} disabled={off}
-                onChange={(images) => change(source.id, { images })} />
+              <Field id={`${base}/images`} name={t("Image repositories, one per line (e.g. ghcr.io/owner/name)")} lines={3} value={source.images.join("\n")} disabled={off}
+                onChange={(images) => change(source.id, { images: images.split("\n").map((x) => x.trim()).filter(Boolean) })} />
             )}
           </fieldset>
         );

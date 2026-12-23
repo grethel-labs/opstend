@@ -336,7 +336,7 @@ test("the sources of new services say Saved only once the job has run", async ({
   try {
     await settled(page, "/apps/sources");
     const part = page.getByTestId("catalog-sources");
-    if (!(await part.getByRole("button", { name: "Save sources" }).isVisible())) await part.locator("summary").click();
+    if (!(await part.getByRole("checkbox").first().isVisible())) await part.locator("summary").click();
     await part.getByRole("checkbox").first().uncheck();
     await part.getByRole("button", { name: "Save sources" }).click();
     const preview = page.getByRole("dialog", { name: "Change settings" });
