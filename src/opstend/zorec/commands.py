@@ -1238,9 +1238,8 @@ _PRIVATE_KEY = re.compile(
     r"(?:-----END [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----|\Z)",
     re.S,
 )
+_BEARER = re.compile(r"(?i)\bbearer\s+[A-Za-z0-9._~+/=-]{16,}")  # before the web tokens
 _TOKENS = [
-    re.compile(r"(?i)\bbearer\s+[A-Za-z0-9._~+/=-]{16,}"),
-    re.compile(r"\beyJ[A-Za-z0-9_-]{5,}\.eyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]*"),
     re.compile(r"\bgh[pousr]_[A-Za-z0-9]{30,}"),
     re.compile(r"\bgithub_pat_[A-Za-z0-9_]{30,}"),
     re.compile(r"\bsk-[A-Za-z0-9_-]{20,}"),
@@ -1248,14 +1247,19 @@ _TOKENS = [
     re.compile(r"\bAKIA[0-9A-Z]{16}\b"),
     re.compile(r"\bxox[abprs]-[A-Za-z0-9-]{10,}"),
 ]
+# The two patterns below are read as whole words first and judged once per word: one
+# expression for the whole would try every position of a long word again (#735).
+# A signed web token: `eyJ….eyJ….signature`.
+_WORD = re.compile(r"(?<![A-Za-z0-9_-])[A-Za-z0-9_-]+")
+_TOKEN_START = re.compile(r"\beyJ(?=[A-Za-z0-9_-]{5})")
+_TOKEN_REST = re.compile(r"\.eyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]*")
 # `password: x`, `"api_key": "x"`, `PrivateKey = x`: the value goes.
-_NAMED = re.compile(
-    r"""(?ix)
-    (["']?[\w.-]*(?:password|passwd|secret|token|api[_-]?key|private[_-]?key|access[_-]?key
-      |preshared[_-]?key|credentials?)[\w.-]*["']?[ \t]*[:=][ \t]*)
-    ("[^"\n]*"|'[^'\n]*'|[^\s,;}]+)
-    """
+_NAME = re.compile(r"[\w.-]+")
+_SECRET_NAME = re.compile(
+    r"""(?ix) password|passwd|secret|token|api[_-]?key|private[_-]?key|access[_-]?key
+    |preshared[_-]?key|credentials?"""
 )
+_ASSIGNED = re.compile(r"""["']?[ \t]*[:=][ \t]*("[^"\n]*"|'[^'\n]*'|[^\s,;}]+)""")
 _NOT_A_VALUE = _words("null none true false (hidden) [redacted]") | {""}
 
 
@@ -1270,12 +1274,35 @@ def redact(text: str, known: Iterable[str] = ()) -> str:
     for v in sorted({v for v in known if len(v) >= KNOWN_MIN}, key=len, reverse=True):
         text = text.replace(v, REDACTED)
     text = _PRIVATE_KEY.sub(REDACTED, text)
+    text = _BEARER.sub(REDACTED, text)
+    text = _without_web_tokens(text)
     for pattern in _TOKENS:
         text = pattern.sub(REDACTED, text)
+    return _without_named_values(text)
 
-    def value(m: re.Match[str]) -> str:
-        if m.group(2).strip("\"'").lower() in _NOT_A_VALUE:
-            return m.group(0)
-        return m.group(1) + REDACTED
 
-    return _NAMED.sub(value, text)
+def _without_web_tokens(text: str) -> str:
+    kept: list[str] = []
+    done = 0
+    for word in _WORD.finditer(text):
+        if word.start() < done or not (rest := _TOKEN_REST.match(text, word.end())):
+            continue
+        if start := _TOKEN_START.search(text, word.start(), word.end()):
+            kept += [text[done : start.start()], REDACTED]
+            done = rest.end()
+    return "".join([*kept, text[done:]])
+
+
+def _without_named_values(text: str) -> str:
+    kept: list[str] = []
+    done = seen = 0
+    for name in _NAME.finditer(text):
+        if name.start() < seen or not _SECRET_NAME.search(text, name.start(), name.end()):
+            continue
+        if not (assigned := _ASSIGNED.match(text, name.end())):
+            continue
+        seen = assigned.end()
+        if assigned[1].strip("\"'").lower() not in _NOT_A_VALUE:
+            kept += [text[done : assigned.start(1)], REDACTED]
+            done = assigned.end()
+    return "".join([*kept, text[done:]])
