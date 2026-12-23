@@ -289,7 +289,9 @@ stesso sistema Proxmox. L'esito resta in **Sistemi → Cluster Proxmox**, anche 
 aperta più tardi: **Il firewall resta attivo**, **La modifica del firewall è stata annullata**
 (con il motivo dell'operazione) o, se l'operazione è finita senza annotarlo, che OpsTend non può
 dirlo. Ogni account lo vede finché non preme **Ho visto**, e al massimo fino alla successiva
-attivazione o modifica dello stesso livello. Nell'API: `confirm`
+attivazione o modifica dello stesso livello. Una modifica che OpsTend ha annullato del tutto
+finisce come **Annullato** e dice che non resta nulla da fare; se qualcosa non è certo,
+l'operazione finisce come **Non riuscito** e chiede di controllare. Nell'API: `confirm`
 (`person` o `opstend`) e `deadline` in secondi.
 
 ## Sostituire il modello di IA locale

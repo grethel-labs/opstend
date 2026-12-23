@@ -5,7 +5,7 @@ Status: approved by the owner on 2026-12-19 ("Passt alles"). Not built yet.
 ## Why
 
 The owner wants the fleet's own models usable from outside (apps, coding tools, Home
-Assistant) through the external node (in the lab: grethel.org), without VPN. Who may
+Assistant) through the external node (in the lab: a public server), without VPN. Who may
 use them is decided in the Directory: members of the group `ai`, or of a higher group
 (OpsTend's admin groups). Each person makes their own API keys in OpsTend; the public
 API takes only these keys; a key works only while its owner is in one of those groups.
@@ -32,8 +32,8 @@ A person who is only in `ai` sees nothing in OpsTend but their API keys.
   providers' terms). Per key rate limit (requests per minute and tokens per day,
   settings with defaults) and an audit line per request (person, key name, model,
   tokens, status; never the prompt).
-- OpsTend publishes only that port on the public entry, e.g. `ai.<domain>` (lab:
-  `ai.grethel.org`), **without web sign-in** (an API client cannot do the redirect),
+- OpsTend publishes only that port on the public entry, e.g. `ai.<domain>` (for example
+  `ai.example.org`), **without web sign-in** (an API client cannot do the redirect),
   TLS by the entry, the gateway's own check of the key behind it.
 - **Revocation within about 5 minutes (owner's choice a):** OpsTend checks the group
   membership of every key owner against the Directory at least every 5 minutes, and at
@@ -86,11 +86,11 @@ the two settings.
   plus events); publishing the gateway's public port on the entry without sign-in;
   vendoring the gateway adapter; docs (EN + German operate docs).
 
-## Live test (cn-0001 + grethel.org)
+## Live test (lab server + public server)
 
 Test persons in the Directory: one in `ai`, one outside. In: sign in through
-opstend.grethel.org, sees only "My API keys", makes a key, `curl
-https://ai.grethel.org/v1/chat/completions` answers with a local model; a subscription
+opstend.example.org, sees only "My API keys", makes a key, `curl
+https://ai.example.org/v1/chat/completions` answers with a local model; a subscription
 model is refused; the shared key and an app key are refused on the public host;
 the rate limit answers 429. Then remove the person from `ai` in the Directory panel:
 the key is refused at once; remove another person directly in FreeIPA: refused within

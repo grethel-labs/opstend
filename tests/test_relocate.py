@@ -172,11 +172,11 @@ def test_the_preview_says_what_a_person_approves():
         w, "proxmox-lxc", from_runtime="podman", target_host_name="cn-0001",
         data_bytes=400_000_000, new_address="192.168.1.50", stateless=False,
         offered={"proxmox-lxc": "The Proxmox firewall of the data centre is off."},
-        name_in_directory="mqtt.grethel.org",
+        name_in_directory="mqtt.example.org",
     )  # fmt: skip
     assert shown["fits"] is False and shown["problems"]
     assert shown["downtime_s"] and shown["volumes"] and shown["old_copy"]["kept_days"] == 14
-    assert "It gets the name mqtt.grethel.org in the Directory." in shown["stays_reachable"]
+    assert "It gets the name mqtt.example.org in the Directory." in shown["stays_reachable"]
     assert any("ports on the host stay" in x for x in shown["stays_reachable"])
 
 
