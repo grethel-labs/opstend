@@ -56,6 +56,7 @@ export function WorkloadDetail({ id }: { id: string }) {
   const { data: panel } = useData<Panel>(`/api/workloads/${encodeURIComponent(id)}/panel`, []);
   // Settings and secrets: offered when the server has the endpoint (a 404 means a release without it).
   const config = useConfig(id);
+  const { data: hosts } = useData<{ id: string; name: string }[]>("/api/hosts", []);
   if (!data) return <Loading />;
   const w = data.workload;
   const base = `apps/${w.id}`;
@@ -67,6 +68,7 @@ export function WorkloadDetail({ id }: { id: string }) {
     ? `container:${w.host_id}:${w.id}-${w.services[0].name}` : null;
   const act = (action: string, extra: Record<string, unknown> = {}) => flow.start(() => api.post<Job>(`/api/workloads/${w.id}/actions`, { action, ...extra }));
   const sandbox = w.environment === "sandbox";
+  const leftOn = (g: Guest) => g.kind === "container" && g.host_id !== w.host_id;
   // Planned, never started: Stop, Restart and the checks mean nothing for it.
   const draft = w.state === "draft" && !w.started_at;
   const waitingJob = data.jobs.find((j) => WAITING.includes(j.state));
@@ -135,8 +137,17 @@ export function WorkloadDetail({ id }: { id: string }) {
         {w.host_id && data.host ? (
           <HostBox label={t("{name} runs at: {places}", { name: w.name, places: data.host.name })}
             host={{ key: "host", name: data.host.name, note: data.host.address, state: w.host_down ? { tone: "bad", word: t("Host is down") } : undefined, to: { id: `${base}/host`, path: `/hosts/${encodeURIComponent(w.host_id)}` } }}
-            inside={data.guests.map((g) => ({ key: g.id, name: g.name, note: g.image ?? undefined, state: { tone: guestTone(g.state), word: t(g.state) }, to: { id: `${base}/guests/${g.name}`, path: `/guests/${encodeURIComponent(g.id)}` } }))} />
+            inside={data.guests.filter((g) => !leftOn(g)).map((g) => ({ key: g.id, name: g.name, note: g.image ?? undefined, state: { tone: guestTone(g.state), word: t(g.state) }, to: { id: `${base}/guests/${g.name}`, path: `/guests/${encodeURIComponent(g.id)}` } }))} />
         ) : <p className="muted">{t("Not deployed yet.")}</p>}
+        {/* A host the application left (moved, or gone) may still list its containers. */}
+        {[...new Set(data.guests.filter(leftOn).map((g) => g.host_id))].map((old) => {
+          const name = hosts?.find((h) => h.id === old)?.name ?? old.replace(/^[a-z]+:/, "");
+          return (
+            <HostBox key={old} label={t("An old copy of {name} on {host}", { name: w.name, host: name })}
+              host={{ key: old, name, note: t("Old copy, not in use"), to: { id: `${base}/old/${name}/host`, path: `/hosts/${encodeURIComponent(old)}` } }}
+              inside={data.guests.filter((g) => g.host_id === old && leftOn(g)).map((g) => ({ key: g.id, name: g.name, note: g.image ?? undefined, to: { id: `${base}/old/${name}/${g.name}`, path: `/guests/${encodeURIComponent(g.id)}` } }))} />
+          );
+        })}
       </Section>
 
       {canAct && !draft && (
