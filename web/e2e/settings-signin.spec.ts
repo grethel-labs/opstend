@@ -74,3 +74,17 @@ test.describe("on a phone", () => {
     }
   });
 });
+
+test.describe("with a late answer", () => {
+  test.use({ serviceWorkers: "block" }); // what it fetches cannot be answered by a test in every browser
+
+  test("the page is not ready before the block about token rights is drawn", async ({ page: tab }) => {
+    await tab.route("**/api/tokens/settings", async (route) => {
+      await new Promise((done) => setTimeout(done, 1500));
+      await route.continue();
+    });
+    await settled(tab, "/settings?tab=general");
+    await tab.getByRole("tab", { name: "API access" }).click(); // no new page load: nothing to wait for but the page itself
+    expect((await index(tab)).map((e) => e.id)).toContain("api/token-rights");
+  });
+});

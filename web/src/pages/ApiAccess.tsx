@@ -2,7 +2,7 @@ import { useState } from "react";
 import { api } from "../api";
 import { Copy } from "../components/Copy";
 import { Loading } from "../components/ui";
-import { Button, Choice, Dialog, Field, Link, List, Section, Setting, State, Switch, Text, type ActionResult } from "../elements";
+import { Button, Choice, Dialog, Field, Link, List, Section, Setting, State, Switch, Text, type ActionResult, useHold } from "../elements";
 import { useCan, useData, useLang, useSession, useT, when, useTn } from "../lib";
 import { useSettings } from "./settings/draft";
 
@@ -231,8 +231,10 @@ export function ApiAccess() {
  * Only a person in the web app can change this, so a token never allows itself. */
 function TokenReach() {
   const t = useT();
-  const { entries } = useSettings();
-  const { data, reload } = useData<{ connection_codes_and_automation: boolean }>("/api/tokens/settings", []);
+  const { entries, error: listError } = useSettings();
+  const { data, reload, error: loadError } = useData<{ connection_codes_and_automation: boolean }>("/api/tokens/settings", []);
+  // Drawn only once both answers are there: until then the page is not ready.
+  useHold(!(data || loadError) || !(entries || listError));
   const [error, setError] = useState<string | null>(null);
   const entry = entries?.get("api/token-rights");
   if (!data || !entry) return null;
