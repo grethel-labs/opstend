@@ -190,6 +190,19 @@ worth having.
 - Advisories job "Mirror Ubuntu": find why it fails every 10 minutes and fix it in the
   advisories service or OpsTend, whichever is at fault; failures back off.
 
+### Part D, version 1.1: elements and drawings (2026-12-23)
+
+- Every part of a panel page is an element of the
+  [element system](design-element-system.md): `panel/<page>/<section>/<row or field>`.
+- A section may carry an `id`; without one its place on the page counts. `opstend panel
+  check` reports an `id` used twice on a page.
+- A table may say `draw: flow` or `draw: timeline` and which columns name a station
+  (`name`, `note`, `by`, `when`). The page draws the rows above the table.
+- Both are fields, not new section types. An earlier version refuses an adapter file that
+  uses them (`opstend panel check` says which version is needed) and reads stored adapters
+  strictly in places, so an adapter that uses them waits until every node has the feature
+  `panel-1-1`. The standard is [panels](reference/panels.md#version-11).
+
 ## Constraints
 
 - Code and comments in English; every user text in de/en/fr/it/es with tests; docs

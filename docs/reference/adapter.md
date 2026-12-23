@@ -132,7 +132,8 @@ services:
 
 `architectures`, `resources` and `devices` keep their meaning. An application that was
 installed keeps its requirements with it. While a node of an earlier version is in the
-fleet, an adapter that says any of this is not stored; update that node first.
+fleet, an adapter that says any of this is not stored; update that node first. The same
+holds for a panel that says `id` or `draw` ([panel 1.1](panels.md#version-11)).
 
 ## Fields
 
@@ -175,6 +176,7 @@ fleet, an adapter that says any of this is not stored; update that node first.
 
 | Field | Type | Default | Meaning |
 | --- | --- | --- | --- |
+| `id` | string |  | Names the section in links and for Zorec (panel 1.1); without one, its place on the page counts (1, 2, …) |
 | `type` | `actions` | **required** | `actions` |
 | `title` | string |  | A heading above the section, in English |
 | `actions` | list of Button | **required** | The buttons |
@@ -259,6 +261,7 @@ fleet, an adapter that says any of this is not stored; update that node first.
 
 | Field | Type | Default | Meaning |
 | --- | --- | --- | --- |
+| `id` | string |  | Names the section in links and for Zorec (panel 1.1); without one, its place on the page counts (1, 2, …) |
 | `type` | `facts` | **required** | `facts` |
 | `title` | string |  | A heading above the section, in English |
 | `source` | string | **required** | A read action whose data is an object |
@@ -274,6 +277,7 @@ fleet, an adapter that says any of this is not stored; update that node first.
 
 | Field | Type | Default | Meaning |
 | --- | --- | --- | --- |
+| `id` | string |  | Names the section in links and for Zorec (panel 1.1); without one, its place on the page counts (1, 2, …) |
 | `type` | `form` | **required** | `form` |
 | `title` | string |  | A heading above the section, in English |
 | `source` | string |  | A read action whose object fills the fields |
@@ -309,6 +313,7 @@ fleet, an adapter that says any of this is not stored; update that node first.
 
 | Field | Type | Default | Meaning |
 | --- | --- | --- | --- |
+| `id` | string |  | Names the section in links and for Zorec (panel 1.1); without one, its place on the page counts (1, 2, …) |
 | `type` | `link` | **required** | `link` |
 | `title` | string |  | A heading above the section, in English |
 | `label` | string | **required** | The link's text, in English |
@@ -494,12 +499,18 @@ fleet, an adapter that says any of this is not stored; update that node first.
 
 | Field | Type | Default | Meaning |
 | --- | --- | --- | --- |
+| `id` | string |  | Names the section in links and for Zorec (panel 1.1); without one, its place on the page counts (1, 2, …) |
 | `type` | `table` | **required** | `table` |
 | `title` | string |  | A heading above the section, in English |
 | `source` | string | **required** | A read action whose data is a list of objects |
 | `key` | string | **required** | The key that tells the rows apart |
 | `columns` | list of Column | **required** | The columns shown |
 | `row_actions` | list of RowAction |  | Buttons on every row |
+| `draw` | `flow` \\| `timeline` |  | Draw the rows above the table (panel 1.1): `flow`, stations in the order of the list, or `timeline`, what happened with the newest first |
+| `name` | string |  | With `draw`: the column that names each station |
+| `note` | string |  | With `draw`: a column with a few words beside the name |
+| `by` | string |  | With `draw`: in a flow, a column with what is said on the way there; in a timeline, a column that says `person` where a person did it |
+| `when` | string |  | With `draw: timeline`: the column with the time (ISO 8601) |
 
 ### Target
 

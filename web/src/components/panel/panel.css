@@ -1,0 +1,5 @@
+/* The column of buttons has its name for those who hear the page; nobody needs to see it. */
+[data-row-actions] th:last-child { clip-path: inset(50%); }
+@media (max-width: 860px) {
+  [data-row-actions] table.cards-sm td:last-child::before { content: none; }
+}

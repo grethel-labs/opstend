@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, Any
 
 from opstend.core.models import NodeState
 from opstend.i18n import tr
-from opstend.workloads import engines, ingress, pending, requirements, uses
+from opstend.workloads import engines, ingress, panel, pending, requirements, uses
 
 if TYPE_CHECKING:
     from opstend.runtime import Runtime
@@ -40,6 +40,11 @@ def _engine(data: dict[str, Any]) -> bool:
 
 def _setting_says(data: dict[str, Any], key: str) -> bool:
     return any(isinstance(s, dict) and s.get(key) for s in data.get("settings") or [])
+
+
+def _panel_1_1(data: dict[str, Any]) -> bool:
+    pages = (data.get("panel") or {}).get("pages") or []
+    return any(s.get("id") or s.get("draw") for p in pages for s in p.get("sections") or [])
 
 
 def _says_proxy(data: dict[str, Any]) -> bool:
@@ -148,6 +153,15 @@ def _kept() -> list[tuple[Callable[[dict[str, Any]], bool], str, Callable[[str],
             lambda names: tr(
                 "Update OpsTend on these nodes first: {names}. An older version would not keep "
                 "an application connected to the services it uses.",
+                names=names,
+            ),
+        ),
+        (
+            _panel_1_1,
+            panel.FEATURE,
+            lambda names: tr(
+                "Update OpsTend on these nodes first: {names}. An older version could not "
+                "read an adapter whose pages name their parts or draw a table.",
                 names=names,
             ),
         ),

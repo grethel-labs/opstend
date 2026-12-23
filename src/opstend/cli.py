@@ -400,6 +400,11 @@ def main(argv: list[str] | None = None) -> int:
             print(problem)
         if not problems:
             print("The panel is valid.")
+            if needed := panel.needs(Path(args.adapter)):
+                print(
+                    f"It uses panel 1.1 (a section id or draw): OpsTend {needed} or newer reads "
+                    "this file, an earlier one refuses it."
+                )
         return 1 if problems else 0
     if args.command == "verify-scanner":
         return _verify_scanner(args)

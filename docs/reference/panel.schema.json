@@ -6,6 +6,20 @@
       "additionalProperties": false,
       "description": "Buttons for changing actions; each asks for its input first.",
       "properties": {
+        "id": {
+          "anyOf": [
+            {
+              "pattern": "^[a-z0-9][a-z0-9-]{0,30}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Names the section in links and for Zorec (panel 1.1); without one, its place on the page counts (1, 2, \u2026)",
+          "title": "Id"
+        },
         "type": {
           "const": "actions",
           "description": "`actions`",
@@ -105,6 +119,20 @@
       "additionalProperties": false,
       "description": "Values with labels, read from one object.",
       "properties": {
+        "id": {
+          "anyOf": [
+            {
+              "pattern": "^[a-z0-9][a-z0-9-]{0,30}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Names the section in links and for Zorec (panel 1.1); without one, its place on the page counts (1, 2, \u2026)",
+          "title": "Id"
+        },
         "type": {
           "const": "facts",
           "description": "`facts`",
@@ -147,6 +175,20 @@
       "additionalProperties": false,
       "description": "Fields from the input schema of `submit`, filled with the current values.",
       "properties": {
+        "id": {
+          "anyOf": [
+            {
+              "pattern": "^[a-z0-9][a-z0-9-]{0,30}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Names the section in links and for Zorec (panel 1.1); without one, its place on the page counts (1, 2, \u2026)",
+          "title": "Id"
+        },
         "type": {
           "const": "form",
           "description": "`form`",
@@ -231,6 +273,20 @@
       "additionalProperties": false,
       "description": "The service's own interface, only through a publication of this application.",
       "properties": {
+        "id": {
+          "anyOf": [
+            {
+              "pattern": "^[a-z0-9][a-z0-9-]{0,30}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Names the section in links and for Zorec (panel 1.1); without one, its place on the page counts (1, 2, \u2026)",
+          "title": "Id"
+        },
         "type": {
           "const": "link",
           "description": "`link`",
@@ -375,6 +431,20 @@
       "additionalProperties": false,
       "description": "Rows read from a list of objects, with buttons per row.",
       "properties": {
+        "id": {
+          "anyOf": [
+            {
+              "pattern": "^[a-z0-9][a-z0-9-]{0,30}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Names the section in links and for Zorec (panel 1.1); without one, its place on the page counts (1, 2, \u2026)",
+          "title": "Id"
+        },
         "type": {
           "const": "table",
           "description": "`table`",
@@ -418,6 +488,79 @@
           "maxItems": 6,
           "title": "Row Actions",
           "type": "array"
+        },
+        "draw": {
+          "anyOf": [
+            {
+              "enum": [
+                "flow",
+                "timeline"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Draw the rows above the table (panel 1.1): `flow`, stations in the order of the list, or `timeline`, what happened with the newest first",
+          "title": "Draw"
+        },
+        "name": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.-]{0,63}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "With `draw`: the column that names each station",
+          "title": "Name"
+        },
+        "note": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.-]{0,63}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "With `draw`: a column with a few words beside the name",
+          "title": "Note"
+        },
+        "by": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.-]{0,63}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "With `draw`: in a flow, a column with what is said on the way there; in a timeline, a column that says `person` where a person did it",
+          "title": "By"
+        },
+        "when": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.-]{0,63}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "With `draw: timeline`: the column with the time (ISO 8601)",
+          "title": "When"
         }
       },
       "required": [
@@ -431,7 +574,7 @@
     }
   },
   "additionalProperties": false,
-  "description": "Pages the application brings into OpsTend's web app (panel v1).",
+  "description": "Pages the application brings into OpsTend's web app (panel v1.1).",
   "properties": {
     "texts": {
       "additionalProperties": {

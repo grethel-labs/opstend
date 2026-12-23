@@ -5,14 +5,17 @@ check service builders run in their own CI (`opstend panel check`).
 import copy
 import json
 from pathlib import Path
+from types import SimpleNamespace
 
 import jsonschema
 import pytest
 import yaml
 from pydantic import ValidationError
 
+from opstend import runtime
 from opstend.cli import main
-from opstend.workloads import panel
+from opstend.core.models import Node
+from opstend.workloads import holdback, panel, pending
 from opstend.workloads.catalog import Adapter
 
 FIXTURE = Path(__file__).parent / "fixtures" / "panel-adapter.yaml"
@@ -159,3 +162,109 @@ def test_a_table_key_need_not_be_a_shown_column():
     table["key"] = "dn"
     table["row_actions"][0]["args"] = {"uid": "dn"}
     assert panel.validate(Adapter.model_validate(doc)) == []
+
+
+def drawn() -> dict:
+    """The fixture with its table drawn as a flow and once more as a timeline (panel 1.1)."""
+    doc = data()
+    sections = doc["panel"]["pages"][0]["sections"]
+    table = sections[1]
+    sections[1] = {**table, "id": "way", "draw": "flow", "name": "uid", "by": "locked"}
+    sections.append({**table, "draw": "timeline", "name": "uid", "when": "locked"})
+    return doc
+
+
+def test_panel_1_1_draws_from_the_list_it_carries():
+    adapter = Adapter.model_validate(drawn())
+    assert panel.validate(adapter) == []
+    sections = panel.view(adapter, "de")["pages"][0]["sections"]
+    flow, timeline = sections[1], sections[-1]
+    assert flow["id"] == "way" and "id" not in timeline
+    assert flow["type"] == "table" and flow["draw"] == "flow" and flow["name"] == "uid"
+    assert flow["columns"][0]["label"] == "Benutzername"
+    assert timeline["when"] == "locked"
+    schema = json.loads(SCHEMA.read_text())
+    assert not list(jsonschema.Draft202012Validator(schema).iter_errors(drawn()["panel"]))
+
+
+def test_a_1_0_panel_is_stored_as_before():
+    """Earlier versions read stored adapters strictly: nothing new is written for a panel
+    that uses nothing new."""
+    dumped = Adapter.model_validate(data()).model_dump(mode="json")
+    new = {"id", "draw", "name", "note", "by", "when"}
+    assert not any(new & set(s) for p in dumped["panel"]["pages"] for s in p["sections"])
+
+
+def test_an_unknown_key_of_a_section_is_refused_strictly_and_skipped_leniently():
+    """How an earlier version meets the keys of 1.1: its strict reads refuse the adapter,
+    its `extra="ignore"` reads skip them and keep the section. So 1.1 waits until every node
+    knows it (`holdback`), and adds fields only, never a new section type."""
+    stored = Adapter.model_validate(data()).model_dump(mode="json")
+    newer = copy.deepcopy(stored)
+    for section in newer["panel"]["pages"][0]["sections"]:
+        section["from_the_future"] = "x"
+    with pytest.raises(ValidationError):
+        Adapter.model_validate(newer)
+    read = Adapter.model_validate(newer, extra="ignore").model_dump(mode="json")
+    assert read["panel"] == stored["panel"]
+
+
+@pytest.mark.parametrize(
+    ("change", "said"),
+    [
+        ({"name": "mail"}, "name is mail, which is not a column"),
+        ({"note": "mail"}, "note is mail, which is not a column"),
+        ({"name": None}, "draw needs name"),
+        ({"when": None}, "needs when"),
+        ({"draw": None}, "when needs draw"),
+    ],
+)
+def test_a_drawing_names_columns_of_its_list(change, said):
+    doc = drawn()
+    doc["panel"]["pages"][0]["sections"][-1].update(change)
+    assert said in refused(doc)
+
+
+@pytest.mark.parametrize("other", ["way", "1"])
+def test_section_ids_are_used_once(tmp_path, capsys, other):
+    """Also against the number a section without an id gets from its place."""
+    doc = drawn()
+    doc["panel"]["pages"][0]["sections"][-1]["id"] = other
+    assert f"the section id {other} is used twice" in refused(doc)
+    broken = tmp_path / "adapter.yaml"
+    broken.write_text(yaml.safe_dump(doc))
+    assert main(["panel", "check", str(broken)]) == 1
+    assert f"the section id {other} is used twice" in capsys.readouterr().out
+
+
+def test_panel_check_says_which_version_reads_1_1(tmp_path, capsys):
+    assert main(["panel", "check", str(FIXTURE)]) == 0
+    assert "1.1" not in capsys.readouterr().out
+    file = tmp_path / "adapter.yaml"
+    file.write_text(yaml.safe_dump(drawn()))
+    assert main(["panel", "check", str(file)]) == 0
+    assert f"OpsTend {panel.SINCE_1_1} or newer" in capsys.readouterr().out
+
+
+def test_the_guide_names_the_same_version_as_panel_check():
+    """The version is one constant; releases number themselves, so it is checked by hand
+    before the merge. The guide must not drift from it."""
+    guide = (SCHEMA.parent / "panels.md").read_text()
+    assert f"OpsTend {panel.SINCE_1_1} or newer" in guide
+
+
+def _fleet_of(*features):
+    nodes = [Node(id="b", name="node-b", address="10.0.0.2", features=list(features))]
+    return SimpleNamespace(demo=False, fleet=lambda: SimpleNamespace(nodes=lambda: nodes))
+
+
+@pytest.mark.parametrize("kind", ["adapter", pending.KIND])
+def test_a_1_1_panel_waits_until_every_node_knows_it(kind):
+    doc = Adapter.model_validate(drawn()).model_dump(mode="json")
+    put = {"op": "put", "kind": kind, "id": doc["id"], "data": doc}
+    with pytest.raises(holdback.HeldBack, match="node-b"):
+        holdback.hold_back(_fleet_of(), put)
+    holdback.hold_back(_fleet_of(panel.FEATURE), put)
+    plain = Adapter.model_validate(data()).model_dump(mode="json")
+    holdback.hold_back(_fleet_of(), {**put, "data": plain})
+    assert panel.FEATURE in runtime.FEATURES
