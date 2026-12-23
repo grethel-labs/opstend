@@ -70,8 +70,8 @@
   --zorec-mood-dark: #183747; --zorec-mood-dark-ink: #98def8;
 }
 .zorec-mascot[data-mood="approval"] {
-  --zorec-mood-light: #f3e5ff; --zorec-mood-light-ink: #673889;
-  --zorec-mood-dark: #382743; --zorec-mood-dark-ink: #edb9fd;
+  --zorec-mood-light: #fff3bf; --zorec-mood-light-ink: #172e32;
+  --zorec-mood-dark: #3b3515; --zorec-mood-dark-ink: #f7f8fa;
 }
 .zorec-mascot[data-mood="maintenance"] {
   --zorec-mood-light: #e1eafb; --zorec-mood-light-ink: #334c85;

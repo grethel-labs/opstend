@@ -1,0 +1,125 @@
+/* Zorec: the figure, the ground that says the mood, his place at the lower right. His loops are
+   the only ones in the app; look/motion.ts stops them while nobody sees the page. */
+.zorec-stands { flex: none; display: inline-grid; place-items: center; }
+.zorec-figure { width: 100%; height: 100%; overflow: visible; pointer-events: none; --z-shell: #0b7168; --z-line: #111827; --z-screen: #0b232a; --z-eye: #a4f2e3; --z-port: #b8e6fb; --z-paper: #ffffff; }
+.z-wash { fill: color-mix(in srgb, var(--z-shell) 82%, var(--z-screen)); }
+.z-shell { --rs: var(--z-line); --rf: var(--z-shell); --rw: 2.2; }
+.z-screen { --rs: var(--z-screen); --rf: var(--z-screen); --rw: 1.4; }
+.z-port { --rs: var(--z-port); --rf: var(--z-port); --rw: 1; }
+.z-eyes { fill: none; stroke: var(--z-eye); stroke-width: 3.5; stroke-linecap: round; stroke-linejoin: round; transform-origin: 32px 28px; translate: var(--zorec-gaze-x, 0) var(--zorec-gaze-y, 0); }
+.z-cable, .z-sign { --rs: var(--z-line); --rw: 2.2; fill: none; stroke: var(--z-line); stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+:is(.z-cable, .z-sign) .z-fill { fill: var(--z-paper); stroke: none; }
+.z-glass { fill: var(--z-port); fill-opacity: 0.55; stroke: none; }
+.z-ink { fill: var(--z-line); }
+.z-dot { fill: var(--z-line); stroke: none; }
+.z-body, .z-cable, .z-sign { transform-box: view-box; }
+.z-body { transform-origin: 32px 51px; }
+.z-cable { transform-origin: 46px 48px; }
+.z-gear { transform-box: fill-box; transform-origin: center; }
+
+/* --- the ground ------------------------------------------------------------------------- */
+.zorec-ground { --ground: var(--look-card); --ink: var(--look-accent); position: relative; isolation: isolate; flex: none; display: inline-grid; place-items: center; border-radius: 50%; }
+.zorec-drawn { --rs: var(--ink); --rf: color-mix(in srgb, var(--ink) 38%, var(--ground)); --rw: 2; position: absolute; z-index: -1; inset: 0; border-radius: 50%; }
+.zorec-drawn::before { content: ""; position: absolute; inset: 3px; border-radius: 50%; background: var(--ground); }
+.zorec-ground[data-edge="thin"] > .zorec-drawn { --rw: 1.1; }
+.zorec-ground[data-edge="double"] > .zorec-drawn { --rw: 2.4; }
+.zorec-ground[data-edge="dashed"] > .zorec-drawn .pen-stroke { stroke-dasharray: 7 6; }
+.zorec-ground[data-mood="sleepy"] { --ground: #edf0fb; --ink: #4c5985; }
+.zorec-ground[data-mood="approval"] { --ground: var(--look-note); --ink: var(--look-fg); }
+.zorec-ground[data-mood="working"] { --ground: #daf2fb; --ink: #165d78; }
+.zorec-ground[data-mood="maintenance"] { --ground: #e1eafb; --ink: #334c85; }
+.zorec-ground[data-mood="warning"] { --ground: #fff3cf; --ink: #78500c; }
+.zorec-ground[data-mood="critical"] { --ground: #ffe0e6; --ink: #94243a; }
+.zorec-ground[data-mood="offline"] { --ground: #e9edf2; --ink: #414e63; }
+.zorec-ground[data-mood="recovered"] { --ground: #e2f5e6; --ink: #226942; }
+.zorec-ground[data-mood="embarrassed"] { --ground: #fbe9f0; --ink: #843656; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    .zorec-figure { --z-shell: #2db8a8; --z-line: #e6f4f1; --z-paper: #12262b; }
+    .z-shell { --rs: #0b232a; }
+    .zorec-ground[data-mood="sleepy"] { --ground: #252b46; --ink: #d3dafa; }
+    .zorec-ground[data-mood="working"] { --ground: #183747; --ink: #98def8; }
+    .zorec-ground[data-mood="maintenance"] { --ground: #222f4b; --ink: #b6cdff; }
+    .zorec-ground[data-mood="warning"] { --ground: #392c22; --ink: #ffd378; }
+    .zorec-ground[data-mood="critical"] { --ground: #472934; --ink: #ffacb9; }
+    .zorec-ground[data-mood="offline"] { --ground: #292e3a; --ink: #bbc5d4; }
+    .zorec-ground[data-mood="recovered"] { --ground: #1d3930; --ink: #98edb3; }
+    .zorec-ground[data-mood="embarrassed"] { --ground: #432a37; --ink: #f6bed6; }
+  }
+}
+:root[data-theme="dark"] {
+  .zorec-figure { --z-shell: #2db8a8; --z-line: #e6f4f1; --z-paper: #12262b; }
+  .z-shell { --rs: #0b232a; }
+  .zorec-ground[data-mood="sleepy"] { --ground: #252b46; --ink: #d3dafa; }
+  .zorec-ground[data-mood="working"] { --ground: #183747; --ink: #98def8; }
+  .zorec-ground[data-mood="maintenance"] { --ground: #222f4b; --ink: #b6cdff; }
+  .zorec-ground[data-mood="warning"] { --ground: #392c22; --ink: #ffd378; }
+  .zorec-ground[data-mood="critical"] { --ground: #472934; --ink: #ffacb9; }
+  .zorec-ground[data-mood="offline"] { --ground: #292e3a; --ink: #bbc5d4; }
+  .zorec-ground[data-mood="recovered"] { --ground: #1d3930; --ink: #98edb3; }
+  .zorec-ground[data-mood="embarrassed"] { --ground: #432a37; --ink: #f6bed6; }
+}
+@media (forced-colors: active) { .zorec-ground { border: 2px solid CanvasText; } .zorec-ground[data-edge="dashed"] { border-style: dashed; } .zorec-ground[data-edge="double"] { border: 4px double CanvasText; } }
+
+/* --- his place ---------------------------------------------------------------------------- */
+.zorec-fab { position: fixed; z-index: 40; right: max(20px, env(safe-area-inset-right)); bottom: max(20px, env(safe-area-inset-bottom)); display: grid; place-items: center; padding: 0; border: 0; border-radius: 50%; background: none; cursor: pointer; transition: translate var(--t-mid) var(--e-out), scale var(--t-fast) var(--e-out); }
+.zorec-fab:active { scale: 0.95; }
+@media (hover: hover) { .zorec-fab:hover { translate: 0 -2px; } }
+@media (max-width: 699px) { .zorec-fab { right: max(12px, env(safe-area-inset-right)); bottom: calc(12px + var(--bar-height)); } }
+
+/* --- how he moves -------------------------------------------------------------------------- */
+.z-eyes { animation: z-blink 5.2s infinite; }
+[data-pose="calm"] .z-body { animation: z-breathe 4.6s ease-in-out infinite; }
+[data-pose="calm"] .z-port { animation: z-port 13s ease-in-out infinite; }
+[data-pose="waves"] .z-cable { animation: z-wave 0.9s ease-in-out infinite alternate; }
+[data-pose="listens"] .z-body { animation: z-lean 2.4s ease-in-out infinite alternate; }
+[data-pose="listens"] .z-sign { animation: z-pulse 1.2s ease-in-out infinite alternate; }
+.z-dot { animation: z-dot 1.4s infinite; }
+.z-dot.second { animation-delay: 0.2s; }
+.z-dot.third { animation-delay: 0.4s; }
+[data-pose="looks-up"] .z-eyes { animation: z-scan 2.2s ease-in-out infinite; }
+[data-pose="looks-up"] .z-cable { animation: z-sweep 2.2s ease-in-out infinite; }
+[data-pose="points"] .z-cable { animation: z-poke 1.1s ease-in-out infinite alternate; }
+[data-pose="waits"] .z-body { animation: z-nod 2.8s ease-in-out infinite; }
+[data-pose="waits"] .z-sign { animation: z-lift 2.8s ease-in-out infinite; }
+[data-pose="works"] .z-body { animation: z-bob 0.7s ease-in-out infinite alternate; }
+.z-gear { animation: z-spin 3.2s linear infinite; }
+.z-gear.back { animation-direction: reverse; animation-duration: 2.1s; }
+[data-pose="checks"] .z-eyes { animation: z-scan 3s ease-in-out infinite; }
+[data-pose="done"] .z-body { animation: z-hop 0.9s cubic-bezier(0.3, 1.6, 0.6, 1) 2; }
+.z-spark { animation: z-pulse 0.8s ease-in-out infinite alternate; }
+[data-pose="problem"] .z-body { animation: z-shake 0.5s 1; }
+[data-pose="problem"] .z-sign { animation: z-pulse 0.9s ease-in-out infinite alternate; }
+[data-pose="offline"] .z-cable { animation: z-dangle 2.6s ease-in-out infinite alternate; }
+[data-pose="offline"] .z-eyes { animation: none; opacity: 0.55; }
+[data-pose="own-mistake"] .z-body { animation: z-shrink 2.2s ease-in-out infinite alternate; }
+[data-pose="own-mistake"] .z-sign { animation: z-fall 1.8s ease-in infinite; }
+[data-pose="looks-away"] .z-body { animation: z-turn 0.5s ease-out 1 both; }
+[data-pose="looks-away"] .z-eyes { animation: none; }
+[data-pose="maintenance"] .z-sign { animation: z-wrench 1.2s ease-in-out infinite alternate; transform-origin: 46px -14px; }
+[data-pose="dozes"] .z-body { animation: z-breathe 5.5s ease-in-out infinite; }
+[data-pose="dozes"] .z-eyes { animation: none; }
+.z-z { animation: z-rise 3s infinite; }
+.z-z.second { animation-delay: 1s; }
+@keyframes z-blink { 0%, 93%, 100% { transform: scaleY(1); } 96% { transform: scaleY(0.12); } }
+@keyframes z-breathe { 50% { transform: scale(1.025, 0.975); } }
+@keyframes z-port { 0%, 88%, 100% { opacity: 1; } 92% { opacity: 0.35; } 96% { opacity: 1; } 98% { opacity: 0.35; } }
+@keyframes z-wave { from { transform: rotate(-9deg); } to { transform: rotate(12deg); } }
+@keyframes z-lean { to { transform: rotate(4deg); } }
+@keyframes z-pulse { from { opacity: 0.45; } to { opacity: 1; } }
+@keyframes z-dot { 0%, 60%, 100% { opacity: 0.25; } 30% { opacity: 1; } }
+@keyframes z-scan { 0%, 100% { transform: translateX(-4px); } 50% { transform: translateX(4px); } }
+@keyframes z-sweep { 0%, 100% { transform: rotate(8deg); } 50% { transform: rotate(-10deg); } }
+@keyframes z-poke { to { transform: translate(2.5px, -3px); } }
+@keyframes z-nod { 0%, 70%, 100% { transform: rotate(0); } 80% { transform: rotate(4deg); } 90% { transform: rotate(-2deg); } }
+@keyframes z-lift { 0%, 70%, 100% { transform: translateY(0); } 82% { transform: translateY(-3px); } }
+@keyframes z-bob { to { transform: translateY(-2.5px); } }
+@keyframes z-spin { to { transform: rotate(360deg); } }
+@keyframes z-hop { 0%, 100% { transform: translateY(0) scale(1); } 20% { transform: translateY(0) scale(1.08, 0.9); } 55% { transform: translateY(-9px) scale(0.95, 1.06); } }
+@keyframes z-shake { 25% { transform: translateX(-3px) rotate(-3deg); } 75% { transform: translateX(3px) rotate(3deg); } }
+@keyframes z-dangle { from { transform: rotate(-7deg); } to { transform: rotate(9deg); } }
+@keyframes z-shrink { to { transform: scale(0.93) translateY(1px); } }
+@keyframes z-fall { 0% { transform: translateY(-3px); opacity: 0; } 30% { opacity: 1; } 100% { transform: translateY(9px); opacity: 0; } }
+@keyframes z-turn { from { transform: rotate(8deg); } }
+@keyframes z-wrench { to { transform: rotate(-22deg); } }
+@keyframes z-rise { 0% { opacity: 0; transform: translate(-3px, 5px); } 40% { opacity: 1; } 100% { opacity: 0; transform: translate(4px, -6px); } }

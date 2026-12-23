@@ -21,4 +21,5 @@ export { Link } from "./controls/Link";
 export { NavLink } from "./controls/NavLink";
 export { Setting } from "./controls/Setting";
 export { Switch } from "./controls/Switch";
+export { ZorecButton } from "./controls/ZorecButton";
 export { Tabs, type TabItem } from "./controls/Tabs";

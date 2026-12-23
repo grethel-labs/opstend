@@ -4,3 +4,7 @@
 .typed-later { visibility: hidden; }
 .typed-whole { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 @media print { .typed-later { visibility: visible; } }
+
+/* the same inside an element that holds more than plain text (typing.ts) */
+::highlight(look-untyped) { color: transparent; text-decoration-color: transparent; }
+[data-untyped] { opacity: 0; }

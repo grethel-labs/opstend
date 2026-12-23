@@ -18,6 +18,8 @@ export const SHAPES = {
   box: (g, w, h, o) => [g.rectangle(2, 2, w - 4, h - 4, o)],
   pill: (g, w, h, o) => [g.path(rounded(2, 2, w - 4, h - 4, h), o)],
   circle: (g, w, h, o) => [g.ellipse(w / 2, h / 2, w - 3, h - 3, o)],
+  /** The second stroke inside a circle. */
+  "inner-circle": (g, w, h, o) => [g.ellipse(w / 2, h / 2, w - 12, h - 12, o)],
   /** The divider under a row. */
   row: (g, w, h, o) => [g.line(4, h - 1, w - 4, h - 1, o)],
   /** The edge above a bar at the bottom. */

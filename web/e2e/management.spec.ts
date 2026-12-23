@@ -358,7 +358,7 @@ test("Zorec's face follows what happens", async ({ page }) => {
   const corner = page.getByRole("button", { name: "Ask Zorec" });
   // The demo has open problems: the corner button says so with its face.
   await expect(corner).toHaveAttribute("data-mood", /^(critical|warning|offline)$/);
-  await expect(corner.locator("svg.zorec-mascot")).toHaveAttribute("data-mood", /critical|warning|offline/);
+  await expect(corner.locator(".zorec-figure")).toHaveAttribute("data-pose", /^(problem|offline)$/);
   await corner.click();
   const face = page.getByTestId("zorec-gesture");
   await expect(face).toHaveAttribute("data-gesture", /listening|setup/);
