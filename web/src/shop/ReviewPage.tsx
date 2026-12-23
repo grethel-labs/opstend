@@ -52,6 +52,7 @@ export function ReviewPage({ workload, review: id }: { workload: string; review:
         <Pill state={r.state === "passed" || r.state === "taken_over" ? "ok" : r.state === "failed" || r.state === "taken_back" ? "failed" : r.state === "waits" ? "warning" : "unknown"}>{verdict[r.state]}</Pill>
       </div>
       {problem && <div className="banner warn small">{problem}</div>}
+      {r.note && <div className="banner small">{r.note}</div>}
       {r.reasons.map((x) => <div key={x.text} className="banner warn small">{x.text}</div>)}
       {again && <ReviewAgain workload={workload} cancelled={again} canAct={canAct} onStarted={() => { reload(); reloadVersions(); }} />}
 

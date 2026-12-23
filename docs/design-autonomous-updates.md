@@ -209,6 +209,13 @@ true category (fixes or newer versions); the policy approves it by a narrow rule
 of the rule `autonomous` even where that category waits for approval, while the kill
 switch, the budgets, the cooldowns and the window of the category still apply. Where the
 category only reports, nothing is taken over and the review waits (reason `observe`).
+A waiting review is decided again by the rules, without a new trial, when a signed-in person
+switches on, on the application's page, the rule that lifts **every** reason it waits for
+(*also new major versions*, *also when it may do more*, or *also fixes with a marked line in
+their notes* for a line only the keyword rules marked). With another reason left it keeps
+waiting for that one. The report and the audit log say who switched what. A token, Zorec or
+another AI changes no waiting review, and switching a rule off takes nothing back.
+
 A cancelled review is not made again by itself; the program's page and its report offer
 *Review again*.
 
@@ -271,6 +278,7 @@ taken back, waits for you (on by default).
                                 # "manual_step"|"new_setting"|"finding"|"no_trial"|"observe"|
                                 # "failed_trial"|"failed_check"|"failed_probe"|"moved"|"rebuilt"|"other"
   job: str|null, scheduled_for: str|null, created_at, updated_at,
+  note?: str,                   # what a rule switched on later did to it
   category?: "patch"|"upgrade" }  # the policy category of its takeover, when known
 ```
 

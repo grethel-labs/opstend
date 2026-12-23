@@ -116,6 +116,7 @@ export type ReviewStep = {
   ended_at: string | null;
 };
 export type Review = {
+  note?: string;
   id: string;
   workload: string;
   kind: Update["kind"];

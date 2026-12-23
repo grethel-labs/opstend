@@ -80,6 +80,7 @@ from opstend.workloads.models import (
 )
 from opstend.workloads.plan import candidates, isolation_summary, reservations
 from opstend.workloads.ports import Listener, read_listeners
+from opstend.workloads.reviews import again as review_again
 from opstend.workloads.reviews import rules as review_rules
 from opstend.workloads.updates import AppUpdates
 
@@ -1630,6 +1631,7 @@ def routes(
             rt, s, body.updates, options, w.update_options,
             in_person=review_rules.in_person(request, s),
         )  # fmt: skip
+        before, in_person = w.update_options, review_rules.in_person(request, s)
         w.updates, w.update_options = body.updates, options
         await rt.write(
             {"op": "put", "kind": "workload", "id": w.id, "data": w.model_dump(mode="json")}
@@ -1640,6 +1642,8 @@ def routes(
             f"workload/{w.id}",
             detail={"updates": body.updates, "options": options.model_dump()},
         )
+        if in_person:
+            await review_again.switched_on(rt, w, before, s.user)
         return versions_of(w)
 
     @app.put("/api/workloads/{workload_id}/backup-policy")

@@ -5747,6 +5747,7 @@
  "{first} {rest}": "{first} {rest}",
  "{first} {second}": "{first} {second}",
  "{first}, {rest}": "{first}, {rest}",
+ "{first}, {second}": "{first}, {second}",
  "{first}; {rest}": "{first}; {rest}",
  "{free} GB free for containers, {needed} GB needed": "{free} GB libres para contenedores, se necesitan {needed} GB",
  "{free} of {size} free": "{free} de {size} libres",
@@ -5906,6 +5907,8 @@
  "{name} signed in, but none of their groups has a role in OpsTend.": "{name} inició sesión, pero ninguno de sus grupos tiene un rol en OpsTend.",
  "{name} still answers at {address} as this controller. Restore it only when that machine is switched off for good: stop OpsTend there or switch it off, then try again.": "{name} todavía responde en {address} como este controlador. Restáuralo solo cuando esa máquina esté apagada para siempre: detén OpsTend allí o apágala y vuelve a intentarlo.",
  "{name} still answers through the entry.": "{name} sigue respondiendo a través de la entrada.",
+ "{name} switched on {rules}, so the review was decided again, without a new trial.": "{name} activó {rules}, por lo que la revisión se decidió de nuevo, sin una nueva prueba.",
+ "{name} switched on {rules}. The review still waits for another reason; you can install this version with “Update”.": "{name} activó {rules}. La revisión sigue esperando por otro motivo; puedes instalar esta versión con «Actualizar».",
  "{name} uses its emergency path": "{name} está usando su vía de emergencia",
  "{name} waits for you to open its emergency path": "{name} espera a que abras su vía de emergencia",
  "{name} waits for your approval for {alias}.": "{name} espera tu aprobación para {alias}.",
@@ -6121,5 +6124,6 @@
  "{workload} unloads {old}, then loads {new} with the profile {profile}. The AI does not answer for about one to two minutes. If {new} does not load, {old} is loaded again": "{workload} descarga {old} de la memoria y luego carga {new} con el perfil {profile}. La IA no responde durante uno o dos minutos. Si {new} no se carga, {old} se vuelve a cargar",
  "{workload}: {action}": "{workload}: {action}",
  "{workload}: {effect}": "{workload}: {effect}",
- "“All traffic” was narrowed to your local networks ({networks}), so the host keeps its own internet connection.": "«Todo el tráfico» se ha limitado a tus redes locales ({networks}), para que el host conserve su propia conexión a internet."
+ "“All traffic” was narrowed to your local networks ({networks}), so the host keeps its own internet connection.": "«Todo el tráfico» se ha limitado a tus redes locales ({networks}), para que el host conserve su propia conexión a internet.",
+ "“{rule}”": "«{rule}»"
 }

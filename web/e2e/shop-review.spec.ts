@@ -66,3 +66,10 @@ test("a cancelled review of a version no longer offered has nothing to start", a
   await expect(page.getByRole("heading", { name: /Zorec's report/ })).toBeVisible();
   await expect(page.getByRole("button", { name: "Review again" })).toHaveCount(0);
 });
+
+test("the report says what a rule switched on later did", async ({ page }) => {
+  await api(page, review({ state: "waits", reasons: [{ text: "Its images have new security findings.", kind: "finding" }], scheduled_for: null,
+    note: "olga switched on “Also new major versions”. The review still waits for another reason." }));
+  await page.goto("/#/apps/ai/updates/ai%3A1.7.0");
+  await expect(page.getByText("The review still waits for another reason.")).toBeVisible();
+});
