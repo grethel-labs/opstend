@@ -16,6 +16,8 @@ const SIZES = [
 ];
 // The answers changed here have to reach the page past its cache.
 test.use({ serviceWorkers: "block" });
+// A page may still be fetching through a route when its test ends.
+test.afterEach(({ page }) => page.unrouteAll({ behavior: "ignoreErrors" }));
 const nav = (page: Page, name: string) => page.getByRole("navigation", { name });
 const areaLinks = (page: Page) => page.locator('[data-el^="nav/"][data-kind="link"]');
 const search = (page: Page) => page.getByRole("searchbox", { name: "Search", exact: true });

@@ -9,6 +9,8 @@ import { settled } from "./pages";
 declare const page: NonNullable<Window["page"]>; // in the browser
 
 test.use({ serviceWorkers: "block" });
+// A page may still be fetching through a route when its test ends.
+test.afterEach(({ page }) => page.unrouteAll({ behavior: "ignoreErrors" }));
 
 const APP = "/apps/mqtt-broker?tab=config";
 const step = (kind: string, target: string, more: object = {}) => ({ kind, target, value: "", label: "", action: "", changes: false, ...more });

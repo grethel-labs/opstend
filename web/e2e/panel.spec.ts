@@ -1,6 +1,9 @@
 import { expect, test, type Page } from "@playwright/test";
 import { violations } from "./pages";
 
+// A page may still be fetching through a route when its test ends.
+test.afterEach(({ page }) => page.unrouteAll({ behavior: "ignoreErrors" }));
+
 // The demo's push service (ntfy) brings its own pages (panel v1): what they show comes
 // from its read commands, and what they change is a job with the service's own preview.
 

@@ -35,6 +35,7 @@ async function change(page: Page, method: "PUT" | "POST", path: string, data: un
   await expect.poll(async () => (await read(page, `/api/jobs/${job.id}`)).job.state).toBe("succeeded");
 }
 test.afterEach(async ({ page }) => {
+  await page.unrouteAll({ behavior: "ignoreErrors" }); // a page may still be fetching through one
   const { policy: rules, options } = before.rule;
   await change(page, "PUT", "/api/policy", before.policy);
   await change(page, "PUT", "/api/apps/update-default", { policy: rules, options });

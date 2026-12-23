@@ -47,3 +47,12 @@ test("only the old components for pages that have not moved leave an element out
   const without = all.filter((file) => /\bid=\{null\}/.test(readFileSync(join(WEB, "src", file), "utf8")));
   expect(without.sort()).toEqual(["components/Copy.tsx", "components/ui.tsx"]);
 });
+
+// A route that fetches the real answer may still be at it when its test ends; unless the
+// routes are removed, the test then fails with "Response has been disposed".
+test("a spec that fetches inside a route removes its routes", () => {
+  const specs = readdirSync(join(WEB, "e2e"), { recursive: true, encoding: "utf8" }).filter((file) => file.endsWith(".spec.ts"));
+  const text = (file: string) => readFileSync(join(WEB, "e2e", file), "utf8");
+  const left = specs.filter((file) => /\b(route|r)\.fetch\(/.test(text(file)) && !/afterEach\([\s\S]{0,200}?unrouteAll\(/.test(text(file)));
+  expect(left.sort()).toEqual([]);
+});
