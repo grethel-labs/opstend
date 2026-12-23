@@ -2,6 +2,8 @@ import { expect, test } from "@playwright/test";
 import { overview } from "./shop-fixtures";
 
 test.use({ serviceWorkers: "block" });
+// A page may still be fetching through a route when its test ends.
+test.afterEach(({ page }) => page.unrouteAll({ behavior: "ignoreErrors" }));
 
 /** A rule is put forward in the band at the bottom. The server is answered in these tests, so no job. */
 async function saveRule(page: import("@playwright/test").Page) {

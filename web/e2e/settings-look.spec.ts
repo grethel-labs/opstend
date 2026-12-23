@@ -1,6 +1,9 @@
 import { expect, test, type Page } from "@playwright/test";
 import { settled, sticksOut } from "./pages";
 
+// A page may still be fetching through a route when its test ends.
+test.afterEach(({ page }) => page.unrouteAll({ behavior: "ignoreErrors" }));
+
 // The settings pages drawn from the server's description of them (design-element-system.md,
 // section 9): the list and the pages are compared in both directions, and what a person reads
 // about a change stands where they changed it, also on a phone. Nothing here is approved.
@@ -117,7 +120,9 @@ test.describe("on a phone", () => {
 
   test("what came of a change is said where it was made, in sight", async ({ page: tab }) => {
     await settled(tab, "/settings?tab=automation");
-    await tab.getByLabel("Duration (minutes)").fill("135");
+    // A setting no other file changes: on the shared demo a newer job for the same setting
+    // withdraws the one that waits.
+    await tab.getByLabel("Cooldown (min)").fill("135");
     const band = tab.getByRole("region", { name: "Unsaved changes" });
     await band.getByRole("button", { name: "Save", exact: true }).click();
     await tab.getByRole("dialog").getByRole("button", { name: "Cancel" }).click();

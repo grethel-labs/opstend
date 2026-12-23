@@ -4,6 +4,8 @@ import { approveChange } from "./pages";
 // Systems in the new look: a machine is a box with what runs on it.
 // What a test puts in the place of an answer must reach the page.
 test.use({ serviceWorkers: "block" });
+// A page may still be fetching through a route when its test ends.
+test.afterEach(({ page }) => page.unrouteAll({ behavior: "ignoreErrors" }));
 
 const hostRow = (page: Page, name: string) => page.locator(".host-row", { has: page.getByRole("link", { name, exact: true }) });
 const sideways = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
