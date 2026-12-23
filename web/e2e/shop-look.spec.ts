@@ -142,6 +142,7 @@ test("300 programs: the list is there quickly and nothing outside the screen is 
 });
 
 test("the pages of the shop name every control once, and looking or typing changes nothing", async ({ page }) => {
+  test.slow(); // the page is opened anew for every control that only looks or drafts, and there are many
   const sent: string[] = [];
   page.on("request", (r) => { if (r.method() !== "GET" && !r.url().includes("/api/zorec")) sent.push(`${r.method()} ${r.url()}`); });
   for (const path of ["/apps", "/apps/program/speech", "/apps/system", "/apps/sources"]) {
