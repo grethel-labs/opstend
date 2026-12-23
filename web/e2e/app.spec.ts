@@ -574,9 +574,11 @@ test("an application says what happens when its host is gone", async ({ page }) 
   const choice = page.locator('select[name="recovery-policy"]');
   await expect(choice).toHaveValue("ask");
   await choice.selectOption("automatic");
+  await page.getByRole("button", { name: "Save" }).click();
   await approveChange(page);
   await expect(choice).toHaveValue("automatic");
   await choice.selectOption("ask");
+  await page.getByRole("button", { name: "Save" }).click();
   await approveChange(page);
 });
 

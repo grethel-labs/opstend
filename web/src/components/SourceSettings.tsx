@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { api } from "../api";
+import { Button, SaveBand, Setting, Switch, type ActionResult } from "../elements";
 import { useCan, useData, useT } from "../lib";
 
 type Kind = "github" | "registry" | "docker-hub";
@@ -14,73 +15,93 @@ export function SourceSettings({ open = false }: { open?: boolean }) {
   const [tokens, setTokens] = useState<Record<string, string>>({});
   const [clear, setClear] = useState<string[]>([]);
   const [message, setMessage] = useState("");
+  const [problem, setProblem] = useState("");
   useEffect(() => { if (data) setSources(data.sources); }, [data]);
   if (!data || !sources) return null;
 
-  function change(index: number, update: Partial<Source>) {
-    setSources((all) => (all ?? []).map((s, i) => (i === index ? { ...s, ...update } : s)));
-  }
-
-  async function save() {
+  const change = (id: string, update: Partial<Source>) => {
     setMessage("");
+    setSources((all) => (all ?? []).map((s) => (s.id === id ? { ...s, ...update } : s)));
+  };
+  const changed = (JSON.stringify(sources) !== JSON.stringify(data.sources) ? 1 : 0)
+    + Object.values(tokens).filter(Boolean).length + clear.length;
+  const discard = () => { setSources(data.sources); setTokens({}); setClear([]); setProblem(""); };
+
+  async function save(): Promise<ActionResult> {
+    setMessage("");
+    setProblem("");
     try {
       await api.put("/api/catalog/sources", { sources, tokens, clear_tokens: clear });
       setTokens({});
       setClear([]);
       setMessage(t("Saved."));
       reload();
+      return { ok: true };
     } catch (e) {
-      setMessage((e as Error).message);
+      const reason = (e as Error).message;
+      setProblem(reason);
+      return { ok: false, reason };
     }
   }
 
   const kinds: Record<Kind, string> = { github: t("GitHub organisation"), registry: t("Container images"), "docker-hub": t("Docker Hub namespace") };
-  const fresh = (kind: Kind): Source => ({ id: `${kind === "docker-hub" ? "hub" : kind}-${sources.length + 1}`, kind, enabled: true, follow: true, owner: "", topic: data.topic, images: [] });
+  // A new source gets the first number nobody has, so that no two share an id.
+  const fresh = (kind: Kind): Source => {
+    const prefix = kind === "docker-hub" ? "hub" : kind;
+    let n = 1;
+    while (sources.some((s) => s.id === `${prefix}-${n}`)) n++;
+    return { id: `${prefix}-${n}`, kind, enabled: true, follow: true, owner: "", topic: data.topic, images: [] };
+  };
+  const off = !isAdmin && t("Only administrators can change this.");
 
   return (
     <details className="small" data-testid="catalog-sources" open={open || undefined}>
       <summary>{t("Sources ({count})", { count: sources.filter((s) => s.enabled).length })}</summary>
       <p className="muted">{t("GitHub: repositories with the topic, read at their latest release. Container images: the adapter their labels point at (label {label}, or integration/opstend/adapter.yaml in the commit they were built from). Docker Hub: every image of the namespace that points at an adapter.", { label: data.label })}</p>
       <p className="muted">{t("Looking connects to {hosts} and to the registries the images name. A GitHub token is optional: it raises GitHub's limit and is sent only to api.github.com.", { hosts: data.hosts.join(", ") })}</p>
-      {sources.map((source, index) => (
-        <fieldset key={index} className="stack source-box" disabled={!isAdmin}>
-          <div className="row">
-            <label className="row"><input type="checkbox" checked={source.enabled} onChange={(e) => change(index, { enabled: e.target.checked })} />{source.id}</label>
-            <span className="muted">{kinds[source.kind]}</span>
-            {isAdmin && <button type="button" className="btn small" onClick={() => setSources(sources.filter((_, i) => i !== index))}>{t("Remove")}</button>}
-          </div>
-          <label className="choice" data-testid="source-follow"><input type="checkbox" checked={source.follow !== false} onChange={(e) => change(index, { follow: e.target.checked })} />
-            <span><b>{t("Follow new releases")}</b><span className="muted">{t("Approved services of this source are taken over in their new version by themselves; a version that may do more waits for an administrator.")}</span></span></label>
-          {source.kind !== "registry" && (
-            <label className="lbl">{source.kind === "github" ? t("Organisation or user") : t("Namespace")}
-              <input className="field" value={source.owner} maxLength={39} onChange={(e) => change(index, { owner: e.target.value.trim() })} />
-            </label>
-          )}
-          {source.kind === "github" && (
-            <>
-              <label className="lbl">{t("Topic")}<input className="field" value={source.topic} maxLength={50} onChange={(e) => change(index, { topic: e.target.value.trim() })} /></label>
-              <label className="lbl">{source.has_token ? t("GitHub token (stored; enter a new one to replace it)") : t("GitHub token (optional)")}
-                <input className="field" type="password" autoComplete="off" value={tokens[source.id] ?? ""} onChange={(e) => setTokens({ ...tokens, [source.id]: e.target.value })} />
-              </label>
-              {source.has_token && <label className="row"><input type="checkbox" checked={clear.includes(source.id)} onChange={(e) => setClear(e.target.checked ? [...clear, source.id] : clear.filter((x) => x !== source.id))} />{t("Remove the stored token")}</label>}
-            </>
-          )}
-          {source.kind === "registry" && (
-            <label className="lbl">{t("Image repositories, one per line (e.g. ghcr.io/owner/name)")}
-              <textarea className="field" rows={3} value={source.images.join("\n")} onChange={(e) => change(index, { images: e.target.value.split("\n").map((x) => x.trim()).filter(Boolean) })} />
-            </label>
-          )}
-        </fieldset>
-      ))}
+      {sources.map((source) => {
+        const base = `sources/${source.id}`;
+        return (
+          <fieldset key={source.id} className="stack source-box">
+            <div className="row">
+              <Switch id={`${base}/enabled`} name={source.id} on={source.enabled} disabled={off} onChange={(enabled) => change(source.id, { enabled })} />
+              <span className="muted">{kinds[source.kind]}</span>
+              {isAdmin && <Button id={`${base}/remove`} name={t("Remove")} small effect="draft" onPress={async () => { setSources(sources.filter((s) => s.id !== source.id)); return { ok: true }; }} />}
+            </div>
+            <Switch id={`${base}/follow`} name={t("Follow new releases")} data-testid="source-follow" on={source.follow !== false} disabled={off} onChange={(follow) => change(source.id, { follow })}>
+              <span><b>{t("Follow new releases")}</b><span className="muted">{t("Approved services of this source are taken over in their new version by themselves; a version that may do more waits for an administrator.")}</span></span>
+            </Switch>
+            {source.kind !== "registry" && (
+              <Setting id={`${base}/owner`} name={source.kind === "github" ? t("Organisation or user") : t("Namespace")} type="text" value={source.owner} disabled={off}
+                onChange={(owner) => change(source.id, { owner: owner.trim().slice(0, 39) })} />
+            )}
+            {source.kind === "github" && (
+              <>
+                <Setting id={`${base}/topic`} name={t("Topic")} type="text" value={source.topic} disabled={off} onChange={(topic) => change(source.id, { topic: topic.trim().slice(0, 50) })} />
+                <Setting id={`${base}/token`} name={source.has_token ? t("GitHub token (stored; enter a new one to replace it)") : t("GitHub token (optional)")} type="secret" disabled={off}
+                  typed={tokens[source.id] ?? ""} onTyped={(value) => setTokens({ ...tokens, [source.id]: value })} />
+                {source.has_token && <Switch id={`${base}/clear-token`} name={t("Remove the stored token")} on={clear.includes(source.id)} disabled={off}
+                  onChange={(yes) => setClear(yes ? [...clear, source.id] : clear.filter((x) => x !== source.id))} />}
+              </>
+            )}
+            {source.kind === "registry" && (
+              <Setting id={`${base}/images`} name={t("Image repositories, one per line (e.g. ghcr.io/owner/name)")} type="list" value={source.images} disabled={off}
+                onChange={(images) => change(source.id, { images })} />
+            )}
+          </fieldset>
+        );
+      })}
       {isAdmin && (
         <div className="row wrap">
           {(["github", "registry", "docker-hub"] as Kind[]).map((kind) => (
-            <button key={kind} type="button" className="btn small" onClick={() => setSources([...sources, fresh(kind)])}>{t("Add: {kind}", { kind: kinds[kind] })}</button>
+            <Button key={kind} id={`sources/add-${kind}`} name={t("Add: {kind}", { kind: kinds[kind] })} small effect="draft"
+              onPress={async () => { setSources([...sources, fresh(kind)]); return { ok: true }; }} />
           ))}
-          <button type="button" className="btn small primary" onClick={() => void save()}>{t("Save sources")}</button>
         </div>
       )}
-      {message && <p className="small">{message}</p>}
+      {message && changed === 0 && <p className="small" role="status">{message}</p>}
+      <SaveBand id="sources/band" changes={changed} save={t("Save sources")} onSave={save} onDiscard={discard}
+        status={problem && changed > 0 ? <span className="banner warn small">{problem}</span> : undefined} />
     </details>
   );
 }
