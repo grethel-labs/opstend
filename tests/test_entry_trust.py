@@ -226,7 +226,7 @@ async def test_another_certificate_is_a_finding_and_a_job_for_a_person():
     status = world.stored(PUB)["status"]
     assert "another certificate" in status["error"]
     [item] = trust.wanted(world.store, CATALOG)
-    assert item["ask"] is True, "never trusted by itself"
+    assert item["ask"] is True and "Only a person" in item["rule"], "never trusted by itself"
     assert BOX.fingerprint[:23] in item["title"] and NEXT.fingerprint[:23] in item["title"]
     [step] = item["steps"]
     assert step.params["trust"]["fingerprint"] == NEXT.fingerprint
@@ -282,7 +282,8 @@ async def test_opstends_own_new_certificate_is_known_from_its_file(tmp_path):
     try:
         await service.observe(world.ctx, force=True)
         [item] = trust.wanted(world.store, CATALOG)
-        assert item["ask"] is False, "the policy decides"
+        assert item["ask"] is False and "rule" not in item, "the policy decides"
+        assert "new web certificate" in item["reason"]
         file.write_text(BOX.pem)  # what answers is not what the file holds
         await service.observe(world.ctx, force=True)
         [item] = trust.wanted(world.store, CATALOG)
@@ -349,7 +350,7 @@ def test_the_preview_says_how_the_target_is_checked(client, monkeypatch):  # noq
     assert refused.status_code == 422 and "choose explicitly" in json.dumps(refused.json())
 
 
-def test_an_approval_names_the_certificate_and_no_route_changes_a_waiting_job(client):  # noqa: F811
+def test_an_approval_stands_for_the_whole_document_and_no_route_changes_a_waiting_job(client):  # noqa: F811
     from opstend.core.jobs import Job
 
     body = {**GUEST, "access": ["10.20.0.0/16"], "upstream_https": True}
@@ -360,8 +361,14 @@ def test_an_approval_names_the_certificate_and_no_route_changes_a_waiting_job(cl
     engine = client.rt.engine
     job: Job = engine.get(made["id"])
     assert engine.preview_matches(job)
-    job.steps[0].params["document"]["upstream_trust"]["name"] = "someone.example.org"
-    assert not engine.preview_matches(job), "the approval would be refused"
+    document = job.steps[0].params["document"]
+    for changed in (
+        {"upstream_trust": {**document["upstream_trust"], "name": "someone.example.org"}},
+        {"hostname": "other.workshop.example"},
+        {"endpoint": {**document["endpoint"], "port": 22}},
+    ):
+        job.steps[0].params["document"] = {**document, **changed}
+        assert not engine.preview_matches(job), "the approval would be refused"
     changing = {
         (method, route.path)
         for route in client.app.routes

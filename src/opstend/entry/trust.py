@@ -402,6 +402,12 @@ def wanted(store: Store, adapters: dict[str, Any]) -> list[dict[str, Any]]:
                 "who answers there",
                 **what,
             )
+        elif trust.own and found is not None and found.own:
+            why = tr(
+                "OpsTend has a new web certificate, known from its file on this node, and the "
+                "entry still checks {hostname} against the old one",
+                hostname=pub.hostname,
+            )
         else:
             why = tr(
                 "{target} behind {hostname} shows another certificate than the confirmed one, "
@@ -434,6 +440,11 @@ def wanted(store: Store, adapters: dict[str, Any]) -> list[dict[str, Any]]:
                 "target is checked"
             )
         else:
+            if item["ask"]:
+                item["rule"] = tr(
+                    "Only a person can tell whether this is the right one, so it waits for your "
+                    "approval, whatever the automation settings say"
+                )
             item["steps"] = [
                 Step(
                     action="publication.target_certificate",

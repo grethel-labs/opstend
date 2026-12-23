@@ -310,7 +310,8 @@ approve: only you can tell that it is the right machine.
 - **Another certificate later:** the entry refuses it at once, and the name answers 502.
   OpsTend shows it as a finding and prepares the job that confirms the new certificate. That
   job always waits for a person. The exception is OpsTend's own web certificate: the node
-  knows a new one from its own file, so your automation settings decide.
+  knows a new one from its own file, so your automation settings decide. OpsTend looks every
+  five minutes; until then the name answers 502.
 - **Published before this check existed:** the name goes on as it was, unchecked, and
   OpsTend prepares the job that turns the check on.
 - **Not checked** stays possible: choose it when publishing, or under **Target** on the
