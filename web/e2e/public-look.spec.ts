@@ -193,3 +193,17 @@ test("the arrows of the way are seen in every entry, the last one too", async ({
     for (const stroke of await arrows.evaluateAll((all) => all.map((path) => getComputedStyle(path).stroke))) expect(stroke, name).not.toBe("rgba(0, 0, 0, 0)");
   }
 });
+
+test("Zorec may check a name, which only reads, and then reads what was found", async ({ page }) => {
+  await open(page);
+  await page.getByTestId("publish").click();
+  await page.locator('input[name="publish-hostname"]').fill("a.workshop.example");
+  const button = (await index(page)).find((e) => e.id === "public/publish/check")!;
+  expect(button.actions.map((a) => a.effect)).toEqual(["look"]);
+  const sent: string[] = [];
+  page.on("request", (r) => { if (r.method() !== "GET") sent.push(`${r.method()} ${new URL(r.url()).pathname}`); });
+  expect(await page.evaluate((id) => window.page!.invoke(id, "press"), button.id)).toMatchObject({ ok: true });
+  await expect(page.getByTestId("publish-preflight")).toBeVisible();
+  expect(sent).toEqual(["POST /api/publications/preflight"]);
+  expect(await said(page, "public/publish/")).toContain("passed");
+});

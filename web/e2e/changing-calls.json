@@ -14,6 +14,7 @@
   },
   "groups": {
     "reads": [
+      "POST /api/publications/preflight",
       "POST /api/workloads/preview"
     ],
     "job": [
@@ -200,7 +201,6 @@
       "POST /api/onboarding/scan",
       "POST /api/proxmox/firewall/{}/check",
       "POST /api/proxmox/preflight",
-      "POST /api/publications/preflight",
       "POST /api/push/test",
       "POST /api/security/scan",
       "POST /api/storage/locations/{}/check",

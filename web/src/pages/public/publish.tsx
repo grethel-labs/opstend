@@ -89,7 +89,7 @@ function AddEntry({ workload, ports, managed, start }: { workload: string; ports
       {checks && <Preflight id={`${id}/checks`} checks={checks} testid="preflight" />}
       {error && <Warning id={`${id}/check-problem`} name={t("Check the name")} said={error} alert />}
       <div className="row public-actions">
-        <Button id={`${id}/check`} name={t("Check the name")} effect="change" by="person" call="POST /api/publications/preflight" disabled={!name && t("Type a host name first.")} onPress={() => check({ hostname: name, certificate })} />
+        <Button id={`${id}/check`} name={t("Check the name")} effect="look" disabled={!name && t("Type a host name first.")} onPress={() => check({ hostname: name, certificate })} />
         <Button id={`${id}/prepare`} name={t("Prepare")} look="primary" effect="change" submit disabled={!name && t("Type a host name first.")} onPress={prepare} />
         <Button id={`${id}/cancel`} name={t("Cancel")} effect="look" onPress={() => setOpen(false)} />
       </div>
@@ -226,7 +226,7 @@ export function PublishDialog({ preset, managed, onClose, start }: { preset?: Pu
           {checks && <Preflight id={`${id}/checks`} checks={checks} testid="publish-preflight" />}
           {error && <Warning id={`${id}/check-problem`} name={t("Check the name")} said={error} alert />}
           <div className="row public-actions">
-            <Button id={`${id}/check`} name={t("Check the name")} effect="change" by="person" call="POST /api/publications/preflight" disabled={!name && t("Type a host name first.")} onPress={checkName} />
+            <Button id={`${id}/check`} name={t("Check the name")} effect="look" disabled={!name && t("Type a host name first.")} onPress={checkName} />
             <Button id={`${id}/prepare`} name={t("Prepare")} look="primary" effect="change" submit disabled={missing || unconfirmed} onPress={prepare} />
             <Button id={`${id}/cancel`} name={t("Cancel")} effect="look" onPress={onClose} />
           </div>

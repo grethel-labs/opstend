@@ -131,3 +131,37 @@ def test_for_a_public_name_only_that_name_and_its_address_are_asked(client, monk
     assert "hello.workshop.example" in looked_up
     assert connected and {address for address, _ in connected} == {PUBLIC}
     assert stored(rt) == before
+
+
+@pytest.mark.usefixtures("quiet")
+def test_the_check_of_a_name_before_publishing_only_asks(client, monkeypatch):  # noqa: F811
+    """`POST /api/publications/preflight` is in `reads` too: it looks up the name, knocks at
+    the entry's address and says what it found. No job, no audit entry, nothing stored."""
+    rt = client.rt
+    looked_up: list[str] = []
+    connected: list[str] = []
+
+    def getaddrinfo(name: str, port: Any, family: int = 0, *a: Any, **kw: Any) -> list[Any]:
+        looked_up.append(name)
+        return (
+            [(family, socket.SOCK_STREAM, 6, "", (PUBLIC, 0))] if family == socket.AF_INET else []
+        )
+
+    def connect(_self: Any, address: Any) -> None:
+        connected.append(address[0])
+        raise ConnectionRefusedError
+
+    ctx = rt.entry_ctx
+    monkeypatch.setattr(rt, "entry_ctx", lambda: dataclasses.replace(ctx(), live=True))
+    monkeypatch.setattr(socket, "getaddrinfo", getaddrinfo)
+    monkeypatch.setattr(socket.socket, "connect", connect)
+    monkeypatch.setattr(socket.socket, "connect_ex", connect)
+    before = stored(rt), rt.audit.entries(limit=100_000), client.get("/api/jobs").json()
+    body = {"hostname": "new.workshop.example", "certificate": "acme"}
+    target = {**body, "kind": "guest", "guest": "pve:home:101", "port": 8096}
+    for asked in (body, target):
+        answer = client.post("/api/publications/preflight", json=asked)
+        assert answer.status_code == 200, answer.text
+    assert "new.workshop.example" in looked_up
+    assert set(connected) <= {PUBLIC}
+    assert (stored(rt), rt.audit.entries(limit=100_000), client.get("/api/jobs").json()) == before
