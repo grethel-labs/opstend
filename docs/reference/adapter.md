@@ -132,7 +132,8 @@ services:
 
 `architectures`, `resources` and `devices` keep their meaning. An application that was
 installed keeps its requirements with it. While a node of an earlier version is in the
-fleet, an adapter that says any of this is not stored; update that node first.
+fleet, an adapter that says any of this is not stored; update that node first. The same
+holds for a panel that says `id` or `draw` ([panel 1.1](panels.md#version-11)).
 
 ## Fields
 

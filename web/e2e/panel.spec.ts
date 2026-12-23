@@ -134,6 +134,15 @@ test.describe("what a service can send besides", () => {
     expect(all.filter((e) => e.kind === "row" && e.parent === "panel/topics/2")).toHaveLength(50);
   });
 
+  test("a slash in a row's key does not make it the button of another row", async ({ page: tab }) => {
+    await tab.route("**/api/workloads/push/panel/data/topics", (route) =>
+      route.fulfill({ json: { data: [{ topic: "a", closed: true }, { topic: "a/topic-close", closed: false }] } }));
+    await tab.goto("/#/apps/push?tab=topics");
+    await expect(tab.locator('[data-el="panel/topics/2/a%2Ftopic-close"]')).toBeAttached();
+    await expect(tab.locator('[data-el="panel/topics/2/a/topic-close"]')).toHaveRole("button");
+    expect(await tab.evaluate(() => page.twice())).toEqual([]);
+  });
+
   test("two rows of one name get two elements", async ({ page: tab }) => {
     await tab.route("**/api/workloads/push/panel/data/topics", (route) =>
       route.fulfill({ json: { data: [{ topic: "a", closed: true }, { topic: "a", closed: false }] } }));

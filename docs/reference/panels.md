@@ -156,9 +156,8 @@ the first 30 rows; the table has all of them.
 
 **Which OpsTend reads it.** A file that uses `id` or `draw` needs OpsTend 1.121.0 or newer:
 earlier versions read adapter files strictly and refuse keys they do not know.
-`opstend panel check` says so. An adapter that is already stored in a fleet is read by an
-earlier version (for example after going back a version) without the new keys: it shows the
-plain table.
+`opstend panel check` says so. In a fleet, such an adapter is not stored while a node of an
+earlier version is in it; update that node first.
 
 **Formats** of `items` and `columns`: `text` (default), `bool` (yes/no), `number`,
 `datetime` (an ISO 8601 text), `bytes` (a number of bytes), `list` (a list of strings).

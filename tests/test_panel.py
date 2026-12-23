@@ -192,18 +192,18 @@ def test_a_1_0_panel_is_stored_as_before():
     assert not any(new & set(s) for p in dumped["panel"]["pages"] for s in p["sections"])
 
 
-def test_an_earlier_version_reads_a_stored_1_1_panel_as_plain_tables():
-    """Stored adapters and definitions are read with `extra="ignore"`: a node of an earlier
-    version skips what 1.1 adds and is left with the tables of 1.0. That holds as long as
-    1.1 adds fields only, never a new section type."""
-    stored = Adapter.model_validate(drawn()).model_dump(mode="json")
-    sections = stored["panel"]["pages"][0]["sections"]
-    assert {s["type"] for s in sections} == {"facts", "table", "form", "actions", "link"}
-    old = copy.deepcopy(stored)
-    for s in old["panel"]["pages"][0]["sections"]:
-        for key in ("id", "draw", "name", "note", "by", "when"):
-            s.pop(key, None)
-    assert Adapter.model_validate(old).panel is not None
+def test_an_unknown_key_of_a_section_is_refused_strictly_and_skipped_leniently():
+    """How an earlier version meets the keys of 1.1: its strict reads refuse the adapter,
+    its `extra="ignore"` reads skip them and keep the section. So 1.1 waits until every node
+    knows it (`holdback`), and adds fields only, never a new section type."""
+    stored = Adapter.model_validate(data()).model_dump(mode="json")
+    newer = copy.deepcopy(stored)
+    for section in newer["panel"]["pages"][0]["sections"]:
+        section["from_the_future"] = "x"
+    with pytest.raises(ValidationError):
+        Adapter.model_validate(newer)
+    read = Adapter.model_validate(newer, extra="ignore").model_dump(mode="json")
+    assert read["panel"] == stored["panel"]
 
 
 @pytest.mark.parametrize(

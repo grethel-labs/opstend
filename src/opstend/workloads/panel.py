@@ -31,6 +31,8 @@ FORMAT = (
     "`bytes` or `list` (a list of strings)"
 )
 TITLE = "A heading above the section, in English"
+# In a node's feature list: it reads the keys of panel 1.1.
+FEATURE = "panel-1-1"
 # The release that brought panel 1.1.
 SINCE_1_1 = "1.121.0"
 SECTION_ID = (

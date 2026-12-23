@@ -565,8 +565,8 @@ recommendation, which holds unless the coordinator says otherwise:
 3. **Panel v1.1.** Drawing a flow or a timeline is new in the
    [panel standard](design-publishing-and-panels.md). Built as additive fields of a table
    (`draw`), as version 1.1: a panel that sends only 1.0 changes nothing. An earlier
-   OpsTend refuses an adapter *file* that uses 1.1; an adapter already stored in the fleet
-   is read without the new fields and shows the plain table. Package 4 builds the renderer
+   OpsTend refuses an adapter *file* that uses 1.1, and a fleet stores such an adapter only
+   once every node reads it. Package 4 builds the renderer
    and writes the addition to the standard in the same pull request, so text and code
    cannot drift; package 14 only checks that the guide for services names it.
 4. **Forced colours.** Recommendation: in forced colours the pen is switched off: no

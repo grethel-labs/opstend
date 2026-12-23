@@ -198,10 +198,10 @@ worth having.
   check` reports an `id` used twice on a page.
 - A table may say `draw: flow` or `draw: timeline` and which columns name a station
   (`name`, `note`, `by`, `when`). The page draws the rows above the table.
-- Both are fields, not new section types, so that an adapter stored in the fleet is still
-  read by an earlier version, which shows the plain table. An earlier version refuses an
-  adapter *file* that uses them; `opstend panel check` says which version is needed. The
-  standard is [panels](reference/panels.md#version-11).
+- Both are fields, not new section types. An earlier version refuses an adapter file that
+  uses them (`opstend panel check` says which version is needed) and reads stored adapters
+  strictly in places, so an adapter that uses them waits until every node has the feature
+  `panel-1-1`. The standard is [panels](reference/panels.md#version-11).
 
 ## Constraints
 

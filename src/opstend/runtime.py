@@ -165,6 +165,7 @@ from opstend.workloads import (
     locations,
     operations,
     outside,
+    panel,
     panel_run,
     proxmox_repos,
     redefine,
@@ -232,6 +233,7 @@ FEATURES = [
     ingress.PROXY_FEATURE,
     HASH_FEATURE,
     entry_paths.FEATURE,
+    panel.FEATURE,
 ]
 if tlsgroups.hybrid_available():
     FEATURES.append(tlsgroups.FEATURE)

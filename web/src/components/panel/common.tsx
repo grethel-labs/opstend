@@ -59,11 +59,11 @@ export function useAgreed() {
 }
 
 /** The short name of each thing from the data; a second one of the same name gets a number, so
- * that no two elements carry one id. */
+ * that no two elements carry one id. A "/" in it would read as the next step of the id. */
 export function distinct<T>(items: readonly T[], nameOf: (item: T, place: number) => string) {
   const seen = new Map<string, number>();
   return new Map(items.map((item, place) => {
-    const name = nameOf(item, place);
+    const name = nameOf(item, place).replaceAll("/", "%2F");
     const times = (seen.get(name) ?? 0) + 1;
     seen.set(name, times);
     return [item, times === 1 ? name : `${name}#${times}`] as const;
