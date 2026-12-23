@@ -1,0 +1,9 @@
+/* Public access: the way of a request above what is known about it. */
+.public-entry .drawing { margin: 2px 0 4px; }
+.public-name { overflow-wrap: anywhere; }
+.public-actions, .public-seen, .public-groups { flex-wrap: wrap; }
+.public-set { border: none; padding: 0; margin: 0; min-width: 0; }
+.public-path { flex-wrap: wrap; align-items: flex-end; }
+.public-path > .ask-for { flex: 1 1 10rem; min-width: 0; }
+[data-el="public/entries"] .line, [data-el="public/setting/entries"] .line { display: block; padding: 0; }
+.public-image { flex: 1 1 100%; }
