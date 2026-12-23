@@ -35,8 +35,10 @@ for (const [width, height] of SIZES)
     await page.keyboard.press("Enter");
     await expect(zorec(page)).toBeVisible();
     await expect(box(page)).toBeFocused();
+    await expect(zorec(page)).not.toHaveAttribute("data-enter");
     await expect(page.locator(".zorec-fab")).toHaveCount(0); // never two of him
-    await expect.poll(() => zorec(page).evaluate((node) => { const b = node.getBoundingClientRect(); return b.left >= 0 && b.right <= innerWidth && b.top >= 0 && b.bottom <= innerHeight; })).toBe(true);
+    const sides = await zorec(page).evaluate((node) => { const b = node.getBoundingClientRect(); return [b.left, b.top, innerWidth - b.right, innerHeight - b.bottom]; });
+    expect(Math.min(...sides), `room at the four sides: ${sides}`).toBeGreaterThan(-0.5);
     expect((await smallTargets(page)).filter(({ what }) => !what.startsWith("0"))).toEqual([]);
     expect((await sticksOut(page)).out).toEqual([]);
     await page.keyboard.press("Escape");
