@@ -96,7 +96,7 @@ function Channel({ entries, reload }: { entries: Map<string, Entry>; reload: () 
         </div>
       )}
       {field("language", { field: "notifications-language", options: (entries.get(at("language"))?.limits.options ?? []).map((o) => ({ value: String(o.value), name: LANGUAGES.find((l) => l.code === o.value)?.name ?? o.label })) })}
-      {field("app-address", { field: "notifications-app-url" })}
+      {field("app-address", { field: "notifications-app-url", help: t("For example {url}", { url: window.location.origin }) })}
       {field("scheduled-updates", { field: "notifications-scheduled-updates" })}
       {field("approve/links", {
         field: "notifications-approve-links",

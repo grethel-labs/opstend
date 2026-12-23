@@ -66,11 +66,33 @@ test("the kill switch is stopped by a person only: Zorec does not press it", asy
 test("values that are read are in the index: the state, the risk and the reboot sentence", async ({ page: tab }) => {
   await settled(tab, "/settings?tab=automation");
   const value = (id: string) => tab.evaluate(async (i) => { await page.ready(); return page.find(i)?.value; }, id);
-  expect(await value("automation/kill-switch")).toBe("Automation is active");
+  // Another file on the same demo pauses the automation for a moment: either is said.
+  expect(["Automation is active", "Automation is paused"]).toContain(await value("automation/kill-switch"));
   expect(await value("automation/security/reboot")).toContain("proposed for the maintenance window");
   expect(await select(tab, "automation/security/timing", "in_window")).toMatchObject({ ok: false }); // a setting is set
   expect(await set(tab, "automation/security/timing", "in_window")).toEqual({ ok: true });
   expect(await value("automation/security/risk")).toContain("a flaw that attackers already use");
+});
+
+test("the token of the channel is typed by a person, sent apart, and never shown to Zorec", async ({ page: tab }) => {
+  await settled(tab, "/settings?tab=notifications");
+  let sent: { changes: Record<string, unknown>; secrets: Record<string, string> } | null = null;
+  // Answered here: nothing is prepared on the demo the other tests share.
+  await tab.route("**/api/settings/changes", (route) => { sent = route.request().postDataJSON(); return route.fulfill({ status: 409, json: { detail: "Nothing would change." } }); });
+  await tab.locator('input[name="notifications-token"]').fill("not-a-real-token");
+  const band = tab.getByRole("region", { name: "Unsaved changes" });
+  await expect(band).toContainText("1 change, not saved");
+  expect(await tab.evaluate(async () => { await page.ready(); return JSON.stringify(page.index()); })).not.toContain("not-a-real-token");
+  await band.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(band).toContainText("Nothing would change.");
+  expect(sent!.secrets).toEqual({ "notifications/token": "not-a-real-token" });
+  expect(JSON.stringify(sent!.changes)).not.toContain("not-a-real-token");
+  await expect(tab.locator('input[name="notifications-token"]')).toHaveValue("not-a-real-token");
+});
+
+test("the address of the app says which one it would be", async ({ page: tab }) => {
+  await settled(tab, "/settings?tab=notifications");
+  await expect(tab.locator('[data-el="notifications/app-address"]')).toContainText(new URL(tab.url()).origin);
 });
 
 test.describe("on a phone", () => {

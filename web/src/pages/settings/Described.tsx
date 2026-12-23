@@ -2,6 +2,7 @@
 // cannot: the heading it stands under, a sentence for a choice, a picture of a way to choose.
 import type { ReactNode } from "react";
 import { Setting, type Option } from "../../elements";
+import { useT } from "../../lib";
 import type { Draft, Entry } from "./draft";
 
 type Props = {
@@ -31,6 +32,7 @@ function chosen(entry: Entry, text: string) {
 }
 
 export function Described({ draft, id, under, options, look, disabled, field, name, help, after, ...data }: Props) {
+  const t = useT();
   const entry = draft.entries.get(id);
   if (!entry) return null;
   const value = draft.value(id);
@@ -44,7 +46,9 @@ export function Described({ draft, id, under, options, look, disabled, field, na
     // "" stands for none: a browser's menu knows only texts.
     case "choice": return <Setting {...common} type="choice" look={look} options={offered} value={String(value ?? "")} onChange={(v) => { draft.set(id, chosen(entry, v)); after?.(v); }} />;
     case "list": return <Setting {...common} type="list" options={entry.limits.options ? offered : undefined} value={(value ?? []) as string[]} onChange={(v) => draft.set(id, v)} />;
-    case "secret": return <Setting {...common} type="secret" set={entry.set ?? undefined} typed={draft.secrets[id]} onTyped={(v) => draft.setSecret(id, v)} />;
+    // The box stays empty: what is stored is never shown, and left empty it stays.
+    case "secret": return <Setting {...common} type="secret" set={entry.set ?? undefined} typed={draft.secrets[id] ?? ""} onTyped={(v) => draft.setSecret(id, v)}
+      origin={entry.set ? t("A value is stored. Left empty, it stays.") : undefined} />;
     case "number": return options
       ? <Setting {...common} type="choice" look={look} options={options} value={String(value ?? "")} onChange={(v) => draft.set(id, v)} />
       : <Setting {...common} type="number" value={String(value ?? "")} onChange={(v) => draft.set(id, v)} />;

@@ -144,6 +144,7 @@
  "A test path must be tcp or start with /": "Un chemin de test doit être tcp ou commencer par /",
  "A trial on this host is still running or being cleaned up.": "Un essai est en cours ou en cours de nettoyage sur cet hôte.",
  "A value is not empty and has at most 4096 characters.": "Une valeur n'est pas vide et compte au plus 4096 caractères.",
+ "A value is stored. Left empty, it stays.": "Une valeur est enregistrée. Laissé vide, elle est conservée.",
  "A virtual machine or container": "Une machine virtuelle ou un conteneur",
  "A vulnerability data service is in use already.": "Un service de données de vulnérabilités est déjà utilisé.",
  "A vulnerability data service that OpsTend runs": "Un service de données de vulnérabilités géré par OpsTend",
