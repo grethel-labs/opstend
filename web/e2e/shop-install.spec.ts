@@ -5,6 +5,8 @@ import { settled } from "./pages";
 // sit and what flows, the way on is a bar at the bottom, and after the start the list is back.
 
 test.use({ serviceWorkers: "block" });
+// A page may still be fetching through a route when its test ends.
+test.afterEach(({ page }) => page.unrouteAll({ behavior: "ignoreErrors" }));
 
 const index = (page: Page) => page.evaluate(async () => { await window.page!.ready(); return window.page!.index(); });
 const next = (page: Page) => page.getByRole("button", { name: "Next" });

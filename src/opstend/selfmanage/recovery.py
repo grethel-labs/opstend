@@ -135,16 +135,23 @@ def places(
 
 
 def short(c: Candidate) -> Any:
-    """Why a host does not take it, for an incident: free memory and CPU in whole numbers,
+    """Why a host does not take it, for an incident: what is not yet promised, in whole numbers,
     so that the text does not change with every look at the host."""
     texts = []
     for check in c.checks:
         if check["outcome"] not in requirements.BLOCKING:
             continue
         if check["kind"] == "memory":
-            texts.append(tr("only {free} GB of memory free", free=max(c.free_memory_mb, 0) // 1024))
+            texts.append(
+                tr(
+                    "only {free} GB of memory not yet promised to applications",
+                    free=max(c.free_memory_mb, 0) // 1024,
+                )
+            )
         elif check["kind"] == "cpu":
-            texts.append(tr("only {free} CPU free", free=int(max(c.free_cpu, 0))))
+            texts.append(
+                tr("only {free} CPU not yet promised to applications", free=int(max(c.free_cpu, 0)))
+            )
         else:
             texts.append(check["text"])
     return i18n.joined(texts)

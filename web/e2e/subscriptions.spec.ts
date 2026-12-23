@@ -5,6 +5,8 @@ import { all, mine, viewerView } from "./subscriptions-fixtures";
 import type { Subscriptions } from "../src/subscriptions/model";
 
 test.use({ serviceWorkers: "block" });
+// A page may still be fetching through a route when its test ends.
+test.afterEach(({ page }) => page.unrouteAll({ behavior: "ignoreErrors" }));
 
 type Mock = { list: Subscriptions; own: Subscriptions; sent: { method: string; path: string; body: unknown }[]; fail?: { status: number; detail: string } };
 

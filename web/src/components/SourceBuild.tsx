@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { api } from "../api";
+import { Button, Fact, Facts, Link, SaveBand, Section, Setting, Switch, type ActionResult } from "../elements";
 import { useCan, useT, useTn } from "../lib";
-import { Card } from "./ui";
 
 /** Where an adapter's images are built from, when it builds any from source. */
 export type SourceBuildSpec = { repository: string; commit: string; version: string | null; egress_hosts: string[] };
@@ -39,36 +39,35 @@ export function SourceBuildCard({ adapterId, build, built, onSaved }: { adapterI
   const t = useT();
   const tn = useTn();
   const isAdmin = useCan("admin");
-  const [text, setText] = useState<string | null>(null);
+  const [hosts, setHosts] = useState<string[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [extended, setExtended] = useState(false);
-  async function askLicenses(imageId: string) {
+  const base = `catalog/${adapterId}/build`;
+  const changed = hosts !== null && hosts.join("\n") !== build.egress_hosts.join("\n") ? 1 : 0;
+  async function call(work: () => Promise<unknown>): Promise<ActionResult> {
     setError(null);
     try {
-      await api.post(`/api/images/${encodeURIComponent(imageId)}/licenses`, { extended, deny: [] });
+      await work();
       onSaved();
+      return { ok: true };
     } catch (e) {
-      setError(String((e as Error).message));
+      const reason = String((e as Error).message);
+      setError(reason);
+      return { ok: false, reason };
     }
   }
-  async function save() {
-    setError(null);
-    try {
-      const hosts = (text ?? "").split(/[\s,]+/).map((h) => h.trim()).filter(Boolean);
-      await api.put(`/api/catalog/${encodeURIComponent(adapterId)}/build-hosts`, { hosts });
-      setText(null);
-      onSaved();
-    } catch (e) {
-      setError(String((e as Error).message));
-    }
-  }
+  const askLicenses = (imageId: string) => call(() => api.post(`/api/images/${encodeURIComponent(imageId)}/licenses`, { extended, deny: [] }));
+  const save = () => call(async () => {
+    await api.put(`/api/catalog/${encodeURIComponent(adapterId)}/build-hosts`, { hosts: (hosts ?? []).flatMap((h) => h.split(/[\s,]+/)).filter(Boolean) });
+    setHosts(null);
+  });
   return (
-    <Card title={t("Built from source")} sub={t("OpsTend builds the image itself on the host it goes to, sealed in: no access to the host or your network, only the hosts below through its outbound proxy.")}>
-      <div className="table-wrap" tabIndex={0}><table><tbody>
-        <tr><td className="muted">{t("Source")}</td><td className="mono" style={{ overflowWrap: "anywhere" }}><a href={`${build.repository}/tree/${build.commit}`} target="_blank" rel="noreferrer">{sourceLine(build)}</a></td></tr>
-        <tr><td className="muted">{t("The build may reach")}</td><td style={{ overflowWrap: "anywhere" }}>{build.egress_hosts.join(", ") || t("Nothing")}</td></tr>
+    <Section id={base} name={t("Built from source")} sub={t("OpsTend builds the image itself on the host it goes to, sealed in: no access to the host or your network, only the hosts below through its outbound proxy.")}>
+      <Facts>
+        <Fact id={`${base}/source`} name={t("Source")} value={sourceLine(build)}><Link id={`${base}/source/open`} name={sourceLine(build)} href={`${build.repository}/tree/${build.commit}`} look="plain" /></Fact>
+        <Fact id={`${base}/reach`} name={t("The build may reach")} value={build.egress_hosts.join(", ") || t("Nothing")} />
         {built.map((b) => (
-          <tr key={b.image_id}><td className="muted">{t("Image built")}</td><td style={{ overflowWrap: "anywhere" }}>
+          <Fact key={b.image_id} id={`${base}/image-${b.image_id.slice(7, 19)}`} name={t("Image built")} value={b.image_id.slice(0, 19)}>
             <span className="mono">{b.image_id.slice(0, 19)}</span>
             {" · "}{t("reached: {hosts}", { hosts: b.reached.join(", ") || t("Nothing") })}
             {b.components !== null && <>{" · "}{tn("{count} component", "{count} components", b.components)}</>}
@@ -86,19 +85,14 @@ export function SourceBuildCard({ adapterId, build, built, onSaved }: { adapterI
                   + ": " + Object.entries(b.licenses.counts ?? {}).filter(([, n]) => n > 0).map(([c, n]) => `${c} ${n}`).join(", ")
                 : t("License report incomplete: {reason}", { reason: b.licenses.reason ?? "" })
               : t("No license report")}
-            {isAdmin && <> <button className="btn ghost" onClick={() => askLicenses(b.image_id)}>{t("Make a license report")}</button></>}
-          </td></tr>
+            {isAdmin && <> <Button id={`${base}/image-${b.image_id.slice(7, 19)}/licenses`} name={t("Make a license report")} small look="quiet" effect="change" onPress={() => askLicenses(b.image_id)} /></>}
+          </Fact>
         ))}
-      </tbody></table></div>
-      {isAdmin && (text === null
-        ? <div className="row" style={{ marginTop: 8 }}><button className="btn" onClick={() => setText(build.egress_hosts.join("\n"))}>{t("Change what the build may reach")}</button></div>
-        : <div className="stack" style={{ marginTop: 8 }}>
-          <label className="lbl">{t("Hosts the build may reach, one per line")}
-            <textarea className="field mono" name="build-hosts" rows={4} value={text} onChange={(e) => setText(e.target.value)} /></label>
-          <div className="row"><button className="btn primary" onClick={save}>{t("Save")}</button><button className="btn ghost" onClick={() => setText(null)}>{t("Cancel")}</button></div>
-        </div>)}
-      {isAdmin && built.length > 0 && <label className="lbl" style={{ marginTop: 8 }}><input type="checkbox" name="licenses-files" checked={extended} onChange={(e) => setExtended(e.target.checked)} /> {t("License reports also look at loose files (slower)")}</label>}
-      {error && <div className="banner warn small" style={{ marginTop: 8 }}>{error}</div>}
-    </Card>
+      </Facts>
+      {isAdmin && <Setting id={`${base}/hosts`} name={t("Hosts the build may reach, one per line")} type="list" field="build-hosts" value={hosts ?? build.egress_hosts} onChange={setHosts} />}
+      {isAdmin && built.length > 0 && <Switch id={`${base}/loose-files`} name={t("License reports also look at loose files (slower)")} field="licenses-files" on={extended} onChange={setExtended} />}
+      {error && <div className="banner warn small">{error}</div>}
+      <SaveBand id={`${base}/band`} changes={changed} save={t("Save")} onSave={save} onDiscard={() => { setHosts(null); setError(null); }} />
+    </Section>
   );
 }

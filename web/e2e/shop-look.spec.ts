@@ -141,22 +141,23 @@ test("300 programs: the list is there quickly and nothing outside the screen is 
   expect(drawn).toBeLessThan(80);
 });
 
-test("the pages of the shop name every control once, and looking or typing changes nothing", async ({ page }) => {
-  const sent: string[] = [];
-  page.on("request", (r) => { if (r.method() !== "GET" && !r.url().includes("/api/zorec")) sent.push(`${r.method()} ${r.url()}`); });
-  for (const path of ["/apps", "/apps/program/speech", "/apps/system", "/apps/sources"]) {
+// One test a page: each control that only looks or drafts is pressed on a freshly opened page.
+for (const path of ["/apps", "/apps/program/speech", "/apps/system", "/apps/sources"]) {
+  test(`${path} names every control once, and looking or typing changes nothing`, async ({ page }) => {
+    const sent: string[] = [];
+    page.on("request", (r) => { if (r.method() !== "GET" && !r.url().includes("/api/zorec")) sent.push(`${r.method()} ${r.url()}`); });
     await settled(page, path);
     const entries = await index(page);
-    expect(await page.evaluate(() => window.page!.twice()), path).toEqual([]);
-    expect(entries.filter((e) => !e.name), path).toEqual([]);
+    expect(await page.evaluate(() => window.page!.twice())).toEqual([]);
+    expect(entries.filter((e) => !e.name)).toEqual([]);
     const quiet = entries.flatMap((e) => e.actions.filter((a) => a.effect !== "change" && a.name !== "open").map((a) => [e.id, a.name]));
     for (const [id, action] of quiet) {
       await settled(page, path);
       await invoke(page, id, action);
     }
-  }
-  expect(sent).toEqual([]);
-});
+    expect(sent).toEqual([]);
+  });
+}
 
 /** Six things wait for a person, as on the demo. */
 function sixWaiting() {

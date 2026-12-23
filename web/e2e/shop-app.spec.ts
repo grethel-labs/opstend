@@ -5,6 +5,8 @@ import { approveChange, settled } from "./pages";
 // runs and one what flows, the past is a line, and a change is saved with a band.
 
 test.use({ serviceWorkers: "block" });
+// A page may still be fetching through a route when its test ends.
+test.afterEach(({ page }) => page.unrouteAll({ behavior: "ignoreErrors" }));
 
 const index = (page: Page) => page.evaluate(async () => { await window.page!.ready(); return window.page!.index(); });
 const writes = (page: Page) => {

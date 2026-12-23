@@ -2,6 +2,8 @@ import { expect, test } from "@playwright/test";
 import { overview } from "./shop-fixtures";
 
 test.use({ serviceWorkers: "block" });
+// A page may still be fetching through a route when its test ends.
+test.afterEach(({ page }) => page.unrouteAll({ behavior: "ignoreErrors" }));
 
 const ai = overview.programs[0];
 const detail = {

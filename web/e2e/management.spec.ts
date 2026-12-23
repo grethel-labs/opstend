@@ -698,7 +698,7 @@ test("the certificate of a target that speaks HTTPS is checked, unless somebody 
   await form.locator('select[name="publish-target"]').selectOption("pve:home:101");
   await form.locator('input[name="publish-target-port"]').fill("8920");
   await form.locator('input[name="publish-hostname"]').fill("secure.workshop.example");
-  await expect(form.getByRole("group", { name: "Certificate of the target" })).toHaveCount(0);
+  await expect(form.getByRole("radiogroup", { name: "Certificate of the target" })).toHaveCount(0);
   await form.locator('input[name="publish-https"]').check();
   await expect(form.getByLabel("Check it: OpsTend reads it now")).toBeChecked();
   await form.getByRole("button", { name: "Prepare" }).click();
@@ -1017,7 +1017,7 @@ test("an administrator sets how often OpsTend looks, and the status line follows
   await expect(box.getByText("Saved.")).toBeVisible();
   await expect.poll(async () => (await page.request.get("/api/catalog/look")).json()).toEqual({ interval_hours: 12 });
   await hours.fill("30");
-  await expect(box.getByRole("button", { name: "Save" })).toBeDisabled();
+  await expect(box.getByRole("button", { name: "Save" })).toHaveCount(0); // nothing that could be saved
   await box.getByLabel("Only when I ask").check();
   await box.getByRole("button", { name: "Save" }).click();
   await approveChange(page);

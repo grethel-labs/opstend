@@ -25,7 +25,7 @@ async function wizard(page, t, steps) {
   }
 }
 
-const ADAPTER_FACTS = ".content .card table";
+const ADAPTER_FACTS = '[data-el$="/adapter"] .facts-list';
 
 export const services = {
   title: { en: "Add your own service" },
@@ -73,8 +73,8 @@ All rules and fields: [adapter format](../../reference/adapter.md). Background a
       intro: { en: "The model reads the repository's compose and container files, README and installation pages, all from the same revision." },
       marks: [
         { find: field("repo"), en: "The GitHub repository. Only add software whose repository you trust." },
-        { find: css(".content details summary"), en: "No repository? Paste the installation instructions here (for example a `docker run`) and give a name." },
-        { find: css(".content form p.small"), en: "Which model writes and where data goes: a local one keeps everything at home; otherwise project files and sandbox logs go to the provider." },
+        { find: css('[data-el="new/from"] details summary'), en: "No repository? Paste the installation instructions here (for example a `docker run`) and give a name." },
+        { find: css('[data-el="new/from"] p.small'), en: "Which model writes and where data goes: a local one keeps everything at home; otherwise project files and sandbox logs go to the provider." },
         { find: button("Build the adapter with AI"), en: "Creates a job first. Nothing happens yet." },
         { find: css('[data-zorec="write-adapter"]'), en: "Way B: write it yourself ([step 11](#11-way-b-write-it-yourself))." },
       ],
