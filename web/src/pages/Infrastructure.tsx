@@ -77,6 +77,7 @@ function HostRow({ host: h, guests }: { host: Host; guests: Guest[] }) {
         <Fact id={`${id}/memory`} name={t("Memory")} value={`${gb(h.usage.memory_mb)} / ${gb(h.capacity.memory_mb)}`}>
           {gb(h.usage.memory_mb)} / {gb(h.capacity.memory_mb)}<Meter id={`${id}/memory/meter`} name={`${t("Memory")} ${h.name}`} value={h.usage.memory_mb} max={h.capacity.memory_mb} />
         </Fact>
+        <Fact id={`${id}/running`} name={t("VMs and containers running")} value={`${h.running} / ${h.guests}`} />
         <Fact id={`${id}/updates`} name="Updates" value={h.updates ? String(h.updates) : h.update_problem ? t("Unknown") : "–"} state={h.updates ? "warning" : undefined}>
           {h.updates ? <span className="pill warn">{h.updates}</span> : !h.update_problem && "–"}
           {h.update_problem && <span className="muted small" title={updateProblem(t, h)}>{t("Unknown")}</span>}
@@ -90,7 +91,7 @@ export function GuestTable({ id, guests }: { id: string; guests: Guest[] }) {
   const t = useT();
   const states = useStates();
   return (
-    <Section id={`${id}-box`} title={null} name={t("VMs and containers")} flush data-testid="guests">
+    <Section id={`${id}-box`} title={null} name={t("VMs and containers")} flush>
       <Table id={id} name={t("VMs and containers")} items={guests} idOf={(g) => g.id} nameOf={(g) => g.name} empty={t("No VMs or containers.")}
         columns={[
           { key: "name", name: t("Name"), cell: (g) => (

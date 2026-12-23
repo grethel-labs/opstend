@@ -4,6 +4,7 @@ import { platformLabel, type Finding, type Guest, type Host, type Insight } from
 import { ConsolePanel } from "../../components/ConsolePanel";
 import { Loading, Pill } from "../../components/ui";
 import { Button, Fact, Facts, Link, List, Meter, Section, State, Text } from "../../elements";
+import { linkedElement } from "../../elements/links";
 import { gb, go, pct, useCan, useData, useLang, useT, useTn, when } from "../../lib";
 import { GuestTable } from "../Infrastructure";
 import { PublishPort } from "../PublicEntry";
@@ -17,6 +18,27 @@ type Update = { id: string; notes: string; current: string; available: string; s
 type Bridge = { name: string; vlan_aware: boolean; ports: string[]; address: string | null };
 /** So many updates stand open; more would push the machine itself off the screen. */
 const UPDATES = 3;
+
+/** `?el=host/guests` scrolls to the table and marks it; a keyboard also has to arrive there. The
+ * address loses the part again, so that the same link leads there a second time. */
+function useFocusOnGuests(there: boolean) {
+  useEffect(() => {
+    if (!there) return;
+    let clear = 0;
+    const focus = () => {
+      if (linkedElement(location.hash) !== "host/guests") return;
+      document.querySelector<HTMLElement>('[data-el="host/guests"]')?.focus({ preventScroll: true });
+      // After whoever else reads the address: it marks the table.
+      clear = window.setTimeout(() => history.replaceState(null, "", location.hash.split("?")[0]));
+    };
+    focus();
+    addEventListener("hashchange", focus);
+    return () => {
+      window.clearTimeout(clear);
+      removeEventListener("hashchange", focus);
+    };
+  }, [there]);
+}
 
 type Detail = { host: Host; guests: Guest[]; updates: Update[]; findings: Finding[]; insights: Insight[]; bridges: Bridge[]; update_mode: UpdateMode | null };
 
@@ -32,6 +54,7 @@ export function HostDetail({ id }: { id: string }) {
   useEffect(() => {
     if (data && data.host.id !== id) go(`/hosts/${encodeURIComponent(data.host.id)}`);
   }, [data, id]);
+  useFocusOnGuests(!!data);
   if (!data) return <Loading />;
   const h = data.host;
   const pve = h.proxmox;
@@ -79,7 +102,7 @@ export function HostDetail({ id }: { id: string }) {
         </Section>
       )}
       <InsightList items={data.insights} />
-      <MachineBox id="host/box" host={h} guests={data.guests} room={23} rest="/infra?tab=guests" />
+      <MachineBox id="host/box" host={h} guests={data.guests} room={23} rest={`/hosts/${encodeURIComponent(h.id)}?el=host/guests`} />
       {data.updates.length === 0 && <Text id="host/up-to-date" name="Updates" quiet>{t("Up to date.")}</Text>}
       <div className={isAdmin && h.platform === "linux" ? "halves" : "grid"}>
         <Section id="host/load" name={t("Load")}>

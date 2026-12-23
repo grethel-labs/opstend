@@ -53,7 +53,7 @@ export function DeviceDetail({ id }: { id: string }) {
           </Facts>
         </Section>
       ) : null}
-      <Section id="device/ports" name={t("Ports")} sub={t("Speed, VLANs, PoE and what is connected")} flush data-testid="ports">
+      <Section id="device/ports" name={t("Ports")} sub={t("Speed, VLANs, PoE and what is connected")} flush>
         <Table id="device/ports/list" name={t("Ports")} items={d.ports} idOf={(p) => String(p.index)} nameOf={(p) => p.name || String(p.index)}
           columns={[
             { key: "port", name: "Port", cell: (p) => <><b>{p.index}</b><span className="sub">{p.name}{p.is_uplink ? " · Uplink" : ""}</span></> },

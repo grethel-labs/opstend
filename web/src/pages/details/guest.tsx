@@ -134,7 +134,7 @@ export function GuestDetail({ id }: { id: string }) {
           </Section>
         </div>
       </div>
-      <Section id="guest/network" name={t("Network")} flush data-testid="nics">
+      <Section id="guest/network" name={t("Network")} flush>
         <Table id="guest/network/nics" name={t("Network")} items={g.nics} idOf={(n) => n.name} nameOf={(n) => n.name} empty="–" columns={[
           { key: "nic", name: "NIC", cell: (n) => n.name },
           { key: "mac", name: "MAC", cell: (n) => <span className="mono">{n.mac ?? "–"}</span> },

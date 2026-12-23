@@ -35,10 +35,14 @@ export function HostRules({ hostId, mode, isAdmin, linux, onSaved }: {
     ...(routerChanged ? [`${t("This machine routes between networks")}: ${router ? t("on") : t("off")}`] : []),
   ];
   const save = async () => {
-    if (modeChanged) await api.put(`/api/hosts/${encodeURIComponent(hostId)}/update-mode`, { updates: chosen });
-    if (routerChanged) await api.put("/api/network/modules/router", { host_id: hostId, enabled: router });
-    onSaved();
-    reload();
+    try {
+      if (modeChanged) await api.put(`/api/hosts/${encodeURIComponent(hostId)}/update-mode`, { updates: chosen });
+      if (routerChanged) await api.put("/api/network/modules/router", { host_id: hostId, enabled: router });
+    } finally {
+      // Also after a failure: the first may be in force although the second is not.
+      onSaved();
+      reload();
+    }
   };
   return (
     <>

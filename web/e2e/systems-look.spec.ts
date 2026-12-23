@@ -13,6 +13,8 @@ test("each host is a box with its guests, and the ones with a problem stand firs
   await expect(box).toContainText("Proxmox VE");
   await expect(box.locator(".hostbox-inside .drawn-box").first()).toBeVisible();
   await expect(hostRow(page, "nuc-a").getByRole("meter", { name: "CPU nuc-a" })).toBeVisible();
+  const nuc = ((await (await page.request.get("/api/hosts")).json()) as { name: string; running: number; guests: number }[]).find((h) => h.name === "nuc-a")!;
+  await expect(hostRow(page, "nuc-a").locator('[data-el$="/running"]')).toContainText(`${nuc.running} / ${nuc.guests}`);
 
   const hosts = await (await page.request.get("/api/hosts")).json() as { name: string; health: string; stale?: boolean }[];
   const rank = (h: { health: string; stale?: boolean }) => (h.health === "critical" ? 0 : h.health === "warning" ? 1 : h.stale || h.health === "unknown" ? 2 : h.health === "maintenance" ? 3 : 4);
@@ -41,6 +43,47 @@ test("a guest row opens its guest, on a phone as a card", async ({ page }) => {
   expect(await sideways(page)).toBeLessThanOrEqual(0);
   await page.locator("tbody td", { hasText: /^photos/ }).getByRole("link").click();
   await expect(page.getByRole("heading", { name: "photos" })).toBeVisible();
+});
+
+test("the rest of a host's guests leads to the table of this host", async ({ page }) => {
+  await page.route("**/api/hosts/linux%3Anuc-c", async (route) => {
+    const real = await (await route.fetch()).json() as { guests: Record<string, unknown>[] };
+    const guests = Array.from({ length: 30 }, (_, i) => ({ ...real.guests[0], id: `many:${i}`, name: `many-${i}`, template: false }));
+    await route.fulfill({ json: { ...real, guests } });
+  });
+  await page.goto("/#/hosts/linux%3Anuc-c");
+  const more = page.getByRole("link", { name: "7 more VMs and containers" });
+  for (let time = 0; time < 2; time++) {
+    await more.focus();
+    await page.keyboard.press("Enter");
+    await expect(page.locator('[data-el="host/guests"]')).toBeFocused();
+    await expect(page).toHaveURL(/#\/hosts\/linux%3Anuc-c$/);
+  }
+});
+
+test("a save that half failed says so and shows what is in force", async ({ page }) => {
+  let saved: string | undefined;
+  await page.route("**/api/hosts/linux%3Anuc-c", async (route) => {
+    const real = await (await route.fetch()).json() as { update_mode: Record<string, unknown> };
+    await route.fulfill({ json: saved ? { ...real, update_mode: { ...real.update_mode, chosen: saved } } : real });
+  });
+  await page.route("**/api/hosts/*/update-mode", (route) => {
+    saved = (route.request().postDataJSON() as { updates: string }).updates;
+    return route.fulfill({ json: {} });
+  });
+  await page.route("**/api/network/modules/router", (route) => route.fulfill({ status: 500, json: { detail: "The router could not be set." } }));
+  await page.goto("/#/hosts/linux%3Anuc-c");
+  await page.locator('select[name="update-mode"]').selectOption("manual");
+  await page.getByRole("checkbox", { name: "This machine routes between networks" }).click();
+  const band = page.getByRole("region", { name: "Unsaved changes" });
+  await band.getByRole("button", { name: "Save" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Save" }).click();
+  await expect(page.getByRole("dialog").getByRole("alert")).toContainText("The router could not be set.");
+  await page.getByRole("dialog").getByRole("button", { name: "Cancel" }).click();
+  await expect(page.locator('select[name="update-mode"]')).toHaveValue("manual");
+  await expect(band).toContainText("1 change, not saved");
+  await expect(band).toContainText("routes between networks");
+  await expect(band).not.toContainText("maintenance window");
 });
 
 for (const rule of ["update rule", "router"] as const) {
