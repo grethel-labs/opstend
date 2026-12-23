@@ -62,12 +62,13 @@ function useKinds() {
   return { rebuild: t("Rebuilt (fixes)"), patch: t("Fix release"), minor: t("Newer version"), major: t("New major version") };
 }
 
-/** "web 2.1 → 2.3" for one offered update. */
-function VersionLine({ item }: { item: VersionItem }) {
+/** "web 2.1 → 2.3" for one offered update. `drawn`: the drawing above it already says what
+ * kind of step it is. */
+function VersionLine({ item, drawn }: { item: VersionItem; drawn?: boolean }) {
   const t = useT();
   const kinds = useKinds();
   return (
-    <span><b>{item.service}</b> <span className="mono">{item.kind === "rebuild" ? t("{version}, new image", { version: tag(item.current) }) : `${tag(item.current)} → ${tag(item.candidate)}`}</span> <span className="muted">· {beyondLevel(item) ? kinds.minor : kinds[item.kind]}</span>{(item.notes?.fixes.length ?? 0) > 0 && <> <Pill state="high">{t("Fixes a security advisory")}</Pill></>}</span>
+    <span><b>{item.service}</b> <span className="mono">{item.kind === "rebuild" ? t("{version}, new image", { version: tag(item.current) }) : `${tag(item.current)} → ${tag(item.candidate)}`}</span> {!drawn && <span className="muted">· {beyondLevel(item) ? kinds.minor : kinds[item.kind]}</span>}{(item.notes?.fixes.length ?? 0) > 0 && <> <Pill state="high">{t("Fixes a security advisory")}</Pill></>}</span>
   );
 }
 
@@ -128,14 +129,14 @@ export function AppVersions({ workload, canAct, onAction }: { workload: string; 
       {data.items.length === 0 && !data.adapter && <p className="muted">{data.checked_at ? t("Up to date, checked {when}.", { when: when(data.checked_at, lang) }) : t("Not checked yet.")}</p>}
       {together.length > 0 && (
         <div className="app-offer small">
-          {together.map((i) => <div key={i.service + i.candidate}>{way(i)}<VersionLine item={i} /><ReleaseNotes notes={i.notes} base={`${base}/${i.service}`} /></div>)}
+          {together.map((i) => <div key={i.service + i.candidate}>{way(i)}<VersionLine item={i} drawn /><ReleaseNotes notes={i.notes} base={`${base}/${i.service}`} /></div>)}
           {canAct && <div><Button id={`${base}/update`} name={t("Update")} look="primary" small effect="change" onPress={() => update(together)} /></div>}
         </div>
       )}
       {single.map((i) => (
         <div key={i.service + i.candidate} className="app-offer small">
           {way(i)}
-          <div className="row between"><VersionLine item={i} />{i.failed && (i.failed.no_trial ? <State tone="warn">{t("No trial possible")}</State> : <State tone="bad">{t("Did not work")}</State>)}</div>
+          <div className="row between"><VersionLine item={i} drawn />{i.failed && (i.failed.no_trial ? <State tone="warn">{t("No trial possible")}</State> : <State tone="bad">{t("Did not work")}</State>)}</div>
           {i.failed && <span>{i.failed.reason}</span>}
           {i.kind === "major" && !i.failed && <span className="muted">{beyondLevel(i) ? t("This application installs only fix releases by itself. Read the release notes first.") : t("Major versions often change how data is stored. Read the release notes first.")}</span>}
           <ReleaseNotes notes={i.notes} base={`${base}/${i.service}`} />

@@ -646,7 +646,8 @@ test("a newer application version is offered and installed as a job", async ({ p
     await page.goto("/#/updates");
     await expect(page.getByRole("link", { name: /MQTT Broker/ })).toContainText("new image");
     await page.getByRole("link", { name: /Uptime Kuma/ }).click();
-    await expect(page.getByText("New major version")).toBeVisible();
+    // Said once, on the drawing of the way from what runs to what is offered.
+    await expect(page.getByTestId("app-versions").getByText("New major version")).toBeVisible();
     await page.getByRole("button", { name: "Update" }).click();
     await expect(page.getByRole("dialog")).toContainText("copy of its data");
     await page.getByRole("button", { name: "Cancel" }).click();
