@@ -1,9 +1,9 @@
 // One machine: what waits or is wrong first, then what runs on it, then how busy it is.
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { platformLabel, type Finding, type Guest, type Host, type Insight } from "../../api";
 import { ConsolePanel } from "../../components/ConsolePanel";
 import { Loading, Pill } from "../../components/ui";
-import { Fact, Facts, Link, List, Meter, Section, State, Text } from "../../elements";
+import { Button, Fact, Facts, Link, List, Meter, Section, State, Text } from "../../elements";
 import { gb, go, pct, useCan, useData, useLang, useT, useTn, when } from "../../lib";
 import { GuestTable } from "../Infrastructure";
 import { PublishPort } from "../PublicEntry";
@@ -15,6 +15,9 @@ import "../systems/systems.css";
 
 type Update = { id: string; notes: string; current: string; available: string; security: boolean };
 type Bridge = { name: string; vlan_aware: boolean; ports: string[]; address: string | null };
+/** So many updates stand open; more would push the machine itself off the screen. */
+const UPDATES = 3;
+
 type Detail = { host: Host; guests: Guest[]; updates: Update[]; findings: Finding[]; insights: Insight[]; bridges: Bridge[]; update_mode: UpdateMode | null };
 
 export function HostDetail({ id }: { id: string }) {
@@ -24,6 +27,7 @@ export function HostDetail({ id }: { id: string }) {
   const lang = useLang();
   const states = useStates();
   const { data, reload } = useData<Detail>(`/api/hosts/${encodeURIComponent(id)}`);
+  const [allUpdates, setAllUpdates] = useState(false);
   // An old link by the Proxmox node's id leads to the machine it is part of.
   useEffect(() => {
     if (data && data.host.id !== id) go(`/hosts/${encodeURIComponent(data.host.id)}`);
@@ -32,6 +36,7 @@ export function HostDetail({ id }: { id: string }) {
   const h = data.host;
   const pve = h.proxmox;
   const state = states.host(h);
+  const updates = [...data.updates].sort((a, b) => Number(b.security) - Number(a.security));
   const facts: [string, string, string][] = [
     ["platform", t("Platform"), platformLabel(h)],
     ["version", t("Version"), h.version || "–"],
@@ -59,7 +64,8 @@ export function HostDetail({ id }: { id: string }) {
       {(data.updates.length > 0 || h.stale) && (
         <Section id="host/attention" name={t("Waiting for you")} state="warning" flush>
           {h.stale && <div className="item"><Text id="host/attention/stale" name={t("Data stale")}>{t("Data stale")}</Text></div>}
-          <List id="host/attention/updates" name="Updates" items={data.updates} idOf={(u) => u.id} nameOf={(u) => u.notes || u.id}>
+          {updates.length > 0 && <div className="item"><Text id="host/attention/count" name="Updates">{tn("{count} update waits.", "{count} updates wait.", updates.length)}</Text></div>}
+          <List id="host/attention/updates" name="Updates" items={allUpdates ? updates : updates.slice(0, UPDATES)} idOf={(u) => u.id} nameOf={(u) => u.notes || u.id}>
             {(u) => (
               <div className="item small">
                 <div className="row between"><b>{u.notes || u.id}</b>{u.security && <span className="pill bad">{t("Security")}</span>}</div>
@@ -67,6 +73,9 @@ export function HostDetail({ id }: { id: string }) {
               </div>
             )}
           </List>
+          {!allUpdates && updates.length > UPDATES && (
+            <div className="item"><Button id="host/attention/all" name={tn("Show all {count} update", "Show all {count} updates", updates.length)} effect="look" onPress={() => setAllUpdates(true)} /></div>
+          )}
         </Section>
       )}
       <InsightList items={data.insights} />

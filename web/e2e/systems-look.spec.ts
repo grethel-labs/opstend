@@ -74,6 +74,20 @@ test("what waits or is wrong on a host stands before its load", async ({ page })
   if (at("host/attention") > -1) expect(at("host/attention")).toBeLessThan(at("host/load"));
 });
 
+test("many waiting updates do not push the machine off the screen, security ones stand first", async ({ page }) => {
+  await page.route("**/api/hosts/linux%3Anuc-c", async (route) => {
+    const real = await (await route.fetch()).json() as Record<string, unknown>;
+    const updates = Array.from({ length: 40 }, (_, i) => ({ id: `u${i}`, notes: `update-${i}`, current: "1", available: "2", security: i === 39 }));
+    await route.fulfill({ json: { ...real, updates } });
+  });
+  await page.goto("/#/hosts/linux%3Anuc-c");
+  const waiting = page.locator('[data-el="host/attention"]');
+  await expect(waiting.locator('[data-el^="host/attention/updates/"]')).toHaveCount(3);
+  await expect(waiting.locator('[data-el^="host/attention/updates/"]').first()).toContainText("update-39");
+  await page.getByRole("button", { name: "Show all 40 updates" }).click();
+  await expect(waiting.locator('[data-el^="host/attention/updates/"]')).toHaveCount(40);
+});
+
 for (const path of ["/infra", "/infra?tab=guests", "/hosts/linux:nuc-a", "/guests/pve:home:101", "/devices/unifi:sw"]) {
   test(`${path} fits a phone and its ids are unique`, async ({ page }) => {
     await page.setViewportSize({ width: 320, height: 700 });
