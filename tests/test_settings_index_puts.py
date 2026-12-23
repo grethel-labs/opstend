@@ -13,7 +13,10 @@ import settings_jobs
 from opstend import settings_change
 from opstend.ai_tools import bridge, catalog
 from opstend.api.auth import Role, Session
+from opstend.config import Config
 from opstend.core.jobs import PERSON, JobError
+from opstend.runtime import Runtime
+from opstend.secrets import Vault
 from settings_jobs import SECRET, approve, index, saved, waits
 from test_access_matrix import accounts as accounts
 from test_update_rule import ai_of
@@ -375,3 +378,15 @@ def test_a_leader_of_an_earlier_version_changes_nothing(client: Any) -> None:
         rt.engine.registry._actions = known
     assert done.state == "failed" and done.steps[0].state == "skipped"
     assert client.get("/api/notifications").json() == before
+
+
+def test_a_waiting_change_keeps_its_fingerprint_on_another_leader(client: Any) -> None:
+    """Another node has what the cluster replicates and the cluster's key, nothing else:
+    the same holds for this one after a restart."""
+    job, rt = private_change(client), client.rt
+    other = Runtime(Config(), demo=True)
+    other.store.restore(rt.store.dump())
+    other.vault = Vault(other.store, rt.vault.key)
+    seen = other.engine.get(job["id"])
+    assert seen.fingerprint == job["fingerprint"] and other.engine.preview_matches(seen)
+    assert TOPIC in str(settings_change.whole(other, seen))
