@@ -3528,7 +3528,7 @@ class LiveBackend:
             current = ops.running(p["workload"])
             target = configure.reconfigured(
                 current, running_adapter(self.store, current.id), p["settings"], p["secrets"],
-                p.get("subscriptions"), p.get("removed"),
+                p.get("subscriptions"),
             )  # fmt: skip
             return dict(await ops.configure(current, target))
         if action == "workload.egress":

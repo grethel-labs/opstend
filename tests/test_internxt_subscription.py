@@ -335,3 +335,25 @@ def test_a_job_names_only_the_values_that_differ(client, holder):  # noqa: F811
     assert value(client, "INXT_PASSWORD") == PASSWORD and value(client, "INXT_OTPTOKEN") == KEY
     assert account(client) == MAIL
     assert follow_drive(client) is None
+
+
+def test_a_node_of_an_earlier_version_takes_the_value_out_too(client):  # noqa: F811
+    """The job says a removal as an emptied setting, which every version carries out: the
+    arguments an earlier `reconfigured` knows are enough."""
+    from opstend.actions import running_adapter
+    from opstend.workloads import configure
+
+    running(client, household={"username": MAIL, "password": PASSWORD, "totp": KEY})
+    client.portal.call(store.remove, client.rt, "household", "internxt", "demo")
+    left = {"username": MAIL, "password": PASSWORD}
+    client.portal.call(store.put, client.rt, "household", "internxt", left, "demo")
+    job = client.get(f"/api/jobs/{follow_drive(client)}").json()["job"]
+    params = job["steps"][0]["params"]
+    assert params["settings"] == {"otp_token": ""}
+    current = app(client)
+    target = configure.reconfigured(
+        current, running_adapter(client.rt.store, current.id), params["settings"],
+        params["secrets"], params.get("subscriptions"),
+    )  # fmt: skip
+    assert "INXT_OTPTOKEN" not in target.secrets
+    assert "INXT_OTPTOKEN" not in [e.name for s in target.services for e in s.env]

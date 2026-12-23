@@ -353,9 +353,7 @@ def history_of(
                     "at": job.get("updated_at") or job.get("created_at"),
                     "by": job.get("requested_by") or "",
                     "settings": sorted(params.get("settings") or {}),
-                    "secrets": sorted(
-                        {*(params.get("secrets") or {}), *(params.get("removed") or [])}
-                    ),
+                    "secrets": sorted(params.get("secrets") or {}),
                     "job": job.get("id"),
                     "state": state,
                 }

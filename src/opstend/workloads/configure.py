@@ -64,6 +64,14 @@ def changed_settings(
     return plain, [name for name, value in secrets.items() if value]
 
 
+def take_out(params: dict[str, Any], names: list[str]) -> None:
+    """Say in a `workload.configure` step that these optional settings lose their value.
+    Emptied settings do it: every version of OpsTend carries that out, so a controller of
+    an earlier one cannot run the job and keep the value. `removed` only words the job."""
+    params["settings"] = {**params["settings"], **dict.fromkeys(names, "")}
+    params["removed"] = list(names)
+
+
 def recomposed(adapter: Adapter, changed: set[str]) -> list[Setting]:
     """Secrets composed from something that changes."""
     return [
@@ -77,11 +85,10 @@ def reconfigured(
     plain: dict[str, Any],
     secret_ids: dict[str, str],
     subscriptions: dict[str, str] | None = None,
-    removed: list[str] | None = None,
 ) -> Workload:
     """`w` with new settings. `secret_ids` names a new stored secret per changed setting;
-    `subscriptions` the services bound anew (`workloads.subscribed`), `removed` the
-    optional settings whose value is taken out."""
+    `subscriptions` the services bound anew (`workloads.subscribed`). A plain value that is
+    empty takes the setting out, also one held as a secret."""
     out = w.model_copy(deep=True)
     out.subscriptions = {**out.subscriptions, **(subscriptions or {})}
     services = {s.name: s for s in out.services}
@@ -111,15 +118,6 @@ def reconfigured(
                 service.env = [e for e in service.env if e.name != target.env or e.secret]
                 if not any(e.name == target.env for e in service.env):
                     service.env.append(EnvVar(name=target.env, secret=True, required=True))
-    for name in removed or []:
-        setting = by_name[name]
-        out.settings.pop(name, None)
-        for env in setting.held_as():
-            out.secrets.pop(env, None)
-        for target in setting.targets():
-            chosen = [services[target.service]] if target.service else out.services
-            for service in chosen:
-                service.env = [e for e in service.env if e.name != target.env]
     known = {s.name: out.settings.get(s.name, "") for s in adapter.settings}
     for spec in adapter.files:
         for file in out.files:
@@ -186,7 +184,7 @@ async def follow_source(rt: Runtime, workload_id: str, by: str, reason: str) -> 
     params = {"workload": w.id, "settings": dict(taken.plain), "secrets": secret_ids,
               "sources": taken.followed}  # fmt: skip
     if taken.removed:
-        params["removed"] = list(taken.removed)
+        take_out(params, taken.removed)
     created = await rt.engine.preview(
         Job(
             title="",

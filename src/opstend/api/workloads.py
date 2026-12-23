@@ -1492,7 +1492,7 @@ def routes(
             await rt.write({"op": "put", "kind": "secret", "id": secret_ids[name], "data": doc})
         params: dict[str, Any] = {"workload": w.id, "settings": plain, "secrets": secret_ids}
         if removed:
-            params["removed"] = removed
+            configure.take_out(params, removed)
         if rebound:
             params["subscriptions"] = rebound
             record_bindings(s.user, w.id, rebound)
