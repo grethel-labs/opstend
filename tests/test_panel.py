@@ -5,14 +5,17 @@ check service builders run in their own CI (`opstend panel check`).
 import copy
 import json
 from pathlib import Path
+from types import SimpleNamespace
 
 import jsonschema
 import pytest
 import yaml
 from pydantic import ValidationError
 
+from opstend import runtime
 from opstend.cli import main
-from opstend.workloads import panel
+from opstend.core.models import Node
+from opstend.workloads import holdback, panel, pending
 from opstend.workloads.catalog import Adapter
 
 FIXTURE = Path(__file__).parent / "fixtures" / "panel-adapter.yaml"
@@ -248,3 +251,20 @@ def test_the_guide_names_the_same_version_as_panel_check():
     before the merge. The guide must not drift from it."""
     guide = (SCHEMA.parent / "panels.md").read_text()
     assert f"OpsTend {panel.SINCE_1_1} or newer" in guide
+
+
+def _fleet_of(*features):
+    nodes = [Node(id="b", name="node-b", address="10.0.0.2", features=list(features))]
+    return SimpleNamespace(demo=False, fleet=lambda: SimpleNamespace(nodes=lambda: nodes))
+
+
+@pytest.mark.parametrize("kind", ["adapter", pending.KIND])
+def test_a_1_1_panel_waits_until_every_node_knows_it(kind):
+    doc = Adapter.model_validate(drawn()).model_dump(mode="json")
+    put = {"op": "put", "kind": kind, "id": doc["id"], "data": doc}
+    with pytest.raises(holdback.HeldBack, match="node-b"):
+        holdback.hold_back(_fleet_of(), put)
+    holdback.hold_back(_fleet_of(panel.FEATURE), put)
+    plain = Adapter.model_validate(data()).model_dump(mode="json")
+    holdback.hold_back(_fleet_of(), {**put, "data": plain})
+    assert panel.FEATURE in runtime.FEATURES
