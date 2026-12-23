@@ -29,7 +29,7 @@ BASE = "http://127.0.0.1:8095"
 LISTS = (
     "/api/session", "/api/overview", "/api/hosts", "/api/guests", "/api/services", "/api/network",
     "/api/security", "/api/updates", "/api/app-updates", "/api/jobs", "/api/events?limit=200",
-    "/api/island", "/api/catalog", "/api/workloads", "/api/adapter-builds", "/api/cluster", "/api/vpn",
+    "/api/island", "/api/settings/index", "/api/catalog", "/api/workloads", "/api/adapter-builds", "/api/cluster", "/api/vpn",
     "/api/catalog/sources", "/api/catalog/published", "/api/catalog/look",
     "/api/apps/overview", "/api/apps/update-default",
     "/api/policy", "/api/integrations", "/api/notifications", "/api/users", "/api/identity/oidc",

@@ -182,6 +182,7 @@ body.console-expanded .zorec-fab { display: none; }
 
 /* --- adding hosts ------------------------------------------------------------------- */
 .fingerprint { display: block; padding: 10px 12px; border-radius: 8px; background: var(--surface-2); font: 600 0.9rem/1.5 ui-monospace, monospace; word-break: break-all; }
+.reasons { margin: 0; padding-left: 18px; }
 .steps li.failed .dot { background: var(--bad-soft); color: var(--bad); }
 .steps li.done .dot { background: var(--ok-soft); color: var(--ok); }
 .join-row { display: grid; grid-template-columns: minmax(180px, 240px) minmax(0, 360px); gap: 10px; align-items: center; }

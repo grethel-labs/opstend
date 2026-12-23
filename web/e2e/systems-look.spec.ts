@@ -78,16 +78,16 @@ async function reject(page: Page, job: string) {
 
 test("the update rule of a host is a draft, then a job that holds nothing before it is approved", async ({ page }) => {
   const sent: string[] = [];
-  page.on("request", (r) => { if (r.method() === "PUT") sent.push(new URL(r.url()).pathname); });
+  page.on("request", (r) => { if (r.method() !== "GET") sent.push(new URL(r.url()).pathname); });
   await page.goto(HOST);
   await page.locator('select[name="update-mode"]').selectOption("manual");
   const band = page.getByRole("region", { name: "Unsaved changes" });
   await expect(band).toBeVisible();
   expect(sent).toEqual([]);
   const before = await mode(page);
-  const answer = page.waitForResponse((r) => r.request().method() === "PUT" && r.status() === 202);
+  const answer = page.waitForResponse((r) => r.url().endsWith("/api/settings/changes") && r.ok());
   await band.getByRole("button", { name: "Save" }).click();
-  const job = (await answer).headers().location;
+  const job = `/api/jobs/${(await (await answer).json()).id}`;
   try {
     await expect(page.getByRole("dialog")).toContainText("→");
     await page.getByRole("dialog").getByRole("button", { name: "Cancel" }).click();
@@ -99,43 +99,51 @@ test("the update rule of a host is a draft, then a job that holds nothing before
   }
 });
 
-// No machine of the demo can be a router, so the answer is the test's own here.
-test("the router of a host is a draft until it is saved", async ({ page }) => {
-  const sent: string[] = [];
-  await page.route("**/api/network/modules/router", (route) => {
-    sent.push(`${route.request().method()} ${JSON.stringify(route.request().postDataJSON())}`);
-    return route.fulfill({ json: {} });
-  });
-  await page.goto(HOST);
-  await page.getByRole("checkbox", { name: "This machine routes between networks" }).click();
-  const band = page.getByRole("region", { name: "Unsaved changes" });
-  await expect(band).toBeVisible();
-  expect(sent).toEqual([]);
-  await band.getByRole("button", { name: "Save" }).click();
-  await expect.poll(() => sent).toEqual(['PUT {"host_id":"linux:nuc-c","enabled":true}']);
-});
-
-test("a save that half failed says so and shows what is in force", async ({ page }) => {
-  await page.route("**/api/network/modules/router", (route) => route.fulfill({ status: 500, json: { detail: "The router could not be set." } }));
+test("an approved update rule holds and the band goes", async ({ page }) => {
   await page.goto(HOST);
   const select = page.locator('select[name="update-mode"]');
   await expect(select).toBeVisible();
   const before = await select.inputValue();
   const other = before === "manual" ? "all" : "manual";
-  await page.getByRole("checkbox", { name: "This machine routes between networks" }).click();
   await saveMode(page, other);
   await approveChange(page);
-  await expect(page.getByRole("alert")).toContainText("The router could not be set.");
-  const band = page.getByRole("region", { name: "Unsaved changes" });
-  await expect(select).toHaveValue(other);
-  await expect(band).toContainText("1 change, not saved");
-  await expect(band).toContainText("routes between networks");
-  await expect(band).not.toContainText("maintenance window");
+  await expect.poll(() => mode(page)).toBe(other);
+  await expect(page.getByRole("region", { name: "Unsaved changes" })).toHaveCount(0);
   // back to what was, so that the demo is as before for who comes next
-  await band.getByRole("button", { name: "Discard" }).click();
   await saveMode(page, before);
   await approveChange(page);
-  expect(await mode(page)).toBe(before);
+  await expect.poll(() => mode(page)).toBe(before);
+});
+
+// No machine of the demo can be a router, so the job that answers is the test's own here;
+// tests/test_settings_index.py holds that the server makes one job of the two.
+test("update rule and router together are one job with one preview", async ({ page }) => {
+  const sent: unknown[] = [];
+  const step = (effect: string) => ({ title: effect, effect, action: "settings.change", state: "pending" });
+  await page.route("**/api/settings/changes", (route) => {
+    sent.push(route.request().postDataJSON());
+    return route.fulfill({ json: { id: "both", title: "Change 2 settings", state: "awaiting_approval", fingerprint: "f", target: "host/linux:nuc-c", category: "deploy", requested_by: "demo", reason: "", warnings: [], steps: [step("rule: automatic → manual"), step("router: no → yes")] } });
+  });
+  await page.route("**/api/settings/index", async (route) => {
+    const real = await (await route.fetch()).json() as object[];
+    await route.fulfill({ json: [...real, { id: "hosts/linux:nuc-c/router" }] });
+  });
+  await page.goto(HOST);
+  await page.getByRole("checkbox", { name: "This machine routes between networks" }).click();
+  await saveMode(page, "manual");
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toContainText("automatic → manual");
+  await expect(dialog).toContainText("no → yes");
+  expect(sent).toEqual([{ changes: { "hosts/linux:nuc-c/updates": "manual", "hosts/linux:nuc-c/router": true } }]);
+});
+
+test("a save the server refuses is reported as not done, with its reason", async ({ page }) => {
+  await page.route("**/api/settings/changes", (route) => route.fulfill({ status: 409, json: { detail: "Nothing would change." } }));
+  await page.goto(HOST);
+  await page.locator('select[name="update-mode"]').selectOption("manual");
+  await expect(page.getByRole("region", { name: "Unsaved changes" })).toBeVisible();
+  const result = await page.evaluate(() => (window as unknown as { page: { invoke: (id: string, action: string) => Promise<unknown> } }).page.invoke("host/rules/band/save", "press"));
+  expect(result).toEqual({ ok: false, reason: "Nothing would change." });
 });
 
 test("what waits or is wrong on a host stands before its load", async ({ page }) => {
