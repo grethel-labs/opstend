@@ -541,11 +541,8 @@ test.describe("storage locations", () => {
       sent.push(route.request().postDataJSON());
       return route.fulfill({ json: sent.at(-1) });
     });
-    // A changed rule is put forward in the band at the bottom and confirmed there.
-    const save = async () => {
-      await page.locator(".saveband").getByRole("button", { name: "Save" }).click();
-      await page.getByRole("dialog").getByRole("button", { name: "Save" }).click();
-    };
+    // A changed rule is put forward in the band at the bottom. The server is answered here, so no job.
+    const save = () => page.locator(".saveband").getByRole("button", { name: "Save" }).click();
     await outside.selectOption("chosen");
     await save();
     await expect.poll(() => sent.length).toBe(1);

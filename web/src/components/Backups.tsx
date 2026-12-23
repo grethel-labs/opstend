@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from "react";
 import { api } from "../api";
 import { Button, Choice, List, SaveBand, Section, State, Switch, type ActionResult, type Tone } from "../elements";
 import { useCan, useData, useLang, useRoute, useT, when, useTn } from "../lib";
-import { useConfirm } from "../shop/Confirm";
 import "../shop/shop.css";
 
 /** Which storage locations get a copy: all backup targets, none, or the chosen ones. */
@@ -66,7 +65,8 @@ export function Backups({ workload, canAct, onAction }: { workload: string; canA
   const places = useData<{ locations: Place[] }>(isAdmin ? "/api/storage" : null, ["job", "tick"]).data?.locations ?? null;
   // Only what was changed here: what another person changes meanwhile is shown and not overwritten.
   const [draft, setDraft] = useState<Partial<Policy>>({});
-  const confirm = useConfirm("backups-confirm");
+  // Why the last save changed nothing: the job was not approved, or did not work.
+  const [problem, setProblem] = useState("");
   const { here, setReady } = useLeadHere();
   const shown = !!data && data.volumes.length > 0;
   useEffect(() => setReady(shown), [shown]);
@@ -76,11 +76,21 @@ export function Backups({ workload, canAct, onAction }: { workload: string; canA
   const changed = Object.keys(unlike(draft, saved)).length;
   const change = (field: Partial<Policy>) => setDraft((now) => unlike({ ...now, ...field }, saved));
   const base = `apps/${workload}/backups`;
-  const save = () => confirm.ask({
-    title: t("Save the backup rule?"), say: t("Of {volumes}. The application stops for a moment, so the copy is consistent.", { volumes: data.volumes.join(", ") }), yes: t("Save"),
-    // What was changed again while the answer was on its way stays.
-    run: async () => { await api.put(`/api/workloads/${workload}/backup-policy`, p); setDraft((now) => unlike(now, draft)); reload(); },
-  });
+  // The server answers with a job whose preview a person approves (`WaitingChange`). The rule is put
+  // together as it is sent; what was changed again while the job ran stays.
+  const save = async (): Promise<ActionResult> => {
+    setProblem("");
+    try {
+      await api.put(`/api/workloads/${workload}/backup-policy`, p);
+    } catch (e) {
+      const reason = (e as Error).message;
+      setProblem(reason);
+      return { ok: false, reason };
+    }
+    setDraft((now) => unlike(now, draft));
+    reload();
+    return { ok: true };
+  };
   const kinds = { manual: t("By hand"), scheduled: t("Scheduled"), "before-update": t("Before an update"), "before-restore": t("Before a restore"), fetched: t("Brought back from outside"), found: t("Found without a record") };
   const state = (b: Backup): { tone: Tone; word: string } =>
     b.state === "found" ? { tone: "plain", word: t("Kept until you delete it") }
@@ -137,8 +147,8 @@ export function Backups({ workload, canAct, onAction }: { workload: string; canA
           )}
         </List>
       </Section>
-      <SaveBand id={`${base}/band`} changes={changed} save={t("Save")} onSave={save} onDiscard={() => setDraft({})} />
-      {confirm.dialog}
+      <SaveBand id={`${base}/band`} changes={changed} save={t("Save")} onSave={save} onDiscard={() => { setDraft({}); setProblem(""); }}
+        status={problem && changed > 0 ? <span className="banner warn small">{problem}</span> : undefined} />
     </div>
   );
 }

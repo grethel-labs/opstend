@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { settled } from "./pages";
+import { approveChange, settled } from "./pages";
 
 // The page of one application: what waits for a person stands on top, a drawing shows where it
 // runs and one what flows, the past is a line, and a change is saved with a band.
@@ -80,17 +80,31 @@ test("an offered version is a way from the running one", async ({ page }) => {
   await expect(page.getByTestId("app-versions").locator(".flow").first()).toHaveAttribute("aria-label", /1 → 2/);
 });
 
-test("a changed backup rule is put forward in the band, and saved after a confirmation", async ({ page }) => {
-  const sent = writes(page);
-  await page.route("**/api/workloads/mqtt-broker/backup-policy", (route) => route.fulfill({ json: {} }));
+test("a changed backup rule is put forward in the band, and changed by a job a person approves", async ({ page }) => {
+  const stored = async () => (await (await page.request.get("/api/workloads/mqtt-broker/backups")).json()).policy.keep as number;
   await settled(page, "/apps/mqtt-broker");
-  const backups = page.getByTestId("app-backups");
-  await backups.getByRole("combobox", { name: "Keep" }).selectOption("7");
+  const before = await stored();
+  const other = before === 14 ? 30 : 14;
+  const keep = page.getByTestId("app-backups").getByRole("combobox", { name: "Keep" });
+  const save = page.locator(".saveband").getByRole("button", { name: "Save" });
+  const sent = writes(page);
+  await keep.selectOption(String(other));
   expect(sent).toEqual([]);
-  await page.locator(".saveband").getByRole("button", { name: "Save" }).click();
-  expect(sent).toEqual([]);
-  await page.getByRole("dialog").getByRole("button", { name: "Save" }).click();
-  await expect.poll(() => sent).toEqual(["PUT /api/workloads/mqtt-broker/backup-policy"]);
+  // The preview of the job is the one place that asks. Closed without approval, nothing changes and the draft stays.
+  await save.click();
+  await page.getByRole("dialog").getByRole("button", { name: "Cancel" }).click();
+  await expect(page.locator(".saveband")).toContainText("Not changed yet");
+  await expect(keep).toHaveValue(String(other));
+  expect(await stored()).toBe(before);
+  await save.click();
+  await approveChange(page);
+  await expect(page.locator(".saveband")).toHaveCount(0);
+  expect(await stored()).toBe(other);
+  // Put it back for the tests that follow.
+  await keep.selectOption(String(before));
+  await save.click();
+  await approveChange(page);
+  await expect.poll(stored).toBe(before);
 });
 
 test("the draft of the backup rule holds only what was changed here", async ({ page }) => {
@@ -117,7 +131,6 @@ test("the draft of the backup rule holds only what was changed here", async ({ p
   await expect(backups.getByRole("combobox", { name: "How often" })).toHaveValue("168");
   await expect(backups.getByRole("combobox", { name: "Keep" })).toHaveValue("7");
   await page.locator(".saveband").getByRole("button", { name: "Save" }).click();
-  await page.getByRole("dialog").getByRole("button", { name: "Save" }).click();
   await expect.poll(() => saved).toEqual([expect.objectContaining({ every_hours: 168, keep: 7 })]);
 });
 

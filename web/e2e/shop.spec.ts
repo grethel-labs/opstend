@@ -3,10 +3,9 @@ import { overview } from "./shop-fixtures";
 
 test.use({ serviceWorkers: "block" });
 
-/** A rule is put forward in the band at the bottom and confirmed there. */
+/** A rule is put forward in the band at the bottom. The server is answered in these tests, so no job. */
 async function saveRule(page: import("@playwright/test").Page) {
   await page.locator(".saveband").getByRole("button", { name: "Save" }).click();
-  await page.getByRole("dialog").getByRole("button", { name: "Save" }).click();
 }
 
 test.beforeEach(async ({ page }) => {
