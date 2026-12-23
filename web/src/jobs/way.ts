@@ -22,7 +22,7 @@ export function useStateWord() {
     previewed: { tone: "plain", word: t("Preview") },
     awaiting_approval: { tone: "warn", word: t("Awaiting approval") },
     scheduled: { tone: "info", word: t("Scheduled") },
-    running: { tone: "ok", word: t("Running") },
+    running: { tone: "info", word: t("Running") },
     verifying: { tone: "info", word: t("Verifying") },
     succeeded: { tone: "ok", word: t("Done") },
     failed: { tone: "bad", word: t("Failed") },
