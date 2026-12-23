@@ -21,7 +21,7 @@ async function wizard(page, t, steps) {
   await page.locator('input[name="app-id"]').fill(`probe-${Date.now() % 1_000_000}`);
   for (let i = 0; i < steps; i++) {
     await button("Next")(page, t).click();
-    await page.locator(`[aria-current="step"]`).filter({ hasText: new RegExp(`^${i + 2}\\. `) }).waitFor();
+    await page.locator(`[aria-current="step"]`).filter({ hasText: new RegExp(`^\\D+ ${i + 2}\\b`) }).waitFor();
   }
 }
 
@@ -172,7 +172,7 @@ All rules and fields: [adapter format](../../reference/adapter.md). Background a
       title: { en: "10. Check and start" },
       intro: { en: "Last you see the isolation as a picture and every step OpsTend will take. Then, as always, you approve." },
       marks: [
-        { find: css(".content .grid.split .card"), en: "Who reaches the application and where it may go." },
+        { find: css(`[data-el="install/flows"]`), en: "Who reaches the application and where it may go." },
         { find: css(".content ol.steps"), en: "The steps of the job." },
         { find: button("Start the sandbox"), en: "Creates the job to approve." },
       ],
