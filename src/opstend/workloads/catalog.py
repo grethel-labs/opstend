@@ -31,6 +31,7 @@ from opstend.core.models import Model
 from opstend.deploy.needs import ARCHITECTURES, Needs, PartNeeds, Prefers, Requires
 from opstend.deploy.spec import EnvVar, Exposure, HealthSpec, PortSpec, ServiceSpec, VolumeSpec
 from opstend.forge import REPOSITORY, Repository
+from opstend.refusals import ForReader
 from opstend.subscriptions.services import ID as SERVICE_ID
 from opstend.system_services import Slot
 from opstend.workloads.models import (
@@ -421,6 +422,10 @@ class AdapterStatus(StrEnum):
     APPROVED = "approved"  # a person approved it for production
 
 
+class Unfilled(ForReader, ValueError):
+    """A setting or secret the application needs has no value."""
+
+
 class Adapter(Model):
     id: str
     name: str
@@ -649,12 +654,12 @@ class Adapter(Model):
                                 svc.env = [e for e in svc.env if e.name != target.env]
                                 svc.env.append(EnvVar(name=target.env, secret=True, required=True))
                 elif setting.required and not (setting.generate or setting.template):
-                    raise ValueError(f"secret {setting.name} is required")
+                    raise Unfilled(f"secret {setting.name} is required")
                 continue
             value = values.get(setting.name, setting.default)
             if value is None:
                 if setting.required:
-                    raise ValueError(f"setting {setting.name} is required")
+                    raise Unfilled(f"setting {setting.name} is required")
                 continue
             if isinstance(value, bool):
                 value = "true" if value else "false"

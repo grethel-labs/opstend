@@ -5,6 +5,7 @@ installed applications and their updates, a program's page, and where its varian
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
@@ -12,7 +13,7 @@ from fastapi import Depends, FastAPI, HTTPException
 
 from opstend.i18n import tr
 from opstend.workloads import manager, programs
-from opstend.workloads.catalog import Adapter, SettingType, localized
+from opstend.workloads.catalog import Adapter, SettingType, Unfilled, localized
 from opstend.workloads.models import Environment, Workload, WorkloadState
 from opstend.workloads.plan import candidates, reservations
 from opstend.workloads.requirements import BLOCKING
@@ -20,6 +21,7 @@ from opstend.workloads.requirements import BLOCKING
 if TYPE_CHECKING:
     from opstend.runtime import Runtime
 
+log = logging.getLogger("opstend.api")
 
 # Which reason a host that does not fit names first: what no waiting changes (the kind of
 # machine, a device it lacks), then what its adapter requires, then room.
@@ -57,8 +59,13 @@ def fits(rt: Runtime, adapter: Adapter) -> tuple[list[str], list[dict[str, str]]
     )
     try:
         w = manager.build(request, adapter, manager.secret_placeholders(adapter))
-    except ValueError as exc:
-        return [], [{"host": "", "text": str(exc)}]
+    except Unfilled as exc:
+        return [], [{"host": "", "text": exc.reason}]
+    except ValueError:
+        # A check of the application's record: its text quotes what it was given.
+        log.exception("adapter %s makes no application with its defaults", adapter.id)
+        text = tr("OpsTend could not check where this variant fits. Its log says why.")
+        return [], [{"host": "", "text": text}]
     others = [
         Workload.model_validate(d)
         for d in rt.store.list("workload")

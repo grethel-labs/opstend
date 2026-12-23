@@ -34,6 +34,7 @@ from opstend.core.audit import AuditLog
 from opstend.core.models import Localized, utcnow
 from opstend.core.store import Store
 from opstend.i18n import tr
+from opstend.refusals import ForReader
 
 
 class JobState(StrEnum):
@@ -182,7 +183,11 @@ class StepFailed(RuntimeError):
         self.output = output
 
 
-class NeedsAPerson(JobError):
+class Refused(ForReader, JobError):
+    """Why a person cannot decide about a job now; `reason` is for them to read."""
+
+
+class NeedsAPerson(Refused):
     """An approval of a step that waits for a person (`PERSON`), by anything else."""
 
 
@@ -270,7 +275,7 @@ class Engine:
     def get(self, job_id: str) -> Job:
         data = self.store.get("job", job_id)
         if data is None:
-            raise JobError(f"job {job_id} not found")
+            raise Refused(f"job {job_id} not found")
         return Job.model_validate(data)
 
     def list(self, *, open_only: bool = False) -> builtins.list[Job]:
@@ -363,7 +368,7 @@ class Engine:
             self.audit.record(actor, "job.approve", job.target, "refused", job.id)
             raise NeedsAPerson(_not_by_a_person())
         if fingerprint is not None and fingerprint != job.fingerprint:
-            raise JobError("approval refers to a different preview")
+            raise Refused("approval refers to a different preview")
         if not self.preview_matches(job):
             # Withdrawn, not declined: nobody said no, so the same change may be proposed
             # again from a fresh preview.
@@ -371,7 +376,7 @@ class Engine:
             job.message = tr("The target changed after the preview. Create a new preview.")
             await self._save(job)
             self.audit.record(actor, "job.stale", job.target, "refused", job.id)
-            raise JobError(job.message)
+            raise Refused(job.message)
 
     async def reject(self, job_id: str, actor: str, reason: str = "") -> Job:
         job = self.get(job_id)
@@ -449,11 +454,11 @@ class Engine:
         waiting, a preview that is not the one the person saw."""
         async with self._locks.setdefault(job_id, asyncio.Lock()):
             if not_before is not None and not_before <= datetime.now(UTC):
-                raise JobError(tr("The start time is in the past."))
+                raise Refused(tr("The start time is in the past."))
             job = self.get(job_id)
             approving = job.state == JobState.AWAITING_APPROVAL
             if not approving and job.state != JobState.SCHEDULED:
-                raise JobError(f"job is {job.state}, not waiting")
+                raise Refused(f"job is {job.state}, not waiting")
             await self._check_approval(job, actor, fingerprint, in_person=in_person)
             job.state = JobState.SCHEDULED
             job.not_before, job.message = not_before, ""

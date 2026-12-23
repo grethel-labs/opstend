@@ -32,6 +32,7 @@ import httpx
 from opstend import i18n
 from opstend.core.models import Severity
 from opstend.i18n import tr, trn
+from opstend.refusals import ForReader
 from opstend.selfmanage.reconciler import Incident
 from opstend.system_services import Slot
 from opstend.workloads import holdback
@@ -60,7 +61,7 @@ ENTRY = re.compile(r"[a-z][a-z0-9-]{1,30}:[\x21-\x7e]{1,160}")
 transport: httpx.AsyncBaseTransport | None = None
 
 
-class Failed(RuntimeError):
+class Failed(ForReader, RuntimeError):
     """Why something could not be done, for the person."""
 
 

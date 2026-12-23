@@ -103,7 +103,15 @@ from opstend.cluster.placement import ROLES
 from opstend.config import DirectoryMode
 from opstend.core import starting
 from opstend.core.audit import condensed
-from opstend.core.jobs import Job, JobError, JobState, NeedsAPerson, Step, needs_a_person
+from opstend.core.jobs import (
+    Job,
+    JobError,
+    JobState,
+    NeedsAPerson,
+    Refused,
+    Step,
+    needs_a_person,
+)
 from opstend.core.models import GuestKind, Health, Host, NodeState, Platform
 from opstend.core.policy import Policy
 from opstend.core.store import StaleKey
@@ -1919,15 +1927,19 @@ def build_app(rt: Runtime, sessions: Sessions | None = None) -> FastAPI:
                     j.state == JobState.SCHEDULED and j.not_before is not None
                 )
                 if not waiting:
-                    raise JobError(tr("This job is not waiting any more."))
+                    raise Refused(tr("This job is not waiting any more."))
                 if refusal := start_refusal(j, s, person):
-                    raise JobError(refusal)
+                    raise Refused(refusal)
                 done = await rt.engine.start_at(
                     item.id, s.user, not_before, item.fingerprint, in_person=person
                 )
                 started.append(done.id)
-            except JobError as exc:
-                skipped.append({"id": item.id, "reason": str(exc)})
+            except Refused as exc:
+                skipped.append({"id": item.id, "reason": exc.reason})
+            except JobError:
+                log.exception("job %s could not be started", item.id)
+                why = tr("This job could not be started. OpsTend's log says why.")
+                skipped.append({"id": item.id, "reason": why})
         await rt.dispatch()
         return {"started": started, "skipped": skipped}
 

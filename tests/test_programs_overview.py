@@ -11,8 +11,8 @@ from opstend.api.app import build_app
 from opstend.config import Config
 from opstend.core.jobs import Job, JobState, Step, StepState
 from opstend.runtime import Runtime
-from opstend.workloads import programs
-from opstend.workloads.catalog import Adapter
+from opstend.workloads import manager, programs
+from opstend.workloads.catalog import Adapter, Unfilled
 from opstend.workloads.models import Environment, WorkloadState
 
 
@@ -258,6 +258,31 @@ def test_the_overview_joins_everything(demo):
     states = {i["update"]["state"] for p in data["programs"] for i in p["instances"] if i["update"]}
     assert {"available", "failed", "taken_back"} <= states
     assert any(p["mark"] == "new" and p["found"]["key"] for p in data["programs"])
+
+
+def test_why_the_fit_is_unknown_is_told_without_the_inner_error(demo, monkeypatch, caplog):
+    listed = demo.get("/api/apps/overview").json()["programs"]
+    fit = f"/api/apps/programs/{listed[0]['id']}/fit"
+
+    def broken(*_args):
+        Adapter.model_validate({"id": "/etc/opstend/key"})
+
+    monkeypatch.setattr(manager, "build", broken)
+    r = demo.get(fit)
+    assert r.status_code == 200 and r.json()["recommended"] is None
+    for v in r.json()["variants"]:
+        [reason] = v["reasons"]
+        assert (
+            reason["text"] == "OpsTend could not check where this variant fits. Its log says why."
+        )
+    assert "/etc/opstend" not in r.text and "/etc/opstend" in caplog.text
+
+    def unfilled(*_args):
+        raise Unfilled("setting address is required")
+
+    monkeypatch.setattr(manager, "build", unfilled)
+    [reason] = demo.get(fit).json()["variants"][0]["reasons"]
+    assert reason["text"] == "setting address is required"
 
 
 def test_one_program_and_its_fit(demo):
