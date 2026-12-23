@@ -1,8 +1,12 @@
 /* The applications page: what waits on top as a yellow note, the drawing, one tile per program. */
 .card[data-waits] { background: var(--look-note); --rs: var(--look-fg); margin-bottom: 14px; }
-.waiting-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; padding: 0 18px; box-sizing: border-box; }
-.waiting-row > span { flex: 1 1 0; min-width: 0; overflow-wrap: anywhere; }
-.waiting-row > a { flex: none; }
+.waiting-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; width: 100%; padding: 4px 18px; box-sizing: border-box; }
+.waiting-row > * { min-width: 0; overflow-wrap: anywhere; }
+[data-testid="relocation-offers"] .waiting-row > span:first-child { flex: 1 1 260px; }
+/* the note keeps one line per entry; a proposal to move, with two buttons, wraps */
+[data-testid="shop-waiting"] .waiting-row { flex-wrap: nowrap; padding-block: 0; }
+[data-testid="shop-waiting"] .waiting-row > span { flex: 1 1 0; }
+[data-testid="shop-waiting"] .waiting-row > a { flex: none; }
 [data-testid="shop-flow"] { margin-bottom: 14px; }
 .shop-bar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin: 14px 0 8px; }
 .shop-bar > .ask-for:first-child { flex: 1 1 240px; min-width: 0; }
@@ -46,7 +50,7 @@ section[data-testid^="section-"] .app-grid { margin-top: 10px; }
 .shop-way > summary { display: none; }
 @media (max-width: 699px) {
   .waiting-all { display: block; padding: 4px 12px; }
-  .card[data-waits]:not([data-all]) .list > .line:nth-child(n+4) { display: none; }
+  [data-testid="shop-waiting"]:not([data-all]) .list > .line:nth-child(n+4) { display: none; }
   [data-testid="shop-flow"] > .body { padding-block: 4px; }
   .shop-way > summary { display: list-item; min-height: 44px; align-content: center; cursor: pointer; font-size: 0.9rem; }
 }

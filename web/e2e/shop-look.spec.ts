@@ -149,10 +149,7 @@ test("the pages of the shop name every control once, and looking or typing chang
   for (const path of ["/apps", "/apps/program/speech", "/apps/system", "/apps/sources"]) {
     await settled(page, path);
     const entries = await index(page);
-    // On the system page two parts that have not moved each hold a closed job sheet with the same
-    // button: the sheet enters its buttons while closed (components/ui.tsx), not this package.
-    const twice = (await page.evaluate(() => window.page!.twice())).filter((id) => !(path === "/apps/system" && id === "job-preview/cancel"));
-    expect(twice, path).toEqual([]);
+    expect(await page.evaluate(() => window.page!.twice()), path).toEqual([]);
     expect(entries.filter((e) => !e.name), path).toEqual([]);
     const quiet = entries.flatMap((e) => e.actions.filter((a) => a.effect !== "change" && a.name !== "open").map((a) => [e.id, a.name]));
     for (const [id, action] of quiet) {
@@ -240,4 +237,14 @@ test("two probes of the same kind and target keep their own ids", async ({ page 
   await expect(page.getByTestId("review-probe")).toHaveCount(2);
   await index(page);
   expect(await page.evaluate(() => window.page!.twice())).toEqual([]);
+});
+
+test("on a phone every proposal to move is shown, with its words above its buttons", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const offers = [1, 2, 3, 4].map((n) => ({ workload: `app${n}`, name: `Application ${n}`, text: "It runs on a Proxmox server and can get a container of its own.", stateless: true }));
+  await page.route("**/api/relocation", (route) => route.fulfill({ json: { offers } }));
+  await settled(page, "/apps");
+  const rows = page.getByTestId("relocation-offers").getByRole("listitem");
+  await expect(rows.filter({ visible: true })).toHaveCount(4);
+  expect((await rows.first().locator(".waiting-row > span").first().boundingBox())!.width).toBeGreaterThan(250);
 });
