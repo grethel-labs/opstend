@@ -886,9 +886,16 @@ def test_a_node_cut_off_looks_after_its_own_machine_and_reports_back(tmp_path):
         # The application hangs: it still runs but fails its check.
         (agent_dir / "broken").touch()
         until(lambda: (agent_dir / "restarts").exists(), 150, 2)
+
+        def restart_recorded():
+            # The agent writes its file while the repair is still under way; the record
+            # names the restart only once the repair has returned.
+            record = json.loads((far.dir / "data" / "island.json").read_text())
+            found = [e["kind"] for e in record["entries"]]
+            return "restart" in found and found
+
+        kinds = until(restart_recorded, 150, 2)
         assert (agent_dir / "restarts").read_text().split() == ["shop-app"]
-        journal = json.loads((far.dir / "data" / "island.json").read_text())
-        kinds = [e["kind"] for e in journal["entries"]]
         assert kinds[0] == "entered" and "check_failed" in kinds and "restart" in kinds, kinds
         assert stat_mode(far.dir / "data" / "island.json") == 0o600
 
