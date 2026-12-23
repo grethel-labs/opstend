@@ -1,5 +1,5 @@
 import AxeBuilder from "@axe-core/playwright";
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { approveChange } from "./pages";
 
 // These tests change the demo. They run in order on a separate server from app.spec.ts.
@@ -110,6 +110,12 @@ test("OpsTend runs the model service for Zorec in one job, and goes back in one"
   await expect(card.getByRole("button", { name: "Prepare" })).toBeVisible({ timeout: 15_000 });
 });
 
+/** Puts the page's changes forward as one job and approves its preview. */
+async function saveRules(page: Page, says?: RegExp) {
+  await page.getByRole("region", { name: "Unsaved changes" }).getByRole("button", { name: "Save", exact: true }).click();
+  await approveChange(page, says);
+}
+
 test("full automation is one click and can be taken back", async ({ page }) => {
   await page.goto("/#/settings?tab=automation");
   await page.getByRole("button", { name: /Full automation/ }).click();
@@ -131,14 +137,14 @@ test("when security updates install is chosen next to the maintenance window, wi
   await expect(severity).toHaveValue("");
   await expect(epss).toHaveValue("");
   await severity.selectOption("critical");
-  await approveChange(page, /Off → Critical/);
+  await saveRules(page, /Off → Critical/);
   await epss.selectOption("0.1");
-  await approveChange(page);
+  await saveRules(page);
   await expect(epss.locator("option:checked")).toHaveText("10% chance of being exploited soon");
   await expect(card).toContainText("A reboot that a security update needs is proposed for the maintenance window.");
 
   await modes.getByRole("radio", { name: /All in the window/ }).check();
-  await approveChange(page);
+  await saveRules(page);
   const risk = card.getByRole("note");
   await expect(risk).toContainText("a flaw that attackers already use stays open until the next maintenance window");
   await expect(risk).toContainText("that is protection, not an update");
@@ -150,7 +156,7 @@ test("when security updates install is chosen next to the maintenance window, wi
     .toEqual({ timing: "in_window", min_severity: "critical", min_epss: 0.1 });
 
   await modes.getByRole("radio", { name: /Install at once/ }).check();
-  await approveChange(page);
+  await saveRules(page);
   await expect(risk).toHaveCount(0);
   await expect(card).toContainText("unless it would leave too few controllers to decide");
   await page.reload();
@@ -158,52 +164,34 @@ test("when security updates install is chosen next to the maintenance window, wi
 
   // Back to the default, for the tests that follow.
   await page.getByTestId("security-updates").getByRole("radio", { name: /Known exploited at once/ }).check();
-  await approveChange(page);
+  await saveRules(page);
   await page.getByTestId("security-updates").locator('select[name="security-min-severity"]').selectOption("");
-  await approveChange(page);
+  await saveRules(page);
   await page.getByTestId("security-updates").locator('select[name="security-min-epss"]').selectOption("");
-  await approveChange(page);
+  await saveRules(page);
   await expect.poll(async () => (await (await page.request.get("/api/policy")).json()).security_updates)
     .toEqual({ timing: "exploited_at_once", min_severity: null, min_epss: null });
 });
 
-// A service worker would send the saves past the route that slows the first one (WebKit).
-test.describe("saving the rules", () => {
-  test.use({ serviceWorkers: "block" });
+test("changes made one after the other go in one job, and both hold", async ({ page }) => {
+  await page.goto("/#/settings?tab=automation");
+  const card = page.getByTestId("security-updates");
+  const severity = card.locator('select[name="security-min-severity"]');
+  const epss = card.locator('select[name="security-min-epss"]');
+  const sent: unknown[] = [];
+  page.on("request", (r) => { if (r.method() === "POST" && r.url().endsWith("/api/settings/changes")) sent.push(r.postDataJSON().changes); });
+  const rules = async () => (await (await page.request.get("/api/policy")).json()).security_updates;
+  await severity.selectOption("critical");
+  await epss.selectOption("0.1");
+  await saveRules(page, /Critical/);
+  expect(sent).toEqual([{ "automation/security/severity": "critical", "automation/security/likelihood": 0.1 }]);
+  await expect.poll(rules).toEqual({ timing: "exploited_at_once", min_severity: "critical", min_epss: 0.1 });
 
-  test("two quick changes of the rules are stored in the order they were made", async ({ page }) => {
-    await page.goto("/#/settings?tab=automation");
-    const card = page.getByTestId("security-updates");
-    const severity = card.locator('select[name="security-min-severity"]');
-    const epss = card.locator('select[name="security-min-epss"]');
-    // The first save is slow on its way, as one can be on a real network: sent side by
-    // side, the second would overtake it and the older rules would win.
-    let sent = 0;
-    let stored = 0;
-    await page.route("**/api/policy", async (route) => {
-      if (route.request().method() === "PUT" && sent++ === 0) await new Promise((done) => setTimeout(done, 1000));
-      await route.continue();
-    });
-    page.on("response", (r) => {
-      if (r.request().method() === "PUT" && r.url().endsWith("/api/policy")) stored++;
-    });
-    const rules = async () => (await (await page.request.get("/api/policy")).json()).security_updates;
-    await severity.selectOption("critical");
-    await epss.selectOption("0.1");
-    await approveChange(page, /Critical/);
-    await approveChange(page, /empty → 0.1/);
-    await expect.poll(() => stored).toBe(2);
-    expect(await rules()).toEqual({ timing: "exploited_at_once", min_severity: "critical", min_epss: 0.1 });
-
-    // Back to the default, for the tests that follow.
-    await severity.selectOption("");
-    await approveChange(page);
-    await epss.selectOption("");
-    await approveChange(page);
-    await expect.poll(() => stored).toBe(4);
-    expect(await rules()).toEqual({ timing: "exploited_at_once", min_severity: null, min_epss: null });
-    expect(sent, "every save went through the route that slows the first").toBe(4);
-  });
+  // Back to the default, for the tests that follow.
+  await severity.selectOption("");
+  await epss.selectOption("");
+  await saveRules(page);
+  await expect.poll(rules).toEqual({ timing: "exploited_at_once", min_severity: null, min_epss: null });
 });
 
 test("a Proxmox server that OpsTend runs on is one machine, with its VMs and containers together", async ({ page }) => {

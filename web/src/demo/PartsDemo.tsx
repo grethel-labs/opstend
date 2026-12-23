@@ -10,6 +10,8 @@ import "./elements-demo.css";
 
 const GUESTS = Array.from({ length: 12 }, (_, i) => ({ key: String(100 + i), name: `Guest ${100 + i}`, host: i % 2 ? "nuc-a" : "host-b", memory: 512 * (1 + (i % 4)) }));
 const TONES: Tone[] = ["ok", "warn", "bad", "info", "plain"];
+const DAY_OPTIONS = [{ value: "mon", name: "Monday" }, { value: "tue", name: "Tuesday" }, { value: "wed", name: "Wednesday" }];
+const WHEN = [{ value: "now", name: "At once", help: "It does not wait." }, { value: "window", name: "In the window", help: "It waits for the maintenance window." }];
 const LEVELS = [{ value: "info", name: "Information" }, { value: "debug", name: "Everything", help: "Fills the disk quickly." }, { value: "off", name: "Nothing", disabled: true }];
 const saved = { user: "mqtt", port: "8883", names: ["broker.example", "mqtt.example"], open: false, level: "info" };
 
@@ -20,6 +22,10 @@ export function PartsDemo() {
   const [note, setNote] = useState("nothing yet");
   const [open, setOpen] = useState(false);
   const [typed, setTyped] = useState("");
+  const [days, setDays] = useState<string[]>(["mon"]);
+  const [when, setWhen] = useState("window");
+  const [at, setAt] = useState("03:00");
+  const [area, setArea] = useState("one");
   const change = (part: Partial<typeof saved>) => setForm({ ...form, ...part });
   const edited = (key: keyof typeof saved) => form[key] !== saved[key];
   const preview = async (): Promise<ActionResult> => { setOpen(true); return { ok: true, waits: "confirmation" }; };
@@ -68,6 +74,10 @@ export function PartsDemo() {
         <Setting id="settings/names" name="Public names" type="list" value={form.names} onChange={(names) => change({ names })} edited={edited("names")} />
         <Setting id="settings/open" name="Clients without a password" type="yes-no" value={form.open} onChange={(on) => change({ open: on })} edited={edited("open")} />
         <Setting id="settings/level" name="What is logged" type="choice" options={LEVELS} value={form.level} onChange={(level) => change({ level })} edited={edited("level")} />
+        <Setting id="settings/days" name="Days" type="list" options={DAY_OPTIONS} value={days} onChange={setDays} />
+        <Setting id="settings/how" name="How much it does" type="choice" look="chips" options={LEVELS} value={view} onChange={setView} />
+        <Setting id="settings/when" name="When it runs" type="choice" look="list" options={WHEN} value={when} onChange={setWhen} />
+        <Setting id="settings/at" name="Begins at" type="text" inputType="time" value={at} onChange={setAt} />
         <Setting id="settings/password" name="Password for clients" type="secret" set changedAt="2026-10-23T09:00:00Z"><Button id="settings/password/change" name="Change" small effect="draft" by="person" onPress={() => setNote("a person types it")} /></Setting>
         <Setting id="settings/token" name="Token" type="secret" set={false} />
         <Setting id="settings/fixed" name="Folder" type="text" value="/data" onChange={() => undefined} disabled="Fixed by the application." />
@@ -77,6 +87,8 @@ export function PartsDemo() {
         <Tabs id="tabs/places" name="Places" items={[{ key: "parts", name: "Parts", path: "/demo/parts" }, { key: "ground", name: "Ground", path: "/demo/elements", count: 3 }]} current="parts" />
         <Tabs id="tabs/sides" name="Sides" items={["one", "two", "three"].map((key) => ({ key, name: `Side ${key}` }))} current={side} onSelect={setSide} />
         <Text id="tabs/side" name="Side">{`Side ${side}`}</Text>
+        <Tabs id="tabs/narrow" name="Areas" narrow="choose" items={["one", "two", "three"].map((key) => ({ key, name: `Area ${key}` }))} current={area} onSelect={setArea} />
+        <Text id="tabs/area" name="Area">{`Area ${area}`}</Text>
       </Section>
 
       <Section id="facts" name="Facts">

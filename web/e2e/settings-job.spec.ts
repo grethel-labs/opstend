@@ -12,6 +12,7 @@ const WAITS = "Not changed yet: the job waits under Jobs.";
 const read = async (page: Page, path: string) => (await page.request.get(path)).json();
 const policy = (page: Page) => read(page, "/api/policy");
 const updateRule = (page: Page) => read(page, "/api/apps/update-default");
+const saveBand = (page: Page) => page.getByRole("region", { name: "Unsaved changes" });
 const APP = "kuma"; // its update rule uses the same form as the fleet's
 const appRule = async (page: Page) => { const { policy: updates, options } = await read(page, `/api/workloads/${APP}/updates`); return { updates, options }; };
 const sender = async (page: Page) => { const { enabled, topic } = await read(page, "/api/notifications"); return { enabled, topic }; };
@@ -43,21 +44,21 @@ test.afterEach(async ({ page }) => {
   expect({ policy: await policy(page), rule: await updateRule(page), sender: await sender(page), app: await appRule(page) }).toEqual(before);
 });
 
-test("a duration is typed in full, shown before it holds, and saved once approved", async ({ page }) => {
+test("a duration is a draft, shown before it holds, and saved once approved", async ({ page }) => {
   await settled(page, "/settings?tab=automation");
-  const sent: number[] = [];
-  page.on("request", (r) => { if (r.method() === "PUT" && r.url().endsWith("/api/policy")) sent.push(r.postDataJSON().window.duration_minutes); });
+  const sent: unknown[] = [];
+  page.on("request", (r) => { if (r.method() === "POST" && r.url().endsWith("/api/settings/changes")) sent.push(r.postDataJSON().changes); });
   const field = page.getByLabel("Duration (minutes)");
-  const type = async (text: string) => { await field.click(); await page.keyboard.press("ControlOrMeta+a"); await page.keyboard.type(text); };
-  await type("90");
-  await page.keyboard.press("Escape");
+  await field.fill("90");
+  await saveBand(page).getByRole("button", { name: "Discard" }).click();
   await expect(field).toHaveValue(String(before.policy.window.duration_minutes));
-  await type("120");
+  await field.fill("120");
+  await expect(saveBand(page)).toContainText("1 change, not saved");
   expect(sent).toEqual([]);
-  await page.keyboard.press("Enter");
+  await saveBand(page).getByRole("button", { name: "Save", exact: true }).click();
   const dialog = page.getByRole("dialog");
   await expect(dialog).toContainText(`${before.policy.window.duration_minutes} → 120`);
-  expect(sent).toEqual([120]);
+  expect(sent).toEqual([{ "automation/window/duration": 120 }]);
   await expect(page.getByText("Saved", { exact: true })).toHaveCount(0);
   expect((await policy(page)).window.duration_minutes).toBe(before.policy.window.duration_minutes);
   await approveChange(page, "→ 120");
@@ -68,20 +69,30 @@ test("a duration is typed in full, shown before it holds, and saved once approve
 
 test("the kill switch goes on at once; closing the preview for off leaves it on", async ({ page }) => {
   await settled(page, "/settings?tab=automation");
-  const paused = page.getByLabel("Automation is paused");
-  await page.getByLabel("Automation is active").check();
-  await expect(page.getByText("Saved", { exact: true })).toBeVisible();
+  const state = page.locator('[data-el="automation/kill-switch"]');
+  await expect(state).toContainText("Automation is active");
+  await page.getByRole("button", { name: "Pause automation now" }).click();
+  await expect(state).toContainText("Automation is paused");
   await expect(page.getByRole("dialog")).toHaveCount(0);
   expect((await policy(page)).kill_switch).toBe(true);
-  await paused.click();
+  await page.getByRole("button", { name: "Resume automation" }).click();
   await expect(page.getByRole("dialog")).toContainText("yes → no");
   await page.getByRole("dialog").getByRole("button", { name: "Cancel" }).click();
   await expect(page.getByText(WAITS)).toBeVisible();
-  await expect(paused).toBeChecked();
+  await expect(state).toContainText("Automation is paused");
   expect((await policy(page)).kill_switch).toBe(true);
-  await paused.click();
+  await page.getByRole("button", { name: "Resume automation" }).click();
   await approveChange(page, "yes → no");
-  await expect(page.getByLabel("Automation is active")).not.toBeChecked();
+  await expect(state).toContainText("Automation is active");
+});
+
+test("pausing keeps what was changed and not yet saved", async ({ page }) => {
+  await settled(page, "/settings?tab=automation");
+  await page.getByLabel("Duration (minutes)").fill("120");
+  await page.getByRole("button", { name: "Pause automation now" }).click();
+  await expect(page.locator('[data-el="automation/kill-switch"]')).toContainText("Automation is paused");
+  await expect(page.getByLabel("Duration (minutes)")).toHaveValue("120");
+  await expect(saveBand(page)).toContainText("1 change, not saved");
 });
 
 test("notifications say Saved only once the change holds", async ({ page }) => {
@@ -126,7 +137,7 @@ test("a job that does not end leaves the page with what holds, and the way to th
   await settled(page, "/settings?tab=automation");
   const field = page.getByLabel("Duration (minutes)");
   await field.fill("120");
-  await field.press("Enter");
+  await saveBand(page).getByRole("button", { name: "Save", exact: true }).click();
   const dialog = page.getByRole("dialog");
   await expect(dialog).toContainText("→ 120");
   // The job never starts: the approval is answered here, and the server does not hear of it.
@@ -145,7 +156,11 @@ test("a job that does not end leaves the page with what holds, and the way to th
     await expect(dialog).toContainText("Approved, still running: see Jobs.", { timeout: 200 });
   }).toPass();
   await expect(page.getByText("Saved", { exact: true })).toHaveCount(0);
-  await expect(field).toHaveValue(String(before.policy.window.duration_minutes));
+  // Nothing holds yet: what was chosen stays a draft, and the band says why.
+  await expect(saveBand(page)).toContainText("1 change, not saved");
+  await expect(saveBand(page)).toContainText("Approved, still running: see Jobs.");
+  await expect(field).toHaveValue("120");
+  expect((await policy(page)).window.duration_minutes).toBe(before.policy.window.duration_minutes);
   await dialog.getByRole("link", { name: "To the job" }).click();
   await expect(page).toHaveURL(new RegExp(`/jobs/${id}$`));
 });

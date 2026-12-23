@@ -25,6 +25,8 @@ export type ButtonProps = Named & Data & Press & Pick<ActionSpec, "by" | "call">
   iconOnly?: boolean;
   /** It works on what was asked of it. */
   busy?: boolean;
+  /** It is one of several, and the one that holds. */
+  pressed?: boolean;
   /** Why it cannot be pressed, as a sentence. */
   disabled?: string | false;
   /** It sends the form it stands in; what the form does then is `onPress` too. */
@@ -37,7 +39,7 @@ export type ButtonProps = Named & Data & Press & Pick<ActionSpec, "by" | "call">
 export const buttonClass = (look: ButtonLook, small = false) =>
   ["btn", { plain: "", primary: "primary", danger: "danger", quiet: "ghost" }[look], small ? "small" : ""].filter(Boolean).join(" ");
 
-export function Button({ id, name, effect, onPress, by, call, action = "press", look = "plain", small = false, icon, iconOnly = false, busy = false, disabled = false, submit = false, children = name, ...data }: ButtonProps) {
+export function Button({ id, name, effect, onPress, by, call, action = "press", look = "plain", small = false, icon, iconOnly = false, busy = false, disabled = false, submit = false, pressed, children = name, ...data }: ButtonProps) {
   const run = async (): Promise<ActionResult> => {
     const result = await onPress();
     return effect === "change" ? (result as ActionResult) : { ok: true };
@@ -46,7 +48,7 @@ export function Button({ id, name, effect, onPress, by, call, action = "press", 
     : { id, kind: "button", name, state: busy ? "busy" : disabled ? "off" : undefined, disabled: disabled || undefined, actions: [{ name: action, effect, by, call, run }] };
   return (
     <button {...data} {...useElement(spec)} type={submit ? "submit" : "button"} className={buttonClass(look, small)} data-gives=""
-      disabled={busy || Boolean(disabled)} title={disabled || (iconOnly ? name : undefined)} aria-label={iconOnly ? name : undefined} aria-busy={busy || undefined}
+      disabled={busy || Boolean(disabled)} title={disabled || (iconOnly ? name : undefined)} aria-label={iconOnly ? name : undefined} aria-busy={busy || undefined} aria-pressed={pressed}
       onClick={submit ? undefined : () => void onPress()}>
       {look !== "quiet" && <Sketch shape="box" />}
       {icon && <Icon name={icon} size={small ? 14 : 16} />}

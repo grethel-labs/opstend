@@ -8,6 +8,7 @@
 .btn.ghost:hover { text-decoration: underline wavy var(--look-accent) 1.5px; text-underline-offset: 5px; }
 .btn.small { padding: 4px 12px; font-size: 1rem; }
 .btn.icon { padding: 8px; }
+.btn[aria-pressed="true"] { --rs: var(--look-accent); --rw: 2.4; background: var(--look-soft); }
 .btn:disabled { opacity: 0.55; cursor: not-allowed; }
 .icon-btn { display: inline-grid; place-items: center; width: 44px; height: 44px; border-radius: 6px; border: 1px solid var(--look-line2); background: transparent; cursor: pointer; }
 /* Long labels (French, Italian, Spanish) wrap on a phone instead of pushing the page wider. */
