@@ -3,6 +3,7 @@ export { Inside, Page, useHold, usePage } from "./Page";
 export { useElement, type ElementProps } from "./useElement";
 export { PageLoading, type PageView } from "./view";
 export type * from "./types";
+export { act, pageContext, type Did, type Wanted } from "./zorec";
 // parts: they show something
 export { Dialog } from "./parts/Dialog";
 export { BigFact, Fact, Facts, Meter } from "./parts/Fact";

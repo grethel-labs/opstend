@@ -43,6 +43,7 @@ from opstend.workloads.backends import VM_RUNTIMES, backend_for
 from opstend.workloads.models import sandbox_start
 from opstend.workloads.operations import ACTION as SCOPED_OPERATION
 from opstend.workloads.plan import OPSTEND
+from opstend.zorec.settings import SHARE_TYPED, share_typed_effect, shares_typed
 
 log = logging.getLogger("opstend.actions")
 
@@ -283,6 +284,7 @@ OWN_ENDPOINT = frozenset(
         "emergency.grant",
         "emergency.revoke",
         "emergency.switch",
+        SHARE_TYPED,  # POST /api/zorec/share-typed
         "model_service.add",
         "model_service.connect",
         "model_service.forget",
@@ -360,6 +362,7 @@ ADMIN_ONLY = frozenset(
         "proxmox.firewall",
         "emergency.approve",
         "emergency.grant",
+        SHARE_TYPED,
         "model_service.add",
         "model_service.connect",
         "model_service.forget",
@@ -1404,6 +1407,7 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
                 else tr("Switch off every emergency path")
             ),
         ),
+        SHARE_TYPED: (Category.DEPLOY, lambda p: share_typed_effect(p["on"] is True)),
         "emergency.revoke": (
             Category.DEPLOY,
             lambda p: tr(
@@ -1933,6 +1937,7 @@ FACTS: dict[str, Callable[[dict[str, Any], Store], Any]] = {
     "emergency.approve": _emergency_facts,
     "emergency.grant": _emergency_facts,
     "emergency.switch": lambda p, s: [s.meta("emergency.off") or ""],
+    SHARE_TYPED: lambda p, s: [shares_typed(s)],
     "cluster.remove_node": _removal_facts,
     "adapter.build": _build_facts,
     "adapter.image": _image_facts,
@@ -2204,6 +2209,7 @@ class DemoBackend:
         self.secrets: Any = None  # set by the runtime: (action, params) -> result
         self.entry: Any = None  # set by the runtime: (what, action, params, result) -> result
         self.emergency: Any = None
+        self.zorec: Any = None  # set by the runtime: (action, params) -> result
         self.model_service: Any = None  # set by the runtime: (action, params) -> result
         self.vulnerability: Any = None  # set by the runtime: (action, params) -> result
         self.secret_access: Any = None  # the demo has no OpenBao
@@ -2229,6 +2235,8 @@ class DemoBackend:
             return dict(await self.entry("run", action, p, {}))
         if action.startswith("emergency."):
             return dict(await self.emergency(action, p))
+        if action == SHARE_TYPED:
+            return dict(await self.zorec(action, p))
         if action.startswith("model_service."):
             return dict(await self.model_service(action, p))
         if action.startswith("vulnerability_data."):
@@ -2607,6 +2615,7 @@ class LiveBackend:
         self.uses: Any = None  # set by the runtime: (what, params) -> result
         self.guests: Any = None  # set by the runtime: (op, params) -> result (VM runtimes)
         self.emergency: Any = None  # set by the runtime: (action, params) -> result
+        self.zorec: Any = None  # set by the runtime: (action, params) -> result
         self.secret_access: Any = None  # set by the runtime: () -> sync node access
         self.progress: Any = None  # set by the runtime: (job id, text) -> say it on the job
         self.router: Any = None  # set by the runtime: (host id) -> LinuxRouter
@@ -2717,6 +2726,8 @@ class LiveBackend:
             return dict(await self.model_service(action, p))
         if action.startswith("emergency."):
             return dict(await self.emergency(action, p))
+        if action == SHARE_TYPED:
+            return dict(await self.zorec(action, p))
         if action.startswith("vulnerability_data."):
             return dict(await self.vulnerability(action, p))
         if action in ("router.block", "router.unblock"):

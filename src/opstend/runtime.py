@@ -194,6 +194,7 @@ from opstend.workloads.reviews import demo as review_demo
 from opstend.workloads.reviews import runner as review_runner
 from opstend.workloads.reviews import store as review_store
 from opstend.zorec import selection
+from opstend.zorec import settings as zorec_settings
 from opstend.zorec.assistant import Zorec
 from opstend.zorec.providers import Kind, Provider, ProviderConfig, ProviderError
 from opstend.zorec.providers import build as build_provider
@@ -476,6 +477,7 @@ class Runtime:
         self.backend.secrets = self.secrets_action
         self.backend.entry = self.entry_action
         self.backend.emergency = partial(emergency.action, self)
+        self.backend.zorec = partial(zorec_settings.switch, self)
         self.backend.model_service = partial(model_service.action, self)
         self.backend.secret_access = lambda: secretstore.keep_nodes(self)
         self.backend.vulnerability = partial(vulndata.action, self)

@@ -347,6 +347,7 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `GET /api/zorec/status` | viewer | Whether AI is on, which model answers and what Zorec may do |
 | `GET /api/zorec/settings` | admin | The AI settings (API keys are never returned), provider presets and the permission catalog |
 | `PUT /api/zorec/settings` | admin | Save the AI settings |
+| `POST /api/zorec/share-typed` | admin | Prepare the job that lets Zorec's language model read what is typed into fields, or that stops it (off by default) |
 | `POST /api/zorec/providers/test` | admin | List models or try a model provider before saving it |
 | `GET /api/zorec/selection` | admin | The state and recent results of the automatic model search |
 | `POST /api/zorec/selection` | admin | Start the automatic model search now |
@@ -4907,7 +4908,10 @@ Role: **operator**.
 ### `POST /api/zorec`
 
 Ask Zorec. `mode` `edit` lets it prepare jobs (operators). The answer can contain text,
-links, proposed jobs, actions in the app and commands.
+links, proposed jobs, actions in the app and commands. `page` is the page the person has
+open: `route`, `params`, `title` and its elements (`index`). Of these the language model
+gets names, states and closed values, never a secret, and of typed text only its length
+unless an administrator allowed more (`POST /api/zorec/share-typed`).
 
 Role: **viewer**.
 
@@ -4949,7 +4953,8 @@ Role: **admin**.
 
 ### `PUT /api/zorec/settings`
 
-Save the AI settings. New API keys are encrypted.
+Save the AI settings. New API keys are encrypted. Whether the model may read typed
+text is not one of them: that is changed by a job (`POST /api/zorec/share-typed`).
 
 Role: **admin**.
 
@@ -4959,6 +4964,20 @@ Body (`SettingsChange`):
 | --- | --- | --- | --- |
 | `settings` | object | **required** |  |
 | `api_keys` | map to string |  |  |
+
+### `POST /api/zorec/share-typed`
+
+Prepare the job that lets Zorec's language model read what is typed into fields, or
+that stops it (off by default). Secrets and passwords stay out in every case. The job
+waits for an administrator's approval.
+
+Role: **admin**.
+
+Body (`ShareTyped`):
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `on` | boolean | **required** | Whether Zorec's language model may read typed text. |
 
 ### `POST /api/zorec/providers/test`
 

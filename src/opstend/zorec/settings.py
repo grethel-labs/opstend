@@ -11,13 +11,17 @@ settings page can show what appears or disappears before anything is saved.
 from __future__ import annotations
 
 from enum import StrEnum
-from typing import Any
+from typing import Any, Protocol
 
 from pydantic import Field, model_validator
 
 from opstend.core.models import Model
 from opstend.i18n import tr
 from opstend.zorec.providers import ProviderConfig
+
+# Whether the model may read what is typed into fields that are not secret. A key of its own
+# in the store, not a field of `AISettings`: those are saved directly, this only by its job.
+SHARE_TYPED = "zorec.share_typed"
 
 
 class Capability(StrEnum):
@@ -235,6 +239,34 @@ class Execution(Model):
     console: ExecMode = ExecMode.CONFIRM
     chat: ExecMode = ExecMode.CONFIRM
     rounds: int = Field(default=3, ge=1, le=8)  # automatic follow-ups after commands ran
+
+
+class HasMeta(Protocol):
+    def meta(self, key: str) -> str | None: ...
+
+
+def shares_typed(store: HasMeta) -> bool:
+    return store.meta(SHARE_TYPED) == "yes"
+
+
+def share_typed_effect(on: bool) -> str:
+    """The preview of the job, and what the switch means."""
+    if on:
+        return tr(
+            "Zorec's language model may read what is typed into the fields of a page. Secrets "
+            "and passwords stay out."
+        )
+    return tr(
+        "Zorec's language model no longer reads what is typed into the fields of a page, only "
+        "that something is there and how long it is."
+    )
+
+
+async def switch(rt: Any, action: str, p: dict[str, Any]) -> dict[str, Any]:
+    """Run that job (called by the action backends)."""
+    await rt.write({"op": "meta", "key": SHARE_TYPED, "value": "yes" if p["on"] is True else ""})
+    rt.publish({"type": "zorec.settings"})
+    return {"on": shares_typed(rt.store)}
 
 
 class AISettings(Model):

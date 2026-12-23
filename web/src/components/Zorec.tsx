@@ -1,7 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { api, ApiError, onLive, type Job } from "../api";
 import type { ModelAnswer } from "../demo/model/BrowserModel";
-import { Button, Choice, Link, useElement, ZorecButton } from "../elements";
+import { act as actOn, Button, Choice, Link, pageContext, useElement, usePage, ZorecButton, type Did, type Wanted } from "../elements";
 import { TextBox } from "../elements/controls/native";
 import { go, useCan, useData, useRoute, useT, useTn } from "../lib";
 import { ONLINE_DEMO } from "../mode";
@@ -21,7 +21,7 @@ import { Icon } from "./Icon";
 import { Pill } from "./ui";
 import { Text } from "./ZorecText";
 
-type Ui = { kind: "navigate" | "highlight" | "fill" | "diagram"; target: string; value: string; label: string };
+type Ui = Wanted | (Omit<Wanted, "kind"> & { kind: "navigate" }) | (Omit<Wanted, "kind"> & { kind: "diagram" });
 type Answer = {
   text: string; source: "rules" | "model"; model: string | null; provider: string | null; seconds: number | null;
   links: { label: string; href: string }[];
@@ -36,7 +36,7 @@ type Cmd = {
   state?: "waiting" | "running" | "done" | "skipped"; code?: number; output?: string;
 };
 type Msg = {
-  id: string; role: "user" | "assistant"; text: string; answer?: Answer; done?: string[]; jobs?: string[];
+  id: string; role: "user" | "assistant"; text: string; answer?: Answer; /** What he did in the app; `no`: what he could not or may not do. */ done?: (string | { no: string })[]; jobs?: string[];
   cmds?: Cmd[]; round?: number; note?: boolean; followed?: boolean;
   /** Online demo: the question nothing was recorded for, and the browser model's answer. */
   offline?: string; model?: ModelAnswer;
@@ -55,7 +55,7 @@ function targetLabel(target: string) {
 let seq = 0;
 const newId = () => `${Date.now().toString(36)}-${(seq++).toString(36)}`;
 type Status = {
-  mode: "rules" | "model"; reason: string; model?: string | null; enabled: boolean; capabilities: string[];
+  mode: "rules" | "model"; reason: string; model?: string | null; enabled: boolean; share_typed?: boolean; capabilities: string[];
   execution?: { console: string; chat: string; rounds: number }; kill_switch?: boolean;
 };
 type Sketch = { label: string; source: string };
@@ -70,118 +70,8 @@ function load(): Msg[] {
   }
 }
 
-// --- what Zorec can see and touch on the current page -------------------------------
-
-function labelOf(el: Element): string {
-  const own = el.getAttribute("aria-label") || el.getAttribute("data-zorec-label");
-  if (own) return own;
-  if (el instanceof HTMLInputElement || el instanceof HTMLSelectElement || el instanceof HTMLTextAreaElement) {
-    const lbl = el.closest("label")?.textContent || (el.id && document.querySelector(`label[for="${el.id}"]`)?.textContent);
-    return (lbl || el.getAttribute("placeholder") || el.name || "").trim().slice(0, 60);
-  }
-  return (el.textContent || "").replace(/\s+/g, " ").trim().slice(0, 60);
-}
-
-function canFill(el: HTMLElement): boolean {
-  return !el.closest("[data-zorec-private], [data-zorec-manual]") && !el.hasAttribute("readonly")
-    && !el.hasAttribute("disabled")
-    && (!(el instanceof HTMLInputElement) || !["password", "hidden"].includes(el.type));
-}
-
-function acceptsFill(el: HTMLElement, value: string): boolean {
-  const kind = el.getAttribute("data-zorec-kind");
-  if (kind === "boolean") return value === "true" || value === "false";
-  if (kind === "number") return value !== "" && Number.isFinite(Number(value));
-  if (kind === "select" && el instanceof HTMLSelectElement) return Array.from(el.options).some((option) => option.value === value);
-  return true;
-}
-
-function pageContext(path: string, params: URLSearchParams) {
-  const main = document.getElementById("main");
-  const elements = Array.from(main?.querySelectorAll("[data-zorec]") ?? [])
-    .slice(0, 40)
-    .map((el) => ({ key: el.getAttribute("data-zorec"), label: labelOf(el) }));
-  const fields = Array.from(main?.querySelectorAll<HTMLInputElement>("input[name], select[name], textarea[name]") ?? [])
-    .filter(canFill)
-    .slice(0, 30)
-    .map((el) => ({ name: el.name, label: labelOf(el), value: el.type === "checkbox" ? String(el.checked) : String(el.value).slice(0, 60) }));
-  return {
-    route: `#${path}`,
-    params: Object.fromEntries(params),
-    title: main?.querySelector("h1")?.textContent ?? "",
-    elements,
-    fields,
-  };
-}
-
-function find(key: string): HTMLElement | null {
-  const esc = CSS.escape(key);
-  return document.querySelector<HTMLElement>(`#main [data-zorec="${esc}"]`)
-    ?? document.querySelector<HTMLElement>(`#main [name="${esc}"]`)
-    ?? document.getElementById(key);
-}
-
 const wait = (ms: number) => new Promise((r) => window.setTimeout(r, ms));
-
-async function until(fn: () => HTMLElement | null, ms = 2500) {
-  const end = Date.now() + ms;
-  for (;;) {
-    const el = fn();
-    if (el || Date.now() > end) return el;
-    await wait(100);
-  }
-}
-
 const glide = () => (reduced() ? "auto" : "smooth") as ScrollBehavior;
-
-/** Show an element of the page for a while; `onEnd` when it is over. */
-function spotlight(el: HTMLElement, label: string, onEnd: () => void) {
-  el.scrollIntoView({ block: "center", behavior: glide() });
-  const ring = document.createElement("div");
-  ring.className = "zorec-spot";
-  const tip = document.createElement("div");
-  tip.className = "zorec-tip";
-  tip.textContent = label;
-  if (label) ring.appendChild(tip);
-  document.body.appendChild(ring);
-  const place = () => {
-    const r = el.getBoundingClientRect();
-    Object.assign(ring.style, { top: `${r.top - 6}px`, left: `${r.left - 6}px`, width: `${r.width + 12}px`, height: `${r.height + 12}px` });
-  };
-  place();
-  const timer = window.setInterval(place, 50);
-  window.setTimeout(() => {
-    window.clearInterval(timer);
-    onEnd();
-    ring.classList.add("out");
-    window.setTimeout(() => ring.remove(), 400);
-  }, 5000);
-}
-
-/** Type into a React-controlled field so its state updates like a real input. */
-async function typeInto(el: HTMLElement, value: string) {
-  el.scrollIntoView({ block: "center", behavior: glide() });
-  el.focus();
-  if (el instanceof HTMLInputElement && el.type === "checkbox") {
-    const want = value === "true";
-    if (el.checked !== want) el.click();
-  } else if (el instanceof HTMLSelectElement) {
-    const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")?.set;
-    setter?.call(el, value);
-    el.dispatchEvent(new Event("change", { bubbles: true }));
-  } else if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) {
-    const proto = el instanceof HTMLInputElement ? HTMLInputElement.prototype : HTMLTextAreaElement.prototype;
-    const setter = Object.getOwnPropertyDescriptor(proto, "value")?.set;
-    const step = Math.max(1, Math.ceil(value.length / 24));
-    for (let i = Math.min(step, value.length); i < value.length + step; i += step) {
-      setter?.call(el, value.slice(0, i));
-      el.dispatchEvent(new Event("input", { bubbles: true }));
-      await wait(25);
-    }
-  }
-  el.classList.add("zorec-filled");
-  window.setTimeout(() => el.classList.remove("zorec-filled"), 4000);
-}
 
 // --- the corner button's mood -------------------------------------------------------
 
@@ -424,6 +314,7 @@ function failureGesture(error: unknown): Gesture {
 export function Zorec({ fleet, asked = null }: { fleet: FleetState | null; asked?: { text: string } | null }) {
   const t = useT();
   const route = useRoute();
+  const page = usePage();
   const corner = useLauncherMood(fleet);
   const moodLabel = useMoodLabel();
   const canEdit = useCan("operator");
@@ -503,8 +394,21 @@ export function Zorec({ fleet, asked = null }: { fleet: FleetState | null; asked
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
-  const note = (id: string, line: string) =>
+  const note = (id: string, line: string | { no: string }) =>
     setLog((l) => l.map((m) => (m.id === id ? { ...m, done: [...(m.done ?? []), line] } : m)));
+
+  /** What he did on the page, as a line under his answer. */
+  function lineOf(did: Did): string | { no: string } {
+    const { thing } = did;
+    switch (did.did) {
+      case "showed": return t("Showed {thing}", { thing });
+      case "used": return t("Pressed {thing}", { thing });
+      case "filled": return t("Filled in {field} – check before you send", { field: thing });
+      case "prepared": return t("Prepared {thing} – it waits for your approval", { thing });
+      case "waits": return t("Opened {thing} – only you can confirm it", { thing });
+      case "refused": return { no: t("{thing} – not done: {reason}", { thing, reason: did.reason }) };
+    }
+  }
 
   async function perform(index: string, ui: Ui[]) {
     if (!ui.length) return;
@@ -514,26 +418,16 @@ export function Zorec({ fleet, asked = null }: { fleet: FleetState | null; asked
         go(u.target.replace(/^#/, ""));
         const area = areas(t, true).find((a) => a.path === u.target.replace(/^#/, "").split("?")[0]);
         note(index, t("Opened {page}", { page: u.label || area?.name || u.target }));
-        await wait(500);
-      } else if (u.kind === "highlight") {
-        const el = await until(() => find(u.target));
-        if (el) {
-          setPointing(true);
-          spotlight(el, u.label, () => setPointing(false));
-          note(index, t("Showed {thing}", { thing: u.label || labelOf(el) }));
-        }
-      } else if (u.kind === "fill") {
-        const el = await until(() => find(u.target));
-        if (el && canFill(el) && acceptsFill(el, u.value)) {
-          await typeInto(el, u.value);
-          note(index, t("Filled in {field} – check before you send", { field: labelOf(el) || u.target }));
-        }
       } else if (u.kind === "diagram") {
         setSketches((s) => {
           setSketch(s.length);
           return [...s, { label: u.label || t("Diagram"), source: u.value }];
         });
         note(index, t("Drew {name}", { name: u.label || t("a diagram") }));
+      } else {
+        const did = await actOn(page, u, setPointing);
+        note(index, lineOf(did));
+        if (did.did === "prepared") setLog((l) => l.map((m) => (m.id === index ? { ...m, jobs: [...(m.jobs ?? []), did.job] } : m)));
       }
       await wait(250);
     }
@@ -590,8 +484,9 @@ export function Zorec({ fleet, asked = null }: { fleet: FleetState | null; asked
     const id = newId();
     setPending(id);
     try {
+      if (!page.settled()) await page.ready().catch(() => undefined); // then with what is there
       const answer = await api.post<Answer>("/api/zorec", {
-        question: q, mode, history, page: pageContext(route.path, route.params),
+        question: q, mode, history, page: pageContext(page, route.path, route.params, ai?.share_typed === true),
       });
       fresh.current.add(id);
       const cmds = (answer.commands ?? []).map((c) => ({ ...c, state: c.decision === "blocked" ? "skipped" as const : "waiting" as const }));
@@ -751,7 +646,7 @@ export function Zorec({ fleet, asked = null }: { fleet: FleetState | null; asked
                 </div>
               )}
               {m.done && m.done.length > 0 && (
-                <ul className="did">{m.done.map((d, j) => <li key={j}><Icon name="check" size={12} />{d}</li>)}</ul>
+                <ul className="did">{m.done.map((d, j) => <li key={j}><Icon name={typeof d === "string" ? "check" : "info"} size={12} />{typeof d === "string" ? d : d.no}</li>)}</ul>
               )}
               {m.answer && (m.answer.links.length > 0 || m.answer.actions.length > 0 || m.answer.ui?.some((u) => u.kind === "diagram")) && (
                 <div className="chips">

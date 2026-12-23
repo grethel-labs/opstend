@@ -2819,6 +2819,14 @@
    "required": [],
    "body": []
   },
+  "POST /api/zorec/share-typed": {
+   "required": [
+    "body:on"
+   ],
+   "body": [
+    "on"
+   ]
+  },
   "PUT /api/account/password": {
    "required": [
     "body:new"

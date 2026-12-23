@@ -66,6 +66,7 @@
       "PUT /api/workloads/{}/network"
     ],
     "person-only": [
+      "POST /api/zorec/share-typed",
       "DELETE /api/ai-keys/{}",
       "DELETE /api/secrets/apps/{}",
       "DELETE /api/session",

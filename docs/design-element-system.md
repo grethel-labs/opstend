@@ -1,7 +1,7 @@
 # Design: one element system for every page, readable and operable by Zorec
 
 Status: approved by the owner, 2026-12-22. Built: the register, the marks and the base
-components; no page has moved to them yet. The decisions are in
+components, and Zorec on top of them (section 8). The decisions are in
 [section 13](#13-decided-2026-12-22). The numbers in
 [Speed](#7-speed) come from a small spike, not from the app.
 Goes together with the new look of the web app (designed separately): both replace the
@@ -139,7 +139,7 @@ from the call sites, not yet checked one by one against the server:
 
 | Group | Examples | Decided |
 |---|---|---|
-| Person-only | `jobs/…/approve`, `jobs/…/reject`, `secrets/…/values`, `…/reveal`, `session`, `account/second-factor`, `users`, `tokens`, `secrets/unseal`, `data-key/replace`, `emergency/switch` | `by: "person"` |
+| Person-only | `jobs/…/approve`, `jobs/…/reject`, `secrets/…/values`, `…/reveal`, `session`, `account/second-factor`, `users`, `tokens`, `secrets/unseal`, `data-key/replace`, `emergency/switch`, `zorec/share-typed` | `by: "person"` |
 | Changes the fleet or OpsTend's settings directly | several `PUT`s of settings and policies (`policy`, `notifications`, `storage/rules`, `workloads/…/update-policy` and others) | become jobs, as section 9 says for settings |
 | Throws a proposal away | `workloads/…/discard`, `relocate/decline`, `publications/…/withdraw`, remove a draft from the catalog | stay direct, `effect: "change"`: `invoke` opens the confirmation and stops, a person presses |
 | Asks or tests, changes nothing lasting | `updates/check`, `security/scan`, `notifications/test`, `push/test`, `storage/locations/…/check`, `network/explain`, `publications/preflight` | stay direct, `effect: "change"` with confirmation; Zorec has server tools for the reading ones already |
@@ -365,6 +365,13 @@ How it is kept fast:
 - Marks touch one attribute and one badge; no layout is read while writing.
 
 ## 8. Zorec
+
+Built as described here. The tools are called `page_describe`, `page_mark` and
+`page_invoke`, because model providers allow no dot in a name. The whole index goes to
+the server with the question, which cuts the outline and answers `page_describe` from it.
+Zorec learns the elements of a page he opens himself with the next question; until then
+the browser checks what he asks for there. What a person typed is also taken out where
+the page repeats it, for example in a label. His own window is not part of the outline.
 
 - **Reads**: instead of 40 guessed nodes, the page's outline (sections and lists with
   their counts, all controls with name, state and actions), at most **6,000 characters**

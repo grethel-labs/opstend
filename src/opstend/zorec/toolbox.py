@@ -8,6 +8,7 @@ person presses one. And it has tools of its own for acting in the app.
 from __future__ import annotations
 
 import dataclasses
+import json
 import re
 import secrets
 from collections.abc import Awaitable, Callable, Sequence
@@ -22,6 +23,7 @@ from opstend.ai_tools import bridge, server
 from opstend.ai_tools.catalog import FOR_ZOREC, Tool
 from opstend.api.auth import RANK, Role, Session
 from opstend.zorec.commands import Kind, classify, decide
+from opstend.zorec.page import MARKS, Page, Refused
 
 TARGET = r"(host:[\w.:-]+|container:linux:[\w.-]+:[\w.-]+)"
 
@@ -31,7 +33,7 @@ class Collected:
     """What Zorec's own tools asked for while it worked on one answer."""
 
     offers: list[dict[str, Any]] = field(default_factory=list)  # title, tool, arguments
-    ui: list[dict[str, str]] = field(default_factory=list)  # kind, target, value, label
+    ui: list[dict[str, Any]] = field(default_factory=list)  # see assistant.UiAction
     commands: list[dict[str, str]] = field(default_factory=list)
 
 
@@ -114,13 +116,16 @@ def _own(
     description: str,
     properties: dict[str, Any],
     required: list[str],
-    run: Callable[[dict[str, Any]], str],
+    run: Callable[[dict[str, Any]], Any],
 ) -> server.Local:
-    async def carry_out(arguments: dict[str, Any]) -> str:
+    async def carry_out(arguments: dict[str, Any]) -> Any:
         missing = [n for n in required if not str(arguments.get(n) or "").strip()]
         if missing:
             raise bridge.ToolError(f"missing argument: {missing[0]}")
-        return run(arguments)
+        try:
+            return run(arguments)
+        except Refused as exc:
+            raise bridge.ToolError(str(exc)) from exc
 
     schema = {"type": "object", "properties": properties, "required": required}
     return server.Local(
@@ -212,28 +217,78 @@ async def _checked(toolbox: Toolbox, tool: Tool, arguments: dict[str, Any]) -> s
     return str(found.get("effect") or "")[:4000]
 
 
+def _input(value: Any) -> str:
+    """The input of an action as JSON, "" for none."""
+    return "" if value in (None, "") else json.dumps(value, ensure_ascii=False)[:8000]
+
+
+# What the model hears after an action, by its effect; it runs after the answer.
+AFTER = {
+    "look": "The app does it right after your answer.",
+    "draft": "The app fills it in right after your answer. It is not saved: the person checks it.",
+    "change": "The app opens the preview or the confirmation right after your answer and stops "
+    "there. Nothing is changed; a person decides.",
+    "": "The app tries it right after your answer, once the page is open. It refuses what the "
+    "page does not hold.",
+}
+
+
+def act_on_page(
+    found: Collected, page: Page, kinds: tuple[str, ...], may_change: bool, item: dict[str, Any]
+) -> str:
+    """Note one thing for the app to do (the fields of `assistant.UiAction`), if the page
+    holds it and Zorec may do it; what the model hears about it. Raises `Refused` or
+    `ToolError` with the reason. The app checks again: it has the page as it is then."""
+    kind = item.get("kind")
+    if kind not in kinds:
+        raise bridge.ToolError("not possible here")
+    if len(found.ui) >= 6:
+        raise bridge.ToolError("that is enough in the app for one answer")
+    target, action = _text(item.get("target"), 200), _text(item.get("action"), 60)
+    value, label = item.get("value"), _text(item.get("label"), 120)
+    moved = any(u["kind"] == "navigate" for u in found.ui)
+    touched = any(u["kind"] in ("invoke", "fill") for u in found.ui)
+    says, changes = "Done in the person's app.", False
+    if kind == "navigate" and not target.startswith("#/"):
+        raise bridge.ToolError("a route begins with #/")
+    if kind == "mark":
+        page.mark(target, action, moved=moved)
+        label, says = _text(item.get("label"), 200), "It is marked right after your answer."
+    elif kind == "invoke":
+        effect = page.invoke(target, action, may_change=may_change, moved=moved, touched=touched)
+        value, says = _input(value), AFTER[effect]
+        changes = may_change and effect in ("change", "")
+    elif kind in ("fill", "highlight"):
+        action = ""
+        if kind == "fill":
+            page.fill(target)
+    found.ui.append(
+        {
+            "kind": kind,
+            "target": target,
+            "value": _text(value, 8000),
+            "label": label,
+            "action": action,
+            "changes": changes,
+        }
+    )
+    return says
+
+
 def app_tools(
     found: Collected,
     kinds: tuple[str, ...],
     *,
+    page: Page,
+    may_change: bool = False,
     host_guidance: bool = False,
     application_guidance: bool = False,
 ) -> list[server.Local]:
-    """Zorec acting in the web app: open a page, point, fill in, draw."""
+    """Zorec acting in the web app: open a page, mark, do what an element offers, draw."""
 
-    def add(kind: str, target: str = "", value: str = "", label: str = "") -> str:
-        if kind not in kinds:
-            raise bridge.ToolError("not possible here")
-        if len(found.ui) >= 6:
-            raise bridge.ToolError("that is enough in the app for one answer")
-        found.ui.append({"kind": kind, "target": target, "value": value, "label": label})
-        return "Done in the person's app."
-
-    def open_page(a: dict[str, Any]) -> str:
-        target = _text(a["route"], 200)
-        if not target.startswith("#/"):
-            raise bridge.ToolError("a route begins with #/")
-        return add("navigate", target, label=_text(a.get("label"), 120))
+    def add(kind: str, target: str = "", value: Any = "", label: str = "", action: str = "") -> str:
+        item = {"kind": kind, "target": target, "value": value, "label": label, "action": action}
+        return act_on_page(found, page, kinds, may_change, item)
 
     text = {"type": "string"}
     tools = [
@@ -242,18 +297,58 @@ def app_tools(
             "Open a page of OpsTend.",
             {"route": text, "label": text},
             ["route"],
-            open_page,
+            lambda a: add("navigate", str(a["route"]), label=_text(a.get("label"), 120)),
+        ),
+        _own(
+            "page_describe",
+            "Everything about one element of the open page and what is in it: values, choices, "
+            'what it offers. Use an id from the page data, or "page" for the whole page.',
+            {"id": text},
+            ["id"],
+            # As data: the server writes it as JSON, and text in it would be escaped twice.
+            lambda a: json.loads(page.describe(str(a["id"]))),
+        ),
+        _own(
+            "page_mark",
+            "Show the person an element of the page: use it when they ask where something is or "
+            "where to set it. The mark stays until they leave the page.",
+            {
+                "id": text,
+                "kind": {"type": "string", "enum": list(MARKS)},
+                "why": {**text, "description": "One short sentence, in the person's language."},
+            },
+            ["id", "kind"],
+            lambda a: add(
+                "mark", str(a["id"]), label=str(a.get("why") or ""), action=str(a["kind"])
+            ),
+        ),
+        _own(
+            "page_invoke",
+            "Do what an element of the page offers: open a tab, fill in a field, press a button. "
+            "Use only an id and an action from the page data, and fill in only what the person gave "
+            "you, never an example. Filling in saves nothing; a change ends at its preview. What "
+            "is for a person only is refused.",
+            {
+                "id": text,
+                "action": text,
+                "input": {
+                    "description": "What to fill in or choose, for an action that takes something: "
+                    "a text, a number, true or false, or one of the element's choices."
+                },
+            },
+            ["id", "action"],
+            lambda a: add("invoke", str(a["id"]), a.get("input"), action=str(a["action"])),
         ),
         _own(
             "highlight",
-            "Point at an element of the page. Use only keys listed in the page data.",
+            "Point at an older part of the page, by a key from `keys` in the page data.",
             {"element": text, "label": text},
             ["element"],
             lambda a: add("highlight", _text(a["element"], 200), label=_text(a.get("label"), 120)),
         ),
         _own(
             "fill_field",
-            "Fill in a form field of the page. Use only fields listed in the page data.",
+            "Fill in an older form field of the page, by a name from `fields` in the page data.",
             {"field": text, "value": text},
             ["field", "value"],
             lambda a: add("fill", _text(a["field"], 200), _text(a["value"], 8000)),
