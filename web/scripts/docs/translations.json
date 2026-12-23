@@ -659,11 +659,11 @@
   "it": "Unire nodi Proxmox in un cluster HA.",
   "es": "Unir nodos Proxmox en un clúster de HA."
  },
- "Load, VMs and containers, updates and state of every host. A row opens its details.": {
-  "de": "Auslastung, VMs und Container, Updates und Zustand jedes Hosts. Eine Zeile öffnet die Details.",
-  "fr": "Charge, VM et conteneurs, mises à jour et état de chaque hôte. Une ligne ouvre ses détails.",
-  "it": "Carico, VM e container, aggiornamenti e stato di ogni host. Una riga apre i suoi dettagli.",
-  "es": "Carga, VM y contenedores, actualizaciones y estado de cada host. Una fila abre sus detalles."
+ "Each host as a box with what runs on it, then load and updates. A name opens its details.": {
+  "de": "Jeder Host als Kasten mit dem, was darauf läuft, dann Auslastung und Updates. Ein Name öffnet die Details.",
+  "fr": "Chaque hôte en un cadre avec ce qui tourne dessus, puis la charge et les mises à jour. Un nom ouvre ses détails.",
+  "it": "Ogni host come un riquadro con ciò che vi gira, poi carico e aggiornamenti. Un nome apre i suoi dettagli.",
+  "es": "Cada host como un recuadro con lo que se ejecuta en él, luego carga y actualizaciones. Un nombre abre sus detalles."
  },
  "Move an application": {
   "de": "Anwendung umziehen",
