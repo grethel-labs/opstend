@@ -54,6 +54,16 @@ test("waiting jobs are notes that only a person approves, one after the other", 
   expect(delays).toEqual(Array.from({ length: rows.length }, (_, i) => i * 50));
 });
 
+test("on a phone what waits for a person comes before the warnings and the first steps", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await settled(page, "/");
+  const top = async (of: ReturnType<Page["locator"]>) => (await of.boundingBox())!.y;
+  const note = page.locator('[data-el="ops/waits"] .ops-note').first();
+  await expect(note).toBeVisible();
+  expect(await top(note)).toBeLessThan(844);
+  expect(await top(note)).toBeLessThan(await top(page.locator('[data-el="ops/first-steps"]')));
+});
+
 test("with reduced motion the notes are simply there", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await settled(page, "/");

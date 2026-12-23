@@ -61,6 +61,8 @@ export function Operations() {
 
       <Hello data={data} />
 
+      <Waiting decisions={data.decisions} flow={flow} />
+
       {/* Without a majority this node may show an older state; do not judge from it. */}
       {own && data.cluster.quorum !== false && (!own.kit || own.stale) && (
         <div className="banner warn" role="status">
@@ -70,8 +72,6 @@ export function Operations() {
         </div>
       )}
       <FirstStepsHint />
-
-      <Waiting decisions={data.decisions} flow={flow} />
 
       {data.working.length > 0 && <Working jobs={data.working} />}
       <Attention data={data} flow={flow} />
