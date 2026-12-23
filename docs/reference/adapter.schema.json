@@ -88,6 +88,46 @@
       "title": "Button",
       "type": "object"
     },
+    "ClosedPath": {
+      "additionalProperties": false,
+      "description": "A path of a port that should not be open under a public name by itself, such as an\nadministration page. Publishing the port blocks it, and everything below it, unless a\nperson chooses otherwise; in the local network it stays reachable.",
+      "properties": {
+        "service": {
+          "description": "The service with the port",
+          "maxLength": 60,
+          "minLength": 1,
+          "title": "Service",
+          "type": "string"
+        },
+        "port": {
+          "description": "Its container port",
+          "maximum": 65535,
+          "minimum": 1,
+          "title": "Port",
+          "type": "integer"
+        },
+        "path": {
+          "description": "Such as /admin; what is below it is meant too",
+          "title": "Path",
+          "type": "string"
+        },
+        "label": {
+          "description": "What is there, for people",
+          "maxLength": 80,
+          "minLength": 1,
+          "title": "Label",
+          "type": "string"
+        }
+      },
+      "required": [
+        "service",
+        "port",
+        "path",
+        "label"
+      ],
+      "title": "ClosedPath",
+      "type": "object"
+    },
     "Column": {
       "additionalProperties": false,
       "description": "One column of a `table` section.",
@@ -1431,6 +1471,19 @@
             }
           ],
           "default": null
+        },
+        "hash": {
+          "anyOf": [
+            {
+              "const": "argon2id",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Hash"
         }
       },
       "required": [
@@ -2000,6 +2053,14 @@
         }
       ],
       "default": null
+    },
+    "closed_paths": {
+      "items": {
+        "$ref": "#/$defs/ClosedPath"
+      },
+      "maxItems": 16,
+      "title": "Closed Paths",
+      "type": "array"
     },
     "program": {
       "anyOf": [

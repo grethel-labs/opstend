@@ -58,10 +58,33 @@ def proxy_wait(names: str) -> str:
 
 def _kept() -> list[tuple[Callable[[dict[str, Any]], bool], str, Callable[[str], Any]]]:
     """(whether the adapter says it, the node feature it needs, why not yet)."""
-    from opstend.entry import guard
-    from opstend.workloads.catalog import APPLY_FEATURE, PROGRAMS_FEATURE, SUBSCRIPTION_FEATURE
+    from opstend.entry import guard, paths
+    from opstend.workloads.catalog import (
+        APPLY_FEATURE,
+        HASH_FEATURE,
+        PROGRAMS_FEATURE,
+        SUBSCRIPTION_FEATURE,
+    )
 
     return [
+        (
+            lambda data: _setting_says(data, "hash"),
+            HASH_FEATURE,
+            lambda names: tr(
+                "Update OpsTend on these nodes first: {names}. An older version would hand "
+                "an application a password in the clear instead of its hash.",
+                names=names,
+            ),
+        ),
+        (
+            lambda data: bool(data.get("closed_paths")),
+            paths.FEATURE,
+            lambda names: tr(
+                "Update OpsTend on these nodes first: {names}. An older version could not "
+                "read an adapter that closes paths of a published name.",
+                names=names,
+            ),
+        ),
         (
             lambda data: _setting_says(data, "apply"),
             APPLY_FEATURE,
@@ -168,9 +191,13 @@ def _setting_keys() -> list[tuple[str, str]]:
     """(key of a setting, the node feature it needs). An installed application keeps the
     keys in its definition (`Workload.definition`); a node that does not know them could
     not read it, nor do what they ask."""
-    from opstend.workloads.catalog import APPLY_FEATURE, SUBSCRIPTION_FEATURE
+    from opstend.workloads.catalog import APPLY_FEATURE, HASH_FEATURE, SUBSCRIPTION_FEATURE
 
-    return [("apply", APPLY_FEATURE), ("subscription", SUBSCRIPTION_FEATURE)]
+    return [
+        ("apply", APPLY_FEATURE),
+        ("subscription", SUBSCRIPTION_FEATURE),
+        ("hash", HASH_FEATURE),
+    ]
 
 
 def hold_back(rt: Runtime, command: dict[str, Any]) -> None:
@@ -222,6 +249,14 @@ def hold_back(rt: Runtime, command: dict[str, Any]) -> None:
                         names=", ".join(old),
                     )
                 )
+        return
+    if kind == "publication":
+        from opstend.entry import paths
+
+        # A node that does not know the rules would serve the name without them.
+        before = (rt.store.get(kind, str(command.get("id"))) or {}).get("paths")
+        if data.get("paths") and not before and (old := old_nodes(rt, paths.FEATURE)):
+            raise HeldBack(paths.wait_text(old))
         return
     if kind not in ("adapter", pending.KIND):
         return

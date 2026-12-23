@@ -511,6 +511,11 @@ def describe(
         else:
             continue
         fixes = False
+    hashed_before = {s.name for s in (base.settings if base else []) if s.hash}
+    for s in new.settings:
+        if s.hash and s.name not in hashed_before and held_secret(current, s, None):
+            lines.append(tr("{setting} is handed to the application as a hash from now on; the "
+                            "password stays the same", setting=s.label))  # fmt: skip
     for name, value in sorted(notes.dropped.items()):
         lines.append(tr("The setting {setting} is dropped; it was {value}", setting=name,
                         value=_shown(value)))  # fmt: skip

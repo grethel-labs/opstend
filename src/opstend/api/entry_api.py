@@ -21,11 +21,11 @@ from opstend import ai_keys
 from opstend.core.host_names import node_names
 from opstend.core.jobs import Job, JobError, JobState, Step
 from opstend.core.models import Publication, PublicationState
-from opstend.entry import caddy, guard, preflight
+from opstend.entry import caddy, guard, paths, preflight
 from opstend.entry import endpoint as endpoint_mod
 from opstend.entry import image as own_image
 from opstend.entry import service as entry
-from opstend.entry.endpoint import GROUP, Endpoint, SignIn
+from opstend.entry.endpoint import GROUP, Endpoint, PathRule, SignIn, path_of
 from opstend.i18n import tr
 from opstend.workloads import manager
 from opstend.workloads.models import Environment, Workload
@@ -78,6 +78,25 @@ class SignInChoice(BaseModel):
     groups: list[str] = Field(default_factory=list, max_length=32)
 
 
+class PathChoice(BaseModel):
+    """What a published name does with a path and everything below it: `blocked`,
+    `sign_in` (people sign in first) or `open`."""
+
+    model_config = ConfigDict(extra="forbid")
+    path: str = Field(min_length=2, max_length=200)
+    mode: Literal["blocked", "sign_in", "open"] = "blocked"
+
+
+class PathsChoice(BaseModel):
+    """The rules for the paths of a published name, all of them, and which groups may
+    pass where a path asks for sign-in (empty: anyone who can sign in). A path the
+    application's adapter wants closed and that is not named here is blocked."""
+
+    model_config = ConfigDict(extra="forbid")
+    paths: list[PathChoice] = Field(max_length=32)
+    path_groups: list[str] = Field(default_factory=list, max_length=32)
+
+
 class NewPublication(BaseModel):
     """Publish one port of an application, a virtual machine or container, a host or a
     private address under a host name: over HTTPS through the entry's reverse proxy, or
@@ -117,6 +136,11 @@ class NewPublication(BaseModel):
     # Sign-in in front of a web publication. Unset: required for a name open to everyone
     # when a sign-in service runs (and the name does not lead to it), else none.
     sign_in: SignInChoice | None = None
+    # Paths this name blocks or opens only after sign-in (http only), and the groups for
+    # the latter. A path the application's adapter wants closed (an administration page)
+    # is blocked unless it is named here.
+    paths: list[PathChoice] = Field(default_factory=list, max_length=32)
+    path_groups: list[str] = Field(default_factory=list, max_length=32)
 
 
 class AccessChoice(BaseModel):
@@ -143,6 +167,9 @@ class ProtectedApplication(BaseModel):
     certificate: Literal["acme", "internal"] = "acme"
     upstream_https: bool = False
     max_upload_mb: int = Field(default=1024, ge=1, le=102400)
+    # As in `NewPublication`; the name asks for sign-in as a whole, so a path is blocked
+    # or open to those who signed in.
+    paths: list[PathChoice] = Field(default_factory=list, max_length=32)
 
 
 class Preflight(BaseModel):
@@ -210,7 +237,28 @@ def routes(
         from opstend.api.app import dump
 
         known = names()
-        return [dump(entry.shown(rt.store, p, known)) for p in entry.publications(rt.store)]
+        found = adapters()
+        return [dump(entry.shown(rt.store, p, known, found)) for p in entry.publications(rt.store)]
+
+    def rules(body: NewPublication | PathsChoice, closed: list[Any]) -> list[PathRule]:
+        """The rules as they are stored, or 422/409 with what is wrong."""
+        out = []
+        for choice in body.paths:
+            try:
+                out.append(PathRule(path=path_of(choice.path), mode=choice.mode))
+            except ValueError as exc:
+                raise HTTPException(422, str(exc)) from exc
+        if problem := paths.twice(out):
+            raise HTTPException(422, problem)
+        done = paths.completed(out, closed)
+        if done and not rt.demo and (old := paths.old_nodes(rt.store)):
+            raise HTTPException(409, paths.wait_text(old))
+        return done
+
+    def closed_there(w: Workload, service: str, port: int) -> dict[str, Any]:
+        """`closed_paths` of a port, where its adapter names any."""
+        found = paths.closed_by_adapter(adapters(), w.adapter, service, port)
+        return {"closed_paths": paths.told(found)} if found else {}
 
     def get(pub_id: str) -> Publication:
         doc = rt.store.get("publication", pub_id)
@@ -240,7 +288,8 @@ def routes(
         """For a reverse proxy of your own: every host name to serve and the address
         and port to send its requests to (`scheme`: plain HTTP, or HTTPS where the target
         answers so with a certificate of its own), who may open it (`access`: address
-        ranges; empty means anyone) and the largest upload. The list is complete: a name
+        ranges; empty means anyone), the paths the proxy must refuse with everything below
+        them (`blocked_paths`) and the largest upload. The list is complete: a name
         that is not in it must not be served. Read it with an API token; `format` only
         changes when a field changes its meaning.
         """
@@ -444,7 +493,9 @@ def routes(
         return {
             "provider": entry.provider(rt.store, adapters()),
             "is_entry": w.listen_all,
-            "ports": [] if w.listen_all else entry.offered(w),
+            "ports": []
+            if w.listen_all
+            else [{**o, **closed_there(w, o["service"], o["port"])} for o in entry.offered(w)],
             "publications": [p for p in listed() if p["workload_id"] == workload_id],
         }
 
@@ -513,7 +564,12 @@ def routes(
                     "name": w.name,
                     "state": w.state,
                     "ports": [
-                        {"service": s.name, "port": p.container, "protocol": p.protocol}
+                        {
+                            "service": s.name,
+                            "port": p.container,
+                            "protocol": p.protocol,
+                            **(closed_there(w, s.name, p.container) if p.protocol == "tcp" else {}),
+                        }
                         for s in w.services
                         for p in s.ports
                         if p.exposure in ("lan", "public")
@@ -600,6 +656,15 @@ def routes(
                 ),
             )
         asked = chosen(body.sign_in) if body.sign_in is not None else None
+        wanted_groups = checked_groups(body.path_groups)
+        if layer4:
+            closed = []
+        else:
+            app_ = rt.store.get("workload", body.workload or "") if body.kind == "workload" else {}
+            closed = paths.closed_by_adapter(
+                adapters(), (app_ or {}).get("adapter"), body.service, body.port
+            )
+        path_rules = rules(body, closed)
         name = body.hostname.strip().lower()
         found = await entry.checks(rt.entry_ctx(), name, body.certificate, protocol=body.protocol)
         failed = preflight.blocking(found)
@@ -618,6 +683,8 @@ def routes(
                 protocol=body.protocol,
                 public_port=body.public_port,
                 sign_in=asked,
+                path_rules=path_rules,
+                path_groups=wanted_groups if paths.after_sign_in(path_rules) else [],
             )
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from exc
@@ -648,7 +715,12 @@ def routes(
                         "without sign-in; its other ports lead to its management."
                     ),
                 )
-        if asked is None and not layer4 and not body.access:
+        if (
+            asked is None
+            and not layer4
+            and not body.access
+            and not paths.after_sign_in(path_rules)  # those ask for it where it is wanted
+        ):
             # Open to everyone: people sign in first wherever a sign-in service can ask.
             required = pub.model_copy(update={"sign_in": SignIn(mode="required")})
             if entry.sign_in_problem(rt.store, adapters(), required) is None:
@@ -692,7 +764,14 @@ def routes(
             reason = " ".join(warnings) or str(
                 tr("The name points to the entry, and its ports answer.")
             )
-            if guarded:
+            if provider == "external" and (shut := paths.blocked(path_rules)):
+                reason += " " + str(
+                    tr(
+                        "Your own reverse proxy must refuse these paths itself: {paths}.",
+                        paths=", ".join(shut),
+                    )
+                )
+            if guard.needs_guard(pub):
                 reason += " " + str(
                     tr(
                         "Before the name opens, {provider} is asked to check sign-in for it.",
@@ -772,6 +851,7 @@ def routes(
             certificate="internal" if original.certificate == "internal" else "acme",
             upstream_https=original.upstream_https,
             max_upload_mb=original.max_upload_mb,
+            paths=[PathChoice(path=r.path, mode=r.mode) for r in original.paths],
         )  # fmt: skip
         return await publish_protected_application(body, s)
 
@@ -843,6 +923,40 @@ def routes(
                 Step(
                     action="publication.sign_in",
                     params={"publication": pub.id, "sign_in": wanted.model_dump(mode="json")},
+                )
+            ],
+            s.user,
+        )
+
+    @app.put("/api/publications/{pub_id}/paths")
+    async def change_paths(pub_id: str, body: PathsChoice, s: Any = Depends(operator)) -> Any:
+        """Block paths of a published web name, open them only after sign-in, or open them
+        again: a job whose preview shows the rules before and after. `paths` is the
+        complete new list; a path the application's adapter wants closed (an
+        administration page) is blocked unless it is named with another `mode`. A name
+        that asks for sign-in as a whole takes `blocked` and `open` only. In the local
+        network the application stays as it is."""
+        pub = get(pub_id)
+        if pub.protocol != "http":
+            raise HTTPException(422, tr("A TCP or UDP port has no paths that could be closed."))
+        wanted = rules(body, paths.of(rt.store, adapters(), pub))
+        groups = checked_groups(body.path_groups) if paths.after_sign_in(wanted) else []
+        if wanted == pub.paths and groups == pub.path_groups:
+            raise HTTPException(409, tr("The paths of this entry are like this already."))
+        changed = pub.model_copy(update={"paths": wanted, "path_groups": groups})
+        if problem := entry.sign_in_problem(rt.store, adapters(), changed):
+            raise HTTPException(422, problem)
+        return await job(
+            "",
+            entry.job_target(pub),
+            [
+                Step(
+                    action="publication.paths",
+                    params={
+                        "publication": pub.id,
+                        "paths": [r.model_dump(mode="json") for r in wanted],
+                        "path_groups": groups,
+                    },
                 )
             ],
             s.user,
@@ -964,9 +1078,9 @@ def routes(
         }  # fmt: skip
 
 
-def chosen(choice: SignInChoice) -> SignIn:
-    """The sign-in a person chose, or 422 with how a group is written."""
-    bad = [g for g in choice.groups if not re.fullmatch(GROUP, g)]
+def checked_groups(groups: list[str]) -> list[str]:
+    """The groups a person named, or 422 with how a group is written."""
+    bad = [g for g in groups if not re.fullmatch(GROUP, g)]
     if bad:
         raise HTTPException(
             422,
@@ -976,8 +1090,13 @@ def chosen(choice: SignInChoice) -> SignIn:
                 group=bad[0][:64],
             ),
         )
-    groups = sorted(set(choice.groups)) if choice.mode == "required" else []
-    return SignIn(mode=choice.mode, groups=groups)
+    return sorted(set(groups))
+
+
+def chosen(choice: SignInChoice) -> SignIn:
+    """The sign-in a person chose, or 422 with how a group is written."""
+    groups = checked_groups(choice.groups)
+    return SignIn(mode=choice.mode, groups=groups if choice.mode == "required" else [])
 
 
 def _provider_name(rt: Runtime) -> str:

@@ -498,7 +498,7 @@ def test_a_proxy_of_your_own_reads_the_list_in_a_fixed_form(client):
     assert set(by_name) == {"status.workshop.example", "push.workshop.example"}
     status = by_name["status.workshop.example"]
     assert set(status) == {"hostname", "upstream", "scheme", "application", "access",
-                           "max_upload_mb"}  # fmt: skip
+                           "max_upload_mb", "blocked_paths"}  # fmt: skip
     assert status["scheme"] == "http" and status["access"] == []
     host, _, port = status["upstream"].rpartition(":")
     assert host.count(".") == 3 and port.isdigit()
@@ -586,6 +586,7 @@ ROLES = {
     ("DELETE", "/api/publications/{pub_id}"): "operator",
     ("PUT", "/api/publications/{pub_id}/sign-in"): "operator",
     ("PUT", "/api/publications/{pub_id}/access"): "operator",
+    ("PUT", "/api/publications/{pub_id}/paths"): "operator",
     ("GET", "/api/publications/sign-in-groups"): "viewer",
     ("GET", "/api/publications/sign-in-source"): "viewer",
     ("POST", "/api/publications/protected-application"): "operator",

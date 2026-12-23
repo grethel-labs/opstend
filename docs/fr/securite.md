@@ -382,6 +382,14 @@ vulnérabilités connues comme toute image en cours et ne propose pas de mises �
 elle. Avec votre propre proxy inverse, rien de cette section ne vaut : OpsTend n'y isole
 rien.
 
+**Pages d'administration.** Un adaptateur peut nommer des chemins qui ne devraient pas être
+ouverts sur internet, et la publication les bloque sauf si une personne en décide autrement
+([chemins fermés](../publishing.md#closed-paths)). L'entrée refuse aussi les autres
+graphies d'un tel chemin, y compris avec des paramètres de chemin ou des barres obliques
+inverses. Elle ne peut pas savoir ce qu'une application lit de plus dans un chemin (un chemin
+qu'elle décode deux fois, des caractères Unicode ressemblants, ou un en-tête qui en nomme un
+autre) : la connexion propre à l'application reste nécessaire.
+
 **Ce qui n'y est pas.** L'entrée ne demande une connexion que devant les noms qui
 l'exigent, par le service système Utilisateurs et connexion ; elle ne filtre pas les
 requêtes (pas de pare-feu applicatif web) et ne limite pas la fréquence à laquelle une

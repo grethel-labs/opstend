@@ -635,6 +635,52 @@ test("who may open a published name changes through a job that shows before and 
   await expect(limited).toContainText("only for");
 });
 
+test("a path of a published name is blocked through a job that shows before and after", async ({ page }) => {
+  await page.goto("/#/settings?tab=entry");
+  const entry = page.getByTestId("entry-status.workshop.example");
+  await entry.getByRole("button", { name: "Paths" }).click();
+  const form = entry.getByTestId("change-paths");
+  await form.getByRole("button", { name: "Add a path" }).click();
+  await form.getByLabel("Path", { exact: true }).fill("/manage");
+  // Without a sign-in service nobody could be asked to sign in there.
+  await expect(form.getByLabel("What happens at /manage").locator("option")).toHaveText(["Blocked", "Open"]);
+  await form.getByRole("button", { name: "Prepare" }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toContainText("Change the paths of status.workshop.example: before no rule for a path; after /manage blocked");
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(entry).not.toContainText("blocked:");
+});
+
+test.describe("closed paths of an adapter", () => {
+  // The service worker would answer some requests itself, past the answers set up here.
+  test.use({ serviceWorkers: "block" });
+
+  test("publishing a port whose adapter names an administration page blocks it unless chosen", async ({ page }) => {
+    // The demo runs no such application: the list of targets says what one with it would.
+    await page.route("**/api/publications/targets", async (route) => {
+      const response = await route.fetch();
+      const targets = await response.json();
+      targets.workloads.find((w: { id: string }) => w.id === "kuma").ports[0].closed_paths = [{ path: "/admin", label: "Admin page" }];
+      await route.fulfill({ response, json: targets });
+    });
+    let sent: Record<string, unknown> | null = null;
+    await page.route("**/api/publications", async (route) => {
+      if (route.request().method() === "POST") sent = route.request().postDataJSON();
+      await route.continue();
+    });
+    await page.goto("/#/settings?tab=entry");
+    await page.getByTestId("publish").click();
+    const form = page.getByTestId("publish-form");
+    await form.locator('select[name="publish-target"]').selectOption("kuma");
+    await form.locator('input[name="publish-hostname"]').fill("kuma.workshop.example");
+    await expect(form).toContainText("/admin · Admin page");
+    await expect(form.getByLabel("What happens at /admin")).toHaveValue("blocked");
+    await form.getByRole("button", { name: "Prepare" }).click();
+    await expect(page.getByRole("dialog")).toContainText("Paths: /admin blocked");
+    expect(sent).toMatchObject({ paths: [{ path: "/admin", mode: "blocked" }] });
+  });
+});
+
 test("a port of a virtual machine is published from its page, and a TCP port is forwarded", async ({ page }) => {
   await page.goto("/#/guests/pve%3Ahome%3A101");
   await page.getByTestId("publish-port").click();

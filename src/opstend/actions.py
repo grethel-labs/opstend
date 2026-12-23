@@ -229,6 +229,7 @@ ENTRY_ACTIONS = frozenset(
         "publication.remove",
         "publication.sign_in",
         "publication.access",
+        "publication.paths",
         "entry.guards",
     }
 )
@@ -240,6 +241,7 @@ ENTRY_REVERSIBLE = frozenset(
         "publication.remove",
         "publication.sign_in",
         "publication.access",
+        "publication.paths",
     }
 )
 # After these the public entry looks again at where the application is.
@@ -297,6 +299,7 @@ OWN_ENDPOINT = frozenset(
         "publication.publish",
         "publication.sign_in",
         "publication.access",
+        "publication.paths",
         "secrets.initialize",
         "secrets.move",
         "vpn.access",
@@ -539,7 +542,34 @@ def _image_effect(store: Store, p: dict[str, Any]) -> str:
 
 
 def _publish_effect(store: Store, p: dict[str, Any]) -> str:
+    """What publishing opens, and what of it stays closed."""
     doc = p.get("document") or store.get("publication", p["publication"]) or {}
+    said = _published_as(store, doc)
+    if not doc.get("paths"):
+        return said
+    return tr("{said}. Paths: {paths}", said=said, paths=_path_rules(doc))
+
+
+def _path_rules(doc: dict[str, Any]) -> str:
+    from opstend.entry import paths
+    from opstend.entry.endpoint import PathRule
+
+    rules = [PathRule.model_validate(r) for r in doc.get("paths") or []]
+    return paths.described(rules, list(doc.get("path_groups") or []))
+
+
+def _paths_effect(store: Store, p: dict[str, Any]) -> str:
+    """What a published name does with its paths, before and after."""
+    doc = store.get("publication", p["publication"]) or {}
+    return tr(
+        "Change the paths of {hostname}: before {before}; after {after}",
+        hostname=doc.get("hostname"),
+        before=_path_rules(doc),
+        after=_path_rules(p),
+    )
+
+
+def _published_as(store: Store, doc: dict[str, Any]) -> str:
     if doc.get("workload_id") or not doc:
         app = _name(store, "workload", doc.get("workload_id"))
     else:
@@ -1063,6 +1093,7 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
         ),
         "publication.sign_in": (Category.NETWORK, lambda p: _sign_in_effect(store, p)),
         "publication.access": (Category.NETWORK, lambda p: _access_effect(store, p)),
+        "publication.paths": (Category.NETWORK, lambda p: _paths_effect(store, p)),
         "entry.guards": (Category.SYSTEM, lambda p: _guards_effect(p)),
         "entry.apply": (
             Category.RESTART,
@@ -1970,6 +2001,7 @@ FACTS: dict[str, Callable[[dict[str, Any], Store], Any]] = {
     "publication.remove": lambda p, s: _publication_facts(p, s),
     "publication.sign_in": lambda p, s: _publication_facts(p, s),
     "publication.access": lambda p, s: _publication_facts(p, s),
+    "publication.paths": lambda p, s: _publication_facts(p, s),
     # Another identity service, or another answer of it since the preview: ask again.
     "entry.guards": lambda p, s: _guards_facts(s),
     # Other updates, or other packages they would remove (apt), since the preview.
@@ -3754,7 +3786,7 @@ class LiveBackend:
             return
         if action in (
             "entry.image", "publication.publish", "publication.withdraw", "publication.remove",
-            "publication.sign_in", "publication.access",
+            "publication.sign_in", "publication.access", "publication.paths",
         ):  # fmt: skip
             await self.entry("undo", action, p, result)
             return

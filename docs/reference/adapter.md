@@ -168,6 +168,7 @@ fleet, an adapter that says any of this is not stored; update that node first.
 | `prefers` | Prefers |  | What is nicer: changes the order of the hosts that fit, excludes none |
 | `panel` | Panel |  | Pages the application brings into the web app: facts, tables, forms, buttons and a link to its own interface. See [panels](panels.md). |
 | `forward_auth` | ForwardAuth |  | Only with `provides: [identity]`: how the public entry checks sign-in in front of a published name. `service` and `port` (offered with exposure `lan` or `public`, plain HTTP) answer; every request to a guarded name goes to `path` first, a 2xx answer lets it through with `copy_headers` added, any other answer goes back to the person; requests under `prefix` go to the identity service. The adapter also needs the actions `guard-add`, `guard-remove` and `guard-list`; see [Sign-in in front of publications](interfaces.md#sign-in-in-front-of-publications). |
+| `closed_paths` | list of ClosedPath |  | Paths of a port that should not be open to the internet by themselves, such as an administration page. Publishing the port blocks each one and everything below it, unless a person chooses otherwise; in the local network they stay reachable. Read from the catalog's version of the adapter, so it also counts for applications installed before. Needs the node feature `entry-paths` on every node; see [Closed paths](../publishing.md#closed-paths). |
 | `program` | ProgramInfo |  | Which program this adapter is a variant of. Adapters with the same `program.id` from the same place (all built in, or all from the same repository) are one tile in the catalog, and a person picks the variant while installing. Without it the adapter is a program of its own. Only a person, or a project that publishes its adapter, sets it; a model's value is dropped. Needs the node feature `adapter-programs` on every node; see [Programs and variants](../adapters.md#programs-and-variants). |
 
 ### Actions
@@ -190,6 +191,15 @@ fleet, an adapter that says any of this is not stored; update that node first.
 | --- | --- | --- | --- |
 | `action` | string | **required** | A changing action of the adapter |
 | `label` | string | **required** | The button, in English |
+
+### ClosedPath
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `service` | string | **required** | The service with the port |
+| `port` | integer | **required** | Its container port |
+| `path` | string | **required** | Such as /admin; what is below it is meant too |
+| `label` | string | **required** | What is there, for people |
 
 ### Column
 
@@ -450,6 +460,7 @@ fleet, an adapter that says any of this is not stored; update that node first.
 | `template` | string |  | Secrets only: composed from other settings, e.g. `postgres://app:{db_password}@db/app` |
 | `apply` | Apply |  | An action of the adapter that passes the value on to software that keeps it in its own database: called after the health checks with `{"value": ...}` on stdin (see *How a value reaches the application*). Not on a composed secret. Node feature `adapter-setting-apply` |
 | `subscription` | Subscription |  | Filled from a subscription credential of the household or a person. Every field but `username` makes the setting a secret. Node feature `adapter-setting-subscription` |
+| `hash` | `argon2id` |  | Only `argon2id`, on a secret with a variable: the application is given this hash of the value (a PHC string), never the value itself (see *How a value reaches the application*). Node feature `adapter-setting-hash` |
 
 ### SmokeTest
 

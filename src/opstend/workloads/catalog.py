@@ -64,6 +64,7 @@ class Target(Model):
 
 APPLY_FEATURE = "adapter-setting-apply"  # in a node's feature list: it calls `apply`
 SUBSCRIPTION_FEATURE = "adapter-setting-subscription"  # it reads `subscription`
+HASH_FEATURE = "adapter-setting-hash"  # it hands over a `hash` instead of the password
 
 
 class Apply(Model):
@@ -102,11 +103,21 @@ class Setting(Model):
     apply: Apply | None = None
     # Filled from a subscription credential of the household or a person.
     subscription: Subscription | None = None
+    # Secrets only: the application is given this hash of the value (a PHC string), never
+    # the value itself (`opstend.workloads.hashed`).
+    hash: Literal["argon2id"] | None = None
 
     @model_validator(mode="after")
     def _new_keys_are_sound(self) -> Setting:
         if self.apply is not None and self.template:
             raise ValueError(f"setting {self.name}: apply is not allowed on a composed secret")
+        if self.hash is not None and (
+            self.type != SettingType.SECRET or not self.targets() or self.template or self.apply
+        ):
+            raise ValueError(
+                f"setting {self.name}: hash is for a secret that is passed on as a variable, "
+                "neither composed nor through an action"
+            )
         found = self.subscription
         if found is not None:
             if self.generate or self.template:
@@ -123,7 +134,7 @@ class Setting(Model):
         """Written as before the keys existed unless it uses them: a node of an earlier
         version reads stored adapters strictly."""
         data: dict[str, Any] = handler(self)
-        for key in ("apply", "subscription"):
+        for key in ("apply", "subscription", "hash"):
             if data.get(key) is None:
                 data.pop(key, None)
         return data
@@ -365,6 +376,24 @@ class ForwardAuth(Model):
         return value
 
 
+class ClosedPath(Model):
+    """A path of a port that should not be open under a public name by itself, such as an
+    administration page. Publishing the port blocks it, and everything below it, unless a
+    person chooses otherwise; in the local network it stays reachable."""
+
+    service: str = Field(min_length=1, max_length=60, description="The service with the port")
+    port: int = Field(ge=1, le=65535, description="Its container port")
+    path: str = Field(description="Such as /admin; what is below it is meant too")
+    label: str = Field(min_length=1, max_length=80, description="What is there, for people")
+
+    @field_validator("path")
+    @classmethod
+    def _path(cls, value: str) -> str:
+        from opstend.entry.endpoint import path_of
+
+        return path_of(value)
+
+
 PROGRAMS_FEATURE = "adapter-programs"  # in a node's feature list: it reads `program`
 PROGRAM_ID = r"^[a-z0-9][a-z0-9-]{0,39}$"
 
@@ -429,6 +458,8 @@ class Adapter(Model):
     panel: Panel | None = None
     # `identity` only: how the public entry checks sign-in in front of a published name.
     forward_auth: ForwardAuth | None = None
+    # Paths a public name blocks unless a person chooses otherwise.
+    closed_paths: list[ClosedPath] = Field(default_factory=list, max_length=16)
     # Which program this is a variant of (see `ProgramInfo`).
     program: ProgramInfo | None = None
 
@@ -443,8 +474,9 @@ class Adapter(Model):
         node of an earlier version reads stored adapters strictly and would refuse one
         with a key it does not know."""
         data: dict[str, Any] = handler(self)
-        if not data.get("uses"):
-            data.pop("uses", None)
+        for name in ("uses", "closed_paths"):
+            if not data.get(name):
+                data.pop(name, None)
         for name in (
             "requires",
             "prefers",
@@ -478,6 +510,20 @@ class Adapter(Model):
                 f"forward_auth: the service {found.service} must offer port {found.port} "
                 "beyond its own network (exposure lan or public)"
             )
+        return self
+
+    @model_validator(mode="after")
+    def _closed_paths_are_sound(self) -> Adapter:
+        offered = {
+            (s.name, p.container) for s in self.services for p in s.ports if p.protocol == "tcp"
+        }
+        seen = set()
+        for c in self.closed_paths:
+            if (c.service, c.port) not in offered:
+                raise ValueError(f"closed_paths: {c.service} has no TCP port {c.port}")
+            if (key := (c.service, c.port, c.path.lower())) in seen:
+                raise ValueError(f"closed_paths: {c.path} is named twice")
+            seen.add(key)
         return self
 
     @model_validator(mode="after")
@@ -572,6 +618,8 @@ class Adapter(Model):
                 "uses": True,
                 "requires": True,
                 "prefers": True,
+                # Read from the catalog when a port is published (`opstend.entry.paths`).
+                "closed_paths": True,
                 # Where it shows in the catalog is no part of what it runs.
                 "program": True,
                 "services": {"__all__": {"requires", "prefers"}},
@@ -767,6 +815,7 @@ def _source_of(spec: Any, origin: str | None) -> SourceBuild | None:
 
 __all__ = [
     "APPLY_FEATURE",
+    "HASH_FEATURE",
     "SUBSCRIPTION_FEATURE",
     "Adapter",
     "AdapterStatus",
@@ -803,6 +852,7 @@ def texts(adapter: dict[str, Any]) -> list[str]:
         out += [s.get("label") or "", s.get("help") or ""]
     out += [d.get("reason") or "" for d in _devices(adapter)]
     out += [t.get("name") or "" for t in adapter.get("tests") or []]
+    out += [c.get("label") or "" for c in adapter.get("closed_paths") or []]
     for a in adapter.get("actions") or []:
         out += [a.get("label") or "", a.get("help") or ""]
     return [t for t in out if t]
@@ -833,6 +883,9 @@ def localized(adapter: dict[str, Any]) -> dict[str, Any]:
         {**s, **{k: lookup(s[k]) for k in ("label", "help") if s.get(k)}}
         for s in data.get("settings") or []
     ]
+
+    if data.get("closed_paths"):
+        data["closed_paths"] = [{**c, "label": lookup(c["label"])} for c in data["closed_paths"]]
 
     def reasons(devices: list[dict[str, Any]] | None) -> list[dict[str, Any]]:
         return [

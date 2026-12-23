@@ -138,7 +138,7 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `DELETE /api/build-sources/{host}` | admin (web app only) | Forget a forge and delete its token |
 | `GET /api/public-entry` | viewer | What fills the slot "public access": nothing, Caddy run by OpsTend (on which hosts, with which certificate authority), or a reverse proxy of your own; and the hosts an entry can run on |
 | `POST /api/public-entry` | admin | Run the public entry (Caddy) on a host: one job with a preview |
-| `GET /api/public-entry/routes` | viewer | For a reverse proxy of your own: every host name to serve and the address and port to send its requests to (`scheme`: plain HTTP, or HTTPS where the target answers so with a certificate of its own), who may open it (`access`: address ranges; empty means anyone) and the largest upload |
+| `GET /api/public-entry/routes` | viewer | For a reverse proxy of your own: every host name to serve and the address and port to send its requests to (`scheme`: plain HTTP, or HTTPS where the target answers so with a certificate of its own), who may open it (`access`: address ranges; empty means anyone), the paths the proxy must refuse with everything below them (`blocked_paths`) and the largest upload |
 | `PUT /api/public-entry/{workload_id}/image` | admin | Run an entry from an image of your own, another one, or (empty) the one OpsTend provides again: one job with a preview |
 | `DELETE /api/public-entry/{workload_id}` | admin | Remove an entry OpsTend runs: one job |
 | `PUT /api/public-entry/external` | admin | Say that a reverse proxy of your own is the public entry (or no longer) |
@@ -154,6 +154,7 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `POST /api/publications/{pub_id}/restore` | operator | Serve a withdrawn name again: the previewed job, which a person approves |
 | `DELETE /api/publications/{pub_id}` | operator | Remove a public entry for good: a job |
 | `PUT /api/publications/{pub_id}/sign-in` | operator | Ask people to sign in before a web publication, or no longer: a job |
+| `PUT /api/publications/{pub_id}/paths` | operator | Block paths of a published web name, open them only after sign-in, or open them again: a job whose preview shows the rules before and after |
 | `PUT /api/publications/{pub_id}/access` | operator | Limit a publication to other address ranges, or open it to everyone (`access` empty): a job whose preview shows who may open it before and after |
 | `GET /api/publications/sign-in-groups` | viewer | The groups people can be limited to, as the sign-in service lists them |
 | `GET /api/publications/sign-in-source` | viewer | Check the sign-in provider's Directory synchronization if its adapter reports it |
@@ -1382,7 +1383,8 @@ Body (`Install`):
 For a reverse proxy of your own: every host name to serve and the address
 and port to send its requests to (`scheme`: plain HTTP, or HTTPS where the target
 answers so with a certificate of its own), who may open it (`access`: address
-ranges; empty means anyone) and the largest upload. The list is complete: a name
+ranges; empty means anyone), the paths the proxy must refuse with everything below
+them (`blocked_paths`) and the largest upload. The list is complete: a name
 that is not in it must not be served. Read it with an API token; `format` only
 changes when a field changes its meaning.
 
@@ -1483,6 +1485,8 @@ Body (`NewPublication`):
 | `certificate` | `acme` \\| `internal` | `"acme"` |  |
 | `max_upload_mb` | integer | `1024` |  |
 | `sign_in` | SignInChoice |  |  |
+| `paths` | list of PathChoice |  |  |
+| `path_groups` | list of string |  |  |
 
 ### `POST /api/publications/preflight`
 
@@ -1542,6 +1546,7 @@ Body (`ProtectedApplication`):
 | `certificate` | `acme` \\| `internal` | `"acme"` |  |
 | `upstream_https` | boolean | `false` |  |
 | `max_upload_mb` | integer | `1024` |  |
+| `paths` | list of PathChoice |  |  |
 
 ### `POST /api/publications/jobs/{job_id}/retry`
 
@@ -1605,6 +1610,28 @@ Body (`SignInChoice`):
 | --- | --- | --- | --- |
 | `mode` | `none` \\| `required` | **required** |  |
 | `groups` | list of string |  |  |
+
+### `PUT /api/publications/{pub_id}/paths`
+
+Block paths of a published web name, open them only after sign-in, or open them
+again: a job whose preview shows the rules before and after. `paths` is the
+complete new list; a path the application's adapter wants closed (an
+administration page) is blocked unless it is named with another `mode`. A name
+that asks for sign-in as a whole takes `blocked` and `open` only. In the local
+network the application stays as it is.
+
+Role: **operator**.
+
+| Parameter | In | Type | Required |
+| --- | --- | --- | --- |
+| `pub_id` | path | string | yes |
+
+Body (`PathsChoice`):
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `paths` | list of PathChoice | **required** |  |
+| `path_groups` | list of string |  |  |
 
 ### `PUT /api/publications/{pub_id}/access`
 

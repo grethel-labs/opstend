@@ -368,6 +368,14 @@ fissa ciò che gira; OpsTend la analizza per vulnerabilità note come ogni immag
 esecuzione e non offre aggiornamenti per essa. Con un tuo reverse proxy non vale nulla di
 questa sezione: OpsTend lì non isola niente.
 
+**Pagine di amministrazione.** Un adattatore può indicare percorsi che non dovrebbero essere
+aperti a internet, e la pubblicazione li blocca a meno che una persona scelga altrimenti
+([percorsi chiusi](../publishing.md#closed-paths)). L'ingresso rifiuta anche le altre
+grafie di un tale percorso, anche con parametri di percorso o barre rovesciate. Non può
+sapere che cosa un'applicazione legga oltre a ciò in un percorso (un percorso che decodifica
+due volte, caratteri Unicode simili, o un'intestazione che ne indica un altro): l'accesso
+proprio dell'applicazione resta necessario.
+
 **Che cosa non c'è.** L'ingresso chiede l'accesso solo davanti ai nomi che lo
 richiedono, tramite il servizio di sistema Utenti e accesso; non filtra le
 richieste (nessun web application firewall) e non limita quanto spesso un indirizzo può

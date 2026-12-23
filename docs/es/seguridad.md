@@ -370,6 +370,14 @@ lo que se ejecuta; OpsTend la analiza en busca de vulnerabilidades conocidas com
 cualquier imagen en marcha y no ofrece actualizaciones para ella. Con un proxy inverso
 tuyo, nada de esta sección se aplica: OpsTend no aísla nada allí.
 
+**Páginas de administración.** Un adaptador puede nombrar rutas que no deberían estar
+abiertas a internet, y la publicación las bloquea salvo que una persona elija otra cosa
+([rutas cerradas](../publishing.md#closed-paths)). La entrada rechaza también las otras
+grafías de una ruta así, también con parámetros de ruta o barras invertidas. No puede saber
+qué más lee una aplicación en una ruta (una ruta que decodifica dos veces, caracteres Unicode
+parecidos, o una cabecera que nombra otra): el inicio de sesión propio de la aplicación sigue
+siendo necesario.
+
 **Lo que no hay.** La entrada pide iniciar sesión solo delante de los nombres que lo
 exigen, mediante el servicio del sistema Usuarios e inicio de sesión; no filtra peticiones
 (ningún cortafuegos de aplicaciones web) y no limita cuántas veces puede preguntar una

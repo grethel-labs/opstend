@@ -17,7 +17,14 @@ from opstend.adapters.runner import CommandError, Runner
 from opstend.core.models import Host, HostDevice, Model
 from opstend.i18n import tr
 from opstend.secrets import Vault
-from opstend.workloads import guest_forward, ingress, prep_diagnostics, pulling, volume_owner
+from opstend.workloads import (
+    guest_forward,
+    hashed,
+    ingress,
+    prep_diagnostics,
+    pulling,
+    volume_owner,
+)
 from opstend.workloads.backends import backend_for, publishes_on_host
 from opstend.workloads.backends import podman as podman_backend
 from opstend.workloads.catalog import Adapter, SettingType
@@ -382,7 +389,8 @@ async def execute(
             await _make_room(cmd.creates, runner)
         store = getattr(vault, "store", None)  # a sandbox's throw-away vault has none
         held = store.get("secret", cmd.stdin_secret) if store and cmd.stdin_secret else None
-        if held and node_reads(held, runner, vault):
+        # A hash is made here: the node would read the password itself.
+        if held and not cmd.stdin_hashed and node_reads(held, runner, vault):
             if log:
                 result = log(cmd.describe)
                 if asyncio.iscoroutine(result):
@@ -401,7 +409,10 @@ async def execute(
                 continue
         if cmd.stdin_secret:
             # In a thread: the secret may be in OpenBao, across the network.
-            stdin = (await asyncio.to_thread(vault.reveal, cmd.stdin_secret)).encode()
+            value = await asyncio.to_thread(vault.reveal, cmd.stdin_secret)
+            if cmd.stdin_hashed:
+                value = await asyncio.to_thread(hashed.argon2id, value, cmd.stdin_secret)
+            stdin = value.encode()
         elif cmd.stdin_text is not None:
             stdin = cmd.stdin_text.encode()
         if log:

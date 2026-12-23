@@ -25,6 +25,13 @@ What it sets, and why:
   under the service's prefix go to the service itself. When the service does not answer,
   the name answers 503 and never the application. Headers of those names sent by a
   client are removed first.
+* **Paths of a name** (`opstend.entry.paths`): a blocked path answers 403 before anything is
+  forwarded; a path with sign-in asks the identity service as above while the rest of the
+  name does not. Each is compared with the decoded path as it was sent and as it reads
+  once cleaned of "//", "." and "..", whatever its case, so another spelling of the same
+  place is treated the same. Path parameters (";x") and "\\" count as applications may read
+  them, and a path sent with ".." is closed as soon as it names the rule's segments. The
+  application gets the path as it was sent.
 * **A last route that answers 421** for every other name, so that a name that was
   withdrawn serves nothing of any application.
 * **Certificates** per name: from the ACME CA of the entry (RFC 8555, HTTP-01 and
@@ -42,6 +49,8 @@ import json
 from dataclasses import dataclass
 from typing import Any
 
+from opstend.entry import paths
+
 ADMIN = "unix//tmp/caddy-admin.sock"
 HTTP_PORT = 80
 HTTPS_PORT = 443
@@ -53,6 +62,7 @@ SERVER = "entry"
 NO_ROUTE = 421  # Misdirected Request: this server does not answer for the name
 NO_ROUTE_TEXT = "No application is published under this name.\n"
 DENIED_TEXT = "This address may not open this application.\n"
+BLOCKED_TEXT = "This part of the application is not reachable under this name.\n"
 NO_SIGN_IN = 503
 NO_SIGN_IN_TEXT = "Sign-in is not available right now.\n"
 CHECK_TIMEOUT = "10s"  # for the identity service to say whether a request may pass
@@ -98,6 +108,9 @@ class Route:
     # is encrypted, its certificate is not checked.
     upstream_tls: bool = False
     guard: Guard | None = None  # sign-in in front of it
+    blocked: tuple[str, ...] = ()  # paths that answer 403
+    # Paths that alone ask for sign-in through `guard`; empty: `guard` is for the whole name.
+    sign_in_paths: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -117,13 +130,44 @@ def _static(status: int, body: str) -> dict[str, Any]:
     return {"handler": "static_response", "status_code": status, "body": body}
 
 
+def _under(found: tuple[str, ...]) -> list[dict[str, Any]]:
+    """Matches a request under one of these paths. `path_regexp` looks at the path cleaned
+    of "//", "." and ".."; the others at the path as the application gets it. The third one
+    is for a path with "..": it needs both expressions, and since one matcher takes any of
+    its expressions, the second stands behind a double "not"."""
+    sent = "{http.request.uri.path}"
+    upwards = {"vars_regexp": {sent: {"pattern": paths.UPWARDS}}}
+    out: list[dict[str, Any]] = []
+    for path in sorted(found):
+        said = {"pattern": paths.pattern(path)}
+        out.append({"path_regexp": said})
+        out.append({"vars_regexp": {sent: said}})
+        out.append(
+            {
+                "vars_regexp": {sent: {"pattern": paths.loose(path)}},
+                "not": [{"not": [upwards]}],
+            }
+        )
+    return out
+
+
 def _host_route(route: Route) -> dict[str, Any]:
     steps: list[dict[str, Any]] = []
+    # Without a guard nobody can sign in there: closed, never open.
+    blocked = route.blocked if route.guard else (*route.blocked, *route.sign_in_paths)
     if route.ranges:
         steps.append(
             {
                 "match": [{"not": [{"remote_ip": {"ranges": sorted(route.ranges)}}]}],
                 "handle": [_static(403, DENIED_TEXT)],
+                "terminal": True,
+            }
+        )
+    if blocked:
+        steps.append(
+            {
+                "match": _under(blocked),
+                "handle": [_static(403, BLOCKED_TEXT)],
                 "terminal": True,
             }
         )
@@ -161,7 +205,7 @@ def _host_route(route: Route) -> dict[str, Any]:
     if route.guard is None:
         steps.append({"handle": [*handlers, application]})
     else:
-        steps += _guarded(route.guard, handlers, application)
+        steps += _guarded(route.guard, handlers, application, route.sign_in_paths)
     return {
         "match": [{"host": [route.hostname]}],
         "handle": [{"handler": "subroute", "routes": steps}],
@@ -183,11 +227,24 @@ def _closed_on_error(routes: list[dict[str, Any]]) -> dict[str, Any]:
 
 
 def _guarded(
-    guard: Guard, handlers: list[dict[str, Any]], application: dict[str, Any]
+    guard: Guard,
+    handlers: list[dict[str, Any]],
+    application: dict[str, Any],
+    only: tuple[str, ...] = (),
 ) -> list[dict[str, Any]]:
-    """The steps of a name with sign-in in front, after its address ranges."""
+    """The steps of a name with sign-in in front, after its address ranges. With `only`,
+    these paths ask for sign-in and the rest of the name goes to the application."""
+    there: dict[str, Any] = {"match": _under(only), "terminal": True} if only else {}
+    rest = [{"handle": [*handlers, application]}] if only else []
+    steps: list[dict[str, Any]] = []
+    if guard.copy_headers and (guard.dial or only):
+        # What only the identity service may say is never taken from the client, also while
+        # there is no such service: the rest of the name still reaches the application.
+        steps.append(
+            {"handle": [{"handler": "headers", "request": {"delete": list(guard.copy_headers)}}]}
+        )
     if not guard.dial:
-        return [{"handle": [_no_sign_in()], "terminal": True}]
+        return [*steps, {**there, "handle": [_no_sign_in()], "terminal": True}, *rest]
     service = {
         "handler": "reverse_proxy",
         "upstreams": [{"dial": guard.dial}],
@@ -245,12 +302,6 @@ def _guarded(
         # 2xx: on to the application. Anything else is the service's answer to the person.
         "handle_response": [{"match": {"status_code": [2]}, "routes": allowed}],
     }
-    steps: list[dict[str, Any]] = []
-    if guard.copy_headers:
-        # What only the identity service may say is never taken from the client.
-        steps.append(
-            {"handle": [{"handler": "headers", "request": {"delete": list(guard.copy_headers)}}]}
-        )
     steps.append(
         {
             "match": [{"path": [guard.prefix + "*"]}],
@@ -258,8 +309,8 @@ def _guarded(
             "terminal": True,
         }
     )
-    steps.append({"handle": [*handlers, _closed_on_error([{"handle": [check]}])]})
-    return steps
+    steps.append({**there, "handle": [*handlers, _closed_on_error([{"handle": [check]}])]})
+    return [*steps, *rest]
 
 
 def _issuer(options: Options) -> dict[str, Any]:

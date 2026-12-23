@@ -37,9 +37,9 @@ from opstend.core.host_names import named
 from opstend.core.models import Host, Publication, PublicationState, PublicationStatus
 from opstend.core.store import Store
 from opstend.deploy.spec import Exposure
-from opstend.entry import caddy, forward, guard, preflight
+from opstend.entry import caddy, forward, guard, paths, preflight
 from opstend.entry import image as own_image
-from opstend.entry.endpoint import Endpoint, Problem, SignIn, resolve
+from opstend.entry.endpoint import Endpoint, PathRule, Problem, SignIn, resolve
 from opstend.entry.hostside import Guard, HostRules, Reach
 from opstend.i18n import tr, trn
 from opstend.system_services import Slot
@@ -327,6 +327,8 @@ def document(
     protocol: Literal["http", "tcp", "udp"] = "http",
     public_port: int | None = None,
     sign_in: SignIn | None = None,
+    path_rules: list[PathRule] | None = None,
+    path_groups: list[str] | None = None,
 ) -> dict[str, Any]:
     """A new publication as it is stored, or ValueError with what is wrong. `target` is
     an endpoint, or an application with `service` and `port` (as before endpoints).
@@ -368,6 +370,8 @@ def document(
             raise ValueError(tr("A TCP or UDP port can be limited to IPv4 address ranges only."))
         if public_port is None:
             raise ValueError(tr("A TCP or UDP publication needs a public port."))
+        if path_rules:
+            raise ValueError(tr("A TCP or UDP port has no paths that could be closed."))
         upstream_https = False
     else:
         public_port = None
@@ -394,6 +398,8 @@ def document(
         public_port=public_port,
         upstream_https=upstream_https,
         sign_in=sign_in,
+        paths=path_rules or [],
+        path_groups=path_groups or [],
         access=ranges,
         certificate=certificate,
         max_upload_mb=max_upload_mb,
@@ -442,6 +448,20 @@ async def steps_for(
                 )
             )
             continue
+        closed = paths.closed_by_adapter(ctx.adapters(), workload.adapter, o["service"], o["port"])
+        if closed and ctx.live and (old := paths.old_nodes(ctx.store)):
+            notes.append(
+                str(
+                    tr(
+                        "{name} is not published yet: {why} {todo} Then add the public "
+                        "entry on the application's page.",
+                        name=name,
+                        why=paths.wait_text(old),
+                        todo="",
+                    )
+                )
+            )
+            continue
         doc = document(
             ctx.store,
             workload,
@@ -452,6 +472,7 @@ async def steps_for(
             certificate="acme",
             max_upload_mb=1024,
             user=user,
+            path_rules=paths.completed([], closed),
         )
         steps.append({"publication": doc["id"], "document": doc})
         notes.append(
@@ -678,6 +699,11 @@ def _beyond_vpn(store: Store, tunnel: str, address: str) -> str | None:
     )
 
 
+def _asked_paths(p: Publication) -> tuple[str, ...]:
+    """The paths that alone ask for sign-in; none where the whole name does."""
+    return () if guard.guarded(p) else tuple(paths.after_sign_in(p.paths))
+
+
 def _toward(
     store: Store,
     p: Publication,
@@ -729,6 +755,8 @@ def _toward(
                 max_upload_mb=p.max_upload_mb,
                 upstream_tls=p.upstream_https,
                 guard=(guards or {}).get(entry_id),
+                blocked=tuple(paths.blocked(p.paths)),
+                sign_in_paths=_asked_paths(p),
             )
         )
 
@@ -834,6 +862,7 @@ def _guard_of(
     store: Store,
     e: Workload,
     found: guard.GuardProvider | None,
+    adapters: dict[str, Any],
     hosts: dict[str, Host],
     out: Desired,
     reach: dict[str, set[Reach]],
@@ -843,9 +872,13 @@ def _guard_of(
     else one way out to its published port (through the VPN hub where needed). Without
     a provider it can reach, nothing passes (`dial` empty)."""
     if found is None:
-        return caddy.Guard(dial="", path="/", prefix="/")
+        # Nobody is there to say who is signed in, so no client may say it either.
+        known = [a.forward_auth for a in adapters.values() if getattr(a, "forward_auth", None)]
+        names = tuple(sorted({name for fa in known for name in fa.copy_headers}))
+        return caddy.Guard(dial="", path="/", prefix="/", copy_headers=names)
     w, fa = found.workload, found.forward_auth
-    closed = caddy.Guard(dial="", path=fa.path, prefix=fa.prefix)
+    names = tuple(fa.copy_headers)
+    closed = caddy.Guard(dial="", path=fa.path, prefix=fa.prefix, copy_headers=names)
     port = _port(w, fa.service, fa.port)
     host = hosts.get(w.host_id or "")
     entry_host = hosts.get(e.host_id or "")
@@ -867,9 +900,7 @@ def _guard_of(
         tunnel, _ = _tunnel_sources(store, entry_host.id, host.id)
         if tunnel and _restricted(store, tunnel):
             passages.add((tunnel, bind, outside))
-    return caddy.Guard(
-        dial=dial, path=fa.path, prefix=fa.prefix, copy_headers=tuple(fa.copy_headers)
-    )
+    return caddy.Guard(dial=dial, path=fa.path, prefix=fa.prefix, copy_headers=names)
 
 
 def _all_read_udp(store: Store) -> bool:
@@ -909,7 +940,7 @@ def desired(
     signs_in: dict[str, caddy.Guard] = {}  # entry -> how it asks the provider, once needed
 
     def guards_for(p: Publication) -> dict[str, caddy.Guard | None]:
-        if not guard.guarded(p) or (
+        if not guard.needs_guard(p) or (
             provider is not None
             and p.endpoint.kind == "workload"
             and p.endpoint.workload == provider.workload.id
@@ -917,7 +948,9 @@ def desired(
             return {}  # the identity service's own names never ask it: nobody could sign in
         for e in found:
             if e.id not in signs_in:
-                signs_in[e.id] = _guard_of(store, e, provider, hosts, out, reach, passages)
+                signs_in[e.id] = _guard_of(
+                    store, e, provider, adapters, hosts, out, reach, passages
+                )
         return {e.id: signs_in[e.id] for e in found}
 
     for e in found:
@@ -996,6 +1029,8 @@ def desired(
                     max_upload_mb=p.max_upload_mb,
                     upstream_tls=p.upstream_https,
                     guard=signs.get(e.id),
+                    blocked=tuple(paths.blocked(p.paths)),
+                    sign_in_paths=_asked_paths(p),
                 )
             )
         if port.exposure == Exposure.PUBLIC:
@@ -1448,6 +1483,7 @@ def external_routes(store: Store, adapters: dict[str, Any]) -> list[dict[str, An
                     "application": None,
                     "access": list(p.access),
                     "max_upload_mb": p.max_upload_mb,
+                    "blocked_paths": paths.blocked(p.paths),
                 }
             )
             continue
@@ -1466,6 +1502,7 @@ def external_routes(store: Store, adapters: dict[str, Any]) -> list[dict[str, An
                 "application": w.id,
                 "access": list(p.access),
                 "max_upload_mb": p.max_upload_mb,
+                "blocked_paths": paths.blocked(p.paths),
             }
         )
     return out
@@ -1774,17 +1811,36 @@ def _guard_of_pub(ctx: Ctx, doc: dict[str, Any] | None) -> tuple[str, list[str]]
     if not doc:
         return None
     pub = Publication.model_validate(doc)
-    if pub.state != PublicationState.LIVE or not guard.guarded(pub):
+    if pub.state != PublicationState.LIVE or not guard.needs_guard(pub):
         return None
     if guard.is_provider_target(ctx.store, ctx.adapters(), pub):
         return None
-    return pub.hostname, sorted(set(pub.sign_in.groups))
+    return pub.hostname, guard.groups_of(pub)
 
 
 def sign_in_problem(store: Store, adapters: dict[str, Any], pub: Publication) -> str | None:
     """Why this publication cannot require sign-in, or None."""
-    if pub.sign_in.mode != "required":
+    asked = paths.after_sign_in(pub.paths)
+    if pub.sign_in.mode != "required" and not asked:
         return None
+    if pub.sign_in.mode == "required" and asked:
+        # One name has one set of groups at the sign-in service: those of the paths would
+        # give way to those of the name.
+        return str(
+            tr(
+                "{name} asks for sign-in as a whole, so its paths cannot ask for it on their "
+                "own: block {paths} or leave them to the sign-in of the name.",
+                name=pub.hostname,
+                paths=", ".join(asked),
+            )
+        )
+    if asked and provider(store, adapters) == "external":
+        return str(
+            tr(
+                "Only the entry OpsTend runs can ask for sign-in in front of a path. Block "
+                "the path instead."
+            )
+        )
     if pub.protocol != "http":
         return str(
             tr(
@@ -1928,6 +1984,12 @@ async def _sign_in(ctx: Ctx, p: dict[str, Any]) -> dict[str, Any]:
 
     before = dict(_doc(ctx, p["publication"]))
     doc = {**before, "sign_in": SignIn.model_validate(p["sign_in"]).model_dump(mode="json")}
+    return await _behind_sign_in(ctx, before, doc)
+
+
+async def _behind_sign_in(ctx: Ctx, before: dict[str, Any], doc: dict[str, Any]) -> dict[str, Any]:
+    """Store and serve a publication whose need for sign-in changed: the provider knows of
+    it before the entry does, and forgets it only afterwards."""
     pub = Publication.model_validate(doc)
     if problem := sign_in_problem(ctx.store, ctx.adapters(), pub):
         raise EntryError(problem)
@@ -1943,6 +2005,17 @@ async def _sign_in(ctx: Ctx, p: dict[str, Any]) -> dict[str, Any]:
             raise
     note = await _guards_after(ctx, before, doc)
     return {"before": before, "hostname": pub.hostname, "added": added, "note": note}
+
+
+async def _paths(ctx: Ctx, p: dict[str, Any]) -> dict[str, Any]:
+    """`publication.paths`: other rules for the paths of a web publication."""
+    before = dict(_doc(ctx, p["publication"]))
+    doc = {
+        **before,
+        "paths": [PathRule.model_validate(r).model_dump(mode="json") for r in p["paths"]],
+        "path_groups": guard.check_groups(list(p.get("path_groups") or [])),
+    }
+    return await _behind_sign_in(ctx, before, doc)
 
 
 async def _access(ctx: Ctx, p: dict[str, Any]) -> dict[str, Any]:
@@ -1984,6 +2057,8 @@ async def run(ctx: Ctx, action: str, p: dict[str, Any]) -> dict[str, Any]:
         return await _sign_in(ctx, p)
     if action == "publication.access":
         return await _access(ctx, p)
+    if action == "publication.paths":
+        return await _paths(ctx, p)
     if action == "entry.release":
         # Before an entry is removed: nothing on the hosts keeps pointing at it.
         result = await sync(ctx, strict=False, without=p["workload"])
@@ -2074,7 +2149,10 @@ async def verify(ctx: Ctx, action: str, p: dict[str, Any], result: dict[str, Any
         doc = ctx.store.get("workload", p["workload"]) or {}
         services = doc.get("services") or [{}]
         return bool(services[0].get("image") == result.get("image"))
-    if action in ("entry.apply", "entry.release", "publication.sign_in", "publication.access"):
+    if action in (
+        "entry.apply", "entry.release", "publication.sign_in", "publication.access",
+        "publication.paths",
+    ):  # fmt: skip
         return action == "entry.release" or not stale(ctx.store, adapters)
     if action == "entry.guards":
         held = dict(guard.seen(ctx.store).get("guards") or {})
@@ -2379,9 +2457,13 @@ def target_name(store: Store, pub: Publication) -> str:
     return f"{getattr(e, e.kind) or '?'}:{e.port}"
 
 
-def shown(store: Store, pub: Publication, names: dict[str, str]) -> dict[str, Any]:
+def shown(
+    store: Store, pub: Publication, names: dict[str, str], adapters: dict[str, Any] | None = None
+) -> dict[str, Any]:
     out = pub.model_dump(mode="json")
     out["url"] = f"https://{pub.hostname}" if pub.protocol == "http" else ""
     out["workload_name"] = names.get(pub.workload_id or "", pub.workload_id or pub.service_id)
     out["target_name"] = target_name(store, pub)
+    # What the adapter wants closed under this name and nobody decided about yet.
+    out["undecided_paths"] = paths.told(paths.undecided(store, adapters or {}, pub))
     return out

@@ -335,9 +335,11 @@ async def test_a_proxy_of_your_own_reads_where_each_name_leads_as_things_are_now
     listed = service.external_routes(world.store, CATALOG)
     assert listed == [
         {"hostname": "media.example.org", "upstream": "192.168.1.21:80", "scheme": "http",
-         "application": "media", "access": [], "max_upload_mb": 1024},
+         "application": "media", "access": [], "max_upload_mb": 1024,
+         "blocked_paths": []},
         {"hostname": "notes.example.org", "upstream": "192.168.1.21:80", "scheme": "http",
-         "application": "notes", "access": ["192.168.1.0/24"], "max_upload_mb": 50},
+         "application": "notes", "access": ["192.168.1.0/24"], "max_upload_mb": 50,
+         "blocked_paths": []},
     ]  # fmt: skip
     # The application moved: the list follows, without anybody publishing again.
     doc = world.store.get("workload", "media")

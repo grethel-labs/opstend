@@ -119,6 +119,7 @@ from opstend.core.store import StaleKey, Store
 from opstend.disaster import copies as state_copies
 from opstend.entry import forward as entry_forward
 from opstend.entry import guard as entry_guard
+from opstend.entry import paths as entry_paths
 from opstend.entry import service as entry_service
 from opstend.i18n import tr, trn
 from opstend.integrations import Integrations
@@ -178,6 +179,7 @@ from opstend.workloads import (
 from opstend.workloads import updates as app_versions
 from opstend.workloads.catalog import (
     APPLY_FEATURE,
+    HASH_FEATURE,
     PROGRAMS_FEATURE,
     SUBSCRIPTION_FEATURE,
     Adapter,
@@ -228,6 +230,8 @@ FEATURES = [
     SUBSCRIPTION_FEATURE,
     APPLY_FEATURE,
     ingress.PROXY_FEATURE,
+    HASH_FEATURE,
+    entry_paths.FEATURE,
 ]
 if tlsgroups.hybrid_available():
     FEATURES.append(tlsgroups.FEATURE)

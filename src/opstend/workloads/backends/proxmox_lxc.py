@@ -30,6 +30,7 @@ from opstend.adapters.runner import Result
 from opstend.i18n import tr, trn
 from opstend.proxmox import firewall_job, lxc_guest
 from opstend.proxmox.firewall_write import Change
+from opstend.workloads import hashed
 from opstend.workloads import plan as plans
 from opstend.workloads.backends import Kind, UnitState, Unknown, Unsupported
 from opstend.workloads.models import Egress
@@ -48,6 +49,7 @@ if TYPE_CHECKING:
 COMMAND = "lxc-guest"
 HOST_KIND = "lxc_host"  # store: what a Proxmox host last said about containers (probe)
 STORED_PREFIX = "@stored:"
+HASHED_PREFIX = "@stored-hash:"  # the same, handed over as its hash (`workloads.hashed`)
 SYSTEM = "opstend-"  # the prefix of what Podman calls a secret (`opstend-<id>-<name>`)
 
 
@@ -211,8 +213,9 @@ def unit_request(
     env = {e.name: e.value for e in s.env if not e.secret and e.value is not None}
     if proxy:
         env.update(proxy_environment())
+    as_hash = hashed.variables(w)
     secret_env = {
-        e.name: f"{STORED_PREFIX}{w.secrets[e.name]}"
+        e.name: f"{HASHED_PREFIX if e.name in as_hash else STORED_PREFIX}{w.secrets[e.name]}"
         for e in s.env
         if e.secret and e.name in w.secrets
     }
@@ -481,6 +484,12 @@ class ProxmoxLxcBackend:
                     if str(held).startswith(STORED_PREFIX):
                         secret_id = str(held)[len(STORED_PREFIX) :]
                         unit["secret_env"][name] = await asyncio.to_thread(vault.reveal, secret_id)
+                    elif str(held).startswith(HASHED_PREFIX):
+                        secret_id = str(held)[len(HASHED_PREFIX) :]
+                        value = await asyncio.to_thread(vault.reveal, secret_id)
+                        unit["secret_env"][name] = await asyncio.to_thread(
+                            hashed.argon2id, value, secret_id
+                        )
             result = await runner.run(
                 cmd.argv, check=False, input_data=json.dumps(payload).encode(), timeout=3600
             )

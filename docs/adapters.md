@@ -122,6 +122,24 @@ actions:
   `adapter-setting-apply`. Until every node of the fleet has it, an adapter with `apply`
   is held back, and so is an application installed from one.
 
+**`hash`** is for software that takes a hash in place of a password:
+
+```yaml
+settings:
+  - {name: admin_token, label: Admin page password, type: secret, env: ADMIN_TOKEN, hash: argon2id}
+```
+
+- A person types the password and signs in with it. OpsTend keeps it sealed like every
+  secret and hands the host only its Argon2id hash (a PHC string, `$argon2id$...`, with the
+  numbers Bitwarden uses): neither the container's environment nor the host's secret store
+  has the password. A value that is such a hash already is passed on as it is.
+- Only `argon2id`, only on a secret with a variable (`env` or `also`), neither composed nor
+  with `apply`.
+- An installed application gets the hash of its present password with the update to the
+  adapter version that says `hash`.
+- Node feature `adapter-setting-hash`: an adapter with the key, and an application
+  installed from one, wait until every node has it.
+
 **`subscription`** binds a setting to one field of a subscription credential of the
 household or a person (Spotify, a film database, see
 [subscription credentials](design-subscriptions.md)):

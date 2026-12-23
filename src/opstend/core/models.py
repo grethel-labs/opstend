@@ -15,7 +15,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from opstend import i18n
-from opstend.entry.endpoint import Endpoint, SignIn, endpoint_of
+from opstend.entry.endpoint import Endpoint, PathRule, SignIn, endpoint_of
 
 
 def utcnow() -> datetime:
@@ -504,6 +504,10 @@ class Publication(Stored):
     # http only: the target itself speaks HTTPS (its own certificate is not checked).
     upstream_https: bool = False
     sign_in: SignIn = Field(default_factory=SignIn)
+    # http only: paths this name blocks or opens only after sign-in (`opstend.entry.paths`),
+    # and which groups may pass there (empty: anyone who can sign in).
+    paths: list[PathRule] = Field(default_factory=list)
+    path_groups: list[str] = Field(default_factory=list)
     # The application and its port (kind=workload only; kept for readers that know no
     # endpoint).
     workload_id: str | None = None

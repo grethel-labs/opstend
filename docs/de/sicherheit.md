@@ -378,6 +378,14 @@ hast oder dem du vertraust. Sein Digest legt fest, was läuft; OpsTend scannt es
 laufende Image auf bekannte Schwachstellen und bietet keine Updates dafür an. Mit einem
 eigenen Reverse-Proxy gilt nichts aus diesem Abschnitt: OpsTend kapselt dort nichts ab.
 
+**Verwaltungsseiten.** Ein Adapter kann Pfade nennen, die nicht zum Internet offen sein
+sollen; das Veröffentlichen sperrt sie, außer jemand wählt es anders
+([gesperrte Pfade](../publishing.md#closed-paths)). Der Eingang weist auch andere
+Schreibweisen eines solchen Pfads ab, auch mit Pfad-Parametern oder umgekehrten
+Schrägstrichen. Was eine Anwendung darüber hinaus in einen Pfad hineinliest (einen Pfad,
+den sie zweimal dekodiert, ähnlich aussehende Unicode-Zeichen oder einen Header, der einen
+anderen nennt), kann er nicht wissen: Die eigene Anmeldung der Anwendung bleibt nötig.
+
 **Was es nicht gibt.** Der Eingang verlangt eine Anmeldung nur vor Namen, die sie
 fordern, über den Systemdienst Benutzer und Anmeldung; er filtert keine
 Anfragen (keine Web Application Firewall) und begrenzt nicht, wie oft eine Adresse fragen
