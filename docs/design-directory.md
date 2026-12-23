@@ -69,7 +69,7 @@ the task that makes a role `OpsTend` with the needed privileges and a user `opst
 
 **Running the Directory.** FreeIPA needs capabilities OpsTend's container floor drops
 (it changes users and runs systemd and Kerberos). (a) OpsTend creates and runs a
-dedicated VM, as the lab's `ipa01` is run by hand today. (b) A narrow exception in the
+dedicated VM, as the lab's Directory is run by hand today. (b) A narrow exception in the
 container floor for the signed Directory image. **Open: the owner decides.** Parts 1–7
 work with either, and with a FreeIPA of your own.
 
@@ -163,8 +163,8 @@ It includes the nightly Directory backup as a job (see part 7).
 ## Order and testing
 
 Parts 1+2 first (one PR), then 3+4, then 5, 6, 7. Each part is tested on throwaway lab
-VMs (range 9400–9499) with a real FreeIPA before it is merged, and then on the owner's
-cluster (`cn-0001`, `grethel-org`) once no other agent uses it.
+VMs (a range of their own) with a real FreeIPA before it is merged, and then on the owner's
+cluster (the lab server and the public server) once no other agent uses it.
 
 ## Calls made by the builder
 
