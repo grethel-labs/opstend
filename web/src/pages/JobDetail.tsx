@@ -139,7 +139,13 @@ export function JobDetail({ id }: { id: string }) {
         </Section>
         <Section id="history" name={t("History")}>
           {events.length === 0 ? <div className="empty">–</div>
-            : <Timeline label={data.events.map((e) => `${e.action} ${e.actor}`).join(", ")} events={events} />}
+            : (
+            <>
+              <Timeline label={`${t("History")} · ${events.length}`} events={events} />
+              {/* a drawing is one picture to a screen reader: the events again, one by one */}
+              <ul className="sr-only">{events.map((e) => <li key={e.key}>{e.when} · {e.name} · {e.note}</li>)}</ul>
+            </>
+          )}
           <div className="small muted job-print">{t("Preview fingerprint")}: <span className="mono">{j.fingerprint}</span></div>
         </Section>
       </div>

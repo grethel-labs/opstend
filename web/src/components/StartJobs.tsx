@@ -66,8 +66,8 @@ export function StartJobs({ only, open, onClose, onDone }: {
       footer={result ? <Button id="start-jobs/close" name={t("Close")} look="primary" effect="look" onPress={close} /> : (
         <>
           <Button id="start-jobs/cancel" name={t("Cancel")} effect="look" onPress={close} />
-          <Button id="start-jobs/run" name={t("Run")} look="primary" effect="change" by="person" call="POST /api/jobs/start"
-            disabled={(busy || startable.length === 0 || (choice === "at" && !at)) && (data && startable.length === 0 ? t("Nothing is waiting.") : t("Choose a time first."))} onPress={run} />
+          <Button id="start-jobs/run" name={t("Run")} look="primary" effect="change" by="person" call={only ? "POST /api/jobs/{}/start" : "POST /api/jobs/start"} busy={busy}
+            disabled={!data ? t("Loading …") : startable.length === 0 ? t("Nothing is waiting.") : choice === "at" && !at && t("Choose a time first.")} onPress={run} />
         </>
       )}>
       {error && <div className="banner warn">{error}</div>}

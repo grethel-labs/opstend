@@ -123,7 +123,7 @@ function Log() {
         </Section>
       )}
       <Section id="log" name={t("Log")} title={null}>
-        {!log ? <Loading /> : events.length === 0 ? <Text id="log/none" name={t("Log")} quiet>{t("No jobs yet.")}</Text>
+        {!log ? <Loading /> : events.length === 0 ? <Text id="log/none" name={t("Log")} quiet>{t("Nothing in the log yet.")}</Text>
           : <Timeline label={t("Log")} events={events} />}
       </Section>
     </>
