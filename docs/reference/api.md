@@ -3168,7 +3168,8 @@ Whether a firewall change could be prepared, and its preview - without
 preparing anything (for Zorec's button, before it is offered). `access` says who
 keeps management access with the change made: `networks` with the reason, `offers`
 a person may want to add (networks somebody came from that have no access, and what
-the network sources know), `left_out` public addresses, and the `services` of the
+the network sources know), `left_out` public addresses, `unheard` OpsTend's nodes
+that did not say who signed in there, and the `services` of the
 hosts that stay open. Empty for a guest.
 
 Role: **operator**.
