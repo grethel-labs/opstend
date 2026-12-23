@@ -41,6 +41,15 @@ def test_an_access_to_the_installation_is_refused_and_noted(access):
     host_guard.reached.clear()  # expected here; otherwise the test would fail for it
 
 
+def test_a_test_of_a_real_host_may_open_up_one_folder(monkeypatch):
+    monkeypatch.setattr(host_guard, "allowed", ("/var/lib/opstend/builds/ci1",))
+    os.path.exists("/var/lib/opstend/builds/ci1/context")
+    assert not host_guard.reached
+    os.path.exists("/var/lib/opstend/builds/ci10")
+    assert host_guard.reached
+    host_guard.reached.clear()
+
+
 def test_asking_whether_a_file_is_there_is_noted_too():
     assert not Path("/run/opstend/agent.sock").exists()
     assert host_guard.reached

@@ -24,6 +24,8 @@ from pathlib import Path
 INSTALLATION = ("/etc/opstend", "/var/lib/opstend", "/opt/opstend", "/run/opstend")
 
 reached: list[str] = []
+# Folders a test of a real host works with; it sets them for itself and only for itself.
+allowed: tuple[str, ...] = ()
 
 _EVENTS = {
     "open",
@@ -48,7 +50,7 @@ def _check(value: object) -> None:
         path = os.fsdecode(os.fspath(value))  # type: ignore[call-overload]
     except TypeError:
         return
-    if path.startswith(INSTALLATION):
+    if path.startswith(INSTALLATION) and not any(Path(path).is_relative_to(a) for a in allowed):
         test = os.environ.get("PYTEST_CURRENT_TEST", "while loading the tests")
         reached.append(f"{path} ({test})")
         # Not there, and nothing is read or written.

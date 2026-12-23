@@ -21,6 +21,7 @@ import pytest
 from test_entry_host import EDGE, OPSTEND, SUDO, sudo
 from test_rehearsal_host import Here
 
+import host_guard
 from opstend.builder import image
 from opstend.builder.built import containerfile_path
 
@@ -40,6 +41,12 @@ def commit():
     return os.environ["BUILD_COMMIT"]
 
 
+@pytest.fixture
+def its_build_folder(monkeypatch):
+    """This test runs on a real host and looks whether its own build folder is gone."""
+    monkeypatch.setattr(host_guard, "allowed", (image.folder("ci1"),))
+
+
 def leftovers(build_id: str) -> list[str]:
     out = []
     for kind in ("ps -a", "network ls"):
@@ -51,7 +58,7 @@ def leftovers(build_id: str) -> list[str]:
     return out
 
 
-async def test_an_image_is_built_sealed_in_scanned_and_carried(commit):
+async def test_an_image_is_built_sealed_in_scanned_and_carried(commit, its_build_folder):
     containerfile = open(
         os.path.join(os.path.dirname(__file__), "source-build", "Containerfile")
     ).read()
