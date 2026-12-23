@@ -382,6 +382,16 @@ vulnérabilités connues comme toute image en cours et ne propose pas de mises �
 elle. Avec votre propre proxy inverse, rien de cette section ne vaut : OpsTend n'y isole
 rien.
 
+**Cibles qui parlent HTTPS.** L'entrée vérifie leur certificat par rapport à ce qu'une personne
+a confirmé ([le certificat de la cible](../publishing.md#the-targets-certificate)) ; une
+machine qui prend l'adresse de la cible ne reçoit donc aucune requête. Pour montrer un
+certificat avant que quoi que ce soit ne soit ouvert, l'agent root d'OpsTend exécute une seule
+commande fixe, `opstend entry-certificate`, sur un hôte proche de la cible. Elle prend une
+adresse IPv4 d'un réseau privé (RFC 1918, ou la plage partagée 100.64.0.0/10), un port et ce à
+quoi comparer. Elle ne se connecte jamais à l'hôte lui-même, à son lien local ni à internet, ne
+fait que des négociations TLS, se termine après 45 secondes et n'affiche que des certificats et
+le résultat de la vérification.
+
 **Pages d'administration.** Un adaptateur peut nommer des chemins qui ne devraient pas être
 ouverts sur internet, et la publication les bloque sauf si une personne en décide autrement
 ([chemins fermés](../publishing.md#closed-paths)). L'entrée refuse aussi les autres

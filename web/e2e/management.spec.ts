@@ -681,6 +681,35 @@ test.describe("closed paths of an adapter", () => {
   });
 });
 
+test("the certificate of a target that speaks HTTPS is checked, unless somebody chooses otherwise", async ({ page }) => {
+  await page.goto("/#/settings?tab=entry");
+  await page.getByTestId("publish").click();
+  const form = page.getByTestId("publish-form");
+  await form.locator('select[name="publish-kind"]').selectOption("guest");
+  await form.locator('select[name="publish-target"]').selectOption("pve:home:101");
+  await form.locator('input[name="publish-target-port"]').fill("8920");
+  await form.locator('input[name="publish-hostname"]').fill("secure.workshop.example");
+  await expect(form.getByRole("group", { name: "Certificate of the target" })).toHaveCount(0);
+  await form.locator('input[name="publish-https"]').check();
+  await expect(form.getByLabel("Check it: OpsTend reads it now")).toBeChecked();
+  await form.getByRole("button", { name: "Prepare" }).click();
+  await expect(page.getByRole("dialog")).toContainText("Certificate of the target: checked with the public authorities");
+  await page.getByRole("button", { name: "Approve and run" }).click();
+  await expect(page.locator(".pill", { hasText: "Done" }).first()).toBeVisible({ timeout: 20_000 });
+
+  await page.goto("/#/settings?tab=entry");
+  const entry = page.getByTestId("entry-secure.workshop.example");
+  await expect(entry.getByTestId("target-check")).toContainText("for the name target.example.org");
+  await entry.getByRole("button", { name: "Target" }).click();
+  await entry.getByLabel("Do not check it").check();
+  await entry.getByRole("button", { name: "Prepare" }).click();
+  await expect(page.getByRole("dialog")).toContainText("after not checked");
+  await page.getByRole("button", { name: "Approve and run" }).click();
+  await expect(page.locator(".pill", { hasText: "Done" }).first()).toBeVisible({ timeout: 20_000 });
+  await page.goto("/#/settings?tab=entry");
+  await expect(entry.getByTestId("target-check")).toContainText("somebody chose that");
+});
+
 test("a port of a virtual machine is published from its page, and a TCP port is forwarded", async ({ page }) => {
   await page.goto("/#/guests/pve%3Ahome%3A101");
   await page.getByTestId("publish-port").click();

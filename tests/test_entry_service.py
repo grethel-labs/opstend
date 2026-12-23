@@ -41,9 +41,11 @@ class Hosts(Runner):
         self.issues = True  # whether a certificate arrives
         self.asked: list[dict] = []  # what was to be counted
         self.counts = True
+        self.looked: list[tuple[str, dict]] = []  # whose certificate was to be read, from where
         self.version = "2.11.9"  # what Caddy in the entry's container reports
         self.unreached: set[str] = set()  # names whose application the entry cannot reach
         self.limited: set[str] = set()  # names Caddy refuses outside their ranges (403)
+        self.target: dict = {"found": {"check": "public", "name": "target.example.org"}}
         self.down: set[str] = set()  # address:port the entry's network does not reach
 
     def on(self, host_id: str) -> "Hosts":
@@ -64,6 +66,12 @@ class Hosts(Runner):
             counts = {n: 7 for n in asked["names"] if n == "media.example.org"}
             return answer(out=json.dumps({"inode": 5, "offset": asked["offset"] + 100,
                                           "counts": counts}))  # fmt: skip
+        if argv[-1] == "entry-certificate":
+            asked = json.loads(input_data)
+            self.looked.append((self.host, asked))
+            if asked["trust"] and "ok" not in self.target:
+                return answer(out='{"ok": true}')
+            return answer(out=json.dumps(self.target))
         if argv[-1] == "entry-apply":
             if self.refuse == "entry-apply":
                 return answer(1, err="nft: syntax error")

@@ -378,6 +378,16 @@ hast oder dem du vertraust. Sein Digest legt fest, was läuft; OpsTend scannt es
 laufende Image auf bekannte Schwachstellen und bietet keine Updates dafür an. Mit einem
 eigenen Reverse-Proxy gilt nichts aus diesem Abschnitt: OpsTend kapselt dort nichts ab.
 
+**Ziele, die HTTPS sprechen.** Der Eingang prüft ihr Zertifikat gegen das, was ein Mensch
+bestätigt hat ([das Zertifikat des Ziels](../publishing.md#the-targets-certificate)). Eine
+Maschine, die die Adresse des Ziels übernimmt, bekommt also keine Anfragen. Damit das
+Zertifikat zu sehen ist, bevor etwas geöffnet wird, führt der Root-Agent von OpsTend auf einem
+Host in der Nähe des Ziels einen festen Befehl aus: `opstend entry-certificate`. Er nimmt eine
+IPv4-Adresse in einem privaten Netz (RFC 1918 oder der geteilte Bereich 100.64.0.0/10), einen
+Port und das, woran geprüft wird. Er verbindet sich nie mit dem Host selbst, dessen direkter
+Verbindung (Link-Local) oder dem Internet, macht nur TLS-Handschläge, endet nach 45 Sekunden
+und gibt nur Zertifikate und das Ergebnis der Prüfung aus.
+
 **Verwaltungsseiten.** Ein Adapter kann Pfade nennen, die nicht zum Internet offen sein
 sollen; das Veröffentlichen sperrt sie, außer jemand wählt es anders
 ([gesperrte Pfade](../publishing.md#closed-paths)). Der Eingang weist auch andere

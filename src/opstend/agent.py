@@ -53,6 +53,7 @@ OPSTEND_COMMANDS = (
     "reach-probe",
     "ingress-probe",
     "entry-requests",
+    "entry-certificate",
     "backup-delete",
     "backup-store",
     "volume-room",

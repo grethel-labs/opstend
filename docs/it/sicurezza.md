@@ -368,6 +368,17 @@ fissa ciò che gira; OpsTend la analizza per vulnerabilità note come ogni immag
 esecuzione e non offre aggiornamenti per essa. Con un tuo reverse proxy non vale nulla di
 questa sezione: OpsTend lì non isola niente.
 
+**Destinazioni che parlano HTTPS.** L'ingresso verifica il loro certificato rispetto a ciò che
+una persona ha confermato ([il certificato della
+destinazione](../publishing.md#the-targets-certificate)), quindi una macchina che prende
+l'indirizzo della destinazione non riceve richieste. Per mostrare un certificato prima che
+qualcosa venga aperto, l'agente root di OpsTend esegue un solo comando fisso,
+`opstend entry-certificate`, su un host vicino alla destinazione. Accetta un indirizzo IPv4 di
+una rete privata (RFC 1918, o l'intervallo condiviso 100.64.0.0/10), una porta e con che cosa
+confrontare. Non si connette mai all'host stesso, al suo collegamento locale o a internet, fa
+solo handshake TLS, termina dopo 45 secondi e mostra solo certificati e il risultato della
+verifica.
+
 **Pagine di amministrazione.** Un adattatore può indicare percorsi che non dovrebbero essere
 aperti a internet, e la pubblicazione li blocca a meno che una persona scelga altrimenti
 ([percorsi chiusi](../publishing.md#closed-paths)). L'ingresso rifiuta anche le altre

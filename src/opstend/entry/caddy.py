@@ -18,6 +18,10 @@ What it sets, and why:
   The application sees the name the person asked for in `Host`, also over HTTPS
   (where Caddy would put the target's address there by itself), so that addresses it
   builds, such as a sign-in callback, are its public ones.
+* **The certificate of a target that speaks HTTPS** is checked against what was confirmed
+  for the name (`opstend.entry.trust`); a target that shows another one gets no request,
+  and the name answers 502. Unchecked only where a person chose it, or until they decide
+  about a name published before the check existed.
 * **Sign-in in front of a name** (`Route.guard`): every request first goes to the
   identity service's check (Caddy's `forward_auth`: the request's method and address in
   headers, no body); a 2xx answer lets it through to the application with the headers
@@ -50,6 +54,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from opstend.entry import paths
+from opstend.entry.trust import TargetTrust
 
 ADMIN = "unix//tmp/caddy-admin.sock"
 HTTP_PORT = 80
@@ -104,9 +109,10 @@ class Route:
     hsts: bool = False  # only once a certificate was seen working
     max_upload_mb: int = 1024
     # The target speaks HTTPS with a certificate of its own (a hypervisor's web interface,
-    # for instance), which nobody outside the target's network can check: the connection
-    # is encrypted, its certificate is not checked.
+    # for instance), checked against `trust`; without one the connection is encrypted and
+    # the certificate is not checked.
     upstream_tls: bool = False
+    trust: TargetTrust | None = None
     guard: Guard | None = None  # sign-in in front of it
     blocked: tuple[str, ...] = ()  # paths that answer 403
     # Paths that alone ask for sign-in through `guard`; empty: `guard` is for the whole name.
@@ -148,6 +154,17 @@ def _under(found: tuple[str, ...]) -> list[dict[str, Any]]:
                 "not": [{"not": [upwards]}],
             }
         )
+    return out
+
+
+def _target_check(trust: TargetTrust | None) -> dict[str, Any]:
+    """What the target's certificate must be. Given no authority of its own, Caddy takes the
+    public ones; given one certificate, only what that one vouches for passes."""
+    if trust is None or not trust.checked:
+        return {"insecure_skip_verify": True}
+    out: dict[str, Any] = {"server_name": trust.name}
+    if trust.check != "public":
+        out["ca"] = {"provider": "inline", "trusted_ca_certs": [trust.der()]}
     return out
 
 
@@ -198,7 +215,7 @@ def _host_route(route: Route) -> dict[str, Any]:
         "transport": transport,
     }
     if route.upstream_tls:
-        transport["tls"] = {"insecure_skip_verify": True}
+        transport["tls"] = _target_check(route.trust)
         # Over HTTPS Caddy sends the target's address as Host; the application must see
         # the public name, as it does over plain HTTP.
         application["headers"] = {"request": {"set": {"Host": ["{http.request.host}"]}}}

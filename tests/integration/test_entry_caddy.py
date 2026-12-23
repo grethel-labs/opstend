@@ -37,10 +37,11 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.x509.oid import NameOID
 
+from https_target import ADDRESS, Made, serving
 from opstend.adapters.runner import Result, Runner
 from opstend.core.models import Host, Platform
 from opstend.core.store import Store
-from opstend.entry import caddy, hostside, image, service
+from opstend.entry import caddy, hostside, image, service, trust
 from opstend.entry.endpoint import PathRule
 from opstend.workloads.catalog import load_builtin
 from opstend.workloads.models import Workload, WorkloadState
@@ -665,6 +666,52 @@ def spelled(lab, name: str, path: str) -> tuple[int, bytes]:
         while part := tls.recv(65536):
             got += part
     return int(got.split()[1]), got.partition(b"\r\n\r\n")[2]
+
+
+async def test_a_target_is_checked_against_what_was_confirmed(lab, tmp_path, monkeypatch):
+    """What `trust.look` offers passes in Caddy, and what it refuses Caddy refuses too."""
+    import ipaddress
+
+    monkeypatch.setattr(trust, "NETWORKS", (ipaddress.ip_network("127.0.0.0/8"),))
+    entry = service.entries(lab.store, CATALOG)[0]
+    port = free_port()
+    box = [x509.DNSName("box.lan")]
+    root, stranger = Made("Workshop CA", ca=True), Made("Workshop CA", ca=True)
+
+    async def answers(known: trust.TargetTrust | None) -> int:
+        route = caddy.Route(
+            "media.test.example", f"127.0.0.1:{port}", upstream_tls=True, trust=known
+        )
+        await service._load(lab.ctx, entry, caddy.config([route], lab.options()))
+        return lab.curl("media.test.example")[0]
+
+    def seen(**kw) -> trust.Seen:
+        return trust.look(trust.Look(address="127.0.0.1", port=port, **kw))
+
+    try:
+        for first, renewed, other in (
+            # Self-signed, by address and by name: every other certificate is another one.
+            ([Made("a", [ADDRESS])], None, [Made("a", [ADDRESS])]),
+            ([Made("b", box)], None, [Made("b", box)]),
+            # An authority of one's own: renewed passes, another authority of the same name
+            # and another name of the same authority do not.
+            ([Made("c", box, root), root], [Made("c", box, root), root],
+             [Made("c", box, stranger), stranger]),
+            ([Made("d", box, root), root], [Made("d", box, root)],
+             [Made("d", [x509.DNSName("tv.lan")], root), root]),
+        ):  # fmt: skip
+            with serving(tmp_path, *first, port=port):
+                known = seen().found
+                assert known is not None and await answers(known) == 200
+            if renewed:
+                with serving(tmp_path, *renewed, port=port):
+                    assert seen(trust=known).ok is True and await answers(known) == 200
+            with serving(tmp_path, *other, port=port) as (_, received):
+                assert seen(trust=known).ok is False and await answers(known) == 502
+                assert not any(received), "no request reached what answered instead"
+                assert await answers(None) == 200, "unchecked, as before"
+    finally:
+        await service.sync(lab.ctx)
 
 
 async def test_a_blocked_path_is_closed_however_it_is_spelled(lab):

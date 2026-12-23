@@ -16,6 +16,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from opstend import i18n
 from opstend.entry.endpoint import Endpoint, PathRule, SignIn, endpoint_of
+from opstend.entry.trust import TargetTrust
 
 
 def utcnow() -> datetime:
@@ -480,6 +481,11 @@ class PublicationStatus(Localized):
     certificate_until: datetime | None = None
     certificate_issuer: str = ""
     requests: int | None = None  # since the entry last started
+    # The target's own certificate (`upstream_https`): whether it passes `upstream_trust`
+    # (None: could not be told), how it could be checked if not, or why it cannot.
+    target_ok: bool | None = None
+    target_found: TargetTrust | None = None
+    target_why: str = ""
     error: str = ""
 
 
@@ -501,8 +507,10 @@ class Publication(Stored):
     # host forwards `public_port` to the target as it is (no certificate, no sign-in).
     protocol: Literal["http", "tcp", "udp"] = "http"
     public_port: int | None = Field(default=None, ge=1, le=65535)
-    # http only: the target itself speaks HTTPS (its own certificate is not checked).
+    # http only: the target itself speaks HTTPS, and what its certificate is checked
+    # against. None: published before that was asked, not checked (`opstend.entry.trust`).
     upstream_https: bool = False
+    upstream_trust: TargetTrust | None = None
     sign_in: SignIn = Field(default_factory=SignIn)
     # http only: paths this name blocks or opens only after sign-in (`opstend.entry.paths`),
     # and which groups may pass there (empty: anyone who can sign in).

@@ -230,6 +230,7 @@ ENTRY_ACTIONS = frozenset(
         "publication.sign_in",
         "publication.access",
         "publication.paths",
+        "publication.target_certificate",
         "entry.guards",
     }
 )
@@ -242,6 +243,7 @@ ENTRY_REVERSIBLE = frozenset(
         "publication.sign_in",
         "publication.access",
         "publication.paths",
+        "publication.target_certificate",
     }
 )
 # After these the public entry looks again at where the application is.
@@ -300,6 +302,7 @@ OWN_ENDPOINT = frozenset(
         "publication.sign_in",
         "publication.access",
         "publication.paths",
+        "publication.target_certificate",
         "secrets.initialize",
         "secrets.move",
         "vpn.access",
@@ -545,9 +548,29 @@ def _publish_effect(store: Store, p: dict[str, Any]) -> str:
     """What publishing opens, and what of it stays closed."""
     doc = p.get("document") or store.get("publication", p["publication"]) or {}
     said = _published_as(store, doc)
-    if not doc.get("paths"):
-        return said
-    return tr("{said}. Paths: {paths}", said=said, paths=_path_rules(doc))
+    if doc.get("paths"):
+        said = tr("{said}. Paths: {paths}", said=said, paths=_path_rules(doc))
+    if doc.get("upstream_https"):
+        said = tr("{said}. Certificate of the target: {how}", said=said, how=_target_check(doc))
+    return said
+
+
+def _target_check(doc: dict[str, Any]) -> str:
+    from opstend.entry import trust
+
+    known = doc.get("upstream_trust")
+    return trust.described(trust.TargetTrust.model_validate(known) if known else None)
+
+
+def _target_certificate_effect(store: Store, p: dict[str, Any]) -> str:
+    """How a target's certificate is checked, before and after."""
+    doc = store.get("publication", p["publication"]) or {}
+    return tr(
+        "Change how the target behind {hostname} is checked: before {before}; after {after}",
+        hostname=doc.get("hostname"),
+        before=_target_check(doc),
+        after=_target_check({"upstream_trust": p["trust"]}),
+    )
 
 
 def _path_rules(doc: dict[str, Any]) -> str:
@@ -1094,6 +1117,10 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
         "publication.sign_in": (Category.NETWORK, lambda p: _sign_in_effect(store, p)),
         "publication.access": (Category.NETWORK, lambda p: _access_effect(store, p)),
         "publication.paths": (Category.NETWORK, lambda p: _paths_effect(store, p)),
+        "publication.target_certificate": (
+            Category.NETWORK,
+            lambda p: _target_certificate_effect(store, p),
+        ),
         "entry.guards": (Category.SYSTEM, lambda p: _guards_effect(p)),
         "entry.apply": (
             Category.RESTART,
@@ -1852,6 +1879,10 @@ def _publication_facts(p: dict[str, Any], s: Store) -> Any:
     return {k: v for k, v in doc.items() if k not in ("status", "hsts", "i18n")}
 
 
+def _with(facts: Any, wanted: Any) -> Any:
+    return [facts, wanted] if wanted else facts
+
+
 def _guards_facts(s: Store) -> Any:
     """The identity service that was asked, and what the publications need of it."""
     from opstend.entry import guard
@@ -1997,11 +2028,14 @@ FACTS: dict[str, Callable[[dict[str, Any], Store], Any]] = {
         k: (s.get("workload", p["workload"]) or {}).get(k) for k in ("services", "host_id")
     },
     "publication.withdraw": lambda p, s: _publication_facts(p, s),
-    "publication.publish": lambda p, s: _publication_facts(p, s),
+    # With what is to be stored (name, port, the certificate the target is checked against),
+    # so that an approval stands for exactly that.
+    "publication.publish": lambda p, s: _with(_publication_facts(p, s), p.get("document")),
     "publication.remove": lambda p, s: _publication_facts(p, s),
     "publication.sign_in": lambda p, s: _publication_facts(p, s),
     "publication.access": lambda p, s: _publication_facts(p, s),
     "publication.paths": lambda p, s: _publication_facts(p, s),
+    "publication.target_certificate": lambda p, s: _with(_publication_facts(p, s), p["trust"]),
     # Another identity service, or another answer of it since the preview: ask again.
     "entry.guards": lambda p, s: _guards_facts(s),
     # Other updates, or other packages they would remove (apt), since the preview.
@@ -3787,6 +3821,7 @@ class LiveBackend:
         if action in (
             "entry.image", "publication.publish", "publication.withdraw", "publication.remove",
             "publication.sign_in", "publication.access", "publication.paths",
+            "publication.target_certificate",
         ):  # fmt: skip
             await self.entry("undo", action, p, result)
             return

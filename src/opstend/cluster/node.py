@@ -447,8 +447,9 @@ EXEC_LIMIT = 6 * 3600.0
 
 
 # What a node says it can do. Bounded, but with room: a feature cut off here silently
-# turns it off for that node (see tests/test_node_features.py).
-MAX_FEATURES = 64
+# turns it off for that node (see tests/test_node_features.py). Leaders of earlier versions
+# (up to 1.121) keep the first 64.
+MAX_FEATURES = 128
 
 
 def features_of(found: Any) -> list[str]:

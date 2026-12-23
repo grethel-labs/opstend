@@ -587,6 +587,7 @@ ROLES = {
     ("PUT", "/api/publications/{pub_id}/sign-in"): "operator",
     ("PUT", "/api/publications/{pub_id}/access"): "operator",
     ("PUT", "/api/publications/{pub_id}/paths"): "operator",
+    ("PUT", "/api/publications/{pub_id}/target-certificate"): "operator",
     ("GET", "/api/publications/sign-in-groups"): "viewer",
     ("GET", "/api/publications/sign-in-source"): "viewer",
     ("POST", "/api/publications/protected-application"): "operator",

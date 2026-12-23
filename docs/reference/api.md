@@ -155,6 +155,7 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `DELETE /api/publications/{pub_id}` | operator | Remove a public entry for good: a job |
 | `PUT /api/publications/{pub_id}/sign-in` | operator | Ask people to sign in before a web publication, or no longer: a job |
 | `PUT /api/publications/{pub_id}/paths` | operator | Block paths of a published web name, open them only after sign-in, or open them again: a job whose preview shows the rules before and after |
+| `PUT /api/publications/{pub_id}/target-certificate` | operator | Check the certificate of a target that speaks HTTPS, against what it shows now or the authority given, or no longer check it (`check: none`): a job whose preview shows the check before and after, with the fingerprint to compare at the target |
 | `PUT /api/publications/{pub_id}/access` | operator | Limit a publication to other address ranges, or open it to everyone (`access` empty): a job whose preview shows who may open it before and after |
 | `GET /api/publications/sign-in-groups` | viewer | The groups people can be limited to, as the sign-in service lists them |
 | `GET /api/publications/sign-in-source` | viewer | Check the sign-in provider's Directory synchronization if its adapter reports it |
@@ -1479,6 +1480,8 @@ Body (`NewPublication`):
 | `protocol` | `http` \\| `tcp` \\| `udp` | `"http"` |  |
 | `public_port` | integer |  |  |
 | `upstream_https` | boolean | `false` |  |
+| `upstream_check` | `verify` \\| `none` | `"verify"` |  |
+| `upstream_authority` | string |  |  |
 | `access` | list of string |  |  |
 | `open_to_everyone` | boolean | `false` |  |
 | `admin_port_ok` | boolean | `false` |  |
@@ -1545,6 +1548,8 @@ Body (`ProtectedApplication`):
 | `access` | list of string |  |  |
 | `certificate` | `acme` \\| `internal` | `"acme"` |  |
 | `upstream_https` | boolean | `false` |  |
+| `upstream_check` | `verify` \\| `none` | `"verify"` |  |
+| `upstream_authority` | string |  |  |
 | `max_upload_mb` | integer | `1024` |  |
 | `paths` | list of PathChoice |  |  |
 
@@ -1632,6 +1637,25 @@ Body (`PathsChoice`):
 | --- | --- | --- | --- |
 | `paths` | list of PathChoice | **required** |  |
 | `path_groups` | list of string |  |  |
+
+### `PUT /api/publications/{pub_id}/target-certificate`
+
+Check the certificate of a target that speaks HTTPS, against what it shows now or
+the authority given, or no longer check it (`check: none`): a job whose preview
+shows the check before and after, with the fingerprint to compare at the target.
+
+Role: **operator**.
+
+| Parameter | In | Type | Required |
+| --- | --- | --- | --- |
+| `pub_id` | path | string | yes |
+
+Body (`TargetCheck`):
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `check` | `verify` \\| `none` | `"verify"` |  |
+| `authority` | string |  |  |
 
 ### `PUT /api/publications/{pub_id}/access`
 

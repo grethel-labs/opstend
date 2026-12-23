@@ -121,6 +121,7 @@ from opstend.entry import forward as entry_forward
 from opstend.entry import guard as entry_guard
 from opstend.entry import paths as entry_paths
 from opstend.entry import service as entry_service
+from opstend.entry import trust as entry_trust
 from opstend.i18n import tr, trn
 from opstend.integrations import Integrations
 from opstend.network import modules as network_modules
@@ -234,6 +235,7 @@ FEATURES = [
     HASH_FEATURE,
     entry_paths.FEATURE,
     panel.FEATURE,
+    entry_trust.FEATURE,
 ]
 if tlsgroups.hybrid_available():
     FEATURES.append(tlsgroups.FEATURE)
@@ -2509,6 +2511,7 @@ class Runtime:
             live=not self.demo,
             use_image=use_image,
             ask=lambda action, args: entry_guard.ask(self, action, args),
+            own_certificate=self.web_certificate,
         )
 
     async def entry_action(
@@ -2753,6 +2756,7 @@ class Runtime:
             + proxmox_repos.wanted(self.engine.list(), {h.id: h.name for h in fleet.hosts()})
             + directory_hosts.wanted(self)
             + entry_guard.proposal(self.store, dict(self.adapters()))
+            + entry_trust.wanted(self.store, dict(self.adapters()))
             + directory_backup.wanted(self)
             if configured
             else [],

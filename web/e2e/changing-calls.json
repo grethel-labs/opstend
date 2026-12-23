@@ -62,6 +62,7 @@
       "PUT /api/publications/{}/access",
       "PUT /api/publications/{}/paths",
       "PUT /api/publications/{}/sign-in",
+      "PUT /api/publications/{}/target-certificate",
       "PUT /api/workloads/{}/network"
     ],
     "person-only": [
