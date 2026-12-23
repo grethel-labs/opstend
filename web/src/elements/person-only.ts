@@ -32,6 +32,11 @@ const RULES: Rule[] = [
     calls: /^(POST|PUT) \/api\/(secrets\/unseal(-mode)?|data-key\/replace|emergency\/switch|island\/apps\/[^/]+\/[^/]+)$/,
     reason: t("Only you can unseal the secret store, replace its key or switch the emergency mode."),
   },
+  {
+    names: [],
+    calls: /^POST \/api\/zorec\/share-typed$/,
+    reason: t("Only you can change what Zorec's model may read."),
+  },
 ];
 
 const GENERAL = t("Only you can do this.");

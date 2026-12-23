@@ -318,7 +318,7 @@ function ShareTyped({ on }: { on: boolean }) {
     <div className={`cap${on ? " on" : ""}`} data-testid="share-typed">
       <div className="row"><b>{t("Share typed values with Zorec")}</b> <span className="pill plain">{on ? t("on") : t("off")}</span></div>
       <p className="small muted">{t("When off, the language model only learns that a field is filled in and how long the text is. When on, it reads the text too. Secrets and passwords stay out in every case.")}</p>
-      <Button id="ai/share-typed" name={on ? t("Stop sharing typed values") : t("Share typed values")} action="switch" effect="change" call="POST /api/zorec/share-typed" small busy={busy}
+      <Button id="ai/share-typed" name={on ? t("Stop sharing typed values") : t("Share typed values")} action="switch" effect="change" by="person" call="POST /api/zorec/share-typed" small busy={busy}
         onPress={() => start(() => api.post<Job>("/api/zorec/share-typed", { on: !on }))} />
       {dialog}
     </div>

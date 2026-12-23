@@ -72,6 +72,8 @@ for (const path of PAGES)
     const told = JSON.parse(outline);
     expect(told.route).toBe(`#${path.split("?")[0]}`);
     expect(told.elements.length, "the page is told as elements").toBeGreaterThan(3);
+    if (path === "/settings?tab=ai")
+      expect(told.elements.find((e: { id: string }) => e.id === "ai/share-typed")?.can, "what widens his own view").toEqual({ switch: "only a person" });
     expect(messages.find((m) => m.role === "tool")!.content!.length).toBeLessThanOrEqual(BRANCH);
     expect(messages[0].content).not.toContain(told.title || "no title");
   });

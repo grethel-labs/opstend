@@ -1,6 +1,7 @@
 // What a person typed on this page comes back in its texts: a label "May read apps/<name>/", a
 // summary, a list of what was added. It is remembered here until they leave the page, so that
-// none of it goes to Zorec's language model unless they share it. The server never learns it.
+// none of it goes to Zorec's language model unless they share it. The server gets it only where it
+// stands in the page's address (a search), and shortens that to its length (zorec/page.py).
 
 const NOT_TYPED = /^(checkbox|radio|number|range|date|time|month|week|datetime-local|color|file)$/;
 const SECRET = "[type=password], [data-zorec-private] *, [data-kind=secret] *, [data-kind=password] *";

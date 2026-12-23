@@ -139,7 +139,7 @@ from the call sites, not yet checked one by one against the server:
 
 | Group | Examples | Decided |
 |---|---|---|
-| Person-only | `jobs/…/approve`, `jobs/…/reject`, `secrets/…/values`, `…/reveal`, `session`, `account/second-factor`, `users`, `tokens`, `secrets/unseal`, `data-key/replace`, `emergency/switch` | `by: "person"` |
+| Person-only | `jobs/…/approve`, `jobs/…/reject`, `secrets/…/values`, `…/reveal`, `session`, `account/second-factor`, `users`, `tokens`, `secrets/unseal`, `data-key/replace`, `emergency/switch`, `zorec/share-typed` | `by: "person"` |
 | Changes the fleet or OpsTend's settings directly | several `PUT`s of settings and policies (`policy`, `notifications`, `storage/rules`, `workloads/…/update-policy` and others) | become jobs, as section 9 says for settings |
 | Throws a proposal away | `workloads/…/discard`, `relocate/decline`, `publications/…/withdraw`, remove a draft from the catalog | stay direct, `effect: "change"`: `invoke` opens the confirmation and stops, a person presses |
 | Asks or tests, changes nothing lasting | `updates/check`, `security/scan`, `notifications/test`, `push/test`, `storage/locations/…/check`, `network/explain`, `publications/preflight` | stay direct, `effect: "change"` with confirmation; Zorec has server tools for the reading ones already |
