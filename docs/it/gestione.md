@@ -285,7 +285,11 @@ OpsTend ti aspetta; apri SSH e l'interfaccia web degli host dalla tua postazione
 raggiunge ancora gli host, non che li raggiungi tu. Senza conferma in tempo l'host disattiva
 di nuovo il firewall da solo. Può confermare solo una persona che ha effettuato l'accesso
 all'app web, mai un token o un'IA. Durante l'attesa aspettano anche le altre operazioni dello
-stesso sistema Proxmox. Nell'API: `confirm`
+stesso sistema Proxmox. L'esito resta in **Sistemi → Cluster Proxmox**, anche per una pagina
+aperta più tardi: **Il firewall resta attivo**, **La modifica del firewall è stata annullata**
+(con il motivo dell'operazione) o, se l'operazione è finita senza annotarlo, che OpsTend non può
+dirlo. Ogni account lo vede finché non preme **Ho visto**, e al massimo fino alla successiva
+attivazione o modifica dello stesso livello. Nell'API: `confirm`
 (`person` o `opstend`) e `deadline` in secondi.
 
 ## Sostituire il modello di IA locale

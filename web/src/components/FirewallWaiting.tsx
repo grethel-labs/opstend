@@ -37,12 +37,12 @@ function useHeadline() {
 function FirewallOutcomes() {
   const { data, reload } = useData<Outcome[]>("/api/proxmox/firewall-outcomes", ["tick", "job"]);
   const headline = useHeadline();
-  const list = useRef<HTMLDivElement>(null);
+  const entries = useRef(new Map<string, HTMLElement>());
   // The button goes with what was seen: the keyboard goes on to the next one, else to the page.
   const next = (job: string) => {
-    const all = list.current?.querySelectorAll('[data-testid="firewall-ended"]') ?? [];
     const i = data?.findIndex((o) => o.job === job) ?? 0;
-    const other = (all[i + 1] ?? all[i - 1])?.querySelector<HTMLElement>("button");
+    const neighbour = data?.[i + 1] ?? data?.[i - 1];
+    const other = neighbour && entries.current.get(neighbour.job)?.querySelector<HTMLElement>("button");
     const main = document.getElementById("main");
     if (!other) main?.setAttribute("tabindex", "-1");
     (other ?? main)?.focus();
@@ -52,7 +52,7 @@ function FirewallOutcomes() {
     <>
       {/* There before the news arrives, so that a screen reader says it. */}
       <p className="sr-only" role="status">{data?.map((o) => `${o.cluster}: ${headline(o.how)}`).join(". ")}</p>
-      {data?.length ? <div className="stack" ref={list}>{data.map((o) => <FirewallOutcome key={o.job} outcome={o} onSeen={() => next(o.job)} />)}</div> : null}
+      {data?.length ? <div className="stack">{data.map((o) => <div key={o.job} ref={(el) => { if (el) entries.current.set(o.job, el); else entries.current.delete(o.job); }}><FirewallOutcome outcome={o} onSeen={() => next(o.job)} /></div>)}</div> : null}
     </>
   );
 }
