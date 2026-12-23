@@ -302,7 +302,11 @@ Host schaltet sie von selbst wieder aus, wenn niemand rechtzeitig bestätigt:
   prüft noch einmal mit neuen Verbindungen und lässt die Firewall dann an. Erreicht es einen
   Host selbst nicht mehr, nimmt es sie trotz deiner Bestätigung zurück. Den Knopf kann nur
   ein in der Web-App angemeldeter Mensch drücken, kein API-Token, nicht Zorec und keine
-  andere KI.
+  andere KI. Wie es ausging, bleibt unter **Systeme → Proxmox-Cluster** stehen, auch für eine
+  erst später geöffnete Seite: **Die Firewall bleibt an**, **Die Firewall wurde zurückgenommen**
+  (mit dem Grund aus dem Auftrag) oder, wenn der Auftrag ohne diese Angabe endete, dass OpsTend
+  es nicht sagen kann. Jedes Konto sieht es, bis es dort **Gesehen** drückt, und höchstens bis
+  zum nächsten Einschalten oder einer Änderung derselben Ebene.
 - **OpsTend** (5 Minuten, wenn du nichts änderst): Es bestätigt nach den eigenen Prüfungen.
   Sie zeigen, dass OpsTend die Hosts noch erreicht, nicht dass du es tust.
 

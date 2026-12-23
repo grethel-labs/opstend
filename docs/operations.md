@@ -289,7 +289,11 @@ itself turns the firewall off again when nobody confirms in time:
   hosts from where you work and press **I can get in**. OpsTend checks once more with new
   connections and then leaves the firewall on. If it no longer reaches a host itself, it takes
   the firewall back even though you confirmed. Only a person signed in to the web app can
-  press the button, not an API token, Zorec or another AI.
+  press the button, not an API token, Zorec or another AI. How it ended stays under
+  **Systems → Proxmox clusters**, also for a page opened only later: the firewall stays on, was
+  taken back (with the reason from the job), or, when the job ended without saying so, OpsTend
+  cannot tell. It is there for each account until that person says **I have seen this**, and
+  until the next enabling or change of the same level.
 - **OpsTend** (5 minutes unless you change it): it confirms after its own checks. They show
   that OpsTend still reaches the hosts, not that you do.
 

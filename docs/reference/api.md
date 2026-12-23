@@ -384,6 +384,8 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `POST /api/proxmox/guests/{guest_id}/ha` | operator | Preview turning high availability of a guest on or off |
 | `GET /api/proxmox/firewall/{cluster_id}` | viewer | The Proxmox firewall of one system: every level with what it holds, as read now |
 | `GET /api/proxmox/firewall-waiting` | viewer | The first enablings that wait for a person to say that they get in: the job, until when, the hosts to try, and whether OpsTend is done checking (`ready`) |
+| `GET /api/proxmox/firewall-outcomes` | viewer | How the first enablings that waited for a person ended (`on`, `back` with the reason, or `unknown`), as far as this account has not said that it saw it |
+| `POST /api/proxmox/firewall/{cluster_id}/jobs/{job_id}/seen` | viewer | A person saw how it ended: it is not shown to their account again |
 | `POST /api/proxmox/firewall/{cluster_id}/jobs/{job_id}/confirm` | operator | A person got in with the firewall on (a job with `confirm: person`): OpsTend checks once more and then lets go of the host's timer |
 | `POST /api/proxmox/firewall/{cluster_id}/jobs` | operator | Prepare a change of the Proxmox firewall at one level (the datacenter, a node, a guest - also one OpsTend did not create) |
 | `POST /api/proxmox/firewall/{cluster_id}/check` | operator | Whether a firewall change could be prepared, and its preview - without preparing anything (for Zorec's button, before it is offered) |
@@ -3139,6 +3141,25 @@ until when, the hosts to try, and whether OpsTend is done checking (`ready`). Al
 when the Proxmox system does not answer.
 
 Role: **viewer**.
+
+### `GET /api/proxmox/firewall-outcomes`
+
+How the first enablings that waited for a person ended (`on`, `back` with the
+reason, or `unknown`), as far as this account has not said that it saw it.
+
+Role: **viewer**.
+
+### `POST /api/proxmox/firewall/{cluster_id}/jobs/{job_id}/seen`
+
+A person saw how it ended: it is not shown to their account again. Only a person
+signed in to the web app, so that nobody else puts it away for them.
+
+Role: **viewer**.
+
+| Parameter | In | Type | Required |
+| --- | --- | --- | --- |
+| `cluster_id` | path | string | yes |
+| `job_id` | path | string | yes |
 
 ### `POST /api/proxmox/firewall/{cluster_id}/jobs/{job_id}/confirm`
 
