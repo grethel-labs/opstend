@@ -520,10 +520,18 @@ def own_secrets(store: Store, workload_id: str, secret_ids: dict[str, str]) -> N
 
 def _configure_effect(store: Store, p: dict[str, Any]) -> str:
     own_secrets(store, p["workload"], p["secrets"])
-    return tr(
+    changed = [*p["settings"], *p["secrets"], *p.get("subscriptions", {}), *p.get("removed", [])]
+    said = tr(
         "Change settings of {workload}: {names}. First tried on a copy of its data",
         workload=_name(store, "workload", p["workload"]),
-        names=", ".join(sorted([*p["settings"], *p["secrets"], *p.get("subscriptions", {})])),
+        names=", ".join(sorted(set(changed))),
+    )
+    if not p.get("removed"):
+        return said
+    return tr(
+        "{said}. Taken out, because the entry does not hold it: {names}",
+        said=said,
+        names=", ".join(sorted(p["removed"])),
     )
 
 

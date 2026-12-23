@@ -40,7 +40,7 @@ def test_every_entry_has_only_known_keys_and_fields():
 def test_every_category_is_known_and_used():
     used = {e["category"] for e in RAW}
     assert used <= set(services.CATEGORIES)
-    assert used == set(services.CATEGORIES) - {"other"}
+    assert used == set(services.CATEGORIES)
 
 
 def test_domains_are_lower_case_base_domains_of_one_service_each():

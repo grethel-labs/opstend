@@ -214,3 +214,6 @@
 - {id: simkl, name: SIMKL, category: media-data, domains: [simkl.com], fields: [client_id, client_secret]}
 - {id: igdb, name: IGDB, category: media-data, domains: [igdb.com], fields: [client_id, client_secret]}
 - {id: google-books, name: Google Books, category: media-data, domains: [], fields: [api_key]}
+
+# -- other -------------------------------------------------------------------------------
+- {id: internxt, name: Internxt, category: other, domains: [internxt.com], fields: [username, password, totp]}

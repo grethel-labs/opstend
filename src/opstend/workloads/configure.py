@@ -64,6 +64,14 @@ def changed_settings(
     return plain, [name for name, value in secrets.items() if value]
 
 
+def take_out(params: dict[str, Any], names: list[str]) -> None:
+    """Say in a `workload.configure` step that these optional settings lose their value.
+    Emptied settings do it: every version of OpsTend carries that out, so a controller of
+    an earlier one cannot run the job and keep the value. `removed` only words the job."""
+    params["settings"] = {**params["settings"], **dict.fromkeys(names, "")}
+    params["removed"] = list(names)
+
+
 def recomposed(adapter: Adapter, changed: set[str]) -> list[Setting]:
     """Secrets composed from something that changes."""
     return [
@@ -79,7 +87,8 @@ def reconfigured(
     subscriptions: dict[str, str] | None = None,
 ) -> Workload:
     """`w` with new settings. `secret_ids` names a new stored secret per changed setting;
-    `subscriptions` the services bound anew (`workloads.subscribed`)."""
+    `subscriptions` the services bound anew (`workloads.subscribed`). A plain value that is
+    empty takes the setting out, also one held as a secret."""
     out = w.model_copy(deep=True)
     out.subscriptions = {**out.subscriptions, **(subscriptions or {})}
     services = {s.name: s for s in out.services}
@@ -174,6 +183,8 @@ async def follow_source(rt: Runtime, workload_id: str, by: str, reason: str) -> 
     where = i18n.joined([reason, *subscribed.said(rt, taken)], " ")
     params = {"workload": w.id, "settings": dict(taken.plain), "secrets": secret_ids,
               "sources": taken.followed}  # fmt: skip
+    if taken.removed:
+        take_out(params, taken.removed)
     created = await rt.engine.preview(
         Job(
             title="",

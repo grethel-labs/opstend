@@ -40,10 +40,10 @@ APP = "tunes-sbx"
 def entries(names=NAMES):
     """The lookup, answering each holder's entry."""
 
-    async def resolve(rt, service, holder, need=None):
+    async def resolve(rt, service, holder, need=None, also=()):
         where = "openbao-household" if holder == "household" else "openbao-person"
         fields = {"username": names[holder], "password": f"{names[holder]}-password"}
-        return lookup.Found({n: fields[n] for n in need or fields}, where)
+        return lookup.Found({n: fields[n] for n in [*(need or fields), *also]}, where)
 
     return resolve
 
