@@ -2,6 +2,7 @@
 // can name them all, also those that are not drawn.
 import { useMemo, type ReactNode } from "react";
 import type { ElementSpec, ElementState, ListSpec, Rows } from "../types";
+import { Inside } from "../Page";
 import { useElement } from "../useElement";
 import { Row } from "./Row";
 import type { Data } from "./named";
@@ -43,7 +44,7 @@ export function List<T>({ id, name, items, idOf, nameOf, stateOf, empty, childre
   return (
     <div {...data} {...el}>
       {items.length === 0 ? empty && <div className="empty">{empty}</div>
-        : <ul className="list" aria-label={name}>{items.map(row)}</ul>}
+        : <ul className="list" aria-label={name}><Inside of={id}>{items.map(row)}</Inside></ul>}
     </div>
   );
 }

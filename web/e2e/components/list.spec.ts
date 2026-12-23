@@ -24,3 +24,12 @@ test("on a phone each row of a table is a card with the names of its columns", a
   const [a, b] = [await row.locator("td").nth(0).boundingBox(), await row.locator("td").nth(1).boundingBox()];
   expect(b!.y).toBeGreaterThan(a!.y);
 });
+
+// Rows that hang under the box around a list would all stand in the index of the page, past
+// the 50 a list gives at a time.
+test("in the index of the whole page the rows hang under their list", async ({ page: tab }) => {
+  await open(tab);
+  const rows = await tab.evaluate(async () => { await page.ready(); return page.index().filter((e) => e.kind === "row" && /^lists\/(short|guests)\//.test(e.id)).map((e) => [e.id.slice(0, e.id.lastIndexOf("/")), e.parent]); });
+  expect(rows).toHaveLength(15);
+  expect(rows.filter(([list, parent]) => list !== parent)).toEqual([]);
+});

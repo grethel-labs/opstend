@@ -26,7 +26,7 @@ export function Table<T>({ id, name, items, idOf, nameOf, stateOf, columns, empt
     <div {...data} {...el} className="table-wrap" role="group" aria-label={name} tabIndex={0}>
       <table className="cards-sm">
         <thead><tr>{columns.map((c) => <th key={c.key} scope="col">{c.name}</th>)}</tr></thead>
-        <tbody>{items.map((item) => <Line key={idOf(item)} spec={rowSpec(list, item)} item={item} columns={columns} />)}</tbody>
+        <tbody><Inside of={id}>{items.map((item) => <Line key={idOf(item)} spec={rowSpec(list, item)} item={item} columns={columns} />)}</Inside></tbody>
       </table>
     </div>
   );
