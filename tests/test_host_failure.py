@@ -97,7 +97,7 @@ def test_nothing_qualifies_and_every_host_says_why():
     assert said.startswith("gpu has not answered for 10 minutes. Engine needs ")
     assert "28 GB of memory" in said and "a GPU (AMD or Intel, with Vulkan)" in said
     assert "avx2" in said
-    assert "small: only 12 GB of memory free" in said
+    assert "small: only 12 GB of memory not yet promised to applications" in said
     assert "plain: engine: no free gpu of AMD / Intel" not in said  # it has none at all
     assert "plain: engine: no free gpu device" in said
     assert said.endswith("It starts again by itself when gpu is back")
