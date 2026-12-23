@@ -1,3 +1,9 @@
+import re
+from pathlib import Path
+
+import pytest
+
+from opstend import i18n
 from opstend.adapters.base import Bridge
 from opstend.core.models import (
     Client,
@@ -161,8 +167,8 @@ def test_plantuml_has_hooks_and_marks_problems():
     src = plantuml.render(g, {"physical", "network"}, insights)
     assert src.startswith("@startuml") and src.endswith("@enduml")
     assert "@hook #unifi_sw alias:unifi_sw" in src
-    assert "#FDE7E7" in src  # flagged switch
-    assert "-[#C2410C,dashed]-" in src  # 100 Mbit link
+    assert plantuml.FILL["critical"] in src  # flagged switch
+    assert f"-[{plantuml.LINE['slow']},dashed]-" in src  # 100 Mbit link
     assert "Allow VLAN 30" in src
     assert plantuml.hook_id("9abc") == "n_9abc"
     assert len(plantuml.hook_id("x" * 200)) <= 64
@@ -305,3 +311,98 @@ def test_two_machines_with_one_address_are_still_reported():
     found = analysis.duplicate_ips(_router_graph([other]))
     assert [i.code for i in found] == ["duplicate-ip"]
     assert set(found[0].objects) == {"router:linux:edge", "linux:edge", "linux:other"}
+
+
+# The map draws with the colours of the look and says in words what is slow.
+WEB = Path(__file__).parents[1] / "web" / "src"
+
+
+def block(css: str, selector: str) -> dict[str, str]:
+    """The variables of the first rule with exactly this selector."""
+    bodies = [part.split("}", 1)[0] for part in css.split(f"\n{selector} {{")[1:]]
+    body = "".join(bodies)
+    return {
+        name: value.upper() for name, value in re.findall(r"(--[\w-]+):\s*(#[0-9a-fA-F]{6})", body)
+    }
+
+
+def tokens(name: str, selector: str) -> dict[str, str]:
+    return block("\n" + (WEB / name).read_text(encoding="utf-8"), selector)
+
+
+# What a node can be, and the token of the look that fills it.
+STATES = {
+    "ok": "--look-ok-soft",
+    "warning": "--look-warn-soft",
+    "critical": "--look-bad-soft",
+    "maintenance": "--look-info-soft",
+    "unknown": "--look-idle-soft",
+    "hover": "--look-soft",
+}
+
+
+@pytest.mark.parametrize(
+    ("fills", "selector"),
+    [(plantuml.FILL, ":root"), (plantuml.FILL_DARK, ':root[data-theme="dark"]')],
+)
+def test_the_map_is_filled_with_the_tones_of_the_look(fills, selector):
+    look = tokens("look/tokens.css", selector)
+    roles = tokens("styles.css", selector)
+    wanted = {state: look[token] for state, token in STATES.items()}
+    wanted |= {"system": roles["--system-soft"], "app": roles["--app-soft"]}
+    assert {state: fill.upper() for state, fill in fills.items()} == wanted
+
+
+@pytest.mark.parametrize("dark", [False, True])
+def test_the_map_names_no_colour_of_its_own_for_a_node(dark):
+    g, devices = fixture()
+    source = plantuml.render(g, {"physical", "network"}, analysis.analyze(g, devices), dark=dark)
+    palette = plantuml.FILL_DARK if dark else plantuml.FILL
+    for line in source.split("\n"):
+        if "BackgroundColor" in line:
+            assert line.endswith(palette["hover"]), line
+    other = plantuml.FILL if dark else plantuml.FILL_DARK
+    assert not any(fill in source for fill in other.values())
+
+
+@pytest.mark.parametrize(("lang", "word"), [("en", "slow"), ("de", "langsam")])
+def test_a_slow_line_says_so_in_words(lang, word):
+    g, devices = fixture()
+    token = i18n.current.set(lang)
+    try:
+        source = plantuml.render(g, {"physical"}, analysis.analyze(g, devices))
+    finally:
+        i18n.current.reset(token)
+    slow = [line for line in source.split("\n") if f"-[{plantuml.LINE['slow']},dashed]-" in line]
+    assert slow and all(f"100M · {word}" in line for line in slow)
+    fast = [line for line in source.split("\n") if " -- " in line]
+    assert fast and not any(word in line for line in fast)
+
+
+# The kinds of line that carry a colour, and the token of the look each one takes.
+LINES = {
+    "slow": "--look-warn",
+    "vpn": "--look-info",
+    "published": "--look-accent",
+    "vlan": "--look-bad",
+}
+
+
+@pytest.mark.parametrize(
+    ("lines", "selector"),
+    [(plantuml.LINE, ":root"), (plantuml.LINE_DARK, ':root[data-theme="dark"]')],
+)
+def test_the_lines_of_the_map_take_the_colours_of_the_look(lines, selector):
+    look = tokens("look/tokens.css", selector)
+    assert {kind: colour.upper() for kind, colour in lines.items()} == {
+        kind: look[token] for kind, token in LINES.items()
+    }
+
+
+@pytest.mark.parametrize("dark", [False, True])
+def test_every_coloured_line_is_drawn_in_the_colours_of_the_scheme(dark):
+    g, devices = fixture()
+    source = plantuml.render(g, {"physical", "network"}, analysis.analyze(g, devices), dark=dark)
+    allowed = set((plantuml.LINE_DARK if dark else plantuml.LINE).values())
+    used = set(re.findall(r"-\[(#[0-9A-Fa-f]{6})", source))
+    assert used and used <= allowed

@@ -31,24 +31,32 @@ SHAPE = {
     "device": "node",
 }
 
+# The soft tones of the look (web/src/look/tokens.css) and the two role colours
+# (web/src/styles.css); tests/test_network.py holds them together.
 FILL = {
-    "ok": "#E6F4EF",
-    "warning": "#FFF4DA",
-    "critical": "#FDE7E7",
-    "maintenance": "#E7EEFB",
-    "unknown": "#F1F3F2",
-    "system": "#CDBBFA",  # a system service
-    "app": "#A9D2F8",  # an independent application
+    "ok": "#E1F3E8",
+    "warning": "#FDF0D5",
+    "critical": "#FDE7E6",
+    "maintenance": "#E3EFFB",
+    "unknown": "#EAEFEE",
+    "system": "#DDD1FB",  # a system service
+    "app": "#C3E0FA",  # an independent application
+    "hover": "#D6F1E9",
 }
 FILL_DARK = {
-    "ok": "#143A33",
-    "warning": "#4A3812",
-    "critical": "#4D1E1C",
-    "maintenance": "#1C2E4D",
-    "unknown": "#223230",
-    "system": "#4B34A8",
-    "app": "#10609E",
+    "ok": "#12301F",
+    "warning": "#33270F",
+    "critical": "#3A1A17",
+    "maintenance": "#14283F",
+    "unknown": "#1D2A29",
+    "system": "#35276B",
+    "app": "#123E63",
+    "hover": "#143A3B",
 }
+# The lines that carry a colour; their pattern and their words carry the meaning. Held to the
+# tokens of the look like the fillings.
+LINE = {"slow": "#8A4B00", "vpn": "#1D4F8F", "published": "#0B7168", "vlan": "#B42318"}
+LINE_DARK = {"slow": "#FDB022", "vpn": "#8FC1FF", "published": "#2DB8A8", "vlan": "#FF8A80"}
 
 
 def hook_id(vid: str) -> str:
@@ -85,6 +93,7 @@ def render(
     roles: dict[str, str] | None = None,
 ) -> str:
     palette = FILL_DARK if dark else FILL
+    colour = LINE_DARK if dark else LINE
     lang = i18n.current.get()
     layers = layers or {"physical"}
     flagged: dict[str, str] = {}
@@ -119,8 +128,8 @@ def render(
         }.get(v.kind)
         if tip:
             lines.append(f'@tooltip alias:{hid} "{_q(str(v.name))} · {_q(str(tip))}"')
-    lines.append("@hook .host hover BackgroundColor #D6EFE7")
-    lines.append("@hook .guest hover BackgroundColor #DCE8FB")
+    lines.append(f"@hook .host hover BackgroundColor {palette['hover']}")
+    lines.append(f"@hook .guest hover BackgroundColor {palette['hover']}")
     if focus and focus in visible:
         lines.append(f"@hook #{hook_id(focus)} click BorderColor #0F766E")
     # Hook and tooltip directives must precede the first diagram line. Top-to-bottom
@@ -192,27 +201,30 @@ def render(
         if e.kind in ("cable", "uplink"):
             if "physical" not in layers and "network" not in layers:
                 continue
+            slow = (e.speed_mbps or 1000) <= 100
             parts = [f"P{e.a_port}" if e.a_port else "", _speed(e.speed_mbps)]
+            if slow:  # said in words too, not by the dashed line alone
+                parts.append(str(tr("slow")))
             if "network" in layers and (e.vlans or e.native_vlan):
                 vl = ",".join(str(x) for x in e.vlans[:6])
                 parts.append(f"VLAN {e.native_vlan or 1}" + (f"+{vl}" if vl else ""))
             label = " · ".join(p for p in parts if p) or e.label
-            style = "-[#C2410C,dashed]-" if (e.speed_mbps or 1000) <= 100 else "--"
+            style = f"-[{colour['slow']},dashed]-" if slow else "--"
             lines.append(f"{a} {style} {b}" + (f' : "{_q(label)}"' if label else ""))
         elif e.kind == "wifi" and show_clients:
             lines.append(f'{a} .. {b} : "{_q(e.label)}"')
         elif e.kind == "vnic" and "network" in layers:
             continue  # guests sit inside their host
         elif e.kind == "vpn" and "access" in layers:
-            lines.append(f'{a} -[#7C3AED,dashed]- {b} : "{_q(e.label)}"')
+            lines.append(f'{a} -[{colour["vpn"]},dashed]- {b} : "{_q(e.label)}"')
         elif e.kind == "publish" and "access" in layers:
-            lines.append(f'{a} -[#0F766E]-> {b} : "{_q(e.label)}"')
+            lines.append(f'{a} -[{colour["published"]}]-> {b} : "{_q(e.label)}"')
     for ins in insights or []:
         if ins.code == "vlan-not-carried" and "network" in layers and len(ins.objects) >= 3:
             guest, _host, switch = ins.objects[:3]
             if guest in visible and switch in visible:
                 lines.append(
-                    f"{hook_id(switch)} -[#B91C1C,dotted]- {hook_id(guest)} : "
+                    f"{hook_id(switch)} -[{colour['vlan']},dotted]- {hook_id(guest)} : "
                     f'"{_q(ins.fix["summary"] if ins.fix else ins.title)}"'
                 )
     lines.append("@enduml")
