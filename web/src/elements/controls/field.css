@@ -4,6 +4,8 @@
 .fbox:has(> :disabled) { opacity: 0.6; }
 input.field, select.field, textarea.field { width: 100%; max-width: 100%; min-width: 0; min-height: 44px; padding: 8px 12px; border: 1px solid var(--look-line2); border-radius: 6px; background: var(--look-card); color: var(--look-fg); font: 400 1rem/1.4 var(--look-read); }
 .fbox > .field.field.field { display: block; min-height: 42px; border: 0; background: transparent; }
+/* one line: the native box is what a finger has to hit, so it takes the outline's pixel above and below */
+.fbox > :is(input, select).field.field.field { min-height: 44px; margin-block: -1px; }
 select.field option { background: var(--look-card); }
 textarea.field, .field.code.code { font-family: var(--look-mono); font-size: 0.875rem; }
 .field.code { white-space: pre; overflow-wrap: normal; overflow-x: auto; }

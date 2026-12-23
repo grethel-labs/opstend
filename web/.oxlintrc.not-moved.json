@@ -13,7 +13,6 @@
         "src/components/FirstSteps.tsx",
         "src/components/HaCard.tsx",
         "src/components/MoveDialog.tsx",
-        "src/components/Panel.tsx",
         "src/components/ProxmoxFirewall.tsx",
         "src/components/ReadAgain.tsx",
         "src/components/Recovery.tsx",

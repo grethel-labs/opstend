@@ -159,3 +159,85 @@ def test_a_table_key_need_not_be_a_shown_column():
     table["key"] = "dn"
     table["row_actions"][0]["args"] = {"uid": "dn"}
     assert panel.validate(Adapter.model_validate(doc)) == []
+
+
+def drawn() -> dict:
+    """The fixture with its table drawn as a flow and once more as a timeline (panel 1.1)."""
+    doc = data()
+    sections = doc["panel"]["pages"][0]["sections"]
+    table = sections[1]
+    sections[1] = {**table, "id": "way", "draw": "flow", "name": "uid", "by": "locked"}
+    sections.append({**table, "draw": "timeline", "name": "uid", "when": "locked"})
+    return doc
+
+
+def test_panel_1_1_draws_from_the_list_it_carries():
+    adapter = Adapter.model_validate(drawn())
+    assert panel.validate(adapter) == []
+    sections = panel.view(adapter, "de")["pages"][0]["sections"]
+    flow, timeline = sections[1], sections[-1]
+    assert flow["id"] == "way" and "id" not in timeline
+    assert flow["type"] == "table" and flow["draw"] == "flow" and flow["name"] == "uid"
+    assert flow["columns"][0]["label"] == "Benutzername"
+    assert timeline["when"] == "locked"
+    schema = json.loads(SCHEMA.read_text())
+    assert not list(jsonschema.Draft202012Validator(schema).iter_errors(drawn()["panel"]))
+
+
+def test_a_1_0_panel_is_stored_as_before():
+    """Earlier versions read stored adapters strictly: nothing new is written for a panel
+    that uses nothing new."""
+    dumped = Adapter.model_validate(data()).model_dump(mode="json")
+    new = {"id", "draw", "name", "note", "by", "when"}
+    assert not any(new & set(s) for p in dumped["panel"]["pages"] for s in p["sections"])
+
+
+def test_an_earlier_version_reads_a_stored_1_1_panel_as_plain_tables():
+    """Stored adapters and definitions are read with `extra="ignore"`: a node of an earlier
+    version skips what 1.1 adds and is left with the tables of 1.0. That holds as long as
+    1.1 adds fields only, never a new section type."""
+    stored = Adapter.model_validate(drawn()).model_dump(mode="json")
+    sections = stored["panel"]["pages"][0]["sections"]
+    assert {s["type"] for s in sections} == {"facts", "table", "form", "actions", "link"}
+    old = copy.deepcopy(stored)
+    for s in old["panel"]["pages"][0]["sections"]:
+        for key in ("id", "draw", "name", "note", "by", "when"):
+            s.pop(key, None)
+    assert Adapter.model_validate(old).panel is not None
+
+
+@pytest.mark.parametrize(
+    ("change", "said"),
+    [
+        ({"name": "mail"}, "name is mail, which is not a column"),
+        ({"note": "mail"}, "note is mail, which is not a column"),
+        ({"name": None}, "draw needs name"),
+        ({"when": None}, "needs when"),
+        ({"draw": None}, "when needs draw"),
+    ],
+)
+def test_a_drawing_names_columns_of_its_list(change, said):
+    doc = drawn()
+    doc["panel"]["pages"][0]["sections"][-1].update(change)
+    assert said in refused(doc)
+
+
+@pytest.mark.parametrize("other", ["way", "1"])
+def test_section_ids_are_used_once(tmp_path, capsys, other):
+    """Also against the number a section without an id gets from its place."""
+    doc = drawn()
+    doc["panel"]["pages"][0]["sections"][-1]["id"] = other
+    assert f"the section id {other} is used twice" in refused(doc)
+    broken = tmp_path / "adapter.yaml"
+    broken.write_text(yaml.safe_dump(doc))
+    assert main(["panel", "check", str(broken)]) == 1
+    assert f"the section id {other} is used twice" in capsys.readouterr().out
+
+
+def test_panel_check_says_which_version_reads_1_1(tmp_path, capsys):
+    assert main(["panel", "check", str(FIXTURE)]) == 0
+    assert "1.1" not in capsys.readouterr().out
+    file = tmp_path / "adapter.yaml"
+    file.write_text(yaml.safe_dump(drawn()))
+    assert main(["panel", "check", str(file)]) == 0
+    assert f"OpsTend {panel.SINCE_1_1} or newer" in capsys.readouterr().out

@@ -562,13 +562,13 @@ recommendation, which holds unless the coordinator says otherwise:
    reads fill and ground of the text in the drawn map and holds them to 4.5:1 in light
    and dark. If excaliplant cannot take a colour from outside, that is an issue in
    excaliplant, not a second set of colours here.
-3. **Panel v1.1.** "flow" and "timeline" are new kinds in the
-   [panel standard](design-publishing-and-panels.md). Recommendation: additive, as
-   version 1.1; a service that sends only 1.0 changes nothing, and a core that knows
-   only 1.0 shows the two kinds as the plain list they contain. Package 4 builds the
-   renderer and writes the addition to the standard in the same pull request, so text
-   and code cannot drift; package 14 only checks that the guide for services names
-   it.
+3. **Panel v1.1.** Drawing a flow or a timeline is new in the
+   [panel standard](design-publishing-and-panels.md). Built as additive fields of a table
+   (`draw`), as version 1.1: a panel that sends only 1.0 changes nothing. An earlier
+   OpsTend refuses an adapter *file* that uses 1.1; an adapter already stored in the fleet
+   is read without the new fields and shows the plain table. Package 4 builds the renderer
+   and writes the addition to the standard in the same pull request, so text and code
+   cannot drift; package 14 only checks that the guide for services names it.
 4. **Forced colours.** Recommendation: in forced colours the pen is switched off: no
    fillings, no hatching, borders and marks as plain system-colour borders
    (`CanvasText`, `Highlight`), the kind of a mark by its badge and text as always.

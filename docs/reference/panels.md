@@ -7,7 +7,7 @@ pages in its adapter and answers a few commands with JSON. Every change made on 
 pages is a [job](../operations.md) with a preview, a person's approval and the audit trail,
 like every other change in OpsTend.
 
-This page is the standard ("panel v1") for people who build services for OpsTend. The
+This page is the standard ("panel v1.1", see [what is new](#version-11)) for people who build services for OpsTend. The
 machine-readable schema of the `panel:` section is [panel.schema.json](panel.schema.json)
 (JSON Schema 2020-12).
 
@@ -123,6 +123,42 @@ its pages under its slot in **System services**.
 | `form` | A form from the input schema of `submit`, filled from the object of `source` (optional). Saving prepares a job. |
 | `actions` | Buttons for changing actions. |
 | `link` | A link to the service's own interface, only through a [publication](../publishing.md) of this application on that `service` and `port`. Without one the section says so. OpsTend never follows an address a service names. |
+
+### Version 1.1
+
+Two additions, both optional. A panel that uses neither is a 1.0 panel and nothing changes
+for it.
+
+**A section may name itself** with `id` (lowercase letters, digits and dashes). OpsTend
+gives every part of a page an address, `panel/<page>/<section>/<row>`, used in links and
+by Zorec. Without an `id` the section's place on the page counts (`1`, `2`, …), so give one
+to a section that may move. An `id` is used once on a page.
+
+**A table may be drawn** with `draw`. The drawing stands above the table and says the same;
+the table stays for looking things up.
+
+```yaml
+- type: table
+  id: history
+  title: History
+  source: history-list       # for a timeline: the newest first
+  key: id
+  columns: [{key: when, label: When, format: datetime}, {key: what, label: What}, {key: who, label: Who}]
+  draw: timeline             # or `flow`: stations in the order of the list
+  name: what                 # the column that names each station
+  when: when                 # timeline only: the column with the time
+  by: who                    # timeline: `person` marks what a person did; flow: the words on the arrow
+  note: who                  # optional: a few words beside the name
+```
+
+`name`, `note`, `by` and `when` name columns of the table (or its `key`). A drawing shows
+the first 30 rows; the table has all of them.
+
+**Which OpsTend reads it.** A file that uses `id` or `draw` needs OpsTend 1.118.0 or newer:
+earlier versions read adapter files strictly and refuse keys they do not know.
+`opstend panel check` says so. An adapter that is already stored in a fleet is read by an
+earlier version (for example after going back a version) without the new keys: it shows the
+plain table.
 
 **Formats** of `items` and `columns`: `text` (default), `bool` (yes/no), `number`,
 `datetime` (an ISO 8601 text), `bytes` (a number of bytes), `list` (a list of strings).
