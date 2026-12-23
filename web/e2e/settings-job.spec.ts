@@ -72,16 +72,55 @@ test("notifications say Saved only once the change holds", async ({ page }) => {
   const topic = page.locator('input[name="notifications-topic"]');
   await topic.fill("a-topic-of-this-test");
   await page.getByRole("button", { name: "Save", exact: true }).click();
-  await expect(page.getByRole("dialog")).toContainText("→ a-to…");
+  await expect(page.getByRole("dialog")).toContainText("→ a-topic-of-this-test");
+  // The job itself, which everybody reads, shows only the beginning; its page the whole again.
+  const [waiting] = (await (await page.request.get("/api/jobs")).json()).filter((j: { state: string; title: string }) => j.state === "awaiting_approval" && j.title === "Change settings");
+  expect(JSON.stringify(waiting)).not.toContain("a-topic-of-this-test");
+  expect(waiting.steps[0].effect).toContain("→ a-to…");
   await page.getByRole("dialog").getByRole("button", { name: "Cancel" }).click();
   await expect(page.getByText(WAITS)).toBeVisible();
   await expect(page.getByText("Saved", { exact: true })).toHaveCount(0);
   expect(await now()).toBe(before);
+  await page.goto(`/#/jobs/${waiting.id}`);
+  await expect(page.locator(".job-step")).toContainText("→ a-topic-of-this-test");
+  await settled(page, "/settings?tab=notifications");
+  await topic.fill("a-topic-of-this-test");
   await page.getByRole("button", { name: "Save", exact: true }).click();
-  await approveChange(page, "→ a-to…");
+  await approveChange(page, "→ a-topic-of-this-test");
   await expect(page.getByText("Saved", { exact: true })).toBeVisible();
   expect(await now()).toBe("a-topic-of-this-test");
   await topic.fill(before);
   await page.getByRole("button", { name: "Save", exact: true }).click();
-  await approveChange(page, "a-to… →");
+  await approveChange(page, "a-topic-of-this-test →");
+});
+
+test("a job that does not end leaves the page with what holds, and the way to the job", async ({ page }) => {
+  await page.clock.install();
+  await settled(page, "/settings?tab=automation");
+  const before = await policy(page);
+  const field = page.getByLabel("Duration (minutes)");
+  await field.fill("120");
+  await field.press("Enter");
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toContainText("→ 120");
+  // The job never starts: the approval is answered here, and the server does not hear of it.
+  // For the context, not the page: what is read goes through the service worker.
+  let id = "";
+  await page.context().route("**/api/jobs/*/approve", (r) => { id = r.request().url().split("/").at(-2)!; return r.fulfill({ json: { id } }); });
+  await page.context().route("**/api/jobs/*", async (r) => {
+    const { job, events } = await (await r.fetch()).json();
+    return r.fulfill({ json: { job: { ...job, state: "scheduled" }, events } });
+  });
+  await dialog.getByRole("button", { name: "Approve and run" }).click();
+  await expect(dialog).toHaveCount(0);
+  await page.clock.runFor(30_000);
+  await expect(dialog).toHaveCount(0);
+  await expect(async () => {
+    await page.clock.runFor(5_000);
+    await expect(dialog).toContainText("Approved, still running: see Jobs.", { timeout: 200 });
+  }).toPass();
+  await expect(page.getByText("Saved", { exact: true })).toHaveCount(0);
+  await expect(field).toHaveValue(String(before.window.duration_minutes));
+  await dialog.getByRole("link", { name: "To the job" }).click();
+  await expect(page).toHaveURL(new RegExp(`/jobs/${id}$`));
 });

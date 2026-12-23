@@ -7,11 +7,13 @@ import json
 from typing import Any
 
 import pytest
+from fastapi.testclient import TestClient
 
 import settings_jobs
 from opstend import settings_change
-from opstend.ai_tools import catalog
-from opstend.core.jobs import PERSON
+from opstend.ai_tools import bridge, catalog
+from opstend.api.auth import Role, Session
+from opstend.core.jobs import PERSON, JobError
 from settings_jobs import SECRET, approve, index, saved, waits
 from test_access_matrix import accounts as accounts
 from test_update_rule import ai_of
@@ -208,7 +210,10 @@ def test_a_key_of_a_model_source_is_never_shown(client: Any) -> None:
     answer = client.put("/api/zorec/settings", json={**body, "api_keys": {"far": SECRET}})
     job = waits(client, answer)
     assert SECRET not in answer.text + json.dumps(job)
-    assert "https://far.example/v1" in job["steps"][0]["effect"], "where its questions will go"
+    assert "https://far.example…" in job["steps"][0]["effect"], "where its questions will go"
+    assert "https://far.example/v1" not in json.dumps(job), "the rest is for administrators"
+    full = client.get(f"/api/settings/changes/{job['id']}").json()["effects"]
+    assert "https://far.example/v1" in full[0] and SECRET not in full[0]
     approve(client, job)
     assert client.rt.vault.reveal("zorec-far") == SECRET
     assert index(client)["ai/keys/far"]["set"] is True
@@ -272,7 +277,7 @@ def test_who_may_not_see_a_value_does_not_read_it_in_the_job(
     accounts: Any, monkeypatch: Any
 ) -> None:
     monkeypatch.setattr(settings_change, "old_nodes", lambda *_a, **_k: [])
-    app, _ = accounts
+    app, rt = accounts
     boss = signed_in(app, "boss", ADMIN_PW)
     add(boss, "looker", "viewer")
     looker = signed_in(app, "looker", PW, "10.1.0.5")
@@ -287,6 +292,20 @@ def test_who_may_not_see_a_value_does_not_read_it_in_the_job(
         assert r.status_code == 200
         for value in (TOPIC, HOOK, "what-lets-you-in", "ada@ex.org", "other"):
             assert value not in r.text
+    # Who decides about it reads the whole value; an AI and who may not see the page do not.
+    whole = f"/api/settings/changes/{back.json()['id']}"
+    assert f"{TOPIC} → other" in boss.get(whole).json()["effects"][0]
+    assert looker.get(whole).status_code == 403
+    ai = Session("", "zorec", "Zorec", Role.ADMIN, "", 0, ai=True)  # even with this role
+    assert TestClient(bridge._As(app, ai)).get(whole).status_code == 403
+    listed = lambda who: next(  # noqa: E731
+        j for j in who.get("/api/jobs/waiting").json()["jobs"] if j["id"] == back.json()["id"]
+    )
+    assert TOPIC in listed(boss)["effects"][0] and TOPIC not in str(listed(looker))
+    boss.post(f"/api/jobs/{back.json()['id']}/reject", json={})
+    assert boss.get(whole).status_code == 404
+    assert boss.get(f"/api/settings/changes/{job['id']}").status_code == 404
+    assert rt.store.list(settings_change.WAITING) == []
     text = looker.get(f"/api/jobs/{job['id']}").json()["job"]["steps"][0]["effect"]
     assert "a-to…" in text and "https://hooks.example…" in text, "enough to recognise it"
     assert TOPIC not in looker.get("/api/jobs").text
@@ -318,3 +337,30 @@ def test_a_private_value_changed_meanwhile_means_a_new_preview(client: Any) -> N
     assert approve(client, ask({"notifications/topic": "one-in-between"}))["state"] == "succeeded"
     body = {"fingerprint": waiting["fingerprint"]}
     assert client.post(f"/api/jobs/{waiting['id']}/approve", json=body).status_code == 409
+
+
+def test_a_leader_of_an_earlier_version_changes_nothing(client: Any) -> None:
+    """The job was approved, and before it ran, a node led that does not know its step: a
+    node that was down when the job was prepared. That version's engine is the same code
+    without the two actions; what it does with such a job is what this one does."""
+    rt, before = client.rt, client.get("/api/notifications").json()
+    job = private_change(client)
+    call, known = client.portal.call, rt.engine.registry._actions
+    earlier = {k: v for k, v in known.items() if not k.startswith("settings.")}
+    rt.engine.registry._actions = earlier
+    try:
+        # Not approved yet: it cannot be, and goes on waiting.
+        body = {"fingerprint": job["fingerprint"]}
+        assert client.post(f"/api/jobs/{job['id']}/approve", json=body).status_code == 409
+        assert rt.engine.get(job["id"]).state == "awaiting_approval"
+        # Approved already: the run stops before the step, and the leader's round ends it.
+        stored = rt.engine.get(job["id"])
+        stored.state, stored.approved_by = "scheduled", "admin"
+        call(rt.engine._save, stored)
+        with pytest.raises(JobError, match="unknown action"):
+            call(rt.engine.run, job["id"])
+        done = call(rt.engine.adopt, job["id"])
+    finally:
+        rt.engine.registry._actions = known
+    assert done.state == "failed" and done.steps[0].state == "skipped"
+    assert client.get("/api/notifications").json() == before

@@ -537,6 +537,12 @@
    "required": [],
    "body": []
   },
+  "GET /api/settings/changes/{job_id}": {
+   "required": [
+    "path:job_id"
+   ],
+   "body": []
+  },
   "GET /api/settings/index": {
    "required": [],
    "body": []

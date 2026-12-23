@@ -25,6 +25,7 @@ from typing import TYPE_CHECKING, Any, cast
 
 from pydantic import ValidationError
 
+from opstend.api.auth import RANK
 from opstend.core.jobs import PERSON, TERMINAL, Context, Job, JobError, JobState, Kept, Step
 from opstend.i18n import joined, tr
 from opstend.settings_index import (
@@ -189,17 +190,21 @@ def said(s: Setting, value: Any) -> str:
     return str(value)[:LONGEST]
 
 
-def _objects(old: Any, new: Any) -> list[str]:
-    """A list of objects with ids: which come, go or change, and in what."""
+def _objects(old: Any, new: Any, masks: tuple[str, ...]) -> list[str]:
+    """A list of objects with ids: which come, go or change, and in what. Of the fields in
+    `masks` only the beginning."""
+
+    def text(o: Doc, k: str) -> str:
+        v = o.get(k)
+        return json.dumps(_beginning(v) if v and k in masks else v, ensure_ascii=False)
+
     had, has = ({str(o["id"]): o for o in x or []} for x in (old, new))
     out: list[str] = []
     for key in dict.fromkeys([*had, *has]):
         a, b = had.get(key, {}), has.get(key, {})
         name = str((b or a).get("label") or key)
         shown = "; ".join(
-            f"{k}: {json.dumps(a.get(k), ensure_ascii=False)} → {json.dumps(b.get(k), ensure_ascii=False)}"
-            if a and b
-            else f"{k}: {json.dumps(b.get(k), ensure_ascii=False)}"
+            f"{k}: {text(a, k)} → {text(b, k)}" if a and b else f"{k}: {text(b, k)}"
             for k in b
             if a.get(k) != b.get(k)
         )[:LONGEST]
@@ -223,8 +228,9 @@ def _beginning(value: Any) -> str:
     return shown if server and text.rstrip("/") == shown else shown + "…"
 
 
-def lines(rt: Runtime, c: Change) -> list[str]:
-    """Every value before and after, and which secrets change."""
+def lines(rt: Runtime, c: Change, *, whole: bool = False) -> list[str]:
+    """Every value before and after, and which secrets change. `whole`: private values too,
+    for who may read them on their page; never a secret."""
     known = {s.id: s for s in c.group.settings(rt, c.subject, c.old)}
     # With what the change adds: a new model source and its key are named by it.
     known |= {s.id: s for s in c.group.settings(rt, c.subject, c.new)}
@@ -232,9 +238,12 @@ def lines(rt: Runtime, c: Change) -> list[str]:
     for key, value in c.values.items():
         s, before = known[key], known[key].of(c.old)
         if s.limits.get("items") == "object":
-            out += [tr("{group}: {name}", group=s.name, name=x) for x in _objects(before, value)]
+            found = _objects(before, value, () if whole else s.masks)
+            out += [tr("{group}: {name}", group=s.name, name=x) for x in found]
             continue
-        a, b = (_beginning(v) if s.private and v else said(s, v) for v in (before, value))
+        a, b = (
+            _beginning(v) if s.private and v and not whole else said(s, v) for v in (before, value)
+        )
         out.append(tr("{setting}: {before} → {after}", setting=s.name, before=a, after=b))
     for key, typed in c.secrets.items():
         text = "{setting}: a new value, not shown" if typed else "{setting}: is removed"
@@ -325,6 +334,23 @@ def _staged(job: Job) -> list[str]:
     return [str(v) for s in job.steps for p in SEALED for v in s.params[p].values()]
 
 
+def readers(job: Job) -> int:
+    """The rank of who may read every value of the job on its page."""
+    return max(RANK[GROUPS[s.params["group"]].reads] for s in job.steps)
+
+
+def whole(rt: Runtime, job: Job) -> list[str] | None:
+    """What each step changes, with private values in full: for a person who decides. None
+    for any other job, and once this one ended or its values are gone."""
+    if not _mine(job) or job.state in TERMINAL:
+        return None
+    try:
+        steps = [(cast(_Change, rt.engine.registry.get(s.action)), s.params) for s in job.steps]
+        return [joined(lines(rt, a.change(p), whole=True), "; ") for a, p in steps]
+    except JobError:
+        return None
+
+
 def _mine(job: Job) -> bool:
     return bool(job.steps) and all(s.action in (CHANGE, CHANGE_APP) for s in job.steps)
 
@@ -375,7 +401,7 @@ class _Change:
     def __init__(self, rt: Runtime, name: str) -> None:
         self.rt, self.name = rt, name
 
-    def _change(self, p: dict[str, Any]) -> Change:
+    def change(self, p: dict[str, Any]) -> Change:
         """The step's change, on what holds now."""
         rt, group, subject = self.rt, GROUPS[p["group"]], str(p["subject"])
         if group.action != self.name:
@@ -406,7 +432,7 @@ class _Change:
 
     def fingerprint(self, params: dict[str, Any], store: Any) -> Any:
         try:
-            c = self._change(params)
+            c = self.change(params)
             # Whether it is as it was, not the value: everybody reads the fingerprint.
             private = {k: self._open(v)[0] for k, v in params["private"].items()}
         except JobError as exc:
@@ -421,7 +447,7 @@ class _Change:
         ]
 
     async def preview(self, params: dict[str, Any], ctx: Context) -> str:
-        return joined(lines(self.rt, self._change(params)), "; ")
+        return joined(lines(self.rt, self.change(params)), "; ")
 
     async def _save(self, c: Change, how: Saving) -> None:
         try:
@@ -432,7 +458,7 @@ class _Change:
         self.rt.publish({"type": "settings", "group": c.group.key})
 
     async def run(self, params: dict[str, Any], ctx: Context) -> dict[str, Any]:
-        c = self._change(params)
+        c = self.change(params)
         before = self._now(c, params["set"])
         by = ctx.job.approved_by or ctx.job.requested_by
         await self._save(c, Saving(by=by, secrets=c.secrets, in_person=params["in_person"],
@@ -440,12 +466,12 @@ class _Change:
         return {"before": before, "after": self._now(c, params["set"])}
 
     async def verify(self, params: dict[str, Any], ctx: Context, result: dict[str, Any]) -> bool:
-        c = self._change(params)
+        c = self.change(params)
         kept = all(c.group.held(self.rt, k) == bool(v) for k, v in c.secrets.items())
         return kept and self._now(c, c.values) == c.values
 
     async def rollback(self, params: dict[str, Any], ctx: Context, result: dict[str, Any]) -> None:
-        c = self._change(params)
+        c = self.change(params)
         private = {k: self._open(v)[0] for k, v in params["private"].items()}
         known = {s.id: s for s in c.group.settings(self.rt, c.subject, c.old)}
         c.new = copy.deepcopy(c.old)

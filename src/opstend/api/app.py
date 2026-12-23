@@ -32,6 +32,7 @@ from opstend import (
     i18n,
     openbao,
     secretstore,
+    settings_change,
     system_services,
     webtls,
 )
@@ -1869,6 +1870,9 @@ def build_app(rt: Runtime, sessions: Sessions | None = None) -> FastAPI:
         rows = []
         for j in reversed(rt.engine.waiting()):  # the oldest first: the order they run in
             why = start_refusal(j, s, person)
+            full = settings_change.whole(rt, j)  # None: not a job of settings
+            if full is None or not settings_index_api.may_read(j, request, s):
+                full = [st.effect or st.title for st in j.steps]
             rows.append(
                 {
                     "id": j.id,
@@ -1877,7 +1881,7 @@ def build_app(rt: Runtime, sessions: Sessions | None = None) -> FastAPI:
                     "state": j.state,
                     "not_before": j.not_before,
                     "fingerprint": j.fingerprint,
-                    "effects": [st.effect or st.title for st in j.steps],
+                    "effects": full,
                     "can_start": why is None,
                     "why_not": why,
                 }

@@ -402,6 +402,7 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `POST /api/guests/{guest_id}/adopt` | admin | Take a guest in as a node without a vote, trust "managed" |
 | `GET /api/settings/index` | viewer | Every setting of OpsTend and its machines, or with `app` those of one application: `id`, `name`, `help`, `type` (`text`, `number`, `yes-no`, `choice`, `list`, `secret`) with its `limits`, the `value` that holds and its `source`, the `role` that may change it, and `page`, where it is in the web app |
 | `POST /api/settings/changes` | operator | Prepare one job that changes the named settings; its preview shows every value before and after, and a person approves it |
+| `GET /api/settings/changes/{job_id}` | viewer | What a waiting job of settings changes, for whoever decides about it: `effects` has one text for each step with every value in full, where the job itself, which everybody reads, shows only the beginning of an address or a topic |
 | `POST /api/settings/changes/check` | operator | Whether `POST /api/settings/changes` would take these `changes`, without preparing anything: `effect` is what the preview would say, empty where your role does not see the values (an administrator has to ask) |
 | `POST /api/guests/{guest_id}/screen` | admin (web app only) | Open a one-time screen session for a Proxmox VM (administrators, in the web app) |
 | `GET /metrics` | viewer | The state of the fleet in the Prometheus text format |
@@ -2493,6 +2494,20 @@ Body (`Changes`):
 | --- | --- | --- | --- |
 | `changes` | object |  |  |
 | `secrets` | map to string |  |  |
+
+### `GET /api/settings/changes/{job_id}`
+
+What a waiting job of settings changes, for whoever decides about it: `effects`
+has one text for each step with every value in full, where the job itself, which
+everybody reads, shows only the beginning of an address or a topic. Never a secret.
+`403` where your role does not see the values on their page, and for an AI; `404`
+for other jobs and once the job has ended.
+
+Role: **viewer**.
+
+| Parameter | In | Type | Required |
+| --- | --- | --- | --- |
+| `job_id` | path | string | yes |
 
 ### `POST /api/settings/changes/check`
 

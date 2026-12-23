@@ -12,9 +12,10 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from opstend import first_steps, i18n, settings_change
+from opstend.ai_tools import bridge
 from opstend.api.asking import in_person
 from opstend.api.auth import RANK, Role
-from opstend.core.jobs import Job
+from opstend.core.jobs import Job, JobError
 from opstend.i18n import tr
 from opstend.settings_change import Change
 from opstend.settings_index import GROUPS, Doc, Refused, entries, of_adapter
@@ -38,6 +39,12 @@ def _shown(job: Job) -> Any:
 def _permitted(rt: Runtime, s: Any, changes: list[Change], *, person: bool) -> None:
     for c in changes:
         c.person = c.group.permit(rt, s, c.old, c.new, in_person=person)
+
+
+def may_read(job: Job, request: Request, s: Any) -> bool:
+    """Whether this session reads the values of a job of settings in full."""
+    ai = s.ai or bridge.SESSION in request.scope
+    return not ai and RANK[Role(s.role)] >= settings_change.readers(job)
 
 
 async def answer(
@@ -181,6 +188,26 @@ def routes(
             return {"applied": applied, "job": None}
         job = await settings_change.prepare(rt, changes, s.user, in_person=person)
         return {"applied": applied, "job": _shown(job)} if applied else _shown(job)
+
+    @app.get("/api/settings/changes/{job_id}", tags=["Settings"])
+    async def read_change(
+        job_id: str, request: Request, s: Any = Depends(viewer)
+    ) -> dict[str, list[str]]:
+        """What a waiting job of settings changes, for whoever decides about it: `effects`
+        has one text for each step with every value in full, where the job itself, which
+        everybody reads, shows only the beginning of an address or a topic. Never a secret.
+        `403` where your role does not see the values on their page, and for an AI; `404`
+        for other jobs and once the job has ended."""
+        try:
+            job = rt.engine.get(job_id)
+        except JobError as exc:
+            raise HTTPException(404, str(exc)) from exc
+        found = settings_change.whole(rt, job)
+        if found is None:
+            raise HTTPException(404, tr("No change of settings waits under this number."))
+        if not may_read(job, request, s):
+            raise HTTPException(403, tr("Only administrators see these values."))
+        return {"effects": list(i18n.localize(found))}
 
     async def in_the_app(names: dict[str, tuple[str, str]], body: Changes, s: Any) -> Any:
         from opstend.api.workloads import NewSettings

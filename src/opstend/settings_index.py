@@ -76,8 +76,10 @@ class Setting:
     # Values that hold at once when a person sets them on a page, without a job.
     at_once: tuple[Any, ...] = ()
     # Everybody signed in reads the jobs, but this value only an administrator: a topic or
-    # an address of a webhook lets whoever knows it in. A job shows its beginning.
+    # an address of a webhook lets whoever knows it in. A job shows its beginning. Of a
+    # list of objects, `masks` names the fields this is about.
     private: bool = False
+    masks: tuple[str, ...] = ()
 
     def of(self, doc: Doc) -> Any:
         found: Any = doc
@@ -314,7 +316,7 @@ class Ai(Group):
                     ("fallback",), limits=one),
             Setting("ai/providers", tr("Model sources"), Kind.LIST, ("providers",),
                     tr("Where Zorec's answers come from. Keys are kept in OpenBao."),
-                    {"items": "object"}),
+                    {"items": "object"}, private=True, masks=("url", "command")),
             *(Setting(_ai_key(key), _in(label, tr("API key")), Kind.SECRET)
               for key, label in sources),
             *(Setting(f"ai/permissions/{c['id']}", _in(tr("Permissions"), c["label"]),
