@@ -1,6 +1,7 @@
 """Public documents do not name lab hosts or machine numbers (#727)."""
 
 import importlib.util
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -21,7 +22,6 @@ spec.loader.exec_module(docs_reference)
         "VM ids 9900–9919",
         "VMs (range 9900–9919)",
         "VMID 12345",
-        "the entry node grethel-xyz",
     ],
 )
 def test_an_internal_name_is_found(tmp_path, text):
@@ -53,3 +53,21 @@ def test_a_made_up_example_passes(tmp_path, text):
 
 def test_the_documents_here_have_none():
     assert docs_reference.internal_names(ROOT) == []
+
+
+def test_no_file_of_the_repository_names_the_lab():
+    assert docs_reference.lab_name(ROOT) == []
+
+
+def test_the_lab_is_found_in_any_tracked_file_but_the_history(tmp_path):
+    name = "gret" + "hel-xyz"  # joined: the check reads this file too
+    for file in ("src/a.py", "web/e2e/b.ts", "CHANGELOG.md", "untracked.py"):
+        (tmp_path / file).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / file).write_text(f"see {name}\n")
+    (tmp_path / "fine.md").write_text("Grethel Labs, grethel-labs, grethel_labs, grethellabs-bot\n")
+    (tmp_path / "picture.png").write_bytes(b"\x89PNG\x00\xff")
+    subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)  # noqa: S607
+    tracked = ["src/a.py", "web/e2e/b.ts", "CHANGELOG.md", "picture.png", "fine.md"]
+    subprocess.run(["git", "add", *tracked], cwd=tmp_path, check=True)  # noqa: S607
+    found = [line.split(" ")[0] for line in docs_reference.lab_name(tmp_path)]
+    assert found == ["src/a.py:1", "web/e2e/b.ts:1"]

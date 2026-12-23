@@ -12,6 +12,7 @@ from __future__ import annotations
 import argparse
 import json
 import re
+import subprocess
 import sys
 from pathlib import Path
 from typing import Any
@@ -27,6 +28,10 @@ problems: list[str] = []
 
 # --- names that stay out of public documents ------------------------------------
 
+# The organisation's name is public; anything else that starts like it is the lab's. No
+# file of the repository names it, code and tests included.
+LAB_NAME = re.compile(r"\bgrethel(?![ _-]?labs)", re.IGNORECASE)
+
 # Internal lab hosts and machine numbers say nothing to a reader (#727). Made-up examples
 # stay: documentation address ranges, example.org, names below home.arpa, and short VM
 # numbers such as "VM 100". CHANGELOG.md is history and not read.
@@ -35,8 +40,6 @@ INTERNAL_NAMES = [
     for pattern in (
         r"\bcn-\d{4}\b",
         r"\bipa0\d\b(?!\.ipa\.home\.arpa)",
-        # The organisation's name is public; anything else that starts like it is the lab's.
-        r"\bgrethel(?![ _-]?labs)",
         # A machine by its number, or a range of such numbers.
         r"\b(?:VMs?|MVs?|CTs?|LXC|VMIDs?|machines?|guests?)(?:[ -]ids?)?(?: \(?range)?"
         r"[ -]\(?[1-9]\d{3,4}\b(?! ?[KMGT]i?B)",
@@ -50,6 +53,31 @@ PUBLIC_DOCUMENTS = (
     "web/scripts/docs/*.mjs",
     "web/scripts/docs/*.json",
 )
+
+
+def lab_name(root: Path) -> list[str]:
+    """Where a tracked text file names the lab. CHANGELOG.md is history and not read."""
+    listed = subprocess.run(
+        ["git", "ls-files", "-z"],  # noqa: S607
+        cwd=root,
+        capture_output=True,
+        check=True,
+    ).stdout.decode()
+    found = []
+    for name in sorted(filter(None, listed.split("\0"))):
+        path = root / name
+        if path.name == "CHANGELOG.md" or not path.is_file():
+            continue
+        try:
+            lines = path.read_text().splitlines()
+        except UnicodeDecodeError:
+            continue  # a picture or another binary file
+        found += [
+            f"{name}:{number} names the lab: use an invented name (example.org)"
+            for number, line in enumerate(lines, 1)
+            if LAB_NAME.search(line)
+        ]
+    return found
 
 
 def internal_names(root: Path) -> list[str]:
@@ -1127,7 +1155,7 @@ def main() -> int:
             (ROOT / "ROADMAP.md").read_text(), "status", roadmap_status(), "ROADMAP.md"
         ),
     }
-    problems.extend(internal_names(ROOT))
+    problems.extend(internal_names(ROOT) + lab_name(ROOT))
     if problems:
         print("The reference cannot be generated:", *sorted(set(problems)), sep="\n  ")
         return 1
