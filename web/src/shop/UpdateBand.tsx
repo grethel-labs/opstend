@@ -1,13 +1,15 @@
-import { href, useT, when, useLang } from "../lib";
+import { Link } from "../elements";
+import { useT, when, useLang } from "../lib";
+import { Stations } from "../look/drawings";
 import type { Instance, Update } from "./types";
 
 /**
  * The update of one installed program on its tile: one state, one sentence, one button.
  * On a tile a long reason is cut after three lines (the whole text is its tooltip); `full` shows all of it.
  * `noFallback`: without a report and without an update to start, the button would only lead where
- * the tile's own button leads, so there is none.
+ * the tile's own button leads, so there is none. `id` is what the button is called below.
  */
-export function UpdateBand({ instance, update, program, full, noFallback }: { instance: Instance; update: Update; program: string; full?: boolean; noFallback?: boolean }) {
+export function UpdateBand({ id, instance, update, program, full, noFallback }: { id: string; instance: Instance; update: Update; program: string; full?: boolean; noFallback?: boolean }) {
   const t = useT();
   const lang = useLang();
   const heads: Record<Update["state"], string> = {
@@ -31,8 +33,9 @@ export function UpdateBand({ instance, update, program, full, noFallback }: { in
       <div>
         <b>{heads[update.state]}</b>
         {detail && <div className={`small band-detail${full ? "" : " clamp"}`} title={full ? undefined : detail}>{detail}</div>}
+        {update.step && update.steps ? <Stations done={update.step - 1} total={update.steps} label={t("Way of the update")} /> : null}
       </div>
-      {!(noFallback && update.state !== "available" && !review) && <a className="btn small" href={href(target)}>{button}</a>}
+      {!(noFallback && update.state !== "available" && !review) && <Link id={id} name={button} to={target} small look="plain" />}
     </div>
   );
 }

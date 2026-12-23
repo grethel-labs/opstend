@@ -28,7 +28,7 @@ test("a program with only planned (draft) instances is not installed yet, but st
   expect(sections(list).available.map((p) => p.id)).toEqual(["whoami", "planned"]);
   expect(filterPrograms(list, { q: "", seg: "sandboxes", cat: "all" }).map((p) => p.id)).toEqual(["sandboxed", "planned"]);
   expect(filterPrograms(list, { q: "", seg: "all", cat: "all" })).toHaveLength(5);
-  expect(counts(list, { q: "", cat: "all" })).toEqual({ all: 5, installed: 3, available: 2, updates: 1, sandboxes: 2 });
+  expect(counts(list, { q: "", cat: "all" })).toEqual({ all: 5, installed: 3, available: 2, updates: 1, sandboxes: 2, waiting: 0 });
 });
 
 test("a program is installed when any instance is really there, sandboxes included", () => {
@@ -55,8 +55,8 @@ test("filters and category combine; counts ignore the segment but follow search 
   expect(filterPrograms(all, { q: "", seg: "updates", cat: "all" }).map((p) => p.id)).toEqual(["jellyfin"]);
   expect(filterPrograms(all, { q: "", seg: "available", cat: "Tools" }).map((p) => p.id)).toEqual(["whoami"]);
   expect(filterPrograms(all, { q: "", seg: "sandboxes", cat: "all" }).map((p) => p.id)).toEqual(["sandboxed"]);
-  expect(counts(all, { q: "", cat: "all" })).toEqual({ all: 4, installed: 3, available: 1, updates: 1, sandboxes: 1 });
-  expect(counts(all, { q: "", cat: "Tools" })).toEqual({ all: 2, installed: 1, available: 1, updates: 0, sandboxes: 1 });
+  expect(counts(all, { q: "", cat: "all" })).toEqual({ all: 4, installed: 3, available: 1, updates: 1, sandboxes: 1, waiting: 0 });
+  expect(counts(all, { q: "", cat: "Tools" })).toEqual({ all: 2, installed: 1, available: 1, updates: 0, sandboxes: 1, waiting: 0 });
 });
 
 test("categories list only those that occur, with counts, most frequent first then by name", () => {
@@ -65,4 +65,17 @@ test("categories list only those that occur, with counts, most frequent first th
 
 test("an unknown category id shows with a capital", () => {
   expect(["office", "Media", "x"].map(capitalise)).toEqual(["Office", "Media", "X"]);
+});
+
+test("waiting for a person: an approval, a version or a takeover that waits, a start that did not happen", () => {
+  const job = (state: string) => ({ id: "j", state, title: "t" });
+  const approval = prog("a", { instances: [inst({ state: "draft", job: job("awaiting_approval") })] });
+  const failed = prog("b", { instances: [inst({ state: "draft", job: job("failed") })] });
+  const version = prog("c", { waiting: { version: "2", status: "waits", reasons: [] } });
+  const tested = prog("d", { waiting: { version: "2", status: "tested", reasons: [] } });
+  const takeover = prog("e", { instances: [inst({ update: { ...update, state: "waits" } })] });
+  const quiet = [prog("f", { waiting: { version: "2", status: "found", reasons: [] } }), prog("g", { instances: [inst({ state: "running", job: job("failed") })] }), prog("h", { instances: [inst({ update })] })];
+  const list = [approval, failed, version, tested, takeover, ...quiet];
+  expect(filterPrograms(list, { q: "", seg: "waiting", cat: "all" }).map((p) => p.id)).toEqual(["a", "b", "c", "d", "e"]);
+  expect(counts(list, { q: "", cat: "all" }).waiting).toBe(5);
 });

@@ -271,10 +271,6 @@ body.console-expanded .zorec-fab { display: none; }
 .diagram-canvas { width: 100%; position: relative; }
 .diagram-canvas svg { position: absolute; inset: 0; width: 100%; height: 100%; }
 .app-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 16px; }
-.app-card { display: grid; gap: 8px; padding: 16px 18px; align-content: start; }
-.app-card .head { display: flex; align-items: center; gap: 10px; }
-.app-card .glyph { width: 40px; height: 40px; border-radius: 10px; display: grid; place-items: center; background: var(--accent-soft); color: var(--accent); font-weight: 800; }
-.app-card p { margin: 0; color: var(--muted); font-size: 0.9rem; }
 .steps-bar { display: flex; gap: 6px; flex-wrap: wrap; }
 .steps-bar span { padding: 4px 10px; border-radius: 99px; font-size: 0.8rem; font-weight: 600; background: var(--idle-soft); color: var(--muted); }
 .steps-bar span[aria-current="step"] { background: var(--accent); color: var(--accent-fg); }
@@ -355,26 +351,9 @@ fieldset.bare { border: 0; padding: 0; margin: 0; min-width: 0; }
 .chips .pill { white-space: normal; max-width: 100%; overflow-wrap: anywhere; }
 .pill { max-width: 100%; }
 
-/* The shop page (src/shop): one tile per program, the update on the tile. */
-.program-tile .head { flex-wrap: wrap; }
-.program-tile .head .grow { flex: 1 1 9em; min-width: 0; overflow-wrap: anywhere; }
-.program-tile .glyph.role-system { background: var(--system-soft); color: var(--system); }
-.update-band { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 10px; border-radius: 8px; background: var(--info-soft); color: var(--fg); }
-.update-band.ok { background: var(--ok-soft); }
-.update-band.warn { background: var(--warn-soft); }
-.update-band.bad { background: var(--bad-soft); }
-.update-band { flex-wrap: wrap; }
-.update-band > div { flex: 1 1 14em; min-width: 0; overflow-wrap: anywhere; }
-.band-detail.clamp { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; }
-.update-band .btn { flex: none; }
-.shop-bar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 8px; }
-.shop-bar input[type="search"] { flex: 1 1 240px; min-width: 0; }
-.shop-status, .shop-rule { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 10px 0; }
-.shop-status > span { flex: 1 1 280px; min-width: 0; }
+/* The shop page is styled in src/shop/shop.css. */
 section[data-testid^="section-"] { margin-top: 20px; }
 section[data-testid^="section-"] h2 { margin-bottom: 2px; }
-section[data-testid^="section-"] .app-grid { margin-top: 10px; }
-.add-tile { border-style: dashed; }
 
 /* Subscriptions: where an application looks, the services as tiles, one service in a dialog. */
 .sub-steps { margin: 0; padding: 0; list-style: none; display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); }

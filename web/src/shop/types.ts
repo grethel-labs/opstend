@@ -100,7 +100,7 @@ export type Overview = {
   programs: Program[];
 };
 
-export type Segment = "all" | "installed" | "available" | "updates" | "sandboxes";
+export type Segment = "all" | "waiting" | "installed" | "available" | "updates" | "sandboxes";
 
 /** `GET /api/apps/programs/{id}`: a Program whose variants carry their whole adapter. */
 export type ProgramDetail = Omit<Program, "variants"> & { variants: (Variant & { definition: import("../pages/Apps").Adapter })[] };

@@ -3,6 +3,12 @@ import { overview } from "./shop-fixtures";
 
 test.use({ serviceWorkers: "block" });
 
+/** A rule is put forward in the band at the bottom and confirmed there. */
+async function saveRule(page: import("@playwright/test").Page) {
+  await page.locator(".saveband").getByRole("button", { name: "Save" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Save" }).click();
+}
+
 test.beforeEach(async ({ page }) => {
   await page.route("**/api/apps/overview", (route) => route.fulfill({ json: overview }));
 });
@@ -41,16 +47,16 @@ test("system services and sandboxes are marked; a sandbox whose checks passed ca
 
 test("search, filters with counts and categories narrow the tiles", async ({ page }) => {
   await page.goto("/#/apps");
-  await expect(page.getByTestId("filter-updates")).toContainText("4");
-  await page.getByTestId("filter-updates").click();
+  await expect(page.getByRole("button", { name: /^Updates/ })).toContainText("4");
+  await page.getByRole("button", { name: /^Updates/ }).click();
   await expect(page.getByTestId("program-tile")).toHaveCount(4);
-  await page.getByTestId("filter-all").click();
+  await page.getByRole("button", { name: /^All \d/ }).click();
   await page.getByRole("searchbox", { name: "Search applications" }).fill("kuma");
   await expect(page.getByTestId("program-tile")).toHaveCount(1);
   await page.getByRole("searchbox", { name: "Search applications" }).fill("zzz nothing");
   await expect(page.getByTestId("shop-empty")).toBeVisible();
   await page.getByRole("searchbox", { name: "Search applications" }).fill("");
-  await page.getByRole("button", { name: "AI", exact: true }).click();
+  await page.getByRole("combobox", { name: "Categories" }).selectOption({ label: "AI" });
   await expect(page.getByTestId("program-tile")).toHaveCount(2);
 });
 
@@ -90,6 +96,7 @@ test("the fleet's rule is chosen on the page; the switches belong to the autonom
   const rule = page.getByTestId("update-default");
   await expect(rule.getByLabel("Also new major versions")).toHaveCount(0);
   await rule.getByRole("combobox").selectOption("autonomous");
+  await saveRule(page);
   await expect.poll(() => saved).toEqual([{ policy: "autonomous", options: { majors: false, wider_rights: false } }]);
 });
 
@@ -104,9 +111,11 @@ test("an application's rule shows the switches, the report link and the note for
   await expect(page.getByText("One node is older")).toBeVisible();
   await expect(page.getByRole("link", { name: "Zorec's report" })).toBeVisible();
   await page.getByLabel("Also when it may do more").click();
+  await saveRule(page);
   await expect.poll(() => saved).toEqual([{ updates: "autonomous", options: { majors: true, wider_rights: true } }]);
   await expect(page.getByText("brings false alarms")).toBeVisible();
   await page.getByLabel("Also fixes with a marked line in their notes").click();
+  await saveRule(page);
   await expect.poll(() => saved.at(-1)).toMatchObject({ options: { marked_fixes: true } });
 });
 
@@ -123,8 +132,9 @@ test("category ids of the catalog are shown with readable names", async ({ page 
   const programs = overview.programs.map((p) => ({ ...p, category: p.category.toLowerCase() }));
   await page.route("**/api/apps/overview", (route) => route.fulfill({ json: { ...overview, programs } }));
   await page.goto("/#/apps");
-  await expect(page.getByRole("button", { name: "AI", exact: true })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Security", exact: true })).toBeVisible();
+  const options = page.getByRole("combobox", { name: "Categories" }).locator("option");
+  await expect(options.filter({ hasText: /^AI$/ })).toHaveCount(1);
+  await expect(options.filter({ hasText: /^Security$/ })).toHaveCount(1);
 });
 
 test("the band's second line holds only data of its own: reasons, progress, time; without them there is none", async ({ page }) => {

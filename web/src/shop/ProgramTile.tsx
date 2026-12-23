@@ -1,14 +1,19 @@
 import { RolePill } from "../components/ServiceRole";
-import { Pill } from "../components/ui";
-import { href, useCan, useLang, useT, useTn } from "../lib";
+import { Button, Link, Section, State, type ActionResult, type Tone } from "../elements";
+import { behind } from "../jobs/way";
+import { go, useCan, useLang, useT, useTn } from "../lib";
+import { Stations } from "../look/drawings";
 import { useCategoryName } from "./categories";
+import { More } from "./More";
 import { useSlotSetups } from "./slots";
 import { installPath, programPath } from "./routes";
 import { useInstanceState } from "./instanceState";
 import { UpdateBand } from "./UpdateBand";
 import type { Instance, Program } from "./types";
 
-const STATE: Record<string, string> = { "backing-up": "verifying", restoring: "verifying", updating: "verifying", moving: "verifying", running: "ok", testing: "scheduled", deploying: "verifying", failed: "failed", stopped: "stopped", draft: "previewed", expired: "unknown" };
+const TONE: Record<string, Tone> = { running: "ok", failed: "bad", stopped: "plain", expired: "plain" };
+/** A job of these states is under way or waits: its way shows on the tile. */
+const UNDER_WAY = ["awaiting_approval", "scheduled", "running", "verifying"];
 
 /** The instance a tile speaks for: a production one first, else the first. */
 export const mainInstance = (p: Program): Instance | undefined =>
@@ -20,8 +25,16 @@ export function useSignatureText() {
     ({ verified: t("Signature verified"), unsigned: t("Not signed"), failed: t("Signature failed"), not_checked: t("Signature not checked") })[s];
 }
 
-/** One tile per program. Never more than one state, one mark and two buttons. */
-export function ProgramTile({ program: p, canAct, onPromote, onTake, onDiscard }: { program: Program; canAct: boolean; onPromote?: (workload: string) => void; onDiscard?: (workload: string) => void; onTake?: (p: Program) => void }) {
+export type TileActions = {
+  promote: (workload: string) => Promise<ActionResult>;
+  discard: (workload: string, name: string) => Promise<ActionResult>;
+  remove: (instance: Instance) => Promise<ActionResult>;
+  move: (instance: Instance) => Promise<ActionResult>;
+  take: (program: Program) => Promise<ActionResult>;
+};
+
+/** One tile per program. Never more than one state, one mark and two buttons; the rest is behind "More". */
+export function ProgramTile({ program: p, canAct, actions }: { program: Program; canAct: boolean; actions: TileActions }) {
   const t = useT();
   const tn = useTn();
   const categoryName = useCategoryName();
@@ -32,7 +45,7 @@ export function ProgramTile({ program: p, canAct, onPromote, onTake, onDiscard }
   const signatureText = useSignatureText();
   const lang = useLang();
   const inst = mainInstance(p);
-  const programHref = href(programPath(p.id));
+  const id = `shop/${p.id}`;
   const more = p.instances.length - 1;
   // Of the open updates the most urgent one shows (the server orders them, see the design).
   const update = p.instances.map((i) => ({ i, u: i.update })).find((x) => x.u !== null);
@@ -48,47 +61,53 @@ export function ProgramTile({ program: p, canAct, onPromote, onTake, onDiscard }
   const waiting = w ? { waits: t("Version {version} waits for an administrator", { version: w.version }), found: t("Version {version} published", { version: w.version }),
     tested: t("Version {version} tested, waits for approval", { version: w.version }), draft: t("Version {version} waits for its sandbox", { version: w.version }) }[w.status] ?? null : null;
   const mark = p.mark === "new" ? t("New") : p.mark === "draft" ? t("Draft: sandbox only") : p.mark === "tested" ? t("Tested: waits for approval") : null;
+  const job = inst?.job && UNDER_WAY.includes(inst.job.state) ? inst.job : null;
+  const stateWord = inst && (idle ? <State tone="info">{state.label}</State>
+    : sandbox ? <State tone="info">{until ?? t("Sandbox")}</State>
+    : <State tone={TONE[inst.state] ?? "info"}>{t(inst.state)}</State>);
+  const live = inst && !idle && !sandbox && ["running", "stopped"].includes(inst.state);
   return (
-    <article className="card app-card program-tile" data-testid="program-tile" data-program={p.id} data-zorec={`program-${p.id}`}>
-      <div className="head">
-        <span className={`glyph role-${p.system ? "system" : "app"}`} aria-hidden="true">{p.name.slice(0, 2)}</span>
-        <div className="grow">
-          <b><a href={programHref}>{p.name}</a></b>
-          <div className="small muted">{meta}</div>
-        </div>
-        {inst && (idle
-          ? <Pill state="scheduled">{state.label}</Pill>
-          : sandbox
-          ? <Pill state="scheduled">{until ?? t("Sandbox")}</Pill>
-          : <Pill state={STATE[inst.state] ?? inst.state}>{t(inst.state)}</Pill>)}
+    <Section id={id} name={p.name} data-testid="program-tile" data-program={p.id} data-zorec={`program-${p.id}`}
+      title={<Link id={`${id}/name`} name={p.name} to={programPath(p.id)} look="text" />} sub={meta} action={stateWord}>
+      <div className="tile-body">
+        {inst && p.system && <div><RolePill role="system" /></div>}
+        <p>{p.description}</p>
+        {inst ? (
+          <>
+            <div className="small muted">{idle && until ? `${until} · ` : ""}v{inst.version}{inst.host_name ? ` · ${inst.host_name}` : ""}{more > 0 ? ` · ${tn("{count} more instance", "{count} more instances", more)}` : ""}</div>
+            {waiting && <div data-testid="waiting-mark"><State tone="info">{waiting}</State></div>}
+            {job && <Stations done={behind(job.state)} total={4} label={t("Way of the job")} />}
+            {update && update.u && <UpdateBand id={`${id}/update`} instance={update.i} update={update.u} program={p.id} noFallback={more === 0} />}
+            <div className="row tile-actions">
+              <Link id={`${id}/open`} name={idle && more === 0 ? state.jobLabel : t("Open")} small look="plain"
+                to={more > 0 ? programPath(p.id) : idle ? state.jobHref.replace(/^#/, "") : `/apps/${encodeURIComponent(inst.workload)}`} />
+              {canAct && idle && state.discardable && more === 0 && <Button id={`${id}/discard`} name={t("Discard")} small effect="change" onPress={() => actions.discard(inst.workload, inst.name)} />}
+              {canAct && sandbox && inst.checks_passed && <Button id={`${id}/promote`} name={t("Take into operation")} small look="primary" effect="change" onPress={() => actions.promote(inst.workload)} />}
+              {!idle && setups.filter((x) => !x.admin || isAdmin).slice(0, 1).map((x) => <Link key={x.slot} id={`${id}/setup-${x.slot}`} name={x.label} to={x.path} small look="plain" />)}
+              {more === 0 && !idle && (
+                <More>
+                  <Link id={`${id}/about`} name={t("About this program")} to={programPath(p.id)} small look="quiet" />
+                  <Button id={`${id}/backups`} name={t("Backups")} small look="quiet" effect="look" onPress={() => go(`/apps/${encodeURIComponent(inst.workload)}`)} />
+                  {canAct && live && <Button id={`${id}/move`} name={t("Move to another host")} small look="quiet" effect="change" onPress={() => actions.move(inst)} />}
+                  {canAct && <Button id={`${id}/remove`} name={t("Remove")} small look="danger" effect="change" onPress={() => actions.remove(inst)} />}
+                </More>
+              )}
+            </div>
+          </>
+        ) : (
+          <>
+            <div className="small muted">{p.publisher ? `${p.publisher} · ` : ""}{noInternet && !p.found ? `${t("No internet")} · ` : ""}{p.found ? p.found.release.replace(/^v?/, "v") : `v${p.version}`}{p.found && ` · ${signatureText(p.found.signature)}`}</div>
+            {waiting && !mark && <div data-testid="waiting-mark"><State tone="info">{waiting}</State></div>}
+            {mark && <div><State tone={p.mark === "draft" ? "warn" : "info"}>{mark}</State></div>}
+            <div className="row tile-actions">
+              {canAct && p.found && p.found.problems.length === 0 && <Button id={`${id}/take`} name={t("Try it in a sandbox")} small look="primary" effect="change" by="person" onPress={() => actions.take(p)} />}
+              {canAct && !p.found && !entry && <Link id={`${id}/install`} name={p.status === "draft" || p.status === "tested" ? t("Try it in a sandbox") : t("Install")} to={installPath(p.id)} small look="primary" />}
+              {setups.filter((x) => !x.admin || isAdmin).map((x) => <Link key={x.slot} id={`${id}/setup-${x.slot}`} name={x.label} to={x.path} small look={entry ? "primary" : "plain"} />)}
+              {!setups.some((x) => !x.admin || isAdmin) && <Link id={`${id}/details`} name={t("Details")} to={programPath(p.id)} small look="plain" />}
+            </div>
+          </>
+        )}
       </div>
-      {inst && p.system && <div><RolePill role="system" /></div>}
-      <p>{p.description}</p>
-      {inst ? (
-        <>
-          <div className="small muted">{idle && until ? `${until} · ` : ""}v{inst.version}{inst.host_name ? ` · ${inst.host_name}` : ""}{more > 0 ? ` · ${tn("{count} more instance", "{count} more instances", more)}` : ""}</div>
-          {waiting && <div><span className="pill plain info" data-testid="waiting-mark">{waiting}</span></div>}
-          {update && update.u && <UpdateBand instance={update.i} update={update.u} program={p.id} noFallback={more === 0} />}
-          <div className="row">
-            <a className="btn small" href={more > 0 ? programHref : idle ? state.jobHref : href(`/apps/${encodeURIComponent(inst.workload)}`)}>{idle && more === 0 ? state.jobLabel : t("Open")}</a>
-            {canAct && idle && state.discardable && more === 0 && onDiscard && <button className="btn small" onClick={() => onDiscard(inst.workload)}>{t("Discard")}</button>}
-            {canAct && sandbox && inst.checks_passed && onPromote && <button className="btn small primary" onClick={() => onPromote(inst.workload)}>{t("Take into operation")}</button>}
-            {!idle && setups.filter((x) => !x.admin || isAdmin).slice(0, 1).map((x) => <a key={x.slot} className="btn small" href={href(x.path)}>{x.label}</a>)}
-          </div>
-        </>
-      ) : (
-        <>
-          <div className="small muted">{p.publisher ? `${p.publisher} · ` : ""}{noInternet && !p.found ? `${t("No internet")} · ` : ""}{p.found ? p.found.release.replace(/^v?/, "v") : `v${p.version}`}{p.found && ` · ${signatureText(p.found.signature)}`}</div>
-          {waiting && !mark && <div><span className="pill plain info" data-testid="waiting-mark">{waiting}</span></div>}
-          {mark && <div><span className={`pill plain ${p.mark === "new" ? "info" : p.mark === "draft" ? "warn" : "info"}`}>{mark}</span></div>}
-          <div className="row">
-            {canAct && p.found && p.found.problems.length === 0 && onTake && <button className="btn small primary" onClick={() => onTake(p)}>{t("Try it in a sandbox")}</button>}
-            {canAct && !p.found && !entry && <a className="btn small primary" href={href(installPath(p.id))}>{p.status === "draft" || p.status === "tested" ? t("Try it in a sandbox") : t("Install")}</a>}
-            {setups.filter((x) => !x.admin || isAdmin).map((x) => <a key={x.slot} className={`btn small${entry ? " primary" : ""}`} href={href(x.path)}>{x.label}</a>)}
-            {!setups.some((x) => !x.admin || isAdmin) && <a className="btn small" href={programHref}>{t("Details")}</a>}
-          </div>
-        </>
-      )}
-    </article>
+    </Section>
   );
 }

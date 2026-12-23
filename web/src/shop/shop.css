@@ -1,0 +1,43 @@
+/* The applications page: what waits on top as a yellow note, the drawing, one tile per program. */
+.card[data-waits] { background: var(--look-note); --rs: var(--look-fg); margin-bottom: 14px; }
+.waiting-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; padding: 0 18px; box-sizing: border-box; }
+.waiting-row > span { flex: 1 1 0; min-width: 0; overflow-wrap: anywhere; }
+.waiting-row > a { flex: none; }
+[data-testid="shop-flow"] { margin-bottom: 14px; }
+.shop-bar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin: 14px 0 8px; }
+.shop-bar > .ask-for:first-child { flex: 1 1 240px; min-width: 0; }
+.shop-status { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 10px; }
+.shop-status > span { flex: 1 1 280px; min-width: 0; }
+section[data-testid^="section-"] .app-grid { margin-top: 10px; }
+[data-testid="program-tile"] { display: grid; grid-template-rows: auto 1fr; }
+[data-testid="program-tile"] h2 { overflow-wrap: anywhere; }
+.tile-body { display: grid; gap: 8px; align-content: start; min-width: 0; }
+.tile-body p { margin: 0; color: var(--look-muted); font-size: 0.9rem; }
+.tile-actions { align-items: flex-start; }
+.more { min-width: 0; }
+.more[open] { flex-basis: 100%; }
+.more:not([open]) > .more-list { display: none; }
+.more > summary { display: inline-flex; align-items: center; min-height: 44px; padding: 0 12px; font: 400 1rem var(--look-hand); }
+.more-list { display: grid; gap: 4px; justify-items: start; }
+/* the drawn box lies over the native checkbox and would take its click (elements/controls/field.css; setting.css does the same) */
+[data-testid="update-rule"] .tick > input, [data-testid="look-schedule"] .tick > input { z-index: 1; }
+.rule-options .tick { align-items: flex-start; }
+.rule-options .tick span { display: grid; }
+.band-changes { margin: 4px 0 0; padding-left: 18px; }
+.update-default { margin-top: 18px; }
+/* The update on the tile. */
+.update-band { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 10px; border-radius: 6px 9px 5px 10px; background: var(--info-soft); color: var(--fg); }
+.update-band.ok { background: var(--ok-soft); }
+.update-band.warn { background: var(--warn-soft); }
+.update-band.bad { background: var(--bad-soft); }
+.update-band > div { flex: 1 1 14em; min-width: 0; overflow-wrap: anywhere; }
+.band-detail.clamp { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; }
+.found-pin { overflow-wrap: anywhere; }
+.line > .instance, .line > .variant { display: grid; gap: 6px; width: 100%; padding: 4px 18px; box-sizing: border-box; min-width: 0; }
+.instance > *, .variant > * { min-width: 0; overflow-wrap: anywhere; }
+.facts-reach { margin-top: 12px; }
+.review-step { display: grid; grid-template-columns: 28px minmax(0, 1fr); gap: 10px; width: 100%; padding: 4px 18px; box-sizing: border-box; align-items: start; }
+.review-step > div { min-width: 0; overflow-wrap: anywhere; }
+.review-diff { overflow-x: auto; max-width: 100%; }
+.look-schedule-row { display: flex; flex-wrap: wrap; align-items: end; gap: 10px; }
+.look-schedule-row .field { width: 8em; }

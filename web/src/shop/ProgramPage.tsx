@@ -1,21 +1,26 @@
 import { useState } from "react";
 import { api, type Job } from "../api";
 import { AppVersions } from "../components/AppVersions";
-import { Card, Empty, Loading, Pill, useJobFlow } from "../components/ui";
+import { Loading, useJobFlow } from "../components/ui";
 import { RolePill } from "../components/ServiceRole";
-import { go, href, useCan, useData, useT } from "../lib";
+import { Button, Fact, Facts, Link, List, Section, State, type ActionResult, type Tone } from "../elements";
+import { go, useCan, useData, useT } from "../lib";
+import { Flow, type Thing } from "../look/drawings";
 import { useCategoryName } from "./categories";
+import { useConfirm } from "./Confirm";
 import { FoundFacts } from "./FoundFacts";
 import { useSlotSetups } from "./slots";
 import { useSignatureText } from "./ProgramTile";
 import { installPath, shopPath } from "./routes";
 import { useInstanceState } from "./instanceState";
 import { UpdateBand } from "./UpdateBand";
-import type { ProgramDetail } from "./types";
+import type { Instance, ProgramDetail } from "./types";
+import "./shop.css";
 
-const PILL: Record<string, string> = { curated: "ok", approved: "ok", tested: "info", draft: "warn" };
+const TONE: Record<string, Tone> = { curated: "ok", approved: "ok", tested: "info", draft: "warn" };
 
-/** One program: what it is, its variants, where it runs, its update, what it may reach. */
+/** One program: what waits for a person, where it runs and what it may reach as drawings, its
+ * variants and the versions of what runs. */
 export function ProgramPage({ id }: { id: string }) {
   const t = useT();
   const instanceState = useInstanceState();
@@ -23,132 +28,173 @@ export function ProgramPage({ id }: { id: string }) {
   const canAct = useCan("operator");
   const isAdmin = useCan("admin");
   const flow = useJobFlow();
+  const confirm = useConfirm("program-confirm");
   const { data, error, reload } = useData<ProgramDetail>(`/api/apps/programs/${encodeURIComponent(id)}`, ["job", "workload", "adapter_build"]);
   const signatureText = useSignatureText();
   const slotSetups = useSlotSetups();
   const [problem, setProblem] = useState<string | null>(null);
   const [chosen, setChosen] = useState<string | null>(null);
-  if (!data) return error ? <Card><Empty>{/404|unknown/i.test(error) ? t("This program does not exist.") : error}</Empty></Card> : <Loading />;
+  if (!data) return error ? <Section id="missing" name={t("This program does not exist.")} title={null}><div className="empty">{/404|unknown/i.test(error) ? t("This program does not exist.") : error}</div></Section> : <Loading />;
 
   const status = (s: string) => ({ curated: t("Built in"), approved: t("Approved"), tested: t("Tested"), draft: t("Draft: sandbox only") })[s] ?? s;
   const origin = { builtin: t("Built in"), source: t("From a source"), own: t("Your own") }[data.origin];
   const fallback = data.variants.find((v) => !v.part) ?? data.variants[0];
   const shown = data.variants.find((v) => v.adapter === (chosen ?? data.instances[0]?.variant ?? fallback?.adapter)) ?? fallback;
   const def = shown?.definition;
-  const attempt = async (call: () => Promise<unknown>) => {
+  const attempt = async (call: () => Promise<unknown>): Promise<ActionResult> => {
     setProblem(null);
-    try { await call(); reload(); } catch (e) { setProblem(String((e as Error).message)); }
+    try { await call(); reload(); return { ok: true }; } catch (e) {
+      const reason = String((e as Error).message);
+      setProblem(reason);
+      return { ok: false, reason };
+    }
   };
+  const take = (key: string, pending: boolean) => attempt(async () => {
+    const r = await api.post<{ saved: string }>("/api/catalog/published/take", { key });
+    const path = installPath(r.saved);
+    go(pending ? `${path}${path.includes("?") ? "&" : "?"}pending=1` : path);
+  });
+  const discard = (i: Instance) => confirm.ask({
+    title: t("Discard {name}?", { name: i.name }), say: t("What was planned is removed. Nothing runs that could be lost."), yes: t("Discard"), danger: true,
+    run: async () => { await api.post(`/api/workloads/${encodeURIComponent(i.workload)}/discard`); reload(); },
+  });
   const waiting = data.waiting;
+  const setups = slotSetups(data).filter((x) => !x.admin || isAdmin);
+  const egress = (e: "none" | "allowlist" | "internet") => (e === "none" ? t("No internet") : e === "internet" ? t("Internet") : t("Selected hosts"));
+  const runs: Thing[] = data.instances.map((i) => {
+    const st = instanceState(i);
+    return {
+      key: i.workload, name: i.name, note: [i.host_name, `v${i.version}`].filter(Boolean).join(" · "),
+      state: st.notRunning ? { tone: "info" as const, word: st.label! } : { tone: i.state === "running" ? "ok" as const : "info" as const, word: t(i.state) },
+      to: { id: `program/flow/${i.workload}`, path: `/apps/${encodeURIComponent(i.workload)}` },
+    };
+  });
+  const ports = def?.services.flatMap((s) => s.ports.filter((p) => p.exposure !== "internal")) ?? [];
+  const reach = def && [
+    ...(ports.length ? [{ things: [{ key: "from", name: ports.some((p) => p.exposure === "public") ? t("Internet") : t("local network") }] }] : []),
+    { by: ports.length ? ports.map((p) => `${p.container}/${p.protocol}`).join(", ") : undefined, things: [{ key: "app", name: data.name }] },
+    ...(def.network.egress === "none" ? [] : [{
+      by: egress(def.network.egress), things: [{ key: "to", name: def.network.egress === "internet" ? t("The whole internet") : def.network.egress_hosts.join(", ") || t("Selected hosts") }],
+    }]),
+  ];
 
   return (
     <>
       <div className="page-head">
         <div>
-          <div className="eyebrow"><a href={href(shopPath())}>{t("Applications")}</a></div>
+          <div className="eyebrow"><Link id="program/back" name={t("Applications")} to={shopPath()} look="text" /></div>
           <h1>{data.name}</h1>
           <p className="muted">{data.description}</p>
           <div className="row small">
             {data.system && <RolePill role="system" />}
-            <span className={`pill plain ${PILL[data.status] ?? ""}`}>{status(data.status)}</span>
+            <State tone={TONE[data.status] ?? "plain"}>{status(data.status)}</State>
             <span className="muted">{[categoryName(data.category), data.publisher, origin, `v${data.version}`].filter(Boolean).join(" · ")}</span>
-            {data.repository && <a href={data.repository} target="_blank" rel="noreferrer">{data.repository.replace("https://github.com/", "")}</a>}
+            {data.repository && <Link id="program/repository" name={data.repository.replace("https://github.com/", "")} href={data.repository} look="text" />}
           </div>
         </div>
         <div className="row">
-        {slotSetups(data).filter((x) => !x.admin || isAdmin).map((x) => <a key={x.slot} className="btn" href={href(x.path)}>{x.label}</a>)}
-        {canAct && fallback && !data.found && !slotSetups(data).some((x) => x.replacesInstall) && <a className="btn primary" href={href(installPath(data.id))}>{data.instances.length ? t("Install another") : t("Install")}</a>}
+          {setups.map((x) => <Link key={x.slot} id={`program/setup-${x.slot}`} name={x.label} to={x.path} look="plain" />)}
+          {canAct && fallback && !data.found && !slotSetups(data).some((x) => x.replacesInstall) && <Link id="program/install" name={data.instances.length ? t("Install another") : t("Install")} to={installPath(data.id)} look="primary" />}
         </div>
       </div>
       {data.problems.map((p) => <div key={p.text} className="banner warn small">{p.text}</div>)}
       {problem && <div className="banner warn small">{problem}</div>}
       {flow.dialog}
+      {confirm.dialog}
 
       {waiting && (
-        <div className="banner" data-testid="waiting-version">
-          <b>{t("Version {version} waits", { version: waiting.version })}</b>
+        <Section id="waiting" name={t("Version {version} waits", { version: waiting.version })} data-testid="waiting-version" data-waits="">
           {waiting.reasons.map((r) => <div key={r.text} className="small">{r.text}</div>)}
           {(waiting.items ?? []).map((w) => (
             <div key={w.adapter} className="stack"><div className="row between small" data-testid="waiting-item">
               <span>{waiting.items!.length > 1 && <b>{data.variants.find((v) => v.adapter === w.adapter)?.label ?? w.adapter} · </b>}{t("Version {version} waits", { version: w.version })}</span>
               <span className="row">
                 {canAct && (w.key
-                  ? <button className="btn small" onClick={() => void attempt(async () => {
-                    const r = await api.post<{ saved: string }>("/api/catalog/published/take", { key: w.key });
-                    go(`${installPath(r.saved)}${installPath(r.saved).includes("?") ? "&" : "?"}pending=1`);
-                  })}>{t("Try version {version} in a sandbox", { version: w.version })}</button>
-                  : <a className="btn small" href={href(`${installPath(w.adapter)}?pending=1`)}>{t("Try version {version} in a sandbox", { version: w.version })}</a>)}
-                {isAdmin && <button className="btn small" onClick={() => void attempt(() => w.key
-                  ? api.post("/api/catalog/published/approve", { key: w.key })
-                  : api.post(`/api/catalog/${encodeURIComponent(w.adapter)}/approve`, {}))}>{t("Approve version {version}", { version: w.version })}</button>}
+                  ? <Button id={`waiting/${w.adapter}/try`} name={t("Try version {version} in a sandbox", { version: w.version })} small effect="change" by="person" onPress={() => take(w.key!, true)} />
+                  : <Link id={`waiting/${w.adapter}/try`} name={t("Try version {version} in a sandbox", { version: w.version })} small to={`${installPath(w.adapter)}?pending=1`} look="plain" />)}
+                {isAdmin && <Button id={`waiting/${w.adapter}/approve`} name={t("Approve version {version}", { version: w.version })} small effect="change" by="person"
+                  onPress={() => attempt(() => w.key
+                    ? api.post("/api/catalog/published/approve", { key: w.key })
+                    : api.post(`/api/catalog/${encodeURIComponent(w.adapter)}/approve`, {}))} />}
               </span>
             </div>
             {w.key && <FoundFacts id={w.key} />}
             </div>
           ))}
-        </div>
+        </Section>
       )}
 
       {data.found && (
-        <Card title={t("Found in your sources")} sub={`${data.found.release}${data.publisher ? ` · ${data.publisher}` : ""}`}>
+        <Section id="found" name={t("Found in your sources")} sub={`${data.found.release}${data.publisher ? ` · ${data.publisher}` : ""}`}>
           <div className="stack small" data-testid="found-card">
-            <div className="row"><span className={`pill plain ${data.found.signature === "verified" ? "ok" : data.found.signature === "failed" ? "bad" : "warn"}`}>{signatureText(data.found.signature)}</span>
-              <a href={data.found.file_url} target="_blank" rel="noreferrer">{t("Read the adapter")}</a></div>
+            <div className="row">
+              <State tone={data.found.signature === "verified" ? "ok" : data.found.signature === "failed" ? "bad" : "warn"}>{signatureText(data.found.signature)}</State>
+              <Link id="found/file" name={t("Read the adapter")} href={data.found.file_url} look="text" />
+            </div>
             <FoundFacts id={data.found.key} />
             {data.found.problems.length > 0 && <ul className="checklist">{data.found.problems.map((x) => <li key={x.text}><span className="attn">!</span><span>{x.text}</span></li>)}</ul>}
-            {canAct && data.found.problems.length === 0 && <div><button className="btn primary small" onClick={() => void attempt(async () => {
-              const r = await api.post<{ saved: string }>("/api/catalog/published/take", { key: data.found!.key });
-              go(installPath(r.saved));
-            })}>{t("Try it in a sandbox")}</button></div>}
+            {canAct && data.found.problems.length === 0 && <div><Button id="found/take" name={t("Try it in a sandbox")} small look="primary" effect="change" by="person" onPress={() => take(data.found!.key, false)} /></div>}
           </div>
-        </Card>
+        </Section>
       )}
 
       {data.instances.length > 0 && (
-        <Card title={t("Where it runs")}>
-          <div className="stack">
-            {data.instances.map((i) => (
-              <div key={i.workload} className="item stack" data-testid="instance-row">
-                <div className="row between">
-                  <span><a href={href(`/apps/${encodeURIComponent(i.workload)}`)}><b>{i.name}</b></a> <span className="muted small">v{i.version}{i.host_name ? ` · ${i.host_name}` : ""}{i.environment === "sandbox" ? ` · ${t("Sandbox")}` : ""}</span></span>
-                  {(() => { const st = instanceState(i); return st.notRunning
-                    ? <span className="row"><Pill state="scheduled">{st.label}</Pill><a className="btn small" href={st.jobHref}>{st.jobLabel}</a>{canAct && st.discardable && <button className="btn small" onClick={() => void attempt(() => api.post(`/api/workloads/${encodeURIComponent(i.workload)}/discard`))}>{t("Discard")}</button>}</span>
-                    : <Pill state={i.state === "running" ? "ok" : i.state}>{t(i.state)}</Pill>; })()}
+        <Section id="runs" name={t("Where it runs")} flush>
+          <div className="body">
+            <Flow label={t("{name} runs at: {places}", { name: data.name, places: runs.map((r) => `${r.name} (${r.note})`).join(", ") })}
+              stages={[{ things: [{ key: "origin", name: origin, note: `v${data.version}` }] }, { things: runs }]} />
+          </div>
+          <List id="runs/list" name={t("Where it runs")} items={data.instances} idOf={(i) => i.workload} nameOf={(i) => i.name}>
+            {(i) => {
+              const st = instanceState(i);
+              return (
+                <div className="instance" data-testid="instance-row">
+                  <div className="row between">
+                    <span><Link id={`runs/list/${i.workload}/open`} name={i.name} to={`/apps/${encodeURIComponent(i.workload)}`} look="text" /> <span className="muted small">v{i.version}{i.host_name ? ` · ${i.host_name}` : ""}{i.environment === "sandbox" ? ` · ${t("Sandbox")}` : ""}</span></span>
+                    {st.notRunning
+                      ? <span className="row"><State tone="info">{st.label}</State><Link id={`runs/list/${i.workload}/job`} name={st.jobLabel} to={st.jobHref.replace(/^#/, "")} small look="plain" />{canAct && st.discardable && <Button id={`runs/list/${i.workload}/discard`} name={t("Discard")} small effect="change" onPress={() => discard(i)} />}</span>
+                      : <State tone={i.state === "running" ? "ok" : "info"}>{t(i.state)}</State>}
+                  </div>
+                  {i.update && <UpdateBand id={`runs/list/${i.workload}/update`} instance={i} update={i.update} program={data.id} full />}
                 </div>
-                {i.update && <UpdateBand instance={i} update={i.update} program={data.id} full />}
-              </div>
-            ))}
-          </div>
-        </Card>
+              );
+            }}
+          </List>
+        </Section>
       )}
 
-      <Card title={t("Variants")} sub={data.variants.length > 1 ? t("You choose the variant while installing; each says what it needs.") : undefined} flush>
-        {data.variants.length === 0 ? <Empty>{t("Nothing is taken over from this source yet.")}</Empty> : (
-          <div className="table-wrap" tabIndex={0}><table>
-            <thead><tr><th>{t("Variant")}</th><th>{t("Version")}</th><th>{t("Needs")}</th><th /></tr></thead>
-            <tbody>{data.variants.map((v) => (
-              <tr key={v.adapter} data-testid="variant-row" aria-selected={v.adapter === shown?.adapter} onClick={() => setChosen(v.adapter)}>
-                <td><b>{v.label}</b>{v.part && <span className="pill plain"> {t("Only a part")}</span>}<span className="sub">{v.summary}</span></td>
-                <td>{v.version} <span className={`pill plain ${PILL[v.status] ?? ""}`}>{status(v.status)}</span></td>
-                <td className="small">{v.resources.cpus} CPU · {v.resources.memory_mb} MB · {v.resources.storage_gb} GB{v.devices.length ? ` · ${v.devices.join(", ").toUpperCase()}` : ""} · {v.egress === "none" ? t("No internet") : v.egress === "internet" ? t("Internet") : t("Selected hosts")}</td>
-                <td>{canAct && <a className="btn small" href={href(installPath(data.id, v.adapter))}>{v.status === "draft" || v.status === "tested" ? t("Try it in a sandbox") : t("Install")}</a>}
-                  {isAdmin && v.status === "tested" && <button className="btn small" onClick={(e) => { e.stopPropagation(); void attempt(() => api.post(`/api/catalog/${encodeURIComponent(v.adapter)}/approve`, {})); }}>{t("Approve the adapter")}</button>}</td>
-              </tr>
-            ))}</tbody>
-          </table></div>
-        )}
-      </Card>
-
-      {def && (
-        <Card title={t("What it may reach")} sub={shown?.label}>
+      {def && reach && (
+        <Section id="reach" name={t("What it may reach")} sub={shown?.label}>
           <div data-testid="may-reach" className="stack small">
-            <div><b>{t("Network")}</b>: {def.network.egress === "none" ? t("No internet") : def.network.egress === "internet" ? t("The whole internet") : `${t("Only selected hosts")}: ${def.network.egress_hosts.join(", ")}`}</div>
-            <div><b>{t("Ports")}</b>: {def.services.flatMap((s) => s.ports.map((p) => `${s.name} ${p.container}/${p.protocol} (${p.exposure === "internal" ? t("inside only") : p.exposure === "lan" ? t("local network") : t("public")})`)).join(", ") || "–"}</div>
-            <div><b>{t("Devices")}</b>: {def.devices.map((d) => d.kind).join(", ") || "–"}</div>
-            <div><b>{t("Resources")}</b>: {def.resources.cpus} CPU · {def.resources.memory_mb} MB · {def.resources.storage_gb} GB</div>
+            <Flow label={t("Network of {name}", { name: data.name })} stages={reach} />
+            <div className="facts-reach">
+              <Facts>
+                <Fact id="reach/network" name={t("Network")} value={def.network.egress === "none" ? t("No internet") : def.network.egress === "internet" ? t("The whole internet") : `${t("Only selected hosts")}: ${def.network.egress_hosts.join(", ")}`} />
+                <Fact id="reach/ports" name={t("Ports")} value={def.services.flatMap((s) => s.ports.map((p) => `${s.name} ${p.container}/${p.protocol} (${p.exposure === "internal" ? t("inside only") : p.exposure === "lan" ? t("local network") : t("public")})`)).join(", ") || "–"} />
+                <Fact id="reach/devices" name={t("Devices")} value={def.devices.map((d) => d.kind).join(", ") || "–"} />
+                <Fact id="reach/resources" name={t("Resources")} value={`${def.resources.cpus} CPU · ${def.resources.memory_mb} MB · ${def.resources.storage_gb} GB`} />
+              </Facts>
+            </div>
           </div>
-        </Card>
+        </Section>
       )}
+
+      <Section id="variants" name={t("Variants")} sub={data.variants.length > 1 ? t("You choose the variant while installing; each says what it needs.") : undefined} flush>
+        <List id="variants/list" name={t("Variants")} items={data.variants} idOf={(v) => v.adapter} nameOf={(v) => v.label} empty={t("Nothing is taken over from this source yet.")}>
+          {(v) => (
+            <div className="variant" data-testid="variant-row" data-chosen={v.adapter === shown?.adapter || undefined}>
+              <div className="row between"><span><b>{v.label}</b>{v.part && <> <State tone="plain">{t("Only a part")}</State></>}</span><span className="row">{v.version} <State tone={TONE[v.status] ?? "plain"}>{status(v.status)}</State></span></div>
+              {v.summary && <span className="small muted">{v.summary}</span>}
+              <span className="small">{v.resources.cpus} CPU · {v.resources.memory_mb} MB · {v.resources.storage_gb} GB{v.devices.length ? ` · ${v.devices.join(", ").toUpperCase()}` : ""} · {egress(v.egress)}</span>
+              <div className="row">
+                {canAct && <Link id={`variants/list/${v.adapter}/install`} name={v.status === "draft" || v.status === "tested" ? t("Try it in a sandbox") : t("Install")} to={installPath(data.id, v.adapter)} small look="plain" />}
+                {data.variants.length > 1 && <Button id={`variants/list/${v.adapter}/show`} name={t("What it may reach")} small look="quiet" effect="look" onPress={() => setChosen(v.adapter)} />}
+                {isAdmin && v.status === "tested" && <Button id={`variants/list/${v.adapter}/approve`} name={t("Approve the adapter")} small effect="change" by="person" onPress={() => attempt(() => api.post(`/api/catalog/${encodeURIComponent(v.adapter)}/approve`, {}))} />}
+              </div>
+            </div>
+          )}
+        </List>
+      </Section>
 
       {data.instances.filter((i) => i.environment === "production").map((i, _, all) => (
         <div key={i.workload} className="stack">
