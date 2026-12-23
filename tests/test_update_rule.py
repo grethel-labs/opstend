@@ -4,6 +4,7 @@
 import pytest
 from fastapi.testclient import TestClient
 
+from opstend import settings_change
 from opstend.ai_tools import bridge
 from opstend.api.app import build_app
 from opstend.api.auth import Role, Session, hash_password
@@ -12,6 +13,7 @@ from opstend.runtime import Runtime
 from opstend.workloads import reviews
 from opstend.workloads.models import UpdateOptions, UpdatePolicy, Workload
 from opstend.workloads.reviews import settings as review_settings
+from settings_jobs import settled
 from test_users import ADMIN_PW, PW, add, signed_in
 
 
@@ -33,6 +35,7 @@ def people(monkeypatch):
         monkeypatch.setattr(rt, "demo", False)
         monkeypatch.setattr(rt, "fresh", lambda: False)
         monkeypatch.setattr(reviews, "old_nodes", lambda rt: [])
+        monkeypatch.setattr(settings_change, "old_nodes", lambda *_a, **_k: [])
         boss = signed_in(app, "boss", ADMIN_PW)
         add(boss, "olga", "operator")
         add(boss, "vic", "viewer")
@@ -48,9 +51,10 @@ def people(monkeypatch):
 def test_put_policy_autonomous_is_stored(demo):
     rt, client = demo
     r = client.put("/api/workloads/kuma/update-policy", json={"updates": "autonomous"})
-    assert r.status_code == 200, r.text
-    assert r.json()["policy"] == "autonomous"
-    assert r.json()["options"] == {"majors": False, "wider_rights": False, "marked_fixes": False}
+    assert settled(client, r).status_code == 200, r.text
+    shown = client.get("/api/workloads/kuma/updates").json()
+    assert shown["policy"] == "autonomous"
+    assert shown["options"] == {"majors": False, "wider_rights": False, "marked_fixes": False}
     assert rt.store.get("workload", "kuma")["updates"] == "autonomous"
 
 
@@ -60,7 +64,7 @@ def test_options_are_stored_with_the_rule(demo):
         "/api/workloads/kuma/update-policy",
         json={"updates": "autonomous", "options": {"majors": True, "wider_rights": False}},
     )
-    assert r.status_code == 200, r.text
+    assert settled(client, r).status_code == 200, r.text
     assert rt.store.get("workload", "kuma")["update_options"] == {
         "majors": True,
         "wider_rights": False,
@@ -87,7 +91,7 @@ def test_wider_rights_needs_an_administrator(people):
         f"/api/workloads/{w}/update-policy",
         json={"updates": "autonomous", "options": {"majors": True}},
     )
-    assert ok.status_code == 200, ok.text
+    assert settled(operator, ok).status_code == 200, ok.text
 
 
 def ai_of(app):
@@ -110,7 +114,8 @@ def test_only_a_person_lets_marked_fixes_through(people, kind):
     url = f"/api/workloads/{w}/update-policy"
 
     def put(who, on):
-        return who.put(url, json={"updates": "autonomous", "options": {"marked_fixes": on}})
+        body = {"updates": "autonomous", "options": {"marked_fixes": on}}
+        return settled(who, who.put(url, json=body), by=operator)
 
     def now():
         return Workload.model_validate(rt.store.get("workload", w)).update_options.marked_fixes
@@ -134,8 +139,8 @@ def test_the_default_for_marked_fixes_is_loosened_by_a_person_only(people):
     robot = TestClient(boss.app, headers={"authorization": f"Bearer {made['token']}"})
     on, off = ({"policy": "autonomous", "options": {"marked_fixes": v}} for v in (True, False))
     assert robot.put("/api/apps/update-default", json=on).status_code == 403
-    assert boss.put("/api/apps/update-default", json=on).status_code == 200
-    assert robot.put("/api/apps/update-default", json=off).status_code == 200
+    assert settled(boss, boss.put("/api/apps/update-default", json=on)).status_code == 200
+    assert settled(robot, robot.put("/api/apps/update-default", json=off), by=boss).is_success
     assert not review_settings.default(rt.store)[1].marked_fixes
 
 
@@ -173,7 +178,7 @@ def test_update_default_read_and_written_by_role(people):
         "/api/apps/update-default",
         json={"policy": "autonomous", "options": {"majors": True}},
     )
-    assert r.status_code == 200, r.text
+    assert settled(boss, r).status_code == 200, r.text
     policy, options = review_settings.default(rt.store)
     assert policy == UpdatePolicy.AUTONOMOUS and options.majors and not options.wider_rights
 
@@ -181,7 +186,10 @@ def test_update_default_read_and_written_by_role(people):
 def test_a_new_installation_takes_the_default_and_existing_ones_keep_theirs(demo):
     rt, client = demo
     before = {w["id"]: w.get("updates", "automatic") for w in rt.store.list("workload")}
-    assert client.put("/api/apps/update-default", json={"policy": "ask"}).status_code == 200
+    assert (
+        settled(client, client.put("/api/apps/update-default", json={"policy": "ask"})).status_code
+        == 200
+    )
     after = {w["id"]: w.get("updates", "automatic") for w in rt.store.list("workload")}
     assert after == before
     w = Workload(id="new", name="New")

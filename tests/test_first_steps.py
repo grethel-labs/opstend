@@ -11,6 +11,7 @@ from opstend.config import Config
 from opstend.disaster import copies
 from opstend.runtime import Runtime
 from opstend.workloads import locations, outside
+from settings_jobs import settled
 
 TARGET = {"kind": "sftp", "host": "backup.example.net", "user": "opstend", "path": "/srv/copies"}
 
@@ -151,7 +152,7 @@ def test_notifications_need_a_working_channel_or_a_browser(client):
         "/api/notifications",
         json={"enabled": True, "kind": "ntfy", "url": "https://ntfy.example.net", "topic": "x1"},
     )
-    assert saved.status_code == 200, saved.text
+    assert settled(client, saved).status_code == 200, saved.text
     # Set up, but nothing went out yet.
     assert states(client)["notifications"] == "open"
     channel = client.rt.notification_channel
@@ -169,7 +170,10 @@ def test_notifications_need_a_working_channel_or_a_browser(client):
 def test_window_and_automation_are_done_once_a_person_chose_them(client):
     before = states(client)
     assert before["window"] == "open" and before["automation"] == "open"
-    assert client.post("/api/policy/preset", json={"preset": "balanced"}).status_code == 200
+    assert (
+        settled(client, client.post("/api/policy/preset", json={"preset": "balanced"})).status_code
+        == 200
+    )
     after = states(client)
     assert after["automation"] == "done" and after["window"] == "open"
     policy = client.get("/api/policy").json()

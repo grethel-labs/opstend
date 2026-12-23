@@ -29,10 +29,10 @@ from opstend import (
     directory_realm,
     directory_setup,
     directory_vm,
-    first_steps,
     i18n,
     openbao,
     secretstore,
+    settings_change,
     system_services,
     webtls,
 )
@@ -63,6 +63,7 @@ from opstend.api import (
     proxmox_api,
     relocate_api,
     secrets_api,
+    settings_index_api,
     setup_restore,
     subscriptions_api,
     token_settings,
@@ -129,6 +130,7 @@ from opstend.runtime import Runtime
 from opstend.secrets import NotReady
 from opstend.security import fleet as security_scan
 from opstend.selfmanage import backups as backup_plans
+from opstend.settings_index import GROUPS
 from opstend.state import Fleet
 from opstend.updates import host_mode, host_way_back, releases
 from opstend.workloads import operations
@@ -1182,27 +1184,21 @@ def build_app(rt: Runtime, sessions: Sessions | None = None) -> FastAPI:
 
     @app.put("/api/hosts/{host_id:path}/update-mode")
     async def set_update_mode(
-        host_id: str, body: UpdateMode, s: Session = Depends(admin)
-    ) -> dict[str, Any]:
+        host_id: str, body: UpdateMode, request: Request, s: Session = Depends(admin)
+    ) -> Any:
         """Which updates of this Linux machine OpsTend installs by itself in the
         maintenance window: `auto` (what suits its distribution), `security`, `all` or
-        `manual` (only when a person starts them).
+        `manual` (only when a person starts them). Prepares a job (`202`).
         """
         host_id = rt.fleet().host_id(host_id)
         h = next((x for x in rt.fleet().hosts() if x.id == host_id), None)
         if h is None or h.platform != Platform.LINUX:
             raise HTTPException(404, tr("Only Linux machines have this setting."))
-        if (
-            body.updates == host_mode.Mode.SECURITY
-            and not host_mode.describe(rt.store, h)["knows_security"]
-        ):
-            raise HTTPException(
-                422, tr("This distribution does not mark security updates. Choose all or none.")
-            )
-        doc = {"id": host_id, "updates": body.updates.value}
-        await rt.write({"op": "put", "kind": host_mode.KIND, "id": host_id, "data": doc})
-        rt.audit.record(s.user, "host.update_mode", host_id, detail={"updates": body.updates})
-        return dict(dump(host_mode.describe(rt.store, h)))
+        doc = {**GROUPS["hosts"].read(rt, host_id), "updates": body.updates.value}
+        return await settings_index_api.replace(
+            rt, request, s, "hosts", doc,
+            lambda: dict(dump(host_mode.describe(rt.store, h))), subject=host_id,
+        )  # fmt: skip
 
     @app.post("/api/hosts/{host_id}/read")
     async def read_again(host_id: str, s: Any = Depends(operator)) -> dict[str, Any]:
@@ -1329,21 +1325,17 @@ def build_app(rt: Runtime, sessions: Sessions | None = None) -> FastAPI:
         return network_modules.legacy(network_modules.overview(rt))
 
     @app.put("/api/network/modules/router")
-    async def set_router(body: RouterChoice, s: Session = Depends(admin)) -> list[dict[str, Any]]:
-        """Treat a Linux machine OpsTend manages as a router between networks, or no more."""
+    async def set_router(body: RouterChoice, request: Request, s: Session = Depends(admin)) -> Any:
+        """Treat a Linux machine OpsTend manages as a router between networks, or no more.
+        Prepares a job (`202`, its address in `Location`)."""
         host = rt.store.get("host", body.host_id)
         if host is None or host.get("platform") != "linux" or body.host_id not in rt.machines:
             raise HTTPException(404, tr("Only a Linux machine OpsTend manages can be a router."))
-        if body.enabled:
-            doc = {"id": body.host_id, "kind": "linux-router", "host_id": body.host_id,
-                   "by": s.user, "at": time.time()}  # fmt: skip
-            await rt.write({"op": "put", "kind": network_modules.KIND, "id": body.host_id,
-                            "data": doc})  # fmt: skip
-        else:
-            await rt.write({"op": "delete", "kind": network_modules.KIND, "id": body.host_id})
-        rt.audit.record(s.user, "network.router", f"host/{body.host_id}",
-                        detail={"enabled": body.enabled})  # fmt: skip
-        return network_modules.legacy(network_modules.overview(rt))
+        doc = {**GROUPS["hosts"].read(rt, body.host_id), "router": body.enabled}
+        return await settings_index_api.replace(
+            rt, request, s, "hosts", doc,
+            lambda: network_modules.legacy(network_modules.overview(rt)), subject=body.host_id,
+        )  # fmt: skip
 
     def router_network(network_id: str) -> tuple[str, str]:
         """(host, interface) of a network a router reports."""
@@ -1878,6 +1870,9 @@ def build_app(rt: Runtime, sessions: Sessions | None = None) -> FastAPI:
         rows = []
         for j in reversed(rt.engine.waiting()):  # the oldest first: the order they run in
             why = start_refusal(j, s, person)
+            full = settings_change.whole(rt, j)  # None: not a job of settings
+            if full is None or not settings_index_api.may_read(j, request, s):
+                full = [st.effect or st.title for st in j.steps]
             rows.append(
                 {
                     "id": j.id,
@@ -1886,7 +1881,7 @@ def build_app(rt: Runtime, sessions: Sessions | None = None) -> FastAPI:
                     "state": j.state,
                     "not_before": j.not_before,
                     "fingerprint": j.fingerprint,
-                    "effects": [st.effect or st.title for st in j.steps],
+                    "effects": full,
                     "can_start": why is None,
                     "why_not": why,
                 }
@@ -2202,13 +2197,16 @@ def build_app(rt: Runtime, sessions: Sessions | None = None) -> FastAPI:
         return dump(rt.policy)
 
     @app.put("/api/policy")
-    async def put_policy(body: Policy, s: Session = Depends(tokens_allowed)) -> Any:
-        """Replace the automation policy. With an API token only when an administrator
-        allowed it (`PUT /api/tokens/settings`)."""
-        await rt.save_policy(body)
-        await first_steps.mark_reviewed(rt, "window", "automation")
-        rt.audit.record(s.user, "policy.update", "policy", detail={"kill_switch": body.kill_switch})
-        return dump(body)
+    async def put_policy(
+        body: Policy, request: Request, s: Session = Depends(tokens_allowed)
+    ) -> Any:
+        """Replace the automation policy: prepares a job (`202`). Only the kill switch goes on
+        at once when a person switches it on in the web app. With an API token only when an
+        administrator allowed it (`PUT /api/tokens/settings`)."""
+        return await settings_index_api.replace(
+            rt, request, s, "automation", body.model_dump(mode="json"),
+            lambda: dump(rt.policy), reviewed=("window", "automation"),
+        )  # fmt: skip
 
     # -- zorec and deployment -------------------------------------------
 
@@ -2314,6 +2312,7 @@ def build_app(rt: Runtime, sessions: Sessions | None = None) -> FastAPI:
     proxmox_api.routes(app, rt, viewer, operator, admin, dump)
     containers_api.routes(app, rt, viewer, operator, admin)
     relocate_api.routes(app, rt, viewer, operator, admin, dump)
+    settings_index_api.routes(app, rt, viewer, operator, admin, tokens_allowed)
     console_api.routes(app, rt, lambda ws: live_session(ws.cookies.get(COOKIE)))
     console_api.screen_routes(
         app, rt, lambda conn: live_session(conn.cookies.get(COOKIE)), interactive

@@ -1,0 +1,275 @@
+import { expect, test, type Page } from "@playwright/test";
+import { approveChange, settled } from "./pages";
+
+// Settings change by a job. The pages did not change for it: the preview opens in one place
+// (`WaitingChange`), and a page says "Saved" only once the job has run. What the tests change goes
+// back after each of them, also after one that failed: the demo is shared with the other files,
+// and with the second try of the same test.
+test.use({ serviceWorkers: "block" }); // what it fetches cannot be answered by a test in every browser
+const WAITS = "Not changed yet: the job waits under Jobs.";
+const read = async (page: Page, path: string) => (await page.request.get(path)).json();
+const policy = (page: Page) => read(page, "/api/policy");
+const updateRule = (page: Page) => read(page, "/api/apps/update-default");
+const APP = "kuma"; // its update rule uses the same form as the fleet's
+const appRule = async (page: Page) => { const { policy: updates, options } = await read(page, `/api/workloads/${APP}/updates`); return { updates, options }; };
+const topicNow = async (page: Page) => (await read(page, "/api/notifications")).topic;
+
+let before: { policy: Awaited<ReturnType<typeof policy>>; rule: Awaited<ReturnType<typeof updateRule>>; topic: string; app: Awaited<ReturnType<typeof appRule>> };
+test.beforeEach(async ({ page }) => {
+  await page.request.get("/api/session"); // the demo signs in with it
+  before = { policy: await policy(page), rule: await updateRule(page), topic: await topicNow(page), app: await appRule(page) };
+});
+/** Changes something without the page: sends it and, where that only prepares a job, approves it. */
+async function change(page: Page, method: "PUT" | "POST", path: string, data: unknown) {
+  const headers = { "x-csrf-token": (await read(page, "/api/session")).csrf };
+  const made = await page.request.fetch(path, { method, headers, data });
+  expect(made.ok()).toBe(true);
+  const answer = await made.json();
+  const job = answer.job ?? answer;
+  if (!job.fingerprint) return; // it held at once
+  expect((await page.request.post(`/api/jobs/${job.id}/approve`, { headers, data: { fingerprint: job.fingerprint } })).ok()).toBe(true);
+  await expect.poll(async () => (await read(page, `/api/jobs/${job.id}`)).job.state).toBe("succeeded");
+}
+test.afterEach(async ({ page }) => {
+  const { policy: rules, options } = before.rule;
+  await change(page, "PUT", "/api/policy", before.policy);
+  await change(page, "PUT", "/api/apps/update-default", { policy: rules, options });
+  if (JSON.stringify(await appRule(page)) !== JSON.stringify(before.app)) await change(page, "PUT", `/api/workloads/${APP}/update-policy`, before.app);
+  if ((await topicNow(page)) !== before.topic) await change(page, "POST", "/api/settings/changes", { changes: { "notifications/topic": before.topic } });
+  expect({ policy: await policy(page), rule: await updateRule(page), topic: await topicNow(page), app: await appRule(page) }).toEqual(before);
+});
+
+test("a duration is typed in full, shown before it holds, and saved once approved", async ({ page }) => {
+  await settled(page, "/settings?tab=automation");
+  const sent: number[] = [];
+  page.on("request", (r) => { if (r.method() === "PUT" && r.url().endsWith("/api/policy")) sent.push(r.postDataJSON().window.duration_minutes); });
+  const field = page.getByLabel("Duration (minutes)");
+  const type = async (text: string) => { await field.click(); await page.keyboard.press("ControlOrMeta+a"); await page.keyboard.type(text); };
+  await type("90");
+  await page.keyboard.press("Escape");
+  await expect(field).toHaveValue(String(before.policy.window.duration_minutes));
+  await type("120");
+  expect(sent).toEqual([]);
+  await page.keyboard.press("Enter");
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toContainText(`${before.policy.window.duration_minutes} → 120`);
+  expect(sent).toEqual([120]);
+  await expect(page.getByText("Saved", { exact: true })).toHaveCount(0);
+  expect((await policy(page)).window.duration_minutes).toBe(before.policy.window.duration_minutes);
+  await approveChange(page, "→ 120");
+  await expect(page.getByText("Saved", { exact: true })).toBeVisible();
+  await page.reload();
+  await expect(page.getByLabel("Duration (minutes)")).toHaveValue("120");
+});
+
+test("the kill switch goes on at once; closing the preview for off leaves it on", async ({ page }) => {
+  await settled(page, "/settings?tab=automation");
+  const paused = page.getByLabel("Automation is paused");
+  await page.getByLabel("Automation is active").check();
+  await expect(page.getByText("Saved", { exact: true })).toBeVisible();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  expect((await policy(page)).kill_switch).toBe(true);
+  await paused.click();
+  await expect(page.getByRole("dialog")).toContainText("yes → no");
+  await page.getByRole("dialog").getByRole("button", { name: "Cancel" }).click();
+  await expect(page.getByText(WAITS)).toBeVisible();
+  await expect(paused).toBeChecked();
+  expect((await policy(page)).kill_switch).toBe(true);
+  await paused.click();
+  await approveChange(page, "yes → no");
+  await expect(page.getByLabel("Automation is active")).not.toBeChecked();
+});
+
+test("notifications say Saved only once the change holds", async ({ page }) => {
+  await settled(page, "/settings?tab=notifications");
+  const topic = page.locator('input[name="notifications-topic"]');
+  await topic.fill("a-topic-of-this-test");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByRole("dialog")).toContainText("→ a-topic-of-this-test");
+  // The job itself, which everybody reads, shows only the beginning; its page the whole again.
+  const [waiting] = (await (await page.request.get("/api/jobs")).json()).filter((j: { state: string; title: string }) => j.state === "awaiting_approval" && j.title === "Change settings");
+  expect(JSON.stringify(waiting)).not.toContain("a-topic-of-this-test");
+  expect(waiting.steps[0].effect).toContain("→ a-to…");
+  await page.getByRole("dialog").getByRole("button", { name: "Cancel" }).click();
+  await expect(page.getByText(WAITS)).toBeVisible();
+  await expect(page.getByText("Saved", { exact: true })).toHaveCount(0);
+  expect(await topicNow(page)).toBe(before.topic);
+  await page.goto(`/#/jobs/${waiting.id}`);
+  await expect(page.locator(".job-step")).toContainText("→ a-topic-of-this-test");
+  await settled(page, "/settings?tab=notifications");
+  await topic.fill("a-topic-of-this-test");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await approveChange(page, "→ a-topic-of-this-test");
+  await expect(page.getByText("Saved", { exact: true })).toBeVisible();
+  expect(await topicNow(page)).toBe("a-topic-of-this-test");
+  await topic.fill(before.topic);
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await approveChange(page, "a-topic-of-this-test →");
+});
+
+test("a job that does not end leaves the page with what holds, and the way to the job", async ({ page }) => {
+  await page.clock.install();
+  await settled(page, "/settings?tab=automation");
+  const field = page.getByLabel("Duration (minutes)");
+  await field.fill("120");
+  await field.press("Enter");
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toContainText("→ 120");
+  // The job never starts: the approval is answered here, and the server does not hear of it.
+  let id = "";
+  await page.route("**/api/jobs/*/approve", (r) => { id = r.request().url().split("/").at(-2)!; return r.fulfill({ json: { id } }); });
+  await page.route("**/api/jobs/*", async (r) => {
+    const { job, events } = await (await r.fetch()).json();
+    return r.fulfill({ json: { job: { ...job, state: "scheduled" }, events } });
+  });
+  await dialog.getByRole("button", { name: "Approve and run" }).click();
+  await expect(dialog).toHaveCount(0);
+  await page.clock.runFor(30_000);
+  await expect(dialog).toHaveCount(0);
+  await expect(async () => {
+    await page.clock.runFor(5_000);
+    await expect(dialog).toContainText("Approved, still running: see Jobs.", { timeout: 200 });
+  }).toPass();
+  await expect(page.getByText("Saved", { exact: true })).toHaveCount(0);
+  await expect(field).toHaveValue(String(before.policy.window.duration_minutes));
+  await dialog.getByRole("link", { name: "To the job" }).click();
+  await expect(page).toHaveURL(new RegExp(`/jobs/${id}$`));
+});
+
+test("the whole values stand where a person approves, and never go to Zorec's model", async ({ page }) => {
+  const TOPIC = "a-topic-for-people-only";
+  const asked: string[] = [];
+  await page.route("**/api/zorec/status", async (r) => {
+    const res = await r.fetch();
+    return r.fulfill({ response: res, json: { ...(await res.json()), share_typed: true } });
+  });
+  await page.goto("/#/jobs");
+  const headers = { "x-csrf-token": (await (await page.request.get("/api/session")).json()).csrf };
+  const made = await page.request.post("/api/settings/changes", { headers, data: { changes: { "notifications/topic": TOPIC } } });
+  const job = await made.json();
+  await page.route("**/api/zorec", (route) => {
+    asked.push(route.request().postData() ?? "");
+    return route.fulfill({ json: { text: "Look here.", source: "model", model: "m", provider: "p", seconds: 1, links: [], ui: [], actions: [{ title: "Change settings", action: "", tool: "prepare_setting", params: {}, preview: "Topic" }] } });
+  });
+  await page.route("**/api/zorec/prepare", (r) => r.fulfill({ json: job }));
+  const ask = async () => {
+    const earlier = asked.length;
+    if (!(await page.locator("#zorec-q").isVisible())) await page.keyboard.press("Control+Shift+K");
+    await page.locator("#zorec-q").fill("What is this?");
+    await page.locator("#zorec-q").press("Enter");
+    await expect.poll(() => asked.length).toBe(earlier + 1);
+  };
+  await settled(page, `/jobs/${job.id}`);
+  await expect(page.locator(".job-step")).toContainText(TOPIC);
+  await ask();
+  await page.getByTestId("zorec-offer").getByRole("button").click();
+  const card = page.getByTestId("zorec-job");
+  await expect(card).toContainText(TOPIC);
+  await ask(); // now with the card in the conversation
+  expect(asked.join()).toContain(`/jobs/${job.id}`);
+  expect(asked.join()).not.toContain(TOPIC);
+  await settled(page, "/jobs");
+  await page.locator(`[data-el="jobs/${job.id}/run"]`).click();
+  await expect(page.getByTestId("start-dialog")).toContainText(TOPIC);
+  await page.request.post(`/api/jobs/${job.id}/reject`, { headers, data: { reason: "" } });
+});
+
+const ASKS = "Save the update rule?";
+/** The form of an update rule: the fleet's on the applications page, or one application's own. */
+function ruleForm(page: Page, id = "update-default") {
+  const band = page.locator(`[data-el="${id}/band"]`);
+  return { rule: page.locator(`[data-el="${id}/rule"]`).getByRole("combobox"), band, save: band.getByRole("button", { name: "Save", exact: true }) };
+}
+/** Chooses an update rule and confirms the page's own question. */
+async function saveRule(page: Page, to: string, id?: string) {
+  const { rule, save } = ruleForm(page, id);
+  await rule.selectOption(to);
+  await save.click();
+  await page.getByRole("dialog", { name: ASKS }).getByRole("button", { name: "Save", exact: true }).click();
+}
+
+test("where a page asks first by itself, the preview stands above its question", async ({ page }) => {
+  await settled(page, "/apps");
+  const now = async () => (await updateRule(page)).policy;
+  const preview = page.getByRole("dialog", { name: "Change settings" });
+  await saveRule(page, "off");
+  await preview.getByRole("button", { name: "Cancel" }).click();
+  const asking = page.getByRole("dialog", { name: ASKS });
+  await expect(asking).toContainText(WAITS);
+  expect(await now()).toBe(before.rule.policy);
+  await asking.getByRole("button", { name: "Save", exact: true }).click();
+  await preview.getByRole("button", { name: "Approve and run" }).click();
+  await expect(asking).toHaveCount(0);
+  await expect.poll(now).toBe("off");
+  await saveRule(page, before.rule.policy);
+  await preview.getByRole("button", { name: "Approve and run" }).click();
+  await expect.poll(now).toBe(before.rule.policy);
+});
+
+for (const at of [
+  { name: "the applications page", path: "/apps", id: "update-default", loads: "/api/apps/update-default", first: 1, rule: () => before.rule.policy },
+  { name: "an application's page", path: `/apps/${APP}`, id: `versions/${APP}/rule`, loads: `/api/workloads/${APP}/updates`, first: 0, rule: () => before.app.updates },
+]) {
+  test(`what is chosen right after a save stays chosen when ${at.name} has loaded again`, async ({ page }) => {
+    await settled(page, at.path);
+    const { rule, band } = ruleForm(page, at.id);
+    await expect(rule).toHaveValue(at.rule());
+    // What the page loads about the rule after the save is held back until the next choice is made.
+    // `first`: the save itself reads the fleet's rule once, for its answer; that one goes through.
+    let loads = 0;
+    let answer = () => {};
+    const chosen = new Promise<void>((go) => { answer = go; });
+    await page.route(`**${at.loads}`, async (r) => {
+      if (r.request().method() === "GET" && ++loads > at.first) await chosen;
+      await r.continue();
+    });
+    await saveRule(page, "off", at.id);
+    await page.getByRole("dialog").getByRole("button", { name: "Approve and run" }).click();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expect(band).toHaveCount(0); // "off" holds: nothing is unsaved
+    await expect(rule).toHaveValue("off");
+    await rule.selectOption(at.rule());
+    await expect(band).toBeVisible();
+    const loaded = page.waitForResponse((r) => r.url().endsWith(at.loads) && r.request().method() === "GET");
+    answer();
+    await (await loaded).finished();
+    await page.waitForLoadState("networkidle");
+    await expect(rule).toHaveValue(at.rule());
+    await expect(band).toContainText("Do not offer by itself →");
+  });
+}
+
+test("an update rule that was not saved stays a draft, and what holds stays what it was", async ({ page }) => {
+  await settled(page, "/apps");
+  const { rule, band } = ruleForm(page);
+  const question = page.getByRole("dialog", { name: ASKS });
+  const stillDraft = async () => {
+    await question.getByRole("button", { name: "Cancel" }).click();
+    await expect(rule).toHaveValue("off");
+    await expect(band).toContainText("→ Do not offer by itself");
+  };
+  await saveRule(page, "off");
+  await page.getByRole("dialog", { name: "Change settings" }).getByRole("button", { name: "Cancel" }).click();
+  await expect(question).toContainText(WAITS);
+  await stillDraft();
+  await page.route("**/api/apps/update-default", (r) => r.request().method() === "PUT" ? r.fulfill({ status: 500, json: { detail: "It did not work." } }) : r.continue());
+  await saveRule(page, "off");
+  await expect(question).toContainText("It did not work.");
+  await stillDraft();
+  await band.getByRole("button", { name: "Discard" }).click();
+  await expect(rule).toHaveValue(before.rule.policy);
+  await expect(band).toHaveCount(0);
+});
+
+test("a rule somebody else changes meanwhile is shown, and the choice under way stays", async ({ page }) => {
+  await settled(page, `/apps/${APP}`);
+  const { rule, band } = ruleForm(page, `versions/${APP}/rule`);
+  await rule.selectOption("off");
+  await expect(band).not.toContainText("Always ask");
+  await change(page, "PUT", `/api/workloads/${APP}/update-policy`, { updates: "ask", options: before.app.options });
+  await expect(band).toContainText("Always ask → Do not offer by itself");
+  await expect(rule).toHaveValue("off");
+  await band.getByRole("button", { name: "Discard" }).click();
+  await expect(rule).toHaveValue("ask");
+  await expect(band).toHaveCount(0);
+});

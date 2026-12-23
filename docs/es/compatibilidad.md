@@ -64,6 +64,21 @@ entero con sus secretos, y cada cambio así necesita una identidad confirmada, c
 contraseña incorrecta 403. La prueba de contrato no lo señala, porque el campo tiene un
 valor por defecto en la descripción de la API.
 
+## Los ajustes se cambian con una tarea
+
+Hasta el 23 de diciembre de 2026, las llamadas que cambian ajustes guardaban al momento. Ahora
+preparan una tarea: la respuesta es `202`, con la misma forma que antes y los valores que aún
+valen, más `job` y su dirección en `Location`; el cambio vale cuando una persona ha aprobado la
+tarea. `200` significa que nada espera: todo estaba ya así. Activar el interruptor de emergencia
+en la aplicación web sigue teniendo efecto al momento. Esto afecta a `PUT` en
+`/api/policy`, `/api/zorec/settings`,
+`/api/notifications`, `/api/apps/update-default`, `/api/catalog/look`,
+`/api/relocation/settings`, `/api/public-entry/external`, `/api/network/modules/router`
+(su respuesta es una lista, así que solo `Location` nombra la tarea), `/api/hosts/{id}/update-mode` y
+`/api/workloads/{id}/update-policy`, `/backup-policy` y `/recovery-policy`, y
+`POST /api/policy/preset`. Un script que contaba con el cambio inmediato tiene que esperar a su
+tarea. `POST /api/settings/changes` cambia cualquiera de ellos por su nombre.
+
 ## Seguridad
 
 Informa de una vulnerabilidad en privado como se describe en

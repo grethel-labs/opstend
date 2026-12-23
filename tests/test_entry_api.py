@@ -24,6 +24,7 @@ from opstend.runtime import Runtime
 from opstend.security import fleet, images
 from opstend.selfmanage.reconciler import Observations, Reconciler
 from opstend.workloads.models import Workload
+from settings_jobs import settled
 from test_access_matrix import accounts, required  # noqa: F401
 from test_users import ADMIN_PW, PW, add, signed_in
 from test_vulnerability_data import FakeAdvisories, Machine, connect
@@ -491,7 +492,7 @@ def test_the_image_of_an_entry_is_never_chosen_through_a_free_job_or_the_catalog
 
 def test_a_proxy_of_your_own_reads_the_list_in_a_fixed_form(client):
     finish(client, client.delete("/api/public-entry/entry"))
-    client.put("/api/public-entry/external", json={"enabled": True})
+    settled(client, client.put("/api/public-entry/external", json={"enabled": True}))
     listed = client.get("/api/public-entry/routes").json()
     assert listed["format"] == 1 and listed["provider"] == "external"
     by_name = {r["hostname"]: r for r in listed["routes"]}
@@ -512,7 +513,8 @@ def test_a_reverse_proxy_of_your_own_only_gets_the_list(client):
     refused = client.put("/api/public-entry/external", json={"enabled": True})
     assert refused.status_code == 409 and "Remove it first" in refused.text
     finish(client, client.delete("/api/public-entry/entry"))
-    state = client.put("/api/public-entry/external", json={"enabled": True}).json()
+    settled(client, client.put("/api/public-entry/external", json={"enabled": True}))
+    state = client.get("/api/public-entry").json()
     assert state["provider"] == "external"
     finish(client, client.post("/api/publications", json=KUMA))
     made = names(client)["kuma.workshop.example"]
@@ -523,10 +525,8 @@ def test_a_reverse_proxy_of_your_own_only_gets_the_list(client):
     assert "workload/kuma" in reached
     slot = next(s for s in client.get("/api/system-services").json() if s["slot"] == "public-entry")
     assert "reverse proxy" in slot["detail"]
-    assert (
-        client.put("/api/public-entry/external", json={"enabled": False}).json()["provider"]
-        == "none"
-    )
+    settled(client, client.put("/api/public-entry/external", json={"enabled": False}))
+    assert client.get("/api/public-entry").json()["provider"] == "none"
 
 
 def test_loading_again_is_a_job_too(client):
@@ -760,7 +760,7 @@ def test_without_an_entry_nothing_is_served_and_nothing_counts_as_reached(client
 
 def test_with_a_reverse_proxy_of_your_own_the_scan_names_no_host(client):
     finish(client, client.delete("/api/public-entry/entry"))
-    client.put("/api/public-entry/external", json={"enabled": True})
+    settled(client, client.put("/api/public-entry/external", json={"enabled": True}))
     finish(client, client.post("/api/publications", json=KUMA))
     reached = fleet.exposure(client.rt).public
     assert {"service/wl-kuma", "workload/kuma"} <= reached

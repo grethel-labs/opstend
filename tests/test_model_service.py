@@ -25,6 +25,7 @@ from opstend.runtime import Runtime
 from opstend.workloads import manager
 from opstend.workloads.catalog import Adapter, load_builtin
 from opstend.zorec.providers import Kind, ProviderConfig
+from settings_jobs import settled
 
 
 def _authority() -> str:
@@ -346,7 +347,7 @@ def test_a_service_that_runs_can_be_connected_again():
         assert settings["active"] == "cellar", "only added, not used"
         # Removed by hand in the AI settings; connected again in one job.
         settings["providers"] = [p for p in settings["providers"] if p["preset"] != ms.PRESET]
-        web.put("/api/zorec/settings", json={"settings": settings})
+        settled(web, web.put("/api/zorec/settings", json={"settings": settings}))
         assert not web.get("/api/model-service").json()["connected"]
         job = web.post("/api/model-service/connect", json={}).json()
         assert job["title"] == "Connect the model service to Zorec"

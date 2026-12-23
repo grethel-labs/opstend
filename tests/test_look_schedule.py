@@ -12,6 +12,7 @@ from opstend.builder import published
 from opstend.config import Config
 from opstend.core.models import utcnow
 from opstend.runtime import Runtime
+from settings_jobs import settled
 from test_follow_versions import operator
 
 
@@ -28,11 +29,13 @@ def web():
 
 def test_the_schedule_is_six_hours_by_default_and_can_be_changed(web):
     assert web.get("/api/catalog/look").json() == {"interval_hours": 6}
-    assert web.put("/api/catalog/look", json={"interval_hours": 12}).json() == {
+    assert settled(web, web.put("/api/catalog/look", json={"interval_hours": 12})).json() == {
         "interval_hours": 12
     }
     assert web.get("/api/catalog/look").json() == {"interval_hours": 12}
-    assert web.put("/api/catalog/look", json={"interval_hours": None}).status_code == 200
+    assert (
+        settled(web, web.put("/api/catalog/look", json={"interval_hours": None})).status_code == 200
+    )
     assert web.get("/api/catalog/look").json() == {"interval_hours": None}
     entry = next(e for e in web.rt.audit.entries() if e["action"] == "catalog.look")
     assert entry["detail"] == {"interval_hours": None}
@@ -61,7 +64,7 @@ def test_the_found_services_say_when_the_next_look_is(web):
     web.rt.store.set_meta(published.REPORT, report.model_dump_json())
     shown = web.get("/api/catalog/published").json()
     assert shown["next_check_at"] == (at + timedelta(hours=6)).isoformat()
-    web.put("/api/catalog/look", json={"interval_hours": None})
+    settled(web, web.put("/api/catalog/look", json={"interval_hours": None}))
     assert web.get("/api/catalog/published").json()["next_check_at"] is None
 
 

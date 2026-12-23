@@ -18,6 +18,7 @@ from fastapi import Depends, FastAPI, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field
 
 from opstend import ai_keys
+from opstend.api import settings_index_api
 from opstend.core.host_names import node_names
 from opstend.core.jobs import Job, JobError, JobState, Step
 from opstend.core.models import Publication, PublicationState
@@ -493,18 +494,15 @@ def routes(
         )
 
     @app.put("/api/public-entry/external")
-    async def use_external(body: External, s: Any = Depends(admin)) -> dict[str, Any]:
-        """Say that a reverse proxy of your own is the public entry (or no longer).
-        OpsTend then only lists, for each public entry, the host name and where to send
-        its requests, and counts those applications as reached from the internet.
+    async def use_external(body: External, request: Request, s: Any = Depends(admin)) -> Any:
+        """Say that a reverse proxy of your own is the public entry (or no longer): prepares a
+        job (`202`). OpsTend then only lists, for each public entry, the host name and where to
+        send its requests, and counts those applications as reached from the internet.
         """
-        if body.enabled and entry.entries(rt.store, adapters()):
-            raise HTTPException(409, tr("OpsTend runs the entry itself. Remove it first."))
-        await rt.write(
-            {"op": "meta", "key": entry.PROVIDER, "value": "external" if body.enabled else ""}
-        )
-        rt.audit.record(s.user, "entry.external", "entry/public", detail={"enabled": body.enabled})
-        return entry.overview(rt.store, adapters())
+        return await settings_index_api.replace(
+            rt, request, s, "entry", {"enabled": body.enabled},
+            lambda: entry.overview(rt.store, adapters()),
+        )  # fmt: skip
 
     @app.post("/api/public-entry/apply")
     async def apply(s: Any = Depends(operator)) -> Any:
