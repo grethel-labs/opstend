@@ -49,8 +49,11 @@ test("every row of the main lists opens its details", async ({ page }) => {
   for (const list of ["/infra", "/infra?tab=guests", "/apps", "/jobs", "/network/devices"]) {
     await page.goto(`./#${list}`);
     await settled(page);
-    const rows = page.locator("main#main tbody tr.link");
+    // a host is a box, a guest a row with its link; the lists not moved yet still have clickable rows
+    const rows = page.locator("main#main :is(tbody tr.link, tbody tr td:first-child .text-link, .host-row .hostbox-head .text-link)");
     const count = Math.min(await rows.count(), 12);
+    // these three open something from every row, so finding none would mean nothing was tried
+    if (["/infra", "/infra?tab=guests", "/network/devices"].includes(list)) expect(count, `${list} has rows`).toBeGreaterThan(0);
     for (let i = 0; i < count; i++) {
       await page.goto(`./#${list}`);
       await rows.nth(i).click();

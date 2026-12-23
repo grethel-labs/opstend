@@ -194,7 +194,7 @@ test.describe("saving the rules", () => {
 
 test("a Proxmox server that OpsTend runs on is one machine, with its VMs and containers together", async ({ page }) => {
   await page.goto("/#/infra");
-  const rows = page.locator("tr.link", { hasText: "nuc-a" });
+  const rows = page.locator(".host-row", { has: page.getByRole("link", { name: "nuc-a", exact: true }) });
   await expect(rows).toHaveCount(1);
   await expect(rows.first()).toContainText("Proxmox VE 9.3.1");
   await expect(page.getByRole("link", { name: "Proxmox clusters" })).toBeVisible();
@@ -203,7 +203,7 @@ test("a Proxmox server that OpsTend runs on is one machine, with its VMs and con
   await expect(page.getByTestId("host-kind")).toContainText("Proxmox VE 9.3.1");
   await expect(page).toHaveURL(/hosts\/linux%3Anuc-a/);
   await expect(page.getByText("Proxmox cluster")).toBeVisible();
-  await expect(page.locator("tr.link", { hasText: "Proxmox" }).first()).toBeVisible();
+  await expect(page.locator("tbody tr", { hasText: "Proxmox" }).first()).toBeVisible();
 });
 
 test("a host console opens beside the host details, grows and keeps its session", async ({ page }) => {

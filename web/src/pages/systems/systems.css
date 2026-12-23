@@ -1,0 +1,24 @@
+/* A host: its box, and its figures beside or below it. */
+[data-testid="host-boxes"] .line { display: block; padding: 0 0 28px; }
+.host-row { display: grid; gap: 4px; min-width: 0; }
+.host-row .facts-list { grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr)); gap: 0 18px; padding: 0 16px; }
+.host-row .fact { grid-template-columns: minmax(0, 1fr); align-content: start; }
+.host-row .fact dd { display: grid; gap: 4px; font-weight: 400; }
+.host-row .fact dd .pill { justify-self: start; }
+/* the name of a row is its link, and the whole cell takes the tap */
+td .text-link { display: grid; min-height: 44px; min-width: 44px; align-content: center; }
+.detail-actions > * { flex: 0 1 auto; }
+/* the drawn box lies over the native checkbox and would take its click (elements/controls/field.css) */
+[data-el="host/router"] .tick > input { z-index: 1; }
+/* on a phone a row is a short card in two columns, not one long column */
+@media (max-width: 860px) {
+  :is([data-testid="guests"], [data-testid="ports"], [data-testid="nics"]) table.cards-sm tr { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 12px; }
+  /* a guest: its name with the state beside it */
+  [data-testid="guests"] table.cards-sm td:first-child { grid-column: 1; grid-row: 1; }
+  [data-testid="guests"] table.cards-sm td:last-child { grid-column: 2; grid-row: 1; justify-self: end; }
+  [data-testid="guests"] table.cards-sm td:is(:first-child, :last-child)[data-label]::before { content: none; }
+  /* a port without anything to press has no empty line for it */
+  [data-testid="ports"] table.cards-sm td:last-child:not(:has(button)) { display: none; }
+}
+/* whole pixels: a long page ends where the browser can scroll to */
+.host-row :is(.pill, .muted) { line-height: 24px; }
