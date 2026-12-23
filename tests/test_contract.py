@@ -22,6 +22,14 @@ def test_what_is_new_is_recorded() -> None:
     assert contract.unrecorded(KEPT, contract.api_now(), contract.config_now()) == []
 
 
+def test_a_new_body_field_of_a_recorded_operation_is_not_recorded_yet() -> None:
+    """#680: unnoticed, a later change could take the field away again."""
+    now, cfg = contract.api_now(), contract.config_now()
+    op = next(o for o, s in KEPT["api"].items() if s["body"] and o in now)
+    more = {**now, op: {**now[op], "body": [*now[op]["body"], "one_more"]}}
+    assert contract.unrecorded(KEPT, more, cfg) == [f"{op} body:one_more"]
+
+
 def test_the_comparison_notices_a_break() -> None:
     now = contract.api_now()
     op = next(o for o, s in KEPT["api"].items() if s["body"])

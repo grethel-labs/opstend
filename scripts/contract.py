@@ -105,8 +105,16 @@ def broken(
 
 
 def unrecorded(kept: dict[str, Any], now: dict[str, Any], cfg: list[str]) -> list[str]:
-    """New operations and keys: recorded with --add, so that they are kept from then on."""
-    return [op for op in now if op not in kept["api"]] + [k for k in cfg if k not in kept["config"]]
+    """All that --add would write: new operations, new body fields of the recorded ones and
+    new keys. Only what is recorded is kept from then on."""
+    fields = [
+        f"{op} body:{name}"
+        for op, shape in now.items()
+        if op in kept["api"]
+        for name in sorted(set(shape["body"]) - set(kept["api"][op]["body"]))
+    ]
+    operations = [op for op in now if op not in kept["api"]]
+    return operations + fields + [k for k in cfg if k not in kept["config"]]
 
 
 def main() -> int:
