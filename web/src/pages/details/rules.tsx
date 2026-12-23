@@ -1,11 +1,11 @@
 // What a person decides for one Linux machine: what installs by itself, and whether it routes.
-// Both are drafts; one band at the bottom puts them forward and a person confirms.
+// Both are drafts; one band at the bottom puts them forward. Each change is a job: its preview
+// opens in one place (`WaitingChange`), and nothing holds before a person approved it.
 import { useEffect, useState } from "react";
 import { api } from "../../api";
-import { Choice, SaveBand, Section, Switch, Text } from "../../elements";
+import { Choice, SaveBand, Section, Switch, Text, type ActionResult } from "../../elements";
 import { useT } from "../../lib";
 import { useSources } from "../NetworkSources";
-import { useConfirm } from "../../shop/Confirm";
 
 export type Mode = "auto" | "security" | "all" | "manual";
 export type UpdateMode = { chosen: Mode; effective: Mode; default: Mode; knows_security: boolean; manager: string; why: string; problem?: string; way_back?: string };
@@ -18,7 +18,8 @@ export function HostRules({ hostId, mode, isAdmin, linux, onSaved }: {
   const routes = sources?.some((m) => m.type === "linux-router" && m.host_id === hostId) ?? false;
   const [chosen, setChosen] = useState<Mode | undefined>(mode?.chosen);
   const [router, setRouter] = useState(routes);
-  const confirm = useConfirm("host/rules/confirm");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   useEffect(() => setChosen(mode?.chosen), [mode?.chosen]);
   useEffect(() => setRouter(routes), [routes]);
 
@@ -34,15 +35,25 @@ export function HostRules({ hostId, mode, isAdmin, linux, onSaved }: {
     ...(modeChanged ? [`${t("Installs by itself in the maintenance window")}: ${word(chosen!)}`] : []),
     ...(routerChanged ? [`${t("This machine routes between networks")}: ${router ? t("on") : t("off")}`] : []),
   ];
-  const save = async () => {
+  const send = async () => {
+    setError(null);
+    setBusy(true);
     try {
       if (modeChanged) await api.put(`/api/hosts/${encodeURIComponent(hostId)}/update-mode`, { updates: chosen });
       if (routerChanged) await api.put("/api/network/modules/router", { host_id: hostId, enabled: router });
+    } catch (e) {
+      setError(String((e as Error).message));
     } finally {
+      setBusy(false);
       // Also after a failure: the first may be in force although the second is not.
       onSaved();
       reload();
     }
+  };
+  // Whoever presses is at the preview then: the job waits for a person there.
+  const save = async (): Promise<ActionResult> => {
+    void send();
+    return { ok: true, waits: "confirmation" };
   };
   return (
     <>
@@ -63,11 +74,10 @@ export function HostRules({ hostId, mode, isAdmin, linux, onSaved }: {
           <Switch id="host/router/on" name={t("This machine routes between networks")} field="router" on={router} onChange={setRouter} />
         </Section>
       )}
-      <SaveBand id="host/rules/band" changes={changes.length} save={t("Save")}
-        onDiscard={() => { setChosen(mode?.chosen); setRouter(routes); }}
-        onSave={() => confirm.ask({ title: t("Save the changes?"), yes: t("Save"), run: save, say: <ul>{changes.map((c) => <li key={c}>{c}</li>)}</ul> })}
+      {error && <div className="banner warn" role="alert">{error}</div>}
+      <SaveBand id="host/rules/band" changes={changes.length} save={t("Save")} busy={busy}
+        onDiscard={() => { setChosen(mode?.chosen); setRouter(routes); setError(null); }} onSave={save}
         details={<ul className="small">{changes.map((c) => <li key={c}>{c}</li>)}</ul>} />
-      {confirm.dialog}
     </>
   );
 }
