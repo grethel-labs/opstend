@@ -191,6 +191,7 @@
       "POST /api/notifications/test",
       "POST /api/onboarding/fingerprint",
       "POST /api/onboarding/scan",
+      "POST /api/proxmox/firewall/{}/check",
       "POST /api/proxmox/preflight",
       "POST /api/publications/preflight",
       "POST /api/push/test",

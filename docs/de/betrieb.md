@@ -268,6 +268,33 @@ Ausweichwege. Die Seite jeder VM und jedes Containers hat eine Karte
   `pvecm qdevice` ein),
 - ihre Festplatten auf **gemeinsamem Speicher** oder auf **ZFS mit Replikation**.
 
+## Wer Zugriff behält, wenn die Proxmox-Firewall an ist
+
+**Systeme → Proxmox-Cluster → Firewall → Sicher einschalten** zeigt zuerst **Wer behält
+Zugriff**: die Netze, die danach noch SSH und die Weboberfläche der Proxmox-Hosts erreichen,
+jedes mit dem Grund (jemand hat sich in den letzten 30 Tagen von dort bei OpsTend oder über
+SSH angemeldet, ist gerade verbunden, oder die Hosts sind darin). Jedes andere Netz ist
+gesperrt. Vor der Vorschau kannst du Netze hinzufügen:
+
+- was deine [Netzwerkquellen](../network-sources.md) kennen und noch nicht in der Liste steht,
+  mit seinem Namen; ein isoliertes Netz ist als solches gekennzeichnet;
+- jede Adresse und jedes Netz, das du eintippst. Netze, die ein Router an VPN-Zugänge vergibt
+  (Fernzugriff vom Telefon, WireGuard-Server), kennt OpsTend nicht von selbst: Willst du von
+  dort an die Hosts, tippe das Netz ein;
+- eine öffentliche Adresse, nur durch Eintippen. Woher Personen kamen, wird gezeigt, bekommt
+  aber nicht von selbst Zugriff.
+
+Die Liste ist die Menge `opstend-management` (IP-Set) des Rechenzentrums. Sie bleibt auf
+derselben Seite, solange die Firewall an ist: Füge dort Netze hinzu oder nimm sie heraus,
+immer als Auftrag mit Vorschau. Hinein kommt dann nur, was du hinzufügst; ein Netz ohne
+Zugriff, aus dem jemand kam, wird mit dem Grund vorgeschlagen. Das Netz, aus dem du gerade
+arbeitest, und eines, aus dem OpsTend die Hosts erreicht, kannst du nicht herausnehmen. Ein
+Knoten hat keine eigene Liste und nimmt die des Rechenzentrums. Der Schritt zeigt auch, was
+die Hosts außer OpsTend anbieten und von wo es erreichbar bleibt.
+
+Über die API sind das `management` und `management_remove` einer Firewall-Änderung
+([Referenz](../reference/api.md)).
+
 ## Lokales KI-Modell ersetzen
 
 Welche Modelle eine Engine laden kann, steht in der Modelltabelle der laufenden

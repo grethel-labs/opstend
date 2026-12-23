@@ -315,7 +315,7 @@ def describe(services: list[Service]) -> list[str]:
     lines = [
         tr(
             "The host serves more than OpsTend. These ports stay reachable from where they are "
-            "reachable today; name a port in `services` to narrow it or close it:"
+            "reachable today; ask Zorec to narrow one to some networks or to close it:"
         )
     ]
     for svc in services:

@@ -24,12 +24,13 @@ management access stays open before.
 
 from __future__ import annotations
 
+import ipaddress
 import re
 from dataclasses import dataclass, field
 from typing import Any, Literal
 from urllib.parse import quote
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field
 
 from opstend.adapters.proxmox import Proxmox
 from opstend.i18n import tr
@@ -80,6 +81,32 @@ _FREE = re.compile(r"[^\x00-\x1f\x7f]{0,200}")
 
 class ChangeError(ValueError):
     """The request is not a valid change (said in OpsTend's words)."""
+
+
+def network(value: str) -> str:
+    """An address or network a person typed, as a network. What is none is refused: left
+    out in silence it would cut off whoever counted on it."""
+    try:
+        found = ipaddress.ip_network(value.strip(), strict=False)
+    except ValueError:
+        raise ChangeError(
+            tr("{address} is not an address or network.", address=value.strip()[:60])
+        ) from None
+    if found.prefixlen == 0:  # Proxmox takes no such entry in an IP set
+        raise ChangeError(
+            tr("{address} is every address there is. Name the networks you mean.", address=found)
+        )
+    return str(found)
+
+
+def elsewhere() -> ChangeError:
+    """Networks named where no list of them is kept: said, not passed over in silence."""
+    return ChangeError(
+        tr(
+            "Which networks keep access is decided for the datacenter, not here: Systems → "
+            "Proxmox clusters, “Who keeps access”."
+        )
+    )
 
 
 def clean_rule(rule: dict[str, Any]) -> dict[str, Any]:
@@ -154,24 +181,24 @@ class Change(BaseModel):
     groups: dict[str, list[dict[str, Any]] | None] = Field(default_factory=dict, max_length=50)
     # The first enabling: seconds OpsTend has to confirm before the host takes it back.
     deadline: int | None = Field(default=None, ge=0, le=3600)
-    # More addresses that must keep reaching the host (the first enabling): the networks
-    # the person works from, say.
+    # More addresses or networks that must keep reaching the hosts (SSH, web interface):
+    # kept in the datacenter's list, at the first enabling and while the firewall is on.
     management: list[str] = Field(default_factory=list, max_length=50)
+    # Networks that no longer need to reach the hosts: taken out of that list.
+    management_remove: list[str] = Field(default_factory=list, max_length=50)
     # The first enabling: what the host serves besides OpsTend stays open from where it is
     # reachable today; a choice narrows one to some networks or closes it.
     services: list[ServiceChoice] = Field(default_factory=list, max_length=200)
 
-    @field_validator("management")
-    @classmethod
-    def _addresses(cls, value: list[str]) -> list[str]:
-        for item in value:
-            if not _ADDRESS.fullmatch(item) or item.startswith("!"):
-                raise ChangeError(tr("{address} is not an address or network.", address=item))
-        return value
-
     def checked(self) -> Change:
         """Validate what pydantic cannot (the shapes inside), once."""
         clean_options(self.scope, self.options)
+        for item in [*self.management, *self.management_remove]:
+            network(item)
+        if self.management_remove and self.scope != "cluster":
+            raise elsewhere()
+        if self.management and self.scope == "guest":
+            raise elsewhere()
         if (self.scope == "cluster") != (self.name == ""):
             raise ChangeError(tr("A node or guest needs a name; the datacenter has none."))
         if (self.scope == "node" and (self.aliases or self.ipsets or self.groups)) or (

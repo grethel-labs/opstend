@@ -257,6 +257,32 @@ card that says what is missing before you can turn it on:
 - **3 votes** (three nodes, or two plus a QDevice – set up the QDevice with `pvecm qdevice`),
 - its disks on **shared storage** or on **ZFS with replication**.
 
+## Who keeps access when the Proxmox firewall is on
+
+**Systems → Proxmox clusters → Firewall → Turn on safely** first shows **Who keeps access**: the
+networks that still reach SSH and the web interface of the Proxmox hosts afterwards, each
+with the reason (somebody signed in to OpsTend or over SSH from there in the last 30 days,
+is connected now, or the hosts are in it). Every other network is closed. Before the preview
+you can add networks:
+
+- what your [network sources](network-sources.md) know and is not in the list yet, with its
+  name; an isolated network is marked as such;
+- any address or network you type. OpsTend does not know the networks a router hands out to
+  people who dial in (remote access from a phone, a WireGuard server): if you want to reach
+  the hosts from there, type that network;
+- a public address, only by typing it. People who came from one are shown, but get no access
+  by themselves.
+
+The list is the datacenter's IP set `opstend-management`. It stays on the same page while the
+firewall is on: add or take out networks there, always as a job with a preview. Then only
+what you add comes in; a network somebody came from without access is offered with the
+reason. You cannot take out the network you work from, nor one OpsTend reaches the hosts
+from. A node has no list of its own and takes the datacenter's. The step also lists what the
+hosts serve besides OpsTend and from where it stays reachable.
+
+Through the API the same is `management` and `management_remove` of a firewall change
+([reference](reference/api.md)).
+
 ## Replacing the local AI model
 
 The models an engine can load are a table of the running installation, kept in the

@@ -2,6 +2,7 @@ import { useState } from "react";
 import { api, type Job } from "../api";
 import { Card, useJobFlow } from "./ui";
 import { useCan, useData, useT } from "../lib";
+import { WhoKeepsAccess } from "./WhoKeepsAccess";
 
 type Rule = { type?: string; action?: string; enable?: number; source?: string; dest?: string; proto?: string; dport?: string; macro?: string; comment?: string };
 type Level = { kind: "cluster" | "node" | "guest"; name: string; label: string; enabled: boolean; policy_in: string; policy_out: string; nic: boolean; rules: Rule[] };
@@ -25,6 +26,8 @@ export function ProxmoxFirewall({ cluster }: { cluster: string }) {
   const [policyIn, setPolicyIn] = useState(keep);
   const [policyOut, setPolicyOut] = useState(keep);
   const [minutes, setMinutes] = useState("5");
+  // What a first enabling asks for: before its preview, who keeps access.
+  const [step, setStep] = useState<Record<string, unknown> | null>(null);
   const [rule, setRule] = useState({ type: "in", action: "ACCEPT", source: "", dest: "", proto: "", dport: "", comment: "" });
   if (error || !data) return null;
   const dc = data.scopes.find((s) => s.kind === "cluster");
@@ -42,20 +45,23 @@ export function ProxmoxFirewall({ cluster }: { cluster: string }) {
     return body;
   }
   const prepare = (body: Record<string, unknown>) => flow.start(() => api.post<Job>(`/api/proxmox/firewall/${encodeURIComponent(cluster)}/jobs`, body));
+  const list = `pve-access-${cluster}`;
+  const forFirst = (body: Record<string, unknown>) => (first ? setStep(body) : void prepare(body));
   function addRule() {
     const r: Record<string, string> = { type: rule.type, action: rule.action };
     for (const k of ["source", "dest", "proto", "dport", "comment"] as const) if (rule[k]) r[k] = rule[k];
-    prepare(change({ add_rules: [r] }));
+    forFirst(change({ add_rules: [r] }));
   }
   const nothing = enable === keep && policyIn === keep && policyOut === keep;
 
   return (
+    <>
     <Card title={t("Firewall")} sub={t("What OpsTend reads from Proxmox. Every change is a preview that you approve first.")}>
       {data.gaps.length > 0 && <div className="banner warn small">{t("Parts that could not be read: {parts}", { parts: data.gaps.join(", ") })}</div>}
       {dc && !dc.enabled && (
         <div className="banner warn small row between" data-testid="firewall-off">
           <span>{t("The datacenter firewall is off, so no rule of any level is applied.")}</span>
-          {canAct && <button className="btn small primary" disabled={flow.busy} onClick={() => prepare({ scope: "cluster", name: "", options: { enable: 1 } })}>{t("Turn on safely")}</button>}
+          {canAct && <button className="btn small primary" disabled={flow.busy} onClick={() => setStep({ scope: "cluster", name: "", options: { enable: 1 } })}>{t("Turn on safely")}</button>}
         </div>
       )}
       <div className="table-wrap" tabIndex={0}>
@@ -94,7 +100,7 @@ export function ProxmoxFirewall({ cluster }: { cluster: string }) {
               </>
             )}
             {first && <label className="small">{t("Minutes to confirm")} <input className="field" style={{ width: 70 }} type="number" min={1} max={60} value={minutes} onChange={(e) => setMinutes(e.target.value)} /></label>}
-            <button className="btn" disabled={nothing || flow.busy} onClick={() => prepare(change())}>{t("Preview")}</button>
+            <button className="btn" disabled={nothing || flow.busy} onClick={() => forFirst(change())}>{t("Preview")}</button>
           </div>
           {first && <p className="small muted">{t("The first time, OpsTend keeps the web interface and its own ports open and the host turns the firewall off again by itself unless OpsTend confirms in time.")}</p>}
           <div className="row" style={{ marginTop: 8 }}>
@@ -112,5 +118,12 @@ export function ProxmoxFirewall({ cluster }: { cluster: string }) {
       )}
       {flow.dialog}
     </Card>
+    {canAct && step && (
+      <WhoKeepsAccess key={JSON.stringify(step)} id={`${list}-first`} cluster={cluster} change={step} node={step.scope === "node"} busy={flow.busy} onCancel={() => setStep(null)}
+        onDatacenter={() => document.querySelector(`[data-el="${CSS.escape(list)}"]`)?.scrollIntoView({ block: "start" })}
+        onPrepare={(draft) => prepare({ ...step, ...draft })} />
+    )}
+    {canAct && dc?.enabled && <WhoKeepsAccess id={list} cluster={cluster} version={JSON.stringify(data.ipsets["opstend-management"] ?? [])} busy={flow.busy} onPrepare={(draft) => prepare({ scope: "cluster", ...draft })} />}
+    </>
   );
 }

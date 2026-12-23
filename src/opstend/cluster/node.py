@@ -57,6 +57,7 @@ from opstend.disaster import guard as restore_guard
 from opstend.disaster.copies import NAME
 from opstend.i18n import tr
 from opstend.logtext import one_line as _one_line
+from opstend.proxmox import firewall_reach
 from opstend.secrets import KEY_ID, DataKey, offer, open_sealed, seal_for
 from opstend.updates import selfupdate
 
@@ -819,6 +820,12 @@ def cluster_app(rt: Runtime, connections: Connections) -> FastAPI:
             )
         except (RuntimeError, ConnectionError, OSError, httpx.HTTPError) as exc:
             raise HTTPException(502, str(exc)[:500]) from exc
+
+    @app.post(firewall_reach.SIGN_INS)
+    async def sign_ins() -> dict[str, dict[str, str]]:
+        """Where people signed in to OpsTend on this node from, lately: another node asks
+        before it turns a Proxmox firewall on. Not open to nodes that only carry out."""
+        return {"addresses": firewall_reach.signed_in_from(rt.audit)}
 
     from opstend.api import console_api
 
