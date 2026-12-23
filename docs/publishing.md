@@ -340,6 +340,30 @@ to everyone. Only the entry OpsTend runs can do this.
 - Your provider's or your router's firewall must let the public port through to the
   entry's host.
 
+## The list of services to open
+
+`GET /api/web-apps` names every hosted service with a web interface of its own, for a
+start page or for bookmarks. Anyone with the role viewer may read it. A service is
+listed when its adapter says where its pages are (`web`, see the
+[adapter format](reference/adapter.md)) or a published web name leads to it; nothing is
+guessed from a port number.
+
+| Field | Meaning |
+|---|---|
+| `id` | Stays the same while the service exists |
+| `name` | What people call it |
+| `kind` | `application`, or `system-service` for one that fills a slot |
+| `state` | As in the list of applications; a stopped service is listed too |
+| `url` | The published address, or null; a withdrawn name is not given |
+| `local_url` | The address in the local network, or null |
+| `sign_in` | The fleet's sign-in stands before `url` |
+| `site`, `host_name` | Where it runs, or null |
+| `host_down` | Nobody hears from its host, so `state` may be old |
+
+A program that only shows the list needs no more than that: create its API token with
+`POST /api/tokens` and `{"name": "bookmarks", "role": "viewer", "only": "web-apps"}`.
+The token reads this list and nothing else.
+
 ## Withdrawing and removing
 
 **Withdraw** stops serving a name and keeps the entry in the list: the route is removed,

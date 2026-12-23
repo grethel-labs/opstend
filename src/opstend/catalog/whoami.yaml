@@ -5,6 +5,7 @@ description: Tiny web service that shows request details. Useful to test network
 program: {variant: Standard}
 category: tools
 homepage: https://github.com/traefik/whoami
+web: {service: web, port: 80}
 services:
   - name: web
     image: docker.io/traefik/whoami:v1.11

@@ -50,6 +50,7 @@ from opstend import (
     setup,
     tlsgroups,
     vulndata,
+    web_apps,
     webpush,
 )
 from opstend.adapters.runner import Result, Runner
@@ -236,6 +237,7 @@ FEATURES = [
     PROGRAMS_FEATURE,
     SUBSCRIPTION_FEATURE,
     APPLY_FEATURE,
+    web_apps.TOKEN_FEATURE,
     ingress.PROXY_FEATURE,
     HASH_FEATURE,
     entry_paths.FEATURE,

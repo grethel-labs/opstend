@@ -178,6 +178,15 @@ def _kept() -> list[tuple[Callable[[dict[str, Any]], bool], str, Callable[[str],
     ]
 
 
+def silent_hosts(rt: Runtime) -> set[str]:
+    """Hosts whose nodes are all down."""
+    by_host: dict[str, list[str]] = {}
+    for n in rt.fleet().nodes():
+        if n.host_id:
+            by_host.setdefault(n.host_id, []).append(n.state)
+    return {h for h, states in by_host.items() if all(s == NodeState.DOWN for s in states)}
+
+
 def old_nodes(rt: Runtime, feature: str, *, up_only: bool = False) -> list[str]:
     """Nodes that do not know `feature`. Empty in the demo. `up_only` leaves out those that
     are down: for what only the leader carries out."""
