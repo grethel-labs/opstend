@@ -136,7 +136,8 @@ test("300 programs: the list is there quickly and nothing outside the screen is 
   await page.goto("/#/apps");
   await expect(page.getByTestId("program-tile")).toHaveCount(300, { timeout: 15_000 });
   await page.evaluate(() => window.page!.ready());
-  // The pen draws frames after the browser has said what is on screen; wait for the first tile.
+  // `ready` waits for the elements, not for the pen: it draws a frame or more after the browser has
+  // said what is on screen, on Safari after the first rendering of all the tiles. Wait for that.
   const drawn = page.locator('[data-testid="program-tile"][data-drawn]');
   await expect.poll(() => drawn.count()).toBeGreaterThan(0);
   expect(await drawn.count()).toBeLessThan(80);
