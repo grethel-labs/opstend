@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING, Any
 from urllib.parse import quote
 
 from opstend.adapters.proxmox import Proxmox, ProxmoxError
-from opstend.core.jobs import TERMINAL, Context, JobError, JobState
+from opstend.core.jobs import PERSON, TERMINAL, Context, JobError, JobState
 from opstend.core.store import Store
 from opstend.i18n import tr
 from opstend.proxmox import firewall
@@ -56,6 +56,8 @@ class Left:
     ops: list[Op] = field(default_factory=list)
     goes: list[str] = field(default_factory=list)  # a line per entry that is taken away
     stays: list[str] = field(default_factory=list)  # ... that stays, with the reason
+    # What has to stand at a position still, by the path that removes it.
+    at: dict[str, dict[str, Any]] = field(default_factory=dict)
 
 
 def leftover(
@@ -100,7 +102,8 @@ def leftover(
             stays(rule_text(rule), changed)
     for i in sorted(mine, reverse=True):
         left.ops.append(Op("delete", f"{base}/rules/{i}"))
-    left.goes += [rule_text(now.rules[i]) for i in sorted(mine)]
+        left.at[f"{base}/rules/{i}"] = now.rules[i]
+    left.goes += [f"#{i} {rule_text(now.rules[i])}" for i in sorted(mine)]
     rest = [r for i, r in enumerate(now.rules) if i not in mine]
     referring = None if others is None else _names([*rest, *others])
 
@@ -173,9 +176,9 @@ def leftover(
         elif why := in_use(name):
             stays(label, why)
         else:
-            left.ops += [
-                Op("delete", f"{base}/groups/{name}/{i}") for i in reversed(range(len(have_g)))
-            ]
+            for i in reversed(range(len(have_g))):
+                left.ops.append(Op("delete", f"{base}/groups/{name}/{i}"))
+                left.at[f"{base}/groups/{name}/{i}"] = have_g[i]
             left.ops.append(Op("delete", f"{base}/groups/{name}"))
             left.goes.append(label)
 
@@ -252,6 +255,21 @@ async def look(pve: Proxmox, note: dict[str, Any]) -> tuple[Left, bool]:
     return left, effective("cluster", options)
 
 
+async def take(pve: Proxmox, left: Left) -> None:
+    """Make the calls. A rule goes by its position, so what stands there is read right
+    before, and Proxmox gets the digest of that reading: it refuses when anything moved."""
+    for op in left.ops:
+        expected = left.at.get(op.path)
+        if expected is None:
+            await apply(pve, [op])
+            continue
+        listing, pos = op.path.rsplit("/", 1)
+        found = next((r for r in await pve.get(listing) or [] if int(r["pos"]) == int(pos)), None)
+        if found is None or firewall.normal_rule(found) != expected:
+            raise ProxmoxError(f"{listing}: {pos}")
+        await pve.delete(op.path, digest=str(found.get("digest") or ""))
+
+
 def _client(rt: Runtime, cluster: str) -> Proxmox:
     found = rt.proxmox_adapter(cluster)
     if not isinstance(found, Proxmox):
@@ -323,6 +341,9 @@ class FirewallCleanup:
         return [params, store.get(KIND, str(params["note"]))]
 
     async def _left(self, params: dict[str, Any]) -> tuple[dict[str, Any], Left]:
+        # Without the mark the engine would take a policy's or a token's approval.
+        if params.get(PERSON) is not True:
+            raise JobError(tr("Only a person signed in to OpsTend can approve this change."))
         note = self.rt.store.get(KIND, str(params["note"]))
         if note is None:
             raise JobError(tr("Nothing is left of this to take away."))
@@ -351,7 +372,16 @@ class FirewallCleanup:
         if step is not None and step.effect:
             if describe(left, note["cluster"], Place(**note["where"])) != step.effect:
                 raise JobError(tr("The firewall changed after the preview. Create a new preview."))
-        await apply(_client(self.rt, note["cluster"]), left.ops)
+        try:
+            await take(_client(self.rt, note["cluster"]), left)
+        except (ProxmoxError, OSError) as exc:
+            raise JobError(
+                tr(
+                    "The firewall could not be cleaned up, so nothing further was removed: "
+                    "{reason}",
+                    reason=str(exc)[:200],
+                )
+            ) from exc
         return {"taken": left.goes, "kept": left.stays}
 
     async def verify(self, params: dict[str, Any], ctx: Context, result: dict[str, Any]) -> bool:

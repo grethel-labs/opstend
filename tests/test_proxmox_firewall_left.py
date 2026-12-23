@@ -8,8 +8,8 @@ from typing import Any
 
 import pytest
 
-from opstend.core.jobs import JobError, JobState
-from opstend.core.policy import Governor, Policy
+from opstend.core.jobs import ActionRegistry, Engine, Job, JobError, JobState, Step
+from opstend.core.policy import Autonomy, Category, Governor, Policy
 from opstend.proxmox import firewall, firewall_left
 from opstend.proxmox.firewall import Level, Place
 from opstend.selfmanage.reconciler import Observations, Reconciler
@@ -166,6 +166,81 @@ async def test_it_stops_when_the_level_changed_after_the_preview(tmp_path, monke
     house.fake.level("/cluster/firewall").rules.pop()
     done = await cleaned(house, made)
     assert done.state == JobState.FAILED and "changed after the preview" in done.steps[0].error
+
+
+FOREIGN = {"type": "in", "action": "DROP", "proto": "tcp", "dport": "4444", "enable": 1}
+
+
+async def test_a_rule_put_on_top_after_the_preview_stops_it(tmp_path, monkeypatch):
+    house = House(tmp_path)
+    job = await left_behind(house, monkeypatch)
+    made = await proposed(house, job)
+    rules = house.fake.level("/cluster/firewall").rules
+    rules.insert(0, dict(FOREIGN))
+    before = [dict(r) for r in rules]
+    done = await cleaned(house, made)
+    assert done.state == JobState.FAILED and "changed after the preview" in done.steps[0].error
+    assert rules == before and notes(house)
+
+
+async def test_a_rule_put_on_top_while_it_runs_is_never_hit(tmp_path, monkeypatch):
+    """Between reading a position and deleting it: Proxmox refuses by its digest."""
+    house = House(tmp_path)
+    job = await left_behind(house, monkeypatch)
+    made = await proposed(house, job)
+    rules = house.fake.level("/cluster/firewall").rules
+    ours = len(rules)
+
+    def someone_else(level, rest):
+        if rest.startswith("/rules/") and FOREIGN not in level.rules:
+            level.rules.insert(0, dict(FOREIGN))
+
+    house.fake.on_delete.append(someone_else)
+    done = await cleaned(house, made)
+    assert done.state == JobState.FAILED and "nothing further" in done.steps[0].error
+    assert FOREIGN in rules and len(rules) == ours + 1 and notes(house)
+
+
+async def test_no_policy_approves_it(tmp_path, monkeypatch):
+    house = House(tmp_path)
+    job = await left_behind(house, monkeypatch)
+    free = Policy(autonomy={c: Autonomy.AUTO for c in Category})
+    reconciler = Reconciler(Governor(free), house.rt.engine)
+    offers, _ = await firewall_left.survey(house.rt)
+    await reconciler.act(reconciler.propose(Observations(firewall_left=offers)))
+    [made] = [j for j in house.rt.engine.list(open_only=True) if j.id != job]
+    assert made.state == JobState.AWAITING_APPROVAL
+
+
+async def test_without_the_mark_for_a_person_it_is_no_job(tmp_path, monkeypatch):
+    """Asked for by hand without the mark, the engine would take a token's approval."""
+    house = House(tmp_path)
+    job = await left_behind(house, monkeypatch)
+    step = Step(action=firewall_left.ACTION, params={"note": job})
+    with pytest.raises(JobError, match="person"):
+        await house.rt.engine.preview(
+            Job(
+                title="x",
+                target=f"pve:{CLUSTER}",
+                category=Category.NETWORK,
+                steps=[step],
+                requested_by="token:ci",
+            )
+        )
+
+
+async def test_a_node_that_does_not_know_it_loses_nothing(tmp_path, monkeypatch):
+    """Mixed versions: an older leader takes the offer back and keeps the note."""
+    house = House(tmp_path)
+    job = await left_behind(house, monkeypatch)
+    made = await proposed(house, job)
+    older = Engine(house.rt.store, house.rt.audit, ActionRegistry(), writer=house.rt.write)
+    with pytest.raises(JobError):
+        await older.approve(made, "anna", older.get(made).fingerprint, in_person=True)
+    assert older.get(made).state != JobState.FAILED and notes(house)
+    await Reconciler(Governor(Policy()), older).act([])
+    assert older.get(made).state == JobState.CANCELLED and notes(house)
+    assert await proposed(house, job) != made
 
 
 async def test_nothing_left_offers_nothing_and_drops_the_note(tmp_path, monkeypatch):

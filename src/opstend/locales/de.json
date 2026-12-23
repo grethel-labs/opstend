@@ -4000,6 +4000,7 @@
  "The findings shown come from OpsTend's former built-in lookup, which asked osv.dev, the CISA KEV catalog and EPSS directly and is removed. {then}": "Die gezeigten Befunde stammen aus der früheren eingebauten Abfrage von OpsTend, die osv.dev, den CISA-KEV-Katalog und EPSS direkt fragte und entfernt ist. {then}",
  "The firewall change was taken back: {reason}": "Die Änderung an der Firewall wurde zurückgenommen: {reason}",
  "The firewall changed after the preview. Create a new preview.": "Die Firewall hat sich nach der Vorschau geändert. Erstelle eine neue Vorschau.",
+ "The firewall could not be cleaned up, so nothing further was removed: {reason}": "Die Firewall ließ sich nicht aufräumen, deshalb wurde nichts weiter entfernt: {reason}",
  "The firewall did not turn on.": "Die Firewall hat sich nicht eingeschaltet.",
  "The firewall dropped what must get through: {what}.": "Die Firewall hat verworfen, was durchkommen muss: {what}.",
  "The firewall holds this already.": "Die Firewall hat das schon so.",
