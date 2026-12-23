@@ -202,6 +202,26 @@ def test_an_own_service_that_stopped_answering_is_not_saved(web: Any, monkeypatc
     assert web.rt.store.list(settings_change.WAITING) == []
 
 
+def test_another_key_that_could_not_be_tried_leaves_the_one_in_use(
+    web: Any, monkeypatch: Any
+) -> None:
+    saved(web, web.put(OWN, json=SERVICE))
+    before = web.rt.store.get("secret", vulndata.KEY)
+    answers = vulndata.test
+
+    async def fine(*_a: Any, **_k: Any) -> dict[str, Any]:
+        return {"ok": True}
+
+    monkeypatch.setattr(vulndata, "test", fine)
+    job = waits(web, web.put(OWN, json={**SERVICE, "key": "k" * 30}))
+    monkeypatch.setattr(vulndata, "test", answers)  # the service does not know that key
+    assert approve(web, job)["state"] == "failed"
+    now = web.get("/api/vulnerability-data").json()
+    assert (now["provider"], now["address"]) == ("external", SERVICE["address"])
+    assert web.rt.store.get("secret", vulndata.KEY) == before
+    assert web.rt.vault.reveal(vulndata.KEY) == KEY
+
+
 def test_checking_a_change_asks_no_server(web: Any, service: Any) -> None:
     """Operators may check: it must not let them reach addresses through OpsTend."""
     saved(web, web.put(OWN, json=SERVICE))
