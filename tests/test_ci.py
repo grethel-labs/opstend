@@ -260,20 +260,23 @@ RETRY = ROOT / "scripts/ci/retry.sh"
 
 
 def retried(tmp_path, script, limit=2, attempts=3):
-    """Run retry.sh around a shell snippet; `$n` is how often it has run (counted in a file)."""
+    """Run retry.sh around a shell snippet; `$n` is how often it has run.
+
+    Every run leaves a file of its own, so a run that is stopped at its limit cannot take
+    the count with it (a single counter file is emptied before it is written)."""
     import subprocess
 
-    body = f"n=$(($(cat {tmp_path}/n 2>/dev/null || echo 0) + 1)); echo $n > {tmp_path}/n; {script}"
+    body = f": > {tmp_path}/run.$$; set -- {tmp_path}/run.*; n=$#; {script}"
     done = subprocess.run([str(RETRY), str(limit), str(attempts), "sh", "-c", body],
                           env={"PATH": "/usr/bin:/bin", "RETRY_PAUSE": "0"}, capture_output=True,
                           text=True, check=False, timeout=60)  # fmt: skip
-    return done, int((tmp_path / "n").read_text())
+    return done, len(list(tmp_path.glob("run.*")))
 
 
 def test_a_hanging_step_is_stopped_and_tried_again(tmp_path):
     done, runs = retried(tmp_path, '[ "$n" -ge 2 ] && exit 0; sleep 30')
     assert done.returncode == 0, done.stdout + done.stderr
-    assert runs == 2
+    assert runs == 2, done.stdout + done.stderr
     assert "Attempt 1 of 3" in done.stdout and "ran into its limit of 2 seconds" in done.stdout
 
 
