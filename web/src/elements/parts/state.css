@@ -10,8 +10,6 @@
 .pill.info { color: var(--look-info); }
 .pill.info::before { content: "→"; content: "→" / ""; }
 .pill.plain::before, .pill.signed::before { display: none; }
-.badge { min-width: 22px; padding: 0 6px; border-radius: 99px; background: var(--look-bad-soft); color: var(--look-bad); font-size: 0.8125rem; font-weight: 700; text-align: center; line-height: 22px; }
-.badge.soft { background: rgb(255 255 255 / 14%); color: var(--nav-fg); }
 .chip { display: inline-block; padding: 2px 10px; border-radius: 99px; font-weight: 600; }
 /* one that leads somewhere */
 a.chip { display: inline-flex; align-items: center; min-height: 44px; padding-inline: 14px; }

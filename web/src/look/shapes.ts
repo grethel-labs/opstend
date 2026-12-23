@@ -19,9 +19,9 @@ export const SHAPES = {
   pill: (g, w, h, o) => [g.path(rounded(2, 2, w - 4, h - 4, h), o)],
   circle: (g, w, h, o) => [g.ellipse(w / 2, h / 2, w - 3, h - 3, o)],
   /** The divider under a row. */
-  row: (g, w, h, o) => [g.line(0, h - 1, w, h - 1, o)],
+  row: (g, w, h, o) => [g.line(4, h - 1, w - 4, h - 1, o)],
   /** The edge above a bar at the bottom. */
-  top: (g, w, _h, o) => [g.line(0, 1, w, 1, o)],
+  top: (g, w, _h, o) => [g.line(4, 1, w - 4, 1, o)],
   /** The edge beside the navigation. */
   side: (g, w, h, o) => [g.line(w - 1, 0, w - 1, h, o)],
   /** The stroke under the chosen tab: there and back. */

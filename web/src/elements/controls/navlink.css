@@ -1,0 +1,7 @@
+.navi { --rf: var(--look-soft); position: relative; display: flex; align-items: center; gap: 12px; min-height: 46px; padding: 6px 10px; color: var(--look-fg); font: 400 1.125rem/1.25 var(--look-hand); }
+.navi:hover { text-decoration: underline wavy var(--look-accent) 1.5px; text-underline-offset: 5px; }
+.navi > svg { flex: none; }
+.navi-name { flex: 1; min-width: 0; }
+.navi > .sketch { animation: look-in var(--t-slow) var(--e-out) both; }
+.count { display: inline-grid; place-items: center; min-width: 22px; height: 22px; padding: 0 6px; border-radius: 99px; background: var(--look-accent); color: var(--look-on-accent); font: 400 0.875rem/1 var(--look-hand); }
+@media (forced-colors: active) { .navi[aria-current="page"] { outline: 2px solid Highlight; outline-offset: -2px; } .count { border: 1px solid CanvasText; } }
