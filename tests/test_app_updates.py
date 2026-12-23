@@ -19,6 +19,7 @@ from opstend.workloads.plan import podman_plan
 from opstend.workloads.registry import RegistryError, image_parts
 from opstend.workloads.update_ops import UpdateOps
 from opstend.workloads.updates import AppUpdates, Failure, ImageUpdate, newer
+from settings_jobs import settled
 from test_backups import Machine, app, at, cluster, puller, sides
 
 D = "sha256:" + "a" * 64
@@ -488,7 +489,8 @@ def test_only_offered_versions_can_be_installed():
         )
         assert ok.status_code == 200 and "copy of its data" in ok.json()["title"]
         r = client.put("/api/workloads/kuma/update-policy", json={"updates": "off"})
-        assert r.json()["policy"] == "off"
+        settled(client, r)
+        assert client.get("/api/workloads/kuma/updates").json()["policy"] == "off"
 
 
 # --- settings and commands ---------------------------------------------------------------

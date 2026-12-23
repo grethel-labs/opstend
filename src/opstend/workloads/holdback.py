@@ -178,14 +178,17 @@ def _kept() -> list[tuple[Callable[[dict[str, Any]], bool], str, Callable[[str],
     ]
 
 
-def old_nodes(rt: Runtime, feature: str) -> list[str]:
-    """Nodes that do not know `feature`. Empty in the demo."""
+def old_nodes(rt: Runtime, feature: str, *, up_only: bool = False) -> list[str]:
+    """Nodes that do not know `feature`. Empty in the demo. `up_only` leaves out those that
+    are down: for what only the leader carries out."""
     if rt.demo:
         return []
     return sorted(
         n.name
         for n in rt.fleet().nodes()
-        if NodeState(n.state) != NodeState.LEFT and feature not in n.features
+        if NodeState(n.state) != NodeState.LEFT
+        and not (up_only and NodeState(n.state) == NodeState.DOWN)
+        and feature not in n.features
     )
 
 

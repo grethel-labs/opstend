@@ -537,6 +537,10 @@
    "required": [],
    "body": []
   },
+  "GET /api/settings/index": {
+   "required": [],
+   "body": []
+  },
   "GET /api/storage": {
    "required": [],
    "body": []
@@ -876,6 +880,14 @@
     "search"
    ]
   },
+  "MCP list_settings": {
+   "required": [],
+   "body": [
+    "app",
+    "limit",
+    "search"
+   ]
+  },
   "MCP list_systems": {
    "required": [],
    "body": [
@@ -1122,6 +1134,14 @@
     "authority",
     "check",
     "id"
+   ]
+  },
+  "MCP prepare_setting": {
+   "required": [
+    "body:changes"
+   ],
+   "body": [
+    "changes"
    ]
   },
   "MCP prepare_update_review": {
@@ -2339,6 +2359,20 @@
     "code",
     "password",
     "username"
+   ]
+  },
+  "POST /api/settings/changes": {
+   "required": [],
+   "body": [
+    "changes",
+    "secrets"
+   ]
+  },
+  "POST /api/settings/changes/check": {
+   "required": [],
+   "body": [
+    "changes",
+    "secrets"
    ]
   },
   "POST /api/setup": {

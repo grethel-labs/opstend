@@ -910,6 +910,41 @@ TOOLS: tuple[Tool, ...] = (
         changes=True,
         host_access=True,
     ),
+    # -- settings -------------------------------------------------------------
+    Tool(
+        "list_settings",
+        "List settings",
+        "Every setting of OpsTend and its machines, or with `app` those of one application "
+        "(updates, backups, recovery and what its adapter offers): id, name, what it does, "
+        "possible values, the value that holds and the role that may change it. `hidden`: "
+        "the value is for administrators; secrets are never shown. Narrow it with search.",
+        "GET",
+        "/api/settings/index",
+        params={"app": _id("application")},
+        items="",
+    ),
+    Tool(
+        "prepare_setting",
+        "Prepare a change of settings",
+        "Prepare one job that changes the named settings; its preview shows every value "
+        "before and after, and a person approves it. Take ids and possible values from "
+        "list_settings. Settings with `by` person cannot be changed like this: name their "
+        "page instead. Settings of an application (`apps/<id>/config/...`) go in a call of "
+        "their own.",
+        "POST",
+        "/api/settings/changes",
+        params={
+            "changes": {
+                "type": "object",
+                "minProperties": 1,
+                "description": 'The id of each setting with its new value, as {"catalog/look-hours": 12}.',
+            }
+        },
+        required=("changes",),
+        role=Role.OPERATOR,
+        changes=True,
+        check="/api/settings/changes/check",
+    ),
     # -- the assistant --------------------------------------------------------
     Tool(
         "ask_zorec",

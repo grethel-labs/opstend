@@ -105,6 +105,7 @@ GROUPS = [
     ("Subscriptions", ("/api/subscriptions",)),
     ("Vulnerability data", ("/api/vulnerability-data",)),
     ("Backups outside the fleet", ("/api/offsite", "/api/storage")),
+    ("Settings", ("/api/settings/",)),
     ("Overview and events", ("/api/overview", "/api/events", "/api/stream")),
     ("Adding hosts", ("/api/onboarding", "/api/integrations")),
     ("Cluster", ("/api/cluster", "/api/island", "/api/core")),

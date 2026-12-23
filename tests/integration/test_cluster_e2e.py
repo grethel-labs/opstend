@@ -49,6 +49,19 @@ def free_port() -> int:
     raise AssertionError("no free port")
 
 
+def switch_off(client: httpx.Client, policy: dict) -> bool:
+    """Take the kill switch off: a job, which a person approves. True once it is off."""
+    answer = client.put("/api/policy", json={**policy, "kill_switch": False})
+    if answer.status_code == 202:
+        job = answer.json()["job"]
+        client.post(f"/api/jobs/{job['id']}/approve", json={"fingerprint": job["fingerprint"]})
+        for _ in range(100):
+            if client.get(f"/api/jobs/{job['id']}").json()["job"]["state"] == "succeeded":
+                break
+            time.sleep(0.1)
+    return client.get("/api/policy").json()["kill_switch"] is False
+
+
 def tls(dir: Path) -> tuple[str, str]:
     key = ec.generate_private_key(ec.SECP256R1())
     name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "localhost")])
@@ -254,9 +267,8 @@ def test_three_nodes_join_and_survive_leader_loss(tmp_path):
             if original["slot"] in {"directory", "secrets", "vulnerability-data"}:
                 assert slots[original["slot"]]["provider"] == original["provider"]
                 assert slots[original["slot"]]["applications"] == original["applications"]
-        policy["kill_switch"] = False
         # Right after an election the first write may wait for the new term to commit.
-        until(lambda: leader.client.put("/api/policy", json=policy).status_code == 200, 30)
+        until(lambda: switch_off(leader.client, policy), 30)
     finally:
         for n in nodes:
             n.stop()
@@ -312,8 +324,7 @@ def test_two_nodes_the_older_works_alone_the_newer_waits_for_a_person(tmp_path):
         assert a.client.put("/api/policy", json=policy).status_code == 200
         time.sleep(15)  # longer than a voter may be silent (RaftConfig.silent_after)
         assert a.cluster()["raft"]["quorum"] is True
-        policy["kill_switch"] = False
-        assert a.client.put("/api/policy", json=policy).status_code == 200
+        assert switch_off(a.client, policy)
         b.start()
         b.wait()
         b.login()
@@ -574,8 +585,7 @@ def test_certificates_renew_the_ca_spreads_and_a_removed_node_is_locked_out(tmp_
                 assert "removed" in response.json()["detail"]
         # The removed machine learns it, and the rest carries on without it.
         until(lambda: c.client.get("/api/session").json().get("removed") is True, 60)
-        policy["kill_switch"] = False
-        assert a.client.put("/api/policy", json=policy).status_code == 200
+        assert switch_off(a.client, policy)
     finally:
         for n in nodes:
             n.stop()
@@ -801,8 +811,7 @@ def test_a_controller_without_its_vote_comes_back_from_a_snapshot_and_catches_up
         assert now["quorum"] and node_id not in now["voters"] and now["leader"] != node_id
         assert raft["role"] == "follower" and raft["leader"] == now["leader"]
         # Decisions made after its return reach it too.
-        policy["kill_switch"] = False
-        assert a.client.put("/api/policy", json=policy).status_code == 200
+        assert switch_off(a.client, policy)
         until(lambda: target.client.get("/api/policy").json()["kill_switch"] is False, 30)
         after = (target.dir / "log").read_text()[log_start:]
         assert "Traceback" not in after, after[-3000:]

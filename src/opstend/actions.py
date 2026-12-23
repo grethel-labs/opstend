@@ -262,6 +262,8 @@ VULNERABILITY_UNDO = {
 # jobs would skip those checks, so `POST /api/jobs` refuses them.
 OWN_ENDPOINT = frozenset(
     {
+        "settings.change",  # POST /api/settings/changes and the PUT of each page
+        "settings.change_app",
         "subscriptions.vault.connect",  # PUT /api/subscriptions/vault
         "subscriptions.vault.disconnect",
         "adapter.build",
@@ -339,6 +341,7 @@ OWN_ENDPOINT = frozenset(
 # Only administrators may approve these, whoever prepared them.
 ADMIN_ONLY = frozenset(
     {
+        "settings.change",
         "subscriptions.vault.connect",  # PUT /api/subscriptions/vault
         "subscriptions.vault.disconnect",
         "cluster.add_node",

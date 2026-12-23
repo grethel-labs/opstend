@@ -1,0 +1,478 @@
+"""Changing settings of OpsTend, as a job a person approves.
+
+A step holds the settings of one group (`opstend.settings_index`) with their new values,
+and nothing else of the group: two waiting jobs for different settings do not disturb each
+other. The preview shows every value before and after; when one of them changed since, the
+approval is refused, as for any job.
+
+Everybody who is signed in reads a job's parameters, so a secret is not among them, nor a
+value only administrators see (`Setting.private`): it waits sealed with the cluster's data
+key in a document of its own (`WAITING`), and that goes when the job ends, however it ends.
+
+The policy never approves these jobs: they can change the policy.
+"""
+
+from __future__ import annotations
+
+import copy
+import json
+import re
+import secrets
+from collections.abc import Iterable
+from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta
+from typing import TYPE_CHECKING, Any, cast
+
+from pydantic import ValidationError
+
+from opstend.core.jobs import PERSON, TERMINAL, Context, Job, JobError, JobState, Kept, Step
+from opstend.i18n import joined, tr
+from opstend.settings_index import (
+    CHANGE,
+    CHANGE_APP,
+    GROUPS,
+    Doc,
+    Group,
+    Kind,
+    Refused,
+    Saving,
+    Setting,
+    place_of,
+    unknown,
+)
+from opstend.workloads.holdback import HeldBack, old_nodes
+
+if TYPE_CHECKING:
+    from opstend.runtime import Runtime
+
+FEATURE = "settings-job"
+WAITING = "settings_waiting"  # store: a value of a job that waits, sealed
+SEALED = ("private", "secrets")  # parts of a step whose values wait there
+PARTS = ("set", *SEALED, "clear")
+BEING_MADE = timedelta(minutes=5)  # a value this young may not have its job yet
+LONGEST = 500  # characters of one value in a preview
+
+
+@dataclass
+class Change:
+    """What is to change in one group."""
+
+    group: Group
+    subject: str
+    old: Doc
+    new: Doc
+    values: Doc = field(default_factory=dict)  # setting -> value
+    secrets: dict[str, str] = field(default_factory=dict)  # setting -> secret; "" removes it
+    person: bool = False  # only a signed-in person may approve it
+
+
+# -- what is asked for ------------------------------------------------------------------
+
+
+def _said_wrong(exc: ValidationError, settings: list[Setting]) -> Refused:
+    """The first thing wrong, with the name of its setting."""
+    first = exc.errors()[0]
+    at = tuple(str(x) for x in first["loc"])
+    about = next((s for s in settings if s.at and s.at == at[: len(s.at)]), None)
+    text = str(first["msg"]).removeprefix("Value error, ")
+    return Refused(tr("{group}: {name}", group=about.name, name=text) if about else text)
+
+
+def _within(s: Setting, value: Any) -> None:
+    """The limits the list names. The models behind it check the rest."""
+    limits, why = s.limits, ""
+    options = [o["value"] for o in limits.get("options") or []]
+    if s.kind is Kind.YES_NO and not isinstance(value, bool):
+        why = tr("Yes or no (true or false) is needed.")
+    elif s.kind is Kind.NUMBER and value is None:
+        why = "" if limits.get("empty") else tr("A number is needed.")
+    elif s.kind is Kind.NUMBER:
+        low, high = limits.get("min"), limits.get("max")
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            why = tr("A number is needed.")
+        elif low is not None and value < low:
+            why = tr("At least {low} is needed.", low=low)
+        elif high is not None and value > high:
+            why = tr("At most {high} is possible.", high=high)
+    elif s.kind is Kind.CHOICE and value not in options:
+        why = tr("“{value}” is not possible. Choose one of: {options}.", value=str(value)[:200],
+                 options=", ".join("null" if o is None else str(o) for o in options))  # fmt: skip
+    elif s.kind is Kind.LIST and value not in limits.get("words", []):
+        if not isinstance(value, list):
+            why = tr("A list is needed.")
+        elif options and (wrong := [str(v) for v in value if v not in options]):
+            why = tr("Not possible: {values}.", values=", ".join(wrong)[:200])
+    if why:
+        raise Refused(tr("{group}: {name}", group=s.name, name=why))
+
+
+def _checked(rt: Runtime, group: Group, subject: str, doc: Doc) -> Doc:
+    try:
+        return group.check(rt, subject, doc)
+    except ValidationError as exc:
+        raise _said_wrong(exc, group.settings(rt, subject, group.read(rt, subject))) from exc
+
+
+def compared(
+    rt: Runtime, group: Group, subject: str, doc: Doc, given: dict[str, str] | None = None
+) -> Change:
+    """What a whole document, as the earlier `PUT`s take it, changes."""
+    old, new = group.read(rt, subject), _checked(rt, group, subject, doc)
+    found = [s for s in group.settings(rt, subject, new) if s.at]
+    values = {s.id: s.of(new) for s in found if s.of(new) != s.of(old)}
+    return Change(group, subject, old, new, values, _secrets(rt, group, new, subject, given or {}))
+
+
+def asked(rt: Runtime, values: Doc, given: dict[str, str]) -> list[Change]:
+    """What single settings, named by their ids, change."""
+    places: dict[tuple[str, str], tuple[Doc, dict[str, str]]] = {}
+    for key in [*values, *given]:
+        group, subject = place_of(rt, key)
+        if group.gate == "person":
+            raise Refused(tr("Only a person changes this, on its page."), 403)
+        mine = places.setdefault((group.key, subject), ({}, {}))
+        if key in values:
+            mine[0][key] = values[key]
+        else:
+            mine[1][key] = given[key]
+    out = []
+    for (name, subject), (wanted, typed) in places.items():
+        group = GROUPS[name]
+        old = group.read(rt, subject)
+        known = {s.id: s for s in group.settings(rt, subject, old)}
+        doc = copy.deepcopy(old)
+        for key, value in wanted.items():
+            if (s := known.get(key)) is None:
+                raise unknown(key)
+            if s.kind is Kind.SECRET:
+                raise Refused(tr("Only a person types a secret, on its page."), 403)
+            _within(s, value)
+            s.put(doc, value)
+        new = _checked(rt, group, subject, doc)
+        # As stored: an address without its last slash, a day by its short name.
+        changed = {k: known[k].of(new) for k in wanted if known[k].of(new) != known[k].of(old)}
+        out.append(
+            Change(group, subject, old, new, changed, _secrets(rt, group, new, subject, typed))
+        )
+    return [c for c in out if c.values or c.secrets]
+
+
+def _secrets(
+    rt: Runtime, group: Group, doc: Doc, subject: str, given: dict[str, str]
+) -> dict[str, str]:
+    kinds = {s.id: s.kind for s in group.settings(rt, subject, doc)}
+    out = {}
+    for key, value in given.items():
+        if kinds.get(key) is not Kind.SECRET:
+            raise unknown(key)
+        if value:
+            group.seal_ready(rt, key)
+        if value or group.held(rt, key):
+            out[key] = value
+    return out
+
+
+# -- what it says -----------------------------------------------------------------------
+
+
+def said(s: Setting, value: Any) -> str:
+    """A value as its setting shows it."""
+    if isinstance(value, bool):
+        return tr("yes") if value else tr("no")
+    for option in s.limits.get("options") or []:
+        if option["value"] == value:
+            return cast(str, option["label"])
+    if value in (None, "", []):
+        return tr("empty")
+    if isinstance(value, list):
+        return ", ".join(str(v) for v in value)[:LONGEST]
+    return str(value)[:LONGEST]
+
+
+def _objects(old: Any, new: Any) -> list[str]:
+    """A list of objects with ids: which come, go or change, and in what."""
+    had, has = ({str(o["id"]): o for o in x or []} for x in (old, new))
+    out: list[str] = []
+    for key in dict.fromkeys([*had, *has]):
+        a, b = had.get(key, {}), has.get(key, {})
+        name = str((b or a).get("label") or key)
+        shown = "; ".join(
+            f"{k}: {json.dumps(a.get(k), ensure_ascii=False)} → {json.dumps(b.get(k), ensure_ascii=False)}"
+            if a and b
+            else f"{k}: {json.dumps(b.get(k), ensure_ascii=False)}"
+            for k in b
+            if a.get(k) != b.get(k)
+        )[:LONGEST]
+        if not b:
+            out.append(tr("{name} is removed", name=name))
+        elif not a:
+            out.append(tr("{name} is added ({details})", name=name, details=shown))
+        elif shown:
+            out.append(tr("{name} changes ({details})", name=name, details=shown))
+    if not out and old != new:
+        out.append(tr("another order"))
+    return out
+
+
+def _beginning(value: Any) -> str:
+    """Of a private value, enough to recognise it: the server of an address, else four
+    characters, and of a short one none."""
+    text = str(value)
+    server = re.match(r"https?://[^/?#@]+(?=[/?#]|$)", text)
+    shown = server.group() if server else text[: 4 if len(text) > 8 else 0]
+    return shown if server and text.rstrip("/") == shown else shown + "…"
+
+
+def lines(rt: Runtime, c: Change) -> list[str]:
+    """Every value before and after, and which secrets change."""
+    known = {s.id: s for s in c.group.settings(rt, c.subject, c.old)}
+    # With what the change adds: a new model source and its key are named by it.
+    known |= {s.id: s for s in c.group.settings(rt, c.subject, c.new)}
+    out: list[str] = []
+    for key, value in c.values.items():
+        s, before = known[key], known[key].of(c.old)
+        if s.limits.get("items") == "object":
+            out += [tr("{group}: {name}", group=s.name, name=x) for x in _objects(before, value)]
+            continue
+        a, b = (_beginning(v) if s.private and v else said(s, v) for v in (before, value))
+        out.append(tr("{setting}: {before} → {after}", setting=s.name, before=a, after=b))
+    for key, typed in c.secrets.items():
+        text = "{setting}: a new value, not shown" if typed else "{setting}: is removed"
+        out.append(tr(text, setting=known[key].name))
+    return out
+
+
+# -- the job ----------------------------------------------------------------------------
+
+
+def _held_back(rt: Runtime) -> None:
+    if old := old_nodes(rt, FEATURE, up_only=True):
+        raise HeldBack(
+            tr(
+                "Update OpsTend on these nodes first: {names}. An older version could not "
+                "carry out a change of settings.",
+                names=", ".join(old),
+            )
+        )
+
+
+async def _parameters(rt: Runtime, c: Change, staged: list[str]) -> dict[str, Any]:
+    """What the job holds for everybody to read; the rest waits sealed (`staged`)."""
+
+    async def seal(value: Any) -> str:
+        staged.append(key := secrets.token_hex(12))
+        doc = rt.vault.inside(key, json.dumps(value), "Setting waiting for approval", WAITING)
+        await rt.write({"op": "put", "kind": WAITING, "id": key, "data": doc})
+        return key
+
+    settings = c.group.settings(rt, c.subject, c.new)
+    private = {s.id: s.of(c.old) for s in settings if s.private and s.id in c.values}
+    return {
+        "group": c.group.key,
+        "subject": c.subject,
+        "set": {k: v for k, v in c.values.items() if k not in private},
+        # With the value from before, for the way back: the result of a step is read too.
+        "private": {k: await seal([old, c.values[k]]) for k, old in private.items()},
+        "secrets": {k: await seal(v) for k, v in c.secrets.items() if v},
+        "clear": [k for k, v in c.secrets.items() if not v],
+    }
+
+
+async def prepare(
+    rt: Runtime,
+    changes: Iterable[Change],
+    user: str,
+    *,
+    in_person: bool = False,
+    reviewed: tuple[str, ...] = (),
+) -> Job:
+    """The job for what is to change, waiting for approval."""
+    _held_back(rt)
+    changes = list(changes)
+    await _replace_earlier(rt, user, {k for c in changes for k in [*c.values, *c.secrets]})
+    steps: list[Step] = []
+    staged: list[str] = []
+    try:
+        for c in changes:
+            params = {
+                **await _parameters(rt, c, staged),
+                "in_person": in_person,
+                "reviewed": list(reviewed) if c.group.key == "automation" else [],
+                **({PERSON: True} if c.person else {}),
+            }
+            steps.append(Step(action=c.group.action, params=params))
+        one = len(changes) == 1
+        return await rt.engine.preview(
+            Job(
+                title=tr("Change settings"),
+                category="deploy",
+                target=changes[0].group.target(changes[0].subject) if one else "settings",
+                requested_by=user,
+                steps=steps,
+            )
+        )
+    except Exception:
+        for key in staged:
+            await _drop(rt, key)
+        raise
+
+
+def _settings_of(job: Job) -> set[str]:
+    return {k for s in job.steps for part in PARTS for k in s.params[part]}
+
+
+def _staged(job: Job) -> list[str]:
+    return [str(v) for s in job.steps for p in SEALED for v in s.params[p].values()]
+
+
+def _mine(job: Job) -> bool:
+    return bool(job.steps) and all(s.action in (CHANGE, CHANGE_APP) for s in job.steps)
+
+
+async def _replace_earlier(rt: Runtime, user: str, now: set[str]) -> None:
+    """The same person's waiting job for settings this one changes too, and no others: of
+    two that contradict each other nobody could say which one is meant."""
+    for job in rt.engine.list(open_only=True):
+        if (
+            _mine(job)
+            and job.state == JobState.AWAITING_APPROVAL
+            and job.requested_by == user
+            and _settings_of(job) <= now
+        ):
+            await rt.engine.withdraw(job.id, tr("Replaced by a newer request."))
+
+
+async def at_once(rt: Runtime, changes: list[Change], user: str) -> list[str]:
+    """Save now what holds at once when a person sets it (`Setting.at_once`), and take it
+    out of `changes`: stopping the automation must not wait for anything."""
+    done: list[str] = []
+    for c in changes:
+        known = {s.id: s for s in c.group.settings(rt, c.subject, c.old)}
+        now = {k: v for k, v in c.values.items() if v in known[k].at_once}
+        if not now:
+            continue
+        doc = copy.deepcopy(c.old)
+        for key, value in now.items():
+            known[key].put(doc, value)
+            del c.values[key]
+        await c.group.save(rt, c.subject, c.old, doc, Saving(by=user, in_person=True))
+        c.old = c.group.read(rt, c.subject)
+        done += now
+    changes[:] = [c for c in changes if c.values or c.secrets]
+    return done
+
+
+async def _drop(rt: Runtime, key: str) -> None:
+    if rt.store.get(WAITING, key) is not None:
+        await rt.write({"op": "delete", "kind": WAITING, "id": key})
+
+
+class _Change:
+    category = "deploy"
+    reversible = True
+    take_back_unconfirmed = True  # half a change of settings must not stay
+
+    def __init__(self, rt: Runtime, name: str) -> None:
+        self.rt, self.name = rt, name
+
+    def _change(self, p: dict[str, Any]) -> Change:
+        """The step's change, on what holds now."""
+        rt, group, subject = self.rt, GROUPS[p["group"]], str(p["subject"])
+        if group.action != self.name:
+            raise JobError(f"{group.key} is not changed by {self.name}")
+        try:
+            old = group.read(rt, subject)
+        except Refused as exc:  # the application is gone
+            raise JobError(str(exc)) from exc
+        values = {**p["set"], **{k: self._open(v)[1] for k, v in p["private"].items()}}
+        typed = {k: self._open(v) for k, v in p["secrets"].items()}
+        new, known = copy.deepcopy(old), {s.id: s for s in group.settings(rt, subject, old)}
+        for key, value in values.items():
+            if key not in known:
+                raise JobError(tr("There is no setting {id}.", id=key))
+            known[key].put(new, value)
+        return Change(group, subject, old, new, values, typed | dict.fromkeys(p["clear"], ""))
+
+    def _open(self, staged: str) -> Any:
+        doc = self.rt.store.get(WAITING, staged)
+        if doc is None:
+            raise JobError(tr("The value is no longer there. Enter it again."))
+        return json.loads(self.rt.vault.open(staged, doc["sealed"]))
+
+    def _now(self, c: Change, keys: Iterable[str]) -> Doc:
+        doc = c.group.read(self.rt, c.subject)
+        known = {s.id: s for s in c.group.settings(self.rt, c.subject, doc)}
+        return {k: known[k].of(doc) if k in known else None for k in keys}
+
+    def fingerprint(self, params: dict[str, Any], store: Any) -> Any:
+        try:
+            c = self._change(params)
+            # Whether it is as it was, not the value: everybody reads the fingerprint.
+            private = {k: self._open(v)[0] for k, v in params["private"].items()}
+        except JobError as exc:
+            return str(exc)
+        same = self._now(c, private) == private
+        return [
+            params["set"],
+            self._now(c, params["set"]),
+            same,
+            sorted(c.values),
+            sorted(c.secrets),
+        ]
+
+    async def preview(self, params: dict[str, Any], ctx: Context) -> str:
+        return joined(lines(self.rt, self._change(params)), "; ")
+
+    async def _save(self, c: Change, how: Saving) -> None:
+        try:
+            new = _checked(self.rt, c.group, c.subject, c.new)
+            await c.group.save(self.rt, c.subject, c.old, new, how)
+        except Refused as exc:
+            raise JobError(str(exc)) from exc
+        self.rt.publish({"type": "settings", "group": c.group.key})
+
+    async def run(self, params: dict[str, Any], ctx: Context) -> dict[str, Any]:
+        c = self._change(params)
+        before = self._now(c, params["set"])
+        by = ctx.job.approved_by or ctx.job.requested_by
+        await self._save(c, Saving(by=by, secrets=c.secrets, in_person=params["in_person"],
+                                   reviewed=tuple(params["reviewed"])))  # fmt: skip
+        return {"before": before, "after": self._now(c, params["set"])}
+
+    async def verify(self, params: dict[str, Any], ctx: Context, result: dict[str, Any]) -> bool:
+        c = self._change(params)
+        kept = all(c.group.held(self.rt, k) == bool(v) for k, v in c.secrets.items())
+        return kept and self._now(c, c.values) == c.values
+
+    async def rollback(self, params: dict[str, Any], ctx: Context, result: dict[str, Any]) -> None:
+        c = self._change(params)
+        private = {k: self._open(v)[0] for k, v in params["private"].items()}
+        known = {s.id: s for s in c.group.settings(self.rt, c.subject, c.old)}
+        c.new = copy.deepcopy(c.old)
+        for key, value in {**result.get("before", {}), **private}.items():
+            known[key].put(c.new, value)
+        await self._save(c, Saving(by="opstend"))
+        if c.secrets:
+            raise Kept  # the secret that was there before is not known any more
+
+
+def register(rt: Runtime) -> None:
+    rt.engine.registry.register(_Change(rt, CHANGE))
+    rt.engine.registry.register(_Change(rt, CHANGE_APP))
+
+    async def ended(job: Job) -> None:
+        if job.state in TERMINAL and _mine(job):
+            for staged in _staged(job):
+                await _drop(rt, staged)
+
+    rt.engine.on_change(ended)
+
+
+async def tick(rt: Runtime) -> None:
+    """Now and then on the leader: clear a value no job waits for (a leader that stopped
+    between the two writes). A young one is left: `prepare` writes it before its job."""
+    waiting = {x for j in rt.engine.list(open_only=True) if _mine(j) for x in _staged(j)}
+    for doc in rt.store.list(WAITING):
+        young = datetime.now(UTC) - datetime.fromisoformat(doc["updated_at"]) < BEING_MADE
+        if doc["id"] not in waiting and not young:
+            await _drop(rt, doc["id"])

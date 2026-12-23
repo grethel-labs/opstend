@@ -9,11 +9,12 @@ from typing import TYPE_CHECKING, Any, Literal
 from fastapi import Depends, FastAPI, HTTPException, Request
 from pydantic import BaseModel
 
+from opstend.api import settings_index_api
 from opstend.api.asking import in_person
 from opstend.core.jobs import JobError, NeedsAPerson
 from opstend.i18n import tr
 from opstend.workloads.models import UpdateOptions, UpdatePolicy, Workload
-from opstend.workloads.reviews import rules, settings, store
+from opstend.workloads.reviews import settings, store
 from opstend.workloads.reviews.model import UpdateReview
 from opstend.workloads.reviews.runner import (
     BadTime,
@@ -57,21 +58,12 @@ def routes(
     @app.put("/api/apps/update-default")
     async def change_update_default(
         body: UpdateDefault, request: Request, s: Any = Depends(admin)
-    ) -> dict[str, Any]:
-        """Change the rule for new installations; applications keep their own. Only a
-        signed-in person switches `marked_fixes` on."""
-        before = settings.default(rt.store)[1]
-        options = body.options or before
-        rules.allowed(rt, s, body.policy, options, before, in_person=in_person(request, s))
-        for command in settings.commands(body.policy, options):
-            await rt.write(command)
-        rt.audit.record(
-            s.user,
-            "apps.update_default",
-            "apps",
-            detail={"policy": body.policy, "options": options.model_dump()},
-        )
-        return shown()
+    ) -> Any:
+        """Change the rule for new installations; applications keep their own. Prepares a job
+        (`202`). Only a signed-in person switches `marked_fixes` on."""
+        options = body.options or settings.default(rt.store)[1]
+        doc = {"policy": body.policy.value, "options": options.model_dump(mode="json")}
+        return await settings_index_api.replace(rt, request, s, "updates", doc, shown)
 
     def application(workload_id: str) -> Workload:
         doc = rt.store.get("workload", workload_id)

@@ -1,5 +1,5 @@
-import { useState, type ReactNode } from "react";
-import { api, type Health, type Job } from "../api";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { api, onWaitingChange, type Health, type Job } from "../api";
 import { BigFact, Button, Dialog as Sheet, Link, Meter as FullMeter, Section, State, Tabs as Sides, type ActionResult, type Tone } from "../elements";
 import { go, useIsland, useT, watchLeaving } from "../lib";
 
@@ -142,7 +142,40 @@ export function useJobFlow(after: (job: Job) => string = (job) => `/jobs/${job.i
       )}
     </Sheet>
   );
-  return { start, dialog, busy, blocked };
+  return { start, dialog, busy, blocked, open: job !== null || error !== null };
+}
+
+/** The preview for every call that answers with a job instead of a change (`api.ts`), in one
+ * place: no page says "Saved" while its change only waits. */
+export function WaitingChange() {
+  const t = useT();
+  const asked = useRef<{ id: string; approved?: boolean; done: () => void; fail: (why: Error) => void } | null>(null);
+  const { start, dialog, open } = useJobFlow(() => {
+    if (asked.current) asked.current.approved = true;
+    return window.location.hash.slice(1); // stay on the page
+  });
+  const waits = () => new Error(t("Not changed yet: the job waits under Jobs."));
+  useEffect(() => onWaitingChange((job) => new Promise<void>((done, fail) => {
+    asked.current?.fail(waits());
+    asked.current = { id: job.id, done, fail };
+    void start(async () => job);
+  })));
+  useEffect(() => {
+    const now = asked.current;
+    if (open || !now) return;
+    asked.current = null;
+    if (now.approved) finished(now.id).then((job) => job.state === "succeeded" ? now.done() : now.fail(new Error(job.message)), now.fail);
+    else now.fail(waits());
+  }, [open]);
+  return dialog;
+}
+
+async function finished(id: string): Promise<Job> {
+  for (;;) {
+    const { job } = await api.get<{ job: Job }>(`/api/jobs/${id}`);
+    if (!["scheduled", "running", "verifying"].includes(job.state)) return job;
+    await new Promise((next) => window.setTimeout(next, 400));
+  }
 }
 
 /** `wrap`: the tabs go onto a second line on a narrow screen instead of scrolling out of sight. */

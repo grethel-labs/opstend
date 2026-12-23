@@ -45,6 +45,7 @@ from opstend import (
     model_table,
     notify,
     secretstore,
+    settings_change,
     setup,
     tlsgroups,
     vulndata,
@@ -238,6 +239,7 @@ FEATURES = [
     panel.FEATURE,
     entry_trust.FEATURE,
     firewall_confirm.FEATURE,
+    settings_change.FEATURE,
 ]
 if tlsgroups.hybrid_available():
     FEATURES.append(tlsgroups.FEATURE)
@@ -445,6 +447,7 @@ class Runtime:
         self.registry.register(directory_vm.MakeVm(self))
         core_move.register(self)
         vault_job.register(self)
+        settings_change.register(self)
         self.registry.register(directory_realm.MakeRealm(self))
         self.registry.register(directory_backup.BackUp(self))
         self.registry.register(directory_hosts.Enroll(self))
@@ -1026,6 +1029,8 @@ class Runtime:
         self._tasks.append(asyncio.create_task(self._loop(self._watch_secrets, 15.0)))
         self._tasks.append(asyncio.create_task(self._loop(self._advance_data_key, 2.0)))
         self._tasks.append(asyncio.create_task(self._loop(partial(changes.tick, self), 900.0)))
+        left = partial(settings_change.tick, self)
+        self._tasks.append(asyncio.create_task(self._loop(left, 900.0)))
         self._tasks.append(
             asyncio.create_task(self._loop(self._follow_data_key, 3.0, leader_only=False))
         )

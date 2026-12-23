@@ -7,12 +7,13 @@ from datetime import timedelta
 import pytest
 from fastapi.testclient import TestClient
 
-from opstend import approval_links, notify, webpush
+from opstend import approval_links, notify, settings_change, webpush
 from opstend.api.app import build_app
 from opstend.api.auth import hash_password
 from opstend.config import Config
 from opstend.core.jobs import FunctionAction, Job, JobState, Step
 from opstend.runtime import Runtime
+from settings_jobs import settled
 
 PW = "a long enough password"
 
@@ -34,6 +35,7 @@ def cluster(monkeypatch):
                 {"id": user, "name": user.title(), "role": role, "password": hash_password(PW)},
             )  # fmt: skip
         monkeypatch.setattr(rt, "demo", False)
+        monkeypatch.setattr(settings_change, "old_nodes", lambda *_a, **_k: [])
         monkeypatch.setattr(rt, "fresh", lambda: False)
         boot.rt = rt  # type: ignore[attr-defined]
         yield app, rt, boot.portal  # writes go through the node's own loop (#457)
@@ -60,7 +62,7 @@ def links_on(app, approve_as="otto"):
     boss = signed_in(app, "boss")
     body = {"enabled": True, "kind": "webhook", "url": "https://hooks.example/x",
             "app_url": "https://opstend.example", "approve_links": True, "approve_as": approve_as}  # fmt: skip
-    return boss, boss.put("/api/notifications", json=body)
+    return boss, settled(boss, boss.put("/api/notifications", json=body))
 
 
 def test_a_link_shows_the_change_and_approves_it_once_as_its_account(cluster):
@@ -105,7 +107,7 @@ def test_links_that_must_not_work(cluster):
     boss = signed_in(app, "boss")
     channel = boss.get("/api/notifications").json()
     channel.pop("has_token")
-    off = boss.put("/api/notifications", json={**channel, "approve_links": False})
+    off = settled(boss, boss.put("/api/notifications", json={**channel, "approve_links": False}))
     assert off.status_code == 200, off.text
     assert phone.get(f"/api/approval-links/{good}").status_code == 403
     assert status(good) == 403
@@ -141,7 +143,7 @@ def test_the_message_carries_a_working_link_and_mail_and_push_go_out(cluster, mo
     channel.pop("has_token")
     mail = {**channel, "kind": "email", "smtp_host": "mail.example", "mail_from": "ops@example.org",
             "mail_to": "ada@example.org, bob@example.org", "smtp_user": "ops", "token": "pw"}  # fmt: skip
-    assert boss.put("/api/notifications", json=mail).status_code == 200
+    assert settled(boss, boss.put("/api/notifications", json=mail)).status_code == 200
     job = portal.call(lambda: waiting(rt))
     sent, pushed = [], []
 

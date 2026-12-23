@@ -41,6 +41,17 @@ export class ApiError extends Error {
   }
 }
 
+/** Asks a person about the job a call only prepared; it resolves once the job has run
+ * (`WaitingChange` in components/ui.tsx). */
+type AskAbout = (job: Job) => Promise<void>;
+let askAbout: AskAbout | null = null;
+export function onWaitingChange(ask: AskAbout): () => void {
+  askAbout = ask;
+  return () => {
+    if (askAbout === ask) askAbout = null;
+  };
+}
+
 async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
   if (ONLINE_DEMO) {
     const found = await online.answer(method, path, body);
@@ -67,6 +78,13 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
       ? detail.map((d: { loc?: unknown[]; msg?: string }) => `${(d.loc ?? []).slice(1).join(".")}: ${d.msg ?? ""}`).join("; ")
       : "";
     throw new ApiError(res.status, typeof detail === "string" ? detail : invalid || res.statusText, data ?? undefined);
+  }
+  // Settings change by a job: the caller goes on once it has run, with what holds then.
+  const job = res.headers.get("location");
+  if (res.status === 202 && job?.startsWith("/api/jobs/") && askAbout) {
+    await askAbout((await request<{ job: Job }>("GET", job)).job);
+    const now = res.headers.get("content-location");
+    if (now) return request<T>("GET", now);
   }
   return data as T;
 }

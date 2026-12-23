@@ -141,7 +141,7 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `GET /api/public-entry/routes` | viewer | For a reverse proxy of your own: every host name to serve and the address and port to send its requests to (`scheme`: plain HTTP, or HTTPS where the target answers so with a certificate of its own), who may open it (`access`: address ranges; empty means anyone), the paths the proxy must refuse with everything below them (`blocked_paths`) and the largest upload |
 | `PUT /api/public-entry/{workload_id}/image` | admin | Run an entry from an image of your own, another one, or (empty) the one OpsTend provides again: one job with a preview |
 | `DELETE /api/public-entry/{workload_id}` | admin | Remove an entry OpsTend runs: one job |
-| `PUT /api/public-entry/external` | admin | Say that a reverse proxy of your own is the public entry (or no longer) |
+| `PUT /api/public-entry/external` | admin | Say that a reverse proxy of your own is the public entry (or no longer): prepares a job (`202`) |
 | `POST /api/public-entry/apply` | operator | Check and load the entry's configuration again, and set the firewall rules that belong to it: a job |
 | `GET /api/publications` | viewer | Every public entry: host name, application, who may open it, where its certificate comes from, and what OpsTend last saw (DNS, certificate, requests) |
 | `POST /api/publications` | operator | Publish a port of an application, a virtual machine or container, a host or a private address under a host name: the previewed job, which a person approves |
@@ -262,7 +262,7 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `POST /api/cluster/nodes/{node_id}/remove` | admin | Previews removing a node from the cluster |
 | `POST /api/cluster/tokens` | admin (web app only unless allowed for API tokens) | A one-time connection code for a new node, valid for 30 minutes |
 | `GET /api/policy` | viewer | The automation policy: autonomy per category, budgets, maintenance window, kill switch, and when security updates install (`security_updates`: `timing` is `at_once`, `exploited_at_once` (default) or `in_window`; with `exploited_at_once`, `min_severity` (`high`, `critical`) and `min_epss` (0 to 1) also count as at once, both empty by default) |
-| `PUT /api/policy` | admin (web app only unless allowed for API tokens) | Replace the automation policy |
+| `PUT /api/policy` | admin (web app only unless allowed for API tokens) | Replace the automation policy: prepares a job (`202`) |
 | `POST /api/zorec` | viewer | Ask Zorec |
 | `POST /api/zorec/prepare` | operator | The person pressed a button Zorec offered: prepare that tool's job, as the person |
 | `POST /api/deploy/analyze` | operator | Read a repository (or the given files) and draft how to run it as an isolated application |
@@ -276,7 +276,7 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `POST /api/catalog/published/take` | operator | Add a found service to the catalog as a draft |
 | `POST /api/catalog/published/approve` | admin | Let a newer version of an approved or built-in service replace the version in use, when it did not follow by itself (`follow.state` is `waits`; `follow.reasons` says why: following is off for its source, an image is not signed by its own repository, or it may reach more) |
 | `GET /api/catalog/look` | admin | How often OpsTend looks by itself in the sources and for newer versions of the applications: every `interval_hours` (1 to 24, default 6), or `null` for only when a person asks |
-| `PUT /api/catalog/look` | admin | Set how often OpsTend looks by itself (`interval_hours` 1 to 24, or `null`); `422` outside that range |
+| `PUT /api/catalog/look` | admin | Set how often OpsTend looks by itself (`interval_hours` 1 to 24, or `null`): prepares a job (`202`) |
 | `GET /api/apps/overview` | viewer | Everything the applications page shows, in one answer: each program (adapters of one program from one place) with its variants, its installed applications and sandboxes and the state of each one's update, services the sources offer that nobody took yet (`mark: new`, `found`), when the sources were looked at, and the fleet's default update rule |
 | `GET /api/apps/programs/{program_id}` | viewer | One program as in the overview, with each variant's whole adapter (as `GET /api/catalog/{id}` gives it) under `variants[].definition` |
 | `GET /api/apps/programs/{program_id}/fit` | operator | Which hosts each variant of a program fits on, with its defaults, and why not on the others; `recommended` is the first variant by `order` that fits a host and is no part, or null |
@@ -346,7 +346,7 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `POST /api/approval-links/{token}` | anyone with a signed link | Approve or reject the change of a link, once |
 | `GET /api/zorec/status` | viewer | Whether AI is on, which model answers and what Zorec may do |
 | `GET /api/zorec/settings` | admin | The AI settings (API keys are never returned), provider presets and the permission catalog |
-| `PUT /api/zorec/settings` | admin | Save the AI settings |
+| `PUT /api/zorec/settings` | admin | Change the AI settings: prepares a job (`202`) |
 | `POST /api/zorec/share-typed` | admin | Prepare the job that lets Zorec's language model read what is typed into fields, or that stops it (off by default) |
 | `POST /api/zorec/providers/test` | admin | List models or try a model provider before saving it |
 | `GET /api/zorec/selection` | admin | The state and recent results of the automatic model search |
@@ -400,6 +400,9 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `GET /api/adoptable-guests` | viewer | Proxmox guests OpsTend did not make, that can be taken in as managed nodes |
 | `POST /api/guests/{guest_id}/host-key` | admin | The SSH host key of the guest, to confirm before anything is sent to it |
 | `POST /api/guests/{guest_id}/adopt` | admin | Take a guest in as a node without a vote, trust "managed" |
+| `GET /api/settings/index` | viewer | Every setting of OpsTend and its machines, or with `app` those of one application: `id`, `name`, `help`, `type` (`text`, `number`, `yes-no`, `choice`, `list`, `secret`) with its `limits`, the `value` that holds and its `source`, the `role` that may change it, and `page`, where it is in the web app |
+| `POST /api/settings/changes` | operator | Prepare one job that changes the named settings; its preview shows every value before and after, and a person approves it |
+| `POST /api/settings/changes/check` | operator | Whether `POST /api/settings/changes` would take these `changes`, without preparing anything: `effect` is what the preview would say, empty where your role does not see the values (an administrator has to ask) |
 | `POST /api/guests/{guest_id}/screen` | admin (web app only) | Open a one-time screen session for a Proxmox VM (administrators, in the web app) |
 | `GET /metrics` | viewer | The state of the fleet in the Prometheus text format |
 
@@ -1430,9 +1433,9 @@ Role: **admin**.
 
 ### `PUT /api/public-entry/external`
 
-Say that a reverse proxy of your own is the public entry (or no longer).
-OpsTend then only lists, for each public entry, the host name and where to send
-its requests, and counts those applications as reached from the internet.
+Say that a reverse proxy of your own is the public entry (or no longer): prepares a
+job (`202`). OpsTend then only lists, for each public entry, the host name and where to
+send its requests, and counts those applications as reached from the internet.
 
 Role: **admin**.
 
@@ -2452,6 +2455,60 @@ Body (`RulesBody`):
 | `your_password` | string |  |  |
 | `backup_targets` | list of BackupTarget | **required** |  |
 
+## Settings
+
+### `GET /api/settings/index`
+
+Every setting of OpsTend and its machines, or with `app` those of one application:
+`id`, `name`, `help`, `type` (`text`, `number`, `yes-no`, `choice`, `list`, `secret`)
+with its `limits`, the `value` that holds and its `source`, the `role` that may
+change it, and `page`, where it is in the web app. `hidden`: your role does not see
+the value. A secret has no value here, only `set`. `by` is `person` for what only a
+person changes on that page, not a program; `at_once` names the values that hold at
+once when a person sets them there. Everything else changes with
+`POST /api/settings/changes`.
+
+Role: **viewer**.
+
+| Parameter | In | Type | Required |
+| --- | --- | --- | --- |
+| `app` | query | string |  |
+
+### `POST /api/settings/changes`
+
+Prepare one job that changes the named settings; its preview shows every value
+before and after, and a person approves it. `changes` maps the id of a setting to
+its new value, `secrets` that of a secret to its value (kept sealed until the job
+ends; only from a person signed in to the web app, `403` otherwise). What the adapter
+of an application defines (`apps/<id>/config/<name>`) is tried on a copy of its data
+and goes in a request of its own. Values in `at_once` hold immediately for a person
+in the web app and are named in `applied`; `job` is then what is left, if anything.
+`404`: no such setting, `409`: nothing would change, `422`: not a possible value.
+
+Role: **operator**.
+
+Body (`Changes`):
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `changes` | object |  |  |
+| `secrets` | map to string |  |  |
+
+### `POST /api/settings/changes/check`
+
+Whether `POST /api/settings/changes` would take these `changes`, without preparing
+anything: `effect` is what the preview would say, empty where your role does not see
+the values (an administrator has to ask). Refuses as that call does.
+
+Role: **operator**.
+
+Body (`Changes`):
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `changes` | object |  |  |
+| `secrets` | map to string |  |  |
+
 ## Overview and events
 
 ### `GET /api/overview`
@@ -2899,7 +2956,7 @@ Role: **viewer**.
 
 Which updates of this Linux machine OpsTend installs by itself in the
 maintenance window: `auto` (what suits its distribution), `security`, `all` or
-`manual` (only when a person starts them).
+`manual` (only when a person starts them). Prepares a job (`202`).
 
 Role: **admin**.
 
@@ -3245,8 +3302,8 @@ Role: **viewer**.
 
 ### `PUT /api/apps/update-default`
 
-Change the rule for new installations; applications keep their own. Only a
-signed-in person switches `marked_fixes` on.
+Change the rule for new installations; applications keep their own. Prepares a job
+(`202`). Only a signed-in person switches `marked_fixes` on.
 
 Role: **admin**.
 
@@ -3463,8 +3520,8 @@ Role: **admin**.
 
 ### `PUT /api/catalog/look`
 
-Set how often OpsTend looks by itself (`interval_hours` 1 to 24, or `null`);
-`422` outside that range. Administrators only.
+Set how often OpsTend looks by itself (`interval_hours` 1 to 24, or `null`): prepares
+a job (`202`). `422` outside that range. Administrators only.
 
 Role: **admin**.
 
@@ -3919,7 +3976,8 @@ Role: **viewer**.
 
 ### `PUT /api/workloads/{workload_id}/recovery-policy`
 
-When the host is gone: `ask` (offer another host), `automatic` or `off`.
+When the host is gone: `ask` (offer another host), `automatic` or `off`. Prepares a
+job (`202`).
 
 Role: **operator**.
 
@@ -3986,7 +4044,7 @@ ask), `ask` or `off`. `options` belong to `autonomous`; taking over versions tha
 may do more (`wider_rights`) is an administrator's decision. `marked_fixes` takes
 fixes over although the keyword rules mark a line in their release notes; only a
 signed-in person switches it on (`403` for an AI or a token), anyone with the role
-switches it off.
+switches it off. Prepares a job (`202`).
 
 Role: **operator**.
 
@@ -4004,7 +4062,7 @@ Body (`UpdateRule`):
 ### `PUT /api/workloads/{workload_id}/backup-policy`
 
 How often the application is backed up, how many are kept and how often one is
-test-restored.
+test-restored. Prepares a job (`202`).
 
 Role: **operator**.
 
@@ -4361,7 +4419,8 @@ Role: **operator**.
 
 ### `PUT /api/relocation/settings`
 
-How long the old copy of a moved application is kept (0 to 365 days).
+How long the old copy of a moved application is kept (0 to 365 days). Prepares a
+job (`202`).
 
 Role: **admin**.
 
@@ -4413,6 +4472,7 @@ Role: **viewer**.
 ### `PUT /api/network/modules/router`
 
 Treat a Linux machine OpsTend manages as a router between networks, or no more.
+Prepares a job (`202`, its address in `Location`).
 
 Role: **admin**.
 
@@ -4750,8 +4810,9 @@ Role: **viewer**.
 
 ### `PUT /api/policy`
 
-Replace the automation policy. With an API token only when an administrator
-allowed it (`PUT /api/tokens/settings`).
+Replace the automation policy: prepares a job (`202`). Only the kill switch goes on
+at once when a person switches it on in the web app. With an API token only when an
+administrator allowed it (`PUT /api/tokens/settings`).
 
 Role: **admin (web app only unless allowed for API tokens)**.
 
@@ -4781,8 +4842,8 @@ Role: **operator**.
 
 ### `POST /api/policy/preset`
 
-Apply an automation preset: `careful`, `balanced` or `full`. With an API token
-only when an administrator allowed it (`PUT /api/tokens/settings`).
+Apply an automation preset: `careful`, `balanced` or `full`. Prepares a job (`202`).
+With an API token only when an administrator allowed it (`PUT /api/tokens/settings`).
 
 Role: **admin (web app only unless allowed for API tokens)**.
 
@@ -4803,7 +4864,7 @@ Role: **admin**.
 ### `PUT /api/notifications`
 
 Set up notifications: `kind` is `ntfy` (with `url` and `topic`) or `webhook`.
-`token` is stored encrypted.
+`token` is stored encrypted. Prepares a job (`202`).
 
 Role: **admin**.
 
@@ -4981,8 +5042,9 @@ Role: **admin**.
 
 ### `PUT /api/zorec/settings`
 
-Save the AI settings. New API keys are encrypted. Whether the model may read typed
-text is not one of them: that is changed by a job (`POST /api/zorec/share-typed`).
+Change the AI settings: prepares a job (`202`). New API keys are encrypted. Whether
+the model may read typed text is not one of them: that is changed by a job of its own
+(`POST /api/zorec/share-typed`).
 
 Role: **admin**.
 

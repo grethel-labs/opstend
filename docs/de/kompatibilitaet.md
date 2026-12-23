@@ -66,6 +66,21 @@ seinen Geheimnissen, und jede solche Änderung braucht eine bestätigte Identit�
 einer mit falschem Passwort mit 403. Der Vertragstest meldet das nicht, weil das Feld in
 der Beschreibung der API einen Standardwert hat.
 
+## Einstellungen ändert ein Auftrag
+
+Bis zum 23. Dezember 2026 speicherten die Aufrufe, die Einstellungen ändern, sofort. Jetzt
+bereiten sie einen Auftrag vor: Die Antwort ist `202`, in derselben Form wie bisher mit den
+Werten, die noch gelten, dazu `job` und seine Adresse in `Location`; die Änderung gilt, sobald
+ein Mensch den Auftrag freigegeben hat. `200` heißt, dass nichts wartet: Alles war schon so.
+Den Notschalter in der Web-App einzuschalten wirkt weiterhin sofort. Das betrifft `PUT` auf
+`/api/policy`, `/api/zorec/settings`,
+`/api/notifications`, `/api/apps/update-default`, `/api/catalog/look`,
+`/api/relocation/settings`, `/api/public-entry/external`, `/api/network/modules/router`
+(die Antwort ist eine Liste, den Auftrag nennt also nur `Location`), `/api/hosts/{id}/update-mode` und
+`/api/workloads/{id}/update-policy`, `/backup-policy` und `/recovery-policy` sowie
+`POST /api/policy/preset`. Ein Skript, das sich auf die sofortige Änderung verließ, muss auf
+seinen Auftrag warten. `POST /api/settings/changes` ändert jede davon mit ihrem Namen.
+
 ## Sicherheit
 
 Eine Schwachstelle meldest du vertraulich, wie in

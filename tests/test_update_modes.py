@@ -15,6 +15,7 @@ from opstend.core.store import Store
 from opstend.runtime import Runtime
 from opstend.selfmanage.reconciler import Observations, Reconciler
 from opstend.updates import host_mode
+from settings_jobs import settled
 
 
 def host(name, manager):
@@ -125,8 +126,9 @@ def test_the_app_shows_and_changes_the_mode(client):
     shown = client.get(path).json()["update_mode"]
     assert shown["chosen"] == "auto" and shown["why"]
     changed = client.put(f"{path}/update-mode", json={"updates": "manual"})
-    assert changed.status_code == 200 and changed.json()["effective"] == "manual"
-    assert client.get(path).json()["update_mode"]["chosen"] == "manual"
+    assert settled(client, changed).status_code == 200
+    now = client.get(path).json()["update_mode"]
+    assert now["effective"] == now["chosen"] == "manual"
     assert client.put(f"{path}/update-mode", json={"updates": "often"}).status_code == 422
     # A Proxmox server OpsTend runs on is one Linux machine: its old Proxmox id leads to it.
     old = client.get("/api/hosts/pve:home:node:nuc-a").json()

@@ -11,6 +11,7 @@ from opstend.runtime import Runtime
 from opstend.zorec import agents, assistant
 from opstend.zorec.providers import ProviderConfig, Reply, ToolCall
 from opstend.zorec.settings import Capability
+from settings_jobs import settled
 
 MODERN = "2026-07-28"
 
@@ -321,7 +322,10 @@ def test_the_operator_can_turn_answering_agents_off(client):
     token = access(client)
     settings = client.get("/api/zorec/settings").json()["settings"]
     settings["capabilities"][Capability.AGENTS] = False
-    assert client.put("/api/zorec/settings", json={"settings": settings}).status_code == 200
+    assert (
+        settled(client, client.put("/api/zorec/settings", json={"settings": settings})).status_code
+        == 200
+    )
     failed, text, _ = mcp(client, token, "ask_zorec", question="What is going on?")
     assert failed and "403" in text and "does not answer other AI programs" in text
     # Tools of OpsTend itself still work: only Zorec's answers are off.
@@ -475,12 +479,12 @@ def test_a2a_refusals_are_tasks_or_http_429(client, monkeypatch):
     token = access(client)
     settings = client.get("/api/zorec/settings").json()["settings"]
     settings["capabilities"][Capability.AGENTS] = False
-    client.put("/api/zorec/settings", json={"settings": settings})
+    settled(client, client.put("/api/zorec/settings", json={"settings": settings}))
     task = a2a(client, token, "SendMessage", say("Hi")).json()["result"]["task"]
     assert task["status"]["state"] == "TASK_STATE_REJECTED"
     assert "does not answer other AI programs" in task["status"]["message"]["parts"][0]["text"]
     settings["capabilities"][Capability.AGENTS] = True
-    client.put("/api/zorec/settings", json={"settings": settings})
+    settled(client, client.put("/api/zorec/settings", json={"settings": settings}))
     monkeypatch.setattr(agents.Limiter, "allow", lambda _self, _key: False)
     limited = a2a(client, token, "SendMessage", say("Hi"))
     assert limited.status_code == 429 and limited.headers["retry-after"] == "60"
