@@ -8,6 +8,7 @@ import { Diagram } from "./Diagram";
 import { GESTURES, type Gesture } from "./mascot/art";
 import { Mascot, useGaze } from "./mascot/Mascot";
 import { moodFor, RECOVERY_MS, SLEEP_AFTER_MS, type FleetState, type Mood } from "./mascot/status";
+import { areas } from "../look/nav";
 import { Icon } from "./Icon";
 import { Pill } from "./ui";
 import { Text } from "./ZorecText";
@@ -339,7 +340,8 @@ function failureGesture(error: unknown): Gesture {
   return error instanceof TypeError && /fetch|network|load/i.test(error.message) ? "offline" : "embarrassed";
 }
 
-export function Zorec({ fleet }: { fleet: FleetState | null }) {
+/** `asked`: what was typed into the search above; it waits in the window until it is sent. */
+export function Zorec({ fleet, asked = null }: { fleet: FleetState | null; asked?: { text: string } | null }) {
   const t = useT();
   const route = useRoute();
   const corner = useLauncherMood(fleet);
@@ -371,6 +373,13 @@ export function Zorec({ fleet }: { fleet: FleetState | null }) {
   }, [log, open]);
 
   useEffect(() => {
+    if (!asked) return;
+    setText(asked.text);
+    setOpen(true);
+    input.current?.focus();
+  }, [asked]);
+
+  useEffect(() => {
     document.body.classList.toggle("zorec-open", open);
     if (open) window.setTimeout(() => input.current?.focus(), 50);
   }, [open]);
@@ -395,8 +404,8 @@ export function Zorec({ fleet }: { fleet: FleetState | null }) {
     for (const u of ui) {
       if (u.kind === "navigate") {
         go(u.target.replace(/^#/, ""));
-        const link = document.querySelector(`nav a[href="${CSS.escape(u.target.split("?")[0])}"]`);
-        note(index, t("Opened {page}", { page: u.label || link?.textContent?.trim() || u.target }));
+        const area = areas(t, true).find((a) => a.path === u.target.replace(/^#/, "").split("?")[0]);
+        note(index, t("Opened {page}", { page: u.label || area?.name || u.target }));
         await wait(500);
       } else if (u.kind === "highlight") {
         const el = await until(() => find(u.target));

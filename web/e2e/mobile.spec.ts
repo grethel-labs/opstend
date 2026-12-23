@@ -11,7 +11,8 @@ test("phone layout uses the tab bar and has no horizontal scroll", async ({ page
   await expect(page.getByRole("navigation", { name: "Quick navigation" })).toBeVisible();
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   expect(overflow).toBeLessThanOrEqual(1);
-  await page.getByRole("navigation", { name: "Quick navigation" }).getByRole("link", { name: "Network" }).click();
+  await page.getByRole("navigation", { name: "Quick navigation" }).getByRole("button", { name: "More" }).click();
+  await page.getByRole("dialog", { name: "All other areas" }).getByRole("link", { name: "Network" }).click();
   await expect(page.getByRole("heading", { name: "Network", exact: true })).toBeVisible();
 });
 

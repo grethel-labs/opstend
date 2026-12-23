@@ -1,12 +1,16 @@
-import { asset, ONLINE_DEMO } from "./mode";
-import { useEffect, useMemo, useState } from "react";
-import { api, offline, onLive, setCsrf, type Device, type Guest, type Host, type Session } from "./api";
+import { ONLINE_DEMO } from "./mode";
+import { useContext, useEffect, useMemo, useState } from "react";
+import { api, offline, setCsrf, type Session } from "./api";
 import { Icon } from "./components/Icon";
+import { Button, Choice, Link } from "./elements";
+import { Frame } from "./frame/Frame";
+import { Search } from "./frame/Search";
+import { areas, currentArea, ownAreas } from "./look/nav";
 import { pickLang } from "./languages";
 import { Zorec } from "./components/Zorec";
 import { RestartNotice } from "./components/RestartNotice";
 import type { FleetState } from "./components/mascot/status";
-import { useSession, applyTheme, go, href, IslandContext, LangContext, loadCatalog, OverviewContext, type Catalog, type Island, SessionContext, storedTheme, useData, useRoute, useT, type Lang, type Theme } from "./lib";
+import { useSession, applyTheme, IslandContext, LangContext, loadCatalog, OverviewContext, type Catalog, type Island, SessionContext, storedTheme, useData, useRoute, useT, type Lang, type Theme } from "./lib";
 import { IslandBanner, IslandPage } from "./pages/Island";
 import { Cluster } from "./pages/Cluster";
 import { DeviceDetail, GuestDetail, HostDetail, ObjectRedirect } from "./pages/Details";
@@ -78,17 +82,15 @@ function Shell() {
   const t = useT();
   const { session } = useSession();
   const route = useRoute();
-  const [menu, setMenu] = useState(false);
   const [theme, setTheme] = useState<Theme>(storedTheme());
+  const [asked, setAsked] = useState<{ text: string } | null>(null);
   const { data: ov, refresh: refreshOverview } = useData<Overview>("/api/overview");
   // Without a majority nothing is announced any more, so look again now and then.
   useEffect(() => {
     const timer = window.setInterval(refreshOverview, 15_000);
     return () => window.clearInterval(timer);
   }, [refreshOverview]);
-  const [live, setLive] = useState(true);
 
-  useEffect(() => setMenu(false), [route.path]);
   const [visit, setVisit] = useState(0);
   useEffect(() => {
     const onClick = (e: MouseEvent) => {
@@ -98,25 +100,6 @@ function Shell() {
     window.addEventListener("click", onClick);
     return () => window.removeEventListener("click", onClick);
   }, []);
-  useEffect(() => onLive(() => setLive(true)), []);
-
-  const section = "/" + (route.path.split("/")[1] ?? "");
-  const decisions = ov?.decisions.length ?? 0;
-  const nav: { group?: string; path: string; icon: string; label: string; badge?: number }[] = [
-    { path: "/", icon: "ops", label: t("Operations"), badge: decisions },
-    { group: t("Infrastructure"), path: "/infra", icon: "server", label: t("Systems") },
-    { path: "/apps", icon: "box", label: t("Applications") },
-    { path: "/network", icon: "network", label: t("Network") },
-    { group: t("Care"), path: "/security", icon: "shield", label: t("Security") },
-    { path: "/updates", icon: "refresh", label: t("Updates") },
-    ...(session.role === "admin" ? [{ path: "/subscriptions", icon: "card", label: t("Subscriptions") }] : []),
-    { path: "/jobs", icon: "list", label: t("Jobs and log") },
-    { group: "OpsTend", path: "/cluster", icon: "cluster", label: t("Cluster and roles") },
-    { path: "/settings", icon: "settings", label: t("Settings") },
-    { path: "/keys", icon: "link", label: t("My API keys") },
-    { path: "/subscriptions/mine", icon: "card", label: t("My subscriptions") },
-  ];
-
   function cycleTheme() {
     const next: Theme = theme === "system" ? "dark" : theme === "dark" ? "light" : "system";
     applyTheme(next);
@@ -171,101 +154,36 @@ function Shell() {
   return (
     <IslandContext.Provider value={island}>
     <OverviewContext.Provider value={ov}>
-    <div className="shell">
-      <nav className={`nav${menu ? " open" : ""}`} aria-label={t("Main navigation")}>
-        <a className="brand" href={href("/")}>
-          <img src={asset("brand/opstend-dark.svg")} alt="" />
-          <span><b>OpsTend</b><small>by Grethel Labs</small></span>
-        </a>
-        {nav.map((n) => (
-          <div key={n.path} style={{ display: "contents" }}>
-            {n.group && <h4>{n.group}</h4>}
-            <a href={href(n.path)} aria-current={(route.path.startsWith("/subscriptions") ? route.path === n.path : section === n.path) || (n.path === "/infra" && ["/hosts", "/guests", "/devices"].includes(section)) ? "page" : undefined}>
-              <Icon name={n.icon} />{n.label}
-              {n.badge ? <span className="badge">{n.badge}</span> : null}
-            </a>
-          </div>
-        ))}
-        <div className="foot">OpsTend · {t("Live")}{live ? " ●" : ""}</div>
-      </nav>
-      <div className="main">
-        <header className="top">
-          <button className="icon-btn menu-btn" onClick={() => setMenu((m) => !m)} aria-label={t("Menu")}>
-            <Icon name="menu" />
-          </button>
-          <Search />
-          <div className="spacer" />
-          <button className="icon-btn" onClick={cycleTheme} title={t("Theme: {theme}", { theme })} aria-label={t("Change theme")}>
-            <Icon name={theme === "dark" ? "moon" : "sun"} />
-          </button>
-        </header>
-        <main className="content" id="main">
-          <RestartNotice />
-          {session.removed && <div className="banner warn">{t("This machine was removed from its cluster. What you see here no longer changes. Reinstall it to use it again.")}</div>}
-          {island && <IslandBanner island={island} />}
-          {!island && ov?.cluster?.quorum === false && (
-            <div className="banner warn" role="alert">
-              <Icon name="alert" />
-              <span>{t("Too many controllers cannot be reached: nothing can be changed, and what you see may be out of date.")}</span>
-              <a className="btn small" href={href("/settings?tab=recovery")}>{t("What to do")}</a>
-            </div>
-          )}
-          {offline && <div className="banner warn">{t("Offline: you are seeing the last loaded state.")}</div>}
-          {ONLINE_DEMO && (
-            <div className="banner info" role="note" data-zorec="online-demo">
-              <span>
-                <b>{t("Online demo with example data.")}</b> {t("No server runs here and nothing really changes. Click around, preview jobs and approve them.")}{" "}
-                <a href="../" rel="noreferrer">{t("Documentation")}</a>
-              </span>
-            </div>
-          )}
-          {page}
-        </main>
-      </div>
-      <nav className="tabbar" aria-label={t("Quick navigation")}>
-        {[
-          { path: "/", icon: "ops", label: t("Ops") },
-          { path: "/infra", icon: "server", label: t("Systems") },
-          { path: "/network", icon: "network", label: t("Network") },
-          { path: "/jobs", icon: "list", label: t("Jobs") },
-        ].map((n) => (
-          <a key={n.path} href={href(n.path)} aria-current={section === n.path ? "page" : undefined}><Icon name={n.icon} size={22} />{n.label}</a>
-        ))}
-        <a href="#" onClick={(e) => { e.preventDefault(); setMenu(true); }}><Icon name="menu" size={22} />{t("More")}</a>
-      </nav>
-      <Zorec fleet={ov} />
-    </div>
-    </OverviewContext.Provider>
-    </IslandContext.Provider>
-  );
-}
-
-function Search() {
-  const t = useT();
-  const [q, setQ] = useState("");
-  const { data: hosts } = useData<Host[]>(q ? "/api/hosts" : null, []);
-  const { data: guests } = useData<Guest[]>(q ? "/api/guests" : null, []);
-  const { data: net } = useData<{ devices: Device[] }>(q ? "/api/network" : null, []);
-  const needle = q.toLowerCase();
-  const hits = !q ? [] : [
-    ...(hosts ?? []).filter((h) => `${h.name} ${h.address}`.toLowerCase().includes(needle)).map((h) => ({ kind: "Host", name: h.name, to: `/hosts/${encodeURIComponent(h.id)}` })),
-    ...(guests ?? []).filter((g) => `${g.name} ${g.native_id} ${g.nics.flatMap((n) => n.ips).join(" ")}`.toLowerCase().includes(needle)).map((g) => ({ kind: g.kind.toUpperCase(), name: g.name, to: `/guests/${encodeURIComponent(g.id)}` })),
-    ...(net?.devices ?? []).filter((d) => `${d.name} ${d.model} ${d.address}`.toLowerCase().includes(needle)).map((d) => ({ kind: d.model, name: d.name, to: `/devices/${encodeURIComponent(d.id)}` })),
-  ].slice(0, 10);
-  return (
-    <div className="search">
-      <Icon name="search" size={16} />
-      <label className="sr-only" htmlFor="global-search">{t("Search")}</label>
-      <input id="global-search" value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => { if (e.key === "Escape") setQ(""); if (e.key === "Enter" && hits[0]) { go(hits[0].to); setQ(""); } }}
-        placeholder={t("Search host, VM, container, device or address")} autoComplete="off" />
-      {hits.length > 0 && (
-        <div className="search-results" role="listbox">
-          {hits.map((h) => (
-            <a key={h.to} href={href(h.to)} onClick={() => setQ("")}><b>{h.name}</b><span className="muted">{h.kind}</span></a>
-          ))}
+    <Frame all={areas(t, session.role === "admin")} path={route.path} waiting={ov?.decisions.length} top={<Search onAsk={(text) => setAsked({ text })} />} foot={
+      <>
+        <Button id="theme" name={t("Change theme")} effect="look" look="quiet" icon={theme === "dark" ? "moon" : "sun"} iconOnly onPress={cycleTheme} />
+        <span>{t("Theme: {theme}", { theme: { system: t("System"), light: t("Light"), dark: t("Dark") }[theme] })}</span>
+      </>
+    }>
+      <RestartNotice />
+      {session.removed && <div className="banner warn">{t("This machine was removed from its cluster. What you see here no longer changes. Reinstall it to use it again.")}</div>}
+      {island && <IslandBanner island={island} />}
+      {!island && ov?.cluster?.quorum === false && (
+        <div className="banner warn" role="alert">
+          <Icon name="alert" />
+          <span>{t("Too many controllers cannot be reached: nothing can be changed, and what you see may be out of date.")}</span>
+          <Link id="recovery" name={t("What to do")} to="/settings?tab=recovery" look="plain" small />
         </div>
       )}
-    </div>
+      {offline && <div className="banner warn">{t("Offline: you are seeing the last loaded state.")}</div>}
+      {ONLINE_DEMO && (
+        <div className="banner info" role="note" data-zorec="online-demo">
+          <span>
+            <b>{t("Online demo with example data.")}</b> {t("No server runs here and nothing really changes. Click around, preview jobs and approve them.")}{" "}
+            <Link id="documentation" name={t("Documentation")} href="../" />
+          </span>
+        </div>
+      )}
+      {page}
+    </Frame>
+    <Zorec fleet={ov} asked={asked} />
+    </OverviewContext.Provider>
+    </IslandContext.Provider>
   );
 }
 
@@ -274,49 +192,23 @@ function Search() {
 function AiShell() {
   const t = useT();
   const { session, refresh } = useSession();
-  const route = useRoute();
-  const [menu, setMenu] = useState(false);
-  const account = route.path === "/account";
-  const subscriptions = route.path === "/subscriptions/mine";
-  const nav = [
-    { path: "/", icon: "link", label: t("My API keys") },
-    { path: "/subscriptions/mine", icon: "card", label: t("My subscriptions") },
-    { path: "/account", icon: "settings", label: t("Account") },
-  ];
+  const { lang } = useContext(LangContext);
+  const { path } = useRoute();
+  const mine = ownAreas(t);
+  const open = currentArea(mine, path)?.id;
   return (
-    <div className="shell">
-      <nav className={`nav${menu ? " open" : ""}`} aria-label={t("Main navigation")}>
-        <a className="brand" href={href("/")}>
-          <img src={asset("brand/opstend-dark.svg")} alt="" />
-          <span><b>OpsTend</b><small>by Grethel Labs</small></span>
-        </a>
-        {nav.map((n) => (
-          <a key={n.path} href={href(n.path)} aria-current={n.path === (account ? "/account" : subscriptions ? "/subscriptions/mine" : "/") ? "page" : undefined}><Icon name={n.icon} />{n.label}</a>
-        ))}
-      </nav>
-      <div className="main">
-        <header className="top">
-          <button className="icon-btn menu-btn" onClick={() => setMenu((m) => !m)} aria-label={t("Menu")}><Icon name="menu" /></button>
-          <div className="spacer" />
-        </header>
-        <main className="content" id="main">
-          {account ? (
-            <>
-              <div className="page-head"><div><h1>{t("Account")}</h1><p className="muted">{session.name}</p></div></div>
-              {session.source !== "oidc" && <><ChangePassword /><SignInSecurity /></>}
-              <div className="row">
-                <label className="row small">
-                  <span className="muted">{t("Language")}</span>
-                  <select className="field" name="language" value={session.lang} onChange={(e) => api.put<Session>("/api/session/lang", { lang: e.target.value }).then(refresh)}>
-                    {LANGUAGES.map((l) => <option key={l.code} value={l.code} lang={l.code}>{l.name}</option>)}
-                  </select>
-                </label>
-                <button className="btn ghost" onClick={() => api.del("/api/session").then(refresh)}>{t("Sign out")}</button>
-              </div>
-            </>
-          ) : subscriptions ? <SubscriptionsPage mine /> : <AiKeys />}
-        </main>
-      </div>
-    </div>
+    <Frame all={mine} path={open ? path : "/"}>
+      {open === "account" ? (
+        <>
+          <div className="page-head"><div><h1>{t("Account")}</h1><p className="muted">{session.name}</p></div></div>
+          {session.source !== "oidc" && <><ChangePassword /><SignInSecurity /></>}
+          <div className="row">
+            <Choice id="account/language" name={t("Language")} field="language" effect="look" value={lang} options={LANGUAGES.map((l) => ({ value: l.code, name: l.name }))}
+              onChange={(lang) => { void api.put<Session>("/api/session/lang", { lang }).then(refresh); }} />
+            <Button id="account/sign-out" name={t("Sign out")} action="sign-out" call="DELETE /api/session" effect="change" look="quiet" onPress={async () => { await api.del("/api/session"); await refresh(); return { ok: true }; }} />
+          </div>
+        </>
+      ) : open === "my-subscriptions" ? <SubscriptionsPage mine /> : <AiKeys />}
+    </Frame>
   );
 }

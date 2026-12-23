@@ -3,7 +3,6 @@
   "overrides": [
     {
       "files": [
-        "src/App.tsx",
         "src/components/AdoptGuests.tsx",
         "src/components/AppControls.tsx",
         "src/components/AppVersions.tsx",

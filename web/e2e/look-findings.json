@@ -1,5 +1,4 @@
 {
-  "every page": { "by": "D3 (frame and Zorec)", "findings": ["target nav a", "target top input", "target button.zorec-fab"] },
   "/": { "by": "D12 (Operations)", "findings": ["target a", "target a.small"] },
   "/apps/system": { "by": "D9 (applications)", "findings": ["target a"] },
   "/apps/sources": { "by": "D9 (applications)", "findings": ["target input"] },

@@ -1,0 +1,53 @@
+/* The frame around every page. Which navigation stands there is decided in look/nav.ts; the
+   widths here are the same: 700 and 1100 px. */
+.shell { --nav-width: 264px; display: grid; grid-template-columns: var(--nav-width) minmax(0, 1fr); min-height: 100%; }
+.shell[data-room="narrow"] { --nav-width: 112px; }
+.shell[data-room="bar"] { --nav-width: 0px; grid-template-columns: minmax(0, 1fr); }
+
+/* How wide Zorec's figure stands at the lower right, with the room around it. What a page
+   keeps there itself moves aside by this. */
+:root { --zorec-room: 230px; --bar-height: 0px; }
+@media (max-width: 699px) { :root { --zorec-room: 84px; --bar-height: calc(60px + env(safe-area-inset-bottom)); } }
+
+.nav { --rs: var(--look-line2); position: sticky; top: 0; height: 100dvh; display: flex; flex-direction: column; min-height: 0; padding-left: env(safe-area-inset-left); }
+.nav-areas { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0 12px 12px; }
+.nav-group h3 { padding: 14px 10px 4px; color: var(--look-muted); font: 400 1rem/1.25 var(--look-hand); }
+.foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; color: var(--look-muted); font-size: 0.8125rem; }
+.nav > .foot { flex: none; padding: 8px 12px; }
+.brand > a { display: flex; align-items: center; gap: 10px; min-height: 56px; min-width: 44px; padding: 6px 16px; color: var(--look-fg); font: 400 1.75rem/1 var(--look-hand); text-decoration: none; white-space: nowrap; }
+.brand b { font-weight: 400; }
+.brand .logo { flex: none; }
+
+/* a sign with its short name under it, in the narrow rail and in the bar */
+.nav.narrow > .brand > a { justify-content: center; padding: 6px; margin: 8px 0 4px; }
+.nav.narrow > .nav-areas { display: flex; flex-direction: column; gap: 4px; padding: 0 5px 8px; }
+:is(.nav.narrow, .tabbar) :is(.navi, .btn) { position: relative; flex: none; flex-direction: column; justify-content: center; gap: 2px; min-width: 0; min-height: var(--row, 58px); padding: 4px 2px; color: var(--look-fg); font: 400 0.875rem/1.15 var(--look-hand); text-align: center; white-space: normal; }
+:is(.nav.narrow, .tabbar) .navi-name { flex: none; max-width: 100%; }
+.nav.narrow .navi { font-size: 0.8125rem; letter-spacing: -0.01em; }
+:is(.nav.narrow, .tabbar) .btn > svg { width: 22px; height: 22px; }
+:is(.nav.narrow, .tabbar) .count { position: absolute; top: 2px; left: calc(50% + 8px); }
+:is(.nav.narrow, .tabbar) [data-holds-current] { text-decoration: underline 2px var(--look-accent); text-underline-offset: 4px; }
+
+.tabbar { --rs: var(--look-line2); position: fixed; inset: auto 0 0; z-index: 45; display: grid; min-height: 60px; padding: 1px max(4px, env(safe-area-inset-right)) env(safe-area-inset-bottom) max(4px, env(safe-area-inset-left)); background: var(--look-bg); }
+
+/* many places side by side leave each about 76 px */
+@media (min-width: 500px) { .tabbar.tabbar .navi { font-size: 0.75rem; letter-spacing: -0.01em; hyphens: auto; overflow-wrap: anywhere; } }
+
+.main { min-width: 0; display: flex; flex-direction: column; }
+.top { --rs: var(--look-line2); position: sticky; top: 0; z-index: 20; display: flex; align-items: center; gap: 12px; padding: 8px 28px; background: var(--look-bg); }
+.shell[data-room="bar"] .top { padding: max(6px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) 6px max(16px, env(safe-area-inset-left)); }
+.top .brand > a { min-height: 44px; padding: 0; }
+.search { position: relative; flex: 1; min-width: 0; max-width: 640px; }
+.search kbd { position: absolute; right: 12px; top: 50%; translate: 0 -50%; pointer-events: none; color: var(--look-muted); font: 400 0.875rem/1 var(--look-hand); }
+.search:focus-within kbd { display: none; }
+@media (max-width: 1099px), (pointer: coarse) { .search kbd { display: none; } }
+.search .fbox > .field.field.field { min-height: 44px; }
+.search input:placeholder-shown { text-overflow: ellipsis; }
+.search-results { position: absolute; z-index: 30; inset: calc(100% + 6px) 0 auto; display: grid; max-height: min(420px, 60dvh); overflow: auto; border: 1px solid var(--look-fg); border-radius: 6px; background: var(--look-card); }
+.search-results :is(.text-link, .btn) { display: flex; justify-content: flex-start; align-items: center; gap: 8px; min-width: 0; min-height: 44px; padding: 6px 12px; color: var(--look-fg); text-align: start; white-space: normal; }
+.search-results .text-link:is(:hover, :focus-visible) { background: var(--look-soft); text-decoration: none; }
+.search-results :focus-visible { outline-offset: -3px; }
+
+/* 96 px at the end of every page, so Zorec's figure never lies on its last line */
+.content { display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; width: 100%; max-width: 1480px; padding: 24px 28px 96px; }
+.shell[data-room="bar"] .content { padding: 16px max(16px, env(safe-area-inset-right)) calc(100px + var(--bar-height)) max(16px, env(safe-area-inset-left)); }

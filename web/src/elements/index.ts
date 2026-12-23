@@ -18,6 +18,7 @@ export { Button } from "./controls/Button";
 export { Choice, type Option } from "./controls/Choice";
 export { Field } from "./controls/Field";
 export { Link } from "./controls/Link";
+export { NavLink } from "./controls/NavLink";
 export { Setting } from "./controls/Setting";
 export { Switch } from "./controls/Switch";
 export { Tabs, type TabItem } from "./controls/Tabs";
