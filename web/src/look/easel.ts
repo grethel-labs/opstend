@@ -25,7 +25,8 @@ export interface Drawing {
   drawn: (stands: boolean) => void;
 }
 
-type Job = Drawing & { width: number; height: number; near: boolean; dirty: boolean; svg: SVGElement | null };
+/** `near` is null until the browser has said whether the element is near the screen. */
+type Job = Drawing & { width: number; height: number; near: boolean | null; dirty: boolean; svg: SVGElement | null };
 
 const jobs = new Map<Element, Job>();
 /** Near the screen, not drawn, and no place left. */
@@ -39,7 +40,7 @@ const forced = typeof matchMedia === "undefined" ? null : matchMedia("(forced-co
 /** Keep something drawn until the returned function is called. */
 export function hang(drawing: Drawing): () => void {
   start();
-  const job: Job = { ...drawing, width: 0, height: 0, near: false, dirty: true, svg: null };
+  const job: Job = { ...drawing, width: 0, height: 0, near: null, dirty: true, svg: null };
   jobs.set(job.on, job);
   sizes!.observe(job.on);
   nearby!.observe(job.on);
@@ -51,6 +52,15 @@ export function hang(drawing: Drawing): () => void {
     waiting.delete(job);
     down(job);
   };
+}
+
+/** Whether something near the screen may still be about to be drawn: the browser has not yet
+ * said what is near, or a frame of the pen is to come. What waits for a free place does not count. */
+export function inking(): boolean {
+  if (forced?.matches) return false;
+  if (wanted.size > 0) return true;
+  for (const job of jobs.values()) if (job.near === null) return true;
+  return false;
 }
 
 function start() {
