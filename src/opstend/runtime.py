@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import binascii
 import contextlib
 import ipaddress
 import json
@@ -75,7 +76,7 @@ from opstend.cluster.consensus import (
     Role,
     ViewRequest,
 )
-from opstend.cluster.enrollment import ClusterCA
+from opstend.cluster.enrollment import ClusterCA, EnrollmentError
 from opstend.cluster.node import STALE_KEY, Identity, cluster_app
 from opstend.cluster.peers import REMOVED, Connections
 from opstend.cluster.remote import Machines
@@ -261,6 +262,11 @@ FIREWALL_TRIES = 60
 MAX_PERSONAL = 4
 
 
+class JoinRefused(EnrollmentError):
+    """An expected reason why a node cannot join with its code: said in one line, without
+    a traceback (#764)."""
+
+
 def _join_code(path: Path) -> str | None:
     """The waiting join code, or None when there is none. PermissionError when we may not
     look, at the file or at a folder on the way: then a code may well be waiting."""
@@ -354,6 +360,7 @@ class Runtime:
     ) -> None:
         self.config = config
         self.demo = demo
+        self.join_refused = False
         data = Path(config.data_dir)
         self.data_dir = data
         # GitHub's and OSV's answers about applications, kept on this node (see upstream).
@@ -1022,7 +1029,12 @@ class Runtime:
             setup.ensure_code(self.data_dir)
             log.info("not set up yet; `sudo opstend setup-code` shows the setup code")
         if self.identity is not None:
-            await self._cluster_setup()
+            try:
+                await self._cluster_setup()
+            except JoinRefused as exc:
+                self.join_refused = True  # the web server leaves its traceback out
+                log.error("%s", exc)
+                raise
             self._tasks.append(
                 asyncio.create_task(self._loop(self._certificates, 10.0, leader_only=False))
             )
@@ -1133,7 +1145,7 @@ class Runtime:
         except PermissionError as exc:
             if not self.identity.exists:
                 # Never a cluster of its own instead: the node could not join afterwards.
-                raise RuntimeError(
+                raise JoinRefused(
                     f"OpsTend may not read the join code {token_file}. Nothing was joined "
                     "and no cluster or key was created. Make the file and its folder readable "
                     "for the user of the service (opstend), or remove the file to start a "
@@ -1144,7 +1156,17 @@ class Runtime:
         if not self.identity.exists:
             info = self.node_info(cfg.node.name)
             if code is not None:
-                data = await self.identity.join(code, cfg.node.id, info)
+                try:
+                    data = await self.identity.join(code, cfg.node.id, info)
+                except (EnrollmentError, binascii.Error) as exc:
+                    # May come from the other node; a code that cannot be decoded is damaged.
+                    damaged = isinstance(exc, binascii.Error)
+                    reason = "malformed join token" if damaged else " ".join(str(exc).split())
+                    raise JoinRefused(
+                        f"OpsTend could not join with the code in {token_file}: {reason}. "
+                        "No cluster or key was created. Put a new code there (Cluster and "
+                        "roles, Connect a node), or remove the file to start a new cluster."
+                    ) from exc
                 self.raft.voters = list(data["voters"])
                 weak = data.get("weak")
                 self.raft.weak = weak if weak in self.raft.voters else None
