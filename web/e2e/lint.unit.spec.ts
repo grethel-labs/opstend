@@ -8,7 +8,7 @@ const WEB = fileURLToPath(new URL("..", import.meta.url));
 const LIST = ".oxlintrc.not-moved.json";
 /** How many files still write their controls themselves. Whoever moves files to the base
  * components takes them off the list and lowers this; it never rises. */
-const NOT_MOVED = 55;
+const NOT_MOVED = 49;
 
 const files: string[] = JSON.parse(readFileSync(join(WEB, LIST), "utf8")).overrides[0].files;
 

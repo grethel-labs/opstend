@@ -597,7 +597,7 @@ test("which nodes may decide is chosen with what it means", async ({ page }) => 
   const dialog = page.getByRole("dialog");
   await expect(dialog).toContainText("loses its vote");
   await dialog.getByRole("button", { name: "Apply" }).click();
-  await expect(row.getByRole("button", { name: "May nuc-c be a controller?" })).toHaveText("No");
+  await expect(row.getByRole("button", { name: "May nuc-c be a controller?" })).toHaveAccessibleName("May nuc-c be a controller? No");
 });
 
 test("the cluster page says what happens if each node fails", async ({ page }) => {

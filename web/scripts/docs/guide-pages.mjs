@@ -126,8 +126,8 @@ export const views = [
     intro: { en: "The search only reads public greetings in private networks. Pick a result, confirm its fingerprint and sign in once." },
     marks: [
       { find: field("networks"), en: "The networks searched; add more if needed." },
-      { find: (page) => page.getByTestId("candidates").locator(".candidate", { hasText: "storeroom" }), en: "A freshly installed OpsTend waits to be connected: confirm its fingerprint, enter its setup code." },
-      { find: (page) => page.getByTestId("candidates").locator(".candidate", { hasText: "minipc" }), en: "A Linux host: OpsTend installs itself over SSH." },
+      { find: (page) => page.getByTestId("candidates").locator("li", { hasText: "storeroom" }), en: "A freshly installed OpsTend waits to be connected: confirm its fingerprint, enter its setup code." },
+      { find: (page) => page.getByTestId("candidates").locator("li", { hasText: "minipc" }), en: "A Linux host: OpsTend installs itself over SSH." },
     ],
   },
   {
