@@ -162,3 +162,29 @@ test("the whole values stand where a person approves, and never go to Zorec's mo
   await expect(page.getByTestId("start-dialog")).toContainText(TOPIC);
   await page.request.post(`/api/jobs/${job.id}/reject`, { headers, data: { reason: "" } });
 });
+
+test("where a page asks first by itself, the preview stands above its question", async ({ page }) => {
+  await settled(page, "/apps");
+  const part = page.getByTestId("update-default");
+  const rule = part.getByRole("combobox");
+  const now = async () => (await (await page.request.get("/api/apps/update-default")).json()).policy;
+  const before = await now();
+  const save = async (to: string) => {
+    await rule.selectOption(to);
+    await part.locator('[data-el="update-default/band"]').getByRole("button", { name: "Save", exact: true }).click();
+    await page.getByRole("dialog", { name: "Save the update rule?" }).getByRole("button", { name: "Save", exact: true }).click();
+  };
+  const preview = page.getByRole("dialog", { name: "Change settings" });
+  await save("off");
+  await preview.getByRole("button", { name: "Cancel" }).click();
+  const asking = page.getByRole("dialog", { name: "Save the update rule?" });
+  await expect(asking).toContainText(WAITS);
+  expect(await now()).toBe(before);
+  await asking.getByRole("button", { name: "Save", exact: true }).click();
+  await preview.getByRole("button", { name: "Approve and run" }).click();
+  await expect(asking).toHaveCount(0);
+  await expect.poll(now).toBe("off");
+  await save(before);
+  await preview.getByRole("button", { name: "Approve and run" }).click();
+  await expect.poll(now).toBe(before);
+});
