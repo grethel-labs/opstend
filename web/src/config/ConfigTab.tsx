@@ -19,7 +19,7 @@ export function ConfigTab({ workload, adapter, jobs, state }: { workload: string
   const t = useT();
   const canAct = useCan("operator");
   const isAdmin = useCan("admin");
-  const back = `/apps/${workload}?tab=config`;
+  const back = `/apps/${encodeURIComponent(workload)}?tab=config`;
   const flow = useJobFlow(() => back);
   const [pending, setPending] = useState<Pending>(NOTHING);
   const [made, setMade] = useState<string | null>(null); // the job made on this page
@@ -131,7 +131,7 @@ export function ConfigTab({ workload, adapter, jobs, state }: { workload: string
 
   const blocks = visibleBlocks(config);
   const rows = blocks.flatMap((b) => b.items.map((item) => ({ item, id: `config/${b.kind}/${item.name}` })));
-  const here = (el: string) => `/apps/${workload}?tab=config&el=${el}`;
+  const here = (el: string) => `${back}&el=${el}`;
   return (
     <div className="stack cfg">
       {state.error && <div className="banner warn" role="alert">{state.error}</div>}

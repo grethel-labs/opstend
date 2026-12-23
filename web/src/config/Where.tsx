@@ -29,12 +29,14 @@ export function Where({ application, blocks }: { application: string; blocks: Co
   const into: Thing[] = [...services].map(([service, { names, first }]) => {
     const name = service ? t("service {name}", { name: service }) : t("all services");
     const note = names.length > 4 ? t("{names} (more: {count})", { names: names.slice(0, 3).join(", "), count: names.length - 3 }) : names.join(", ");
-    return { key: service || "all", name, note, to: { id: `config/where/${service || "all"}`, path: `/apps/${application}?tab=config&el=${first}` } };
+    return { key: service || "all", name, note, to: { id: `config/where/${service || "all"}`, path: `/apps/${encodeURIComponent(application)}?tab=config&el=${first}` } };
   });
   const sentence = [...sources, ...into].map((thing) => `${thing.name}: ${thing.note}`).join(". ");
   return (
     <Section id="config/where" name={t("Where the values go")}>
-      <Flow label={sentence} stages={[{ things: sources }, { things: into, by: t("goes into") }]} />
+      <div className="cfg-where">
+        <Flow label={sentence} stages={[{ things: sources }, { things: into, by: t("goes into") }]} />
+      </div>
     </Section>
   );
 }

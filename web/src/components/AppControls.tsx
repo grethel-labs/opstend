@@ -99,7 +99,7 @@ export function AppSettings({ workload, specs, values, onStart, engine = false }
           const fieldData = { "data-zorec": `application-setting-${workload}-${s.name}`, "data-zorec-kind": s.type };
           if (s.type === "secret") {
             return (
-              <Setting key={s.name} {...common} type="secret" set={false} typed={secrets[s.name] ?? ""} onTyped={(v) => setSecrets({ ...secrets, [s.name]: v })}
+              <Setting key={s.name} {...common} type="secret" typed={secrets[s.name] ?? ""} onTyped={(v) => setSecrets({ ...secrets, [s.name]: v })}
                 origin={t("Some software reads a password only at its first start; then change it in the software itself.")} />
             );
           }

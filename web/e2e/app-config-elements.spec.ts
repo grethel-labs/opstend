@@ -78,3 +78,11 @@ test("a link to one setting scrolls to it and marks it", async ({ page: tab }) =
   await expect(row).toHaveAttribute("data-mark", /important/);
   await expect(row).toBeInViewport();
 });
+
+test("a password whose state the page does not know is not called empty", async ({ page: tab }) => {
+  await tab.goto("/#/apps/mqtt-broker");
+  await tab.locator('[name="change-password"]').waitFor();
+  const entry = await tab.evaluate(async () => { await page.ready(); return page.index().find((e) => e.id === "app/settings/password"); });
+  expect(entry?.kind).toBe("secret");
+  expect(entry?.state).not.toBe("empty");
+});

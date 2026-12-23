@@ -23,7 +23,7 @@ type Typed =
   /** Zorec sees that it exists, its name and when it was changed, never the value; only a
    * person sets it, through the button given as `children`. While a new value is being typed
    * (`typed`) the box for it stands here; what is typed never reaches the page. */
-  | { type: "secret"; set: boolean; changedAt?: string | null; typed?: string; onTyped?: (value: string) => void }
+  | { type: "secret"; /** Left out when the page does not know it: nothing is then said to be empty. */ set?: boolean; changedAt?: string | null; typed?: string; onTyped?: (value: string) => void }
   /** A value that is only read here: no box, nothing to set. */
   | { type: "read"; value: string };
 
@@ -77,7 +77,7 @@ export function Setting(props: Props) {
   const read = props.type === "read";
   const did = read ? null : setting(props);
   const value = props.type === "read" ? props.value : did!.value;
-  const empty = secret ? !props.set : value === "";
+  const empty = secret ? props.set === false : value === "";
   const spec: ControlSpec = {
     id, name, kind: secret ? "secret" : "setting", value, share: did?.share ?? "value", state: disabled || read ? "off" : empty ? "empty" : undefined, disabled: disabled || undefined,
     actions: !did ? [] : [secret ? { name: "type-secret", effect: "draft", by: "person", run: async () => did.set(undefined) } : { name: "set", effect: "draft", input: did.input, run: async (given) => did.set(given) }],
@@ -123,10 +123,11 @@ function Control({ p, common }: { p: Props; common: Common }) {
 }
 
 /** Dots for the value, and when it was changed as a fact of its own. */
-function Secret({ id, set, changedAt }: { id: string; set: boolean; changedAt?: string | null }) {
+function Secret({ id, set, changedAt }: { id: string; set?: boolean; changedAt?: string | null }) {
   const t = useT();
   const at = when(changedAt, useLang());
   const el = useElement(changedAt ? { id: `${id}/changed`, kind: "fact", name: t("Changed"), value: at, share: "value" } : null);
+  if (set === undefined) return null;
   if (!set) return <span className="muted">{t("not set")}</span>;
   return <span><span className="secret-dots" role="img" aria-label={t("hidden")}>••••••••</span>{changedAt && <span {...el} className="muted small"> · {t("changed {when}", { when: at })}</span>}</span>;
 }

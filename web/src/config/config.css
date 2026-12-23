@@ -26,3 +26,10 @@
 /* as wide as its column, so that a long name is cut there and not the page made wider */
 .cfg .setting-value > .help { justify-self: stretch; min-width: 0; }
 .cfg .cfg-targets { max-width: 100%; }
+/* many origins stand in rows of three, so the first setting stays near the top */
+@container (min-width: 601px) {
+  .cfg-where .flow-stage { grid-template-columns: repeat(auto-fit, minmax(min(140px, 100%), 1fr)); align-items: stretch; }
+  .cfg-where .flow-stage:first-child { flex-grow: 1.4; }
+  .cfg-where .drawn-box { padding-block: 6px; }
+}
+@container (min-width: 900px) { .cfg-where .flow-stage:first-child { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
