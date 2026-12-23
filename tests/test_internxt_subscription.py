@@ -8,8 +8,8 @@ import json
 import pytest
 
 from opstend.subscriptions import lookup, services, store
-from opstend.workloads.catalog import SUBSCRIPTION_FEATURE, check_subscriptions, load_builtin
 from opstend.workloads import holdback
+from opstend.workloads.catalog import SUBSCRIPTION_FEATURE, check_subscriptions, load_builtin
 from opstend.workloads.models import Workload
 from test_subscribed import approve, client, follow  # noqa: F401 - the fixture
 

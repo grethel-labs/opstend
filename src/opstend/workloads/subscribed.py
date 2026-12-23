@@ -168,9 +168,7 @@ def _holds(w: Workload, setting: Setting) -> bool:
     return bool(_held_id(w, setting)) or setting.name in w.settings
 
 
-def dropped(
-    adapter: Adapter, w: Workload, chosen: Mapping[str, str], taken: Taken
-) -> list[str]:
+def dropped(adapter: Adapter, w: Workload, chosen: Mapping[str, str], taken: Taken) -> list[str]:
     """The optional settings of the services bound anew whose value the new entry does not
     have: what the application holds for them came from elsewhere and is taken out."""
     return [
