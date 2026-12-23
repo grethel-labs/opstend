@@ -9,7 +9,7 @@ import { useLang, useT, when } from "../lib";
 export type Network = { network: string; why: string; kind: "person" | "host" | "opstend"; listed: boolean; named: boolean; yours: boolean; public: boolean };
 type Offer = { network: string; name: string; why: string; seen: string | null; source: string; isolated: boolean };
 type Service = { port: string; what: string; networks: string[] };
-export type Access = { on: boolean; networks: Network[]; offers: Offer[]; left_out: string[]; services: Service[]; unread: string[] };
+export type Access = { on: boolean; networks: Network[]; offers: Offer[]; left_out: string[]; services: Service[]; unread: string[]; unheard: string[] };
 export type Draft = { management: string[]; management_remove: string[] };
 
 const none: Draft = { management: [], management_remove: [] };
@@ -143,6 +143,9 @@ export function WhoKeepsAccess({ id, cluster, change, node = false, version, bus
           <Text id={`${id}/left-out`} name={t("Public addresses")} data-testid="access-left-out">
             <p>{t("People also came from public addresses: {addresses}. They get no access to the hosts by themselves, because such an address can belong to somebody else tomorrow. OpsTend itself stays reachable under its public name. To give one access all the same, type it above.", { addresses: access.left_out.join(", ") })}</p>
           </Text>
+        )}
+        {access && !node && access.unheard.length > 0 && (
+          <Text id={`${id}/unheard`} name={t("Not asked")} data-testid="access-unheard"><p>{t("No answer about who signed in to OpsTend on {nodes}. Whoever only used it there may be missing here.", { nodes: access.unheard.join(", ") })}</p></Text>
         )}
         {access && first && access.services.length > 0 && (
           <details>

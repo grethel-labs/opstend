@@ -11,6 +11,8 @@ from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from typing import Any
 
+import httpx
+
 from opstend import agent_rules
 from opstend.adapters.runner import Result
 from opstend.proxmox import firewall_reach as reach
@@ -98,6 +100,13 @@ def test_an_address_is_widened_to_the_known_network_it_is_in_unless_that_is_isol
     assert reach.widen("127.0.0.1", nets) is None
 
 
+async def reaching(rt: Any, agent: Any) -> list[reach.Reach]:
+    signed_in = reach.signed_in_from(rt.audit)
+    return await reach.reaching(
+        rt, [agent], web_ports={8443}, cluster_port=47471, signed_in=signed_in
+    )
+
+
 def test_the_peers_of_management_ports_are_read_from_the_connections():
     peers = reach.management_peers(CONNECTED, management=reach.ports({8443, 47471}))
     assert peers == ["10.80.1.1", "10.70.4.4", "203.0.113.5"]
@@ -111,7 +120,7 @@ def test_the_networks_behind_the_host_are_its_bridges_and_what_it_routes_through
 
 
 async def test_everything_that_reaches_the_host_today_stays_open_and_says_why():
-    found = await reach.reaching(runtime(), [Agent()], web_ports={8443}, cluster_port=47471)
+    found = await reaching(runtime(), Agent())
     sources = {r.network: r.why for r in found}
     assert sources["10.80.0.0/16"].startswith("trusted [managed]")  # SSH and a sign-in
     assert "10.70.4.4/32" in sources and "203.0.113.5/32" in sources
@@ -127,7 +136,7 @@ async def test_a_host_that_cannot_be_asked_leaves_what_opstend_knows_itself():
         async def run(self, argv, **kw):
             raise OSError("no route to host")
 
-    found = await reach.reaching(runtime(), [Down()], web_ports={8443}, cluster_port=47471)
+    found = await reaching(runtime(), Down())
     assert [r.network for r in found] == ["10.80.0.0/16"]
 
 
@@ -145,7 +154,7 @@ async def test_who_signed_in_over_ssh_lately_counts_when_nobody_is_connected_now
     of theirs held a connection open; a job prepared a minute earlier left it out."""
     rt = runtime()
     rt.audit = SimpleNamespace(entries=lambda **kw: [])
-    found = await reach.reaching(rt, [Quiet()], web_ports={8443}, cluster_port=47471)
+    found = await reaching(rt, Quiet())
     sources = {r.network: r.why for r in found}
     assert sources["10.80.0.0/16"].startswith("trusted [managed]")
     assert "192.168.2.2/32" in sources
@@ -159,7 +168,7 @@ async def test_a_host_without_a_journal_still_tells_the_rest():
                 return Result(argv, 1, "", "")
             return await super().run(argv, check=check, timeout=timeout, **kw)
 
-    found = await reach.reaching(runtime(), [NoJournal()], web_ports={8443}, cluster_port=47471)
+    found = await reaching(runtime(), NoJournal())
     assert {"10.80.0.0/16", "10.95.0.0/24"} <= {r.network for r in found}
 
 
@@ -172,6 +181,41 @@ def test_sign_ins_to_opstend_count_for_a_month():
 
     audit = SimpleNamespace(entries=lambda **kw: [login("10.80.7.7", 29), login("10.40.1.1", 31)])
     assert list(reach.signed_in_from(audit)) == ["10.80.7.7"]
+
+
+async def test_every_node_is_asked_who_signed_in_there(monkeypatch):
+    """Seen live (2026-12-23): the log of sign-ins is each node's own, so whoever used
+    OpsTend only on another node was missing."""
+    now = datetime.now(UTC).isoformat()
+    mine = {"action": "session.login", "outcome": "ok", "at": now, "detail": {"from": "10.80.7.7"}}
+    answers = {
+        "https://b:1": httpx.Response(200, json={"addresses": {"172.29.50.5": now}}),
+        "https://c:1": httpx.Response(404),  # an earlier version
+    }
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        assert request.url.path == reach.SIGN_INS
+        found = answers.get(str(request.url.copy_with(path="")).rstrip("/"))
+        if found is None:
+            raise httpx.ConnectError("switched off")
+        return found
+
+    plain = httpx.AsyncClient
+    monkeypatch.setattr(
+        reach.httpx, "AsyncClient",
+        lambda **_kw: plain(transport=httpx.MockTransport(answer)),
+    )  # fmt: skip
+    peers = {name: f"https://{name}:1" for name in "abcd"}
+    nodes = [{"id": n, "name": f"node {n}"} for n in "abcde"]  # e has no address
+    rt = SimpleNamespace(
+        audit=SimpleNamespace(entries=lambda **_kw: [mine]),
+        identity=SimpleNamespace(client_context=lambda: None),
+        config=SimpleNamespace(node=SimpleNamespace(id="a")),
+        store=SimpleNamespace(meta=lambda _key: json.dumps(peers), list=lambda _kind: nodes),
+    )
+    found, silent = await reach.sign_ins(rt)
+    assert found == {"10.80.7.7": now, "172.29.50.5": now}
+    assert silent == ["node c", "node d", "node e"]
 
 
 def test_only_a_public_address_is_public():

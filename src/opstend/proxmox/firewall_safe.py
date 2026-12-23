@@ -51,6 +51,8 @@ class Needs(BaseModel):
     why: dict[str, str] = Field(default_factory=dict, max_length=100)
     # Public addresses somebody came from: not kept open unless a person names them.
     left_out: list[str] = Field(default_factory=list, max_length=100)
+    # OpsTend's nodes that did not say who signed in on them: said in the preview.
+    unheard: list[str] = Field(default_factory=list, max_length=200)
     # Of `people`: what a person named in this job. Not of them: what the job takes out.
     named: list[str] = Field(default_factory=list, max_length=100)
     removed: list[str] = Field(default_factory=list, max_length=100)

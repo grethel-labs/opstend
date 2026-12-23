@@ -309,7 +309,7 @@ SOURCES = [{"id": "unifi-1", "name": "Console"}]
 
 def client(rt, reach: list[firewall_reach.Reach], monkeypatch, session=None) -> TestClient:
     async def reaching(_rt, _cluster):
-        return reach
+        return reach, ["node-b"]
 
     kinds = {"network": NETWORKS, "tunnel": TUNNELS, "network_source": SOURCES}
     hosts = rt.store.list
@@ -342,6 +342,8 @@ def test_the_page_learns_who_keeps_access_and_what_may_be_added(tmp_path, monkey
     access = check(web, enable(management=[DIAL_IN]))["access"]
     by = {n["network"]: n for n in access["networks"]}
     assert by[TRUSTED]["why"] == "trusted: signed in to OpsTend"
+    assert access["unheard"] == ["node-b"]
+    assert "signed in to OpsTend on node-b" in check(web, enable())["effect"]
     assert by[DIAL_IN]["why"] == "named by anna" and by[DIAL_IN]["named"]
     assert by[f"{ME}/32"]["yours"] and by[f"{ME}/32"]["why"] == "where you work from now"
     assert by["10.95.0.0/24"]["kind"] == "host" and by["192.0.2.9/32"]["kind"] == "opstend"

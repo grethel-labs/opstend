@@ -610,3 +610,12 @@ async def test_the_leader_tells_a_restarting_agent_from_an_unreachable_openbao(m
     assert not isinstance(caught.value, ConnectionRefusedError), "never the fallback"
     with pytest.raises(ConnectionError):
         await runner.run(["true"])
+
+
+def test_who_signed_in_is_told_to_a_controller_only(cluster):
+    rt, as_node, _sent = cluster
+    rt.audit.record("anna", "session.login", "user", detail={"from": "10.80.7.7"})
+    rt.raft.voters = [*rt.raft.voters, "node-nas"]
+    said = as_node("node-nas").post("/cluster/sign-ins")
+    assert list(said.json()["addresses"]) == ["10.80.7.7"]
+    assert as_node("node-vps").post("/cluster/sign-ins").status_code == 403

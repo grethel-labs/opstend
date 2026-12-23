@@ -105,6 +105,14 @@ def describe_enabling(needs: Needs, kept: list[str]) -> list[str]:
         else [tr("OpsTend knows no network that people reach the hosts from.")]
     )
     lines += _public(list(why))
+    if needs.unheard:
+        lines.append(
+            tr(
+                "No answer about who signed in to OpsTend on {nodes}. Whoever only used it there "
+                "may be missing here.",
+                nodes=", ".join(needs.unheard),
+            )
+        )
     lines.append(where_to_add())
     if hosts:
         lines += [tr("The hosts' own networks keep it as well:"), *hosts]

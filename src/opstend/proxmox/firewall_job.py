@@ -133,9 +133,10 @@ def needs_for(
     )
 
 
-async def reaching(rt: Runtime, cluster: str) -> list[firewall_reach.Reach]:
+async def reaching(rt: Runtime, cluster: str) -> tuple[list[firewall_reach.Reach], list[str]]:
     """Who reaches the Proxmox hosts of `cluster` today (`firewall_reach`). Asked of the
-    agents on its nodes; what they cannot say is left out."""
+    agents on its nodes; what they cannot say is left out. And the nodes of OpsTend that
+    did not say who signed in on them."""
     prefix = f"pve:{cluster}:node:"
     runners = []
     for doc in rt.store.list("host"):
@@ -147,12 +148,15 @@ async def reaching(rt: Runtime, cluster: str) -> list[firewall_reach.Reach]:
         if runner is not None:
             runners.append(runner)
     web = int(rt.config.listen.web.rpartition(":")[2] or 8443)
-    return await firewall_reach.reaching(
+    signed_in, unheard = await firewall_reach.sign_ins(rt)
+    reach = await firewall_reach.reaching(
         rt,
         runners,
         web_ports={web, 8443},
         cluster_port=int(rt.config.listen.cluster.rpartition(":")[2]),
+        signed_in=signed_in,
     )
+    return reach, unheard
 
 
 def cluster_of(rt: Any, name: str) -> str:
@@ -685,6 +689,7 @@ class FirewallWrite:
             **found,
             "on": resolved.on,
             "left_out": needs.left_out,
+            "unheard": needs.unheard,
             "services": firewall_access.served(resolved.served),
             "unread": resolved.unread,
         }
@@ -1027,11 +1032,13 @@ def build(
     people: list[str],
     reach: dict[str, str] | None = None,
     person: str = "",
+    unheard: list[str] | None = None,
 ) -> Job:
     """The job for `change`, to be previewed. `people`: the addresses and networks of
     the person (what must stay open when the firewall comes on); `reach`: who else
     reaches the hosts today, and how (`reaching`); `person`: who named the networks of
-    `change.management`, when a person did (not a token or an AI)."""
+    `change.management`, when a person did (not a token or an AI); `unheard`: OpsTend's
+    nodes that did not say who signed in on them."""
     change = change.checked()
     named = [network(x) for x in change.management]
     why = dict(reach or {})
@@ -1046,6 +1053,8 @@ def build(
         if change.scope != "guest"
         else None
     )
+    if needs is not None and unheard:
+        needs = needs.model_copy(update={"unheard": unheard})
     choices = [c.model_dump(mode="json", exclude_defaults=True) for c in change.services]
     change = change.model_copy(update={"management": [], "management_remove": [], "services": []})
     params = params_of(cluster, change, needs)

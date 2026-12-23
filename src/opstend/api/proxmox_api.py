@@ -327,11 +327,13 @@ def routes(
         cluster_id = firewall_name(cluster_id)
         firewall_client(cluster_id)
         here = [request.client.host] if request.client else []
-        reach = await firewall_job.reaching(rt, cluster_id) if body.scope != "guest" else []
+        reach, unheard = (
+            await firewall_job.reaching(rt, cluster_id) if body.scope != "guest" else ([], [])
+        )
         why = {r.network: r.why for r in reach}
         person = s.user if in_person(request, s) else ""
         try:
-            job = firewall_job.build(rt, cluster_id, body, s.user, here, why, person)
+            job = firewall_job.build(rt, cluster_id, body, s.user, here, why, person, unheard)
             return job, {r.network: r.seen for r in reach if r.seen}
         except (ChangeError, JobError) as exc:
             raise HTTPException(422, str(exc)) from exc
@@ -344,7 +346,8 @@ def routes(
         preparing anything (for Zorec's button, before it is offered). `access` says who
         keeps management access with the change made: `networks` with the reason, `offers`
         a person may want to add (networks somebody came from that have no access, and what
-        the network sources know), `left_out` public addresses, and the `services` of the
+        the network sources know), `left_out` public addresses, `unheard` OpsTend's nodes
+        that did not say who signed in there, and the `services` of the
         hosts that stay open. Empty for a guest."""
         job, seen = await firewall_job_for(cluster_id, body, request, s)
         params = job.steps[0].params

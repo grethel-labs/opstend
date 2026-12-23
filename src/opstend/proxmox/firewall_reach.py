@@ -7,7 +7,8 @@ owner, working from another VLAN, was cut off; so were the lab and guest network
 the host. This module finds them from what OpsTend knows itself, read-only:
 
 * the addresses people signed in to OpsTend from in the last 30 days (`session.login` in
-  the audit log);
+  the audit log). Each node keeps its own log of who signed in on it, so every node is
+  asked (`sign_ins`), and one that does not answer is named;
 * the addresses somebody signed in to the hosts from over SSH in the last 30 days (their
   journal), so that it does not matter who is connected at this moment;
 * the peers connected to a management port of the hosts right now (`ss -Htn`);
@@ -34,6 +35,8 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+import httpx
+
 from opstend.i18n import tr
 
 log = logging.getLogger("opstend.proxmox.firewall.reach")
@@ -50,6 +53,8 @@ SSH_LOGINS = ["journalctl", "-q", "--no-pager", "-u", "ssh.service", "--since", 
               "-g", "^Accepted ", "-o", "cat"]  # fmt: skip
 _ACCEPTED = re.compile(r"^Accepted \S+ for .* from (\S+) port \d+(?: |$)")
 TIMEOUT = 20.0
+SIGN_INS = "/cluster/sign-ins"  # what a node answers another one: `signed_in_from`
+ASK = httpx.Timeout(5.0, connect=2.0)  # the page asks again with every network added
 
 Net = ipaddress.IPv4Network | ipaddress.IPv6Network
 
@@ -217,11 +222,46 @@ def signed_in_from(audit: Any) -> dict[str, str]:
     return out
 
 
+async def sign_ins(rt: Any) -> tuple[dict[str, str], list[str]]:
+    """Where people signed in to OpsTend from, on any of its nodes: address -> last time;
+    and the nodes that did not say (switched off, or of an earlier version)."""
+    found = signed_in_from(rt.audit)
+    if rt.identity is None:  # alone, or the demo
+        return found, []
+    me = rt.config.node.id
+    peers = json.loads(rt.store.meta("peers") or "{}")
+    others = {str(n["id"]): str(n.get("name") or n["id"]) for n in rt.store.list("node")}
+    others.pop(me, None)
+
+    async def ask(client: httpx.AsyncClient, node: str) -> dict[str, Any] | None:
+        try:
+            answer = await client.post(f"{peers[node]}{SIGN_INS}")
+            answer.raise_for_status()
+            said = answer.json()["addresses"]
+        except (KeyError, TypeError, ValueError, OSError, httpx.HTTPError) as exc:
+            log.info("%s did not say who signed in there: %s", node, exc)
+            return None
+        return said if isinstance(said, dict) else None
+
+    async with httpx.AsyncClient(verify=rt.identity.client_context(), timeout=ASK) as client:
+        answers = await asyncio.gather(*(ask(client, node) for node in others))
+    for said in answers:
+        for address, at in (said or {}).items():
+            found[str(address)] = max(str(at), found.get(str(address), ""))
+    silent = [name for name, said in zip(others.values(), answers, strict=True) if said is None]
+    return found, sorted(silent)
+
+
 async def reaching(
-    rt: Any, runners: list[Any], *, web_ports: Iterable[int], cluster_port: int | None
+    rt: Any,
+    runners: list[Any],
+    *,
+    web_ports: Iterable[int],
+    cluster_port: int | None,
+    signed_in: dict[str, str],
 ) -> list[Reach]:
     """Everybody who reaches the hosts behind `runners` (their agents) today, as networks
-    with the reason, sorted."""
+    with the reason, sorted. `signed_in`: who signed in to OpsTend (`sign_ins`)."""
     management = ports([*web_ports, *([cluster_port] if cluster_port else [])])
     networks = known_networks(rt.store.list("network"))
     why: dict[str, list[str]] = {}
@@ -239,7 +279,7 @@ async def reaching(
             if at:
                 seen[found[0]] = max(at, seen.get(found[0], ""))
 
-    for address, at in signed_in_from(rt.audit).items():
+    for address, at in signed_in.items():
         person(address, tr("signed in to OpsTend"), at)
     for peers, logins, nets in await asyncio.gather(*(_host(r, management) for r in runners)):
         for address in peers:

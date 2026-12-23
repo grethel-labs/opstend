@@ -38,7 +38,7 @@ async function proxmox(page: Page, on: boolean, node = false) {
       on: on || body.options?.enable === 1,
       networks: [TRUSTED, OWN, ...(on ? [net("10.60.0.0/16", "office")] : []).filter((n) => !body.management_remove?.includes(n.network)), ...named.map((n) => net(n.replace("10.50.0.7", "10.50.0.0"), "named by anna", { named: true }))],
       offers: (on ? [guest, cameras] : [cameras]).filter((o) => !named.includes(o.network)),
-      left_out: ["203.0.113.9/32"], services: body.options ? [{ port: "tcp/8096", what: "jellyfin", networks: [] }] : [], unread: [],
+      left_out: ["203.0.113.9/32"], services: body.options ? [{ port: "tcp/8096", what: "jellyfin", networks: [] }] : [], unread: [], unheard: on ? [] : ["cn-2"],
     } } });
   });
   await page.route("**/api/proxmox/firewall/home/jobs", (r) => {
@@ -56,6 +56,7 @@ test("before the first enabling a person sees who keeps access and names more ne
   await expect(step.getByText("trusted: signed in to OpsTend · you work from here")).toBeVisible();
   await expect(step.getByText("OpsTend does not know the networks your router hands out")).toBeVisible();
   await expect(step.getByTestId("access-left-out")).toContainText("203.0.113.9/32");
+  await expect(step.getByTestId("access-unheard")).toContainText("who signed in to OpsTend on cn-2");
   expect(jobs, "no job before the person saw the list").toEqual([]);
 
   const field = step.getByLabel("Address or network");
