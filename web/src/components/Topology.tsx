@@ -2,9 +2,12 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { render } from "@grethel-labs/excaliplant";
 import { bindHooks, onHook } from "@grethel-labs/excaliplant/hooks";
 import { api } from "../api";
+import { Button } from "../elements";
 import { isDark, useT } from "../lib";
+import { MapNodes, type Hook, type Node } from "./MapNodes";
+import { mapTheme } from "./mapTheme";
+import "./topology.css";
 
-type Hook = { id: string; kind: string; name: string };
 type Topo = { source: string; hooks: Record<string, Hook> };
 type View = { x: number; y: number; k: number };
 
@@ -19,13 +22,19 @@ const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v
  * Interactive network map rendered by excaliplant.
  * The panel has a fixed aspect ratio; excaliplant reflows the graph toward it.
  */
-export function Topology({ layers, focus, clients = false, ratio = 16 / 9, onSelect }: {
-  layers: string[]; focus?: string; clients?: boolean; ratio?: number; onSelect?: (hook: Hook | null) => void;
+/** A sign on a button that is read out as its name. */
+const Sign = ({ sign, name }: { sign: string; name: string }) => <><span aria-hidden="true">{sign}</span><span className="sr-only">{name}</span></>;
+
+export function Topology({ id, layers, focus, clients = false, ratio = 16 / 9, onSelect }: {
+  /** What the map and its nodes are called in the index of the page. */
+  id: string; layers: string[]; focus?: string; clients?: boolean; ratio?: number; onSelect?: (hook: Hook | null) => void;
 }) {
   const t = useT();
   const host = useRef<HTMLDivElement>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(true);
+  // The nodes of the drawing shown now, and which drawing that is.
+  const [drawn, setDrawn] = useState<{ number: number; nodes: Node[] }>({ number: 0, nodes: [] });
   const dark = isDark();
   const canvas = useRef<HTMLDivElement>(null);
   // The view lives in a ref and goes straight to the style: a wheel or a pinch makes dozens of
@@ -71,7 +80,7 @@ export function Topology({ layers, focus, clients = false, ratio = 16 / 9, onSel
       .then(async (topo) => {
         const result = await render(topo.source, {
           aspectRatio: ratio,
-          theme: dark ? "grethel-labs-dark" : "grethel-labs-light",
+          ...mapTheme(dark),
         });
         const markup = await result.toSvg({ interactive: true, padding: 16 });
         if (cancelled || !host.current) return;
@@ -94,6 +103,11 @@ export function Topology({ layers, focus, clients = false, ratio = 16 / 9, onSel
         svg.setAttribute("role", "group");
         svg.setAttribute("aria-label", t("Network map"));
         cleanup.push(bindHooks(svg));
+        const nodes = Object.entries(topo.hooks).flatMap(([key, hook]) => {
+          const parts = [...svg.querySelectorAll<SVGGElement>(`[data-excaliplant-hook-id="${key}"]`)];
+          return parts.length ? [{ key, hook, parts }] : [];
+        });
+        setDrawn(({ number }) => ({ number: number + 1, nodes }));
         for (const cls of [".host", ".guest", ".switch", ".gateway", ".ap", ".client", ".service", ".internet"]) {
           cleanup.push(onHook(svg, cls, ({ detail }) => {
             if (detail.type !== "click") return;
@@ -214,10 +228,10 @@ export function Topology({ layers, focus, clients = false, ratio = 16 / 9, onSel
     <div className="topo">
       {error && <div className="banner warn">{error}</div>}
       <div className="zoom" role="group" aria-label={t("Zoom")}>
-        <button onClick={() => centre(STEP)} aria-label={t("Zoom in")} title={t("Zoom in")}>+</button>
-        <button onClick={() => centre(1 / STEP)} aria-label={t("Zoom out")} title={t("Zoom out")}>−</button>
-        <button onClick={fit}>{t("Show all")}</button>
-        <button onClick={hundred}>100 %</button>
+        <Button id={`${id}/zoom/in`} name={t("Zoom in")} look="quiet" effect="look" onPress={() => centre(STEP)}><Sign sign="+" name={t("Zoom in")} /></Button>
+        <Button id={`${id}/zoom/out`} name={t("Zoom out")} look="quiet" effect="look" onPress={() => centre(1 / STEP)}><Sign sign="−" name={t("Zoom out")} /></Button>
+        <Button id={`${id}/zoom/all`} name={t("Show all")} look="quiet" effect="look" onPress={fit} />
+        <Button id={`${id}/zoom/actual`} name="100 %" look="quiet" effect="look" onPress={hundred} />
       </div>
       <div
         ref={canvas}
@@ -231,6 +245,8 @@ export function Topology({ layers, focus, clients = false, ratio = 16 / 9, onSel
       >
         <div ref={host} className="zoomed" />
       </div>
+      {/* each drawing enters its nodes anew: what they do belongs to what is drawn */}
+      <MapNodes key={drawn.number} id={id} nodes={drawn.nodes} />
     </div>
   );
 }

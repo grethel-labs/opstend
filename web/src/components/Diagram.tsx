@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { render } from "@grethel-labs/excaliplant";
 import { bindHooks } from "@grethel-labs/excaliplant/hooks";
 import { isDark, useT } from "../lib";
+import { mapTheme } from "./mapTheme";
 
 /** Any PlantUML source drawn with excaliplant at a fixed aspect ratio. */
 export function Diagram({ source, ratio = 16 / 9, label }: { source: string; ratio?: number; label?: string }) {
@@ -13,7 +14,7 @@ export function Diagram({ source, ratio = 16 / 9, label }: { source: string; rat
   useEffect(() => {
     let cancelled = false;
     let cleanup: (() => void) | undefined;
-    render(source, { aspectRatio: ratio, theme: dark ? "grethel-labs-dark" : "grethel-labs-light" })
+    render(source, { aspectRatio: ratio, ...mapTheme(dark) })
       .then((result) => result.toSvg({ interactive: true, padding: 12 }))
       .then((markup) => {
         if (cancelled || !host.current) return;
