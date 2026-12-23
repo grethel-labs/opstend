@@ -83,7 +83,9 @@ test("the sheet answers five questions and is in the navigation", async ({ page 
   expect(index.some((e) => e.id === "sheet/tour")).toBe(true);
 });
 
-test("a person who signs in with steps to do lands on the sheet", async ({ page }) => {
+// The setup link of the installer opens `#/setup?code=…`, and the person is still on that
+// address when the account is made.
+for (const start of ["/", "/#/setup?code=AAAA-BBBB-CCCC"]) test(`a person who signs in at ${start} with steps to do lands on the sheet`, async ({ page }) => {
   let signedIn = false;
   await page.route("**/api/session", async (route) => {
     if (route.request().method() === "POST") {
@@ -93,7 +95,7 @@ test("a person who signs in with steps to do lands on the sheet", async ({ page 
     if (signedIn) return route.continue();
     return route.fulfill({ json: { user: null, setup: false, joining: false, needs_code: false, node: { name: "n", address: "10.0.0.1" }, demo: false, version: "1.0.0" } });
   });
-  await page.goto("/");
+  await page.goto(start);
   await page.getByLabel("User name").fill("demo");
   await page.getByLabel("Password").fill("the demo asks for none");
   await page.getByRole("button", { name: "Sign in" }).click();

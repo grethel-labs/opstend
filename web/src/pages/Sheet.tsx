@@ -159,7 +159,8 @@ export function useLandOnSheet(session: Session | null) {
     if (!cameIn.current) return;
     cameIn.current = false;
     const here = window.location.hash;
-    if (session.role !== "admin" || (here && here !== "#/")) return;
+    // Signing in happens at the start page; setting up at the link of the installer.
+    if (session.role !== "admin" || !(here === "" || here === "#/" || here.startsWith("#/setup"))) return;
     void api.get<FirstStepsState>("/api/first-steps").then((first) => {
       if (!first.dismissed && first.done < first.total) go("/sheet");
     }, () => undefined);
