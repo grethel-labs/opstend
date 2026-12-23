@@ -21,6 +21,7 @@ spec.loader.exec_module(docs_reference)
         "VM ids 9900–9919",
         "VMs (range 9900–9919)",
         "VMID 12345",
+        "the entry node grethel-xyz",
     ],
 )
 def test_an_internal_name_is_found(tmp_path, text):
@@ -41,6 +42,8 @@ def test_an_internal_name_is_found(tmp_path, text):
         "the next free VM id from 9300 upwards",
         "container port 9444, API 9446",
         "RFC 9745",
+        "Grethel Labs Directory at https://github.com/grethel-labs/opstend",
+        "import grethel_labs.opstend as grethellabs-bot",
     ],
 )
 def test_a_made_up_example_passes(tmp_path, text):

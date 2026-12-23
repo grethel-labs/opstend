@@ -35,7 +35,8 @@ INTERNAL_NAMES = [
     for pattern in (
         r"\bcn-\d{4}\b",
         r"\bipa0\d\b(?!\.ipa\.home\.arpa)",
-        r"\bgrethel(?:-org|\.org)\b",
+        # The organisation's name is public; anything else that starts like it is the lab's.
+        r"\bgrethel(?![ _-]?labs)",
         # A machine by its number, or a range of such numbers.
         r"\b(?:VMs?|MVs?|CTs?|LXC|VMIDs?|machines?|guests?)(?:[ -]ids?)?(?: \(?range)?"
         r"[ -]\(?[1-9]\d{3,4}\b(?! ?[KMGT]i?B)",
