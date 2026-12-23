@@ -1,0 +1,108 @@
+import { expect, test, type Page } from "@playwright/test";
+import { settled, sticksOut } from "./pages";
+
+// The settings pages drawn from the server's description of them (design-element-system.md,
+// section 9): the list and the pages are compared in both directions, and what a person reads
+// about a change stands where they changed it, also on a phone. Nothing here is approved.
+declare const page: NonNullable<Window["page"]>; // in the browser
+
+// The groups these pages draw. Those still to move get shorter with every part until it is
+// empty; the others belong to the pages of other parts of the look work.
+const NOT_MOVED_YET = ["ai/", "api/token-rights", "secrets/unsealing"];
+const OTHER_PAGES: [string, string][] = [
+  ["updates/", "D9"], ["apps/", "D9"], ["catalog/", "D9"], ["security/service/", "D9"], ["directory/", "D9"],
+  ["hosts/", "D10"], ["cluster/controllers/", "D10"],
+  ["entry/", "D11"], ["storage/", "D13"],
+];
+const starts = (id: string, prefixes: string[]) => prefixes.some((p) => id.startsWith(p));
+const elsewhere = (id: string) => starts(id, OTHER_PAGES.map(([p]) => p));
+
+/** The list, with the session the demo gives whoever opens it. */
+const listed = async (tab: Page): Promise<{ id: string; page: string }[]> => {
+  await tab.request.get("/api/session");
+  return (await tab.request.get("/api/settings/index")).json();
+};
+const settingElements = (tab: Page) => tab.evaluate(async () => {
+  await page.ready();
+  return page.index().filter((e) => e.kind === "setting" || e.kind === "secret").map((e) => e.id);
+});
+const set = (tab: Page, id: string, value: unknown) => tab.evaluate(async ([i, v]) => { await page.ready(); return page.invoke(i as string, "set", v); }, [id, value]);
+const select = (tab: Page, id: string, value: unknown) => tab.evaluate(async ([i, v]) => { await page.ready(); return page.invoke(i as string, "select", v); }, [id, value]);
+
+test("every setting of these pages is an element on them, and every such element is in the list", async ({ page: tab }) => {
+  const all = (await listed(tab)).map((e) => e.id);
+  const seen = new Set<string>();
+  await settled(tab, "/settings?tab=automation");
+  for (const id of await settingElements(tab)) seen.add(id);
+  await settled(tab, "/settings?tab=notifications");
+  // The page shows what belongs to the chosen way: each way is tried as a draft.
+  expect(await set(tab, "notifications/approve/links", true)).toEqual({ ok: true });
+  for (const way of ["ntfy", "webhook", "email"]) {
+    expect(await set(tab, "notifications/way", way)).toEqual({ ok: true });
+    for (const id of await settingElements(tab)) seen.add(id);
+  }
+  expect([...seen].filter((id) => !all.includes(id))).toEqual([]);
+  expect(all.filter((id) => !seen.has(id) && !elsewhere(id) && !starts(id, NOT_MOVED_YET))).toEqual([]);
+  // Once a page draws one that is listed as waiting, it comes off the list.
+  expect([...seen].filter((id) => starts(id, NOT_MOVED_YET) || elsewhere(id))).toEqual([]);
+});
+
+test("no page of another part draws a setting that is still listed as its own to do", async ({ page: tab }) => {
+  const paths = [...new Set((await listed(tab)).filter((e) => elsewhere(e.id)).map((e) => e.page.replace(":", "%3A")))];
+  for (const path of paths) {
+    await settled(tab, path);
+    expect((await settingElements(tab)).filter(elsewhere), path).toEqual([]);
+  }
+});
+
+test("the kill switch is stopped by a person only: Zorec does not press it", async ({ page: tab }) => {
+  await settled(tab, "/settings?tab=automation");
+  const sent: string[] = [];
+  tab.on("request", (r) => { if (r.method() !== "GET") sent.push(r.url()); });
+  expect(await tab.evaluate(() => page.invoke("automation/kill-switch/pause", "press"))).toMatchObject({ ok: false });
+  expect(sent).toEqual([]);
+});
+
+test("values that are read are in the index: the state, the risk and the reboot sentence", async ({ page: tab }) => {
+  await settled(tab, "/settings?tab=automation");
+  const value = (id: string) => tab.evaluate(async (i) => { await page.ready(); return page.find(i)?.value; }, id);
+  expect(await value("automation/kill-switch")).toBe("Automation is active");
+  expect(await value("automation/security/reboot")).toContain("proposed for the maintenance window");
+  expect(await select(tab, "automation/security/timing", "in_window")).toMatchObject({ ok: false }); // a setting is set
+  expect(await set(tab, "automation/security/timing", "in_window")).toEqual({ ok: true });
+  expect(await value("automation/security/risk")).toContain("a flaw that attackers already use");
+});
+
+test.describe("on a phone", () => {
+  test.use({ viewport: { width: 390, height: 844 } });
+
+  test("one choice instead of thirteen tabs, and nothing sticks out", async ({ page: tab }) => {
+    for (const where of ["automation", "notifications", "general"]) {
+      await settled(tab, `/settings?tab=${where}`);
+      expect(await sticksOut(tab), where).toEqual({ out: [], overflow: 0 });
+    }
+    const summary = tab.locator("details.tabs-choose > summary");
+    await expect(summary).toContainText("Appearance and language");
+    await summary.click();
+    await tab.getByRole("tab", { name: "Notifications" }).click();
+    await expect(tab).toHaveURL(/tab=notifications/);
+    await expect(summary).toContainText("Notifications");
+  });
+
+  test("what came of a change is said where it was made, in sight", async ({ page: tab }) => {
+    await settled(tab, "/settings?tab=automation");
+    await tab.getByLabel("Duration (minutes)").fill("135");
+    const band = tab.getByRole("region", { name: "Unsaved changes" });
+    await band.getByRole("button", { name: "Save", exact: true }).click();
+    await tab.getByRole("dialog").getByRole("button", { name: "Cancel" }).click();
+    const why = tab.getByText("Not changed yet: the job waits under Jobs.");
+    await expect(why).toBeInViewport();
+    await expect(band).toContainText("Not changed yet");
+    const reason = await tab.evaluate(async () => { await page.ready(); return page.find("automation/band/why")?.value; });
+    expect(reason).toContain("Not changed yet");
+    const jobs = await (await tab.request.get("/api/jobs")).json();
+    const waiting = jobs.find((j: { state: string; title: string }) => j.state === "awaiting_approval" && j.title === "Change settings");
+    const headers = { "x-csrf-token": (await (await tab.request.get("/api/session")).json()).csrf };
+    expect((await tab.request.post(`/api/jobs/${waiting.id}/reject`, { headers, data: { reason: "" } })).ok()).toBe(true);
+  });
+});

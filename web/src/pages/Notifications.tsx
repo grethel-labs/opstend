@@ -1,124 +1,134 @@
 import { useEffect, useState } from "react";
 import { api } from "../api";
-import { Card, Loading } from "../components/ui";
+import { Loading } from "../components/ui";
+import { Button, Section, Text, type ActionResult } from "../elements";
 import { useCan, useData, useLang, useT, useTn } from "../lib";
+import { LANGUAGES } from "../languages";
+import { Band } from "./settings/Band";
+import { Described } from "./settings/Described";
+import { useDraft, useSettings, type Draft, type Entry } from "./settings/draft";
 
-type Channel = {
-  enabled: boolean; kind: "ntfy" | "webhook" | "email"; url: string; topic: string; language: string; app_url: string; has_token: boolean;
-  smtp_host: string; smtp_port: number; smtp_security: "starttls" | "tls" | "none"; smtp_user: string; mail_from: string; mail_to: string;
-  approve_links: boolean; approve_as: string;
-};
 type Account = { id: string; name: string; role: string };
+const at = (name: string) => `notifications/${name}`;
+const PORTS: Record<string, number> = { tls: 465, starttls: 587, none: 25 };
 
 /** Where OpsTend tells your phone that it needs you. */
 export function Notifications() {
-  const t = useT();
-  const lang = useLang();
   const isAdmin = useCan("admin");
-  const { data, error: loadError } = useData<Channel>(isAdmin ? "/api/notifications" : null, []);
-  const { data: accounts } = useData<Account[]>(isAdmin ? "/api/users" : null, []);
-  const [form, setForm] = useState<Channel | null>(null);
-  const [token, setToken] = useState("");
-  const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
-  useEffect(() => {
-    if (data) setForm({ ...data, language: data.topic ? data.language : lang, app_url: data.app_url || window.location.origin });
-  }, [data]);
+  const { entries, error, reload } = useSettings();
   if (!isAdmin) return <BrowserPush />;
-  if (loadError) return <div className="banner warn">{loadError}</div>;
-  if (!form) return <Loading />;
-  const set = (change: Partial<Channel>) => setForm({ ...form, ...change });
-  const suggest = () => set({ topic: `opstend-${Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => "abcdefghijklmnopqrstuvwxyz0123456789"[b % 36]).join("")}` });
-
-  async function save(then?: () => Promise<void>) {
-    setNote(null);
-    try {
-      const { has_token: _, ...channel } = form!;
-      const saved = await api.put<Channel>("/api/notifications", { ...channel, token: token || null });
-      setForm(saved);
-      setToken("");
-      await then?.();
-      setNote({ ok: true, text: then ? t("Test message sent. Check your phone.") : t("Saved") });
-    } catch (e) {
-      setNote({ ok: false, text: String((e as Error).message) });
-    }
-  }
-
+  if (error) return <div className="banner warn">{error}</div>;
+  if (!entries) return <Loading />;
   return (
     <>
-    <Card title={t("Notifications on your phone")} sub={t("When something needs you or waits for your approval. Each is sent once, after it has lasted two minutes. Names of machines and applications are sent, never secrets or logs.")}>
-      <form className="stack" onSubmit={(e) => { e.preventDefault(); save(); }}>
-        <label className="chk"><input type="checkbox" name="notifications-enabled" checked={form.enabled} onChange={(e) => set({ enabled: e.target.checked })} />{t("Send notifications")}</label>
-        <label className="lbl">{t("Way")}
-          <select className="field" name="notifications-kind" value={form.kind} onChange={(e) => set({ kind: e.target.value as Channel["kind"] })}>
-            <option value="ntfy">{t("ntfy (app for Android and iOS)")}</option>
-            <option value="email">{t("E-mail")}</option>
-            <option value="webhook">{t("Webhook (your own service)")}</option>
-          </select></label>
-        {form.kind === "email" ? (
-          <>
-            <div className="row">
-              <label className="lbl" style={{ flex: 3 }}>{t("Mail server")}<input className="field" name="notifications-smtp-host" value={form.smtp_host} onChange={(e) => set({ smtp_host: e.target.value })} placeholder="smtp.example.org" /></label>
-              <label className="lbl" style={{ flex: 1 }}>{t("Port")}<input className="field" name="notifications-smtp-port" type="number" value={form.smtp_port} onChange={(e) => set({ smtp_port: Number(e.target.value) })} /></label>
-            </div>
-            <label className="lbl">{t("Encryption")}
-              <select className="field" name="notifications-smtp-security" value={form.smtp_security} onChange={(e) => { const v = e.target.value as Channel["smtp_security"]; set({ smtp_security: v, smtp_port: v === "tls" ? 465 : v === "starttls" ? 587 : 25 }); }}>
-                <option value="starttls">{t("STARTTLS (port 587)")}</option>
-                <option value="tls">{t("TLS (port 465)")}</option>
-                <option value="none">{t("None (only for a mail server on your own network)")}</option>
-              </select></label>
-            {form.smtp_security === "none" && <div className="banner warn small">{t("Without encryption, the password and the messages travel readable. Use this only for a mail server on this machine or your own network.")}</div>}
-            <label className="lbl">{t("User name (if the server needs one)")}<input className="field" name="notifications-smtp-user" autoComplete="off" value={form.smtp_user} onChange={(e) => set({ smtp_user: e.target.value })} /></label>
-            <label className="lbl">{t("Password")}<input className="field" name="notifications-token" type="password" autoComplete="off" value={token} onChange={(e) => setToken(e.target.value)} placeholder={form.has_token ? t("unchanged") : ""} /></label>
-            <label className="lbl">{t("Sender")}<input className="field" name="notifications-mail-from" type="email" value={form.mail_from} onChange={(e) => set({ mail_from: e.target.value })} placeholder="opstend@example.org" /></label>
-            <label className="lbl">{t("Recipients")}<span className="help">{t("Separate several addresses with commas.")}</span><input className="field" name="notifications-mail-to" value={form.mail_to} onChange={(e) => set({ mail_to: e.target.value })} placeholder="ada@example.org, bob@example.org" /></label>
-          </>
-        ) : (
-        <label className="lbl">{t("Server address")}<input className="field" name="notifications-url" value={form.url} onChange={(e) => set({ url: e.target.value })} placeholder={form.kind === "ntfy" ? "https://ntfy.sh" : "https://example.org/hook"} /></label>
-        )}
-        {form.kind === "ntfy" && (
-          <>
-            <label className="lbl">{t("Topic")}<span className="help">{t("On a public server anyone who knows the topic can read the messages: use a long random one, your own server, or a server with access control.")}</span>
-              <div className="row"><input className="field" name="notifications-topic" style={{ flex: 1 }} value={form.topic} onChange={(e) => set({ topic: e.target.value })} /><button type="button" className="btn" onClick={suggest}>{t("Make a random one")}</button></div></label>
-            <p className="small muted">{t("In the ntfy app: add a subscription with this topic and, if it is not ntfy.sh, the server address.")}</p>
-          </>
-        )}
-        {form.kind === "webhook" ? (
-          <label className="lbl">{t("Signing secret")}<span className="help">{t("Messages are signed as the Standard Webhooks specification describes (webhook-id, webhook-timestamp, webhook-signature), so your service can check that they come from OpsTend. Its libraries take this secret as it is.")}</span>
-            <div className="row">
-              <input className="field" name="notifications-token" style={{ flex: 1 }} type={token.startsWith("whsec_") ? "text" : "password"} autoComplete="off" value={token} onChange={(e) => setToken(e.target.value)} placeholder={form.has_token ? t("unchanged") : ""} />
-              <button type="button" className="btn" onClick={() => setToken(newSecret())}>{t("Make one")}</button>
-            </div>
-            {token.startsWith("whsec_") && <span className="help">{t("Copy it into your service now; after saving it is not shown again.")}</span>}
-          </label>
-        ) : form.kind === "email" ? null : (
-          <label className="lbl">{t("Access token (if the server needs one)")}<input className="field" name="notifications-token" type="password" autoComplete="off" value={token} onChange={(e) => setToken(e.target.value)} placeholder={form.has_token ? t("unchanged") : ""} /></label>
-        )}
-        <label className="lbl">{t("Language of the messages")}
-          <select className="field" name="notifications-language" value={form.language} onChange={(e) => set({ language: e.target.value })}><option value="de">Deutsch</option><option value="en">English</option></select></label>
-        <label className="lbl">{t("Address of this app, for the link in messages")}<input className="field" name="notifications-app-url" value={form.app_url} onChange={(e) => set({ app_url: e.target.value })} /></label>
-        <fieldset className="stack" style={{ border: "none", padding: 0, margin: 0 }}>
-          <label className="chk"><input type="checkbox" name="notifications-approve-links" checked={form.approve_links} onChange={(e) => set({ approve_links: e.target.checked, approve_as: form.approve_as || (accounts ?? []).find((a) => a.role !== "viewer")?.id || "" })} />{t("Approve from the notification")}</label>
-          <span className="help">{t("A change that waits for approval comes with a link. It shows the change; one press approves or rejects it, once, within four hours. Changes that need an administrator are never approved this way. Turning this off makes every link sent so far invalid.")}</span>
-          {form.approve_links && (
-            <>
-              <label className="lbl">{t("Links approve as")}<span className="help">{t("Whoever holds the message can approve as this account. Browser notifications approve as the person who turned them on.")}</span>
-                <select className="field" name="notifications-approve-as" value={form.approve_as} onChange={(e) => set({ approve_as: e.target.value })}>
-                  {(accounts ?? []).filter((a) => a.role !== "viewer").map((a) => <option key={a.id} value={a.id}>{a.name} ({a.role === "admin" ? t("Administrator") : t("Operator")})</option>)}
-                </select></label>
-              {form.kind === "ntfy" && <div className="banner warn small">{t("On a public ntfy server, everybody who knows the topic sees the links. Use your own server or one with access control.")}</div>}
-            </>
-          )}
-        </fieldset>
-        {note && <div className={note.ok ? "banner ok small" : "banner warn small"}>{note.text}</div>}
-        <div className="row">
-          <button className="btn primary">{t("Save")}</button>
-          <button type="button" className="btn" onClick={() => save(async () => { await api.post("/api/notifications/test", {}); })}>{t("Save and send a test")}</button>
-        </div>
-      </form>
-    </Card>
-    <BrowserPush />
+      <Channel entries={entries} reload={reload} />
+      <BrowserPush />
     </>
   );
+}
+
+function Channel({ entries, reload }: { entries: Map<string, Entry>; reload: () => unknown }) {
+  const t = useT();
+  const lang = useLang();
+  const draft = useDraft(entries, reload);
+  const { data: accounts } = useData<Account[]>("/api/users", []);
+  const [sent, setSent] = useState<{ ok: boolean; text: string } | null>(null);
+  const kind = draft.value(at("way"));
+  const email = kind === "email";
+  const token = draft.secrets[at("token")] ?? "";
+  const mail = t("E-mail");
+  const approvers = (accounts ?? []).filter((a) => a.role !== "viewer");
+  const field = (name: string, extra: Partial<Parameters<typeof Described>[0]> = {}) => <Described draft={draft} id={at(name)} {...extra} />;
+
+  // What a channel that was never set up gets along, so a first save does not need them typed.
+  const also = () => ({
+    ...(!draft.holds(at("topic")) && !draft.changed.includes(at("language")) && draft.holds(at("language")) !== lang ? { [at("language")]: lang } : {}),
+    ...(!draft.holds(at("app-address")) && !draft.changed.includes(at("app-address")) ? { [at("app-address")]: window.location.origin } : {}),
+  });
+  async function test() {
+    try {
+      await api.post("/api/notifications/test", {});
+      setSent({ ok: true, text: t("Test message sent. Check your phone.") });
+    } catch (e) {
+      setSent({ ok: false, text: (e as Error).message });
+    }
+  }
+  const saveAndTest = async (): Promise<ActionResult> => {
+    setSent(null);
+    if (draft.count) return draft.save(also(), test);
+    await test();
+    return { ok: true };
+  };
+  const tokenName = email ? t("Password") : kind === "webhook" ? t("Signing secret") : t("Access token (if the server needs one)");
+  const make = (made: string) => draft.setSecret(at("token"), made);
+
+  return (
+    <Section id="notifications" name={t("Notifications on your phone")} sub={t("When something needs you or waits for your approval. Each is sent once, after it has lasted two minutes. Names of machines and applications are sent, never secrets or logs.")}>
+      {field("enabled", { field: "notifications-enabled" })}
+      {field("way", { field: "notifications-kind" })}
+      {email ? (
+        <>
+          {field("mail/server", { under: mail, field: "notifications-smtp-host" })}
+          {field("mail/port", { under: mail, field: "notifications-smtp-port" })}
+          {field("mail/encryption", { under: mail, field: "notifications-smtp-security", after: (v) => draft.set(at("mail/port"), PORTS[v]) })}
+          {draft.value(at("mail/encryption")) === "none" && <Warning id="notifications/plain" text={t("Without encryption, the password and the messages travel readable. Use this only for a mail server on this machine or your own network.")} />}
+          {field("mail/user", { under: mail, field: "notifications-smtp-user" })}
+          {field("mail/sender", { under: mail, field: "notifications-mail-from" })}
+          {field("mail/recipients", { under: mail, field: "notifications-mail-to" })}
+        </>
+      ) : (
+        field("server", { field: "notifications-url", help: t("For example {url}", { url: kind === "ntfy" ? "https://ntfy.sh" : "https://example.org/hook" }) })
+      )}
+      {kind === "ntfy" && (
+        <>
+          {field("topic", { field: "notifications-topic" })}
+          <div className="settings-more">
+            <Button id="notifications/topic/random" name={t("Make a random one")} effect="draft" onPress={() => draft.set(at("topic"), randomTopic())} />
+            <Text id="notifications/topic/how" name={t("How to subscribe")} quiet>{t("In the ntfy app: add a subscription with this topic and, if it is not ntfy.sh, the server address.")}</Text>
+          </div>
+        </>
+      )}
+      {field("token", { name: tokenName, field: "notifications-token", help: kind === "webhook" ? t("Messages are signed as the Standard Webhooks specification describes (webhook-id, webhook-timestamp, webhook-signature), so your service can check that they come from OpsTend. Its libraries take this secret as it is.") : undefined })}
+      {kind === "webhook" && (
+        <div className="settings-more">
+          <Button id="notifications/token/make" name={t("Make one")} effect="draft" by="person" onPress={() => make(newSecret())} />
+          {token.startsWith("whsec_") && <><code className="settings-made" data-zorec-private="">{token}</code><span className="small muted">{t("Copy it into your service now; after saving it is not shown again.")}</span></>}
+        </div>
+      )}
+      {field("language", { field: "notifications-language", options: (entries.get(at("language"))?.limits.options ?? []).map((o) => ({ value: String(o.value), name: LANGUAGES.find((l) => l.code === o.value)?.name ?? o.label })) })}
+      {field("app-address", { field: "notifications-app-url" })}
+      {field("scheduled-updates", { field: "notifications-scheduled-updates" })}
+      {field("approve/links", {
+        field: "notifications-approve-links",
+        help: t("A change that waits for approval comes with a link. It shows the change; one press approves or rejects it, once, within four hours. Changes that need an administrator are never approved this way. Turning this off makes every link sent so far invalid."),
+      })}
+      <ApproveAs draft={draft} approvers={approvers} />
+      {draft.value(at("approve/links")) === true && kind === "ntfy" && <Warning id="notifications/links" text={t("On a public ntfy server, everybody who knows the topic sees the links. Use your own server or one with access control.")} />}
+      {sent && <Text id="notifications/test-said" name={t("Test message")} value={sent.text}><div className={sent.ok ? "banner ok small" : "banner warn small"} role="status">{sent.text}</div></Text>}
+      <div className="settings-more">
+        <Button id="notifications/test" name={t("Save and send a test")} effect="change" by="person" call="POST /api/notifications/test" onPress={saveAndTest} />
+      </div>
+      <Band id="notifications/band" draft={draft} save={() => { setSent(null); return draft.save(also()); }} />
+    </Section>
+  );
+}
+
+/** Turning links on picks an account at once: links always approve as one. */
+function ApproveAs({ draft, approvers }: { draft: Draft; approvers: Account[] }) {
+  const t = useT();
+  const on = draft.value(at("approve/links")) === true;
+  const chosen = draft.value(at("approve/account"));
+  const first = approvers[0]?.id;
+  useEffect(() => { if (on && !chosen && first) draft.set(at("approve/account"), first); }, [on, chosen, first]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (!on) return null;
+  return <Described draft={draft} id={at("approve/account")} field="notifications-approve-as"
+    help={t("Whoever holds the message can approve as this account. Browser notifications approve as the person who turned them on.")}
+    options={approvers.map((a) => ({ value: a.id, name: `${a.name} (${a.role === "admin" ? t("Administrator") : t("Operator")})` }))} />;
+}
+
+function Warning({ id, text }: { id: string; text: string }) {
+  const t = useT();
+  return <Text id={id} name={t("Risk")} value={text}><div className="banner warn small" role="note">{text}</div></Text>;
 }
 
 type PushState = { key: string; endpoints: string[] };
@@ -138,6 +148,7 @@ function BrowserPush() {
     api.get<PushState>("/api/push").then(setState).catch(() => undefined);
   }, []);
   const on = Boolean(own && state?.endpoints.includes(own));
+  const said = (e: unknown) => setNote({ ok: false, text: (e as Error).message });
 
   async function turnOn() {
     setNote(null);
@@ -154,19 +165,23 @@ function BrowserPush() {
       setState(await api.get<PushState>("/api/push"));
       setNote({ ok: true, text: t("This browser now receives notifications.") });
     } catch (e) {
-      setNote({ ok: false, text: String((e as Error).message) });
+      said(e);
     }
   }
 
   async function turnOff() {
     setNote(null);
-    const sub = await (await navigator.serviceWorker.ready).pushManager.getSubscription().catch(() => null);
-    const endpoint = sub?.endpoint ?? own;
-    if (endpoint) await api.post("/api/push/unsubscribe", { endpoint, keys: {} });
-    await sub?.unsubscribe().catch(() => undefined);
-    remember(null);
-    setOwn(null);
-    setState(await api.get<PushState>("/api/push"));
+    try {
+      const sub = await (await navigator.serviceWorker.ready).pushManager.getSubscription().catch(() => null);
+      const endpoint = sub?.endpoint ?? own;
+      if (endpoint) await api.post("/api/push/unsubscribe", { endpoint, keys: {} });
+      await sub?.unsubscribe().catch(() => undefined);
+      remember(null);
+      setOwn(null);
+      setState(await api.get<PushState>("/api/push"));
+    } catch (e) {
+      said(e);
+    }
   }
 
   async function test() {
@@ -175,26 +190,29 @@ function BrowserPush() {
       await api.post("/api/push/test", {});
       setNote({ ok: true, text: t("Test message sent. Check your phone.") });
     } catch (e) {
-      setNote({ ok: false, text: String((e as Error).message) });
+      said(e);
     }
   }
 
+  const cannot = t("This browser cannot receive notifications here. It needs a trusted HTTPS address; on iPhone and iPad, add OpsTend to the home screen first.");
+  const count = state && state.endpoints.length > 0 ? tn("{count} of your browsers receives notifications.", "{count} of your browsers receive notifications.", state.endpoints.length) : "";
+  const person = async (work: () => unknown) => { await work(); return { ok: true as const }; };
   return (
-    <Card title={t("Notifications in this browser")} sub={t("On this phone or computer, without an extra app. The message is encrypted for this browser; its push service cannot read it.")}>
+    <Section id="push" name={t("Notifications in this browser")} sub={t("On this phone or computer, without an extra app. The message is encrypted for this browser; its push service cannot read it.")}>
       <div className="stack">
         {!supported ? (
-          <div className="banner small">{t("This browser cannot receive notifications here. It needs a trusted HTTPS address; on iPhone and iPad, add OpsTend to the home screen first.")}</div>
+          <Text id="push/cannot" name={t("Notifications in this browser")} value={cannot}><div className="banner small">{cannot}</div></Text>
         ) : (
-          <div className="row">
-            {on ? <button className="btn" name="push-off" onClick={turnOff}>{t("Turn off in this browser")}</button>
-              : <button className="btn primary" name="push-on" onClick={turnOn} disabled={!state}>{t("Turn on in this browser")}</button>}
-            {on && <button className="btn" name="push-test" onClick={test}>{t("Send a test")}</button>}
+          <div className="settings-more">
+            {on ? <Button id="push/off" name={t("Turn off in this browser")} effect="change" by="person" data-testid="push-off" onPress={() => person(turnOff)} />
+              : <Button id="push/on" name={t("Turn on in this browser")} look="primary" effect="change" by="person" data-testid="push-on" disabled={!state && t("Loading …")} onPress={() => person(turnOn)} />}
+            {on && <Button id="push/test" name={t("Send a test")} effect="change" by="person" data-testid="push-test" call="POST /api/push/test" onPress={() => person(test)} />}
           </div>
         )}
-        {state && state.endpoints.length > 0 && <p className="small muted">{tn("{count} of your browsers receives notifications.", "{count} of your browsers receive notifications.", state.endpoints.length)}</p>}
-        {note && <div className={note.ok ? "banner ok small" : "banner warn small"}>{note.text}</div>}
+        {count && <Text id="push/count" name={t("Browsers")} quiet>{count}</Text>}
+        {note && <Text id="push/said" name={t("Notifications in this browser")} value={note.text}><div className={note.ok ? "banner ok small" : "banner warn small"} role="status">{note.text}</div></Text>}
       </div>
-    </Card>
+    </Section>
   );
 }
 
@@ -223,6 +241,9 @@ function fromB64(text: string): Uint8Array<ArrayBuffer> {
   for (let i = 0; i < raw.length; i++) out[i] = raw.charCodeAt(i);
   return out;
 }
+
+/** A topic nobody guesses. */
+const randomTopic = () => `opstend-${Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => "abcdefghijklmnopqrstuvwxyz0123456789"[b % 36]).join("")}`;
 
 /** A Standard Webhooks secret: "whsec_" and 24 random bytes in base64. */
 function newSecret(): string {

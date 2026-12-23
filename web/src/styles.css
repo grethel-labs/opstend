@@ -374,3 +374,12 @@ section[data-testid^="section-"] h2 { margin-bottom: 2px; }
 .sub-setup .sub-form { margin-top: 8px; max-width: 520px; }
 .secret-field { display: flex; gap: 6px; align-items: center; min-width: 0; }
 .secret-field .field { flex: 1; min-width: 0; }
+
+/* The settings pages drawn from their description (pages/settings). */
+.settings-automation { display: grid; gap: 16px; }
+.settings-presets { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); }
+.settings-presets .btn { justify-content: flex-start; align-items: flex-start; white-space: normal; text-align: start; max-width: 100%; }
+.settings-presets .btn[aria-pressed="true"] { --rs: var(--look-accent); --rw: 2.4; background: var(--accent-soft); }
+.settings-preset { display: grid; gap: 4px; }
+.settings-more { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.settings-made { overflow-wrap: anywhere; }
