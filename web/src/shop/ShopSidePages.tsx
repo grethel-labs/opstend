@@ -4,7 +4,7 @@ import { api } from "../api";
 import { SourceSettings } from "../components/SourceSettings";
 import { SoftwareDiscovery } from "../components/SoftwareDiscovery";
 import { HealthPill, Loading } from "../components/ui";
-import { Button, Field, Link, List, Section, Switch, type ActionResult } from "../elements";
+import { Button, Field, Link, List, SaveBand, Section, Switch, type ActionResult } from "../elements";
 import { useCan, useData, useLang, useT, when } from "../lib";
 import { AddSoftware } from "../pages/AddSoftware";
 import { SystemServices } from "../pages/SystemServices";
@@ -38,6 +38,8 @@ function LookSchedule() {
   const shown = hours ?? String(data.interval_hours ?? 6);
   const n = Number(shown);
   const valid = onlyOnAsk || (Number.isInteger(n) && n >= 1 && n <= 24);
+  const changed = (manual !== null && manual !== (data.interval_hours === null) ? 1 : 0)
+    + (!onlyOnAsk && hours !== null && hours !== String(data.interval_hours ?? 6) ? 1 : 0);
   async function save(): Promise<ActionResult> {
     setState("");
     try {
@@ -53,13 +55,11 @@ function LookSchedule() {
   return (
     <div className="stack look-schedule" data-testid="look-schedule">
       <h3>{t("How often to look")}</h3>
-      <Switch id="schedule/manual" name={t("Only when I ask")} on={onlyOnAsk} onChange={setManual} />
-      <div className="look-schedule-row">
-        <Field id="schedule/hours" name={t("Look every")} help={t("hours (1 to 24)")} type="number" min={1} max={24} step={1} value={shown} disabled={onlyOnAsk && t("Only when I ask")} problem={valid ? undefined : t("hours (1 to 24)")} onChange={setHours} />
-        <Button id="schedule/save" name={t("Save")} small effect="change" by="person" disabled={!valid && t("hours (1 to 24)")} onPress={save} />
-        {state === "saved" && <span className="small" role="status">{t("Saved.")}</span>}
-      </div>
-      {state && state !== "saved" && <span className="banner warn small">{state}</span>}
+      <Switch id="schedule/manual" name={t("Only when I ask")} on={onlyOnAsk} onChange={(yes) => { setState(""); setManual(yes); }} />
+      <Field id="schedule/hours" name={t("Look every")} help={t("hours (1 to 24)")} type="number" min={1} max={24} step={1} value={shown} disabled={onlyOnAsk && t("Only when I ask")} problem={valid ? undefined : t("hours (1 to 24)")} onChange={(v) => { setState(""); setHours(v); }} />
+      {state === "saved" && changed === 0 && <span className="small" role="status">{t("Saved.")}</span>}
+      <SaveBand id="schedule/band" changes={changed} save={t("Save")} onSave={valid ? save : undefined} onDiscard={() => { setHours(null); setManual(null); setState(""); }}
+        status={state && state !== "saved" && changed > 0 ? <span className="banner warn small">{state}</span> : undefined} />
     </div>
   );
 }

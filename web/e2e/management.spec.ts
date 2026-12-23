@@ -1017,7 +1017,7 @@ test("an administrator sets how often OpsTend looks, and the status line follows
   await expect(box.getByText("Saved.")).toBeVisible();
   await expect.poll(async () => (await page.request.get("/api/catalog/look")).json()).toEqual({ interval_hours: 12 });
   await hours.fill("30");
-  await expect(box.getByRole("button", { name: "Save" })).toBeDisabled();
+  await expect(box.getByRole("button", { name: "Save" })).toHaveCount(0); // nothing that could be saved
   await box.getByLabel("Only when I ask").check();
   await box.getByRole("button", { name: "Save" }).click();
   await approveChange(page);
