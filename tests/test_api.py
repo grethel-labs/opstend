@@ -430,12 +430,24 @@ def test_a_backup_of_another_application_cannot_hide_behind_a_name():
         describe({"workload": "wiki", "backup": "b"})
 
 
-def test_details_can_be_asked_by_name(client):
+@pytest.fixture
+def no_jobs_run(monkeypatch):
+    """The demo prepares its jobs and runs none. Else its own security patch of edge-01 takes
+    the update away about a second after the start, and two readings differ."""
+
+    async def hold(self):
+        return None
+
+    monkeypatch.setattr(Runtime, "dispatch", hold)
+
+
+def test_details_can_be_asked_by_name(no_jobs_run, client):
     """Regression, found in the lab: a model asked for a machine by its name and was told
     it does not exist."""
     hosts = client.get("/api/hosts").json()
-    host = hosts[0]
+    host = next(h for h in hosts if h["id"] == "linux:edge-01")
     by_id = client.get(f"/api/hosts/{host['id']}").json()
+    assert by_id["updates"] and by_id["findings"], "something to compare"
     assert client.get(f"/api/hosts/{host['name'].upper()}").json() == by_id
     guest = client.get("/api/guests").json()[0]
     assert client.get(f"/api/guests/{guest['name']}").json()["guest"]["id"] == guest["id"]
