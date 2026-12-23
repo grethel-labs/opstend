@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { api, type Job } from "../api";
+import { Button, List, Section } from "../elements";
 import { go, useCan, useData, useT } from "../lib";
-import { Card } from "./ui";
 
 type Offer = { workload: string; name: string; text: string; stateless: boolean };
 type Overview = { offers: Offer[] };
@@ -14,22 +14,29 @@ export function RelocationOffers() {
   const { data, reload } = useData<Overview>("/api/relocation");
   const [error, setError] = useState<string | null>(null);
   if (!canAct || !data || data.offers.length === 0) return null;
-  const decline = (id: string) => api.post(`/api/workloads/${id}/relocate/decline`, { declined: true }).then(reload, (e) => setError(String((e as Error).message)));
-  const preview = (id: string) => api.post<Job>(`/api/workloads/${id}/relocate`, { runtime: "proxmox-lxc" }).then((job) => go(`/jobs/${job.id}`), (e) => setError(String((e as Error).message)));
+  const fail = (e: unknown) => { setError(String((e as Error).message)); return { ok: false, reason: String((e as Error).message) } as const; };
+  const decline = async (id: string) => {
+    try { await api.post(`/api/workloads/${id}/relocate/decline`, { declined: true }); reload(); return { ok: true } as const; } catch (e) { return fail(e); }
+  };
+  const preview = async (id: string) => {
+    try { const job = await api.post<Job>(`/api/workloads/${id}/relocate`, { runtime: "proxmox-lxc" }); go(`/jobs/${job.id}`); return { ok: true, job: job.id } as const; } catch (e) { return fail(e); }
+  };
   return (
-    <Card title={t("Proposed: give applications a container of their own")} sub={t("Nothing moves before you approve the preview.")}>
-      <ul className="list" data-testid="relocation-offers">
-        {data.offers.map((o) => (
-          <li key={o.workload} className="item">
-            <div><b>{o.name}</b><div className="small muted">{o.text}</div></div>
-            <div className="row">
-              <button className="btn" onClick={() => void preview(o.workload)}>{t("Create preview")}</button>
-              <button className="btn ghost" onClick={() => void decline(o.workload)}>{t("Not now")}</button>
+    <Section id="relocation" name={t("Proposed: give applications a container of their own")} sub={t("Nothing moves before you approve the preview.")} data-waits="" flush>
+      <div data-testid="relocation-offers">
+        <List id="relocation/offers" name={t("Proposed: give applications a container of their own")} items={data.offers} idOf={(o) => o.workload} nameOf={(o) => o.name}>
+          {(o) => (
+            <div className="waiting-row">
+              <span><b>{o.name}</b> <span className="small muted">{o.text}</span></span>
+              <span className="row">
+                <Button id={`relocation/offers/${o.workload}/preview`} name={t("Create preview")} small effect="change" onPress={() => preview(o.workload)} />
+                <Button id={`relocation/offers/${o.workload}/decline`} name={t("Not now")} small look="quiet" effect="change" by="person" onPress={() => decline(o.workload)} />
+              </span>
             </div>
-          </li>
-        ))}
-      </ul>
-      {error && <div className="banner warn">{error}</div>}
-    </Card>
+          )}
+        </List>
+      </div>
+      {error && <div className="banner warn small">{error}</div>}
+    </Section>
   );
 }

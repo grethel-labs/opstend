@@ -1,4 +1,5 @@
 // How the shop page sorts what the server's overview gives it. Pure functions, no ids.
+import { needs } from "./needs";
 import type { Program, Segment } from "./types";
 
 export type Query = { q: string; cat: string };
@@ -20,7 +21,7 @@ function matches(p: Program, { q, cat }: Query) {
 }
 
 const inSegment = (p: Program, seg: Segment) =>
-  seg === "all" || (seg === "installed" && isInstalled(p)) || (seg === "available" && !isInstalled(p)) || (seg === "updates" && withUpdate(p)) || (seg === "sandboxes" && inSandbox(p));
+  seg === "all" || (seg === "installed" && isInstalled(p)) || (seg === "available" && !isInstalled(p)) || (seg === "updates" && withUpdate(p)) || (seg === "sandboxes" && inSandbox(p)) || (seg === "waiting" && needs(p).length > 0);
 
 export const filterPrograms = (all: Program[], f: Filter) => all.filter((p) => matches(p, f) && inSegment(p, f.seg));
 
@@ -37,6 +38,7 @@ export function counts(all: Program[], query: Query): Record<Segment, number> {
     available: base.filter((p) => !isInstalled(p)).length,
     updates: base.filter(withUpdate).length,
     sandboxes: base.filter(inSandbox).length,
+    waiting: base.filter((p) => needs(p).length > 0).length,
   };
 }
 

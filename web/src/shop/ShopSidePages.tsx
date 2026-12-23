@@ -1,21 +1,24 @@
+import { useConfirm } from "./Confirm";
 import { useState } from "react";
 import { api } from "../api";
 import { SourceSettings } from "../components/SourceSettings";
 import { SoftwareDiscovery } from "../components/SoftwareDiscovery";
-import { Card, HealthPill, Loading } from "../components/ui";
-import { href, useCan, useData, useLang, useT, when } from "../lib";
+import { HealthPill, Loading } from "../components/ui";
+import { Button, Field, Link, List, Section, Switch, type ActionResult } from "../elements";
+import { useCan, useData, useLang, useT, when } from "../lib";
 import { AddSoftware } from "../pages/AddSoftware";
 import { SystemServices } from "../pages/SystemServices";
 import { VulnerabilityData } from "../pages/VulnerabilityData";
 import type { Service } from "../api";
 import { shopPath } from "./routes";
+import "./shop.css";
 
 function Head({ title, sub }: { title: string; sub?: string }) {
   const t = useT();
   return (
     <div className="page-head">
       <div>
-        <div className="eyebrow"><a href={href(shopPath())}>{t("Applications")}</a></div>
+        <div className="eyebrow"><Link id="side/back" name={t("Applications")} to={shopPath()} look="text" /></div>
         <h1>{title}</h1>
         {sub && <p className="muted">{sub}</p>}
       </div>
@@ -35,23 +38,28 @@ function LookSchedule() {
   const shown = hours ?? String(data.interval_hours ?? 6);
   const n = Number(shown);
   const valid = onlyOnAsk || (Number.isInteger(n) && n >= 1 && n <= 24);
-  async function save() {
+  async function save(): Promise<ActionResult> {
     setState("");
     try {
       await api.put("/api/catalog/look", { interval_hours: onlyOnAsk ? null : n });
       setState("saved"); setHours(null); setManual(null); reload();
-    } catch (e) { setState((e as Error).message); }
+      return { ok: true };
+    } catch (e) {
+      const reason = (e as Error).message;
+      setState(reason);
+      return { ok: false, reason };
+    }
   }
   return (
     <div className="stack look-schedule" data-testid="look-schedule">
       <h3>{t("How often to look")}</h3>
-      <label className="row"><input type="checkbox" checked={onlyOnAsk} onChange={(e) => setManual(e.target.checked)} /> {t("Only when I ask")}</label>
-      <label className="row">{t("Look every")} <input className="field" type="number" min={1} max={24} step={1} style={{ width: "5em" }} value={shown} disabled={onlyOnAsk} aria-invalid={!valid} onChange={(e) => setHours(e.target.value)} /> {t("hours (1 to 24)")}</label>
-      <div className="row">
-        <button className="btn small" disabled={!valid} onClick={() => void save()}>{t("Save")}</button>
+      <Switch id="schedule/manual" name={t("Only when I ask")} on={onlyOnAsk} onChange={setManual} />
+      <div className="look-schedule-row">
+        <Field id="schedule/hours" name={t("Look every")} help={t("hours (1 to 24)")} type="number" min={1} max={24} step={1} value={shown} disabled={onlyOnAsk && t("Only when I ask")} problem={valid ? undefined : t("hours (1 to 24)")} onChange={setHours} />
+        <Button id="schedule/save" name={t("Save")} small effect="change" by="person" disabled={!valid && t("hours (1 to 24)")} onPress={save} />
         {state === "saved" && <span className="small" role="status">{t("Saved.")}</span>}
-        {state && state !== "saved" && <span className="banner warn small">{state}</span>}
       </div>
+      {state && state !== "saved" && <span className="banner warn small">{state}</span>}
     </div>
   );
 }
@@ -65,18 +73,24 @@ export function SourcesPage() {
   const { data, reload } = useData<{ checked_at: string | null; gaps: { source: string; subject: string; text: string }[]; looking: boolean }>("/api/catalog/published", []);
   const { data: shop } = useData<{ interval_hours: number | null; next_check_at: string | null }>("/api/apps/overview", []);
   const [error, setError] = useState("");
-  async function look() {
+  const confirm = useConfirm("look-confirm");
+  async function look(): Promise<ActionResult> {
     setError("");
-    try { await api.post("/api/catalog/published/look"); reload(); } catch (e) { setError((e as Error).message); }
+    try { await api.post("/api/catalog/published/look"); reload(); return { ok: true }; } catch (e) {
+      const reason = (e as Error).message;
+      setError(reason);
+      return { ok: false, reason };
+    }
   }
   return (
     <>
       <Head title={t("Sources")} sub={t("Where OpsTend looks for new services and versions. Nothing is installed from them without your approval.")} />
-      <Card title={t("Look")} sub={!data?.checked_at ? t("Not looked yet.")
+      <Section id="look" name={t("Look")} sub={!data?.checked_at ? t("Not looked yet.")
         : shop && shop.interval_hours === null ? t("Looked {time} · looks only when you ask", { time: when(data.checked_at, lang) })
         : shop?.next_check_at ? t("Looked {time} · next look at {at}", { time: when(data.checked_at, lang), at: new Date(shop.next_check_at).toLocaleTimeString(lang, { hour: "2-digit", minute: "2-digit" }) })
         : t("Looked {time}", { time: when(data.checked_at, lang) })}
-        action={canAct ? <button className="btn small" disabled={data?.looking} onClick={() => void look()}>{data?.looking ? t("Looking …") : t("Look now")}</button> : undefined}>
+        action={canAct ? <Button id="look/now" name={data?.looking ? t("Looking …") : t("Look now")} small effect="change" disabled={data?.looking ? t("Looking …") : false}
+          onPress={() => confirm.ask({ title: t("Look now?"), say: t("OpsTend asks the sources for new versions. Nothing is installed."), yes: t("Look now"), run: look })} /> : undefined}>
         {error && <p className="banner warn">{error}</p>}
         {data && data.gaps.length > 0 && (
           <details className="small" open>
@@ -86,7 +100,8 @@ export function SourcesPage() {
         )}
         {isAdmin && <LookSchedule />}
         <SourceSettings open />
-      </Card>
+      </Section>
+      {confirm.dialog}
     </>
   );
 }
@@ -102,11 +117,16 @@ export function SystemPage() {
       <SystemServices />
       <VulnerabilityData />
       {!services ? <Loading /> : core.length > 0 && (
-        <Card title={t("Core services")} sub={t("Run by OpsTend itself")} flush>
-          <div className="table-wrap" tabIndex={0}><table><tbody>{core.map((s) => (
-            <tr key={s.id} className="role-system"><td><b>{s.name}</b><span className="sub">{s.description}</span></td><td>{s.host_name ?? "–"}</td><td><HealthPill health={s.health} /></td></tr>
-          ))}</tbody></table></div>
-        </Card>
+        <Section id="core" name={t("Core services")} sub={t("Run by OpsTend itself")} flush>
+          <List id="core/list" name={t("Core services")} items={core} idOf={(x) => x.id} nameOf={(x) => x.name}>
+            {(x) => (
+              <div className="instance role-system">
+                <div className="row between"><b>{x.name}</b><HealthPill health={x.health} /></div>
+                <span className="small muted">{x.description} · {x.host_name ?? "–"}</span>
+              </div>
+            )}
+          </List>
+        </Section>
       )}
     </>
   );
@@ -120,14 +140,14 @@ export function AddPage({ compare }: { compare: boolean }) {
       <>
         <Head title={t("Compare software")} />
         <SoftwareDiscovery />
-        <p className="small"><a href={href(shopPath("/add"))}>{t("Add any software")}</a></p>
+        <p className="small"><Link id="compare/add" name={t("Add any software")} to={shopPath("/add")} look="text" /></p>
       </>
     );
   }
   return (
     <>
       <AddSoftware />
-      <p className="small"><a href={href(shopPath("/add?tab=compare"))}>{t("Compare software")}</a></p>
+      <p className="small"><Link id="add/compare" name={t("Compare software")} to={shopPath("/add?tab=compare")} look="text" /></p>
     </>
   );
 }

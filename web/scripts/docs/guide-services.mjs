@@ -139,7 +139,7 @@ All rules and fields: [adapter format](../../reference/adapter.md). Background a
       title: { en: "7. In the catalog" },
       intro: { en: "Approved and built-in adapters are in the catalog. Drafts are marked and can only be tried in a sandbox." },
       marks: [
-        { find: css(".app-card"), en: "One card per software: category, version, network access and devices." },
+        { find: css('[data-testid="program-tile"]'), en: "One card per software: category, version, network access and devices." },
         { find: css('[data-testid="program-tile"] a.btn.primary'), en: "**Install** opens the wizard." },
       ],
     },

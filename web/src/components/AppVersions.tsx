@@ -4,7 +4,7 @@ import { Card, Empty, Pill } from "./ui";
 import { Icon } from "./Icon";
 import { ReviewAgain, type CancelledReview } from "./ReviewAgain";
 import type { UpdateOptions } from "../shop/types";
-import { UpdateRuleChoice } from "../shop/UpdateRule";
+import { UpdateRuleForm } from "../shop/UpdateRuleForm";
 import { href, useData, useT, useLang, when } from "../lib";
 import { blocks, type Alert, type Inline, type Line, type Mark } from "./releaseText";
 
@@ -97,8 +97,8 @@ export function AppVersions({ workload, canAct, onAction }: { workload: string; 
     <Card title={t("Versions")} sub={t("A new version first has to work on a copy of your data. If it fails afterwards, data and version go back.")}
       action={canAct && <button className="btn small" disabled={busy} onClick={() => run(() => api.post(`/api/workloads/${workload}/check-updates`, {}))}><Icon name="refresh" size={14} />{busy ? t("Looking …") : t("Look for new versions")}</button>}>
       {canAct && (
-        <UpdateRuleChoice rule={data.policy} options={data.options ?? { majors: false, wider_rights: false }} disabled={busy} note={data.review_note}
-          onChange={(rule, options) => run(() => api.put(`/api/workloads/${workload}/update-policy`, { updates: rule, options }))} />
+        <UpdateRuleForm id={`versions/${workload}/rule`} rule={data.policy} options={data.options ?? { majors: false, wider_rights: false }} disabled={busy} note={data.review_note}
+          onSave={async (updates, options) => { await api.put(`/api/workloads/${workload}/update-policy`, { updates, options }); reload(); }} />
       )}
       {data.review && <p className="small"><a href={href(`/apps/${encodeURIComponent(workload)}/updates/${encodeURIComponent(data.review)}`)}>{t("Zorec's report")}</a></p>}
       {data.cancelled?.map((c) => <ReviewAgain key={c.review} workload={workload} cancelled={c} canAct={canAct} onStarted={reload} />)}

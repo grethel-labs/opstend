@@ -1,74 +1,94 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { api, type Job } from "../api";
-import { Icon } from "../components/Icon";
+import { MoveDialog } from "../components/MoveDialog";
 import { RelocationOffers } from "../components/RelocationOffers";
 import { Loading, useJobFlow } from "../components/ui";
-import { go, href, useCan, useData, useLang, useRoute, useT, useTn, when } from "../lib";
-import { categories, counts, filterPrograms, sections } from "./filter";
+import { Button, Choice, Field, Link, Section, type ActionResult } from "../elements";
+import { go, useCan, useData, useLang, useRoute, useT, useTn, when } from "../lib";
+import { Flow } from "../look/drawings";
+import { categories, counts, filterPrograms, sections, isInstalled, withUpdate } from "./filter";
 import { useCategoryName } from "./categories";
-import { ProgramTile } from "./ProgramTile";
+import { useConfirm } from "./Confirm";
+import { useNarrow } from "./useNarrow";
+import { ProgramTile, type TileActions } from "./ProgramTile";
 import { installPath, shopPath } from "./routes";
-import { UpdateRuleChoice } from "./UpdateRule";
-import type { Overview, Program, Segment, UpdateOptions, UpdateRule } from "./types";
+import { UpdateRuleForm } from "./UpdateRuleForm";
+import { useRuleWords } from "./UpdateRule";
+import { Waiting } from "./Waiting";
+import type { Instance, Overview, Program, Segment, UpdateOptions, UpdateRule } from "./types";
+import "./shop.css";
 
-/** The applications page (layout A): two sections built only from the server's overview. */
+const SEGMENTS: readonly Segment[] = ["all", "waiting", "installed", "available", "updates", "sandboxes"];
+const segmentOf = (value: string | null) => SEGMENTS.find((s) => s === value) ?? "all";
+
+/** The applications page: what waits for a person on top, where applications come from and run as a
+ * drawing, then the programs, and the fleet's update rule at the end. */
 export function ShopPage() {
   const t = useT();
-  const categoryName = useCategoryName();
   const tn = useTn();
   const lang = useLang();
+  const categoryName = useCategoryName();
+  const words = useRuleWords();
   const canAct = useCan("operator");
+  const isAdmin = useCan("admin");
   const flow = useJobFlow();
+  const confirm = useConfirm("shop-confirm");
   const { data, error, reload } = useData<Overview>("/api/apps/overview", ["job", "workload", "adapter_build"]);
+  const { data: fleet, reload: reloadFleet } = useData<{ policy: UpdateRule; options: UpdateOptions }>("/api/apps/update-default", []);
   const [q, setQ] = useState("");
   const { params } = useRoute();
   const start = params.get("filter");
-  const [seg, setSeg] = useState<Segment>(["installed", "available", "updates", "sandboxes"].includes(start ?? "") ? (start as Segment) : "all");
+  const [seg, setSeg] = useState<Segment>(segmentOf(start));
+  useEffect(() => setSeg(segmentOf(start)), [start]);
   const [cat, setCat] = useState("all");
   const [looking, setLooking] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
-  const isAdmin = useCan("admin");
-  const { data: fleet, reload: reloadFleet } = useData<{ policy: UpdateRule; options: UpdateOptions }>("/api/apps/update-default", []);
+  const [moving, setMoving] = useState<Instance | null>(null);
+  const narrow = useNarrow();
+  const [opened, setOpened] = useState(false);
 
   const programs = data?.programs ?? [];
   const shown = useMemo(() => filterPrograms(programs, { q, seg, cat }), [programs, q, seg, cat]);
   const parts = sections(shown);
   const n = useMemo(() => counts(programs, { q, cat }), [programs, q, cat]);
   const cats = useMemo(() => categories(programs), [programs]);
-  if (!data) return error ? <div className="banner bad" data-testid="shop-error" role="alert">{error} <button className="btn small" onClick={reload}>{t("Try again")}</button></div> : <Loading />;
+  if (!data) return error ? <div className="banner bad" data-testid="shop-error" role="alert">{error} <Button id="shop-retry" name={t("Try again")} small effect="look" onPress={reload} /></div> : <Loading />;
 
-  const segments: { id: Segment; label: string }[] = [
-    { id: "all", label: t("All") },
-    { id: "installed", label: t("Installed") },
-    { id: "available", label: t("Not installed") },
-    { id: "updates", label: t("Updates") },
-    { id: "sandboxes", label: t("Sandboxes") },
-  ];
-  const rules: Record<UpdateRule, string> = {
-    autonomous: t("Fully automatic with Zorec"), automatic: t("Fixes automatically, ask for the rest"), ask: t("Always ask"), off: t("Off"),
+  const segments: Record<Segment, string> = {
+    all: t("All"), waiting: t("Waits for you"), installed: t("Installed"), available: t("Not installed"), updates: t("Updates"), sandboxes: t("Sandboxes"),
+  };
+  const fail = (e: unknown): ActionResult => {
+    const reason = String((e as Error).message);
+    setProblem(reason);
+    return { ok: false, reason };
+  };
+  const post = async (call: () => Promise<unknown>): Promise<ActionResult> => {
+    setProblem(null);
+    try { await call(); reload(); return { ok: true }; } catch (e) { return fail(e); }
+  };
+
+  const actions: TileActions = {
+    promote: (workload) => flow.start(() => api.post<Job>(`/api/workloads/${workload}/actions`, { action: "promote" })),
+    remove: (i) => flow.start(() => api.post<Job>(`/api/workloads/${i.workload}/actions`, { action: "remove", purge: i.environment === "sandbox" })),
+    move: async (i) => { setMoving(i); return { ok: true, waits: "confirmation" }; },
+    discard: (workload, name) => confirm.ask({
+      title: t("Discard {name}?", { name }), say: t("What was planned is removed. Nothing runs that could be lost."), yes: t("Discard"), danger: true,
+      run: async () => { await api.post(`/api/workloads/${encodeURIComponent(workload)}/discard`); reload(); },
+    }),
+    take: async (p: Program) => {
+      if (!p.found) return { ok: false, reason: t("That did not work") };
+      setProblem(null);
+      try {
+        const r = await api.post<{ saved: string }>("/api/catalog/published/take", { key: p.found.key });
+        go(installPath(r.saved));
+        return { ok: true };
+      } catch (e) { return fail(e); }
+    },
   };
 
   async function lookNow() {
     setLooking(true);
-    setProblem(null);
-    try { await api.post("/api/catalog/published/look"); reload(); } catch (e) { setProblem(String((e as Error).message)); } finally { setLooking(false); }
-  }
-  async function saveFleet(policy: UpdateRule, options: UpdateOptions) {
-    setProblem(null);
-    try { await api.put("/api/apps/update-default", { policy, options }); reloadFleet(); reload(); } catch (e) { setProblem(String((e as Error).message)); }
-  }
-  const promote = (workload: string) => flow.start(() => api.post<Job>(`/api/workloads/${workload}/actions`, { action: "promote" }));
-  async function discard(workload: string) {
-    setProblem(null);
-    try { await api.post(`/api/workloads/${encodeURIComponent(workload)}/discard`); reload(); } catch (e) { setProblem(String((e as Error).message)); }
-  }
-  async function take(p: Program) {
-    if (!p.found) return;
-    setProblem(null);
-    try {
-      const r = await api.post<{ saved: string }>("/api/catalog/published/take", { key: p.found.key });
-      go(installPath(r.saved));
-    } catch (e) { setProblem(String((e as Error).message)); }
+    try { return await post(() => api.post("/api/catalog/published/look")); } finally { setLooking(false); }
   }
 
   const status = data.checked_at
@@ -80,6 +100,15 @@ export function ShopPage() {
       : t("Last checked {when} in {sources}. Checks run when you ask.", { when: when(data.checked_at, lang), sources: tn("{count} source", "{count} sources", data.sources) }))
     : t("Nothing has been looked at yet.");
 
+  const installed = programs.filter(isInstalled);
+  const rule = words[fleet?.policy ?? data.update_default];
+  const hosts = new Set(installed.flatMap((p) => p.instances.map((i) => i.host_name).filter(Boolean))).size;
+  const sourceCount = tn("{count} source", "{count} sources", data.sources);
+  const programCount = tn("{count} program", "{count} programs", programs.length);
+  const installedCount = t("Installed: {count}", { count: installed.length });
+  const sentence = t("Applications come from {sources}; {installed} of {programs}. Updates: {rule}.", { sources: sourceCount, installed: installedCount, programs: programCount, rule });
+  const askToLook = () => confirm.ask({ title: t("Look now?"), say: t("OpsTend asks the sources for new versions. Nothing is installed."), yes: t("Look now"), run: lookNow });
+
   return (
     <>
       <div className="page-head">
@@ -87,48 +116,50 @@ export function ShopPage() {
           <h1>{t("Applications")}</h1>
           <p className="muted">{t("Everything in one place: what runs, what is new and what you can install.")}</p>
         </div>
-        {canAct && <div className="row"><a className="btn" href={href("/apps/new")}><Icon name="link" />{t("Add your own software")}</a></div>}
+        {canAct && <div className="row"><Link id="shop-own" name={t("Add your own software")} to="/apps/new" icon="link" look="plain" /></div>}
       </div>
+
+      {[...data.problems.map((x) => x.text), ...(problem ? [problem] : [])].map((x) => <div key={x} className="banner warn small">{x}</div>)}
+      <Waiting programs={programs} />
+      <RelocationOffers />
+
+      <Section id="shop-flow" name={t("Where applications come from and where they run")} title={null} data-testid="shop-flow">
+        {/* a phone folds the drawing into its one sentence; a wide screen keeps it open */}
+        <details className="shop-way" open={!narrow || opened} onToggle={(e) => narrow && setOpened(e.currentTarget.open)}>
+        <summary>{sentence}</summary>
+        <Flow label={sentence}
+          stages={[
+            { things: [{ key: "sources", name: sourceCount, to: { id: "shop-flow/sources", path: shopPath("/sources") }, note: data.checked_at ? t("Looked {time}", { time: when(data.checked_at, lang) }) : t("Not looked yet.") }] },
+            { by: t("new versions"), things: [{ key: "catalog", name: programCount, note: t("Updates: {count}", { count: programs.filter(withUpdate).length }) }] },
+            { by: rule, things: [{ key: "running", name: installedCount, to: { id: "shop-flow/installed", path: shopPath("?filter=installed") }, note: tn("on {count} host", "on {count} hosts", hosts) }] },
+          ]} />
+        <div className="shop-status small" data-testid="shop-status">
+          <span>{status}</span>
+          {canAct && <Button id="shop-status/look" name={looking || data.looking ? t("Looking …") : t("Look now")} small effect="change" disabled={data.looking ? t("Looking …") : false} busy={looking} onPress={askToLook} />}
+          <Link id="shop-status/sources" name={t("Manage sources")} to={shopPath("/sources")} small look="quiet" />
+          <Link id="shop-status/system" name={t("System services")} to={shopPath("/system")} small look="quiet" />
+        </div>
+        </details>
+      </Section>
 
       <div className="shop-bar" data-zorec="apps-search">
-        <input className="field" type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder={t("Search applications")} aria-label={t("Search applications")} />
-        <div className="seg" role="group" aria-label={t("Show")}>
-          {segments.map((s) => (
-            <button key={s.id} aria-pressed={seg === s.id} data-testid={`filter-${s.id}`} onClick={() => setSeg(s.id)}>{s.label} <span className="muted">{n[s.id]}</span></button>
-          ))}
-        </div>
-        <a className="chip role-system" href={href(shopPath("/system"))}>{t("System services")}</a>
+        <Field id="shop-search" name={t("Search applications")} labelHidden type="search" value={q} onChange={setQ} placeholder={t("Search applications")} />
+        <Choice id="shop-filter" name={t("Show")} labelHidden look="chips" effect="look" value={seg} onChange={(value) => setSeg(value as Segment)}
+          options={SEGMENTS.map((value) => ({ value, name: `${segments[value]} ${n[value]}` }))} />
       </div>
       {cats.length > 1 && (
-        <div className="chips" role="group" aria-label={t("Categories")}>
-          <button aria-pressed={cat === "all"} onClick={() => setCat("all")}>{t("All categories")}</button>
-          {cats.map((c) => <button key={c.name} aria-pressed={cat === c.name} onClick={() => setCat(c.name)}>{categoryName(c.name)}</button>)}
-        </div>
+        <Choice id="shop-category" name={t("Categories")} labelHidden look="menu" effect="look" value={cat} onChange={setCat}
+          options={[{ value: "all", name: t("All categories") }, ...cats.map((c) => ({ value: c.name, name: categoryName(c.name) }))]} />
       )}
 
-      <div className="shop-status small" data-testid="shop-status">
-        <span>{status}</span>
-        {canAct && <button className="btn small" disabled={looking || data.looking} onClick={lookNow}>{looking || data.looking ? t("Looking …") : t("Look now")}</button>}
-        <a className="btn small" href={href(shopPath("/sources"))}>{t("Manage sources")}</a>
-      </div>
-      {[...data.problems.map((x) => x.text), ...(problem ? [problem] : [])].map((x) => <div key={x} className="banner warn small">{x}</div>)}
-      <div className="shop-rule small" data-testid="update-default">
-        <b>{t("Automatic updates")}</b>
-        {isAdmin && fleet
-          ? <UpdateRuleChoice rule={fleet.policy} options={fleet.options} onChange={(policy, options) => void saveFleet(policy, options)} />
-          : <span>{rules[fleet?.policy ?? data.update_default]}</span>}
-      </div>
-      <RelocationOffers />
-      {flow.dialog}
-
       {shown.length === 0 && (
-        <div className="empty" data-testid="shop-empty"><b>{t("Nothing found")}</b><p>{t("No program fits the search and filter. You can add any software yourself.")}</p><a className="btn" href={href("/apps/new")}>{t("Add any software")}</a></div>
+        <div className="empty" data-testid="shop-empty"><b>{t("Nothing found")}</b><p>{t("No program fits the search and filter. You can add any software yourself.")}</p><Link id="shop-empty/add" name={t("Add any software")} to="/apps/new" look="plain" /></div>
       )}
       {parts.installed.length > 0 && (
         <section data-testid="section-installed" aria-labelledby="sec-installed">
           <h2 id="sec-installed">{t("Installed")} <span className="muted">{parts.installed.length}</span></h2>
           <p className="muted small">{t("Runs at your place, system services and sandboxes included")}</p>
-          <div className="app-grid">{parts.installed.map((p) => <ProgramTile key={p.id} program={p} canAct={canAct} onPromote={promote} onDiscard={discard} />)}</div>
+          <div className="app-grid">{parts.installed.map((p) => <ProgramTile key={p.id} program={p} canAct={canAct} actions={actions} />)}</div>
         </section>
       )}
       {(parts.available.length > 0 || shown.length > 0) && (
@@ -136,17 +167,26 @@ export function ShopPage() {
           <h2 id="sec-available">{t("Not installed yet")} <span className="muted">{parts.available.length}</span></h2>
           <p className="muted small">{t("One tile per program; you choose the variant while installing")}</p>
           <div className="app-grid">
-            {parts.available.map((p) => <ProgramTile key={p.id} program={p} canAct={canAct} onTake={take} />)}
+            {parts.available.map((p) => <ProgramTile key={p.id} program={p} canAct={canAct} actions={actions} />)}
             {canAct && (
-              <article className="card app-card add-tile">
-                <b>{t("Not there?")}</b>
-                <p>{t("Give a repository or an installation guide. A model writes the adapter, OpsTend tries it in a sandbox, you approve.")}</p>
-                <a className="btn" href={href("/apps/new")}>{t("Add any software")}</a>
-              </article>
+              <Section id="shop-add" name={t("Not there?")}>
+                <p className="muted">{t("Give a repository or an installation guide. A model writes the adapter, OpsTend tries it in a sandbox, you approve.")}</p>
+                <Link id="shop-add/go" name={t("Add any software")} to="/apps/new" look="plain" />
+              </Section>
             )}
           </div>
         </section>
       )}
+
+      <Section id="update-default" name={t("Automatic updates")} data-testid="update-default">
+        {isAdmin && fleet
+          ? <UpdateRuleForm id="update-default" rule={fleet.policy} options={fleet.options}
+              onSave={async (policy, options) => { await api.put("/api/apps/update-default", { policy, options }); reloadFleet(); reload(); }} />
+          : <span>{rule}</span>}
+      </Section>
+      {moving && <MoveDialog workload={moving.workload} name={moving.name} open onClose={() => setMoving(null)} onStart={flow.start} />}
+      {confirm.dialog}
+      {flow.dialog}
     </>
   );
 }
