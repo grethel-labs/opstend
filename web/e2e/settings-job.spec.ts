@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { approveChange, settled } from "./pages";
+import { overview } from "./shop-fixtures";
 
 // Settings change by a job. The pages did not change for it: the preview opens in one place
 // (`WaitingChange`), and a page says "Saved" only once the job has run. What the tests change goes
@@ -186,26 +187,37 @@ async function saveRule(page: Page, to: string, id?: string) {
   await save.click();
 }
 
-const HOST = "linux%3Anuc-c"; // its page asks by itself before it saves
-const hostMode = async (page: Page) => (await read(page, `/api/hosts/${HOST}`)).update_mode.chosen as string;
+const lookHours = async (page: Page) => (await read(page, "/api/catalog/look")).interval_hours as number | null;
 
+// No page asks by itself and then changes a setting. The rule for where the two meet is kept on a
+// question of a page that is open while a job of the demo server is prepared: discarding an
+// instance, whose call is answered here with a real change of the look schedule.
 test("where a page asks first by itself, the preview stands above its question", async ({ page }) => {
-  await settled(page, `/hosts/${HOST}`);
-  const was = await hostMode(page);
-  const to = was === "manual" ? "auto" : "manual";
+  const was = await lookHours(page);
+  const to = was === 12 ? 8 : 12;
+  const planned = structuredClone(overview);
+  const who = planned.programs.find((p) => p.id === "whoami")!.instances[0];
+  Object.assign(who, { state: "draft", checks_passed: false, job: { id: "j-x", state: "failed", title: "Install" } });
+  await page.route("**/api/apps/overview", (route) => route.fulfill({ json: planned }));
+  await page.route("**/api/workloads/who/discard", async (route) => {
+    const headers = { ...route.request().headers(), "content-type": "application/json" };
+    const response = await route.fetch({ url: new URL("/api/catalog/look", route.request().url()).href, method: "PUT", headers, postData: JSON.stringify({ interval_hours: to }) });
+    await route.fulfill({ response });
+  });
+  await settled(page, "/apps");
   const preview = page.getByRole("dialog", { name: "Change settings" });
-  const asking = page.getByRole("dialog", { name: "Save the changes?" });
-  await page.locator('select[name="update-mode"]').selectOption(to);
-  await page.getByRole("region", { name: "Unsaved changes" }).getByRole("button", { name: "Save" }).click();
-  await asking.getByRole("button", { name: "Save", exact: true }).click();
-  await preview.getByRole("button", { name: "Cancel" }).click();
+  await page.locator('[data-el="shop/whoami/discard"]').click();
+  const asking = page.getByRole("dialog").filter({ has: page.locator('[data-el="shop-confirm/yes"]') });
+  const yes = page.locator('[data-el="shop-confirm/yes"]');
+  await yes.click();
+  await preview.getByRole("button", { name: "Cancel" }).click(); // a click only lands on what is on top
   await expect(asking).toContainText(WAITS);
-  expect(await hostMode(page)).toBe(was);
-  await asking.getByRole("button", { name: "Save", exact: true }).click();
+  expect(await lookHours(page)).toBe(was);
+  await yes.click();
   await preview.getByRole("button", { name: "Approve and run" }).click();
   await expect(asking).toHaveCount(0);
-  await expect.poll(() => hostMode(page)).toBe(to);
-  await change(page, "PUT", `/api/hosts/${HOST}/update-mode`, { updates: was });
+  await expect.poll(() => lookHours(page)).toBe(to);
+  await change(page, "PUT", "/api/catalog/look", { interval_hours: was });
 });
 
 for (const at of [
