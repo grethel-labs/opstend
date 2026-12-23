@@ -1,10 +1,15 @@
 // Honest labels (docs/design-element-system.md, section 4): what an element calls "look" or
-// "draft" changes nothing, so nothing but GET may leave the browser when it is done; and what is
-// for a person only is refused to Zorec on every page.
+// "draft" changes nothing, so nothing but GET and the calls that only read (group `reads` of
+// changing-calls.json) may leave the browser when it is done; and what is for a person only is
+// refused to Zorec on every page.
+import { readFileSync } from "node:fs";
 import { expect, test, type Page } from "@playwright/test";
+import { onlyReads } from "./changing-calls";
 import { PAGES, settled } from "./pages";
 
 declare const page: NonNullable<Window["page"]>; // in the browser
+
+const reads: string[] = JSON.parse(readFileSync(new URL("./changing-calls.json", import.meta.url), "utf8")).groups.reads;
 
 test.use({ serviceWorkers: "block" });
 test.describe.configure({ timeout: 120_000 });
@@ -36,8 +41,9 @@ for (const path of [...PAGES, "/demo/parts"])
     const sent: string[] = [];
     await tab.route("**/api/**", (route) => {
       const req = route.request();
-      if (req.method() === "GET") return route.fallback();
-      sent.push(`${req.method()} ${new URL(req.url()).pathname}`);
+      const call = `${req.method()} ${new URL(req.url()).pathname}`;
+      if (onlyReads(call, reads)) return route.fallback();
+      sent.push(call);
       return route.abort();
     });
     await tab.addInitScript(() => { window.open = () => null; });

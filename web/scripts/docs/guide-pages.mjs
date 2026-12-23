@@ -177,7 +177,7 @@ export const views = [
     title: { en: "Move an application" },
     intro: { en: "Data is copied while the application runs; it only stops for the last changes." },
     marks: [
-      { find: (page) => page.getByTestId("move-dialog").locator("fieldset"), en: "Choose the new host. Unsuitable ones say why." },
+      { find: (page) => page.getByTestId("move-dialog").getByRole("radiogroup"), en: "Choose the new host. Unsuitable ones say why." },
       { find: field("fixed-address"), en: "Optionally a fixed address that moves along from now on." },
       { find: button("Create preview"), en: "First the preview, then your approval." },
     ],

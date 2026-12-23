@@ -299,11 +299,11 @@
   "it": "**Per l'esercizio:** solo quando l'adattatore è approvato.",
   "es": "**Para producción:** solo cuando el adaptador esté aprobado."
  },
- "Hosts ranked by free resources and devices; unsuitable ones say why.": {
-  "de": "Hosts nach freien Ressourcen und Geräten sortiert; ungeeignete nennen den Grund.",
-  "fr": "Hôtes classés par ressources libres et appareils ; ceux qui ne conviennent pas disent pourquoi.",
-  "it": "Host ordinati per risorse libere e dispositivi; quelli non adatti dicono perché.",
-  "es": "Hosts ordenados por recursos libres y dispositivos; los que no sirven dicen por qué."
+ "Hosts ranked by what is not yet promised to applications, and by devices; unsuitable ones say why.": {
+  "de": "Hosts danach sortiert, was noch keiner Anwendung zugesagt ist, und nach Geräten; ungeeignete nennen den Grund.",
+  "fr": "Hôtes classés selon ce qui n'est pas encore promis aux applications, et selon les appareils ; ceux qui ne conviennent pas disent pourquoi.",
+  "it": "Host ordinati per ciò che non è ancora promesso alle applicazioni e per dispositivi; quelli non adatti dicono perché.",
+  "es": "Hosts ordenados por lo que aún no está prometido a las aplicaciones y por dispositivos; los que no sirven dicen por qué."
  },
  "10. Check and start": {
   "de": "10. Prüfen und starten",

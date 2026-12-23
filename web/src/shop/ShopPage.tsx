@@ -184,7 +184,7 @@ export function ShopPage() {
               onSave={async (policy, options) => { await api.put("/api/apps/update-default", { policy, options }); reloadFleet(); reload(); }} />
           : <span>{rule}</span>}
       </Section>
-      {moving && <MoveDialog workload={moving.workload} name={moving.name} open onClose={() => setMoving(null)} onStart={flow.start} />}
+      {moving && <MoveDialog workload={moving.workload} name={moving.name} from={moving.host_name ?? ""} open onClose={() => setMoving(null)} onStart={flow.start} />}
       {confirm.dialog}
       {flow.dialog}
     </>

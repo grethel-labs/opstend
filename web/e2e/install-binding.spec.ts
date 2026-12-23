@@ -38,7 +38,7 @@ async function toCheck(page: Page) {
   await page.getByRole("button", { name: "Next" }).click();
   await expect(page.locator('input[name="host"]').first()).toBeVisible({ timeout: 15_000 });
   await page.getByRole("button", { name: "Next" }).click();
-  await expect(page.locator('[aria-current="step"]')).toHaveText(/^3\. /);
+  await expect(page.locator('[aria-current="step"]')).toHaveText(/^Step 3 of /);
 }
 
 test("the household's entry is the default; the key is not typed, and it goes as the binding", async ({ page }) => {
