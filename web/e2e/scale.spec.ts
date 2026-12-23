@@ -66,9 +66,19 @@ test(`an open page loads its data at most once a second while events keep coming
     events++;
     return route.fulfill({ contentType: "text/event-stream", body: 'retry: 140\n\ndata: {"type":"tick"}\n\n' });
   });
+  // When the page starts a request is read on its own clock, the one it spaces them by:
+  // this process hears of requests later, and on a busy machine two at once.
+  await page.addInitScript(() => {
+    const started: [string, number][] = ((window as unknown as { started: [string, number][] }).started = []);
+    const fetch = window.fetch;
+    window.fetch = (input, init) => {
+      const url = new URL(input instanceof Request ? input.url : input, location.href);
+      started.push([url.pathname + url.search, Date.now()]);
+      return fetch(input, init);
+    };
+  });
   await page.goto("/#" + path);
   await page.locator("main h1").first().waitFor();
-  const starts = new Map<string, number[]>();
   const running = new Map<string, number>();
   let most = 0;
   const key = (url: string) => {
@@ -78,7 +88,6 @@ test(`an open page loads its data at most once a second while events keep coming
   page.on("request", (q) => {
     const k = key(q.url());
     if (!k) return;
-    starts.set(k, [...(starts.get(k) ?? []), Date.now()]);
     running.set(k, (running.get(k) ?? 0) + 1);
     most = Math.max(most, running.get(k)!);
   });
@@ -90,17 +99,24 @@ test(`an open page loads its data at most once a second while events keep coming
   page.on("requestfailed", finished);
   const seconds = 17;
   events = 0;
+  const since = await page.evaluate(() => Date.now());
   await page.waitForTimeout(seconds * 1000);
+  const { started, until } = await page.evaluate(() => ({ started: (window as unknown as { started: [string, number][] }).started, until: Date.now() }));
+  // At least `seconds`; a busy machine ends the wait late, and the page goes on meanwhile.
+  const lasted = (until - since) / 1000;
+  const starts = new Map<string, number[]>();
+  for (const [k, at] of started)
+    if (at >= since && k.startsWith("/api/") && k !== "/api/stream") starts.set(k, [...(starts.get(k) ?? []), at]);
   expect(events, "live events keep coming").toBeGreaterThan(2 * seconds);
   expect(most, "never two requests for the same data at once").toBe(1);
   const counts = Object.fromEntries([...starts].map(([k, v]) => [k, v.length]));
   // Requests per second for each data source, kept in the report.
-  const rates = Object.entries(counts).map(([k, n]) => `${k}: ${(n / seconds).toFixed(1)}/s`);
+  const rates = Object.entries(counts).map(([k, n]) => `${k}: ${(n / lasted).toFixed(1)}/s`);
   test.info().annotations.push({ type: "requests per second", description: `${events} events; ${rates.join(", ")}` });
-  console.log(`${events} events in ${seconds} s; requests per second: ${rates.join(", ")}`);
+  console.log(`${events} events in ${lasted.toFixed(1)} s; requests per second: ${rates.join(", ")}`);
   expect(counts[source] ?? 0, "the page still follows the changes").toBeGreaterThanOrEqual(3);
   for (const [k, at] of starts)
     for (let i = 1; i < at.length; i++) expect(at[i] - at[i - 1], `${k}: ms between two requests`).toBeGreaterThan(800);
-  for (const [k, n] of Object.entries(counts)) expect(n, `${k}: ${n} in ${seconds} s`).toBeLessThanOrEqual(seconds + 1);
+  for (const [k, n] of Object.entries(counts)) expect(n, `${k}: ${n} in ${lasted.toFixed(1)} s`).toBeLessThanOrEqual(Math.floor(lasted) + 1);
 });
 });
