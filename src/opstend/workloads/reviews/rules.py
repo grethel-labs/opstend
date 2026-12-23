@@ -4,9 +4,9 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from fastapi import HTTPException, Request
+from fastapi import HTTPException
 
-from opstend.ai_tools import bridge
+from opstend.api.asking import in_person as in_person  # where others look for it
 from opstend.api.auth import Role
 from opstend.i18n import tr
 from opstend.workloads import reviews
@@ -62,15 +62,6 @@ def allowed(
             tr("Autonomous updates need every node to be up to date first: {nodes}.",
                nodes=", ".join(old)),
         )  # fmt: skip
-
-
-def in_person(request: Request, s: Any) -> bool:
-    """Whether a person signed in to the web app asks, not a token, Zorec or another AI."""
-    return (
-        not request.headers.get("authorization", "").lower().startswith("bearer ")
-        and bridge.SESSION not in request.scope
-        and not getattr(s, "ai", False)
-    )
 
 
 def install_default(rt: Runtime, w: Workload) -> None:

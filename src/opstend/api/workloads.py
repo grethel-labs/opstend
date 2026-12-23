@@ -16,6 +16,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from opstend import appaccess, vulndata
 from opstend.api import containers_api
+from opstend.api.asking import in_person
 from opstend.api.names import by_id_or_name
 from opstend.builder import discovery
 from opstend.builder import draft as draft_rules
@@ -1629,9 +1630,9 @@ def routes(
         options = body.options or w.update_options
         review_rules.allowed(
             rt, s, body.updates, options, w.update_options,
-            in_person=review_rules.in_person(request, s),
+            in_person=in_person(request, s),
         )  # fmt: skip
-        before, in_person = w.update_options, review_rules.in_person(request, s)
+        before, person = w.update_options, in_person(request, s)
         w.updates, w.update_options = body.updates, options
         await rt.write(
             {"op": "put", "kind": "workload", "id": w.id, "data": w.model_dump(mode="json")}
@@ -1642,7 +1643,7 @@ def routes(
             f"workload/{w.id}",
             detail={"updates": body.updates, "options": options.model_dump()},
         )
-        if in_person:
+        if person:
             await review_again.switched_on(rt, w, before, s.user)
         return versions_of(w)
 
