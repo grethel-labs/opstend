@@ -322,7 +322,9 @@ def test_a_job_names_only_the_values_that_differ(client, holder):  # noqa: F811
     bound = "household" if holder == "household" else f"person:{holder}"
     where = "household" if holder == "household" else f"person:{holder}"
     running(
-        client, subscriptions={"internxt": bound}, **{holder: {"username": MAIL, "password": PASSWORD}}
+        client,
+        subscriptions={"internxt": bound},
+        **{holder: {"username": MAIL, "password": PASSWORD}},
     )
     client.portal.call(store.put, client.rt, where, "internxt", {"totp": KEY}, "demo")
     job = client.get(f"/api/jobs/{follow_drive(client)}").json()["job"]
