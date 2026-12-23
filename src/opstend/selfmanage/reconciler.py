@@ -41,6 +41,7 @@ from opstend.core.models import (
 )
 from opstend.core.policy import Category, Decision, Governor, SecurityTiming, Verdict
 from opstend.i18n import I18nStr, tr, trn
+from opstend.proxmox.firewall_left import KEY as LEFT_KEY
 from opstend.selfmanage import (
     app_updates,
     backups,
@@ -131,6 +132,8 @@ class Observations:
     # Applications moved to another runtime whose old copy has been kept long enough:
     # {"workload", "from_runtime"} (see workloads.relocate).
     relocations_due: list[dict[str, Any]] = field(default_factory=list)
+    # What unfinished firewall jobs left on Proxmox systems (`proxmox.firewall_left`).
+    firewall_left: list[dict[str, Any]] = field(default_factory=list)
     # role -> nodes it is assigned to; None when no placement is known
     roles: dict[str, list[str]] | None = None
     publications: dict[str, str] = field(default_factory=dict)  # service id -> publication id
@@ -360,6 +363,43 @@ class Reconciler:
             key=f"forwarders:{svc.workload_id}",
         )
 
+    def _firewall_left(self, obs: Observations) -> list[Proposal]:
+        """What an unfinished firewall job left behind: offered as a job a person approves,
+        one per job. Declined, it is not offered again; after a failure not for a day."""
+        out = []
+        for offer in obs.firewall_left:
+            key = LEFT_KEY + offer["note"]
+            ended = [
+                j for j in self.engine.list()
+                if j.idempotency_key == key and j.state in (
+                    JobState.REJECTED, JobState.FAILED, JobState.ROLLED_BACK)
+            ]  # fmt: skip
+            now = datetime.now(UTC)
+            if any(j.state == JobState.REJECTED or now - j.updated_at < OFFER_AGAIN for j in ended):
+                continue
+            out.append(
+                Proposal(
+                    Category.NETWORK,
+                    offer["target"],
+                    tr("Take away what turning the firewall on left behind"),
+                    tr(
+                        "A job that turned on the firewall of {cluster} did not finish, and "
+                        "rules or lists it wrote are still there. The preview names each one. "
+                        "Decline this job to keep them.",
+                        cluster=offer["cluster"],
+                    ),
+                    [
+                        Step(
+                            action="proxmox.firewall_cleanup",
+                            params={"note": offer["note"], PERSON: True},
+                        )
+                    ],
+                    key=key,
+                    ask=True,
+                )
+            )
+        return out
+
     def _own_data(self, svc: Service, now: datetime) -> Proposal | None:
         """Data an earlier container left in its range, whose owner can be told: offered
         as a job a person approves, whatever the policy says (it changes the data's
@@ -428,6 +468,7 @@ class Reconciler:
     def propose(self, obs: Observations, now: datetime | None = None) -> list[Proposal]:
         now = now or datetime.now(UTC)
         out: list[Proposal] = []
+        out += self._firewall_left(obs)
         for svc in obs.services:
             history = obs.probes.get(svc.id, [])
             recent = history[-self.failures :]

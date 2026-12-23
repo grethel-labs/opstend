@@ -306,6 +306,15 @@ left to do: it read the level again and it holds what it held, the host's timer 
 and the nodes log as before. When any of that is not certain, the job ends as **Failed** and
 asks you to check.
 
+Rules and lists that such a job could not take back, because Proxmox did not answer, do not
+have to be deleted by hand. The job notes what it writes before it writes it. Once Proxmox
+answers again and the datacenter firewall is off, OpsTend proposes **Take away what turning the
+firewall on left behind** under **Jobs**. The preview names every entry that goes and every one
+that stays, with the reason (changed since, used by a rule that stays, was there before). Only a
+person can approve it, it never turns a firewall on, and a declined proposal does not come back.
+It needs `pve-firewall` 4.2-7 or newer (every Proxmox VE 8 and 9 has it).
+Not included: the log level of the nodes, rules of a guest, and jobs from before this version.
+
 Through the API the same is `management` and `management_remove` of a firewall change,
 and `confirm` (`person` or `opstend`) with `deadline` in seconds
 ([reference](reference/api.md)).

@@ -115,6 +115,7 @@ def world(tmp_path, agent_on_node: bool = True):
         fleet=lambda: SimpleNamespace(nodes=lambda: [node]),
         load_vpn=lambda: None,
     )
+    rt.write = rt.store.write
     action = firewall_job.FirewallWrite(rt)
     action.watch_seconds = action.poll_seconds = 0  # one look at the drops
     return fake, agent, rt, action

@@ -157,3 +157,14 @@ test("the sources page says when OpsTend looks next, and keeps its parts apart",
   const b = await sources.boundingBox();
   expect(b!.y - (a!.y + a!.height)).toBeGreaterThanOrEqual(12);
 });
+
+test("a disconnect that did not happen says why", async ({ page }) => {
+  await page.route("**/api/vulnerability-data", async (route) => {
+    const state = await (await route.fetch()).json();
+    await route.fulfill({ json: { ...state, provider: "external", address: "https://advisories.example.org", pending: null } });
+  });
+  await page.route("**/api/vulnerability-data/external", (route) => route.fulfill({ status: 409, json: { detail: "Not changed yet: the job waits under Jobs." } }));
+  await page.goto("/#/apps/system");
+  await page.getByRole("button", { name: "Disconnect" }).click();
+  await expect(page.getByTestId("vulnerability-test")).toContainText("the job waits under Jobs");
+});

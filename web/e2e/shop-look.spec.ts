@@ -116,7 +116,7 @@ test("discarding a planned instance asks first, and only a person confirms", asy
   await expect.poll(() => sent).toEqual(["discard"]);
 });
 
-test("the fleet's rule is put forward in the band at the bottom and confirmed there", async ({ page }) => {
+test("the fleet's rule is put forward in the band at the bottom", async ({ page }) => {
   const saved: unknown[] = [];
   await page.route("**/api/apps/update-default", (route) => {
     if (route.request().method() === "PUT") { saved.push(route.request().postDataJSON()); return route.fulfill({ json: {} }); }
@@ -125,10 +125,8 @@ test("the fleet's rule is put forward in the band at the bottom and confirmed th
   await settled(page, "/apps");
   await page.getByTestId("update-default").getByRole("combobox").selectOption("autonomous");
   expect(saved).toEqual([]);
+  await expect(page.locator(".saveband")).toContainText("Fully automatic with Zorec");
   await page.locator(".saveband").getByRole("button", { name: "Save" }).click();
-  await expect(page.getByRole("dialog")).toContainText("Fully automatic with Zorec");
-  expect(saved).toEqual([]);
-  await page.getByRole("dialog").getByRole("button", { name: "Save" }).click();
   await expect.poll(() => saved).toEqual([{ policy: "autonomous", options: { majors: false, wider_rights: false } }]);
 });
 
