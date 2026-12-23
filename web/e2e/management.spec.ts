@@ -526,6 +526,23 @@ test("API tokens are shown once and can be revoked", async ({ page }) => {
   await expect(row).toHaveCount(0);
 });
 
+test("a token for a start page reads the list of web applications and says so", async ({ page }) => {
+  await page.goto("/#/settings?tab=api");
+  await page.locator('input[name="token-name"]').fill("start-page");
+  await page.locator('select[name="token-role"]').selectOption("viewer");
+  await page.locator('input[name="token-only"]').check();
+  await page.getByRole("button", { name: "Create token" }).click();
+  const token = (await page.getByTestId("new-token").getByTestId("copy-value").innerText()).trim();
+  await page.getByRole("button", { name: "I saved it" }).click();
+  const bearer = { authorization: `Bearer ${token}` };
+  expect((await page.request.get("/api/web-apps", { headers: bearer })).status()).toBe(200);
+  expect((await page.request.get("/api/hosts", { headers: bearer })).status()).toBe(403);
+  const row = page.locator('[data-el^="api/tokens/"].line', { hasText: "start-page" });
+  await expect(row).toContainText("Only the list of web applications");
+  await row.getByRole("button", { name: "Revoke" }).click();
+  await expect(row).toHaveCount(0);
+});
+
 test("an AI program gets its own access, which cannot be an administrator", async ({ page }) => {
   await page.goto("/#/settings?tab=api");
   const rights = page.locator('select[name="token-role"]');

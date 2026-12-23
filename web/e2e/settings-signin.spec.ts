@@ -39,6 +39,19 @@ test("a new token is asked for by elements, and only a person makes one", async 
   await expect(tab.getByTestId("new-token")).toBeHidden();
 });
 
+test("what is asked for a new token is no setting; a start page's token is offered where it may only read", async ({ page: tab }) => {
+  await settled(tab, "/settings?tab=api");
+  const kinds = async () => Object.fromEntries((await index(tab)).filter((e) => /^api\/(new-token|agents)\//.test(e.id)).map((e) => [e.id, e.kind]));
+  expect(await kinds()).toMatchObject({ "api/new-token/name": "field", "api/new-token/kind": "choice", "api/new-token/role": "choice", "api/new-token/days": "choice", "api/agents/role": "choice" });
+  expect(Object.values(await kinds())).not.toContain("setting");
+  const only = async () => (await index(tab)).some((e) => e.id === "api/new-token/only");
+  expect(await only()).toBe(false);
+  expect(await invoke(tab, "api/new-token/role", "select", "viewer")).toEqual({ ok: true });
+  expect(await only()).toBe(true);
+  expect(await invoke(tab, "api/new-token/kind", "select", "ai")).toEqual({ ok: true });
+  expect(await only()).toBe(false);
+});
+
 test("each connected system is a row, and only a person removes one", async ({ page: tab }) => {
   await settled(tab, "/settings?tab=connections");
   const all = await index(tab);

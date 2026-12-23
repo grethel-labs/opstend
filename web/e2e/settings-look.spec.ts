@@ -43,8 +43,6 @@ test("every setting of these pages is an element on them, and every such element
   }
   await settled(tab, "/settings?tab=api");
   for (const id of await settingElements(tab)) seen.add(id);
-  // What is made there for a new token is asked, not set: it is no setting of the list.
-  for (const id of seen) if (id.startsWith("api/new-token/") || id.startsWith("api/agents/")) seen.delete(id);
   expect([...seen].filter((id) => !all.includes(id))).toEqual([]);
   expect(all.filter((id) => !seen.has(id) && !elsewhere(id) && !starts(id, NOT_MOVED_YET))).toEqual([]);
   // Once a page draws one that is listed as waiting, it comes off the list.

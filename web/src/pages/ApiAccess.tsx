@@ -2,14 +2,14 @@ import { useState } from "react";
 import { api } from "../api";
 import { Copy } from "../components/Copy";
 import { Loading } from "../components/ui";
-import { Button, Dialog, Field, Link, List, Section, Setting, State, Text, type ActionResult } from "../elements";
+import { Button, Choice, Dialog, Field, Link, List, Section, Setting, State, Switch, Text, type ActionResult } from "../elements";
 import { useCan, useData, useLang, useSession, useT, when, useTn } from "../lib";
 import { useSettings } from "./settings/draft";
 
 type HostGrant = { operation: "add" | "edit" | "remove"; target: string };
 type AppGrant = { operation: "start" | "stop" | "restart" | "backup" | "configure"; application: string; host?: string; fields?: string[] };
 type InstalledApp = { id: string; name: string; environment: string; state: string };
-type Token = { host_grants?: HostGrant[]; application_grants?: AppGrant[]; id: string; name: string; role: string; kind?: "api" | "ai"; created_by: string; created_at: number; expires: number | null; expired: boolean };
+type Token = { only?: string; host_grants?: HostGrant[]; application_grants?: AppGrant[]; id: string; name: string; role: string; kind?: "api" | "ai"; created_by: string; created_at: number; expires: number | null; expired: boolean };
 type Certificate = { pem: string; fingerprint: string; names: string[]; address: string; covers: boolean };
 type Made = { token: string; kind: "api" | "ai"; hermes?: boolean; paperclip?: boolean };
 
@@ -74,6 +74,7 @@ export function ApiAccess() {
   const [application, setApplication] = useState("");
   const { data: apps } = useData<InstalledApp[]>(appOperation ? "/api/workloads" : null, []);
   const [fields, setFields] = useState<string[]>([]);
+  const [only, setOnly] = useState(false);
   const { data: scopedApp } = useData<{ adapter?: { settings: { name: string; label: string; type: string; template?: string | null }[] } }>(appOperation === "configure" && application ? `/api/workloads/${encodeURIComponent(application)}` : null, [application]);
   const [created, setCreated] = useState<Made | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -97,6 +98,8 @@ export function ApiAccess() {
   })[op];
 
   const grantApplication = role === "operator" && !operation && appOperation;
+  // A start page or a bookmark list needs one list and nothing else; an AI program is not it.
+  const readsOnly = kind === "api" && role === "viewer";
   const installed = (apps ?? []).filter((x) => x.environment === "production" && ["running", "stopped"].includes(x.state));
 
   async function create(): Promise<ActionResult> {
@@ -104,6 +107,7 @@ export function ApiAccess() {
     try {
       const r = await api.post<{ token: string }>("/api/tokens", {
         name: name.trim(), role, days, kind,
+        ...(readsOnly && only ? { only: "web-apps" } : {}),
         ...(role !== "viewer" && operation ? { host_grants: [{ operation, target: target.trim() }] } : {}),
         ...(grantApplication ? { application_grants: [{ operation: grantApplication, application, ...(grantApplication === "configure" ? { fields } : {}) }] } : {}),
       });
@@ -114,6 +118,7 @@ export function ApiAccess() {
       setAppOperation("");
       setApplication("");
       setFields([]);
+      setOnly(false);
       reload();
       return { ok: true };
     } catch (e) {
@@ -148,6 +153,7 @@ export function ApiAccess() {
             <>
               <div className="settings-entry">
                 <span><b>{x.name}</b> {x.kind === "ai" && <State tone="plain">{t("AI access")}</State>} {x.expired && <State tone="bad">{t("expired")}</State>}</span>
+                {x.only === "web-apps" && <span className="small muted">{t("Only the list of web applications")}</span>}
                 <span className="small muted">{(x.kind === "ai" ? aiRoles : roles)[x.role] ?? x.role} · {x.created_by} · {x.expires ? t("until {date}", { date: new Date(x.expires * 1000).toLocaleDateString(lang) }) : t("does not expire")} · {when(new Date(x.created_at * 1000).toISOString(), lang)}</span>
                 {x.host_grants?.map((grant) => <span className="small muted" key={`${grant.operation}:${grant.target}`}>{grantLabel(grant.operation)} · {grant.target}</span>)}
                 {x.application_grants?.map((grant) => <span className="small muted" key={`${grant.operation}:${grant.application}`}>{appGrantLabel(grant.operation)} · {grant.application}{grant.host ? ` · ${grant.host}` : ""}{grant.fields?.length ? ` · ${grant.fields.join(", ")}` : ""}</span>)}
@@ -158,22 +164,30 @@ export function ApiAccess() {
         </List>
       </Section>
       <Section id="api/new-token" name={t("New token")}>
-        <form className="settings-rows" onSubmit={(e) => { e.preventDefault(); if (!missing) void create(); }}>
+        <form className="settings-rows settings-asked" onSubmit={(e) => { e.preventDefault(); if (!missing) void create(); }}>
           <Field id={asked("name")} name={t("Name")} field="token-name" value={name} onChange={setName} placeholder="backup-script" />
-          <Setting id={asked("kind")} name={t("For")} type="choice" field="token-kind" value={kind} onChange={(v) => chooseKind(v as "api" | "ai")}
+          <Choice id={asked("kind")} name={t("For")} field="token-kind" value={kind} onChange={(v) => chooseKind(v as "api" | "ai")}
             options={[{ value: "api", name: t("Scripts (REST API)") }, { value: "ai", name: t("An AI program (MCP)") }]} />
-          <Setting id={asked("role")} name={t("Rights")} type="choice" field="token-role" value={role} onChange={setRole} options={Object.entries(offered).map(([value, name]) => ({ value, name }))} />
-          <Setting id={asked("days")} name={t("Valid for")} type="choice" field="token-days" value={String(days)} onChange={(v) => setDays(Number(v))}
+          <Choice id={asked("role")} name={t("Rights")} field="token-role" value={role} onChange={setRole} options={Object.entries(offered).map(([value, name]) => ({ value, name }))} />
+          {readsOnly && <Switch id={asked("only")} name={t("Only the list of web applications")} field="token-only" on={only} onChange={setOnly}>
+            {t("Only the list of web applications")} <span className="small muted">{t("For a start page or bookmarks: the token reads that list and nothing else.")}</span>
+          </Switch>}
+          <Choice id={asked("days")} name={t("Valid for")} field="token-days" value={String(days)} onChange={(v) => setDays(Number(v))}
             options={[...[7, 90, 365].map((n) => ({ value: String(n), name: tn("{n} day", "{n} days", n, { n }) })), { value: "0", name: t("does not expire") }]} />
-          {role !== "viewer" && <Setting id={asked("host-grant")} name={t("Host management grant")} type="choice" field="host-operation" value={operation} onChange={(v) => setOperation(v as HostGrant["operation"] | "")}
+          {role !== "viewer" && <Choice id={asked("host-grant")} name={t("Host management grant")} field="host-operation" value={operation} onChange={(v) => setOperation(v as HostGrant["operation"] | "")}
             options={[{ value: "", name: t("None") }, ...(["add", "edit", "remove"] as const).map((op) => ({ value: op, name: grantLabel(op) }))]} />}
-          {role !== "viewer" && operation && <Setting id={asked("host")} name={operation === "add" ? t("SSH address") : t("Cluster node ID")} type="text" field="host-target" value={target} onChange={setTarget} />}
-          {role === "operator" && !operation && <Setting id={asked("application-grant")} name={t("Application maintenance grant")} type="choice" field="application-operation" value={appOperation} onChange={(v) => setAppOperation(v as AppGrant["operation"] | "")}
+          {role !== "viewer" && operation && <Field id={asked("host")} name={operation === "add" ? t("SSH address") : t("Cluster node ID")} field="host-target" value={target} onChange={setTarget} />}
+          {role === "operator" && !operation && <Choice id={asked("application-grant")} name={t("Application maintenance grant")} field="application-operation" value={appOperation} onChange={(v) => setAppOperation(v as AppGrant["operation"] | "")}
             options={[{ value: "", name: t("None") }, ...(["start", "stop", "restart", "backup", "configure"] as const).map((op) => ({ value: op, name: appGrantLabel(op) }))]} />}
-          {role === "operator" && !operation && appOperation && <Setting id={asked("application")} name={t("Application")} type="choice" field="application-grant-target" value={application} onChange={(v) => { setApplication(v); setFields([]); }}
+          {role === "operator" && !operation && appOperation && <Choice id={asked("application")} name={t("Application")} field="application-grant-target" value={application} onChange={(v) => { setApplication(v); setFields([]); }}
             options={[{ value: "", name: t("Choose an application") }, ...installed.map((x) => ({ value: x.id, name: `${x.name} · ${x.id}` }))]} />}
-          {grantApplication === "configure" && application && <Setting id={asked("fields")} name={t("Settings this token may change")} type="list" value={fields} onChange={setFields}
-            options={(scopedApp?.adapter?.settings ?? []).filter((setting) => setting.type !== "secret" && !setting.template).map((setting) => ({ value: setting.name, name: setting.label }))} />}
+          {grantApplication === "configure" && application && <fieldset className="settings-ticks">
+            <legend>{t("Settings this token may change")}</legend>
+            {(scopedApp?.adapter?.settings ?? []).filter((setting) => setting.type !== "secret" && !setting.template).map((setting) => (
+              <Switch key={setting.name} id={asked(`fields/${setting.name}`)} name={setting.label} on={fields.includes(setting.name)}
+                onChange={(on) => setFields(on ? [...fields, setting.name] : fields.filter((field) => field !== setting.name))} />
+            ))}
+          </fieldset>}
           <div className="settings-more">
             <Button id={asked("create")} name={t("Create token")} look="primary" icon="plus" effect="change" by="person" call="POST /api/tokens" submit disabled={missing || false} onPress={create} />
           </div>
@@ -264,7 +278,7 @@ function AgentsCard({ taken, onCreated }: { taken: string[]; onCreated: (token: 
   return (
     <Section id="api/agents" name={t("Agent systems: Hermes Agent, Paperclip and others")} sub={t("Zorec works as an infrastructure agent inside other agent systems. They ask it questions or hand it tasks over MCP or A2A; changes become jobs that you approve here.")}>
       <div className="stack small" data-testid="agent-systems">
-        <Setting id="api/agents/role" name={t("Rights")} type="choice" field="agent-role" value={role} onChange={setRole}
+        <Choice id="api/agents/role" name={t("Rights")} field="agent-role" value={role} onChange={setRole}
           options={[{ value: "viewer", name: t("Look only") }, { value: "operator", name: t("Look and prepare changes (you approve them)") }]} />
         <div className="settings-more">
           <Button id="api/agents/hermes" name={t("Connect Hermes Agent")} look="primary" icon="plus" effect="change" by="person" call="POST /api/tokens" onPress={() => connect("hermes")} />
