@@ -14,10 +14,21 @@ jobs:
   ci:
     uses: ./.github/workflows/ci.yml
 
+  # The tests on a real host keep the digests of scripts/ci/images.txt; here it is seen
+  # when a tag has moved on, without holding up a pull request.
+  images:
+    name: The test images still match their tags
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: scripts/ci/test-registry.sh --tags
+
   report:
     name: Report a red run
-    needs: ci
-    if: ${{ !cancelled() && needs.ci.result == 'failure' }}
+    needs: [ci, images]
+    if: ${{ !cancelled() && contains(needs.*.result, 'failure') }}
     runs-on: ubuntu-24.04
     permissions:
       contents: read

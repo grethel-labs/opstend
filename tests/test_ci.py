@@ -199,6 +199,63 @@ def test_the_host_jobs_get_their_images_before_their_tests():
         assert images < run < checked, name
 
 
+REGISTRY = ROOT / "scripts/ci/test-registry.sh"
+
+
+def tags_asked(tmp_path, listed, hub):
+    """Run `test-registry.sh --tags` with a stand-in `skopeo`: `hub` is what Docker Hub
+    answers, the manifest of the tag or the words of an error."""
+    import subprocess
+
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    (tmp_path / "answer").write_text(hub)
+    (bin_dir / "skopeo").write_text(
+        f"#!/bin/sh\nif grep -q schemaVersion {tmp_path}/answer; then cat {tmp_path}/answer\n"
+        f"else cat {tmp_path}/answer >&2; exit 1; fi\n"
+    )
+    (bin_dir / "skopeo").chmod(0o755)
+    (tmp_path / "images.txt").write_text(f"docker.io/library/caddy:2 {listed}\n")
+    env = {"PATH": f"{bin_dir}:/usr/bin:/bin", "IMAGES": str(tmp_path / "images.txt")}
+    return subprocess.run(["/bin/sh", str(REGISTRY), "--tags"], env=env, capture_output=True,
+                          text=True, check=False, timeout=60)  # fmt: skip
+
+
+AMD = "sha256:" + "a" * 64
+INDEX = json.dumps(
+    {
+        "schemaVersion": 2,
+        "manifests": [{"digest": AMD, "platform": {"os": "linux", "architecture": "amd64"}}],
+    }
+)
+
+
+def test_the_nightly_tag_check_accepts_the_digest_the_tag_leads_to(tmp_path):
+    done = tags_asked(tmp_path, AMD, INDEX)
+    assert done.returncode == 0 and "leads to the listed digest" in done.stdout, done.stdout
+
+
+def test_the_nightly_tag_check_names_the_line_to_change(tmp_path):
+    done = tags_asked(tmp_path, "sha256:" + "b" * 64, INDEX)
+    assert done.returncode == 1
+    assert f"to: docker.io/library/caddy:2 {AMD}" in done.stdout
+
+
+def test_the_nightly_tag_check_does_not_call_an_unanswered_line_checked(tmp_path):
+    done = tags_asked(tmp_path, AMD, "toomanyrequests: You have reached your pull rate limit")
+    assert done.returncode == 0, done.stdout
+    assert "::warning::" in done.stdout and "Lines not checked: 1." in done.stdout
+    assert "leads to the listed digest" not in done.stdout
+
+
+def test_a_job_whose_registry_was_never_filled_has_not_been_checked(tmp_path):
+    import subprocess
+
+    done = subprocess.run(["/bin/sh", str(REGISTRY), "--missing", str(tmp_path / "data")],
+                          capture_output=True, text=True, check=False, timeout=60)  # fmt: skip
+    assert done.returncode == 1 and "nothing was checked" in done.stdout, done.stdout
+
+
 RETRY = ROOT / "scripts/ci/retry.sh"
 
 
@@ -639,8 +696,9 @@ def test_the_whole_suite_runs_every_night_and_only_the_report_may_write():
     assert workflow["permissions"] == {"contents": "read"}
     assert workflow["jobs"]["ci"] == {"uses": "./.github/workflows/ci.yml"}
     report = workflow["jobs"]["report"]
-    assert report["needs"] == "ci"
-    assert report["if"] == "${{ !cancelled() && needs.ci.result == 'failure' }}"
+    assert workflow["jobs"]["images"]["steps"][-1]["run"] == "scripts/ci/test-registry.sh --tags"
+    assert report["needs"] == ["ci", "images"]
+    assert report["if"] == "${{ !cancelled() && contains(needs.*.result, 'failure') }}"
     assert report["permissions"] == {"contents": "read", "issues": "write"}
 
 
