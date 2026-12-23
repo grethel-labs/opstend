@@ -62,7 +62,9 @@ export async function approveChange(page: Page, says: string | RegExp = "→") {
   const approved = page.waitForResponse((r) => r.url().endsWith("/approve") && r.ok());
   await dialog.getByRole("button", { name: "Approve and run" }).click();
   const { id } = await (await approved).json();
-  await dialog.waitFor({ state: "hidden" });
+  // The preview, not "the" dialog: the one the change was asked in may stand under it until the job ran.
+  // `[open]`: a closed one is still seen going out, as a picture.
+  await page.locator('[data-el="job-preview"][open]').waitFor({ state: "detached" });
   for (;;) {
     const { job } = await (await page.request.get(`/api/jobs/${id}`)).json();
     if (job.state === "succeeded") return;
