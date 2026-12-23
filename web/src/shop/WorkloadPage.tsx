@@ -18,7 +18,9 @@ import { Button, Dialog, Fact, Facts, Link, List, Section, State, type ActionRes
 import { behind, useStateWord, waits as waitsForPerson } from "../jobs/way";
 import { go, useCan, useData, useLang, useRoute, useT, when } from "../lib";
 import { Flow, HostBox, Stations, Timeline } from "../look/drawings";
-import { NetworkEditor, type Adapter, type Connection, type Line, type Network, type Workload } from "../pages/Apps";
+import { NetworkEditor } from "./NetworkEditor";
+import { paths } from "./paths";
+import type { Adapter, Connection, Line, Network, Workload } from "./workload";
 import { AppPublicEntries } from "../pages/PublicEntry";
 import { useConfirm } from "./Confirm";
 import { More } from "./More";
@@ -203,11 +205,11 @@ export function WorkloadDetail({ id }: { id: string }) {
           <Button id={`${base}/network/cancel`} name={t("Cancel")} effect="look" onPress={() => setEditNet(false)} />
           <Button id={`${base}/network/preview`} name={t("Create preview")} look="primary" effect="change" onPress={() => { setEditNet(false); return flow.start(() => api.put<Job>(`/api/workloads/${w.id}/network`, { network: net, connections: conns })); }} />
         </>}>
-        {editNet && net && <NetworkEditor network={net} setNetwork={setNet} connections={conns} setConnections={setConns} self={w.id} />}
+        {editNet && net && <NetworkEditor id={`${base}/network`} network={net} setNetwork={setNet} connections={conns} setConnections={setConns} self={w.id} />}
       </Dialog>
       {/* Only while open: a closed dialog would keep its "loading" text on the page. */}
       {relocating && <RelocateDialog workload={w.id} name={w.name} open onClose={() => setRelocating(false)} onStart={flow.start} />}
-      {moving && <MoveDialog workload={w.id} name={w.name} open onClose={() => setMoving(false)} onStart={flow.start} />}
+      {moving && <MoveDialog workload={w.id} name={w.name} from={data.host?.name ?? ""} open onClose={() => setMoving(false)} onStart={flow.start} />}
       {confirm.dialog}
       {flow.dialog}
       </>}
@@ -218,35 +220,16 @@ export function WorkloadDetail({ id }: { id: string }) {
 /** What comes in, the application, and where it may go: the drawing, and the lines that say it. */
 function NetworkFlow({ base, workload: w, lines, hostAddress, onChange }: { base: string; workload: Workload; lines: Line[]; hostAddress: string | null; onChange?: () => void }) {
   const t = useT();
-  const ports = w.services.flatMap((s) => s.ports.filter((p) => p.exposure !== "internal"));
-  const from = ports.some((p) => p.exposure === "public") ? t("Internet") : ports.length > 0 ? t("Local network") : t("Nobody from outside");
-  const hosts = w.network.egress_hosts;
-  const out = [
-    w.network.egress === "internet" ? (w.network.lan ? `${t("Internet")}, ${t("Local network")}` : t("Internet"))
-      : w.network.egress === "allowlist" ? `${hosts.slice(0, 3).join(", ")}${hosts.length > 3 ? " …" : ""}` || t("Selected hosts") : t("No internet"),
-    ...w.connections.map((c) => `${c.to_workload}/${c.to_service}:${c.port}`),
-  ];
-  const by = ports.map((p) => `${p.container}/${p.protocol}`).join(", ");
+  const { ports, stages, label } = paths(t, w);
   const address = w.address?.split("/")[0] ?? hostAddress;
-  // Read aloud in place of the drawing: nothing open is a sentence of its own.
-  const closedOut = w.network.egress === "none" && w.connections.length === 0;
-  const said = [
-    ports.length > 0 ? t("In from {from}{ports}.", { from, ports: ` (${by})` }) : t("Nothing comes in from outside."),
-    closedOut ? t("Nothing goes out.") : t("Out to {to}.", { to: out.join(", ") }),
-  ].join(" ");
   const lan = ports.map((p) => w.host_ports?.[`${p.container}/${p.protocol}`] ?? p.container);
   return (
     <Section id={`${base}/flows`} name={t("Isolation and paths")} data-testid="app-flows"
       action={onChange && <Button id={`${base}/flows/change`} name={t("Change")} small effect="look" onPress={onChange} />}>
-      <Flow label={said}
-        stages={[
-          { things: [{ key: "from", name: from }] },
-          { by: by || undefined, things: [{ key: "app", name: w.name }] },
-          { things: out.map((name, i) => ({ key: i === 0 ? "egress" : name, name })) },
-        ]} />
-      <List id={`${base}/flows/lines`} name={t("Isolation and paths")} items={lines} idOf={(l) => l.text} nameOf={(l) => l.text}>
-        {(l) => <div className="app-line row"><State tone={l.ok ? "ok" : "warn"}>{l.ok ? "✓" : "!"}</State><span>{l.text}</span></div>}
-      </List>
+      <Flow label={label} stages={stages} />
+      <ul className="checklist">
+        {lines.map((l) => <li key={l.text}><span className={l.ok ? "yes" : "attn"}>{l.ok ? "✓" : "!"}</span><span>{l.text}</span></li>)}
+      </ul>
       {lan.length > 0 && address && (
         <p className="small row">{t("Open in the local network:")} {lan.map((p) => <Link key={p} id={`${base}/flows/port-${p}`} name={`${address}:${p}`} href={`http://${address}:${p}`} small look="plain" />)}</p>
       )}

@@ -85,3 +85,9 @@ export function changingCalls(files = sources()): string[] {
   }
   return [...calls].sort();
 }
+
+/** Whether a request may leave the browser for "look" and "draft": GET, or a call of `reads`. */
+export function onlyReads(sent: string, reads: string[]): boolean {
+  if (sent.startsWith("GET ")) return true;
+  return reads.some((call) => new RegExp(`^${call.split("{}").map((part) => part.replace(/[.*+?^$()|[\]\\{}]/g, "\\$&")).join("[^/]+")}$`).test(sent));
+}

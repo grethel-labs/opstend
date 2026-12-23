@@ -986,7 +986,7 @@ test("the shop shows Inference as one program and installs a variant of it", asy
   // Whether it is installed depends on the tests before this one: the way in is the address.
   await page.goto("/#/apps/install/inference");
   await expect(page.getByTestId("variant-step")).toBeVisible();
-  await expect(page.getByTestId("variant-choice").filter({ hasText: "GPU" }).first()).toBeVisible();
+  await expect(page.getByTestId("variant-step").locator("label.choice").filter({ hasText: "GPU" }).first()).toBeVisible();
 });
 
 test.describe(() => {
@@ -1052,7 +1052,7 @@ test("an install with a variant step ends in its start button, not in one more N
   await page.locator('input[name="setting-names"]').fill("10.0.0.1");
   await next.click();
   await next.click();
-  await expect(page.getByRole("listitem").filter({ hasText: "4. Check" })).toHaveAttribute("aria-current", "step");
+  await expect(page.locator('[aria-current="step"]')).toHaveText("Step 4 of 4: Check");
   await expect(page.getByRole("button", { name: /^(Start the sandbox|Install)$/ })).toBeVisible();
   await expect(page.getByRole("button", { name: "Next" })).toHaveCount(0);
 });
@@ -1076,7 +1076,7 @@ for (const [name, path] of [
       await next.click();
       await page.waitForTimeout(300);
     }
-    await expect(page.locator(".steps-bar [role=listitem]").last()).toHaveAttribute("aria-current", "step");
+    await expect(page.locator('[aria-current="step"]')).toHaveText(/^Step (\d) of \1: Check$/);
     await expect(page.getByRole("button", { name: "Start the sandbox" })).toBeVisible();
     await expect(next).toHaveCount(0);
     await page.getByRole("button", { name: "Back" }).click();

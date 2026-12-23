@@ -359,7 +359,8 @@ def candidates(
                 lacks(
                     "cpu",
                     tr(
-                        "only {free:.1f} CPU free, {needed:.1f} needed",
+                        "only {free:.1f} CPU not yet promised to applications, "
+                        "{needed:.1f} needed",
                         free=max(free_cpu, 0),
                         needed=need_cpu,
                     ),
@@ -368,7 +369,8 @@ def candidates(
                 lacks(
                     "memory",
                     tr(
-                        "only {free} MB memory free, {needed} MB needed",
+                        "only {free} MB memory not yet promised to applications, "
+                        "{needed} MB needed",
                         free=max(free_mem, 0),
                         needed=workload.resources.memory_mb,
                     ),
