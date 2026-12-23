@@ -4,6 +4,7 @@ import { approveChange, settled } from "./pages";
 // Settings change by a job. The pages did not change for it: the preview opens in one place
 // (`WaitingChange`), and a page says "Saved" only once the job has run. Every test puts back
 // what it changed: the demo is shared with the other files.
+test.use({ serviceWorkers: "block" }); // what it fetches cannot be answered by a test in every browser
 const WAITS = "Not changed yet: the job waits under Jobs.";
 const policy = async (page: Page) => (await page.request.get("/api/policy")).json();
 
@@ -104,10 +105,9 @@ test("a job that does not end leaves the page with what holds, and the way to th
   const dialog = page.getByRole("dialog");
   await expect(dialog).toContainText("→ 120");
   // The job never starts: the approval is answered here, and the server does not hear of it.
-  // For the context, not the page: what is read goes through the service worker.
   let id = "";
-  await page.context().route("**/api/jobs/*/approve", (r) => { id = r.request().url().split("/").at(-2)!; return r.fulfill({ json: { id } }); });
-  await page.context().route("**/api/jobs/*", async (r) => {
+  await page.route("**/api/jobs/*/approve", (r) => { id = r.request().url().split("/").at(-2)!; return r.fulfill({ json: { id } }); });
+  await page.route("**/api/jobs/*", async (r) => {
     const { job, events } = await (await r.fetch()).json();
     return r.fulfill({ json: { job: { ...job, state: "scheduled" }, events } });
   });
@@ -128,7 +128,7 @@ test("a job that does not end leaves the page with what holds, and the way to th
 test("the whole values stand where a person approves, and never go to Zorec's model", async ({ page }) => {
   const TOPIC = "a-topic-for-people-only";
   const asked: string[] = [];
-  await page.context().route("**/api/zorec/status", async (r) => {
+  await page.route("**/api/zorec/status", async (r) => {
     const res = await r.fetch();
     return r.fulfill({ response: res, json: { ...(await res.json()), share_typed: true } });
   });
@@ -136,11 +136,11 @@ test("the whole values stand where a person approves, and never go to Zorec's mo
   const headers = { "x-csrf-token": (await (await page.request.get("/api/session")).json()).csrf };
   const made = await page.request.post("/api/settings/changes", { headers, data: { changes: { "notifications/topic": TOPIC } } });
   const job = await made.json();
-  await page.context().route("**/api/zorec", (route) => {
+  await page.route("**/api/zorec", (route) => {
     asked.push(route.request().postData() ?? "");
     return route.fulfill({ json: { text: "Look here.", source: "model", model: "m", provider: "p", seconds: 1, links: [], ui: [], actions: [{ title: "Change settings", action: "", tool: "prepare_setting", params: {}, preview: "Topic" }] } });
   });
-  await page.context().route("**/api/zorec/prepare", (r) => r.fulfill({ json: job }));
+  await page.route("**/api/zorec/prepare", (r) => r.fulfill({ json: job }));
   const ask = async () => {
     const before = asked.length;
     if (!(await page.locator("#zorec-q").isVisible())) await page.keyboard.press("Control+Shift+K");

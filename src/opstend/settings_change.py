@@ -438,13 +438,9 @@ class _Change:
         except JobError as exc:
             return str(exc)
         same = self._now(c, private) == private
-        return [
-            params["set"],
-            self._now(c, params["set"]),
-            same,
-            sorted(c.values),
-            sorted(c.secrets),
-        ]
+        # Which values were typed, by the ids they wait under: each request has its own.
+        typed = [params[part] for part in SEALED]
+        return [params["set"], self._now(c, params["set"]), same, typed, params["clear"]]
 
     async def preview(self, params: dict[str, Any], ctx: Context) -> str:
         return joined(lines(self.rt, self.change(params)), "; ")

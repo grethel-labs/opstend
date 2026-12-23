@@ -340,6 +340,16 @@ def test_a_private_value_changed_meanwhile_means_a_new_preview(client: Any) -> N
     assert client.post(f"/api/jobs/{waiting['id']}/approve", json=body).status_code == 409
 
 
+def test_another_private_value_is_another_preview(client: Any) -> None:
+    ask = lambda v: client.post(  # noqa: E731
+        "/api/settings/changes", json={"changes": {"notifications/topic": v}}
+    ).json()
+    first, second = ask("a-first-topic"), ask("a-second-topic")
+    assert first["fingerprint"] != second["fingerprint"]
+    body = {"fingerprint": first["fingerprint"]}
+    assert client.post(f"/api/jobs/{second['id']}/approve", json=body).status_code == 409
+
+
 def test_a_leader_of_an_earlier_version_changes_nothing(client: Any) -> None:
     """The job was approved, and before it ran, a node led that does not know its step: a
     node that was down when the job was prepared. That version's engine is the same code
