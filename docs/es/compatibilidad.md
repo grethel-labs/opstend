@@ -77,7 +77,12 @@ en la aplicación web sigue teniendo efecto al momento. Esto afecta a `PUT` en
 (su respuesta es una lista, así que solo `Location` nombra la tarea), `/api/hosts/{id}/update-mode` y
 `/api/workloads/{id}/update-policy`, `/backup-policy` y `/recovery-policy`, y
 `POST /api/policy/preset`. Un script que contaba con el cambio inmediato tiene que esperar a su
-tarea. `POST /api/settings/changes` cambia cualquiera de ellos por su nombre.
+tarea. También afecta a `PUT` en `/api/catalog/sources`, `/api/catalog/{id}/build-hosts`,
+`/api/cluster/nodes/{id}/controller`, `/api/directory/external`, `/api/storage/rules` y
+`/api/vulnerability-data/external` (aquí también `DELETE`). Las tareas
+del controlador, del Directory y de las reglas de almacenamiento solo las aprueba un
+administrador con sesión en la aplicación web. `POST /api/settings/changes` cambia cualquiera
+de ellos por su nombre, salvo el Directory y las reglas de almacenamiento.
 
 ## Seguridad
 

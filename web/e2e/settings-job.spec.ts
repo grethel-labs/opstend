@@ -1,11 +1,12 @@
 import { expect, test, type Page } from "@playwright/test";
-import { approveChange, settled } from "./pages";
+import { approveChange, settled, sticksOut } from "./pages";
 import { overview } from "./shop-fixtures";
 
 // Settings change by a job. The pages did not change for it: the preview opens in one place
 // (`WaitingChange`), and a page says "Saved" only once the job has run. What the tests change goes
 // back after each of them, also after one that failed: the demo is shared with the other files,
-// and with the second try of the same test.
+// and with the second try of the same test. Files run side by side, so every test that changes
+// the notifications stands in this one.
 test.use({ serviceWorkers: "block" }); // what it fetches cannot be answered by a test in every browser
 const WAITS = "Not changed yet: the job waits under Jobs.";
 const read = async (page: Page, path: string) => (await page.request.get(path)).json();
@@ -13,12 +14,13 @@ const policy = (page: Page) => read(page, "/api/policy");
 const updateRule = (page: Page) => read(page, "/api/apps/update-default");
 const APP = "kuma"; // its update rule uses the same form as the fleet's
 const appRule = async (page: Page) => { const { policy: updates, options } = await read(page, `/api/workloads/${APP}/updates`); return { updates, options }; };
-const topicNow = async (page: Page) => (await read(page, "/api/notifications")).topic;
+const sender = async (page: Page) => { const { enabled, topic } = await read(page, "/api/notifications"); return { enabled, topic }; };
+const topicNow = async (page: Page) => (await sender(page)).topic;
 
-let before: { policy: Awaited<ReturnType<typeof policy>>; rule: Awaited<ReturnType<typeof updateRule>>; topic: string; app: Awaited<ReturnType<typeof appRule>> };
+let before: { policy: Awaited<ReturnType<typeof policy>>; rule: Awaited<ReturnType<typeof updateRule>>; sender: Awaited<ReturnType<typeof sender>>; app: Awaited<ReturnType<typeof appRule>> };
 test.beforeEach(async ({ page }) => {
   await page.request.get("/api/session"); // the demo signs in with it
-  before = { policy: await policy(page), rule: await updateRule(page), topic: await topicNow(page), app: await appRule(page) };
+  before = { policy: await policy(page), rule: await updateRule(page), sender: await sender(page), app: await appRule(page) };
 });
 /** Changes something without the page: sends it and, where that only prepares a job, approves it. */
 async function change(page: Page, method: "PUT" | "POST", path: string, data: unknown) {
@@ -36,8 +38,9 @@ test.afterEach(async ({ page }) => {
   await change(page, "PUT", "/api/policy", before.policy);
   await change(page, "PUT", "/api/apps/update-default", { policy: rules, options });
   if (JSON.stringify(await appRule(page)) !== JSON.stringify(before.app)) await change(page, "PUT", `/api/workloads/${APP}/update-policy`, before.app);
-  if ((await topicNow(page)) !== before.topic) await change(page, "POST", "/api/settings/changes", { changes: { "notifications/topic": before.topic } });
-  expect({ policy: await policy(page), rule: await updateRule(page), topic: await topicNow(page), app: await appRule(page) }).toEqual(before);
+  const { enabled, topic } = before.sender;
+  if (JSON.stringify(await sender(page)) !== JSON.stringify(before.sender)) await change(page, "POST", "/api/settings/changes", { changes: { "notifications/enabled": enabled, "notifications/topic": topic } });
+  expect({ policy: await policy(page), rule: await updateRule(page), sender: await sender(page), app: await appRule(page) }).toEqual(before);
 });
 
 test("a duration is typed in full, shown before it holds, and saved once approved", async ({ page }) => {
@@ -94,7 +97,7 @@ test("notifications say Saved only once the change holds", async ({ page }) => {
   await page.getByRole("dialog").getByRole("button", { name: "Cancel" }).click();
   await expect(page.getByText(WAITS)).toBeVisible();
   await expect(page.getByText("Saved", { exact: true })).toHaveCount(0);
-  expect(await topicNow(page)).toBe(before.topic);
+  expect(await topicNow(page)).toBe(before.sender.topic);
   await page.goto(`/#/jobs/${waiting.id}`);
   await expect(page.locator(".job-step")).toContainText("→ a-topic-of-this-test");
   await settled(page, "/settings?tab=notifications");
@@ -103,9 +106,19 @@ test("notifications say Saved only once the change holds", async ({ page }) => {
   await approveChange(page, "→ a-topic-of-this-test");
   await expect(page.getByText("Saved", { exact: true })).toBeVisible();
   expect(await topicNow(page)).toBe("a-topic-of-this-test");
-  await topic.fill(before.topic);
+  await topic.fill(before.sender.topic);
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await approveChange(page, "a-topic-of-this-test →");
+});
+
+test("notifications to the phone are set up and tested", async ({ page }) => {
+  await page.goto("/#/settings?tab=notifications");
+  await page.getByRole("button", { name: "Make a random one" }).click();
+  await expect(page.locator('input[name="notifications-topic"]')).toHaveValue(/^opstend-[a-z0-9]{12}$/);
+  await page.locator('input[name="notifications-enabled"]').check();
+  await page.getByRole("button", { name: "Save and send a test" }).click();
+  await approveChange(page, /Send notifications: no → yes/);
+  await expect(page.getByText("Test message sent")).toBeVisible();
 });
 
 test("a job that does not end leaves the page with what holds, and the way to the job", async ({ page }) => {
@@ -136,6 +149,38 @@ test("a job that does not end leaves the page with what holds, and the way to th
   await dialog.getByRole("link", { name: "To the job" }).click();
   await expect(page).toHaveURL(new RegExp(`/jobs/${id}$`));
 });
+
+for (const [ends, reason] of [["failed", `No connection to https://${"alongname".repeat(10)}.example <b>now</b>.`], ["succeeded", null]] as const) {
+  test(`a job that ${ends} ${reason ? "leaves the page with the reason" : "gives no reason"}`, async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    // The end of the job is made up; nothing is approved, and the job is rejected below.
+    let id = "";
+    const says = reason ? "A step failed. Nothing was changed." : "Done and confirmed by readback.";
+    await page.route("**/api/jobs/*/approve", (r) => { id = r.request().url().split("/").at(-2)!; return r.fulfill({ json: { id } }); });
+    await page.route("**/api/jobs/*", async (r) => {
+      const answer = await (await r.fetch()).json();
+      if (r.request().url().endsWith(`/${id}`)) {
+        Object.assign(answer.job, { state: ends, message: says });
+        Object.assign(answer.job.steps[0], { state: reason ? "failed" : "done", error: reason });
+      }
+      return r.fulfill({ json: answer });
+    });
+    await settled(page, "/settings?tab=notifications");
+    await page.locator('input[name="notifications-topic"]').fill("a-topic-that-fails");
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Approve and run" }).click();
+    if (reason) {
+      await expect(page.getByText(`${says} ${reason}`)).toBeVisible(); // as text, with its angle brackets
+      expect(await sticksOut(page)).toEqual({ out: [], overflow: 0 });
+      await expect(page.getByText("Saved", { exact: true })).toHaveCount(0);
+    } else {
+      await expect(page.getByText("Saved", { exact: true })).toBeVisible();
+      await expect(page.getByText(says)).toHaveCount(0);
+    }
+    const headers = { "x-csrf-token": (await read(page, "/api/session")).csrf };
+    expect((await page.request.post(`/api/jobs/${id}/reject`, { headers, data: { reason: "" } })).ok()).toBe(true);
+  });
+}
 
 test("the whole values stand where a person approves, and never go to Zorec's model", async ({ page }) => {
   const TOPIC = "a-topic-for-people-only";
@@ -284,4 +329,45 @@ test("a rule somebody else changes meanwhile is shown, and the choice under way 
   await band.getByRole("button", { name: "Discard" }).click();
   await expect(rule).toHaveValue("ask");
   await expect(band).toHaveCount(0);
+});
+
+test("the sources of new services say Saved only once the job has run", async ({ page }) => {
+  const { sources } = await read(page, "/api/catalog/sources");
+  try {
+    await settled(page, "/apps/sources");
+    const part = page.getByTestId("catalog-sources");
+    if (!(await part.getByRole("button", { name: "Save sources" }).isVisible())) await part.locator("summary").click();
+    await part.getByRole("checkbox").first().uncheck();
+    await part.getByRole("button", { name: "Save sources" }).click();
+    const preview = page.getByRole("dialog", { name: "Change settings" });
+    await expect(preview).toContainText("enabled: true → false");
+    await expect(part.getByText("Saved.", { exact: true })).toHaveCount(0);
+    expect((await read(page, "/api/catalog/sources")).sources).toEqual(sources);
+    await approveChange(page, "enabled: true → false");
+    await expect(part.getByText("Saved.", { exact: true })).toBeVisible();
+    expect((await read(page, "/api/catalog/sources")).sources[0].enabled).toBe(false);
+  } finally {
+    await change(page, "PUT", "/api/catalog/sources", { sources });
+  }
+});
+
+test("excluding a controller shows what follows above the page's own question", async ({ page }) => {
+  const list: { id: string; name: string; value: boolean }[] = await read(page, "/api/settings/index");
+  const id = list.find((s) => s.id.startsWith("cluster/controllers/") && s.value)!.id.split("/").at(-1)!;
+  const { nodes } = await read(page, "/api/cluster");
+  const name = nodes.find((n: { id: string }) => n.id === id).name;
+  try {
+    await settled(page, "/cluster");
+    await page.getByRole("button", { name: `May ${name} be a controller?` }).click();
+    const own = page.getByRole("dialog", { name: `Never let ${name} be a controller` });
+    await own.getByRole("button", { name: "Apply" }).click();
+    const preview = page.getByRole("dialog", { name: "Change settings" });
+    await expect(preview).toContainText("May be a controller: yes → no");
+    await preview.getByRole("button", { name: "Approve and run" }).click();
+    await expect(own).toHaveCount(0); // it closes only when the call and what it reads after the job went well
+    const after = (await read(page, "/api/cluster")).nodes.find((n: { id: string }) => n.id === id);
+    expect(after.labels.voter).toBe("no");
+  } finally {
+    await change(page, "PUT", `/api/cluster/nodes/${id}/controller`, { may: true });
+  }
 });

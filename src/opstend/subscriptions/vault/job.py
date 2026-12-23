@@ -16,6 +16,7 @@ from pydantic import BaseModel, SecretStr
 
 from opstend.core.jobs import TERMINAL, Context, Job, JobError, Step
 from opstend.i18n import tr
+from opstend.secrets import SIGN_IN_WAITING
 from opstend.subscriptions.vault import client, setup
 from opstend.subscriptions.vault.setup import SetupFailed
 
@@ -25,7 +26,7 @@ if TYPE_CHECKING:
 CONNECT = "subscriptions.vault.connect"
 DISCONNECT = "subscriptions.vault.disconnect"
 TARGET = "subscriptions:vault"
-STAGED = "vault_setup"  # store: the sign-in of a job that waits, sealed
+STAGED = SIGN_IN_WAITING  # store: the sign-in of a job that waits, sealed
 BEING_MADE = timedelta(minutes=5)  # a sign-in this young may not have its job yet
 CODES = (
     "not_an_api_key", "no_password_manager", "no_openbao", "no_organisation", "not_confirmed",

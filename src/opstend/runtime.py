@@ -243,6 +243,7 @@ FEATURES = [
     entry_trust.FEATURE,
     firewall_confirm.FEATURE,
     settings_change.FEATURE,
+    settings_change.CONNECTIONS_FEATURE,
 ]
 if tlsgroups.hybrid_available():
     FEATURES.append(tlsgroups.FEATURE)

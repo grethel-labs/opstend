@@ -77,7 +77,12 @@ emergenza nell'app web ha ancora effetto subito. Questo riguarda `PUT` su
 (la risposta è un elenco, quindi solo `Location` indica l'operazione), `/api/hosts/{id}/update-mode` e
 `/api/workloads/{id}/update-policy`, `/backup-policy` e `/recovery-policy`, e
 `POST /api/policy/preset`. Uno script che contava sulla modifica immediata deve attendere la
-sua operazione. `POST /api/settings/changes` cambia ognuna di esse per nome.
+sua operazione. Riguarda anche `PUT` su `/api/catalog/sources`, `/api/catalog/{id}/build-hosts`,
+`/api/cluster/nodes/{id}/controller`, `/api/directory/external`, `/api/storage/rules` e
+`/api/vulnerability-data/external` (qui anche `DELETE`). Le operazioni per
+controller, Directory e regole di archiviazione le approva solo un amministratore che ha
+effettuato l'accesso all'app web. `POST /api/settings/changes` cambia ognuna di esse per
+nome, tranne la Directory e le regole di archiviazione.
 
 ## Sicurezza
 

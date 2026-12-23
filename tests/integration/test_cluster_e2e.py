@@ -49,16 +49,24 @@ def free_port() -> int:
     raise AssertionError("no free port")
 
 
+def carry_out(client: httpx.Client, answer: httpx.Response) -> str:
+    """Approve the job a change of settings prepared, if it did, and wait for its end."""
+    if answer.status_code != 202:
+        return ""
+    job = answer.json()["job"]
+    client.post(f"/api/jobs/{job['id']}/approve", json={"fingerprint": job["fingerprint"]})
+    state = ""
+    for _ in range(100):
+        state = client.get(f"/api/jobs/{job['id']}").json()["job"]["state"]
+        if state in ("succeeded", "failed", "rolled_back"):
+            break
+        time.sleep(0.1)
+    return state
+
+
 def switch_off(client: httpx.Client, policy: dict) -> bool:
     """Take the kill switch off: a job, which a person approves. True once it is off."""
-    answer = client.put("/api/policy", json={**policy, "kill_switch": False})
-    if answer.status_code == 202:
-        job = answer.json()["job"]
-        client.post(f"/api/jobs/{job['id']}/approve", json={"fingerprint": job["fingerprint"]})
-        for _ in range(100):
-            if client.get(f"/api/jobs/{job['id']}").json()["job"]["state"] == "succeeded":
-                break
-            time.sleep(0.1)
+    carry_out(client, client.put("/api/policy", json={**policy, "kill_switch": False}))
     return client.get("/api/policy").json()["kill_switch"] is False
 
 
@@ -773,7 +781,7 @@ def test_a_controller_without_its_vote_comes_back_from_a_snapshot_and_catches_up
         node_id = f"node-{target.dir.name}"
         # Its vote goes away the same way a loan takes it: the cluster changes who votes.
         put = a.client.put(f"/api/cluster/nodes/{node_id}/controller", json={"may": False})
-        assert put.status_code == 200, put.text
+        assert carry_out(a.client, put) == "succeeded", put.text
         until(lambda: node_id not in a.cluster()["raft"]["voters"], 60)
         until(lambda: len(a.cluster()["raft"]["voters"]) == 3, 60)  # another one stands in
         target.login()

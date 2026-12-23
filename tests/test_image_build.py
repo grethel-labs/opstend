@@ -900,6 +900,7 @@ async def test_the_ai_build_asks_for_the_build_hosts_then_builds_and_tries_the_i
 
 def test_a_person_allows_build_hosts_and_an_install_builds_first(client):
     from opstend.builder.service import AdapterBuild, Attempt, BuildState
+    from settings_jobs import saved
     from test_builder import approve, wait
 
     build = AdapterBuild(
@@ -917,7 +918,9 @@ def test_a_person_allows_build_hosts_and_an_install_builds_first(client):
     hosts = client.put("/api/catalog/notes/build-hosts", json={"hosts": ["pypi.org", "bad host"]})
     assert hosts.status_code == 422
     hosts = client.put("/api/catalog/notes/build-hosts", json={"hosts": ["pypi.org", "github.com"]})
-    assert hosts.status_code == 200 and hosts.json()["egress_hosts"] == ["pypi.org", "github.com"]
+    saved(client, hosts)
+    build = client.get("/api/catalog/notes").json()["build"]
+    assert build["egress_hosts"] == ["pypi.org", "github.com"]
     body = {"adapter": "notes", "id": "notes", "name": "Notes", "environment": "production"}
     job = client.post("/api/workloads", json=body).json()
     assert [s["action"] for s in job["steps"]][:2] == ["adapter.image", "workload.deploy"]
@@ -941,6 +944,7 @@ def test_the_new_version_of_an_approved_adapter_is_built_on_its_own(client):
     """A service's own adapter whose build commit moved: its waiting version is built
     and tried in a sandbox, without touching the approved one."""
     from opstend.workloads import pending
+    from settings_jobs import saved
     from test_builder import approve, wait
 
     data = source_adapter() | {"status": "approved"}
@@ -951,8 +955,7 @@ def test_the_new_version_of_an_approved_adapter_is_built_on_its_own(client):
         pending.KIND, "notes", Adapter.model_validate(waits).model_dump(mode="json")
     )
     path = "/api/catalog/notes/build-hosts?pending_version=true"
-    hosts = client.put(path, json={"hosts": ["pypi.org", "github.com"]})
-    assert hosts.status_code == 200, hosts.text
+    saved(client, client.put(path, json={"hosts": ["pypi.org", "github.com"]}))
     assert client.rt.store.get(pending.KIND, "notes")["build"]["egress_hosts"] == [
         "pypi.org",
         "github.com",
