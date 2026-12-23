@@ -181,19 +181,7 @@ body.console-expanded .zorec-fab { display: none; }
 .msg.note .cmdout { margin-top: 6px; }
 
 /* --- adding hosts ------------------------------------------------------------------- */
-.wizard-steps { display: flex; flex-wrap: wrap; gap: 6px; padding: 0; margin: 0; list-style: none; }
-.wizard-steps li { padding: 5px 12px; border-radius: 99px; background: var(--surface-2); color: var(--muted); font-size: 0.85rem; font-weight: 600; }
-.wizard-steps li.past { background: var(--accent-soft); color: var(--accent); }
-.wizard-steps li.current { background: var(--accent); color: var(--accent-fg); }
-.candidates { display: grid; gap: 8px; margin: 12px 0; grid-template-columns: repeat(auto-fill, minmax(min(360px, 100%), 1fr)); }
-.candidate { display: flex; align-items: center; gap: 12px; padding: 12px; border: 1px solid var(--line-strong); border-radius: 12px; background: var(--surface); color: var(--fg); text-align: left; cursor: pointer; font: inherit; min-width: 0; }
-.candidate .grow { flex: 1; display: grid; min-width: 0; }
-.candidate .grow span { overflow-wrap: anywhere; }
-.candidate:hover:not(:disabled) { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
-.candidate:disabled { cursor: default; opacity: .65; }
-.candidate > svg { color: var(--accent); flex: none; }
 .fingerprint { display: block; padding: 10px 12px; border-radius: 8px; background: var(--surface-2); font: 600 0.9rem/1.5 ui-monospace, monospace; word-break: break-all; }
-.reasons { margin: 0; padding-left: 18px; }
 .steps li.failed .dot { background: var(--bad-soft); color: var(--bad); }
 .steps li.done .dot { background: var(--ok-soft); color: var(--ok); }
 .join-row { display: grid; grid-template-columns: minmax(180px, 240px) minmax(0, 360px); gap: 10px; align-items: center; }

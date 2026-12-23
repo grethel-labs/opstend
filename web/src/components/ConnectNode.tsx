@@ -1,9 +1,8 @@
 import { useState } from "react";
 import { api } from "../api";
-import { href, useT, useTn } from "../lib";
+import { Button, Dialog, Link, type ActionResult } from "../elements";
+import { useT, useTn } from "../lib";
 import { Copy } from "./Copy";
-import { Icon } from "./Icon";
-import { Dialog } from "./ui";
 
 type Token = { token: string; command: string; valid_minutes: number; warnings?: string[] };
 
@@ -17,18 +16,21 @@ export function ConnectNode() {
     setToken(null);
     setError(null);
   };
-  async function create() {
+  async function create(): Promise<ActionResult> {
     try {
       setToken(await api.post<Token>("/api/cluster/tokens"));
+      return { ok: true };
     } catch (e) {
-      setError(String((e as Error).message));
+      const reason = String((e as Error).message);
+      setError(reason);
+      return { ok: false, reason };
     }
   }
   return (
     <>
-      <button className="btn primary" onClick={create} data-zorec="connect-node"><Icon name="plus" size={14} />{t("Connect a node")}</button>
-      <Dialog open={token !== null || error !== null} onClose={close} title={t("Connect a node")}
-        footer={<button className="btn" onClick={close}>{t("Close")}</button>}>
+      <Button id="cluster/connect" name={t("Connect a node")} look="primary" icon="plus" effect="change" call="POST /api/cluster/tokens" data-zorec="connect-node" onPress={create} />
+      <Dialog id="cluster/connect/dialog" name={t("Connect a node")} open={token !== null || error !== null} onClose={close}
+        footer={(token !== null || error !== null) && <Button id="cluster/connect/dialog/close" name={t("Close")} effect="look" onPress={close} />}>
         {error && <div className="banner warn">{error}</div>}
         {token && (
           <div className="stack" data-testid="connect-node">
@@ -40,7 +42,7 @@ export function ConnectNode() {
             <h3>{t("Not installed yet")}</h3>
             <p className="small">{t("Run this on the new Linux machine. It installs OpsTend and connects it:")}</p>
             <Copy value={token.command} label={t("Install command")} />
-            <p className="small muted">{t("Or let OpsTend find the machine and do it for you:")} <a href={href("/infra/add")} onClick={close}>{t("Add a host")}</a></p>
+            <p className="small muted">{t("Or let OpsTend find the machine and do it for you:")} <Link id="cluster/connect/dialog/add" name={t("Add a host")} to="/infra/add" onOpen={close} /></p>
           </div>
         )}
       </Dialog>

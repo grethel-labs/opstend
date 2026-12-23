@@ -22,3 +22,25 @@
 }
 /* whole pixels: a long page ends where the browser can scroll to */
 .host-row :is(.pill, .muted) { line-height: 24px; }
+
+/* Adding a host: how far it is, the three ways, and what was found */
+.add-way { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+.add-ways { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); }
+[data-el^="systems/add/way/"] { justify-content: start; align-items: start; text-align: left; white-space: normal; height: auto; padding: 14px; }
+.add-tile { display: grid; gap: 6px; }
+.add-tile .row { gap: 8px; }
+.add-who { display: grid; flex: 1 1 180px; overflow-wrap: anywhere; }
+.add-line { align-items: flex-end; margin-bottom: 8px; }
+.add-line > .ask-for { flex: 1 1 200px; }
+.add-narrow { max-width: 420px; }
+.add-next, .add-more { margin-top: 12px; }
+[data-el="systems/add/search/hosts"] .list { grid-template-columns: repeat(auto-fill, minmax(min(360px, 100%), 1fr)); column-gap: 16px; }
+[data-el="systems/add/search/hosts"] > .empty { padding: 8px 0; }
+
+/* The cluster: a box per node with its roles inside */
+.cluster-boxes { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr)); align-items: start; }
+.cluster-voter { margin-left: 6px; }
+.cluster-actions { flex-wrap: nowrap; }
+[data-el="cluster/if-fails/list"] .line, [data-el="cluster/roles/list"] .line, [data-el="cluster/new/list"] .line { display: block; padding: 0; }
+.cluster-role { border-top: 0; }
+@media (max-width: 860px) { [data-el="cluster/nodes"] table.cards-sm tr { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 12px; } }
