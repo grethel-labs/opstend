@@ -23,7 +23,7 @@ export function RelocationOffers() {
   };
   return (
     <Section id="relocation" name={t("Proposed: give applications a container of their own")} sub={t("Nothing moves before you approve the preview.")} data-waits="" flush>
-      <div data-testid="relocation-offers">
+      <div data-testid="relocation-offers" data-shop="offers">
         <List id="relocation/offers" name={t("Proposed: give applications a container of their own")} items={data.offers} idOf={(o) => o.workload} nameOf={(o) => o.name}>
           {(o) => (
             <div className="waiting-row">

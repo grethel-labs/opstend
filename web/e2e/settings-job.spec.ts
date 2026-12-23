@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { approveChange, settled, sticksOut } from "./pages";
+import { overview } from "./shop-fixtures";
 
 // Settings change by a job. The pages did not change for it: the preview opens in one place
 // (`WaitingChange`), and a page says "Saved" only once the job has run. What the tests change goes
@@ -206,36 +207,49 @@ test("the whole values stand where a person approves, and never go to Zorec's mo
   await page.request.post(`/api/jobs/${job.id}/reject`, { headers, data: { reason: "" } });
 });
 
-const ASKS = "Save the update rule?";
 /** The form of an update rule: the fleet's on the applications page, or one application's own. */
 function ruleForm(page: Page, id = "update-default") {
   const band = page.locator(`[data-el="${id}/band"]`);
   return { rule: page.locator(`[data-el="${id}/rule"]`).getByRole("combobox"), band, save: band.getByRole("button", { name: "Save", exact: true }) };
 }
-/** Chooses an update rule and confirms the page's own question. */
+/** Chooses an update rule and saves it: the preview of its job is what asks. */
 async function saveRule(page: Page, to: string, id?: string) {
   const { rule, save } = ruleForm(page, id);
   await rule.selectOption(to);
   await save.click();
-  await page.getByRole("dialog", { name: ASKS }).getByRole("button", { name: "Save", exact: true }).click();
 }
 
+const lookHours = async (page: Page) => (await read(page, "/api/catalog/look")).interval_hours as number | null;
+
+// No page asks by itself and then changes a setting. The rule for where the two meet is kept on a
+// question of a page that is open while a job of the demo server is prepared: discarding an
+// instance, whose call is answered here with a real change of the look schedule.
 test("where a page asks first by itself, the preview stands above its question", async ({ page }) => {
+  const was = await lookHours(page);
+  const to = was === 12 ? 8 : 12;
+  const planned = structuredClone(overview);
+  const who = planned.programs.find((p) => p.id === "whoami")!.instances[0];
+  Object.assign(who, { state: "draft", checks_passed: false, job: { id: "j-x", state: "failed", title: "Install" } });
+  await page.route("**/api/apps/overview", (route) => route.fulfill({ json: planned }));
+  await page.route("**/api/workloads/who/discard", async (route) => {
+    const headers = { ...route.request().headers(), "content-type": "application/json" };
+    const response = await route.fetch({ url: new URL("/api/catalog/look", route.request().url()).href, method: "PUT", headers, postData: JSON.stringify({ interval_hours: to }) });
+    await route.fulfill({ response });
+  });
   await settled(page, "/apps");
-  const now = async () => (await updateRule(page)).policy;
   const preview = page.getByRole("dialog", { name: "Change settings" });
-  await saveRule(page, "off");
-  await preview.getByRole("button", { name: "Cancel" }).click();
-  const asking = page.getByRole("dialog", { name: ASKS });
+  await page.locator('[data-el="shop/whoami/discard"]').click();
+  const asking = page.getByRole("dialog").filter({ has: page.locator('[data-el="shop-confirm/yes"]') });
+  const yes = page.locator('[data-el="shop-confirm/yes"]');
+  await yes.click();
+  await preview.getByRole("button", { name: "Cancel" }).click(); // a click only lands on what is on top
   await expect(asking).toContainText(WAITS);
-  expect(await now()).toBe(before.rule.policy);
-  await asking.getByRole("button", { name: "Save", exact: true }).click();
+  expect(await lookHours(page)).toBe(was);
+  await yes.click();
   await preview.getByRole("button", { name: "Approve and run" }).click();
   await expect(asking).toHaveCount(0);
-  await expect.poll(now).toBe("off");
-  await saveRule(page, before.rule.policy);
-  await preview.getByRole("button", { name: "Approve and run" }).click();
-  await expect.poll(now).toBe(before.rule.policy);
+  await expect.poll(() => lookHours(page)).toBe(to);
+  await change(page, "PUT", "/api/catalog/look", { interval_hours: was });
 });
 
 for (const at of [
@@ -273,20 +287,18 @@ for (const at of [
 
 test("an update rule that was not saved stays a draft, and what holds stays what it was", async ({ page }) => {
   await settled(page, "/apps");
-  const { rule, band } = ruleForm(page);
-  const question = page.getByRole("dialog", { name: ASKS });
+  const { rule, band, save } = ruleForm(page);
   const stillDraft = async () => {
-    await question.getByRole("button", { name: "Cancel" }).click();
     await expect(rule).toHaveValue("off");
     await expect(band).toContainText("→ Do not offer by itself");
   };
   await saveRule(page, "off");
   await page.getByRole("dialog", { name: "Change settings" }).getByRole("button", { name: "Cancel" }).click();
-  await expect(question).toContainText(WAITS);
+  await expect(band).toContainText(WAITS);
   await stillDraft();
   await page.route("**/api/apps/update-default", (r) => r.request().method() === "PUT" ? r.fulfill({ status: 500, json: { detail: "It did not work." } }) : r.continue());
-  await saveRule(page, "off");
-  await expect(question).toContainText("It did not work.");
+  await save.click();
+  await expect(band).toContainText("It did not work.");
   await stillDraft();
   await band.getByRole("button", { name: "Discard" }).click();
   await expect(rule).toHaveValue(before.rule.policy);

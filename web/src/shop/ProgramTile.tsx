@@ -66,7 +66,7 @@ export function ProgramTile({ program: p, canAct, actions }: { program: Program;
     : <State tone={instanceTone(inst)}>{t(inst.state)}</State>);
   const live = inst && !idle && !sandbox && ["running", "stopped"].includes(inst.state);
   return (
-    <Section id={id} name={p.name} data-testid="program-tile" data-program={p.id} data-zorec={`program-${p.id}`}
+    <Section id={id} name={p.name} data-testid="program-tile" data-shop="tile" data-program={p.id} data-zorec={`program-${p.id}`}
       title={<Link id={`${id}/name`} name={p.name} to={programPath(p.id)} look="text" />} sub={meta}>
       <div className="tile-body">
         {stateWord && <div>{stateWord}</div>}
@@ -87,6 +87,7 @@ export function ProgramTile({ program: p, canAct, actions }: { program: Program;
               {more === 0 && !idle && (
                 <More>
                   <Link id={`${id}/about`} name={t("About this program")} to={programPath(p.id)} small look="quiet" />
+                  <Link id={`${id}/backups`} name={t("Backups")} small look="quiet" to={`/apps/${encodeURIComponent(inst.workload)}?at=backups`} />
                   {canAct && live && <Button id={`${id}/move`} name={t("Move to another host")} small look="quiet" effect="change" onPress={() => actions.move(inst)} />}
                   {canAct && <Button id={`${id}/remove`} name={t("Remove")} small look="danger" effect="change" onPress={() => actions.remove(inst)} />}
                 </More>

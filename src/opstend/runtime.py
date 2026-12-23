@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import binascii
 import contextlib
 import ipaddress
 import json
@@ -75,7 +76,7 @@ from opstend.cluster.consensus import (
     Role,
     ViewRequest,
 )
-from opstend.cluster.enrollment import ClusterCA
+from opstend.cluster.enrollment import ClusterCA, EnrollmentError
 from opstend.cluster.node import STALE_KEY, Identity, cluster_app
 from opstend.cluster.peers import REMOVED, Connections
 from opstend.cluster.remote import Machines
@@ -128,6 +129,7 @@ from opstend.network import modules as network_modules
 from opstend.onboarding.host_changes import HOST_OPERATIONS, HostChanges
 from opstend.proxmox import firewall_confirm
 from opstend.proxmox import firewall_job as pve_firewall_job
+from opstend.proxmox import firewall_left as pve_firewall_left
 from opstend.proxmox import on_node as pve_on_node
 from opstend.secrets import DataKey, MissingKey, Vault
 from opstend.security import fleet as security_scan
@@ -260,6 +262,29 @@ MAX_COPIES = 2
 FIREWALL_RETRY = 10.0  # seconds between tries to rebuild the firewall after a start
 FIREWALL_TRIES = 60
 MAX_PERSONAL = 4
+REASON_MAX = 300  # characters of a reason in the log, when a join fails
+
+
+class JoinRefused(EnrollmentError):
+    """An expected reason why a node cannot join with its code: said in one line, without
+    a traceback (#764)."""
+
+
+def _not_joined(path: Path, code: str, exc: Exception) -> str:
+    """The one line for a join that failed for an expected reason."""
+    if isinstance(exc, binascii.Error):  # a code that cannot be decoded is damaged
+        reason = "malformed join token"
+    elif isinstance(exc, httpx.TransportError):  # reached, then the connection failed
+        reason = f"{ClusterCA.token_address(code)} cannot be reached ({type(exc).__name__})"
+    else:
+        reason = str(exc)
+    # It may come from the other node: one line, and not a long one.
+    reason = " ".join(reason.split())[:REASON_MAX]
+    return (
+        f"OpsTend could not join with the code in {path}: {reason}. No cluster or key was "
+        "created. Check that the other node can be reached, or put a new code there (Cluster "
+        "and roles, Connect a node), or remove the file to start a new cluster."
+    )
 
 
 def _join_code(path: Path) -> str | None:
@@ -355,6 +380,7 @@ class Runtime:
     ) -> None:
         self.config = config
         self.demo = demo
+        self.join_refused = False
         data = Path(config.data_dir)
         self.data_dir = data
         # GitHub's and OSV's answers about applications, kept on this node (see upstream).
@@ -455,6 +481,8 @@ class Runtime:
         self.registry.register(directory_setup.Setup(self))
         self.registry.register(pve_on_node.AdoptOnNode(self))
         self.registry.register(pve_firewall_job.FirewallWrite(self))
+        self.firewall_cleanup = pve_firewall_left.FirewallCleanup(self)
+        self.registry.register(self.firewall_cleanup)
         self.registry.register(directory_reach.Reachable(self))
         self.registry.register(directory_dns.Names(self))
         self.registry.register(directory_groups.Groups(self))
@@ -1023,7 +1051,12 @@ class Runtime:
             setup.ensure_code(self.data_dir)
             log.info("not set up yet; `sudo opstend setup-code` shows the setup code")
         if self.identity is not None:
-            await self._cluster_setup()
+            try:
+                await self._cluster_setup()
+            except JoinRefused as exc:
+                self.join_refused = True  # the web server leaves its traceback out
+                log.error("%s", exc)
+                raise
             self._tasks.append(
                 asyncio.create_task(self._loop(self._certificates, 10.0, leader_only=False))
             )
@@ -1134,7 +1167,7 @@ class Runtime:
         except PermissionError as exc:
             if not self.identity.exists:
                 # Never a cluster of its own instead: the node could not join afterwards.
-                raise RuntimeError(
+                raise JoinRefused(
                     f"OpsTend may not read the join code {token_file}. Nothing was joined "
                     "and no cluster or key was created. Make the file and its folder readable "
                     "for the user of the service (opstend), or remove the file to start a "
@@ -1145,7 +1178,10 @@ class Runtime:
         if not self.identity.exists:
             info = self.node_info(cfg.node.name)
             if code is not None:
-                data = await self.identity.join(code, cfg.node.id, info)
+                try:
+                    data = await self.identity.join(code, cfg.node.id, info)
+                except (EnrollmentError, binascii.Error, httpx.TransportError) as exc:
+                    raise JoinRefused(_not_joined(token_file, code, exc)) from exc
                 self.raft.voters = list(data["voters"])
                 weak = data.get("weak")
                 self.raft.weak = weak if weak in self.raft.voters else None
@@ -2752,6 +2788,7 @@ class Runtime:
         fleet = self.fleet()
         rewires = await self._service_uses()
         await self._watch_guards()
+        left_behind, unread = await self.firewall_cleanup.survey() if not self.demo else ([], set())
         backup_targets = locations.push_targets(
             self.store, {n.id for n in fleet.nodes() if outside.may_copy(n)}
         )
@@ -2792,6 +2829,7 @@ class Runtime:
             adapter_updates=self.adapter_updates(),
             hosts=fleet.hosts(),
             rewires=rewires,
+            firewall_left=left_behind,
             relocations_due=[
                 {"workload": r.workload, "from_runtime": r.from_runtime}
                 for r in (
@@ -2834,7 +2872,7 @@ class Runtime:
         )
         found = await self.reconciler.act(
             self.reconciler.propose(obs),
-            busy=self.reconciler.busy(obs),
+            busy=self.reconciler.busy(obs) | unread,  # unread: what waits there stays
             gone=self.reconciler.gone(obs, datetime.now(UTC)),
             known={w["id"] for w in obs.workloads},
         )

@@ -26,7 +26,7 @@ export function Waiting({ programs }: { programs: Program[] }) {
       : need.kind === "approval" ? t("Waits for approval")
       : instanceState(need.instance).label ?? t("Not started");
   return (
-    <Section id="waiting" name={t("Waits for you")} data-testid="shop-waiting" data-waits="" data-all={all ? "" : undefined} flush>
+    <Section id="waiting" name={t("Waits for you")} data-testid="shop-waiting" data-shop="waiting" data-waits="" data-all={all ? "" : undefined} flush>
       <List id="waiting/items" name={t("Waits for you")} items={items} idOf={(x) => x.key} nameOf={(x) => `${x.program.name}: ${say(x)}`}>
         {(x) => (
           <div className="waiting-row">

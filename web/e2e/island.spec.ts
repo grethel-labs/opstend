@@ -66,6 +66,7 @@ test("actions that need the cluster are disabled with the reason", async ({ page
   await expect(page.getByTestId("island-actions")).toContainText("this needs the cluster");
   const actions = page.getByRole("group", { name: /needs the cluster/ });
   await expect(actions.getByRole("button", { name: "Restart", exact: true })).toBeDisabled();
+  await actions.getByText("More", { exact: true }).click();
   await expect(actions.getByRole("button", { name: "Remove" })).toBeDisabled();
   await page.goto("/#/settings");
   await expect(page.getByRole("checkbox").first()).toBeDisabled();

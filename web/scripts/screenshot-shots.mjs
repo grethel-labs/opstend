@@ -48,6 +48,7 @@ export const shots = [
     await p.waitForTimeout(1500);
   }, false],
   ["move", "/apps/mqtt-broker", 2500, async (p) => {
+    await p.locator('[data-testid="app-actions"] summary').click();
     await p.getByRole("button", { name: "Move to another host" }).click();
     const dialog = p.getByTestId("move-dialog");
     await dialog.locator('input[name="move-host"]:not([disabled])').first().check();

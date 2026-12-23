@@ -22,7 +22,7 @@ label.lbl { display: grid; gap: 6px; font-weight: 600; font-size: 0.9375rem; }
 .tick:has(> :disabled) { cursor: not-allowed; opacity: 0.6; }
 /* the native box lies over the drawn one, so touch and pointer reach the real control */
 .tick { position: relative; }
-.tick > input { position: absolute; left: 0; top: calc(50% - 15px); width: 30px; height: 30px; margin: 0; opacity: 0; cursor: inherit; }
+.tick > input { z-index: 1; position: absolute; left: 0; top: calc(50% - 15px); width: 30px; height: 30px; margin: 0; opacity: 0; cursor: inherit; }
 .tbox { --rs: var(--look-fg); flex: none; display: grid; place-items: center; width: 30px; height: 30px; border: 1px solid var(--rs); border-radius: 4px; background: var(--look-card); }
 .tick:hover .tbox { --rs: var(--look-accent); }
 .tbox > svg { width: 26px; height: 26px; fill: none; stroke: var(--look-accent); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; visibility: hidden; }
