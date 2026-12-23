@@ -6,7 +6,9 @@ household or of one person, found by `subscriptions.lookup`. The application bin
 service it uses to a holder (`Workload.subscriptions`: service -> "household",
 "person:<name>" or "typed"). The value is looked up at installation and when the
 binding changes, then stored like every secret of the application, marked with its
-source; a start, a move or an update only uses what is stored. When the source changes
+source; a start, a move or an update only uses what is stored. A setting that is not
+required is filled when the entry has its field, and taken out again when an entry that
+can be read no longer has it. When the source changes
 later, `follow` makes one ordinary job; an entry that is gone changes nothing.
 
 No value leaves this module except into the application's own stored secrets.
@@ -142,10 +144,42 @@ class Taken:
     # Per service whose values `follow` takes over: {holder, found_in}. A job made of them
     # is approved against the state of these entries (`source_facts`).
     followed: dict[str, dict[str, str]] = field(default_factory=dict)
+    # Optional settings the application holds a value for that its entry no longer has.
+    removed: list[str] = field(default_factory=list)
+    # Per name in `removed`: (service, the setting's label), for the job's sentences.
+    gone: dict[str, tuple[str, str]] = field(default_factory=dict)
 
 
-def _need(settings: list[Setting]) -> list[str]:
-    return list(dict.fromkeys(s.subscription.field for s in settings if s.subscription))
+async def _find(
+    rt: Runtime, service: str, holder: str, settings: list[Setting]
+) -> lookup.Found | None:
+    """The entry for the settings of one service: it must have the fields of the required
+    ones; those of the others come along when it has them. With no required setting
+    every field counts."""
+    fields = {s.subscription.field: s.required for s in settings if s.subscription}
+    need = [f for f, required in fields.items() if required] or list(fields)
+    also = [f for f in fields if f not in need]
+    if also:
+        return await lookup.resolve(rt, service, holder, need, also)
+    return await lookup.resolve(rt, service, holder, need)
+
+
+def _holds(w: Workload, setting: Setting) -> bool:
+    return bool(_held_id(w, setting)) or setting.name in w.settings
+
+
+def dropped(
+    adapter: Adapter, w: Workload, chosen: Mapping[str, str], taken: Taken
+) -> list[str]:
+    """The optional settings of the services bound anew whose value the new entry does not
+    have: what the application holds for them came from elsewhere and is taken out."""
+    return [
+        s.name
+        for service, settings in bound(sealed(adapter, chosen, w.secrets)).items()
+        if chosen.get(service, TYPED) != TYPED
+        for s in settings
+        if not s.required and s.name not in {*taken.plain, *taken.secrets} and _holds(w, s)
+    ]
 
 
 async def take(rt: Runtime, adapter: Adapter, chosen: Mapping[str, str]) -> Taken:
@@ -158,7 +192,10 @@ async def take(rt: Runtime, adapter: Adapter, chosen: Mapping[str, str]) -> Take
         if holder == TYPED:
             continue
         settings = uses[service]
-        found = await lookup.resolve(rt, service, holder, _need(settings))
+        try:
+            found = await _find(rt, service, holder, settings)
+        except lookup.UnreadableKey as exc:
+            raise ValueError(str(exc)) from exc
         if found is None:
             raise ValueError(
                 tr(
@@ -171,7 +208,9 @@ async def take(rt: Runtime, adapter: Adapter, chosen: Mapping[str, str]) -> Take
         for setting in settings:
             if setting.subscription is None:  # `bound` chose only settings with one
                 continue
-            value = found.fields[setting.subscription.field]
+            value = found.fields.get(setting.subscription.field)
+            if value is None:
+                continue  # optional, and the entry has none
             if setting.type == SettingType.SECRET:
                 out.secrets[setting.name] = value
                 out.sources[setting.name] = {
@@ -237,7 +276,22 @@ def said(rt: Runtime, taken: Taken) -> list[str]:
         else:
             out.append(tr("The new value for {service} comes from OpenBao, the household's "
                           "entry.", service=name))  # fmt: skip
+    for service, label in sorted(taken.gone.values()):
+        name = store.service_of(rt, service).name
+        out.append(tr("The entry for {service} no longer holds {label}, so the application "
+                      "no longer gets it.", service=name, label=label))  # fmt: skip
     return out
+
+
+async def _outdated(rt: Runtime, w: Workload, setting: Setting, found: lookup.Found) -> bool:
+    """Whether the application holds something else for `setting` than the entry found:
+    another value, or one the entry no longer has."""
+    if setting.subscription is None:
+        return False
+    value = found.fields.get(setting.subscription.field)
+    if value is None:
+        return _holds(w, setting)
+    return await _differs(rt, w, setting, value)
 
 
 async def _differs(rt: Runtime, w: Workload, setting: Setting, value: str) -> bool:
@@ -270,9 +324,13 @@ async def state(rt: Runtime, w: Workload, adapter: Adapter) -> dict[str, dict[st
             continue
         marks = [m for s in settings if (m := _source_of(rt, w, s))]
         held_in = str(marks[0]["found_in"]) if marks else "nowhere"
-        holds = any(_held_id(w, s) or s.name in w.settings for s in settings)
+        holds = any(_holds(w, s) for s in settings)
         try:
-            found = await lookup.resolve(rt, service, holder, _need(settings))
+            found = await _find(rt, service, holder, settings)
+        except lookup.UnreadableKey as exc:
+            out[service] = {"bound_to": holder, "found_in": held_in, "state": "unreadable",
+                            "note": str(exc)}  # fmt: skip
+            continue
         except lookup.SourceUnavailable as exc:
             note: str | None
             waits = "waits" if exc.source == "openbao" else "unreadable"
@@ -306,7 +364,7 @@ async def state(rt: Runtime, w: Workload, adapter: Adapter) -> dict[str, dict[st
         for setting in settings:
             if setting.subscription is None:  # `bound` chose only settings with one
                 continue
-            if await _differs(rt, w, setting, found.fields[setting.subscription.field]):
+            if await _outdated(rt, w, setting, found):
                 changed = True
                 break
         note = None
@@ -332,14 +390,12 @@ async def follow(rt: Runtime, w: Workload, adapter: Adapter) -> Taken | None:
         holder = w.subscriptions.get(service, TYPED)
         if holder == TYPED:
             continue
-        found = await lookup.resolve(rt, service, holder, _need(settings))
+        found = await _find(rt, service, holder, settings)
         if found is None:
             continue  # source gone: nothing changes
         changed = False
         for setting in settings:
-            if setting.subscription is None:  # `bound` chose only settings with one
-                continue
-            if await _differs(rt, w, setting, found.fields[setting.subscription.field]):
+            if await _outdated(rt, w, setting, found):
                 changed = True
         if not changed:
             continue
@@ -347,8 +403,12 @@ async def follow(rt: Runtime, w: Workload, adapter: Adapter) -> Taken | None:
         for setting in settings:
             if setting.subscription is None:  # `bound` chose only settings with one
                 continue
-            value = found.fields[setting.subscription.field]
-            if setting.type == SettingType.SECRET:
+            value = found.fields.get(setting.subscription.field)
+            if value is None:
+                if _holds(w, setting):
+                    out.removed.append(setting.name)
+                    out.gone[setting.name] = (service, setting.label)
+            elif setting.type == SettingType.SECRET:
                 out.secrets[setting.name] = value
                 out.sources[setting.name] = {
                     "service": service,
@@ -358,7 +418,7 @@ async def follow(rt: Runtime, w: Workload, adapter: Adapter) -> Taken | None:
                 }
             elif str(w.settings.get(setting.name, "")) != value:
                 out.plain[setting.name] = value
-    return out if (out.plain or out.secrets) else None
+    return out if (out.plain or out.secrets or out.removed) else None
 
 
 def source_facts(db: Store, followed: Mapping[str, Any]) -> list[Any]:

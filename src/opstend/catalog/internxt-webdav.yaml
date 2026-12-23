@@ -1,6 +1,6 @@
 id: internxt-webdav
 name: Internxt WebDAV
-version: "1.0.0"
+version: "1.1.0"
 description: >-
   Internxt's own WebDAV server. It signs in to your Internxt account and offers the
   storage as a WebDAV location inside the fleet, as an alternative to the direct way
@@ -30,6 +30,7 @@ settings:
     type: string
     required: true
     env: INXT_USER
+    subscription: {service: internxt, field: username}
     service: server
     help: The e-mail address of the Internxt account, entered once.
   - name: account_password
@@ -37,6 +38,7 @@ settings:
     type: secret
     required: true
     env: INXT_PASSWORD
+    subscription: {service: internxt, field: password}
     service: server
     help: >-
       Entered once. The image puts this password on a command line inside its own
@@ -45,12 +47,14 @@ settings:
     label: Two-factor secret of the account (optional)
     type: secret
     env: INXT_OTPTOKEN
+    subscription: {service: internxt, field: totp}
     service: server
     help: >-
       Only for accounts with two-factor sign-in, and only if the server must start
       without a person. Storing it means OpsTend holds both factors of the account:
       the password and the secret that makes the codes. Leave it empty to keep one
-      factor with you.
+      factor with you. With a subscription it is taken from the entry when the entry
+      holds a key for one-time codes, and taken out again when the entry no longer does.
   - name: webdav_user
     label: User name of the WebDAV server
     type: secret

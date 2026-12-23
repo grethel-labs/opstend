@@ -189,6 +189,14 @@ field: the page lists them under *Needs you* and uses none.
   and the page says *source gone*.
 - *Used by* on the page lists the applications per service and per person.
 
+### The first application
+
+*Internxt WebDAV* is the first application of the catalog that takes its account from a
+subscription: the service *Internxt* gives the account's address (`username`), its
+password and, when the entry holds one, the key for one-time codes (`totp`). Whoever wants
+to keep one factor leaves the key out of that entry; OpsTend then holds the password only
+and asks nothing further. Typing all three at installation stays possible.
+
 ### The page
 
 `/subscriptions`, in the navigation under *Care* for administrators and as *My

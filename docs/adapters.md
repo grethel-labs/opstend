@@ -164,6 +164,13 @@ settings:
 - A user name that goes into one of the adapter's `files` cannot come from a person's
   entry: OpsTend keeps these files readable with the application.
 - The value is passed on as the setting says (variable, file, `apply`).
+- A setting that is not `required` is filled when the entry has its field and left empty
+  when it has not. When an entry that can be read no longer has the field, the next job
+  takes the value out of the application and says so. Where no setting of the service is
+  required, the entry needs every field.
+- The field `totp` reaches the application as the bare Base32 key, whether the entry holds
+  it in groups, in small letters or as the `otpauth://` address. A key that is neither is
+  refused with a sentence, and nothing of the entry is taken.
 - Node feature `adapter-setting-subscription`: an adapter with the key, and an
   application installed from one, wait until every node has it.
 

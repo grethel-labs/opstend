@@ -1438,6 +1438,7 @@ def routes(
             )  # fmt: skip
         try:
             taken = await subscribed.take(rt, adapter, rebound)
+            removed = subscribed.dropped(adapter, w, rebound, taken)
             clear = subscribed.in_the_clear(w, adapter)
             adapter = sealed(adapter, binding, w.secrets)
             # A user name typed in place of a person's stays a secret.
@@ -1490,6 +1491,8 @@ def routes(
                 doc["source"] = taken.sources[name]
             await rt.write({"op": "put", "kind": "secret", "id": secret_ids[name], "data": doc})
         params: dict[str, Any] = {"workload": w.id, "settings": plain, "secrets": secret_ids}
+        if removed:
+            params["removed"] = removed
         if rebound:
             params["subscriptions"] = rebound
             record_bindings(s.user, w.id, rebound)
