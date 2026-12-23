@@ -188,7 +188,7 @@ test.describe("saving the rules", () => {
     await epss.selectOption("");
     await expect.poll(() => stored).toBe(4);
     expect(await rules()).toEqual({ timing: "exploited_at_once", min_severity: null, min_epss: null });
-    expect(sent, "both saves went through the slowed route").toBe(2);
+    expect(sent, "every save went through the route that slows the first").toBe(4);
   });
 });
 
