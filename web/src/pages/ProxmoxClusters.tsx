@@ -3,6 +3,7 @@ import { api } from "../api";
 import { Icon } from "../components/Icon";
 import { Card, Empty, Loading } from "../components/ui";
 import { href, useCan, useData, useT, useTn } from "../lib";
+import { FirewallWaits } from "../components/FirewallWaiting";
 import { ProxmoxFirewall } from "../components/ProxmoxFirewall";
 import { TaskSteps, useTask, type Task } from "./AddHost";
 
@@ -18,7 +19,9 @@ export function ProxmoxClusters() {
   const isAdmin = useCan("admin");
   const { data, reload } = useData<Cluster[]>("/api/proxmox", ["tick", "onboarding", "job"]);
   const [joining, setJoining] = useState(false);
-  if (!data) return <Loading />;
+  // The same element (`key`) while the page loads and after: a press is not lost in between.
+  const waits = <FirewallWaits key="waits" />;
+  if (!data) return <>{waits}<Loading /></>;
   const standalone = data.filter((c) => !c.corosync && !c.error);
 
   return (
@@ -33,6 +36,7 @@ export function ProxmoxClusters() {
           <button className="btn primary" onClick={() => setJoining(true)} data-zorec="pve-join"><Icon name="cluster" size={16} />{t("Join into an HA cluster")}</button>
         )}
       </div>
+      {waits}
       {joining && <JoinWizard nodes={standalone} onClose={() => { setJoining(false); reload(); }} />}
       {data.length === 0 && <Card><Empty>{t("Add Proxmox nodes with the + button first.")}</Empty></Card>}
       <div className="grid cols-2">

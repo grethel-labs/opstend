@@ -15,7 +15,11 @@ const row = (list: Locator, network: string) => list.getByRole("listitem").filte
 const TRUSTED = net("10.80.0.0/16", "trusted: signed in to OpsTend", { yours: true });
 const OWN = net("192.0.2.2/32", "", { kind: "opstend" });
 
-async function proxmox(page: Page, on: boolean, node = false) {
+type Wait = { job: string; cluster: string; ready: boolean; until: string; nodes: { name: string; address: string }[]; confirmed_by: string | null };
+const inMinutes = (n: number) => new Date(Date.now() + n * 60_000 - 5000).toISOString();
+const wait = (more: Partial<Wait> = {}): Wait => ({ job: "j1", cluster: "home", ready: true, until: inMinutes(8), nodes: [{ name: "cn-1", address: "192.0.2.10" }], confirmed_by: null, ...more });
+
+async function proxmox(page: Page, on: boolean, node = false, waiting: Wait[] = [], held = "") {
   const asked: Body[] = [];
   const jobs: Body[] = [];
   await page.route("**/api/proxmox", (r) => r.fulfill({ json: [{ id: "pve", name: "pve", cluster: "home", corosync: null, quorate: null, votes: 1, nodes: [{ name: "cn-1", online: true }] }] }));
@@ -38,13 +42,14 @@ async function proxmox(page: Page, on: boolean, node = false) {
       on: on || body.options?.enable === 1,
       networks: [TRUSTED, OWN, ...(on ? [net("10.60.0.0/16", "office")] : []).filter((n) => !body.management_remove?.includes(n.network)), ...named.map((n) => net(n.replace("10.50.0.7", "10.50.0.0"), "named by anna", { named: true }))],
       offers: (on ? [guest, cameras] : [cameras]).filter((o) => !named.includes(o.network)),
-      left_out: ["203.0.113.9/32"], services: body.options ? [{ port: "tcp/8096", what: "jellyfin", networks: [] }] : [], unread: [], unheard: on ? [] : ["cn-2"],
+      left_out: ["203.0.113.9/32"], services: body.options ? [{ port: "tcp/8096", what: "jellyfin", networks: [] }] : [], unread: [], unheard: on ? [] : ["cn-2"], confirm: held ? "opstend" : "person", confirm_held: held,
     } } });
   });
   await page.route("**/api/proxmox/firewall/home/jobs", (r) => {
     jobs.push(r.request().postDataJSON() as Body);
     return r.fulfill({ json: { id: "j1", title: "Change the Proxmox datacenter firewall", state: "awaiting_approval", steps: [{ title: "The preview" }], fingerprint: "f" } });
   });
+  await page.route("**/api/proxmox/firewall-waiting", (r) => r.fulfill({ json: waiting }));
   await page.goto("/#/infra/clusters");
   return { asked, jobs };
 }
@@ -79,7 +84,7 @@ test("before the first enabling a person sees who keeps access and names more ne
 
   await step.getByRole("button", { name: "Preview" }).click();
   await expect(page.getByRole("dialog")).toContainText("The preview");
-  expect(jobs).toEqual([{ scope: "cluster", name: "", options: { enable: 1 }, management: ["10.50.0.0/24"], management_remove: [] }]);
+  expect(jobs).toEqual([{ scope: "cluster", name: "", options: { enable: 1 }, management: ["10.50.0.0/24"], management_remove: [], confirm: "person", deadline: 600 }]);
 });
 
 test("while the firewall is on, networks are added and taken out in one job", async ({ page }) => {
@@ -124,3 +129,136 @@ for (const on of [false, true]) {
     expect(await violations(page)).toEqual([]);
   });
 }
+
+test("a person chooses who confirms, and for how long", async ({ page }) => {
+  const { jobs } = await proxmox(page, false);
+  await page.getByRole("button", { name: "Turn on safely" }).click();
+  const step = page.getByTestId("who-keeps-access");
+  await expect(step.getByRole("radio", { name: /^I do/ })).toBeChecked();
+  const minutes = step.getByLabel("Minutes to confirm");
+  await expect(minutes).toHaveValue("10");
+  await minutes.fill("2");
+  await expect(step.getByText("Give between 3 and 30 minutes.")).toBeVisible();
+  await expect(step.getByRole("button", { name: "Preview" })).toBeDisabled();
+  await step.getByRole("radio", { name: /^OpsTend/ }).check();
+  await expect(minutes).toHaveValue("5");
+  await minutes.fill("2");
+  await step.getByRole("button", { name: "Preview" }).click();
+  await expect(page.getByRole("dialog")).toContainText("The preview");
+  expect(jobs).toMatchObject([{ confirm: "opstend", deadline: 120 }]);
+});
+
+test("while a node has an older version, OpsTend confirms and the page says why", async ({ page }) => {
+  const why = "You can confirm it yourself once OpsTend is updated on these nodes: cn-2.";
+  const { jobs } = await proxmox(page, false, false, [], why);
+  await page.getByRole("button", { name: "Turn on safely" }).click();
+  const step = page.getByTestId("who-keeps-access");
+  await expect(step).toContainText(why);
+  await expect(step.getByRole("radio", { name: /^I do/ })).toBeDisabled();
+  await expect(step.getByRole("radio", { name: /^OpsTend/ })).toBeChecked();
+  await step.getByRole("button", { name: "Preview" }).click();
+  await expect(page.getByRole("dialog")).toContainText("The preview");
+  expect(jobs).toMatchObject([{ confirm: "opstend", deadline: 300 }]);
+});
+
+test("the firewall waits for a person: until when, where to try, and the button", async ({ page }) => {
+  const waiting = [wait()];
+  await proxmox(page, true, false, waiting);
+  const said: string[] = [];
+  await page.route("**/api/proxmox/firewall/home/jobs/j1/confirm", (r) => {
+    said.push(r.request().method());
+    waiting[0] = wait({ confirmed_by: "anna" });
+    return r.fulfill({ json: { job: "j1", confirmed_by: "anna" } });
+  });
+  const notice = page.getByTestId("firewall-waiting");
+  await expect(notice.getByTestId("waiting-until")).toContainText(/Until \d.*, 8 minutes left/);
+  await expect(notice.getByRole("link", { name: "Web interface" })).toHaveAttribute("href", "https://192.0.2.10:8006");
+  await expect(notice.getByRole("link", { name: "ssh root@192.0.2.10" })).toHaveAttribute("href", "ssh://root@192.0.2.10");
+
+  // Zorec may point at the button, but not press it.
+  const zorec = await page.evaluate(async () => {
+    await window.page!.ready();
+    const id = "pve-waits-home/confirm";
+    return { marked: window.page!.mark(id, "important", "Press this once you got in."), pressed: await window.page!.invoke(id, "press") };
+  });
+  expect(zorec).toEqual({ marked: true, pressed: { ok: false, reason: "Only you can say that you still get in." } });
+  expect(said).toEqual([]);
+
+  await notice.getByRole("button", { name: "I can get in" }).click();
+  await expect(notice).toContainText("anna confirmed. OpsTend checks once more");
+  await expect(notice.getByRole("button", { name: "I can get in" })).toHaveCount(0);
+  expect(said).toEqual(["POST"]);
+});
+
+test("no button before OpsTend has checked or after the time, and a refusal is said", async ({ page }) => {
+  const waiting = [wait({ ready: false })];
+  await proxmox(page, true, false, waiting);
+  const notice = page.getByTestId("firewall-waiting");
+  const button = notice.getByRole("button", { name: "I can get in" });
+  await expect(notice).toContainText("OpsTend checks for about two minutes");
+  await expect(button).toBeDisabled();
+  waiting[0] = wait({ until: inMinutes(-1) });
+  await page.reload();
+  await expect(notice).toContainText("The time is over. The host turns the firewall off again by itself.");
+  await expect(button).toBeDisabled();
+  waiting[0] = wait();
+  await page.route("**/api/proxmox/firewall/home/jobs/j1/confirm", (r) => r.fulfill({ status: 409, json: { detail: "This no longer waits for you." } }));
+  await page.reload();
+  await button.click();
+  await expect(notice.getByRole("alert")).toHaveText("This no longer waits for you.");
+});
+
+test("the notice stands also when OpsTend does not reach Proxmox", async ({ page }) => {
+  await proxmox(page, true, false, [wait()]);
+  // Found live: a page opened then showed no notice at all.
+  await page.route("**/api/proxmox", (r) => r.fulfill({ json: [{ id: "pve", name: "pve", cluster: "home", corosync: null, quorate: null, votes: 1, error: "No answer." }] }));
+  await page.reload();
+  await expect(page.getByText("No answer.")).toBeVisible();
+  await expect(page.getByTestId("firewall-waiting").getByRole("button", { name: "I can get in" })).toBeEnabled();
+  let answer = () => {};
+  await page.route("**/api/proxmox", async (r) => { // it does not even come to an error yet
+    await new Promise<void>((done) => { answer = done; });
+    await r.fulfill({ json: [{ id: "pve", name: "pve", cluster: "home", corosync: null, quorate: null, votes: 1, error: "Still no answer." }] });
+  });
+  await page.reload();
+  const button = page.getByTestId("firewall-waiting").getByRole("button", { name: "I can get in" });
+  await expect(button).toBeEnabled();
+  const same = await button.elementHandle();
+  answer();
+  await expect(page.getByText("Still no answer.")).toBeVisible();
+  expect(await same!.evaluate((el) => el.isConnected), "the button is not made anew under the finger").toBe(true);
+});
+
+test("the job leads to the button", async ({ page }) => {
+  await proxmox(page, true, false, [wait()]);
+  const job = { id: "j1", title: "Change the Proxmox datacenter firewall", category: "network", target: "pve:home", reason: "", requested_by: "anna", state: "running", fingerprint: "f", approved_by: "anna", created_at: inMinutes(-3), updated_at: inMinutes(-1), not_before: null, message: "The firewall is on and waits for you until 12:00 UTC.",
+    steps: [{ action: "proxmox.firewall", title: "", effect: "The preview", state: "running", params: { cluster: "home", change: { confirm: "person" } } }] };
+  await page.route("**/api/jobs/j1", (r) => r.fulfill({ json: { job, events: [] } }));
+  await page.goto("/#/jobs/j1");
+  await page.getByRole("link", { name: "Go to “I can get in”" }).click();
+  await expect(page.getByTestId("firewall-waiting").getByRole("button", { name: "I can get in" })).toBeInViewport();
+  await expect(page).toHaveURL(/el=pve-waits-home/);
+});
+
+test("approving a job that waits for the person leads straight to the button", async ({ page }) => {
+  const waiting: Wait[] = [];
+  await proxmox(page, false, false, waiting);
+  await page.route("**/api/proxmox/firewall/home/jobs", (r) => r.fulfill({ json: { id: "j1", title: "Change the Proxmox datacenter firewall", state: "awaiting_approval", fingerprint: "f", steps: [{ action: "proxmox.firewall", title: "The preview", params: { cluster: "home", change: { confirm: "person" } } }] } }));
+  await page.route("**/api/jobs/j1/approve", (r) => { waiting.push(wait({ ready: false })); return r.fulfill({ json: {} }); });
+  await page.getByRole("button", { name: "Turn on safely" }).click();
+  await page.getByTestId("who-keeps-access").getByRole("button", { name: "Preview" }).click();
+  await page.getByRole("button", { name: "Approve and run" }).click();
+  await expect(page).toHaveURL(/infra\/clusters\?el=pve-waits-home/);
+  await expect(page.getByTestId("firewall-waiting")).toBeInViewport({ timeout: 30_000 });
+  await expect(page.getByTestId("who-keeps-access"), "the step is done").toHaveCount(0);
+});
+
+test("the waiting notice fits a phone and is accessible", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await proxmox(page, true, false, [wait()]);
+  await expect(page.getByTestId("waiting-until")).toBeVisible();
+  const { overflow, out } = await sticksOut(page);
+  expect(overflow).toBeLessThanOrEqual(1);
+  expect(out).toEqual([]);
+  expect(await violations(page)).toEqual([]);
+});

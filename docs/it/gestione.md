@@ -278,6 +278,16 @@ pagina mentre il firewall è attivo, sempre con un job e un'anteprima. La rete d
 quelle che servono a OpsTend non si possono togliere. Nell'API sono `management` e
 `management_remove` ([riferimento](../reference/api.md)).
 
+Nello stesso passo scegli **chi conferma che il firewall resta attivo**. **Tu** (impostato
+così quando lo attivi nell'app web, 10 minuti, da 3 a 30): dopo circa due minuti di controlli
+OpsTend ti aspetta; apri SSH e l'interfaccia web degli host dalla tua postazione e premi
+**Riesco a entrare**. **OpsTend**: conferma dopo i propri controlli, che mostrano che
+raggiunge ancora gli host, non che li raggiungi tu. Senza conferma in tempo l'host disattiva
+di nuovo il firewall da solo. Può confermare solo una persona che ha effettuato l'accesso
+all'app web, mai un token o un'IA. Durante l'attesa aspettano anche le altre operazioni dello
+stesso sistema Proxmox. Nell'API: `confirm`
+(`person` o `opstend`) e `deadline` in secondi.
+
 ## Sostituire il modello di IA locale
 
 I modelli che un motore può caricare sono una tabella dell'installazione in esecuzione,

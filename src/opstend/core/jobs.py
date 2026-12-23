@@ -111,11 +111,6 @@ def _not_by_a_person() -> str:
     return tr("Only a person signed in to OpsTend can approve this change.")
 
 
-def survives_restart(job: Job) -> bool:
-    """Whether the job carries on by itself when the leader restarts (see `adopt`)."""
-    return all(s.action in RESUMABLE for s in job.steps if s.state != StepState.DONE)
-
-
 class StepState(StrEnum):
     PENDING = "pending"
     RUNNING = "running"
@@ -243,6 +238,15 @@ class ActionRegistry:
 
     def names(self) -> list[str]:
         return sorted(self._actions)
+
+    def carries_on(self, step: Step) -> bool:
+        """Whether a step may be run again after the node running it stopped. The action
+        says so, never the step: its name is among `RESUMABLE`, or it has a function
+        `survives_restart` that reads the parameters."""
+        if step.action in RESUMABLE:
+            return True
+        says = getattr(self._actions.get(step.action), "survives_restart", None)
+        return bool(says(step.params)) if callable(says) else False
 
 
 class Engine:
@@ -492,6 +496,10 @@ class Engine:
             or (job.state == JobState.SCHEDULED and job.not_before and job.not_before > now)
         ]
 
+    def survives_restart(self, job: Job) -> bool:
+        """Whether the job carries on by itself when the leader restarts (see `adopt`)."""
+        return all(self.registry.carries_on(s) for s in job.steps if s.state != StepState.DONE)
+
     async def adopt(self, job_id: str) -> Job:
         """Deal with a job whose runner is gone (the leader stopped or lost the lead)."""
         async with self._locks.setdefault(job_id, asyncio.Lock()):
@@ -530,7 +538,7 @@ class Engine:
 
     async def _abandoned(self, job: Job) -> None:
         open_steps = [s for s in job.steps if s.state != StepState.DONE]
-        if survives_restart(job):
+        if self.survives_restart(job):
             for step in open_steps:
                 step.state = StepState.PENDING
             job.state = JobState.SCHEDULED

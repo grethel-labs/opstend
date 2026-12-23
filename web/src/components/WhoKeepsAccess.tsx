@@ -3,16 +3,22 @@
 // afterwards the same list stays on the page. Nothing is changed from here: it ends in a job.
 import { useEffect, useRef, useState } from "react";
 import { api } from "../api";
-import { Button, Field, List, Section, State, Text, type ActionResult } from "../elements";
+import { Button, Choice, Field, List, Section, State, Text, type ActionResult } from "../elements";
 import { useLang, useT, when } from "../lib";
 
 export type Network = { network: string; why: string; kind: "person" | "host" | "opstend"; listed: boolean; named: boolean; yours: boolean; public: boolean };
 type Offer = { network: string; name: string; why: string; seen: string | null; source: string; isolated: boolean };
 type Service = { port: string; what: string; networks: string[] };
-export type Access = { on: boolean; networks: Network[]; offers: Offer[]; left_out: string[]; services: Service[]; unread: string[]; unheard: string[] };
-export type Draft = { management: string[]; management_remove: string[] };
+export type Access = { on: boolean; networks: Network[]; offers: Offer[]; left_out: string[]; services: Service[]; unread: string[]; unheard: string[]; confirm: Who; confirm_held: string };
+type Who = "person" | "opstend";
+type Networks = { management: string[]; management_remove: string[] };
+export type Draft = Networks & { confirm?: Who; deadline?: number };
 
-const none: Draft = { management: [], management_remove: [] };
+/** Minutes to confirm: what is set at first, the least and the most. OpsTend watches for two
+ * minutes before it waits for a person (`firewall_confirm.py`). */
+const MINUTES = { person: [10, 3, 30], opstend: [5, 1, 60] } as const;
+
+const none: Networks = { management: [], management_remove: [] };
 const key = (network: string) => network.replace("/", "_");
 
 /** `change` is what is asked for besides the networks: turning the firewall on. Without it the
@@ -28,12 +34,14 @@ export function WhoKeepsAccess({ id, cluster, change, node = false, version, bus
   const [typed, setTyped] = useState("");
   const [problem, setProblem] = useState("");
   const [asking, setAsking] = useState(false);
+  const [chosen, setChosen] = useState<Who | null>(null);
+  const [typedMinutes, setMinutes] = useState<string | null>(null);
   const latest = useRef(0);
   const first = change !== undefined;
   const wanted = JSON.stringify(change ?? { scope: "cluster" });
 
   /** What the server says about this draft. Only one it accepts becomes the draft. */
-  async function ask(next: Draft): Promise<boolean> {
+  async function ask(next: Networks): Promise<boolean> {
     const turn = ++latest.current;
     setAsking(true);
     setProblem("");
@@ -66,6 +74,14 @@ export function WhoKeepsAccess({ id, cluster, change, node = false, version, bus
   }
   const takeOut = (network: string) => ask({ ...draft, management_remove: [...draft.management_remove, network] });
   const undo = (network: string) => ask({ management: draft.management.filter((n) => n !== network), management_remove: draft.management_remove.filter((n) => n !== network) });
+
+  // Who confirms, and for how long: the server says what is usual until the person chooses.
+  const who = chosen ?? access?.confirm ?? "opstend";
+  const [usual, least, most] = MINUTES[who];
+  const minutes = typedMinutes ?? String(usual);
+  const fits = /^\d+$/.test(minutes) && Number(minutes) >= least && Number(minutes) <= most;
+  const wrongMinutes = !fits && t("Give between {least} and {most} minutes.", { least, most });
+  const prepare = () => onPrepare(first ? { ...draft, confirm: who, deadline: Number(minutes) * 60 } : draft);
 
   const changed = draft.management.length + draft.management_remove.length > 0;
   const said = (n: Network) => [n.kind === "opstend" ? t("OpsTend and the Proxmox hosts themselves") : n.why, n.yours && t("you work from here")].filter(Boolean).join(" · ");
@@ -157,9 +173,21 @@ export function WhoKeepsAccess({ id, cluster, change, node = false, version, bus
         )}
         {access && first && access.unread.length > 0 && <Text id={`${id}/unread`} name={t("Not read")}><p>{t("OpsTend could not read what {nodes} serves. Add rules for it yourself.", { nodes: access.unread.join(", ") })}</p></Text>}
 
+        {access && first && (
+          <>
+            <Choice id={`${id}/confirm`} name={t("Who confirms that the firewall stays on")} look="list" value={who} onChange={(value) => { setChosen(value as Who); setMinutes(null); }}
+              help={access.confirm_held || undefined}
+              options={[
+                { value: "person", name: t("I do"), help: t("OpsTend turns it on, checks, and then waits for you: open SSH and the web interface from where you work and press “I can get in”. Without that the host turns the firewall off again."), disabled: access.confirm_held !== "" },
+                { value: "opstend", name: "OpsTend", help: t("After its own checks. They show that OpsTend still reaches the hosts, not that you do.") },
+              ]} />
+            <Field id={`${id}/minutes`} name={t("Minutes to confirm")} type="number" min={least} max={most} value={minutes} onChange={setMinutes} problem={wrongMinutes || undefined} />
+          </>
+        )}
+
         {(first || changed) && (
           <div className="row">
-            <Button id={`${id}/preview`} name={t("Preview")} look="primary" effect="change" call="POST /api/proxmox/firewall/{}/jobs" busy={busy} disabled={(!access && t("Loading …")) || (typed.trim() !== "" && t("Add the network you typed, or clear the field."))} onPress={() => onPrepare(draft)} />
+            <Button id={`${id}/preview`} name={t("Preview")} look="primary" effect="change" call="POST /api/proxmox/firewall/{}/jobs" busy={busy} disabled={(!access && t("Loading …")) || (typed.trim() !== "" && t("Add the network you typed, or clear the field.")) || (first && wrongMinutes)} onPress={prepare} />
             {first ? <Button id={`${id}/cancel`} name={t("Cancel")} effect="look" onPress={() => onCancel?.()} /> : <Button id={`${id}/discard`} name={t("Discard")} effect="draft" onPress={() => ask(none)} />}
           </div>
         )}

@@ -29,7 +29,8 @@ FOUND = {TRUSTED: "trusted: signed in to OpsTend"}
 
 
 def enable(**more: Any) -> Change:
-    return Change(scope="cluster", options={"enable": 1}, **more)
+    # Who confirms is not what these tests are about (test_proxmox_firewall_confirm.py).
+    return Change(scope="cluster", options={"enable": 1}, confirm="opstend", **more)
 
 
 def listed(*add: str, remove: tuple[str, ...] = ()) -> Change:

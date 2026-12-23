@@ -13,7 +13,13 @@ import pytest
 
 from opstend.adapters.runner import Result
 from opstend.core.jobs import PERSON, Context, JobError, JobState
-from opstend.proxmox import firewall, firewall_guard, firewall_job, firewall_reach
+from opstend.proxmox import (
+    firewall,
+    firewall_confirm,
+    firewall_guard,
+    firewall_job,
+    firewall_reach,
+)
 from opstend.proxmox.firewall import Place
 from opstend.proxmox.firewall_write import Change
 from opstend.workloads.plan import OPSTEND
@@ -27,11 +33,24 @@ class Store:
     def __init__(self, hosts: list[dict[str, Any]]):
         self.hosts = hosts
 
+        self.docs: dict[tuple[str, str], dict[str, Any]] = {}
+
     def list(self, kind: str) -> list[dict[str, Any]]:
-        return self.hosts if kind == "host" else []
+        if kind == "host":
+            return self.hosts
+        return [doc for (k, _), doc in self.docs.items() if k == kind]
 
     def get(self, kind: str, id_: str) -> dict[str, Any] | None:
-        return next((h for h in self.hosts if kind == "host" and h["id"] == id_), None)
+        if kind == "host":
+            return next((h for h in self.hosts if h["id"] == id_), None)
+        return self.docs.get((kind, id_))
+
+    async def write(self, op: dict[str, Any]) -> None:
+        key = (op["kind"], op["id"])
+        if op["op"] == "delete":
+            self.docs.pop(key, None)
+        else:  # as replicated: what is stored is not the object that was written
+            self.docs[key] = json.loads(json.dumps(op["data"]))
 
 
 class Agent:
@@ -81,6 +100,9 @@ def world(tmp_path, agent_on_node: bool = True):
     ]
     pve = fake.client()
     fake.level("/nodes/cn-1/firewall").options["log_level_in"] = "nolog"
+    node = SimpleNamespace(
+        name="node-a", address="192.0.2.9", state="healthy", features=[firewall_confirm.FEATURE]
+    )
     rt = SimpleNamespace(
         demo=False,
         store=Store(hosts),
@@ -90,7 +112,7 @@ def world(tmp_path, agent_on_node: bool = True):
         machines={"linux:cn-1": object()} if agent_on_node else {},
         proxmox_adapter=lambda c: pve if c == CLUSTER else None,
         host_runner=lambda h: agent if agent_on_node and h == "linux:cn-1" else None,
-        fleet=lambda: SimpleNamespace(nodes=lambda: [SimpleNamespace(address="192.0.2.9")]),
+        fleet=lambda: SimpleNamespace(nodes=lambda: [node]),
         load_vpn=lambda: None,
     )
     action = firewall_job.FirewallWrite(rt)

@@ -29,6 +29,7 @@ import logging
 import secrets
 import time
 from dataclasses import asdict, dataclass, field
+from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
 from opstend.adapters.proxmox import Proxmox, ProxmoxError
@@ -37,7 +38,13 @@ from opstend.core.jobs import NOTE, PERSON, Context, Job, JobError, Step
 from opstend.core.models import Platform
 from opstend.core.store import Store
 from opstend.i18n import joined, tr, trn
-from opstend.proxmox import firewall, firewall_access, firewall_reach, firewall_watch
+from opstend.proxmox import (
+    firewall,
+    firewall_access,
+    firewall_confirm,
+    firewall_reach,
+    firewall_watch,
+)
 from opstend.proxmox import firewall_services as services
 from opstend.proxmox.firewall import Level, Place
 from opstend.proxmox.firewall_safe import (
@@ -491,7 +498,23 @@ def describe(resolved: Resolved, cluster: str, deadline: int, guarded: bool) -> 
                 seconds=firewall_watch.WATCH,
             )
         )
-    if plan.enabling:
+    if plan.enabling and guarded and resolved.change.confirm == "person":
+        lines.append(
+            trn(
+                "This turns the firewall on. The host's agent first sets a timer ({count} minute) "
+                "that turns it off again by itself. OpsTend checks that it still reaches "
+                "everything, and then waits for you: open SSH and the web interface of the "
+                "hosts from your place and press “I can get in” under Systems → Proxmox "
+                "clusters. Without that, the host turns the firewall off.",
+                "This turns the firewall on. The host's agent first sets a timer ({count} minutes) "
+                "that turns it off again by itself. OpsTend checks that it still reaches "
+                "everything, and then waits for you: open SSH and the web interface of the "
+                "hosts from your place and press “I can get in” under Systems → Proxmox "
+                "clusters. Without that, the host turns the firewall off.",
+                count=deadline // 60,
+            )
+        )
+    elif plan.enabling:
         lines.append(
             tr(
                 "This turns the firewall on. The host's agent first sets a timer (seconds: "
@@ -585,6 +608,8 @@ class FirewallWrite:
     take_back_unconfirmed = True
     watch_seconds = firewall_watch.WATCH
     poll_seconds = firewall_watch.POLL
+    ask_seconds = 2.0  # how often it looks for the person's confirmation
+    grace_seconds = 60.0  # after the end, for a host that does not answer
 
     def __init__(self, rt: Runtime) -> None:
         self.rt = rt
@@ -639,16 +664,24 @@ class FirewallWrite:
         return services.union(found), unread
 
     def _agent(self, params: dict[str, Any], resolved: Resolved) -> Any:
-        """The runner of the host agent that arms the way back, or None. A datacenter
-        change can be taken back from any node of the cluster."""
+        """The runner of the host agent that arms the way back, or None."""
+        host = self._agent_host(params, resolved)
+        return self.rt.host_runner(host) if host else None
+
+    def _agent_host(self, params: dict[str, Any], resolved: Resolved) -> str | None:
+        """The host whose agent arms the way back. A datacenter change can be taken back
+        from any node of the cluster."""
         cluster = str(params["cluster"])
         nodes = [resolved.place.node] if resolved.place.node else resolved.nodes
         for node in nodes:
             host = _host_of(self.rt.store, cluster, node)
-            runner = self.rt.host_runner(host) if host else None
-            if runner is not None:
-                return runner
+            if host and self.rt.host_runner(host) is not None:
+                return host
         return None
+
+    def survives_restart(self, params: dict[str, Any]) -> bool:
+        """Only a change that waits for a person: it keeps what it needs to carry on."""
+        return firewall_confirm.by_person(params)
 
     async def preview(self, params: dict[str, Any], ctx: Context) -> str:
         return (await self.look(params))[1]
@@ -693,9 +726,14 @@ class FirewallWrite:
             "unheard": needs.unheard,
             "services": firewall_access.served(resolved.served),
             "unread": resolved.unread,
+            "confirm": resolved.change.confirm or "opstend",
+            "confirm_held": firewall_confirm.not_yet(self.rt),
         }
 
     async def run(self, params: dict[str, Any], ctx: Context) -> dict[str, Any]:
+        begun = self.rt.store.get(firewall_confirm.WAIT, ctx.job.id)
+        if begun is not None and firewall_confirm.by_person(params):
+            return await self._carry_on(params, ctx, begun)
         resolved = await self._resolve(params)
         if resolved.plan.empty:  # made already (by a person, or by an earlier run)
             return {"skipped": tr("The firewall holds this already.")}
@@ -723,24 +761,198 @@ class FirewallWrite:
             "change": resolved.change.model_dump(mode="json", exclude_defaults=True),
         }
         reached = await self._probe(pve) if resolved.lost else set()
+        wait = await self._begin(params, ctx, resolved, before)
         try:
             await apply(pve, plan.ops)
             if resolved.lost:
                 self._still_reached(reached, await self._probe(pve))
             if plan.enable:
-                result["guard"], watched = await self._enable(params, resolved, pve)
+                result["guard"], watched = await self._enable(params, resolved, pve, wait)
                 if watched:
                     result["watch"] = watched
                     result[NOTE] = watched["note"]
+                if wait is not None:
+                    await self._wait(ctx, wait, pve, result)
+        except firewall_confirm.LostLead:
+            raise
         except Exception as exc:
-            await self._undo(pve, resolved)
-            raise JobError(
-                tr("The firewall change was taken back: {reason}", reason=str(exc)[:300])
-            ) from exc
+            back = await self._undo(pve, resolved)
+            await self._ended(wait, exc)
+            raise self._taken_back(exc, back) from exc
         return result
 
+    @staticmethod
+    def _taken_back(why: Exception, back: bool) -> JobError:
+        """What the job says. `back`: whether Proxmox answered when the rest was put back;
+        the host's timer only turns the firewall off."""
+        said = tr("The firewall change was taken back: {reason}", reason=str(why)[:300])
+        if back:
+            return JobError(said)
+        rest = tr(
+            "Proxmox did not answer when OpsTend put the rest back. Rules and networks it "
+            "wrote may still be there; a new preview starts from them."
+        )
+        return JobError(joined([said, rest], " "))
+
+    # -- a person confirms (`firewall_confirm`) ------------------------------------------
+
+    async def _keep(self, wait: dict[str, Any]) -> None:
+        await self.rt.write(
+            {"op": "put", "kind": firewall_confirm.WAIT, "id": wait["id"], "data": dict(wait)}
+        )
+
+    async def _begin(
+        self, params: dict[str, Any], ctx: Context, resolved: Resolved, before: dict[str, Any]
+    ) -> dict[str, Any] | None:
+        """Write down what a restart needs, before anything is changed."""
+        if not resolved.plan.enabling or resolved.change.confirm != "person":
+            return None
+        await firewall_confirm.forget(self.rt)
+        place = resolved.place
+        cluster = str(params["cluster"])
+        names = [place.node] if place.node else resolved.nodes
+        prefix = f"pve:{cluster}:node:"
+        address = {
+            str(h["id"]).removeprefix(prefix): str(h.get("address") or "")
+            for h in self.rt.store.list("host")
+            if str(h.get("id")).startswith(prefix)
+        }
+        wait = {
+            "id": ctx.job.id,
+            "cluster": cluster,
+            "state": firewall_confirm.MAKING,
+            "guard": secrets.token_hex(6),
+            "host": self._agent_host(params, resolved),
+            "until": (
+                datetime.now(UTC) + timedelta(seconds=deadline_of(params, place.kind))
+            ).isoformat(),
+            "where": asdict(place),
+            "before": before,
+            "change": resolved.change.model_dump(mode="json", exclude_defaults=True),
+            "nodes": [{"name": n, "address": address.get(n, "")} for n in names],
+            "served": [s.model_dump(mode="json") for s in resolved.served],
+            "logs": {},
+            "reached": [],
+        }
+        await self._keep(wait)
+        return wait
+
+    async def _ended(self, wait: dict[str, Any] | None, why: Exception) -> None:
+        """It was taken back: a restart before the job is saved must not begin again."""
+        if wait is None:
+            return
+        try:
+            await self._keep({**wait, "state": firewall_confirm.ENDED, "why": str(why)[:300]})
+        except Exception as exc:
+            log.warning("could not note that the firewall was taken back: %s", exc)
+
+    async def _carry_on(
+        self, params: dict[str, Any], ctx: Context, wait: dict[str, Any]
+    ) -> dict[str, Any]:
+        """After a restart, or on the node that leads now: wait on, or take back what was
+        stopped before it waited."""
+        pve = self._pve(params)
+        result: dict[str, Any] = {k: wait[k] for k in ("before", "where", "change")}
+        try:
+            if wait["state"] == firewall_confirm.ENDED:
+                raise JobError(str(wait["why"]))
+            if wait["state"] == firewall_confirm.MAKING:
+                await self._let_go(wait, "restore")
+                await self._log_back(pve, wait["logs"])
+                raise JobError(tr("OpsTend stopped before it had checked the firewall."))
+            result["guard"] = "waiting"
+            if wait.get("watch"):
+                result["watch"] = wait["watch"]
+                result[NOTE] = wait["watch"]["note"]
+            await self._wait(ctx, wait, pve, result)
+        except firewall_confirm.LostLead:
+            raise
+        except Exception as exc:
+            back = True
+            try:
+                await self.rollback(params, ctx, result)
+            except Exception as failed:
+                log.warning("the firewall could not be put back at once: %s", failed)
+                back = False
+            await self._ended(wait, exc)
+            raise self._taken_back(exc, back) from exc
+        return result
+
+    async def _wait(
+        self, ctx: Context, wait: dict[str, Any], pve: Proxmox, result: dict[str, Any]
+    ) -> None:
+        """Wait for the person, then check once more and confirm to the host. Raises when
+        nobody confirmed, or OpsTend no longer gets in."""
+        end = firewall_confirm.until(wait)
+        await self.rt.engine.progress(
+            ctx.job.id,
+            tr(
+                "The firewall is on and waits for you until {time:%H:%M} UTC: open SSH "
+                "and the web interface of the hosts, then press “I can get in” under Systems → Proxmox "
+                "clusters. Without that the host turns it off again.",
+                time=end,
+            ),
+        )
+        try:
+            said = await self._said(ctx, wait, end)
+            await self.rt.engine.progress(
+                ctx.job.id, tr("{person} gets in. OpsTend checks once more.", person=said["by"])
+            )
+            served = [services.Service.model_validate(s) for s in wait["served"]]
+            self._still_reached(set(wait["reached"]), await self._probe(pve, served))
+            if not firewall_confirm.leads(self.rt, ctx.job):
+                raise firewall_confirm.LostLead
+            state = await self._let_go(wait, "confirm")
+            if state != "confirmed":
+                raise JobError(
+                    tr("The confirmation came too late: the host had already turned it off.")
+                )
+        except firewall_confirm.LostLead:
+            raise
+        except Exception:
+            try:  # if this fails too, the host's timer still takes it back
+                await self._let_go(wait, "restore")
+            except Exception as exc:
+                log.warning("the way back could not be used at once: %s", exc)
+            raise
+        result["guard"] = "confirmed"
+        result["confirmed_by"] = said["by"]
+        done = tr("{person} confirmed that they get in.", person=said["by"])
+        result[NOTE] = joined([done, result[NOTE]], " ") if result.get(NOTE) else done
+
+    async def _said(self, ctx: Context, wait: dict[str, Any], end: datetime) -> dict[str, Any]:
+        """The person's confirmation. The host's timer decides when it is too late, not
+        this clock: only when the host does not answer either, a little after the end."""
+        while True:
+            if not firewall_confirm.leads(self.rt, ctx.job):
+                raise firewall_confirm.LostLead
+            said = self.rt.store.get(firewall_confirm.CONFIRMED, ctx.job.id)
+            if said is not None:
+                return dict(said)
+            try:
+                state = await self._let_go(wait, "status")
+            except (JobError, OSError, TimeoutError) as exc:
+                log.info("the host did not say how its timer stands: %s", exc)
+                state = "armed"
+            late = datetime.now(UTC) > end + timedelta(seconds=self.grace_seconds)
+            if state != "armed" or late:
+                raise JobError(tr("Nobody confirmed in time that they get in."))
+            await asyncio.sleep(self.ask_seconds)
+
+    async def _let_go(self, wait: dict[str, Any], op: str) -> str:
+        """`confirm`, `restore` or `status` of the timer on the host that armed it."""
+        runner = self.rt.host_runner(wait["host"])
+        if runner is None:
+            raise JobError(tr("OpsTend's agent on this Proxmox system does not answer."))
+        answer = await self._ask_guard(runner, {"op": op, "id": wait["guard"]})
+        return str(answer.get("state"))
+
     async def _enable(
-        self, params: dict[str, Any], resolved: Resolved, pve: Proxmox
+        self,
+        params: dict[str, Any],
+        resolved: Resolved,
+        pve: Proxmox,
+        wait: dict[str, Any] | None = None,
     ) -> tuple[str, dict[str, Any]]:
         """The first enabling, with the host's timer armed first, OpsTend's check and the
         watch of what the firewall drops after. Raises (and takes it back) when OpsTend
@@ -749,8 +961,11 @@ class FirewallWrite:
         watched = place.kind != "guest" and resolved.needs is not None
         nodes = [place.node] if place.node else resolved.nodes
         logs = await self._log_on(pve, nodes) if watched else {}
+        if wait is not None:
+            wait["logs"] = logs
+            await self._keep(wait)
         try:
-            return await self._enable_watched(params, resolved, pve, watched)
+            return await self._enable_watched(params, resolved, pve, watched, wait)
         finally:
             await self._log_back(pve, logs)
 
@@ -778,7 +993,12 @@ class FirewallWrite:
                 log.warning("the firewall log of %s stays on: %s", node, exc)
 
     async def _enable_watched(
-        self, params: dict[str, Any], resolved: Resolved, pve: Proxmox, watched: bool
+        self,
+        params: dict[str, Any],
+        resolved: Resolved,
+        pve: Proxmox,
+        watched: bool,
+        wait: dict[str, Any] | None = None,
     ) -> tuple[str, dict[str, Any]]:
         plan, place = resolved.plan, resolved.place
         deadline = deadline_of(params, place.kind)
@@ -787,7 +1007,7 @@ class FirewallWrite:
             raise JobError(tr("OpsTend's agent on this Proxmox system does not answer."))
         before = await self._probe(pve, resolved.served)
         connected = await self._connections(runner) if watched else ""
-        guard_id = secrets.token_hex(6)
+        guard_id = wait["guard"] if wait is not None else secrets.token_hex(6)
         restore = {k: was for k, (was, _now) in plan.options.items()}
         if runner is not None:
             await self._guard(runner, "arm", guard_id, deadline, resolved, restore)
@@ -804,6 +1024,15 @@ class FirewallWrite:
                 raise JobError(tr("Proxmox does not hold what was written."))
             if watched and runner is not None and resolved.needs is not None:
                 seen = await self._watch(runner, guard_id, resolved, since, connected)
+            if wait is not None:
+                # From here on a restart waits on. The timer stays armed: a person decides.
+                wait |= {
+                    "state": firewall_confirm.WAITING,
+                    "reached": sorted(before),
+                    "watch": seen,
+                }
+                await self._keep(wait)
+                return "waiting", seen
         except Exception:
             if runner is not None:
                 # If this fails too, the host's timer still takes it back.
@@ -910,6 +1139,9 @@ class FirewallWrite:
                 },
                 "restore": restore,
             }  # fmt: skip
+        return await self._ask_guard(runner, body)
+
+    async def _ask_guard(self, runner: Any, body: dict[str, Any]) -> dict[str, Any]:
         answer = await runner.run(
             [OPSTEND, GUARD_COMMAND], check=False, input_data=json.dumps(body).encode(), timeout=60
         )
@@ -962,15 +1194,17 @@ class FirewallWrite:
         await asyncio.gather(*jobs)
         return found
 
-    async def _undo(self, pve: Proxmox, resolved: Resolved) -> None:
+    async def _undo(self, pve: Proxmox, resolved: Resolved) -> bool:
         """Put the level back as it was read (best effort: a failure to reach Proxmox
-        leaves the host's own timer to do it)."""
+        leaves the host's own timer to turn it off). Returns whether it was put back."""
         try:
             now = await firewall.read_level(pve, resolved.place)
             back = make_plan(resolved.place, now, resolved.current)
             await apply(pve, [*back.ops, *back.enable])
         except Exception as exc:
             log.warning("the firewall could not be put back at once: %s", exc)
+            return False
+        return True
 
     async def _holds(self, pve: Proxmox, params: dict[str, Any], resolved: Resolved) -> bool:
         made = {
@@ -1025,6 +1259,35 @@ def step_for(cluster: str, change: Change, *, person: bool = True) -> Step:
     return Step(action=ACTION, params=params)
 
 
+def _who_confirms(rt: Runtime, change: Change, person: str) -> Change:
+    """The change with who confirms it, and for how long. Asked for in the web app, a first
+    enabling waits for the person; a node of an earlier version would not keep that."""
+    enables = change.scope != "guest" and firewall.text(change.options.get("enable")) == "1"
+    if not enables:
+        if change.confirm == "person":
+            raise ChangeError(
+                tr("A person confirms only when the datacenter's or a node's firewall comes on.")
+            )
+        return change
+    if change.confirm == "opstend" or not (change.confirm or person):
+        return change.model_copy(update={"confirm": None})
+    if held := firewall_confirm.not_yet(rt):
+        if change.confirm == "person":
+            raise ChangeError(held)
+        return change
+    seconds = firewall_confirm.MINUTES * 60 if change.deadline is None else change.deadline
+    least, most = firewall_confirm.MIN_SECONDS, firewall_confirm.MAX_SECONDS
+    if not least <= seconds <= most:
+        raise ChangeError(
+            tr(
+                "Give yourself between {least} and {most} minutes to confirm.",
+                least=least // 60,
+                most=most // 60,
+            )
+        )
+    return change.model_copy(update={"confirm": "person", "deadline": seconds})
+
+
 def build(
     rt: Runtime,
     cluster: str,
@@ -1040,7 +1303,7 @@ def build(
     reaches the hosts today, and how (`reaching`); `person`: who named the networks of
     `change.management`, when a person did (not a token or an AI); `unheard`: OpsTend's
     nodes that did not say who signed in on them."""
-    change = change.checked()
+    change = _who_confirms(rt, change.checked(), person)
     named = [network(x) for x in change.management]
     why = dict(reach or {})
     for net in (n for n in map(_net, people) if n and n not in why):

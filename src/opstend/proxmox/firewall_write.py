@@ -181,6 +181,9 @@ class Change(BaseModel):
     groups: dict[str, list[dict[str, Any]] | None] = Field(default_factory=dict, max_length=50)
     # The first enabling: seconds OpsTend has to confirm before the host takes it back.
     deadline: int | None = Field(default=None, ge=0, le=3600)
+    # Who confirms it: OpsTend by itself after its checks, or a person who tried to get in
+    # (`firewall_confirm`). Left out: the person when one asks in the web app, else OpsTend.
+    confirm: Literal["person", "opstend"] | None = None
     # More addresses or networks that must keep reaching the hosts (SSH, web interface):
     # kept in the datacenter's list, at the first enabling and while the firewall is on.
     management: list[str] = Field(default_factory=list, max_length=50)

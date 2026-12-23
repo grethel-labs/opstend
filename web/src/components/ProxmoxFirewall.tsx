@@ -2,11 +2,12 @@ import { useState } from "react";
 import { api, type Job } from "../api";
 import { Card, useJobFlow } from "./ui";
 import { useCan, useData, useT } from "../lib";
+import { waitsAt } from "./firewallWaits";
 import { WhoKeepsAccess } from "./WhoKeepsAccess";
 
 type Rule = { type?: string; action?: string; enable?: number; source?: string; dest?: string; proto?: string; dport?: string; macro?: string; comment?: string };
 type Level = { kind: "cluster" | "node" | "guest"; name: string; label: string; enabled: boolean; policy_in: string; policy_out: string; nic: boolean; rules: Rule[] };
-type View = { cluster: string; scopes: Level[]; aliases: Record<string, string>; ipsets: Record<string, string[]>; groups: string[]; gaps: string[] };
+type View = { cluster: string; scopes: Level[]; aliases: Record<string, string>; ipsets: Record<string, string[]>; groups: string[]; gaps: string[]; };
 
 const keep = "";
 
@@ -19,13 +20,17 @@ function ruleText(r: Rule) {
 export function ProxmoxFirewall({ cluster }: { cluster: string }) {
   const t = useT();
   const canAct = useCan("operator");
-  const flow = useJobFlow();
+  // A job that waits for the person leads to where they say that they get in.
+  const flow = useJobFlow((job) => {
+    const here = waitsAt(job);
+    if (here) { setStep(null); setEnable(keep); }
+    return here ?? `/jobs/${job.id}`;
+  });
   const { data, error } = useData<View>(`/api/proxmox/firewall/${encodeURIComponent(cluster)}`, ["tick", "job"]);
   const [chosen, setChosen] = useState("");
   const [enable, setEnable] = useState(keep);
   const [policyIn, setPolicyIn] = useState(keep);
   const [policyOut, setPolicyOut] = useState(keep);
-  const [minutes, setMinutes] = useState("5");
   // What a first enabling asks for: before its preview, who keeps access.
   const [step, setStep] = useState<Record<string, unknown> | null>(null);
   const [rule, setRule] = useState({ type: "in", action: "ACCEPT", source: "", dest: "", proto: "", dport: "", comment: "" });
@@ -40,9 +45,7 @@ export function ProxmoxFirewall({ cluster }: { cluster: string }) {
     if (enable !== keep) options.enable = Number(enable);
     if (policyIn !== keep) options.policy_in = policyIn;
     if (policyOut !== keep) options.policy_out = policyOut;
-    const body: Record<string, unknown> = { scope: current!.kind, name: current!.name, options, ...extra };
-    if (first) body.deadline = Math.max(1, Number(minutes) || 5) * 60;
-    return body;
+    return { scope: current!.kind, name: current!.name, options, ...extra } as Record<string, unknown>;
   }
   const prepare = (body: Record<string, unknown>) => flow.start(() => api.post<Job>(`/api/proxmox/firewall/${encodeURIComponent(cluster)}/jobs`, body));
   const list = `pve-access-${cluster}`;
@@ -99,10 +102,9 @@ export function ProxmoxFirewall({ cluster }: { cluster: string }) {
                 </select>
               </>
             )}
-            {first && <label className="small">{t("Minutes to confirm")} <input className="field" style={{ width: 70 }} type="number" min={1} max={60} value={minutes} onChange={(e) => setMinutes(e.target.value)} /></label>}
             <button className="btn" disabled={nothing || flow.busy} onClick={() => forFirst(change())}>{t("Preview")}</button>
           </div>
-          {first && <p className="small muted">{t("The first time, OpsTend keeps the web interface and its own ports open and the host turns the firewall off again by itself unless OpsTend confirms in time.")}</p>}
+          {first && <p className="small muted">{t("The first time, OpsTend keeps the web interface and its own ports open and the host turns the firewall off again by itself unless you or OpsTend confirm in time. Who confirms is chosen in the next step.")}</p>}
           <div className="row" style={{ marginTop: 8 }}>
             <select className="field" aria-label={t("Direction")} value={rule.type} onChange={(e) => setRule({ ...rule, type: e.target.value })}><option value="in">{t("incoming")}</option><option value="out">{t("outgoing")}</option></select>
             <select className="field" aria-label={t("Action")} value={rule.action} onChange={(e) => setRule({ ...rule, action: e.target.value })}><option>ACCEPT</option><option>DROP</option><option>REJECT</option></select>

@@ -790,9 +790,9 @@ TOOLS: tuple[Tool, ...] = (
         "Proxmox firewall: the datacenter, a node or a guest, also one OpsTend did not "
         "create. It does NOT run: the preview shows the difference rule by rule, and a "
         "person approves it. Turning a firewall on for the first time keeps the web "
-        "interface and OpsTend reachable, and the host takes it back by itself unless "
-        "OpsTend confirms within `deadline` seconds. `rules` replaces all rules of the "
-        "level (in order); `add_rules` only adds. A rule: type in/out, action "
+        "interface and OpsTend reachable, and the host takes it back by itself unless it is "
+        "confirmed within `deadline` seconds (`confirm`: by OpsTend, or by a person). `rules` "
+        "replaces all rules of the level (in order); `add_rules` only adds. A rule: type in/out, action "
         "ACCEPT/DROP/REJECT, optional source, dest, proto, dport, comment.",
         "POST",
         "/api/proxmox/firewall/{cluster}/jobs",
@@ -820,7 +820,15 @@ TOOLS: tuple[Tool, ...] = (
                 "type": "integer",
                 "minimum": 0,
                 "maximum": 3600,
-                "description": "Seconds to confirm the first enabling (default 300).",
+                "description": "Seconds to confirm the first enabling (default 300; with a "
+                "person 600, at least 180 and at most 1800).",
+            },
+            "confirm": {
+                "type": "string",
+                "enum": ["person", "opstend"],
+                "description": "Who confirms the first enabling of a datacenter or node "
+                "firewall. opstend: OpsTend after its checks (the default here). person: "
+                "somebody has to press “I can get in” on the page in time; you cannot do it.",
             },
             "management": {
                 "type": "array",
