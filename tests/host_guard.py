@@ -96,7 +96,12 @@ def redirect(folder: Path) -> None:
         (config.Config, "data_dir", data),
     ):
         model.model_fields[field].default = str(value)
-    for model in (config.ClusterConfig, config.LinuxIntegration, config.Integrations, config.Config):
+    for model in (
+        config.ClusterConfig,
+        config.LinuxIntegration,
+        config.Integrations,
+        config.Config,
+    ):
         model.model_rebuild(force=True)
     directory_serve.INSTALLED = etc / directory_serve.INSTALLED.name
     scanner_trust.OPERATOR = etc / scanner_trust.OPERATOR.name
