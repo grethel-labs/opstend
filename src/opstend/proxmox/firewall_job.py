@@ -43,6 +43,7 @@ from opstend.proxmox import (
     firewall,
     firewall_access,
     firewall_confirm,
+    firewall_left,
     firewall_reach,
     firewall_watch,
 )
@@ -762,6 +763,7 @@ class FirewallWrite:
             "change": resolved.change.model_dump(mode="json", exclude_defaults=True),
         }
         reached = await self._probe(pve) if resolved.lost else set()
+        noted = await self._note(params, ctx, resolved)
         wait = await self._begin(params, ctx, resolved, before)
         left: list[str] = []  # what of the change may still be there after it failed
         try:
@@ -785,8 +787,35 @@ class FirewallWrite:
                 and await self._nothing_left(pve, resolved.place, lambda _now: resolved.current)
             )
             await self._ended(wait, exc, clean)
+            if clean:
+                await firewall_left.drop(self.rt, ctx.job.id)
             raise self._taken_back(exc, back, clean) from exc
+        if noted is not None:
+            await firewall_left.done(self.rt, ctx.job.id, noted["cluster"], noted["where"])
         return result
+
+    async def _note(
+        self, params: dict[str, Any], ctx: Context, resolved: Resolved
+    ) -> dict[str, Any] | None:
+        """Before the first write of a first enabling, note what the level holds and what is
+        about to be written (`firewall_left`). Without the note nothing is written."""
+        if not resolved.plan.enabling or resolved.place.kind == "guest":
+            return None
+        written = target_of(resolved.current, resolved.change)
+        note = firewall_left.of(
+            ctx.job.id, str(params["cluster"]), resolved.place, resolved.current, written
+        )
+        try:
+            await firewall_left.keep(self.rt, note)
+        except Exception as exc:
+            raise JobError(
+                tr(
+                    "OpsTend could not note what it is about to write, so nothing was "
+                    "changed: {reason}",
+                    reason=str(exc)[:200],
+                )
+            ) from exc
+        return note
 
     async def _nothing_left(
         self, pve: Proxmox, place: Place, was: Callable[[Level], Level]
@@ -921,7 +950,10 @@ class FirewallWrite:
                 )
             )
             await self._ended(wait, exc, clean)
+            if clean:
+                await firewall_left.drop(self.rt, ctx.job.id)
             raise self._taken_back(exc, back, clean) from exc
+        await firewall_left.done(self.rt, ctx.job.id, wait["cluster"], wait["where"])
         return result
 
     async def _wait(

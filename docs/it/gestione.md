@@ -294,6 +294,15 @@ finisce come **Annullato** e dice che non resta nulla da fare; se qualcosa non �
 l'operazione finisce come **Non riuscito** e chiede di controllare. Nell'API: `confirm`
 (`person` o `opstend`) e `deadline` in secondi.
 
+Le regole e gli elenchi che un’operazione di questo tipo non è riuscita a ritirare perché
+Proxmox non rispondeva non vanno cancellati a mano. L’operazione annota ciò che sta per scrivere
+prima di scriverlo. Non appena Proxmox risponde di nuovo e il firewall del datacenter è spento,
+OpsTend propone in **Operazioni**: **Togliere ciò che l’attivazione del firewall ha lasciato**.
+L’anteprima nomina ogni voce che viene tolta e ogni voce che resta, con il motivo (modificato da
+allora, usato da una regola che resta, c’era già prima). Solo una persona può approvarla, non
+accende mai un firewall e una proposta rifiutata non torna. Non inclusi: il livello di log dei
+nodi, le regole di un guest e le operazioni di versioni precedenti.
+
 ## Sostituire il modello di IA locale
 
 I modelli che un motore può caricare sono una tabella dell'installazione in esecuzione,

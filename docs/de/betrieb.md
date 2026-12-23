@@ -321,6 +321,16 @@ was sie vorher enthielt, der Timer des Hosts ist erledigt und die Knoten protoko
 vorher. Ist etwas davon nicht sicher, endet der Auftrag als **Fehlgeschlagen** und bittet dich
 nachzusehen.
 
+Regeln und Listen, die ein solcher Auftrag nicht zurücknehmen konnte, weil Proxmox nicht
+antwortete, musst du nicht von Hand löschen. Der Auftrag notiert, was er schreibt, bevor er es
+schreibt. Sobald Proxmox wieder antwortet und die Firewall des Rechenzentrums aus ist, schlägt
+OpsTend unter **Aufträge** vor: **Wegnehmen, was vom Einschalten der Firewall liegen blieb**.
+Die Vorschau nennt jeden Eintrag, der wegkommt, und jeden, der bleibt, mit dem Grund (seitdem
+geändert, von einer bleibenden Regel benutzt, war vorher da). Freigeben kann nur ein Mensch,
+eine Firewall wird dabei nie eingeschaltet, und ein abgelehnter Vorschlag kommt nicht wieder.
+Nicht dabei: die Protokollstufe der Knoten, Regeln eines Gastes und Aufträge aus früheren
+Versionen.
+
 Über die API sind das `management` und `management_remove` einer Firewall-Änderung
 sowie `confirm` (`person` oder `opstend`) mit `deadline` in Sekunden
 ([Referenz](../reference/api.md)).

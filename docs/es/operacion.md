@@ -292,6 +292,15 @@ completo termina como **Revertido** y dice que no queda nada que hacer; si algo 
 seguro, la tarea termina como **Falló** y le pide que lo revise. En la API: `confirm`
 (`person` u `opstend`) y `deadline` en segundos.
 
+Las reglas y listas que una de estas tareas no pudo retirar porque Proxmox no respondía no hay
+que borrarlas a mano. La tarea anota lo que va a escribir antes de escribirlo. En cuanto Proxmox
+vuelve a responder y el cortafuegos del centro de datos está desactivado, OpsTend propone en
+**Tareas**: **Quitar lo que dejó la activación del cortafuegos**. La vista previa nombra cada
+entrada que se quita y cada una que se queda, con el motivo (cambiado desde entonces, lo usa una
+regla que se queda, ya estaba antes). Solo una persona puede aprobarla, nunca activa un
+cortafuegos, y una propuesta rechazada no vuelve. No incluye: el nivel de registro de los nodos,
+las reglas de un invitado ni las tareas de versiones anteriores.
+
 ## Reemplazar el modelo de IA local
 
 Los modelos que un motor puede cargar son una tabla de la instalación en marcha, guardada
