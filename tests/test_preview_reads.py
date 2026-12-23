@@ -8,8 +8,11 @@ from __future__ import annotations
 import dataclasses
 import json
 import socket
+import time
 from types import SimpleNamespace
 from typing import Any
+
+import pytest
 
 from opstend.adapters.runner import Result
 from test_entry_api import client  # noqa: F401
@@ -30,6 +33,23 @@ class Host:
         return Result(argv, 0, self.answer, "")
 
 
+@pytest.fixture
+def quiet(client):  # noqa: F811
+    """The demo without its own background work, which writes to the log whenever it likes: the
+    loops stop (the cluster's consensus stays), then the jobs they had started run out."""
+
+    def stop() -> None:
+        for task in client.rt._tasks:
+            if task.get_coro().__qualname__ == "Runtime._loop":
+                task.cancel()
+
+    client.portal.call(stop)
+    deadline = time.monotonic() + 30
+    while any(j["state"] in ("running", "verifying") for j in client.get("/api/jobs").json()):
+        assert time.monotonic() < deadline, "the demo's jobs do not end"
+        time.sleep(0.05)
+
+
 def stored(rt: Any) -> dict[tuple[str, str], str]:
     rows = rt.store._db.execute("SELECT kind, id, data FROM docs").fetchall()
     return {(kind, doc): data for kind, doc, data in rows}
@@ -44,12 +64,14 @@ def preview(c: Any, **more: Any) -> dict[str, Any]:
     return dict(answer.json())
 
 
+@pytest.mark.usefixtures("quiet")
 def test_a_preview_changes_nothing_that_is_stored(client):  # noqa: F811
     before = stored(client.rt)
     assert preview(client)["host"]
     assert stored(client.rt) == before
 
 
+@pytest.mark.usefixtures("quiet")
 def test_a_proxmox_host_is_looked_at_again_and_only_that_is_kept(client, monkeypatch):  # noqa: F811
     rt = client.rt
     host = preview(client)["host"]
@@ -65,6 +87,7 @@ def test_a_proxmox_host_is_looked_at_again_and_only_that_is_kept(client, monkeyp
     assert [json.loads(data) for _, data in node.asked] == [{"action": "probe"}]
 
 
+@pytest.mark.usefixtures("quiet")
 def test_a_linux_host_is_only_asked_what_listens(client, monkeypatch):  # noqa: F811
     node = Host()
     monkeypatch.setattr(client.rt, "host_runner", lambda _id: node)
@@ -75,6 +98,7 @@ def test_a_linux_host_is_only_asked_what_listens(client, monkeypatch):  # noqa: 
     assert stored(client.rt) == before
 
 
+@pytest.mark.usefixtures("quiet")
 def test_for_a_public_name_only_that_name_and_its_address_are_asked(client, monkeypatch):  # noqa: F811
     rt = client.rt
     adapter = rt.adapters()["whoami"].model_dump(mode="json")
