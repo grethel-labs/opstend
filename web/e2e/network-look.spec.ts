@@ -155,6 +155,21 @@ for (const scheme of ["light", "dark"] as const) {
     const all = await contrasts(page);
     expect(all.length).toBeGreaterThan(10);
     expect(all.filter((c) => c.ratio < 4.5)).toEqual([]);
+    // The same for a node that is chosen or under the pointer: it is filled anew then.
+    const sw = (await nodes(page)).find((e) => e.name === "sw-workshop")!;
+    await page.evaluate((id) => window.page!.invoke(id, "select"), sw.id);
+    await expect(page.getByRole("link", { name: "Open details" })).toBeVisible();
+    expect((await contrasts(page)).filter((c) => c.ratio < 4.5)).toEqual([]);
+    // It is filled and outlined with tokens of the look, not with colours of the drawing library.
+    const shape = page.locator(`.topo [data-el="${sw.id}"] [data-excaliplant-variant="click"] [fill]:not([fill="none"]):not(text)`).first();
+    const [drawn, wanted] = await shape.evaluate((el) => {
+      const probe = document.body.appendChild(document.createElement("i"));
+      probe.style.color = "var(--look-soft)";
+      const colour = getComputedStyle(probe).color;
+      probe.remove();
+      return [getComputedStyle(el).fill, colour];
+    });
+    expect(drawn).toBe(wanted);
   });
 }
 
