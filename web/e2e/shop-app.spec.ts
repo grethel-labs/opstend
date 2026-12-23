@@ -93,6 +93,34 @@ test("a changed backup rule is put forward in the band, and saved after a confir
   await expect.poll(() => sent).toEqual(["PUT /api/workloads/mqtt-broker/backup-policy"]);
 });
 
+test("the draft of the backup rule holds only what was changed here", async ({ page }) => {
+  // Somebody else changes another field while the draft is open; a live event makes the page look again.
+  await page.addInitScript(() => {
+    window.EventSource = class {
+      onmessage: ((m: MessageEvent) => void) | null = null;
+      private timer = window.setInterval(() => this.onmessage?.(new MessageEvent("message", { data: JSON.stringify({ type: "job" }) })), 100);
+      close() { window.clearInterval(this.timer); }
+    } as unknown as typeof EventSource;
+  });
+  let elsewhere: number | null = null;
+  await page.route("**/api/workloads/mqtt-broker/backups", async (route) => {
+    const data = await (await route.fetch()).json();
+    if (elsewhere) data.policy.every_hours = elsewhere;
+    await route.fulfill({ json: data }).catch(() => {});
+  });
+  const saved: unknown[] = [];
+  await page.route("**/api/workloads/mqtt-broker/backup-policy", (route) => { saved.push(route.request().postDataJSON()); return route.fulfill({ json: {} }); });
+  await page.goto("/#/apps/mqtt-broker");
+  const backups = page.getByTestId("app-backups");
+  await backups.getByRole("combobox", { name: "Keep" }).selectOption("7");
+  elsewhere = 168;
+  await expect(backups.getByRole("combobox", { name: "How often" })).toHaveValue("168");
+  await expect(backups.getByRole("combobox", { name: "Keep" })).toHaveValue("7");
+  await page.locator(".saveband").getByRole("button", { name: "Save" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Save" }).click();
+  await expect.poll(() => saved).toEqual([expect.objectContaining({ every_hours: 168, keep: 7 })]);
+});
+
 test("Backups on a tile leads to the backups of that application", async ({ page }) => {
   await settled(page, "/apps");
   const tile = page.locator('[data-testid="program-tile"][data-program="uptime-kuma"]');

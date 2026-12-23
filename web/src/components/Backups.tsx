@@ -22,6 +22,12 @@ type Backup = {
 };
 type Data = { policy: Policy; volumes: string[]; keeps_next: string | null; same_host: boolean; backups: Backup[] };
 
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+
+/** The fields of a draft that differ from `than`. */
+const unlike = (draft: Partial<Policy>, than: Partial<Policy>): Partial<Policy> =>
+  Object.fromEntries(Object.entries(draft).filter(([k, v]) => !same(v, than[k as keyof Policy])));
+
 function size(bytes: number) {
   if (bytes <= 0) return "0 kB";
   if (bytes >= 1e9) return `${(bytes / 1e9).toFixed(1)} GB`;
@@ -58,21 +64,22 @@ export function Backups({ workload, canAct, onAction }: { workload: string; canA
   // The list of storage locations is for administrators; others see what is set without names.
   const isAdmin = useCan("admin");
   const places = useData<{ locations: Place[] }>(isAdmin ? "/api/storage" : null, ["job", "tick"]).data?.locations ?? null;
-  const [draft, setDraft] = useState<Policy | null>(null);
+  // Only what was changed here: what another person changes meanwhile is shown and not overwritten.
+  const [draft, setDraft] = useState<Partial<Policy>>({});
   const confirm = useConfirm("backups-confirm");
   const { here, setReady } = useLeadHere();
   const shown = !!data && data.volumes.length > 0;
   useEffect(() => setReady(shown), [shown]);
   if (!data || data.volumes.length === 0) return null;
   const saved = data.policy;
-  const p = draft ?? saved;
-  const changed = (Object.keys(saved) as (keyof Policy)[]).filter((k) => JSON.stringify(saved[k]) !== JSON.stringify(p[k])).length;
-  const change = (next: Policy) => setDraft(next);
+  const p = { ...saved, ...draft };
+  const changed = Object.keys(unlike(draft, saved)).length;
+  const change = (field: Partial<Policy>) => setDraft((now) => unlike({ ...now, ...field }, saved));
   const base = `apps/${workload}/backups`;
   const save = () => confirm.ask({
     title: t("Save the backup rule?"), say: t("Of {volumes}. The application stops for a moment, so the copy is consistent.", { volumes: data.volumes.join(", ") }), yes: t("Save"),
     // What was changed again while the answer was on its way stays.
-    run: async () => { await api.put(`/api/workloads/${workload}/backup-policy`, p); setDraft((now) => (now === p ? null : now)); reload(); },
+    run: async () => { await api.put(`/api/workloads/${workload}/backup-policy`, p); setDraft((now) => unlike(now, draft)); reload(); },
   });
   const kinds = { manual: t("By hand"), scheduled: t("Scheduled"), "before-update": t("Before an update"), "before-restore": t("Before a restore"), fetched: t("Brought back from outside"), found: t("Found without a record") };
   const state = (b: Backup): { tone: Tone; word: string } =>
@@ -94,13 +101,13 @@ export function Backups({ workload, canAct, onAction }: { workload: string; canA
         {data.same_host && <div className="banner warn small">{t("There is no second host, so backups stay on the same machine. They do not survive its loss.")}</div>}
         {canAct && (
           <div className="app-rule" data-zorec="backup-policy" data-zorec-manual>
-            <Switch id={`${base}/rule/enabled`} name={t("Automatically")} field="backup-enabled" on={p.enabled} onChange={(enabled) => change({ ...p, enabled })} />
-            <Choice id={`${base}/rule/every`} name={t("How often")} disabled={off} value={String(p.every_hours)} onChange={(v) => change({ ...p, every_hours: Number(v) })}
+            <Switch id={`${base}/rule/enabled`} name={t("Automatically")} field="backup-enabled" on={p.enabled} onChange={(enabled) => change({ enabled })} />
+            <Choice id={`${base}/rule/every`} name={t("How often")} disabled={off} value={String(p.every_hours)} onChange={(v) => change({ every_hours: Number(v) })}
               options={[{ value: "6", name: t("every 6 hours") }, { value: "24", name: t("every night") }, { value: "168", name: t("every week") }, ...every]} />
-            <Choice id={`${base}/rule/keep`} name={t("Keep")} disabled={off} value={String(p.keep)} onChange={(v) => change({ ...p, keep: Number(v) })}
+            <Choice id={`${base}/rule/keep`} name={t("Keep")} disabled={off} value={String(p.keep)} onChange={(v) => change({ keep: Number(v) })}
               options={[...new Set([1, 3, 7, 14, 30, p.keep])].sort((a, b) => a - b).map((n) => ({ value: String(n), name: String(n) }))} />
-            {(places === null || places.length > 0) && <OutsideChoice id={`${base}/rule`} policy={p} places={places} onChange={(outside) => change({ ...p, outside })} />}
-            <Choice id={`${base}/rule/test`} name={t("Restore test")} disabled={off} value={String(p.test_every_days)} onChange={(v) => change({ ...p, test_every_days: Number(v) })}
+            {(places === null || places.length > 0) && <OutsideChoice id={`${base}/rule`} policy={p} places={places} onChange={(outside) => change({ outside })} />}
+            <Choice id={`${base}/rule/test`} name={t("Restore test")} disabled={off} value={String(p.test_every_days)} onChange={(v) => change({ test_every_days: Number(v) })}
               options={[{ value: "1", name: t("every day") }, { value: "7", name: t("every week") }, { value: "30", name: t("every month") }, { value: "0", name: t("never") }, ...testEvery]} />
           </div>
         )}
@@ -130,7 +137,7 @@ export function Backups({ workload, canAct, onAction }: { workload: string; canA
           )}
         </List>
       </Section>
-      <SaveBand id={`${base}/band`} changes={changed} save={t("Save")} onSave={save} onDiscard={() => setDraft(null)} />
+      <SaveBand id={`${base}/band`} changes={changed} save={t("Save")} onSave={save} onDiscard={() => setDraft({})} />
       {confirm.dialog}
     </div>
   );
