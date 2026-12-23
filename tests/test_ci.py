@@ -71,7 +71,7 @@ def test_browser_installs_read_only_ubuntus_package_sources():
 PULL = ROOT / "scripts/ci/pull-image.sh"
 
 
-def pulled(tmp_path, answers, *args):
+def pulled(tmp_path, answers, *args, **variables):
     """Run pull-image.sh with a stand-in `docker` that gives these answers in turn:
     (exit code, output). Returns the run and how often docker was asked."""
     import subprocess
@@ -87,7 +87,7 @@ def pulled(tmp_path, answers, *args):
         f"code=$(head -n1 {tmp_path}/answer$n); tail -n +2 {tmp_path}/answer$n >&2; exit $code\n"
     )
     (bin_dir / "docker").chmod(0o755)
-    env = {"PATH": f"{bin_dir}:/usr/bin:/bin", "PULL_PAUSE": "0"}
+    env = {"PATH": f"{bin_dir}:/usr/bin:/bin", "PULL_PAUSE": "0", **variables}
     done = subprocess.run(["/bin/sh", str(PULL), "ubuntu:24.04", *args], env=env, capture_output=True,
                           text=True, check=False)  # fmt: skip
     asked = int((tmp_path / "count").read_text()) if (tmp_path / "count").exists() else 0
@@ -121,6 +121,24 @@ def test_three_passing_errors_fail_loudly(tmp_path):
     assert "::error::ubuntu:24.04 could not be fetched in 3 attempts" in done.stdout
 
 
+def test_a_saved_copy_stands_in_when_the_registry_keeps_refusing(tmp_path):
+    copy = tmp_path / "image.tar"
+    copy.write_bytes(b"saved")
+    limited = (1, "toomanyrequests: You have reached your unauthenticated pull rate limit")
+    done, asked = pulled(tmp_path, [limited] * 3 + [(0, "Loaded image")], IMAGE_COPY=str(copy))
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert asked == 4
+    assert (tmp_path / "args4").read_text().split() == ["load", "-i", str(copy)]
+    assert "::warning::" in done.stdout
+
+
+def test_a_saved_copy_does_not_hide_a_real_error(tmp_path):
+    copy = tmp_path / "image.tar"
+    copy.write_bytes(b"saved")
+    done, asked = pulled(tmp_path, [(1, "manifest unknown")], IMAGE_COPY=str(copy))
+    assert done.returncode != 0 and asked == 1
+
+
 def test_a_real_error_is_not_tried_again(tmp_path):
     done, asked = pulled(tmp_path, [(1, "Error response from daemon: manifest unknown")])
     assert done.returncode != 0 and asked == 1
@@ -138,6 +156,41 @@ def test_jobs_that_start_a_distribution_image_fetch_it_first():
         start = next(i for i, r in enumerate(runs) if "docker run" in r)
         assert fetch < start, (workflow, name)
         assert "docker run --rm --pull=never" in runs[start], (workflow, name)
+
+
+def listed_images():
+    lines = (ROOT / "scripts/ci/images.txt").read_text().splitlines()
+    return dict(line.split() for line in lines if line and not line.startswith("#"))
+
+
+def test_every_docker_hub_image_of_the_host_tests_is_served_on_the_runner():
+    """A job on a real host fetches docker.io from a registry that holds exactly these
+    images (scripts/ci/test-registry.sh): one that the code names and the list lacks
+    would fail there, so it is noticed here first."""
+    from opstend.workloads import plan
+    from opstend.workloads.backends import podman
+    from opstend.workloads.catalog import load_builtin
+
+    catalog = load_builtin()
+    named = {catalog[name].services[0].image for name in ("caddy", "whoami")}
+    named |= {podman.PROBE_IMAGE, plan.EGRESS_PROXY_IMAGE}
+    containerfile = (ROOT / "tests/integration/source-build/Containerfile").read_text()
+    named |= set(re.findall(r"^FROM (\S+)", containerfile, re.MULTILINE))
+    images = listed_images()
+    assert named <= set(images), named - set(images)
+    assert all(re.fullmatch(r"sha256:[0-9a-f]{64}", digest) for digest in images.values())
+
+
+def test_the_host_jobs_get_their_images_before_their_tests():
+    ci = jobs("ci.yml")
+    for name, test in (("entry", "test_entry_host.py"), ("rehearsal", "test_rehearsal_host.py"),
+                       ("build-from-source", "test_build_host.py")):  # fmt: skip
+        steps = ci[name]["steps"]
+        images = next(
+            i for i, s in enumerate(steps) if s.get("uses") == "./.github/actions/test-images"
+        )
+        run = next(i for i, s in enumerate(steps) if test in s.get("run", ""))
+        assert images < run, name
 
 
 RETRY = ROOT / "scripts/ci/retry.sh"

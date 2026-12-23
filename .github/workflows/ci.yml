@@ -196,6 +196,8 @@ jobs:
         run: uv run pytest -m entry -n 0 tests/integration/test_entry_caddy.py -v --durations=5
       - name: nftables, for the host firewall
         run: command -v nft || scripts/ci/retry.sh 180 3 sudo apt-get install -y --no-install-recommends nftables
+      # docker.io from the Actions cache: no test asks Docker Hub (scripts/ci/images.txt).
+      - uses: ./.github/actions/test-images
       # Podman, the pinned image and the host firewall on this machine itself.
       - name: The entry on a real host
         env:
@@ -218,6 +220,8 @@ jobs:
       - run: scripts/ci/retry.sh 300 3 uv sync --locked
       - name: nftables, for the host firewall
         run: command -v nft || scripts/ci/retry.sh 180 3 sudo apt-get install -y --no-install-recommends nftables
+      # docker.io from the Actions cache: no test asks Docker Hub (scripts/ci/images.txt).
+      - uses: ./.github/actions/test-images
       # A change tried on a copy: the application's way out through its proxy, nothing more.
       - name: A copy with the way out of its application, on a real host
         env:
@@ -239,6 +243,8 @@ jobs:
       - run: scripts/ci/retry.sh 300 3 uv sync --locked
       - name: nftables, for the host firewall
         run: command -v nft || scripts/ci/retry.sh 180 3 sudo apt-get install -y --no-install-recommends nftables
+      # docker.io from the Actions cache: no test asks Docker Hub (scripts/ci/images.txt).
+      - uses: ./.github/actions/test-images
       - name: Build and verify an image at the commit under test
         env:
           ENTRY_HOST: "1"
@@ -352,10 +358,35 @@ jobs:
         with:
           name: dist
           path: dist
+      # A copy of the image as last fetched on main, for when Docker Hub limits the download.
+      - id: copy
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: /tmp/image-copy
+          key: distro-${{ runner.arch }}-${{ matrix.image }}-none
+          restore-keys: distro-${{ runner.arch }}-${{ matrix.image }}-
       - name: Fetch the container image
         env:
           IMAGE: ${{ matrix.image }}
+          IMAGE_COPY: /tmp/image-copy/image.tar
         run: scripts/ci/pull-image.sh "$IMAGE"
+      # Only on main, whose caches every branch reads, and only when the image is new.
+      - id: fetched
+        if: github.ref == 'refs/heads/main'
+        env:
+          IMAGE: ${{ matrix.image }}
+          HELD: ${{ steps.copy.outputs.cache-matched-key }}
+        run: |
+          id="$(docker image inspect --format '{{.Id}}' "$IMAGE")"
+          if [ "${HELD##*-}" != "${id#sha256:}" ]; then
+            mkdir -p /tmp/image-copy && docker save -o /tmp/image-copy/image.tar "$IMAGE"
+            echo "id=${id#sha256:}" >>"$GITHUB_OUTPUT"
+          fi
+      - if: steps.fetched.outputs.id
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: /tmp/image-copy
+          key: distro-${{ runner.arch }}-${{ matrix.image }}-${{ steps.fetched.outputs.id }}
       - name: Install and start the demo inside the container
         run: |
           docker run --rm --pull=never -v "$PWD:/src:ro" "${{ matrix.image }}" sh -c '
@@ -407,7 +438,14 @@ jobs:
       # 1.0.0 installs the next release on the Python it runs on; that release then moves
       # itself onto OpsTend's Python beside the old environment (updates/selfupdate.py),
       # and going back to the old environment still works.
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: /tmp/image-copy
+          key: distro-${{ runner.arch }}-debian:13-none
+          restore-keys: distro-${{ runner.arch }}-debian:13-
       - name: Fetch the container image
+        env:
+          IMAGE_COPY: /tmp/image-copy/image.tar
         run: scripts/ci/pull-image.sh debian:13
       - name: Update the way 1.0.0 does, move, go back
         run: |

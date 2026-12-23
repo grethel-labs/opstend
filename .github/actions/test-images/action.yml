@@ -1,0 +1,29 @@
+name: Test images
+description: >-
+  Serve the docker.io images of scripts/ci/images.txt from a registry on the runner,
+  kept in the Actions cache, so that no test asks Docker Hub.
+runs:
+  using: composite
+  steps:
+    - id: cache
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: /tmp/test-registry/data
+        key: test-images-${{ hashFiles('scripts/ci/images.txt') }}
+    - name: The registry (CNCF Distribution), pinned
+      shell: bash
+      env:
+        VERSION: "3.1.5"
+        SHA256: 7f3a513972b879e16d3dda6f95699b71504c953f27516894c76c025472c1808b
+      run: |
+        mkdir -p /tmp/test-registry && cd /tmp/test-registry
+        "$GITHUB_WORKSPACE"/scripts/ci/retry.sh 120 3 curl -fsSL -o registry.tar.gz "https://github.com/distribution/distribution/releases/download/v${VERSION}/registry_${VERSION}_linux_amd64.tar.gz"
+        echo "$SHA256  registry.tar.gz" | sha256sum --check -
+        tar -xzf registry.tar.gz registry
+        "$GITHUB_WORKSPACE"/scripts/ci/test-registry.sh /tmp/test-registry/registry /tmp/test-registry/data
+    # Right away, so that a test that fails later does not lose the download.
+    - if: steps.cache.outputs.cache-hit != 'true'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: /tmp/test-registry/data
+        key: test-images-${{ hashFiles('scripts/ci/images.txt') }}

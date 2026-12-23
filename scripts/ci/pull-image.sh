@@ -4,6 +4,8 @@
 # (a 5xx, a timeout, a dropped connection, too many requests) is tried again, three times
 # in all with a pause; any other error (an unknown image or tag, a denied pull) fails at
 # once. Each failed attempt is in the log, and the step fails loudly in the end.
+# When a passing error stays (Docker Hub limits downloads for hours), a copy saved
+# earlier with `docker save` stands in, if there is one (IMAGE_COPY, a path).
 # Usage: pull-image.sh IMAGE [PLATFORM]   (PULL_PAUSE: seconds before the second try,
 # doubled after)
 set -u
@@ -24,6 +26,10 @@ while :; do
         exit 1
     fi
     if [ "$attempt" -ge "$attempts" ]; then
+        if [ -f "${IMAGE_COPY:-}" ] && docker load -i "$IMAGE_COPY"; then
+            echo "::warning::$image could not be fetched in $attempts attempts; the saved copy is used."
+            exit 0
+        fi
         echo "::error::$image could not be fetched in $attempts attempts."
         exit 1
     fi
