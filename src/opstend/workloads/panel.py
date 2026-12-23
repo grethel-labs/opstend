@@ -32,7 +32,7 @@ FORMAT = (
 )
 TITLE = "A heading above the section, in English"
 # The release that brought panel 1.1.
-SINCE_1_1 = "1.118.0"
+SINCE_1_1 = "1.119.0"
 SECTION_ID = (
     "Names the section in links and for Zorec (panel 1.1); without one, its place on "
     "the page counts (1, 2, …)"
