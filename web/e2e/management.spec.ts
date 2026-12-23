@@ -157,33 +157,39 @@ test("when security updates install is chosen next to the maintenance window, wi
     .toEqual({ timing: "exploited_at_once", min_severity: null, min_epss: null });
 });
 
-test("two quick changes of the rules are stored in the order they were made", async ({ page }) => {
-  await page.goto("/#/settings?tab=automation");
-  const card = page.getByTestId("security-updates");
-  const severity = card.locator('select[name="security-min-severity"]');
-  const epss = card.locator('select[name="security-min-epss"]');
-  // The first save is slow on its way, as one can be on a real network: sent side by
-  // side, the second would overtake it and the older rules would win.
-  let sent = 0;
-  let stored = 0;
-  await page.route("**/api/policy", async (route) => {
-    if (route.request().method() === "PUT" && sent++ === 0) await new Promise((done) => setTimeout(done, 1000));
-    await route.continue();
-  });
-  page.on("response", (r) => {
-    if (r.request().method() === "PUT" && r.url().endsWith("/api/policy")) stored++;
-  });
-  const rules = async () => (await (await page.request.get("/api/policy")).json()).security_updates;
-  await severity.selectOption("critical");
-  await epss.selectOption("0.1");
-  await expect.poll(() => stored).toBe(2);
-  expect(await rules()).toEqual({ timing: "exploited_at_once", min_severity: "critical", min_epss: 0.1 });
+// A service worker would send the saves past the route that slows the first one (WebKit).
+test.describe("saving the rules", () => {
+  test.use({ serviceWorkers: "block" });
 
-  // Back to the default, for the tests that follow.
-  await severity.selectOption("");
-  await epss.selectOption("");
-  await expect.poll(() => stored).toBe(4);
-  expect(await rules()).toEqual({ timing: "exploited_at_once", min_severity: null, min_epss: null });
+  test("two quick changes of the rules are stored in the order they were made", async ({ page }) => {
+    await page.goto("/#/settings?tab=automation");
+    const card = page.getByTestId("security-updates");
+    const severity = card.locator('select[name="security-min-severity"]');
+    const epss = card.locator('select[name="security-min-epss"]');
+    // The first save is slow on its way, as one can be on a real network: sent side by
+    // side, the second would overtake it and the older rules would win.
+    let sent = 0;
+    let stored = 0;
+    await page.route("**/api/policy", async (route) => {
+      if (route.request().method() === "PUT" && sent++ === 0) await new Promise((done) => setTimeout(done, 1000));
+      await route.continue();
+    });
+    page.on("response", (r) => {
+      if (r.request().method() === "PUT" && r.url().endsWith("/api/policy")) stored++;
+    });
+    const rules = async () => (await (await page.request.get("/api/policy")).json()).security_updates;
+    await severity.selectOption("critical");
+    await epss.selectOption("0.1");
+    await expect.poll(() => stored).toBe(2);
+    expect(await rules()).toEqual({ timing: "exploited_at_once", min_severity: "critical", min_epss: 0.1 });
+
+    // Back to the default, for the tests that follow.
+    await severity.selectOption("");
+    await epss.selectOption("");
+    await expect.poll(() => stored).toBe(4);
+    expect(await rules()).toEqual({ timing: "exploited_at_once", min_severity: null, min_epss: null });
+    expect(sent, "every save went through the route that slows the first").toBe(4);
+  });
 });
 
 test("a Proxmox server that OpsTend runs on is one machine, with its VMs and containers together", async ({ page }) => {
