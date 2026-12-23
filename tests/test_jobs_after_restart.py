@@ -9,7 +9,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from opstend.cluster.consensus import Role
+from opstend.cluster.consensus import NotLeader, Role
 from opstend.config import Config
 from opstend.core.jobs import RESUMABLE, FunctionAction, Job, JobState, Step, StepState
 from opstend.runtime import Runtime
@@ -147,3 +147,82 @@ async def test_a_job_that_cannot_be_taken_up_ends_and_holds_nobody_up(lead, monk
     assert "Check the target" in str(ended.message)
     await lead.rounds()
     assert sorted(lead.ran) == ["interrupted", "waits"]
+
+
+def fails_once(lead, monkeypatch) -> list[str]:
+    """The replicated write refuses the next command for a moment."""
+    put, refused = lead.rt.engine._writer, []
+
+    async def once(command):
+        if not refused:
+            refused.append(command["id"])
+            raise NotLeader(None)
+        await put(command)
+
+    monkeypatch.setattr(lead.rt.engine, "_writer", once)
+    return refused
+
+
+async def test_a_write_that_fails_once_leaves_the_job_for_the_next_round(lead, monkeypatch):
+    left = await lead.add("interrupted", action=GOES_ON, interrupted=True)
+    await lead.add("waits")
+    refused = fails_once(lead, monkeypatch)
+    await lead.rt._adopt_jobs()
+    assert refused == [left]
+    assert lead.rt.engine.get(left).state == JobState.RUNNING
+    await lead.rounds(5)
+    assert lead.ran == [], "its target stays taken"
+    await lead.rt._adopt_jobs()
+    await lead.rounds()
+    assert lead.ran == ["interrupted", "waits"]
+
+
+async def test_a_job_that_ends_with_its_node_ends_also_after_a_write_failed(lead, monkeypatch):
+    left = await lead.add("interrupted", interrupted=True)
+    fails_once(lead, monkeypatch)
+    await lead.rt._adopt_jobs()
+    await lead.rt._adopt_jobs()
+    ended = lead.rt.engine.get(left)
+    assert ended.state == JobState.FAILED and "Check the target" in str(ended.message)
+
+
+async def test_while_the_write_fails_no_other_job_gets_the_target(lead, monkeypatch):
+    left = await lead.add("interrupted", action=GOES_ON, interrupted=True)
+    await lead.add("waits")
+    put = lead.rt.engine._writer
+
+    async def down(_command):
+        raise NotLeader(None)
+
+    monkeypatch.setattr(lead.rt.engine, "_writer", down)
+    for _ in range(3):
+        await lead.rt._adopt_jobs()
+    monkeypatch.setattr(lead.rt.engine, "_writer", put)
+    await lead.rounds(5)
+    assert lead.ran == [] and lead.rt.engine.get(left).state == JobState.RUNNING
+    await lead.rt._adopt_jobs()
+    await lead.rounds()
+    assert lead.ran == ["interrupted", "waits"]
+
+
+async def test_an_error_of_the_job_itself_still_ends_it(lead, monkeypatch):
+    broken = await lead.add("broken", action=GOES_ON, interrupted=True)
+
+    def unknown(_job):
+        raise KeyError("the parameters this action needs are not there")
+
+    monkeypatch.setattr(lead.rt.engine, "survives_restart", unknown)
+    await lead.rt._adopt_jobs()
+    assert lead.rt.engine.get(broken).state == JobState.FAILED
+
+
+async def test_an_error_after_the_write_is_not_taken_for_a_failed_write(lead, monkeypatch):
+    left = await lead.add("interrupted", action=GOES_ON, interrupted=True)
+
+    def listener(_job):
+        raise RuntimeError("a page that went away")
+
+    monkeypatch.setattr(lead.rt.engine, "_listeners", [listener])
+    with pytest.raises(RuntimeError, match="went away"):
+        await lead.rt.engine.adopt(left)
+    assert lead.rt.engine.get(left).state == JobState.SCHEDULED
