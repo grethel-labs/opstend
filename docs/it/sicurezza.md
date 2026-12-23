@@ -523,3 +523,16 @@ suo standard) e la cifratura delle copie dello stato di OpsTend stesso.
 - Una **falla del kernel** che evade da un container rompe anche questo confine. Tieni
   aggiornati gli host; esegui in una VM il software di cui non ti fidi affatto.
 - I dispositivi che passi a un container (GPU, USB) sono condivisi con esso.
+
+## Copie di container
+
+Il comando `container clone` di Podman non porta con sé la protezione: osservato con Podman
+5.7, la copia di un container con un proprio spazio dei nomi utente, capability rimosse e
+no-new-privileges non ha nessuna delle tre, quindi root al suo interno è root sull'host.
+L'agente lo rifiuta. Su un host Linux OpsTend crea la copia di nuovo dal comando che ha
+creato l'originale, con il nuovo nome, con le reti e la regola di riavvio che l'originale ha
+ora; i volumi sono condivisi e montati con la mappatura degli ID dell'originale, così sul
+disco non cambia alcun proprietario. L'agente la controlla come ogni nuovo container. Vengono
+copiati solo i container che OpsTend ha creato per un'applicazione (label `opstend.workload`).
+I segreti nell'ambiente non vengono letti a questo scopo e non finiscono in messaggi o
+registri.

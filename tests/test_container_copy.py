@@ -1,0 +1,197 @@
+"""A copy of a container on a Linux host (#652).
+
+`podman container clone` keeps volumes and devices but drops the user namespace, the
+dropped capabilities and no-new-privileges (seen with Podman 5.7), so the agent refuses
+it. OpsTend instead creates the copy anew from the command that made the original, and the
+agent checks it like every other new container.
+"""
+
+import itertools
+import json
+
+import pytest
+
+from opstend import agent_rules
+from opstend.adapters import linux
+from opstend.adapters.runner import CommandError, Result
+from opstend.agent import check
+from opstend.core.models import Guest, GuestKind
+from opstend.workloads.catalog import load_builtin
+from opstend.workloads.plan import podman_plan
+
+
+def _made(*, verb: str = "create") -> list[str]:
+    """What OpsTend really sends to make the container of an app."""
+    w = load_builtin()["uptime-kuma"].instantiate("kuma", "Kuma", {}, {})
+    plan = podman_plan(w, "10.0.0.2", [], start=False)
+    argv = next(c.argv for c in plan if c.argv[:2] == ["podman", "create"])
+    return argv if verb == "create" else ["podman", "run", "--detach", *argv[2:]]
+
+
+class Podman:
+    """Answers `inspect` with a container's configuration and lets the agent's rules
+    judge everything else."""
+
+    def __init__(
+        self,
+        made,
+        *,
+        code: int = 0,
+        text: str | None = None,
+        networks=None,
+        restart: str = "",
+        fails: str = "",
+        ids=None,
+    ) -> None:
+        self.fails = fails
+        found = {
+            "id": "f" * 64,
+            "command": made,
+            "networks": networks or {},
+            "restart": restart,
+            "ids": ids,
+        }
+        self.text = json.dumps(found) if text is None else text
+        self.code = code
+        self.calls: list[list[str]] = []
+
+    async def run(self, argv, check=True, **kw):
+        if argv[1:3] == ["container", "inspect"]:
+            return Result(argv, self.code, self.text, "")
+        agent_check(argv)
+        self.calls.append(argv)
+        if self.fails and argv[1] == self.fails:
+            raise CommandError(argv, 125, "cannot set up s3cret-value here")
+        return Result(argv, 0, "", "")
+
+
+agent_check = check
+
+
+async def _clone(podman: Podman, *, calls: int = 1) -> list[str]:
+    guest = Guest(
+        id="c", host_id="linux:h", kind=GuestKind.CONTAINER, native_id="kuma-app", name="kuma-app"
+    )
+    adapter = linux.Linux("linux:h", "10.0.0.5", podman)  # type: ignore[arg-type]
+    assert await adapter.clone(guest, "kuma-copy") == "kuma-copy"
+    assert len(podman.calls) == calls
+    return podman.calls[0]
+
+
+@pytest.mark.parametrize("verb", ["create", "run"])
+async def test_a_copy_is_created_anew_with_the_same_hardening_under_its_new_name(verb):
+    made = _made(verb=verb)
+    copy = await _clone(Podman(made))
+    assert copy[:4] == ["podman", "create", "--name", "kuma-copy"]
+    assert "--replace" not in copy and "--detach" not in copy
+    for option in ("--cap-drop=ALL", "--security-opt=no-new-privileges", "--userns=auto"):
+        assert option in copy
+    assert copy[-1] == made[-1]
+
+
+async def test_a_container_with_nested_containers_keeps_its_module():
+    made = _made()
+    made = [*made[:1], "--module", agent_rules.NESTED_MODULE, *made[1:]]
+    made.insert(made.index("--userns=auto"), f"--security-opt={agent_rules.NESTED_UNMASK}")
+    copy = await _clone(Podman(made))
+    assert copy[:4] == ["podman", "--module", agent_rules.NESTED_MODULE, "create"]
+
+
+@pytest.mark.parametrize(
+    "missing", ["--cap-drop=ALL", "--security-opt=no-new-privileges", "--userns=auto"]
+)
+async def test_a_source_without_its_hardening_is_not_copied(missing):
+    with pytest.raises(RuntimeError, match="was not copied: "):
+        await _clone(Podman([a for a in _made() if a != missing]))
+
+
+@pytest.mark.parametrize(
+    "extra",
+    ["--privileged", "--volume=/etc:/h", "--device=/dev/sda", "--network=host", "--pid=host"],
+)
+async def test_a_source_with_access_to_the_host_is_not_copied(extra):
+    made = _made()
+    made.insert(2, extra)
+    with pytest.raises(RuntimeError, match="was not copied: "):
+        await _clone(Podman(made))
+
+
+async def test_a_container_opstend_did_not_make_is_not_copied():
+    made = _made()
+    at = next(i for i, a in enumerate(made) if a.startswith("opstend.workload="))
+    del made[at - 1 : at + 1]
+    with pytest.raises(RuntimeError, match="OpsTend did not make"):
+        await _clone(Podman(made))
+
+
+@pytest.mark.parametrize(
+    "podman",
+    [
+        Podman(None),
+        Podman(None, text="not json"),
+        Podman(None, text="[]"),
+        Podman(_made(), code=125),
+        Podman(["podman", "container", "clone", "a", "b"]),
+    ],
+    ids=["no command", "unreadable", "no object", "inspect fails", "not made by create"],
+)
+async def test_a_source_that_cannot_be_read_is_not_copied(podman):
+    with pytest.raises(RuntimeError, match="OpsTend did not make"):
+        await _clone(podman)
+    assert podman.calls == []
+
+
+async def test_a_copy_keeps_volumes_ports_secrets_and_is_not_started():
+    """What Podman's clone took along for the caller: the job only reports the new name,
+    the copy is created, not started."""
+    made = _made()
+    copy = await _clone(Podman(made))
+    for flag in ("--volume", "--publish", "--secret", "--network", "--label", "--env"):
+        assert [b for a, b in itertools.pairwise(copy) if a == flag] == [
+            b for a, b in itertools.pairwise(made) if a == flag
+        ]
+    assert copy[1] == "create"
+
+
+async def test_a_copy_sees_the_shared_volume_with_the_originals_ids():
+    """Its own user namespace starts elsewhere: without the original's mapping it could
+    not open the data, and changing the owners would take it from the original."""
+    ids = {"UidMap": ["0:2147483647:1024"], "GidMap": ["0:2147483647:1024"]}
+    copy = await _clone(Podman(_made(), ids=ids))
+    volume = copy[copy.index("--volume") + 1]
+    assert volume == (
+        "opstend-kuma-data:/app/data:Z,idmap=uids=@2147483647-0-1024;gids=@2147483647-0-1024"
+    )
+    again = await _clone(Podman(copy, ids={"UidMap": ["0:9999:1024"], "GidMap": ["0:9999:1024"]}))
+    assert again[again.index("--volume") + 1] == volume
+
+
+async def test_a_copy_gets_the_networks_joined_later_and_the_restart_policy_of_now():
+    made = _made()
+    at = made.index("--network")
+    first = made[at + 1].split(":")[0]
+    networks = {first: {"Aliases": ["app"]}, "opstend-link": {"Aliases": ["extra", "f" * 12]}}
+    podman = Podman(made, networks=networks, restart="no")
+    copy = await _clone(podman, calls=2)
+    assert "--restart=no" in copy and "--restart=always" not in copy
+    assert podman.calls[1] == [
+        "podman", "network", "connect", "--alias", "extra", "opstend-link", "kuma-copy",
+    ]  # fmt: skip
+
+
+@pytest.mark.parametrize("fails", ["create", "network"])
+async def test_a_failed_copy_leaves_nothing_behind_and_tells_no_secret(fails):
+    made = _made()
+    made[made.index("create") + 1 : made.index("create") + 1] = ["--env", "PW=s3cret-value"]
+    podman = Podman(made, networks={"opstend-link": {}}, fails=fails)
+    with pytest.raises(RuntimeError) as failed:
+        await _clone(podman)
+    assert "s3cret-value" not in str(failed.value) and "was not copied" in str(failed.value)
+    assert failed.value.__cause__ is None and failed.value.__suppress_context__
+    if fails == "network":
+        assert podman.calls[-1] == ["podman", "rm", "kuma-copy"]
+
+
+def test_the_agent_refuses_podmans_own_clone():
+    with pytest.raises(PermissionError, match="loses its protection"):
+        check(["podman", "container", "clone", "tpl", "copy"])

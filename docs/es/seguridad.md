@@ -523,3 +523,16 @@ por su estándar) y el cifrado de las copias de estado del propio OpsTend.
 - Un **fallo del kernel** que escape de un contenedor rompe también este límite. Mantén
   los hosts parcheados; ejecuta en una VM el software en el que no confíes en absoluto.
 - Los dispositivos que pasas a un contenedor (GPU, USB) se comparten con él.
+
+## Copias de contenedores
+
+El `container clone` propio de Podman no se lleva la protección: observado con Podman 5.7, la
+copia de un contenedor con su propio espacio de nombres de usuario, capabilities retiradas y
+no-new-privileges no tiene ninguna de las tres, así que root dentro de ella es root en el
+host. El agente lo rechaza. En un host Linux, OpsTend crea la copia de nuevo a partir de la
+orden que creó el original, con el nuevo nombre, con las redes y la regla de reinicio que el
+original tiene ahora; los volúmenes se comparten y se montan con la asignación de ID del
+original, de modo que en el disco no cambia ningún propietario. El agente la comprueba como
+cualquier contenedor nuevo. Solo se copian contenedores que OpsTend creó para una aplicación
+(etiqueta `opstend.workload`). Los secretos del entorno no se leen para ello y no llegan a
+mensajes ni registros.

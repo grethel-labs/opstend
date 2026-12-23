@@ -382,7 +382,7 @@ PODMAN = {
     "network": {"create", "rm", "connect", "disconnect", "inspect", "ls", "exists", "reload"},
     "volume": {"create", "rm", "exists", "inspect", "ls", "import"},
     "secret": {"create", "rm", "exists", "inspect", "ls"},
-    "container": {"clone", "exists", "inspect", "ls", "list", "rm", "start", "stop",
+    "container": {"exists", "inspect", "ls", "list", "rm", "start", "stop",
                   "restart"},
 }  # fmt: skip
 # Options of `podman run` and `create` OpsTend uses: name -> takes a value.
@@ -553,6 +553,7 @@ def _device(value: str) -> None:
     _device_node(real)
 
 
+WORKLOAD_LABEL = "opstend.workload="  # on every container OpsTend makes for an app
 NETWORK_OPTIONS = {"alias", "ip", "ip6", "mac", "interface_name"}
 
 
@@ -604,6 +605,70 @@ def volume_sources(argv: list[str]) -> list[str]:
             found.append(value.split(":", 1)[0])
         i += 1
     return found
+
+
+def _seen_as_by(volume: str, ids: dict[str, list[str]]) -> str:
+    """A named volume as another user namespace sees it: mounted with the original's ID
+    mapping (`ids`, from `.HostConfig.IDMappings`), so both use the same files and no
+    owner changes on disk."""
+    name, _, rest = volume.partition(":")
+    path, _, options = rest.partition(":")
+    uids, gids = (
+        "#".join(
+            "@{1}-{0}-{2}".format(*m.split(":"))
+            for m in ids.get(key) or []
+            if re.fullmatch(r"[0-9]+:[0-9]+:[0-9]+", m)
+        )
+        for key in ("UidMap", "GidMap")
+    )
+    if not path or not uids or not gids or "idmap" in options:
+        return volume  # a copy of a copy already carries it
+    idmap = f"idmap=uids={uids};gids={gids}"
+    return f"{name}:{path}:{options + ',' if options else ''}{idmap}"
+
+
+def copy_of(
+    made: list[str], name: str, restart: str = "", ids: dict[str, list[str]] | None = None
+) -> list[str] | None:
+    """`podman create` for a copy of a container, from the command that made it: the
+    same options under a new name, so the agent judges it like every other new container.
+    `podman container clone` would drop the user namespace, the dropped capabilities and
+    no-new-privileges. `restart`: the policy the original has now; `ids`: its ID mapping,
+    for the volumes both use. None when the command cannot be read or OpsTend did not
+    make the container."""
+    args = made[1:]
+    head = ["podman"]
+    if args[:1] == ["--module"] and args[1:2] == [NESTED_MODULE]:
+        head, args = head + args[:2], args[2:]
+    if not made or os.path.basename(made[0]) != "podman" or args[:1] not in (["run"], ["create"]):
+        return None
+    kept: list[str] = []
+    ours = False
+    i = 1
+    while i < len(args) and args[i].startswith("-"):
+        option, value = _option(args[i])
+        if option not in RUN_OPTIONS:
+            return None
+        width = 1
+        if RUN_OPTIONS[option] and value is None:
+            if i + 1 >= len(args):
+                return None
+            value, width = args[i + 1], 2
+        ours = ours or (option in ("--label", "-l") and (value or "").startswith(WORKLOAD_LABEL))
+        if option not in ("--name", "--replace", "--detach", "-d") and not (
+            restart and option == "--restart"
+        ):
+            if option in ("--volume", "-v") and value:
+                seen = _seen_as_by(value, ids or {})
+                kept += [option, seen] if seen != value else args[i : i + width]
+            else:
+                kept += args[i : i + width]
+        i += width
+    if not ours or i >= len(args):
+        return None
+    if restart:
+        kept.append(f"--restart={restart}")
+    return [*head, "create", "--name", name, *kept, *args[i:]]
 
 
 def check_volume_source(name: str, code: int, mounts: str) -> None:
@@ -750,9 +815,8 @@ def _hardened(seen: list[tuple[str, str | None]], image: str) -> None:
     raise refuse("a container cannot gain new privileges (--security-opt=no-new-privileges)")
 
 
-def _run(args: list[str], module: bool = False, *, own: bool = True) -> None:
-    """Options up to the image; what follows it runs inside the container. `own`: a new
-    container, not a clone that keeps the options of the one it copies."""
+def _run(args: list[str], module: bool = False) -> None:
+    """Options up to the image; what follows it runs inside the container."""
     seen: list[tuple[str, str | None]] = []
     i = 0
     while i < len(args):
@@ -768,8 +832,7 @@ def _run(args: list[str], module: bool = False, *, own: bool = True) -> None:
                     raise refuse("the scanner never gets the module for nested containers")
                 _scanner_run(args)
                 return
-            if own:
-                _hardened(seen, a)
+            _hardened(seen, a)
             return  # what follows belongs to the container
         name, value = _option(a)
         if name not in RUN_OPTIONS:
@@ -1057,6 +1120,12 @@ def _podman(args: list[str]) -> None:
     if subcommands is None:
         _run(rest, nested)
         return
+    if command == "container" and rest[:1] == ["clone"]:
+        # An OpsTend older than this one still asks for it (`copy_of` is what it does now).
+        raise refuse(
+            "a copy made by Podman's own clone loses its protection; update OpsTend and "
+            "copy the container again"
+        )
     key = command
     if subcommands:
         if not rest or rest[0] not in subcommands:
@@ -1070,10 +1139,6 @@ def _podman(args: list[str]) -> None:
         return
     if key == "image save":
         _save(rest)
-        return
-    if key == "container clone":
-        _run([*rest[:-2], "image"], own=False)  # its options are those of `run`
-        _parse(rest[-2:], "podman container clone", {})
         return
     if key == "secret create":
         # From standard input only: a file would be read as root, other drivers run

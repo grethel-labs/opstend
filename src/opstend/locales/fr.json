@@ -5841,6 +5841,8 @@
  "{name} waits for you to open its emergency path": "{name} attend que vous ouvriez sa voie de secours",
  "{name} waits for your approval for {alias}.": "{name} attend votre approbation pour {alias}.",
  "{name} was already restored on another machine ({address}) on {when:%Y-%m-%d %H:%M} UTC, after this copy was made; {other} says so. Two machines cannot be the same controller. If that machine is gone for good, restore from a newer copy: {other} keeps them in /var/lib/opstend/recovery/.": "{name} a déjà été restauré sur une autre machine ({address}) le {when:%d/%m/%Y à %H:%M} UTC, après la création de cette copie ; {other} l'indique. Deux machines ne peuvent pas être le même contrôleur. Si cette machine a disparu pour de bon, restaurez à partir d'une copie plus récente : {other} les conserve dans /var/lib/opstend/recovery/.",
+ "{name} was not copied: OpsTend did not make it, or the way it was made cannot be read.": "{name} n'a pas été copié : OpsTend ne l'a pas créé, ou la façon dont il a été créé ne peut pas être lue.",
+ "{name} was not copied: {why}": "{name} n'a pas été copié : {why}",
  "{name} was updated to {version}": "{name} a été mis à jour en {version}",
  "{name} {version}, image {image}. If the registry refuses it, the job says so and nothing is started.": "{name} {version}, image {image}. Si le registre la refuse, la tâche le dit et rien n'est démarré.",
  "{name}'s entry": "l'entrée de {name}",
