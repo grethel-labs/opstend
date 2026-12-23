@@ -4,6 +4,8 @@ import { expect, test, type Page } from "@playwright/test";
 // and nothing that could be chosen before is lost.
 // What a test puts in the place of an answer must reach the page.
 test.use({ serviceWorkers: "block" });
+// A page that closes while a route still fetches its answer must not fail the test.
+test.afterEach(({ page }) => page.unrouteAll({ behavior: "ignoreErrors" }));
 
 type Entry = { id: string; kind: string; name: string; actions: { name: string; effect: string }[] };
 const index = async (page: Page) => {
