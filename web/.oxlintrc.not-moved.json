@@ -26,7 +26,6 @@
         "src/components/StartJobs.tsx",
         "src/components/SystemApprovals.tsx",
         "src/components/Topology.tsx",
-        "src/components/Zorec.tsx",
         "src/config/AppsOverview.tsx",
         "src/config/Binding.tsx",
         "src/config/ChangeBand.tsx",

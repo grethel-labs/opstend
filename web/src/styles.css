@@ -79,45 +79,47 @@ code, .mono { font-family: var(--mono); font-size: 0.88em; }
 .legend i { display: inline-block; width: 12px; height: 12px; border-radius: 3px; margin-right: 4px; vertical-align: -2px; border: 1px solid var(--line-strong); }
 
 /* --- zorec ------------------------------------------------------------------------ */
-.zorec-fab { position: fixed; right: max(20px, env(safe-area-inset-right)); bottom: max(20px, env(safe-area-inset-bottom)); z-index: 40; display: flex; align-items: center; gap: 10px; padding: 8px 16px 8px 8px; border-radius: 99px; border: 1px solid var(--line); background: var(--surface); box-shadow: 0 8px 24px rgb(0 0 0 / 15%); cursor: pointer; font-weight: 700; transition: transform 0.2s; }
-.zorec-fab:hover { transform: translateY(-2px); }
-.zorec-fab small { display: block; font-weight: 500; color: var(--muted); font-size: 0.75rem; }
-
 .mascot { position: relative; display: inline-grid; place-items: center; flex: none; }
 .mascot svg { width: 100%; height: 100%; overflow: visible; }
-.typing span { width: 4px; height: 4px; border-radius: 50%; background: var(--accent); animation: blink 1.2s infinite; }
-.typing span:nth-child(2) { animation-delay: 0.2s; }
-.typing span:nth-child(3) { animation-delay: 0.4s; }
-@keyframes blink { 0%, 80%, 100% { opacity: 0.25; } 40% { opacity: 1; } }
 .gesture-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 12px; }
 .gesture { display: grid; grid-template-columns: 56px minmax(0, 1fr); gap: 12px; align-items: center; padding: 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
 .gesture.mood-example { grid-template-columns: 56px minmax(0, 1fr); padding-top: 22px; }
 .gesture b { display: block; }
 
-.zorec { position: fixed; top: 0; right: 0; bottom: 0; width: min(440px, 100vw); z-index: 50; display: flex; flex-direction: column; background: var(--surface); border-left: 1px solid var(--line); box-shadow: -16px 0 48px rgb(0 0 0 / 14%); animation: slide-in 0.22s ease-out; }
-@keyframes slide-in { from { transform: translateX(30px); opacity: 0; } }
-/* Beside the page from 1100 px; below that he stands over it. */
-@media (min-width: 1100px) { body.zorec-open .main { margin-right: 440px; } body.zorec-open .console-panel.expanded:not(.standalone) { right: calc(440px + 16px); } }
-.zorec header { display: flex; align-items: center; gap: 10px; padding: 12px 14px; padding-top: max(12px, env(safe-area-inset-top)); border-bottom: 1px solid var(--line); }
+.zorec { position: fixed; z-index: 50; right: 16px; bottom: 16px; display: flex; flex-direction: column; width: min(420px, 100vw - 32px); height: min(640px, 100dvh - 32px); border: 2px solid var(--look-fg); border-radius: 6px; background: var(--look-card); overflow-wrap: anywhere; }
+/* Beside the page from 1100 px, so that what he points at stays free; below that over it,
+   and on a phone from the lower edge. */
+@media (min-width: 1100px) {
+  .zorec { inset: 0 0 0 auto; width: 440px; height: auto; border-width: 0 0 0 2px; border-radius: 0; }
+  body.zorec-open .main { margin-right: 440px; } body.zorec-open .console-panel.expanded:not(.standalone) { right: calc(440px + 16px); }
+}
+.zorec-who { flex: 1; min-width: 0; }
+.zorec-who > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Where he is narrower than beside the page, reading and changing stand on a line of their own. */
+@media (max-width: 1099px) { .zorec header { flex-wrap: wrap; } .zorec header .seg { order: 1; flex-basis: 100%; } }
+.zorec-who b { font: 400 1.375rem/1.2 var(--look-hand); }
+.zorec header { display: flex; align-items: center; gap: 8px; padding: 8px 10px; padding-top: max(8px, env(safe-area-inset-top)); border-bottom: 1px solid var(--line); }
 .zorec header .sub { line-height: 1.25; overflow-wrap: break-word; hyphens: auto; }
-.zorec .offer { margin-top: 8px; padding: 10px 12px; border: 2px solid var(--accent, var(--line)); border-radius: 10px; display: grid; gap: 8px; }
-.zorec .offer-preview { margin: 0; max-height: 16rem; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 0.78rem; }
-.zorec header .seg button { padding: 5px 9px; font-size: 0.82rem; }
+.offer { margin-top: 8px; padding: 10px 12px; border: 2px solid var(--accent, var(--line)); border-radius: 10px; display: grid; gap: 8px; }
+.offer-preview { margin: 0; max-height: 16rem; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 0.78rem; }
+.zorec header .seg { border: 0; overflow: visible; }
+.zorec header .seg .chips { flex-wrap: nowrap; gap: 4px; }
+.zorec header .seg button { padding: 4px 10px; font-size: 1rem; }
 .zorec .log { flex: 1; overflow-y: auto; padding: 14px; display: grid; gap: 12px; align-content: start; }
 .zorec .hello { display: grid; justify-items: center; text-align: center; gap: 8px; padding: 18px 8px; color: var(--muted); }
-.msg { padding: 10px 12px; border-radius: 12px; background: var(--surface-2); line-height: 1.45; animation: rise 0.2s ease-out; }
-@keyframes rise { from { transform: translateY(6px); opacity: 0; } }
+.msg { padding: 10px 12px; border-radius: 12px; background: var(--surface-2); line-height: 1.45; }
+.msg.me { animation: look-up var(--t-mid) var(--e-out) both; }
 .msg p { margin: 0 0 6px; } .msg p:last-child { margin-bottom: 0; }
 .msg ul { margin: 4px 0; padding-left: 18px; }
 .msg code { font-family: var(--mono, ui-monospace, monospace); font-size: 0.85em; padding: 1px 4px; border-radius: 4px; background: var(--surface); }
 .msg.me { background: var(--accent-soft); justify-self: end; max-width: 85%; border-bottom-right-radius: 4px; }
 .msg:not(.me) { border-bottom-left-radius: 4px; }
-.msg .meta { display: flex; align-items: center; gap: 4px; font-size: 0.75rem; color: var(--muted); margin-bottom: 4px; font-weight: 600; }
+.msg .meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-top: 6px; font-size: 0.8125rem; color: var(--muted); }
 .msg .chips { margin-top: 8px; }
 .msg .did { list-style: none; margin: 8px 0 0; padding: 6px 8px; border-radius: 8px; background: var(--surface); font-size: 0.8rem; color: var(--muted); display: grid; gap: 2px; }
-.msg .did li { display: flex; gap: 6px; align-items: center; animation: rise 0.25s ease-out; }
+.msg .did li { display: flex; gap: 6px; align-items: center; }
 .msg .did svg { color: var(--ok); }
-.msg.typing { display: flex; gap: 4px; width: max-content; padding: 12px; }
+.zorec-notes { list-style: none; margin: 0 !important; padding: 0 !important; display: grid; gap: 4px; color: var(--look-muted); font: 400 1.0625rem/1.35 var(--look-hand); }
 .jobcard { margin-top: 8px; padding: 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); display: grid; gap: 8px; }
 .jobcard.running, .jobcard.verifying { border-color: var(--info); }
 .jobcard.succeeded { border-color: var(--ok); }
@@ -126,15 +128,14 @@ code, .mono { font-family: var(--mono); font-size: 0.88em; }
 .steps.compact li.running .dot { background: var(--info-soft); }
 .steps.compact li.succeeded .dot { background: var(--ok-soft); color: var(--ok); }
 .zorec footer { border-top: 1px solid var(--line); padding: 10px; padding-bottom: max(10px, env(safe-area-inset-bottom)); display: grid; gap: 8px; }
-.zorec .ask { display: flex; gap: 6px; align-items: flex-end; padding: 6px; border: 1px solid var(--line-strong); border-radius: 12px; background: var(--surface); }
-.zorec .ask:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
-.zorec .ask textarea { flex: 1; border: 0; outline: 0; resize: none; background: transparent; color: var(--fg); font: inherit; padding: 6px; max-height: 120px; field-sizing: content; }
+.zorec .ask { display: flex; gap: 8px; align-items: flex-end; }
+.zorec .ask textarea { min-height: 44px !important; max-height: 120px; resize: none; field-sizing: content; font: 400 1rem/1.4 var(--look-read); }
 .zorec.edit { border-left-color: #7c3aed; }
 .zorec.edit header { background: color-mix(in srgb, #7c3aed 8%, var(--surface)); }
-.zorec-canvas { position: fixed; top: 16px; bottom: 16px; right: calc(min(440px, 100vw) + 16px); width: min(640px, calc(100vw - 500px)); z-index: 49; display: flex; flex-direction: column; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 24px 64px rgb(0 0 0 / 20%); animation: slide-in 0.25s ease-out; overflow: hidden; }
+.zorec-canvas { position: fixed; top: 16px; bottom: 16px; right: calc(min(440px, 100vw) + 16px); width: min(640px, calc(100vw - 500px)); z-index: 49; display: flex; flex-direction: column; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 24px 64px rgb(0 0 0 / 20%); overflow: hidden; }
 .zorec-canvas header { display: flex; gap: 10px; align-items: center; padding: 10px 14px; border-bottom: 1px solid var(--line); }
 .zorec-canvas .diagram { flex: 1; padding: 12px; overflow: auto; }
-.zorec-spot { position: fixed; z-index: 48; pointer-events: none; border: 2px solid var(--accent); border-radius: 10px; box-shadow: 0 0 0 9999px rgb(0 0 0 / 18%), 0 0 24px var(--accent); animation: spot 1.2s ease-in-out infinite; transition: opacity 0.4s; }
+.zorec-spot { position: fixed; z-index: 48; pointer-events: none; border: 2px solid var(--accent); border-radius: 10px; box-shadow: 0 0 0 9999px rgb(0 0 0 / 18%), 0 0 24px var(--accent); animation: spot 1.2s ease-in-out 4; transition: opacity 0.4s; }
 .zorec-spot.out { opacity: 0; }
 .zorec-tip { position: absolute; left: 0; top: calc(100% + 8px); padding: 6px 10px; border-radius: 8px; background: var(--accent); color: white; font-size: 0.82rem; font-weight: 600; white-space: nowrap; max-width: 320px; overflow: hidden; text-overflow: ellipsis; }
 @keyframes spot { 50% { box-shadow: 0 0 0 9999px rgb(0 0 0 / 18%), 0 0 6px var(--accent); } }
@@ -249,9 +250,7 @@ body.console-expanded .zorec-fab { display: none; }
 }
 /* With the bar at the bottom (look/nav.ts). */
 @media (max-width: 699px) {
-  .zorec-fab { bottom: calc(12px + var(--bar-height)); padding: 6px; }
-  .zorec-fab > span:not(.mascot) { display: none; }
-  .zorec { inset: 0; width: 100%; border-left: 0; }
+  .zorec { inset: auto 0 0; width: 100%; height: 88dvh; border-width: 2px 0 0; border-radius: 0; }
   .console-panel.expanded:not(.standalone) { inset: 0 0 calc(4px + var(--bar-height)) 0; border-radius: 0; z-index: 50; }
   .zorec-canvas { inset: 8% 8px auto 8px; width: auto; height: 60vh; right: 8px; z-index: 51; }
 }

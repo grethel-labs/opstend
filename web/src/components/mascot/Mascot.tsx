@@ -13,6 +13,8 @@ export function Mascot({ gesture = "neutral", mood, size = 36, follow = false, i
 }
 
 const GAZE_RADIUS = 160;
+/** How far down the figure his eyes are; it stands on legs, so they are above its middle. */
+const EYES = 54 / 86;
 
 /** The eyes of the corner button follow a mouse that comes close. Mount once. */
 export function useGaze(paused: boolean) {
@@ -36,7 +38,7 @@ export function useGaze(paused: boolean) {
       if (!el || !point) return reset();
       const box = el.getBoundingClientRect();
       const dx = point.x - (box.left + box.width / 2);
-      const dy = point.y - (box.top + (box.height * 28) / 64);
+      const dy = point.y - (box.top + box.height * EYES);
       const distance = Math.hypot(dx, dy);
       if (distance > GAZE_RADIUS) return reset();
       const scale = Math.max(90, distance);

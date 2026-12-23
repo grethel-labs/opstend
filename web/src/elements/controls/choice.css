@@ -1,10 +1,10 @@
 .choice-name { font-weight: 600; font-size: 0.9375rem; }
 .chips { display: flex; gap: 8px; flex-wrap: wrap; }
-.chips button { --rs: var(--look-line2); --rf: var(--look-soft); display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 44px; min-width: 44px; padding: 4px 16px; border: 1px solid var(--rs); border-radius: 99px; background: transparent; color: var(--look-fg); font: 400 1.0625rem/1.25 var(--look-hand); cursor: pointer; }
-.chips button:hover { --rs: var(--look-accent); --rw: 2.2; }
-.chips button[aria-pressed="true"] { --rs: var(--look-accent); --rw: 2.2; }
-.chips button[aria-pressed="true"]:not([data-sketch]) { background: var(--look-soft); }
-.chips button:disabled { opacity: 0.55; cursor: not-allowed; }
+.chips button:not(.btn) { --rs: var(--look-line2); --rf: var(--look-soft); display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 44px; min-width: 44px; padding: 4px 16px; border: 1px solid var(--rs); border-radius: 99px; background: transparent; color: var(--look-fg); font: 400 1.0625rem/1.25 var(--look-hand); cursor: pointer; }
+.chips button:not(.btn):hover { --rs: var(--look-accent); --rw: 2.2; }
+.chips button:not(.btn)[aria-pressed="true"] { --rs: var(--look-accent); --rw: 2.2; }
+.chips button:not(.btn)[aria-pressed="true"]:not([data-sketch]) { background: var(--look-soft); }
+.chips button:not(.btn):disabled { opacity: 0.55; cursor: not-allowed; }
 
 .seg { display: inline-flex; border: 1px solid var(--look-line2); border-radius: 6px; overflow: hidden; }
 .seg button { min-height: 44px; min-width: min-content; padding: 4px 17px; border: 0; background: transparent; cursor: pointer; font: 400 1.0625rem/1.25 var(--look-hand); color: var(--look-muted); overflow-wrap: break-word; }

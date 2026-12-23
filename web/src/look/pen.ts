@@ -2,18 +2,21 @@
 // CSS decides those (`--rs` stroke, `--rf` filling, `--rw` width). The same shape, size,
 // filling and seed always give the same strokes, on every device.
 import rough from "roughjs";
-import type { Options } from "roughjs/bin/core";
+import type { Drawable, Options } from "roughjs/bin/core";
 import { SHAPES, type ShapeName } from "./shapes";
 
-/** solid: filled things. hachure: look here. zigzag: the chosen one. */
-export type Fill = "solid" | "hachure" | "zigzag";
+/** solid: filled things. hachure: look here. zigzag: the chosen one. The others tell the moods
+ * of Zorec apart (zorec/moods.ts). */
+export type Fill = "solid" | "hachure" | "zigzag" | "cross-hatch" | "dots" | "dashed" | "waves";
 
 export interface Pen {
   fill?: Fill;
   /** Which hand it is drawn with; `seedOf(id)` for an element. */
   seed?: number;
-  /** Pixels between the strokes of a hachure. */
+  /** Pixels between the strokes of a filling. */
   gap?: number;
+  /** How the strokes of a filling lie, in degrees. */
+  angle?: number;
   /** One stroke instead of two, for lines that are dashed or dotted. */
   single?: boolean;
 }
@@ -33,6 +36,8 @@ const HANDS = 12;
 /** A line longer than this bows no further: rough.js bows it by its length, and the side of
  * a card as tall as ten screens would end beyond the screen. */
 const STRAIGHT = 600;
+/** The way a hatching usually leans. */
+const SLANT = -41;
 const drawings = new Map<string, readonly Path[]>();
 
 /** The hand of an element: always the same for the same id. */
@@ -43,21 +48,33 @@ export function seedOf(id: string): number {
 }
 
 /** Draw a shape into a box of `width` by `height` pixels. */
-export function draw(shape: ShapeName, width: number, height: number, { fill, seed = 1, gap = 5, single = false }: Pen = {}): readonly Path[] {
+export function draw(shape: ShapeName, width: number, height: number, { fill, seed = 1, gap = 5, angle = SLANT, single = false }: Pen = {}): readonly Path[] {
   const [w, h] = [Math.round(width), Math.round(height)];
-  const key = `${shape} ${w} ${h} ${fill ?? ""} ${seed} ${gap} ${single}`;
+  const key = `${shape} ${w} ${h} ${fill ?? ""} ${seed} ${gap} ${angle} ${single}`;
   let paths = drawings.get(key);
   if (paths) return paths;
   const options: Options = { seed, roughness: Math.max(w, h) < 40 ? 0.5 : w > 260 ? 1.15 : 0.85, bowing: Math.min(1, STRAIGHT / Math.max(w, h)), strokeWidth: 1.6, disableMultiStroke: single };
-  if (fill) Object.assign(options, { fill: "#000", fillStyle: fill, fillWeight: fill === "zigzag" ? 3.2 : 1, hachureGap: fill === "zigzag" ? 6 : gap, hachureAngle: -41 });
-  paths = steady(seed, () =>
-    SHAPES[shape](generator, w, h, options).flatMap((drawing) =>
-      drawing.sets
-        .filter((set) => set.type !== "path" || drawing.options.stroke !== "none")
-        .map((set) => ({ part: PARTS[set.type], d: generator.opsToPath(set, 1) }))));
+  if (fill) Object.assign(options, filling(fill, fill === "zigzag" ? 6 : gap, angle));
+  paths = steady(seed, () => SHAPES[shape](generator, w, h, options).flatMap(pathsOf));
   if (drawings.size >= KEPT) drawings.delete(drawings.keys().next().value!);
   drawings.set(key, paths);
   return paths;
+}
+
+/** Draw along an SVG path instead of a named shape: the parts of Zorec's figure. Not kept. */
+export function trace(way: string, { fill, seed = 1, gap = 5, angle = SLANT, rough: roughness = 0.6 }: Pen & { rough?: number } = {}): readonly Path[] {
+  return steady(seed, () => pathsOf(generator.path(way, { seed, roughness, strokeWidth: 2, ...(fill && filling(fill, gap, angle)) })));
+}
+
+const pathsOf = (drawing: Drawable): Path[] => drawing.sets
+  .filter((set) => set.type !== "path" || drawing.options.stroke !== "none")
+  .map((set) => ({ part: PARTS[set.type], d: generator.opsToPath(set, 1) }));
+
+function filling(fill: Fill, gap: number, angle: number): Options {
+  return {
+    fill: "#000", fillStyle: fill === "waves" ? "zigzag-line" : fill, fillWeight: fill === "zigzag" ? 3.2 : fill === "dots" ? 1.6 : 1,
+    hachureGap: gap, hachureAngle: angle, dashOffset: 6, dashGap: 5, zigzagOffset: 3,
+  };
 }
 
 /** rough.js asks Math.random for some fillings even when it has a seed. While the pen draws,
