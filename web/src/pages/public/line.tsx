@@ -2,11 +2,12 @@
 import { useState } from "react";
 import { api, type Job } from "../../api";
 import { Pill } from "../../components/ui";
-import { Button, Link, type ActionResult } from "../../elements";
+import { Button, Link, Text, type ActionResult } from "../../elements";
 import { useLang, useT, useTn } from "../../lib";
 import { ChangeAccess, ChangePaths, ChangeSignIn, ChangeTargetCheck } from "./changes";
 import { isLayer4, type PathMode, type PublicEntryRow, type Start } from "./types";
 import { Way } from "./way";
+import { Warning } from "./words";
 
 export function PublicEntryLine({ id, row, external, start }: { id: string; row: PublicEntryRow; external?: boolean; start?: Start }) {
   const t = useT();
@@ -53,9 +54,9 @@ export function PublicEntryLine({ id, row, external, start }: { id: string; row:
         </span>
       )}
       {rules && <span className="muted public-name">{rules}</span>}
-      {live && undecided.length > 0 && <div className="banner warn small" data-testid="undecided-paths">{t("Open under this name: {paths}. The application's adapter suggests blocking that; nobody has decided yet. Choose under Paths.", { paths: undecided.map((c) => `${c.path} (${c.label})`).join(", ") })}</div>}
-      {overHttps && row.upstream_trust && row.upstream_trust.check !== "none" && <span className="muted public-name" data-testid="target-check">{t("Certificate of the target: {how}", { how: row.target_check ?? "" })}</span>}
-      {overHttps && (!row.upstream_trust || row.upstream_trust.check === "none") && <div className="banner warn small" data-testid="target-check">{row.upstream_trust ? t("The certificate of the target is not checked: somebody chose that.") : t("The certificate of the target is not checked, and nobody has decided yet. Choose under Target.")}</div>}
+      {live && undecided.length > 0 && <Warning id={`${id}/undecided`} name={t("Paths with a rule of their own")} testid="undecided-paths" said={t("Open under this name: {paths}. The application's adapter suggests blocking that; nobody has decided yet. Choose under Paths.", { paths: undecided.map((c) => `${c.path} (${c.label})`).join(", ") })} />}
+      {overHttps && row.upstream_trust && row.upstream_trust.check !== "none" && <Text id={`${id}/checked`} name={t("Certificate of the target")} value={t("Certificate of the target: {how}", { how: row.target_check ?? "" })} quiet data-testid="target-check">{t("Certificate of the target: {how}", { how: row.target_check ?? "" })}</Text>}
+      {overHttps && (!row.upstream_trust || row.upstream_trust.check === "none") && <Warning id={`${id}/checked`} name={t("Certificate of the target")} testid="target-check" said={row.upstream_trust ? t("The certificate of the target is not checked: somebody chose that.") : t("The certificate of the target is not checked, and nobody has decided yet. Choose under Target.")} />}
       {live && external && ruled("blocked") && <span>{t("It must refuse these paths itself: {paths}.", { paths: ruled("blocked") })}</span>}
       {live && external && <span>{t("Your reverse proxy must send {name} to {target}.", { name: row.hostname, target: row.target })}</span>}
       {live && !external && s.checked_at && (
@@ -70,7 +71,7 @@ export function PublicEntryLine({ id, row, external, start }: { id: string; row:
       )}
       {live && !external && !s.checked_at && <span className="muted">{t("Not looked at yet.")}</span>}
       {live && s.serving && s.certificate_issuer && <span className="muted public-name">{row.certificate === "internal" ? t("Certificate from Caddy's own authority: devices must trust it.") : s.certificate_issuer}</span>}
-      {live && s.error && <div className="banner warn small">{s.error}</div>}
+      {live && s.error && <Warning id={`${id}/problem`} name={t("That did not work")} said={s.error} />}
       {start && (
         <div className="row public-actions">
           {live

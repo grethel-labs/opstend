@@ -6,6 +6,7 @@ import { Button, Choice, Dialog, Field, Link, List, Section, Switch, type Action
 import { useCan, useData, useT } from "../../lib";
 import { AccessChoice, asksSignIn, PathsChoice, Preflight, sent, SignInDefault, TargetCheckChoice, withClosed, type Rule, type TargetCheck } from "./choices";
 import { PublicEntryLine } from "./line";
+import { Warning } from "./words";
 import { ADMIN_PORTS, words, type Check, type EntryState, type Kind, type OfApp, type Offered, type Protocol, type PublishPreset, type SignInGroups, type SignInState, type Start, type Targets } from "./types";
 
 /** The checks of a name before it is published. */
@@ -85,8 +86,8 @@ function AddEntry({ workload, ports, managed, start }: { workload: string; ports
       <Choice id={`${id}/certificate`} name={t("Certificate")} look="list" field="entry-certificate" value={certificate} onChange={(v) => { setInternal(v === "internal"); forget(); }}
         options={[{ value: "acme", name: t("From the entry's certificate authority") },
           { value: "internal", name: t("From Caddy's own authority"), help: t("Caddy's own authority is for names that are not public. Browsers warn until your devices trust its root certificate.") }]} />
-      {checks && <Preflight checks={checks} testid="preflight" />}
-      {error && <div className="banner warn small" role="alert">{error}</div>}
+      {checks && <Preflight id={`${id}/checks`} checks={checks} testid="preflight" />}
+      {error && <Warning id={`${id}/check-problem`} name={t("Check the name")} said={error} alert />}
       <div className="row public-actions">
         <Button id={`${id}/check`} name={t("Check the name")} effect="change" by="person" call="POST /api/publications/preflight" disabled={!name && t("Type a host name first.")} onPress={() => check({ hostname: name, certificate })} />
         <Button id={`${id}/prepare`} name={t("Prepare")} look="primary" effect="change" submit disabled={!name && t("Type a host name first.")} onPress={prepare} />
@@ -222,8 +223,8 @@ export function PublishDialog({ preset, managed, onClose, start }: { preset?: Pu
               <Switch id={`${id}/internal`} name={t("Certificate from Caddy's own authority (for names that are not public)")} field="publish-internal" on={internal} onChange={(on) => { setInternal(on); forget(); }} />
             </>
           )}
-          {checks && <Preflight checks={checks} testid="publish-preflight" />}
-          {error && <div className="banner warn small" role="alert">{error}</div>}
+          {checks && <Preflight id={`${id}/checks`} checks={checks} testid="publish-preflight" />}
+          {error && <Warning id={`${id}/check-problem`} name={t("Check the name")} said={error} alert />}
           <div className="row public-actions">
             <Button id={`${id}/check`} name={t("Check the name")} effect="change" by="person" call="POST /api/publications/preflight" disabled={!name && t("Type a host name first.")} onPress={checkName} />
             <Button id={`${id}/prepare`} name={t("Prepare")} look="primary" effect="change" submit disabled={missing || unconfirmed} onPress={prepare} />

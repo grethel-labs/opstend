@@ -2,20 +2,21 @@
 // it, which paths, which sign-in, how the target's certificate is checked.
 import { useState } from "react";
 import { Loading, Pill } from "../../components/ui";
-import { Button, Choice, Field, Switch } from "../../elements";
+import { Button, Choice, Field, Switch, Text } from "../../elements";
 import { useData, useT } from "../../lib";
 import { words, type Check, type ClosedPath, type PathMode, type PathRule, type SignInGroups, type SignInState } from "./types";
 
 /** Everyone, or some address ranges; a port open to the whole internet, or one that
  * administers a machine, only on a second, knowing yes. */
-export function AccessChoice({ id, field, limited, onLimited, ranges, onRanges, rangesExample, open, admin }: {
-  id: string; field: string; limited: boolean; onLimited: (v: boolean) => void; ranges: string; onRanges: (v: string) => void; rangesExample: string;
+export function AccessChoice({ id, field, radio = `${field}-access`, limited, onLimited, ranges, onRanges, rangesExample, open, admin }: {
+  /** `field` begins the names of the form's fields; `radio` is the name of the question itself. */
+  id: string; field: string; radio?: string; limited: boolean; onLimited: (v: boolean) => void; ranges: string; onRanges: (v: string) => void; rangesExample: string;
   open?: { on: boolean; set: (v: boolean) => void } | null; admin?: { on: boolean; set: (v: boolean) => void; port: number } | null;
 }) {
   const t = useT();
   return (
     <>
-      <Choice id={`${id}/access`} name={t("Who may open it?")} look="list" field={`${field}-${field === "access" ? "mode" : "access"}`} value={limited ? "limited" : "everyone"} onChange={(v) => onLimited(v === "limited")}
+      <Choice id={`${id}/access`} name={t("Who may open it?")} look="list" field={radio} value={limited ? "limited" : "everyone"} onChange={(v) => onLimited(v === "limited")}
         options={[{ value: "everyone", name: t("Everyone who knows the name") }, { value: "limited", name: t("Only these address ranges") }]} />
       {limited && <Field id={`${id}/ranges`} name={t("Address ranges")} labelHidden mono field={`${field}-ranges`} placeholder={rangesExample} value={ranges} onChange={onRanges} required />}
       {open && !limited && <Switch id={`${id}/open`} name={t("Yes, this port is open to everyone on the internet.")} field={`${field}-open`} on={open.on} onChange={open.set} />}
@@ -42,6 +43,8 @@ export function TargetCheckChoice({ id, value, onChange, field }: { id: string; 
 
 /** A rule as it is edited: `key` stays while its path is typed. */
 export type Rule = PathRule & { key?: string };
+/** A path or another piece of data as one name inside an element id. */
+export const part = (data: string) => encodeURIComponent(data);
 export const asksSignIn = (rules: PathRule[]) => rules.some((r) => r.mode === "sign_in");
 /** What is sent: the rules without what only the form needs. */
 export const sent = (rules: Rule[]): PathRule[] => rules.map(({ path, mode }) => ({ path, mode }));
@@ -73,10 +76,10 @@ export function PathsChoice({ id, rules, onRules, groups, onGroups, closed, aska
         return (
           <div key={key} className="row public-path">
             {known ? <span><span className="mono">{r.path}</span> · {known.label}</span>
-              : <Field id={`${id}/path/${key}`} name={t("Path")} labelHidden mono field={`${field}-path-${i}`} placeholder="/admin" value={r.path} onChange={(path) => change(key, { path })} required />}
-            <Choice id={`${id}/mode/${key}`} name={t("What happens at {path}", { path: r.path })} labelHidden field={`${field}-mode-${i}`} value={r.mode} onChange={(mode) => change(key, { mode: mode as PathMode })}
+              : <Field id={`${id}/path/${part(key)}`} name={t("Path")} labelHidden mono field={`${field}-path-${i}`} placeholder="/admin" value={r.path} onChange={(path) => change(key, { path })} required />}
+            <Choice id={`${id}/mode/${part(key)}`} name={t("What happens at {path}", { path: r.path })} labelHidden field={`${field}-mode-${i}`} value={r.mode} onChange={(mode) => change(key, { mode: mode as PathMode })}
               options={[{ value: "blocked", name: t("Blocked") }, ...(canAsk || r.mode === "sign_in" ? [{ value: "sign_in", name: t("Only after sign-in") }] : []), { value: "open", name: t("Open") }]} />
-            {!known && <Button id={`${id}/remove/${key}`} name={t("Remove")} small effect="draft" onPress={() => onRules(rules.filter((x) => (x.key ?? x.path) !== key))} />}
+            {!known && <Button id={`${id}/remove/${part(key)}`} name={t("Remove")} small effect="draft" onPress={() => onRules(rules.filter((x) => (x.key ?? x.path) !== key))} />}
           </div>
         );
       })}
@@ -111,7 +114,7 @@ export function SignInChoice({ id, value, onChange, field }: { id: string; value
         <>
           {data.listed && data.groups.length > 0 && (
             <div className="row public-groups">
-              {data.groups.map((g) => <Switch key={g} id={`${id}/group/${g}`} name={g} on={chosen.includes(g.toLowerCase())}
+              {data.groups.map((g) => <Switch key={g} id={`${id}/group/${part(g)}`} name={g} on={chosen.includes(g.toLowerCase())}
                 onChange={(on) => type((on ? [...chosen, g.toLowerCase()] : chosen.filter((x) => x !== g.toLowerCase())).join(", "))} />)}
             </div>
           )}
@@ -132,16 +135,20 @@ export function SignInDefault({ id, limited, value, onChange, field }: { id: str
   return <SignInChoice id={id} value={shown} onChange={onChange} field={field} />;
 }
 
-export function Preflight({ checks, testid }: { checks: Check[]; testid: string }) {
+export function Preflight({ id, checks, testid }: { id: string; checks: Check[]; testid: string }) {
   const t = useT();
   return (
     <div className="stack small" data-testid={testid}>
-      {checks.map((c) => (
-        <div key={c.id}>
-          <div className="row between"><span>{c.text}</span><Pill state={c.ok ? "ok" : c.blocking ? "failed" : "warning"}>{c.ok ? t("passed") : c.blocking ? t("failed") : t("check")}</Pill></div>
-          {!c.ok && c.todo && <span className="muted">{c.todo}</span>}
-        </div>
-      ))}
+      {checks.map((c) => {
+        const word = c.ok ? t("passed") : c.blocking ? t("failed") : t("check");
+        const todo = !c.ok && c.todo ? c.todo : "";
+        return (
+          <Text key={c.id} id={`${id}/${part(c.id)}`} name={c.text} value={[c.text, word, todo].filter(Boolean).join(" ")}>
+            <div className="row between"><span>{c.text}</span><Pill state={c.ok ? "ok" : c.blocking ? "failed" : "warning"}>{word}</Pill></div>
+            {todo && <span className="muted">{todo}</span>}
+          </Text>
+        );
+      })}
     </div>
   );
 }

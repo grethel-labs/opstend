@@ -103,3 +103,93 @@ test("the emergency path is built from elements; approving and switching are for
     expect(result).toMatchObject({ ok: false });
   }
 });
+
+const texts = async (page: Page, under: string) => {
+  await page.evaluate(() => window.page!.ready());
+  return page.evaluate((under) => window.page!.index().filter((e) => e.kind === "text" && e.id.startsWith(under)).map((e) => ({ id: e.id, value: e.value ?? "" })), under);
+};
+const said = async (page: Page, under: string) => (await texts(page, under)).map((e) => e.value).join(" | ");
+type Row = Record<string, unknown> & { hostname: string; status: Record<string, unknown> };
+const publications = (page: Page, change: (row: Row) => void) => page.route("**/api/publications", async (route) => {
+  if (route.request().method() !== "GET") return route.fallback();
+  const rows = await (await route.fetch()).json() as Row[];
+  rows.filter((r) => r.hostname === "status.workshop.example").forEach(change);
+  await route.fulfill({ json: rows });
+});
+
+test("what is wrong with a published name can be read from the page", async ({ page }) => {
+  await publications(page, (row) => {
+    Object.assign(row, { upstream_https: true, upstream_trust: null, undecided_paths: [{ path: "/admin", label: "Admin page" }] });
+    row.status.error = "the target closed the connection";
+  });
+  await open(page);
+  const read = await said(page, "public/entries/");
+  for (const part of ["/admin (Admin page)", "nobody has decided yet. Choose under Target", "the target closed the connection"]) expect(read).toContain(part);
+});
+
+test("what the check of a name found can be read, passed or not, and why it could not check", async ({ page }) => {
+  let fail = false;
+  await page.route("**/api/publications/preflight", (route) => fail
+    ? route.fulfill({ status: 500, json: { detail: "the resolver did not answer" } })
+    : route.fulfill({ json: { checks: [{ id: "name", ok: true, text: "A valid name.", todo: "", blocking: true }, { id: "dns", ok: false, text: "It leads nowhere.", todo: "Create a record.", blocking: false }] } }));
+  await open(page);
+  await page.getByTestId("publish").click();
+  const form = page.getByTestId("publish-form");
+  await form.locator('input[name="publish-hostname"]').fill("a.workshop.example");
+  await form.getByRole("button", { name: "Check the name" }).click();
+  await form.getByTestId("publish-preflight").waitFor();
+  const read = await said(page, "public/publish/");
+  for (const part of ["A valid name. passed", "It leads nowhere. check Create a record."]) expect(read).toContain(part);
+  fail = true;
+  await form.getByRole("button", { name: "Check the name" }).click();
+  await expect(form.getByRole("alert")).toBeVisible();
+  expect(await said(page, "public/publish/")).toContain("the resolver did not answer");
+});
+
+test("what the settings and the emergency path warn about can be read", async ({ page }) => {
+  await page.route("**/api/public-entry", async (route) => route.fulfill({ json: { ...await (await route.fetch()).json(), stale: true } }));
+  await page.route("**/api/workloads/kuma/emergency", (route) => route.fulfill({ json: {
+    applies: true, on: false, supported: false, reason: "This gateway is too old for it.", active: true, since: "2026-12-01T00:00:00+00:00", count: 3, to: [],
+    apps: [], providers: [], waiting: [], last_recovery_minutes: null,
+  } }));
+  await open(page);
+  expect(await said(page, "public/setting/")).toContain("does not serve what is stored yet");
+  await page.goto("/#/apps/kuma");
+  await page.getByTestId("emergency").waitFor();
+  const read = await said(page, "public/emergency/");
+  for (const part of ["This gateway is too old for it.", "Switched off for every application.", "3 requests answered by a provider"]) expect(read).toContain(part);
+});
+
+test("a rule for a path, stored or wanted by the adapter, is found and worked by its id", async ({ page }) => {
+  await publications(page, (row) => Object.assign(row, { paths: [{ path: "/admin/x", mode: "open" }], undecided_paths: [{ path: "/setup", label: "Setup page" }] }));
+  await open(page);
+  await page.getByTestId("entry-status.workshop.example").getByRole("button", { name: "Paths" }).click();
+  await page.getByTestId("change-paths").waitFor();
+  const found = await index(page);
+  expect(new Set(found.map((e) => e.id)).size).toBe(found.length);
+  const rules = found.filter((e) => e.kind === "choice" && e.id.includes("/change-paths/mode/"));
+  expect(rules.map((e) => e.name).sort()).toEqual(["What happens at /admin/x", "What happens at /setup"]);
+  // Every id is a path of short names: a path of a rule is one name in it, not several.
+  for (const e of found) expect(e.id).not.toMatch(/\/\/|\/admin\/x/);
+  const stored = rules.find((e) => e.name.endsWith("/admin/x"))!;
+  expect(await page.evaluate((id) => window.page!.invoke(id, "select", "blocked"), stored.id)).toMatchObject({ ok: true });
+  await expect(page.getByLabel("What happens at /admin/x")).toHaveValue("blocked");
+});
+
+test("who may open a name is asked under the same field names as before", async ({ page }) => {
+  await open(page);
+  const entry = page.getByTestId("entry-push.workshop.example");
+  await entry.getByRole("button", { name: "Access" }).click();
+  await expect(entry.locator('input[name^="access-"][name$="-mode"]')).toHaveCount(2);
+});
+
+test("the arrows of the way are seen in every entry, the last one too", async ({ page }) => {
+  await open(page);
+  for (const name of ["entry-push.workshop.example", "entry-status.workshop.example"]) {
+    const entry = page.getByTestId(name);
+    await entry.scrollIntoViewIfNeeded();
+    const arrows = entry.locator(".flow-right[data-drawn] path");
+    await expect(arrows.first()).toBeAttached();
+    for (const stroke of await arrows.evaluateAll((all) => all.map((path) => getComputedStyle(path).stroke))) expect(stroke, name).not.toBe("rgba(0, 0, 0, 0)");
+  }
+});

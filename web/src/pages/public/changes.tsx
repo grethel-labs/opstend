@@ -55,7 +55,7 @@ export function ChangeAccess({ id, row, start, onDone }: Props) {
       prepare={() => start(() => api.put<Job>(`/api/publications/${row.id}/access`, {
         access: after, open_to_everyone: layer4 && !limited && openChoice, admin_port_ok: admin && adminChoice,
       }))}>
-      <AccessChoice id={id} field={`access-${row.id}`} limited={limited} onLimited={setLimited} ranges={ranges} onRanges={setRanges} rangesExample="198.51.100.0/24, 10.213.0.0/24"
+      <AccessChoice id={id} field={`access-${row.id}`} radio={`access-${row.id}-mode`} limited={limited} onLimited={setLimited} ranges={ranges} onRanges={setRanges} rangesExample="198.51.100.0/24, 10.213.0.0/24"
         open={layer4 ? { on: openChoice, set: setOpenChoice } : null} admin={admin ? { on: adminChoice, set: setAdminChoice, port } : null} />
       <div className="stack small" data-testid="access-before-after">
         <span>{t("Before: {who}", { who: who(row.access) })}</span>

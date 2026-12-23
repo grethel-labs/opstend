@@ -6,6 +6,7 @@ import { Button, Choice, Field, Link, List, Section, type ActionResult } from ".
 import { useCan, useData, useT } from "../../lib";
 import { PublicEntryLine } from "./line";
 import { PublishDialog } from "./publish";
+import { Warning } from "./words";
 import { words, type Entry, type EntryState, type PublicEntryRow, type Start } from "./types";
 
 /** Every public entry of the fleet; shown on the network page and in the settings. */
@@ -77,8 +78,8 @@ export function PublicEntrySettings() {
               {(e) => <EntryNode entry={e} isAdmin={isAdmin} start={flow.start} />}
             </List>
           )}
-          {data.stale && data.provider === "managed" && <div className="banner warn small">{t("The entry does not serve what is stored yet. OpsTend brings it up to date by itself; you can also do it now.")}</div>}
-          {note && <div className="banner warn small" role="alert">{note}</div>}
+          {data.stale && data.provider === "managed" && <Warning id="public/setting/stale" name={t("Public access")} said={t("The entry does not serve what is stored yet. OpsTend brings it up to date by itself; you can also do it now.")} />}
+          {note && <Warning id="public/setting/problem" name={t("That did not work")} said={note} alert />}
           <div className="row public-actions">
             {data.provider === "managed" && canAct && <Button id="public/setting/apply" name={t("Check and load the configuration again")} effect="change" call="POST /api/public-entry/apply" onPress={() => flow.start(() => api.post<Job>("/api/public-entry/apply"))} />}
             {data.provider === "none" && isAdmin && <Button id="public/setting/external" name={t("I run a reverse proxy myself")} effect="change" call="PUT /api/public-entry/external" onPress={() => external(true)} />}
