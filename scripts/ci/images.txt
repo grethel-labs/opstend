@@ -1,0 +1,10 @@
+# The docker.io images the tests on a real host run, each with the digest of its amd64
+# manifest. scripts/ci/test-registry.sh keeps them in a registry on the runner, so that
+# no test asks Docker Hub (issue #685). A new image or version goes here too; tests/
+# test_ci.py compares the list with what the code names.
+docker.io/library/caddy:2.11.9-alpine sha256:fc9cbc100585871d18d4e451cca7021785c90a7006087427ae5ceb3e4efe6424
+docker.io/traefik/whoami:v1.11 sha256:4f90b33ddca9c4d4f06527070d6e503b16d71016edea036842be2a84e60c91cb
+docker.io/curlimages/curl:8.16.0 sha256:5a91ea0c9c3ee27b4abe657b68cf6bf0676afa13b236b3bda34283cb3924d4f6
+docker.io/ubuntu/squid:6.6-24.04_edge sha256:d588976774988e439af518940316004280dec80772c19af1cc33ae39afa5d2eb
+docker.io/library/haproxy:3.2.28-alpine sha256:dd5340fef0abf70f93ca70a5ee34de0463aed10e014491d70451401a6c90574b
+docker.io/aquasec/trivy:0.76.2 sha256:6fa071ef8daa2e58b90cbf1710bedca91adbb3bf98693533226f442035b836a6
