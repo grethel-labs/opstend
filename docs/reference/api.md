@@ -3209,14 +3209,17 @@ Role: **viewer**.
 ### `POST /api/workloads/{workload_id}/reviews`
 
 Review the version offered now, also under the rules `ask` and `automatic`: on a
-copy of the data, without changing the application. Returns the job. 409 when this
-version is reviewed already, 404 when nothing is offered.
+copy of the data, without changing the application. A version whose review was
+cancelled is reviewed again this way; `review` (its id) picks it when more than
+one version is offered. Returns the job. 409 when this version is reviewed already,
+404 when nothing (or not this one) is offered.
 
 Role: **operator**.
 
 | Parameter | In | Type | Required |
 | --- | --- | --- | --- |
 | `workload_id` | path | string | yes |
+| `review` | query | string |  |
 
 ### `GET /api/workloads/{workload_id}/reviews/{review_id}`
 

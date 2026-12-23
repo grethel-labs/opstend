@@ -47,3 +47,22 @@ test("a review that adapted the adapter shows the change as a diff", async ({ pa
   await page.goto("/#/apps/ai/updates/ai%3A1.7.0");
   await expect(page.getByTestId("adapter-diff")).toContainText("+ PORT=8081");
 });
+
+test("a cancelled review of a version still offered is started again", async ({ page }) => {
+  const asked: string[] = [];
+  await api(page, review({ state: "cancelled", job: null, scheduled_for: null }));
+  await page.route("**/api/workloads/ai/updates", (route) => route.fulfill({ json: { cancelled: [{ review: "ai:1.7.0", version: "1.7.0" }] } }));
+  await page.route("**/api/workloads/ai/reviews?*", (route) => { asked.push(new URL(route.request().url()).searchParams.get("review")!); return route.fulfill({ json: { job: "job2" } }); });
+  await page.goto("/#/apps/ai/updates/ai%3A1.7.0");
+  await expect(page.getByTestId("review-cancelled")).toContainText("Zorec does not review it again by itself.");
+  await page.getByRole("button", { name: "Review again" }).click();
+  await expect.poll(() => asked).toEqual(["ai:1.7.0"]);
+});
+
+test("a cancelled review of a version no longer offered has nothing to start", async ({ page }) => {
+  await api(page, review({ state: "cancelled", job: null, scheduled_for: null }));
+  await page.route("**/api/workloads/ai/updates", (route) => route.fulfill({ json: { cancelled: [] } }));
+  await page.goto("/#/apps/ai/updates/ai%3A1.7.0");
+  await expect(page.getByRole("heading", { name: /Zorec's report/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Review again" })).toHaveCount(0);
+});

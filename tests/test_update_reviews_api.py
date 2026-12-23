@@ -220,3 +220,53 @@ def test_a_job_that_cannot_be_planned_is_a_conflict_not_an_error(demo, monkeypat
     monkeypatch.setattr(rt.engine, "start_at", running)
     r = client.post(f"/api/workloads/{APP}/reviews/{review.id}/plan", json={"action": "now"})
     assert r.status_code == 409
+
+
+def _cancelled(rt, client):
+    """A passed review with its takeover scheduled, then cancelled by a person."""
+    review = started(rt, client)
+    job = _takeover(rt, client, review)
+    assert client.post(f"/api/workloads/{APP}/reviews/{review.id}/cancel").status_code == 200
+    return review, job
+
+
+def _offered(client):
+    return client.get(f"/api/workloads/{APP}/updates").json()["cancelled"]
+
+
+def test_a_cancelled_review_is_named_and_started_again_from_the_page(demo):
+    rt, client = demo
+    review, _ = _cancelled(rt, client)
+    assert _offered(client) == [{"review": review.id, "version": review.to_version}]
+    r = client.post(f"/api/workloads/{APP}/reviews", params={"review": review.id})
+    assert r.status_code == 200, r.text
+    again = wait_for(lambda: (x := store.open_review(rt.store, APP)) and x.state == "passed" and x)
+    assert again.id == review.id
+    assert _offered(client) == []
+
+
+def test_the_takeover_cancelled_before_does_not_count_for_the_review_made_again(demo):
+    rt, client = demo
+    review, old = _cancelled(rt, client)
+    client.post(f"/api/workloads/{APP}/reviews", params={"review": review.id})
+    wait_for(lambda: (x := store.open_review(rt.store, APP)) and x.state == "passed")
+    client.portal.call(rt.reviews.follow)
+    after = store.get(rt.store, review.id)
+    assert after.state == "passed", after.reasons
+    new = _takeover(rt, client, after)
+    assert new.id != old.id and store.get(rt.store, review.id).job == new.id
+
+
+def test_only_an_offered_version_is_started_again(demo):
+    rt, client = demo
+    review, _ = _cancelled(rt, client)
+    r = client.post(f"/api/workloads/{APP}/reviews", params={"review": f"{APP}:0123456789ab"})
+    assert r.status_code == 404
+    assert store.get(rt.store, review.id).state == "cancelled"
+
+
+def test_nothing_is_named_while_no_review_is_cancelled(demo):
+    rt, client = demo
+    assert _offered(client) == []
+    started(rt, client)
+    assert _offered(client) == []

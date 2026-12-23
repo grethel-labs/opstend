@@ -2,6 +2,7 @@ import { useState } from "react";
 import { api } from "../api";
 import { Card, Empty, Pill } from "./ui";
 import { Icon } from "./Icon";
+import { ReviewAgain, type CancelledReview } from "./ReviewAgain";
 import type { UpdateOptions } from "../shop/types";
 import { UpdateRuleChoice } from "../shop/UpdateRule";
 import { href, useData, useT, useLang, when } from "../lib";
@@ -29,7 +30,7 @@ export type AdapterOffer = {
   asks: boolean; fixes_only: boolean; blocked: string; failed: Failed | null;
 };
 export type Versions = {
-  workload: string; name: string; policy: "autonomous" | "automatic" | "ask" | "off"; options?: UpdateOptions; review?: string | null; review_note?: string; checked_at: string | null; error: string; items: VersionItem[]; adapter: AdapterOffer | null;
+  workload: string; name: string; policy: "autonomous" | "automatic" | "ask" | "off"; options?: UpdateOptions; review?: string | null; cancelled?: CancelledReview[]; review_note?: string; checked_at: string | null; error: string; items: VersionItem[]; adapter: AdapterOffer | null;
   advisories?: Advisory[]; advisory_problems?: { service: string; text: string }[];
 };
 
@@ -70,7 +71,7 @@ export function VersionLine({ item }: { item: VersionItem }) {
 export function AppVersions({ workload, canAct, onAction }: { workload: string; canAct: boolean; onAction: (action: string, extra?: Record<string, unknown>) => void }) {
   const t = useT();
   const lang = useLang();
-  const { data, reload } = useData<Versions>(`/api/workloads/${workload}/updates`);
+  const { data, reload } = useData<Versions>(`/api/workloads/${workload}/updates`, ["job", "workload", "update_review", "tick", "incidents", "event"]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   if (!data) return null;
@@ -100,6 +101,7 @@ export function AppVersions({ workload, canAct, onAction }: { workload: string; 
           onChange={(rule, options) => run(() => api.put(`/api/workloads/${workload}/update-policy`, { updates: rule, options }))} />
       )}
       {data.review && <p className="small"><a href={href(`/apps/${encodeURIComponent(workload)}/updates/${encodeURIComponent(data.review)}`)}>{t("Zorec's report")}</a></p>}
+      {data.cancelled?.map((c) => <ReviewAgain key={c.review} workload={workload} cancelled={c} canAct={canAct} onStarted={reload} />)}
       {error && <div className="banner warn small">{error}</div>}
       {data.error && <div className="banner warn small">{t("Not every version could be looked up: {error}", { error: data.error })}</div>}
       <Advisories data={data} />

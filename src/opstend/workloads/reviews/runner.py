@@ -270,16 +270,21 @@ class Reviews:
 
     # -- following the takeover --------------------------------------------------------
 
-    def _job(self, rid: str) -> Job | None:
+    def _job(self, review: UpdateReview) -> Job | None:
+        """The newest takeover job of this review. A review made again after a cancel
+        keeps its id: the jobs from before it are not its own."""
+        since = datetime.fromisoformat(review.created_at)
         found = [
             Job.model_validate(d)
             for d in self.rt.store.list("job")
-            if d.get("idempotency_key") == takeover_key(rid)
+            if d.get("idempotency_key") == takeover_key(review.id)
         ]
-        return max(found, key=lambda j: j.created_at, default=None)
+        return max(
+            (j for j in found if j.created_at >= since), key=lambda j: j.created_at, default=None
+        )
 
     async def _cancel(self, review: UpdateReview, why: str) -> None:
-        job = self._job(review.id)
+        job = self._job(review)
         if job is not None and job.state in (JobState.AWAITING_APPROVAL, JobState.SCHEDULED):
             await self.rt.engine.withdraw(job.id, why)
         task = self.tasks.pop(review.id, None)
@@ -303,7 +308,7 @@ class Reviews:
                 # The rule was switched away: what the policy scheduled by it does not run.
                 # A review a person started (under any rule), or a takeover a person
                 # moved, stays theirs.
-                job = self._job(review.id)
+                job = self._job(review)
                 if (
                     job is not None
                     and (job.approved_by is None or job.by_policy)
@@ -317,7 +322,7 @@ class Reviews:
                 await self._follow_takeover(review)
 
     async def _follow_takeover(self, review: UpdateReview) -> None:
-        job = self._job(review.id)
+        job = self._job(review)
         if job is None:
             level = Autonomy(
                 self.rt.governor.policy.autonomy.get(category_of(review), Autonomy.PROPOSE)
@@ -371,9 +376,10 @@ class BadTime(ValueError):
     """The chosen time cannot be used (HTTP 422)."""
 
 
-def offer_params(rt: Runtime, w: Workload) -> dict[str, Any] | None:
-    """What a review of the version offered now would review, as the job's parameters;
-    None when nothing is offered. The same offer self-management reviews."""
+def offers(rt: Runtime, w: Workload) -> list[dict[str, Any]]:
+    """What a review of the versions offered now would review, as the job's parameters;
+    beside an adapter update, image updates it does not cover are one of their own. The
+    same offers self-management reviews."""
     from opstend.selfmanage import autonomous
     from opstend.workloads.updates import AppUpdates
 
@@ -382,8 +388,11 @@ def offer_params(rt: Runtime, w: Workload) -> dict[str, Any] | None:
     offered, steps_ = rt.adapter_update(w)
     item = {"offer": offered, "steps": steps_} if offered is not None else None
     wanted = autonomous.propose(w, news, item, [], str)
-    start = next((p for p in wanted if p.steps and p.steps[0].action == "app.update.review"), None)
-    return dict(start.steps[0].params) if start else None
+    return [
+        dict(p.steps[0].params)
+        for p in wanted
+        if p.steps and p.steps[0].action == "app.update.review"
+    ]
 
 
 def _when(rt: Runtime, at: str | None) -> datetime:
@@ -408,9 +417,12 @@ class Planning:
     def __init__(self, rt: Runtime, reviews: Reviews) -> None:
         self.rt, self.reviews = rt, reviews
 
-    async def start(self, w: Workload, actor: str, *, approve: bool = True) -> Job:
-        """`approve` False (an AI asked): the job waits for a person's approval."""
-        p = offer_params(self.rt, w)
+    async def start(
+        self, w: Workload, actor: str, *, approve: bool = True, review: str | None = None
+    ) -> Job:
+        """`approve` False (an AI asked): the job waits for a person's approval. `review`:
+        the offered version with this review id, not the first one."""
+        p = next((p for p in offers(self.rt, w) if review in (None, p["review"])), None)
         if p is None:
             raise NothingOffered(tr("No newer version is offered for this application."))
         known = store.get(self.rt.store, p["review"])
@@ -444,7 +456,7 @@ class Planning:
                              detail={"review": review.id, "action": "cancel"})  # fmt: skip
 
     def _open_job(self, review: UpdateReview) -> Job | None:
-        job = self.reviews._job(review.id)
+        job = self.reviews._job(review)
         if job is None or job.state not in (JobState.AWAITING_APPROVAL, JobState.SCHEDULED):
             return None
         return job
