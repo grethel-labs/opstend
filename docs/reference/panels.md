@@ -154,7 +154,7 @@ the table stays for looking things up.
 `name`, `note`, `by` and `when` name columns of the table (or its `key`). A drawing shows
 the first 30 rows; the table has all of them.
 
-**Which OpsTend reads it.** A file that uses `id` or `draw` needs OpsTend 1.119.0 or newer:
+**Which OpsTend reads it.** A file that uses `id` or `draw` needs OpsTend 1.121.0 or newer:
 earlier versions read adapter files strictly and refuse keys they do not know.
 `opstend panel check` says so. An adapter that is already stored in a fleet is read by an
 earlier version (for example after going back a version) without the new keys: it shows the
