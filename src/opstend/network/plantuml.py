@@ -53,6 +53,10 @@ FILL_DARK = {
     "app": "#123E63",
     "hover": "#143A3B",
 }
+# The lines that carry a colour; their pattern and their words carry the meaning. Held to the
+# tokens of the look like the fillings.
+LINE = {"slow": "#8A4B00", "vpn": "#1D4F8F", "published": "#0B7168", "vlan": "#B42318"}
+LINE_DARK = {"slow": "#FDB022", "vpn": "#8FC1FF", "published": "#2DB8A8", "vlan": "#FF8A80"}
 
 
 def hook_id(vid: str) -> str:
@@ -89,6 +93,7 @@ def render(
     roles: dict[str, str] | None = None,
 ) -> str:
     palette = FILL_DARK if dark else FILL
+    colour = LINE_DARK if dark else LINE
     lang = i18n.current.get()
     layers = layers or {"physical"}
     flagged: dict[str, str] = {}
@@ -204,22 +209,22 @@ def render(
                 vl = ",".join(str(x) for x in e.vlans[:6])
                 parts.append(f"VLAN {e.native_vlan or 1}" + (f"+{vl}" if vl else ""))
             label = " · ".join(p for p in parts if p) or e.label
-            style = "-[#C2410C,dashed]-" if slow else "--"
+            style = f"-[{colour['slow']},dashed]-" if slow else "--"
             lines.append(f"{a} {style} {b}" + (f' : "{_q(label)}"' if label else ""))
         elif e.kind == "wifi" and show_clients:
             lines.append(f'{a} .. {b} : "{_q(e.label)}"')
         elif e.kind == "vnic" and "network" in layers:
             continue  # guests sit inside their host
         elif e.kind == "vpn" and "access" in layers:
-            lines.append(f'{a} -[#7C3AED,dashed]- {b} : "{_q(e.label)}"')
+            lines.append(f'{a} -[{colour["vpn"]},dashed]- {b} : "{_q(e.label)}"')
         elif e.kind == "publish" and "access" in layers:
-            lines.append(f'{a} -[#0F766E]-> {b} : "{_q(e.label)}"')
+            lines.append(f'{a} -[{colour["published"]}]-> {b} : "{_q(e.label)}"')
     for ins in insights or []:
         if ins.code == "vlan-not-carried" and "network" in layers and len(ins.objects) >= 3:
             guest, _host, switch = ins.objects[:3]
             if guest in visible and switch in visible:
                 lines.append(
-                    f"{hook_id(switch)} -[#B91C1C,dotted]- {hook_id(guest)} : "
+                    f"{hook_id(switch)} -[{colour['vlan']},dotted]- {hook_id(guest)} : "
                     f'"{_q(ins.fix["summary"] if ins.fix else ins.title)}"'
                 )
     lines.append("@enduml")

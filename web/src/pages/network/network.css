@@ -8,11 +8,15 @@
 .map-fill.critical { background: var(--look-bad-soft); }
 .map-fill.maintenance { background: var(--look-info-soft); }
 .map-fill.unknown { background: var(--look-idle-soft); }
-.map-line { width: 28px; border-top: 3px solid var(--look-fg); }
+.map-line { --line: var(--look-fg); width: 28px; border-top: 3px solid var(--line); }
+.map-line.slow { --line: var(--look-warn); }
+.map-line.vpn { --line: var(--look-info); }
+.map-line.published { --line: var(--look-accent); }
+.map-line.vlan { --line: var(--look-bad); }
 .map-line.dashed { border-top-style: dashed; }
 .map-line.dotted { border-top-style: dotted; }
 .map-line.arrow { position: relative; }
-.map-line.arrow::after { content: ""; position: absolute; right: -2px; top: -6px; border: 4.5px solid transparent; border-left-color: var(--look-fg); }
+.map-line.arrow::after { content: ""; position: absolute; right: -2px; top: -6px; border: 4.5px solid transparent; border-left-color: var(--line); }
 .network-line { align-items: flex-end; }
 .network-line > .ask-for { flex: 1 1 220px; }
 [data-el="network/findings/list"] .line, [data-el="network/tunnels/list"] .line, [data-el="network/sources/list"] .line { display: block; padding: 0; }

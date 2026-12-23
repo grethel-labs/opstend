@@ -84,7 +84,18 @@ test("every node of the map is an element with its own actions", async ({ page }
 test("the map has a legend that says states and lines in words", async ({ page }) => {
   await map(page);
   const legend = page.locator('[data-el="network/legend"]');
-  for (const word of ["fine", "notice", "problem", "slow", "VPN", "published"]) await expect(legend).toContainText(word);
+  for (const word of ["fine", "notice", "problem", "slow", "VPN", "published", "Wi-Fi"]) await expect(legend).toContainText(word);
+  // Each coloured line of the legend has the colour the map draws it with.
+  for (const [line, token] of [["slow", "warn"], ["vpn", "info"], ["published", "accent"], ["vlan", "bad"]]) {
+    const [drawn, wanted] = await legend.locator(`.map-line.${line}`).evaluate((el, name) => {
+      const probe = document.body.appendChild(document.createElement("i"));
+      probe.style.color = `var(--look-${name})`;
+      const colour = getComputedStyle(probe).color;
+      probe.remove();
+      return [getComputedStyle(el).borderTopColor, colour];
+    }, token);
+    expect(drawn, line).toBe(wanted);
+  }
 });
 
 const KINDS = ["important", "edited", "missing", "problem", "new", "done"] as const;

@@ -48,9 +48,11 @@ export function TopologyView() {
 function Legend({ roles }: { roles: boolean }) {
   const t = useT();
   const states = [["ok", t("fine")], ["warning", t("notice")], ["critical", t("problem")], ["maintenance", t("Maintenance")], ["unknown", t("Unknown")]];
+  // The pattern and the word say what a line is; the colour only repeats it.
   const lines = [
-    ["solid", t("Cable")], ["dashed", t("slow: 100 Mbit/s or less (dashed)")], ["dashed", t("VPN tunnel (dashed)")],
-    ["solid arrow", t("published: reachable through the entry (arrow)")], ["dotted", t("VLAN not carried (dotted)")],
+    ["solid", t("Cable")], ["dashed slow", t("slow: 100 Mbit/s or less (dashed)")], ["dotted", t("Wi-Fi (dotted)")],
+    ["dashed vpn", t("VPN tunnel (dashed)")], ["solid arrow published", t("published: reachable through the entry (arrow)")],
+    ["dotted vlan", t("VLAN not carried (dotted)")],
   ];
   return (
     <Section id="network/legend-box" name={t("Legend")}>

@@ -54,7 +54,7 @@ export function PathCheck({ data }: { data: NetworkData }) {
             {result.known === false
               ? <State tone="plain">{t("cannot be checked")}</State>
               : <State tone={result.reachable ? "ok" : "bad"}>{result.reachable ? t("reachable") : t("not reachable")}</State>}
-            <ol className="steps">{result.steps.map((s, i) => <li key={s}><span className={`dot ${result.known === false ? "" : result.reachable || i < result.steps.length - 1 ? "done" : "failed"}`}>{i + 1}</span><div>{s}</div></li>)}</ol>
+            <ol className="steps">{result.steps.map((s, i) => <li key={`${i} ${s}`}><span className={`dot ${result.known === false ? "" : result.reachable || i < result.steps.length - 1 ? "done" : "failed"}`}>{i + 1}</span><div>{s}</div></li>)}</ol>
           </div>
         )}
       </Section>

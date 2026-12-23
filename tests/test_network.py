@@ -168,7 +168,7 @@ def test_plantuml_has_hooks_and_marks_problems():
     assert src.startswith("@startuml") and src.endswith("@enduml")
     assert "@hook #unifi_sw alias:unifi_sw" in src
     assert plantuml.FILL["critical"] in src  # flagged switch
-    assert "-[#C2410C,dashed]-" in src  # 100 Mbit link
+    assert f"-[{plantuml.LINE['slow']},dashed]-" in src  # 100 Mbit link
     assert "Allow VLAN 30" in src
     assert plantuml.hook_id("9abc") == "n_9abc"
     assert len(plantuml.hook_id("x" * 200)) <= 64
@@ -373,7 +373,36 @@ def test_a_slow_line_says_so_in_words(lang, word):
         source = plantuml.render(g, {"physical"}, analysis.analyze(g, devices))
     finally:
         i18n.current.reset(token)
-    slow = [line for line in source.split("\n") if "-[#C2410C,dashed]-" in line]
+    slow = [line for line in source.split("\n") if f"-[{plantuml.LINE['slow']},dashed]-" in line]
     assert slow and all(f"100M · {word}" in line for line in slow)
     fast = [line for line in source.split("\n") if " -- " in line]
     assert fast and not any(word in line for line in fast)
+
+
+# The kinds of line that carry a colour, and the token of the look each one takes.
+LINES = {
+    "slow": "--look-warn",
+    "vpn": "--look-info",
+    "published": "--look-accent",
+    "vlan": "--look-bad",
+}
+
+
+@pytest.mark.parametrize(
+    ("lines", "selector"),
+    [(plantuml.LINE, ":root"), (plantuml.LINE_DARK, ':root[data-theme="dark"]')],
+)
+def test_the_lines_of_the_map_take_the_colours_of_the_look(lines, selector):
+    look = tokens("look/tokens.css", selector)
+    assert {kind: colour.upper() for kind, colour in lines.items()} == {
+        kind: look[token] for kind, token in LINES.items()
+    }
+
+
+@pytest.mark.parametrize("dark", [False, True])
+def test_every_coloured_line_is_drawn_in_the_colours_of_the_scheme(dark):
+    g, devices = fixture()
+    source = plantuml.render(g, {"physical", "network"}, analysis.analyze(g, devices), dark=dark)
+    allowed = set((plantuml.LINE_DARK if dark else plantuml.LINE).values())
+    used = set(re.findall(r"-\[(#[0-9A-Fa-f]{6})", source))
+    assert used and used <= allowed
