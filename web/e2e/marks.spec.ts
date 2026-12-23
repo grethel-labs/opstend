@@ -248,17 +248,37 @@ test("with motion a part comes in and goes out with the shared times and changes
     const [name, time, before, during] = await tab.evaluate(async (w) => {
       const box = document.querySelector<HTMLElement>(`[data-move="${w}"]`)!;
       const place = [box.offsetTop, box.offsetWidth, box.offsetHeight].join();
+      // Read the moment the part starts to come in: it says so only for 600 ms, and on a busy
+      // machine the two frames `invoke` waits for can take longer.
+      const coming = new Promise<[string, unknown, string, string]>((read) => {
+        const watch = new MutationObserver(() => {
+          if (!box.dataset.enter) return;
+          watch.disconnect();
+          const [animation] = box.getAnimations() as CSSAnimation[];
+          read([animation.animationName, animation.effect!.getTiming().duration, place, [box.offsetTop, box.offsetWidth, box.offsetHeight].join()]);
+        });
+        watch.observe(box, { attributes: true, attributeFilter: ["data-enter"] });
+      });
       await page.invoke(`moves/${w}`, "come");
-      while (!box.dataset.enter) await new Promise(requestAnimationFrame);
-      const [animation] = box.getAnimations() as CSSAnimation[];
-      return [animation.animationName, animation.effect!.getTiming().duration, place, [box.offsetTop, box.offsetWidth, box.offsetHeight].join()];
+      return coming;
     }, what);
     expect([time, during], String(name)).toEqual([ms, before]);
   }
+  // It goes out while it is still coming in: sent out the moment it starts to, however slow the machine.
   const gone = await tab.evaluate(async () => {
-    const start = performance.now();
-    const going = page.invoke("moves/sheet", "go");
-    const left = document.querySelector<HTMLElement>('[data-move="sheet"]')!.dataset.leave;
+    const box = document.querySelector<HTMLElement>('[data-move="sheet"]')!;
+    const sent = new Promise<{ left: string | undefined; start: number; going: Promise<unknown> }>((read) => {
+      const watch = new MutationObserver(() => {
+        if (!box.dataset.enter) return;
+        watch.disconnect();
+        const start = performance.now();
+        const going = page.invoke("moves/sheet", "go");
+        read({ left: box.dataset.leave, start, going });
+      });
+      watch.observe(box, { attributes: true, attributeFilter: ["data-enter"] });
+    });
+    await page.invoke("moves/sheet", "come");
+    const { left, start, going } = await sent;
     await going;
     return [left, performance.now() - start >= 115];
   });
@@ -269,11 +289,17 @@ test("with motion a part comes in and goes out with the shared times and changes
 test("a page of more than 6,000 elements changes without a transition", async ({ page: tab }) => {
   await tab.emulateMedia({ reducedMotion: "no-preference" });
   await open(tab);
+  // Whether the part said it comes in, noted when it says so: it takes that back after 600 ms.
   const comes = (what: string) => tab.evaluate(async (w) => {
+    const box = document.querySelector<HTMLElement>(`[data-move="${w}"]`)!;
+    let said: string | null = null;
+    const watch = new MutationObserver(() => { said = box.dataset.enter ?? said; });
+    watch.observe(box, { attributes: true, attributeFilter: ["data-enter"] });
     await page.invoke(`moves/${w}`, "come");
     await new Promise(requestAnimationFrame);
     await new Promise(requestAnimationFrame);
-    return document.querySelector<HTMLElement>(`[data-move="${w}"]`)!.dataset.enter ?? null;
+    watch.disconnect();
+    return said;
   }, what);
   expect(await comes("page")).toBe("page");
   await quiet(tab);
