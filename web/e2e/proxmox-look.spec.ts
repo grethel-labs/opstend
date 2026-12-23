@@ -65,7 +65,8 @@ test("joining nodes is checked first, and only a person sends the passwords", as
 
 test("a rule of the firewall is added through a preview", async ({ page }) => {
   const sent = await open(page, [joined]);
-  await expect(page.locator('[data-el="pve-firewall-home/rules"]')).toContainText("port 22");
+  await expect(page.locator('[data-el="pve-firewall-home/rules"]')).toContainText("1. in ACCEPT tcp port 22  # ssh");
+  expect(await page.evaluate(async () => { await window.page!.ready(); return window.page!.find("pve-firewall-home/rules/0")?.name; })).toContain("1. in ACCEPT");
   // folded away: the form is not in the index, and nothing can be prepared from it unseen
   const unseen = await page.evaluate(async () => {
     await window.page!.ready();

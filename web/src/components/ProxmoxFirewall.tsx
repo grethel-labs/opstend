@@ -107,10 +107,11 @@ export function ProxmoxFirewall({ cluster, name }: { cluster: string; name: stri
               <Button id={`${id}/preview`} name={t("Preview")} effect="change" call={call} disabled={(nothing && t("Choose what changes first.")) || (flow.busy && t("Loading …"))} onPress={() => forFirst(change())} />
             </div>
             {first && <Text id={`${id}/first`} name={t("The first time")}><p className="small muted">{t("The first time, OpsTend keeps the web interface and its own ports open and the host turns the firewall off again by itself unless you or OpsTend confirm in time. Who confirms is chosen in the next step.")}</p></Text>}
+            {/* numbered: of the rules of a firewall, the first that fits decides */}
             {current.rules.length > 0 && (
-              <List id={`${id}/rules`} name={t("Rules of {name}", { name: levelName(current) })} items={current.rules.map((r, i) => ({ ...r, i }))} idOf={(r) => String(r.i)}
-                nameOf={(r) => `${ruleText(r)}${r.comment ? `  # ${r.comment}` : ""}${r.enable === 0 ? ` (${t("off")})` : ""}`}>
-                {(r) => <span className="mono">{ruleText(r)}{r.comment ? `  # ${r.comment}` : ""}{r.enable === 0 ? ` (${t("off")})` : ""}</span>}
+              <List id={`${id}/rules`} name={t("Rules of {name}", { name: levelName(current) })} items={current.rules.map((r, i) => ({ i, line: `${i + 1}. ${ruleText(r)}${r.comment ? `  # ${r.comment}` : ""}${r.enable === 0 ? ` (${t("off")})` : ""}` }))}
+                idOf={(r) => String(r.i)} nameOf={(r) => r.line}>
+                {(r) => <span className="mono">{r.line}</span>}
               </List>
             )}
             {/* what is folded away is not on the page: Zorec opens it first, and nobody adds a rule unseen */}
