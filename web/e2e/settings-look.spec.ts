@@ -74,20 +74,24 @@ test("values that are read are in the index: the state, the risk and the reboot 
   expect(await value("automation/security/risk")).toContain("a flaw that attackers already use");
 });
 
-test("the token of the channel is typed by a person, sent apart, and never shown to Zorec", async ({ page: tab }) => {
-  await settled(tab, "/settings?tab=notifications");
-  let sent: { changes: Record<string, unknown>; secrets: Record<string, string> } | null = null;
-  // Answered here: nothing is prepared on the demo the other tests share.
-  await tab.route("**/api/settings/changes", (route) => { sent = route.request().postDataJSON(); return route.fulfill({ status: 409, json: { detail: "Nothing would change." } }); });
-  await tab.locator('input[name="notifications-token"]').fill("not-a-real-token");
-  const band = tab.getByRole("region", { name: "Unsaved changes" });
-  await expect(band).toContainText("1 change, not saved");
-  expect(await tab.evaluate(async () => { await page.ready(); return JSON.stringify(page.index()); })).not.toContain("not-a-real-token");
-  await band.getByRole("button", { name: "Save", exact: true }).click();
-  await expect(band).toContainText("Nothing would change.");
-  expect(sent!.secrets).toEqual({ "notifications/token": "not-a-real-token" });
-  expect(JSON.stringify(sent!.changes)).not.toContain("not-a-real-token");
-  await expect(tab.locator('input[name="notifications-token"]')).toHaveValue("not-a-real-token");
+test.describe("with the answer given here", () => {
+  test.use({ serviceWorkers: "block" }); // what it fetches cannot be answered by a test in every browser
+
+  test("the token of the channel is typed by a person, sent apart, and never shown to Zorec", async ({ page: tab }) => {
+    await settled(tab, "/settings?tab=notifications");
+    let sent: { changes: Record<string, unknown>; secrets: Record<string, string> } | null = null;
+    // Answered here: nothing is prepared on the demo the other tests share.
+    await tab.route("**/api/settings/changes", (route) => { sent = route.request().postDataJSON(); return route.fulfill({ status: 409, json: { detail: "Nothing would change." } }); });
+    await tab.locator('input[name="notifications-token"]').fill("not-a-real-token");
+    const band = tab.getByRole("region", { name: "Unsaved changes" });
+    await expect(band).toContainText("1 change, not saved");
+    expect(await tab.evaluate(async () => { await page.ready(); return JSON.stringify(page.index()); })).not.toContain("not-a-real-token");
+    await band.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(band).toContainText("Nothing would change.");
+    expect(sent!.secrets).toEqual({ "notifications/token": "not-a-real-token" });
+    expect(JSON.stringify(sent!.changes)).not.toContain("not-a-real-token");
+    await expect(tab.locator('input[name="notifications-token"]')).toHaveValue("not-a-real-token");
+  });
 });
 
 test("the address of the app says which one it would be", async ({ page: tab }) => {
