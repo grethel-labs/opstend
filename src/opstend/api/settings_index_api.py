@@ -47,6 +47,13 @@ def may_read(job: Job, request: Request, s: Any) -> bool:
     return not ai and RANK[Role(s.role)] >= settings_change.readers(job)
 
 
+async def prepared(rt: Runtime, changes: list[Change], user: str, **how: Any) -> Job:
+    try:
+        return await settings_change.prepare(rt, changes, user, **how)
+    except Refused as exc:
+        raise HTTPException(exc.status, str(exc)) from exc
+
+
 async def answer(
     rt: Runtime,
     request: Request,
@@ -55,10 +62,12 @@ async def answer(
     shown: Callable[[], Any],
     *,
     reviewed: tuple[str, ...] = (),
+    read_at: str = "",
 ) -> Any:
     """What an earlier `PUT` of settings answers. `202` in its old form with the values that
     still hold, `job` (the job that waits for approval) and its address in `Location`; in
-    `Content-Location` where to read the values later, if the path can be read. `200` when
+    `Content-Location` where to read the values later, if the path can be read (`read_at`:
+    where instead). `200` when
     nothing waits: everything was so already, or held at once (`Setting.at_once`).
     """
     person = in_person(request, s)
@@ -70,12 +79,12 @@ async def answer(
         if reviewed:
             await first_steps.mark_reviewed(rt, *reviewed)
         return shown()
-    job = await settings_change.prepare(rt, changes, s.user, in_person=person, reviewed=reviewed)
+    job = await prepared(rt, changes, s.user, in_person=person, reviewed=reviewed)
     body, headers = i18n.localize(shown()), {"Location": f"/api/jobs/{job.id}"}
     if isinstance(body, dict):
         body = {**body, "job": _shown(job)}
-    if _can_be_read(request):
-        headers["Content-Location"] = request.url.path
+    if read_at or _can_be_read(request):
+        headers["Content-Location"] = read_at or request.url.path
     return JSONResponse(body, status_code=202, headers=headers)
 
 
@@ -98,13 +107,14 @@ async def replace(
     subject: str = "",
     secrets: dict[str, str] | None = None,
     reviewed: tuple[str, ...] = (),
+    read_at: str = "",
 ) -> Any:
     """An earlier `PUT` that gives all settings of a group: the ones that differ change."""
     try:
         change = settings_change.compared(rt, GROUPS[group], subject, doc, secrets)
     except Refused as exc:
         raise HTTPException(exc.status, str(exc)) from exc
-    return await answer(rt, request, s, [change], shown, reviewed=reviewed)
+    return await answer(rt, request, s, [change], shown, reviewed=reviewed, read_at=read_at)
 
 
 def routes(
@@ -186,7 +196,7 @@ def routes(
         applied = await settings_change.at_once(rt, changes, s.user) if person else []
         if not changes:
             return {"applied": applied, "job": None}
-        job = await settings_change.prepare(rt, changes, s.user, in_person=person)
+        job = await prepared(rt, changes, s.user, in_person=person)
         return {"applied": applied, "job": _shown(job)} if applied else _shown(job)
 
     @app.get("/api/settings/changes/{job_id}", tags=["Settings"])

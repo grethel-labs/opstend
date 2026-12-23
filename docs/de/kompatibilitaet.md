@@ -79,7 +79,12 @@ Den Notschalter in der Web-App einzuschalten wirkt weiterhin sofort. Das betriff
 (die Antwort ist eine Liste, den Auftrag nennt also nur `Location`), `/api/hosts/{id}/update-mode` und
 `/api/workloads/{id}/update-policy`, `/backup-policy` und `/recovery-policy` sowie
 `POST /api/policy/preset`. Ein Skript, das sich auf die sofortige Änderung verließ, muss auf
-seinen Auftrag warten. `POST /api/settings/changes` ändert jede davon mit ihrem Namen.
+seinen Auftrag warten. Es betrifft auch `PUT` auf `/api/catalog/sources`, `/api/catalog/{id}/build-hosts`,
+`/api/cluster/nodes/{id}/controller`, `/api/directory/external`, `/api/storage/rules` und
+`/api/vulnerability-data/external` (hier auch `DELETE`). Die Aufträge für
+Controller, Directory und Speicherregeln gibt nur ein Administrator frei, der in der Web-App
+angemeldet ist. `POST /api/settings/changes` ändert jede davon mit ihrem Namen, außer dem
+Directory und den Speicherregeln.
 
 ## Sicherheit
 

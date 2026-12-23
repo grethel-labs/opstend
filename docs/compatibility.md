@@ -77,7 +77,12 @@ still holds at once. This concerns `PUT` on `/api/policy`, `/api/zorec/settings`
 (its answer is a list, so only `Location` names the job), `/api/hosts/{id}/update-mode` and
 `/api/workloads/{id}/update-policy`, `/backup-policy` and `/recovery-policy`, and
 `POST /api/policy/preset`. A script that relied on the change being in place has to wait for
-its job. `POST /api/settings/changes` changes any of them by name.
+its job. It also concerns `PUT` on `/api/catalog/sources`, `/api/catalog/{id}/build-hosts`,
+`/api/cluster/nodes/{id}/controller`, `/api/directory/external`, `/api/storage/rules` and
+`/api/vulnerability-data/external` (here `DELETE`, too). The jobs for the
+controller, the Directory and the storage rules are approved only by an administrator signed
+in to the web app. `POST /api/settings/changes` changes any of them by name, except the
+Directory and the storage rules.
 
 ## Security
 

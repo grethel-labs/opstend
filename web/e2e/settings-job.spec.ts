@@ -273,3 +273,44 @@ test("a rule somebody else changes meanwhile is shown, and the choice under way 
   await expect(rule).toHaveValue("ask");
   await expect(band).toHaveCount(0);
 });
+
+test("the sources of new services say Saved only once the job has run", async ({ page }) => {
+  const { sources } = await read(page, "/api/catalog/sources");
+  try {
+    await settled(page, "/apps/sources");
+    const part = page.getByTestId("catalog-sources");
+    if (!(await part.getByRole("button", { name: "Save sources" }).isVisible())) await part.locator("summary").click();
+    await part.getByRole("checkbox").first().uncheck();
+    await part.getByRole("button", { name: "Save sources" }).click();
+    const preview = page.getByRole("dialog", { name: "Change settings" });
+    await expect(preview).toContainText("enabled: true → false");
+    await expect(part.getByText("Saved.", { exact: true })).toHaveCount(0);
+    expect((await read(page, "/api/catalog/sources")).sources).toEqual(sources);
+    await approveChange(page, "enabled: true → false");
+    await expect(part.getByText("Saved.", { exact: true })).toBeVisible();
+    expect((await read(page, "/api/catalog/sources")).sources[0].enabled).toBe(false);
+  } finally {
+    await change(page, "PUT", "/api/catalog/sources", { sources });
+  }
+});
+
+test("excluding a controller shows what follows above the page's own question", async ({ page }) => {
+  const list: { id: string; name: string; value: boolean }[] = await read(page, "/api/settings/index");
+  const id = list.find((s) => s.id.startsWith("cluster/controllers/") && s.value)!.id.split("/").at(-1)!;
+  const { nodes } = await read(page, "/api/cluster");
+  const name = nodes.find((n: { id: string }) => n.id === id).name;
+  try {
+    await settled(page, "/cluster");
+    await page.getByRole("button", { name: `May ${name} be a controller?` }).click();
+    const own = page.getByRole("dialog", { name: `Never let ${name} be a controller` });
+    await own.getByRole("button", { name: "Apply" }).click();
+    const preview = page.getByRole("dialog", { name: "Change settings" });
+    await expect(preview).toContainText("May be a controller: yes → no");
+    await preview.getByRole("button", { name: "Approve and run" }).click();
+    await expect(own).toHaveCount(0); // it closes only when the call and what it reads after the job went well
+    const after = (await read(page, "/api/cluster")).nodes.find((n: { id: string }) => n.id === id);
+    expect(after.labels.voter).toBe("no");
+  } finally {
+    await change(page, "PUT", `/api/cluster/nodes/${id}/controller`, { may: true });
+  }
+});

@@ -264,6 +264,7 @@ OWN_ENDPOINT = frozenset(
     {
         "settings.change",  # POST /api/settings/changes and the PUT of each page
         "settings.change_app",
+        "settings.change_connection",
         "subscriptions.vault.connect",  # PUT /api/subscriptions/vault
         "subscriptions.vault.disconnect",
         "adapter.build",
@@ -342,6 +343,7 @@ OWN_ENDPOINT = frozenset(
 ADMIN_ONLY = frozenset(
     {
         "settings.change",
+        "settings.change_connection",
         "subscriptions.vault.connect",  # PUT /api/subscriptions/vault
         "subscriptions.vault.disconnect",
         "cluster.add_node",

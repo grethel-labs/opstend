@@ -15,6 +15,7 @@ from opstend.adapters import freeipa
 from opstend.api.app import build_app
 from opstend.config import Config, DirectoryConfig
 from opstend.runtime import Runtime
+from settings_jobs import settled
 
 
 @pytest.fixture
@@ -141,7 +142,8 @@ def test_external_switch_keeps_existing_selection_until_verified(trust, monkeypa
         )
         assert refused.status_code == 422
         assert web.get("/api/directory").json()["mode"] == "directory"
-        connected = web.put("/api/directory/external", json=request, headers=headers)
+        web.headers.update(headers)
+        connected = settled(web, web.put("/api/directory/external", json=request))
         assert connected.status_code == 200
         assert connected.json()["mode"] == "own"
         assert connected.json()["state"] == "waiting"
