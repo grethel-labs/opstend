@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { api, type Job } from "../api";
-import { Card, useJobFlow } from "./ui";
+import { Button, Choice, Field, List, Section, State, Table, Text, type ActionResult } from "../elements";
+import { useJobFlow } from "./ui";
 import { useCan, useData, useT } from "../lib";
 import { waitsAt } from "./firewallWaits";
 import { WhoKeepsAccess } from "./WhoKeepsAccess";
@@ -17,7 +18,7 @@ function ruleText(r: Rule) {
 
 /** The firewall of one Proxmox system, level by level, and a form that prepares a change.
  * Nothing is written from here: every change is a job whose preview a person approves. */
-export function ProxmoxFirewall({ cluster }: { cluster: string }) {
+export function ProxmoxFirewall({ cluster, name }: { cluster: string; name: string }) {
   const t = useT();
   const canAct = useCan("operator");
   // A job that waits for the person leads to where they say that they get in.
@@ -49,77 +50,86 @@ export function ProxmoxFirewall({ cluster }: { cluster: string }) {
   }
   const prepare = (body: Record<string, unknown>) => flow.start(() => api.post<Job>(`/api/proxmox/firewall/${encodeURIComponent(cluster)}/jobs`, body));
   const list = `pve-access-${cluster}`;
-  const forFirst = (body: Record<string, unknown>) => (first ? setStep(body) : void prepare(body));
+  const id = `pve-firewall-${cluster}`;
+  // A first enabling asks who keeps access before there is a preview to show.
+  const forFirst = async (body: Record<string, unknown>): Promise<ActionResult> => {
+    if (!first) return prepare(body);
+    setStep(body);
+    return { ok: true, waits: "confirmation" };
+  };
   function addRule() {
     const r: Record<string, string> = { type: rule.type, action: rule.action };
     for (const k of ["source", "dest", "proto", "dport", "comment"] as const) if (rule[k]) r[k] = rule[k];
-    forFirst(change({ add_rules: [r] }));
+    return forFirst(change({ add_rules: [r] }));
   }
   const nothing = enable === keep && policyIn === keep && policyOut === keep;
+  const levelName = (s: Level) => (s.kind === "cluster" ? t("Datacenter") : s.label);
+  const levelId = (s: Level) => (s.kind === "cluster" ? "datacenter" : `${s.kind}-${s.name}`);
+  const policies = (leave: string) => [{ value: keep, name: leave }, ...["ACCEPT", "DROP", "REJECT"].map((v) => ({ value: v, name: v }))];
+  const call = "POST /api/proxmox/firewall/{}/jobs";
+  const word = (field: keyof typeof rule) => (value: string) => setRule((r) => ({ ...r, [field]: value }));
 
   return (
     <>
-    <Card title={t("Firewall")} sub={t("What OpsTend reads from Proxmox. Every change is a preview that you approve first.")}>
-      {data.gaps.length > 0 && <div className="banner warn small">{t("Parts that could not be read: {parts}", { parts: data.gaps.join(", ") })}</div>}
-      {dc && !dc.enabled && (
-        <div className="banner warn small row between" data-testid="firewall-off">
-          <span>{t("The datacenter firewall is off, so no rule of any level is applied.")}</span>
-          {canAct && <button className="btn small primary" disabled={flow.busy} onClick={() => setStep({ scope: "cluster", name: "", options: { enable: 1 } })}>{t("Turn on safely")}</button>}
-        </div>
-      )}
-      <div className="table-wrap" tabIndex={0}>
-        <table>
-          <thead><tr><th>{t("Level")}</th><th>{t("State")}</th><th>{t("Policy in / out")}</th><th>{t("Rules")}</th></tr></thead>
-          <tbody>
-            {data.scopes.map((s) => (
-              <tr key={`${s.kind}:${s.name}`}>
-                <td><b>{s.kind === "cluster" ? t("Datacenter") : s.label}</b>{s.kind === "node" && <span className="sub">{t("Node")}</span>}</td>
-                <td>{s.enabled ? <span className="pill ok plain">{t("on")}</span> : <span className="pill plain">{t("off")}</span>}{s.kind === "guest" && s.enabled && !s.nic && <span className="sub">{t("no network card uses it")}</span>}</td>
-                <td className="mono">{s.policy_in} / {s.policy_out}</td>
-                <td>{s.rules.length}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-      {canAct && (
-        <div style={{ marginTop: 12 }}>
-          <b className="small">{t("Change a level")}</b>
-          <div className="row" style={{ marginTop: 6 }}>
-            <select className="field" aria-label={t("Level")} value={`${current.kind}:${current.name}`} onChange={(e) => setChosen(e.target.value)}>
-              {data.scopes.map((s) => <option key={`${s.kind}:${s.name}`} value={`${s.kind}:${s.name}`}>{s.kind === "cluster" ? t("Datacenter") : s.label}</option>)}
-            </select>
-            <select className="field" aria-label={t("Firewall")} value={enable} onChange={(e) => setEnable(e.target.value)}>
-              <option value={keep}>{t("Leave on or off as it is")}</option><option value="1">{t("Turn on")}</option><option value="0">{t("Turn off")}</option>
-            </select>
-            {current.kind !== "node" && (
-              <>
-                <select className="field" aria-label={t("Incoming")} value={policyIn} onChange={(e) => setPolicyIn(e.target.value)}>
-                  <option value={keep}>{t("Incoming: leave")}</option><option>ACCEPT</option><option>DROP</option><option>REJECT</option>
-                </select>
-                <select className="field" aria-label={t("Outgoing")} value={policyOut} onChange={(e) => setPolicyOut(e.target.value)}>
-                  <option value={keep}>{t("Outgoing: leave")}</option><option>ACCEPT</option><option>DROP</option><option>REJECT</option>
-                </select>
-              </>
+    <Section id={id} name={t("Firewall of {name}", { name })} title={t("Firewall")} sub={t("What OpsTend reads from Proxmox. Every change is a preview that you approve first.")}>
+      <div className="stack">
+        {data.gaps.length > 0 && (
+          <Text id={`${id}/gaps`} name={t("Not read")}><p className="field-why">{t("Parts that could not be read: {parts}", { parts: data.gaps.join(", ") })}</p></Text>
+        )}
+        {dc && !dc.enabled && (
+          <div className="row between" data-testid="firewall-off">
+            <Text id={`${id}/off`} name={t("State")}><State tone="warn">{t("off")}</State> {t("The datacenter firewall is off, so no rule of any level is applied.")}</Text>
+            {canAct && <Button id={`${id}/turn-on`} name={t("Turn on safely")} look="primary" small effect="look" disabled={flow.busy && t("Loading …")} onPress={() => setStep({ scope: "cluster", name: "", options: { enable: 1 } })} />}
+          </div>
+        )}
+        <Table<Level> id={`${id}/levels`} name={t("Where the firewall applies")} items={data.scopes} idOf={levelId} nameOf={levelName}
+          columns={[
+            { key: "level", name: t("Level"), cell: (s) => <><b>{levelName(s)}</b>{s.kind === "node" && <span className="sub">{t("Node")}</span>}</> },
+            { key: "state", name: t("State"), cell: (s) => <><State tone={s.enabled ? "ok" : "plain"}>{s.enabled ? t("on") : t("off")}</State>{s.kind === "guest" && s.enabled && !s.nic && <span className="sub">{t("no network card uses it")}</span>}</> },
+            { key: "policy", name: t("Policy in / out"), cell: (s) => <span className="mono">{s.policy_in} / {s.policy_out}</span> },
+            { key: "rules", name: t("Rules"), numbers: true, cell: (s) => s.rules.length },
+          ]} />
+        {canAct && (
+          <>
+            <h3>{t("Change a level")}</h3>
+            <div className="row" style={{ alignItems: "flex-end" }}>
+              <Choice id={`${id}/level`} name={t("Level")} effect="look" value={`${current.kind}:${current.name}`} onChange={setChosen}
+                options={data.scopes.map((s) => ({ value: `${s.kind}:${s.name}`, name: levelName(s) }))} />
+              <Choice id={`${id}/enable`} name={t("Firewall")} value={enable} onChange={setEnable}
+                options={[{ value: keep, name: t("Leave on or off as it is") }, { value: "1", name: t("Turn on") }, { value: "0", name: t("Turn off") }]} />
+              {current.kind !== "node" && (
+                <>
+                  <Choice id={`${id}/incoming`} name={t("Incoming")} value={policyIn} onChange={setPolicyIn} options={policies(t("Incoming: leave"))} />
+                  <Choice id={`${id}/outgoing`} name={t("Outgoing")} value={policyOut} onChange={setPolicyOut} options={policies(t("Outgoing: leave"))} />
+                </>
+              )}
+              <Button id={`${id}/preview`} name={t("Preview")} effect="change" call={call} disabled={(nothing && t("Choose what changes first.")) || (flow.busy && t("Loading …"))} onPress={() => forFirst(change())} />
+            </div>
+            {first && <Text id={`${id}/first`} name={t("The first time")}><p className="small muted">{t("The first time, OpsTend keeps the web interface and its own ports open and the host turns the firewall off again by itself unless you or OpsTend confirm in time. Who confirms is chosen in the next step.")}</p></Text>}
+            {current.rules.length > 0 && (
+              <List id={`${id}/rules`} name={t("Rules of {name}", { name: levelName(current) })} items={current.rules.map((r, i) => ({ ...r, i }))} idOf={(r) => String(r.i)}
+                nameOf={(r) => `${ruleText(r)}${r.comment ? `  # ${r.comment}` : ""}${r.enable === 0 ? ` (${t("off")})` : ""}`}>
+                {(r) => <span className="mono">{ruleText(r)}{r.comment ? `  # ${r.comment}` : ""}{r.enable === 0 ? ` (${t("off")})` : ""}</span>}
+              </List>
             )}
-            <button className="btn" disabled={nothing || flow.busy} onClick={() => forFirst(change())}>{t("Preview")}</button>
-          </div>
-          {first && <p className="small muted">{t("The first time, OpsTend keeps the web interface and its own ports open and the host turns the firewall off again by itself unless you or OpsTend confirm in time. Who confirms is chosen in the next step.")}</p>}
-          <div className="row" style={{ marginTop: 8 }}>
-            <select className="field" aria-label={t("Direction")} value={rule.type} onChange={(e) => setRule({ ...rule, type: e.target.value })}><option value="in">{t("incoming")}</option><option value="out">{t("outgoing")}</option></select>
-            <select className="field" aria-label={t("Action")} value={rule.action} onChange={(e) => setRule({ ...rule, action: e.target.value })}><option>ACCEPT</option><option>DROP</option><option>REJECT</option></select>
-            <input className="field" aria-label={t("From")} placeholder={t("From (address or network)")} value={rule.source} onChange={(e) => setRule({ ...rule, source: e.target.value })} />
-            <input className="field" aria-label={t("To")} placeholder={t("To (address or network)")} value={rule.dest} onChange={(e) => setRule({ ...rule, dest: e.target.value })} />
-            <select className="field" aria-label={t("Protocol")} value={rule.proto} onChange={(e) => setRule({ ...rule, proto: e.target.value })}><option value="">{t("any protocol")}</option><option>tcp</option><option>udp</option><option>icmp</option></select>
-            <input className="field" aria-label={t("Port")} placeholder={t("Port")} value={rule.dport} onChange={(e) => setRule({ ...rule, dport: e.target.value })} />
-            <input className="field" aria-label={t("Comment")} placeholder={t("Comment")} value={rule.comment} onChange={(e) => setRule({ ...rule, comment: e.target.value })} />
-            <button className="btn" disabled={flow.busy} onClick={addRule}>{t("Add the rule")}</button>
-          </div>
-          {current.rules.length > 0 && <ol className="small" style={{ marginTop: 8 }}>{current.rules.map((r, i) => <li key={i} className="mono">{ruleText(r)}{r.comment ? `  # ${r.comment}` : ""}{r.enable === 0 ? ` (${t("off")})` : ""}</li>)}</ol>}
-        </div>
-      )}
+            <details>
+              <summary>{t("Add a rule")}</summary>
+              <div className="row" style={{ alignItems: "flex-end" }}>
+                <Choice id={`${id}/rule/direction`} name={t("Direction")} value={rule.type} onChange={word("type")} options={[{ value: "in", name: t("incoming") }, { value: "out", name: t("outgoing") }]} />
+                <Choice id={`${id}/rule/action`} name={t("Action")} value={rule.action} onChange={word("action")} options={["ACCEPT", "DROP", "REJECT"].map((v) => ({ value: v, name: v }))} />
+                <Field id={`${id}/rule/from`} name={t("From")} share="value" placeholder={t("From (address or network)")} value={rule.source} onChange={word("source")} />
+                <Field id={`${id}/rule/to`} name={t("To")} share="value" placeholder={t("To (address or network)")} value={rule.dest} onChange={word("dest")} />
+                <Choice id={`${id}/rule/protocol`} name={t("Protocol")} value={rule.proto} onChange={word("proto")} options={[{ value: "", name: t("any protocol") }, ...["tcp", "udp", "icmp"].map((v) => ({ value: v, name: v }))]} />
+                <Field id={`${id}/rule/port`} name={t("Port")} share="value" value={rule.dport} onChange={word("dport")} />
+                <Field id={`${id}/rule/comment`} name={t("Comment")} value={rule.comment} onChange={word("comment")} />
+                <Button id={`${id}/rule/add`} name={t("Add the rule")} effect="change" call={call} disabled={flow.busy && t("Loading …")} onPress={addRule} />
+              </div>
+            </details>
+          </>
+        )}
+      </div>
       {flow.dialog}
-    </Card>
+    </Section>
     {canAct && step && (
       <WhoKeepsAccess key={JSON.stringify(step)} id={`${list}-first`} cluster={cluster} change={step} node={step.scope === "node"} busy={flow.busy} onCancel={() => setStep(null)}
         onDatacenter={() => document.querySelector(`[data-el="${CSS.escape(list)}"]`)?.scrollIntoView({ block: "start" })}

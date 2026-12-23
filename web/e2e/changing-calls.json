@@ -6,10 +6,6 @@
     "POST pages/Inference.tsx path": [
       "POST /api/model-table/admit",
       "POST /api/model-table/refresh"
-    ],
-    "POST pages/ProxmoxClusters.tsx path": [
-      "POST /api/proxmox/cluster",
-      "POST /api/proxmox/preflight"
     ]
   },
   "groups": {
