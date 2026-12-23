@@ -1,8 +1,18 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { at, everyPart, find, invoke, open } from "./parts";
 
 const ids = ["tabs/places/parts", "tabs/places/ground", "tabs/sides/one", "tabs/sides/two", "tabs/sides/three", "tabs/narrow/one", "tabs/narrow/two", "tabs/narrow/three"];
-everyPart("tabs", ids, ids);
+// On a phone the tabs of "narrow" lie behind one button, so no finger can hit them there until it
+// is opened. Their size is measured in their own tests below, opened and on a wide screen.
+everyPart("tabs", ids, ids.filter((id) => !id.startsWith("tabs/narrow/")));
+
+/** A finger can hit each of the tabs that stand open now. */
+async function bigEnough(page: Page) {
+  for (const id of ids.filter((i) => i.startsWith("tabs/narrow/"))) {
+    const box = (await at(page, id).boundingBox())!;
+    expect(Math.min(box.width, box.height), id).toBeGreaterThanOrEqual(43.5);
+  }
+}
 
 test("tabs that switch in place: arrows, one stop for Tab, a stroke under the chosen one", async ({ page }) => {
   await open(page);
@@ -41,6 +51,9 @@ test("on a phone tabs that ask for it are one choice, with the same elements and
   await expect(picker.getByRole("tab", { name: "Area two" })).toBeHidden();
   await summary.focus();
   await page.keyboard.press("Enter");
+  await expect(picker.getByRole("tab", { name: "Area two" })).toBeVisible();
+  await bigEnough(page);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
   await picker.getByRole("tab", { name: "Area two" }).click();
   await expect(at(page, "tabs/area")).toHaveText("Area two");
   await expect(summary).toHaveText(/Area two/);
@@ -56,4 +69,5 @@ test("on a wide screen the same tabs stand beside each other", async ({ page }) 
   await expect(page.getByRole("tablist", { name: "Areas" }).getByRole("tab")).toHaveCount(3);
   await expect(page.getByRole("tablist", { name: "Areas" }).getByRole("tab", { name: "Area three" })).toBeVisible();
   await expect(page.locator("summary", { hasText: "Area" })).toHaveCount(0);
+  await bigEnough(page);
 });
