@@ -3,6 +3,7 @@ founds a cluster, the cluster's when the leader hands it over. A node that only 
 out never writes one (#628).
 """
 
+import logging
 import os
 import ssl
 import types
@@ -195,3 +196,49 @@ async def test_nothing_is_sealed_before_the_node_is_in_a_cluster(far, monkeypatc
         await rt.start()
     assert used == [] and rt.store.list("secret") == []
     assert rt._tasks == [], "no background work runs before the node is in a cluster"
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root may read everything")
+@pytest.mark.parametrize("closed", ["the folder", "the file"])
+async def test_a_join_code_we_may_not_read_starts_no_cluster_of_its_own(
+    leader, far, closed, caplog
+):
+    """Also the case of a code put there by root with mode 0600 (#747)."""
+    far.code = far.data.parent / "secrets" / "join-token"
+    far.code.parent.mkdir()
+    far.code.write_text(await leader.rt.issue_join_token(external=True))
+    locked = far.code.parent if closed == "the folder" else far.code
+    mode = locked.stat().st_mode
+    locked.chmod(0)
+    try:
+        rt = far.runtime()  # building it works, also on Python 3.12 and 3.13
+        try:
+            with pytest.raises(RuntimeError, match="may not read the join code"):
+                await rt._cluster_setup()
+        finally:
+            await rt.stop()
+    finally:
+        locked.chmod(mode)
+    assert not rt.identity.exists and not far.key.exists()
+    assert not (far.data / "cluster" / "membership.json").exists()
+
+    rt = far.runtime()  # the same node, now allowed to read it
+    try:
+        await rt._cluster_setup()
+        assert rt.identity.membership()["founder"] is False
+    finally:
+        await rt.stop()
+
+    # A member needs no code any more: it starts and only says so.
+    far.code.write_text("left over")
+    locked.chmod(0)
+    try:
+        rt = far.runtime()
+        try:
+            with caplog.at_level(logging.INFO, "opstend"):
+                await rt._cluster_setup()
+        finally:
+            await rt.stop()
+    finally:
+        locked.chmod(mode)
+    assert caplog.text.count("may not read the join code") == 1

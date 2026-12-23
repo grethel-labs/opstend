@@ -1,8 +1,31 @@
+import atexit
+import shutil
+import tempfile
+from pathlib import Path
 from zlib import crc32
 
 import pytest
 
-from opstend import i18n
+import host_guard
+
+# Before any test module is loaded: no test reaches an OpsTend installed on this host (#747).
+_host = Path(tempfile.mkdtemp(prefix="opstend-test-host-"))
+atexit.register(shutil.rmtree, _host, ignore_errors=True)
+host_guard.watch()
+host_guard.redirect(_host)
+
+from opstend import i18n  # noqa: E402
+
+
+@pytest.fixture(autouse=True)
+def not_the_installed_opstend():
+    """Fails the test that reached for the installation (see host_guard.py for what counts).
+    An access from a thread that outlives its test is reported by the next one."""
+    yield
+    if host_guard.reached:
+        found = sorted(set(host_guard.reached))
+        host_guard.reached.clear()
+        pytest.fail("the test reached the installed OpsTend:\n" + "\n".join(found))
 
 
 @pytest.fixture(autouse=True)
