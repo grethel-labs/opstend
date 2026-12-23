@@ -291,9 +291,8 @@ tr.role-app > td:first-child { box-shadow: inset 4px 0 0 var(--app); }
 .swatch.role-system { background: var(--system-soft); border-color: var(--system); }
 .swatch.role-app { background: var(--app-soft); border-color: var(--app); }
 .slot-group-heading { margin: 14px 18px 0; }
-.slots { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: 12px; padding: 14px 18px; }
-.slot { display: grid; gap: 6px; align-content: start; border: 1px solid var(--line); border-left: 4px solid var(--system); border-radius: var(--radius); padding: 12px 14px; background: var(--surface); }
-.slot.none, .slot.planned { border-left-color: var(--line-strong); border-style: dashed; }
+.slot { display: grid; gap: 6px; min-width: 0; }
+.slot-drawing { padding: 14px 18px 0; }
 .slot .row.between { align-items: flex-start; gap: 8px; }
 /* Links inside running text are underlined, not told apart by colour alone. */
 p a:not(.btn), li > a:not(.btn) { text-decoration: underline; text-underline-offset: 2px; }

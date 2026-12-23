@@ -2,8 +2,10 @@ import { useEffect, useState } from "react";
 import { api, type Job } from "../api";
 import { TaskSteps, useTask, type Task } from "./AddHost";
 import { SystemApprovals } from "../components/SystemApprovals";
-import { Card, Loading, Pill, useJobFlow } from "../components/ui";
-import { href, useCan, useData, useT } from "../lib";
+import { Loading, useJobFlow } from "../components/ui";
+import { Button, Choice, Field, Link, List, Section, State, type ActionResult } from "../elements";
+import { useCan, useData, useT } from "../lib";
+import { Flow } from "../look/drawings";
 
 type Provider = "builtin" | "managed" | "external" | "none" | "planned";
 const providerOrder: Provider[] = ["builtin", "managed", "external", "none", "planned"];
@@ -32,7 +34,7 @@ function DirectoryDetails({ directory }: { directory: Directory }) {
     {Object.entries(directory.checks).map(([key, count]) => (
       <span className="chip" key={key}>{labels[key]} · {count ?? t("Unknown")}</span>
     ))}
-    {directory.web_url && <a href={directory.web_url} target="_blank" rel="noreferrer">{t("Open FreeIPA")}</a>}
+    {directory.web_url && <Link id="slots/directory/web" name={t("Open FreeIPA")} href={directory.web_url} small look="text" />}
   </>;
 }
 
@@ -41,33 +43,34 @@ function DirectoryAccount({ directory, reload }: { directory: Directory; reload:
   const t = useT();
   const [taskId, setTaskId] = useState<string | null>(null);
   const [message, setMessage] = useState("");
+  const [username, setUsername] = useState("admin");
+  const [password, setPassword] = useState("");
   const task = useTask(taskId);
   const finished = task?.state === "done";
   useEffect(() => { if (finished) reload(); }, [finished, reload]);
   if (directory.state !== "connected") return null;
-  const accountForm = <form className="stack" onSubmit={async (event) => {
-    event.preventDefault();
-    const form = event.currentTarget;
-    const fields = new FormData(form);
+  async function make(): Promise<ActionResult> {
     setMessage("");
     try {
-      const started = await api.post<Task>("/api/directory/account", {
-        username: String(fields.get("username")).trim(),
-        password: String(fields.get("password")),
-      });
-      form.reset();
+      const started = await api.post<Task>("/api/directory/account", { username: username.trim(), password });
+      setPassword("");
       setTaskId(started.id);
+      return { ok: true };
     } catch (error) {
-      setMessage((error as Error).message);
+      const reason = (error as Error).message;
+      setMessage(reason);
+      return { ok: false, reason };
     }
-  }}>
+  }
+  const off = task?.state === "running" ? t("Reading…") : !username.trim() || !password ? t("Fill in the fields marked * to go on.") : false;
+  const accountForm = <div className="stack">
     <p className="small">{t("OpsTend signs in once as a Directory administrator to make its own account with the role OpsTend: names in DNS, hosts, people and groups. The administrator's password is used for this only and kept nowhere.")}</p>
-    <label className="lbl">{t("Administrator")}<input className="field" name="username" defaultValue="admin" required maxLength={255} autoComplete="off" /></label>
-    <label className="lbl">{t("Password")}<input className="field" name="password" type="password" required maxLength={1024} autoComplete="off" /></label>
-    <button className="btn primary" disabled={task?.state === "running"}>{t("Make OpsTend's account")}</button>
+    <Field id="directory/account/username" name={t("Administrator")} field="username" value={username} onChange={setUsername} maxLength={255} autoComplete="off" required />
+    <Field id="directory/account/password" name={t("Password")} field="password" type="password" value={password} onChange={setPassword} maxLength={1024} autoComplete="off" required />
+    <div><Button id="directory/account/make" name={t("Make OpsTend's account")} look="primary" effect="change" by="person" disabled={off} onPress={make} /></div>
     {message && <p role="status">{message}</p>}
     {task && <TaskSteps task={task} />}
-  </form>;
+  </div>;
   if (directory.account) {
     return <>
       <p className="small">{t("OpsTend works in the Directory with its own account {account}. It replaces the password every 30 days by itself.", { account: directory.account })}</p>
@@ -88,12 +91,15 @@ type DirectoryVmState = {
 };
 
 /** The Directory in a VM OpsTend makes and runs on a Proxmox VE server of the fleet. */
-function DirectoryVm({ directory, start }: { directory: Directory; start: (make: () => Promise<Job>) => void }) {
+function DirectoryVm({ directory, start }: { directory: Directory; start: (make: () => Promise<Job>) => Promise<ActionResult> }) {
   const t = useT();
   const { data } = useData<DirectoryVmState>("/api/directory/vm");
   const [server, setServer] = useState("");
   const [shown, setShown] = useState<string | null>(null);
   const [message, setMessage] = useState("");
+  const [bridge, setBridge] = useState("");
+  const [form, setForm] = useState({ fqdn: "ipa01.ipa.home.arpa", address: "", gateway: "", nameservers: "", memory_mb: "6144" });
+  const set = (k: keyof typeof form, v: string) => setForm({ ...form, [k]: v });
   if (!data) return null;
   if (data.vm) {
     return <div className="stack">
@@ -102,14 +108,17 @@ function DirectoryVm({ directory, start }: { directory: Directory; start: (make:
         ? t("Backed up every night while it runs. Backups kept: {count}, the newest from {at}.", { count: data.backups.length, at: new Date(data.backups[0].created_at).toLocaleString() })
         : t("Backed up every night while it runs; no backup yet.")}</p>
       {data.admin_password && <div className="row">
-        <button className="btn" type="button" onClick={async () => {
+        <Button id="directory/vm/password" name={t("Show the administrator password")} effect="change" by="person" onPress={async () => {
           setMessage("");
           try {
             setShown((await api.post<{ password: string }>("/api/directory/admin-password", {})).password);
+            return { ok: true };
           } catch (error) {
-            setMessage((error as Error).message);
+            const reason = (error as Error).message;
+            setMessage(reason);
+            return { ok: false, reason };
           }
-        }}>{t("Show the administrator password")}</button>
+        }} />
         {shown && <span className="small">admin · <code className="mono" data-testid="directory-admin-password">{shown}</code></span>}
       </div>}
       {message && <p role="status">{message}</p>}
@@ -117,33 +126,27 @@ function DirectoryVm({ directory, start }: { directory: Directory; start: (make:
   }
   if (directory.mode !== "disabled" && directory.state === "connected") return null;
   const chosen = data.servers.find((s) => s.node === server) ?? data.servers[0];
+  const via = chosen?.bridges.find((b) => b.name === bridge)?.name ?? chosen?.bridges[0]?.name ?? "";
+  const memory = Number(form.memory_mb);
+  const off = !form.fqdn.trim() || !form.address.trim() || !form.gateway.trim() || !via || !(memory >= 4096 && memory <= 65536)
+    ? t("Fill in the fields marked * to go on.") : false;
   return <details>
     <summary>{t("Run the Directory in its own VM")}</summary>
     {!chosen ? <p className="small">{t("No Proxmox VE server of the fleet can take the Directory's VM yet.")}</p> :
-    <form className="stack" onSubmit={(event) => {
-      event.preventDefault();
-      const fields = new FormData(event.currentTarget);
-      const text = (name: string) => String(fields.get(name) ?? "").trim();
-      const nameservers = text("nameservers").split(/[\s,]+/).filter(Boolean);
-      start(() => api.post<Job>("/api/directory/vm", {
-        server: chosen.node, bridge: text("bridge"), address: text("address"), gateway: text("gateway"),
-        nameservers, fqdn: text("fqdn").toLowerCase(), memory_mb: Number(text("memory_mb")),
-      }));
-    }}>
+    <div className="stack">
       <p className="small">{t("OpsTend makes a Rocky Linux VM on the server, adds it as a node that runs nothing else, installs FreeIPA in it and makes its own account there. It keeps the administrator password sealed and shows it here on request.")}</p>
-      <label className="lbl">{t("Proxmox VE server")}<select className="field" value={chosen.node} onChange={(e) => setServer(e.target.value)}>
-        {data.servers.map((s) => <option key={s.node} value={s.node}>{s.name}</option>)}
-      </select></label>
-      <label className="lbl">{t("Bridge")}<select className="field" name="bridge" required>
-        {chosen.bridges.map((b) => <option key={b.name} value={b.name}>{b.name}{b.address ? ` · ${b.address}` : ""}</option>)}
-      </select></label>
-      <label className="lbl">{t("Host name")}<input className="field" name="fqdn" defaultValue="ipa01.ipa.home.arpa" required maxLength={253} /></label>
-      <label className="lbl">{t("Address with prefix")}<input className="field mono" name="address" placeholder="10.10.1.20/24" required maxLength={18} /></label>
-      <label className="lbl">{t("Gateway")}<input className="field mono" name="gateway" required maxLength={15} /></label>
-      <label className="lbl">{t("Name servers (empty: those of the server)")}<input className="field mono" name="nameservers" maxLength={60} /></label>
-      <label className="lbl">{t("Memory (MB)")}<input className="field" name="memory_mb" type="number" min={4096} max={65536} step={512} defaultValue={6144} required /></label>
-      <button className="btn primary">{t("Preview")}</button>
-    </form>}
+      <Choice id="directory/vm/server" name={t("Proxmox VE server")} field="server" value={chosen.node} onChange={setServer} options={data.servers.map((s) => ({ value: s.node, name: s.name }))} />
+      <Choice id="directory/vm/bridge" name={t("Bridge")} field="bridge" value={via} onChange={setBridge} options={chosen.bridges.map((b) => ({ value: b.name, name: `${b.name}${b.address ? ` · ${b.address}` : ""}` }))} />
+      <Field id="directory/vm/fqdn" name={t("Host name")} field="fqdn" value={form.fqdn} onChange={(v) => set("fqdn", v)} maxLength={253} required />
+      <Field id="directory/vm/address" name={t("Address with prefix")} field="address" mono placeholder="10.10.1.20/24" value={form.address} onChange={(v) => set("address", v)} maxLength={18} required />
+      <Field id="directory/vm/gateway" name={t("Gateway")} field="gateway" mono value={form.gateway} onChange={(v) => set("gateway", v)} maxLength={15} required />
+      <Field id="directory/vm/nameservers" name={t("Name servers (empty: those of the server)")} field="nameservers" mono value={form.nameservers} onChange={(v) => set("nameservers", v)} maxLength={60} />
+      <Field id="directory/vm/memory" name={t("Memory (MB)")} field="memory_mb" type="number" min={4096} max={65536} step={512} value={form.memory_mb} onChange={(v) => set("memory_mb", v)} required />
+      <div><Button id="directory/vm/preview" name={t("Preview")} look="primary" effect="change" disabled={off} onPress={() => start(() => api.post<Job>("/api/directory/vm", {
+        server: chosen.node, bridge: via, address: form.address.trim(), gateway: form.gateway.trim(),
+        nameservers: form.nameservers.split(/[\s,]+/).filter(Boolean), fqdn: form.fqdn.trim().toLowerCase(), memory_mb: memory,
+      }))} /></div>
+    </div>}
   </details>;
 }
 
@@ -151,38 +154,41 @@ function DirectoryConnection({ reload }: { reload: () => void }) {
   const t = useT();
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
+  const empty = { hostname: "", address: "", ca_pem: "", ca_sha256: "" };
+  const [form, setForm] = useState(empty);
+  const set = (k: keyof typeof form, v: string) => setForm({ ...form, [k]: v });
+  async function connect(): Promise<ActionResult> {
+    setBusy(true);
+    setMessage("");
+    try {
+      const result = await api.put<{ state: string }>("/api/directory/external", {
+        hostname: form.hostname.trim().toLowerCase(), address: form.address.trim(), ca_pem: form.ca_pem.trim(),
+        ca_sha256: form.ca_sha256.replaceAll(":", "").trim().toLowerCase(),
+      });
+      setForm(empty);
+      setMessage(result.state === "connected" ? t("External FreeIPA connected.") : t("Saved"));
+      reload();
+      return { ok: true };
+    } catch (error) {
+      const reason = (error as Error).message;
+      setMessage(reason);
+      return { ok: false, reason };
+    } finally {
+      setBusy(false);
+    }
+  }
+  const off = !form.hostname.trim() || !form.address.trim() || !form.ca_pem.trim() || !form.ca_sha256.trim() ? t("Fill in the fields marked * to go on.") : false;
   return <details>
     <summary>{t("Connect external FreeIPA")}</summary>
-    <form className="stack" onSubmit={async (event) => {
-      event.preventDefault();
-      const form = event.currentTarget;
-      const fields = new FormData(form);
-      setBusy(true);
-      setMessage("");
-      try {
-        const result = await api.put<{ state: string }>("/api/directory/external", {
-          hostname: String(fields.get("hostname")).trim().toLowerCase(),
-          address: String(fields.get("address")).trim(),
-          ca_pem: String(fields.get("ca_pem")).trim(),
-          ca_sha256: String(fields.get("ca_sha256")).replaceAll(":", "").trim().toLowerCase(),
-        });
-        form.reset();
-        setMessage(result.state === "connected" ? t("External FreeIPA connected.") : t("Saved"));
-        reload();
-      } catch (error) {
-        setMessage((error as Error).message);
-      } finally {
-        setBusy(false);
-      }
-    }}>
+    <div className="stack">
       <p className="small">{t("Verify the CA fingerprint with the FreeIPA administrator. Switching servers does not move users, groups or enrolled hosts.")}</p>
-      <label className="lbl">{t("Host name")}<input className="field" name="hostname" required maxLength={253} /></label>
-      <label className="lbl">{t("Address")}<input className="field" name="address" required maxLength={15} /></label>
-      <label className="lbl">{t("CA certificate")}<textarea className="field mono" name="ca_pem" required maxLength={32768} /></label>
-      <label className="lbl">{t("CA fingerprint")}<input className="field mono" name="ca_sha256" required maxLength={95} /></label>
-      <button className="btn primary" disabled={busy}>{t("Verify and connect")}</button>
+      <Field id="directory/external/hostname" name={t("Host name")} field="hostname" value={form.hostname} onChange={(v) => set("hostname", v)} maxLength={253} required />
+      <Field id="directory/external/address" name={t("Address")} field="address" value={form.address} onChange={(v) => set("address", v)} maxLength={15} required />
+      <Field id="directory/external/ca" name={t("CA certificate")} field="ca_pem" lines={4} mono value={form.ca_pem} onChange={(v) => set("ca_pem", v)} maxLength={32768} required />
+      <Field id="directory/external/fingerprint" name={t("CA fingerprint")} field="ca_sha256" mono value={form.ca_sha256} onChange={(v) => set("ca_sha256", v)} maxLength={95} required />
+      <div><Button id="directory/external/connect" name={t("Verify and connect")} look="primary" effect="change" by="person" busy={busy} disabled={off} onPress={connect} /></div>
       {message && <p role="status">{message}</p>}
-    </form>
+    </div>
   </details>;
 }
 
@@ -200,54 +206,51 @@ export function SystemServices() {
   };
   // What a person must know about an application next to its name.
   const down: Record<string, string> = { stopped: t("Stopped"), failed: t("Failed"), expired: t("Expired") };
+  const groups = providerOrder.map((provider) => ({ provider, slots: data.filter((s) => s.provider === provider) })).filter((g) => g.slots.length);
   return (
     <>
     <SystemApprovals />
-    <Card title={t("System services")} sub={t("What the system itself needs. Each place is filled by something built in, an application OpsTend runs, or somebody else's service.")} flush>
-      {providerOrder.map((provider) => {
-        const slots = data.filter((s) => s.provider === provider);
-        if (!slots.length) return null;
-        return <section key={provider} aria-label={words[provider]}>
+    <Section id="slots" name={t("System services")} sub={t("What the system itself needs. Each place is filled by something built in, an application OpsTend runs, or somebody else's service.")} flush>
+      <div className="slot-drawing"><Flow label={t("OpsTend uses {places} places for what it needs.", { places: data.length })}
+        stages={[{ things: [{ key: "opstend", name: "OpsTend" }] }, { things: groups.map((g) => ({ key: g.provider, name: words[g.provider], note: g.slots.map((s) => s.title).join(", ") })) }]} /></div>
+      {groups.map(({ provider, slots }) => (
+        <section key={provider} aria-label={words[provider]}>
           <h3 className="slot-group-heading small muted">{words[provider]}</h3>
-          <ul className="slots">
-            {slots.map((s) => (
-              <li key={s.slot} className={`slot ${s.provider}`} data-zorec={`slot-${s.slot}`}>
+          <List id={`slots/${provider}`} name={words[provider]} items={slots} idOf={(s) => s.slot} nameOf={(s) => s.title}>
+            {(s) => (
+              <div className={`slot ${s.provider}`} data-zorec={`slot-${s.slot}`}>
                 <div className="row between">
                   <b>{s.title}</b>
-                  <Pill state={s.provider === "planned" || s.provider === "none" ? "unknown" : "system"}>{words[s.provider]}</Pill>
+                  <State tone={s.provider === "planned" || s.provider === "none" ? "plain" : "ok"}>{words[s.provider]}</State>
                 </div>
                 <span className="small muted">{s.detail}</span>
                 <span className="row small">
                   {s.applications.map((a) => (
-                    <a key={a.id} className={`chip ${a.in_use ? "role-system" : "unused"}`} href={href(`/apps/${a.id}`)} data-zorec={`slot-app-${a.id}`}>
-                      {a.name}{a.host_name ? ` · ${a.host_name}` : ""}{down[a.state] ? ` · ${down[a.state]}` : ""}{a.in_use ? "" : ` · ${t("not in use")}`}
-                    </a>
+                    <Link key={a.id} id={`slots/${s.slot}/app-${a.id}`} name={[a.name, a.host_name, down[a.state], a.in_use ? null : t("not in use")].filter(Boolean).join(" · ")} to={`/apps/${a.id}`} small look="quiet" data-zorec={`slot-app-${a.id}`} />
                   ))}
                   {/* The pages these applications bring (panel), right under their slot. */}
                   {s.applications.flatMap((a) => (a.pages ?? []).map((p) => (
-                    <a key={`${a.id}/${p.id}`} href={href(`/apps/${a.id}?tab=${p.id}`)} data-testid={`slot-page-${a.id}-${p.id}`}>{a.name} · {p.title}</a>
+                    <Link key={`${a.id}/${p.id}`} id={`slots/${s.slot}/page-${a.id}-${p.id}`} name={`${a.name} · ${p.title}`} to={`/apps/${a.id}?tab=${p.id}`} small look="text" data-testid={`slot-page-${a.id}-${p.id}`} />
                   )))}
                   {s.slot === "directory" && directory && <DirectoryDetails directory={directory} />}
-                  {s.link && <a href={href(s.link)}>{s.provider === "none" ? t("Set up") : t("Open")}</a>}
+                  {s.link && <Link id={`slots/${s.slot}/open`} name={s.provider === "none" ? t("Set up") : t("Open")} to={s.link} small look="text" />}
                 </span>
-              </li>
-            ))}
-          </ul>
-        </section>;
-      })}
-    </Card>
-    {canConnect && directory && <Card title={t("Linux directory, DNS and certificates")}>
-      {directory.setup_available && (directory.mode !== "directory" || directory.state !== "connected") &&
-        <button className="btn primary" onClick={() => setup.start(() => api.post<Job>("/api/directory/setup", {}))}>
-          {t("Set up Grethel Labs Directory")}
-        </button>}
-      {setup.dialog}
+              </div>
+            )}
+          </List>
+        </section>
+      ))}
+    </Section>
+    {canConnect && directory && <Section id="directory" name={t("Linux directory, DNS and certificates")}>
       <div className="stack">
+        {directory.setup_available && (directory.mode !== "directory" || directory.state !== "connected") &&
+          <div><Button id="directory/setup" name={t("Set up Grethel Labs Directory")} look="primary" effect="change" onPress={() => setup.start(() => api.post<Job>("/api/directory/setup", {}))} /></div>}
+        {setup.dialog}
         <DirectoryVm directory={directory} start={(make) => setup.start(make)} />
         <DirectoryAccount directory={directory} reload={() => { reloadDirectory(); reload(); }} />
         <DirectoryConnection reload={() => { reloadDirectory(); reload(); }} />
       </div>
-    </Card>}
+    </Section>}
     </>
   );
 }
