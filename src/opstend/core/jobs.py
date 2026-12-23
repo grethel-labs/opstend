@@ -111,6 +111,11 @@ def _not_by_a_person() -> str:
     return tr("Only a person signed in to OpsTend can approve this change.")
 
 
+class NotStored(Exception):
+    """Taking up a job could not be written. Nothing is wrong with the job: it stays as
+    it is, and the next round tries again."""
+
+
 class StepState(StrEnum):
     PENDING = "pending"
     RUNNING = "running"
@@ -552,7 +557,13 @@ class Engine:
             job.message = tr("The node that ran this job stopped. The new leader carries on.")
         else:
             self._stopped(job)
-        await self._save(job)
+        job.model_dump(mode="json")  # what is wrong with the job itself shows here
+        try:
+            await self._save(job)
+        except Exception as exc:
+            if self.get(job.id).state not in (JobState.RUNNING, JobState.VERIFYING):
+                raise  # it is written; what failed came after
+            raise NotStored(job.id) from exc
         self.audit.record("opstend", "job.adopt", job.target, job_id=job.id)
 
     async def run(self, job_id: str, *, now: datetime | None = None) -> Job:
