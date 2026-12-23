@@ -129,6 +129,7 @@ from opstend.network import modules as network_modules
 from opstend.onboarding.host_changes import HOST_OPERATIONS, HostChanges
 from opstend.proxmox import firewall_confirm
 from opstend.proxmox import firewall_job as pve_firewall_job
+from opstend.proxmox import firewall_left as pve_firewall_left
 from opstend.proxmox import on_node as pve_on_node
 from opstend.secrets import DataKey, MissingKey, Vault
 from opstend.security import fleet as security_scan
@@ -455,6 +456,8 @@ class Runtime:
         self.registry.register(directory_setup.Setup(self))
         self.registry.register(pve_on_node.AdoptOnNode(self))
         self.registry.register(pve_firewall_job.FirewallWrite(self))
+        self.firewall_cleanup = pve_firewall_left.FirewallCleanup(self)
+        self.registry.register(self.firewall_cleanup)
         self.registry.register(directory_reach.Reachable(self))
         self.registry.register(directory_dns.Names(self))
         self.registry.register(directory_groups.Groups(self))
@@ -2755,6 +2758,7 @@ class Runtime:
         fleet = self.fleet()
         rewires = await self._service_uses()
         await self._watch_guards()
+        left_behind, unread = await self.firewall_cleanup.survey() if not self.demo else ([], set())
         backup_targets = locations.push_targets(
             self.store, {n.id for n in fleet.nodes() if outside.may_copy(n)}
         )
@@ -2795,6 +2799,7 @@ class Runtime:
             adapter_updates=self.adapter_updates(),
             hosts=fleet.hosts(),
             rewires=rewires,
+            firewall_left=left_behind,
             relocations_due=[
                 {"workload": r.workload, "from_runtime": r.from_runtime}
                 for r in (
@@ -2837,7 +2842,7 @@ class Runtime:
         )
         found = await self.reconciler.act(
             self.reconciler.propose(obs),
-            busy=self.reconciler.busy(obs),
+            busy=self.reconciler.busy(obs) | unread,  # unread: what waits there stays
             gone=self.reconciler.gone(obs, datetime.now(UTC)),
             known={w["id"] for w in obs.workloads},
         )

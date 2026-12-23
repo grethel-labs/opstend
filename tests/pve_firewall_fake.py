@@ -6,6 +6,7 @@ security groups), and records every write."""
 
 from __future__ import annotations
 
+import hashlib
 import re
 from typing import Any
 from urllib.parse import parse_qs, unquote
@@ -44,6 +45,7 @@ class FakePve:
         self.writes: list[tuple[str, str, dict[str, str]]] = []
         self.down: set[str] = set()  # base URLs that do not answer a new connection
         self.fail_on: str | None = None  # a write whose path contains this fails with 500
+        self.on_delete: list[Any] = []  # called before a delete is carried out
         self.transport = httpx.MockTransport(self.handle)
 
     def level(self, base: str) -> Level:
@@ -79,12 +81,26 @@ class FakePve:
             return httpx.Response(404, json={"errors": path})
         data = {k: v[0] for k, v in parse_qs(request.content.decode()).items()}
         rest = found["rest"] or ""
+        if method == "DELETE" and "digest" in request.url.params:
+            data["digest"] = request.url.params["digest"]
         if method != "GET":
             self.writes.append((method.lower(), path, data))
             if self.fail_on and self.fail_on in path:
                 return httpx.Response(500, json={"errors": "boom"})
         level = self.level(found["base"])
+        if method == "DELETE":
+            for hook in self.on_delete:
+                hook(level, rest)
+            if "digest" in data and data.pop("digest") != self.digest_of(level, rest):
+                return httpx.Response(500, json={"errors": "detected modified configuration"})
         return self.ok(self.dispatch(method, level, rest, data))
+
+    @staticmethod
+    def digest_of(level: Level, rest: str) -> str:
+        """Like Proxmox: one digest over the whole list a rule stands in."""
+        parts = [unquote(p) for p in rest.split("/") if p]
+        rules = level.groups[parts[1]] if parts[0] == "groups" else level.rules
+        return hashlib.sha1(repr(rules).encode(), usedforsecurity=False).hexdigest()
 
     def ok(self, data: Any) -> httpx.Response:
         return httpx.Response(200, json={"data": data})
@@ -122,7 +138,8 @@ class FakePve:
         method: str, rules: list[dict[str, Any]], tail: list[str], data: dict[str, str]
     ) -> Any:
         if method == "GET":
-            return [{**r, "pos": i} for i, r in enumerate(rules)]
+            digest = hashlib.sha1(repr(rules).encode(), usedforsecurity=False).hexdigest()
+            return [{**r, "pos": i, "digest": digest} for i, r in enumerate(rules)]
         if method == "POST":
             # Proxmox puts a new rule at the top.
             rules.insert(0, {k: v for k, v in data.items() if k != "pos"})
