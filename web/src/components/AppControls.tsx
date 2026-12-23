@@ -1,8 +1,8 @@
 import { useState } from "react";
 import { api, type Job } from "../api";
-import { Card } from "./ui";
-import { Icon } from "./Icon";
-import { href, useT } from "../lib";
+import { Button, Link, List, Section, Setting, Text, type ActionResult } from "../elements";
+import { useT } from "../lib";
+import "./appcontrols.css";
 
 export type SettingSpec = {
   name: string; label: string; type: "string" | "number" | "boolean" | "secret" | "select"; help: string; options: string[];
@@ -47,34 +47,30 @@ export function GeneratedSecrets({ workload, specs }: { workload: string; specs:
     }
   }
   return (
-    <Card title={t("Generated secrets")} sub={t("OpsTend made these when installing. Showing one is recorded in the audit log.")}>
-      <div className="stack" data-testid="generated-secrets">
+    <Section id="app/secrets" name={t("Generated secrets")} sub={t("OpsTend made these when installing. Showing one is recorded in the audit log.")}>
+      <div data-testid="generated-secrets">
         {generated.map((s) => (
-          <div key={s.name} className="row">
-            <div style={{ flex: 1, minWidth: 0 }}>
-              <b>{s.label}</b>
-              {s.help && <div className="small muted">{s.help}</div>}
-              {shown?.name === s.name && <code className="secret-value" data-testid={`secret-${s.name}`}>{shown.value}</code>}
-            </div>
+          <Setting key={s.name} id={`app/secrets/${s.name}`} name={s.label} help={s.help || undefined} type="secret" set>
+            {shown?.name === s.name && <code className="secret-value" data-testid={`secret-${s.name}`}>{shown.value}</code>}
             {shown?.name === s.name ? (
               <>
-                <button type="button" className="btn small" onClick={() => void navigator.clipboard?.writeText(shown.value)}>{t("Copy")}</button>
-                <button type="button" className="btn small ghost" onClick={() => setShown(null)}>{t("Hide")}</button>
+                <Button id={`app/secrets/${s.name}/copy`} name={t("Copy")} effect="look" by="person" small onPress={() => void navigator.clipboard?.writeText(shown.value)} />
+                <Button id={`app/secrets/${s.name}/hide`} name={t("Hide")} effect="look" look="quiet" small onPress={() => setShown(null)} />
               </>
             ) : (
-              <button type="button" className="btn small" name={`reveal-${s.name}`} onClick={() => void reveal(s.name)}>{t("Show")}</button>
+              <Button id={`app/secrets/${s.name}/reveal`} name={t("Show")} action="reveal" effect="look" by="person" small onPress={() => void reveal(s.name)} />
             )}
-          </div>
+          </Setting>
         ))}
         {error && <div className="banner error small" role="alert">{error}</div>}
       </div>
-    </Card>
+    </Section>
   );
 }
 
 /** Change what a person set when installing. Generated and composed secrets are not shown. */
 export function AppSettings({ workload, specs, values, onStart, engine = false }: {
-  workload: string; specs: SettingSpec[]; values: Record<string, unknown>; onStart: (create: () => Promise<Job>) => void;
+  workload: string; specs: SettingSpec[]; values: Record<string, unknown>; onStart: (create: () => Promise<Job>) => Promise<ActionResult>;
   engine?: boolean; // an AI engine: its model changes through the job Replace the model
 }) {
   const t = useT();
@@ -84,53 +80,56 @@ export function AppSettings({ workload, specs, values, onStart, engine = false }
   if (editable.length === 0) return null;
   const value = (s: SettingSpec) => (s.name in changed ? changed[s.name] : (values[s.name] ?? s.default ?? ""));
   const isOn = (v: unknown) => v === true || v === "true";
-  const dirty = Object.keys(changed).length > 0 || Object.values(secrets).some(Boolean);
+  const count = Object.keys(changed).length + Object.values(secrets).filter(Boolean).length;
   const set = (name: string, v: unknown) => setChanged({ ...changed, [name]: v });
+  const apply = () => onStart(() => api.post<Job>(`/api/workloads/${workload}/settings`, { settings: changed, secrets: Object.fromEntries(Object.entries(secrets).filter(([, v]) => v)) }));
   return (
-    <Card title={<span data-zorec="application-settings">{t("Settings")}</span>} sub={t("Changes are first tried on a copy of the data. If they fail, the application stays as it is.")}>
-      <form className="grid" onSubmit={(e) => { e.preventDefault(); onStart(() => api.post<Job>(`/api/workloads/${workload}/settings`, { settings: changed, secrets: Object.fromEntries(Object.entries(secrets).filter(([, v]) => v)) })); }}>
-        {engine && (
-          <p className="small" data-testid="engine-model-note">
+    <Section id="app/settings" name={t("Settings")} sub={t("Changes are first tried on a copy of the data. If they fail, the application stays as it is.")} data-zorec="application-settings">
+      {engine && (
+        <Text id="app/settings/engine" name={t("Replace the model")} data-testid="engine-model-note">
+          <p className="small">
             {t("The model runs as {model}. It changes through the job Replace the model, which keeps the old model answering until the new one passed its checks.", { model: String(values.model ?? "–") })}
-            {" "}<a href={href("/settings?tab=inference")}>{t("Replace the model")}</a>
+            {" "}<Link id="app/settings/engine/replace" name={t("Replace the model")} to="/settings?tab=inference" />
           </p>
-        )}
-        <div className="grid cols-2">
-          {editable.map((s) => (
-            <label key={s.name} className="lbl">{s.label}
-              {s.help && <span className="help">{s.help}</span>}
-              {s.type === "secret" ? (
-                <><input className="field" type="password" autoComplete="new-password" name={`change-${s.name}`} placeholder={t("unchanged")} value={secrets[s.name] ?? ""} onChange={(e) => setSecrets({ ...secrets, [s.name]: e.target.value })} />
-                  <span className="help">{t("Some software reads a password only at its first start; then change it in the software itself.")}</span></>
-              ) : s.type === "boolean" ? (
-                <input type="checkbox" name={`change-${s.name}`} data-zorec={`application-setting-${workload}-${s.name}`} data-zorec-kind="boolean" checked={isOn(value(s))} onChange={(e) => set(s.name, e.target.checked)} />
-              ) : s.type === "select" ? (
-                <select className="field" name={`change-${s.name}`} data-zorec={`application-setting-${workload}-${s.name}`} data-zorec-kind="select" value={String(value(s))} onChange={(e) => set(s.name, e.target.value)}>{s.options.map((o) => <option key={o}>{o}</option>)}</select>
-              ) : (
-                <input className="field" name={`change-${s.name}`} data-zorec={`application-setting-${workload}-${s.name}`} data-zorec-kind={s.type} value={String(value(s))} onChange={(e) => set(s.name, e.target.value)} />
-              )}
-            </label>
-          ))}
-        </div>
-        <div className="row"><button className="btn" disabled={!dirty}>{t("Apply changes")}</button></div>
-      </form>
-    </Card>
+        </Text>
+      )}
+      <div className="app-settings">
+        {editable.map((s) => {
+          const common = { id: `app/settings/${s.name}`, name: s.label, help: s.help || undefined, field: `change-${s.name}`, edited: s.name in changed || !!secrets[s.name] };
+          const fieldData = { "data-zorec": `application-setting-${workload}-${s.name}`, "data-zorec-kind": s.type };
+          if (s.type === "secret") {
+            return (
+              <Setting key={s.name} {...common} type="secret" set={false} typed={secrets[s.name] ?? ""} onTyped={(v) => setSecrets({ ...secrets, [s.name]: v })}
+                origin={t("Some software reads a password only at its first start; then change it in the software itself.")} />
+            );
+          }
+          if (s.type === "boolean") return <Setting key={s.name} {...common} fieldData={fieldData} type="yes-no" value={isOn(value(s))} onChange={(v) => set(s.name, v)} />;
+          if (s.type === "select") {
+            return <Setting key={s.name} {...common} fieldData={fieldData} type="choice" options={s.options.map((o) => ({ value: o, name: o }))} value={String(value(s))} onChange={(v) => set(s.name, v)} />;
+          }
+          return <Setting key={s.name} {...common} fieldData={fieldData} type={s.type === "number" ? "number" : "text"} value={String(value(s))} onChange={(v: string) => set(s.name, v)} />;
+        })}
+      </div>
+      <div className="row"><Button id="app/settings/apply" name={t("Apply changes")} effect="change" disabled={count === 0 && t("Nothing is changed.")} onPress={apply} /></div>
+    </Section>
   );
 }
 
 /** Maintenance commands of the software, each shown in full before it runs. */
-export function AppCommands({ actions, onAction }: { actions: ActionSpec[]; onAction: (action: string, extra?: Record<string, unknown>) => void }) {
+export function AppCommands({ actions, onAction }: { actions: ActionSpec[]; onAction: (action: string, extra?: Record<string, unknown>) => Promise<ActionResult> }) {
   const t = useT();
   if (actions.length === 0) return null;
   return (
-    <Card title={t("Commands")} flush>
-      {actions.map((a) => (
-        <div key={a.id} className="item small">
-          <div className="row between"><b>{a.label}</b><button className="btn small" onClick={() => onAction("command", { command: a.id })}><Icon name="play" size={14} />{t("Run")}</button></div>
-          {a.help && <span className="muted">{a.help}</span>}
-          <code className="mono muted" style={{ overflowWrap: "anywhere" }}>{a.service}: {a.command.join(" ")}</code>
-        </div>
-      ))}
-    </Card>
+    <Section id="app/commands" name={t("Commands")} flush>
+      <List id="app/commands/list" name={t("Commands")} items={actions} idOf={(a) => a.id} nameOf={(a) => a.label}>
+        {(a) => (
+          <div className="app-command small">
+            <div className="row between"><b>{a.label}</b><Button id={`app/commands/list/${a.id}/run`} name={t("Run")} effect="change" icon="play" small onPress={() => onAction("command", { command: a.id })} /></div>
+            {a.help && <span className="muted">{a.help}</span>}
+            <code className="mono muted">{a.service}: {a.command.join(" ")}</code>
+          </div>
+        )}
+      </List>
+    </Section>
   );
 }

@@ -8,3 +8,5 @@
 /* the mark of a row reaches over the edge of its words */
 .setting[data-mark] { padding-inline: 8px; margin-inline: -8px; }
 @media (max-width: 699px) { .setting { grid-template-columns: minmax(0, 1fr); } }
+/* the drawn box stands after the native one and would take its clicks */
+.setting .tick > input { z-index: 1; }

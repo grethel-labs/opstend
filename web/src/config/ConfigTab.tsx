@@ -1,10 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 import { api, ApiError, type Job } from "../api";
-import { Card, useJobFlow } from "../components/ui";
+import { useJobFlow } from "../components/ui";
+import { Link, List, Section, Text, useHold, type ActionResult } from "../elements";
 import { useCan, useData, useT } from "../lib";
 import { ChangeBand } from "./ChangeBand";
 import { AllAtOnce, History, WhereItLies } from "./ConfigAside";
 import { ConfigRow } from "./ConfigRow";
+import { Where } from "./Where";
+import "./config.css";
 import { activeJob, body, ended, NOTHING, pendingCount, pendingFromJob, visibleBlocks, type Pending } from "./model";
 import type { ConfigState } from "./useConfig";
 import type { BlockKind } from "./types";
@@ -57,6 +60,7 @@ export function ConfigTab({ workload, adapter, jobs, state }: { workload: string
     });
   }, [state.data]);
 
+  useHold(state.status === "loading");
   const serviceOf = (id: string) => subs?.services.find((x) => x.id === id);
   const config = state.data;
   if (state.status === "error" && !config) return <div className="banner warn" role="alert">{state.error}</div>;
@@ -91,9 +95,9 @@ export function ConfigTab({ workload, adapter, jobs, state }: { workload: string
     }),
   ];
 
-  function apply() {
+  function apply(): Promise<ActionResult> {
     const sent = body(pending);
-    void flow.start(async () => {
+    return flow.start(async () => {
       try {
         const made = await api.post<Job>(`/api/workloads/${encodeURIComponent(workload)}/settings`, sent);
         setMade(made.id);
@@ -125,50 +129,61 @@ export function ConfigTab({ workload, adapter, jobs, state }: { workload: string
     state.reload();
   }
 
+  const blocks = visibleBlocks(config);
+  const rows = blocks.flatMap((b) => b.items.map((item) => ({ item, id: `config/${b.kind}/${item.name}` })));
+  const here = (el: string) => `/apps/${workload}?tab=config&el=${el}`;
   return (
     <div className="stack cfg">
       {state.error && <div className="banner warn" role="alert">{state.error}</div>}
       {config.openbao.state === "sealed" || config.openbao.state === "down" ? (
-        <div className="banner warn" data-testid="cfg-openbao">
-          {config.openbao.state === "sealed" ? t("OpenBao is sealed. Secrets wait until it is opened; settings can be changed.") : t("OpenBao cannot be reached. Secrets wait until it is back; settings can be changed.")}
-        </div>
+        <Text id="config/openbao" name="OpenBao" data-testid="cfg-openbao">
+          <div className="banner warn">{config.openbao.state === "sealed" ? t("OpenBao is sealed. Secrets wait until it is opened; settings can be changed.") : t("OpenBao cannot be reached. Secrets wait until it is back; settings can be changed.")}</div>
+        </Text>
       ) : null}
-      <ChangeBand count={pendingCount(pending)} changes={changes} job={shownJob} canApply={canAct && !under} busy={flow.busy}
-        onApply={apply} onDiscard={discard} onClose={() => { setClosed(jobId); setMade(null); }} />
+      {config.needs.length > 0 && (
+        <div className="cfg-note-box">
+          <Section id="config/needs" name={t("Needs you")}>
+            <List id="config/needs/list" name={t("Needs you")} data-testid="cfg-needs" items={config.needs} idOf={(n) => n.name} nameOf={(n) => n.text}>
+              {(n) => {
+                const at = rows.find((r) => r.item.name === n.name);
+                return <>{n.text}{at && <Link id={`config/needs/list/${n.name}/open`} name={t("Open")} to={here(at.id)} />}</>;
+              }}
+            </List>
+          </Section>
+        </div>
+      )}
+      <Where application={workload} blocks={blocks} />
+      {blocks.length > 1 && (
+        <nav className="row cfg-jump" aria-label={t("Jump to")}>
+          {blocks.map((block) => <Link key={block.kind} id={`config/jump/${block.kind}`} name={titles[block.kind][0]} look="plain" small to={here(`config/${block.kind}`)} />)}
+        </nav>
+      )}
       <div className="cfg-layout">
         <div className="stack">
-          {config.needs.length > 0 && (
-            <Card title={t("Needs you")}>
-              <ul className="stack small cfg-needs" data-testid="cfg-needs">{config.needs.map((n) => <li key={n.name}>{n.text}</li>)}</ul>
-            </Card>
-          )}
-          {visibleBlocks(config).map((block) => (
-            <Card key={block.kind} title={titles[block.kind][0]} sub={titles[block.kind][1]} flush>
-              <div className="cfg-head" aria-hidden="true"><span>{t("Name")}</span><span>{t("Value")}</span><span>{t("Origin")}</span><span>{t("Goes to")}</span></div>
-              <div className="cfg-rows">
-                {block.items.map((item) => (
-                  <ConfigRow key={item.name} workload={workload} item={item} canAct={canAct} isAdmin={isAdmin} vaultOpen={vaultOpen} locked={!!under}
-                    withService={services.size > 1}
-                    marked={item.name in pending.settings || pending.secrets[item.name] !== undefined || fromJob.includes(item.name)
-                      || (!!item.subscription && item.subscription.service in pending.subscriptions)}
-                    service={item.subscription ? serviceOf(item.subscription.service) : undefined}
-                    bound={item.subscription ? pending.subscriptions[item.subscription.service] : undefined}
-                    onBind={item.subscription ? (h) => bind(item.subscription!.service, h) : undefined}
-                    value={item.name in pending.settings ? pending.settings[item.name] : item.value}
-                    typed={pending.secrets[item.name]}
-                    onValue={(v) => setPending((p) => {
-                      const settings = { ...p.settings };
-                      if (v === item.value) delete settings[item.name]; else settings[item.name] = v;
-                      return { ...p, settings };
-                    })}
-                    onTyped={(v) => setPending((p) => {
-                      const secrets = { ...p.secrets };
-                      if (v === undefined) delete secrets[item.name]; else secrets[item.name] = v;
-                      return { ...p, secrets };
-                    })} />
-                ))}
-              </div>
-            </Card>
+          {blocks.map((block) => (
+            <Section key={block.kind} id={`config/${block.kind}`} name={titles[block.kind][0]} sub={titles[block.kind][1]}>
+              {block.items.map((item) => (
+                <ConfigRow key={item.name} id={`config/${block.kind}/${item.name}`} workload={workload} item={item} canAct={canAct} isAdmin={isAdmin} vaultOpen={vaultOpen} locked={!!under}
+                  withService={services.size > 1}
+                  marked={item.name in pending.settings || pending.secrets[item.name] !== undefined || fromJob.includes(item.name)
+                    || (!!item.subscription && item.subscription.service in pending.subscriptions)}
+                  service={item.subscription ? serviceOf(item.subscription.service) : undefined}
+                  bound={item.subscription ? pending.subscriptions[item.subscription.service] : undefined}
+                  onBind={item.subscription ? (h) => bind(item.subscription!.service, h) : undefined}
+                  value={item.name in pending.settings ? pending.settings[item.name] : item.value}
+                  typed={pending.secrets[item.name]}
+                  onValue={(v) => setPending((p) => {
+                    const settings = { ...p.settings };
+                    if (v === item.value) delete settings[item.name]; else settings[item.name] = v;
+                    return { ...p, settings };
+                  })}
+                  onTyped={(v) => setPending((p) => {
+                    const secrets = { ...p.secrets };
+                    if (v === undefined) delete secrets[item.name]; else secrets[item.name] = v;
+                    return { ...p, secrets };
+                  })} />
+              ))}
+            </Section>
           ))}
         </div>
         <div className="stack">
@@ -177,6 +192,8 @@ export function ConfigTab({ workload, adapter, jobs, state }: { workload: string
           {canAct && <AllAtOnce workload={workload} adapter={adapter} config={config} onImport={(s) => setPending((p) => ({ ...p, settings: { ...p.settings, ...s } }))} />}
         </div>
       </div>
+      <ChangeBand count={pendingCount(pending)} changes={changes} job={shownJob} canApply={canAct && !under} busy={flow.busy}
+        onApply={apply} onDiscard={discard} onClose={() => { setClosed(jobId); setMade(null); }} />
       {flow.dialog}
     </div>
   );

@@ -4,7 +4,6 @@
     {
       "files": [
         "src/components/AdoptGuests.tsx",
-        "src/components/AppControls.tsx",
         "src/components/AppVersions.tsx",
         "src/components/Backups.tsx",
         "src/components/ConnectNode.tsx",
@@ -25,12 +24,6 @@
         "src/components/StartJobs.tsx",
         "src/components/SystemApprovals.tsx",
         "src/components/Topology.tsx",
-        "src/config/AppsOverview.tsx",
-        "src/config/Binding.tsx",
-        "src/config/ChangeBand.tsx",
-        "src/config/ConfigAside.tsx",
-        "src/config/ConfigRow.tsx",
-        "src/config/InstallBindings.tsx",
         "src/demo/model/BrowserModel.tsx",
         "src/pages/AddHost.tsx",
         "src/pages/AddSoftware.tsx",

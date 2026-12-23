@@ -1,3 +1,4 @@
+import { Choice, State } from "../elements";
 import { useT } from "../lib";
 import { personOf, type Service } from "../subscriptions/model";
 import type { ConfigItem } from "./types";
@@ -28,11 +29,13 @@ export function choices(service: Service | undefined, current: string): { holder
 type Props = {
   item: ConfigItem; service: Service | undefined; bound: string; changed: boolean;
   mayBind: boolean; onBind: (holder: string) => void;
+  /** The id of the setting this belongs to. */
+  id: string;
 };
 
 /** The value of a subscription credential: whose entry it takes, where it is found, what is off;
  * and, for an operator, which entry to use or "Type it instead". */
-export function BindingValue({ item, service, bound, changed, mayBind, onBind }: Props) {
+export function BindingValue({ item, service, bound, changed, mayBind, onBind, id }: Props) {
   const t = useT();
   const label = useHolderLabel();
   const sub = item.subscription;
@@ -56,7 +59,7 @@ export function BindingValue({ item, service, bound, changed, mayBind, onBind }:
       {!changed && typeof item.value === "string" && item.value !== "" && <span className="cfg-value">{item.value}</span>}
       {!changed && sub.state && sub.note && (
         <span className={`cfg-note ${tone[sub.state] ?? "warn"}`} role="note">
-          <span className={`pill ${tone[sub.state] ?? "warn"}`}>{pill[sub.state] ?? sub.state}</span> {sub.note}
+          <State tone={tone[sub.state] === "scheduled" ? "info" : "warn"}>{pill[sub.state] ?? sub.state}</State> {sub.note}
         </span>
       )}
       {changed && personOf(bound) && !options.find((o) => o.holder === bound)?.mine && (
@@ -65,16 +68,15 @@ export function BindingValue({ item, service, bound, changed, mayBind, onBind }:
         </span>
       )}
       {mayBind && (
-        <label className="lbl small">{t("Use")}
-          <select className="field" name={`cfg-bind-${sub.service}`} value={bound} onChange={(e) => onBind(e.target.value)}>
-            {options.map((o) => (
-              <option key={o.holder} value={o.holder} disabled={!o.has && o.holder !== sub.bound_to && o.holder !== "household"}>
-                {label(o.holder, o.mine, true)}{o.has ? "" : o.holder === sub.bound_to ? ` (${t("bound now")})` : ` (${t("no entry yet")})`}
-              </option>
-            ))}
-            <option value={TYPED}>{t("Type it instead")}</option>
-          </select>
-        </label>
+        <Choice id={`${id}/use`} name={t("Use")} field={`cfg-bind-${sub.service}`} value={bound} onChange={onBind}
+          options={[
+            ...options.map((o) => ({
+              value: o.holder,
+              name: label(o.holder, o.mine, true) + (o.has ? "" : o.holder === sub.bound_to ? ` (${t("bound now")})` : ` (${t("no entry yet")})`),
+              disabled: !o.has && o.holder !== sub.bound_to && o.holder !== "household",
+            })),
+            { value: TYPED, name: t("Type it instead") },
+          ]} />
       )}
     </div>
   );

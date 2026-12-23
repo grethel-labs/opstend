@@ -3,5 +3,8 @@
 @media (min-width: 700px) { body:not(.zorec-open) .saveband { margin-right: var(--zorec-room); } }
 @media (max-width: 699px) { .saveband { bottom: calc(76px + var(--bar-height)); } }
 .saveband > div { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; padding: 10px 14px; border: 2px solid var(--look-fg); border-radius: 6px; background: var(--look-note); }
-.saveband [role="status"] { flex: 1 1 12em; min-width: 0; font: 400 1.0625rem/1.3 var(--look-hand); }
+.saveband-words { flex: 1 1 12em; min-width: 0; display: grid; gap: 4px; font: 400 1.0625rem/1.3 var(--look-hand); }
+.saveband-words .small { font: 400 0.875rem/1.4 var(--look-read); }
+/* a long list of changes scrolls inside the band, which never fills the screen */
+.saveband-words .cfg-changes { max-height: 30vh; overflow: auto; }
 @media print { .saveband { display: none; } }

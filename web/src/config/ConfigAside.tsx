@@ -1,11 +1,10 @@
 import { useState } from "react";
 import { api } from "../api";
-import { Card, Pill } from "../components/ui";
-import { href, useLang, useT, useTn, when } from "../lib";
+import { Button, Fact, Facts, FilePick, Section, Text } from "../elements";
+import { useLang, useT, useTn, when } from "../lib";
+import { Timeline, type Event } from "../look/drawings";
 import { parseImport } from "./model";
 import type { AppConfig, ConfigExport } from "./types";
-
-const HISTORY_STATE = { done: "succeeded", taken_back: "rolled_back", failed: "failed" } as const;
 
 export function WhereItLies({ config }: { config: AppConfig }) {
   const t = useT();
@@ -14,34 +13,42 @@ export function WhereItLies({ config }: { config: AppConfig }) {
   const state: Record<AppConfig["openbao"]["state"], string> = {
     ready: t("ready"), sealed: t("sealed"), down: t("cannot be reached"), none: t("not set up"),
   };
+  const kept = `${tn("{count} secret in OpenBao", "{count} secrets in OpenBao", secrets)} · ${state[config.openbao.state]}`;
   return (
-    <Card title={t("Where it lies")}>
-      <div className="stack small" data-testid="cfg-where">
-        <div><b>{t("Secrets")}</b>: {tn("{count} secret in OpenBao", "{count} secrets in OpenBao", secrets)} · {state[config.openbao.state]}</div>
-        {config.openbao.path && <code>{config.openbao.path}</code>}
-        <span className="muted">{t("The node that runs the application reads them itself. When the application moves, that right moves with it.")}</span>
-        <div><b>{t("Settings")}</b>: {t("in the state of the fleet, part of every backup of OpsTend.")}</div>
-      </div>
-    </Card>
+    <Section id="config/where-it-lies" name={t("Where it lies")} data-testid="cfg-where">
+      <Facts>
+        <Fact id="config/where-it-lies/secrets" name={t("Secrets")} value={kept} />
+        {config.openbao.path && <Fact id="config/where-it-lies/path" name={t("Path")} value={config.openbao.path}><code>{config.openbao.path}</code></Fact>}
+        <Fact id="config/where-it-lies/settings" name={t("Settings")} value={t("in the state of the fleet, part of every backup of OpsTend.")} />
+      </Facts>
+      <Text id="config/where-it-lies/reading" name={t("Where it lies")} quiet>{t("The node that runs the application reads them itself. When the application moves, that right moves with it.")}</Text>
+    </Section>
   );
 }
 
+/** What was changed, newest first, each step on a line with who did it. */
 export function History({ config }: { config: AppConfig }) {
   const t = useT();
   const lang = useLang();
   const label = (name: string) => config.blocks.flatMap((b) => b.items).find((i) => i.name === name)?.label ?? name;
+  const states = {
+    done: { tone: "ok", word: t("Done") }, taken_back: { tone: "warn", word: t("Rolled back") }, failed: { tone: "bad", word: t("Failed") },
+  } as const;
+  const events: Event[] = config.history.map((h) => ({
+    key: h.job ?? `${h.at} ${h.by}`,
+    name: [...h.settings.map(label), ...h.secrets.map((s) => t("{name} (a secret)", { name: label(s) }))].join(", "),
+    note: h.by,
+    when: when(h.at, lang),
+    by: "person",
+    state: states[h.state],
+    to: h.job ? { id: `config/history/${h.job}`, path: `/jobs/${h.job}` } : undefined,
+  }));
   return (
-    <Card title={t("History")} flush>
-      <div data-testid="cfg-history">
-        {config.history.length === 0 ? <div className="empty">{t("Nothing was changed here yet.")}</div> : config.history.map((h, i) => (
-          <div key={i} className="item small">
-            <div className="row between"><span><b>{h.by}</b> · {when(h.at, lang)}</span><Pill state={HISTORY_STATE[h.state]} /></div>
-            <span>{[...h.settings.map(label), ...h.secrets.map((s) => t("{name} (a secret)", { name: label(s) }))].join(", ")}</span>
-            {h.job && <a href={href(`/jobs/${h.job}`)}>{t("Open the job")}</a>}
-          </div>
-        ))}
-      </div>
-    </Card>
+    <Section id="config/history" name={t("History")} data-testid="cfg-history">
+      {events.length === 0
+        ? <Text id="config/history/none" name={t("History")} quiet>{t("Nothing was changed here yet.")}</Text>
+        : <Timeline label={t("History")} events={events} />}
+    </Section>
   );
 }
 
@@ -76,16 +83,14 @@ export function AllAtOnce({ workload, adapter, config, onImport }: {
     setNote({ tone: "", text: got.skipped.length ? `${taken} ${t("Not taken from the file: {names}", { names: got.skipped.join(", ") })}` : taken });
   }
   return (
-    <Card title={t("All at once")} sub={t("Settings as a file, to keep or to bring to another installation. Secrets never go into it.")}>
-      <div className="stack" data-testid="cfg-all">
+    <Section id="config/all" name={t("All at once")} sub={t("Settings as a file, to keep or to bring to another installation. Secrets never go into it.")} data-testid="cfg-all">
+      <div className="stack">
         <div className="row">
-          <button type="button" className="btn" onClick={() => void exportFile()}>{t("Export settings")}</button>
-          <label className="btn cfg-file">{t("Import")}
-            <input type="file" accept="application/json,.json" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void importFile(f); }} />
-          </label>
+          <Button id="config/all/export" name={t("Export settings")} effect="look" onPress={() => void exportFile()} />
+          <FilePick id="config/all/import" name={t("Import")} accept="application/json,.json" onFile={(f) => void importFile(f)} />
         </div>
-        {note && <div className={`banner small ${note.tone}`}>{note.text}</div>}
+        {note && <Text id="config/all/note" name={t("All at once")} value={note.text}><div className={`banner small ${note.tone}`}>{note.text}</div></Text>}
       </div>
-    </Card>
+    </Section>
   );
 }

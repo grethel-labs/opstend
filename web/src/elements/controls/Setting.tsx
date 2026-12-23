@@ -21,8 +21,11 @@ type Typed =
   | { type: "yes-no"; value: boolean; onChange: (value: boolean) => void }
   | { type: "choice"; value: string; options: readonly Option[]; onChange: (value: string) => void }
   /** Zorec sees that it exists, its name and when it was changed, never the value; only a
-   * person sets it, through the button given as `children`. */
-  | { type: "secret"; set: boolean; changedAt?: string | null };
+   * person sets it, through the button given as `children`. While a new value is being typed
+   * (`typed`) the box for it stands here; what is typed never reaches the page. */
+  | { type: "secret"; set: boolean; changedAt?: string | null; typed?: string; onTyped?: (value: string) => void }
+  /** A value that is only read here: no box, nothing to set. */
+  | { type: "read"; value: string };
 
 type Props = Data & FormState & Typed & {
   id: string;
@@ -32,7 +35,12 @@ type Props = Data & FormState & Typed & {
   origin?: ReactNode;
   /** Why it cannot be changed here. */
   disabled?: string | false;
+  /** Said instead of the plain sentence of `disabled`, with a sign. */
+  lockNote?: ReactNode;
+  className?: string;
   field?: string;
+  /** `data-` attributes for the browser's own control, not for the whole setting. */
+  fieldData?: Data;
   /** What else stands with the value: "Change" for a secret, "Back to the default". */
   children?: ReactNode;
 };
@@ -41,7 +49,7 @@ const no = (reason: string): ActionResult => ({ ok: false, reason });
 const lines = (value: string) => value.split("\n").map((line) => line.trim()).filter(Boolean);
 
 /** How `set` takes a value of each type: what it accepts, and what it does with it. */
-function setting(p: Typed): { value?: string; share: ControlSpec["share"]; input: Schema; set: (input: unknown) => ActionResult } {
+function setting(p: Exclude<Typed, { type: "read" }>): { value?: string; share: ControlSpec["share"]; input: Schema; set: (input: unknown) => ActionResult } {
   const done = (work: () => void): ActionResult => { work(); return { ok: true }; };
   switch (p.type) {
     case "yes-no": return { value: String(p.value), share: "value", input: { type: "boolean" }, set: (input) => {
@@ -63,14 +71,16 @@ function setting(p: Typed): { value?: string; share: ControlSpec["share"]; input
 }
 
 export function Setting(props: Props) {
-  const { id, name, help, origin, disabled = false, field, edited, missing, problem, children } = props;
+  const { id, name, help, origin, disabled = false, lockNote, className, field, fieldData, edited, missing, problem, children } = props;
   const own = useId();
   const secret = props.type === "secret";
-  const { value, share, input, set } = setting(props);
+  const read = props.type === "read";
+  const did = read ? null : setting(props);
+  const value = props.type === "read" ? props.value : did!.value;
   const empty = secret ? !props.set : value === "";
   const spec: ControlSpec = {
-    id, name, kind: secret ? "secret" : "setting", value, share, state: disabled ? "off" : empty ? "empty" : undefined, disabled: disabled || undefined,
-    actions: [secret ? { name: "type-secret", effect: "draft", by: "person", run: async () => set(undefined) } : { name: "set", effect: "draft", input, run: async (given) => set(given) }],
+    id, name, kind: secret ? "secret" : "setting", value, share: did?.share ?? "value", state: disabled || read ? "off" : empty ? "empty" : undefined, disabled: disabled || undefined,
+    actions: !did ? [] : [secret ? { name: "type-secret", effect: "draft", by: "person", run: async () => did.set(undefined) } : { name: "set", effect: "draft", input: did.input, run: async (given) => did.set(given) }],
   };
   const el = useElement(spec, { shape: "row" });
   useFormMarks(id, { edited, missing, problem });
@@ -78,15 +88,15 @@ export function Setting(props: Props) {
   const told = [help && `${own}-help`, why && `${own}-why`].filter(Boolean).join(" ") || undefined;
   const data = Object.fromEntries(Object.entries(props).filter(([key]) => key.startsWith("data-")));
   return (
-    <div {...data} {...el} data-around="" className="setting">
+    <div {...data} {...el} data-around="" className={className ? `setting ${className}` : "setting"}>
       <div className="setting-name">
-        {secret ? <b>{name}</b> : <label id={`${own}-name`} htmlFor={own}>{name}</label>}
+        {secret || read ? <b>{name}</b> : <label id={`${own}-name`} htmlFor={own}>{name}</label>}
         {help && <span id={`${own}-help`} className="help">{help}</span>}
-        {disabled && <span className="help">{disabled}</span>}
+        {lockNote ?? (disabled && <span className="help">{disabled}</span>)}
       </div>
       <div className="setting-value">
         <Inside of={id}>
-          <Control p={props} common={{ id: own, name: field, disabled: Boolean(disabled), "aria-invalid": problem ? true : undefined, "aria-describedby": told }} />
+          <Control p={props} common={{ ...fieldData, id: own, name: field, disabled: Boolean(disabled), "aria-invalid": problem ? true : undefined, "aria-describedby": told }} />
           {why && <span id={`${own}-why`} className={problem ? "field-why bad" : "field-why"}>{why}</span>}
           {children && <div className="setting-more">{children}</div>}
           {origin && <div className="help">{origin}</div>}
@@ -96,7 +106,7 @@ export function Setting(props: Props) {
   );
 }
 
-type Common = { id: string; name?: string; disabled: boolean; "aria-invalid"?: true; "aria-describedby"?: string };
+type Common = Data & { id: string; name?: string; disabled: boolean; "aria-invalid"?: true; "aria-describedby"?: string };
 
 function Control({ p, common }: { p: Props; common: Common }) {
   const t = useT();
@@ -104,7 +114,10 @@ function Control({ p, common }: { p: Props; common: Common }) {
     case "yes-no": return <TickBox {...common} aria-labelledby={`${common.id}-name`} checked={p.value} onTick={p.onChange}>{p.value ? t("on") : t("off")}</TickBox>;
     case "choice": return <SelectBox {...common} value={p.value} options={p.options} onText={p.onChange} />;
     case "list": return <TextBox {...common} lines={Math.max(3, p.value.length + 1)} value={p.value.join("\n")} onText={(value) => p.onChange(lines(value))} />;
-    case "secret": return <Secret id={p.id} set={p.set} changedAt={p.changedAt} />;
+    case "secret": return p.typed !== undefined && p.onTyped
+      ? <TextBox {...common} type="password" autoComplete="new-password" aria-label={p.name} value={p.typed} onText={p.onTyped} data-zorec-private="" />
+      : <Secret id={p.id} set={p.set} changedAt={p.changedAt} />;
+    case "read": return p.value === "" ? null : <span className="cfg-value">{p.value}</span>;
     default: return <TextBox {...common} type={p.type} value={p.value} onText={p.onChange} />;
   }
 }

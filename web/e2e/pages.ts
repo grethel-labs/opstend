@@ -23,6 +23,7 @@ export const PAGES = [
   "/apps/new",
   "/apps/write",
   "/apps/mqtt-broker",
+  "/apps/media-library?tab=config",
   "/apps/kuma",
   "/apps/push?tab=topics",
   "/apps/push?tab=settings",

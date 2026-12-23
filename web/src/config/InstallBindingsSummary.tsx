@@ -1,5 +1,5 @@
 import type { SettingSpec } from "../components/AppControls";
-import { Card } from "../components/ui";
+import { Section } from "../elements";
 import { useT } from "../lib";
 import type { Subscriptions } from "../subscriptions/model";
 import { choices, TYPED, useHolderLabel } from "./Binding";
@@ -11,7 +11,7 @@ export function InstallBindingsSummary({ services, subs, bindings }: {
   const t = useT();
   const label = useHolderLabel();
   return (
-    <Card title={t("Subscription credentials")}>
+    <Section id="install/subscriptions" name={t("Subscription credentials")}>
       <ul className="sub-used" data-testid="install-bindings-summary">
         {[...services.keys()].map((id) => {
           const service = subs?.services.find((s) => s.id === id);
@@ -20,6 +20,6 @@ export function InstallBindingsSummary({ services, subs, bindings }: {
           return <li key={id}>{service?.name ?? id}: {label(bound, mine)}</li>;
         })}
       </ul>
-    </Card>
+    </Section>
   );
 }

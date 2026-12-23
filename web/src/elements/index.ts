@@ -17,6 +17,7 @@ export { Text } from "./parts/Text";
 export { Button } from "./controls/Button";
 export { Choice, type Option } from "./controls/Choice";
 export { Field } from "./controls/Field";
+export { FilePick } from "./controls/FilePick";
 export { Link } from "./controls/Link";
 export { NavLink } from "./controls/NavLink";
 export { Setting } from "./controls/Setting";

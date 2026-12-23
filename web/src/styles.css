@@ -379,51 +379,6 @@ section[data-testid^="section-"] h2 { margin-bottom: 2px; }
 section[data-testid^="section-"] .app-grid { margin-top: 10px; }
 .add-tile { border-style: dashed; }
 
-/* Settings and secrets of an application: rows, not a table of keys. */
-.cfg-layout { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr) minmax(260px, 340px); align-items: start; }
-@media (max-width: 1099px) { .cfg-layout { grid-template-columns: minmax(0, 1fr); } }
-.cfg-row, .cfg-head { display: grid; gap: 6px 16px; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1.6fr) 164px minmax(0, 1fr); align-items: start; padding: 14px 18px; border-top: 1px solid var(--line); border-left: 3px solid transparent; }
-.cfg-row:first-child { border-top: 0; }
-.cfg-row > * { min-width: 0; }
-.cfg-row.changed { border-left-color: var(--accent); background: var(--accent-soft); }
-.cfg-row.fixed .cfg-val > :not(.cfg-act), .cfg-row.fixed .cfg-label b { color: var(--muted); }
-.cfg-lock { display: inline-flex; gap: 4px; align-items: flex-start; }
-.cfg-lock svg { flex: none; margin-top: 2px; }
-.cfg-label { display: grid; gap: 2px; justify-items: start; }
-.cfg-label .pill { margin-top: 2px; }
-.cfg-val .field { width: 100%; max-width: none; }
-.cfg-head { padding: 8px 18px 8px 21px; border-bottom: 1px solid var(--line); font-size: 0.78rem; font-weight: 600; color: var(--muted); }
-.cfg-row { padding-left: 18px; }
-.cfg-value { overflow-wrap: anywhere; }
-.cfg-dots { letter-spacing: 2px; font-weight: 700; }
-.cfg-k { display: none; font-size: 0.78rem; color: var(--muted); }
-.cfg-targets { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; font-size: 0.85rem; }
-/* A name never breaks inside a word: a path breaks after "/", anything too long ends in "…" (the full name in its title). */
-.cfg-targets li { min-width: 0; }
-.cfg-name { display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; overflow-wrap: normal; word-break: normal; }
-.cfg-name.env { white-space: nowrap; }
-.cfg-name.path { white-space: normal; }
-.cfg-changes { margin: 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: 2px 14px; }
-.cfg-act { display: flex; gap: 6px; flex-wrap: wrap; }
-.cfg-act:empty { display: none; }
-.cfg-val { display: grid; gap: 6px; justify-items: start; }
-.cfg-val > .field, .cfg-val > .stack { width: 100%; }
-.cfg-origin { overflow-wrap: normal; word-break: normal; }
-.cfg-origin .pill { white-space: normal; overflow-wrap: normal; word-break: normal; hyphens: none; }
-.cfg-error { grid-column: 1 / -1; }
-.cfg-band { position: sticky; top: 8px; z-index: 5; justify-content: space-between; flex-wrap: wrap; box-shadow: var(--shadow); }
-.cfg-needs { margin: 0; padding-left: 18px; }
-.cfg-file { position: relative; cursor: pointer; }
-.cfg-file input { position: absolute; inset: 0; opacity: 0; cursor: pointer; width: 100%; }
-.pill.abo { background: var(--info-soft); color: var(--info); }
-@media (max-width: 860px) {
-  .cfg-head { display: none; }
-  .cfg-row { grid-template-columns: minmax(0, 1fr) auto; }
-  .cfg-label, .cfg-val, .cfg-goes { grid-column: 1 / -1; }
-  .cfg-origin { grid-column: 1 / -1; }
-  .cfg-k { display: block; }
-}
-
 /* Subscriptions: where an application looks, the services as tiles, one service in a dialog. */
 .sub-steps { margin: 0; padding: 0; list-style: none; display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); }
 .sub-steps li { display: flex; gap: 10px; align-items: flex-start; }
@@ -450,31 +405,7 @@ section[data-testid^="section-"] .app-grid { margin-top: 10px; }
   .sub-tiles { grid-template-columns: minmax(0, 1fr); }
   .sub-filter input[type="search"] { max-width: none; }
 }
-/* Settings → Secrets, section Applications: tiles, what needs a person, one row per application. */
-.apps-tiles { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
-.apps-tile { display: grid; gap: 2px; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface-2); }
-.apps-tile b { font-size: 1.6rem; line-height: 1.2; }
-.apps-tile span { color: var(--muted); font-size: 0.85rem; }
-.apps-tile.warn { background: var(--warn-soft); border-color: transparent; }
-.apps-tile.warn b, .apps-tile.warn span { color: var(--warn); }
-.apps-needs { margin: 0; padding-left: 18px; display: grid; gap: 4px; }
-.apps-rows { display: grid; border: 1px solid var(--line); border-radius: var(--radius); }
-.apps-row { display: grid; gap: 6px 14px; grid-template-columns: 40px minmax(0, 1.4fr) auto minmax(0, 1fr); align-items: center; padding: 12px 14px; border-top: 1px solid var(--line); }
-.apps-row:first-child { border-top: 0; }
-.apps-row > * { min-width: 0; }
-.apps-ico { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 10px; background: var(--accent-soft); color: var(--accent); font-weight: 800; }
-.apps-name { display: grid; gap: 2px; }
-.apps-path { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.8rem; justify-self: end; max-width: 100%; }
-@media (max-width: 760px) {
-  .apps-row { grid-template-columns: 40px minmax(0, 1fr); }
-  .apps-row > :nth-child(n+3) { grid-column: 2; justify-self: start; }
-}
-/* Subscriptions bound on the tab, the password manager's card. */
-.cfg-binding select { max-width: 100%; }
-.cfg-note { display: inline; overflow-wrap: anywhere; }
 .sub-setup { margin: 0; padding-left: 22px; display: grid; gap: 8px; }
 .sub-setup .sub-form { margin-top: 8px; max-width: 520px; }
 .secret-field { display: flex; gap: 6px; align-items: center; min-width: 0; }
 .secret-field .field { flex: 1; min-width: 0; }
-.install-bindings { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--line); }
-.install-bindings h3 { margin: 0; }
