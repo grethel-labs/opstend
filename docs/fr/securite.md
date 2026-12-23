@@ -556,3 +556,18 @@ L'agent la vérifie comme tout nouveau conteneur : sans la protection elle est r
 que soit l'auteur de l'original. Le `.Config.Env` du conteneur n'est pas lu. Les valeurs
 données avec `--env` font partie de la commande : elles passent à la copie et sont retirées
 des messages d'erreur.
+
+## SSH avec des clés seulement
+
+L'analyse de durcissement signale un hôte qui accepte les mots de passe en SSH. Le constat
+propose une tâche qui écrit `/etc/ssh/sshd_config.d/01-opstend-ssh.conf`
+(`PasswordAuthentication no`, `KbdInteractiveAuthentication no`) ; ce fichier est lu avant
+celui de cloud-init, et dans OpenSSH la première valeur l'emporte. Rien n'est écrit sans
+qu'une personne ayant encore un compte se soit connectée avec une clé au cours des 90 derniers
+jours ; `sshd -t` et les réglages effectifs sont vérifiés avant le rechargement, et l'ancien
+état revient en cas de problème. Pour un hôte accessible depuis Internet, OpsTend propose la
+tâche de lui-même ; la refuser garde les mots de passe. Rien ne change sans tâche approuvée.
+Pour autoriser à nouveau les mots de passe, supprimez le fichier et rechargez SSH.
+
+Avec un annuaire connecté, l'analyse signale aussi la règle FreeIPA `allow_all` (tout compte
+sur tous les hôtes). OpsTend ne modifie pas les règles de l'annuaire.

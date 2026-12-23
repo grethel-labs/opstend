@@ -1,6 +1,6 @@
 import { useState } from "react";
-import { api, type Finding, type Insight } from "../api";
-import { Card, Empty, Kpi, Loading, Pill } from "../components/ui";
+import { api, type Finding, type Insight, type Job } from "../api";
+import { Card, Empty, Kpi, Loading, Pill, useJobFlow } from "../components/ui";
 import { href, useCan, useData, useLang, useT, when, useTn } from "../lib";
 import { type ScanSource, useSourceLine, useUnavailable } from "./VulnerabilityData";
 
@@ -14,6 +14,7 @@ export function Security() {
   const { data, reload } = useData<{ findings: Finding[]; network: Insight[]; resolved: Finding[]; source: ScanSource }>("/api/security");
   const [asking, setAsking] = useState(false);
   const [note, setNote] = useState("");
+  const flow = useJobFlow();
   if (!data) return <Loading />;
   const f = data.findings;
   const by = (k: Finding["kind"]) => f.filter((x) => x.kind === k);
@@ -102,6 +103,7 @@ export function Security() {
             {x.detail && <span className="muted small">{x.detail}</span>}
             <span className="small">{x.target}{x.installed ? ` · ${x.installed}` : ""}{x.fixed ? ` → ${x.fixed}` : ""}</span>
             {x.recommendation && <span className="small"><b>{t("Recommendation")}:</b> {x.recommendation}</span>}
+            {x.action && canScan && <div><button className="btn small" onClick={() => flow.start(() => api.post<Job>(`/api/security/findings/${encodeURIComponent(x.id)}/fix`))}>{t("Prepare the change")}</button></div>}
           </div>
         ))}
       </Card>
@@ -124,6 +126,7 @@ export function Security() {
           {data.network.map((i) => <div key={i.id} className={`item sev-stripe ${i.severity}`}><span className="title">{i.title}</span><span className="muted small">{i.detail}</span><a className="small" href={href("/network/vlans")}>{t("View firewall")}</a></div>)}
         </Card>
       )}
+      {flow.dialog}
     </>
   );
 }

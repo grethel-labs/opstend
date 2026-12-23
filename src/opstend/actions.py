@@ -20,7 +20,7 @@ from typing import Any, Protocol
 
 import httpx
 
-from opstend import directory_resolver, hostpower, i18n
+from opstend import directory_resolver, hostpower, i18n, ssh_keys
 from opstend.adapters.base import Compute, GuestAction
 from opstend.adapters.runner import Runner
 from opstend.builder.catalog_trials import ACTION as CATALOG_TRIAL
@@ -42,6 +42,7 @@ from opstend.workloads import apply_settings, closeoff, locations, outside, requ
 from opstend.workloads.backends import VM_RUNTIMES, backend_for
 from opstend.workloads.models import sandbox_start
 from opstend.workloads.operations import ACTION as SCOPED_OPERATION
+from opstend.workloads.plan import OPSTEND
 
 log = logging.getLogger("opstend.actions")
 
@@ -413,6 +414,7 @@ FREEFORM = frozenset(
         "host.patch",
         "host.proxmox_no_subscription",
         "host.reboot",
+        ssh_keys.ACTION,
         "network.client_block",
         "network.device_restart",
         "network.device_upgrade",
@@ -981,6 +983,19 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
             ),
         ),
         "host.reboot": (Category.POWER, lambda p: hostpower.describe(store, p["host"], h(p))),
+        ssh_keys.ACTION: (
+            Category.NETWORK,
+            lambda p: trn(
+                "Allow SSH sign-in on {host} with keys only, no passwords. OpsTend writes "
+                "{file}, after a key has signed in there in the last {days} day",
+                "Allow SSH sign-in on {host} with keys only, no passwords. OpsTend writes "
+                "{file}, after a key has signed in there in the last {days} days",
+                by="days",
+                host=h(p),
+                file=str(ssh_keys.DROP_IN),
+                days=ssh_keys.DAYS,
+            ),
+        ),
         "host.bridge_vlan_aware": (
             Category.NETWORK,
             lambda p: tr("Make bridge {bridge} VLAN-aware", bridge=p["bridge"]),
@@ -2235,6 +2250,12 @@ class DemoBackend:
                       "host.update_apps_start"):  # fmt: skip
             await self._wait()
             return {}
+        if action == ssh_keys.ACTION:
+            await self._wait()
+            for f in s.list("finding"):
+                if f["target"] == p["host"] and f.get("action") == action:
+                    s.delete("finding", f["id"])
+            return {}
         if action == "host.patch":
             await self._wait(3)
             done = [
@@ -2704,6 +2725,8 @@ class LiveBackend:
             guest, adapter = self._guest(svc["guest_id"])
             await adapter.power(guest, GuestAction.REBOOT)
             return {}
+        if action == ssh_keys.ACTION:
+            return await self._keys_only(p["host"])
         if action == "host.reboot":
             return await self._reboot(p)
         if action == "host.patch":
@@ -2726,6 +2749,16 @@ class LiveBackend:
             source, target = self.source_for(action, p)
             return await source.act(Action(action.removeprefix("network.")), target, p)
         raise RuntimeError(tr("{action} is not available on live systems yet", action=action))
+
+    async def _keys_only(self, host_id: str) -> dict[str, Any]:
+        machine = self.linux.get(host_id)
+        if machine is None:
+            raise JobError(tr("OpsTend does not manage this host."))
+        done = await machine.runner.run([OPSTEND, "ssh-keys-only"], timeout=120)
+        why = str(json.loads(done.stdout.strip().splitlines()[-1])["refused"])
+        if why:
+            raise JobError(ssh_keys.refusal(why))
+        return {}
 
     def host_updates(self) -> Any:
         from opstend.updates.host_update_ops import HostUpdates

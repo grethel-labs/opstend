@@ -537,3 +537,18 @@ L'agente la controlla come ogni nuovo container: senza la protezione viene rifiu
 chiunque abbia creato l'originale. Il `.Config.Env` del container non viene letto. I valori
 passati con `--env` fanno parte del comando: passano alla copia e vengono rimossi dai
 messaggi di errore.
+
+## SSH solo con chiavi
+
+La verifica di rafforzamento segnala un host che accetta password tramite SSH. Il rilievo
+propone un'attività che scrive `/etc/ssh/sshd_config.d/01-opstend-ssh.conf`
+(`PasswordAuthentication no`, `KbdInteractiveAuthentication no`); il file viene letto prima
+di quello di cloud-init, e in OpenSSH vale il primo valore. Non viene scritto nulla se
+qualcuno che ha ancora un account non ha effettuato l'accesso con una chiave negli ultimi 90
+giorni; `sshd -t` e le impostazioni effettive vengono controllati prima di ricaricare SSH, e
+in caso di problemi torna lo stato precedente. Per un host raggiungibile da Internet OpsTend
+propone l'attività da sé; rifiutarla mantiene le password. Nulla cambia senza un'attività
+approvata. Per consentire di nuovo le password, elimina il file e ricarica SSH.
+
+Con una directory collegata, la verifica segnala anche la regola `allow_all` di FreeIPA (ogni
+account su ogni host). OpsTend non modifica le regole della directory.

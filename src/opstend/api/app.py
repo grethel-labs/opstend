@@ -1581,6 +1581,27 @@ def build_app(rt: Runtime, sessions: Sessions | None = None) -> FastAPI:
             "resolved": dump(f.resolved_findings()),
         }
 
+    @app.post("/api/security/findings/{finding_id}/fix", tags=["Security"])
+    async def fix_finding(finding_id: str, s: Session = Depends(operator)) -> Any:
+        """Prepare the job that fixes a finding which has one (`action`). Nothing changes
+        until the job is approved; the answer is its preview.
+        """
+        found = next((x for x in rt.fleet().findings() if x.id == finding_id and x.action), None)
+        if found is None:
+            raise HTTPException(404, tr("This finding has no change OpsTend can make."))
+        job = Job(
+            title="",
+            category="network",
+            target=found.target,
+            reason=found.title,
+            requested_by=s.user,
+            steps=[Step(action=found.action, params={"host": found.target})],
+        )
+        job = await rt.engine.preview(job)
+        job.title = job.steps[0].effect
+        await rt.engine._save(job)
+        return dump(job)
+
     def rollout_targets(only: list[str] | None) -> tuple[list[rollout.Target], dict[str, str]]:
         f = rt.fleet()
         by_target: dict[str, list[Any]] = {}

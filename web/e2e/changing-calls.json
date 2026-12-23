@@ -43,6 +43,7 @@
       "POST /api/rollouts",
       "POST /api/secrets/move",
       "POST /api/secrets/openbao",
+      "POST /api/security/findings/{}/fix",
       "POST /api/vpn/access",
       "POST /api/vpn/move",
       "POST /api/vulnerability-data/managed",

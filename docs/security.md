@@ -553,3 +553,17 @@ mounted with the original's ID mapping, so no owner changes on disk. The agent c
 every new container: without the protection it is refused, whoever made the original. The
 container's `.Config.Env` is not read. Values given with `--env` are part of the create command:
 they go on to the copy and are removed from error messages.
+
+## SSH with keys only
+
+The hardening scan reports a host that accepts passwords over SSH. The finding offers a job
+that writes `/etc/ssh/sshd_config.d/01-opstend-ssh.conf` (`PasswordAuthentication no`,
+`KbdInteractiveAuthentication no`); it sorts before cloud-init's file, and in OpenSSH the
+first value wins. Nothing is written unless somebody who still has an account signed in with
+a key in the last 90 days; `sshd -t` and the effective settings are checked before SSH is
+reloaded, and the old state comes back if anything is wrong. For a host the internet reaches
+OpsTend offers the job by itself; declining it keeps the passwords. It never changes anything
+without an approved job. To allow passwords again, delete the file and reload SSH.
+
+With a Directory connected, the scan also reports FreeIPA's rule `allow_all` (every account
+on every host). OpsTend does not change the Directory's rules.

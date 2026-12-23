@@ -370,7 +370,7 @@ def hardening_findings(
 ) -> list[Finding]:
     out = []
 
-    def add(code: str, sev: Severity, title: str, detail: str, fix: str) -> None:
+    def add(code: str, sev: Severity, title: str, detail: str, fix: str, action: str = "") -> None:
         out.append(
             Finding(
                 id=f"hard-{code}-{hashlib.sha1(target.encode(), usedforsecurity=False).hexdigest()[:8]}",
@@ -380,6 +380,7 @@ def hardening_findings(
                 title=title,
                 detail=detail,
                 recommendation=fix,
+                action=action,
             )
         )
 
@@ -390,6 +391,7 @@ def hardening_findings(
             "SSH accepts passwords",
             "Password logins can be brute-forced.",
             "Use keys only: PasswordAuthentication no",
+            "host.ssh_keys_only",
         )
     if sshd.get("permitrootlogin") in ("yes",):
         add(
@@ -434,6 +436,25 @@ def hardening_findings(
                 "Bind it to localhost or a service network",
             )
     return out
+
+
+def directory_open(target: str) -> Finding:
+    """The Directory lets every account sign in on every host (FreeIPA's `allow_all`)."""
+    return Finding(
+        id="hard-directory-allow-all",
+        target=target,
+        kind=FindingKind.HARDENING,
+        severity=Severity.HIGH,
+        title=tr("Every account of the Directory may sign in on every host"),
+        detail=tr(
+            "The Directory rule allow_all is on: every account may sign in to every host "
+            "that belongs to the Directory, also over SSH."
+        ),
+        recommendation=tr(
+            "In the Directory, first add rules per group of hosts (administrators "
+            "everywhere, everyone else only where they work), then turn allow_all off"
+        ),
+    )
 
 
 def parse_ss(text: str) -> list[tuple[str, int, str]]:

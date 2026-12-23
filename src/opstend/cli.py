@@ -176,6 +176,7 @@ def build_parser() -> argparse.ArgumentParser:
         "prepare-containers", help="install Podman and user namespaces for workloads (root)"
     )
 
+    sub.add_parser("ssh-keys-only", help="allow SSH sign-in with keys only (root)")
     sub.add_parser("vpn-apply", help="apply a VPN configuration given as JSON on stdin (root)")
     sub.add_parser("vpn-up", help="bring up the stored VPN configuration (root, used at boot)")
     sub.add_parser("vpn-status", help="show VPN peers and handshakes as JSON (root)")
@@ -586,6 +587,10 @@ def main(argv: list[str] | None = None) -> int:
 
         run = transfer.cli_export if args.command == "volume-export" else transfer.cli_import
         return run(args.volume)
+    if args.command == "ssh-keys-only":
+        from opstend import ssh_keys
+
+        return ssh_keys.main()
     if args.command == "prepare-containers":
         import socket
         import subprocess
