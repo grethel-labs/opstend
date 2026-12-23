@@ -4,6 +4,8 @@ import { expect, test, type Page } from "@playwright/test";
 // nodes as elements and a legend.
 // What a test puts in the place of an answer must reach the page.
 test.use({ serviceWorkers: "block" });
+// A page may still be fetching through a route when its test ends.
+test.afterEach(({ page }) => page.unrouteAll({ behavior: "ignoreErrors" }));
 
 const sideways = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
 const map = async (page: Page, path = "/#/network/topology") => {

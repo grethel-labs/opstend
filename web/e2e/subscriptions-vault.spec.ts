@@ -110,7 +110,7 @@ test("every state of the password manager has its own words; what needs a person
   await expect(page.getByTestId("sub-vault-needs")).toContainText("could be several services (spotify, deezer)");
   await expect(page.getByTestId("sub-vault-needs")).toContainText("Several collections are called anna");
   await card(page).getByRole("button", { name: "Disconnect" }).click();
-  expect(m.sent.at(-1)).toEqual({ method: "PUT", path: "/api/subscriptions/vault", body: { connected: false } });
+  await expect.poll(() => m.sent.at(-1)).toEqual({ method: "PUT", path: "/api/subscriptions/vault", body: { connected: false } });
 });
 
 test("not connected is said as such, whatever state the server keeps by default", async ({ page }) => {
