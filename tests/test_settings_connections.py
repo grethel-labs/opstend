@@ -224,6 +224,46 @@ def test_another_key_that_could_not_be_tried_leaves_the_one_in_use(
     assert web.rt.vault.reveal(vulndata.KEY) == KEY
 
 
+def test_the_way_back_to_another_address_takes_no_key_along(
+    web: Any, service: Any, monkeypatch: Any
+) -> None:
+    """The key typed for the new address must not go to the one before it; that one's own
+    key is not known any more, and the job says that something stays to be done."""
+    saved(web, web.put(OWN, json=SERVICE))
+    service.key = None  # takes any key, and notes it
+    other = {"address": "https://other.example", "key": "of-the-other-" + "k" * 20}
+    job = waits(web, web.put(OWN, json={**other, "ca_pem": ""}))
+
+    async def unconfirmed(*_a: Any) -> bool:
+        return False
+
+    monkeypatch.setattr(settings_change._Change, "verify", unconfirmed)
+    done = approve(web, job)
+    assert done["state"] == "failed" and "stays in place" in done["message"], done
+    now = web.get("/api/vulnerability-data").json()
+    assert (now["provider"], now["address"]) == ("external", SERVICE["address"])
+    service.keys_seen.clear()
+    found = vulndata.client(web.rt)  # as the scan asks it
+    assert found is not None and found.address == SERVICE["address"]
+    web.portal.call(found.check)
+    assert service.keys_seen, "it was asked something that takes a key"
+    assert not any(other["key"] in x or KEY in x for x in service.keys_seen), "no key was sent"
+    assert not now["has_key"] and web.rt.store.get("secret", vulndata.KEY) is None
+
+
+def test_a_program_still_sends_a_secret_and_approves_it_itself(web: Any, service: Any) -> None:
+    """With an administrator's token both calls saved at once before."""
+    program = robot_admin(web)
+    sent = program.put(SOURCES, json={"sources": [GITHUB], "tokens": {"gh": TOKEN}})
+    done = approve(program, waits(program, sent))
+    assert done["state"] == "succeeded" and done["approved_by"].startswith("api:"), done
+    assert web.rt.vault.reveal("catalog-source-gh") == TOKEN
+    done = approve(program, waits(program, program.put(OWN, json=SERVICE)))
+    assert done["state"] == "succeeded" and done["approved_by"].startswith("api:"), done
+    assert web.rt.vault.reveal(vulndata.KEY) == KEY
+    assert web.get("/api/vulnerability-data").json()["provider"] == "external"
+
+
 def test_checking_a_change_asks_no_server(web: Any, service: Any) -> None:
     """Operators may check: it must not let them reach addresses through OpsTend."""
     saved(web, web.put(OWN, json=SERVICE))

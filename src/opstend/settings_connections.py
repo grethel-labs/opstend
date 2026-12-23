@@ -282,6 +282,9 @@ class OwnService(Connection):
             return
         if key := how.secrets.get(SERVICE_KEY):
             await vulndata.put_key(rt, key)
+        elif new["address"] != old["address"]:
+            # The way back (`fits` lets no request come here): the stored key is the other's.
+            await vulndata.forget_key(rt)
         await vulndata.save(rt, vulndata.Settings(provider="external", **new))
         rt.audit.record(how.by, "vulnerability_data.external", vulndata.TARGET,
                         detail={"address": new["address"]})  # fmt: skip
