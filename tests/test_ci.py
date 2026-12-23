@@ -167,13 +167,13 @@ def test_every_docker_hub_image_of_the_host_tests_is_served_on_the_runner():
     """A job on a real host fetches docker.io from a registry that holds exactly these
     images (scripts/ci/test-registry.sh): one that the code names and the list lacks
     would fail there, so it is noticed here first."""
-    from opstend.workloads import plan
+    from opstend.workloads import ingress, plan
     from opstend.workloads.backends import podman
     from opstend.workloads.catalog import load_builtin
 
     catalog = load_builtin()
     named = {catalog[name].services[0].image for name in ("caddy", "whoami")}
-    named |= {podman.PROBE_IMAGE, plan.EGRESS_PROXY_IMAGE}
+    named |= {podman.PROBE_IMAGE, plan.EGRESS_PROXY_IMAGE, ingress.IMAGE}
     containerfile = (ROOT / "tests/integration/source-build/Containerfile").read_text()
     named |= set(re.findall(r"^FROM (\S+)", containerfile, re.MULTILINE))
     images = listed_images()
