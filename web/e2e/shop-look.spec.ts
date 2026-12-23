@@ -82,7 +82,6 @@ test("the rarer actions of an application are behind More, and removing only ask
   await expect(tile.getByRole("button", { name: "Remove" })).toBeHidden();
   await tile.getByText("More", { exact: true }).click();
   await expect(tile.getByRole("button", { name: "Move to another host" })).toBeVisible();
-  await expect(tile.getByRole("button", { name: "Backups" })).toBeVisible();
   await tile.getByRole("button", { name: "Remove" }).click();
   await expect(page.getByRole("dialog")).toContainText("Remove Jellyfin");
   expect(sent).toEqual(['POST /api/workloads/jelly/actions {"action":"remove","purge":false}']);
@@ -96,7 +95,7 @@ test("every control has a name and one id, and Zorec changes nothing by pressing
   expect(await page.evaluate(() => window.page!.twice())).toEqual([]);
   expect(entries.filter((e) => !e.name)).toEqual([]);
   expect(entries.map((e) => e.id)).toContain("shop/jellyfin");
-  expect(await invoke(page, "shop-status/look")).toMatchObject({ ok: false });
+  expect(await invoke(page, "shop-status/look")).toEqual({ ok: true, waits: "confirmation" });
   expect(sent).toEqual([]);
 });
 
@@ -164,13 +163,81 @@ test("the pages of the shop name every control once, and looking or typing chang
   expect(sent).toEqual([]);
 });
 
-test("categories are one menu, so that on a phone the applications start on the second screen", async ({ page }) => {
+/** Six things wait for a person, as on the demo. */
+function sixWaiting() {
+  const o = waitingOverview();
+  for (const [n, id] of ["vaultwarden", "paperless", "inference", "postgres"].entries()) {
+    const i = o.programs.find((p) => p.id === id)!.instances[0];
+    i.job = { id: `j-${n}`, state: "awaiting_approval", title: "Update" };
+    i.update = null;
+  }
+  return o;
+}
+
+test("on a phone the applications start early; the rest of the note and the drawing are one tap away", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
+  await page.route("**/api/apps/overview", (route) => route.fulfill({ json: sixWaiting() }));
   await settled(page, "/apps");
+  expect((await page.getByTestId("section-installed").boundingBox())!.y).toBeLessThan(1055);
+  const rows = page.getByTestId("shop-waiting").getByRole("listitem");
+  await expect(rows.filter({ visible: true })).toHaveCount(3);
+  await page.getByRole("button", { name: "Show all 6" }).click();
+  await expect(rows.filter({ visible: true })).toHaveCount(6);
+  const look = page.getByRole("button", { name: "Look now" });
+  await expect(look).toBeHidden();
+  await page.getByTestId("shop-flow").locator("summary").click();
+  await expect(look).toBeVisible();
   const categories = page.getByRole("combobox", { name: "Categories" });
-  await expect(categories).toBeVisible();
-  expect((await page.getByTestId("program-tile").first().boundingBox())!.y).toBeLessThan(2 * 844);
   await categories.selectOption("Media");
   await expect(page.getByTestId("program-tile")).toHaveCount(1);
-  await expect(page.locator('[data-testid="program-tile"][data-program="jellyfin"]')).toBeVisible();
+});
+
+test("on a wide screen the whole note and the drawing are open", async ({ page }) => {
+  await page.route("**/api/apps/overview", (route) => route.fulfill({ json: sixWaiting() }));
+  await settled(page, "/apps");
+  await expect(page.getByTestId("shop-waiting").getByRole("listitem").filter({ visible: true })).toHaveCount(6);
+  await expect(page.getByRole("button", { name: "Show all 6" })).toBeHidden();
+  await expect(page.getByRole("button", { name: "Look now" })).toBeVisible();
+  await expect(page.getByTestId("shop-flow").locator("summary")).toBeHidden();
+});
+
+test("an instance's state has one colour everywhere and stands at one place on every tile", async ({ page }) => {
+  const o = structuredClone(overview);
+  o.programs.find((p) => p.id === "jellyfin")!.instances[0].state = "failed";
+  o.programs.find((p) => p.id === "vaultwarden")!.instances[0].state = "stopped";
+  await page.route("**/api/apps/overview", (route) => route.fulfill({ json: o }));
+  await page.route("**/api/apps/programs/jellyfin", (route) => route.fulfill({ json: o.programs.find((p) => p.id === "jellyfin") }));
+  await settled(page, "/apps");
+  const state = (id: string) => page.locator(`[data-testid="program-tile"][data-program="${id}"] .tile-body > :first-child .pill`);
+  await expect(state("jellyfin")).toHaveClass(/\bbad\b/);
+  await expect(state("vaultwarden")).toHaveClass(/\bplain\b/);
+  await expect(state("postgres")).toHaveClass(/\bok\b/);
+  await settled(page, "/apps/program/jellyfin");
+  await expect(page.getByTestId("instance-row").locator(".pill")).toHaveClass(/\bbad\b/);
+  await expect(page.locator('.flow [data-tone="bad"], .flow .pill.bad')).toHaveCount(1);
+});
+
+test("Look now asks first, and only a person confirms", async ({ page }) => {
+  const sent: string[] = [];
+  await page.route("**/api/catalog/published/look", (route) => { sent.push("look"); return route.fulfill({ json: { looking: true } }); });
+  for (const [path, id] of [["/apps", "shop-status/look"], ["/apps/sources", "look/now"]]) {
+    sent.length = 0;
+    await settled(page, path);
+    expect(await invoke(page, id)).toEqual({ ok: true, waits: "confirmation" });
+    expect(sent).toEqual([]);
+    await page.getByRole("dialog").getByRole("button", { name: "Look now" }).click();
+    await expect.poll(() => sent).toEqual(["look"]);
+  }
+});
+
+test("two probes of the same kind and target keep their own ids", async ({ page }) => {
+  const probe = { kind: "http", target: "/health", ok_running: true, ok_copy: true, detail: "200" };
+  await page.route("**/api/workloads/ai/reviews/ai%3A1.7.0", (route) => route.fulfill({ json: {
+    id: "ai:1.7.0", workload: "ai", kind: "minor", from_version: "1.6.0", to_version: "1.7.0", images: {}, state: "passed", step: 6, model: "qwen4", steps: [],
+    probes: [probe, { ...probe, detail: "204" }], adapter: null, reasons: [], job: null, scheduled_for: null, created_at: "", updated_at: "",
+  } }));
+  await settled(page, "/apps/ai/updates/ai%3A1.7.0");
+  await expect(page.getByTestId("review-probe")).toHaveCount(2);
+  await index(page);
+  expect(await page.evaluate(() => window.page!.twice())).toEqual([]);
 });

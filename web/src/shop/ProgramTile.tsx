@@ -1,17 +1,16 @@
 import { RolePill } from "../components/ServiceRole";
-import { Button, Link, Section, State, type ActionResult, type Tone } from "../elements";
+import { Button, Link, Section, State, type ActionResult } from "../elements";
 import { behind } from "../jobs/way";
-import { go, useCan, useLang, useT, useTn } from "../lib";
+import { useCan, useLang, useT, useTn } from "../lib";
 import { Stations } from "../look/drawings";
 import { useCategoryName } from "./categories";
 import { More } from "./More";
 import { useSlotSetups } from "./slots";
 import { installPath, programPath } from "./routes";
-import { useInstanceState } from "./instanceState";
+import { instanceTone, useInstanceState } from "./instanceState";
 import { UpdateBand } from "./UpdateBand";
 import type { Instance, Program } from "./types";
 
-const TONE: Record<string, Tone> = { running: "ok", failed: "bad", stopped: "plain", expired: "plain" };
 /** A job of these states is under way or waits: its way shows on the tile. */
 const UNDER_WAY = ["awaiting_approval", "scheduled", "running", "verifying"];
 
@@ -62,14 +61,15 @@ export function ProgramTile({ program: p, canAct, actions }: { program: Program;
     tested: t("Version {version} tested, waits for approval", { version: w.version }), draft: t("Version {version} waits for its sandbox", { version: w.version }) }[w.status] ?? null : null;
   const mark = p.mark === "new" ? t("New") : p.mark === "draft" ? t("Draft: sandbox only") : p.mark === "tested" ? t("Tested: waits for approval") : null;
   const job = inst?.job && UNDER_WAY.includes(inst.job.state) ? inst.job : null;
-  const stateWord = inst && (idle ? <State tone="info">{state.label}</State>
+  const stateWord = inst && (idle ? <State tone={instanceTone(inst)}>{state.label}</State>
     : sandbox ? <State tone="info">{until ?? t("Sandbox")}</State>
-    : <State tone={TONE[inst.state] ?? "info"}>{t(inst.state)}</State>);
+    : <State tone={instanceTone(inst)}>{t(inst.state)}</State>);
   const live = inst && !idle && !sandbox && ["running", "stopped"].includes(inst.state);
   return (
     <Section id={id} name={p.name} data-testid="program-tile" data-program={p.id} data-zorec={`program-${p.id}`}
-      title={<Link id={`${id}/name`} name={p.name} to={programPath(p.id)} look="text" />} sub={meta} action={stateWord}>
+      title={<Link id={`${id}/name`} name={p.name} to={programPath(p.id)} look="text" />} sub={meta}>
       <div className="tile-body">
+        {stateWord && <div>{stateWord}</div>}
         {inst && p.system && <div><RolePill role="system" /></div>}
         <p>{p.description}</p>
         {inst ? (
@@ -87,7 +87,6 @@ export function ProgramTile({ program: p, canAct, actions }: { program: Program;
               {more === 0 && !idle && (
                 <More>
                   <Link id={`${id}/about`} name={t("About this program")} to={programPath(p.id)} small look="quiet" />
-                  <Button id={`${id}/backups`} name={t("Backups")} small look="quiet" effect="look" onPress={() => go(`/apps/${encodeURIComponent(inst.workload)}`)} />
                   {canAct && live && <Button id={`${id}/move`} name={t("Move to another host")} small look="quiet" effect="change" onPress={() => actions.move(inst)} />}
                   {canAct && <Button id={`${id}/remove`} name={t("Remove")} small look="danger" effect="change" onPress={() => actions.remove(inst)} />}
                 </More>

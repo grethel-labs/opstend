@@ -105,7 +105,7 @@ export function ReviewPage({ workload, review: id }: { workload: string; review:
 
       {r.probes.length > 0 && (
         <Section id="probes" name={t("Probes")} sub={t("Each ran on the copy and, read-only, on the running version.")} flush>
-          <Table id="probes/list" name={t("Probes")} items={r.probes} idOf={(p) => `${p.kind}-${p.target}`} nameOf={(p) => `${p.kind} ${p.target}`}
+          <Table id="probes/list" name={t("Probes")} items={r.probes} idOf={(p) => `${p.kind}-${p.target}-${r.probes.slice(0, r.probes.indexOf(p)).filter((x) => x.kind === p.kind && x.target === p.target).length}`} nameOf={(p) => `${p.kind} ${p.target}`}
             columns={[
               { key: "probe", name: t("Probe"), cell: (p) => <span data-testid="review-probe"><b>{p.kind}</b> <span className="mono">{p.target}</span><span className="sub">{p.detail}</span></span> },
               { key: "running", name: t("Running version"), cell: (p) => (p.ok_running === null ? "–" : p.ok_running ? "✓" : "✗") },

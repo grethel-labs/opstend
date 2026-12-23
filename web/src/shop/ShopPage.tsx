@@ -9,6 +9,7 @@ import { Flow } from "../look/drawings";
 import { categories, counts, filterPrograms, sections, isInstalled, withUpdate } from "./filter";
 import { useCategoryName } from "./categories";
 import { useConfirm } from "./Confirm";
+import { useNarrow } from "./useNarrow";
 import { ProgramTile, type TileActions } from "./ProgramTile";
 import { installPath, shopPath } from "./routes";
 import { UpdateRuleForm } from "./UpdateRuleForm";
@@ -43,6 +44,8 @@ export function ShopPage() {
   const [looking, setLooking] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [moving, setMoving] = useState<Instance | null>(null);
+  const narrow = useNarrow();
+  const [opened, setOpened] = useState(false);
 
   const programs = data?.programs ?? [];
   const shown = useMemo(() => filterPrograms(programs, { q, seg, cat }), [programs, q, seg, cat]);
@@ -103,6 +106,8 @@ export function ShopPage() {
   const sourceCount = tn("{count} source", "{count} sources", data.sources);
   const programCount = tn("{count} program", "{count} programs", programs.length);
   const installedCount = t("Installed: {count}", { count: installed.length });
+  const sentence = t("Applications come from {sources}; {installed} of {programs}. Updates: {rule}.", { sources: sourceCount, installed: installedCount, programs: programCount, rule });
+  const askToLook = () => confirm.ask({ title: t("Look now?"), say: t("OpsTend asks the sources for new versions. Nothing is installed."), yes: t("Look now"), run: lookNow });
 
   return (
     <>
@@ -119,7 +124,10 @@ export function ShopPage() {
       <RelocationOffers />
 
       <Section id="shop-flow" name={t("Where applications come from and where they run")} title={null} data-testid="shop-flow">
-        <Flow label={t("Applications come from {sources}; {installed} of {programs}. Updates: {rule}.", { sources: sourceCount, installed: installedCount, programs: programCount, rule })}
+        {/* a phone folds the drawing into its one sentence; a wide screen keeps it open */}
+        <details className="shop-way" open={!narrow || opened} onToggle={(e) => narrow && setOpened(e.currentTarget.open)}>
+        <summary>{sentence}</summary>
+        <Flow label={sentence}
           stages={[
             { things: [{ key: "sources", name: sourceCount, to: { id: "shop-flow/sources", path: shopPath("/sources") }, note: data.checked_at ? t("Looked {time}", { time: when(data.checked_at, lang) }) : t("Not looked yet.") }] },
             { by: t("new versions"), things: [{ key: "catalog", name: programCount, note: t("Updates: {count}", { count: programs.filter(withUpdate).length }) }] },
@@ -127,10 +135,11 @@ export function ShopPage() {
           ]} />
         <div className="shop-status small" data-testid="shop-status">
           <span>{status}</span>
-          {canAct && <Button id="shop-status/look" name={looking || data.looking ? t("Looking …") : t("Look now")} small effect="change" by="person" disabled={data.looking ? t("Looking …") : false} busy={looking} onPress={lookNow} />}
+          {canAct && <Button id="shop-status/look" name={looking || data.looking ? t("Looking …") : t("Look now")} small effect="change" disabled={data.looking ? t("Looking …") : false} busy={looking} onPress={askToLook} />}
           <Link id="shop-status/sources" name={t("Manage sources")} to={shopPath("/sources")} small look="quiet" />
           <Link id="shop-status/system" name={t("System services")} to={shopPath("/system")} small look="quiet" />
         </div>
+        </details>
       </Section>
 
       <div className="shop-bar" data-zorec="apps-search">

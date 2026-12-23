@@ -1,5 +1,14 @@
 import { href, useT } from "../lib";
+import type { Tone } from "../elements";
 import type { Instance } from "./types";
+
+/** One colour per state, the same on the tile, in the list and in the drawing. */
+export function instanceTone(i: Instance): Tone {
+  if (i.state === "draft") return i.job?.state === "failed" || i.job?.state === "rolled_back" ? "bad" : "info";
+  if (i.state === "failed") return "bad";
+  if (i.state === "stopped" || i.state === "expired") return "plain";
+  return i.state === "running" ? "ok" : "info";
+}
 
 /**
  * What a tile or row says about an instance. A draft is only planned: nothing runs, so it never looks like a running

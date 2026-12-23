@@ -12,7 +12,7 @@ import { FoundFacts } from "./FoundFacts";
 import { useSlotSetups } from "./slots";
 import { useSignatureText } from "./ProgramTile";
 import { installPath, shopPath } from "./routes";
-import { useInstanceState } from "./instanceState";
+import { instanceTone, useInstanceState } from "./instanceState";
 import { UpdateBand } from "./UpdateBand";
 import type { Instance, ProgramDetail } from "./types";
 import "./shop.css";
@@ -65,7 +65,7 @@ export function ProgramPage({ id }: { id: string }) {
     const st = instanceState(i);
     return {
       key: i.workload, name: i.name, note: [i.host_name, `v${i.version}`].filter(Boolean).join(" · "),
-      state: st.notRunning ? { tone: "info" as const, word: st.label! } : { tone: i.state === "running" ? "ok" as const : "info" as const, word: t(i.state) },
+      state: { tone: instanceTone(i), word: st.notRunning ? st.label! : t(i.state) },
       to: { id: `program/flow/${i.workload}`, path: `/apps/${encodeURIComponent(i.workload)}` },
     };
   });
@@ -152,8 +152,8 @@ export function ProgramPage({ id }: { id: string }) {
                   <div className="row between">
                     <span><Link id={`runs/list/${i.workload}/open`} name={i.name} to={`/apps/${encodeURIComponent(i.workload)}`} look="text" /> <span className="muted small">v{i.version}{i.host_name ? ` · ${i.host_name}` : ""}{i.environment === "sandbox" ? ` · ${t("Sandbox")}` : ""}</span></span>
                     {st.notRunning
-                      ? <span className="row"><State tone="info">{st.label}</State><Link id={`runs/list/${i.workload}/job`} name={st.jobLabel} to={st.jobHref.replace(/^#/, "")} small look="plain" />{canAct && st.discardable && <Button id={`runs/list/${i.workload}/discard`} name={t("Discard")} small effect="change" onPress={() => discard(i)} />}</span>
-                      : <State tone={i.state === "running" ? "ok" : "info"}>{t(i.state)}</State>}
+                      ? <span className="row"><State tone={instanceTone(i)}>{st.label}</State><Link id={`runs/list/${i.workload}/job`} name={st.jobLabel} to={st.jobHref.replace(/^#/, "")} small look="plain" />{canAct && st.discardable && <Button id={`runs/list/${i.workload}/discard`} name={t("Discard")} small effect="change" onPress={() => discard(i)} />}</span>
+                      : <State tone={instanceTone(i)}>{t(i.state)}</State>}
                   </div>
                   {i.update && <UpdateBand id={`runs/list/${i.workload}/update`} instance={i} update={i.update} program={data.id} full />}
                 </div>
