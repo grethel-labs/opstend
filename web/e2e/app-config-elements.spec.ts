@@ -9,6 +9,8 @@ declare const page: NonNullable<Window["page"]>; // in the browser
 const TAB = "/#/apps/media-library?tab=config";
 
 test.use({ serviceWorkers: "block" });
+// A page may still be fetching through a route when its test ends.
+test.afterEach(({ page: tab }) => tab.unrouteAll({ behavior: "ignoreErrors" }));
 
 async function open(tab: Page, path = TAB) {
   await tab.goto(path);
