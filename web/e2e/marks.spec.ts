@@ -20,9 +20,18 @@ const quiet = (tab: Page) => tab.waitForFunction(() => !document.querySelector("
 test("without the demo's address the app is the app; the page is there for tests", async ({ page: tab }) => {
   await tab.goto("/#/jobs");
   await expect(tab.locator("main h1").first()).toBeVisible();
-  expect(await tab.evaluate(async () => { await page.ready(); return page.index(); })).toEqual([
-    { id: "page", parent: null, kind: "page", name: "OpsTend", marks: [], actions: [] },
-  ]);
+  const [root, ...others] = await tab.evaluate(async () => { await page.ready(); return page.index(); });
+  expect(root).toEqual({ id: "page", parent: null, kind: "page", name: "OpsTend", marks: [], actions: [] });
+  // Everything else belongs to the frame: it, or what it stands in, is one of these.
+  const frame = ["brand", ...["operations", "systems", "applications", "jobs", "network", "security", "updates", "subscriptions", "cluster", "settings", "my-keys", "my-subscriptions"].map((area) => `nav/${area}`), "theme", "search"];
+  const parents = new Map(others.map((entry) => [entry.id, entry.parent]));
+  const top = (id: string): string => { const up = parents.get(id); return !up || up === "page" ? id : top(up); };
+  expect(others.map((entry) => entry.id).filter((id) => !frame.includes(top(id)))).toEqual([]);
+  // None of the demo page's elements is here.
+  await open(tab);
+  const demo = await tab.evaluate((known) => page.index().map((entry) => entry.id).filter((id) => id !== "page" && !known.includes(id)), frame);
+  expect(demo.length).toBeGreaterThan(0);
+  expect(others.map((entry) => entry.id).filter((id) => demo.includes(id))).toEqual([]);
 });
 
 test("the index follows the page: parents, order, rows from data, what enters and leaves", async ({ page: tab }) => {

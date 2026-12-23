@@ -98,7 +98,8 @@ export function Frame({ all, path, waiting = 0, top, foot, children }: Props) {
         </nav>
       )}
       <Dialog id="more" name={t("All other areas")} open={more && !full} onClose={() => setMore(false)}
-        footer={<Button id="more/close" name={t("Close")} effect="look" onPress={() => setMore(false)} />}>
+        // closed, it holds nothing that could be found or pressed
+        footer={more && <Button id="more/close" name={t("Close")} effect="look" onPress={() => setMore(false)} />}>
         {more && <>{groups(rest)}{foot && <div className="foot">{foot}</div>}</>}
       </Dialog>
     </div>

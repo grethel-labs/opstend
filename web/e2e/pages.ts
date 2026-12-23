@@ -54,7 +54,7 @@ export async function settled(page: Page, path: string) {
 
 export async function violations(page: Page) {
   // What is still coming in is half transparent; the colours count once it stands.
-  await page.evaluate(() => Promise.allSettled(document.getAnimations().filter((a) => a.effect?.getComputedTiming().endTime !== Infinity).map((a) => a.finished)));
+  await page.evaluate(() => Promise.allSettled([...document.querySelectorAll("[data-enter]")].flatMap((node) => node.getAnimations()).map((a) => a.finished)));
   const result = await new AxeBuilder({ page })
     .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
     // Diagrams are drawn by a library as one image with its own text alternative.
