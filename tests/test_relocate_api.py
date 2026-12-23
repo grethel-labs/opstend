@@ -6,6 +6,7 @@ from fastapi.testclient import TestClient
 from opstend.api.app import build_app
 from opstend.config import Config
 from opstend.runtime import Runtime
+from settings_jobs import settled
 
 
 @pytest.fixture
@@ -25,7 +26,7 @@ def test_the_overview_has_the_hold_time_and_no_old_copies(client):
 
 
 def test_the_hold_time_is_set_and_bounded(client):
-    assert client.put("/api/relocation/settings", json={"hold_days": 0}).json() == {"hold_days": 0}
+    settled(client, client.put("/api/relocation/settings", json={"hold_days": 0}))
     assert client.get("/api/relocation").json()["hold_days"] == 0
     assert client.put("/api/relocation/settings", json={"hold_days": 366}).status_code == 422
     assert client.put("/api/relocation/settings", json={"hold_days": -1}).status_code == 422

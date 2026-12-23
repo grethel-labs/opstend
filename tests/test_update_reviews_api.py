@@ -14,6 +14,7 @@ from opstend.workloads import reviews
 from opstend.workloads.models import Workload
 from opstend.workloads.reviews import store
 from opstend.workloads.reviews.model import Reason, ReviewState
+from settings_jobs import settled
 from test_update_rule import ai_of
 from test_users import ADMIN_PW, PW, add, signed_in
 
@@ -292,8 +293,8 @@ def _waiting(rt, client, *reasons):
 def _switch(client, headers=None, **options):
     body = {"updates": "autonomous", "options": options}
     r = client.put(f"/api/workloads/{APP}/update-policy", json=body, headers=headers or {})
-    assert r.status_code == 200, r.text
-    return r.json()
+    assert settled(client, r).status_code == 200, r.text
+    return client.get(f"/api/workloads/{APP}/updates").json()
 
 
 LIFTS = [
@@ -340,7 +341,8 @@ def test_a_program_switching_a_rule_on_decides_nothing(demo, who, switch, reason
     r = robot.put(f"/api/workloads/{APP}/update-policy", json=body)
     # Marked fixes are a person's to switch on; Zorec never widens what runs by itself.
     refused = switch == "marked_fixes" or (who == "zorec" and switch == "wider_rights")
-    assert r.status_code == (403 if refused else 200), r.text
+    assert r.status_code == (403 if refused else 202), r.text
+    settled(client, r)
     now = Workload.model_validate(rt.store.get("workload", APP)).update_options
     assert getattr(now, switch) is not refused
     after = store.get(rt.store, review.id)

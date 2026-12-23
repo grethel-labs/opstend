@@ -70,6 +70,21 @@ confirmée, comme `DELETE /api/storage/locations/{id}`. Un appel sans ce champ r
 un appel avec un mauvais mot de passe 403. Le test de contrat ne le signale pas, car le
 champ a une valeur par défaut dans la description de l'API.
 
+## Les réglages changent par une tâche
+
+Jusqu'au 23 décembre 2026, les appels qui changent des réglages enregistraient aussitôt. Ils
+préparent maintenant une tâche : la réponse est `202`, sous la même forme qu'avant avec les
+valeurs encore en vigueur, plus `job` et son adresse dans `Location` ; le changement vaut dès
+qu'une personne a approuvé la tâche. `200` signifie que rien n'attend : tout était déjà ainsi.
+Activer l'arrêt d'urgence dans l'application web agit toujours aussitôt. Cela concerne `PUT`
+sur `/api/policy`, `/api/zorec/settings`,
+`/api/notifications`, `/api/apps/update-default`, `/api/catalog/look`,
+`/api/relocation/settings`, `/api/public-entry/external`, `/api/network/modules/router`
+(sa réponse est une liste, seul `Location` nomme donc la tâche), `/api/hosts/{id}/update-mode` et
+`/api/workloads/{id}/update-policy`, `/backup-policy` et `/recovery-policy`, ainsi que
+`POST /api/policy/preset`. Un script qui comptait sur un changement immédiat doit attendre sa
+tâche. `POST /api/settings/changes` change chacun d'eux par son nom.
+
 ## Sécurité
 
 Signalez une vulnérabilité en privé comme décrit dans

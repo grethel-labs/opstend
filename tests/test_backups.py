@@ -22,6 +22,7 @@ from opstend.workloads.backup_ops import BackupOps, storage_node
 from opstend.workloads.backups import Backup, BackupKind, RestoreTest, VolumeCopy, expired
 from opstend.workloads.models import BackupPolicy, Workload
 from opstend.workloads.move import Side
+from settings_jobs import settled
 
 BID = "0123456789ab"
 
@@ -538,7 +539,8 @@ def test_back_up_test_and_delete_through_the_api():
             "ok"
         ]
         r = client.put("/api/workloads/station/backup-policy", json={"every_hours": 168, "keep": 7})
-        assert r.json()["every_hours"] == 168
+        settled(client, r)
+        assert rt.store.get("workload", "station")["backup"]["every_hours"] == 168
         assert (
             client.put("/api/workloads/station/backup-policy", json={"keep": 0}).status_code == 422
         )

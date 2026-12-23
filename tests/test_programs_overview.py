@@ -14,6 +14,7 @@ from opstend.runtime import Runtime
 from opstend.workloads import manager, programs
 from opstend.workloads.catalog import Adapter, Unfilled
 from opstend.workloads.models import Environment, WorkloadState
+from settings_jobs import settled
 
 
 @pytest.fixture
@@ -444,7 +445,7 @@ def test_a_real_review_and_the_fleet_default_show_on_the_page(demo):
     assert instance["update"]["review"] == review.id
     assert instance["update"]["state"] == expected["state"] == "scheduled"
     assert demo.get("/api/apps/overview").json()["update_default"] == "automatic"
-    changed = demo.put("/api/apps/update-default", json={"policy": "ask"})
+    changed = settled(demo, demo.put("/api/apps/update-default", json={"policy": "ask"}))
     assert changed.status_code == 200, changed.text
     assert demo.get("/api/apps/overview").json()["update_default"] == "ask"
 
@@ -509,11 +510,11 @@ def test_the_page_says_when_the_sources_are_looked_at_next(demo):
     report = published.kept(demo.rt.store) or published.Report()
     report.checked_at = datetime(2026, 12, 20, 6, 0, tzinfo=UTC)
     demo.rt.store.set_meta(published.REPORT, report.model_dump_json())
-    assert demo.put("/api/catalog/look", json={"interval_hours": 4}).status_code == 200
+    settled(demo, demo.put("/api/catalog/look", json={"interval_hours": 4}))
     data = demo.get("/api/apps/overview").json()
     assert data["interval_hours"] == 4
     assert datetime.fromisoformat(data["next_check_at"]) == report.checked_at + timedelta(hours=4)
-    assert demo.put("/api/catalog/look", json={"interval_hours": None}).status_code == 200
+    settled(demo, demo.put("/api/catalog/look", json={"interval_hours": None}))
     data = demo.get("/api/apps/overview").json()
     assert (data["interval_hours"], data["next_check_at"]) == (None, None)
 

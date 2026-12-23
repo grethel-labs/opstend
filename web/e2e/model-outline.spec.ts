@@ -21,6 +21,11 @@ test.beforeAll(async ({ playwright, baseURL }) => {
   const others = settings.providers.filter((p: { id: string }) => p.id !== provider.id);
   const saved = await api.put("/api/zorec/settings", { headers, data: { settings: { ...settings, enabled: true, active: provider.id, providers: [...others, provider] } } });
   expect(saved.ok(), await saved.text()).toBe(true);
+  if (saved.status() === 202) { // the change is a job
+    const { job } = await saved.json();
+    expect((await api.post(`/api/jobs/${job.id}/approve`, { headers, data: { fingerprint: job.fingerprint } })).ok()).toBe(true);
+    await expect.poll(async () => (await (await api.get("/api/zorec/settings")).json()).settings.active).toBe(provider.id);
+  }
   secrets = await known(api, headers);
   await api.dispose();
 });

@@ -1,7 +1,7 @@
-import { useState, type ReactNode } from "react";
-import { api, type Health, type Job } from "../api";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { api, onWaitingChange, type Health, type Job } from "../api";
 import { BigFact, Button, Dialog as Sheet, Link, Meter as FullMeter, Section, State, Tabs as Sides, type ActionResult, type Tone } from "../elements";
-import { go, useIsland, useT, watchLeaving } from "../lib";
+import { go, useData, useIsland, useT, watchLeaving } from "../lib";
 
 // Pages that have not moved to elements/ yet take their parts from here: the same parts in the
 // same look, without an id, so they are not in the index of the page. New code and pages that
@@ -60,6 +60,16 @@ export function Dialog(props: { open: boolean; onClose: () => void; title: React
   return <Sheet id={null} {...props} />;
 }
 
+/** What each step of a waiting job of settings changes, in full. The job itself, which everybody
+ * reads, shows only the beginning of an address or a topic; who may read it on its page gets the
+ * whole value here before deciding. Empty for everybody else and for every other job. */
+export function useWholeValues(job: Job | null): string[] {
+  const waits = job !== null && ["awaiting_approval", "scheduled"].includes(job.state)
+    && job.steps.some((s) => Object.keys((s.params?.private ?? {}) as object).length > 0);
+  const { data } = useData<{ effects: string[] }>(waits ? `/api/settings/changes/${job.id}` : null);
+  return waits && data ? data.effects : [];
+}
+
 /** Create a job preview, show its effect, then approve it in the same dialog. `after` names the
  * page to open once a job is approved. `start` answers with the job in preview, as an action
  * with the effect "change" has to. */
@@ -112,6 +122,7 @@ export function useJobFlow(after: (job: Job) => string = (job) => `/jobs/${job.i
     }
   }
 
+  const whole = useWholeValues(job);
   const close = () => { setJob(null); setError(null); };
   const dialog = (
     <Sheet
@@ -134,7 +145,7 @@ export function useJobFlow(after: (job: Job) => string = (job) => `/jobs/${job.i
           <p className="muted small">{t("This happens when you approve. OpsTend checks the result afterwards.")}</p>
           <ol className="steps">
             {job.steps.map((s, i) => (
-              <li key={i}><span className="dot">{i + 1}</span><div style={{ whiteSpace: "pre-line" }}>{s.title || s.effect}</div></li>
+              <li key={i}><span className="dot">{i + 1}</span><div style={{ whiteSpace: "pre-line" }}>{whole[i] ?? (s.title || s.effect)}</div></li>
             ))}
           </ol>
           {job.reason && <p className="small muted">{t("Reason")}: {job.reason}</p>}
@@ -142,7 +153,57 @@ export function useJobFlow(after: (job: Job) => string = (job) => `/jobs/${job.i
       )}
     </Sheet>
   );
-  return { start, dialog, busy, blocked };
+  return { start, dialog, busy, blocked, open: job !== null || error !== null };
+}
+
+/** The preview for every call that answers with a job instead of a change (`api.ts`), in one
+ * place: no page says "Saved" while its change only waits. */
+export function WaitingChange() {
+  const t = useT();
+  const asked = useRef<{ id: string; approved?: boolean; done: () => void; fail: (why: Error) => void } | null>(null);
+  const { start, dialog, open } = useJobFlow(() => {
+    if (asked.current) asked.current.approved = true;
+    return window.location.hash.slice(1); // stay on the page
+  });
+  const waits = () => new Error(t("Not changed yet: the job waits under Jobs."));
+  const [slow, setSlow] = useState<string | null>(null); // a job that runs longer than a page waits
+  useEffect(() => onWaitingChange((job) => new Promise<void>((done, fail) => {
+    asked.current?.fail(waits());
+    asked.current = { id: job.id, done, fail };
+    void start(async () => job);
+  })));
+  useEffect(() => {
+    const now = asked.current;
+    if (open || !now) return;
+    asked.current = null;
+    if (now.approved) finished(now.id).then((job) => {
+      if (job?.state === "succeeded") return now.done();
+      if (!job) setSlow(now.id);
+      now.fail(new Error(job ? job.message : t("Approved, still running: see Jobs.")));
+    }, now.fail);
+    else now.fail(waits());
+  }, [open]);
+  return (
+    <>
+      {dialog}
+      <Sheet id="job-slow" open={slow !== null} onClose={() => setSlow(null)} name={t("Approved, still running: see Jobs.")}
+        footer={slow !== null && <Link id="job-slow/job" name={t("To the job")} look="primary" to={`/jobs/${slow}`} onOpen={() => setSlow(null)} />}>
+        <p>{t("The page shows what holds now. The change follows when the job has run.")}</p>
+      </Sheet>
+    </>
+  );
+}
+
+const PATIENCE = 60_000; // ms a page waits for its job: it may wait for another one, or for a leader
+
+/** The job once it has ended, or null if that takes too long. */
+async function finished(id: string): Promise<Job | null> {
+  for (const end = Date.now() + PATIENCE; Date.now() < end;) {
+    const { job } = await api.get<{ job: Job }>(`/api/jobs/${id}`);
+    if (!["scheduled", "running", "verifying"].includes(job.state)) return job;
+    await new Promise((next) => window.setTimeout(next, 400));
+  }
+  return null;
 }
 
 /** `wrap`: the tabs go onto a second line on a narrow screen instead of scrolling out of sight. */

@@ -8,15 +8,17 @@ from collections.abc import Callable
 from dataclasses import asdict, replace
 from typing import TYPE_CHECKING, Any, Literal
 
-from fastapi import Depends, FastAPI, HTTPException
+from fastapi import Depends, FastAPI, HTTPException, Request
 from pydantic import BaseModel, Field
 
-from opstend import first_steps
+from opstend import settings_change
+from opstend.api import settings_index_api
 from opstend.api.console_api import parse_target, shell_on
 from opstend.core.jobs import Job, Step
 from opstend.core.policy import PRESETS as POLICY_PRESETS
 from opstend.core.policy import preset as policy_preset
 from opstend.i18n import tr, trn
+from opstend.settings_index import GROUPS, same_server
 from opstend.zorec import agents
 from opstend.zorec.assistant import console_help
 from opstend.zorec.commands import Decision, classify, decide, redact
@@ -199,16 +201,6 @@ def public(ai: AISettings) -> dict[str, Any]:
     return data
 
 
-def same_server(stored: ProviderConfig | None, given: ProviderConfig) -> bool:
-    """Whether a provider is still the server its stored key was given for."""
-    if stored is None:
-        return False
-    return (stored.kind, (stored.url or "").rstrip("/")) == (
-        given.kind,
-        (given.url or "").rstrip("/"),
-    )
-
-
 def routes(
     app: FastAPI,
     rt: Runtime,
@@ -250,9 +242,10 @@ def routes(
         }
 
     @app.put("/api/zorec/settings")
-    async def put_settings(body: SettingsChange, s: Any = Depends(admin)) -> dict[str, Any]:
-        """Save the AI settings. New API keys are encrypted. Whether the model may read typed
-        text is not one of them: that is changed by a job (`POST /api/zorec/share-typed`).
+    async def put_settings(body: SettingsChange, request: Request, s: Any = Depends(admin)) -> Any:
+        """Change the AI settings: prepares a job (`202`). New API keys are encrypted. Whether
+        the model may read typed text is not one of them: that is changed by a job of its own
+        (`POST /api/zorec/share-typed`).
         """
         raw = dict(body.settings)
         if "share_typed" in raw or SHARE_TYPED in raw:
@@ -267,49 +260,12 @@ def routes(
             {k: v for k, v in p.items() if k not in ("has_key", "secret_id")}
             for p in raw.get("providers", [])
         ]
-        try:
-            new = AISettings.model_validate(raw)
-        except ValueError as exc:
-            raise HTTPException(422, str(exc)) from exc
-        ids = [p.id for p in new.providers]
-        if len(ids) != len(set(ids)):
-            raise HTTPException(422, tr("Every provider needs its own id."))
-        for ref in (new.active, new.fallback):
-            if ref and ref not in ids:
-                raise HTTPException(422, tr("Unknown provider {id}", id=ref))
-        old = rt.ai
-        stored = {p.id: p.secret_id for p in old.providers}
-        for p in new.providers:
-            # The client never sees secret ids; keep the stored one unless a new key
-            # arrives. A stored key belongs to one server: it never follows to another.
-            p.secret_id = stored.get(p.id) if same_server(old.provider(p.id), p) else None
-            key = body.api_keys.get(p.id)
-            if key:
-                p.secret_id = f"zorec-{p.id}"
-                doc = rt.vault.seal(
-                    p.secret_id, key, label=f"Zorec: {p.label}", owner=f"zorec/{p.id}"
-                )
-                await rt.write({"op": "put", "kind": "secret", "id": p.secret_id, "data": doc})
-        kept = {p.secret_id for p in new.providers}
-        for secret_id in set(stored.values()) - kept:
-            if secret_id:
-                await rt.write({"op": "delete", "kind": "secret", "id": secret_id})
-        await rt.save_ai(new)
-        before = {c.value for c in Capability if old.allowed(c)}
-        after = {c.value for c in Capability if new.allowed(c)}
-        rt.audit.record(
-            s.user,
-            "zorec.settings",
-            "zorec",
-            detail={
-                "enabled": new.enabled,
-                "active": new.active,
-                "granted": sorted(after - before),
-                "revoked": sorted(before - after),
-            },
-        )
-        rt.publish({"type": "zorec.settings"})
-        return {"settings": public(rt.ai), "status": dump(status(rt.ai))}
+        named = {str(p.get("id")) for p in raw["providers"]}
+        return await settings_index_api.replace(
+            rt, request, s, "ai", raw,
+            lambda: {"settings": public(rt.ai), "status": dump(status(rt.ai))},
+            secrets={f"ai/keys/{k}": v for k, v in body.api_keys.items() if v and k in named},
+        )  # fmt: skip
 
     @app.post("/api/zorec/share-typed")
     async def share_typed(body: ShareTyped, s: Any = Depends(admin)) -> Any:
@@ -546,16 +502,21 @@ def routes(
         return {**out, "kind": kind}
 
     @app.post("/api/policy/preset")
-    async def apply_preset(body: PresetChoice, s: Any = Depends(automation)) -> Any:
-        """Apply an automation preset: `careful`, `balanced` or `full`. With an API token
-        only when an administrator allowed it (`PUT /api/tokens/settings`)."""
+    async def apply_preset(
+        body: PresetChoice, request: Request, s: Any = Depends(automation)
+    ) -> Any:
+        """Apply an automation preset: `careful`, `balanced` or `full`. Prepares a job (`202`).
+        With an API token only when an administrator allowed it (`PUT /api/tokens/settings`).
+        """
         if body.preset not in POLICY_PRESETS:
             raise HTTPException(422, tr("Unknown preset"))
-        policy = policy_preset(body.preset, rt.policy)
-        await rt.save_policy(policy)
-        ai = rt.ai.model_copy(deep=True)
-        ai.capabilities[Capability.RUN] = body.preset == "full"
-        await rt.save_ai(ai)
-        await first_steps.mark_reviewed(rt, "automation")
-        rt.audit.record(s.user, "policy.preset", "policy", detail={"preset": body.preset})
-        return dump(policy)
+        ai = GROUPS["ai"].read(rt, "")
+        ai["capabilities"][Capability.RUN.value] = body.preset == "full"
+        policy = policy_preset(body.preset, rt.policy).model_dump(mode="json")
+        changes = [
+            settings_change.compared(rt, GROUPS[group], "", doc)
+            for group, doc in (("automation", policy), ("ai", ai))
+        ]
+        return await settings_index_api.answer(
+            rt, request, s, changes, lambda: dump(rt.policy), reviewed=("automation",)
+        )

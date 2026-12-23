@@ -1,8 +1,15 @@
-import { isProxmox, platformLabel, type Guest, type Host } from "../api";
-import { Icon } from "../components/Icon";
+import { useState } from "react";
+import { isProxmox, type Guest, type Host } from "../api";
 import { updateProblem } from "../components/UpdateProblem";
-import { Card, Empty, HealthPill, Loading, Meter, Pill, Tabs } from "../components/ui";
-import { gb, go, pct, useCan, useData, useRoute, useT } from "../lib";
+import { Loading, Pill } from "../components/ui";
+import { Button, Fact, Facts, Link, List, Meter, Section, Table, Tabs, Text } from "../elements";
+import { gb, pct, useCan, useData, useRoute, useT, useTn } from "../lib";
+import { MachineBox } from "./systems/box";
+import { byUrgency, guestKind, hostState, useStates } from "./systems/words";
+import "./systems/systems.css";
+
+/** Drawn at once; the others come at one press, so a large fleet stays quick. */
+const BOXES = 24;
 
 export function Infrastructure() {
   const t = useT();
@@ -13,7 +20,7 @@ export function Infrastructure() {
   const { data: hosts } = useData<Host[]>("/api/hosts");
   const { data: guests } = useData<Guest[]>("/api/guests");
   if (!hosts || !guests) return <Loading />;
-  const shownHosts = hosts.filter((h) => !site || h.site === site);
+  const shownHosts = hosts.filter((h) => !site || h.site === site).sort(byUrgency);
   const hostIds = new Set(shownHosts.map((h) => h.id));
   const shownGuests = guests.filter((g) => hostIds.has(g.host_id));
 
@@ -23,70 +30,81 @@ export function Infrastructure() {
         <div>
           <div className="eyebrow">{site ?? t("All sites")}</div>
           <h1>{t("Systems")}</h1>
-          <p className="muted">{t("Proxmox, Linux servers and their VMs, LXC and containers – with the same actions on every platform.")}</p>
+          <Text id="systems/about" name={t("Systems")} quiet>{t("Proxmox, Linux servers and their VMs, LXC and containers – with the same actions on every platform.")}</Text>
         </div>
         <div className="row">
-          {site && <a className="btn" href="#/infra">{t("Show all sites")}</a>}
-          {hosts.some(isProxmox) && <a className="btn" href="#/infra/clusters"><Icon name="cluster" size={16} />{t("Proxmox clusters")}</a>}
-          {isAdmin && <a className="btn primary" href="#/infra/add" data-zorec="add-host"><Icon name="plus" size={16} />{t("Add host")}</a>}
+          {site && <Link id="systems/all-sites" name={t("Show all sites")} to="/infra" look="plain" />}
+          {hosts.some(isProxmox) && <Link id="systems/clusters" name={t("Proxmox clusters")} to="/infra/clusters" look="plain" icon="cluster" />}
+          {isAdmin && <Link id="systems/add" name={t("Add host")} to="/infra/add" look="primary" icon="plus" data-zorec="add-host" />}
         </div>
       </div>
-      <Tabs current={tab === "guests" ? "/infra?tab=guests" : "/infra"} items={[
-        { path: "/infra", label: "Hosts", count: shownHosts.length },
-        { path: "/infra?tab=guests", label: t("VMs and containers"), count: shownGuests.filter((g) => !g.template).length },
+      <Tabs id="systems/views" current={tab === "guests" ? "guests" : "hosts"} items={[
+        { key: "hosts", path: "/infra", name: "Hosts", count: shownHosts.length },
+        { key: "guests", path: "/infra?tab=guests", name: t("VMs and containers"), count: shownGuests.filter((g) => !g.template).length },
       ]} />
-      {tab === "guests" ? <GuestTable guests={shownGuests} /> : (
-        <Card flush>
-          <div className="table-wrap" tabIndex={0}>
-            <table>
-              <thead><tr><th>Host</th><th>{t("Platform")}</th><th className="hide-sm">CPU</th><th className="hide-sm">{t("Memory")}</th><th>{t("VMs and containers")}</th><th>Updates</th><th>{t("State")}</th></tr></thead>
-              <tbody>
-                {shownHosts.map((h) => (
-                  <tr key={h.id} className="link" data-zorec={`host-${h.id}`} onClick={() => go(`/hosts/${encodeURIComponent(h.id)}`)}>
-                    <td><b>{h.name}</b><span className="sub">{h.address} · {h.site}</span></td>
-                    <td>{platformLabel(h)}<span className="sub">{h.os}</span></td>
-                    <td className="hide-sm" style={{ minWidth: 120 }}><span className="num">{pct(h.usage.cpu_pct)}</span><Meter value={h.usage.cpu_pct} max={100} label={`CPU ${h.name}`} /></td>
-                    <td className="hide-sm" style={{ minWidth: 140 }}><span className="num">{gb(h.usage.memory_mb)} / {gb(h.capacity.memory_mb)}</span><Meter value={h.usage.memory_mb} max={h.capacity.memory_mb} label={`${t("Memory")} ${h.name}`} /></td>
-                    <td className="num">{h.running} / {h.guests}</td>
-                    <td className="num">
-                      {h.updates ? <span className="pill warn plain">{h.updates}</span> : !h.update_problem && "–"}
-                      {h.update_problem && <span className="sub" title={updateProblem(t, h)}>{t("Unknown")}</span>}
-                    </td>
-                    <td><HealthPill health={h.health} />{h.stale && <span className="sub">{t("Data stale")}</span>}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </Card>
+      {tab === "guests" ? <GuestTable id="systems/guests" guests={shownGuests} /> : <Hosts hosts={shownHosts} guests={shownGuests} />}
+    </>
+  );
+}
+
+function Hosts({ hosts, guests }: { hosts: Host[]; guests: Guest[] }) {
+  const t = useT();
+  const tn = useTn();
+  const [all, setAll] = useState(false);
+  const shown = all ? hosts : hosts.slice(0, BOXES);
+  return (
+    <>
+      <List id="systems/hosts" name="Hosts" items={shown} idOf={(h) => h.id} nameOf={(h) => h.name} stateOf={hostState} empty={t("No hosts yet.")} data-testid="host-boxes">
+        {(h) => <HostRow host={h} guests={guests.filter((g) => g.host_id === h.id)} />}
+      </List>
+      {shown.length < hosts.length && (
+        <Button id="systems/hosts-all" name={tn("Show {count} more host", "Show {count} more hosts", hosts.length - shown.length)} effect="look" onPress={() => setAll(true)} />
       )}
     </>
   );
 }
 
-export function GuestTable({ guests }: { guests: Guest[] }) {
+function HostRow({ host: h, guests }: { host: Host; guests: Guest[] }) {
   const t = useT();
-  if (guests.length === 0) return <Card><Empty>{t("No VMs or containers.")}</Empty></Card>;
-  const kind = { vm: "VM", lxc: "LXC", container: "Container" };
+  const id = `systems/hosts/${h.id}`;
   return (
-    <Card flush>
-      <div className="table-wrap" tabIndex={0}>
-        <table>
-          <thead><tr><th>{t("Name")}</th><th>{t("Kind")}</th><th>Host</th><th className="hide-sm">{t("Address")}</th><th className="hide-sm">VLAN</th><th>{t("State")}</th></tr></thead>
-          <tbody>
-            {guests.map((g) => (
-              <tr key={g.id} className="link" onClick={() => go(`/guests/${encodeURIComponent(g.id)}`)}>
-                <td><b>{g.name}</b><span className="sub">{g.template ? t("Template") : g.image ?? `#${g.native_id}`}</span></td>
-                <td>{kind[g.kind]}<span className="sub">{g.platform === "proxmox" ? "Proxmox" : g.kind === "container" ? "Podman" : "libvirt"}</span></td>
-                <td>{g.host_name}</td>
-                <td className="hide-sm mono">{g.nics.flatMap((n) => n.ips)[0] ?? "–"}</td>
-                <td className="hide-sm num">{g.nics.map((n) => n.vlan).filter(Boolean).join(", ") || "–"}</td>
-                <td><Pill state={g.template ? "unknown" : g.state}>{g.template ? t("Template") : undefined}</Pill></td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-    </Card>
+    <div className="host-row">
+      <MachineBox id={`${id}/box`} host={h} guests={guests} room={6} rest={`/hosts/${encodeURIComponent(h.id)}`} linked />
+      <Facts>
+        <Fact id={`${id}/cpu`} name="CPU" value={pct(h.usage.cpu_pct)}>
+          {pct(h.usage.cpu_pct)}<Meter id={`${id}/cpu/meter`} name={`CPU ${h.name}`} value={h.usage.cpu_pct} max={100} />
+        </Fact>
+        <Fact id={`${id}/memory`} name={t("Memory")} value={`${gb(h.usage.memory_mb)} / ${gb(h.capacity.memory_mb)}`}>
+          {gb(h.usage.memory_mb)} / {gb(h.capacity.memory_mb)}<Meter id={`${id}/memory/meter`} name={`${t("Memory")} ${h.name}`} value={h.usage.memory_mb} max={h.capacity.memory_mb} />
+        </Fact>
+        <Fact id={`${id}/running`} name={t("VMs and containers running")} value={`${h.running} / ${h.guests}`} />
+        <Fact id={`${id}/updates`} name="Updates" value={h.updates ? String(h.updates) : h.update_problem ? t("Unknown") : "–"} state={h.updates ? "warning" : undefined}>
+          {h.updates ? <span className="pill warn">{h.updates}</span> : !h.update_problem && "–"}
+          {h.update_problem && <span className="muted small" title={updateProblem(t, h)}>{t("Unknown")}</span>}
+        </Fact>
+      </Facts>
+    </div>
+  );
+}
+
+export function GuestTable({ id, guests }: { id: string; guests: Guest[] }) {
+  const t = useT();
+  const states = useStates();
+  return (
+    <Section id={`${id}-box`} title={null} name={t("VMs and containers")} flush>
+      <Table id={id} name={t("VMs and containers")} items={guests} idOf={(g) => g.id} nameOf={(g) => g.name} empty={t("No VMs or containers.")}
+        columns={[
+          { key: "name", name: t("Name"), cell: (g) => (
+            <Link id={`${id}/${g.id}/open`} name={g.name} to={`/guests/${encodeURIComponent(g.id)}`}>
+              <b>{g.name}</b><span className="sub">{g.template ? t("Template") : g.image ?? `#${g.native_id}`}</span>
+            </Link>
+          ) },
+          { key: "kind", name: t("Kind"), cell: (g) => <>{guestKind(g)}<span className="sub">{g.platform === "proxmox" ? "Proxmox" : g.kind === "container" ? "Podman" : "libvirt"}</span></> },
+          { key: "host", name: "Host", cell: (g) => g.host_name },
+          { key: "address", name: t("Address"), cell: (g) => <span className="mono">{g.nics.flatMap((n) => n.ips)[0] ?? "–"}</span> },
+          { key: "vlan", name: "VLAN", numbers: true, cell: (g) => g.nics.map((n) => n.vlan).filter(Boolean).join(", ") || "–" },
+          { key: "state", name: t("State"), cell: (g) => <Pill state={g.template ? "unknown" : g.state}>{g.template ? states.guest(g).word : undefined}</Pill> },
+        ]} />
+    </Section>
   );
 }

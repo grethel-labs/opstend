@@ -11,6 +11,7 @@ from opstend.api.auth import Role, Session
 from opstend.core.jobs import PERSON, FunctionAction, Job, Step
 from opstend.workloads.reviews import store
 from opstend.workloads.reviews.model import Reason, ReviewState
+from settings_jobs import settled
 from test_update_reviews_api import APP, demo, started, token_of  # noqa: F401
 
 PERSON_ONLY = "Only a person signed in to OpsTend can approve this change."
@@ -110,12 +111,20 @@ def test_only_a_person_lets_marked_fixes_through(demo, url):  # noqa: F811
     else:
         url = f"/api/workloads/{APP}/update-policy"
         payload = {"updates": "autonomous", "options": options}
-    for name, who in programs(client).items():
+    others = programs(client)
+    for name, who in others.items():
         words = "A signed-in person has to switch this on"
         if name == "ai" and url.endswith("update-default"):
             words = NOT_ITS_ROLE
         refused(who.put(url, json=payload), words)
-    assert client.put(url, json=payload).status_code == 200
+    asked = client.put(url, json=payload)
+    # Nor does a program approve what the person asked for.
+    job = asked.json()["job"]
+    for name, who in others.items():
+        words = "An AI can prepare" if name == "ai" else PERSON_ONLY
+        body = {"fingerprint": job["fingerprint"]}
+        refused(who.post(f"/api/jobs/{job['id']}/approve", json=body), words)
+    assert settled(client, asked).status_code == 200
 
 
 def test_a_program_does_not_change_how_a_person_signs_in(demo):  # noqa: F811

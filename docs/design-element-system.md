@@ -432,9 +432,13 @@ Complete operation by Zorec does not go through the page:
 
 - The server gives one list of all settings (`GET /api/settings/index`: id, name, type,
   value unless secret, role), for OpsTend and per application.
-- A server tool `settings.set` prepares the job directly. If the page is open, the
-  changed settings are marked *edited* and the preview is shown; if not, the job waits
-  under Jobs like any other.
+- A server tool (`prepare_setting`, `POST /api/settings/changes`) prepares the job
+  directly. If the page is open, the changed settings are marked *edited* and the preview
+  is shown; if not, the job waits under Jobs like any other.
+- One value does not wait: when a person switches the kill switch **on** in the web app it
+  holds at once, because stopping the automation must not depend on an approval. Switching
+  it off is a job, and so is both when Zorec or a program asks. The list says this of the
+  setting itself (`at_once`), so no page has a special path.
 - A test compares both directions: every setting in the server's list is an element on
   some page, and every `setting` element on a page is in the list. A setting Zorec
   cannot reach fails the test.

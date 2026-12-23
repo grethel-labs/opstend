@@ -15,6 +15,7 @@ from opstend.api.app import build_app
 from opstend.api.auth import Role, Session
 from opstend.config import Config
 from opstend.runtime import Runtime
+from settings_jobs import settled
 
 LEGACY = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
 MODERN = "2026-07-28"
@@ -129,6 +130,8 @@ def test_no_tool_leads_to_an_approval_or_a_secret():
                 "/api/cluster/host-changes",
                 "/api/proxmox/firewall/{cluster}/jobs",
                 # Both only prepare a job that a person approves (an administrator).
+                # Only prepares a job; the preview shows every value before and after.
+                "/api/settings/changes",
                 "/api/model-table",
                 "/api/model-service/replace",
                 # A review on a copy; for an AI the job waits for a person.
@@ -350,14 +353,15 @@ def test_scoped_host_change_through_http_and_mcp(client):
     assert preview.json()["state"] == "awaiting_approval"
     assert client.rt.store.get("node", node_id)["name"] != payload["name"]
 
-    policy = client.post("/api/policy/preset", json={"preset": "full"}).json()
+    settled(client, client.post("/api/policy/preset", json={"preset": "full"}))
+    policy = client.get("/api/policy").json()
     policy["window"].update(
         days=["mon", "tue", "wed", "thu", "fri", "sat", "sun"],
         start="00:00:00",
         duration_minutes=1440,
         timezone="UTC",
     )
-    assert client.put("/api/policy", json=policy).status_code == 200
+    assert settled(client, client.put("/api/policy", json=policy)).status_code == 200
     ai_token = client.post(
         "/api/tokens",
         json={"name": "host-agent", "role": "operator", "kind": "ai", "host_grants": [grant]},
@@ -423,7 +427,8 @@ def test_scoped_application_maintenance_and_retries(client):
     assert client.delete(f"/api/tokens/{scoped['id']}").status_code == 200
     assert client.post(path, json=request, headers=headers).status_code == 401
 
-    policy = client.post("/api/policy/preset", json={"preset": "full"}).json()
+    settled(client, client.post("/api/policy/preset", json={"preset": "full"}))
+    policy = client.get("/api/policy").json()
     policy["require_backup_before_disruptive"] = False
     policy["window"].update(
         days=["mon", "tue", "wed", "thu", "fri", "sat", "sun"],
@@ -431,7 +436,7 @@ def test_scoped_application_maintenance_and_retries(client):
         duration_minutes=1440,
         timezone="UTC",
     )
-    assert client.put("/api/policy", json=policy).status_code == 200
+    assert settled(client, client.put("/api/policy", json=policy)).status_code == 200
     mcp = Mcp(client, token("ai")["token"])
     assert "prepare_application_action" not in mcp.tools()
     failed, text, result = mcp.call("request_application_operation", **request)

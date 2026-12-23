@@ -1,5 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
+import { approveChange } from "./pages";
 
 // These tests change the demo. They run in order on a separate server from app.spec.ts.
 // The app keeps asking the API; a route handler still waiting for route.fetch() when a test
@@ -112,8 +113,10 @@ test("OpsTend runs the model service for Zorec in one job, and goes back in one"
 test("full automation is one click and can be taken back", async ({ page }) => {
   await page.goto("/#/settings?tab=automation");
   await page.getByRole("button", { name: /Full automation/ }).click();
+  await approveChange(page, /Do it/);
   await expect(page.getByRole("button", { name: /Full automation/ })).toHaveAttribute("aria-pressed", "true");
   await page.getByRole("button", { name: /Balanced/ }).click();
+  await approveChange(page, /Propose/);
   await expect(page.getByRole("button", { name: /Balanced/ })).toHaveAttribute("aria-pressed", "true");
 });
 
@@ -128,11 +131,14 @@ test("when security updates install is chosen next to the maintenance window, wi
   await expect(severity).toHaveValue("");
   await expect(epss).toHaveValue("");
   await severity.selectOption("critical");
+  await approveChange(page, /Off → Critical/);
   await epss.selectOption("0.1");
+  await approveChange(page);
   await expect(epss.locator("option:checked")).toHaveText("10% chance of being exploited soon");
   await expect(card).toContainText("A reboot that a security update needs is proposed for the maintenance window.");
 
   await modes.getByRole("radio", { name: /All in the window/ }).check();
+  await approveChange(page);
   const risk = card.getByRole("note");
   await expect(risk).toContainText("a flaw that attackers already use stays open until the next maintenance window");
   await expect(risk).toContainText("that is protection, not an update");
@@ -144,6 +150,7 @@ test("when security updates install is chosen next to the maintenance window, wi
     .toEqual({ timing: "in_window", min_severity: "critical", min_epss: 0.1 });
 
   await modes.getByRole("radio", { name: /Install at once/ }).check();
+  await approveChange(page);
   await expect(risk).toHaveCount(0);
   await expect(card).toContainText("unless it would leave too few controllers to decide");
   await page.reload();
@@ -151,8 +158,11 @@ test("when security updates install is chosen next to the maintenance window, wi
 
   // Back to the default, for the tests that follow.
   await page.getByTestId("security-updates").getByRole("radio", { name: /Known exploited at once/ }).check();
+  await approveChange(page);
   await page.getByTestId("security-updates").locator('select[name="security-min-severity"]').selectOption("");
+  await approveChange(page);
   await page.getByTestId("security-updates").locator('select[name="security-min-epss"]').selectOption("");
+  await approveChange(page);
   await expect.poll(async () => (await (await page.request.get("/api/policy")).json()).security_updates)
     .toEqual({ timing: "exploited_at_once", min_severity: null, min_epss: null });
 });
@@ -180,12 +190,16 @@ test.describe("saving the rules", () => {
     const rules = async () => (await (await page.request.get("/api/policy")).json()).security_updates;
     await severity.selectOption("critical");
     await epss.selectOption("0.1");
+    await approveChange(page, /Critical/);
+    await approveChange(page, /empty → 0.1/);
     await expect.poll(() => stored).toBe(2);
     expect(await rules()).toEqual({ timing: "exploited_at_once", min_severity: "critical", min_epss: 0.1 });
 
     // Back to the default, for the tests that follow.
     await severity.selectOption("");
+    await approveChange(page);
     await epss.selectOption("");
+    await approveChange(page);
     await expect.poll(() => stored).toBe(4);
     expect(await rules()).toEqual({ timing: "exploited_at_once", min_severity: null, min_epss: null });
     expect(sent, "every save went through the route that slows the first").toBe(4);
@@ -194,7 +208,7 @@ test.describe("saving the rules", () => {
 
 test("a Proxmox server that OpsTend runs on is one machine, with its VMs and containers together", async ({ page }) => {
   await page.goto("/#/infra");
-  const rows = page.locator("tr.link", { hasText: "nuc-a" });
+  const rows = page.locator(".host-row", { has: page.getByRole("link", { name: "nuc-a", exact: true }) });
   await expect(rows).toHaveCount(1);
   await expect(rows.first()).toContainText("Proxmox VE 9.3.1");
   await expect(page.getByRole("link", { name: "Proxmox clusters" })).toBeVisible();
@@ -203,7 +217,7 @@ test("a Proxmox server that OpsTend runs on is one machine, with its VMs and con
   await expect(page.getByTestId("host-kind")).toContainText("Proxmox VE 9.3.1");
   await expect(page).toHaveURL(/hosts\/linux%3Anuc-a/);
   await expect(page.getByText("Proxmox cluster")).toBeVisible();
-  await expect(page.locator("tr.link", { hasText: "Proxmox" }).first()).toBeVisible();
+  await expect(page.locator("tbody tr", { hasText: "Proxmox" }).first()).toBeVisible();
 });
 
 test("a host console opens beside the host details, grows and keeps its session", async ({ page }) => {
@@ -1011,12 +1025,14 @@ test("an administrator sets how often OpsTend looks, and the status line follows
   const hours = box.getByRole("spinbutton");
   await hours.fill("12");
   await box.getByRole("button", { name: "Save" }).click();
+  await approveChange(page);
   await expect(box.getByText("Saved.")).toBeVisible();
   await expect.poll(async () => (await page.request.get("/api/catalog/look")).json()).toEqual({ interval_hours: 12 });
   await hours.fill("30");
   await expect(box.getByRole("button", { name: "Save" })).toBeDisabled();
   await box.getByLabel("Only when I ask").check();
   await box.getByRole("button", { name: "Save" }).click();
+  await approveChange(page);
   await expect.poll(async () => (await page.request.get("/api/catalog/look")).json()).toEqual({ interval_hours: null });
   await page.goto("/#/apps");
   await expect(page.getByTestId("shop-status")).toContainText("Checks run when you ask");
@@ -1025,6 +1041,7 @@ test("an administrator sets how often OpsTend looks, and the status line follows
   await box.getByLabel("Only when I ask").uncheck();
   await hours.fill("6");
   await box.getByRole("button", { name: "Save" }).click();
+  await approveChange(page);
   await expect(box.getByText("Saved.")).toBeVisible();
 });
 

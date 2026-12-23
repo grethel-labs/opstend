@@ -15,8 +15,7 @@ from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response
 from pydantic import BaseModel, ConfigDict, Field
 
 from opstend import appaccess, vulndata
-from opstend.api import containers_api
-from opstend.api.asking import in_person
+from opstend.api import containers_api, settings_index_api
 from opstend.api.names import by_id_or_name
 from opstend.builder import discovery
 from opstend.builder import draft as draft_rules
@@ -31,6 +30,7 @@ from opstend.entry import service as entry_service
 from opstend.i18n import tr, translate
 from opstend.security.catalog import approved_images
 from opstend.selfmanage import recovery
+from opstend.settings_index import GROUPS
 from opstend.subscriptions import lookup
 from opstend.system_services import role_of
 from opstend.workloads import (
@@ -81,7 +81,6 @@ from opstend.workloads.models import (
 )
 from opstend.workloads.plan import candidates, isolation_summary, reservations
 from opstend.workloads.ports import Listener, read_listeners
-from opstend.workloads.reviews import again as review_again
 from opstend.workloads.reviews import rules as review_rules
 from opstend.workloads.updates import AppUpdates
 
@@ -1506,6 +1505,9 @@ def routes(
             ),
         )
 
+    # The same two, for the list of all settings (`settings_index_api`).
+    app.state.app_config, app.state.change_app_settings = config, change_settings
+
     @app.get("/api/workloads/{workload_id}/recovery")
     async def recovery_options(workload_id: str, _: Any = Depends(viewer)) -> dict[str, Any]:
         """Whether the application's host is gone, and from which backups it could start where.
@@ -1539,23 +1541,30 @@ def routes(
             ],
         }
 
+    async def rule(
+        workload_id: str,
+        changed: dict[str, Any],
+        request: Request,
+        s: Any,
+        shown: Callable[[Workload], Any],
+    ) -> Any:
+        """Prepare the change of what OpsTend does with one application by itself."""
+        w = get(workload_id)
+        return await settings_index_api.replace(
+            rt, request, s, "apps", {**GROUPS["apps"].read(rt, w.id), **changed},
+            lambda: shown(get(w.id)), subject=w.id,
+        )  # fmt: skip
+
     @app.put("/api/workloads/{workload_id}/recovery-policy")
     async def change_recovery_policy(
-        workload_id: str, body: RecoveryRule, s: Any = Depends(operator)
-    ) -> dict[str, str]:
-        """When the host is gone: `ask` (offer another host), `automatic` or `off`."""
-        w = get(workload_id)
-        w.recovery = body.recovery
-        await rt.write(
-            {"op": "put", "kind": "workload", "id": w.id, "data": w.model_dump(mode="json")}
-        )
-        rt.audit.record(
-            s.user,
-            "workload.recovery_policy",
-            f"workload/{w.id}",
-            detail={"recovery": body.recovery},
-        )
-        return {"recovery": w.recovery}
+        workload_id: str, body: RecoveryRule, request: Request, s: Any = Depends(operator)
+    ) -> Any:
+        """When the host is gone: `ask` (offer another host), `automatic` or `off`. Prepares a
+        job (`202`)."""
+        return await rule(
+            workload_id, {"recovery": body.recovery}, request, s,
+            lambda w: {"recovery": w.recovery},
+        )  # fmt: skip
 
     @app.get("/api/app-updates")
     async def all_app_updates(_: Any = Depends(viewer)) -> list[dict[str, Any]]:
@@ -1621,49 +1630,29 @@ def routes(
     @app.put("/api/workloads/{workload_id}/update-policy")
     async def change_update_policy(
         workload_id: str, body: UpdateRule, request: Request, s: Any = Depends(operator)
-    ) -> dict[str, Any]:
+    ) -> Any:
         """`autonomous` (every offered version is reviewed and a passed one taken over in
         the maintenance window), `automatic` (fixes install themselves, newer versions
         ask), `ask` or `off`. `options` belong to `autonomous`; taking over versions that
         may do more (`wider_rights`) is an administrator's decision. `marked_fixes` takes
         fixes over although the keyword rules mark a line in their release notes; only a
         signed-in person switches it on (`403` for an AI or a token), anyone with the role
-        switches it off."""
-        w = get(workload_id)
-        options = body.options or w.update_options
-        review_rules.allowed(
-            rt, s, body.updates, options, w.update_options,
-            in_person=in_person(request, s),
-        )  # fmt: skip
-        before, person = w.update_options, in_person(request, s)
-        w.updates, w.update_options = body.updates, options
-        await rt.write(
-            {"op": "put", "kind": "workload", "id": w.id, "data": w.model_dump(mode="json")}
-        )
-        rt.audit.record(
-            s.user,
-            "workload.update_policy",
-            f"workload/{w.id}",
-            detail={"updates": body.updates, "options": options.model_dump()},
-        )
-        if person:
-            await review_again.switched_on(rt, w, before, s.user)
-        return versions_of(w)
+        switches it off. Prepares a job (`202`)."""
+        options = body.options or get(workload_id).update_options
+        changed = {"updates": body.updates, "options": options.model_dump(mode="json")}
+        return await rule(workload_id, changed, request, s, versions_of)
 
     @app.put("/api/workloads/{workload_id}/backup-policy")
     async def change_backup_policy(
-        workload_id: str, body: NewBackupPolicy, s: Any = Depends(operator)
-    ) -> dict[str, Any]:
+        workload_id: str, body: NewBackupPolicy, request: Request, s: Any = Depends(operator)
+    ) -> Any:
         """How often the application is backed up, how many are kept and how often one is
-        test-restored.
+        test-restored. Prepares a job (`202`).
         """
-        w = get(workload_id)
-        w.backup = BackupPolicy.model_validate(body.model_dump())
-        await rt.write(
-            {"op": "put", "kind": "workload", "id": w.id, "data": w.model_dump(mode="json")}
-        )
-        rt.audit.record(s.user, "workload.backup_policy", f"workload/{w.id}", detail=dump(body))
-        return dict(dump(w.backup))
+        return await rule(
+            workload_id, {"backup": body.model_dump(mode="json")}, request, s,
+            lambda w: dict(dump(w.backup)),
+        )  # fmt: skip
 
     @app.post("/api/workloads/{workload_id}/actions")
     async def act(workload_id: str, body: WorkloadAction, s: Any = Depends(operator)) -> Any:

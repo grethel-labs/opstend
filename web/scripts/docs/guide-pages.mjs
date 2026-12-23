@@ -164,7 +164,7 @@ export const views = [
     marks: [
       { find: css('a[data-zorec="add-host"]'), en: "Add a new host." },
       { find: (page, t) => page.getByRole("link", { name: t("Proxmox clusters") }).first(), en: "Join Proxmox nodes into an HA cluster." },
-      { find: css(".content table"), en: "Load, VMs and containers, updates and state of every host. A row opens its details." },
+      { find: css('[data-testid="host-boxes"]'), en: "Each host as a box with what runs on it, then load and updates. A name opens its details." },
     ],
   },
   {

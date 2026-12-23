@@ -12,6 +12,7 @@ from opstend.config import Config
 from opstend.network import router
 from opstend.network.router import Block, LinuxRouter
 from opstend.runtime import Runtime
+from settings_jobs import settled
 
 LINKS = [
     {"ifname": "lo", "link_type": "loopback", "flags": ["LOOPBACK", "UP"]},
@@ -116,8 +117,9 @@ def test_a_person_turns_a_router_on_and_blocks_and_allows_through_jobs():
         host = next(h for h in rt.store.list("host") if h["platform"] == "linux")
         rt.machines = {host["id"]: object()}  # managed
         on = client.put("/api/network/modules/router", json={"host_id": host["id"]})
-        assert on.status_code == 200, on.text
-        assert any(m["kind"] == "linux-router" for m in on.json())
+        assert settled(client, on).status_code == 200, on.text
+        listed = client.get("/api/network/modules").json()
+        assert any(m["kind"] == "linux-router" for m in listed)
         for name, vlan in (("eth1.40", 40), ("eth1.41", 41)):
             nid = f"router:{host['id']}:{name}"
             rt.store.put("network", nid, {"id": nid, "name": name, "vlan": vlan,

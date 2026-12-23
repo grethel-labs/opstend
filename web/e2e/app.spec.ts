@@ -1,5 +1,6 @@
 import { createHmac } from "node:crypto";
 import { expect, test, type Page, type Response } from "@playwright/test";
+import { approveChange } from "./pages";
 
 /** The code an authenticator app would show (RFC 6238). */
 function totp(key: string, at = Date.now()) {
@@ -576,8 +577,10 @@ test("an application says what happens when its host is gone", async ({ page }) 
   const choice = page.locator('select[name="recovery-policy"]');
   await expect(choice).toHaveValue("ask");
   await choice.selectOption("automatic");
+  await approveChange(page);
   await expect(choice).toHaveValue("automatic");
   await choice.selectOption("ask");
+  await approveChange(page);
 });
 
 test("notifications to the phone are set up and tested", async ({ page }) => {
@@ -586,6 +589,7 @@ test("notifications to the phone are set up and tested", async ({ page }) => {
   await expect(page.locator('input[name="notifications-topic"]')).toHaveValue(/^opstend-[a-z0-9]{12}$/);
   await page.locator('input[name="notifications-enabled"]').check();
   await page.getByRole("button", { name: "Save and send a test" }).click();
+  await approveChange(page, /Send notifications: no → yes/);
   await expect(page.getByText("Test message sent")).toBeVisible();
 });
 
@@ -940,8 +944,10 @@ test("the automation settings explain the category for system services, and care
   const careful = page.locator("[data-zorec='preset-careful']");
   await expect(careful).toContainText("also before it sets up the system services for secrets and vulnerability data");
   await careful.click();
+  await approveChange(page);
   await expect(page.getByTestId("system-approvals")).toContainText("System services wait for your approval");
   await page.locator("[data-zorec='preset-balanced']").click();
+  await approveChange(page);
   await expect(page.getByTestId("system-approvals")).toHaveCount(0);
 });
 

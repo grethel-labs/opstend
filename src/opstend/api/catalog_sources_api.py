@@ -11,9 +11,10 @@ import re
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
-from fastapi import Depends, FastAPI, HTTPException
+from fastapi import Depends, FastAPI, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from opstend.api import settings_index_api
 from opstend.builder import follow, published
 from opstend.i18n import tr
 from opstend.refusals import plain
@@ -318,10 +319,11 @@ def routes(
 
     @app.put("/api/catalog/look")
     async def change_look_schedule(
-        body: published.LookSettings, s: Any = Depends(admin)
-    ) -> dict[str, Any]:
-        """Set how often OpsTend looks by itself (`interval_hours` 1 to 24, or `null`);
-        `422` outside that range. Administrators only."""
-        await rt.write({"op": "meta", "key": published.LOOK, "value": body.model_dump_json()})
-        rt.audit.record(s.user, "catalog.look", "catalog/look", detail=body.model_dump())
-        return body.model_dump(mode="json")
+        body: published.LookSettings, request: Request, s: Any = Depends(admin)
+    ) -> Any:
+        """Set how often OpsTend looks by itself (`interval_hours` 1 to 24, or `null`): prepares
+        a job (`202`). `422` outside that range. Administrators only."""
+        return await settings_index_api.replace(
+            rt, request, s, "catalog", body.model_dump(mode="json"),
+            lambda: published.look_settings(rt.store).model_dump(mode="json"),
+        )  # fmt: skip

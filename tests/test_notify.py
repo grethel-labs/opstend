@@ -13,6 +13,7 @@ from opstend.config import Config
 from opstend.core.jobs import Job
 from opstend.i18n import tr
 from opstend.runtime import Runtime
+from settings_jobs import settled
 
 NOW = datetime(2026, 11, 30, 12, 0, tzinfo=UTC)
 
@@ -147,15 +148,18 @@ def test_the_token_is_stored_encrypted_never_returned_and_stays_with_its_server(
             "topic": "abc",
             "token": "tk_s3cr3t",
         }
-        saved = client.put("/api/notifications", json=body)
+        asked = client.put("/api/notifications", json=body)
+        assert "tk_s3cr3t" not in asked.text and "tk_s3cr3t" not in str(rt.store.dump())
+        saved = settled(client, asked)
         assert saved.status_code == 200 and saved.json()["has_token"]
         assert "tk_s3cr3t" not in saved.text and "tk_s3cr3t" not in str(rt.store.dump())
-        keep = client.put("/api/notifications", json={**body, "token": None, "topic": "other"})
+        other = {**body, "token": None, "topic": "other"}
+        keep = settled(client, client.put("/api/notifications", json=other))
         assert keep.json()["has_token"]
         moved = client.put(
             "/api/notifications", json={**body, "token": None, "url": "https://else.example"}
         )
-        assert not moved.json()["has_token"]
+        assert not settled(client, moved).json()["has_token"]
         assert client.put("/api/notifications", json={**body, "topic": ""}).status_code == 422
         assert client.put("/api/notifications", json={**body, "tpoic": "x"}).status_code == 422
         assert client.post("/api/notifications/test").json() == {"sent": True}

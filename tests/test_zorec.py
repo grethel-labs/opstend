@@ -18,6 +18,7 @@ from opstend.zorec import selection
 from opstend.zorec.assistant import Mode, Zorec
 from opstend.zorec.providers import Kind, OpenAICompatible, ProviderConfig, ProviderError, Reply
 from opstend.zorec.settings import AISettings, Capability, Prefer
+from settings_jobs import settled
 
 
 def cfg(**kw):
@@ -299,6 +300,8 @@ def test_settings_store_keys_in_the_vault_and_never_return_them(client):
     r = client.put(
         "/api/zorec/settings", json={"settings": settings, "api_keys": {"claude": "sk-test-123"}}
     )
+    assert "sk-test-123" not in r.text
+    r = settled(client, r)
     assert r.status_code == 200, r.text
     assert "sk-test-123" not in r.text
     stored = next(p for p in r.json()["settings"]["providers"] if p["id"] == "claude")
@@ -307,15 +310,17 @@ def test_settings_store_keys_in_the_vault_and_never_return_them(client):
     assert client.get("/api/zorec/status").json()["mode"] == "model"
     # Saving again without a key keeps the stored one.
     again = r.json()["settings"]
-    client.put("/api/zorec/settings", json={"settings": again})
+    settled(client, client.put("/api/zorec/settings", json={"settings": again}))
     assert client.rt.ai.provider("claude").secret_id == "zorec-claude"
 
 
 def test_full_automation_preset(client):
-    policy = client.post("/api/policy/preset", json={"preset": "full"}).json()
+    settled(client, client.post("/api/policy/preset", json={"preset": "full"}))
+    policy = client.get("/api/policy").json()
     assert set(policy["autonomy"].values()) == {"auto"}
     assert client.rt.ai.capabilities["run"] is True
-    policy = client.post("/api/policy/preset", json={"preset": "careful"}).json()
+    settled(client, client.post("/api/policy/preset", json={"preset": "careful"}))
+    policy = client.get("/api/policy").json()
     assert policy["autonomy"]["patch"] == "propose"
     assert client.rt.ai.capabilities["run"] is False
 
@@ -772,7 +777,7 @@ def _save(client, provider: dict, key: str | None = None):
     settings["providers"] = [p for p in settings["providers"] if p["id"] != provider["id"]]
     settings["providers"].append(provider)
     body = {"settings": settings, **({"api_keys": {provider["id"]: key}} if key else {})}
-    r = client.put("/api/zorec/settings", json=body)
+    r = settled(client, client.put("/api/zorec/settings", json=body))
     assert r.status_code == 200, r.text
     return next(p for p in r.json()["settings"]["providers"] if p["id"] == provider["id"])
 

@@ -455,6 +455,10 @@
    "required": [],
    "body": []
   },
+  "GET /api/proxmox/firewall-outcomes": {
+   "required": [],
+   "body": []
+  },
   "GET /api/proxmox/firewall-waiting": {
    "required": [],
    "body": []
@@ -534,6 +538,16 @@
    "body": []
   },
   "GET /api/session": {
+   "required": [],
+   "body": []
+  },
+  "GET /api/settings/changes/{job_id}": {
+   "required": [
+    "path:job_id"
+   ],
+   "body": []
+  },
+  "GET /api/settings/index": {
    "required": [],
    "body": []
   },
@@ -876,6 +890,14 @@
     "search"
    ]
   },
+  "MCP list_settings": {
+   "required": [],
+   "body": [
+    "app",
+    "limit",
+    "search"
+   ]
+  },
   "MCP list_systems": {
    "required": [],
    "body": [
@@ -1122,6 +1144,14 @@
     "authority",
     "check",
     "id"
+   ]
+  },
+  "MCP prepare_setting": {
+   "required": [
+    "body:changes"
+   ],
+   "body": [
+    "changes"
    ]
   },
   "MCP prepare_update_review": {
@@ -2035,6 +2065,13 @@
    ],
    "body": []
   },
+  "POST /api/proxmox/firewall/{cluster_id}/jobs/{job_id}/seen": {
+   "required": [
+    "path:cluster_id",
+    "path:job_id"
+   ],
+   "body": []
+  },
   "POST /api/proxmox/guests/{guest_id}/ha": {
    "required": [
     "path:guest_id",
@@ -2339,6 +2376,20 @@
     "code",
     "password",
     "username"
+   ]
+  },
+  "POST /api/settings/changes": {
+   "required": [],
+   "body": [
+    "changes",
+    "secrets"
+   ]
+  },
+  "POST /api/settings/changes/check": {
+   "required": [],
+   "body": [
+    "changes",
+    "secrets"
    ]
   },
   "POST /api/setup": {

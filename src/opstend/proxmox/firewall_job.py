@@ -807,9 +807,9 @@ class FirewallWrite:
         """Write down what a restart needs, before anything is changed."""
         if not resolved.plan.enabling or resolved.change.confirm != "person":
             return None
-        await firewall_confirm.forget(self.rt)
         place = resolved.place
         cluster = str(params["cluster"])
+        await firewall_confirm.forget(self.rt, (cluster, asdict(place)))
         names = [place.node] if place.node else resolved.nodes
         prefix = f"pve:{cluster}:node:"
         address = {

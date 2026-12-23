@@ -405,10 +405,150 @@ async def test_what_does_not_wait_cannot_be_confirmed(tmp_path, monkeypatch, mor
     assert answer.status_code == 409 and says in answer.json()["detail"]
 
 
-async def test_what_ended_is_forgotten(tmp_path):
+# -- how it ended ---------------------------------------------------------------------------
+
+
+def ended(rt: Any, person: str = "anna") -> list[dict[str, Any]]:
+    return firewall_confirm.outcomes(rt, person)
+
+
+async def waited(house: House) -> tuple[str, asyncio.Task[Any]]:
+    job = await house.approved(turn_on())
+    task = house.run(job)
+    await house.until_ready(job)
+    return job, task
+
+
+async def confirmed(house: House) -> str:
+    job, task = await waited(house)
+    await firewall_confirm.confirm(house.rt, CLUSTER, job, "anna")
+    await task
+    return job
+
+
+async def not_confirmed(house: House) -> str:
+    job, task = await waited(house)
+    house.timer_fires()
+    await task
+    return job
+
+
+async def test_the_outcome_says_that_it_stays_on(tmp_path):
+    house = House(tmp_path)
+    job = await confirmed(house)
+    [found] = ended(house.rt)
+    assert (found["job"], found["cluster"], found["how"]) == (job, CLUSTER, "on")
+    assert (found["confirmed_by"], found["reason"], found["node"]) == ("anna", "", "")
+
+
+async def test_the_outcome_says_that_it_was_taken_back_and_why(tmp_path):
+    house = House(tmp_path)
+    await not_confirmed(house)
+    [found] = ended(house.rt)
+    assert found["how"] == "back" and "Nobody confirmed in time" in found["reason"]
+
+
+async def test_taken_back_although_the_person_confirmed(tmp_path):
+    house = House(tmp_path)
+    job, task = await waited(house)
+    real = house.agent.run
+
+    async def run(argv, **kw):
+        if argv == ["cat", "/proc/loadavg"]:
+            raise OSError("no route to host")
+        return await real(argv, **kw)
+
+    house.agent.run = run
+    await firewall_confirm.confirm(house.rt, CLUSTER, job, "anna")
+    await task
+    [found] = ended(house.rt)
+    assert found["how"] == "back" and "lost contact" in found["reason"]
+
+
+async def test_a_job_that_ended_without_saying_so_is_not_called_either_way(tmp_path):
+    """OpsTend gave the job up: nothing noted that the firewall was taken back."""
+    house = House(tmp_path)
+    waits(house)
+    house.rt.store.docs[("job", "j1")] |= {"state": "failed", "message": "Interrupted."}
+    [found] = ended(house.rt)
+    assert (found["how"], found["reason"]) == ("unknown", "Interrupted.")
+
+
+async def test_each_person_sees_it_until_they_say_so(tmp_path):
+    house = House(tmp_path)
+    job = await confirmed(house)
+    await firewall_confirm.seen(house.rt, CLUSTER, job, "anna")
+    assert ended(house.rt) == []
+    assert [o["job"] for o in ended(house.rt, "bo")] == [job]
+
+
+async def test_what_still_waits_has_no_outcome_and_cannot_be_put_away(tmp_path):
+    house = House(tmp_path)
+    waits(house)
+    assert ended(house.rt) == []
+    with pytest.raises(ValueError):
+        await firewall_confirm.seen(house.rt, CLUSTER, "j1", "anna")
+
+
+async def test_a_later_change_of_the_same_level_replaces_it(tmp_path):
+    house = House(tmp_path)
+    await confirmed(house)
+    off = Change(scope="cluster", options={"enable": 0})
+    later = await house.approved(off)
+    await house.run(later)
+    assert house.job(later).state == JobState.SUCCEEDED
+    assert ended(house.rt) == []
+
+
+async def test_the_next_enabling_of_the_same_level_takes_the_old_one_away(tmp_path):
+    house = House(tmp_path)
+    first = await not_confirmed(house)
+    await firewall_confirm.seen(house.rt, CLUSTER, first, "bo")
+    second = await confirmed(house)
+    assert [o["job"] for o in ended(house.rt)] == [second]
+    assert house.rt.store.get("firewall_wait", first) is None
+    assert house.rt.store.list("firewall_seen") == []
+
+
+async def test_another_system_keeps_its_outcome(tmp_path):
+    house = House(tmp_path)
+    waits(house, cluster="other")
+    house.rt.store.docs[("job", "j1")] |= {"state": "failed", "target": "pve:other"}
+    await confirmed(house)
+    assert {o["cluster"] for o in ended(house.rt)} == {"other", CLUSTER}
+
+
+async def test_the_page_reads_the_outcome_and_puts_it_away(tmp_path, monkeypatch):
+    house = House(tmp_path)
+    waits(house)
+    house.rt.store.docs[("job", "j1")]["state"] = "succeeded"
+    web = client(house, monkeypatch)
+    [found] = web.get("/api/proxmox/firewall-outcomes").json()
+    assert (found["job"], found["how"]) == ("j1", "on")
+    assert web.post(f"/api/proxmox/firewall/{CLUSTER}/jobs/j1/seen").status_code == 200
+    assert web.get("/api/proxmox/firewall-outcomes").json() == []
+
+
+@pytest.mark.parametrize("ai, headers", [(False, {"authorization": "Bearer ot_x"}), (True, {})])
+async def test_a_token_or_an_ai_cannot_put_it_away(tmp_path, monkeypatch, ai, headers):
+    house = House(tmp_path)
+    waits(house)
+    house.rt.store.docs[("job", "j1")]["state"] = "succeeded"
+    web = client(house, monkeypatch, ai=ai)
+    answer = web.post(f"/api/proxmox/firewall/{CLUSTER}/jobs/j1/seen", headers=headers)
+    assert answer.status_code == 403
+    assert house.rt.store.list("firewall_seen") == []
+
+
+async def test_what_belongs_to_no_job_is_forgotten(tmp_path):
     house = House(tmp_path)
     waits(house)
     house.rt.store.docs[("job", "j1")]["state"] = "failed"
     assert firewall_confirm.waiting(house.rt) == []
     await firewall_confirm.forget(house.rt)
+    assert house.rt.store.get("firewall_wait", "j1"), "until the person saw how it ended"
+    await firewall_confirm.seen(house.rt, CLUSTER, "j1", "anna")
+    del house.rt.store.docs[("job", "j1")]
+    await firewall_confirm.forget(house.rt)
     assert house.rt.store.get("firewall_wait", "j1") is None
+    assert house.rt.store.list("firewall_seen") == []

@@ -96,4 +96,5 @@ test("the sign-in page and a machine managed from elsewhere show the notice too"
   await page.reload();
   await expect(page.getByTestId("island-banner")).toBeVisible();
   await expect(page.getByText("sudo opstend island")).toBeVisible();
+  await expect(page.getByRole("link", { name: "https://10.0.0.2:8443" })).toHaveAttribute("href", "https://10.0.0.2:8443");
 });

@@ -1,6 +1,8 @@
 {
   "computed": {
-    "POST /api/workloads/{}/reviews?review={path}": ["POST /api/workloads/{}/reviews"],
+    "POST /api/workloads/{}/reviews?review={path}": [
+      "POST /api/workloads/{}/reviews"
+    ],
     "POST pages/Inference.tsx path": [
       "POST /api/model-table/admit",
       "POST /api/model-table/refresh"
@@ -35,6 +37,7 @@
       "POST /api/network/insights/{}/fix",
       "POST /api/offsite/fetch",
       "POST /api/offsite/verify",
+      "POST /api/policy/preset",
       "POST /api/proxmox/firewall/{}/jobs",
       "POST /api/proxmox/guests/{}/ha",
       "POST /api/public-entry",
@@ -58,12 +61,24 @@
       "POST /api/workloads/{}/relocate{path}",
       "POST /api/workloads/{}/settings",
       "POST /api/zorec/prepare",
+      "PUT /api/apps/update-default",
+      "PUT /api/catalog/look",
+      "PUT /api/hosts/{}/update-mode",
+      "PUT /api/network/modules/router",
+      "PUT /api/notifications",
+      "PUT /api/policy",
+      "PUT /api/public-entry/external",
       "PUT /api/public-entry/{}/image",
       "PUT /api/publications/{}/access",
       "PUT /api/publications/{}/paths",
       "PUT /api/publications/{}/sign-in",
       "PUT /api/publications/{}/target-certificate",
-      "PUT /api/workloads/{}/network"
+      "PUT /api/subscriptions/vault",
+      "PUT /api/workloads/{}/backup-policy",
+      "PUT /api/workloads/{}/network",
+      "PUT /api/workloads/{}/recovery-policy",
+      "PUT /api/workloads/{}/update-policy",
+      "PUT /api/zorec/settings"
     ],
     "person-only": [
       "POST /api/zorec/share-typed",
@@ -102,6 +117,7 @@
       "POST /api/onboarding/linux/name",
       "POST /api/onboarding/proxmox",
       "POST /api/proxmox/firewall/{}/jobs/{}/confirm",
+      "POST /api/proxmox/firewall/{}/jobs/{}/seen",
       "POST /api/secrets/apps",
       "POST /api/secrets/apps/{}/secret-id",
       "POST /api/secrets/apps/{}/values",
@@ -146,32 +162,19 @@
       "POST /api/disaster/drills",
       "POST /api/model-table/admit",
       "POST /api/network/sources",
-      "POST /api/policy/preset",
       "POST /api/proxmox/cluster",
       "POST /api/subscriptions/services",
       "POST /api/subscriptions/sync",
       "POST /api/workloads/{}/reviews",
       "POST /api/workloads/{}/reviews/{}/plan",
       "POST /api/zorec/selection",
-      "PUT /api/apps/update-default",
-      "PUT /api/catalog/look",
       "PUT /api/catalog/sources",
       "PUT /api/catalog/{}/build-hosts",
       "PUT /api/cluster/nodes/{}/controller",
       "PUT /api/directory/external",
-      "PUT /api/hosts/{}/update-mode",
-      "PUT /api/network/modules/router",
-      "PUT /api/notifications",
-      "PUT /api/policy",
-      "PUT /api/public-entry/external",
       "PUT /api/storage/rules",
-      "PUT /api/subscriptions/vault",
       "PUT /api/subscriptions/{}/{}",
-      "PUT /api/vulnerability-data/external",
-      "PUT /api/workloads/{}/backup-policy",
-      "PUT /api/workloads/{}/recovery-policy",
-      "PUT /api/workloads/{}/update-policy",
-      "PUT /api/zorec/settings"
+      "PUT /api/vulnerability-data/external"
     ],
     "discard": [
       "DELETE /api/adapter-builds/{}",
