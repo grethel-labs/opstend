@@ -249,7 +249,8 @@ const SEEN = "opstend.zorec.seen";
 /** On the first visit of a day he greets, until the person presses something. */
 function useGreets(): boolean {
   const [greets, setGreets] = useState(() => localStorage.getItem(SEEN) !== new Date().toDateString());
-  useEffect(() => {
+  // Before he is seen, so that not even the first key is missed.
+  useLayoutEffect(() => {
     if (!greets) return undefined;
     localStorage.setItem(SEEN, new Date().toDateString());
     const over = () => setGreets(false);
@@ -441,6 +442,8 @@ export function Zorec({ fleet, asked = null }: { fleet: FleetState | null; asked
   const [pending, setPending] = useState<string | null>(null);
   /** Answers nobody has seen yet. */
   const fresh = useRef(new Set<string>());
+  /** The focus was in his window as it closed, so it goes back to him. */
+  const refocus = useRef(false);
   const [pointing, setPointing] = useState(false);
   const secret = useSecret();
   const greets = useGreets();
@@ -470,7 +473,11 @@ export function Zorec({ fleet, asked = null }: { fleet: FleetState | null; asked
 
   useLayoutEffect(() => {
     document.body.classList.toggle("zorec-open", open);
-    if (!open) return;
+    if (!open) {
+      if (refocus.current) document.querySelector<HTMLElement>(".zorec-fab")?.focus();
+      refocus.current = false;
+      return;
+    }
     enter(panel.current!, window.innerWidth < 700 ? "sheet" : "window");
     focusQuestion();
   }, [open]);
@@ -480,8 +487,8 @@ export function Zorec({ fleet, asked = null }: { fleet: FleetState | null; asked
     if (!node || node.dataset.leave !== undefined) return;
     const inside = node.contains(document.activeElement) || document.activeElement === document.body;
     await leave(node);
+    refocus.current = inside;
     setOpen(false);
-    if (inside) requestAnimationFrame(() => document.querySelector<HTMLElement>(".zorec-fab")?.focus());
   }, []);
 
   useEffect(() => {
