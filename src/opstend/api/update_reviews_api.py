@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, Any, Literal
 from fastapi import Depends, FastAPI, HTTPException, Request
 from pydantic import BaseModel
 
-from opstend.ai_tools import bridge
+from opstend.api.asking import in_person
 from opstend.core.jobs import JobError, NeedsAPerson
 from opstend.i18n import tr
 from opstend.workloads.models import UpdateOptions, UpdatePolicy, Workload
@@ -62,7 +62,7 @@ def routes(
         signed-in person switches `marked_fixes` on."""
         before = settings.default(rt.store)[1]
         options = body.options or before
-        rules.allowed(rt, s, body.policy, options, before, in_person=rules.in_person(request, s))
+        rules.allowed(rt, s, body.policy, options, before, in_person=in_person(request, s))
         for command in settings.commands(body.policy, options):
             await rt.write(command)
         rt.audit.record(
@@ -105,12 +105,6 @@ def routes(
             raise HTTPException(422, str(exc)) from exc
         except NotInPerson as exc:
             raise HTTPException(403, str(exc)) from exc
-
-    def in_person_of(request: Request) -> bool:
-        return (
-            not request.headers.get("authorization", "").lower().startswith("bearer ")
-            and bridge.SESSION not in request.scope
-        )
 
     def not_a_model(s: Any) -> None:
         if getattr(s, "ai", False):
@@ -171,7 +165,7 @@ def routes(
         not_a_model(s)
         r = review_of(workload_id, review_id)
         await answer(
-            planning().plan(r, body.action, body.at, s.user, in_person=in_person_of(request))
+            planning().plan(r, body.action, body.at, s.user, in_person=in_person(request, s))
         )
         return shown_review(review_of(workload_id, review_id), whole=False)
 
@@ -185,5 +179,5 @@ def routes(
         by an API token, a link or an AI."""
         not_a_model(s)
         r = review_of(workload_id, review_id)
-        job = await answer(planning().approve(r, s.user, in_person=in_person_of(request)))
+        job = await answer(planning().approve(r, s.user, in_person=in_person(request, s)))
         return {**shown_review(review_of(workload_id, review_id), whole=False), "job": job.id}

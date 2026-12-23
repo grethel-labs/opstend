@@ -80,6 +80,7 @@ from opstend.api import offsite as offsite_api
 from opstend.api import storage as storage_api
 from opstend.api import users as users_api
 from opstend.api import workloads as workloads_api
+from opstend.api.asking import bearer_value, by_program, in_person
 from opstend.api.auth import (
     RANK,
     SESSIONS_FILE,
@@ -581,10 +582,6 @@ def build_app(rt: Runtime, sessions: Sessions | None = None) -> FastAPI:
             return True
         return request.method == "GET" and path in ("/api/session", "/api/cluster/ca")
 
-    def bearer_value(request: Request) -> str | None:
-        header = request.headers.get("authorization", "")
-        return header[7:].strip() if header[:7].lower() == "bearer " else None
-
     def token_session(request: Request, value: str, kind: str = "api") -> Session:
         parsed = parse_api_token(value)
         record = rt.store.get("api_token", parsed[0]) if parsed else None
@@ -927,7 +924,7 @@ def build_app(rt: Runtime, sessions: Sessions | None = None) -> FastAPI:
 
     def person(request: Request) -> Session:
         """Anyone signed in to the web app, whatever their role; never an API token."""
-        if bearer_value(request) is not None or bridge.SESSION in request.scope:
+        if by_program(request):
             raise HTTPException(403, tr("API tokens cannot change how a person signs in."))
         return current(request)
 
@@ -1871,16 +1868,13 @@ def build_app(rt: Runtime, sessions: Sessions | None = None) -> FastAPI:
             return tr("Only administrators can approve this.")
         return None
 
-    def in_person_of(request: Request, s: Session) -> bool:
-        return bearer_value(request) is None and bridge.SESSION not in request.scope and not s.ai
-
     @app.get("/api/jobs/waiting")
     async def waiting_jobs(request: Request, s: Session = Depends(viewer)) -> Any:
         """Jobs a person can start in one go: those awaiting approval and those approved but
         waiting for the maintenance window, each with what it does, its `fingerprint` and
         whether this session may start it (`why_not` says why not). `next_window` is when
         "in the next maintenance window" is."""
-        person = in_person_of(request, s)
+        person = in_person(request, s)
         rows = []
         for j in reversed(rt.engine.waiting()):  # the oldest first: the order they run in
             why = start_refusal(j, s, person)
@@ -1918,7 +1912,7 @@ def build_app(rt: Runtime, sessions: Sessions | None = None) -> FastAPI:
             not_before = starting.resolve(body.when, body.at, rt.policy.window)
         except starting.BadStart as exc:
             raise HTTPException(422, str(exc)) from exc
-        person = in_person_of(request, s)
+        person = in_person(request, s)
         started, skipped = [], []
         for item in body.jobs:
             try:
@@ -1956,7 +1950,7 @@ def build_app(rt: Runtime, sessions: Sessions | None = None) -> FastAPI:
             j = rt.engine.get(job_id)
         except JobError as exc:
             raise HTTPException(404, str(exc)) from exc
-        person = in_person_of(request, s)
+        person = in_person(request, s)
         if refusal := start_refusal(j, s, person):
             raise HTTPException(403, refusal)
         try:
@@ -2001,9 +1995,8 @@ def build_app(rt: Runtime, sessions: Sessions | None = None) -> FastAPI:
             if actions.admin_only(steps):
                 raise HTTPException(403, tr("Only administrators can approve this."))
         try:
-            in_person = bearer_value(request) is None and bridge.SESSION not in request.scope
             j = await rt.engine.approve(
-                job_id, s.user, body.fingerprint, in_person=in_person and not s.ai
+                job_id, s.user, body.fingerprint, in_person=in_person(request, s)
             )
         except NeedsAPerson as exc:
             raise HTTPException(403, str(exc)) from exc
