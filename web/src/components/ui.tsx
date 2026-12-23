@@ -65,7 +65,7 @@ export function Dialog(props: { open: boolean; onClose: () => void; title: React
  * whole value here before deciding. Empty for everybody else and for every other job. */
 export function useWholeValues(job: Job | null): string[] {
   const waits = job !== null && ["awaiting_approval", "scheduled"].includes(job.state)
-    && job.steps.some((s) => Object.keys((s.params.private ?? {}) as object).length > 0);
+    && job.steps.some((s) => Object.keys((s.params?.private ?? {}) as object).length > 0);
   const { data } = useData<{ effects: string[] }>(waits ? `/api/settings/changes/${job.id}` : null);
   return waits && data ? data.effects : [];
 }

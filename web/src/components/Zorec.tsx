@@ -18,7 +18,7 @@ import { MOODS } from "../look/zorec/moods";
 import { Notes } from "../look/zorec/Notes";
 import { cornerPose, windowPose } from "../look/zorec/poses";
 import { Icon } from "./Icon";
-import { Pill } from "./ui";
+import { Pill, useWholeValues } from "./ui";
 import { Text } from "./ZorecText";
 
 type Ui = Wanted | (Omit<Wanted, "kind"> & { kind: "navigate" }) | (Omit<Wanted, "kind"> & { kind: "diagram" });
@@ -255,10 +255,11 @@ function JobCard({ id, onState, onShown }: { id: string; onState: (gesture: Gest
     const gesture = job && JOB_GESTURES[job.state];
     if (gesture) onState(gesture);
   }, [job?.state]); // eslint-disable-line react-hooks/exhaustive-deps
+  const whole = useWholeValues(job);
   const loaded = job !== null;
   useEffect(() => {
     if (loaded) onShown();
-  }, [loaded]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [loaded, whole.length]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!job) return <div className="jobcard small muted">{t("Loading …")}</div>;
 
   async function decide(approve: boolean) {
@@ -286,7 +287,7 @@ function JobCard({ id, onState, onShown }: { id: string; onState: (gesture: Gest
         {job.steps.map((s, i) => (
           <li key={i} className={s.state}>
             <span className="dot">{s.state === "succeeded" ? "✓" : s.state === "running" ? "→" : s.state === "failed" ? "!" : i + 1}</span>
-            <div>{s.title || s.effect}{s.error && <div className="small warn-text">{s.error}</div>}</div>
+            <div>{whole[i] ?? (s.title || s.effect)}{s.error && <div className="small warn-text">{s.error}</div>}</div>
           </li>
         ))}
       </ol>

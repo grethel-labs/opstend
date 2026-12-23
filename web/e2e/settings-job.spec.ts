@@ -124,3 +124,41 @@ test("a job that does not end leaves the page with what holds, and the way to th
   await dialog.getByRole("link", { name: "To the job" }).click();
   await expect(page).toHaveURL(new RegExp(`/jobs/${id}$`));
 });
+
+test("the whole values stand where a person approves, and never go to Zorec's model", async ({ page }) => {
+  const TOPIC = "a-topic-for-people-only";
+  const asked: string[] = [];
+  await page.context().route("**/api/zorec/status", async (r) => {
+    const res = await r.fetch();
+    return r.fulfill({ response: res, json: { ...(await res.json()), share_typed: true } });
+  });
+  await page.goto("/#/jobs");
+  const headers = { "x-csrf-token": (await (await page.request.get("/api/session")).json()).csrf };
+  const made = await page.request.post("/api/settings/changes", { headers, data: { changes: { "notifications/topic": TOPIC } } });
+  const job = await made.json();
+  await page.context().route("**/api/zorec", (route) => {
+    asked.push(route.request().postData() ?? "");
+    return route.fulfill({ json: { text: "Look here.", source: "model", model: "m", provider: "p", seconds: 1, links: [], ui: [], actions: [{ title: "Change settings", action: "", tool: "prepare_setting", params: {}, preview: "Topic" }] } });
+  });
+  await page.context().route("**/api/zorec/prepare", (r) => r.fulfill({ json: job }));
+  const ask = async () => {
+    const before = asked.length;
+    if (!(await page.locator("#zorec-q").isVisible())) await page.keyboard.press("Control+Shift+K");
+    await page.locator("#zorec-q").fill("What is this?");
+    await page.locator("#zorec-q").press("Enter");
+    await expect.poll(() => asked.length).toBe(before + 1);
+  };
+  await settled(page, `/jobs/${job.id}`);
+  await expect(page.locator(".job-step")).toContainText(TOPIC);
+  await ask();
+  await page.getByTestId("zorec-offer").getByRole("button").click();
+  const card = page.getByTestId("zorec-job");
+  await expect(card).toContainText(TOPIC);
+  await ask(); // now with the card in the conversation
+  expect(asked.join()).toContain(`/jobs/${job.id}`);
+  expect(asked.join()).not.toContain(TOPIC);
+  await settled(page, "/jobs");
+  await page.locator(`[data-el="jobs/${job.id}/run"]`).click();
+  await expect(page.getByTestId("start-dialog")).toContainText(TOPIC);
+  await page.request.post(`/api/jobs/${job.id}/reject`, { headers, data: { reason: "" } });
+});

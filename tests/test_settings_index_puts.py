@@ -298,6 +298,7 @@ def test_who_may_not_see_a_value_does_not_read_it_in_the_job(
     assert looker.get(whole).status_code == 403
     ai = Session("", "zorec", "Zorec", Role.ADMIN, "", 0, ai=True)  # even with this role
     assert TestClient(bridge._As(app, ai)).get(whole).status_code == 403
+    assert TOPIC not in TestClient(bridge._As(app, ai)).get("/api/jobs/waiting").text
     listed = lambda who: next(  # noqa: E731
         j for j in who.get("/api/jobs/waiting").json()["jobs"] if j["id"] == back.json()["id"]
     )
