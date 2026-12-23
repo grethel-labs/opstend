@@ -451,14 +451,15 @@ def describe(resolved: Resolved, cluster: str, deadline: int, guarded: bool) -> 
                 "its own ports open from the addresses it needs, so that nobody is cut off."
             )
         )
-    if plan.enabling and resolved.needs is not None and resolved.needs.left_out:
+    left_out = firewall_access.left_out(resolved.needs, resolved.kept) if resolved.needs else []
+    if plan.enabling and left_out:
         lines.append(
             tr(
                 "Public addresses people came from do not get management access by "
                 "themselves: {addresses}. Who opens OpsTend under a public name still gets "
                 "in; to keep an address open for the hosts, add it under Systems → Proxmox "
                 "clusters, “Who keeps access”.",
-                addresses=", ".join(resolved.needs.left_out),
+                addresses=", ".join(left_out),
             )
         )
     if plan.enabling and place.kind != "guest":
@@ -688,7 +689,7 @@ class FirewallWrite:
         return {
             **found,
             "on": resolved.on,
-            "left_out": needs.left_out,
+            "left_out": firewall_access.left_out(needs, resolved.kept),
             "unheard": needs.unheard,
             "services": firewall_access.served(resolved.served),
             "unread": resolved.unread,

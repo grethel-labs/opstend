@@ -82,6 +82,12 @@ def _public(nets: list[str]) -> list[str]:
     ]
 
 
+def left_out(needs: Needs, kept: list[str]) -> list[str]:
+    """The public addresses people came from that get no access: not those the list
+    (`kept`) holds, because a person named them earlier."""
+    return [net for net in needs.left_out if not inside(net, kept)]
+
+
 def where_to_add() -> str:
     return tr(
         "From any other network, management is closed. To keep one open, add it under Systems → "

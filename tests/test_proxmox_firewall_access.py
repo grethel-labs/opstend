@@ -355,6 +355,25 @@ def test_the_page_learns_who_keeps_access_and_what_may_be_added(tmp_path, monkey
     ]
 
 
+async def test_a_public_address_in_the_list_is_not_said_to_have_no_access(tmp_path, monkeypatch):
+    """Seen live (2026-12-23): named in an earlier job, it stood in the list and below it
+    among those that get no access."""
+    fake, _agent, rt, action = world(tmp_path)
+    web = client(rt, REACH, monkeypatch)
+    assert check(web, enable())["access"]["left_out"] == ["8.8.4.4/32"]
+    assert "8.8.4.4/32. Who opens OpsTend" in check(web, enable())["effect"]
+    await make(rt, action, enable(management=["8.8.4.4/32"]))
+    access = check(web, Change(scope="cluster"))["access"]
+    assert "8.8.4.4/32" in [n["network"] for n in access["networks"]]
+    assert access["left_out"] == []
+    gone = check(web, Change(scope="cluster", management_remove=["8.8.4.4/32"]))["access"]
+    assert "8.8.4.4/32" not in [n["network"] for n in gone["networks"]]
+    # Turned off and on again, the list still holds it.
+    fake.level("/cluster/firewall").options["enable"] = "0"
+    again = check(web, enable())
+    assert again["access"]["left_out"] == [] and "Who opens OpsTend" not in again["effect"]
+
+
 async def test_a_network_without_access_is_offered_with_the_reason(tmp_path, monkeypatch):
     _fake, _agent, rt, action = world(tmp_path)
     await make(rt, action, enable())
